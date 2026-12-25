@@ -34,6 +34,7 @@ import local_mode
 import main
 from harness import catalogue, eventlog
 from services import chat_service, chat_tools
+from services.request_text import MESSAGE
 
 
 @pytest.fixture
@@ -309,3 +310,22 @@ def test_one_call_at_a_time_per_session(local_client, endpoint, probes):
                                                             "decision": "deny"})
         t.join(10)
     assert _call(local_client, endpoint, sid, "probe_read")["isError"] is False   # free again
+
+
+@pytest.mark.parametrize("field", ["id", "method", "params"])
+def test_an_invalid_character_is_refused(local_client, endpoint, field):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}
+    body[field] = json.loads('"\\ud800"')
+    r = local_client.post("/api/mcp", content=json.dumps(body),
+                          headers={"Authorization": f"Bearer {endpoint['token']}"})
+    assert r.status_code == 400, r.text
+    assert r.json()["error"] == {"code": -32600, "message": f"{field}: {MESSAGE}"}
+    refused = [local_client.post("/api/mcp", content=json.dumps(b)) for b in (body, {})]
+    assert refused[0].status_code == 401 and refused[0].text == refused[1].text   # the token comes first
+
+
+def test_a_very_deep_message_is_a_parse_error(local_client, endpoint):
+    r = local_client.post("/api/mcp", content="[" * 100_000,
+                          headers={"Authorization": f"Bearer {endpoint['token']}"})
+    assert (r.status_code, r.json()["error"]["code"]) == (400, -32700)
+    assert "[[" not in r.text

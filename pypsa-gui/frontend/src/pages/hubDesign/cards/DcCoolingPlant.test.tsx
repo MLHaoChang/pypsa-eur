@@ -26,6 +26,7 @@ vi.mock('../../../layout/flowNavigation', () => nav)
 vi.mock('../../../hooks/useProjectRun', () => ({ useProjectRun: () => null }))
 const flow = vi.hoisted(() => ({ stale: [] as string[] }))
 vi.mock('../../../hooks/useStaleRunKinds', () => ({ useStaleRunKinds: () => flow.stale }))
+vi.mock('../../../hooks/useOnlyRulesChanged', () => ({ useOnlyRulesChanged: () => false }))
 // recharts measures nothing in jsdom; the chart's frame and axis label are what the tests read.
 vi.mock('recharts', async () => {
   const real = await vi.importActual<typeof import('recharts')>('recharts')

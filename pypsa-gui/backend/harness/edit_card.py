@@ -795,6 +795,14 @@ def _rate(frame, name: str) -> tuple[float, str]:
     return (0.07, "default") if rate is None else (float(rate), "project setting")
 
 
+def _real_words() -> str:
+    """What the solve takes off a stated rate: costs are constant money (REAL-RATE-1). Empty without inflation."""
+    from services.solver.periodized_costs import rates_in_force
+
+    inflation = rates_in_force(_solver_config_object()).inflation
+    return f", made real with {inflation * 100:g} % inflation" if inflation else ""
+
+
 def _solver_config_object():
     from services.pypsa_service import PyPSAService
 
@@ -825,14 +833,14 @@ def _cost_notes(component_class: str, network, attr: str, targets, rows: list[di
         if derived:
             notes.append(_note(component_class, name, "capital_cost",
                                f"Derived by the app from each investment part's overnight cost and lifetime at "
-                               f"discount rate {rate:g} ({source}); {_money_basis(network)}."))
+                               f"discount rate {rate:g} ({source}{_real_words()}); {_money_basis(network)}."))
         if "overnight_cost" in attrs:
             try:
                 network.components[component_class].periodized_cost
             except ValueError as exc:
                 _refuse("overnight_cost_refused_here", f"PyPSA refuses overnight_cost on this network: {exc}")
             life = _scalar(frame.at[name, "lifetime"]) if "lifetime" in frame.columns else None
-            text = (f"Annualised by PyPSA at solve time: overnight_cost × annuity(discount rate {rate:g} ({source}), "
+            text = (f"Annualised by PyPSA at solve time: overnight_cost × annuity(discount rate {rate:g} ({source}{_real_words()}), "
                     f"lifetime {life}) × nyears, plus fom_cost; {_money_basis(network)}.")
             old_capital = _scalar(frame.at[name, "capital_cost"]) if "capital_cost" in frame.columns else None
             if isinstance(old_capital, (int, float)) and old_capital:
@@ -982,7 +990,7 @@ def _library_reference_preview(args: dict) -> list[dict]:
     read_as = f", read as {p['base_year']} money" if p.get("base_year") not in (None, p["currency_year"]) else ""
     rows.append(_note(klass, name, "overnight_cost",
                       f"The optimisation annualises this cost over the {p['attrs']['lifetime']:g}-year lifetime "
-                      f"at {_RATE_WORDS.get(rate_source, 'a')} {rate * 100:g} % discount rate. Price data: "
+                      f"at {_RATE_WORDS.get(rate_source, 'a')} {rate * 100:g} % discount rate{_real_words()}. Price data: "
                       f"{p['currency_year']} {p['currency']}{read_as}."))
     rows += [_note(klass, name, "projection_year", text) for text in p["notes"]]
     rows.append(_note(klass, name, "licence", f"{p['attribution']} Licence {p['licence']}."))
@@ -1236,6 +1244,32 @@ def _scaler_at(scalers: dict, field: str):
     return ((scalers or {}).get(carrier) or {}).get(period)
 
 
+_DESIGN_GOAL = "design_goal"
+
+
+def _goal_rows(old: dict | None, new: dict | None) -> list[dict]:
+    """One row for each value of the integrated design's goal that a change moves. No text is cut: the list of targets
+    is long, and the user must see a change at its end too."""
+    from services.integrated_design import goal_card
+
+    before, after = goal_card.cells(old), goal_card.cells(new)
+    rows = []
+    for key in dict.fromkeys([*before, *after]):
+        was, now = before.get(key), after.get(key)
+        if was and now and was.value == now.value:
+            continue
+        cell = now or was
+        row = _solver_row(f"{_DESIGN_GOAL}.{key}", was and was.value, now and now.value)
+        text = isinstance(cell.shown, str)
+        row.update(old=was and (was.shown if text else was.value), new=now and (now.shown if text else now.value),
+                   unit=cell.unit,
+                   label=f"Integrated design goal \u00b7 {cell.label}")
+        if not text and cell.shown != cell.value:
+            row["display"] = {"old": was and was.shown, "new": now and now.shown, "unit": cell.unit}
+        rows.append(row)
+    return rows
+
+
 def _solver_preview(args: dict) -> list[dict]:
     from pydantic import ValidationError
 
@@ -1275,6 +1309,9 @@ def _solver_preview(args: dict) -> list[dict]:
         if key == _SCALERS:
             rows += _scaler_rows(old or {}, new or {})
             continue
+        if key == _DESIGN_GOAL:
+            rows += _goal_rows(old, new)
+            continue
         if isinstance(old, dict) or isinstance(new, dict):
             old, new = old or {}, new or {}
             subs = [k for k in dict.fromkeys([*old, *new])
@@ -1303,6 +1340,19 @@ def _solver_readback(args: dict, rows: list[dict]) -> list[Any]:
         value = current.get(key)
         if key == _SCALERS:
             out.append(_setting(_scaler_at(value, row["field"])))
+            continue
+        if key == _DESIGN_GOAL:
+            from services.integrated_design import goal, goal_card
+
+            # As the schema stores it: the argument may leave out what is optional.
+            wanted = args["partial"][key]
+            asked = goal_card.cells(None if wanted is None else goal.validate(wanted)).get(sub)
+            cell = goal_card.cells(value).get(sub)
+            shown = cell and (cell.shown if isinstance(cell.shown, str) else cell.value)
+            # Compared as it is stored: the card can show two texts alike.
+            if cell and asked and cell.value != asked.value and shown == row["new"]:
+                shown = cell.value
+            out.append(shown)
             continue
         out.append(_setting((value or {}).get(sub) if sub else value))
     return out

@@ -231,7 +231,7 @@ def test_a_normally_open_tie_sizes_against_its_rating_and_says_the_tie_is_open(t
     n.export_to_netcdf(str(project))
     spec = draft_from_project(project).spec
     pcc = spec["campus"]["pcc"]
-    assert pcc["p_connection_mw"] == {"value": 60.0, "source": "assumed"} and pcc["tie_normally_open"] is True
+    assert pcc["p_connection_mw"] == {"value": 60.0, "source": "project"} and pcc["tie_normally_open"] is True
     tie = next(k for k, v in spec["campus"]["transformers"].items() if v["pypsa_name"] == "grid_import")
     drafted = spec["campus"]["transformers"][tie]
     run = tmp_path / "run"

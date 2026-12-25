@@ -46,6 +46,9 @@ import threading
 from typing import Callable
 
 from services.adequacy.worksheet import zero_reason
+from services.solver import inactive_parts
+
+inactive_parts.install()
 
 logger = logging.getLogger(__name__)
 
@@ -351,6 +354,7 @@ def _solve_once(cfg, n, lock, log_queue, sink: dict) -> None:
         cfg, n, lock, threading.Event(),
         log_queue if log_queue is not None else queue.SimpleQueue(),
         state_update=lambda **kw: sink.update(kw),
+        uc_check=False,  # every caller reads its figures from `sink` and drops it
     )
     sink["_status"] = status
     sink["_condition"] = condition

@@ -367,15 +367,24 @@ def _rich_billing_site():
     return n, _cfg(grid_cfe_share_ref=REF, contracts=ppas)
 
 
+def _before_converters(payload: dict) -> dict:
+    """``payload`` without the converters' figures, which these all-electric sites leave at 0."""
+    assert payload.pop("words") == []
+    for v in payload["per_period"].values():
+        for k in ("converter_draw_mwh", "returned_mwh", "not_used_mwh"):
+            assert v.pop(k) == 0.0
+    return payload
+
+
 def test_the_refactored_score_is_master_s_payload():
     """C2: the digests are master's (c1cd86cb) `compute_cfe_score` on the
     same fixtures, floats rounded to 1e-9."""
     from tests.test_results_billing import _cfe_site, _cfg
 
-    assert _digest(compute_cfe_score(_cfe_site()[0], _cfg())) == (
+    assert _digest(_before_converters(compute_cfe_score(_cfe_site()[0], _cfg()))) == (
         "710d4f9f3afa0f996ed60d254564c0cbeeac9e8c305ebd97bcc750cd62f4a7ce"
     )
-    assert _digest(compute_cfe_score(*_rich_billing_site())) == (
+    assert _digest(_before_converters(compute_cfe_score(*_rich_billing_site()))) == (
         "b366008e6afd91e67ab8edcbf94cc08c8cf5c2b58c139a9a673cdf26506053ef"
     )
 

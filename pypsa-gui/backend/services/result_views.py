@@ -188,9 +188,11 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                historical_section="loadflow",
                units="%, MW (active-power proxy) or MVA, weighted hours",
                card="grid", sub_option="load_flow", card_tab="load_flow"),
-    # R2 (card-workspaces.md §3.2 C): the grid study's results. Both are mounted-view
-    # only and outside the checked scope; the campus study and the planning->dynamics
-    # study are their own runs, so a view without one says so rather than showing zero.
+    # R2 (card-workspaces.md §3.2 C): the grid study's results. Grid code is mounted-view
+    # only and outside the checked scope; Electrical design proves the data it displayed
+    # (AA 06 S6d: `results_displayed.electrical_design_view`). The campus study and the
+    # planning->dynamics study are their own runs, so a view without one says so rather
+    # than showing zero.
     ResultView("grid_code", _RESULTS, "grid_code", "Grid code & connection",
                "campus PCC compliance against the chosen grid code; connection capacity and "
                "connection-point assessment of a planning-to-dynamics study", "results",
@@ -210,7 +212,8 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                claim_limits="Proposals from the campus study at its critical hours; nothing is "
                             "adopted into the model until the user applies it.",
                units="MVA, Mvar, kA, EUR",
-               card="grid", sub_option="grid_code", card_tab="electrical_design"),
+               card="grid", sub_option="grid_code", card_tab="electrical_design",
+               verification="displayed_data"),
     # R3 (card-workspaces.md §3.3 C): Control's results. The Run does not request the island
     # study yet (island_checks is "not yet available"), so both views show what a campus
     # island study already holds, read-only (O2). Both prove the data they displayed

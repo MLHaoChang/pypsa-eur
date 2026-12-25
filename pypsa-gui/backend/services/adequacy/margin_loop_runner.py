@@ -18,9 +18,12 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
+from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.range_text import sizing_note
+from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -130,6 +133,8 @@ def start_margin_loop(
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
+        clock_field,
+        fleet_disclosures,
         mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
@@ -247,6 +252,7 @@ def start_margin_loop(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
+        sized_on = sizing_note(n, inputs)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -620,7 +626,9 @@ def start_margin_loop(
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:                                # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
+        return _hash(mc_inputs), against_goal(metrics, mc_inputs, target,
+                                              seed=seed, stop_event=stop_event)
 
     def _plan_hash():
         return _hash(_snapshot())
@@ -711,7 +719,9 @@ def start_margin_loop(
         "study": "margin_loop",
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **fleet_disclosures(inputs),
+        # E4-03: the steps' length, only when a reader needs it.
+        **clock_field(inputs),
         # The frontend discriminator (spec §3): the column header, the badge
         # suffix and `restoreSentence`'s CONFIG FIELD NAME all come off these,
         # so a margin run can never tell the user to set the cap's field.
@@ -757,7 +767,7 @@ def start_margin_loop(
         "final": None,
         "nearest": None,
         "verdict": None,
-        "warning": MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1,
+        "warning": with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on, inputs.loads_off),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -932,7 +942,8 @@ def start_margin_loop(
                 "No reserve margin this search could reach produced a plan "
                 f"that met {target:g} h on the MC's own LOLE. The search is "
                 f"bounded above by {ceiling} — {reason} — and beyond it no "
-                "plan exists at all: the margin is refused by the same "
+                "plan exists with the supply and connections you allow: the "
+                "margin is refused by the same "
                 "blocking preflight the solver runs, rather than by an "
                 "infeasible LP. Under that ceiling, three mechanisms produce "
                 "a miss and they call for different responses: (a) the added "
@@ -1025,7 +1036,7 @@ def start_margin_loop(
                     (out for src, out in zip(src_rows, rows_out)
                      if src is nearest_src), None)
 
-            warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
+            warning = with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on, inputs.loads_off)
             if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
                    for r in rows_out):
                 warning += " " + MARGIN_MULTI_PERIOD_WARNING_V1

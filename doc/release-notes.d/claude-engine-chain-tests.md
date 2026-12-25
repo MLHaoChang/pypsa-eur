@@ -1,0 +1,1 @@
+* Test(pypsa-gui): One chain test per use case (power producer, data centre, microgrid) runs a project from the template to the last step and checks that what one step solved is what the next step uses, with expected values worked out from the saved network file.

@@ -1186,11 +1186,12 @@ def test_a_dispatch_point_with_its_own_dyr_record_is_refused(tmp_path):
 # --- without the new arguments, and the read-back --------------------------------------------
 
 #: sha256 of the plant pack's manifest.json, which holds every other file's, as
-#: origin/master 7f170830 wrote it under ``_ieee_thevenin`` (computed there and on
-#: this branch)
+#: origin/master 7f170830 wrote it under ``_ieee_thevenin``, but for the DEGOV1
+#: droop and K, since then on the machine's MBASE (engine check E3-06), and
+#: the governor, since then a published one (E3-05)
 MASTER_MANIFEST = {
-    "gfm": "defb557ea6626e3b7fc511dc26c8d40948cce87717ca400a2902346a331e8d08",
-    "gfl": "e495d2b5ae588c23597fb4fde90d3cec52845b713f5339531fcace2f1e07fd8c",
+    "gfm": "8065a92f2b9852e24688400069f4991c4ebe118cd94f357f4c80c0322f9b4b1a",
+    "gfl": "853603d874ce22edeae7e7ec655c9f189598a5357e1de2ef22bca504faf8835c",
 }
 
 

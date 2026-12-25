@@ -108,6 +108,7 @@ def _import_links_flow_blocked(n, link_ids: list[str]) -> bool:
 
 def annual_electrical_demand_mwh(n) -> float:
     """Σ electrical demand, weighted and annualised per year of horizon."""
+    from services.adequacy.demand import loads_in_service
     from services.adequacy.metrics import electrical_columns
 
     if n.loads is None or n.loads.empty:
@@ -117,7 +118,7 @@ def annual_electrical_demand_mwh(n) -> float:
     hours = float(w.sum())
     if hours <= 0:
         return 0.0
-    loads = electrical_columns(n, [str(i) for i in n.loads.index])
+    loads = electrical_columns(n, [str(i) for i in loads_in_service(n)])
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
     total = 0.0
     for l in loads:
@@ -151,6 +152,16 @@ def default_import_energy_values(n, cfg=None) -> tuple[float, ...]:
     base = (import_energy_capability_mwh(n, links) if links
             else annual_electrical_demand_mwh(n))
     return tuple(round(f * base, 3) for f in DEFAULT_IMPORT_ENERGY_FRACTIONS)
+
+
+def _pays_for_its_hours(unit) -> bool:
+    """Whether the solve prices a StorageUnit's energy: a part scaled by
+    `max_hours` with a price above zero (`derive_composite`)."""
+    from services.asset_schema.derive import number
+    from services.asset_schema.schema import composite_parts
+
+    return any((number(unit.get(p.column("overnight"))) or 0.0) > 0.0
+               for p in composite_parts("StorageUnit") if p.scale_by == "max_hours")
 
 
 def apply_lever_scenario(
@@ -288,20 +299,22 @@ def apply_lever_scenario(
                 n.storage_units = su_snap
             if st_snap is not None:
                 n.stores = st_snap
-        # GK A C1: a StorageUnit's capital_cost is per MW, priced at its
-        # template duration, so its extra hours are not costed; a split
-        # Store is priced per MWh.
-        energy_costed = not su_cand
+        # GK A C1: a StorageUnit priced per MW buys its extra hours for nothing;
+        # one with a priced energy part, and a split Store, pay for them.
+        uncosted = [i for i in su_cand
+                    if not _pays_for_its_hours(n.storage_units.loc[i])]
         note = f"{hours:g} h nameplate autonomy (not a multi-day ENS claim)"
-        if not energy_costed:
-            note += "; extra hours on a battery modelled as a StorageUnit are not costed"
+        if uncosted:
+            note += ("; extra hours are not costed on a battery without an energy "
+                     "price: " + ", ".join(f"“{name}”" for name in uncosted[:5])
+                     + (f" and {len(uncosted) - 5} more" if len(uncosted) > 5 else ""))
         return undo, {
             "kind": kind,
             "value": hours,
             "unit": "h",
             "applied_storage": su_cand + [e.name for e in split],
             "kept_storage": kept,
-            "energy_costed": energy_costed,
+            "energy_costed": not uncosted,
             "firmness": "planning_limit_only",
             "autonomy_note": note,
         }
@@ -396,6 +409,7 @@ def compare_lever_scenarios(
             status, condition = run_simulation(
                 cfg_i, nn, lock, stop_event, log_queue,
                 state_update=lambda **kw: sink.update(kw),
+                uc_check=False,
             )
             # A preflight refusal builds no LP: not a solve (E2E review M2).
             if condition != "validation_failed":
@@ -472,11 +486,7 @@ def compare_lever_scenarios(
         o for o in options
         if o.get("status") in ("ok", "optimal") and not o.get("ineffective")
     ]
-    costs = {
-        o.get("cost_at_target_eur")
-        for o in solved
-        if o.get("cost_at_target_eur") is not None
-    }
+    costs = _distinct_costs(solved)
     out = {
         "kind": kind,
         "certify_method": "ens",
@@ -495,6 +505,15 @@ def compare_lever_scenarios(
     if store is not None:
         store["eh_lever_comparison"] = out
     return out
+
+
+def _distinct_costs(solved: Iterable[dict[str, Any]]) -> list[float]:
+    """The options' costs, each once: two that differ only by the solver's rounding are one cost, not a choice."""
+    distinct: list[float] = []
+    for cost in sorted(float(o["cost_at_target_eur"]) for o in solved if o.get("cost_at_target_eur") is not None):
+        if not distinct or not math.isclose(cost, distinct[-1], rel_tol=1e-9):
+            distinct.append(cost)
+    return distinct
 
 
 def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
@@ -516,11 +535,7 @@ def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
         return "not_established", "no effective lever option solved"
     if len(solved) < 2:
         return "not_established", "fewer than two comparable solved lever options"
-    costs = {
-        o.get("cost_at_target_eur")
-        for o in solved
-        if o.get("cost_at_target_eur") is not None
-    }
+    costs = _distinct_costs(solved)
     if len(costs) < 2:
         return (
             "not_established",

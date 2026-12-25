@@ -3,6 +3,8 @@
 // shows less. Nothing is computed here: the figures are the hub headline's own.
 import ResultState from '../../components/ResultState'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
+import { CORRECTED_REASON, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { assumedCases } from './assumedData'
 import { ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
 import { loleCi } from '../hubDesign/cards/ResultsCard'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
@@ -18,16 +20,21 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
   const target = review?.summary?.target_lole_h ?? null
   // DC-02 (owner): a dispatch solve with no edit since does not make the study out of date.
   const earlierSolve = studyFromEarlierSolve(review, study)
-  const stale = (review?.stale === true && !earlierSolve) || study?.edited_since_study === true
+  const corrected = studyCorrected(study)
+  const stale = (review?.stale === true && !earlierSolve) || studyOutOfDate(study)
 
   return (
     <div data-testid="ram-summary" className="mb-2 flex flex-col gap-1">
       {lole != null ? (
-        <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale} />
+        <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale}
+          assumed={assumedCases(review?.summary?.assumed_ranges, review?.summary?.verdict)} />
       ) : running ? (
         <ResultState state="running" reason="The reliability study is running." />
       ) : (
         <ResultState state="not_run" reason="The reliability study has not run. Run it to compare the expected shortfall (h/yr) with the goal." />
+      )}
+      {lole != null && corrected && (
+        <p data-testid="ram-summary-corrected" className="text-[11px] text-warn">{CORRECTED_REASON}</p>
       )}
       {lole != null && earlierSolve && (
         <p data-testid="ram-summary-earlier-solve" className="text-[11px] text-muted">

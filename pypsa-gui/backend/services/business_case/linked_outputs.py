@@ -32,6 +32,7 @@ from typing import Any
 import pandas as pd
 
 from models.business_case import LinkedOutputMissing, UnitNotAllowed
+from services.adequacy.demand import solved_demand
 from services.run_actions import _display_name
 
 CATALOGUE_VERSION = "1"
@@ -319,9 +320,7 @@ def _split(n, loads: list[str], shared: pd.Series) -> pd.DataFrame:
     DC Q4 rule). In an hour where the Loads sum to zero (a slack filling a store), by each Load's share of the
     period's Σ p_set · w, so none is lost; with no Load drawing in the whole period it is not evaluated."""
     # A share is of what the Loads draw: a negative (feeding) or missing p_set takes none.
-    p_set = (
-        n.get_switchable_as_dense("Load", "p_set")[loads].fillna(0.0).clip(lower=0.0)
-    )
+    p_set = solved_demand(n, loads).fillna(0.0).clip(lower=0.0)
     total = p_set.sum(axis=1)
     share = p_set.div(total.where(total != 0), axis=0)
     idle = total == 0
@@ -347,7 +346,7 @@ def _served(n, solve: LinkedSolve, loads: list[str], bus: str) -> dict:
     The identity (P4, F7): served + ProductShortfall's quantity on the bus + the Loads' own VoLL slack =
     contracted (Σ p_set · w ÷ years). A VoLL slack on a product Load lowers served, but `ProductShortfall`
     does not count it."""
-    p_set = n.get_switchable_as_dense("Load", "p_set")[loads].sum(axis=1)
+    p_set = solved_demand(n, loads).sum(axis=1)
     return _per_period(n, p_set - _unserved(n, solve, bus)[loads].sum(axis=1))
 
 

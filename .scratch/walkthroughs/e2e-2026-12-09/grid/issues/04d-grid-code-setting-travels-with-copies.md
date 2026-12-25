@@ -13,3 +13,7 @@ So a fork, Save-As or snapshot restore of a project set to SAGC/TRGC keeps the t
 ## Done when
 
 The grid code travels with the tracker: carried by bundle, Save-As, fork and snapshot. A test copies an SAGC project each way and finds the chain in force with basis `grid_code`. A published profile the setting names, and which the copy does not carry, reads `missing` (G4-2) rather than silently falling back.
+
+## Comments
+
+2026-12-22: Save As, Save a Copy and a scenario carry it now, with the rest of the grid study (engine finding E7-05, `services/campus_copy.py`). Open: the snapshot (`.scratch/copies-carry-grid-study/issues/02-snapshots-leave-the-grid-study-out.md`).

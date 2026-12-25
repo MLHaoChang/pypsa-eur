@@ -69,7 +69,16 @@ def vom_t(flow: pd.Series, hourly_mc: pd.Series | None, static_mc: float, weight
     return flow * price * weights
 
 
-def link_output_t(p0: pd.Series, efficiency: float, energy_weights: pd.Series) -> pd.Series:
+def link_efficiency_t(n, name: str, static_eff: float, sns) -> float | pd.Series:
+    """A Link's efficiency to bus1 as the LP reads it (E1-06): its hourly series over `sns` (a heat pump's
+    COP), else the single value. Validation refuses a series with gaps; a gap reads the single value here."""
+    tv = n.links_t.get("efficiency")
+    if tv is None or name not in tv.columns:
+        return static_eff
+    return tv[name].reindex(sns).fillna(static_eff).astype(float)
+
+
+def link_output_t(p0: pd.Series, efficiency: float | pd.Series, energy_weights: pd.Series) -> pd.Series:
     """A conversion Link's hourly output at bus1, in weighted MWh: forward flow x efficiency x energy weight.
 
     Reports issue 18: the LCOH denominator. Only p0 > 0 produces (a reverse-flow hour is the
@@ -680,6 +689,15 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             except Exception:
                 pass
 
+    # The cells' wear the sizing charged by use: in the LCOE as in the per-asset LCOS, never in the opex paid.
+    from services.solver.battery_wear import by_asset
+
+    for unit, by_p in by_asset(n).items():
+        if unit in n.storage_units.index:
+            b = _bucket(str(n.storage_units.at[unit, "carrier"] or "unknown").lower())
+            _accum(b.setdefault("wear_eur", {"total": 0.0, "by_period": {}}), sum(by_p.values()),
+                   {str(p): v for p, v in by_p.items() if p is not None})
+
     # Convert €→M€ and MWh→GWh, then derive LCOE.
     def _to_meur(d):  return {"total": d["total"] / 1e6, "by_period": {k: v / 1e6 for k, v in d["by_period"].items()}}
     def _to_gwh(d):   return {"total": d["total"] / 1000.0, "by_period": {k: v / 1000.0 for k, v in d["by_period"].items()}}
@@ -711,14 +729,15 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         _curt_b = agg.get("curtailment_cost_eur") or {"total": 0.0, "by_period": {}}
         _ll_b = agg.get("lost_load_cost_eur") or {"total": 0.0, "by_period": {}}
         cash_opex_total = agg["opex_eur"]["total"] - _curt_b["total"] - _ll_b["total"]
-        lcoe_total = _lcoe(agg["capex_eur"]["total"], cash_opex_total, agg["dispatch_mwh"]["total"])
+        wear_b = agg.get("wear_eur") or {"total": 0.0, "by_period": {}}
+        lcoe_total = _lcoe(agg["capex_eur"]["total"] + wear_b["total"], cash_opex_total, agg["dispatch_mwh"]["total"])
         lcoe_pp: dict[str, float] = {}
         for p, mwh in agg["dispatch_mwh"]["by_period"].items():
             capex_pp = agg["capex_eur"]["by_period"].get(p, 0.0)
             cash_opex_pp = (agg["opex_eur"]["by_period"].get(p, 0.0)
                             - _curt_b["by_period"].get(p, 0.0)
                             - _ll_b["by_period"].get(p, 0.0))
-            lcoe_pp[p] = _lcoe(capex_pp, cash_opex_pp, mwh)
+            lcoe_pp[p] = _lcoe(capex_pp + wear_b["by_period"].get(p, 0.0), cash_opex_pp, mwh)
 
         lost_prod = agg.get("lost_production_eur")
         # assistant-assurance 17: on an integer (MIP) solve the bus duals are not prices, so every figure
@@ -735,6 +754,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             curtailment_cost_meur=CarrierPeriodValue(**curtailment_m),
             lost_load_cost_meur=CarrierPeriodValue(**lost_load_m),
             capex_meur=CarrierPeriodValue(**capex_m),
+            wear_cost_meur=CarrierPeriodValue(**_to_meur(wear_b)),
             dispatch_gwh=CarrierPeriodValue(**disp_g),
             lcoe_eur_per_mwh=None if priced_opex else CarrierPeriodValue(total=lcoe_total, by_period=lcoe_pp),
         )
@@ -773,7 +793,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     eff = 1.0
                 if not _math.isfinite(eff) or eff <= 0:
                     eff = 1.0               # as services.results.lcoh does, so the two counts agree
-                output_t = link_output_t(p0_series, eff, energy_weights)
+                output_t = link_output_t(p0_series, link_efficiency_t(n, link_name, eff, sns), energy_weights)
                 output_mwh_total = float(output_t.sum())
                 if output_mwh_total <= 1e-6:
                     continue

@@ -151,6 +151,8 @@ def start_detached_solver_monitor(
                 session.append_detached_progress({
                     "tool_use_id": tool_use_id,
                     "tool_name": tool_name,
+                    # Whose log it is: GET /progress checks it and leaves it out.
+                    "project_uuid": ctx.project_uuid,
                     **prog,
                 })
         finally:

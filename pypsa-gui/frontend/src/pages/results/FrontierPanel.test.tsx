@@ -102,6 +102,29 @@ describe('kneeMessage', () => {
 })
 
 
+describe('a target without figures', () => {
+  it('says that no plan meets it only when its solve ended as infeasible', async () => {
+    vi.mocked(resultsApi.getFrontier).mockResolvedValue({
+      ...DONE,
+      points: [
+        ...DONE.points,
+        { target_permyriad: 4, status: 'infeasible', point: null },
+        { target_permyriad: 3, status: 'cost_not_established', point: null, reason: 'a fee has no year' },
+        { target_permyriad: 2, status: 'no_report', point: null },
+        { target_permyriad: 1, status: 'time_limit', point: null },
+      ],
+    } as never)
+    await openPanel()
+    expect(await screen.findByText('no plan with the supply you allow meets this target')).toBeTruthy()
+    expect(screen.getByText('a plan was found, but not its full cost: a fee has no year')).toBeTruthy()
+    expect(screen.getByText('a plan was found, but its report is missing')).toBeTruthy()
+    expect(screen.getByText('not solved (time limit), so it is open whether a plan meets this target')).toBeTruthy()
+    expect(screen.getByText(/meets 1 of these targets/)).toBeTruthy()
+    cleanup()
+    vi.clearAllMocks()
+  })
+})
+
 // ── Phase 12e: the abort, and what a stopped sweep says on screen ──────────
 //
 // Shipped-code review, finding 14: the abort button and the states it produces

@@ -53,7 +53,7 @@ is the scalar path, byte-for-byte: every single-period network without
 ``active=False``, every multi-period network whose assets are all active
 everywhere, is untouched by construction. The series is in MW, not a
 fraction, so the residual netting, the preserved must-take profiles and the
-per-block COPT read ``c_P`` directly (finding 11); only the sampler's float32
+per-block COPT read ``c_P`` directly (finding 11); only the sampler's
 column multiplies it by the availability profile.
 
 Membership is NOT per period: a row is in the fleet when ``cap_max > 0`` (or

@@ -10,11 +10,12 @@ import { displayedResultsApi } from '../../api/displayedResults'
 import { errorKind } from '../../api/profiles'
 import { networkApi } from '../../api/network'
 import { useUIStore } from '../../store/uiStore'
+import { isElectrolyser } from '../../utils/busCarriers'
 import { nk } from '../../utils/queryKeys'
 import type { Generator, Load, StorageUnit, Store, Link as LinkT } from '../../api/types'
 import {
   type TSPayload, type WeightCtx, type ResultsViewMode, type Season,
-  generatorGroup, aggregateTS, isRenewableCarrier, useWeightCtx,
+  generatorGroup, aggregateTS, isUnsolvedRow, isRenewableCarrier, useWeightCtx,
   weightedSum, weightedSumSplit, effectiveWeightAt, snapshotWeightAt, averageScaling, hasScaling,
   fmtEnergy, fmtCurrency, fmtPower, shortStamp, downloadCSV, downloadSVG, KPI, Seg,
   ChartFrame, ChartSourceLine, CHART_HEIGHT, chartFigure, carrierColour, seriesDash,
@@ -219,34 +220,6 @@ function storageCarrierSortKey(key: string): string {
   return `m_${key}`
 }
 
-// Electrolyzer / power-to-gas carrier matching. PyPSA examples + PyPSA-Eur
-// use a wide variety of spellings (electrolyser, electrolyzer, "H2
-// Electrolysis", "P2G", "Power-to-H2", and projects sometimes label the
-// link simply with the OUTPUT carrier — "hydrogen" or "h2"). We accept any
-// link whose normalised carrier contains one of these tokens; the
-// substring match also handles "PEM electrolyser", "alkaline electrolyser",
-// "h2_electrolysis_co2", etc.
-//
-// Why `hydrogen` / `h2` are safe to include here even though they could
-// theoretically match H2 PIPELINES: the user-facing semantic of this
-// matcher is "a link that participates in the H2-side energy balance".
-// Pipelines do participate (transporting H2), so including them in the
-// heatmap / dispatch-stack view is informative — and pipelines tend to
-// have small flows compared to the electrolyser, so they don't visually
-// drown out the actual production.
-const ELECTROLYZER_TOKENS = [
-  'electrol',           // electrolyser, electrolyzer, electrolysis
-  'p2g', 'p2h2',
-  'power-to-h2', 'power-to-gas', 'power2gas',
-  'hydrogen',           // user-typed "Hydrogen" carrier (common in PyPSA-Eur)
-  'h2',                 // "H2", "H2 Electrolysis", "H2 pipeline", etc.
-]
-function isElectrolyzerCarrier(c: string | undefined | null): boolean {
-  const norm = (c ?? '').trim().toLowerCase()
-  if (!norm) return false
-  return ELECTROLYZER_TOKENS.some(tok => norm.includes(tok))
-}
-
 export default function Dispatch() {
   const notRecorded = useNotRecordedScope()
   // Result source (LOPF vs AC PF) — the same global toggle LoadFlow exposes.
@@ -318,7 +291,7 @@ export default function Dispatch() {
   // the earliest period appears tiny (~25% of full) because the denominator
   // includes vintages that don't yet exist.
   const { data: vintageResults } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: networkApi.listVintageResults,
   })
 
@@ -355,20 +328,13 @@ export default function Dispatch() {
     return out
   }, [storageUnits])
 
-  // Electrolyzer links: PyPSA convention is the `carrier` field on the Link
-  // contains one of several common spellings (electrolyser, electrolyzer,
-  // 'H2 Electrolysis', …). We match case-insensitively against a small
-  // alias set so all of them collapse into the same "electrolyzer" bucket
-  // for the heatmap + dispatch-stack + seasonal views. Defined alongside
-  // `linkNames` so downstream `useMemo` chains (notably `series`) can rely
-  // on a stable identity reference.
+  // The links that make hydrogen, for the heatmap, the dispatch stack and the seasonal view. Defined alongside
+  // `linkNames` so downstream `useMemo` chains (notably `series`) can rely on a stable identity reference.
   const electrolyzerNames = useMemo(() => {
-    const out = new Set<string>()
-    for (const k of links as LinkT[]) {
-      if (isElectrolyzerCarrier(k.carrier)) out.add(k.name)
-    }
-    return out
-  }, [links])
+    const carrierOf = new Map((buses as Array<{ name: string; carrier?: string }>).map(b => [b.name, b.carrier]))
+    return new Set((links as LinkT[])
+      .filter(k => isElectrolyser(k.carrier, carrierOf.get(k.bus0), carrierOf.get(k.bus1))).map(k => k.name))
+  }, [links, buses])
 
   // Group storage units by carrier (battery / hydrogen / heat / …).
   const storageGroups = useMemo(() => {
@@ -539,17 +505,25 @@ export default function Dispatch() {
     const load = aggregateTS(loadTS as TSPayload | null, loadNames, range)
     if (!load || load.length === 0) return null
     const vre = aggregateTS(gensTS as TSPayload | null, groupCols.renew, range)
-    const n = load.length
-    const loadArr = new Array<number>(n)
-    const resArr = new Array<number>(n)
-    for (let i = 0; i < n; i++) {
+    const loadArr: number[] = []
+    const resArr: number[] = []
+    for (let i = 0; i < load.length; i++) {
       const l = load[i].value
-      loadArr[i] = l
-      resArr[i] = l - (vre ? (vre[i]?.value ?? 0) : 0)
+      const residual = l - (vre ? (vre[i]?.value ?? 0) : 0)
+      if (!Number.isFinite(residual)) continue  // no solution for this snapshot
+      loadArr.push(l)
+      resArr.push(residual)
     }
+    if (loadArr.length === 0) return null
     const hasVre = !!vre && vre.some(v => Math.abs(v.value) > 1e-9)
     return { hasVre, rows: durationRows({ load: loadArr, residual: resArr }) }
   }, [loadTS, gensTS, loadNames, groupCols.renew, range])
+
+  // The snapshots in this window that the AC power flow did not solve.
+  const unsolved = useMemo(() => {
+    const ts = (gensTS ?? loadTS) as TSPayload | null
+    return ts ? ts.data.slice(range.from, range.to + 1).filter(isUnsolvedRow).length : 0
+  }, [gensTS, loadTS, range])
 
   // Weight context — assembled once and shared across every weightedSum call.
   // snapshotPeriods comes from any /results/* TS payload (they all carry the
@@ -815,7 +789,8 @@ export default function Dispatch() {
     // to scaling — but the numerator+denominator pair still need consistent
     // units, hence both weighted sums.
     const potential = renewable + (curtailEnergy ?? 0)
-    const curtailPct = curtailEnergy != null && potential > 0
+    // The curtailment is the optimisation's, over every snapshot; it has no share of an AC sum that leaves some out.
+    const curtailPct = curtailEnergy != null && potential > 0 && unsolved === 0
       ? (curtailEnergy / potential) * 100
       : null
     return {
@@ -830,7 +805,7 @@ export default function Dispatch() {
       storageCharge:    storageSplit.negative,
     }
   }, [gensTS, loadTS, storPowerTS, curtailTS, groupCols, loadNames, electricalStorageNames,
-      loadGroups, weightCtx, range.from, range.to])
+      loadGroups, weightCtx, unsolved, range.from, range.to])
 
   // ── Per-carrier seasonal balance (Bug 2) ────────────────────────────────
   // The user can pick ONE OR MORE bus carriers (Electricity / H₂ / Heat / …)
@@ -1000,6 +975,9 @@ export default function Dispatch() {
           if (arr) arr[row] += contrib  // negative → below-axis
         }
       }
+      lt.data.forEach((r, row) => {
+        if (isUnsolvedRow(r)) for (const c of [linkContribIn, linkContribOut]) for (const arr of c.vals.values()) arr[row] = NaN
+      })
       for (let col = 0; col < lt.columns.length; col++) {
         const lname = lt.columns[col]
         const meta = linkMeta.get(lname)
@@ -1277,6 +1255,12 @@ export default function Dispatch() {
         loadTS as TSPayload | null, linkTS as TSPayload | null,
         lostLoad as TSPayload | null,
       ]} />
+
+      {unsolved > 0 && (
+        <p className="text-[11px] text-danger">
+          The AC power flow found no solution for {unsolved} of {range.to - range.from + 1} snapshots in this window. Sums and averages leave them out, and the charts show a gap.
+        </p>
+      )}
 
       {/* ── View switcher: Dispatch ↔ Full Load Hours ─────────── */}
       <section className="flex items-center gap-2 flex-wrap">
@@ -3133,7 +3117,7 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
       const unit = (unitOverride ?? style.unit).replace(/[()]/g, '').trim()
       downloadCSV(`results_${groupKey.toLowerCase()}_aggregated.csv`,
         ['snapshot', `${groupKey} ${unit}`],
-        agg.map(r => [r.snapshot, r.value.toFixed(3)]),
+        agg.map(r => [r.snapshot, Number.isFinite(r.value) ? r.value.toFixed(3) : '']),
       )
       toast.success(`Exported ${agg.length} rows`)
     } else {

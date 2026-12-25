@@ -241,13 +241,13 @@ def test_the_centre_is_on_the_real_basis_and_equals_wp0(option):
 def test_the_wacc_gate_is_consistent_at_the_centre_and_post_tax_kpis_say_why():
     """
     §4.4: at the centre the WACC gate is consistent (discount rate and asset
-    rates `ok`, inflation `n/a`: `auto_discount_periods` off); the post-tax
+    rates `ok`; a real case without an inflation expects a sizing without one); the post-tax
     metrics are None, the tax section's reasons name the missing pack.
     """
     b = _bundle("bess_2h")
     assert b.result.gate["wacc_vs_discount_rate_consistent"] is True
     assert b.result.gate["legs"] == {"discount_rate": "ok", "asset_rates": "ok",
-                                     "inflation": "n/a"}
+                                     "inflation": "ok", "annuity_basis": "ok"}
     for k in ("project_post_tax_npv", "equity_post_tax_npv", "project_post_tax_irr"):
         assert b.result.metrics[k] is None
     assert b.result.sections["tax"] == "not_established"

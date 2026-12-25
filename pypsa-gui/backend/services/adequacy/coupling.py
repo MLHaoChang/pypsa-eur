@@ -199,6 +199,7 @@ def _mc_block(metrics: dict) -> dict:
         "event_h": (None if metrics.get("event_h") is None
                     else float(metrics["event_h"])),
         "by_period": dict(metrics.get("by_period") or {}),
+        **({"rare_outages": metrics["rare_outages"]} if metrics.get("rare_outages") else {}),
     }
 
 
@@ -416,7 +417,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
         # iterate's `mc` block, so every reader of a row reads the same word.
         mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
-                                  mc["event_h"], mc["n_samples"], MAX_DRAWS)
+                                  mc["event_h"], mc["n_samples"], MAX_DRAWS,
+                                  mc.get("rare_outages"))
         row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",

@@ -724,3 +724,45 @@ def test_abort_mid_run_stores_nothing_and_holds_the_mesh_meanwhile(client, insta
     r = client.post(ABORT_URL)
     assert r.status_code == 200 and r.json()["aborting"] is False
 
+
+def test_the_report_keeps_its_own_time_through_a_stopped_and_a_failed_run(
+        client, install_network, session_state, monkeypatch):
+    """Good, aborted, failed, good (GK I6): the run record is the LAST run's, so only the
+    report's own `created_at` says when the figures shown were made."""
+    _solved(install_network)
+    assert _put_fin(client, _s2_inputs()).status_code == 200
+
+    def run(**fake):
+        _fake_build(monkeypatch, **fake)
+        assert client.post(STUDY_URL, json={}).status_code == 200
+        if fake.get("hold"):
+            _poll(client, until=lambda b: b.get("stage") == "build_case")
+            assert client.post(ABORT_URL).status_code == 200
+            fake["hold"].set()
+        return _poll(client)
+
+    def created():
+        return client.get(REPORT_URL, params={"detail": "full"}).json()["created_at"]
+
+    good = run()
+    first = created()
+    assert good["status"] == "done"
+    assert good["started_at"] <= first <= good["finished_at"]
+
+    stopped = run(hold=threading.Event())
+    assert stopped["status"] == "aborted" and stopped["finished_at"] > first
+    assert created() == first
+
+    def boom():
+        raise RuntimeError("boom")
+
+    failed = run(case_fn=boom)
+    assert failed["status"] == "failed" and failed["error"] == "boom"
+    assert created() == first
+
+    assert run()["status"] == "done"
+    assert created() > first
+
+    # A report stored before the field existed reads without it, never with a made-up time.
+    session_state(client)["investment_case_report"].pop("created_at")
+    assert "created_at" not in client.get(REPORT_URL, params={"detail": "full"}).json()

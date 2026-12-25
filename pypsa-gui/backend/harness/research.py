@@ -638,12 +638,14 @@ def run_for(
 ):
     """The runner's entry: the run's profile and provider, then one turn.
     `provider` is a test seam; the app uses the run session's own."""
-    from harness import runner
+    from harness import run_model, runner
     from harness.providers import wiring
     from services import run_profiles
 
     task = runner._read(task_path)
     profile = run_profiles.resolve(task["run"]["profile"])
+    if provider is None:
+        run_model.bind(session, task)  # as it is now, not as the tick read it
     provider_profile = wiring._resolve_turn_profile(session)
     if provider is None:
         provider, _error = wiring._provider_for_profile(provider_profile)

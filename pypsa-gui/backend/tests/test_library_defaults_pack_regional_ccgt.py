@@ -22,6 +22,7 @@ from services.library.defaults_pack import pricing
 NEW = "2026-12-20"
 OLD = "2026-10-26"
 EU_BASE = "2026-12-19"
+EU_LATEST = "2026-12-24"  # integrated design 06: 33/11 kV transformer prices
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 REGIONS = {"ca_federal": "CAD", "uk": "GBP", "us_federal": "USD"}
 COPIED_ROWS = {"uk": 9, "ca_federal": 9, "us_federal": 6}
@@ -347,7 +348,7 @@ def test_l7_l8_the_default_per_region_is_the_new_version_and_a_pinned_read_keeps
     region,
 ):
     assert D.load_defaults_pack(region=region).version == f"{NEW}+{region}"
-    assert D.available_versions()[-1] == EU_BASE and not any(
+    assert D.available_versions()[-1] == EU_LATEST and not any(
         "+" in v for v in D.available_versions()
     )
     old = D.load_defaults_pack(OLD, region=region)

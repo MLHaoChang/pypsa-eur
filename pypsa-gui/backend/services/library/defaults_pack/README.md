@@ -78,6 +78,13 @@ two faces" §3 rule 4). The pack holds:
 - from version 2026-12-19, the campus library pinned again after each cable gained `r_basis` (LG-05 PR2: the
   stored R is the 20 °C DC value, which load flow converts to the 90 °C AC operating value): the pack carries no
   cable R, so every 2026-12-18 row is unchanged and only the manifest's campus sha256 moves;
+- from version 2026-12-22, seven 110/33 kV campus transformers (16 to 63 MVA, integrated design 27): cost, lifetime
+  and fixed O&M, priced from Ei's R-NR-T-5 rows as the 132/33 kV units. Every 2026-12-19 row is unchanged. The
+  build script is `.scratch/integrated-design/library-110-33/make_pack_2026-12-22.py`;
+- from version 2026-12-24, the 33/11 kV campus transformers of 16 to 40 MVA cost what Ei publishes for the next
+  voltage class (52/12-24 kV, R-NR-T-2-4 to -7; tagged assumed; integrated design 06): Ei's own 24-36/12 kV rows ask
+  more for the same unit at 16, 20 and 25 MVA, and end there. Every other 2026-12-22 row is unchanged. The build script is
+  `.scratch/integrated-design/transformer-prices-33-11/make_pack_2026-12-24.py`;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;
@@ -300,7 +307,8 @@ Every row carries a source, a year and an `illustrative` flag.
   - the synthetic load profiles;
   - stated assumptions, such as the sizing-limit multiple;
   - every campus equipment row up to 2026-10-22 (`source = "assumed (gridspine campus_assets.yaml placeholder)"`);
-  - from 2026-10-23, a campus row whose value no source covers (`source = "assumed (gridspine campus_assets.yaml)"`).
+  - from 2026-10-23, a campus row whose value no source covers (`source = "assumed (gridspine campus_assets.yaml)"`),
+    or whose value a cited source gives for another voltage class only (from 2026-12-24; the note names the row).
 - Catalogue rows (DEA, PyPSA-Eur) and the cited campus rows from 2026-10-23 are `false`.
 - A range marked `assumed` (±30 %) is flagged on the range itself, not through this flag.
 

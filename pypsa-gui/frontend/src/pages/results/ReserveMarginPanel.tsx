@@ -131,6 +131,21 @@ export function peakHoursCell(stamps: string[], n: number): string {
  * `<blank>` in the roll-up) reads as data the user forgot to enter and sends
  * them hunting for an outage rate that should not exist. Name what it is.
  */
+/** E1-31: a supply counts only in the peak hours in which an open connection leads from it to the site.
+ *  Null when that is all of them, or when the stored result does not say. */
+export function reachText(
+  a: Pick<ReserveMarginAsset, 'peak_hours_reached' | 'over_other_carrier'>, peakHours: number | undefined,
+): string | null {
+  const reached = a.peak_hours_reached
+  if (reached == null || !peakHours || reached >= peakHours) return null
+  if (a.over_other_carrier) {
+    const counted = reached === 0 ? 'not counted' : `counted in ${reached} of the ${peakHours} peak hours`
+    return `${counted}: its way crosses another carrier and then a grid import`
+  }
+  if (reached === 0) return `cannot reach the site in ${peakHours === 1 ? 'the peak hour' : 'any peak hour'}`
+  return `reaches the site in ${reached} of the ${peakHours} peak hours`
+}
+
 /** Phase 12b — the derate the row WOULD have had on the net-load window.
  *  `—` carries a title that says WHY there is no number, by `profile_kind`:
  *  the reader must be able to tell "no profile" from "a profile that is
@@ -286,7 +301,11 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
 }
 
 /** The derating table — every proxy that entered the left-hand side. */
-function DeratingTable({ assets }: { assets: ReserveMarginAsset[] }) {
+function DeratingTable({ assets, peakHours }: {
+  assets: ReserveMarginAsset[]
+  /** The number of peak hours of each period. */
+  peakHours: Record<string, number>
+}) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[10px]" data-testid="reserve-margin-derating">
@@ -322,7 +341,7 @@ function DeratingTable({ assets }: { assets: ReserveMarginAsset[] }) {
             </th>
             <th
               className="text-left font-medium py-1 pr-3"
-              title="asset = the outage rate you entered; carrier_default = a class average from the defaults library, which you did not enter and which changes what gets built."
+              title="asset = the outage rate you entered; carrier_default = a class average from the defaults library, which you did not enter and which changes what gets built; assumed_range = the bad case of the assumed failure data chosen on the asset."
             >
               Source
             </th>
@@ -333,6 +352,7 @@ function DeratingTable({ assets }: { assets: ReserveMarginAsset[] }) {
         <tbody>
           {assets.map(a => {
             const id = `${a.name}-${a.period}`
+            const reach = reachText(a, peakHours[a.period])
             return (
               <tr
                 key={id}
@@ -370,14 +390,19 @@ function DeratingTable({ assets }: { assets: ReserveMarginAsset[] }) {
                   {a.source || '—'}
                 </td>
                 <td className="py-1 pr-3 font-mono">{mw(a.firm_mw)}</td>
-                <td
-                  className={'py-1 pr-3 ' + (a.energy_limited ? 'text-warn' : 'text-muted')}
-                  data-testid={`rm-asset-energy-limited-${id}`}
-                  title={a.energy_limited
-                    ? 'Credited on POWER while its ENERGY limit is what actually binds it (a reservoir with inflow). Recorded, not corrected.'
-                    : undefined}
-                >
-                  {a.energy_limited ? 'energy-limited' : '—'}
+                <td className="py-1 pr-3">
+                  {(a.energy_limited || !reach) && (
+                    <div
+                      className={a.energy_limited ? 'text-warn' : 'text-muted'}
+                      data-testid={`rm-asset-energy-limited-${id}`}
+                      title={a.energy_limited
+                        ? 'Credited on POWER while its ENERGY limit is what actually binds it (a reservoir with inflow). Recorded, not corrected.'
+                        : undefined}
+                    >
+                      {a.energy_limited ? 'energy-limited' : '—'}
+                    </div>
+                  )}
+                  {reach && <div className="text-warn" data-testid={`rm-asset-reach-${id}`}>{reach}</div>}
                 </td>
               </tr>
             )
@@ -481,7 +506,10 @@ export function ReserveMarginPanel() {
               <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                 Derating — every proxy that entered the constraint
               </span>
-              <DeratingTable assets={payload.assets} />
+              <DeratingTable
+                assets={payload.assets}
+                peakHours={Object.fromEntries(payload.by_period.map(r => [r.period, r.n_peak_hours]))}
+              />
             </div>
 
             <div className="flex flex-col gap-1">

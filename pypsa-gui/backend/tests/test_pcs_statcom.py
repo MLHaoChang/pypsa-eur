@@ -405,7 +405,7 @@ def test_bad_store_values_are_refused(col, value):
         _wrap_with_pcs_statcom(n, None)
 
 
-def test_a_multi_period_solve_is_refused():
+def test_a_part_of_the_horizon_over_two_periods_is_refused():
     periods = [2030, 2035]
     n = pypsa.Network()
     n.set_snapshots(pd.MultiIndex.from_product([periods, pd.RangeIndex(2)], names=["period", "timestep"]))
@@ -418,8 +418,9 @@ def test_a_multi_period_solve_is_refused():
     tag_pq_link(n, "trafo", x_pu=X_TR, pf=PF_TR, s_n_mva=S_N, p_cap_mw=P_CAP, pf_req=PF_REQ,
                 statcom_capital_cost=C_STATCOM)
     fn = _wrap_with_pcs_statcom(n, None)
-    with pytest.raises(PcsStatcomRefusal, match="one investment period"):
-        n.optimize(solver_name="highs", extra_functionality=fn, multi_investment_periods=True)
+    with pytest.raises(PcsStatcomRefusal, match="“Full LP”, or “Myopic foresight”"):
+        n.optimize(snapshots=n.snapshots[:3], solver_name="highs", extra_functionality=fn,
+                   multi_investment_periods=True)
 
 
 # ── persistence and fingerprint (GK A conditions 4 and 5) ───────────────────
@@ -499,6 +500,7 @@ def test_a_link_networks_fingerprint_ignores_ports_another_network_registered():
 
 
 def test_a_populated_extra_port_still_changes_the_fingerprint():
+    _load_a_three_port_link()          # a fresh process does not know the port yet
     n = _link_network()
     n.add("Bus", "heat")
     before = _fingerprints(n)
@@ -511,6 +513,7 @@ def test_a_populated_extra_port_still_changes_the_fingerprint():
 
 
 def test_a_time_varying_extra_port_efficiency_changes_the_fingerprint():
+    _load_a_three_port_link()          # a fresh process does not know the port yet
     n = _link_network()
     n.add("Bus", "heat")
     n.links.loc["trafo", "bus2"] = "heat"
@@ -838,7 +841,7 @@ def test_a_rolling_solve_persists_the_largest_size_over_its_windows_and_costs_it
         assert compute_objective_decomposition(net, cb, cfg)["lp_basis_total"] is None
 
 
-def test_a_myopic_solve_persists_the_largest_size_and_books_it_in_the_period_that_needs_it(tmp_path):
+def test_a_myopic_solve_persists_the_largest_size_and_books_it_in_every_period_from_then_on(tmp_path):
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.solver_service import SolverConfig
 
@@ -850,13 +853,15 @@ def test_a_myopic_solve_persists_the_largest_size_and_books_it_in_the_period_tha
         cb = compute_cost_breakdown(net, cfg)
         rows, by_period = _pq_rows(cb)
         pq = rows[("PCS/STATCOM", "STATCOM")] + rows[("PCS/STATCOM", "PCS oversize")]
-        assert rows[("PCS/STATCOM", "STATCOM")] == pytest.approx(C_STATCOM * Q_SS_105, rel=1e-6)
-        assert by_period[2030]["PCS/STATCOM"] == pytest.approx(pq, rel=1e-9)
-        assert "PCS/STATCOM" not in by_period[2035]          # the smaller later period adds nothing
+        # Each period stands for one year here; the size 2030 needs is still paid for in 2035, which needs less.
+        assert rows[("PCS/STATCOM", "STATCOM")] == pytest.approx(2 * C_STATCOM * Q_SS_105, rel=1e-6)
+        assert by_period[2030]["PCS/STATCOM"] == pytest.approx(pq / 2, rel=1e-9)
+        assert by_period[2035]["PCS/STATCOM"] == pytest.approx(pq / 2, rel=1e-9)
+        assert any("counts the largest size up to it" in s for s in cb["pcs_statcom_notes"])
 
 
-def test_a_size_that_grows_in_a_later_period_books_only_the_growth_there():
-    """GK A condition 3: period k pays max(0, size_k - running max before k); the parts sum to the max's cost."""
+def test_a_size_that_grows_in_a_later_period_books_its_size_up_to_then():
+    """Each period pays the yearly cost of the largest size up to it."""
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.solver_service import SolverConfig
 
@@ -866,7 +871,7 @@ def test_a_size_that_grows_in_a_later_period_books_only_the_growth_there():
     cb = compute_cost_breakdown(n, cfg)
     _, by_period = _pq_rows(cb)
     assert by_period[2030]["PCS/STATCOM"] == pytest.approx(C_STATCOM * Q_SS_100 + C_PCS * 2.0, rel=1e-6)
-    assert by_period[2035]["PCS/STATCOM"] == pytest.approx(C_STATCOM * (Q_SS_105 - Q_SS_100), rel=1e-6)
+    assert by_period[2035]["PCS/STATCOM"] == pytest.approx(C_STATCOM * Q_SS_105 + C_PCS * 2.0, rel=1e-6)
     assert by_period[2030]["PCS/STATCOM"] + by_period[2035]["PCS/STATCOM"] == pytest.approx(
         sum(ps.cost_terms(n).values()), rel=1e-12)
 

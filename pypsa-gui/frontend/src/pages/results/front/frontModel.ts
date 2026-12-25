@@ -4,6 +4,7 @@
 import type { FrontGuidedLink, FrontPoint, FrontRecord, FrontSource } from '../../../api/front'
 import type { UiMode } from '../../../store/uiStore'
 import { SYMBOL } from '../../../utils/money'
+import { clockNotes } from '../StepClockNote'
 
 /** Owner ruling (ag), verbatim: the figures after "Use this design" are the old network's. */
 export const OUT_OF_DATE_TEXT = 'Out of date: the inputs changed after the last run. Run again to see the figures.'
@@ -106,6 +107,8 @@ export interface FrontRow {
   cost: number | null
   capex: number | null
   opex: number | null
+  /** The part of opex that is the wear of battery cells. */
+  wear: number | null
   rel: number | null
   relCi: [number, number] | null
   lole: number | null
@@ -160,6 +163,7 @@ export function frontRows(record: FrontRecord): FrontRow[] {
       cost: v?.total_eur_per_yr ?? null,
       capex: v?.capex_eur_per_yr ?? null,
       opex: v?.opex_eur_per_yr ?? null,
+      wear: v?.battery_wear_eur_per_yr ?? null,
       rel: mc ? p.mc?.eue_mwh ?? null : v?.lp_ens_mwh ?? null,
       relCi: mc ? p.mc?.eue_ci ?? null : null,
       lole: p.mc?.lole_hours ?? null,
@@ -250,9 +254,13 @@ export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): stri
   if (lead) out.push(lead)
   for (const a of Object.values(d?.axes ?? {})) if (a?.text) out.push(a.text)
   if (res.reliability_basis_note) out.push(res.reliability_basis_note)
+  if (res.range_note) out.push(res.range_note)
   if (res.warning) out.push(res.warning)
+  if (res.efficiency_note) out.push(res.efficiency_note)
   const mw = maintenanceNoteWords(res.maintenance_note)
   if (mw) out.push(mw)
+  // E4-03: every design ran on the same time steps, so each sentence shows once.
+  out.push(...new Set(res.points.flatMap(p => clockNotes(p.mc?.clock))))
   return out
 }
 

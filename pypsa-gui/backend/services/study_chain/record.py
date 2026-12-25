@@ -37,7 +37,7 @@ Fingerprints are ``harness.guards.fingerprint`` (sha256 of canonical JSON).
 from __future__ import annotations
 
 import datetime as _dt
-from typing import Any
+from typing import Any, NamedTuple
 from collections.abc import Callable, Iterable, Mapping
 
 from harness.guards import fingerprint
@@ -82,6 +82,8 @@ UPSTREAM: dict[str, tuple[str, ...]] = {
 READS_NETWORK: frozenset[str] = frozenset(
     {"load", "time_base", "ram", "planning", "dispatch", "dynamics"}
 )
+#: The stages whose result is an optimisation: their record keeps the solve rules the app ran by.
+SOLVES: frozenset[str] = frozenset({"planning"})
 STAGE_LABELS: dict[str, str] = {
     "inputs": "Inputs and assumptions",
     "load": "Load and load-side BESS",
@@ -92,6 +94,33 @@ STAGE_LABELS: dict[str, str] = {
     "dynamics": "Dynamics",
     "report": "Report",
 }
+
+
+class StageGroup(NamedTuple):
+    """Stages that run as one, in run order, each with the stages whose records it reads. ``pins_inputs``: whether a
+    record may pin files (``inputs.files``, name to sha256) and other inputs (``inputs.pins``, name to fingerprint)."""
+
+    stages: tuple[str, ...]
+    upstream: Mapping[str, tuple[str, ...]]
+    reads_network: frozenset[str]
+    labels: Mapping[str, str]
+    pins_inputs: bool = False
+
+
+#: The eight, and what every function below is about unless it is told otherwise.
+STUDY = StageGroup(STAGES, UPSTREAM, READS_NETWORK, STAGE_LABELS)
+#: The integrated design (P0). No stage name is in both groups.
+DESIGN = StageGroup(
+    ("baseline", "upgrade", "compliance"),
+    {"baseline": (), "upgrade": ("baseline",), "compliance": ("upgrade",)},
+    frozenset({"baseline", "upgrade", "compliance"}),
+    {
+        "baseline": "Baseline",
+        "upgrade": "Least-cost upgrade",
+        "compliance": "Grid compliance",
+    },
+    pins_inputs=True,
+)
 
 NOT_RUN = "not_run"
 RUNNING = "running"
@@ -121,6 +150,9 @@ DERATE = "derate"
 #: the sizing loop's. It only rises.
 FIRM_FLOOR = "firm_cover_mw"
 FIRM_FLOOR_DIRECTION = "floor"
+
+#: The further ``inputs`` a group with ``pins_inputs`` may pin, stored only when there are any.
+_MORE_INPUTS = ("files", "pins")
 
 #: The parts of a ledger row a stage's result depends on. The wording
 #: (``item``, ``label``, ``note``) is left out, so a reworded row stays fresh.
@@ -297,6 +329,13 @@ def _fp_map(
     return dict(sorted(raw.items()))
 
 
+def _in_group(stage: Any, group: StageGroup) -> None:
+    _need(
+        stage in group.stages,
+        f"stage must be one of {', '.join(group.stages)}, not {stage}",
+    )
+
+
 def _or_empty(value: Any) -> Any:
     return {} if value is None else value
 
@@ -308,11 +347,11 @@ def _list(value: Any, what: str) -> list:
     return list(value)
 
 
-def validate(raw: Any) -> dict:
+def validate(raw: Any, group: StageGroup = STUDY) -> dict:
     """The record in canonical form; StageRecordError when it breaks the schema."""
     _need(isinstance(raw, Mapping), "a stage record must be an object")
     stage = raw.get("stage")
-    _need(stage in STAGES, f"stage must be one of {', '.join(STAGES)}, not {stage}")
+    _in_group(stage, group)
     status = raw.get("status")
     _need(
         status in RECORD_STATUSES,
@@ -325,7 +364,7 @@ def validate(raw: Any) -> dict:
     inputs = raw.get("inputs")
     _need(isinstance(inputs, Mapping), "inputs must be an object")
     network = inputs.get("network")
-    if stage in READS_NETWORK and status == DONE:
+    if stage in group.reads_network and status == DONE:
         _text(network, f"the {stage} stage's network fingerprint")
     elif network is not None:
         _text(network, "the network fingerprint")
@@ -335,7 +374,20 @@ def validate(raw: Any) -> dict:
         B.CRITERIA,
         "which is not a study-basis criterion",
     )
-    return {
+    rules = _or_empty(inputs.get("solve_rules"))
+    _need(
+        isinstance(rules, Mapping)
+        and all(isinstance(k, str) and isinstance(v, int) for k, v in rules.items()),
+        "inputs.solve_rules must map a rule to its version",
+    )
+    rules = dict(rules)
+    more = {}
+    if group.pins_inputs:
+        for name in _MORE_INPUTS:
+            pinned = _fp_map(_or_empty(inputs.get(name)), f"inputs.{name}")
+            if pinned:
+                more[name] = pinned
+    out = {
         "stage": stage,
         "status": status,
         "reason": reason if status == SKIPPED else None,
@@ -344,9 +396,13 @@ def validate(raw: Any) -> dict:
             "ledger": _fp_map(_or_empty(inputs.get("ledger")), "inputs.ledger"),
             "network": network,
             "upstream": _fp_map(
-                _or_empty(inputs.get("upstream")), "inputs.upstream", UPSTREAM[stage]
+                _or_empty(inputs.get("upstream")),
+                "inputs.upstream",
+                group.upstream[stage],
             ),
             **({"basis": judged} if judged else {}),
+            **({"solve_rules": rules} if rules else {}),
+            **more,
         },
         "artefacts": [_artefact(a) for a in _list(raw.get("artefacts"), "artefacts")],
         "assumptions": [
@@ -356,6 +412,13 @@ def validate(raw: Any) -> dict:
             _constraint(c) for c in _list(raw.get("constraints_out"), "constraints_out")
         ],
     }
+    if group.pins_inputs:
+        # NaN and infinity are read from a file as numbers and have no fingerprint.
+        try:
+            fingerprint(out)
+        except ValueError:
+            raise StageRecordError("the record holds a number that is not finite")
+    return out
 
 
 def validate_attempt(raw: Any) -> dict:
@@ -376,9 +439,9 @@ def validate_attempt(raw: Any) -> dict:
     }
 
 
-def record_fingerprint(record: Mapping) -> str:
+def record_fingerprint(record: Mapping, group: StageGroup = STUDY) -> str:
     """What a downstream stage pins its upstream with: the whole stored record."""
-    return fingerprint(validate(record))
+    return fingerprint(validate(record, group))
 
 
 def _now(now: _dt.datetime | None) -> str:
@@ -400,12 +463,23 @@ def build_record(
     now: _dt.datetime | None = None,
     basis: Mapping | None = None,
     criteria: Iterable[str] = (),
+    solve_rules: Mapping[str, int] | None = None,
+    group: StageGroup = STUDY,
+    files: Mapping[str, str] | None = None,
+    pins: Mapping[str, str] | None = None,
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
     records (each valid one in ``records``) and the study-basis ``criteria``
-    it judged, as they are in ``basis``."""
-    _need(stage in STAGES, f"stage must be one of {', '.join(STAGES)}, not {stage}")
+    it judged, as they are in ``basis``. ``solve_rules`` are the rules that
+    reached a stage that solves; a record that none reached has no such key. A
+    step of the integrated design also pins the ``files`` it read and its other
+    inputs (``pins``)."""
+    _in_group(stage, group)
+    _need(
+        group.pins_inputs or not (files or pins),
+        "only a step of the integrated design pins files and other inputs",
+    )
     criteria, judged = list(criteria), {}
     if criteria:
         _need(basis is not None, "a stage that judged criteria needs the study basis")
@@ -424,16 +498,20 @@ def build_record(
                 },
                 "network": network_fingerprint,
                 "upstream": {
-                    up: record_fingerprint(records[up])
-                    for up in UPSTREAM[stage]
+                    up: record_fingerprint(records[up], group)
+                    for up in group.upstream[stage]
                     if up in records
                 },
                 "basis": {c: B.criterion_fingerprint(judged[c]) for c in criteria},
+                "solve_rules": solve_rules,
+                "files": files,
+                "pins": pins,
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
             "constraints_out": list(constraints_out),
-        }
+        },
+        group,
     )
 
 
@@ -443,11 +521,20 @@ def build_attempt(
     return validate_attempt({"status": status, "reason": reason, "at": _now(now)})
 
 
-def _row(stage, status, freshness, because, record, attempt, problem=None) -> dict:
+def _row(
+    stage,
+    status,
+    freshness,
+    because,
+    record,
+    attempt,
+    problem=None,
+    labels=STAGE_LABELS,
+) -> dict:
     judged = (record or {}).get("inputs", {}).get("basis") or {}
     return {
         "stage": stage,
-        "label": STAGE_LABELS[stage],
+        "label": labels[stage],
         "status": status,
         "freshness": freshness,
         "stale_because": because,
@@ -467,6 +554,11 @@ def evaluate(
     attempts: Mapping[str, Any] | None = None,
     store_problem: str | None = None,
     basis: Mapping | None = None,
+    solve_rules: Mapping[str, int] | None = None,
+    floor_rules: Mapping[str, int] | None = None,
+    group: StageGroup = STUDY,
+    files: Mapping[str, str | None] | None = None,
+    pins: Mapping[str, str | None] | None = None,
 ) -> list[dict]:
     """Every stage, in order, with its effective status and freshness.
 
@@ -476,6 +568,9 @@ def evaluate(
     when it cannot be compared. ``basis`` is the current study basis
     (validated), None when it cannot be read. ``store_problem`` names why the store itself
     cannot be read: every stage is then ``unreadable`` with that problem.
+    ``files`` and ``pins`` are the current values of what a design step pins,
+    None for one that cannot be read now; a changed one is ``file:<name>`` or
+    ``pin:<name>``, and one that is None or not given reads ``unknown``.
 
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
@@ -483,7 +578,9 @@ def evaluate(
     - A record is ``out_of_date`` (freshness ``stale``) when a ledger row it
       read fingerprints differently or is gone, a study-basis criterion it
       judged fingerprints differently (``basis:<id>``), the network it pinned differs
-      from the current one, an upstream record differs from the one it pinned,
+      from the current one, a stage that solves (``SOLVES``) ran before a rule
+      that reaches the network today (``solve_rules``; ``floor_rules`` too when
+      the RAM stage handed on a firm floor), an upstream record differs from the one it pinned,
       or an upstream stage is not settled (not run, running, failed, out of
       date or unreadable). A skipped upstream is settled.
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
@@ -496,21 +593,23 @@ def evaluate(
     Records and artefacts are returned as stored, never dropped."""
     if store_problem is not None:
         return [
-            _row(s, UNREADABLE, None, [], None, None, store_problem) for s in STAGES
+            _row(s, UNREADABLE, None, [], None, None, store_problem, group.labels)
+            for s in group.stages
         ]
     rows = ledger_index(ledger) if ledger is not None else None
     criteria = B.validate(basis)["criteria"] if basis is not None else None
     attempts = attempts if isinstance(attempts, Mapping) else {}
     status_of: dict[str, str] = {}
     fresh_of: dict[str, str | None] = {}
+    has_floor = False
     out: list[dict] = []
-    for stage in STAGES:
+    for stage in group.stages:
         raw, raw_attempt = records.get(stage), attempts.get(stage)
         rec, attempt, problem = None, None, None
         # The problem is fixed wording, never the exception's text: the route
         # returns it, and a schema message echoes stored values.
         try:
-            rec = validate(raw) if raw is not None else None
+            rec = validate(raw, group) if raw is not None else None
         except StageRecordError:
             problem = "the stored record does not fit the stage-record schema"
         if rec is not None and rec["stage"] != stage:
@@ -521,16 +620,30 @@ def evaluate(
             problem = problem or "the stored attempt does not fit the attempt schema"
         if problem is not None:
             status_of[stage], fresh_of[stage] = UNREADABLE, None
-            out.append(_row(stage, UNREADABLE, None, [], None, None, problem))
+            out.append(
+                _row(stage, UNREADABLE, None, [], None, None, problem, group.labels)
+            )
             continue
         if attempt is not None:
             status_of[stage], fresh_of[stage] = attempt["status"], None
-            out.append(_row(stage, attempt["status"], None, [], rec, attempt))
+            out.append(
+                _row(
+                    stage,
+                    attempt["status"],
+                    None,
+                    [],
+                    rec,
+                    attempt,
+                    labels=group.labels,
+                )
+            )
             continue
         if rec is None:
             status_of[stage], fresh_of[stage] = NOT_RUN, None
-            out.append(_row(stage, NOT_RUN, None, [], None, None))
+            out.append(_row(stage, NOT_RUN, None, [], None, None, labels=group.labels))
             continue
+        if stage == "ram":
+            has_floor = any(c["key"] == FIRM_FLOOR for c in rec["constraints_out"])
         because: list[str] = []
         unknown = False
         for key, fp in rec["inputs"]["ledger"].items():
@@ -543,6 +656,13 @@ def evaluate(
                 unknown = True
             elif B.criterion_fingerprint(criteria.get(cid)) != fp:
                 because.append(f"basis:{cid}")
+        for what, current in (("files", files), ("pins", pins)):
+            for name, fp in rec["inputs"].get(what, {}).items():
+                now = (current or {}).get(name)
+                if now is None:
+                    unknown = True
+                elif now != fp:
+                    because.append(f"{what[:-1]}:{name}")
         pinned = rec["inputs"]["network"]
         if pinned is not None:
             if network_fingerprint is None:
@@ -551,10 +671,20 @@ def evaluate(
                 network_match(pinned) if network_match else network_fingerprint
             ) != pinned:
                 because.append("network")
-        for up in UPSTREAM[stage]:
+        if stage in SOLVES and rec["status"] == DONE:
+            held = rec["inputs"].get("solve_rules", {})
+            reached = {
+                **(solve_rules or {}),
+                **((floor_rules or {}) if has_floor else {}),
+            }
+            if any(held.get(k) != v for k, v in reached.items()):
+                because.append("solve_rules")
+        for up in group.upstream[stage]:
             if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")
-            elif rec["inputs"]["upstream"].get(up) != record_fingerprint(records[up]):
+            elif rec["inputs"]["upstream"].get(up) != record_fingerprint(
+                records[up], group
+            ):
                 because.append(f"upstream:{up}:changed")
             elif fresh_of[up] == UNKNOWN:
                 unknown = True
@@ -563,5 +693,7 @@ def evaluate(
         else:
             status, freshness = rec["status"], UNKNOWN if unknown else FRESH
         status_of[stage], fresh_of[stage] = status, freshness
-        out.append(_row(stage, status, freshness, because, rec, None))
+        out.append(
+            _row(stage, status, freshness, because, rec, None, labels=group.labels)
+        )
     return out

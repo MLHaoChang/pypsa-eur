@@ -6,6 +6,7 @@ the investment case re-run by hand in `test_ic_sensitivity_e2e.py`."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import threading
 import types
@@ -852,6 +853,7 @@ def test_an_unsaved_project_is_refused_in_the_status_bars_words(client, monkeypa
         icr, "staleness", lambda stored, current, reason=None: {"stale": False}
     )
     ctx = PyPSAService.get_active_context()
+    ctx.adoptable = True  # for the session under test
     monkeypatch.setattr(ctx, "storage_dir", "/nonexistent", raising=False)
     monkeypatch.setattr(ctx, "loaded_project", "P", raising=False)
     dirty_state.mark_dirty(ctx)
@@ -937,3 +939,35 @@ def test_a_table_one_side_lacks_is_left_as_it_is():
     a = live.storage_units_t.p
     assert ics._as_saved(live, live, "storage_units_t", "p", a, None) == (a, None)
     assert ics._as_saved(live, live, "storage_units_t", "p", None, a) == (None, a)
+
+
+def test_a_step_leaves_only_the_binary_check_out(monkeypatch):
+    """Its check could reach nobody; besides the stepped input every solver setting is the case's."""
+    from services.solver_service import SolverConfig
+
+    cfg = SolverConfig(
+        process_uc="binary", mip_gap=0.03, finance={"wacc_nominal": 0.08}
+    )
+    ctx = types.SimpleNamespace(
+        network=pypsa.Network(), solver_state={"solver_config": cfg}
+    )
+    _fake_saved(monkeypatch)
+    monkeypatch.setattr(ics, "_load_saved", lambda sd, name: ctx)
+    seen = []
+
+    def solve(conf, *a, **kw):
+        seen.append((conf, kw["uc_check"]))
+        return "warning", "infeasible"
+
+    with pytest.raises(ics.S.StepRefused, match="found no answer"):
+        ics.evaluate(
+            "/x",
+            "P",
+            {"fingerprint": "f", "assumptions_hash": "h"},
+            "discount_rate:low",
+            threading.Event(),
+            solve=solve,
+        )
+    ((conf, uc_check),) = seen
+    assert uc_check is False and conf.finance != cfg.finance
+    assert dataclasses.replace(conf, finance=cfg.finance) == cfg

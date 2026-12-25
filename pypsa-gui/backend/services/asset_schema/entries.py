@@ -98,6 +98,11 @@ _RELIABILITY = frozenset(
         "mttr_hours",
         "outage_rate_basis",
         "outage_rate_value",
+        "outage_range",
+        "failures_per_year_good",
+        "repair_hours_good",
+        "failures_per_year_bad",
+        "repair_hours_bad",
         "p_max_pu_includes_outages",
         "criticality_tier",
         "restart_time_h",
@@ -350,6 +355,7 @@ _NEEDS: dict[str, dict[str, str]] = {
     },
     "harmonic_spectrum": {_F.GRID_COMPLIANCE: "needs"},
     "flicker_step_mva": {_F.GRID_COMPLIANCE: "needs"},
+    "physical_connection": {_F.LOAD_FLOW: "uses", _F.GRID_COMPLIANCE: "uses"},
 }
 
 
@@ -395,6 +401,10 @@ SHORT_HELP: dict[Any, str] = {
         "Link",
         "criticality_tier",
     ): "How this unit's supply is ranked when it must be cut, from safety-critical to deferrable.",
+    (
+        "Link",
+        "physical_connection",
+    ): "Links with the same text are one cable or transformer: an outage takes them all.",
     ("Link", "p_nom"): "Rating on the input side.",
     (
         "Link",
