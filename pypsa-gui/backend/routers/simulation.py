@@ -2146,7 +2146,7 @@ def get_status():
     basis_network = network
     from services.failure_taxonomy import last_run_note
 
-    note = last_run_note(network, s["status"], dispatch, s.get("solver_config"))
+    note = last_run_note(network, s["status"], s["condition"], dispatch, s.get("solver_config"))
     if dispatch == "none":
         # A finished Guided study's own solve is the latest run (template-e2e 30).
         from services import study_solve

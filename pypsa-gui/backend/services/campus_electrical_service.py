@@ -1599,7 +1599,7 @@ def hub_cost(project) -> tuple:
         with _netcdf_lock():
             n = pypsa.Network(str(nc))
         if has_unsolved_hours(n):
-            return None, "the project's last run ended without a plan for all hours; run it again"
+            return None, "the project's stored results cover only some of its hours; run it again"
         out = hub_cost_of(n, _solver_config(project))
     except Exception as exc:                                    # a comparison figure must never fail the state
         # Logged, never swallowed (LOG-WHAT-YOU-SWALLOW-1); the reason in words: a refusal's own

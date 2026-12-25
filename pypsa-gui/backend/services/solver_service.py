@@ -914,6 +914,32 @@ def run_simulation(
     restore_modelling = None
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
     _earlier = None  # E1-62: the results before this run, until it has a plan
+    _shown = None  # what to say of them after a run without a plan
+
+    @contextlib.contextmanager
+    def _earlier_results_unless_planned():
+        """For every way out without a plan, while the network's lock is still held: undo the run's assumptions, then
+        put the earlier results back. Later, a run or a reader that waits for the lock could come in between."""
+        nonlocal _shown
+        planned = False
+        try:
+            yield
+            planned = status in ("ok", "optimal")
+        finally:
+            if not planned and _earlier is not None:
+                try:
+                    if restore_modelling is not None:
+                        restore_modelling()
+                except Exception as _rexc:
+                    log_queue.put(f"[PHASE] WARN: modelling restore after a run without a plan failed: {_rexc}")
+                try:
+                    _shown = _earlier.put_back(network)
+                    if _earlier.published:  # stopped after the plan: what the run published goes with it
+                        from services.project_context import cleared_result_state
+                        _emit_state(**cleared_result_state())
+                except Exception as _eexc:
+                    log_queue.put(f"[PHASE] WARN: putting the earlier results back failed: {_eexc}")
+
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
         # ValueError (e.g. user-code disabled gate) or SyntaxError gets
@@ -927,7 +953,7 @@ def run_simulation(
             target=_tail_log_file, args=(tmp_log, log_queue, tail_stop), daemon=True
         )
         tail_thread.start()
-        with lock:
+        with lock, _earlier_results_unless_planned():
             # SP-1: held before the first lasting normalisation, so a reader
             # outside the lock hashes the inputs the solve started from until
             # `refresh()` below publishes the normalised ones: never a mix.
@@ -2207,18 +2233,8 @@ def run_simulation(
         # boundary; shutdown joins the watcher thread).
         _abort_watcher.shutdown()
         _heartbeat.shutdown()
-        # E1-62: after every handler's restore; a run that ended here with an error or a stop has not done it yet.
-        _shown = None
-        if _earlier is not None and status not in ("ok", "optimal"):
-            try:
-                with lock:
-                    _shown = _earlier.put_back(network)
-                if _earlier.published:  # stopped after the plan: what the run published goes with it
-                    from services.project_context import cleared_result_state
-                    _emit_state(**cleared_result_state())
-                log_queue.put(f"[PHASE] {_shown}")
-            except Exception as _eexc:
-                log_queue.put(f"[PHASE] WARN: putting the earlier results back failed: {_eexc}")
+        if _shown:
+            log_queue.put(f"[PHASE] {_shown}")
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()

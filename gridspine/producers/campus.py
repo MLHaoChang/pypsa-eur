@@ -1032,7 +1032,7 @@ def _find(n, pypsa_name, kind, uid):
 
 
 def is_solved(n) -> bool:
-    """A network carries dispatch results if any dispatch frame has a column, and its last run had a plan for all hours."""
+    """A network carries dispatch results if any dispatch frame has a column, for all its hours."""
     if has_unsolved_hours(n):
         return False
     frames = (("generators_t", "p"), ("storage_units_t", "p"), ("links_t", "p0"), ("loads_t", "p"))

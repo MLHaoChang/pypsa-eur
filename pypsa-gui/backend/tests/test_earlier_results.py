@@ -196,8 +196,13 @@ def test_a_stop_after_the_plan_undoes_the_records_of_that_run_too(
     monkeypatch, reset_backend
 ):
     """The user stops between the plan and the power flow that follows it: nothing of that run is kept."""
+    edits = [7]  # the edit counter, which each run stamps on its plan
+    monkeypatch.setattr(
+        "services.solver_service._revision_or_none", lambda _n: edits[-1]
+    )
     n = _net("one go")
     assert _solve(n, "one go")[0][0] == "ok"
+    assert n._solved_network_revision == 7
     before = _shown(n)
     stop, solve = threading.Event(), linopy.Model.solve
 
@@ -209,6 +214,7 @@ def test_a_stop_after_the_plan_undoes_the_records_of_that_run_too(
         return out
 
     monkeypatch.setattr(linopy.Model, "solve", and_stop)
+    edits.append(9)
     n.loads.at["l", "p_set"] = 20.0
     (end, _), _, said = _solve(n, "one go", stop)
 
@@ -217,6 +223,60 @@ def test_a_stop_after_the_plan_undoes_the_records_of_that_run_too(
     before.pop(("Load", "static")), after.pop(("Load", "static"))
     _same(before, after)
     assert said["last_solve_settings"] is None
+
+
+class _LockWithWaiters:
+    """The network's lock; whoever waits for it gets in as soon as it is free."""
+
+    def __init__(self):
+        self._lock, self._held = threading.RLock(), 0
+
+    def __enter__(self):
+        self._lock.acquire()
+        self._held += 1
+
+    def __exit__(self, *_):
+        self._held -= 1
+        free = not self._held
+        self._lock.release()
+        if free:
+            time.sleep(0.3)
+
+
+@pytest.mark.parametrize("how", ["error", "stop"])
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_run_that_waits_for_the_failed_one_keeps_its_own_plan(
+    monkeypatch, reset_backend, kind, how
+):
+    """As after "reset" on a run that hangs, followed by a new run."""
+    n = _net(kind)
+    assert _solve(n, kind)[0][0] == "ok"
+    lock, solve = _LockWithWaiters(), linopy.Model.solve
+    stop = _fail(monkeypatch, n, kind, how)
+    fails, first, ended = linopy.Model.solve, threading.get_ident(), {}
+    config = SolverConfig(solver_name="highs", **SETTINGS[kind])
+
+    def one(name, event):
+        ended[name] = run_simulation(config, n, lock, event, queue.Queue())
+
+    second = threading.Thread(target=one, args=("second", threading.Event()))
+
+    def by_run(self, *args, **kwargs):
+        if threading.get_ident() != first:
+            return solve(self, *args, **kwargs)
+        if second.ident is None:
+            second.start()
+            time.sleep(0.5)  # until it waits for the lock
+        return fails(self, *args, **kwargs)
+
+    monkeypatch.setattr(linopy.Model, "solve", by_run)
+    one("first", stop)
+    second.join(60)
+
+    assert ended["first"][0] in ("error", "aborted") and ended["second"][0] == "ok"
+    assert n.loads_t.p["l"].tolist() == pytest.approx([20] * 6)
+    assert n.generators.at["x", "p_nom_opt"] == pytest.approx(20)
+    assert n.generators_t.p["g"].tolist() == pytest.approx([0] * 6)
 
 
 def _run(client):
@@ -392,7 +452,7 @@ def test_a_first_run_saved_with_gaps_before_shows_no_results(
         _require_solved_network(
             project_storage_dir("demo") / "network.nc", SimpleNamespace(name="demo")
         )
-    assert _reopen(client) == ("failed", "no_plan_for_all_hours")
+    assert _reopen(client) == ("failed", "results_for_some_hours")
     assert _cost(client) is None
     n = session_ctx(client).network
     assert not n.is_solved and n.generators.at["x", "p_nom_opt"] == 0

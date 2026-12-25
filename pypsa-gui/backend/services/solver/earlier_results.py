@@ -24,6 +24,7 @@ _ATTRIBUTES = (
     "_baseline_objective_constant",
     "_myopic_period_objectives",
     "_multi_invest",
+    "_solved_network_revision",
 )
 #: What a run without a plan keeps of its own in ``n.meta``: which window failed.
 _OWN_RECORDS = (operational_gap.GAP_KEY,)
@@ -68,7 +69,7 @@ def touches(n, cfg) -> bool:
 
 
 def drop_a_plan_with_gaps(network) -> bool:
-    """Empty the results of a stored network whose last run ended without a plan for all hours; whether it did
+    """Empty the results of a stored network when they cover only some of its hours; whether they did
     (`unsolved_hours`)."""
     if not has_unsolved_hours(network):
         return False

@@ -24,8 +24,9 @@ from __future__ import annotations
 _SUCCESS_CONDITIONS = {"optimal", "lopf+ac_pf_ok", "ok"}
 _SUCCESS_STATUSES = {"ok", "optimal"}
 
-#: Of a project saved after a first run that failed, before such a run was undone (`earlier_results`).
-NO_PLAN_FOR_ALL_HOURS = "no_plan_for_all_hours"
+#: Of a project opened with results for its first hours only (`unsolved_hours`): saved after a first run that failed,
+#: before such a run was undone (`earlier_results`), or solved in part outside the app.
+RESULTS_FOR_SOME_HOURS = "results_for_some_hours"
 
 # Substring → (category, title, hint). Checked in ORDER, first match wins, so
 # more-specific combined cases (infeasible_or_unbounded) precede their parts.
@@ -41,11 +42,11 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "with the lines below.",
     ),
     (
-        (NO_PLAN_FOR_ALL_HOURS,),
-        NO_PLAN_FOR_ALL_HOURS,
-        "The last run has no plan for all hours",
-        "This project was saved after a run that ended without a plan for all hours, so its "
-        "results are not shown. Run it again.",
+        (RESULTS_FOR_SOME_HOURS,),
+        RESULTS_FOR_SOME_HOURS,
+        "The stored results cover only some of the hours",
+        "A run can end before it has a plan for every hour. Half a plan is no result, so nothing "
+        "is shown. Run it again.",
     ),
     (
         ("site_location_missing",),
@@ -241,8 +242,8 @@ def opened_run(network, meta: dict, has_results: bool) -> dict:
 
     out = {"status": "idle", "condition": None, "objective": None, "solve_time": None, "last_failure": None}
     if getattr(network, "_plan_with_gaps", False):
-        out.update(status="failed", condition=NO_PLAN_FOR_ALL_HOURS)
-        out["last_failure"] = classify_failure("failed", NO_PLAN_FOR_ALL_HOURS)
+        out.update(status="failed", condition=RESULTS_FOR_SOME_HOURS)
+        out["last_failure"] = classify_failure("failed", RESULTS_FOR_SOME_HOURS)
     elif has_results:
         out.update({k: meta.get(k) for k in ("objective", "solve_time")})
         out["condition"] = meta.get("condition") or "optimal"
@@ -254,13 +255,13 @@ def opened_run(network, meta: dict, has_results: bool) -> dict:
     return out
 
 
-def last_run_note(network, status: str | None, dispatch: str, cfg) -> str | None:
+def last_run_note(network, status: str | None, condition: str | None, dispatch: str, cfg) -> str | None:
     """Whose results the pages show after a run that ended without a plan, now or when the project is opened again.
     None for any other run, and for one that may have left a mix of its own and earlier results (from before E1-62)."""
     from services.solver import earlier_results, solve_rules
 
     said = {"aborted": "Run stopped.", "failed": "The last run failed."}.get(status or "")
-    if said is None or dispatch not in ("fresh", "none"):
+    if said is None or dispatch not in ("fresh", "none") or condition == RESULTS_FOR_SOME_HOURS:  # its card says all
         return None
     if dispatch == "none":
         return f"{said} {earlier_results.NONE}"

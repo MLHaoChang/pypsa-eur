@@ -708,7 +708,7 @@ def tables_from_network(n: pypsa.Network, net, registry):
     p = n.generators_t.p
     if has_unsolved_hours(n):
         raise ContractError(
-            "network is not solved: its last run ended without a plan for all hours — "
+            "network is not solved: the stored results cover only some of its hours — "
             "solve the project and save it, then pick it as the dispatch source"
         )
     if p.empty or set(p.columns) != units or p.isna().any().any():

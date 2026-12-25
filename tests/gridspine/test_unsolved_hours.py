@@ -30,9 +30,10 @@ def _net(load, served, made):
         # Supplied by the battery alone, or not at all: the load is still written.
         ([20, 20, 20], [20, 20, 20], [40, 0, 0], False),
         ([20, 20, 20], [20, 20, 20], [0, 0, 0], False),
-        # No load in the last hour; a load entered anew since the solve.
+        # No load in the last hour; a load entered anew since the solve, also in hours that had none.
         ([20, 20, 0], [20, 20, 0], [20, 20, 0], False),
         ([70, 70, 70], [20, 20, 20], [20, 20, 20], False),
+        ([25, 25, 25], [20, 0, 20], [20, 0, 20], False),
     ],
 )
 def test_an_hour_without_a_plan(tmp_path, load, served, made, without):
