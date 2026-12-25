@@ -21,8 +21,9 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 38 | #3434 | e64f99fb | #3248 #3333 #3346 #3361 #3367 #3369 | **live since 06:32Z**, master 915fb2f8; removals checked |
 | 39 | #3435 | ae27dd89 | #3342 #3345 #3358 #3362 | **live since 06:49Z**, master 00cbaa0a; removals checked |
 | 40 | #3438 | b3283388 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 | **live since 08:01Z**, master 9a5bf2d7; removals checked |
-| 41 | #3440 | 71cf98c7 | #3177 #3227 #3294 #3310 | full test runs (run 51742532088); removals checked; lands next |
-| 42 | #3441 | bdf96443 | #3080 #3099 #3131 #3133 #3159 #3436 | full test runs (run 51751979929); removals checked; lands after #3440 |
+| 41 | #3440 | 71cf98c7 | #3177 #3227 #3294 #3310 | **live since 08:17Z**, master 4b5717fd; removals checked |
+| 42 | #3441 | bdf96443 | #3080 #3099 #3131 #3133 #3159 #3436 | full test runs (run 51751979929); removals checked; lands next |
+| 43 | #3442 | 72c9889d | #3115 #3128 #3158 #3239 #3371 | full test runs (run 51754088520); removals checked; lands after #3441 |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -32,7 +33,6 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 43 | 87 | 72c9889d | #3115 #3128 #3158 #3239 #3371 |  |
 | 44 | 88 | fd9e90a3 | #3270 #3377 | #3377 @8f7fd290: four renewals (what changed since 293986ae: the workbook's verdict sentence, the page journeys' words, a declaration) |
 | 45 | 89 | 4c5e1bfa | #3077 #3323 #3354 #3366 |  |
 | 46 | 90 | 71fc028f | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
@@ -45,8 +45,8 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 
 ## Next steps, in order
 
-1. Land #3440 (batch 41), then #3441 (batch 42), each when green.
-2. Then batch 43. No new batch PR while two batch tests run.
+1. Land #3441 (batch 42) when green.
+2. Land #3442 (batch 43) when green.
 3. **Stop after batch 43.** Batch 44 needs four renewals on #3377, batch 50 a second pass on #3413; both wait for the coordinator or for 28 December, 17:00Z.
 
 A landing may stop the run on master that is still going; the newest one counts (MASTER-RUN-1). Look at its jobs before each landing.
