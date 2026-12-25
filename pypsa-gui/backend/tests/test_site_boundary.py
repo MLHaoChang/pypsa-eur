@@ -729,3 +729,15 @@ def test_a_two_way_converter_of_any_period_is_named_once():
         n.add("Link", name, bus0=bus, bus1="h2", p_nom=5.0, p_min_pu=-1.0)
     found = converters_per_period(n, PARSED, lp.sites(n, PARSED))
     assert found.reversible == ["here", "there"]
+
+
+def test_only_the_meter_links_stay_when_they_are_off():
+    from services.commercial.participants import in_service_branches
+
+    n = _staged()
+    n.add("Line", "imp_line", bus0="grid", bus1="site", active=False)
+    n.add("Link", "off", bus0="grid", bus1="site", active=False)
+    n.add("Link", "meter", bus0="grid", bus1="site", active=False)
+    left = in_service_branches(n, ["meter", "imp_line"])
+    assert "meter" in left.links.index and "off" not in left.links.index
+    assert "imp_line" not in left.lines.index
