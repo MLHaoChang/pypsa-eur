@@ -120,7 +120,7 @@ def test_single_owner_meter_links_are_not_investments(solved):
     assert set(case.lp_basis.asset_discount_rates) == {"pv", "bess"}
     r = run_case(case)
     assert r.op.status["capex"] == "ok"
-    assert r.op.capex.sum() == pytest.approx(800_000.0 * 2 + 600_000.0 * 1)
+    assert r.op.capex.sum() == pytest.approx((800_000.0 * 2 + 600_000.0 * 1) / 1.02)  # paid in 2029 (E5-24)
 
 
 @pytest.mark.live_solve
@@ -167,12 +167,12 @@ def test_the_storage_charging_cost_is_what_the_site_paid(solved):
     assert any(f.startswith("lcos_charge_from_surplus_at_export_price:bess:")
                for f in case.flags)
 
-    # The engine's LCOS on it, by the hand formula: capex 600,000 at close
+    # The engine's LCOS on it, by the hand formula: capex 600,000 / 1.02 at close
     # (index 0 = 2029), the BESS's vom (0.5 €/MWh discharged) and the charging
     # cost escalating 2 % from 2030, discharge flat; WACC 7 %, 15 years.
     r = run_case(case)
     vom = 0.5 * W * dis.sum()
-    num, den = 600_000.0, 0.0
+    num, den = 600_000.0 / 1.02, 0.0
     for k in range(1, 16):
         d = 1.07 ** k
         num += (vom + sy.charge_import_cost + sy.charge_surplus_cost) * 1.02 ** (k - 1) / d

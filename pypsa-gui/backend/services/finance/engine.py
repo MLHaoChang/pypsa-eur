@@ -49,6 +49,7 @@ from services.finance.added_energy import (
     added_costs,
     added_energy,
 )
+from services.finance.money_year import first_investment_factor
 from services.finance.case import (
     CONTRACT_CLASS, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
@@ -232,6 +233,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
             tax_reasons.append("tax_pack_missing")
         elif capex_total is not None:
             idc = debt.idc_total
+            paid = first_investment_factor(fin, tl)
             owner_assets = []
             for a in case.assets:
                 if a.overnight_cost is None:
@@ -239,7 +241,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                 # A later stage is not in the stage-1 basis; its class still
                 # resolves, and its capex depreciates as a vintage (P5).
                 share = 0.0 if a.name in stages else \
-                    a.overnight_cost * (1.0 + (fin.contingency_share or 0.0))
+                    a.overnight_cost * (1.0 + (fin.contingency_share or 0.0)) * (paid or 0.0)
                 owner_assets.append(OwnerAsset(
                     a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0))
             bought: dict[str, tuple[int, ...]] = {}
@@ -618,7 +620,7 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out
-    lines = [ln for ln in lines if ln.amount != 0.0]           # a zero line is inert
+    lines = [ln for ln in lines if ln.amount != 0.0 or ln.price_leg]   # a zero line is inert
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out

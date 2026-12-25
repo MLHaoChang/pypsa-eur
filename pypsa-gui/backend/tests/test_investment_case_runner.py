@@ -263,8 +263,12 @@ def test_synchronous_refusals():
 # ── digests and staleness ────────────────────────────────────────────────────
 
 
+#: Stated at 0 % capex growth, no cost changes its money: no rule of E5-24 in the key.
+_FINANCE = {"a": 1, "escalation": {"capex": 0.0}}
+
+
 def test_assumptions_digest_moves_with_each_part():
-    base = dict(finance={"a": 1}, commercial={"poc_link": "x", "value_flows": {"p": 1}},
+    base = dict(finance=_FINANCE, commercial={"poc_link": "x", "value_flows": {"p": 1}},
                 dispatch="d0", packs={"us_federal": "h1"})
     h0, parts = assumptions_digest(**base)
     # IC G3 (R-4, F-2): `owner_assets` and `extra_assets` are always present (None unstated).
@@ -317,8 +321,9 @@ def test_a_case_stored_under_an_older_lcoe_rule_is_out_of_date(contracts, stored
     stored["sections"]["project"]["payload"] = {"provenance": {"inputs": before}}
     s = staleness(stored, (h, parts))
     assert s["stale"] is True and s["changed"] == ["case_rules"]
+    level = {"escalation": {"capex": 0}}     # E5-24's rule stays out
     for none in (None, {}):         # no commercial config: neither rule reaches the case
-        assert "case_rules" not in assumptions_digest(finance={"a": 1}, dispatch="d0", packs={}, commercial=none)[1]
+        assert "case_rules" not in assumptions_digest(finance=level, dispatch="d0", packs={}, commercial=none)[1]
 
 
 def test_staleness_is_never_silently_current():
@@ -417,7 +422,7 @@ def test_b6_the_counterfactual_block_and_one_cfads_definition():
 
 
 def test_b1_the_solver_config_is_part_of_the_staleness_key():
-    base = dict(finance={"a": 1}, commercial=None, dispatch="d0", packs={},
+    base = dict(finance=_FINANCE, commercial=None, dispatch="d0", packs={},
                 solver={"discount_rate": 0.07, "finance": {"a": 1}, "commercial": None})
     h0, parts = assumptions_digest(**base)
     # IC G3: the two new parts (R-4, F-2) are in every key.
@@ -579,3 +584,20 @@ def test_every_tax_reason_the_engine_writes_reads_in_words():
         assert tax_note([code]) == _TAX_WORDS[code], code
     assert tax_note(["tax_input_missing:x_y"]) == "the tax pack needs x y: set it in Finance inputs"
     assert tax_note(["tax_basis_invalid:x_y"]) == "the depreciation basis is not valid (x y)"
+
+
+@pytest.mark.parametrize("contract, rules", [
+    ({"type": "ppa", "kind": "pay_as_produced"}, set()),
+    ({"type": "ppa", "kind": "baseload"}, {"contract_market_part"}),
+    ({"type": "ppa", "kind": "sleeved", "pricing": "market_plus_premium"}, {"contract_market_part"}),
+    ({"type": "ppa", "settlement": "financial"}, {"contract_market_part"}),
+    ({"type": "cfd"}, {"contract_market_part"}),
+    ({"type": "ppa", "changes_dispatch": True, "share": 0.5}, {"contract_share"}),
+    ({"type": "ppa", "changes_dispatch": True}, set()),
+    ({"type": "ppa", "share": 0.5}, set()),
+    ({"type": "lease"}, set()),
+])
+def test_each_case_rule_reaches_only_the_contracts_it_can_move(contract, rules):
+    from services.finance.investment_case_runner import case_rules
+
+    assert case_rules({"contracts": [contract]}) == {"lcoe": 2} | {r: 1 for r in rules}
