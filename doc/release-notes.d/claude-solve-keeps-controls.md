@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A run and the run check leave each generator's "AC control" as you set it. Before, a solve marked the first generator of a grid part as Slack for good. With a slack bus chosen for the AC power flow, the second run then gave other voltages than the first. Projects solved before keep such a mark: set the generator back to PQ if you did not choose Slack.
