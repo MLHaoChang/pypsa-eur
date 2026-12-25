@@ -129,6 +129,24 @@ def test_without_a_lost_production_value_the_eur_is_unavailable_and_flagged():
     assert p["lost_eur"] is None and p["flag"] == "lost_production_value_missing"
 
 
+def test_a_product_without_a_tonne_factor_has_every_field_and_no_figure():
+    n = _net()
+    whole = _one(outage_loss(n, None, 5, 12.0), "products")
+    n.buses.loc["nh3", "mwh_per_t"] = float("nan")
+    p = _one(outage_loss(n, None, 5, 12.0), "products")
+    known = {"product": "nh3", "window_h": 20.0, "flag": "tonne_factor_missing"}
+    assert p == {**dict.fromkeys(whole), **known}
+
+
+def test_a_shortfall_generator_without_a_price_leaves_the_one_that_has_one():
+    n = _net()
+    n.add("Generator", "a_free", bus="nh3", p_nom=100.0, marginal_cost=0.0)
+    n.generators.loc["a_free", "process_role"] = "shortfall"
+    n.generators = n.generators.loc[["a_free", "short"]]       # read first
+    p = _one(outage_loss(n, None, 5, 12.0), "products")
+    assert p["value_eur_per_t"] == pytest.approx(800.0) and p["flag"] is None
+
+
 def test_units_on_one_tank_are_capped_together():
     n = _net(level=200.0, delivery=2 * RATE_MWH)
     n.add("Link", "hb2", bus0="hub", bus1="nh3", p_nom=10.0, efficiency=RATE_MWH / 8.5, min_down_time=8)
@@ -488,6 +506,8 @@ def test_a_unit_that_is_in_no_dispatch_table_draws_nothing():
     assert not _drawn(n, "hb", "nh3", n.snapshots).any()
     n.links_t["p2"] = pd.DataFrame(index=n.snapshots)
     assert not _drawn(n, "hb", "nh3", n.snapshots).any()
+    del n.links_t["p2"]
+    assert not _drawn(n, "hb", "nh3", n.snapshots).any()
 
 
 def test_each_product_has_its_own_value_and_a_flag_is_given_once():
@@ -495,12 +515,13 @@ def test_each_product_has_its_own_value_and_a_flag_is_given_once():
     n.add("Generator", "short_h2", bus="h2", p_nom=100.0, marginal_cost=50.0)
     n.generators.loc["short_h2", "process_role"] = "shortfall"
     n.stores.loc[["tank", "h2_tank"], "standing_loss"] = 0.01
+    n.stores_t.e.loc[n.snapshots[0], ["tank", "h2_tank"]] = 50.0       # both tanks end lower than they start
     out = expected_outage_loss(n, "imp", 24.0, 0.01)["by_period"]["_"]
     value = {p["product"]: p["lost_eur_per_year"] / p["lost_t_per_year"] for p in out["products"]}
     assert value["h2"] == pytest.approx(50.0) and value["nh3"] == pytest.approx(
         n.generators.at["short", "marginal_cost"]  # EUR per tonne: the bus counts tonnes
     )
-    assert sorted(out["flags"]) == sorted(set(out["flags"])) and len(out["flags"]) == 2
+    assert sorted(out["flags"]) == sorted(set(out["flags"])) and len(out["flags"]) == 3
 
 
 @pytest.mark.parametrize("step", [0.5, 1.0, 3.0])
@@ -510,6 +531,44 @@ def test_a_tank_of_more_than_two_periods_at_any_step(step):
     n = _units_net({"hb": 0}, tank=5.0 * long)
     n.snapshot_weightings["stores"] = step
     assert _event(n, mttr=long)[0] == pytest.approx(5.0 * long * np.exp(-1.0), rel=1e-5)
+
+
+@pytest.mark.parametrize("step", [0.5, 3.0])
+def test_a_tank_of_many_periods_and_the_demands_cap_hold_at_any_step(step):
+    """The two tests above that need several periods, with steps of half an hour and of three."""
+    long = 4.3 * H * step
+    n = _units_net({"hb": 0}, tank=5.0 * long)
+    n.snapshot_weightings["stores"] = step
+    assert _event(n, mttr=long)[0] == pytest.approx(5.0 * long * np.exp(-1.0), rel=1e-5)
+    # 0.8 t/h made and 0.72 wanted, a tank of 24 h: from hour 240 on the demand caps it.
+    n = _units_net({"hb": 0}, tank=19.2, deliver=0.72)
+    n.links_t.p1["hb"] = -0.8
+    n.snapshot_weightings["stores"] = step
+    late = np.exp(-240.0 / 500.0)
+    assert _event(n, mttr=500.0)[0] == pytest.approx(
+        500.0 * (0.8 * (np.exp(-24.0 / 500.0) - late) + 0.72 * late), rel=1e-5
+    )
+
+
+def test_steps_of_different_lengths_give_what_the_same_hours_one_by_one_give():
+    from services.adequacy.process_loss import _Lag
+
+    rng = np.random.default_rng(7)
+    w = np.array([3, 1, 2, 6, 1, 4, 3, 4])
+    output, taken = rng.uniform(1.0, 5.0, (2, 8)), rng.uniform(0.0, 0.8, (2, 8))
+    level, demand = rng.uniform(0.0, 30.0, 8), rng.uniform(2.0, 6.0, 8)
+    ends = np.cumsum(w)
+    hourly = np.interp(np.arange(1, ends[-1] + 1), [0, *ends], [level[-1], *level])
+
+    def each(x):
+        return np.repeat(x, w, axis=-1)
+
+    steps = _Lag(output, [0, 0], level, w, taken, demand)
+    hours = _Lag(each(output), [0, 0], hourly, np.ones(ends[-1]), each(taken), each(demand))
+    for k, first in enumerate(ends - w):
+        for mttr in (4.0, 60.0):
+            assert steps.mean(k, mttr) == pytest.approx(hours.mean(first, mttr), rel=1e-3, abs=1e-3)
+        assert steps.of(k, 31.0) == pytest.approx(hours.of(first, 31.0))
 
 
 def test_a_snapshot_without_weight_adds_nothing():
@@ -532,6 +591,11 @@ def test_a_tank_that_does_not_end_where_it_starts_is_named():
     # 0.1 t of 120 t, below a thousandth of the level: the solver's own rounding.
     n.stores_t.p["tank"] = [-0.1] + [0.0] * (H - 1)
     assert flags() == []
+    # In steps of three hours the same 0.1 t/h are 0.3 t, above that thousandth.
+    n.snapshot_weightings["stores"] = 3.0
+    n.stores_t.p["tank"] = [-0.1] + [0.0] * (H - 1)
+    assert flags() == [TANK_NOT_REPEATING]
+    n.snapshot_weightings["stores"] = 1.0
     # 1 % an hour is lost and made up for: it starts from 120 t as well.
     n.stores.loc["tank", "standing_loss"] = 0.01
     n.stores_t.p["tank"] = -1.2
