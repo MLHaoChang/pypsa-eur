@@ -1,4 +1,4 @@
-> Research from October 2026, copied from the branch of pull request #360; it is not a decision to build. Links to files that were not copied do not resolve.
+> Plan from October 2026, copied from the branch of pull request #360. The feature is built; the decisions D1 to D7 in section 5 of the spec are the owner's and stand. Links to files that were not copied do not resolve.
 
 # Plan: Renewable Profile Generator (coordinate-driven time series)
 
