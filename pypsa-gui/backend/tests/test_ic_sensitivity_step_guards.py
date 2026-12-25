@@ -84,7 +84,7 @@ def _viewer(monkeypatch):
     from harness import restrictions
 
     snap = {"project_role": "view", "mode": "standard"}
-    monkeypatch.setattr(restrictions, "capture", lambda session: snap)
+    monkeypatch.setattr(restrictions, "capture", lambda *a, **k: snap)
     return snap
 
 

@@ -722,7 +722,12 @@ def _evidence(bases):
 
 
 def test_the_run_evidence_of_a_for_only_sweep_is_masters(solved):
-    assert _digest(_evidence({"good": "FOR", "other": "FOR"})) == EVIDENCE_MASTER
+    from services.adequacy import study_rules
+
+    out = _evidence({"good": "FOR", "other": "FOR"})
+    # Every new record also names the rules it ran under; all else is master's.
+    assert {study_rules.KEY: out.pop(study_rules.KEY)} == study_rules.mark()
+    assert _digest(out) == EVIDENCE_MASTER
 
 
 def test_the_run_evidence_keeps_the_refused_links_verbatim(solved):

@@ -45,6 +45,13 @@ spared where the network has no battery that serves hours, or shows no grid
 connection with a size, unless several of its Links are one physical connection:
 those fail together from this revision on.
 
+Revision 8 (E4-56): a generator or Link counts as the units it stands for, not
+as one machine. The hours themselves change, so an older study is marked,
+whatever it says, when in its network and settings a plant that can fail has a
+unit size below its own. Its outage table also takes no plant at its average
+output any more: a study with more than eight plants with an hourly
+availability is marked too.
+
 Revision 9 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
 limited too, and Links inside the hub that carry too little take a "pass" away.
 The same studies are marked as for revisions 3 and 4.
@@ -89,22 +96,23 @@ BATTERY_TEXT = (
 _MC_STAGES = ("mc_certify", "front")
 
 
-def outdated(record, n=None) -> bool:
+def outdated(record, n=None, ctx=None) -> bool:
     """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
-    not at hand, which proves nothing."""
+    not at hand, which proves nothing. ``ctx``: its project, whose settings can
+    name a unit size too."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    return ends_changed(record) or _calculation_corrected(record, n)
+    return ends_changed(record) or _calculation_corrected(record, n, ctx)
 
 
-def cause_text(record, n=None) -> str:
+def cause_text(record, n=None, ctx=None) -> str:
     """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed.
-    ``n`` as in ``outdated``."""
-    if ends_changed(record) and not _calculation_corrected(record, n):
+    ``n`` and ``ctx`` as in ``outdated``."""
+    if ends_changed(record) and not _calculation_corrected(record, n, ctx):
         return RANGE_TEXT
     report = record.get("report") if isinstance(record, dict) else None
     if (
@@ -123,13 +131,14 @@ def _made_with(record: dict) -> int:
     return made_with if isinstance(made_with, int) else 0
 
 
-def _calculation_corrected(record: dict, n) -> bool:
+def _calculation_corrected(record: dict, n, ctx=None) -> bool:
     made = _made_with(record)
     if made >= ENGINE_REVISION:
         return False
     report = record["report"]
     return (
         (made < 2 and not _proved(_unaffected, n))
+        or (made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n)))
         or (made < 5 and n is not None and _loads_read_differently(n))
         or (made < 11 and _may_have_passed(report))
         or (made < 9 and _has_critical_feeders(report))
@@ -153,6 +162,44 @@ def _loads_read_differently(n) -> bool:
 
     try:
         return reads_differently(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+
+
+def _plants_split(n, ctx) -> bool:
+    """Whether a plant that can fail may stand for several units."""
+    from services.adequacy.island_config import project_island
+    from services.adequacy.occurrence import resolve_outage_params
+    from services.adequacy.unit_sizes import known_sizes
+
+    try:
+        cfg = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
+        island = project_island(getattr(ctx, "storage_dir", None))
+        for component, frame in (("Generator", "generators"), ("Link", "links")):
+            rows = getattr(n, frame)
+            params = resolve_outage_params(n, frame)
+            for name in rows.index[
+                (params["source"] != "missing") & (params["rate"] > 0.0)
+            ]:
+                known = known_sizes(n, component, name, cfg, island)
+                if known and (
+                    bool(rows.at[name, "p_nom_extendable"])
+                    or min(known) < float(rows.at[name, "p_nom"])
+                ):
+                    return True
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+    return False
+
+
+def _table_averaged(n) -> bool:
+    """Whether the outage table took some plants at their average output before revision 8."""
+    from services.adequacy.copt import K_EXACT, fleet_and_residual, split_fleet
+
+    try:
+        # How many plants there are does not depend on their unit sizes.
+        units = fleet_and_residual(n, keep_zero_capacity=True, island=None)[0]
+        return len(split_fleet(units).mixed) > K_EXACT
     except Exception:  # noqa: BLE001  unreadable: any doubt marks it
         return True
 

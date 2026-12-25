@@ -348,6 +348,103 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     ce._unstated_in_run.cache_clear()
 
 
+def _older_run(hub, edit):
+    """A run whose own campus file is ``edit``-ed, as an earlier version of the app may have left it."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML
+    spec = yaml.safe_load(path.read_text())
+    edit(spec["campus"])
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    ce._unstated_in_run.cache_clear()
+    ce._unbuilt_in_run.cache_clear()
+    return path.parent
+
+
+def _name_no_text(campus):
+    for block in ("transformers", "cables"):
+        for element in (campus.get(block) or {}).values():
+            element["pypsa_name"] = ["grid_import"]
+
+
+def _unit_no_mapping(campus):
+    campus["units"] = {uid: None for uid in campus["units"]}
+
+
+def test_an_older_run_the_connection_check_cannot_read_is_out_of_date_and_the_page_opens(hub, monkeypatch):
+    n = hub_network(priced=True)
+    n.add("Link", "grid_export", bus0="mv", bus1="grid", p_nom=60.0)
+    n.links_t.p0["grid_export"] = n.links_t.p1["grid_export"] = 0.0
+    n.export_to_netcdf(str(project_registry.ensure_project_dir(hub) / "network.nc"))
+    run = _older_run(hub, _name_no_text)
+    path = run / ce.cs.CAMPUS_MANIFEST
+    m = json.loads(path.read_text())
+    m.pop(ce.cs.UNSTATED, None)
+    path.write_text(json.dumps(m))
+    monkeypatch.setattr(ce, "_counted_unbuilt", lambda run: False)     # this check alone
+    with pytest.raises(TypeError):
+        ce.cs.run_unstated(run)
+    assert ce.unstated_not_recorded(run) is True
+    state = ce.get_state(hub)
+    assert state["stale"] and state["results"] is not None
+
+
+def test_an_older_run_the_unbuilt_check_cannot_read_is_out_of_date_and_the_page_opens(hub, monkeypatch):
+    run = _older_run(hub, _unit_no_mapping)
+    table = pd.read_csv(run / ce.cs.HOURLY_CSV)
+    table.assign(status=1, p_mw=0.0).to_csv(run / ce.cs.HOURLY_CSV, index=False)
+    monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: False)     # this check alone
+    with pytest.raises(AttributeError):
+        ce.cs.counted_unbuilt(run)
+    assert ce._counted_unbuilt(run) is True
+    state = ce.get_state(hub)
+    assert state["stale"] and state["results"] is not None
+
+
+@pytest.mark.parametrize("name, check", [("run_unstated", "unstated_not_recorded"), ("counted_unbuilt", "_counted_unbuilt")])
+def test_a_check_that_cannot_read_a_run_is_asked_once_and_says_out_of_date(tmp_path, monkeypatch, name, check):
+    """The page asks at every poll; the project is not read again each time."""
+    asked = []
+
+    def broken(run):
+        asked.append(run)
+        raise KeyError("any")
+
+    monkeypatch.setattr(ce.cs, name, broken)
+    nc = tmp_path / "network.nc"
+    nc.write_bytes(b"as the run read it")
+    manifest = tmp_path / ce.cs.CAMPUS_MANIFEST
+    manifest.write_text(json.dumps({"network_path": str(nc), "network_sha256": ce._file_digest(nc)}))
+    for file in (ce.cs.CAMPUS_YAML, ce.cs.HOURLY_CSV):
+        (tmp_path / file).write_text("")
+    assert getattr(ce, check)(tmp_path) is True and getattr(ce, check)(tmp_path) is True
+    assert asked == [tmp_path]
+    manifest.write_text("cut off")
+    assert getattr(ce, check)(tmp_path) is True
+
+
+def test_the_unbuilt_check_follows_the_run_s_own_campus_file(hub, monkeypatch):
+    """Without the file no stage reads the run; a changed one is read again."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML
+    asked = []
+    monkeypatch.setattr(ce.cs, "counted_unbuilt", lambda run: asked.append(run))
+    ce._unbuilt_in_run.cache_clear()
+    assert not ce._counted_unbuilt(path.parent) and not ce._counted_unbuilt(path.parent)
+    assert len(asked) == 1
+    text = path.read_text()
+    path.write_text(text + "# changed\n")
+    assert not ce._counted_unbuilt(path.parent) and len(asked) == 2
+    path.unlink()
+    monkeypatch.setattr(ce.cs, "counted_unbuilt", lambda run: ["bess"])
+    assert ce._counted_unbuilt(path.parent) is False
+    path.write_text(text + "# back\n")
+    assert ce._counted_unbuilt(path.parent) is True
+    ce._unbuilt_in_run.cache_clear()
+
+
 def test_results_that_counted_a_unit_the_solve_did_not_build_are_stale_until_the_next_run(hub):
     """A run from before the limit of 1 W: the file's battery in service, the project's at a solver's remainder."""
     ce.draft(hub)
@@ -434,18 +531,74 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
-@pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
-@pytest.mark.parametrize("text, stale", [
-    ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
-def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
-    from gridspine.static.frequency import RUNNING_RULE
+def _summary(text):
+    """A run's summary with ``text``'s rules and the others as they are now; any other ``text`` as it stands."""
+    from gridspine.static.every_hour import HOURS_RULE
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
+    from gridspine.static.island_sc import FAULT_RULE
 
+    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}
+    if "_rule" not in text:
+        return text
+    return json.dumps({**now, **{k: now[k] if v == "%s" else v for k, v in json.loads(text).items()}})
+
+
+@pytest.mark.parametrize("name, text, stale", [
+    (ce.cs.FREQ_SUMMARY_JSON, '{"hours_rule": null}', True),          # judged at the critical hours only
+    (ce.cs.ISLAND_STATIC_SUMMARY_JSON, '{"hours_rule": null}', False),  # its own hours, its own mark
+    *((name, text, stale) for name in (ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON) for text, stale in (
+        ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)))])
+def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
     ce.draft(hub)
     ce.run(hub, {"k": 1})
     assert not ce.get_state(hub)["stale"]
     path = ce.campus_dir(hub) / "run" / name
-    path.write_text(text.replace("%s", RUNNING_RULE))
+    path.write_text(_summary(text))
     assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("stored", [{}, {"event_rule": "older"}])
+def test_a_run_whose_frequency_events_were_judged_by_another_rule_is_stale(hub, stored):
+    from gridspine.static.frequency import RUNNING_RULE
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    run = ce.campus_dir(hub) / "run"
+    (run / ce.cs.ISLAND_STATIC_SUMMARY_JSON).write_text(_summary('{"running_rule": "%s"}'))
+    assert not ce.get_state(hub)["stale"]                     # the steady state has no events
+    (run / ce.cs.FREQ_SUMMARY_JSON).write_text(json.dumps({"running_rule": RUNNING_RULE, **stored}))
+    assert ce.get_state(hub)["stale"]
+
+
+@pytest.mark.parametrize("text, stale", [
+    ('{"fault_rule": "%s"}', False), ('{"fault_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(hub, text, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.ISLAND_STATIC_SUMMARY_JSON
+    path.write_text(_summary(text))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("kv, old_table, stale", [
+    (0.4, True, True), (1.0, True, True), (20.0, True, False), (0.4, False, False)])
+def test_a_run_with_the_earlier_minimum_at_low_voltage_is_stale(hub, kv, old_table, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / "run" / ce.cs.SHORT_CIRCUIT_CSV
+    table = pd.read_csv(path)
+    assert "ikss_min_end_ka" in table and not ce.get_state(hub)["stale"]
+    table.loc[0, "vn_kv"] = kv
+    (table.drop(columns="ikss_min_end_ka") if old_table else table).to_csv(path, index=False)
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("text", ["", "bus\nA\n", "vn_kv\nlow\n"])
+def test_a_fault_table_that_cannot_be_read_counts_as_the_earlier_minimum(tmp_path, text):
+    assert ce._low_voltage_pins(tmp_path) == []
+    (tmp_path / ce.cs.SHORT_CIRCUIT_CSV).write_text(text)
+    assert ce.pin_stale("low-voltage-test", ce._low_voltage_pins(tmp_path))
 
 
 @pytest.mark.parametrize("settings, match", [
@@ -453,6 +606,10 @@ def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(
     ({"pf": 1.5}, "pf"),
     ({"margin": -0.1}, "margin"),
     ({"profile": "nowhere"}, "nowhere"),
+    ({"cable_derating": 0}, "cable_derating"),
+    ({"cable_derating": 80}, "cable_derating"),
+    ({"cable_derating": True}, "cable_derating"),
+    ({"cable_derating": "0.8"}, "cable_derating"),
 ])
 def test_bad_settings_are_refused(hub, settings, match):
     ce.draft(hub)
@@ -681,6 +838,55 @@ def test_who_moves_the_pcc_taps_reaches_the_engine_and_is_saved_with_the_setting
         ce.run(hub, {"k": 1, "pcc_tap_control": "operator"})
     assert e.value.status_code == 422 and "pcc_tap_control" in e.value.detail
     assert seen == ["campus", "grid_operator"]
+
+
+def test_the_usable_cable_current_reaches_both_tools_and_is_saved_with_the_settings(hub, monkeypatch):
+    """CABLE-80-1: one share for the investment and the equipment schedule, 80 % unless the user types another."""
+    from services import equipment_schedule
+
+    assert ce.DEFAULTS["cable_derating"] == ce.cs.CableAssumptions().derating == 0.8
+    ce.draft(hub)
+    seen = []
+    for name in ("invest_campus", "rate_campus"):
+        real = getattr(ce.cs, name)
+        monkeypatch.setattr(ce.cs, name, lambda *a, _n=name, _r=real, **kw: seen.append((_n, kw["cables"].derating)) or _r(*a, **kw))
+
+    def shown():
+        rows = equipment_schedule.for_project(hub)["assumptions"]
+        return next((a["value"], a["unit"], a["source"]) for a in rows if a["name"] == "derating")
+
+    assert ce.run(hub, {"k": 1})["settings"]["cable_derating"] == 0.8
+    assert shown() == (80.0, "% of rated", "assumed")
+    assert ce.run(hub, {"k": 1, "cable_derating": 0.7})["settings"]["cable_derating"] == 0.7
+    assert shown() == (70.0, "% of rated", "declared")
+    assert sorted(seen) == [("invest_campus", 0.7), ("invest_campus", 0.8), ("rate_campus", 0.7), ("rate_campus", 0.8)]
+
+
+def test_a_study_that_bought_a_cable_at_its_full_current_is_out_of_date(hub):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    d = ce.campus_dir(hub)
+    saved = d / ce.SETTINGS_FILE
+    old = {k: v for k, v in json.loads(saved.read_text()).items() if k != "cable_derating"}
+    path = d / "run" / ce.cs.INVESTMENT_CSV
+    bought = pd.read_csv(path)
+    saved.write_text(json.dumps(old))
+    assert not ce._stale(hub, d)                          # it bought no cable: nothing changes for it
+    bought.loc[0, ["kind", "status"]] = ["cable", "unresolved"]
+    bought.to_csv(path, index=False)
+    assert not ce._stale(hub, d)
+    bought.loc[0, "status"] = "chosen"
+    bought.to_csv(path, index=False)
+    assert ce._stale(hub, d)
+    chosen = ce._settings({"k": 1, "cable_derating": 1.0}, ce.profiles(hub), hub)
+    assert chosen["cable_derating"] == 1.0
+    saved.write_text(json.dumps(chosen))                            # chosen by the user: up to date
+    assert not ce._stale(hub, d)
+    saved.write_text(json.dumps(old))
+    path.unlink()                                                   # sized without an investment
+    assert not ce._stale(hub, d)
+    saved.unlink()
+    assert not ce._stale(hub, d)
 
 
 def test_the_hours_that_moved_a_tap_are_counted_once_each():
