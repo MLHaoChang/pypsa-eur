@@ -103,6 +103,10 @@ ISSUE_TITLES: dict[str, str] = {
     # Security-constrained dispatch (SCLOPF)
     "sclopf_with_transmission_losses": "N-1 security cannot be combined with line losses",
     "sclopf_shut_by_the_hour": "N-1 security can't run with a line or transformer that is shut in some hours",
+    "sclopf_sizes_in_a_ring": "N-1 security can't run while the solve chooses a size in a ring",
+    "line_losses_need_a_largest_size": "Line losses need a largest size for a line without a size today",
+    "sizes_in_a_ring_take_many_solves": "Sizing lines in a ring takes many solves",
+    "rolling_sizes_in_a_ring": "The rolling-horizon strategy can't choose a size in a ring",
     "sclopf_no_branches": "N-1 security needs at least one branch to check",
     "sclopf_large_contingency_set": "Many contingencies: the solve will be slow",
     "sclopf_radial_subnet": "Radial network part: contingencies would island it",
@@ -114,6 +118,8 @@ ISSUE_TITLES: dict[str, str] = {
     "stage2_multi_period": "AC power flow does not support investment periods",
     "stage2_zero_impedance": "Line with zero impedance",
     "stage2_no_explicit_slack": "No slack chosen for AC power flow",
+    "stage2_slack_bus_no_generator": "The chosen slack bus has no generator in service",
+    "stage2_slack_bus_gone": "The chosen slack bus is not in the network",
     "stage2_multi_slack": "Several slack generators",
 
     # Demand response
@@ -136,6 +142,7 @@ ISSUE_TITLES: dict[str, str] = {
     "min_cfe_share_invalid": "Carbon-free energy target is not a share from 0 to 100 %",
     "load_growth_stale": "Load growth multipliers out of date for the investment periods",
     "capex_budget_unclear": "Several investment budgets for a project with a single period",
+    "capex_budget_unreadable": "Stored investment budget can't be read",
     "capex_budget_not_applied": "Investment budget not applied, sizes are fixed",
     "capex_budget_asset_not_covered": "Investment budget leaves out some assets",
     "reserve_margin_unsupported_strategy": "Reserve margin not supported by this solve strategy",
@@ -148,7 +155,6 @@ ISSUE_TITLES: dict[str, str] = {
     "reserve_margin_unreachable": "Reserve margin cannot be reached",
     "reserve_margin_left_to_the_solve": "Reserve margin is worked out in the solve, not in this check",
     "reserve_margin_longer_solve": "Reserve margin makes the solve longer",
-    "reserve_margin_ring": "Reserve margin is uncertain in a ring of lines",
     "reserve_margin_import_without_outage_data": "Reserve margin takes a grid import as always available",
     "reserve_margin_carrier_default_derating": "Reserve margin uses default derating for some assets",
 
