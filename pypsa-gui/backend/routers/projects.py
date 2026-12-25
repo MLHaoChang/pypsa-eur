@@ -811,11 +811,12 @@ def _read_meta(project_dir: pathlib.Path) -> dict:
     if not p.exists():
         return {}
     try:
-        return json.loads(p.read_text())
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        data = json.loads(p.read_text())
+    except (OSError, ValueError, RecursionError):
         # Corrupted / unreadable metadata. Degrade gracefully rather than
         # propagating a 500 — the project's network.nc is still usable.
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _write_meta(project_dir: pathlib.Path, data: dict) -> None:
