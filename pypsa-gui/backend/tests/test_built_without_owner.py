@@ -122,6 +122,25 @@ def test_without_a_genset_owner_the_candidate_stays_unowned_but_ages():
     assert "scgt_new" not in got["finance"]["cod_by_asset"]
 
 
+def test_settings_that_lack_the_finance_tables_are_read_as_empty_ones():
+    ccgt, plain = _spec(SINGLE, **CANDIDATES["ccgt"]), _spec(SINGLE)
+    for cfg in ({"solver": "highs"}, {"finance": {}}):
+        assert T._with_candidates_owned(cfg, SINGLE, None, ccgt) == cfg
+    cfg = {"finance": {"inflation": 0.02}}
+    assert T._with_candidates_owned(cfg, SINGLE, None, plain) == cfg
+    got = T._with_candidates_owned(cfg, SINGLE, None, ccgt)
+    assert got["finance"]["degradation_by_asset"] == {"ccgt_new": 0.0}
+    assert "commercial" not in got
+    owners = [{"asset_id": "genset_new", "component": "Generator", "owner": "site"}]
+    cfg["commercial"] = {"value_flows": {"asset_owners": owners}}
+    got = T._with_candidates_owned(cfg, SINGLE, None, ccgt)
+    assert not got["finance"]["cod_by_asset"]
+    assert [o["owner"] for o in got["commercial"]["value_flows"]["asset_owners"]] == [
+        "site",
+        "site",
+    ]
+
+
 def test_a_removed_candidate_takes_its_start_date_with_it():
     from services import dc_candidates as C
 

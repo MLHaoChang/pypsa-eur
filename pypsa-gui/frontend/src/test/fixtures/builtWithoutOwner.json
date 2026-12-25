@@ -45,7 +45,8 @@
  {
   "flags": [
    "not_built:pv",
-   "degradation_default:pv:EUR:5"
+   "degradation_default:pv:EUR:5",
+   "built_without_owner:pv"
   ],
   "text": null
  },
