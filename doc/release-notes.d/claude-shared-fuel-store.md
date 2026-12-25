@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The reliability simulation can take out all units that run on fuel stored on site together, when the shared store fails (0.05 failures a year, 24 h each, assumed; the reliability diagram's own values). One unit can now belong to an entered common cause and to the store. No view uses it yet, so no figure changes.

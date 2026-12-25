@@ -144,7 +144,9 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import numbers
 import pathlib
+import re
 
 import numpy as np
 import pandas as pd
@@ -155,6 +157,32 @@ from services.solver.runtime import _safe_log
 
 class IslandRefusal(ValueError):
     """The island rows cannot be built as asked; the message says why."""
+
+
+def stage_years(snapshots) -> list[int]:
+    """The investment periods of a multi-period network's snapshots; ``[]`` for a single-period one."""
+    if not isinstance(snapshots, pd.MultiIndex):
+        return []
+    return [int(p) for p in snapshots.get_level_values(0).unique()]
+
+
+def multi_period_reason(years) -> str:
+    """Why the cost-of-islanding study cannot run on a project staged over ``years``: the one sentence
+    the 422, the scorecard and the Expert run button all show."""
+    years = [str(y) for y in years]
+    stages = (f"has stages {', '.join(years[:-1])} and {years[-1]}" if len(years) > 1
+              else f"is set up in stages ({''.join(years)})")
+    return f"the cost-of-islanding study runs on projects with one planning period, and this one {stages}."
+
+
+class IslandMultiPeriodRefusal(IslandRefusal):
+    """The cost-of-islanding study on a network with investment periods."""
+
+    error_kind = "island_study_multi_period_unsupported"
+
+    def __init__(self, years):
+        self.years = list(years)
+        super().__init__(f"Not checked: {multi_period_reason(self.years)}")
 
 
 class IslandLinearisedModularRefusal(IslandRefusal, LinearisedModularRefusal):
@@ -477,6 +505,9 @@ def _sizable(n, island) -> list[tuple[str, str]]:
     return out
 
 
+NOTHING_EXTENDABLE = "dispatch-only: nothing the rows can size is extendable"
+
+
 def dispatch_only(n, island) -> str | None:
     """Why this solve cannot buy the reserve, or None for a sizing solve."""
     if getattr(n, OPERATIONAL_ATTR, False):
@@ -487,7 +518,7 @@ def dispatch_only(n, island) -> str | None:
         col = "e_nom_extendable" if frame == "stores" else "p_nom_extendable"
         if bool(getattr(n, frame).at[name, col]):
             return None
-    return "dispatch-only: nothing the rows can size is extendable"
+    return NOTHING_EXTENDABLE
 
 
 # ── linearised unit commitment (I2c) ───────────────────────────────────────
@@ -580,10 +611,11 @@ def solve_uc(network, cfg, island=_UNSET):
 
 
 def _default_solve(n, extra_functionality, **kw):
+    from services.solver.committable_ramp import wrap_lp
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the disposable copy; study harness #42
-    return n.optimize(solver_name="highs", extra_functionality=extra_functionality, **kw)
+    return n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw)
 
 
 def binding_rows(n, tol=1e-6) -> list[dict]:
@@ -619,6 +651,365 @@ def _integer_solve(n) -> bool:
     return m is not None and (len(m.binaries) > 0 or len(m.integers) > 0)
 
 
+#: A variant the study solved without checking the site against its island limits.
+NOT_CHECKED = "not_checked"
+#: The solver conditions that say the rows cannot be held.
+INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
+#: The sidecar's unit kinds in a reason (``facts["missing"]``'s keys).
+_MISSING_WORDS = {"load": "critical load", "genset": "generator", "bess": "grid-forming battery",
+                  "ups": "UPS", "ride_through_storage": "ride-through battery",
+                  "gfl_fw": "unit that curtails on frequency"}
+
+
+def _display(name) -> str:
+    """An asset id as the app reads it."""
+    from services.run_actions import _display_name
+
+    return _display_name(name)
+
+
+def _named(names) -> str:
+    """Asset ids as the app reads them, each in curly quotes."""
+    return _first_five([f"\u201c{_display(x)}\u201d" for x in names])
+
+
+def _first_five(items: list[str]) -> str:
+    """A list in a sentence: the first five, then how many more there are."""
+    return ", ".join(items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+
+
+def capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+#: How a solve that proved nothing ended: the words of the Results pages' REFERENCE_CONDITION_WORDS.
+_ENDED = {"unbounded": "has no bounded answer", "time_limit": "hit the time limit",
+          "iteration_limit": "hit the iteration limit", "suboptimal": "did not converge",
+          "numeric": "did not converge"}
+
+
+def _unfinished(variant) -> str | None:
+    """Why a solve that is not optimal proves nothing, or None."""
+    condition = variant.get("condition")
+    if str(variant.get("status")) == "ok" and str(condition) == "optimal":
+        return None
+    if condition is None and variant.get("status") == "ok":
+        return "the study did not record how its solve ended, so the result says nothing about the island limits."
+    return (f"the study's solve {_ENDED.get(str(condition), 'did not finish')}, so the result says nothing about the "
+            "island limits.")
+
+
+def _infeasible(variant) -> bool:
+    """The solver proved no plan holds the limits. ``ok`` beside an infeasible condition is no such proof."""
+    status = str(variant.get("status"))
+    return status in INFEASIBLE or (status != "ok" and str(variant.get("condition")) in INFEASIBLE)
+
+
+def no_reason_words(variant) -> str:
+    """What a variant that recorded no reason says about the fuel: an infeasible one never records any."""
+    if _infeasible(variant):
+        return ("the island study found no plan that meets the island limits, so there is no fuel use to check. "
+                "The fuel on site can itself be the reason.")
+    return "the study recorded no reason. Run the study again."
+
+
+def not_checked_reason(variant) -> str | None:
+    """THE rule for whether a solved island variant checked the site (owner finding "False passes", GK A M1):
+    None when it did, else why not, in words that name the units. Checked needs all of: status ``ok``,
+    condition ``optimal``, facts, rows not skipped, a critical load that asks for power, and no unit of the sidecar missing from
+    the network (one the mix removed is ``not_built``, not missing).
+
+    ``variant`` is ``{status, condition, facts}``. A refused or infeasible variant has its own verdict and
+    gives None here. Read by ``settled_study`` (the producer and every reader of a stored study) and by
+    ``services.adequacy.island_survival``."""
+    status = str(variant.get("status"))
+    if status == NOT_CHECKED:
+        return variant.get("reason") or "the study recorded no reason. Run the study again."
+    if status == "refused" or _infeasible(variant):
+        return None
+    facts = variant.get("facts")
+    facts = facts if isinstance(facts, dict) else {}
+    reasons = [_unfinished(variant)]
+    if facts.get("skipped"):
+        reasons.append(_skipped_reason(facts))
+    elif not facts:
+        reasons.append("the study recorded no island limits, so what it checked is not known. "
+                       "Run the study again.")
+    else:
+        kinds: dict[str, str] = {}
+        for kind, names in (facts.get("missing") or {}).items():
+            for name in names:
+                kinds.setdefault(name, _MISSING_WORDS.get(kind, kind))
+        if kinds:
+            which = _first_five([f"{_named([name])} ({kind})" for name, kind in kinds.items()])
+            reasons.append(f"the island requirements name {which}, which the network does not have, so the "
+                           "study left out of its limits what they ask for.")
+        if not facts.get("critical_loads"):
+            reasons.append("the network has no critical load for the island to carry, so the study had no "
+                           "load to hold.")
+        elif _no_demand(facts):
+            reasons.append("the critical loads ask for 0 MW in every hour, so the study had no load to hold.")
+    reasons = [r for r in reasons if r]
+    return " ".join([reasons[0], *map(capital, reasons[1:])]) if reasons else None
+
+
+def _no_demand(facts) -> bool:
+    """Whether the critical load's peak is 0 in every period the study recorded."""
+    peaks = [p.get("critical_peak_mw") for p in (facts.get("periods") or {}).values()]
+    return bool(peaks) and all(peak is not None and peak <= 0 for peak in peaks)
+
+
+def _skipped_reason(facts) -> str:
+    fixed = facts.get("fixed")
+    if facts["skipped"] != NOTHING_EXTENDABLE:
+        return "this solve could not size any battery or generator, so it applied no island limit."
+    if fixed == []:
+        return ("the network has none of the batteries and generators the island requirements name, so the "
+                "study applied no island limit.")
+    return ("every battery and generator the island limits could size has a fixed size, so the study applied "
+            "no island limit. Let one of them be sized, then run the study again."
+            + (f" Fixed: {_named(fixed)}." if fixed else ""))
+
+
+#: A limit's engine name, as the start of a refusal ("Island-n1-up-bess: short by 2 with nothing ...").
+_REFUSED_ROW = re.compile(r"^(Island-[^:]+): short by (\S+) with nothing this solve can size$")
+_LIMIT_WORDS = (
+    (re.compile(r"^Island-n1-(up|down)-(.+)$"),
+     lambda m: f"Island N-1: loss of {_display(m[2])}, {_RESERVE[m[1]]} reserve"),
+    (re.compile(r"^Island-e2-up(?:-(.+))?$"),
+     lambda m: "Island: largest load step, upward reserve" + (f" ({_display(m[1])})" if m[1] else "")),
+    (re.compile(r"^Island-e5-up$"), lambda m: "Island: loss of the PV output, upward reserve"),
+    (re.compile(r"^Island-ups-bridge-(.+)$"), lambda m: f"Island: UPS bridging, {_display(m[1])}"),
+)
+#: The unit a limit's shortfall is in; a limit not listed states its number alone.
+_LIMIT_UNITS = (
+    (re.compile(r"^Island-(n1|e2|e5|headroom)-(up|down)\b"), " MW"),
+    (re.compile(r"^Island-min-load-"), " MW"),
+    (re.compile(r"^Island-(ups-bridge-|gfm-bridge|energy|soc-room)"), " MWh"),
+)
+_RESERVE = {"up": "upward", "down": "downward"}
+
+
+def refusal_words(reason: str) -> str:
+    """A refused variant's reason with the limit named in words (the Island & ride-through table's words for
+    it, ``limitWords``) in place of its engine name; any other reason as it is."""
+    m = _REFUSED_ROW.match(reason)
+    if not m:
+        return reason
+    words = next((say(hit) for rule, say in _LIMIT_WORDS if (hit := rule.match(m[1]))),
+                 m[1].replace("-", " ").replace("_", " "))
+    unit = next((u for rule, u in _LIMIT_UNITS if rule.match(m[1])), "")
+    return f"the limit \u201c{words}\u201d is short by {m[2]}{unit}, and this study can size nothing that would close it."
+
+
+def fuel_shortfall(facts) -> str | None:
+    """Each fuel bus whose tank is too small, or that has none, in words (``facts["fuel"]``); None when the
+    study found no shortfall."""
+    fuel = (facts or {}).get("fuel") or {}
+    if fuel.get("status") != "fail":
+        return None
+    out = []
+    for bus, b in (fuel.get("buses") or {}).items():
+        if b.get("status") == "no store":
+            out.append(f"the fuel bus {_named([bus])} needs {_mwh(b['need_mwh'])[0]} MWh and has no tank")
+        elif b.get("status") == "fail":
+            need, have = _mwh(b["need_mwh"], b["have_mwh"])
+            out.append(f"the fuel bus {_named([bus])} needs {need} MWh and holds {have} MWh")
+    return ". ".join([out[0], *map(capital, out[1:])]) if out else "the fuel on site is too small"
+
+
+def _small_tanks(facts) -> list[tuple]:
+    """``(bus, entry)`` of each fuel bus whose need the study met by sizing the tank, where the project's own
+    tank (``have_mwh``) does not cover it."""
+    return [(bus, b) for bus, b in (((facts or {}).get("fuel") or {}).get("buses") or {}).items()
+            if b.get("status") == "row" and b.get("have_mwh") is not None
+            and b["have_mwh"] < b["need_mwh"] * (1 - 1e-6)]
+
+
+def fuel_enlarged(facts) -> str | None:
+    """Each tank of a solved project that is too small by itself, so that the study had to enlarge it, in
+    words; None when there is none. A shortfall of the project's plan (GK A on #3078)."""
+    out = []
+    for bus, b in _small_tanks(facts):
+        if b.get("solved"):
+            need, have = _mwh(b["need_mwh"], b["have_mwh"])
+            out.append(f"the fuel bus {_named([bus])} needs {need} MWh and the project's own tank is sized for {have} MWh, "
+                       "so the study had to enlarge it")
+    return ". ".join([out[0], *map(capital, out[1:])]) if out else None
+
+
+def fuel_not_held(facts) -> str | None:
+    """Why the fuel a study found no shortfall in is still no pass, in words, or None: a generator with no
+    tank, a study stored before those or the project's own tank size were recorded, or a tank whose size the
+    project has not solved for yet."""
+    fuel = (facts or {}).get("fuel") or {}
+    if fuel.get("status") != "row":
+        return None
+    unfed = fuel.get("unchecked")
+    if unfed is None:
+        return ("this study was stored before it recorded which generators have a fuel tank. "
+                "Run the study again")
+    if unfed:
+        return (f"{_named(unfed)} {'has' if len(unfed) == 1 else 'have'} no fuel tank in the model, so the study "
+                "checked the other generators' fuel only")
+    if any(b.get("status") == "row" and (b.get("have_mwh") is None or b.get("solved") is None)
+           for b in (fuel.get("buses") or {}).values()):
+        return ("this study was stored before it recorded the size of the project's own fuel tank. "
+                "Run the study again")
+    unsized = [bus for bus, b in _small_tanks(facts) if not b["solved"]]
+    if unsized:
+        which = (f"the size of its own tank on the fuel bus {_named(unsized)} is" if len(unsized) == 1
+                 else f"the sizes of its own tanks on the fuel buses {_named(unsized)} are")
+        return (f"the project has no current solve, so {which} not known. Solve the project, then run the study "
+                "again")
+    return None
+
+
+def _mwh(*values) -> list[str]:
+    """Energies as text, with the decimals that keep different values apart."""
+    for digits in range(1, 7):
+        text = [f"{float(v):,.{digits}f}".rstrip("0").rstrip(".") for v in values]
+        if len(set(text)) == len(set(values)):
+            break
+    return text
+
+
+#: A variant whose stored record does not have the study's shape (a project file can hold anything).
+UNREADABLE = "the study's record cannot be read. Run the study again."
+
+
+def _number(value) -> bool:
+    try:
+        return isinstance(value, numbers.Real) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:                         # a whole number no float holds
+        return False
+
+
+def _shallow(value, levels: int = 40) -> bool:
+    """Whether ``value`` nests at most ``levels`` deep (a real study: under ten). The file loads at any depth,
+    but what walks it in Python then raises RecursionError."""
+    if not isinstance(value, (dict, list, tuple)):
+        return True
+    return levels > 0 and all(_shallow(x, levels - 1) for x in (value.values() if isinstance(value, dict) else value))
+
+
+def _writable(record) -> bool:
+    """Whether an answer can carry the record: not nested too deep, and no half of a surrogate pair in any
+    field or name."""
+    if not _shallow(record):
+        return False
+    try:
+        json.dumps(record, ensure_ascii=False, default=str).encode("utf-8")
+    except (ValueError, TypeError):               # UnicodeEncodeError is a ValueError
+        return False
+    return True
+
+
+def _finite(value):
+    """``value`` with None for every infinite or NaN number, which JSON does not have. A real study holds one:
+    the rating of a battery with no size limit (``facts["events"]``)."""
+    if isinstance(value, dict):
+        return {key: _finite(x) for key, x in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(map(_finite, value))
+    return None if isinstance(value, float) and not math.isfinite(value) else value
+
+
+def _texts(value) -> bool:
+    return isinstance(value, (list, tuple)) and all(isinstance(x, str) for x in value)
+
+
+def _optional(record, key, fits) -> bool:
+    return record.get(key) is None or fits(record[key])
+
+
+def _is_text(value) -> bool:
+    return isinstance(value, str)
+
+
+def _fuel_readable(fuel) -> bool:
+    if not (isinstance(fuel, dict) and _optional(fuel, "status", _is_text) and _optional(fuel, "reason", _is_text)
+            and _optional(fuel, "unchecked", _texts)):
+        return False
+    buses = fuel.get("buses") or {}
+    needs = {"no store": ("need_mwh",), "fail": ("need_mwh", "have_mwh"), "row": ("need_mwh",)}
+    return isinstance(buses, dict) and all(
+        isinstance(b, dict) and _optional(b, "status", _is_text) and _optional(b, "have_mwh", _number)
+        and _optional(b, "solved", lambda x: isinstance(x, bool))
+        and all(_number(b.get(key)) for key in needs.get(b.get("status"), ())) for b in buses.values())
+
+
+def _facts_readable(facts) -> bool:
+    return (isinstance(facts, dict)
+            and _optional(facts, "skipped", _is_text) and _optional(facts, "fixed", _texts)
+            and _optional(facts, "missing", lambda m: isinstance(m, dict) and all(map(_texts, m.values())))
+            and _optional(facts, "periods", lambda ps: isinstance(ps, dict) and all(
+                isinstance(p, dict) and _optional(p, "critical_peak_mw", _number) for p in ps.values()))
+            and _optional(facts, "fuel", _fuel_readable)
+            and _optional(facts, "uc", lambda u: isinstance(u, dict) and _optional(u, "committed", _texts))
+            and _optional(facts, "surplus", lambda x: isinstance(x, dict)))
+
+
+def _binding_readable(rows) -> bool:
+    return isinstance(rows, (list, tuple)) and all(
+        isinstance(b, dict) and isinstance(b.get("row"), str)
+        and "hours" in b and (b["hours"] is None or isinstance(b["hours"], (list, tuple)))
+        and isinstance(b.get("duals"), (list, tuple)) and all(map(_number, b["duals"])) for b in rows)
+
+
+def _variant_readable(variant) -> bool:
+    """Whether a variant has the shape every reader of the study relies on (the scorecard, the report, the page)."""
+    return (isinstance(variant, dict) and _writable(variant)
+            and all(_optional(variant, key, _is_text) for key in ("status", "condition", "reason", "binding_note"))
+            and _optional(variant, "objective", _number) and _optional(variant, "binding", _binding_readable)
+            and _optional(variant, "facts", _facts_readable))
+
+
+def settled_study(study, *, refused: str | None = None):
+    """The island study with ``not_checked_reason`` applied to each variant: one that checked nothing reads
+    ``not_checked`` with its reason, no objective and no binding rows, and a cost needs a checked variant on
+    each side of it (and a baseline whose solve finished). The producer and every reader of a stored study
+    pass through here, so a study stored before the rule reads the same as one run today. A variant whose
+    record has another shape (``_variant_readable``: the file travels in project bundles) reads ``not_checked``
+    too, so no reader needs a check of its own. Returns a copy; the file is never rewritten, and applying it
+    twice changes nothing.
+
+    ``refused``: why the study does not run on the project as it is now (it was staged since), which leaves
+    none of the stored study's results standing."""
+    if not isinstance(study, dict):
+        return None
+    stored = study.get("variants")
+    variants = {}
+    for name, variant in (stored if isinstance(stored, dict) else {}).items():
+        if not _writable(name):
+            continue
+        if not _variant_readable(variant):
+            variant = {"status": NOT_CHECKED, "reason": UNREADABLE, "facts": None}
+        # The baseline has no island rows to check; its solve must still finish for a cost to mean something.
+        why = (not_checked_reason(variant) if name != "baseline" or variant.get("status") == NOT_CHECKED
+               else None if _infeasible(variant) else _unfinished(variant))
+        why = refused or why
+        variants[name] = variant if why is None else {
+            **variant, "status": NOT_CHECKED, "reason": why, "objective": None,
+            **({"binding": None} if "binding" in variant else {}),
+            **({"facts": None} if refused else {})}
+
+    def checked(name):
+        return (variants.get(name) or {}).get("status") == "ok"
+
+    costs = study.get("cost_of_island_capability")
+    capability = {sc: cost for sc, cost in (costs if isinstance(costs, dict) else {}).items()
+                  if checked(sc) and checked("baseline") and _optional(costs, sc, _number)}
+    seamless = study.get("cost_of_seamless") if checked("seamless") and checked("ups_bridged") else None
+    out = {**study, "variants": variants, "cost_of_island_capability": capability,
+           "cost_of_seamless": seamless if _number(seamless) else None}
+    if not _optional(study, "scenarios", _texts):
+        del out["scenarios"]                      # the readers then name the variants themselves
+    if not _optional(study, "model", _is_text):
+        del out["model"]
+    return _finite({key: value for key, value in out.items() if _writable({key: value})})
+
+
 def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     """The islanding variants as separate solves of copies of ``n`` (Q3):
     a baseline with no island rows, and one solve per scenario (the
@@ -627,19 +1018,18 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     **cost of seamless islanding** (seamless − ups_bridged), and the binding
     rows with their hours and duals (None, with ``binding_note``, after a
     mixed-integer solve, which has no duals). A refused or failed variant is recorded
-    with its reason and has no cost. ``solve(n, extra_functionality, **kw)``
+    with its reason and has no cost, and so is one that checked nothing (``not_checked``,
+    ``settled_study``). ``solve(n, extra_functionality, **kw)``
     returns (status, condition); HiGHS by default."""
     import copy
 
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
 
     if isinstance(n.snapshots, pd.MultiIndex):
         # The variants are plain single-period LOPFs of copies (no
         # multi_investment_periods; PyPSA's copy() also drops the MultiIndex
         # name), so a multi-period network would crash mid-study.
-        raise IslandRefusal("island_study_multi_period_unsupported: the cost-of-islanding "
-                            "study runs single-period networks only; this network has "
-                            "investment periods")
+        raise IslandMultiPeriodRefusal(stage_years(n.snapshots))
     solve = solve or _default_solve
     scenarios = list(scenarios or island["requirements"]["scenarios"])
     variants = {}
@@ -649,7 +1039,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     # applies it (E2E slice 8); the copies are dropped, nothing to undo.
     base = n.copy()
     apply_energization(base)
-    status, cond = solve(base, None)
+    status, cond = solve(base, wrap_lp(base, None))
     variants["baseline"] = {"status": status, "condition": cond,
                             "objective": float(base.objective) if status == "ok" else None}
 
@@ -658,13 +1048,14 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
         one["requirements"]["scenarios"] = [sc]
         if sc == "ups_bridged" and "pickup_blocks" not in one["requirements"]["values"]:
             variants[sc] = {"status": "refused", "objective": None,
-                            "reason": "ups_bridged needs pickup_blocks in the sidecar"}
+                            "reason": "the UPS-bridged scenario needs the pickup blocks, and the island "
+                                      "requirements give none"}
             continue
         c = n.copy()
         apply_energization(c)
         try:
             with linearised_uc(c, one) as kw:
-                status, cond = solve(c, island_extra_functionality(one), **kw)
+                status, cond = solve(c, wrap_lp(c, island_extra_functionality(one)), **kw)
         except IslandRefusal as exc:
             variants[sc] = {"status": "refused", "objective": None, "reason": str(exc)}
             continue
@@ -692,8 +1083,8 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
                   if obj(sc) is not None and base_obj is not None}
     seamless = (obj("seamless") - obj("ups_bridged")
                 if obj("seamless") is not None and obj("ups_bridged") is not None else None)
-    return {"variants": variants, "cost_of_island_capability": capability,
-            "cost_of_seamless": seamless}
+    return settled_study({"variants": variants, "cost_of_island_capability": capability,
+                          "cost_of_seamless": seamless})
 
 
 # ── the rows ───────────────────────────────────────────────────────────────
@@ -716,7 +1107,8 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     emit = emit or (lambda msg: None)
     skipped = None if check else dispatch_only(n, island)
     if skipped:
-        n._island_facts = {"skipped": skipped}
+        n._island_facts = {"skipped": skipped,
+                           "fixed": list(dict.fromkeys(name for _, name in _sizable(n, island)))}
         emit(f"island rows skipped ({skipped}); they size the site, and this solve cannot")
         return n._island_facts
     m = n.model
@@ -1073,7 +1465,7 @@ def _sort_cuts(cuts, labels, seamless) -> tuple[dict, list]:
 
 
 ESTIMATE_LABEL = ("estimate (primal): the cheapest extendable candidate that meets the cut, "
-                  "times its capital cost; not a solve")
+                  "times its yearly cost (investment and fixed O&M); not a solve")
 
 
 def _cut_coefficients(n, island) -> dict:
@@ -1115,41 +1507,94 @@ def _cut_coefficients(n, island) -> dict:
     return out
 
 
-def cut_estimates(n, island, cuts) -> list[dict]:
+def _yearly_cost(n, costs, comp, name) -> float | None:
+    """What one MW of a unit costs per year as the solve pays it: its
+    investment (typed per year, or its purchase cost annuitised) and its
+    fixed O&M. None when it cannot be worked out: ``periodized_capital_costs``
+    then falls back to the raw ``capital_cost`` column, which is 0 for a unit
+    priced by its purchase cost."""
+    from services.solver.periodized_costs import fom_horizon_factor
+
+    entry = costs.get(_LIST_NAMES[comp], {}).get(str(name))
+    frame = getattr(n, _LIST_NAMES[comp])
+    bought = float(frame.at[name, "overnight_cost"]) if "overnight_cost" in frame.columns else math.nan
+    if entry is None or not math.isfinite(entry["fixed_cost"]) or (bought > 0 and entry["capital_cost"] == 0):
+        return None
+    return entry["fixed_cost"] / fom_horizon_factor(n)      # typed per year, charged per modelled horizon
+
+
+def _no_cost_entered(n, comp, name) -> bool:
+    """Whether a cost of 0 is an empty input: a purchase cost of 0 was typed,
+    an empty one is NaN, and ``capital_cost`` is 0 by default."""
+    frame = getattr(n, _LIST_NAMES[comp])
+    return "overnight_cost" not in frame.columns or math.isnan(float(frame.at[name, "overnight_cost"]))
+
+
+def _beyond_its_limit(n, comp, name, mw) -> str | None:
+    frame = getattr(n, _LIST_NAMES[comp])
+    left = float(frame.at[name, "p_nom_max"]) - float(frame.at[name, "p_nom_opt"])
+    if mw <= left + 1e-6:
+        return None
+    return f"{_named([name])} can only grow by {max(left, 0.0):.3g} MW more, so it can't meet this cut alone."
+
+
+def cut_estimates(n, island, cuts, cfg) -> list[dict]:
     """The primal estimate of each cut (I7, owner Q6): the shortfall
     ``required − current`` met by the cheapest extendable candidate,
-    ``added_mw`` of it at its capital cost; a candidate that is not active
-    in the cut's period cannot meet it. A cut already met costs 0; one
-    no candidate can meet has no estimate, and says why."""
+    ``added_mw`` of it at the yearly cost the solve pays (``cfg`` is the
+    project's solver config, for a unit without its own rate or life). A cut
+    already met costs 0; one no candidate can meet has no estimate. A unit that
+    is not active in the cut's period is no candidate. A unit
+    without a cost, which the solve counts as free, is the candidate only when
+    no other has a cost, and then without an estimate.
+    ``estimate_note`` says what the figure alone does not."""
     from services.adequacy.activity import active_mask
+    from services.solver.periodized_costs import periodized_capital_costs
 
     periods = isinstance(n.snapshots, pd.MultiIndex)
     coefs = _cut_coefficients(n, island)
+    costs = periodized_capital_costs(n, cfg)
     rows = []
     for cut in cuts:
         short = max(float(cut["required"]) - float(cut.get("current") or 0.0), 0.0)
         row = {**cut, "shortfall": short, "candidate": None, "added_mw": None, "estimate": None,
-               "label": ESTIMATE_LABEL}
+               "label": ESTIMATE_LABEL, "estimate_note": ""}
+        rows.append(row)
         if short == 0.0:
             row.update(added_mw=0.0, estimate=0.0)
-        else:
-            best = None
-            candidates = coefs.get(cut["kind"], ())
-            label = int(cut["period"]) if periods else "ALL"
-            for name, comp, coef in candidates:
-                if not bool(active_mask(n, comp, label).get(name, True)):
-                    continue
-                frame = getattr(n, _LIST_NAMES[comp])
-                mw = short / coef
-                cost = mw * float(frame.at[name, "capital_cost"])
-                if best is None or cost < best[2]:
-                    best = (name, mw, cost)
-            if best is None:
-                row["label"] = (f"no estimate: no unit that the solve can enlarge adds {CUT_WORDS[cut['kind']]}"
-                                + (f" in {cut['period']}" if candidates else ""))
-            else:
-                row.update(candidate=best[0], added_mw=best[1], estimate=best[2])
-        rows.append(row)
+            continue
+        known = coefs.get(cut["kind"], ())
+        label = int(cut["period"]) if periods else "ALL"
+        units = [u for u in known if bool(active_mask(n, u[1], label).get(u[0], True))]
+        idle = [name for name, _, coef in units if coef <= 0]
+        price = {name: _yearly_cost(n, costs, comp, name) for name, comp, coef in units if coef > 0}
+        unknown = [name for name, value in price.items() if value is None]
+        priced = [(short / coef * price[name], name, comp, short / coef)
+                  for name, comp, coef in units if price.get(name) is not None]
+        notes = []
+        if unknown:
+            one = len(unknown) == 1
+            notes.append(f"The cost of {_named(unknown)} can't be worked out, so {'it is' if one else 'they are'} left "
+                         f"out. Check {'its' if one else 'their'} cost inputs.")
+        if not priced:
+            if idle:
+                notes.append(f"No estimate: {_named(idle)} add{'s' if len(idle) == 1 else ''} nothing to this cut.")
+            if not notes:
+                notes.append(f"No estimate: no unit that the solve can enlarge adds {CUT_WORDS[cut['kind']]}"
+                             + (f" in {cut['period']}." if known else "."))
+            row["estimate_note"] = " ".join(notes)
+            row["label"] = row["estimate_note"]
+            continue
+        free = [c for c in priced if c[0] == 0.0 and _no_cost_entered(n, c[2], c[1])]
+        cost, name, comp, mw = min([c for c in priced if c not in free] or free, key=lambda c: c[0])
+        row.update(candidate=name, added_mw=mw, estimate=None if len(free) == len(priced) else cost)
+        limit = _beyond_its_limit(n, comp, name, mw)
+        if limit:
+            notes.insert(0, limit)
+        if free:
+            notes.append(f"No cost is entered for {_named([c[1] for c in free])}, so the solve counts "
+                         f"{'it' if len(free) == 1 else 'them'} as free.")
+        row["estimate_note"] = " ".join(notes)
     return rows
 
 
@@ -1801,40 +2246,78 @@ def not_islandable_hours(n) -> pd.Index:
     return n.snapshots[(dp_down > 1e-6).to_numpy()]
 
 
+NO_GENSETS = "no gensets"
+
+
+def _holds_a_solve(n) -> bool:
+    """Whether ``n`` holds the result of a solve, also after a save and reload: a saved network keeps the
+    objective but drops every size and series that is 0, so an empty tank leaves no trace of its own (M7).
+    An edit that adds or removes a part empties the dispatch and leaves the objective, hence both."""
+    from services.dispatch_status import dispatch_status
+
+    return bool(n.is_solved) and dispatch_status(n, transient={}) != "none"
+
+
 def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
-    """(c): a fuel Store's e_nom covers the critical peak for fuel_autonomy_h."""
+    """(c): a fuel Store's e_nom covers the critical peak for fuel_autonomy_h, counting only the gensets and
+    the Stores in service in each period (``active_mask``, as the rows above). ``have_mwh`` is the project's
+    own size, also beside a Store this solve sizes (``status: row``); ``solved`` there says whether the
+    project's solve chose it, and without one only the fixed Stores count."""
+    from services.adequacy.activity import active_mask
+
     hours = vals.get("fuel_autonomy_h")
-    fed = [g for g in gensets if g in n.links.index]
+    solved = _holds_a_solve(n)
+
+    def on(comp, names, period):
+        mask = active_mask(n, comp, "ALL" if period is None else period)
+        return [x for x in names if bool(mask.get(x, True))]
+
+    in_service = {period: on("Generator", [g for g in gensets if g in n.generators.index], period)
+                  + on("Link", [g for g in gensets if g in n.links.index], period)
+                  for period, _ in _periods(sns)}
+    running = [g for g in gensets if any(g in names for names in in_service.values())]
+    fed = [g for g in running if g in n.links.index]
     if not fed:
-        return {"status": "not checked",
-                "reason": "the gensets have no fuel bus" if gensets else "no gensets"}
+        return {"status": "not checked", "unchecked": running,
+                "reason": "the gensets have no fuel bus" if running else NO_GENSETS}
     if hours is None:
-        return {"status": "not requested"}
-    peak = (_dense(n, "Load", "p_set", sns, critical).sum(axis=1).max() if critical else 0.0)
-    out = {"status": "row", "buses": {}}
-    for bus in sorted({n.links.at[g, "bus0"] for g in fed}):
-        eta = min(float(n.links.at[g, "efficiency"]) for g in fed if n.links.at[g, "bus0"] == bus)
-        need = float(peak) * float(hours) / eta
-        stores = n.stores.index[n.stores.bus == bus].tolist()
-        if not stores:
-            out["buses"][bus] = {"need_mwh": need, "status": "no store"}
-            out["status"] = "fail"
-            continue
-        lhs, fixed = None, 0.0
-        for s in stores:
-            var, val = _nominal(n, "Store", s, attr="e_nom")
-            fixed += val
-            if var is not None:
-                lhs = var if lhs is None else lhs + var
-        if lhs is None:
-            ok = fixed + 1e-9 >= need
-            out["buses"][bus] = {"need_mwh": need, "have_mwh": fixed,
-                                 "status": "pass" if ok else "fail"}
-            if not ok:
-                out["status"] = "fail"
-            continue
-        m.add_constraints(lhs >= need - fixed, name=f"Island-fuel-{bus}")
-        out["buses"][bus] = {"need_mwh": need, "status": "row"}
+        return {"status": "not requested", "unchecked": []}
+    # ``unchecked``: the gensets whose fuel is in no tank of the model. Always written: a stored study
+    # without it does not say.
+    out = {"status": "row", "buses": {}, "unchecked": [g for g in running if g not in fed]}
+
+    def keep(bus, entry):
+        """One entry a bus: its worst period (a shortfall, then the greater need)."""
+        rank = lambda e: (e["status"] in ("fail", "no store"), e["status"] == "row", e["need_mwh"])   # noqa: E731
+        if bus not in out["buses"] or rank(entry) > rank(out["buses"][bus]):
+            out["buses"][bus] = entry
+
+    for period, sns_p in _periods(sns):
+        tag = "" if period is None else f"-{period}"
+        # The period's own peak: a tank that is there in 2030 need not hold the load of 2035.
+        peak = _dense(n, "Load", "p_set", sns_p, critical).sum(axis=1).max() if critical else 0.0
+        fed_p = [g for g in fed if g in in_service[period]]
+        for bus in sorted({n.links.at[g, "bus0"] for g in fed_p}):
+            eta = min(float(n.links.at[g, "efficiency"]) for g in fed_p if n.links.at[g, "bus0"] == bus)
+            need = float(peak) * float(hours) / eta
+            stores = on("Store", n.stores.index[n.stores.bus == bus].tolist(), period)
+            if not stores:
+                keep(bus, {"need_mwh": need, "status": "no store"})
+                continue
+            lhs, fixed = None, 0.0
+            for s in stores:
+                var, val = _nominal(n, "Store", s, attr="e_nom")
+                fixed += val
+                if var is not None:
+                    lhs = var if lhs is None else lhs + var
+            have = sum(_solved_nom(n, "Store", s, attr="e_nom") for s in stores) if solved else fixed
+            if lhs is None:
+                keep(bus, {"need_mwh": need, "have_mwh": have, "status": "pass" if have + 1e-9 >= need else "fail"})
+                continue
+            m.add_constraints(lhs >= need - fixed, name=f"Island-fuel-{bus}{tag}")
+            keep(bus, {"need_mwh": need, "have_mwh": have, "status": "row", "solved": solved})
+    if any(b["status"] in ("fail", "no store") for b in out["buses"].values()):
+        out["status"] = "fail"
     return out
 
 
@@ -1849,13 +2332,13 @@ def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
 # does not bind, so it is taken at its physical value min(L_it, p_nom_u).
 
 
-def _solved_nom(n, comp, name) -> float:
+def _solved_nom(n, comp, name, attr="p_nom") -> float:
     frame = getattr(n, _LIST_NAMES[comp])
-    if bool(frame.at[name, "p_nom_extendable"]) and "p_nom_opt" in frame.columns:
-        v = float(frame.at[name, "p_nom_opt"])
+    if bool(frame.at[name, f"{attr}_extendable"]) and f"{attr}_opt" in frame.columns:
+        v = float(frame.at[name, f"{attr}_opt"])
         if np.isfinite(v):
             return v
-    return float(frame.at[name, "p_nom"])
+    return float(frame.at[name, attr])
 
 
 def _series(frame, name, index, default):
@@ -1875,14 +2358,18 @@ def _storage_p(n, name, sns) -> pd.Series:
 
 
 def _solved_soc_before(n, sns, sns_p, name) -> pd.Series:
-    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP."""
+    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP;
+    NaN where the results hold no stored energy (PyPSA's own default for it:
+    a battery the solve left empty keeps its zeros)."""
     su = n.storage_units
     cyclic = bool(su.at[name, "cyclic_state_of_charge"])
     multi = isinstance(sns, pd.MultiIndex)
     within = multi and bool(su.at[name, "cyclic_state_of_charge_per_period"] if cyclic
                             else su.at[name, "state_of_charge_initial_per_period"])
     init = float(su.at[name, "state_of_charge_initial"])
-    soc = _series(n.storage_units_t.state_of_charge, name, sns, 0.0)
+    soc = _series(n.storage_units_t.state_of_charge, name, sns, math.nan)
+    if soc.isna().all():
+        return soc.loc[sns_p]
     if within or not multi:
         s = soc.loc[sns_p]
         prev = s.shift(1)
@@ -1912,7 +2399,51 @@ UNIT_COLUMN_SPLIT = {
     "headroom_up_mw": "additive",
     "headroom_down_mw": "additive",
     "p_ups_it_mw": "additive",
+    "energy_out_mwh": "additive",
+    "energy_in_mwh": "additive",
 }
+
+
+def _battery_room(n, s, nom, soc, end) -> dict:
+    """What battery ``s`` can deliver to its bus above its floor and take from
+    it until full, MWh, at its own efficiencies (the terms of the
+    grid-forming bridge rows): the less of e(t−1) ``soc`` and e(t) ``end``
+    either way, as an outage can start at any moment of the hour. A floor those rows refuse leaves both
+    empty: gridspine then assumes them and says so."""
+    su, size = n.storage_units.loc[s], nom * float(n.storage_units.at[s, "max_hours"])
+    try:
+        floor = _e_min_pu(n, s)
+    except IslandRefusal:
+        return dict.fromkeys(("energy_out_mwh", "energy_in_mwh"), np.full(len(soc), np.nan))
+    store = float(su["efficiency_store"])
+    return {"energy_out_mwh": np.clip(np.minimum(soc, end) - floor * size, 0.0, None) * float(su["efficiency_dispatch"]),
+            "energy_in_mwh": np.clip(size - np.maximum(soc, end), 0.0, None) / store if store > 0.0 else np.zeros(len(soc))}
+
+
+def _ride_through_row(n, sns, sns_p, req, l_c, gen, out_mw, storage, in_row) -> dict:
+    """The two sides of the ride-through row (a), solved, per hour: what the
+    critical load asks beyond the gensets with ``out_mw`` of them out, in the
+    hour and over ``sustained_h`` from it, and what the grid-forming ``storage`` can
+    deliver at e(t−1) above its floor. The window wraps or stops at the
+    period's end as the row's does, by all the stores ``in_row``. Both empty where the row does not apply
+    (an uneven step, or a window that is no whole number of steps)."""
+    try:
+        dt = _step_hours(sns_p)
+        steps = req["values"]["sustained_h"] / dt
+        if abs(steps - round(steps)) > 1e-9 or round(steps) > len(sns_p):
+            raise IslandRefusal("the ride-through window")
+    except IslandRefusal:
+        return dict.fromkeys(("shortfall_mw", "shortfall_mwh", "ride_through_mwh"), math.nan)
+    held = np.zeros(len(sns_p))
+    for s in storage:
+        soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
+        held = held + _battery_room(n, s, _solved_nom(n, "StorageUnit", s), soc, soc)["energy_out_mwh"]
+    left = sum((g["avail"] * g["nom"] for g in gen.values()), pd.Series(0.0, index=sns_p)) - out_mw
+    lacks = np.clip(l_c.to_numpy(dtype=float) - left.to_numpy(dtype=float), 0.0, None)
+    ahead = np.concatenate([lacks, lacks if all(bool(n.storage_units.at[s, "cyclic_state_of_charge"]) for s in in_row)
+                            else np.zeros(len(lacks))])
+    window = np.array([ahead[i:i + round(steps)].sum() for i in range(len(lacks))]) * dt
+    return {"shortfall_mw": lacks, "shortfall_mwh": window, "ride_through_mwh": held}
 
 
 def island_hourly(n, island, unit_ids=None):
@@ -1931,8 +2462,10 @@ def island_hourly(n, island, unit_ids=None):
     online at 0⁺), and under ``ups_bridged`` the started gensets at N+k;
     ΣK over the GFMs and droop gensets less the k largest genset unit's.
     Per unit: e(t−1), online (u under linearised UC, else the spinning flag),
-    headroom both ways, and a UPS's IT load."""
+    headroom both ways, a UPS's IT load, and what a battery can still give
+    and take (``_battery_room``)."""
     from services.adequacy.activity import active_mask
+    from services.adequacy.demand import solved_demand
     # gridspine's contracts, through the guarded seam (a build without it says so).
     from services.adequacy.island_config import (
         GFM_CONTROLS,
@@ -1991,7 +2524,7 @@ def island_hourly(n, island, unit_ids=None):
         ups_p = [u for u in upss if on("StorageUnit", u)]
         hours = np.arange(len(sns_p))
         key = _period_label(period, sns_p)
-        loads = n.get_switchable_as_dense("Load", "p_set", sns_p)
+        loads = solved_demand(n).loc[sns_p]    # as the import below, with its growth
         l_c = loads[critical].sum(axis=1) if critical else pd.Series(0.0, index=sns_p)
 
         def it_load(u):
@@ -2051,13 +2584,16 @@ def island_hourly(n, island, unit_ids=None):
                  - k * max((unit_mw[g] / (spec(g)["droop_pct"] / 100.0 * f0)
                             for g in droop_g), default=0.0))
 
+        ride = _ride_through_row(n, sns, sns_p, req, l_c, gen, k * max(unit_mw.values(), default=0.0),
+                                 [s for s in gfm_p if s in req["ride_through_storage"]],
+                                 [s for s in req["ride_through_storage"] if on("StorageUnit", s)])
         for sc in req["scenarios"]:
             m = m_bridged if sc == "ups_bridged" else m_instant
             hour_rows.append(pd.DataFrame({
                 "period": key, "hour": hours, "scenario": sc,
                 "dp_up_mw": dp_up.to_numpy(dtype=float), "dp_down_mw": dp_down.to_numpy(dtype=float),
                 "inertia_mws": np.broadcast_to(np.asarray(m, dtype=float), len(sns_p)).copy(),
-                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float)}))
+                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float), **ride}))
 
         nan = np.full(len(sns_p), np.nan)
         for g in g_p:
@@ -2071,18 +2607,22 @@ def island_hourly(n, island, unit_ids=None):
             unit_rows += unit_frames(key, hours, g, {
                 "soc_start_mwh": nan, "online": d["u"].to_numpy(dtype=float),
                 "headroom_up_mw": up.to_numpy(dtype=float),
-                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan})
+                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan,
+                "energy_out_mwh": nan, "energy_in_mwh": nan})
         for s in [x for x in bess if on("StorageUnit", x)] + ups_p:
             soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
             if s in ups_p:
                 row = {"online": nan, "headroom_up_mw": nan, "headroom_down_mw": nan,
-                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float)}
+                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float),
+                       "energy_out_mwh": soc * float(n.storage_units.at[s, "efficiency_dispatch"]), "energy_in_mwh": nan}
             else:
                 nom = _solved_nom(n, "StorageUnit", s)
                 p_s = _storage_p(n, s, sns_p)
                 row = {"online": np.ones(len(sns_p)),
                        "headroom_up_mw": (nom - p_s).to_numpy(dtype=float),
-                       "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan}
+                       "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan,
+                       **_battery_room(n, s, nom, soc, _series(n.storage_units_t.state_of_charge, s, sns, math.nan)
+                                        .loc[sns_p].to_numpy(dtype=float))}
             unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row})
     unit_df = (pd.concat(unit_rows, ignore_index=True) if unit_rows
                else pd.DataFrame(columns=list(ISLAND_UNIT_HOURLY_COLUMNS)))

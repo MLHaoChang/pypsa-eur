@@ -575,6 +575,7 @@ def test_a_round_row_holds_exactly_what_the_round_did():
         "sizes": {"gt1": 10.0},
         "run_id": "r",
         "settled": True,
+        "library_in_cost": True,
     }
     assert second["cuts_in"] == {"pst_rhs_mva": 5.0} and second["firm_in"] == {
         "value": 10.0,

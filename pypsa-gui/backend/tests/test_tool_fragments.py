@@ -742,6 +742,7 @@ PROXIES = {
         "_campus_check_lock",
         "_gridspine_project",
         "_gridspine_project_for_write",
+        "_project_for_edit",
         "island_tool_args",
     ],
     "adequacy_studies": [

@@ -28,12 +28,33 @@ have no outage data gives no more than they have left after its own loads. The
 hours themselves change, so an older study is marked, whatever it says, unless
 its report or its network shows that no such grid stood behind its Links.
 
+Also (E1-46): a load counts by its bus, and a bus named DC, LV or low voltage is
+electric. An older study is marked when its network has a bus or a load that
+reads differently now.
+
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
 is marked when an update changed one of the ends it used, and only then.
 
 Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
 average year. An older "pass" is marked when its study has more than one stage,
 or does not say how many.
+
+Revision 7 (BATTERY-RELIEF-2): while a grid connection is in service a battery
+relieves it only through a stated automatic control. A record from before it is
+spared where the network has no battery that serves hours, or shows no grid
+connection with a size, unless several of its Links are one physical connection:
+those fail together from this revision on.
+
+Revision 8 (E4-56): a generator or Link counts as the units it stands for, not
+as one machine. The hours themselves change, so an older study is marked,
+whatever it says, when in its network and settings a plant that can fail has a
+unit size below its own. Its outage table also takes no plant at its average
+output any more: a study with more than eight plants with an hourly
+availability is marked too.
+
+Revision 9 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
+limited too, and Links inside the hub that carry too little take a "pass" away.
+The same studies are marked as for revisions 3 and 4.
 """
 
 from __future__ import annotations
@@ -42,7 +63,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 6
+ENGINE_REVISION = 9
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -60,29 +81,36 @@ RANGE_TEXT = "An app update changed the assumed failure data that this study use
 #: Added to it where the average of several periods may have passed.
 STAGES_TEXT = "The goal now has to be met in every period."
 
+#: Added to it where the battery rule is a cause.
+BATTERY_TEXT = (
+    "A battery now counts at the grid connection only with a stated automatic control."
+)
+
 _MC_STAGES = ("mc_certify", "front")
 
 
-def outdated(record, n=None) -> bool:
+def outdated(record, n=None, ctx=None) -> bool:
     """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
-    not at hand, which proves nothing."""
+    not at hand, which proves nothing. ``ctx``: its project, whose settings can
+    name a unit size too."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    return ends_changed(record) or _calculation_corrected(record, n)
+    return ends_changed(record) or _calculation_corrected(record, n, ctx)
 
 
-def cause_text(record, n=None) -> str:
+def cause_text(record, n=None, ctx=None) -> str:
     """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed.
-    ``n`` as in ``outdated``."""
-    if ends_changed(record) and not _calculation_corrected(record, n):
+    ``n`` and ``ctx`` as in ``outdated``."""
+    if ends_changed(record) and not _calculation_corrected(record, n, ctx):
         return RANGE_TEXT
     report = record.get("report") if isinstance(record, dict) else None
     if (
         isinstance(report, dict)
+        and _made_with(record) < 6
         and _may_have_passed(report)
         and _stage_count(report) != 1
     ):
@@ -90,21 +118,92 @@ def cause_text(record, n=None) -> str:
     return CORRECTED_TEXT
 
 
-def _calculation_corrected(record: dict, n) -> bool:
+def _made_with(record: dict) -> int:
+    """The revision the study was made with; 0 when the record does not say."""
     made_with = record.get(ENGINE_KEY)
-    if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
+    return made_with if isinstance(made_with, int) else 0
+
+
+def _calculation_corrected(record: dict, n, ctx=None) -> bool:
+    made = _made_with(record)
+    if made >= ENGINE_REVISION:
         return False
-    made = made_with if isinstance(made_with, int) else 0
-    # A single period's "pass" stands since revision 5, that of several since 6.
-    if _may_have_passed(record["report"]) and (
-        made < 5 or _stage_count(record["report"]) != 1
-    ):
+    if made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n)):
         return True
-    if made < 4 and _has_critical_feeders(record["report"]):
+    if made < 5 and n is not None and _loads_read_differently(n):
+        return True
+    if made < 9 and (
+        _may_have_passed(record["report"]) or _has_critical_feeders(record["report"])
+    ):
         return True
     if made < 5 and _firm_grid_may_bind(record["report"], n):
         return True
+    if made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)):
+        return True
     return made < 2 and not _unaffected(n)
+
+
+def battery_cause(record, n) -> str:
+    """The battery rule's own sentence for a study that ``outdated`` marks, where it is a cause on network ``n``; else
+    "". Beside ``cause_text``: it is about the network's batteries as they are now."""
+    if n is None or _made_with(record) >= 7 or not _battery_rule_may_matter(n):
+        return ""
+    return BATTERY_TEXT
+
+
+def _loads_read_differently(n) -> bool:
+    from services.carrier_kind import reads_differently
+
+    try:
+        return reads_differently(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+
+
+def _plants_split(n, ctx) -> bool:
+    """Whether a plant that can fail may stand for several units."""
+    from services.adequacy.island_config import project_island
+    from services.adequacy.occurrence import resolve_outage_params
+    from services.adequacy.unit_sizes import known_sizes
+
+    try:
+        cfg = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
+        island = project_island(getattr(ctx, "storage_dir", None))
+        for component, frame in (("Generator", "generators"), ("Link", "links")):
+            rows = getattr(n, frame)
+            params = resolve_outage_params(n, frame)
+            for name in rows.index[
+                (params["source"] != "missing") & (params["rate"] > 0.0)
+            ]:
+                known = known_sizes(n, component, name, cfg, island)
+                if known and (
+                    bool(rows.at[name, "p_nom_extendable"])
+                    or min(known) < float(rows.at[name, "p_nom"])
+                ):
+                    return True
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+    return False
+
+
+def _table_averaged(n) -> bool:
+    """Whether the outage table took some plants at their average output before revision 8."""
+    from services.adequacy.copt import K_EXACT, fleet_and_residual, split_fleet
+
+    try:
+        # How many plants there are does not depend on their unit sizes.
+        units = fleet_and_residual(n, keep_zero_capacity=True, island=None)[0]
+        return len(split_fleet(units).mixed) > K_EXACT
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+
+
+def battery_note_field(n, text: str) -> dict:
+    """``{"battery_note": text}`` for a result on ``n`` that counts the batteries another way than the reliability
+    simulation; ``{}`` where that rule changes nothing (no battery, or no connection)."""
+    return (
+        {"battery_note": text} if n is not None and _battery_rule_may_matter(n) else {}
+    )
 
 
 def corrected_fields(payload) -> dict:
@@ -112,6 +211,48 @@ def corrected_fields(payload) -> dict:
     study's wire record), for a payload built from it; ``{}`` without them."""
     keys = ("corrected_since_study", "corrected_since_text")
     return {k: payload[k] for k in keys if k in (payload or {})}
+
+
+def _battery_rule_may_matter(n) -> bool:
+    if n is None:
+        return True
+    try:
+        return _counts_a_battery(n) and _has_a_connection(n)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
+
+
+def _joins_links(n) -> bool:
+    """Whether several Links are one connection, which fail together from revision 7 on."""
+    from services.adequacy.grid_connection import connection_groups
+
+    groups = connection_groups(n, n.links.index)
+    return len(set(groups.values())) < len(groups)
+
+
+def _counts_a_battery(n) -> bool:
+    from services.solver import bess_roles
+    from services.solver.storage_inventory import SPLIT, list_storages
+
+    n.storage_units, n.stores  # noqa: B018  an unreadable network raises here
+    return any(
+        bess_roles.hourly_credit(
+            bess_roles.store_role(n.stores, e.name)
+            if e.layout == SPLIT
+            else bess_roles.role_of(n.storage_units, e.name)
+        )
+        for e in list_storages(n)
+    )
+
+
+def _has_a_connection(n) -> bool:
+    from services.adequacy.grid_connection import unknown_causes
+    from services.adequacy.link_supply import loop_scope
+
+    scope = loop_scope(n)
+    return bool(unknown_causes(n, scope)) or any(
+        m.cap_mw_max > 0.0 for m in scope.link_models
+    )
 
 
 def _has_mc_figures(report) -> bool:

@@ -50,6 +50,7 @@ OUTAGE_COLUMNS = (
     "eh_role",
 )
 RULE_MODULES = {
+    "services.carrier_kind",
     "services.adequacy.mc",
     "services.adequacy.copt",
     "services.adequacy.critical_feeders",
@@ -58,6 +59,12 @@ RULE_MODULES = {
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",
+    "services.adequacy.plant_chain",
+    "services.adequacy.joint_unit_failures",
+    "services.adequacy.joint_ends",
+    "services.adequacy.unit_sizes",
+    "services.adequacy.one_unit",
+    "services.adequacy.hub_parts",
     "services.adequacy.assumed_ranges",
     "services.adequacy.range_certificate",
     "services.adequacy.range_text",
@@ -65,6 +72,8 @@ RULE_MODULES = {
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
     "services.adequacy.mc_zonal",
+    "services.adequacy.battery_relief",
+    "services.adequacy.grid_connection",
     "services.adequacy.slack",
     "services.adequacy.energization",
     "services.adequacy.activity",
@@ -97,6 +106,10 @@ CHANGES_NO_FIGURE = {
     },
     "services.adequacy.redundancy": {
         "_detach_solver_model": "frees the solver's memory before a copy"
+    },
+    "services.adequacy.scope_statements": {
+        "scope_statements": "the sentences beside a figure on what it leaves out",
+        "with_rounding": "the sentence on the step the import is counted in",
     },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
     "services.asset_schema.settings": {

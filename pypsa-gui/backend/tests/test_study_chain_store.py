@@ -448,7 +448,8 @@ def test_dc17_planning_reads_ram_rows_only_from_a_fresh_record(proj):
 def test_a_floor_from_one_diagram_is_out_of_date_on_a_staged_plan(proj):
     """E4-57: made before each period had its own diagram. One period: as it was."""
     _record(proj, "inputs", ledger_keys=[IT])
-    _record(proj, "ram", constraints_out=RAM_ROWS)
+    periods = {"periods": [{"period": 2030, "availability": 0.99}]}
+    _record(proj, "ram", constraints_out=RAM_ROWS, by_period=periods)
     staged = replace(NET, staged=True)
     read = study_chain.ram_exchange(proj, staged)
     assert (read["state"], read["rows"], read["because"]) == (
@@ -461,10 +462,11 @@ def test_a_floor_from_one_diagram_is_out_of_date_on_a_staged_plan(proj):
         {"period": 2030, "value": 30.0, "k": 1},
         {"period": 2035, "value": 20.0, "k": 1},
     ]
-    _record(proj, "ram", constraints_out=[{**RAM_ROWS[0], "by_period": by}])
+    floor = {**RAM_ROWS[0], "by_period": by}
+    _record(proj, "ram", constraints_out=[floor], by_period=periods)
     assert study_chain.ram_exchange(proj, staged)["state"] == "fresh"
     # Derates alone hold no floor of the old kind.
-    _record(proj, "ram", constraints_out=RAM_ROWS[1:])
+    _record(proj, "ram", constraints_out=RAM_ROWS[1:], by_period=periods)
     assert study_chain.ram_exchange(proj, staged)["state"] == "fresh"
 
 

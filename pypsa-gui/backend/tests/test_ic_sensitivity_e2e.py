@@ -233,7 +233,7 @@ def _hand_edit(client, key):
             new = {
                 **fin,
                 "degradation_by_asset": {
-                    a: max(0.0, v + sign * 0.0025)
+                    a: v if a == "bess" else max(0.0, v + sign * 0.0025)
                     for a, v in fin["degradation_by_asset"].items()
                 },
             }
@@ -306,9 +306,10 @@ def test_each_bar_equals_the_case_re_run_by_hand(ipp):
     assert body["status"] == "done", (body["stale_reason"], body["steps"])
     assert body["base"]["npv"] == report["npv_at_wacc"]
     steps = body["steps"]
-    # The PPA step names the contracts it priced; the floor names bess (0 %/yr).
+    # The PPA step names the contracts it priced. bess states 0 %/yr: it follows its wear curve, and
+    # neither step gives it a rate instead (E5-23).
     assert sorted(steps["ppa_price:low"]["contracts"]) == ["ppa_pv", "ppa_wind"]
-    assert steps["degradation:low"]["floored"] == ["bess"]
+    assert steps["degradation:low"]["floored"] == []
     assert steps["degradation:high"]["floored"] == []
     # The WACC enters no network input (the LP annuitises with the solver's own
     # rate): its steps re-solve to the base dispatch, so the IRR is the base's.

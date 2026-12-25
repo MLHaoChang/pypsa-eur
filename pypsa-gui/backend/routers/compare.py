@@ -32,7 +32,7 @@ from db.session import get_db
 from db.models import Project as ProjectRow
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from models.design_intent import DesignIntentSpec
-from services import period_utils
+from services import load_reactive, period_utils
 from models.schemas import (
     CompareState,
     CompareStudy,
@@ -44,10 +44,9 @@ from services.serialization import safe_float as _safe_float
 
 from routers.projects import (
     PROJECTS_DIR,
-    _read_meta,
-    _safe_unpickle_results,
+    _drop_unopened_staged_flow,
+    _saved_results_state,
     _scenario_fields_from_meta,
-    _unwrap_results_state,
 )
 # Shared with the single-network Results endpoints. These were previously
 # imported inside four separate function bodies to dodge a suspected import
@@ -108,7 +107,7 @@ def get_compare_state(
         msg = str(exc).replace(str(PROJECTS_DIR.resolve()), "<projects>")
         raise HTTPException(500, f"Failed to load project '{name}': {msg}")
 
-    meta = _read_meta(src)
+    meta, unsolved_reason = _drop_unopened_staged_flow(temp_n, src)
     status_str = _classify_dispatch(temp_n)
 
     def _carrier_sum(df: pd.DataFrame, col: str) -> dict[str, float]:
@@ -231,6 +230,8 @@ def get_compare_state(
             lp_total = None
     except Exception:
         lp_total = None
+    if unsolved_reason:  # the plan's cost, kept beside a flow that is not a result
+        lp_total = None
     # Objective resolution. Two sources, each incomplete in a different mode:
     #   • `lp_total` (= temp_n._objective + _objective_constant) recomputed from
     #     the netcdf. For OVERNIGHT/PERFECT foresight this is the full objective;
@@ -275,6 +276,7 @@ def get_compare_state(
         objective=display_objective,
         solve_time=meta.get("solve_time"),
         dispatch_status=status_str,
+        unsolved_reason=unsolved_reason,
         parent_project=meta.get("parent_project"),
         # Decoded, not raw: a bundle written before migration 0004 carries the
         # category as a `[type]` prefix inside the description, and the
@@ -314,20 +316,6 @@ def _read_lost_load_capture(project_dir: pathlib.Path) -> dict | None:
     return cap if isinstance(cap, dict) else None
 
 
-def _saved_results_state(project_dir: pathlib.Path) -> dict:
-    """The project's ``results_state.pkl`` data; ``{}`` when there is none
-    or it cannot be read."""
-    results_path = project_dir / "results_state.pkl"
-    if not results_path.exists():
-        return {}
-    try:
-        raw = _safe_unpickle_results(results_path.read_bytes())
-    except Exception:
-        return {}
-    data = _unwrap_results_state(raw)
-    return data if isinstance(data, dict) else {}
-
-
 def _inherited_marker_changed(project_dir: pathlib.Path, rec: dict) -> bool:
     """Whether the template marker the project reads from its base (a
     scenario child's parent, a case's base) changed after the study
@@ -345,6 +333,16 @@ def _inherited_marker_changed(project_dir: pathlib.Path, rec: dict) -> bool:
         return found.path.stat().st_mtime > finished
     except OSError:
         return True
+
+
+def _battery_notes(report: dict) -> list[str]:
+    """How the study counted the batteries, in its own words; none from a damaged report."""
+    from services.adequacy.grid_connection import stored_notes
+
+    found = report
+    for key in ("sections", "certification", "payload", "batteries"):
+        found = found.get(key) if isinstance(found, dict) else None
+    return stored_notes(found)
 
 
 def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy | None:
@@ -391,6 +389,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),
         mc_lole_h=_safe_float(hours, None),
+        battery_notes=_battery_notes(report),
         certified=certified if isinstance(certified, bool) else None,
         worst_period=worst["period"] if worst else None,
         periods_unreadable=read is None,
@@ -435,6 +434,7 @@ def get_results_summary(
         msg = str(exc).replace(str(PROJECTS_DIR.resolve()), "<projects>")
         raise HTTPException(500, f"Failed to load project '{name}': {msg}")
 
+    _, unsolved_reason = _drop_unopened_staged_flow(temp_n, src)
     is_multi = isinstance(temp_n.snapshots, pd.MultiIndex)
     periods: list[int] = []
     if is_multi:
@@ -465,6 +465,7 @@ def get_results_summary(
         is_multi_period=is_multi,
         periods=periods,
         has_solve=has_solve,
+        unsolved_reason=unsolved_reason,
         solve_outdated=has_solve and _solve_outdated(src, temp_n),
         capacity=capacity,
         dispatch=dispatch,
@@ -806,6 +807,7 @@ def project_sizing_inputs(row, project, network, config, req: dict, grid_code: s
 
     resolved, sources = _intent_inputs(row, project, network, config, req, grid_code=grid_code)
     sizing = intent_inputs.apply_pq(network, resolved)
+    load_reactive.mark_imported(network, project.directory)   # its solves see no metadata.json
     # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
     # intent's run take the same inputs.
     inputs = project_inputs(sizing, project.directory)

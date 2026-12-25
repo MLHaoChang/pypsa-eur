@@ -31,7 +31,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
-from services.adequacy import ram
+from services.adequacy import ram, rbd
 from services.adequacy.metrics import HOURS_PER_YEAR
 
 MINUTES_PER_YEAR = HOURS_PER_YEAR * 60.0
@@ -158,25 +158,35 @@ def _no_support(support: Mapping[str, ram.Support] | None) -> bool:
     return all(s == ram.NO_SUPPORT for s in (support or {}).values())
 
 
+#: Why a goal that only one of the two ways of counting reaches isn't decided (GK A2 on E6-23).
+JOINT_FAILURES = (
+    "The result depends on how often several units of one generator fail together, "
+    "and that isn't counted yet."
+)
+
+
 def system_metric(
     model,
     support: Mapping[str, ram.Support] | None = None,
     *,
     target: float | None = None,
-    undecided: str | None = None,
     as_one=None,
 ) -> dict:
     """The agreed metric for an ``rbd.RBDModel``: one headline value with the
     target beside it (Guided) and its LOLE and EUE. The load is the model's
-    ``critical_peak_mw``; a model without one is refused. ``undecided``: why a
-    model that reaches the target doesn't settle it (``rbd_stages.judged``); one that
-    misses it does.
+    ``critical_peak_mw``; a model without one is refused, and so is a staged
+    network's all-periods diagram (``period_metric`` reads its periods).
 
-    ``as_one`` (``rbd_stages.Judged``): the same site with every generator as one
+    ``as_one`` (``rbd.one_unit_rbds``): the same site with every generator as one
     unit. Several units of one generator can fail together, which ``model`` leaves
-    out, so a verdict stands only when both agree. Neither is a strict bound: with
-    three of four units out as the loss, partly joint failures reach up to 4/3 of the
-    one unit's rate; at the measured shares, a few per cent, the truth lies between."""
+    out, so a verdict stands only when both agree; otherwise ``undecided`` says why
+    there is none. Neither is a strict bound: with three of four units out as the
+    loss, partly joint failures reach up to 4/3 of the one unit's rate; at the
+    measured shares, a few per cent, the truth lies between."""
+    try:
+        rbd.refuse_all_periods(model)
+    except ValueError as exc:
+        raise MetricInputError(str(exc)) from exc
     if target is not None:
         target = _availability(target)
     load = _load(model.assumptions.get("critical_peak_mw"))
@@ -186,11 +196,7 @@ def system_metric(
     if meets is not None and as_one is not None:
         single = ram.system_ram(as_one.root, support).operational
         if (single >= target) != meets:
-            from services.adequacy.rbd_stages import JOINT_FAILURES
-
             meets, why = None, JOINT_FAILURES
-    if meets and undecided:
-        meets, why = None, undecided
     return {
         "metric": METRIC_KEY,
         "label": AGREED_METRIC.label,
@@ -209,4 +215,92 @@ def system_metric(
         "critical_load_mw": load,
         "inherent_availability": sys_row.inherent,
         "note": NO_SUPPORT_NOTE if _no_support(support) else None,
+    }
+
+
+NO_LOAD_REASON = "no critical load in this period"
+NO_DIAGRAM_REASON = "no reliability diagram for this period"
+_PERIOD_KEYS = (
+    "availability",
+    "lole_hours_per_year",
+    "eue_mwh_per_year",
+    "critical_load_mw",
+    "meets_target",
+)
+
+
+def worst_period(availability: Mapping) -> object:
+    """The period with the lowest availability of ``{period: availability}``,
+    the earliest on a tie; a period without one (None) is not ranked. Owner
+    decision STAGED-OUTAGE-1: it is the headline."""
+    ranked = [(a, p) for p, a in availability.items() if a is not None]
+    if not ranked:
+        raise MetricInputError("no period has an availability")
+    return min(ranked)[1]
+
+
+def _metrics(
+    models: Mapping, target: float | None, as_one: Mapping | None = None
+) -> dict:
+    return {
+        p: None
+        if m is None
+        else system_metric(m, target=target, as_one=(as_one or {}).get(p))
+        for p, m in models.items()
+    }
+
+
+def _period_rows(metrics: Mapping, reasons: Mapping | None = None) -> list[dict]:
+    """One row per period of ``{period: system_metric or None}``; a period
+    without one says why, ``NO_LOAD_REASON`` unless ``reasons`` names it."""
+    return [
+        {
+            "period": p,
+            **{k: None if m is None else m[k] for k in _PERIOD_KEYS},
+            **({"undecided": m["undecided"]} if m and m["undecided"] else {}),
+            **({"reason": (reasons or {}).get(p, NO_LOAD_REASON)} if m is None else {}),
+        }
+        for p, m in metrics.items()
+    ]
+
+
+def undrawn_periods(
+    labels, models: Mapping, no_diagram, *, target: float | None = None
+) -> dict:
+    """What a staged network refused by ``rbd.period_rbds`` still knows of
+    each period in ``labels``: the availability of those in ``models``, and
+    why the others have none. No worst period: one that was refused could be
+    worse."""
+    got = _metrics({p: models.get(p) for p in labels}, target)
+    return {"periods": _period_rows(got, dict.fromkeys(no_diagram, NO_DIAGRAM_REASON))}
+
+
+def period_metric(
+    models: Mapping, *, target: float | None = None, as_one: Mapping | None = None
+) -> dict:
+    """The agreed metric of a network's ``rbd.period_rbds``: on a flat network
+    exactly ``system_metric``; on a staged one the worst period's, with
+    ``period`` naming it and ``periods`` listing every one. The goal is reached
+    only when every period reaches it (STAGE-GOAL-1): one that misses it decides,
+    and one that ``as_one`` leaves open keeps the rest from passing."""
+    got = _metrics(models, target, as_one)
+    if list(got) == ["ALL"]:
+        return got["ALL"]
+    worst = worst_period(
+        {p: None if m is None else m["availability"] for p, m in got.items()}
+    )
+    held = {p: m for p, m in got.items() if m is not None}
+    verdict = {"meets_target": got[worst]["meets_target"]}
+    if any(m["meets_target"] is False for m in held.values()):
+        verdict = {"meets_target": False, "undecided": None}
+    elif open_ := [p for p, m in held.items() if m["undecided"]]:
+        from services.reports.evidence import _and
+
+        years = _and([str(p) for p in open_])
+        verdict = {"meets_target": None, "undecided": f"In {years}: {JOINT_FAILURES}"}
+    return {
+        **got[worst],
+        **verdict,
+        "period": worst,
+        "periods": _period_rows(got),
     }

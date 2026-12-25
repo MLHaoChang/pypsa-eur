@@ -32,12 +32,6 @@ DERATED capacity against a NAMEPLATE N-k floor, so it is conservative twice
 over, and more so in periods with a higher peak. It is not the firm-capacity
 rule (the largest-unit trip covered by the rest plus BESS): that is issue 20.
 
-A plan built in stages has one diagram per period (``rbd_stages.judged``,
-E4-57): its load and the units standing then. The floor row carries every
-period's cover and ``k`` in ``by_period``; its own ``value`` and ``k`` are the
-highest, for a reader of one number. A generator's derate is its lowest of any
-period, so it holds in all of them.
-
 How dispatch reads a derate (``apply_derates``): ``p_max_pu`` times the
 derate, once per network. Nothing in the product's dispatch calls it yet
 (issues 22 and 26 wire it).
@@ -53,7 +47,7 @@ from collections.abc import Iterable, Mapping
 
 import numpy as np
 
-from services.adequacy import rbd, rbd_stages
+from services.adequacy import rbd
 from services.study_chain import availability as AV
 from services.study_chain import record as R
 
@@ -156,11 +150,6 @@ def outage_count_pmf(qs: Iterable[float]) -> np.ndarray:
     return pmf
 
 
-def _all_out(missing: Iterable[str]) -> str:
-    names = ", ".join(missing)
-    return FLEET_ALL_OUT + (f" (no outage data for {names})" if names else "")
-
-
 def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
     """The N-k floor the target asks for (module docstring).
 
@@ -201,48 +190,15 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
         "refused": None,
     }
     if units and k == len(units):
-        out["refused"] = _all_out(c.name for c in units if q_eff[c.name] >= 1.0)
+        missing = [c.name for c in units if q_eff[c.name] >= 1.0]
+        out["refused"] = FLEET_ALL_OUT + (
+            f" (no outage data for {', '.join(missing)})" if missing else ""
+        )
         return out
     cover = float(sum(float(c.capacity_mw) for c in units[:k]))
     out["cover_mw"] = cover
     out["floor_mw"] = peak + cover
     return out
-
-
-def _floor_by_period(asks, generators) -> dict:
-    """``firm_floor`` of the period with the highest cover, named in ``period``,
-    with every period's own in ``by_period``. ``asks``: ``(period, diagram, the
-    availability its supply needs, None where it needs no cover)``; a period without
-    one takes 0 MW, so no reader gives it another period's. A period whose floor
-    cannot be handed on refuses the whole (``refused_in`` names each): a floor that
-    leaves a period out would read as holding it."""
-    rows = []
-    for p, m, target in asks:
-        # Without an ask the target only sizes the units' list; the period holds 0 MW.
-        row = firm_floor(m, generators, 0.5 if target is None else target)
-        if target is None:
-            row |= {"k": 0, "cover_mw": 0.0, "floor_mw": row["critical_peak_mw"]}
-            row |= {"p_exceed": None, "refused": None}
-        rows.append({"period": p, **row, "target": target})
-    refused = [r for r in rows if r["refused"]]
-    if refused:
-        # A unit with q = 1 is one with no outage data; each is named once.
-        missing = dict.fromkeys(
-            u["name"] for r in refused for u in r["units"] if u["q"] >= 1.0
-        )
-        return {
-            **refused[0],
-            "refused": _all_out(missing),
-            "refused_in": [r["period"] for r in refused],
-            "by_period": rows,
-        }
-    return {**max(rows, key=lambda r: r["cover_mw"]), "by_period": rows}
-
-
-def refused_periods(floor: Mapping) -> str:
-    """The periods of a staged plan that no floor holds in, "2030 and 2035"; "" otherwise."""
-    names = [str(p) for p in floor.get("refused_in") or ()]
-    return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
 
 
 def _supply_block(root, gens: set[str]):
@@ -469,79 +425,21 @@ def block_derates(model, generators: Iterable[str]) -> dict[str, float]:
     return _path_derates(model, generators)
 
 
-def availability_check(model, target_availability, judged=None) -> dict:
+def availability_check(model, target_availability, as_one=None) -> dict:
     """The diagram's system availability against the target: the agreed
     metric itself (``availability.system_metric``), with the firm floor named
-    as its lever."""
-    of = judged or rbd_stages.Judged(model)
-    out = AV.system_metric(
-        of.model,
-        target=_target(target_availability),
-        undecided=of.undecided,
-        as_one=of.as_one,
-    )
-    out["period"] = of.period
+    as its lever. ``as_one`` as there."""
+    out = AV.system_metric(model, target=_target(target_availability), as_one=as_one)
     out["lever"] = R.FIRM_FLOOR
     return out
 
 
-def constraints_out(
-    model,
-    generators: Iterable[str],
-    target_availability,
-    run_id: str,
-    judged=None,
-    pairs: Iterable[str] = (),
-    planned: bool = False,
-) -> dict:
-    """The RAM stage's exchange: ``{"rows", "floor", "need", "need_text",
-    "check", "derates"}``. ``pairs`` as in ``supply_need``. The cover is for
-    the value the goal needs of the supply, and none is handed on while no
-    supply reaches the goal. ``planned``: the diagram is of the plan itself and
-    is checked again after each plan, so a supply that holds that value gets no
-    cover either. Without it planning comes after this check and could drop
-    what holds it today, so the cover stays. ``judged``
-    (``rbd_stages.judged``): the diagram the check is held against, when it is
-    not ``model``, and each period's, which the need, the floor and the derates
-    come from; ``need`` is then that of the period furthest from the goal.
-
-    ``rows`` are ``constraints_out`` rows the stage record accepts, each
-    citing ``run_id``. A refused floor adds no floor row; its cause is in
-    ``floor["refused"]``."""
-    run = str(run_id)
-    if not run:
-        raise RamExchangeError("a RAM exchange needs the id of its run")
-    gens = list(generators)
-    staged = judged.periods if judged else ()
-    needs = [
-        (p, m, supply_need(m, gens, target_availability, pairs))
-        for p, m in staged or ((None, model),)
-    ]
-    period, _, need = max(needs, key=lambda x: (x[2]["out_of_reach"], _gap(x[2])))
-    if staged:
-        need = {**need, "period": period}
-    asks = [
-        (p, m, x["needed"] if x["supply_short"] or not planned else None)
-        for p, m, x in needs
-    ]
-    if need["out_of_reach"] or all(target is None for *_, target in asks):
-        # More of it would only cost money.
-        floor = {
-            **firm_floor(model, gens, target_availability),
-            "target": None,
-            "cover_mw": None,
-            "floor_mw": None,
-            "refused": None,
-        }
-    elif staged:
-        floor = _floor_by_period(asks, gens)
-    else:
-        floor = {**firm_floor(model, gens, need["needed"]), "target": need["needed"]}
-    held = not need["supply_short"] and floor["cover_mw"] is not None
-    derates: dict[str, float] = {}
-    for _, m, _ in needs:
-        for g, d in block_derates(m, gens).items():
-            derates[g] = min(d, derates.get(g, d))
+def _rows(
+    floor: Mapping, derates: Mapping, run: str, joint: bool = False
+) -> list[dict]:
+    """The ``constraints_out`` rows of one exchange, each checked against the
+    record's own schema before anything ships. ``joint``: a generator stands in the
+    diagram as several units, so the floor's source says what is left out."""
     src = run_source(run)
     rows: list[dict] = []
     if floor["cover_mw"] is not None:
@@ -551,16 +449,14 @@ def constraints_out(
                 "direction": R.FIRM_FLOOR_DIRECTION,
                 "value": floor["cover_mw"],
                 "k": floor["k"],
-                "source": src
-                + (_JOINT if any(rbd.units_of(_root(m)) for _, m, _ in needs) else ""),
+                "source": src + (_JOINT if joint else ""),
                 "run": run,
             }
         )
-        if staged:
-            rows[0]["k"] = max(r["k"] for r in floor["by_period"])
+        if floor.get("periods"):  # each period's own (E4-57)
             rows[0]["by_period"] = [
                 {"period": r["period"], "value": r["cover_mw"], "k": r["k"]}
-                for r in floor["by_period"]
+                for r in floor["periods"]
             ]
     for g, d in derates.items():
         rows.append(
@@ -574,20 +470,203 @@ def constraints_out(
             }
         )
     for row in rows:
-        R._constraint(row)  # the record's own schema, before anything ships
+        R._constraint(row)
+    return rows
+
+
+def _reading(need: Mapping, floor: Mapping, target_availability) -> str:
+    """``need_text``, or that the cover holds what the goal needs, where one is handed on for that."""
+    if need["supply_short"] or floor["cover_mw"] is None:
+        return need_text(need, target_availability)
+    return (
+        f"The supply reaches {_shown(need['supply'])} and {_shown(need['needed'])} is "
+        "enough; the firm cover keeps it there when planning changes the sizes."
+    )
+
+
+def _no_cover(floor: Mapping) -> dict:
+    """The same floor with nothing handed on."""
+    none = dict.fromkeys(("target", "cover_mw", "floor_mw", "refused"))
+    return {**floor, **none}
+
+
+def constraints_out(
+    model,
+    generators: Iterable[str],
+    target_availability,
+    run_id: str,
+    *,
+    pairs: Iterable[str] = (),
+    planned: bool = False,
+    as_one=None,
+) -> dict:
+    """The RAM stage's exchange: ``{"rows", "floor", "need", "need_text",
+    "check", "derates"}``. ``pairs`` as in ``supply_need``, ``as_one`` as in
+    ``availability.system_metric``.
+
+    The cover is for the value the goal needs of the supply, and none is handed
+    on while no supply reaches the goal: more of it would only cost money.
+    ``planned``: the diagram is of the plan itself and is checked again after
+    each plan, so a supply that holds that value gets no cover either. Without
+    it planning comes after this check and could drop what holds it today, so
+    the cover stays.
+
+    ``rows`` are ``constraints_out`` rows the stage record accepts, each
+    citing ``run_id``. A refused floor adds no floor row; its cause is in
+    ``floor["refused"]``. A staged network's all-periods diagram is refused:
+    ``constraints_out_by_period`` reads its periods."""
+    try:
+        rbd.refuse_all_periods(model)
+    except ValueError as exc:
+        raise RamExchangeError(str(exc)) from exc
+    run = str(run_id)
+    if not run:
+        raise RamExchangeError("a RAM exchange needs the id of its run")
+    gens = list(generators)
+    need = supply_need(model, gens, target_availability, pairs)
+    if need["out_of_reach"] or (planned and not need["supply_short"]):
+        floor = _no_cover(firm_floor(model, gens, target_availability))
+    else:
+        floor = {**firm_floor(model, gens, need["needed"]), "target": need["needed"]}
+    derates = block_derates(model, gens)
     return {
-        "rows": rows,
+        "rows": _rows(floor, derates, run, bool(rbd.units_of(_root(model)))),
         "floor": floor,
         "need": need,
-        "need_text": (f"In {period}: " if staged else "")
-        + (
-            f"The supply reaches {_shown(need['supply'])} and {_shown(need['needed'])} is "
-            "enough; the firm cover keeps it there when planning changes the sizes."
-            if held
-            else need_text(need, target_availability)
-        ),
-        "check": availability_check(model, target_availability, judged),
+        "need_text": _reading(need, floor, target_availability),
+        "check": availability_check(model, target_availability, as_one),
         "derates": derates,
+    }
+
+
+def _period_floor(floors: Mapping) -> dict:
+    """One floor from each period's ``firm_floor``: the largest cover and the
+    largest k, taken separately, because planning reads the MW and the sizing
+    loop reads k. A period that refuses its floor refuses it for all: a floor
+    is never handed on without the period that cannot meet it. Where some period
+    has a cover, one that needs none holds 0 MW, so no reader gives it another's."""
+    asked = any(f["cover_mw"] is not None or f["refused"] for f in floors.values())
+    if asked:
+        floors = {
+            p: f
+            if f["cover_mw"] is not None or f["refused"]
+            else {**f, "k": 0, "cover_mw": 0.0, "floor_mw": f["critical_peak_mw"]}
+            for p, f in floors.items()
+        }
+    refused = {p: f["refused"] for p, f in floors.items() if f["refused"]}
+    rows = [
+        {
+            "period": p,
+            **{k: f[k] for k in ("k", "n_units", "cover_mw", "floor_mw", "refused")},
+        }
+        for p, f in floors.items()
+    ]
+    out = {
+        "k": None,
+        "k_period": None,
+        "cover_mw": None,
+        "cover_period": None,
+        "refused": "; ".join(f"{p}: {why}" for p, why in refused.items()) or None,
+        "refused_periods": refused,
+        "periods": rows,
+    }
+    if asked and not refused:
+        # The earliest period on a tie, as the headline's.
+        cover = max(floors, key=lambda p: (floors[p]["cover_mw"], -p))
+        most = max(floors, key=lambda p: (floors[p]["k"], -p))
+        out |= {
+            "k": floors[most]["k"],
+            "k_period": most,
+            "cover_mw": floors[cover]["cover_mw"],
+            "cover_period": cover,
+        }
+    return out
+
+
+def constraints_out_by_period(
+    n,
+    models: Mapping,
+    target_availability,
+    run_id: str,
+    *,
+    pairs: Iterable[str] = (),
+    planned: bool = False,
+    as_one: Mapping | None = None,
+) -> dict:
+    """``constraints_out`` over ``models``, the ``rbd.period_rbds`` of ``n``.
+    ``as_one``: ``rbd.one_unit_rbds`` of them.
+
+    On a flat network exactly ``constraints_out``. On a staged one: ``check``
+    is the worst period's availability with every period listed
+    (``availability.period_metric``); the floor is ``_period_floor``'s; each
+    unit's derate is its lowest over the periods whose diagram holds it. ``need``
+    is that of the period furthest from the goal, named in ``period``; while no
+    supply reaches the goal in some period, no period gets a cover. A
+    generator in service only where there is no diagram has no derate and is
+    named in ``not_derated``, never left silent."""
+    gens, pairs, singles = list(n.generators.index), set(pairs), as_one or {}
+    each = {
+        p: constraints_out(
+            m,
+            gens,
+            target_availability,
+            run_id,
+            pairs=pairs,
+            planned=planned,
+            as_one=singles.get(p),
+        )
+        for p, m in models.items()
+        if m is not None
+    }
+    if list(models) == ["ALL"]:
+        return each["ALL"]
+    far = max(
+        each, key=lambda p: (each[p]["need"]["out_of_reach"], _gap(each[p]["need"]))
+    )
+    need = each[far]["need"]
+    floors = {p: e["floor"] for p, e in each.items()}
+    if need["out_of_reach"]:
+        floors = {p: _no_cover(f) for p, f in floors.items()}
+    floor = _period_floor(floors)
+    derates: dict[str, float] = {}
+    derate_periods: dict[str, int] = {}
+    for p, e in each.items():
+        for g, d in e["derates"].items():
+            if g not in derates or d < derates[g]:
+                derates[g], derate_periods[g] = d, p
+    derates = dict(sorted(derates.items()))
+    check = AV.period_metric(models, target=_target(target_availability), as_one=as_one)
+    check["lever"] = R.FIRM_FLOOR
+    return {
+        "rows": _rows(
+            floor,
+            derates,
+            str(run_id),
+            any(rbd.units_of(_root(models[p])) for p in each),
+        ),
+        "floor": floor,
+        "need": {**need, "period": far},
+        "need_text": f"In {far}: {_reading(need, floors[far], target_availability)}",
+        "check": check,
+        "derates": derates,
+        "derate_periods": dict(sorted(derate_periods.items())),
+        "not_derated": rbd.undrawn_generators(n, models),
+    }
+
+
+def by_period(ex: Mapping) -> dict | None:
+    """What the stage record keeps of a staged exchange: the headline period,
+    every period, the period each handed-on value came from and the units it could not derate.
+    None for a flat network's exchange."""
+    if "periods" not in ex["check"]:
+        return None
+    return {
+        "period": ex["check"]["period"],
+        "periods": ex["check"]["periods"],
+        "cover_period": ex["floor"]["cover_period"],
+        "k_period": ex["floor"]["k_period"],
+        "derate_periods": ex["derate_periods"],
+        "not_derated": ex["not_derated"],
     }
 
 

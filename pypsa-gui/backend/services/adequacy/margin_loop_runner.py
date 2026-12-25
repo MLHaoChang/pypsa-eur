@@ -19,6 +19,8 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.demand import with_loads_off
+from services.adequacy.island_config import project_island
+from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import (
@@ -28,6 +30,7 @@ from services.adequacy.lole_verdict import (
 )
 from services.adequacy.range_text import met_condition, missing_note, sizing_note, without_data
 from services.adequacy.rare_outages import against_goal
+from services.network_lengths import active_project_dir
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -134,10 +137,12 @@ def start_margin_loop(
         to_margin,
         to_x,
     )
+    from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
         clock_field,
+        fleet_disclosures,
         mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
@@ -251,7 +256,8 @@ def start_margin_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg)
+            island = project_island(active_project_dir())
+            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg, island=island)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
@@ -369,11 +375,11 @@ def start_margin_loop(
 
     # ── the bindings (§2.1) ───────────────────────────────────────────────
 
-    def _snapshot():
+    def _fleet():
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
+            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg, island=island)
 
     def _hash(mc_inputs) -> str:
         """sha256 over exactly what the MC reads — the sorted
@@ -450,7 +456,7 @@ def start_margin_loop(
     plan_no_data: dict[float, dict | None] = {}
 
     def _note_missing(x: float) -> None:
-        storage = _snapshot().storage
+        storage = _fleet().storage
         with lock:
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
@@ -630,22 +636,26 @@ def start_margin_loop(
         ignoring `cov_target` would leave the adaptive cap in play and
         `n_samples` would drift between iterates, breaking the common random
         numbers the plateau reuse rests on — and the same plan hash."""
-        mc_inputs = _snapshot()
+        fleet = _fleet()
+        # The ends follow from the fleet, so its hash stands for both.
+        mc_inputs = at_bad_ends(fleet)
         # `stop_event` is NEVER passed here: this is a REPLAY of one batch
         # sequence (see `mc_adequacy`'s note), and the loop's own abort is
         # checked between iterates, never inside an evaluation.
-        metrics = mc_adequacy(mc_inputs, draws=draws, seed=seed,
-                              max_draws=draws, stop_event=None)
+        judged, metrics = worse_end(
+            mc_inputs,
+            lambda x: mc_adequacy(x, draws=draws, seed=seed, max_draws=draws,
+                                  stop_event=None))
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:                                # noqa: BLE001
             pass
         # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
-        return _hash(mc_inputs), against_goal(metrics, mc_inputs, target,
+        return _hash(fleet), against_goal(metrics, judged, target,
                                               seed=seed, stop_event=stop_event)
 
     def _plan_hash():
-        return _hash(_snapshot())
+        return _hash(_fleet())
 
     evaluate.plan_hash = _plan_hash
 
@@ -733,10 +743,10 @@ def start_margin_loop(
         "study": "margin_loop",
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
-        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
+        **fleet_disclosures(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
+        **battery_field(inputs),
         # The frontend discriminator (spec §3): the column header, the badge
         # suffix and `restoreSentence`'s CONFIG FIELD NAME all come off these,
         # so a margin run can never tell the user to set the cap's field.
@@ -1073,6 +1083,7 @@ def start_margin_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields(nearest_out, final_out),
+                **plan_batteries_field(record, nearest_out, final_out),
                 lever_star=m_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],

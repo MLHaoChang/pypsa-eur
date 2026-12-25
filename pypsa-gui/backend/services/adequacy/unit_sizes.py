@@ -26,7 +26,7 @@ MAX_UNITS = 1000
 
 SETTINGS, BUILD_STEP, ISLAND = (
     "the Unit size field",
-    "the asset's build step (p_nom_mod)",
+    "the asset's build step",
     "the island settings",
 )
 ONE_UNIT = "no unit size entered: counted as one unit"
@@ -78,15 +78,26 @@ def sources(cfg, project_dir=None) -> UnitSources:
 
 
 def _entered(name: str, value) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not (math.isfinite(value) and value > 0)
-    ):
+    try:
+        mw = float(value) if isinstance(value, (int, float)) else math.nan
+    except OverflowError:  # a whole number too large for a float
+        mw = math.inf
+    if isinstance(value, bool) or not (math.isfinite(mw) and mw > 0):
+        got = "a number that is too large" if mw == math.inf else value
         raise UnitSizeError(
-            f"The unit size of “{name}” in {SETTINGS} must be a number of MW above 0, got {value}."
+            f"The unit size of “{name}” in {SETTINGS} must be a number of MW above 0, got {got}."
         )
-    return float(value)
+    return mw
+
+
+def _overrides(cfg) -> Mapping:
+    """The sizes entered in the solver settings ``cfg``, by asset name."""
+    sizes = getattr(cfg, "firm_power_unit_mw", None) or {}
+    if not isinstance(sizes, Mapping):
+        raise UnitSizeError(
+            "The unit sizes in the project's settings cannot be read: enter them again."
+        )
+    return sizes
 
 
 def _known(
@@ -131,8 +142,7 @@ def named_sizes(
     n, component: str, name: str, cfg, island: Mapping | None
 ) -> list[tuple[str, float, bool]]:
     """``(place, MW, assumed)`` of every place that names a unit size for the asset, the one that counts first."""
-    overrides = getattr(cfg, "firm_power_unit_mw", None) or {}
-    return _known(n, component, name, overrides, island)
+    return _known(n, component, name, _overrides(cfg), island)
 
 
 #: In ``pin``: the diagram gives several units behind one shared path the MW of those that run (E6-23). A result from
@@ -193,17 +203,31 @@ def pin(n, of: UnitSources) -> str:
 def split(name: str, mw: float, unit: float) -> tuple[float, ...]:
     if mw <= ROUNDING * unit:
         return ()
+    if mw / unit > MAX_UNITS + 1:  # before any count: a tiny size gives infinitely many
+        raise _too_many(name, mw, unit)
     whole = max(1, math.floor(mw / unit + 1e-9))
     rest = mw - whole * unit
     count = whole + (rest > ROUNDING * unit)
     if count > MAX_UNITS:
-        raise UnitSizeError(
-            f"“{name}”: {mw:g} MW in units of {unit:g} MW gives {count} units, more than {MAX_UNITS}. "
-            "Check the unit size."
-        )
+        raise _too_many(name, mw, unit)
     if count == whole:
         return (unit,) * (whole - 1) + (mw - (whole - 1) * unit,)
     return (unit,) * whole + (rest,)
+
+
+def _too_many(name: str, mw: float, unit: float) -> UnitSizeError:
+    return UnitSizeError(
+        f"“{name}”: {mw:g} MW in units of {unit:g} MW gives more than {MAX_UNITS} units. Check the unit size."
+    )
+
+
+def check_size(name: str, mw: float, unit: float, *, sized_by_solve: bool) -> None:
+    """Refuse a size that cannot be one unit of ``mw`` MW: too many units, or none because it is far above the
+    capacity. The solve can still make the second one larger, so ``sized_by_solve`` allows it."""
+    if not _split(name, mw, unit) and mw > 0 and not sized_by_solve:
+        raise UnitSizeError(
+            f"“{name}” has {mw:g} MW, so one unit of it cannot have {unit:g} MW. Check the unit size."
+        )
 
 
 def unit_sizes(
@@ -219,7 +243,7 @@ def unit_sizes(
     Whole units and the rest as the last one, so the sum is the capacity and no unit is larger than its size but for
     rounding. No capacity gives no unit; an unknown one (NaN) stays one unknown unit. ``cfg`` is the solver settings,
     ``island`` the island settings as a dict, or None."""
-    overrides = getattr(cfg, "firm_power_unit_mw", None) or {}
+    overrides = _overrides(cfg)
     out = {}
     for name in names:
         mw = float(capacity_mw[name])

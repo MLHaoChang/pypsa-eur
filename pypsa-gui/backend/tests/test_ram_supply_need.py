@@ -263,29 +263,71 @@ def test_planning_that_comes_after_the_check_keeps_the_cover_of_a_supply_that_is
     assert X.floor_row(out_of_reach["rows"]) is None
 
 
+def staged(models, **how):
+    """The exchange of a plan built in stages with these diagrams."""
+    import pandas as pd
+    import pypsa
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product([list(models), [pd.Timestamp("2030-01-01")]]))
+    n.investment_periods = list(models)
+    n.add("Bus", "b")
+    n.add("Generator", GENS, bus="b", p_nom=40.0)
+    return X.constraints_out_by_period(n, models, 0.9996, "r1", **how)
+
+
 def test_each_period_is_asked_for_its_own_value_and_one_that_holds_it_for_nothing():
     """2030 lacks supply (99.97 % where 99.98 % is needed), 2035 has enough: 80 MW and 0 MW, never the other's."""
-    from services.adequacy.rbd_stages import Judged
-
     short, enough = site(0.9997, comp("s", 0.9998)), site(0.9999, comp("s", 0.9998))
-    of = Judged(short, 2030, None, ((2030, short), (2035, enough)))
-    ex = X.constraints_out(short, GENS, 0.9996, "r1", planned=True, judged=of)
+    ex = staged({2030: short, 2035: enough}, planned=True)
     row = X.floor_row(ex["rows"])
     assert [(r["period"], r["k"], r["value"]) for r in row["by_period"]] == [(2030, 2, 80.0), (2035, 0, 0.0)]
     assert (row["k"], row["value"]) == (2, 80.0)
     assert ex["need"]["period"] == 2030
     assert ex["need_text"] == "In 2030: The supply reaches 99.97 %; the goal needs 99.98 % of it."
     # Planning after the check keeps the cover of both.
-    kept = X.constraints_out(short, GENS, 0.9996, "r1", judged=of)
+    kept = staged({2030: short, 2035: enough})
     assert [r["value"] for r in X.floor_row(kept["rows"])["by_period"]] == [80.0, 40.0]
 
 
 def test_one_period_out_of_reach_asks_for_no_cover_in_any_and_is_the_one_named():
-    from services.adequacy.rbd_stages import Judged
-
     short, never = site(0.9997, comp("s", 0.9998)), site(0.9999, comp("t", 0.995, 79.0))
-    of = Judged(never, 2035, None, ((2030, short), (2035, never)))
-    ex = X.constraints_out(short, GENS, 0.9996, "r1", planned=True, judged=of)
+    ex = staged({2030: short, 2035: never}, planned=True)
     assert X.floor_row(ex["rows"]) is None and ex["floor"]["refused"] is None
     assert ex["need"]["period"] == 2035 and ex["need_text"].startswith("In 2035: More firm capacity cannot reach")
     assert {r["key"] for r in ex["rows"]} == {R.DERATE}
+
+
+def test_no_period_that_needs_a_cover_hands_none_on_and_a_period_without_load_is_left_out():
+    enough = site(0.9999, comp("s", 0.9998))
+    ex = staged({2027: None, 2030: enough, 2035: enough}, planned=True)
+    assert X.floor_row(ex["rows"]) is None and ex["floor"]["refused"] is None
+    assert ex["floor"]["k"] is None and ex["need"]["period"] == 2030
+    assert ex["need_text"].startswith("In 2030: More firm capacity is not needed")
+
+
+def test_the_supplys_transformers_are_named_in_the_period_they_stand_in():
+    """The joint loss of two transformers is read in each period's own need."""
+    never = site(0.9999, comp("t", 0.995, 79.0))
+    alone = X.constraints_out(never, GENS, 0.9996, "r1", pairs=["t"], planned=True)
+    ex = staged({2030: never}, pairs=["t"], planned=True)
+    assert ex["need"] == {**alone["need"], "period": 2030}
+    assert ex["need"]["blocks"][0]["second_feed"]["one_cause"] is not None
+
+
+def test_a_second_transformer_that_can_go_with_the_first_does_not_hide_the_next_block():
+    """With a second `t` the site reaches 0.9999 * 0.99975 = 99.965 % if they fail independently, above 99.96 %;
+    with both lost to one cause it does not, so `s` is named too."""
+    model = site(0.9999, comp("t", 0.995, 79.0), comp("s", 0.99978, 79.0))
+    _, alone, _ = exchange(model, 0.9996)
+    _, both, _ = exchange(model, 0.9996, {"t"})
+    assert [b["name"] for b in alone["blocks"]] == ["t"]
+    assert [b["name"] for b in both["blocks"]] == ["t", "s"]
+
+
+def test_of_two_periods_out_of_reach_the_one_whose_other_equipment_is_worse_is_named():
+    """One period: the rest at 99.5 % with a good supply; the other: the rest at 99.9 % with a supply of 99 %."""
+    worse = site(0.9999, comp("t", 0.995, 79.0))
+    weak = site(0.99, comp("t", 0.999, 79.0))
+    for models, named in (({2030: worse, 2035: weak}, 2030), ({2030: weak, 2035: worse}, 2035)):
+        assert staged(models, planned=True)["need"]["period"] == named

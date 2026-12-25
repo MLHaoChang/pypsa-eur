@@ -20,6 +20,7 @@ import {
 } from '../layout/properties/cardKit'
 import { displayValue, visibleUnit } from '../utils/assetForm'
 import type { CatalogueDepth, CatalogueEntry } from './api'
+import { ConnectionsInput } from './ConnectionsInput'
 import { openGuide } from './guideStore'
 import { depthRank, isBlankValue } from './panelPlan'
 
@@ -87,7 +88,7 @@ export function rangeNote(entry: CatalogueEntry, raw: string | undefined, typeNa
 const WIDE_OPTION_CHARS = 12
 
 /** What an unset choice says where "unset" would hide what happens then. */
-const BLANK_CHOICE: Record<string, string> = { outage_range: 'Nothing' }
+const BLANK_CHOICE: Record<string, string> = { outage_range: 'Nothing', relief_control: 'Not stated' }
 
 /**
  * A choice. The stored value is always the raw option; the catalogue's plain name is only
@@ -168,6 +169,9 @@ function GuideButton({ entry }: { entry: CatalogueEntry }) {
   )
 }
 
+/** What a battery's automatic control must state before the battery counts (`grid_connection._statement`). */
+const RELIEF_NEEDED: readonly string[] = ['relief_protects', 'relief_response_s', 'relief_failure_on_demand']
+
 /** Kinds whose chip sits on a row of its own when the field has no catalogue entry (as before). */
 const LABEL_ONLY_KINDS: ReadonlySet<string> = new Set(['text', 'bus', 'carrier'])
 
@@ -187,12 +191,14 @@ export interface CatalogueFieldProps {
   depth?: CatalogueDepth
   /** The asset type's plain name, for "Unusual for <asset type>". */
   typeName?: string
+  /** Texts a text field offers while typing. */
+  suggest?: readonly string[]
   /** The derived value as stored (a derived field is shown, never typed). */
   derivedValue?: unknown
 }
 
 export function CatalogueField({
-  spec, entry, fs, set, carriers, buses, provenance, series, onCheck, depth, typeName, derivedValue,
+  spec, entry, fs, set, carriers, buses, provenance, series, onCheck, depth, typeName, derivedValue, suggest,
 }: CatalogueFieldProps) {
   const k = spec.key
   const label = entry?.plain_name ?? spec.label
@@ -219,7 +225,8 @@ export function CatalogueField({
     : spec.kind === 'bus' ? <BusSelect k={k} fs={fs} set={set} buses={buses} tip={help} label={label} badge={entry ? badge : undefined} />
     : spec.kind === 'carrier' ? <CarrierGroupSelect k={k} fs={fs} set={set} carriers={carriers} tip={help}
         label={entry?.plain_name} badge={entry ? badge : undefined} />
-    : spec.kind === 'text' ? <TxtInput label={label} k={k} fs={fs} set={set} tip={help} badge={entry ? badge : undefined} />
+    : k === 'relief_protects' ? <ConnectionsInput label={label} k={k} fs={fs} set={set} badge={badge} />
+    : spec.kind === 'text' ? <TxtInput label={label} k={k} fs={fs} set={set} tip={help} badge={entry ? badge : undefined} suggest={suggest} />
     : spec.kind === 'enum' ? <EnumInput spec={spec} label={label} help={help} plain={entry?.options_plain} fs={fs} set={set} badge={badge} />
     : <NumInput label={s ? `Constant ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label} k={k} fs={fs} set={set}
         unit={visibleUnit(spec.unit_display)}
@@ -237,12 +244,20 @@ export function CatalogueField({
           {range.text}
         </div>
       )}
+      {RELIEF_NEEDED.includes(k) && (fs[k] ?? '').trim() === '' && (
+        <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`asset-relief-needed-${k}`}>
+          Needed</div>
+      )}
       {builtIn !== null && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`param-${entry?.id}-built-in`}>
           Built-in default: {builtIn}</div>
       )}
       {showHelp && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`param-${entry?.id}-help`}>{entry?.short_help}</div>
+      )}
+      {k === 'relief_control' && fs[k] === 'automatic' && RELIEF_NEEDED.some(x => (fs[x] ?? '').trim() === '') && (
+        <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid="asset-relief-needed">
+          Needed before the battery counts at the grid connection:</div>
       )}
     </>
   )

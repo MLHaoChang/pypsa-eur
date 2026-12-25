@@ -267,7 +267,7 @@ def test_the_only_path_to_a_marked_load_is_counted():
     """Chillers on a bus of their own behind one feeder (GK A2)."""
     found = {}
     for marked in (False, True):
-        rows, _mw = critical_feeders.critical_feeders(
+        rows, *_ = critical_feeders.critical_feeders(
             _site("plant", marked),
             hub_buses=["mv", "it", "plant"],
             import_links=["import"],

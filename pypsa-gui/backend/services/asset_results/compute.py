@@ -566,7 +566,15 @@ def horizon_years(ctx: Ctx) -> float:
     The share is taken on the cost basis (`objective`), matching `_cost_wsum` —
     the same weights the revenue it is subtracted from was summed with.
     """
-    from services.period_utils import active_period_years, period_years_map, snapshot_weights
+    from services.period_utils import (
+        active_period_years,
+        in_the_run,
+        period_years_map,
+        snapshot_weights,
+    )
+
+    if ctx.name not in in_the_run(ctx.n.c[ctx.component_class].static).index:
+        return 0.0  # switched off: not in the run, so no fixed cost
 
     years_map = period_years_map(ctx.n)
     total = float(sum(years_map.values())) if years_map else 1.0
@@ -1000,8 +1008,20 @@ def vom_of(ctx: Ctx, flow):
     return None if mc is None else _cost_wsum(ctx, flow.abs() * mc)
 
 
+def running_cost_of(ctx: Ctx, flow):
+    """`vom_of` plus what a committed Generator or Link pays beside its output: stand-by, starts and stops
+    (`process_uc.commitment_cost_t`)."""
+    from services.solver.process_uc import commitment_cost_t
+
+    vom = vom_of(ctx, flow)
+    committed = None if flow is None else commitment_cost_t(ctx.n, ctx.component_class, ctx.name)
+    if committed is None:
+        return vom
+    return (vom or 0.0) + _cost_wsum(ctx, committed.reindex(ctx.sns))
+
+
 def gen_vom(ctx: Ctx):
-    return vom_of(ctx, gen_p(ctx))
+    return running_cost_of(ctx, gen_p(ctx))
 
 
 def gen_fixed_cost(ctx: Ctx):
@@ -1549,7 +1569,7 @@ def link_output_revenue(ctx: Ctx):
 
 
 def link_vom(ctx: Ctx):
-    return vom_of(ctx, series_for(ctx, "p0"))
+    return running_cost_of(ctx, series_for(ctx, "p0"))
 
 
 def link_net_profit(ctx: Ctx):
@@ -1735,11 +1755,26 @@ def su_vom(ctx: Ctx):
     return vom_of(ctx, series_for(ctx, "p"))
 
 
+def su_wear(ctx: Ctx):
+    """The cells' wear the sizing charged by use, over the selected window (`solver.battery_wear.by_asset`)."""
+    from services.period_utils import snapshot_weights
+    from services.solver.battery_wear import by_asset
+
+    window, whole = cost_weights(ctx), snapshot_weights(ctx.n, "objective", None)
+    total = 0.0
+    for period, eur in by_asset(ctx.n).get(ctx.name, {}).items():
+        w, h = window, whole
+        if period is not None:
+            w, h = (x[x.index.get_level_values(0) == period] for x in (window, whole))
+        total += eur * float(w.sum()) / float(h.sum()) if float(h.sum()) > 0 else 0.0
+    return total
+
+
 def su_net_profit(ctx: Ctx):
     rev = su_revenue(ctx)
     if rev is None:
         return None
-    return rev - ((su_charging_cost(ctx) or 0.0) + (su_vom(ctx) or 0.0)
+    return rev - ((su_charging_cost(ctx) or 0.0) + (su_vom(ctx) or 0.0) + su_wear(ctx)
                   + (capex_over_horizon(ctx) or 0.0))
 
 
@@ -1748,7 +1783,7 @@ def su_lcos(ctx: Ctx):
     out = su_energy_discharged(ctx)
     if not out:
         return None
-    return ((capex_over_horizon(ctx) or 0.0) + (su_vom(ctx) or 0.0)
+    return ((capex_over_horizon(ctx) or 0.0) + (su_vom(ctx) or 0.0) + su_wear(ctx)
             + (su_charging_cost(ctx) or 0.0)) / out
 
 

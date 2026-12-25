@@ -137,16 +137,33 @@ def test_a_pass_needs_every_stage_reported(monkeypatch):
     assert "did not report every period" in section.note
 
 
-def test_a_feeder_that_cannot_be_simulated_is_bounded_per_stage():
-    """Its bound falls in 2035 only, so 2030 keeps its pass."""
-    n = _staged(_hub_with_one_critical_feeder(feeder_rate=0.0005))
+def _hospital_from_2035(feeder_rate, p_min):
+    """Must-take solar at the hospital's bus, which has no load in 2030."""
+    n = _staged(_hub_with_one_critical_feeder(feeder_rate=feeder_rate))
+    n.links.at["crit_feeder", "p_min_pu"] = p_min
     sun = pd.Series(([0.0] * 12 + [0.5] * 12) * 14, index=n.snapshots)
     n.add("Generator", "crit_pv", bus="crit", carrier="solar", p_nom=5.0, p_max_pu=sun)
     n.loads_t.p_set = pd.DataFrame(
         {"hospital": np.r_[np.zeros(168), np.full(168, 10.0)]}, index=n.snapshots
     )
-    p = _run(n, _pack(3.0)).sections["certification"].payload
+    n.generators["p_max_pu_includes_outages"] = n.generators.index == "crit_pv"
+    return _run(n, _pack(3.0)).sections["certification"].payload
+
+
+def test_a_feeder_that_cannot_be_simulated_is_bounded_per_stage():
+    """Its bound falls in 2035 only, so 2030 keeps its pass."""
+    p = _hospital_from_2035(0.0005, p_min=-1.0)
     assert [s["verdict"] for s in p["stages"]] == ["pass", "inconclusive"]
+
+
+def test_a_bus_that_could_send_more_withholds_the_pass_of_that_stage_only():
+    """Without load in 2030 its 2.5 MW of solar are more than a one-way feeder
+    takes back; in 2035 its 10 MW of load use them (E4-28 with E4-11)."""
+    p = _hospital_from_2035(1e-9, p_min=0.0)
+    assert [s["verdict"] for s in p["stages"]] == ["inconclusive", "pass"]
+    assert p["critical_feeders"][0]["sends_unlimited"] == [[0, 168]]
+    p = _hospital_from_2035(1e-9, p_min=-1.0)
+    assert [s["verdict"] for s in p["stages"]] == ["pass", "pass"]
 
 
 def test_a_plan_with_one_stage_reads_as_before():

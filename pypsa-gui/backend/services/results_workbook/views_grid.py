@@ -267,9 +267,12 @@ def _grid_code(run, project) -> ViewData | None:
     state, res = got
     invested = res.get("investment") is not None
     d = ViewData(notes=["Campus PCC compliance against the chosen grid code, as the Grid code "
-                        "tab reads it (the campus study): a steady-state screen at the selected "
-                        "hours, not a compliance certificate.", NO_PERIODS])
-    if state.get("stale"):
+                        "tab reads it (the campus study): a steady-state screen of every hour, and "
+                        "with the assets at the chosen hours, not a compliance certificate.", NO_PERIODS])
+    if state.get("chosen_hours_only"):
+        d.notes.append(f"{run.name}: this study judged the chosen hours only, not every hour, so it can miss the "
+                       "worst one.")
+    elif state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
@@ -282,6 +285,9 @@ def _grid_code(run, project) -> ViewData | None:
         inv = res.get("compliance_invested") or []
         d.keys.append(Key("Checks fail with the assets (AC re-solved)", "count",
                           {HORIZON: _count(inv, "status_with_measures", "fail")}))
+        unknown = _count(inv, "status_with_measures", "unknown")
+        if unknown:
+            d.keys.append(Key("Checks unknown with the assets (AC re-solved)", "count", {HORIZON: unknown}))
     req = res.get("requirement") or {}
     d.keys.append(Key("PCC reactive band (±)", "Mvar", {HORIZON: req.get("q_limit_mvar")}))
     d.keys.append(Key("P_ref", "MW", {HORIZON: req.get("p_ref_mw")}))
@@ -331,6 +337,13 @@ def _electrical_design(run, project) -> ViewData | None:
             by[HORIZON] = (_sum_or_none(per.values())
                            if unit == "EUR" and whole else None)
             d.keys.append(Key(label, unit, by if _periods(n) else {HORIZON: by[HORIZON]}))
+        open_ = [u["need"] for u in res.get("unresolved") or [] if u.get("not_judged")]
+        if open_:
+            d.notes.append(f"{run.name}: the electrical costs leave out {', '.join(open_)}: not judged, because two "
+                           "links may be one connection.")
+        if any(r.get("bays_as_drawn") for r in res.get("investment") or []):
+            d.notes.append(f"{run.name}: the electrical costs count the switchgear bays for the links as drawn; there can "
+                           "be fewer, because two links may be one connection.")
     elif res.get("investment") is None:
         d.notes.append(f"{run.name}: the last run did not invest; no costs.")
     d.keys.append(Key("Unresolved needs", "count",
@@ -355,7 +368,7 @@ def _electrical_design(run, project) -> ViewData | None:
 
 def _island(run, project) -> ViewData | None:
     from services import campus_electrical_service as ce
-    from services.campus_island_report import island_report
+    from services.campus_island_report import NOT_CHECKED_WORDS, island_report
     if not _is_hub(project):
         return None
     island = ce.get_island(project)
@@ -383,7 +396,8 @@ def _island(run, project) -> ViewData | None:
         if t.get("id") == "costs":
             for r in rows:
                 d.keys.append(Key(f"Cost of island capability — {r.get('scenario')}", "EUR",
-                                  {HORIZON: r.get("cost of island capability")}))
+                                  {HORIZON: NOT_CHECKED_WORDS if r.get("status") == NOT_CHECKED_WORDS
+                                   else r.get("cost of island capability")}))
     d.keys.append(Key("Report tables with assumed rows", "count",
                       {HORIZON: sum(1 for t in report.get("tables") or []
                                     if t.get("assumed_rows"))}))

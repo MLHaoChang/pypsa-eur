@@ -28,6 +28,12 @@ import math
 
 import pandas as pd
 
+try:
+    from gridspine.schema.sources import is_assumed
+except ImportError:                              # a build without gridspine reads a stored study all the same
+    def is_assumed(source):
+        return source in ("assumed", "calculated")
+
 CAVEAT = ("Screening, not a certificate: a steady-state hub LP, converter-aware fault "
           "current and aggregate-frequency screening of the site's island capability.")
 
@@ -85,14 +91,14 @@ def _requirements(island) -> dict:
     rows, assumed = [], []
     for field in sorted(req["values"]):
         source = req["sources"].get(field, "assumed")
-        if source == "assumed":
+        if is_assumed(source):
             assumed.append(len(rows))
         rows.append([field, req["values"][field], source])
     for name in sorted(req["frequency_limits"]):
         lim = req["frequency_limits"][name]
         for field in sorted(lim["values"]):
             source = lim["sources"][field]
-            if source == "assumed":
+            if is_assumed(source):
                 assumed.append(len(rows))
             rows.append([f"{name}.{field}", lim["values"][field], source])
     for field in ("scenarios", "linearised_uc", "ride_through_storage"):
@@ -106,7 +112,7 @@ def _units(island) -> dict:
     for name in sorted(island["units"]):
         unit = island["units"][name]
         mode = unit.get("control") or unit.get("governor") or ""
-        guessed = sorted(f for f, s in unit.get("sources", {}).items() if s == "assumed")
+        guessed = sorted(f for f, s in unit.get("sources", {}).items() if is_assumed(s))
         if guessed:
             assumed.append(len(rows))
         rows.append([name, unit["kind"], mode, ", ".join(guessed)])
@@ -114,21 +120,58 @@ def _units(island) -> dict:
                   ("unit", "kind", "control or governor", "assumed fields"), rows, assumed)
 
 
+#: The report's word for a variant that checked nothing (``services.solver.island.not_checked_reason``).
+NOT_CHECKED_WORDS = "Not checked"
+
+
+def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
+    """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
+    status says it all. ``limits``: False for the baseline, which has none. ``services.solver.island`` owns the rules and the words."""
+    from services.solver.island import INFEASIBLE, NOT_CHECKED, capital, fuel_shortfall, refusal_words
+
+    status, reason = v.get("status"), v.get("reason")
+    if status == NOT_CHECKED:
+        status = NOT_CHECKED_WORDS
+    elif status == "refused":
+        status, reason = "Refused", refusal_words(reason) if reason else None
+    elif status in INFEASIBLE or v.get("condition") in INFEASIBLE:
+        status, reason = "Infeasible", reason or (
+            "no plan within the allowed sizes meets the island limits" if limits else
+            "no plan within the allowed sizes serves the site, even without the island limits")
+    if short := fuel_shortfall(v.get("facts")):
+        # Only an unchecked variant has a reason beside its shortfall.
+        reason = f"{short}. The rest was not checked: {reason}" if reason else short
+        status = "Fuel too small" if status == "ok" else status
+    if reason:
+        reason = capital(reason)
+        reason += "" if reason.endswith(".") else "."
+    return status, reason
+
+
 def _costs(study) -> dict:
     variants = study["variants"]
     capability = study.get("cost_of_island_capability") or {}
-    rows = [["baseline (no island rows)", variants["baseline"]["status"],
-             variants["baseline"].get("objective"), 0.0]]
+    baseline = variants.get("baseline") or {}
+    status, reason = _outcome(baseline, limits=False)
+    rows = [["baseline (no island rows)", status, baseline.get("objective"),
+             0.0 if status == "ok" else None, reason]]
     for sc in study.get("scenarios") or [k for k in variants if k != "baseline"]:
         v = variants.get(sc) or {}
-        rows.append([sc, v.get("status"), v.get("objective"), capability.get(sc)])
+        status, reason = _outcome(v)
+        rows.append([sc, status, v.get("objective"), capability.get(sc), reason])
     return _table("costs", "Cost of island capability", study.get("model", "hub LP"),
-                  ("scenario", "status", "objective", "cost of island capability"), rows, group="study")
+                  ("scenario", "status", "objective", "cost of island capability", "reason"), rows, group="study")
 
 
 def _binding(study) -> dict:
     rows = []
+    from services.solver.island import NOT_CHECKED
+
     for sc, v in study["variants"].items():
+        if v.get("status") == NOT_CHECKED:         # never "none reached": no limit was applied or proven
+            if sc != "baseline":
+                rows.append([sc, NOT_CHECKED_WORDS, None, None])
+            continue
         if v.get("binding_note"):                  # a mixed-integer solve: no duals, so never "none reached"
             rows.append([sc, v["binding_note"], None, None])
             continue
@@ -144,7 +187,7 @@ def _facts(study) -> dict:
     rows = []
     for sc, v in study["variants"].items():
         facts = v.get("facts") or {}
-        if not facts:
+        if not facts or facts.get("skipped"):      # no rows were built, so there is nothing to state
             continue
         uc = facts.get("uc") or {}
         rows.append([sc, facts.get("n_plus_k"), (facts.get("fuel") or {}).get("status"),
@@ -181,6 +224,10 @@ def _hours_text(entries) -> str:
     return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
 
 
+#: Beside a frequency run's ``hours_note``: this one check is not limited to the chosen hours.
+E1_EVERY_HOUR = "E1 was judged at every hour of the seamless scenario."
+
+
 def _old_rule(rule) -> bool:
     from services.campus_electrical_service import RUNNING_RULE
 
@@ -194,6 +241,18 @@ def _rule_text(rule) -> str:
     return OLD_RULE_TEXT if _old_rule(rule) else (
         "With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour. "
         "With the tie closed, they count every built unit. The moment the grid opens counts only the running units.")
+
+
+def _event_rule_text(rule) -> str:
+    from services.campus_electrical_service import EVENT_RULE
+
+    return ("The rate of change is the steepest one over the window anywhere in the event. Each event runs until it has "
+            "settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
+            "takes only what it has stored at the start or the end of the hour, whichever is less. "
+            "The start from a dead bus picks up the critical load of its own hour, in the order of the pickup blocks and with "
+            "the last one cut to what is left, so the first blocks are the larger steps. All genset units left are synchronised "
+            "first, one after the other. A load that rises during a long outage is judged at its own hour." if rule == EVENT_RULE else
+            "This run used an earlier rule for how an event is judged. Run the campus study again.")
 
 
 def _static_rule_text(rule) -> str:
@@ -235,18 +294,20 @@ KEEP_NOTE = "Only this check was run again with these units."
 
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
-    "frequency": {"running_rule": _rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
+    "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
     "static": {"running_rule": _static_rule_text},
 }
 
 
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
-    other values as they are, then one row per governor note and per ledger line."""
+    other values as they are, then one row per governor note and per ledger line. A run
+    that judged chosen hours only says so in the table's ``hours_note``."""
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models", "governor_notes") or key not in summary and key != "running_rule":
+        if key in ("label", "ledger", "models", "governor_notes", "fault_rule", "hours_note") \
+                or key not in summary and key not in ("running_rule", "event_rule"):
             continue
         value = summary.get(key)
         if key in _SUMMARY_TEXT.get(group, ()):
@@ -258,7 +319,10 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         rows.append([key, value])
     rows += [["governor_notes", line] for line in summary.get("governor_notes", [])]
     rows += [["ledger", line] for line in summary.get("ledger", [])]
-    return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    table = _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    if note := summary.get("hours_note"):
+        table["hours_note"] = f"{note} {E1_EVERY_HOUR}" if summary.get("every_hour_e1") else note
+    return table
 
 
 #: Columns a later contract added, and what a run written before them lacks.
@@ -266,7 +330,14 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 _LATER_COLUMNS = {
     "trip_s": "trip times",
     "trips": "how much of a genset the unit trip takes out",
+    "note": "what the simulated time does not show",
+    "rating_mw": "the ratings of the UPSs",
+    "it_mw": "the loads of the UPSs",
+    "lasts_min": "how long the batteries last",
     "pickup_complete": "whether the start from a dead bus settled after its last block",
+    "blocks": "how many blocks the hour's load takes",
+    "needed_for": "what sets the time the UPSs have to last",
+    "ikss_min_end_ka": "the minimum fault currents with the cables as hot as the fault leaves them",
 }
 
 
@@ -402,8 +473,8 @@ def _freq_tables(run_dir, missing) -> list:
             # SH 40: a row at an hour whose tie is open was not run (ok empty, never failing, never
             # passing); it is shown, named, and counted apart from the failing rows.
             total = len(df)
-            na = df[_tie_open_rows(df, F)].head(E1_ROWS_SHOWN)
-            n_na = int(_tie_open_rows(df, F).sum())
+            na = df[_not_run_rows(df, F)].head(E1_ROWS_SHOWN)
+            n_na = int(_not_run_rows(df, F).sum())
             two = df[_two_value_rows(df, F)]
             n_two = len(two)
             df = df[df["ok"].map(F.failed)]
@@ -423,7 +494,8 @@ def _freq_tables(run_dir, missing) -> list:
             df = pd.concat([df, na, two.head(E1_ROWS_SHOWN)])
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
-            df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
+            na = _not_run_rows(df, F)
+            df.loc[na, "ok"] = df.loc[na, "binding"]        # ok None shown as what it means
             df.loc[_two_value_rows(df, F), "ok"] = F.NOT_JUDGED
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
         if fname == cs.FREQ_WHOLE_GENSET_CSV:
@@ -435,12 +507,13 @@ def _freq_tables(run_dir, missing) -> list:
     return tables
 
 
-def _tie_open_rows(df, F):
-    """The rows not run because the hour's solved tie is open (``ok`` empty,
-    ``binding`` ``frequency.TIE_OPEN_NA``)."""
+def _not_run_rows(df, F):
+    """The rows not run because the event does not apply at the hour: its
+    solved tie is open, say (``ok`` empty, ``binding`` one of
+    ``frequency.NOT_APPLICABLE``)."""
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
-    return (df["binding"] == F.TIE_OPEN_NA) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
+    return df["binding"].isin(F.NOT_APPLICABLE) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
 
 
 def _two_value_rows(df, F):

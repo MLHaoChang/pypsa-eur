@@ -66,7 +66,7 @@ def test_whole_units_and_the_rest_as_the_last_one(mw, sizes):
 def test_the_order_of_the_sources():
     same = network(g=10.0)
     assert "Unit size field" in split(n=same, c=cfg(g=10.0), isl=island(10.0)).source
-    assert "p_nom_mod" in split(n=same, isl=island(10.0)).source
+    assert "build step" in split(n=same, isl=island(10.0)).source
     got = split(isl=island(20.0))
     assert got.sizes_mw == (20.0, 20.0) and "island" in got.source and not got.assumed
 
@@ -96,8 +96,11 @@ def test_a_size_the_app_assumed_is_marked_and_gives_way_to_one_that_was_entered(
             {"c": cfg(g=20.0), "isl": island(10.0)},
             ("Unit size field", "island settings"),
         ),
-        ({"c": cfg(g=20.0), "n": network(g=10.0)}, ("Unit size field", "p_nom_mod")),
-        ({"n": network(g=20.0), "isl": island(10.0)}, ("p_nom_mod", "island settings")),
+        ({"c": cfg(g=20.0), "n": network(g=10.0)}, ("Unit size field", "build step")),
+        (
+            {"n": network(g=20.0), "isl": island(10.0)},
+            ("build step", "island settings"),
+        ),
     ],
 )
 def test_two_different_sizes_that_were_entered_are_refused_by_name(kw, places):
@@ -115,6 +118,13 @@ def test_an_unknown_capacity_stays_unknown():
 def test_an_entered_size_that_is_no_size_is_refused(bad):
     with pytest.raises(UnitSizeError, match="g"):
         split(c=cfg(g=bad))
+
+
+def test_a_whole_number_too_large_for_the_calculation_is_named_as_such():
+    with pytest.raises(UnitSizeError, match="got a number that is too large"):
+        split(c=cfg(g=10**400))
+    with pytest.raises(UnitSizeError, match="got -5"):
+        split(c=cfg(g=-5.0))
 
 
 def test_a_size_that_gives_too_many_units_is_refused():

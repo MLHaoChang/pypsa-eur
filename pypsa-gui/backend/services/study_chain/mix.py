@@ -198,10 +198,12 @@ def check_forks(raw: Any) -> list[dict]:
 
 #: What to turn on so a mix is offered, in the user's words.
 _CANDIDATE_HINT = {
-    SCGT_HEAVY: "a simple-cycle gas turbine or genset candidate",
-    CC_BESS: "the combined-cycle (CCGT) candidate",
-    FC_PV_BESS: "the fuel cell candidate",
+    SCGT_HEAVY: "a simple-cycle gas turbine or genset",
+    CC_BESS: "a combined-cycle gas turbine (CCGT)",
+    FC_PV_BESS: "a fuel cell",
 }
+
+_WHERE_CANDIDATES = "to the network as a unit that the plan may build (for a data centre, turn it on under “Backup and power”)"
 
 
 def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
@@ -220,9 +222,9 @@ def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
             raise B.BundleError(
                 "mix_comparison_too_few_offered",
                 f"Only {len(picked)} of the candidate mixes can be compared on this project; "
-                f"a comparison needs {MIN_FORKS}. Offer "
+                f"a comparison needs {MIN_FORKS}. Add "
                 + " or ".join(missing)
-                + " in the data-centre load settings, then make the comparison again.",
+                + f" {_WHERE_CANDIDATES}, then make the comparison again.",
                 409,
             )
         return check_forks(picked)
@@ -232,8 +234,8 @@ def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
         raise B.BundleError(
             "mix_not_offered",
             "; ".join(
-                f"the {label(m)} mix has nothing of its own to build: offer "
-                f"{_CANDIDATE_HINT[m]} in the data-centre load settings"
+                f"the {label(m)} mix has nothing of its own to build: add "
+                f"{_CANDIDATE_HINT[m]} {_WHERE_CANDIDATES}"
                 for m in absent
             ),
             409,
@@ -701,6 +703,17 @@ def offered(n) -> list[str]:
 # ── the planned mix's figures ─────────────────────────────────────────────
 
 NOT_RECORDED = "not recorded: the planning table predates the mix figures"
+#: A staged design's availability stored before it was worked out per period.
+ALL_PERIODS_FIGURE = (
+    "out of date: its availability was not worked out for each investment "
+    "period. Run this option again."
+)
+#: The availability of a design with one period and a connection schedule,
+#: stored before it counted the schedule.
+SCHEDULE_FIGURE = (
+    "out of date: an app update corrected the availability, which left out the "
+    "connection schedule. Run this option again."
+)
 CFE_GRID_ASSUMED = "assumed: the grid counted as not carbon-free"
 
 
@@ -749,16 +762,15 @@ def _cfe(n, cfg) -> dict:
 
 def _availability(n, target: float | None, cfg=None, project_dir=None) -> dict:
     from services.adequacy import unit_sizes
-    from services.adequacy.rbd import template_rbd
-    from services.adequacy.rbd_stages import judged
+    from services.adequacy.energization import has_flat_schedule
+    from services.adequacy.rbd import one_unit_rbds, period_rbds
     from services.study_chain import availability as AV
+    from services.study_chain.record import SCHEDULE_KEY
 
     try:
         units = unit_sizes.sources(cfg, project_dir)
-        of = judged(n, template_rbd(n, units=units), units)
-        m = AV.system_metric(
-            of.model, target=target, undecided=of.undecided, as_one=of.as_one
-        )
+        models = period_rbds(n, units=units)
+        m = AV.period_metric(models, target=target, as_one=one_unit_rbds(n, models))
     except (ValueError, AV.MetricInputError) as exc:
         return _figure(None, f"the planned design has no availability: {exc}")
     except Exception:  # noqa: BLE001 - a figure, never the run
@@ -773,8 +785,10 @@ def _availability(n, target: float | None, cfg=None, project_dir=None) -> dict:
         target=m["target"],
         meets_target=m["meets_target"],
         undecided=m["undecided"],
-        period=of.period,
         note=m["note"],
+        # A staged network's worst period, and every period (STAGED-OUTAGE-1).
+        **{k: m[k] for k in ("period", "periods") if k in m},
+        **({SCHEDULE_KEY: True} if has_flat_schedule(n) else {}),
     )
 
 

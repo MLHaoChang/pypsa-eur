@@ -10,7 +10,7 @@ import pytest
 
 from project_templates import eh_templates as T
 from services.adequacy import ram_exchange as X
-from services.adequacy import rbd, rbd_stages
+from services.adequacy import rbd
 from services.adequacy.unit_sizes import UnitSizeConflict, UnitSources
 from services.study_chain import availability as AV
 from tests.test_rbd_stages import _site
@@ -33,7 +33,10 @@ def _one_plant(p_nom=40.0, peak=20.0, grid=False):
 
 
 def _model(n, units=None, **kw):
-    return rbd.template_rbd(n, units=units, **{"balance_of_plant": False, **kw})
+    """The diagram of a site with one period."""
+    how = {"balance_of_plant": False, **kw}
+    (model,) = rbd.period_rbds(n, units=units, **how).values()
+    return model
 
 
 def _names(m):
@@ -79,7 +82,7 @@ def test_a_lower_availability_limit_lowers_every_unit():
 def test_two_entered_sizes_that_differ_are_refused_naming_both():
     n = _one_plant()
     n.generators.loc["g2", "p_nom_mod"] = 20.0
-    with pytest.raises(UnitSizeConflict, match="10 MW .* 20 MW"):
+    with pytest.raises(UnitSizeConflict, match="^The unit size .* 10 MW .* 20 MW"):
         _model(n, _units(g2=10.0))
 
 
@@ -144,22 +147,60 @@ def test_a_verdict_stands_only_when_both_ways_of_counting_agree(peak, target, me
     n = _one_plant(peak=peak)
     units = _units(g2=10.0)
     model = _model(n, units)
-    of = rbd_stages.Judged(model, as_one=_model(n))
-    got = AV.system_metric(
-        of.model, target=target, undecided=of.undecided, as_one=of.as_one
-    )
+    got = AV.system_metric(model, target=target, as_one=_model(n))
     assert got["meets_target"] is meets
-    assert got["undecided"] == (rbd_stages.JOINT_FAILURES if meets is None else None)
+    assert got["undecided"] == (AV.JOINT_FAILURES if meets is None else None)
 
 
 def test_the_judged_diagram_carries_the_one_unit_count_only_where_something_is_split():
     n = _one_plant()
     for units, split in ((_units(g2=10.0), True), (_units(), False), (None, False)):
-        of = rbd_stages.judged(n, rbd.template_rbd(n, units=units), units)
-        assert (of.as_one is not None) is split
-        assert any(c.asset for c in rbd.components(of.model.root)) is split
+        models = rbd.period_rbds(n, units=units)
+        as_one = rbd.one_unit_rbds(n, models)
+        assert (as_one is not None) is split
+        assert any(c.asset for c in rbd.components(models[2030].root)) is split
         if split:
-            assert not any(c.asset for c in rbd.components(of.as_one.root))
+            assert not any(c.asset for c in rbd.components(as_one[2030].root))
+
+
+def test_each_period_is_counted_both_ways_and_one_left_open_keeps_the_plan_open():
+    """20 MW in 2030 and 40 MW in 2035, four units of 10 MW, by hand as above. A goal of
+    60 % is reached both ways in both. At 85 %, 2030 is reached both ways and 2035 (65.61 % in
+    units, 90 % as one) is open. At 99.9 % both miss, which decides."""
+    n = _site({2030: 20.0, 2035: 40.0})
+    n.remove("Generator", "old")
+    n.remove("Link", "import")
+    n.generators.loc["g2", "p_nom"] = 40.0
+    models = rbd.period_rbds(n, units=_units(g2=10.0))
+    as_one = rbd.one_unit_rbds(n, models)
+    assert list(as_one) == [2030, 2035]
+
+    def judge(goal):
+        return AV.period_metric(models, target=goal, as_one=as_one)
+
+    open_ = judge(0.85)
+    assert open_["period"] == 2035 and open_["meets_target"] is None
+    assert open_["undecided"] == f"In 2035: {AV.JOINT_FAILURES}"
+    assert [r["meets_target"] for r in open_["periods"]] == [True, None]
+    assert [r.get("undecided") for r in open_["periods"]] == [None, AV.JOINT_FAILURES]
+    assert (judge(0.6)["meets_target"], judge(0.6)["undecided"]) == (True, None)
+    assert (judge(0.999)["meets_target"], judge(0.999)["undecided"]) == (False, None)
+
+
+def test_a_period_that_is_not_the_worst_can_leave_the_goal_open_or_decide_it():
+    """The worst period in units need not be the one the count as one unit opens."""
+    n = _one_plant(peak=20.0)
+    many, one = _model(n, _units(g2=10.0)), _model(n)
+    worst = _model(_one_plant(peak=40.0))
+    # `worst` is one unit both ways: 90 %; `many` 99.63 % in units, and all twenty units of 2 MW are needed as one here: 12 %.
+    weak = _model(_one_plant(peak=40.0), _units(g2=2.0))
+    models = {2030: worst, 2035: many}
+    got = AV.period_metric(models, target=0.85, as_one={2030: worst, 2035: weak})
+    assert got["period"] == 2030 and got["meets_target"] is None
+    assert got["undecided"].startswith("In 2035: ")
+    assert AV.period_metric(models, target=0.85, as_one={2030: worst, 2035: one})[
+        "meets_target"
+    ]
 
 
 def test_no_known_size_leaves_the_diagram_as_it_was():
@@ -421,9 +462,7 @@ def test_a_template_whose_verdict_the_unit_sizes_alone_open():
     import pathlib
 
     from project_templates import eh_templates as T
-    from services.adequacy.rbd_stages import JOINT_FAILURES, judged
     from services.adequacy.unit_sizes import sources
-    from services.study_chain.availability import system_metric
 
     n = T.BUILDERS["eh_microgrid"]()
     for frame in (n.generators, n.links, n.storage_units):
@@ -431,12 +470,12 @@ def test_a_template_whose_verdict_the_unit_sizes_alone_open():
         frame.loc[new, "p_nom_opt"] = frame.loc[new, "p_nom_max"]
     units = sources(None, pathlib.Path(T.__file__).parent / "eh_microgrid")
     goal = 1 - 6.0 / 8760
-    whole = judged(n, rbd.template_rbd(n))
-    split = judged(n, rbd.template_rbd(n, units=units), units)
-    before = system_metric(whole.model, target=goal, as_one=whole.as_one)
-    after = system_metric(split.model, target=goal, as_one=split.as_one)
+    whole, split = rbd.period_rbds(n), rbd.period_rbds(n, units=units)
+    assert rbd.one_unit_rbds(n, whole) is None
+    before = AV.period_metric(whole, target=goal)
+    after = AV.period_metric(split, target=goal, as_one=rbd.one_unit_rbds(n, split))
     assert before["meets_target"] is True
-    assert (after["meets_target"], after["undecided"]) == (None, JOINT_FAILURES)
+    assert (after["meets_target"], after["undecided"]) == (None, AV.JOINT_FAILURES)
     assert after["lole_hours_per_year"] == pytest.approx(6.43, abs=0.01)
 
 
@@ -737,9 +776,17 @@ def test_only_the_years_in_which_the_link_is_there_count():
     before = n.snapshots.get_level_values(0) == 2030
     n.links.loc["import", ["p_nom", "build_year", "lifetime"]] = [20.0, 2035, 30.0]
     n.links_t.p_max_pu["import"] = [0.2 if b else 1.0 for b in before]
-    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.99)
+
+    def whole():
+        return rbd.availability(rbd.template_rbd(n, balance_of_plant=False).root)
+
+    assert whole() == pytest.approx(0.99 * 0.99)
     n.links.loc["import", "build_year"] = 2030
-    assert rbd.availability(_model(n).root) == 0.0
+    assert whole() == 0.0
+    # Each period's own diagram reads its own limit.
+    each = rbd.period_rbds(n, balance_of_plant=False)
+    assert rbd.availability(each[2030].root) == 0.0
+    assert rbd.availability(each[2035].root) == pytest.approx(0.99 * 0.99)
 
 
 @pytest.mark.parametrize(

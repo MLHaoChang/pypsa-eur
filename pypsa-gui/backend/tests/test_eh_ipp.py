@@ -88,8 +88,8 @@ def test_the_network_matches_the_spec():
         assert n.generators.at[g, "overnight_cost"] > 0
     assert n.storage_units.at["bess", "p_nom_max"] == 50.0
     assert n.storage_units.at["bess", "max_hours"] == 2.0
-    # The throughput cost prices discharge only (G5 trap 5).
-    assert n.storage_units.at["bess", "marginal_cost"] == M.BESS_THROUGHPUT_EUR_PER_MWH
+    # No flat throughput cost: the sizing charges the cells' wear by use (`solver/battery_wear.py`).
+    assert n.storage_units.at["bess", "marginal_cost"] == 0.0
     assert float(n.storage_units.get("marginal_cost_storage", pd.Series({"bess": 0.0}))["bess"]) == 0.0
     # The grid slack and the meter carry no cost of their own (G5 traps 1, 2).
     assert n.generators.at["grid", "marginal_cost"] == 0.0 and n.generators.at["grid", "p_min_pu"] == -1.0
@@ -284,8 +284,11 @@ def test_the_investment_case_is_the_developers_standalone_case(solved):
     # The PPAs settle; the wholesale import is one line apart from the tariff (trap 2).
     assert lines["contract:ppa_wind:ppa_energy"].amount is not None
     assert lines["contract:ppa_wind:ppa_energy"].price_qty_mwh is not None
-    wholesale = [k for k in lines if k.startswith("import_price")]
-    assert len(wholesale) <= 1
+    wholesale = [k for k, ln in lines.items() if k.startswith("import_price")]
+    # The sizing counts the wear of cells and builds no battery here, so no line has a part that fades (E5-23).
+    assert n.storage_units.at["bess", "p_nom_opt"] == pytest.approx(0.0, abs=1e-6)
+    assert not any(ln.battery for ln in lines.values())
+    assert len(wholesale) == 1
     assert not any(f.startswith("difference_line_single_class") for f in case.flags)
 
 

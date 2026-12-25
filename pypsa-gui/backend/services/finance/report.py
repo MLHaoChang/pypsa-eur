@@ -18,6 +18,7 @@ import numpy as np
 from models.finance import InvestmentCaseReport, export_investment_case
 from services.finance.irr_note import early_income_irr, flag
 from services.finance.irr_note import notes as irr_notes
+from services.finance.irr_note import stored_notes
 from services.finance.added_energy import not_established_words, without_irr
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
@@ -51,16 +52,24 @@ def ic_report_http_payload(store: dict) -> tuple[dict[str, Any] | None, int]:
 
 def add_irr_notes(stored: Any) -> None:
     """Notes on a stored report from before IRR-NOTE-1, in place: its yearly cash and capex lines say all
-    that `early_income_irr` reads. No figure changes. A report that lacks them, or has its notes, stays as it is."""
+    that `early_income_irr` reads. No figure changes. A report that lacks them, or has its notes, stays as it is;
+    of its notes only what `stored_notes` accepts is kept. The note is an extra: no report that cannot be read may
+    stop a project from opening, so every error ends here."""
     try:
         payload = stored["sections"]["project"]["payload"]
-        if payload.get("irr_notes"):
-            return
+        if "irr_notes" in payload:
+            if kept := stored_notes(payload):
+                payload["irr_notes"] = kept
+                return
+            del payload["irr_notes"]
         years = [int(y) for y in payload["years"]]
-        lines = [(x["provenance"]["source"], int(x["year"]), float(x["amount"])) for x in stored["cashflow_lines"]]
+        total: dict[tuple[str, int], float] = {}
+        for x in stored["cashflow_lines"]:
+            key = (x["provenance"]["source"], int(x["year"]))
+            total[key] = total.get(key, 0.0) + float(x["amount"])
 
         def paid(*sources):
-            return [-sum(v for source, y, v in lines if y == year and source in sources) for year in years]
+            return [-sum(total.get((source, year), 0.0) for source in sources) for year in years]
 
         flags = []
         for series, cash in payload["cash"].items():
@@ -71,7 +80,7 @@ def add_irr_notes(stored: Any) -> None:
                 flags.append(flag(series, found))
         if said := irr_notes(flags, payload):
             payload["irr_notes"] = said
-    except (AttributeError, KeyError, TypeError, ValueError):
+    except Exception:  # noqa: BLE001 — see above
         return
 
 

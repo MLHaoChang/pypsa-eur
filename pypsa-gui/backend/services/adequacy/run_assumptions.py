@@ -28,6 +28,9 @@ from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
 
 GOAL_SECTION = "scenarios"
 ASSET_SECTION = "assets"
+
+#: Plants without a unit size that get a row of their own; the rest are one row.
+MOST_PLANTS = 12
 CARD = "reliability"
 
 _COMPONENTS = (
@@ -38,6 +41,16 @@ _COMPONENTS = (
     # does (mc.py, eh_readiness); other Stores have none.
     ("stores", "Store", "storage units"),
 )
+
+
+#: The shared fuel supplies of ``bop.fuel_kind`` in words: what it is, what goes wrong.
+_FUEL_SUPPLY = {
+    "fuel_storage_onsite": (
+        "Shared fuel store",
+        "A failure of the fuel store on site",
+    ),
+    "gas_supply_line": ("Shared gas supply line", "A failure of the gas supply line"),
+}
 
 
 def _row(
@@ -377,12 +390,135 @@ def loads_off_rows(n) -> list[dict]:
     ]
 
 
-def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
+def _quoted(names: list[str], most: int = 5) -> str:
+    said = [f"“{x}”" for x in names[:most]]
+    if len(names) > most:
+        return f"{', '.join(said)} and {len(names) - most} more"
+    return " and ".join([", ".join(said[:-1]), said[-1]]) if len(said) > 1 else said[0]
+
+
+def fuel_supply_rows(n) -> list[dict]:
+    """What the study's simulation leaves out and the reliability diagram counts:
+    the supply that the units of one kind of fuel share (``bop.fuel_kind``), the
+    store on site or the gas line, at the diagram's own values. Only the units
+    the study samples on the site's side of the grid connection share it. For the
+    study's record only: there is no field to set, so readiness does not ask for
+    one."""
+    from services.adequacy import bop
+    from services.adequacy.link_supply import grid_side_assets, loop_scope
+    from services.adequacy.slack import is_slack_name
+
+    gens = n.generators
+    beyond = grid_side_assets(n, loop_scope(n), ("generators",))
+    units: dict[str, list[str]] = {}
+    for name in gens.index:
+        built = bool(gens.at[name, "active"]) and (
+            bool(gens.at[name, "p_nom_extendable"]) or gens.at[name, "p_nom"] > 0
+        )
+        kind = bop.fuel_kind(gens.at[name, "carrier"])
+        if kind and built and str(name) not in beyond and not is_slack_name(str(name)):
+            units.setdefault(kind, []).append(str(name))
+    out = []
+    for kind, names in sorted(units.items()):
+        label, does = _FUEL_SUPPLY[kind]
+        row = bop.BOP_LIBRARY[kind]
+        stops = "this unit" if len(names) == 1 else "all these units at once"
+        out.append(
+            _row(
+                kind,
+                f"{label} of {_quoted(names)}",
+                None,
+                "not counted",
+                "not_modelled",
+                f"{does} would stop {stops}. The reliability diagram counts it, "
+                f"with {row.failure_rate_per_year:g} failures a year of "
+                f"{row.mttr_hours:g} h each (assumed). This study does not, so its "
+                "shortfall can be too low.",
+                "",
+            )
+        )
+    return out
+
+
+def unit_size_rows(n, cfg: Any, island: dict | None) -> list[dict]:
+    """One row for each plant that can fail and whose unit size nobody entered,
+    so each opens its own form (E4-56): it counts as one unit, or by the size
+    the island settings assume. A size that cannot be used gives no row: the
+    run refuses it by name."""
+    from types import SimpleNamespace
+
+    from services.adequacy.copt import _membership_walk
+    from services.adequacy.link_supply import firm_backup_units
+    from services.adequacy.unit_sizes import ONE_UNIT, unit_sizes
+    from services.carrier_kind import electric_buses
+
+    if isinstance(cfg, dict):
+        cfg = SimpleNamespace(firm_power_unit_mw=cfg.get("firm_power_unit_mw"))
+    mw = {
+        str(g): cap
+        for g, cap, _series, row in _membership_walk(
+            n, electric_buses(n), keep_zero_capacity=True
+        )
+        if row["source"] != "missing" and row["rate"] > 0.0
+    }
+    try:
+        sizes = unit_sizes(n, "Generator", list(mw), mw, cfg, island)
+        links, _notes, _links = firm_backup_units(
+            n, keep_zero_capacity=True, cfg=cfg, island=island
+        )
+    except ValueError:
+        return []
+    found = {
+        "Generator": {g: s.source for g, s in sizes.items() if s.assumed},
+        "Link": {
+            u.name.removeprefix("link:"): u.size_source
+            for u in links
+            if u.size_assumed and u.q > 0.0
+        },
+    }
+    rows = [(c, g, s) for c, x in found.items() for g, s in x.items()]
+    out = [
+        _row(
+            f"unit_size:{component}:{name}",
+            f"Unit size ({name})",
+            None,
+            "one unit" if source == ONE_UNIT else source.removesuffix(", assumed"),
+            "default",
+            "no unit size was entered, so a failure takes out the whole plant"
+            if source == ONE_UNIT
+            else "no unit size was entered, so this one decides how much fails at once",
+            ASSET_SECTION,
+            component=component,
+            entity=name,
+            field="unit_size_mw",
+        )
+        for component, name, source in rows[:MOST_PLANTS]
+    ]
+    if more := rows[MOST_PLANTS:]:
+        out.append(
+            _row(
+                "unit_size:more",
+                f"Unit size ({len(more)} more plants)",
+                None,
+                "one unit each, or the size of the island settings",
+                "default",
+                "no unit size was entered, and it decides how much fails at once",
+                ASSET_SECTION,
+            )
+        )
+    return out
+
+
+def run_assumptions(
+    n, cfg: Any, template: dict | None, island: dict | None = None
+) -> list[dict]:
     """The rows, goal fields first. ``n`` None (no network loaded) gives the
-    goal rows alone; ``cfg`` is a SolverConfig or its dict."""
+    goal rows alone; ``cfg`` is a SolverConfig or its dict; ``island`` the
+    project's island settings, which can name a unit size."""
     rows = _goal_rows(cfg, template)
     if n is not None:
         rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
+        rows += unit_size_rows(n, cfg, island)
     return rows
 
 

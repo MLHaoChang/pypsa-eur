@@ -42,10 +42,14 @@ from services.adequacy.slack import (
 )
 from services.pypsa_service import PyPSAService
 from services.solver import dc_curtailment as _dc_curtailment
+from services.solver import line_losses as _line_losses
 from services.solver import lost_production as _lost_production
+from services.solver.candidate_start import not_running
 from services.solver.periodized_costs import fill_periodized_cost_defaults, real_rate
 from services.solver.vintage_store import _frozen_vintage_store
 from services.vintage_service import apply_vintage_bounds
+
+_line_losses.install()
 
 
 # ── Load carrier canonicalisation ────────────────────────────────────────────
@@ -299,67 +303,6 @@ def resolve_branch_outages(n, cfg: "SolverConfig") -> "list[tuple[str, str]]":
             seen.add(("Transformer", nm))
 
     return sorted(seen)
-
-
-def _compute_loss_atol(n) -> dict | bool:
-    """
-    Build the `transmission_losses` kwarg for n.optimize() with an `atol`
-    auto-scaled to the network's smallest per-line full-flow loss.
-
-    Why: PyPSA's secant loss approximation places its first breakpoint at
-    `p_1 = 2·sqrt(atol / r_pu_eff)`. When atol (default 1 MW) is much larger
-    than the line's full-flow loss `r_pu_eff · s_nom²`, p_1 overshoots s_nom
-    by orders of magnitude, the loop exits with a single secant, and the
-    resulting lower-bound slope (∝ sqrt(atol · r_pu_eff)) collides with the
-    upper bound `r_pu_eff · s_nom²`. The LP then accepts only |flow| up to
-    ~`r_pu_eff · s_nom² / slope = sqrt(r_pu_eff · s_nom⁴ / atol)` — visibly
-    a constant tiny flow, regardless of dispatch. Surface: "I enabled losses
-    and now bus1-bus2 carries a flat 3.75 MW even though Gas 1 is idle".
-
-    Fix: pick atol = 1% of the smallest meaningful full-flow loss across all
-    passive branches, capped at PyPSA's default (1 MW) so well-conditioned
-    networks aren't slowed down. A floor of 1e-9 prevents pathological
-    sub-microwatt values that just inflate constraint counts.
-
-    Returns the dict PyPSA expects, or True if we couldn't measure a loss
-    (no lossy branches, missing v_nom) — letting PyPSA fall back to its
-    default behaviour.
-    """
-    losses = []
-    # Lines: r_pu_eff = r / v_nom² with v_nom from bus0
-    if not n.lines.empty:
-        bus_vnom = n.buses["v_nom"] if "v_nom" in n.buses.columns else None
-        for name in n.lines.index:
-            r = n.lines.at[name, "r"]
-            s_nom = n.lines.at[name, "s_nom"]
-            bus0 = str(n.lines.at[name, "bus0"])
-            if not (math.isfinite(r) and r > 0):
-                continue
-            if not (math.isfinite(s_nom) and s_nom > 0):
-                continue
-            v_nom = bus_vnom.get(bus0) if bus_vnom is not None else None
-            if v_nom is None or not math.isfinite(v_nom) or v_nom <= 0:
-                continue
-            losses.append((r / v_nom**2) * s_nom**2)
-    # Transformers: r_pu_eff = (r / s_nom) × tap_ratio
-    if not n.transformers.empty:
-        for name in n.transformers.index:
-            r = n.transformers.at[name, "r"]
-            s_nom = n.transformers.at[name, "s_nom"]
-            tap = n.transformers.at[name, "tap_ratio"] \
-                if "tap_ratio" in n.transformers.columns else 1.0
-            if not (math.isfinite(r) and r > 0):
-                continue
-            if not (math.isfinite(s_nom) and s_nom > 0):
-                continue
-            if not math.isfinite(tap) or tap == 0:
-                tap = 1.0
-            losses.append((r * tap / s_nom) * s_nom**2)
-    if not losses:
-        return True
-    min_loss = min(losses)
-    atol = max(1e-9, min(1.0, min_loss * 0.01))
-    return {"mode": "secants", "atol": atol}
 
 
 _PRESOLVE_KEYS_BY_SOLVER = {
@@ -766,6 +709,9 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
     # fail the solve, it just must not fail it with a corrupted network.
     try:
 
+        # E1-38: an on/off unit that is not built yet starts from standstill.
+        undo_actions.extend(not_running(n))
+
         # 2) CO2 price. Adds emissions × price / efficiency to fossil generators.
         #    We index by carrier so any generator on a non-zero-CO2 carrier gets
         #    the bump; efficiency=0 is a model error elsewhere — skip silently.
@@ -1046,7 +992,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         except Exception as exc:
             phase(f"Auto-discount setup failed: {exc}. Periods stay at original weights.")
 
-        # 5) Per-period × per-carrier load scaling. For each load column, look up
+        # 5) Per-period × per-carrier load scaling. For each load, look up
         #    its (canonical carrier, period) and multiply by the resolved factor.
         #    Resolution priority:
         #      1. cfg.load_scalers_by_carrier[carrier][period_str] — per-carrier
@@ -1059,31 +1005,22 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         # SHARED with every adequacy engine and the Results/Compare tabs, so the
         # demand the LP is built on and the demand the engines evaluate cannot
         # drift (the fifteenth finding). The gate and the per-(period, carrier,
-        # column) rule are that module's, applied here in place with the same
-        # snapshot-and-restore as before.
-        from services.adequacy.demand import load_scale_factors
+        # load) rule are that module's; the scaled copy stands in for the frame
+        # until the restore.
+        from services import load_reactive
+        from services.adequacy.demand import load_scale_factors, lp_demand_frame
         _factors = load_scale_factors(n, cfg)
         if _factors:
-            p_set = n.loads_t.p_set
-            period_level = p_set.index.get_level_values(0)
-            applied: list[str] = []
-            original_p_set = p_set.copy(deep=True)
-            _masks = {period: period_level == period for period, *_ in _factors}
-            for period, col, carrier_key, factor in _factors:
-                p_set.loc[_masks[period], col] = p_set.loc[_masks[period], col] * factor
-                applied.append(f"{period}/{carrier_key}/{col}×{factor:g}")
-            if original_p_set is not None:
-                def _restore_p_set(orig=original_p_set):
-                    n.loads_t["p_set"] = orig
-                undo_actions.append(("call", _restore_p_set))
-                # Summarise — listing every (period, carrier, col) explosion in the
-                # log would be noisy on networks with many loads; collapse to
-                # unique (period, carrier) factor combos.
-                unique_combos = sorted(set(
-                    f"{a.split('/')[0]}/{a.split('/')[1]}×{a.split('×')[-1]}"
-                    for a in applied
-                ))
-                phase(f"Applied per-carrier load scaling: {', '.join(unique_combos)}.")
+            def _restore_p_set(orig=n.loads_t.p_set, orig_q=n.loads_t["q_set"]):
+                n.loads_t["p_set"], n.loads_t["q_set"] = orig, orig_q
+            grown_q = load_reactive.grown_q_set(n, _factors)
+            n.loads_t["p_set"], n.loads_t["q_set"] = lp_demand_frame(n, cfg), grown_q
+            undo_actions.append(("call", _restore_p_set))
+            # Summarise — listing every (period, carrier, col) explosion in the
+            # log would be noisy on networks with many loads; collapse to
+            # unique (period, carrier) factor combos.
+            unique_combos = sorted({f"{period}/{carrier_key}×{factor:g}" for period, _col, carrier_key, factor in _factors})
+            phase(f"Applied per-carrier load scaling: {', '.join(unique_combos)}.")
 
         # 5b) VOLL (post-scaling sizing). Relocated from step 3 so the slack
         #    `p_nom` sees the loads AFTER step 5's per-period × per-carrier
@@ -1515,6 +1452,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                 apply_vintage_bounds(n, undo_actions, phase)
             except Exception as exc:
                 phase(f"Vintage expansion failed: {exc}. Continuing without per-period bounds.")
+            # E1-38: a stage is not built yet either, though it copied the state of a plant that stands.
+            undo_actions.extend(not_running(n))
 
         # 8) CO2 limit goal (DC template review 02): one PyPSA CO2 cap row per
         #    period, written last so its constant reads the final snapshots and

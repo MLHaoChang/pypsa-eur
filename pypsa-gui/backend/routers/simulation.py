@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import collections
 import contextvars
 import json
@@ -8,6 +7,7 @@ import pathlib
 import logging
 import queue
 import threading
+import time
 from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
@@ -88,6 +88,12 @@ class BufferedLogQueue:
             for dq in subs_snapshot:
                 dq.append(text)
         self._queue.put(item)
+        # The streams read as subscribers, so nothing may be emptying this.
+        while self._queue.qsize() > self.SUBSCRIBER_MAXLEN:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
 
     # `logging.handlers.QueueHandler.enqueue` calls `put_nowait`, NOT `put`.
     # Without this the whole root-logger -> SSE bridge was dead: every record
@@ -159,10 +165,11 @@ from sqlalchemy.orm import Session as DBSession
 
 from db.models import User
 from db.session import get_db
-from deps import optional_user
+from deps import optional_user, resolve_request_session
 from models.schemas import SolverConfigSchema
 from services import solve_snapshot as _solve_snapshot
 from services.dispatch_status import dispatch_status as _dispatch_status
+from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
 from services.solver_service import (
     SolverConfig,
@@ -171,6 +178,7 @@ from services.solver_service import (
     run_simulation,
     user_code_enabled,
 )
+from services import stream_access
 from services import study_state as _study_state
 from services.ac_pf_service import run_ac_pf_stage
 from services.solver.periodized_costs import rates_in_force
@@ -1018,6 +1026,72 @@ def apply_market_pack(
                 dirty_state.bump_revision()
     out = {k: v for k, v in plan.items() if k not in _PLAN_INTERNAL}
     return {**out, "plan_digest": body.plan_digest, "changed": len(plan["changes"])}
+
+
+class UnitSizeIn(BaseModel):
+    # Required: an empty body must be a 422, never a size taken out unasked.
+    model_config = ConfigDict(extra="forbid")
+    unit_mw: float | None = Field(..., gt=0, allow_inf_nan=False)
+    # The size the form showed: a size changed elsewhere since then is refused, never written over.
+    was: float | None = Field(...)
+
+
+def _unit_size_asset(component: str, name: str):
+    from services.adequacy.unit_size_entry import CLASSES
+
+    if component not in CLASSES:
+        raise HTTPException(400, f"A {component} has no unit size.")
+    n = PyPSAService.get_network()
+    if name not in getattr(n, CLASSES[component]).index:
+        raise HTTPException(404, f"{component} “{name}” not found")
+    return n
+
+
+@router.get("/unit_size/{component}/{name}")
+def get_unit_size(component: str, name: str) -> dict:
+    """The size of one unit of this plant, the units it gives, and every other place that names a size (E4-56)."""
+    from services.adequacy.island_config import ContractError, project_island
+    from services.adequacy.unit_size_entry import entry
+
+    n = _unit_size_asset(component, name)
+    storage = getattr(PyPSAService.get_active_context(), "storage_dir", None)
+    try:
+        island = project_island(storage)
+    except ContractError as exc:
+        raise HTTPException(422, {"code": "island_config_invalid", "message": str(exc)}) from exc
+    return entry(n, component, name, _state["solver_config"], island)
+
+
+@router.put("/unit_size/{component}/{name}")
+def put_unit_size(
+    component: str,
+    name: str,
+    body: UnitSizeIn,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    """Set the size of one unit of this plant, or take it out with null. An ordinary settings edit: it goes through
+    `PUT /solver_config`, so its checks and the edit counter apply."""
+    from services.adequacy import unit_size_entry
+
+    from services.adequacy.unit_sizes import UnitSizeError
+
+    n = _unit_size_asset(component, name)
+    if body.unit_mw is not None:
+        try:
+            unit_size_entry.check(n, component, name, body.unit_mw)
+        except UnitSizeError as exc:
+            raise HTTPException(422, {"code": "unit_size_unusable", "message": str(exc)}) from exc
+    with PyPSAService.get_solver_state_lock():
+        cfg = _state["solver_config"]
+        if unit_size_entry.stored(cfg).get(name) != body.was:
+            raise HTTPException(409, {
+                "code": "unit_size_changed",
+                "message": "The unit size was changed elsewhere. Reload to see it before saving."})
+        sizes = unit_size_entry.with_size(cfg, name, body.unit_mw)
+        update_solver_config(SolverConfigSchema.model_validate(
+            {unit_size_entry.FIELD: sizes}), db, user)
+    return get_unit_size(component, name)
 
 
 class ValueFlowsIn(BaseModel):
@@ -1958,6 +2032,7 @@ def ac_pf_refusal(n, config) -> tuple[str, str] | None:
 _AC_PF_KIND_DETAIL = {
     "ac_pf_already_run": {"error_kind": "ac_pf_already_run"},
     "stage2_multi_period": {"error_kind": "stage2_multi_period"},
+    "stage2_slack_bus_no_generator": {"error_kind": "stage2_slack_bus_no_generator"},
     "stage2_zero_impedance": {"error_kind": "stage2_zero_impedance"},
 }
 
@@ -2093,6 +2168,8 @@ def run_ac_pf():
             ac_pf_total_snapshots=None,
             ac_pf_unknown_count=None,
             ac_pf_network_revision=None,
+            ac_pf_load_mvar=None,
+            ac_pf_campus_pf=None,
             thread=t,
             kind="ac_pf",   # see the `kind` note on the LP claim above
         )
@@ -2180,105 +2257,80 @@ def get_log_history():
 # ── SSE log stream ────────────────────────────────────────────────────────────
 
 @router.get("/log_stream")
-async def log_stream(request: Request):
+async def log_stream(
+    request: Request,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
     """
-    Server-Sent Events stream of solver log lines.
+    Server-Sent Events stream of the open project's solver log
+    (`services.log_stream.log_events`).
 
-    Disconnect handling: each loop iteration polls
-    ``await request.is_disconnected()`` before pulling from the queue. When
-    the client closes the SSE (browser tab close, navigation away, network
-    drop past the auto-reconnect window), the generator returns within one
-    queue-poll interval (~0.5 s). Without this check the generator kept
-    running until the worker pushed ``None`` to the queue — on a multi-hour
-    solve that meant one executor thread per disconnected client was stuck
-    in ``q.get(timeout=0.5)`` for the entire remaining duration, blocking
-    the default thread pool and eventually starving other endpoints that
-    use ``run_in_executor`` (e.g. the undo-snapshot middleware's
-    ``asyncio.to_thread(_push_undo_snapshot)`` call).
+    The run and its project are the ones open when the stream starts, whatever
+    the session opens later. The reader's access is checked while it runs
+    (`services.stream_access`).
     """
+    ctx = PyPSAService.get_active_context()
+    with ctx.solver_state_lock:
+        q = ctx.solver_state.get("log_queue")
+    project_uuid = ctx.project_uuid
+    gate = stream_access.AccessGate(
+        stream_access.reader_of(resolve_request_session(request, db), user)
+    )
+    db.close()  # no connection is held while the stream is open
+
+    def may_send():
+        # A draft can be saved as a project during the solve.
+        project = project_uuid or ctx.project_uuid
+        return gate.holds(stream_access.may_read_project(project), key=project)
+
+    def run_state() -> dict | None:
+        """This run's state, or None once another run has replaced it."""
+        with ctx.solver_state_lock:
+            state = dict(ctx.solver_state)
+        return state if state.get("log_queue") is q else None
+
+    dead_since: float | None = None
+
+    def has_ended() -> bool:
+        nonlocal dead_since
+        state = run_state()
+        if state is None or state["status"] != "running":
+            return True
+        # A worker that died before it wrote its outcome never will.
+        thread = state.get("thread")
+        if thread is None or thread.is_alive():
+            dead_since = None
+            return False
+        dead_since = dead_since or time.monotonic()
+        return time.monotonic() - dead_since > 2.0
+
+    def done() -> str | None:
+        from services.solve_queue import solve_queue
+
+        s = run_state()
+        if s is None or solve_queue.solve_awaits_context(ctx.registry_key, q):
+            return None  # another run follows; the browser reconnects to it
+        payload = json.dumps({
+            "status": s["status"],
+            "objective": s["objective"],
+            "solve_time": s["solve_time"],
+            "condition": s["condition"],
+            # Actionable failure card (None on success/abort) so the
+            # frontend can show "why it failed + what to try" and
+            # auto-open the Issues panel the moment the solve ends.
+            "failure": s.get("last_failure"),
+        })
+        return f"event: done\ndata: {payload}\n\n"
+
     async def generate():
-        q = _state.get("log_queue")
         if q is None:
             yield "data: No simulation running\n\n"
             return
-
-        # Replay history before going live. Late-connecting clients (post-
-        # reload, post-blip auto-reconnect) get every line emitted so far —
-        # avoids the "log empty after refresh" UX bug where the in-memory
-        # Zustand store starts fresh but the backend run is still in flight.
-        # The same line CAN show up once via history + once via live drain
-        # if it was queued between snapshot and drain; the frontend de-dupes
-        # by tracking the last-seen tail of the history.
-        if isinstance(q, BufferedLogQueue):
-            for line in q.history():
-                # Bail early if the client disconnected mid-history-replay
-                # (e.g. clicked away before the dump completed).
-                if await request.is_disconnected():
-                    return
-                safe = str(line).replace("\n", " ").replace("\r", "")
-                yield f"data: {safe}\n\n"
-
-        loop = asyncio.get_event_loop()
-
-        while True:
-            # Check disconnect FIRST — cheaper than queuing another
-            # executor call we'd immediately drop. The check is sub-
-            # millisecond on the asyncio side (just inspects the ASGI
-            # message buffer).
-            if await request.is_disconnected():
-                # Client gone — don't emit `done` (nobody to receive it).
-                # The worker thread keeps producing lines into the queue;
-                # they age out via BufferedLogQueue's bounded ring.
-                return
-            try:
-                msg = await loop.run_in_executor(
-                    None, lambda: q.get(timeout=0.5)
-                )
-            except Exception:
-                if _state["status"] not in ("running",):
-                    break
-                continue
-
-            if msg is None:
-                # Results-delivery race: `run_simulation` queues this sentinel
-                # from its `finally` BEFORE the worker / queue-dispatcher writes
-                # the final lifecycle status (completed/failed/aborted) + the
-                # objective. Snapshotting right now can therefore read a
-                # mid-transition `status="running"`, which the frontend's `done`
-                # handler would mis-map to "failed" on a SUCCESSFUL solve. Wait
-                # briefly (≤2s, cheap 50ms polls) for the status to go terminal
-                # so the `done` payload carries the TRUE outcome + objective.
-                # The worker sets it within ~ms of returning, so this almost
-                # always exits on the first poll; the cap bounds a worker that
-                # died mid-finalise (then "running" → "failed" is acceptable).
-                deadline = loop.time() + 2.0
-                while loop.time() < deadline:
-                    if _state_snapshot()["status"] != "running":
-                        break
-                    # Honour a mid-wait client disconnect (matches the loop's
-                    # disconnect-first discipline) — no point waiting to emit a
-                    # `done` nobody will read.
-                    if await request.is_disconnected():
-                        return
-                    await asyncio.sleep(0.05)
-                # Atomic snapshot of the lifecycle triple for the SSE
-                # `done` event — same consistency reason as /status.
-                s = _state_snapshot()
-                payload = json.dumps({
-                    "status": s["status"],
-                    "objective": s["objective"],
-                    "solve_time": s["solve_time"],
-                    "condition": s["condition"],
-                    # Actionable failure card (None on success/abort) so the
-                    # frontend can show "why it failed + what to try" and
-                    # auto-open the Issues panel the moment the solve ends.
-                    "failure": s.get("last_failure"),
-                })
-                yield f"event: done\ndata: {payload}\n\n"
-                break
-
-            safe = str(msg).replace("\n", " ").replace("\r", "")
-            yield f"data: {safe}\n\n"
+        async for frame in log_events(
+            request, q, may_send=may_send, has_ended=has_ended, done=done
+        ):
+            yield frame
 
     return StreamingResponse(
         generate(),

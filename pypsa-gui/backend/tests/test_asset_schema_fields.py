@@ -15,6 +15,7 @@ import math
 import pypsa
 import pytest
 
+from models.process_unit import RELIEF_COLUMNS
 from services.asset_schema import fields as F
 from services.asset_schema.schema import part_columns
 from tests.conftest import build_network
@@ -42,7 +43,10 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_produc
                                  # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                  "rated_mva", "harmonic_source", "harmonic_spectrum",
                                  "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"},
-                   "Load": {"rated_mva", "harmonic_source", "harmonic_spectrum"},
+                   "Load": {"load_pf", "rated_mva", "harmonic_source", "harmonic_spectrum"},
+                   # E6-03 and BATTERY-RELIEF-2: a battery's stated automatic control.
+                   "StorageUnit": {"rated_mva", "harmonic_source", "harmonic_spectrum", *RELIEF_COLUMNS},
+                   "Store": set(RELIEF_COLUMNS),
                    "GlobalConstraint": {"carrier"},
                    # Grid-to-process ticket 02: the process-unit columns (models/energy_hub.py EH_CUSTOM_COLUMNS).
                    "Link": {"eh_process", "criticality_tier", "throughput_unit", "specific_energy_kwh_per_t",
@@ -56,6 +60,8 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_produc
                             "ride_through_curve", "restart_time_h",
                             # Grid-to-process issue 15: a heat or steam device's reach.
                             "max_supply_temp_c", "max_pressure_bar",
+                            # Integrated design issue 24: the links of one cable or transformer.
+                            "physical_connection",
                             # PyPSA registers extra ports on first use (`pypsa.constants.RE_PORTS_GE_2`).
                             "bus2", "bus3", "bus4", "efficiency2", "efficiency3", "efficiency4"}}
 
