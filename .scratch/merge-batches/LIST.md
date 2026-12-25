@@ -54,7 +54,7 @@ A landing may stop the run on master that is still going; the newest one counts 
 ## Not in a batch yet
 
 - Ready for the next batch: #3365 #3384 #3397 (after #3351)
-- One verdict short: #3399, #3401 (after #3374), #3404 (after #3277 and others), #3411, #3421 (test guard; three gate reviewers), #3291, #3418 (after #3411), #3060, #3186 (set its base to master)
+- One verdict short: #3399, #3401 (after #3374), #3404 (after #3277 and others), #3411, #3291, #3418 (after #3411), #3060, #3186 (set its base to master)
 - New: #3431, #3429, #3426, #3428
 - Heads coming: #3092 · #3238 (joins the cable rule; not in 94) · #3374 · #3389 #3396 #3408 · #3392 · #3416 (joins #3396's clock) · #3419 · #3420 (after #3374) · #3422 (after #3320) · #3383 (after #3291)
 - After #3277: #3299 with #3230 and E4-32 · #3368 #3378 #3385 #3404 · #3324 · #3314 #3328 #3331 #3343 · #3295 #3317 #3390 #3391. #3277 and #3312 wait for the engine gatekeeper.
