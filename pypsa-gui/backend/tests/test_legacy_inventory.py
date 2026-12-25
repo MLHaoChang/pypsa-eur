@@ -170,6 +170,19 @@ def test_unreadable_metadata_does_not_lose_the_project(tmp_path):
     assert found.parent_name is None
 
 
+def test_metadata_nested_too_deep_to_read_does_not_lose_the_projects(tmp_path):
+    """The parser gives up on it with a RecursionError, which is no ValueError: the whole list failed."""
+    root = tmp_path / "projects"
+    for name, text in (("Deep", "[" * 200_000 + "]" * 200_000), ("Sound", "{}")):
+        (root / name).mkdir(parents=True)
+        (root / name / "metadata.json").write_text(text, encoding="utf-8")
+        (root / name / "network.nc").write_text("network", encoding="utf-8")
+
+    found = _by_dir(root)
+    assert found["Deep"].importable and found["Sound"].importable
+    assert found["Deep"].parent_name is None
+
+
 # ── install id ───────────────────────────────────────────────────────────────
 
 def test_install_id_is_stable_across_calls(tmp_path, monkeypatch):
