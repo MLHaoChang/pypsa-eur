@@ -35,6 +35,8 @@ import logging
 import math
 import queue
 
+from services.adequacy.battery_relief import BatteryOrderUnknown
+
 logger = logging.getLogger(__name__)
 
 # A point is one capacity-expansion solve. The budget counts every LP solve
@@ -662,6 +664,8 @@ def _mc_point(
                 seed=seed,
                 cov_target=cov_target,
             )
+    except BatteryOrderUnknown as exc:
+        return None, exc.short
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: MC failed")
         return None, f"MC failed: {exc}"
@@ -1295,6 +1299,11 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         else "Sampled-outage reliability was not available for every point, so the "
         "whole front is ranked on the dispatch model's ENS instead."
     )
+    undecided = [
+        e for p in ok if (e := p.get("mc_error") or "").startswith("Not decided: ")
+    ]
+    if undecided:
+        result["reliability_basis_note"] += " " + undecided[0]
     rare = [
         f"#{p['index'] + 1}"
         for p in ok
