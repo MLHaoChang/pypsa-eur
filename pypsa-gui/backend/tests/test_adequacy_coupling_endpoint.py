@@ -1667,3 +1667,24 @@ def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
     assert body["no_failure_data"]["names"] == ["new"]
     assert "This holds only if “new” never fails" in body["verdict"]
     assert "“new” has no failure data" in body["warning"]
+
+
+def test_a_cap_search_stops_with_the_reason_the_hours_cannot_be_told(
+    client, install_network, monkeypatch
+):
+    import services.adequacy.mc as mc_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
+
+    _install_stubs(monkeypatch, _Stubs(lole_seq=[9.0]))
+
+    def refuses(*_a, **_k):
+        raise BatteryOrderUnknown(["bess"])
+
+    monkeypatch.setattr(mc_mod, "mc_adequacy", refuses)
+    _setup(client, install_network)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "not_confident" and body["solves_used"] == 1, body
+    assert body["verdict"] == body["not_decided"] == str(BatteryOrderUnknown(["bess"]))
+    assert body["nearest"] is None and body["error"] is None
