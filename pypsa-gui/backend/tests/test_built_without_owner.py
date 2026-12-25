@@ -247,17 +247,21 @@ def test_an_asset_that_is_not_the_owners_to_buy_is_not_named(reset_backend):
     vf = cfg.commercial["value_flows"]
     ppa = {
         "id": "ppa", "type": "ppa", "kind": "pay_as_produced", "buyer": "site", "seller": "Solar BV",
-        "asset_ids": ["pv"], "strike_eur_per_mwh": 50.0,
+        "asset_ids": ["pv"], "price": 50.0, "tenor_years": 10,
     }  # fmt: skip
     theirs = {
         **cfg.commercial,
         "contracts": [ppa],
         "value_flows": {**vf, "externals": [*vf["externals"], "Solar BV"]},
     }
-    assert _unowned_entries(n, cfg.commercial) == [
-        {"component": "Generator", "asset_id": "pv"}
-    ]
+    named = [{"component": "Generator", "asset_id": "pv"}]
+    assert _unowned_entries(n, cfg.commercial) == named
     assert _unowned_entries(n, theirs) == []
+    # What the site sells itself is still the site's, under a PPA or a CfD.
+    cfd = {"id": "cfd", "type": "cfd", "strike": 50.0, "tenor_years": 10,
+           "asset_ids": ["pv"], "generator_owner": "site", "counterparty": "Solar BV"}  # fmt: skip
+    for own in ({**ppa, "seller": "site", "buyer": "Solar BV"}, cfd):
+        assert _unowned_entries(n, {**theirs, "contracts": [own]}) == named
 
 
 @pytest.mark.live_solve
@@ -311,6 +315,8 @@ def test_a_stored_case_that_left_one_out_reads_out_of_date(reset_backend):
     a = owner_assets_digest(n, unreadable)
     n.generators.loc["pv", "overnight_cost"] = 950_000.0
     assert owner_assets_digest(n, unreadable) == a
+    none = {"value_flows": {"asset_owners": []}}
+    assert owner_assets_digest(n, {"value_flows": {}}) == owner_assets_digest(n, none)
     owned = owner_assets_digest(n, whole)
     n.generators.loc["grid_supply", "overnight_cost"] = 1.0
     assert owner_assets_digest(n, whole) == owned
