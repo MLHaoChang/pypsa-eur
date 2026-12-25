@@ -1543,8 +1543,8 @@ NOTE_CALLERS = {
     ("services/adequacy/eh_study.py", "mw_note_field"),
     ("services/adequacy/front_runner.py", "maintenance_note"),
     ("services/adequacy/front_runner.py", "mw_note_field"),
-    ("services/study_chain/bundle_chain.py", "maintenance_note"),
-    ("services/study_chain/bundle_chain.py", "mw_note_field"),
+    ("services/study_chain/ram_stage.py", "maintenance_note"),
+    ("services/study_chain/ram_stage.py", "mw_note_field"),
     ("services/results_workbook/views_adequacy.py", "maintenance_note"),
 }
 
