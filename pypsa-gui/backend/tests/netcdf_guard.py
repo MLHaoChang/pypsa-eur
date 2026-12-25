@@ -5,8 +5,15 @@
 HDF5 is not thread-safe: two threads inside it end the server with a
 segmentation fault and no log line. ``conftest`` installs this for the whole
 run and fails the test that made one. It notes rather than raises, because a
-broad ``except`` in the app would swallow the error. What a test itself opens
-is left alone. ``test_netcdf_lock_paths`` checks the same by reading the code;
+broad ``except`` in the app would swallow the error.
+
+Every watched call then takes the lock itself, a test's own included. A test
+writes a file without it, and a thread left over from an earlier test can be
+reading another under the lock at that moment: nobody breaks the rule, and the
+run ends. A call never waits longer than ``LOCK_WAIT_S``: it then goes on
+without the lock, and the test fails with that reason.
+
+``test_netcdf_lock_paths`` checks the same by reading the code;
 this also sees a value loaded from a file after its lock was let go.
 
 It does not see ``netCDF4.Dataset`` or h5py used directly, a read on a dask
@@ -51,6 +58,9 @@ CHILDREN = {
 # Python itself: in CI it is installed inside the repository, under ``.pixi``.
 PYTHON = tuple(f"{prefix}/" for prefix in {sys.prefix, sys.base_prefix})
 
+#: Far beyond any read or write of a test.
+LOCK_WAIT_S = 120.0
+
 found: list[str] = []
 
 
@@ -75,13 +85,21 @@ def _watch(owner, name: str) -> None:
 
     @functools.wraps(real)
     def watched(*args, **kwargs):
-        if not PyPSAService.get_netcdf_io_lock()._is_owned():
+        lock = PyPSAService.get_netcdf_io_lock()
+        if not lock._is_owned():
             caller = _app_caller()
             if caller is not None:
                 thread = threading.current_thread()
                 on = "" if thread is threading.main_thread() else f" on {thread.name}"
                 found.append(f"{name} in {caller}{on}")
-        return real(*args, **kwargs)
+        held = lock.acquire(timeout=LOCK_WAIT_S)
+        if not held:
+            found.append(f"{name} after waiting {LOCK_WAIT_S:g} s for the netCDF lock")
+        try:
+            return real(*args, **kwargs)
+        finally:
+            if held:
+                lock.release()
 
     setattr(owner, name, watched)
 

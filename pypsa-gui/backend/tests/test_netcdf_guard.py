@@ -112,6 +112,69 @@ def test_another_thread_is_named(saved):
     )
 
 
+@contextlib.contextmanager
+def _held_elsewhere():
+    """The lock in the hands of another thread, as one left by an earlier test."""
+    held, let_go = threading.Event(), threading.Event()
+
+    def hold():
+        with PyPSAService.get_netcdf_io_lock():
+            held.set()
+            let_go.wait(30)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    assert held.wait(30)
+    try:
+        yield let_go
+    finally:
+        let_go.set()
+        thread.join(30)
+
+
+@pytest.mark.parametrize("access", ["open", "write", "value", "close"])
+def test_what_a_test_does_itself_waits_for_the_lock(saved, tmp_path, access):
+    ds, new = xr.open_dataset(saved), xr.Dataset({"x": ("t", [1.0])})
+    run = {
+        "open": lambda: xr.open_dataset(saved).close(),
+        "write": lambda: new.to_netcdf(tmp_path / "new.nc"),
+        "value": lambda: ds.x.values,
+        "close": ds.close,
+    }[access]
+    done = threading.Event()
+    thread = threading.Thread(target=lambda: (run(), done.set()))
+    with _held_elsewhere() as let_go:
+        thread.start()
+        assert not done.wait(0.3)
+        let_go.set()
+        assert done.wait(30)
+    thread.join(30)
+    ds.close()
+    assert netcdf_guard.take() == []
+
+
+def test_a_thread_that_holds_the_lock_already_goes_on(saved):
+    with PyPSAService.get_netcdf_io_lock(), xr.open_dataset(saved) as ds:
+        assert ds.x.values.sum() == 3.0
+    assert netcdf_guard.take() == []
+
+
+def test_a_lock_that_is_never_let_go_fails_the_test_and_does_not_hang_it(
+    saved, monkeypatch
+):
+    monkeypatch.setattr(netcdf_guard, "LOCK_WAIT_S", 0.1)
+    with _held_elsewhere():
+        xr.open_dataset(saved)  # goes on without the lock, as before
+    with pytest.raises(AssertionError, match="0.1 s for the netCDF lock"):
+        netcdf_guard.check()
+
+
+def test_the_lock_is_let_go_when_the_access_fails(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        xr.open_dataset(tmp_path / "none.nc")
+    assert not PyPSAService.get_netcdf_io_lock()._is_owned()
+
+
 def test_the_exceptions_are_those_of_the_check_by_reading():
     def rows(why):
         return {
