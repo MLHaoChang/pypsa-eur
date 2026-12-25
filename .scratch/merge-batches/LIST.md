@@ -16,8 +16,9 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 31 | #3406 | c75de8e3 | #3074 #3075 #3114 #3118 #3120 #3123 #3125 #3174 | **live since 01:56Z**, master c995519a; removals checked |
 | 32 | #3412 | d56d61dc | #3185 #3211 #3407 | **live since 02:00Z**, master 47b552ed; removals checked |
 | 33 + 34 | #3424 | 04ceb3c0 | #3164 #3264 #3326 #3337 · #3064 #3198 | **live since 03:50Z**, master 9d57adb9; removals checked |
-| 35 + 36 | #3425 | 37bf0f63 | #3108 #3187 · #3280 #3308 #3319 | full test runs (run 51705638214); removals checked; one red job, explained (a test of #3108 leaves a file behind that another test trips over): its one rerun runs; the fix is in batch 37; lands after #3424 |
-| 37 | #3432 | 0ef0a1ff | #3126 #3305 #3415 | full test runs (run 51715719515); removals checked; GK A2 reads the two-line test fix; lands after #3425 |
+| 35 + 36 | #3425 | 37bf0f63 | #3108 #3187 · #3280 #3308 #3319 | **live since 04:33Z**, master e79fa898; removals checked. One rerun: a test of #3108 leaves a file behind that another test trips over; the fix is in batch 37 |
+| 37 | #3432 | 0ef0a1ff | #3126 #3305 #3415 | full test runs (run 51715719515); removals checked; the two-line test fix is approved (GK A2); lands next |
+| 38 | #3434 | e64f99fb | #3248 #3333 #3346 #3361 #3367 #3369 | full test runs (run 51725247014); removals checked; lands after #3432 |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -27,7 +28,6 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 38 | 82 | e64f99fb | #3248 #3333 #3346 #3361 #3367 #3369 | complete |
 | 39 | 83 | ae27dd89 | #3342 #3345 #3358 #3362 |  |
 | 40 | 84 | b3283388 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 |  |
 | 41 | 85 | 71cf98c7 | #3177 #3227 #3294 #3310 |  |
@@ -45,8 +45,8 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 
 ## Next steps, in order
 
-1. Land #3425 when green.
-2. Then #3432 (batch 37), then batch 38 alone: together the two have 11,600 lines. After that, pairs of up to about 8,500 lines where the size allows. No new batch PR while two batch tests run.
+1. Land #3432 (batch 37), then #3434 (batch 38), each when green.
+2. After that, pairs of up to about 8,500 lines where the size allows. No new batch PR while two batch tests run.
 
 ## Not in a batch yet
 
