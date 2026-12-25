@@ -299,6 +299,15 @@ export default function LoadFlow() {
   // be misleading; the parent query is `enabled: acPfAvailable` so this is
   // automatically gated.
   const assumedBuses = useMemo(() => new Set(acPfStatus?.notes?.single_buses ?? []), [acPfStatus])
+  // A bus that the flow holds though its machines can't: its real voltage is on the other side of the shown one.
+  const notHeld = useMemo(() => {
+    const out = new Map<string, string>()
+    for (const r of acPfStatus?.notes?.reactive?.beyond ?? []) {
+      const side = r.side === 'max' ? 'lower' : 'higher'
+      out.set(r.bus, out.has(r.bus) && out.get(r.bus) !== side ? 'different' : side)
+    }
+    return out
+  }, [acPfStatus])
   const busVoltageStats = useMemo(() => {
     const stats = computeMinMaxAvg(voltagesTS as TSPayload | null, range)
     if (!stats) return null
@@ -309,9 +318,10 @@ export default function LoadFlow() {
       carrier: byName.get(s.name)?.carrier ?? '',
       // Only links reach it: the flow sets its voltage and calculates nothing.
       assumed: assumedBuses.has(s.name),
+      note: notHeld.has(s.name) ? `real voltage ${notHeld.get(s.name)}${notHeld.get(s.name) === 'different' ? '' : ' than shown'}` : '',
     }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voltagesTS, buses, assumedBuses, range.from, range.to])
+  }, [voltagesTS, buses, assumedBuses, notHeld, range.from, range.to])
 
   // Per-snapshot per-bus voltage rows for the chart. Same shape as topChart
   // (Recharts wants {snapshot, busA, busB, ...} rows). Caps at 8 buses to keep
@@ -1114,9 +1124,9 @@ export default function LoadFlow() {
               onClick={() => {
                 if (!busVoltageStats) return
                 downloadCSV('results_bus_voltage.csv',
-                  ['name', 'carrier', 'v_nom_kV', 'min_pu', 'max_pu', 'mean_pu'],
+                  ['name', 'carrier', 'v_nom_kV', 'min_pu', 'max_pu', 'mean_pu', 'note'],
                   busVoltageStats.map(b => [b.name, b.carrier, b.v_nom,
-                    ...(b.assumed ? ['', '', ''] : [b.min.toFixed(5), b.max.toFixed(5), b.mean.toFixed(5)])]),
+                    ...(b.assumed ? ['', '', ''] : [b.min.toFixed(5), b.max.toFixed(5), b.mean.toFixed(5)]), b.note]),
                 )
                 toast.success(`Exported ${busVoltageStats.length} rows`)
               }}
@@ -1150,7 +1160,9 @@ export default function LoadFlow() {
                   const outOfBand = b.min < 0.95 || b.max > 1.05
                   return (
                     <tr key={b.name} className={i % 2 === 0 ? 'bg-bg' : 'bg-panel'}>
-                      <td className="px-2 py-1 font-mono text-[11px]">{b.name}</td>
+                      <td className="px-2 py-1 font-mono text-[11px]">
+                        {b.name}{b.note && <span className="ml-1 font-sans text-[10px] text-danger">({b.note})</span>}
+                      </td>
                       <td className="px-2 py-1 text-[11px] text-muted">{b.carrier}</td>
                       <td className="px-2 py-1 font-mono text-[11px] text-right">{b.v_nom}</td>
                       <td className={`px-2 py-1 font-mono text-[11px] text-right ${b.min < 0.95 ? 'text-danger font-semibold' : ''}`}>{b.min.toFixed(4)}</td>
@@ -1505,6 +1517,7 @@ function LossHoursNote({ hours }: { hours: LossHours }) {
 const mw = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 })
 /** As `mw`, with a minus sign: a machine that takes reactive power in gives a negative amount. */
 const mvar = (v: number) => `${v < 0 ? '−' : ''}${mw(Math.abs(v))}`
+const pu = (v: number) => String(Number(v.toFixed(3)))
 const snapshotsText = (k: number) => `${k} ${k === 1 ? 'snapshot' : 'snapshots'}`
 
 /** What the AC power flow did that the optimisation did not. */
@@ -1525,11 +1538,16 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
   if (notes == null || ![notes.above_rating, notes.balancing, notes.without_generator, notes.single_buses].every(Array.isArray)) return null
   // A generator above its limit is one line, with what it adds to the plan.
   const above = new Set(notes.above_rating.map(g => g.generator))
-  const sides = new Set((notes.reactive?.beyond ?? []).map(r => r.side))
+  const beyond = notes.reactive?.beyond ?? []
+  const atLimit = notes.reactive?.at_limit ?? []
+  const unsettled = notes.reactive?.unsettled ?? 0
+  const sides = new Set([...beyond, ...atLimit].map(r => r.side))
   const reactiveRemedy = sides.size === 0 ? null
-    : "The flow doesn't keep to reactive limits yet. If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: "
-      + [...(sides.has('max') ? ['a capacitor where the voltage is lower than shown'] : []),
-        ...(sides.has('min') ? [`a reactor where ${sides.has('max') ? 'it' : 'the voltage'} is higher than shown`] : [])].join(', ') + '.'
+    : (unsettled > 0 ? `In ${snapshotsText(unsettled)} no flow keeps every machine within its reactive limits, so ${unsettled === 1 ? 'it is' : 'they are'} shown without the limits. ` : '')
+      + (beyond.some(r => r.balances) ? 'The bus that balances the grid always holds its voltage, whatever its limits. ' : '')
+      + 'If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: '
+      + [...(sides.has('max') ? ['a capacitor where the voltage is too low'] : []),
+        ...(sides.has('min') ? [`a reactor where ${sides.has('max') ? 'it' : 'the voltage'} is too high`] : [])].join(', ') + '.'
   const lines = [
     ...notes.above_rating.map(g => {
       const added = notes.balancing.find(b => b.generator === g.generator)?.max_mw ?? 0
@@ -1541,12 +1559,19 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
             : 'Switch on transmission losses in the solver settings and solve again, or give it a higher limit.'),
       }
     }),
-    ...(notes.reactive?.beyond ?? []).map(r => {
+    ...beyond.map(r => {
       const most = r.side === 'max'
       const one = r.generators.length === 1
       return {
         key: `reactive ${r.bus}`, tone: 'text-danger',
         text: `The voltage at ${quoted(r.bus)} can't be held in ${snapshotsText(r.hours)}: ${nameList(r.generators)} would have to ${r.worst_mvar < 0 ? 'take in' : 'give'} ${mvar(Math.abs(r.worst_mvar))} Mvar${r.hours > 1 ? ' at worst' : ''}, and ${one ? 'its' : 'their'} ${most ? 'maximum' : 'minimum'} is ${mvar(r.limit_mvar)} Mvar, so the real voltage there is ${most ? 'lower' : 'higher'} than shown.`,
+      }
+    }),
+    ...atLimit.map(r => {
+      const most = r.side === 'max'
+      return {
+        key: `at limit ${r.bus} ${r.side}`, tone: 'text-text',
+        text: `The voltage at ${quoted(r.bus)} ${most ? 'falls' : 'rises'} to ${pu(r.worst_pu)} p.u.${r.hours > 1 ? ' at worst' : ''} instead of ${pu(r.set_pu)} in ${snapshotsText(r.hours)}: ${nameList(r.generators)} ${r.generators.length === 1 ? 'stands at its' : 'stand at their'} ${most ? 'maximum' : 'minimum'} of ${mvar(r.limit_mvar)} Mvar.`,
       }
     }),
     ...(reactiveRemedy ? [{ key: 'reactive remedy', tone: 'text-text', text: reactiveRemedy, always: true }] : []),

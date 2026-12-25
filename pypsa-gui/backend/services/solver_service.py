@@ -1881,9 +1881,11 @@ def run_simulation(
                         pass
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
-                from services.solver import pf_parts
+                from services.solver import pf_parts, pf_reactive
                 from services.solver.pf_seed import run_pf as _run_pf
-                pf_parts.solve(network, lambda m: _run_pf(m, phase))
+                (_, kept_limits), _ = pf_parts.solve(network, lambda m: pf_reactive.run(
+                    m, lambda snapshots: _run_pf(m, phase, snapshots=snapshots)))
+                pf_reactive.say(kept_limits, phase)
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
             phase(

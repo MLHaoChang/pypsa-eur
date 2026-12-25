@@ -394,7 +394,6 @@ def _fix_dispatch_for_ac_pf(n) -> None:
 #: A bus whose optimised balance is short by less than this (MW) is balanced.
 _BALANCE_TOL_MW = 1e-3
 #: Below this a machine counts as at its reactive limit, not beyond it.
-_REACTIVE_TOL_MVAR = 0.01
 
 
 def _shortage_by_bus(n, load: pd.DataFrame) -> pd.DataFrame:
@@ -488,44 +487,39 @@ def _above_rating(n, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[d
     return out
 
 
-def _reactive(n, converged: list[bool | None]) -> dict:
-    """The machines that hold a voltage, against the reactive power they can give (engine check E2-21). The flow puts
-    no limit on it, so a voltage can be held that they cannot hold.
+def _reactive(n, converged: list[bool | None], kept: dict) -> dict:
+    """The machines that hold a voltage, against the reactive power they can give (engine check E2-21).
 
-    ``beyond``: outside their limits in the hours it solved, with the worst hour's Mvar. ``not_stated``: those that
-    lack a limit on one side or both. Machines on one bus hold its voltage together, so they are judged together: the
-    flow gives the reactive power of all to one of them."""
-    ok = np.array([x is True for x in converged])
-    gens = n.generators
-    slack_buses = set(n.sub_networks["slack_bus"]) if "slack_bus" in n.sub_networks else set()
-    usable = gens["active"].astype(bool) & gens["bus"].map(n.buses["carrier"]).isin(["", "AC"])
-    holds = usable & gens["control"].isin(["PV", "Slack"])
-    # On a slack bus where none is set to hold the voltage, the flow takes one: the one with the reactive power.
-    q_sum = n.generators_t.q.loc[ok].abs().sum().reindex(gens.index).fillna(0.0)
-    for bus in slack_buses - set(gens["bus"][holds]):
-        there = q_sum[usable & (gens["bus"] == bus)]
-        if there.max() > 0:
-            holds[there.idxmax()] = True
-    on = n.c.generators.get_activity_mask().loc[ok]
-    sides = {side: pd.to_numeric(gens[col], errors="coerce") if (col := f"q_{side}_mvar") in gens
-             else pd.Series(np.nan, gens.index) for side in ("max", "min")}
-    beyond = []
-    for bus, group in gens.index[holds].to_series().groupby(gens["bus"][holds]):
-        names = list(group)
-        q = n.generators_t.q.reindex(columns=names).loc[ok].fillna(0.0).sum(axis=1)
-        # The limits of the units that exist in the hour; one of them without a limit leaves the bus without one.
-        total = {side: on[names].mul(1.0).mul(limit[names].fillna(sign * np.inf), axis=1).fillna(0.0).sum(axis=1)
-                 for side, limit, sign in (("max", sides["max"], 1), ("min", sides["min"], -1))}
+    ``at_limit``: the buses whose machines stood at a limit, so that the voltage moved, with the voltage that is
+    farthest from the set point. ``beyond``: those still outside their limits: the bus that balances the grid, and the
+    ``unsettled`` snapshots, which have no answer with the limits. ``not_stated``: the machines that lack a limit on
+    one side or both. Machines on one bus are judged together."""
+    from services.solver import pf_reactive as limits
+
+    ok = n.snapshots[np.array([x is True for x in converged])]
+    holds = limits.holders(n, ok)
+    beyond, at_limit, slacks = [], [], limits.slack_buses(n)
+    for bus, names, on, q, total in limits.by_bus(n, holds, ok):
         over = pd.concat([q - total["max"], total["min"] - q], axis=1).max(axis=1)
-        over = over[on[names].any(axis=1)]
-        if (over > _REACTIVE_TOL_MVAR).any():
+        over = over[on.any(axis=1)]
+        machines = {"bus": bus, "generators": [str(g) for g in names]}
+        if (over > limits.TOL_MVAR).any():
             worst = over.idxmax()
             side = "max" if q[worst] > total["max"][worst] else "min"
-            beyond.append({"bus": str(bus), "generators": [str(g) for g in names],
-                           "hours": int((over > _REACTIVE_TOL_MVAR).sum()), "worst_mvar": float(q[worst]),
-                           "limit_mvar": float(total[side][worst]), "side": side})
+            beyond.append({**machines, "hours": int((over > limits.TOL_MVAR).sum()), "worst_mvar": float(q[worst]),
+                           "limit_mvar": float(total[side][worst]), "side": side, "balances": bus in slacks})
+        for side in ("max", "min"):
+            rows = [sn for sn, pins in kept["at_limit"].items() if pins.get(bus) == side]
+            if rows:
+                volts = n.buses_t.v_mag_pu.loc[rows, bus]
+                worst = volts.idxmin() if side == "max" else volts.idxmax()
+                at_limit.append({**machines, "hours": len(rows), "side": side,
+                                 "limit_mvar": float(total[side][worst]), "worst_pu": float(volts[worst]),
+                                 "set_pu": float(n.get_switchable_as_dense("Bus", "v_mag_pu_set").at[worst, bus])})
+    sides = limits.limits(n)
     missing = holds & (sides["max"].isna() | sides["min"].isna())
-    return {"beyond": beyond, "not_stated": [str(g) for g in gens.index[missing]]}
+    return {"beyond": beyond, "at_limit": at_limit, "unsettled": len(kept["unsettled"]),
+            "not_stated": [str(g) for g in n.generators.index[missing]]}
 
 
 def _convergence_rows(pf_result, snapshots) -> list[bool | None]:
@@ -707,16 +701,17 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         try:
             from services.solver.pf_seed import run_pf
 
-            from services.solver import pf_parts
+            from services.solver import pf_parts, pf_reactive
 
-            (pf_result, seeded_by), no_generator = pf_parts.solve(network, lambda m: run_pf(
-                m,
-                phase,
-                snapshots=m.snapshots,
-                x_tol=config.ac_pf_x_tol,
-                use_seed=False,
-                distribute_slack=False,
-            ))
+            ((pf_result, seeded_by), kept_limits), no_generator = pf_parts.solve(network, lambda m: pf_reactive.run(
+                m, lambda snapshots: run_pf(
+                    m,
+                    phase,
+                    snapshots=snapshots,
+                    x_tol=config.ac_pf_x_tol,
+                    use_seed=False,
+                    distribute_slack=False,
+                )))
             alone = [p["bus"] for p in no_generator
                      if p["buses"] == 1 and network.buses.at[p["bus"], "carrier"] in ("", "AC")]
             fed_by_links = [p for p in no_generator if p["buses"] > 1]
@@ -807,7 +802,8 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     ac_pf_snapshot = _snapshot_result_state(network)
     balancing = _balancing(network, lp_dispatch, oks)
     above_rating = _above_rating(network, lp_dispatch, oks)
-    reactive = _reactive(network, oks)
+    pf_reactive.say(kept_limits, phase)
+    reactive = _reactive(network, oks, kept_limits)
 
     return {
         "lopf_results": lopf_snapshot,

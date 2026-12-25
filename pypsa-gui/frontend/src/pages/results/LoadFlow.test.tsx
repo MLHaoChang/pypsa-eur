@@ -429,24 +429,27 @@ describe('AC PF figures that leave something out', () => {
     const empty = { unserved: null, no_balance: 0, balancing: [], above_rating: [], without_generator: [], single_buses: [] }
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: { ...empty, reactive: {
       beyond: [
-        { bus: 'North', generators: ['Gen 1'], hours: 2, worst_mvar: 113.004, limit_mvar: 40, side: 'max' },
-        { bus: 'South', generators: ['Gen 2', 'Gen 3'], hours: 1, worst_mvar: -16.5, limit_mvar: -6, side: 'min' },
+        { bus: 'North', generators: ['Gen 1'], hours: 2, worst_mvar: 113.004, limit_mvar: 40, side: 'max', balances: true },
+        { bus: 'South', generators: ['Gen 2', 'Gen 3'], hours: 1, worst_mvar: -16.5, limit_mvar: -6, side: 'min', balances: false },
       ],
+      at_limit: [{ bus: 'B1', generators: ['Gen 4'], hours: 3, limit_mvar: 20, side: 'max', worst_pu: 0.96149, set_pu: 1.01 }],
+      unsettled: 1,
       not_stated: ['A', 'B', 'C', 'D', 'E', 'F'],
     } } } as never)
     renderPage()
     expect(await screen.findByText("The voltage at “North” can't be held in 2 snapshots: “Gen 1” would have to give 113 Mvar at worst, and its maximum is 40 Mvar, so the real voltage there is lower than shown.")).toBeTruthy()
     expect(screen.getByText(/“Gen 2” and “Gen 3” would have to take in 16\.5 Mvar, and their minimum is −6 Mvar, .* higher than shown\.$/)).toBeTruthy()
-    expect(screen.getByText("The flow doesn't keep to reactive limits yet. If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: a capacitor where the voltage is lower than shown, a reactor where it is higher than shown.")).toBeTruthy()
+    expect(screen.getByText("In 1 snapshot no flow keeps every machine within its reactive limits, so it is shown without the limits. The bus that balances the grid always holds its voltage, whatever its limits. If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: a capacitor where the voltage is too low, a reactor where it is too high.")).toBeTruthy()
+    expect(screen.getByText('The voltage at “B1” falls to 0.961 p.u. at worst instead of 1.01 in 3 snapshots: “Gen 4” stands at its maximum of 20 Mvar.')).toBeTruthy()
     expect(screen.getByText(/^No full reactive limits are stated for “A”, “B”, “C”, “D”, “E” and 1 more\./)).toBeTruthy()
     cleanup()
     // Six machines on one bus, six such buses: the list folds, and what to do still stands below it.
-    const beyond = [1, 2, 3, 4, 5, 6].map(i => ({ bus: `Bus ${i}`, generators: ['A', 'B', 'C', 'D', 'E', 'F'], hours: 1, worst_mvar: -9, limit_mvar: 0, side: 'min' }))
-    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: { ...empty, reactive: { beyond, not_stated: [] } } } as never)
+    const beyond = [1, 2, 3, 4, 5, 6].map(i => ({ bus: `Bus ${i}`, generators: ['A', 'B', 'C', 'D', 'E', 'F'], hours: 1, worst_mvar: -9, limit_mvar: 0, side: 'min', balances: false }))
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: { ...empty, reactive: { beyond, at_limit: [], unsettled: 1, not_stated: [] } } } as never)
     renderPage()
     expect((await screen.findByText(/at “Bus 1” can't be held/)).textContent).toContain('“D”, “E” and 1 more would have to take in 9 Mvar')
     expect(screen.queryByText(/at “Bus 6” can't be held/)).toBeNull()
-    expect(screen.getByText(/reactive power there: a reactor where the voltage is higher than shown\.$/)).toBeTruthy()
+    expect(screen.getByText(/reactive power there: a reactor where the voltage is too high\.$/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '(1 more) Show all' }))
     expect(screen.getByText(/at “Bus 6” can't be held/)).toBeTruthy()
     cleanup()
@@ -454,6 +457,21 @@ describe('AC PF figures that leave something out', () => {
     renderPage()
     expect(await screen.findByText(/record is incomplete/)).toBeTruthy()
     expect(screen.queryByText(/reactive limits/)).toBeNull()
+  })
+
+  it('marks a voltage that the machines cannot hold, in the table and the CSV', async () => {
+    const row = { hours: 1, worst_mvar: 9, limit_mvar: 5, generators: ['G'], balances: true }
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
+      unserved: null, no_balance: 0, balancing: [], above_rating: [], without_generator: [], single_buses: [],
+      reactive: { beyond: [{ ...row, bus: 'B1', side: 'max' }, { ...row, bus: 'B2', side: 'max' }, { ...row, bus: 'B2', side: 'min' }], at_limit: [], unsettled: 0, not_stated: [] },
+    } } as never)
+    vi.mocked(resultsApi.getVoltages).mockResolvedValue({ index: ['2030-01-01T00:00:00'], columns: ['B1', 'B2', 'B3'], data: [[1.01, 1.02, 0.99]] } as never)
+    renderPage()
+    expect((await screen.findByText('(real voltage lower than shown)')).closest('td')!.textContent).toContain('B1')
+    expect(screen.getByText('(real voltage different)').closest('td')!.textContent).toContain('B2')
+    const section = screen.getByText(/Bus voltage · AC PF \(3\)/).closest('section')!
+    fireEvent.click(within(section).getAllByRole('button', { name: /CSV/ })[0])
+    expect(vi.mocked(downloadCSV).mock.calls.at(-1)![2].map(r => r.at(-1))).toEqual(['real voltage lower than shown', 'real voltage different', ''])
   })
 
   it('does not advise transmission losses that are already on', async () => {
@@ -482,7 +500,7 @@ describe('AC PF figures that leave something out', () => {
     fireEvent.click(within(section).getAllByRole('button', { name: /CSV/ })[0])
     const rows = vi.mocked(downloadCSV).mock.calls.at(-1)![2]
     expect(rows.map(row => [row[0], ...row.slice(3)])).toEqual([
-      ['B1', '0.98000', '0.98000', '0.98000'], ['Ward', '', '', ''], ['Hall', '', '', '']])
+      ['B1', '0.98000', '0.98000', '0.98000', ''], ['Ward', '', '', '', ''], ['Hall', '', '', '', '']])
   })
 
   it('says what of the unserved load the flow still carries, and when that cannot be told', async () => {

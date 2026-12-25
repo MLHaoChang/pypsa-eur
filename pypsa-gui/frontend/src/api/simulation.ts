@@ -1627,9 +1627,13 @@ export interface AcPfNotes {
   // Snapshots in which the optimisation's record is incomplete; the flow carries the whole load there.
   no_balance: number
   above_rating: Array<{ generator: string; hours: number; worst_mw: number; limit_mw: number }>
-  /** Machines that hold a voltage beyond their reactive limits (E2-21); missing or null on a flow from before. */
+  /** The reactive limits of the machines that hold a voltage (E2-21); missing or null on a flow from before. */
   reactive?: {
-    beyond: Array<{ bus: string; generators: string[]; hours: number; worst_mvar: number; limit_mvar: number; side: 'max' | 'min' }>
+    // Still beyond a limit: the bus that balances the grid, and the `unsettled` snapshots, solved without the limits.
+    beyond: Array<{ bus: string; generators: string[]; hours: number; worst_mvar: number; limit_mvar: number; side: 'max' | 'min'; balances: boolean }>
+    // Held at a limit, so the voltage moved; `worst_pu` is farthest from the set point.
+    at_limit: Array<{ bus: string; generators: string[]; hours: number; limit_mvar: number; side: 'max' | 'min'; worst_pu: number; set_pu: number }>
+    unsettled: number
     not_stated: string[]
   } | null
   // Largest change against the optimisation, per generator that balances the flow.

@@ -134,22 +134,14 @@ def notes(value) -> dict | None:
     return out
 
 
-def _reactive(value) -> dict | None:
-    if not isinstance(value, dict) or not all(
-        isinstance(value.get(k), list) for k in ("beyond", "not_stated")
-    ):
+_REACTIVE = {"bus": text, "hours": _count, "limit_mvar": number, "side": text}
+
+
+def _reactive_rows(rows, form: dict) -> list | None:
+    out = [_record(r, form) for r in rows]
+    if None in out:
         return None
-    form = {
-        "bus": text,
-        "hours": _count,
-        "worst_mvar": number,
-        "limit_mvar": number,
-        "side": text,
-    }
-    beyond = [_record(r, form) for r in value["beyond"]]
-    if None in beyond:
-        return None
-    for row, stored in zip(beyond, value["beyond"]):
+    for row, stored in zip(out, rows):
         names = stored.get("generators")
         row["generators"] = [text(g) for g in names] if isinstance(names, list) else []
         if (
@@ -158,5 +150,27 @@ def _reactive(value) -> dict | None:
             or row["side"] not in ("max", "min")
         ):
             return None
+    return out
+
+
+def _reactive(value) -> dict | None:
+    if not isinstance(value, dict) or not all(
+        isinstance(value.get(k), list) for k in ("beyond", "at_limit", "not_stated")
+    ):
+        return None
+    beyond = _reactive_rows(value["beyond"], {**_REACTIVE, "worst_mvar": number})
+    at_limit = _reactive_rows(
+        value["at_limit"], {**_REACTIVE, "worst_pu": number, "set_pu": number}
+    )
     names = [text(g) for g in value["not_stated"]]
-    return None if None in names else {"beyond": beyond, "not_stated": names}
+    unsettled = _count(value.get("unsettled"))
+    if beyond is None or at_limit is None or unsettled is None or None in names:
+        return None
+    for row, stored in zip(beyond, value["beyond"]):
+        row["balances"] = stored.get("balances") is True
+    return {
+        "beyond": beyond,
+        "at_limit": at_limit,
+        "unsettled": unsettled,
+        "not_stated": names,
+    }

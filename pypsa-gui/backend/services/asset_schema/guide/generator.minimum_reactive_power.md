@@ -1,6 +1,6 @@
 ## What it means
 
-This is the lowest reactive power of the machine. A negative number means that the machine can take reactive power in, which lowers a voltage that is too high. The AC power flow names the bus when holding its voltage needs less than this. Leave it empty when you don't know it.
+This is the lowest reactive power of the machine. A negative number means that the machine can take reactive power in, which lowers a voltage that is too high. When holding the voltage at this bus needs less than this, the AC power flow lets the voltage rise, and the Load flow page names the bus. Leave it empty when you don't know it.
 
 ## Example
 
