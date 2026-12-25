@@ -494,7 +494,11 @@ def test_a_project_that_is_solved_and_nothing_else_reads_as_no_fault(case):
     }
     assert set(items) == {f"study_chain_{s}" for s in R.STAGES}
     assert {i["severity"] for i in items.values()} == {"info"}
-    for stage in R.STAGES[1:]:
+    load = items.pop("study_chain_load")["message"]
+    assert load.endswith(
+        ": not tracked yet. The app can't tell whether this project has a data-centre load."
+    )
+    for stage in R.STAGES[2:]:
         assert items[f"study_chain_{stage}"]["message"].endswith(": not tracked yet.")
 
 

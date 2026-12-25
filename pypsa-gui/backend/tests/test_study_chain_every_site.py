@@ -144,11 +144,13 @@ def test_the_chain_says_what_the_site_has_and_what_the_app_cannot_mark(site):
     has = {**dict.fromkeys(TEMPLATES, False), **dict.fromkeys(DATA_CENTRES, True), GENERIC: None, OWN: None}  # fmt: skip
     out = site["client"].get(f"/api/projects/{site['name']}/study-chain").json()
     assert out["data_centre_load"] is has[site["id"]]
-    where = {s["stage"]: s["marking"]["where"] for s in out["stages"]}
-    assert set(where) == set(R.STAGES)
+    # A site without a data-centre load has no load to study, so nothing marks that stage.
+    asked = [s for s in R.STAGES if s != "load" or has[site["id"]] is not False]
+    where = {s["stage"]: s["marking"]["where"] for s in out["stages"] if s["marking"]}
+    assert list(where) == asked
     drawn = site["id"] not in {"eh_h2_hub_staged", "eh_ipp_hybrid", OWN}
     here = ["inputs", "ram"] if drawn else ["inputs"]
-    assert [s for s in R.STAGES if where[s] == "here"] == here
+    assert [s for s in asked if where[s] == "here"] == here
     err, _, told = _call(site, "get_study_chain", {})
     assert err is None, err
     # The model gets a long answer cut to its beginning: both facts are in it, each stage it cannot mark by name.
@@ -156,13 +158,16 @@ def test_the_chain_says_what_the_site_has_and_what_the_app_cannot_mark(site):
     assert f'"data_centre_load": {json.dumps(has[site["id"]])}' in told.replace(
         "\\", ""
     )
-    assert all(R.STAGE_LABELS[s] in told for s in R.STAGES if s not in here)
+    assert all(R.STAGE_LABELS[s] in told for s in asked if s not in here)
     # A thread that is already past the first step hears it from its own stage's gate.
     err, _, gate = _call(site, "study_chain_gate", {"stage": "inputs"})
     assert err is None and '"passed": false' in gate and '"optimisation"' in gate
     for stage in R.STAGES[1:]:
         err, _, gate = _call(site, "study_chain_gate", {"stage": stage})
         assert err is None and '"passed": false' in gate
+        if stage not in asked:  # held up by the inputs alone
+            assert '"not_applicable"' in gate and "can't be finished" not in gate
+            continue
         if stage in here:
             assert '"reliability_study"' in gate and "can't be finished" not in gate
             continue

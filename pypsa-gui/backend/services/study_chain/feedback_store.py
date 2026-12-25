@@ -382,7 +382,7 @@ def finish(
 
     try:
         _write_planning(
-            project_dir, run_id, k, last, network_fingerprint, network, guard, also
+            project_dir, run_id, k, last, network_fingerprint, guard, also, network
         )
     except PlanningChanged:
         # Another writer replaced planning mid-run: its record stays; the run ends converged, saying so.
@@ -392,7 +392,7 @@ def finish(
 
 
 def _write_planning(
-    project_dir, run_id, k, last, network_fingerprint, network, guard, also
+    project_dir, run_id, k, last, network_fingerprint, guard, also, network=None
 ):
     study_chain.record_stage(
         project_dir,
