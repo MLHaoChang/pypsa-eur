@@ -25,11 +25,21 @@ clearly below or above the goal:
   number, so what is drawn is judged against the goal less ``P``.
 * Undecided at the last look is ``not_confident``, with the draws it would still need.
 
+A goal in hours a year holds in every investment stage (E4-11): with ``every_stage`` each one is judged by itself, and
+the drawing goes on until each has its answer, so that a missed goal also says which stages reach it. Each stage keeps the whole error, with no correction for their
+number, as in ``lole_verdict.stage_verdicts``. The sizing loops judge the average over the plan and say so.
+
+Where the app cannot tell which connection limits a site with batteries (``grid_connection.either_h``), a study with
+``either`` draws for both results, each until it is decided and with the same random numbers. The goal is reached or
+missed only when both say so.
+
 Without a goal it draws until the mean's relative error is ``cov_target``, at the same looks.
 """
 
 from __future__ import annotations
 
+import copy
+import functools
 import itertools
 import math
 import time
@@ -40,9 +50,10 @@ from services.adequacy import lole_verdict as lv
 from services.adequacy import rare_outages as ro
 from services.adequacy.joint_outages import ERROR as JOINT_ERROR
 from services.adequacy.mc import SHORTFALL_TOL
+from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.run_up import plan_of
 
-__all__ = ["LOOP_STREAM", "MAX_LOOP_DRAWS", "PlanDraws", "draw_plan", "loop_seed"]
+__all__ = ["LOOP_STREAM", "MAX_LOOP_DRAWS", "PlanDraws", "StageDraws", "draw_plan", "loop_seed", "study_seed"]
 
 #: The most draws a loop makes for one plan.
 MAX_LOOP_DRAWS = 256_000
@@ -107,8 +118,21 @@ def _pocket_lines(inputs) -> list[ro.RareOutage]:
                 tuple(q * float(weights[x][shorts[j, x]].sum()) for x in spans),
                 tuple(q * float((weights[x] * lost[x]).sum()) for x in spans),
                 math.ceil(ro.DECIDE_DRAWN / min(c for c in chance if c > 0.0)),
-                place=("feeders", k, frozenset(names)), counted=chance))  # fmt: skip
+                place=("feeders", k, frozenset(names)), counted=chance,
+                least=ro.DECIDE_DRAWN))  # fmt: skip
     return out
+
+
+def _can_be_short(inputs, areas) -> list[bool]:
+    """Per period, whether any counted hour has a demand that supply has to meet. ``residual`` is net of the imports
+    counted as firm, which an event can take away."""
+    demand = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    for area in areas:
+        demand = demand + np.clip(np.asarray(area.firm_import_mw, dtype=float), 0.0, None)
+    for pocket in getattr(inputs, "pockets", ()) or ():
+        demand = demand + np.clip(np.asarray(pocket.load, dtype=float), 0.0, None)
+    counted = (demand > 0.0) & (np.asarray(inputs.weights, dtype=float) > 0.0)
+    return [bool(counted[s:e].any()) for _lab, s, e in inputs.periods]
 
 
 class PlanDraws:
@@ -134,16 +158,19 @@ class PlanDraws:
         cut_off = [0.0] * len(lengths) if cut_off is None else cut_off
         #: per period: the share left of a draw's own hours beside those in ``cut_off``, which every draw has
         self._left = [1.0 - p / h if h > 0.0 else 1.0 for p, h in zip(cut_off, lengths, strict=True)]  # fmt: skip
-        self._fixed = float(sum(cut_off))
+        self._cut_off = [float(x) for x in cut_off]
+        self._fixed = sum(self._cut_off)
+        #: the periods judged here: all of them, or one (``of_stage``)
+        self._only = list(range(len(lengths)))
+        #: a period without any demand is never short, whatever fails in it
+        self._can_be_short = _can_be_short(inputs, areas)
         #: what the drawn hours are judged against
         self._aim = None if self.target is None else self.target - self._fixed
         # Everything that can fail: drawn often enough in every period at ``need`` draws, or never within the limit.
         # Per period, since an outage may matter in one of them only.
         pockets = _pocket_lines(inputs)
-        chances = [*ro.draw_chances(inputs, areas), *(p.chance for p in pockets)]
-        self.need = max(
-            (math.ceil(ro.DECIDE_DRAWN / p) for by_period in chances for p in by_period
-             if p > 0.0 and ro.DECIDE_DRAWN / p <= self.limit), default=0)  # fmt: skip
+        self._chances = [*ro.draw_chances(inputs, areas), *(p.chance for p in pockets)]
+        self.need = self._needed_for(self._only)
         self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN)  # fmt: skip
         # A combination of feeders with a line of its own there is simulated, which holds what its load lacks (E4-37).
         own = {(r.place[1], frozenset(r.place[2][0])) for r in self.rare if r.place[0] == "pockets"}
@@ -160,6 +187,34 @@ class PlanDraws:
         self._at = (0, 0.0, 0.0, None)
         self._started = self._told = time.monotonic()
 
+    def of_stage(self, k: int, target_h: float) -> PlanDraws:
+        """The same plan judged in its ``k``-th period alone, against ``target_h`` over that period."""
+        out = copy.copy(self)
+        _label, start, end = self.inputs.periods[k]
+        weights = np.asarray(self.inputs.weights, dtype=float)[start:end]
+        out._only, out.target = [k], float(target_h)
+        out._fixed = self._cut_off[k]
+        out._aim = out.target - out._fixed
+        out._horizon_h = float(weights.sum())
+        out._weights = [max((float(w) for w in weights if w > 0.0), default=0.0)]
+        out.need = self._needed_for([k])
+        if not self._can_be_short[k]:
+            out.short = 0  # no draw of it will ever show a shortfall
+        return out
+
+    def _needed_for(self, periods) -> int:
+        """Draws that hold everything that can fail in ``periods`` often enough, of what the limit allows at all."""
+        return max((math.ceil(ro.DECIDE_DRAWN / by_period[k]) for by_period in self._chances for k in periods
+                    if self._can_be_short[k] and by_period[k] > 0.0 and ro.DECIDE_DRAWN / by_period[k] <= self.limit), default=0)  # fmt: skip
+
+    def _hours_of(self, line) -> float:
+        """What a line may add in the periods judged here."""
+        return sum(line.hours[k] for k in self._only if self._can_be_short[k])
+
+    @property
+    def _start_h(self) -> float:
+        return sum(self._start[k] for k in self._only if self._can_be_short[k])
+
     def room(self, n: int) -> int:
         """Draws from ``n`` to the next look, 0 after the last."""
         return next((c for c in self.counts if c > n), n) - n
@@ -172,7 +227,7 @@ class PlanDraws:
     @property
     def line_h(self) -> float:
         """Hours on the upper end that the draws don't show: outages too rare to draw, and the stores' start."""
-        return sum(sum(r.hours) for r in self.lines) + sum(self._start)
+        return sum(self._hours_of(r) for r in self.lines) + self._start_h
 
     @property
     def lines(self) -> list[ro.RareOutage]:
@@ -185,25 +240,40 @@ class PlanDraws:
 
     def __call__(self, hours) -> bool:
         """At a look: ``hours``, every draw's hours short per period. True when this look is the last."""
-        # What was drawn alone: also for the heaviest draw and the draws with a shortfall.
-        drawn = sum(x * left for x, left in zip(hours, self._left, strict=True))
-        n = len(drawn)
-        self._short_seen = int(np.count_nonzero(drawn))
-        mean = float(np.mean(drawn))
-        sem = float(np.std(drawn, ddof=1)) / math.sqrt(n)
-        self._at = (n, mean, sem, lv.event_hours(self._weights, n, drawn))
+        self._measure(hours)
+        n, mean, sem, _event = self._at
         if self.target is None:
             # Without any shortfall drawn, nothing is known yet of how precise the figure is.
             self.settled = mean > 0.0 and sem <= self.cov_target * (mean + self._fixed)
             return self.settled
         if self._decide(self.line_h) is None and self._decide(0.0) == "pass":
             self._sharpen()
-        self.verdict = self._decide(self.line_h)
-        self._joint_h = 0.0
-        if self.verdict == "pass" or (self.verdict is None and n >= self.limit):
-            self._joint_h = self._joint(hours)
-            self.verdict = self._decide(self.line_h + self._joint_h)
+        self.verdict = self._with_joint(hours, self._decide(self.line_h))
         return self.verdict is not None
+
+    def beside_stages(self, hours, verdict: str | None) -> None:
+        """Take in the draws and the verdict that the stages gave (``StageDraws``): this plan judges nothing itself,
+        and its range is the one over the whole horizon."""
+        self._measure(hours)
+        self._with_joint(hours, verdict)
+        self.verdict = verdict
+
+    def _measure(self, hours) -> None:
+        # What was drawn alone: also for the heaviest draw and the draws with a shortfall.
+        drawn = sum(hours[k] * self._left[k] for k in self._only)
+        n = len(drawn)
+        self._short_seen = int(np.count_nonzero(drawn))
+        mean = float(np.mean(drawn))
+        sem = float(np.std(drawn, ddof=1)) / math.sqrt(n)
+        self._at = (n, mean, sem, lv.event_hours(self._weights, n, drawn))
+
+    def _with_joint(self, hours, verdict: str | None) -> str | None:
+        """``verdict`` once what outages together may add is on the upper end too, where that can change it."""
+        self._joint_h = 0.0
+        if verdict == "pass" or (verdict is None and self._at[0] >= self.limit):
+            self._joint_h = self._joint(hours)
+            return self._decide(self.line_h + self._joint_h)
+        return verdict
 
     @property
     def joint_error(self) -> float:
@@ -213,7 +283,7 @@ class PlanDraws:
     def _joint(self, hours) -> float:
         """Hours that outages which rarely come together may add at this look (``rare_outages.joint_line``)."""
         counts = [int(np.count_nonzero(x)) for x in hours]
-        if min(counts, default=ro.FADED) >= ro.FADED:
+        if min((counts[k] for k in self._only if self._can_be_short[k]), default=ro.FADED) >= ro.FADED:
             return 0.0
         n, mean, sem, event = self._at
         low, high = lv.deciding_range(mean, sem, event, self._aim, self.width, self.line_h)
@@ -228,6 +298,9 @@ class PlanDraws:
         look = {"n_samples": n, "lole_ci": [low, high], "eue_ci": [0.0, float(mwh.sum())], "by_period": by_period,
                 "short_draws": {"per_period": counts, "looks": len(self.counts)}}  # fmt: skip
         raised = ro.with_joint_line(look, self.inputs, self.areas, error=self.joint_error)
+        if len(self._only) < len(hours):
+            label = self.inputs.periods[self._only[0]][0]
+            return float(raised["by_period"][label]["lole_ci"][1]) - by_period[label]["lole_ci"][1]
         return float(raised["lole_ci"][1]) - high
 
     def _sharpen(self) -> None:
@@ -237,17 +310,21 @@ class PlanDraws:
         self._sharp = True
         if self._progress is not None:
             self._progress({"rare_runs": True})
-        feeders = sum(sum(p.hours) for p in self.rare_pockets) + sum(self._start)
+        beside = sum(self._hours_of(p) for p in self.rare_pockets) + self._start_h
+        names = [str(self.inputs.periods[k][0]) for k in self._only]
 
         def passes(res):
-            hours = sum(r["upper_h"] for r in res.get("rare_outages") or ())
-            return self._decide(hours + feeders) == "pass"
+            rows = [r for label, row in res["by_period"].items() if str(label) in names
+                    for r in row.get("rare_outages") or ()]  # fmt: skip
+            return self._decide(sum(r["upper_h"] for r in rows) + beside) == "pass"
 
         _n, mean, sem, _event = self._at
         stub = {
             "n_samples": self._at[0],
             "lole_hours": mean,
             "lole_ci": (mean, mean + 1.96 * sem),
+            # The lines are read per period; their hours there don't depend on the figures.
+            "by_period": {lab: {"lole_ci": (0.0, 0.0), "years": 1.0} for lab, _s, _e in self.inputs.periods},
         }
         self.rare = ro.sharpened(
             stub, self.rare, self.inputs, self._run, areas=self.areas,
@@ -285,8 +362,8 @@ class PlanDraws:
     def _held_by(self) -> tuple[list[str], list[str]]:
         """What the draws don't show and that alone keeps the plan from passing, the largest first, until the rest
         fit: the outages too rare to draw by name, and ``"joint"`` (``_joint``) and ``"start"`` (the stores' level)."""
-        beside = [(sum(r.hours), None, r.name.removeprefix("link:")) for r in self.lines]
-        beside += [(self._joint_h, "joint", None), (sum(self._start), "start", None)]
+        beside = [(self._hours_of(r), None, r.name.removeprefix("link:")) for r in self.lines]
+        beside += [(self._joint_h, "joint", None), (self._start_h, "start", None)]
         beside.sort(key=lambda x: -x[0])
         names, others = [], []
         while beside and self._decide(sum(x[0] for x in beside)) != "pass":
@@ -319,14 +396,16 @@ class PlanDraws:
                 )
         return out
 
-    def drew(self, n: int) -> None:
-        """Tell ``progress``, at most once a second, where the drawing is and how long it may still take."""
+    def drew(self, n: int, *, wants=None) -> None:
+        """Tell ``progress``, at most once a second, where the drawing is and how long it may still take. ``wants``: the
+        draws that each open stage needs, None for one that no number decides."""
         now = time.monotonic()
         if self._progress is None or now - self._told < 1.0:
             return
         self._told = now
-        at = self._at[0]
-        want = self.needed() if at else self.need
+        if wants is None:
+            wants = [self.needed() if self._at[0] else self.need]
+        want = None if None in wants else max(wants, default=n)
         upto = (
             None
             if want is None
@@ -344,6 +423,66 @@ class PlanDraws:
         )
 
 
+class StageDraws:
+    """``PlanDraws`` that reaches a goal, in hours a year, in every stage or not at all (E4-11). ``plan``: the same plan
+    over its whole horizon, whose range stands beside the stages. ``years`` per period."""
+
+    settled = False
+
+    def __init__(self, plan: PlanDraws, goal_h_per_year: float, years):
+        self.plan, self.years = plan, [float(y) for y in years]
+        self.stages = [plan.of_stage(k, goal_h_per_year * y) for k, y in enumerate(self.years)]
+        self.counts, self.first, self.limit = plan.counts, plan.first, plan.limit
+        self.joint_error = plan.joint_error
+        self.verdict: str | None = None
+
+    def room(self, n: int) -> int:
+        return self.plan.room(n)
+
+    def drew(self, n: int) -> None:
+        # The stage that needs the most draws says how long it may still take.
+        self.plan.drew(n, wants=[s.needed() if s.looked else s.need for s in self.stages if s.verdict is None])
+
+    @property
+    def looked(self) -> int:
+        return self.plan.looked
+
+    @property
+    def rare(self) -> list[ro.RareOutage]:
+        return self.plan.rare
+
+    @property
+    def lines(self) -> list[ro.RareOutage]:
+        return self.plan.lines
+
+    def __call__(self, hours) -> bool:
+        for stage in self.stages:
+            stage.rare = self.plan.rare
+            stage(hours)
+            self.plan.rare = stage.rare  # a line that one stage lowered is lower for the next too
+        words = [s.verdict for s in self.stages]
+        self.verdict = "miss" if "miss" in words else "pass" if set(words) == {"pass"} else None
+        self.plan.beside_stages(hours, self.verdict)
+        return None not in words
+
+    def goal(self, res: dict) -> dict:
+        """The ``goal`` block of the stage that the verdict is about, with every stage's figures.
+        ``range_h`` is over the horizon; a stage's own range is in its row."""
+        if any(label not in res["by_period"] for label, _s, _e in self.plan.inputs.periods):
+            return self.plan.goal(res)
+        blocks, rows = [], []
+        for stage, years, (label, _s, _e) in zip(self.stages, self.years, self.plan.inputs.periods):
+            of = res["by_period"][label]
+            block = stage.goal(of)
+            blocks.append(block)
+            rows.append({
+                "period": str(label), "years": years, "lole_h_per_year": float(of["lole_hours"]) / years,
+                "lole_ci_h_per_year": [None if x is None else x / years for x in block["range_h"]],
+                "verdict": block["verdict"]})  # fmt: skip
+        worst = lv.worst_stage(rows)
+        return {**blocks[rows.index(worst)], "range_h": self.plan._range(), "stages": rows, "worst_stage": worst}
+
+
 def _batch(inputs) -> int:
     return max(BATCH_CELLS // max(len(inputs.weights), 1), 250)
 
@@ -353,14 +492,108 @@ def study_seed(seed: int) -> np.random.SeedSequence:
     return np.random.SeedSequence(int(seed))
 
 
+def _with_pockets(inputs, closed, bound, res: dict) -> dict:
+    """``res`` with the feeders counted in closed form and those its draws missed."""
+    from services.adequacy import critical_feeders as cf
+
+    if closed:
+        res = cf.compose(res, list(closed), weights=inputs.weights, periods=inputs.periods)
+    return res if bound is None else bound(res)
+
+
+def _with_beside(simulate, once, with_pockets) -> dict:
+    """``once(simulate)`` with the figures beside; both draw until they are decided where either may be the right one."""
+    from services.adequacy import grid_connection as gc
+    from services.adequacy.mc import BatchStopped
+
+    seen: dict = {}
+
+    def beside(hub, sides, **sampling):
+        res = simulate(hub, sides, **sampling, beside="until" in sampling)
+        if "until" in sampling:
+            seen.update({k: res[k] for k in ("n_samples", "pocket_cut_cells_drawn", "pocket_states_drawn") if k in res})
+        return res
+
+    res = once(beside)
+    batteries = res.get("batteries") or {}
+    if gc.undecided(res):
+        return _stopped_before_the_other(res)
+    if not batteries.get("beside"):
+        return res
+    if gc.either_h(res) is None:
+        other = with_pockets({**seen, **batteries["beside"]})
+        return {**res, "batteries": {**batteries, "beside": _figures_of(other, batteries["beside"])}}
+    try:
+        other = once(functools.partial(simulate, battery_help=gc.beside_helps(batteries)))
+    except BatchStopped:
+        return _stopped_before_the_other(res)
+    figures = _figures_of(other, batteries["beside"])
+    both = {**res, "batteries": {**batteries, "beside": {**figures, "n_samples": other["n_samples"]}}}
+    if "goal" not in res:
+        return {**gc.span_both(both), "precise": res["precise"] and other["precise"],
+                "stopped": res["stopped"] or other["stopped"]}  # fmt: skip
+    goal = _of_both(res, other)
+    # The ranges of the horizon come with the goal; EUE and the periods span both results here.
+    spanned = gc.span_both({**both, "lole_ci": [0.0, 0.0], "batteries": {
+        **both["batteries"], "beside": {**figures, "lole_ci": [0.0, 0.0]}}})  # fmt: skip
+    return {**both, "eue_ci": spanned["eue_ci"], "by_period": spanned["by_period"],
+            "lole_ci": goal["range_h"], "goal": goal}  # fmt: skip
+
+
+def _figures_of(other: dict, beside: dict) -> dict:
+    """``beside`` with its figures from ``other``."""
+    return {k: other.get(k, x) for k, x in beside.items()}
+
+
+def _stopped_before_the_other(res: dict) -> dict:
+    """The goal may hang on the result beside, which a stop kept from being ready."""
+    if "goal" not in res:
+        return {**res, "stopped": True}
+    goal = {k: v for k, v in res["goal"].items() if k not in ("held_by", "held_by_also")}
+    goal |= {"verdict": "not_confident", "confident": False, "settle_draws": None, "stopped": True,
+             "settle_reason": lv.OTHER_MISSING}  # fmt: skip
+    return {**res, "goal": goal | lv.undecided_stages(goal, "not_confident"), "lole_ci": goal["range_h"]}
+
+
+def _of_both(one: dict, two: dict) -> dict:
+    """The ``goal`` block of a plan that is judged by two results, either of which may be the right one."""
+    a, b = one["goal"], two["goal"]
+    words = {a["verdict"], b["verdict"]}
+    span = {"range_h": lv.span(a["range_h"], b["range_h"])}
+    if len(words) == 1 and words != {"not_confident"}:
+        # Both reach it, or both miss it: the figures are those of the result with more hours.
+        out = (a if one["lole_hours"] >= two["lole_hours"] else b) | span
+    elif "not_confident" in words:
+        out = (a if a["verdict"] == "not_confident" else b) | span
+    else:
+        out = {k: v for k, v in a.items() if k not in ("held_by", "held_by_also")} | span
+        out |= {"verdict": "not_confident", "confident": False, "settle_draws": None,
+                "settle_reason": lv.ONE_OF_TWO}  # fmt: skip
+    if a.get("stopped") or b.get("stopped"):
+        out["stopped"] = True
+    if "stages" not in a or (out["verdict"] == "miss" and not any(
+            x["verdict"] == y["verdict"] == "miss" for x, y in zip(a["stages"], b["stages"]))):  # fmt: skip
+        return out  # each result misses in a stage of its own: the plan misses, by the figures of one
+    rows = []
+    for x, y in zip(a["stages"], b["stages"]):
+        rows.append({
+            **(x if x["lole_h_per_year"] >= y["lole_h_per_year"] else y),
+            "lole_ci_h_per_year": lv.span(x["lole_ci_h_per_year"], y["lole_ci_h_per_year"]),
+            "verdict": x["verdict"] if x["verdict"] == y["verdict"] else "not_confident"})  # fmt: skip
+    return out | {"stages": rows, "worst_stage": lv.worst_stage(rows)}
+
+
 def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None, progress=None,
               seeded=loop_seed, closed=(), bound=None, keep_stopped=False, cov_target=0.05,
-              limit=None) -> dict:  # fmt: skip
+              limit=None, every_stage=False, either=False) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. ``lole_ci`` is the range that decided the plan
     (``lole_verdict.deciding_range``). ``limit``: the most draws, ``MAX_LOOP_DRAWS`` if None. ``seeded``: whose random numbers (``loop_seed``, ``study_seed``).
 
     ``closed``: ``critical_feeders.Pocket`` whose outages count in closed form; the result holds them.
+    ``every_stage``: the goal, in hours a year, has to hold in each period (``StageDraws``), not on average.
+    ``either``: with the figures beside where the batteries' treatment changed something (``mc_adequacy``'s
+    ``beside``), and judged by both where either may be the right one (module docstring).
     ``bound(res)``: a result with the feeders its draws missed on the upper end (``critical_feeders.bound_undrawn``).
 
     A stop raises ``mc.BatchStopped``: a loop never judges a plan by the draws that a stop left it. With
@@ -371,6 +604,13 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     draws missed on its upper end; ``precise`` says whether the mean's error is within ``cov_target``."""
     from services.adequacy import critical_feeders as cf
     from services.adequacy.mc import BatchStopped
+
+    if either:
+        once = functools.partial(
+            draw_plan, inputs=inputs, target_h=target_h, areas=areas, first=first, seed=seed, stop_event=stop_event,
+            progress=progress, seeded=seeded, closed=closed, bound=bound, keep_stopped=keep_stopped,
+            cov_target=cov_target, limit=limit, every_stage=every_stage)  # fmt: skip
+        return _with_beside(simulate, once, functools.partial(_with_pockets, inputs, closed, bound))
 
     def missed(res):
         return res if bound is None else bound(res)
@@ -383,6 +623,9 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
                for _lab, s, e in inputs.periods] if closed else None  # fmt: skip
     plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress, stop_event=stop_event,
                      cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS)  # fmt: skip
+    years = [float(np.clip(inputs.weights[s:e], 0.0, None).sum()) / HOURS_PER_YEAR for _lab, s, e in inputs.periods]
+    if every_stage and target_h is not None and len(years) > 1 and min(years) > 0.0:
+        plan = StageDraws(plan, float(target_h) / sum(years), years)
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
                    until=plan, batch=_batch(inputs), stop_event=stop_event)  # fmt: skip
     stopped = plan.verdict is None and not plan.settled and stop_event is not None and stop_event.is_set()
@@ -400,6 +643,9 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     res = lined
     res = ro.with_joint_line(res, inputs, areas, error=plan.joint_error)
     goal = plan.goal(res)
+    if every_stage and len(inputs.periods) > 1 and "stages" not in goal and goal["verdict"] == "pass":
+        # A period without hours, or one the result lacks: the average alone is no pass (E4-11).
+        goal |= {"verdict": "not_confident", "confident": False, "settle_reason": lv.STAGE_MISSING}
     if stopped:
         goal["stopped"] = True
     return {**res, "lole_ci": goal["range_h"], "goal": goal}

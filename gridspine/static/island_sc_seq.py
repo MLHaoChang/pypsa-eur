@@ -64,6 +64,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static import island_sc as ISC
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import line_r20
@@ -262,6 +263,7 @@ def _x_own(net, k):
 def genset_k(campus, uid, unit_trafo=None):
     """IEC 60909's correction for a genset: K_G, or K_S / K_SO behind its
     unit transformer (index ``unit_trafo``), as pandapower applies them."""
+    refuse_built(campus)
     net = campus.net
     block = campus.island["units"].get(uid)
     xd = ISC._param(campus, uid, "xd_pp")
@@ -285,6 +287,7 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
     ``inside`` is a fault bus inside a power station unit (a genset's own
     bus behind its unit transformer): that unit then takes K_G and its
     transformer no correction."""
+    refuse_built(campus)
     net = campus.net
     sbase = float(net.sn_mva)
     caps = SC.fault_branches(net, sbase, "sequence networks (unbalanced faults, earthing)")
@@ -659,6 +662,7 @@ def unbalanced_fault_levels(campus, online=None, island=True, gfl_min_case=None,
     capacitive earth-fault current, else NaN), ``note`` and ``method``.
     ``online`` as in ``ISC.island_fault_levels``; ``island=False`` is the
     grid-connected campus with every unit installed in ``online``."""
+    refuse_built(campus)
     gfl = _gfl_min_case(campus, gfl_min_case)
     sources = ISC._sources(campus, online)
     nets = {case: sequence_net(campus, sources, island, case, gfl, gfm_override) for case in ("max", "min")}
@@ -689,6 +693,7 @@ def earth_reference(campus, online=None) -> pd.DataFrame:
     ``island_assumed`` (the island's earth paths are all assumed) and the
     ``finding``. Losing the earth reference on islanding is a headline
     finding for the island design."""
+    refuse_built(campus)
     sources = ISC._sources(campus, online)
     grid = sequence_net(campus, ISC._sources(campus, None), island=False)
     isl = sequence_net(campus, sources, island=True)
@@ -707,17 +712,20 @@ def earth_reference(campus, online=None) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.DataFrame:
+def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_built=None) -> pd.DataFrame:
     """One row per relay with an earth-fault pickup: the residual current
     3 I0 through its branch for a 1-phase fault at its ``fault_bus`` in the
     island's min case (``relay_e_ka``), the fault's earth current there
     (``fault_e_ka``), the same residual grid-connected (``grid_e_ka``), and
     the verdict at s * ``i_pickup_e_ka`` (s: the requirements'
-    ``relay_sensitivity``, else 1.5). A screening, not a protection study."""
+    ``relay_sensitivity``, else 1.5). ``as_built``: as in
+    ``ISC.relay_check``. A screening, not a protection study."""
+    refuse_built(campus)
     req = campus.island.get("requirements")
     gfl = _gfl_min_case(campus, gfl_min_case)
     s = sensitivity or (req["values"]["relay_sensitivity"] if req else ISC.RELAY_S_DEFAULT)
-    sources, every = ISC._sources(campus, online), ISC._sources(campus, None)
+    as_built = as_built or campus
+    sources, every = ISC._sources(campus, online), ISC._sources(as_built, None)
     isl, grid = {}, {}
     rows = []
     for _, r in campus.relays.iterrows():
@@ -725,7 +733,7 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
         if not pickup == pickup:
             continue
         fi = solve_fault(_net_at(campus, sources, True, "min", gfl, r["fault_bus"], isl), r["fault_bus"], "1ph")
-        fg = solve_fault(_net_at(campus, every, False, "min", gfl, r["fault_bus"], grid), r["fault_bus"], "1ph")
+        fg = solve_fault(_net_at(as_built, every, False, "min", gfl, r["fault_bus"], grid), r["fault_bus"], "1ph")
         relay_ka = float(fi.branch.set_index("branch").at[r["branch"], "i_e_ka"])
         grid_ka = float(fg.branch.set_index("branch").at[r["branch"], "i_e_ka"])
         need = s * float(pickup)

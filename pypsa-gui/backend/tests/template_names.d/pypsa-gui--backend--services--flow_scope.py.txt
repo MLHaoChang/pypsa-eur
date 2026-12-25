@@ -1,0 +1,11 @@
+_DATACENTER: Preset = {
+"eh_datacenter": _DATACENTER, "eh_datacenter_staged": _DATACENTER,
+"eh_microgrid": _MICROGRID, "eh_microgrid_staged": _MICROGRID,
+"eh_h2_hub": _H2_HUB, "eh_h2_hub_staged": _H2_HUB,
+"eh_ammonia_staged": _AMMONIA,
+"eh_concentrator_staged": _AMMONIA,
+"eh_ipp_hybrid": _IPP,
+if template.get("id") == "eh_site":
+if tid == "eh_site":
+return f"eh_site:{st}", SITE_TYPE_PRESETS.get(st, _OWN_SITE)
+{"eh_h2_hub", "eh_h2_hub_staged", "eh_ammonia_staged"})

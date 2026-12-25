@@ -285,7 +285,7 @@ def _stage_ens_solve(st: _Study) -> None:
                        "network under the pack overlay")
             # The island rows' own hint: which event the site cannot hold, and by how much.
             from services.solver.island import island_shortfalls, shortfall_line
-            for sh in island_shortfalls(getattr(st.network, "_island_facts", None)):
+            for sh in island_shortfalls(getattr(st.network, "_island_facts", None), idle=True):
                 reason += f" — {shortfall_line(sh)}"
         st.failed_reason = reason
         st.mark("ens_solve", "failed", note=reason, solves_charged=1)
@@ -324,11 +324,14 @@ def _stage_ens_solve(st: _Study) -> None:
         "ok", {"binding": tgt.get("binding"), "system": system,
                "metrics": metrics}, None)
     st.cost_at_target = cost.get("total_system_cost_eur")
+    st.battery_wear = cost.get("battery_wear_eur")
     st.period_basis = cost.get("period_basis")
     st.valued_to_year = cost.get("valued_to_year")
     cost_payload = {"total_system_cost_eur": st.cost_at_target,
                     "period_basis": st.period_basis,
                     "excludes_shed_cost": True}
+    if st.battery_wear:
+        cost_payload["battery_wear_eur"] = st.battery_wear
     if st.cost_at_target is None:
         # AA 21: no established cost is never an "ok" section at 0.
         # The report's only reason today is `objective_not_finite` (CostBlock).
@@ -341,25 +344,17 @@ def _stage_ens_solve(st: _Study) -> None:
     # request picks the import Links, as its pack did (template-e2e 61).
     st.sections["sizing"] = (
         "ok", report_mod.sizing_summary_from_network(network, st.request), None)
-    # P5: TEA/LCOE from cost ÷ (demand − ENS).
-    ens_for_tea = float(ens_mwh) if ens_mwh is not None else None
-    served = report_mod.served_energy_mwh_from_network(
-        network, ens_mwh=ens_for_tea)
-    if served is None and isinstance(metrics, dict):
-        dem = metrics.get("demand_mwh")
-        ens = metrics.get("ens_mwh")
-        if dem is not None and ens is not None:
-            served = max(0.0, float(dem) - float(ens))
-    if served is None and ens_cap is not None \
-            and cap_mwh and float(cap_mwh) > 0 and ens_mwh is not None:
-        demand = float(cap_mwh) / (float(ens_cap) / 1e4)
-        served = max(0.0, demand - float(ens_mwh))
+    # P5: the cost per MWh from cost ÷ (demand − ENS).
+    served, no_energy = report_mod.served_electricity_mwh(
+        network, cfg, captured=sink.get("last_lost_load"))
     # LCOH (master PR #53): priced on the solved private copy, flagged —
     # never zeroed — when there is no electrolyser or it never ran.
     tea_block = report_mod.compute_tea(
-        cost_eur=st.cost_at_target, served_energy_mwh=served,
+        cost_eur=st.cost_at_target, served_energy_mwh=served, no_energy=no_energy,
+        wear_eur=st.battery_wear,
         network=network, cfg=cfg)
-    if tea_block.lcoe_eur_per_mwh is not None:
+    if any(v is not None for v in (tea_block.lcoe_eur_per_mwh, tea_block.lcoh_eur_per_kg,
+                                   tea_block.lcoa_eur_per_t)):
         st.sections["tea"] = ("ok", tea_block.model_dump(mode="json"), None)
     else:
         st.sections["tea"] = ("not_established",
@@ -433,19 +428,19 @@ def repair_note(inputs, max_mttr: float) -> str | None:
 
 
 def resolution_weight(n) -> tuple[float, float] | None:
-    """``(w_min, horizon_years)`` of network ``n`` as the MC samples it: the
-    smallest positive weight of ``copt.fleet_weights`` (the MC's own) and
-    ``metrics.horizon_years``. None without a positive weight or horizon.
+    """``(w_min, years)`` of network ``n`` as the MC samples it: the smallest
+    positive weight of ``copt.fleet_weights`` (the MC's own) and the years it
+    is part of, for the stage whose hours are hardest to resolve per year
+    (E4-11; the goal holds in every stage). None without a positive weight.
     Read under the network lock."""
+    from services.adequacy.activity import period_blocks
     from services.adequacy.copt import fleet_weights
-    from services.adequacy.metrics import horizon_years
+    from services.adequacy.metrics import HOURS_PER_YEAR
 
-    years = float(horizon_years(n))
     w = fleet_weights(n)
-    w_pos = w[w > 0]
-    if not (years > 0 and w_pos.size):
-        return None
-    return float(w_pos.min()), years
+    stages = [x[x > 0] for x in (w[a:b] for _lab, a, b in period_blocks(n.snapshots))]
+    found = [(float(x.min()), float(x.sum()) / HOURS_PER_YEAR) for x in stages if x.size]
+    return max(found, key=lambda s: s[0] / s[1], default=None)
 
 
 def draws_short_of_target(n, pack, draws: int | None) -> str | None:
@@ -508,6 +503,105 @@ def study_verdict(res: dict, target_h: float | None, *, years: float,
                      "met (spec decision 2)" if verdict == "fail" and ens_met else None)
 
 
+def _batteries_per_year(res: dict, years: float) -> dict | None:
+    """The run's ``batteries`` with the LOLE beside in h/yr too, the page's own
+    unit; None without a battery."""
+    batteries = res.get("batteries")
+    if not (batteries or {}).get("beside"):
+        return batteries
+    beside = batteries["beside"]
+    return {**batteries, "beside": {
+        **beside, "lole_h_per_year": float(beside["lole_hours"]) / years}}
+
+
+def _judged(st: _Study, res: dict, target, inputs, frozen, feeders) -> tuple[dict, list | None, dict | None]:
+    """``(judged, stages, worst)``: ``{verdict, note, feeder_bound, rare_held}`` of the plan, and with more than one
+    stage each one's row and the one that the verdict is about (E4-11). ``target`` in h/yr."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.lole_verdict import stage_verdicts, worst_stage
+
+    goal, by_period = res.get("goal") or {}, res.get("by_period") or {}
+    pockets = list(frozen.critical_pockets or [])
+    years = float(inputs.nyears)
+    blocks = cf.paired_blocks(by_period, inputs.periods) if len(by_period) > 1 else None
+    if blocks is None or (target is not None and not goal.get("stages")):
+        # One stage is the horizon. With a period without hours ``draw_plan`` left no pass standing.
+        return _judged_block(st, res, None if target is None else float(target) * years, years, inputs.weights,
+                             frozen, feeders), None, None
+
+    def more(lab, weights, of: float) -> dict:
+        # What a reader with a goal of its own needs (the readiness row), as
+        # the plan's fields of these names give it.
+        bound, floor = cf.bound_hours(pockets, weights), by_period[lab].get("resolution_floor_h")
+        return {"critical_pocket_bound_h_per_year": None if bound is None else bound / of,
+                "resolution_floor_h_per_year": None if floor is None else floor / of}
+
+    # Horizon-long, zero outside the stage: the pockets' load is horizon-long.
+    weights = {}
+    for lab, sl in blocks:
+        weights[str(lab)] = np.zeros_like(inputs.weights)
+        weights[str(lab)][sl] = inputs.weights[sl]
+    row_of = {str(lab): lab for lab, _sl in blocks}
+    if target is None:
+        label = {id(row): str(lab) for lab, row in by_period.items()}
+        found = stage_verdicts(by_period, None, lambda row, _t: {
+            "verdict": None, **more(row_of[label[id(row)]], weights[label[id(row)]], float(row["years"]))})
+        whole = _judged_block(st, res, None, years, inputs.weights, frozen, feeders)
+        return (whole, None, None) if found is None else (whole, found["stages"], found["worst"])
+    judged, stages = {}, []
+    for s in goal["stages"]:
+        lab, of = s["period"], float(s["years"])
+        block = {**by_period[row_of[lab]], "n_samples": res["n_samples"], "lole_ci": [
+            None if x is None else x * of for x in s["lole_ci_h_per_year"]]}
+        # Only the stage the verdict is about says why it is undecided.
+        why = {k: v for k, v in goal.items() if k not in ("stages", "worst_stage")}
+        block["goal"] = {**(why if s["period"] == goal["worst_stage"]["period"] else {}),
+                         "verdict": s["verdict"], "range_h": block["lole_ci"], "limit_draws": goal["limit_draws"]}
+        judged[lab] = _judged_block(st, block, float(target) * of, of, weights[lab], frozen, feeders)
+        stages.append({**s, "verdict": judged[lab]["verdict"], **more(row_of[lab], weights[lab], of)})
+    worst = worst_stage(stages)
+    out = judged[worst["period"]]
+    if out["verdict"] != "pass":
+        why = out["note"] or f"{worst['lole_h_per_year']:.3g} h/yr against a goal of {float(target):g} h/yr"
+        out["note"] = f"In the {worst['period']} period: {why}"
+    return out, stages, worst
+
+
+def _judged_block(st: _Study, res: dict, target_h, years: float, weights, frozen, feeders) -> dict:
+    """The verdict of ``enough_draws`` on one block of modelled hours, the whole horizon or one stage, and what else
+    can hold a pass back. All hours are over the block, whose snapshots carry ``weights`` (horizon-long, zero outside
+    the block)."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.lole_verdict import deciding_outages
+    from services.adequacy.rare_outages import rare_text
+
+    goal, hi = res.get("goal") or {}, res["lole_ci"][1]
+    verdict, note = study_verdict(res, target_h, ens_met=st.ens_met, years=years)
+    pockets = list(frozen.critical_pockets or [])
+
+    # GK A F6': pockets with units of their own (or chained) can still break
+    # a pass this run cannot see; their upper bound decides.
+    def bounded(verdict, note, hi):
+        return cf.bounded_verdict(
+            verdict, note, hi=hi, pockets=pockets, rows=feeders, weights=weights, target_h=target_h, years=years,
+            short=cf.parts_in((frozen.scope or {}).get("critical_parts"), pockets, weights, years))
+
+    if not (goal.get("held_by") or "joint" in goal.get("held_by_also", ())):
+        verdict, note, feeder_bound = bounded(verdict, note, math.inf if hi is None else hi)
+        return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound, "rare_held": None}
+    lines = res["rare_outages"]
+    held = deciding_outages(lines, hi - target_h)
+    note = rare_text(held, int(res["n_samples"]), int(goal["limit_draws"]))
+    # What would withhold the pass without those lines is said first: more
+    # draws would not bring it back.
+    _, also, bound = bounded("pass", None, hi - sum(float(x["upper_h"]) for x in lines))
+    if bound:
+        note = f"{also} {note}"
+    return {"verdict": verdict, "note": note, "feeder_bound": None,
+            "rare_held": {"text": note, "names": [x["name"] for x in held],
+                          "draws_needed": max(x["draws_needed"] for x in held)}}
+
+
 def _stage_mc_certify(st: _Study) -> None:
     """MC LOLE certification of the ENS plan (spec decisions 1–2, §4 P11).
 
@@ -528,6 +622,7 @@ def _stage_mc_certify(st: _Study) -> None:
     """
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal as zonal_mod
+    from services.adequacy.lole_verdict import ONE_OF_TWO
 
     pack = st.pack
     target = pack.availability.target_lole_h
@@ -595,12 +690,10 @@ def _stage_mc_certify(st: _Study) -> None:
     # (`critical_feeders`), and count towards the goal at every look.
     from services.adequacy import critical_feeders as cf
     from services.adequacy.enough_draws import draw_plan, study_seed
-    from services.adequacy.lole_verdict import deciding_outages
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
         expected_state_outages,
         lines_of_pockets,
-        rare_text,
     )
 
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
@@ -646,7 +739,8 @@ def _stage_mc_certify(st: _Study) -> None:
             seed=st.mc_seed, seeded=study_seed, stop_event=st.stop_event,
             closed=[p for p in pockets if not p.bound and not p.sampled],
             bound=_missed if mc_pockets else None, keep_stopped=True,
-            cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None))
+            cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None),
+            every_stage=True, either=True)
         _missed(res, feeders)
     except mc_mod.BatchStopped:
         return _stopped()
@@ -665,41 +759,24 @@ def _stage_mc_certify(st: _Study) -> None:
     if goal_h is not None:
         target_h = goal_h
         met = lole <= target_h
-        confident = bool(goal["confident"])
-    verdict, note = study_verdict(res, target_h, ens_met=st.ens_met,
-                                  years=horizon_years)
-    rare_held = None
-    if goal.get("held_by") or "joint" in goal.get("held_by_also", ()):
-        held = deciding_outages(res["rare_outages"], hi - target_h)
-        note = rare_text(held, int(res["n_samples"]), int(goal["limit_draws"]))
-        rare_held = {"text": note,
-                     "names": [x["name"] for x in held],
-                     "draws_needed": max(x["draws_needed"] for x in held)}
-    # GK A F6': pockets with units of their own (or chained) can still break
-    # a pass this run cannot see; their upper bound decides.
-    def _bounded(verdict, note, hi):
-        return cf.bounded_verdict(
-            verdict, note, hi=hi, pockets=pockets, rows=feeders,
-            weights=inputs.weights, target_h=target_h, years=horizon_years,
-            short=scope.get("critical_parts"))
-
-    if rare_held:
-        # What would withhold the pass without those lines is said first: more
-        # draws would not bring it back.
-        feeder_bound = None
-        lines_h = sum(float(x["upper_h"]) for x in res["rare_outages"])
-        _, also, bound = _bounded("pass", None, hi - lines_h)
-        if bound:
-            note = f"{also} {note}"
-            rare_held["text"] = note
-    else:
-        verdict, note, feeder_bound = _bounded(
-            verdict, note, math.inf if hi is None else hi)
-    if verdict != "pass" and confident:
-        confident = False
+    batteries = _batteries_per_year(res, horizon_years)
+    # E4-11: a staged plan reaches the goal in every stage, or it does not.
+    judged, stages, worst = _judged(st, res, target, inputs, frozen, feeders)
+    verdict, note, feeder_bound = judged["verdict"], judged["note"], judged["feeder_bound"]
+    rare_held = judged["rare_held"]
+    by_battery = goal.get("settle_reason") == ONE_OF_TWO
+    if goal_h is not None:
+        confident = verdict == "pass"
+        if stages:
+            met = all(s["lole_h_per_year"] <= float(target) for s in stages)
+        if by_battery:
+            met = None
     pocket_bound_h = cf.bound_hours(pockets, inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
+    from services.adequacy.range_text import without_data
+    no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
+                           storage=inputs.storage)
     payload = {
         "metric": "mc_lole",
         "certification_metric": pack.availability.certification_metric,
@@ -717,6 +794,12 @@ def _stage_mc_certify(st: _Study) -> None:
         "eue_mwh": res.get("eue_mwh"),
         "eue_ci": list(res.get("eue_ci") or []),
         "by_period": res.get("by_period"),
+        # E4-11: every stage against the goal, and the one the verdict comes
+        # from (without a goal, the one with the most hours per year); None
+        # for a plan with one stage. A reader that sets hours against a goal
+        # reads these, never the average above.
+        "stages": stages,
+        "worst_stage": worst,
         "n_samples": res.get("n_samples"),
         "converged": res.get("converged"),
         "draws": st.mc_draws,
@@ -731,12 +814,16 @@ def _stage_mc_certify(st: _Study) -> None:
         "stopped": bool(goal.get("stopped") or res.get("stopped")),
         # Why it stayed undecided, in the user's words (the review, the panel).
         **({"undecided": note} if verdict == "inconclusive" and not rare_held
-           and not feeder_bound else {}),
+           and not feeder_bound and not by_battery else {}),
         "time_basis": res.get("time_basis"),
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
         **({"run_up": res["run_up"]} if "run_up" in res else {}),  # E4-35
+        **({"batteries": batteries} if batteries is not None else {}),
+        # B5: only one of the two results meets the goal; no draw count and no
+        # tighter plan settles it, the connection's data does.
+        **({"undecided_by_battery": True} if by_battery else {}),
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),
@@ -751,6 +838,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"no_failure_data": no_data} if no_data else {}),
         "critical_feeders": feeders,
         # E4-29: only when a part of the hub can be short or was not checked.
         **({"critical_parts": dict(scope["critical_parts"])}
@@ -785,6 +873,13 @@ def _stage_mc_certify(st: _Study) -> None:
         return
     st.mark("mc_certify", "run", solves_charged=0,
             note=f"verdict {verdict}" if verdict else note)
+
+
+def _stage_mc_certify_ranges(st: _Study) -> None:
+    """The certificate, at both ends of every assumed range the plan's units take (``range_certificate``)."""
+    from services.adequacy.range_certificate import certify
+
+    certify(st, _stage_mc_certify, _fixed_plan)
 
 
 def _private_copy(network):
@@ -1051,6 +1146,7 @@ def _class_a_block(st: _Study, class_b_rows: list[dict], top_n: int) -> dict:
         "copt_metrics": frozen.copt_metrics,
         "copt_error": frozen.copt_error,
         "copt_fidelity_note": frozen.copt_fidelity_note,
+        "scope": frozen.copt_scope,
         "fleet_scope": frozen.scope,
         "import_link_ranking": link_ranking,
         "import_link_ranking_note": (stages_mod.IMPORT_LINK_RANKING_NOTE
@@ -1442,7 +1538,7 @@ _STAGE_HANDLERS = {
     "ens_solve": _stage_ens_solve,
     "frontier": _stage_frontier,
     "front": _stage_front,
-    "mc_certify": _stage_mc_certify,
+    "mc_certify": _stage_mc_certify_ranges,
     "fmea_top": _stage_fmea_top,
     "redundancy": _stage_redundancy,
     "levers": _stage_levers,
@@ -1647,7 +1743,7 @@ def _run_eh_study(
         undo=lambda: None, pack_h=arch.pack_hash(pack),
         ens_cap=pack.availability.ens_cap_permyriad,
         achieved_ens_permyriad=None, achieved_shed_hours=None,
-        cost_at_target=None, period_basis=None, valued_to_year=None, adequacy_report=None,
+        cost_at_target=None, battery_wear=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
         fixed_plan=None, on_solves=on_solves, on_drawing=on_drawing,
     )
@@ -1754,7 +1850,8 @@ def _run_eh_study(
 
     tea_obj = None
     tea_sec = sections.get("tea")
-    if tea_sec and tea_sec[0] == "ok" and isinstance(tea_sec[1], dict):
+    # A block without a figure still says why it has none.
+    if tea_sec and tea_sec[0] in ("ok", "not_established") and isinstance(tea_sec[1], dict):
         from models.energy_hub import TeaBlock
         tea_obj = TeaBlock.model_validate(tea_sec[1])
 
@@ -1774,6 +1871,7 @@ def _run_eh_study(
         mc_lole_h=st.mc_lole_h,
         certified=st.certified,
         cost_at_target_eur=st.cost_at_target,
+        battery_wear_eur=st.battery_wear,
         period_basis=st.period_basis,
         valued_to_year=st.valued_to_year,
         tea=tea_obj,

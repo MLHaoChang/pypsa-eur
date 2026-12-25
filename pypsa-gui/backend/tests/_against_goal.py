@@ -46,3 +46,46 @@ def against_goal(
         passes=None if target_h is None else passes,
         stop_event=stop_event,
     )
+
+
+def plan_verdict(metrics: dict, target_h, max_draws) -> dict:
+    """``lole_verdict`` of an MC result against ``target_h`` over its horizon.
+    A staged plan reaches the goal in every stage (E4-11): its verdict and the
+    figures behind it are the worst stage's, over that stage's hours, with all
+    ``stages`` listed and ``worst_stage`` the one the verdict is about. One stage is the horizon
+    itself. Stages that cannot be judged one by one leave no pass standing."""
+    from services.adequacy.lole_verdict import lole_verdict, stage_verdicts
+
+    by_period = metrics.get("by_period") or {}
+
+    def judge(row: dict, target: float) -> dict:
+        return lole_verdict(
+            row["lole_hours"],
+            row.get("lole_ci"),
+            target,
+            row.get("event_h"),
+            metrics["n_samples"],
+            max_draws,
+            row.get("rare_outages"),
+        )
+
+    whole = judge(metrics, float(target_h))
+    if len(by_period) < 2:
+        return whole
+    years = sum(float(r.get("years") or 0.0) for r in by_period.values())
+    staged = (
+        stage_verdicts(by_period, float(target_h) / years, judge) if years > 0 else None
+    )
+    if staged is None:
+        return (
+            {**whole, "verdict": "not_confident"}
+            if whole["verdict"] == "pass"
+            else whole
+        )
+    shown = ("period", "years", "lole_h_per_year", "lole_ci_h_per_year", "verdict")
+    worst = staged["worst"]
+    return {
+        **{k: v for k, v in worst.items() if k not in shown[:-1]},
+        "stages": [{k: s[k] for k in shown} for s in staged["stages"]],
+        "worst_stage": {k: worst[k] for k in shown},
+    }

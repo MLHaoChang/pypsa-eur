@@ -105,7 +105,7 @@ HEAD = ("Not decided: too few draws. 256,000 simulated draws are the most there 
     ({"held_by": ["a", "b"]}, HEAD + "Outages of “a” and “b” are too rare to draw often enough. Check their "
      "outage data, or plan supply for such an outage."),
     ({"held_by": [], "held_by_also": ["start"]}, HEAD + "How full the storage is at the start of the modelled "
-     "hours still makes a difference: model a longer time."),
+     "time can still change the result: model a longer time, or plan a little more supply."),
     ({"held_by": [], "held_by_also": ["joint"]}, HEAD + "Units that rarely fail at the same time may cost more "
      "than the draws show. Check their outage data, or plan supply for such an outage."),
     ({"settle_draws": 400_000, "stopped": True},

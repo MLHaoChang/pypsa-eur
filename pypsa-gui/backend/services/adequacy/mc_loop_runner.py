@@ -224,6 +224,7 @@ def start_mc(
         # DC chain 72: the project's common-cause groups, applied to the
         # fleet before anything else reads it; the bytes read are the run's
         # RAM-input basis, so an edit after this reads the run stale.
+        fleet = inputs
         inputs, common_cause_block, ram_inputs_basis = _common_cause(
             n, inputs, project_dir)
         # DC chain 72 PR 2a: and its maintenance windows, from the same hold
@@ -232,6 +233,14 @@ def start_mc(
         inputs, maintenance_block, ram_inputs_basis = _maintenance(
             n, inputs, project_dir, ram_inputs_basis,
             capacity_credit=bool(assets) or want_portfolio)
+        # Units on an assumed range: the same two steps on the fleet at other
+        # ends, with the files of this hold.
+        from services.adequacy import range_certificate
+        from services.adequacy.range_text import without_data
+
+        ranged, alike = range_certificate.fleet_ranges(n, inputs)
+        no_data = without_data(side, storage=inputs.storage)
+        fleet_with = _ram_steps(n, project_dir) if ranged else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -315,10 +324,16 @@ def start_mc(
             # hub study and the sizing loops; a stop keeps the last look.
             from services.adequacy.enough_draws import draw_plan, study_seed
 
-            metrics = draw_plan(
-                lambda hub, _areas, *, stop_event, **kw: mc_adequacy(hub, stop_event=stop_event, **kw), inputs, target_horizon,
-                first=draws, seed=seed, seeded=study_seed, stop_event=stop_event,
-                keep_stopped=True, cov_target=cov_target, progress=on_drawing)
+            def decided(case):
+                return draw_plan(
+                    lambda hub, _areas, *, stop_event, **kw: mc_adequacy(hub, stop_event=stop_event, **kw),
+                    case, target_horizon, first=draws, seed=seed, seeded=study_seed, stop_event=stop_event,
+                    keep_stopped=True, cov_target=cov_target, progress=on_drawing,
+                    # E4-11 and B5: every stage, and both results where the app
+                    # cannot tell which connection limits.
+                    every_stage=True, either=True)
+
+            metrics = decided(inputs)
             # Phase 12c: ELCC compares runs of the same draws, so its rows keep
             # a baseline of their own, at most MAX_DRAWS draws; injected with a
             # content key the callee recomputes (the N+1 baseline, closed with
@@ -369,6 +384,15 @@ def start_mc(
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
                     cov_target=cov_target, baseline=baseline, baseline_key=key,
                     stop_event=stop_event, grid_side=grid_side)
+            def goal_of(m):
+                return _goal_block(m, mc_goal["target_lole_h"], target_horizon)
+
+            goal, assumed = goal_of(metrics), None
+            if ranged:
+                metrics, goal, assumed = range_certificate.check(
+                    metrics, lambda ends: decided(fleet_with(range_certificate.fleet_at(fleet, ends))),
+                    ranged, alike=alike, goal_of=goal_of, inputs=inputs, stop_event=stop_event)
+            goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -387,8 +411,9 @@ def start_mc(
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
-                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon),
-                        common_cause_block), maintenance_block),
+                        goal, common_cause_block), maintenance_block),
+                    **({"assumed_ranges": assumed} if assumed else {}),
+                    **({"no_failure_data": missing} if missing else {}),
                     "draws": {"first_batch": draws, "max": MAX_LOOP_DRAWS,
                               "cov_target": cov_target},
                     # The runs behind the ELCC figures, a simulation of their own.
@@ -492,6 +517,23 @@ def _with_maintenance(goal: dict | None, block: dict) -> dict | None:
     if goal is None or not block["summary"]:
         return goal
     return {**goal, "maintenance_modelled": block["summary"]}
+
+
+def _ram_steps(n, project_dir):
+    """``fleet -> fleet`` with the project's common-cause groups and maintenance windows, both read now; the worker
+    applies it to the fleet at the ends of the assumed ranges."""
+    from services.adequacy import ram_inputs as R
+
+    if not project_dir:
+        return lambda fleet: fleet
+    groups, windows = R.load_groups(project_dir).groups, R.load_windows(project_dir).windows
+    snapshots, names = n.snapshots.copy(), _diagram_names(n)
+
+    def steps(fleet):
+        fleet, _block = R.apply_to_fleet(fleet, groups, names)
+        return R.apply_windows_to_fleet(fleet, windows, snapshots, names)[0]
+
+    return steps
 
 
 def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tuple:

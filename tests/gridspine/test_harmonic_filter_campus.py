@@ -7,10 +7,12 @@ import json
 
 import pandas as pd
 import pytest
+import yaml
 
 from gridspine.drivers.campus_study import (
     BALANCE_COLUMNS,
     BALANCE_NOT_SIZED,
+    CAMPUS_YAML,
     HARMONIC_FILTER_BRANCHES_CSV,
     HARMONIC_FILTER_CSV,
     HARMONIC_FILTER_ENVELOPE_CSV,
@@ -30,7 +32,7 @@ PLAIN_Q0 = 15.273229190991174
 
 
 def test_the_run_writes_the_design_and_chooses_a_bank(tmp_path):
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     d = harmonic_filter_campus(run)
     rows = pd.read_csv(run / HARMONIC_FILTER_CSV)
     assert list(rows.columns) == [*hf.COLUMNS, *BALANCE_COLUMNS] and len(rows) == len(
@@ -71,7 +73,7 @@ def test_a_passing_campus_writes_one_status_row(tmp_path):
 
 
 def test_the_chosen_mvar_enters_the_reactive_balance_of_the_sized_hours(tmp_path):
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     rank_campus(run, k=1)
     c = harmonic_filter_campus(run).rows.set_index("verdict").loc["chosen"]
     assert c["balance_note"].startswith("residual compensation over")
@@ -83,7 +85,13 @@ def test_the_chosen_mvar_enters_the_reactive_balance_of_the_sized_hours(tmp_path
 def test_a_fixed_shunt_is_counted_and_none_changes_nothing(tmp_path):
     from gridspine.drivers.campus_study import campus_tables
 
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
+    path = run / CAMPUS_YAML  # PLAIN_Q0 is at the load power factor drafts had then
+    spec = yaml.safe_load(path.read_text())
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":
+            unit["pf"]["value"] = 0.98
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
     campus = load_run_campus(run)
     hourly, _ = campus_tables(run)
     rows = hourly[
@@ -120,7 +128,7 @@ def test_no_transformer_in_service_gives_no_impedance():
 def test_a_missing_compensation_bus_is_refused(tmp_path, monkeypatch):
     import gridspine.static.campus_reactive as cr
 
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     monkeypatch.setattr(cr, "compensation_bus", lambda campus: "nowhere")
     with pytest.raises(ContractError, match="'nowhere' is not in the campus network"):
         harmonic_filter_campus(str(run))
@@ -134,7 +142,7 @@ def test_a_code_clearance_adds_no_note_and_no_converged_hour_leaves_no_balance(
     import gridspine.drivers.campus_study as cs
     import gridspine.static.harmonic_scan as hs
 
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     rank_campus(run, k=1)
     monkeypatch.setattr(
         hs, "clearance_from_profile", lambda code: (0.5, [{"source": "code"}])
@@ -226,6 +234,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         ({"limit_assumed": True}, "limit_assumed"),
         ({"buses": [*site.buses, ("MV", 1, 11.0, (0.1, 1.0))]}, "buses"),
         ({"spec": {"campus": {"pcc": {"bus": "PoC", "vn_kv": 20.0}}}}, "campus_spec"),
+        ({"generation": ({"component": "Generator", "unit": "g"},)}, "generation"),
         ({"q_band": {**band, "q_max_mvar": 6.0}}, "q_band"),
     ):
         assert changed(**over) == {key}, key
@@ -255,6 +264,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         "standard",
         "law",
         "units",
+        "generation",
         "background_pct",
         "campus_spec",
         "cases",
@@ -269,7 +279,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
 
 
 def test_a_staging_directory_takes_the_tables_and_the_run_keeps_none(tmp_path):
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     staged = tmp_path / "staged"
     staged.mkdir()
     design, basis = harmonic_filter_with_basis(str(run), out_dir=staged)
@@ -281,3 +291,42 @@ def test_a_staging_directory_takes_the_tables_and_the_run_keeps_none(tmp_path):
         HARMONIC_FILTER_ENVELOPE_CSV,
     ):
         assert (staged / name).is_file() and not (run / name).exists()
+
+
+def test_a_genset_sets_the_strictest_row_of_the_campus_and_a_ups_does_not(tmp_path):
+    from gridspine.drivers.campus_study import tdd_campus
+
+    def rows(name, genset):
+        n = _hub()
+        n.remove("Generator", "pv")
+        if genset:
+            n.add("Generator", "genset", bus="mv", carrier="diesel", p_nom=5.0)
+            n.generators_t.p["genset"] = 0.0
+
+        def assumed(value):
+            return {"value": value, "source": "assumed"}
+
+        def as_ups(spec):
+            units = spec["campus"]["units"]
+            load = next(k for k, u in units.items() if u["pypsa_name"] == "dc_load")
+            unit = next(u for u in units.values() if u["pypsa_name"] == "bess")
+            unit["kind"] = "ups"
+            del unit["k_sc"], unit["rx_sc"]  # a UPS feeds no fault
+            unit["island"] = {
+                "it_load": [load],
+                "walk_in_s": assumed(15.0),
+                "f_window_hz": assumed(2.0),
+            }
+
+        run, _ = _run(tmp_path / name, n, as_ups)
+        return tdd_campus(run).iloc[0], harmonic_filter_campus(run).rows.iloc[0]
+
+    tdd, filt = rows("ups", False)
+    assert list(tdd["generation_units"]) == [] and tdd["band"] == tdd["own_row_band"]
+    strict_tdd, strict_filt = rows("genset", True)
+    assert list(strict_tdd["generation_units"]) == ["Generator genset"]
+    assert strict_tdd["band"] != strict_tdd["own_row_band"] == tdd["band"]
+    # the filter is judged on the same row as the screen
+    assert filt["tdd_limit_pct"] == tdd["tdd_limit_pct"]
+    assert strict_filt["tdd_limit_pct"] == strict_tdd["tdd_limit_pct"]
+    assert strict_filt["tdd_limit_pct"] < filt["tdd_limit_pct"]

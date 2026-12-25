@@ -52,6 +52,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                           "contingency (docstring, HOURS_PER_YEAR), the time-base "
                                           "disclosure (docstring, result scope) and the common-cause "
                                           "frequency f = λ_cc·8760 (docstring) — 8760 h/yr, a unit"),
+    "solver/battery_wear.py": (1, "issue 05: the wear charge is per year; 8760 h turns a period's "
+                                  "represented hours into years — units"),
     "solver/co2_cap.py": (3, "DC review 02 CO2 limit goal: the cap's constant is "
                              "limit t/yr × years × Σ w / 8760 per period (docstring, "
                              "HOURS_PER_YEAR, year_fraction) — 8760 h/yr, a unit"),
@@ -231,11 +233,12 @@ def test_the_inventory_is_pinned():
     # DC 72 2a: adequacy/ram_inputs.py (2), the window year and the hourly-horizon refusal.
     # DC chain 26: solver/contingency_dispatch.py (4), π = f·D/8760 and the time-base disclosure.
     # DC chain 26 PR2: +1 there, the common-cause frequency f = λ_cc·8760 (docstring).
+    # Issue 05: solver/battery_wear.py (1), years from hours.
     # REAL-RATE-1: results/finance_case.py +1, cycles a year for the note on short-lived cells.
     # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # E4-27: adequacy/lole_verdict.py (1), the hours modelled in a loop's verdict.
     # E4-32: adequacy/enough_draws.py (1), the memory one batch of draws takes.
-    assert sum(c for c, _ in ALLOWED.values()) == 127
-    assert len(ALLOWED) == 67
+    assert sum(c for c, _ in ALLOWED.values()) == 128
+    assert len(ALLOWED) == 68
     assert all(reason for _, reason in ALLOWED.values())

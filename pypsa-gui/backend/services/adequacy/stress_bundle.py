@@ -223,7 +223,7 @@ def year_from_network(n, period=None) -> BundleYear:
 
 
 def _year(n, period) -> BundleYear:
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses, electric_loads
     from services.time_aggregation_service import (
         _features,
         _pick_day,
@@ -249,18 +249,18 @@ def _year(n, period) -> BundleYear:
         raise ValueError("the stress bundle needs timestamped snapshots")
     ts = pd.DatetimeIndex(raw_ts)
 
-    elec = set(electrical_columns(n, list(n.buses.index)))
+    electric = set(electric_loads(n))
     load = np.zeros(len(snaps))
     loads = n.loads
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
     for name in loads_in_service(n):
-        if str(loads.at[name, "bus"]) not in elec:
+        if str(name) not in electric:
             continue
         if p_set_t is not None and name in getattr(p_set_t, "columns", []):
             load += np.nan_to_num(p_set_t[name].reindex(snaps).to_numpy(dtype=float))
         else:
             load += float(loads.at[name, "p_set"])
-    renew = _profile_borne_available(n, snaps, elec)
+    renew = _profile_borne_available(n, snaps, electric_buses(n))
     weight = n.snapshot_weightings["objective"].reindex(snaps).to_numpy(dtype=float)
 
     feats = _features(n, snaps)

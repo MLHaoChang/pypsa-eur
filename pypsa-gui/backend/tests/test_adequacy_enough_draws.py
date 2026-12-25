@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import threading
+import types
 
 import numpy as np
 import pytest
@@ -603,6 +604,157 @@ def test_only_the_outages_that_hold_a_plan_back_are_named():
     assert [r.name for r in plan.rare] == ["u0", "u1"]
     assert plan([np.zeros(500)]) is False
     assert plan._held_by() == (["u0"], [])
+
+
+def _start_adds(monkeypatch, hours):
+    """As if the level the stores start from could still add ``hours`` (E4-35)."""
+    from services.adequacy import run_up
+
+    plan = run_up.Plan(1, {}, True, 24.0, {"ALL": (hours, 5 * hours)})
+    monkeypatch.setattr(E, "plan_of", lambda *_a, **_kw: plan)
+
+
+def test_what_the_stores_level_at_the_start_can_add_counts_on_the_upper_end(
+    monkeypatch,
+):
+    inputs = _plan(feeders=())
+    lole = np.array([0.9, 1.1] * 250)
+    assert E.PlanDraws(inputs, 1.5, limit=500)([lole])
+    _start_adds(monkeypatch, 2.0)
+    plan = E.PlanDraws(inputs, 1.5, limit=500, run=lambda *_: pytest.fail("no use"))
+    assert plan([lole]) is False
+    goal = plan.goal({"lole_ci": (0.9, 1.1), "event_h": 0.001})
+    assert goal["range_h"][1] > 3.0  # 1 h drawn and 2 h of the start
+    # More draws do not lower it, and it is no fault of an outage.
+    assert goal["settle_draws"] is None and goal["held_by"] == []
+    assert goal["held_by_also"] == ["start"]
+    text = lv.not_confident_copy(
+        {"lole_hours": 1.0, "lole_ci": (0.9, 1.1), "n_samples": 500, "goal": goal},
+        1.5,
+        "a margin of 5%",
+    )
+    assert "How full the storage is at the start of the modelled time" in text
+
+
+def test_an_outage_is_named_only_for_what_it_adds_to_the_start(monkeypatch):
+    _start_adds(monkeypatch, 0.004)
+    units = ((10.0, 1e-4), (10.0, 1e-6), (10.0, 0.0))
+    inputs = _plan(units=units, load=25.0, feeders=())
+    # The larger line is 0.0168 h, the smaller 0.000168 h.
+    plan = E.PlanDraws(inputs, 0.0041, limit=500)
+    assert plan.line_h == pytest.approx(0.004 + 0.0168 + 0.000168, rel=1e-3)
+    plan._at = (500, 0.0, 0.0, 0.0)
+    assert plan._held_by() == (["u0"], ["start"])
+    plan.target = plan._aim = 0.0045
+    assert plan._held_by() == (["u0"], [])
+
+
+# ── A plan in stages (E4-11) ───────────────────────────────────────────────
+
+
+def _staged(early, late, years=(5.0, 10.0), **kw):
+    """Two stages of a week, ``early`` and ``late`` MW of load, on two units of 10 MW, each out 5 % of the time."""
+    one = _plan(feeders=(), hours=336)
+    return dataclasses.replace(
+        one, residual=np.r_[np.full(168, early), np.full(168, late)], nyears=sum(years),
+        weights=np.repeat([y * 8760 / 168 for y in years], 168),
+        periods=(("2030", 0, 168), ("2035", 168, 336)), **kw)  # fmt: skip
+
+
+#: Hours a year with both units out, and with either one out.
+BOTH, EITHER = 0.05**2 * 8760, (1 - 0.95**2) * 8760
+
+
+def test_a_goal_holds_in_every_stage_not_on_the_average():
+    """No load in 2030: 21.9 h a year in 2035 are 14.6 on the average."""
+    plan, per_year = _staged(0.0, 5.0), 18.0
+    assert _draw(plan, 15 * per_year)["goal"]["verdict"] == "pass"
+    got = _draw(plan, 15 * per_year, every_stage=True)
+    goal = got["goal"]
+    assert (goal["verdict"], goal["worst_stage"]) == ("miss", goal["stages"][1])
+    early, late = goal["stages"]
+    assert (early["period"], early["years"], early["verdict"]) == ("2030", 5.0, "pass")
+    assert late["lole_h_per_year"] == pytest.approx(BOTH, rel=0.15)
+    low, high = late["lole_ci_h_per_year"]
+    assert per_year < low < BOTH and high is None  # a missed goal has no upper end
+    assert got["lole_ci"] == goal["range_h"]
+
+
+def test_a_missed_stage_does_not_end_the_drawing_for_the_others():
+    goal = 1.15 * BOTH
+    got = _draw(_staged(5.0, 11.0), 15 * goal, every_stage=True)
+    early, late = got["goal"]["stages"]
+    assert (early["verdict"], late["verdict"]) == ("pass", "miss")
+    assert got["goal"]["verdict"] == "miss" and got["n_samples"] > 2000
+    assert early["lole_ci_h_per_year"][1] <= goal
+    assert late["lole_h_per_year"] == pytest.approx(EITHER, rel=0.1)
+
+
+def test_every_stage_reaches_the_goal():
+    got = _draw(_staged(5.0, 5.0), 15 * 1.3 * BOTH, every_stage=True)
+    assert [s["verdict"] for s in got["goal"]["stages"]] == ["pass", "pass"]
+    assert got["goal"]["verdict"] == "pass" and got["goal"]["confident"] is True
+    # The range over the plan stands beside those of its stages.
+    low, high = got["goal"]["range_h"]
+    assert low < 15 * BOTH < high
+
+
+def test_a_plan_with_one_stage_has_no_list_of_stages():
+    got = _draw(_plan(), 20 * EXACT, every_stage=True)
+    assert got["goal"]["verdict"] == "pass" and "stages" not in got["goal"]
+
+
+def test_what_fails_in_a_stage_without_demand_does_not_keep_the_drawing_going():
+    units = (CoptUnit("a", 10.0, 1e-4, mttr_hours=24.0), CoptUnit("b", 10.0, 0.0, mttr_hours=24.0))  # fmt: skip
+    got = _draw(_staged(0.0, 25.0, units=units), 15 * 5.0, every_stage=True)
+    assert [s["verdict"] for s in got["goal"]["stages"]] == ["pass", "miss"]
+    assert got["n_samples"] == 500
+    # A bus behind feeders of its own has a demand too, and so has an import counted as firm.
+    empty = dataclasses.replace(_plan(), residual=np.zeros(168))
+    assert E._can_be_short(empty, ()) == [True]
+    bare = dataclasses.replace(empty, pockets=())
+    assert E._can_be_short(bare, ()) == [False]
+    area = types.SimpleNamespace(firm_import_mw=np.full(168, 3.0))
+    assert E._can_be_short(bare, (area,)) == [True]
+    assert E._can_be_short(dataclasses.replace(bare, weights=np.zeros(168)), (area,)) == [False]  # fmt: skip
+
+
+def test_a_stage_without_hours_leaves_no_pass():
+    plan = _staged(0.0, 5.0)
+    plan.weights[:168] = 0.0
+    plan = dataclasses.replace(plan, nyears=10.0)
+    got = _draw(plan, 10 * 3 * BOTH, every_stage=True)["goal"]
+    assert got["verdict"] == "not_confident" and "stages" not in got
+    assert got["settle_reason"] == lv.STAGE_MISSING
+    assert _draw(plan, BOTH, every_stage=True)["goal"]["verdict"] == "miss"
+
+
+def test_a_stage_stays_open_at_the_limit():
+    got = _draw(_staged(0.0, 5.0), 15 * BOTH, every_stage=True, limit=2000)
+    goal = got["goal"]
+    assert [s["verdict"] for s in goal["stages"]] == ["pass", "not_confident"]
+    assert goal["verdict"] == "not_confident" and got["n_samples"] == 2000
+    # Why, and how many draws would do, are those of the open stage.
+    assert goal["event_h"] == got["by_period"]["2035"]["event_h"]
+
+
+def test_a_rare_outage_counts_in_the_stage_that_it_can_hurt():
+    units = (CoptUnit("a", 10.0, 1e-4, mttr_hours=24.0), CoptUnit("b", 10.0, 0.0, mttr_hours=24.0))  # fmt: skip
+    plan = _staged(5.0, 15.0, units=units)
+    line = 1e-4 * 8760  # hours a year of 2035 alone
+    got = _draw(plan, 15 * 0.5 * line, every_stage=True, limit=500)["goal"]
+    assert [s["verdict"] for s in got["stages"]] == ["pass", "not_confident"]
+    assert got["settle_draws"] > 500  # more draws would hold the outage often enough
+    assert got["stages"][1]["lole_ci_h_per_year"][1] > line
+
+
+def test_a_line_is_sharpened_for_the_stage_that_it_holds_back():
+    store = mc.StorageSpec("s", 10.0, 5000.0, 1.0, 1.0)
+    units = (CoptUnit("a", 10.0, 1e-5, mttr_hours=24.0), CoptUnit("b", 10.0, 0.0, mttr_hours=24.0))  # fmt: skip
+    plan = _staged(5.0, 8.0, units=units, storage=(store,))
+    crude = max(E.PlanDraws(plan, 1.0).lines[0].hours[k] / y for k, y in enumerate((5.0, 10.0)))  # fmt: skip
+    got = _draw(plan, 15 * 0.5 * crude, every_stage=True, limit=2000)["goal"]
+    assert [s["verdict"] for s in got["stages"]] == ["pass", "pass"]
 
 
 # ── How often the rule is wrong ───────────────────────────────────────────
