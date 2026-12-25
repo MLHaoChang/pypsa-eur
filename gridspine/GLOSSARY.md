@@ -18,6 +18,12 @@ control), the `net.switch` of pandapower without saying so
 **Bus coupler, tie**:
 A switch with two ends, open or closed. The two kinds follow the same rules.
 
+**Board section**:
+One of the two parts of a switchboard that a bus coupler joins. A fault takes
+away one section with everything on it; a load with a second feed changes over
+to the other.
+_Avoid_: half board, busbar
+
 **Transfer switch**:
 One switch with two contacts that feeds a load bus from one of two source
 buses, or from none. No position closes both contacts.

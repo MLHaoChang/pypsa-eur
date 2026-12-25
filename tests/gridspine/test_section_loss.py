@@ -303,7 +303,8 @@ def test_a_ups_that_transfers_carries_its_load_from_the_first_moment():
     )
 
 
-def test_a_full_battery_that_charges_does_not_help_by_stopping():
+def test_a_full_battery_that_charges_keeps_to_its_schedule():
+    """Stopping at once would give back more than the import lost, and trip on a high frequency."""
     unit = pd.DataFrame(
         {
             "period": 2030,
@@ -321,7 +322,7 @@ def test_a_full_battery_that_charges_does_not_help_by_stopping():
         [9.0, 0.0, math.nan, math.nan],
     )
     room = unit.assign(energy_in_mwh=[9.0, 9.0, math.nan, math.nan])
-    mw = rows_(BESS2=-3.0)
+    mw = rows_(BESS2=-6.0, GEN2=9.0, L2=-4.0)
     found = [
         e7(
             study(site(), mw, sections=(GRID_TOO,), tie_open=(), island_unit_hourly=u)[
@@ -330,7 +331,7 @@ def test_a_full_battery_that_charges_does_not_help_by_stopping():
         ).loc["A"]
         for u in (unit, room)
     ]
-    assert found[0]["dp_mw"] > 0
+    assert 0 < found[0]["dp_mw"] < 6.0 and F.passed(found[0]["ok"])
     for x in ("rocof0_hz_per_s", "nadir_hz", "df_qss_hz"):
         assert found[0][x] == pytest.approx(found[1][x], rel=1e-4)
 
@@ -380,6 +381,99 @@ def test_an_hour_open_in_one_scenario_is_not_counted_as_judged():
     assert (block["hours_judged"], block["hours_total"]) == (0, 1)
 
 
+def test_a_ups_that_stays_does_not_feed_a_load_that_is_lost():
+    """Its battery would stand for power nobody draws: the same site without that UPS says what is left."""
+    lost = dict(GRID_TOO, lost=GRID_TOO["lost"])
+    without = with_ups()
+    del without["campus"]["units"]["UPS1"]
+    mw = rows_(UPS1=0.0, UPS2=0.0)
+    found = [
+        e7(study(s, m, sections=(lost,), tie_open=())[1]).loc["A"]
+        for s, m in ((with_ups(), mw), (without, rows_(UPS2=0.0)))
+    ]
+    for x in ("rocof0_hz_per_s", "nadir_hz", "df_qss_hz"):
+        assert found[0][x] == pytest.approx(found[1][x], rel=1e-9)
+
+
+def test_a_ups_left_with_part_of_its_loads_carries_that_part():
+    s = with_ups()
+    del s["campus"]["units"]["UPS1"]
+    s["campus"]["units"]["UPS2"]["island"]["it_load"] = ["L1", "L2"]
+    one = with_ups()
+    del one["campus"]["units"]["UPS1"]
+    mw = rows_(UPS2=0.0)
+    both, only = (
+        e7(study(x, mw, sections=(GRID_TOO,), tie_open=())[1]).loc["A"]
+        for x in (s, one)
+    )
+    assert both["rocof0_hz_per_s"] == pytest.approx(only["rocof0_hz_per_s"], rel=1e-9)
+
+
+def test_a_load_behind_a_ups_that_stays_and_changes_over_later_is_left_open():
+    """The UPS carries it meanwhile: taken as away too, it would count twice."""
+    fed = dict(
+        A, lost=["BESS1", "GEN1", "TR1", "TR2"], second_feed={"L1": {"after_s": 1.0}}
+    )
+    _, st = study(with_ups(), rows_(UPS1=0.0, UPS2=0.0), sections=(fed,), tie_open=())
+    row = e7(st).loc["A"]
+    assert (
+        row["ok"] is None
+        and "“L1” changes over after 1 s, and what its UPS does" in row["binding"]
+    )
+
+
+def test_a_load_behind_two_upss_is_taken_over_by_the_one_left():
+    s = with_ups()
+    s["campus"]["units"]["UPS2"]["island"]["it_load"] = ["L1", "L2"]
+    named = with_ups()
+    fed = dict(A, lost=LOST_UPS, second_feed=["L1"])
+    mw = rows_(UPS1=0.0, UPS2=0.0)
+    a = e7(study(s, mw, sections=(fed,))[1]).loc["A"]
+    b = e7(
+        study(named, mw, sections=(dict(fed, second_feed={"L1": {"ups": "UPS2"}}),))[1]
+    ).loc["A"]
+    assert F.passed(a["ok"]) and a["nadir_hz"] == pytest.approx(b["nadir_hz"], rel=1e-9)
+
+
+def test_a_load_that_several_upss_still_share_is_left_open():
+    s = with_ups()
+    s["campus"]["units"]["UPS1"]["island"]["it_load"] = ["L1", "L2"]
+    s["campus"]["units"]["UPS2"]["island"]["it_load"] = ["L1", "L2"]
+    _, st = study(s, rows_(UPS1=0.0, UPS2=0.0), sections=(GRID_TOO,), tie_open=())
+    assert "how the UPSs that are left share “L2”" in e7(st).loc["A"]["binding"]
+
+
+def test_a_lost_genset_is_not_what_relieves_the_battery():
+    unit = pd.DataFrame(
+        {
+            "period": 2030,
+            "hour": 0,
+            "unit_id": ["BESS1", "BESS2"],
+            "soc_start_mwh": [9.0, 0.05],
+            "online": 1.0,
+            "headroom_up_mw": 5.0,
+            "headroom_down_mw": 5.0,
+            "p_ups_it_mw": math.nan,
+            "energy_out_mwh": [9.0, 0.05],
+            "energy_in_mwh": 9.0,
+        }
+    )
+    mw = rows_(GEN2=None, BESS2=4.0, GEN1=8.0)
+    _, st = study(site(drop=("GEN2",)), mw, sections=(A,), island_unit_hourly=unit)
+    row = e7(st).loc["A"]
+    assert (
+        row["ok"] is None
+        and "min after the fault, and no genset is left to take over" in row["binding"]
+    )
+    assert "GEN1 must" not in row["note"] and "until genset" not in row["note"]
+
+
+def test_a_changeover_later_than_the_check_follows_is_left_open():
+    fed = dict(A, lost=["BESS1", "GEN1", "TR1"], second_feed={"L1": {"after_s": 590.0}})
+    _, st = study(site(), rows_(), sections=(fed,))
+    assert "changes over later than the 600 s" in e7(st).loc["A"]["binding"]
+
+
 # ── not checked ─────────────────────────────────────────────────────────────
 
 SEVERAL = "stands for several machines in one row"
@@ -420,7 +514,7 @@ def of_several():
         (
             with_ups,
             dict(A, lost=LOST_UPS, second_feed={"L1": {"ups": "UPS2", "after_s": 3}}),
-            "only after 3 s",
+            "changes over after 3 s",
         ),
         (
             lambda: site(scenarios=("ups_bridged",)),
@@ -530,9 +624,9 @@ def test_a_damaged_list_is_refused(bad):
 def test_a_list_reads_back_as_it_was_written():
     fed = dict(
         A,
-        lost=["BESS1"],
+        lost=["BESS1", "GEN1"],
         second_feed={"L1": {"after_s": 2.0, "ups": "UPS2"}},
-        apart=["L3"],
+        apart=["GEN1"],
     )
     found = S.read_sections([fed, B])
     assert S.read_sections(json.loads(json.dumps([s.record() for s in found]))) == found
@@ -601,6 +695,13 @@ def test_a_failure_is_kept_per_section_and_gets_no_cut(tmp_path):
     }
     assert summary["failing_hours"] == [[2030, 0], [2030, 1], [2030, 2]]
     assert "E7" not in set(D.cuts_campus(run)["event"])
+
+
+def test_the_settings_search_says_that_it_leaves_the_section_out(tmp_path):
+    run = run_of(tmp_path)
+    D.island_frequency_campus(run)
+    said = D.gfm_settings_campus(run)["excluded"]
+    assert "E7 (this search does not run that event)" in said
 
 
 def test_what_is_open_is_counted_with_its_reason(tmp_path):

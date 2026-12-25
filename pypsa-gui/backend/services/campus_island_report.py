@@ -56,7 +56,7 @@ _STATIC_TITLES = {
     "earth_relays": "Earth-fault relay sensitivity",
 }
 _FREQ_TITLES = {
-    "events": "Frequency events at every hour (E1–E6)",
+    "events": "Frequency events at every hour (E1–E7)",
     "losses": "Network losses against the lossless islanding step",
     "bridge": "Bridge energy of the UPS and grid-forming units",
     "planned": "Planned islanding",
@@ -368,14 +368,15 @@ def _sections_text(block) -> str:
         return OLD_RULE_TEXT
     said = [f"{block['hours_judged']} of {block['hours_total']} hours judged."]
     for item in block["list"]:
-        name = item["section"]
-        fails, open_ = block["failing_hours"].get(name, []), block["not_checked"].get(name, {})
-        parts = [f"fails in {len(fails)} hour{'' if len(fails) == 1 else 's'} ({_hours_text(fails)})"] if fails else []
-        parts += [f"not checked in {n} hour{'' if n == 1 else 's'}: {why}" for why, n in open_.items()]
-        apart = quoted(item["apart"]) if item["apart"] else ""
-        said.append(f"Loss of section “{name}”: {'; '.join(parts) or 'no failure'}.")
-        if apart:
-            said.append(f"{apart} would then run on a source of its own, which is not checked.")
+        name = f"The loss of section “{item['section']}”"
+        fails, open_ = (block[key].get(item["section"], {}) for key in ("failing_hours", "not_checked"))
+        if fails:
+            said.append(f"{name} fails in {len(fails)} hour{'' if len(fails) == 1 else 's'} ({_hours_text(fails)}).")
+        said += [f"{name} is not checked in {n} hour{'' if n == 1 else 's'}, because {why}." for why, n in open_.items()]
+        if not (fails or open_):
+            said.append(f"{name} fails in no hour.")
+        if item["apart"]:
+            said.append(f"{quoted(item['apart'])} would then run on a source of its own, which is not checked.")
     return " ".join([*said, *map(str, block["beside"])])
 
 

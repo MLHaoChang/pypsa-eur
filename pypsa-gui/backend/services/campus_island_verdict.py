@@ -669,6 +669,12 @@ def judge(run, proposed=(), new=()) -> Judgement:
         no_result=[f"{words} {_at(hours)}" for words, hours in no_result.items()],
         beside=[
             f"{words} {_at(hours)}: {why}" for (words, why), hours in beside.items()
-        ],
+        ]
+        # only a site with the grid in some hour has an outage that comes first
+        + (
+            [section_loss.SCOPE]
+            if sections and any(not F.passed(r.get("tie_open")) for r in pcc)
+            else []
+        ),
         beyond_running=not no_cut.keys() <= {EVENT_WORDS[e] for e in FLOW_EVENTS},
     )

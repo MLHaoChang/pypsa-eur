@@ -24,6 +24,7 @@ UPS named for it.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import math
 from collections.abc import Iterable, Mapping
@@ -38,13 +39,17 @@ SECTION_RULE = "section-loss-1"
 GRID_HOLDS = "not applicable: the grid holds the frequency"
 NO_LOAD = "not applicable: no load on the section left in this hour"
 NOT_APPLICABLE = (GRID_HOLDS, NO_LOAD)
+#: Said beside the verdict too.
+SCOPE = "In hours with the grid, a board fault during a grid outage is not checked"
+#: How long an event is followed after its last load is back.
+LAST_STEP_S = 20.0
 #: What no result covers, said beside every one.
 BESIDE = (
     "The voltage dip of the fault, and what the UPSs do in it, are not checked.",
     "It is not checked whether the two sections stay in step until the coupler opens.",
     "Overloaded cables and transformers of the section left are not checked here.",
     "Losses are taken as they were before the fault.",
-    "In hours with the grid, a board fault during a grid outage is not checked.",
+    f"{SCOPE}.",
 )
 
 
@@ -149,13 +154,18 @@ def read_sections(value) -> tuple[Section, ...]:
             raise ContractError(
                 f"{where} names {quoted(sorted(both))} as lost and as fed from both sections"
             )
+        apart = _names(f"{where}.apart", item.get("apart") or ())
+        if stay := apart - lost:
+            raise ContractError(
+                f"{where} names {quoted(sorted(stay))} as on a source of its own, but not as lost"
+            )
         out.append(
             Section(
                 item["section"],
                 item["board"],
                 lost,
                 feed,
-                _names(f"{where}.apart", item.get("apart") or ()),
+                apart,
             )
         )
     if len({s.section for s in out}) != len(out):
@@ -163,12 +173,7 @@ def read_sections(value) -> tuple[Section, ...]:
     return tuple(out)
 
 
-_BRANCHES = (
-    ("line", ("from_bus", "to_bus")),
-    ("trafo", ("hv_bus", "lv_bus")),
-    ("trafo3w", ("hv_bus", "mv_bus", "lv_bus")),
-    ("impedance", ("from_bus", "to_bus")),
-)
+_BRANCHES = ("line", "trafo", "trafo3w", "impedance", "switch")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -187,17 +192,18 @@ class Site:
 
 
 def on_site(campus, section: Section) -> Site:
-    """``section`` read on ``campus``."""
-    net, units = campus.net, campus.units
+    """``section`` read on ``campus``, its switches as they stand."""
+    from pandapower.topology import connected_component, create_nxgraph
+
+    from gridspine.static import frequency as F
+
+    units, net = campus.units, copy.deepcopy(campus.net)
     bus = {str(name): i for i, name in net.bus["name"].items()}
-    branches = [
-        (str(row["name"]), [row[e] for e in ends])
-        for table, ends in _BRANCHES
-        if table in net and len(net[table])
-        for _, row in net[table].iterrows()
-    ]
-    named = set(section.lost) | set(section.second_feed)
-    known = set(units.index) | {name for name, _ in branches}
+    named, known = set(section.lost) | set(section.second_feed), set(units.index)
+    for table in _BRANCHES:
+        names = net[table]["name"].astype(str)
+        known |= set(names)
+        net[table] = net[table][~names.isin(section.lost)]
     if unknown := named - known:
         return Site(section, f"the campus file does not have {quoted(sorted(unknown))}")
     if section.board not in bus:
@@ -210,75 +216,96 @@ def on_site(campus, section: Section) -> Site:
         return Site(
             section, f"{quoted(sorted(other))} is fed from both sections but is no load"
         )
-    joined, todo = {bus[section.board]}, True
-    while todo:
-        todo = False
-        for name, ends in branches:
-            if (
-                name not in section.lost
-                and joined & set(ends)
-                and not set(ends) <= joined
-            ):
-                joined |= set(ends)
-                todo = True
-    grid = bool(joined & set(net.ext_grid["bus"]))
-    cut = [
+    joined = set(connected_component(create_nxgraph(net), bus[section.board]))
+    if cut := [
         str(x)
         for x in units.index
         if x not in named and bus[str(units.at[x, "bus"])] not in joined
-    ]
-    if cut:
+    ]:
         return Site(
             section,
             f"{quoted(sorted(cut))} has no way to the section left, but is not named as lost",
         )
-
-    def machine(x):
-        size = (campus.island["units"].get(x) or {"values": {}})["values"].get(
-            "unit_mw", math.nan
-        )
-        return float(size), float(units.at[x, "p_mw"])
-
-    gensets = [str(x) for x in units.index if units.at[x, "kind"] == "genset"]
-    several = [
+    if late := [
         x
-        for x in gensets
-        if units.at[x, "bus"] == section.board
-        and machine(x)[0] < machine(x)[1] * (1.0 - 1e-9)
-    ]
-    whole = [x for x in gensets if x in section.lost and math.isnan(machine(x)[0])]
-    return Site(section, grid=grid, several=tuple(several), whole=tuple(whole))
-
-
-def _moved(campus, units, site: Site, p):
-    """
-    ``(units, "")`` with the IT load of each lost UPS on the UPS named for it, or ``(units, why)`` where that is
-    not known.
-    """
-    s = site.section
-    behind = {
-        x: b["it_load"] for x, b in campus.island["units"].items() if b["kind"] == "ups"
+        for x, change in section.second_feed.items()
+        if change.after_s > F.EVENT_T_MAX - LAST_STEP_S
+    ]:
+        return Site(
+            section,
+            f"{quoted(sorted(late))} changes over later than the {F.EVENT_T_MAX:g} s this check follows",
+        )
+    gensets = [str(x) for x in units.index if units.at[x, "kind"] == "genset"]
+    sized = {
+        x for x in gensets if x in campus.island["units"] and F._size_stated(campus, x)
     }
-    for load in sorted({x for u in s.lost & set(behind) for x in behind[u]} - s.lost):
-        if any(load in behind[u] for u in set(behind) - s.lost):
-            continue
-        change = s.second_feed.get(load)
-        if change is None:
-            return units, f"“{load}” stays, but the UPS that carries it is lost"
-        if change.ups not in set(behind) - s.lost:
-            return units, f"it is not stated which UPS then carries “{load}”"
-        if change.after_s > 0.0:
+    return Site(
+        section,
+        grid=bool(joined & set(net.ext_grid["bus"])),
+        several=tuple(
+            x
+            for x in gensets
+            if x in sized
+            and units.at[x, "bus"] == section.board
+            and F._unit_size(campus, x)[1] > 1
+        ),
+        whole=tuple(x for x in gensets if x in section.lost and x not in sized),
+    )
+
+
+def _moved(campus, units, section: Section, p):
+    """
+    ``(units, changed, "")`` with every UPS left carrying the loads it feeds after the loss, ``changed`` the names of
+    those whose load is another one; ``(units, set(), why)`` where that load is not known.
+    """
+    lost = section.lost
+    feeds = {
+        x: set(b["it_load"])
+        for x, b in campus.island["units"].items()
+        if b["kind"] == "ups"
+    }
+    left = {x: loads - lost for x, loads in feeds.items() if x not in lost}
+    changed = {x for x in left if left[x] != feeds[x]}
+    for load in sorted(set().union(*feeds.values()) - lost):
+        change = section.second_feed.get(load)
+        on = {x for x in left if load in left[x]}
+        if not on:
+            if change is None:
+                return (
+                    units,
+                    set(),
+                    f"“{load}” stays, but the UPS that carries it is lost",
+                )
+            if change.ups not in left:
+                return units, set(), f"it is not stated which UPS then carries “{load}”"
+            on = {change.ups}
+            left[change.ups].add(load)
+            changed |= on
+        elif any(load in feeds[x] for x in lost & set(feeds)):
+            changed |= on
+        if change is not None and change.after_s > 0.0:
+            why = f"“{load}” changes over after {change.after_s:g} s, and what its UPS does until then is not calculated"
+            return units, set(), why
+    for x in sorted(changed):
+        if shared := sorted(
+            load
+            for load in left[x]
+            if sum(load in loads for loads in left.values()) > 1
+        ):
             return (
                 units,
-                f"“{load}” changes to another UPS only after {change.after_s:g} s",
+                set(),
+                f"it is not stated how the UPSs that are left share {quoted(shared)}",
             )
-        units = [
-            dataclasses.replace(u, ups={**u.ups, "it_mw": u.ups["it_mw"] - p[load]})
-            if u.name == change.ups
-            else u
-            for u in units
-        ]
-    return units, ""
+    # a UPS with no load left gives and takes nothing
+    units = [
+        dataclasses.replace(u, ups={**u.ups, "it_mw": -sum(p[x] for x in left[u.name])})
+        if u.name in changed
+        else u
+        for u in units
+        if u.name not in changed or left[u.name]
+    ]
+    return units, changed, ""
 
 
 def section_rows(
@@ -340,8 +367,7 @@ def section_rows(
             )
         elif tie_open and not i4.viable:
             out.append(
-                not_run("", s=s)
-                | {"ok": False, "binding": f"{F.NOT_VIABLE}: {i4.reason}"}
+                not_run("") | {"ok": False, "binding": f"{F.NOT_VIABLE}: {i4.reason}"}
             )
         else:
             out.append(
@@ -366,20 +392,21 @@ def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
     from gridspine.static import frequency as F
 
     s, f0 = site.section, c["f0"]
-    us, why = _moved(
-        campus,
-        [u for u in start if u.name.removesuffix(F.STANDING) not in s.lost],
-        site,
-        p,
-    )
+    # a genset that is lost cannot start later to relieve a battery either
+    stay = [
+        dataclasses.replace(
+            u, site_gensets={x: t for x, t in u.site_gensets.items() if x not in s.lost}
+        )
+        for u in start
+        if u.name.removesuffix(F.STANDING) not in s.lost
+    ]
+    us, changed, why = _moved(campus, stay, s, p)
     if why:
         return not_run(why)
     dp = dp_grid + sum(p[x] for x in s.lost & there)
     # a load that changes over is away until then
     away = [
-        (x.after_s, p[load])
-        for load, x in s.second_feed.items()
-        if x.after_s > 0.0
+        (x.after_s, p[load]) for load, x in s.second_feed.items() if x.after_s > 0.0
     ]
     limits, eq, kw = c["limits"], F.equipment(campus, f0, without=s.lost), dict(c["kw"])
     kw["floor"] = F.trip_floor(limits, eq, f0)
@@ -397,6 +424,12 @@ def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
         max([kw["t_end"], *(after + kw["t_end"] for after, _ in away)]),
         kw["dt"],
     )
+    if trace.lasts_min == trace.lasts_min and not any(
+        u.model == "genset" or u.site_gensets for u in us
+    ):
+        trace.open = trace.open or (
+            f"a battery ends {trace.lasts_min:.3g} min after the fault, and no genset is left to take over"
+        )
     row = F._event_row(
         key,
         EVENT,
@@ -410,11 +443,7 @@ def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
         dp_source=None if tie_open else "I4 ΔP_AC" if i4.viable else "lossless import",
     )
     for u in us:
-        if (
-            u.model == "ups"
-            and any(x.ups == u.name for x in s.second_feed.values())
-            and F.overloaded(u.ups["it_mw"], u.p_n)
-        ):
+        if u.name in changed and F.overloaded(u.ups["it_mw"], u.p_n):
             small = f"UPS {u.name}: rated {u.p_n:.4g} MW, below its IT load of {u.ups['it_mw']:.4g} MW"
             if small not in (row["binding"] or ""):
                 row |= {

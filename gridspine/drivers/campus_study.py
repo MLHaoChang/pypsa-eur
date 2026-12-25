@@ -29,7 +29,7 @@ It writes ``campus_metrics.csv`` and ``campus_selected.csv``, one row per
 selected (period, hour), with its reasons joined by ``;``.
 
 ``island_frequency_campus`` runs the island frequency check (plan I6,
-``gridspine.static.frequency``) on a ranked run with island data: E1–E6 at
+``gridspine.static.frequency``) on a ranked run with island data: E1–E7 at
 every hour of the plan (``campus_freq_events.csv``,
 ``campus_freq_losses.csv``, ``campus_freq_bridge.csv``,
 ``campus_freq_planned.csv``, ``campus_freq_ups.csv``), with a summary
@@ -1187,6 +1187,8 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "margin": margin, "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",
+                        *(f"{x} (this search does not run that event)"
+                          for x in sorted(set(stored["event"].astype(str)) - {"E1", "E2", "E3", "E4", "E5", "E6"})),
                         *([f"{', '.join(said[:20])}{f' and {len(said) - 20} more' if len(said) > 20 else ''}: the running units cannot form the island, "
                            "which no setting changes"] if not_viable else []),
                         *([f"{len(unseen)} of {len(pcc)} hours: not checked, the campus run has no load step, unit trip or PV loss there"]

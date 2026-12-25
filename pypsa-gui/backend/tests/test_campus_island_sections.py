@@ -29,6 +29,9 @@ from tests.test_campus_island_service import _config, project, user_and_db  # no
 SECTIONS = [{"section": x, "board": "MV", "lost": [f"gen{x}"]} for x in "AB"]
 
 
+PASS = f"pass. {S.SCOPE}"
+
+
 def _e7(ok=True, section="A", hour=0, binding=None, note=None):
     row = _event("E7", hour=hour, ok=ok) | {"unit": section, "note": note}
     return row if binding is None else row | {"binding": binding}
@@ -57,14 +60,14 @@ def _run(project, events, sections=SECTIONS, block=True, rows=(), **kw):  # noqa
 
 
 def test_both_sections_that_hold_pass(saved):  # noqa: F811
-    assert civ.judge(_run(saved, [_e7(), _e7(section="B")])).verdict == "pass"
+    assert civ.judge(_run(saved, [_e7(), _e7(section="B")])).verdict == PASS
 
 
 @pytest.mark.parametrize("why", S.NOT_APPLICABLE)
 def test_a_loss_that_is_no_event_leaves_nothing_open(saved, why):  # noqa: F811
     assert (
         civ.judge(_run(saved, [_e7(), _e7(ok=None, section="B", binding=why)])).verdict
-        == "pass"
+        == PASS
     )
 
 
@@ -78,8 +81,22 @@ def test_what_is_not_checked_is_named_and_never_a_pass(saved):  # noqa: F811
     assert not found.passes and not found.fails
     assert found.verdict == (
         "everything judged passes. Loss of board section “B” (E7) not judged at hour 0 of 2030 because "
-        "no layout"
+        f"no layout. {S.SCOPE}"
     )
+
+
+def test_a_site_that_is_never_on_the_grid_has_no_outage_that_comes_first(saved):  # noqa: F811
+    run = _run(saved, [_e7(), _e7(section="B")], tie_open=(0,))
+    assert civ.judge(run).verdict == "pass"
+
+
+@pytest.mark.parametrize("ok", [False, None])
+def test_an_event_the_verdict_does_not_know_is_not_dropped(saved, ok):  # noqa: F811
+    row = _event("E99", ok=ok)
+    found = civ.judge(_run(saved, [row], sections=(), block=False))
+    assert not found.passes and "E99" in found.verdict
+    tables = {t["id"]: t for t in island_report(saved)["tables"]}
+    assert any("E99" in r for r in tables["freq_events"]["rows"])
 
 
 def test_a_failing_section_is_never_offered_a_cut(saved):  # noqa: F811
@@ -163,7 +180,10 @@ def test_a_site_with_one_board_is_told_nothing_of_it(saved):  # noqa: F811
 
 
 def test_the_report_says_what_fails_what_is_open_and_what_no_result_covers(saved):  # noqa: F811
-    sections = [SECTIONS[0] | {"apart": ["clinic"]}, SECTIONS[1]]
+    sections = [
+        SECTIONS[0] | {"apart": ["clinic"], "lost": ["genA", "clinic"]},
+        SECTIONS[1],
+    ]
     _run(
         saved,
         [
@@ -175,8 +195,8 @@ def test_the_report_says_what_fails_what_is_open_and_what_no_result_covers(saved
     tables = {t["id"]: t for t in island_report(saved)["tables"]}
     said = dict(map(tuple, tables["freq_summary"]["rows"]))["sections"]
     assert said.startswith(
-        "0 of 1 hours judged. Loss of section “A”: fails in 1 hour (p2030 h0). “clinic” would then run on "
-        "a source of its own, which is not checked. Loss of section “B”: not checked in 1 hour: no layout."
+        "0 of 1 hours judged. The loss of section “A” fails in 1 hour (p2030 h0). “clinic” would then run on a "
+        "source of its own, which is not checked. The loss of section “B” is not checked in 1 hour, because no layout."
     )
     assert said.endswith(
         "In hours with the grid, a board fault during a grid outage is not checked."

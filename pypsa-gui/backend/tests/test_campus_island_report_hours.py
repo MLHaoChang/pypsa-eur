@@ -214,7 +214,7 @@ def test_the_failing_rows_come_first_the_worst_at_the_top(saved):
         for h in range(9)])
     t = _tables(island_report(saved))["freq_events"]
     assert _hours(t) == [7, 3, 5, 0, 1, 2, 4, 6, 8]
-    assert t["title"] == "Frequency events at every hour (E1–E6) (3 of 9 rows fail)"
+    assert t["title"] == "Frequency events at every hour (E1–E7) (3 of 9 rows fail)"
 
 
 def test_a_long_table_is_cut_and_says_how_many_rows_there_are(saved, monkeypatch):

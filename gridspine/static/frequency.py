@@ -2740,7 +2740,8 @@ def _study_hour(c, hour_key):
                 ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
                                      emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt))
     if c["sections"]:
-        # judged once: as a site that goes over without a break, else for the scenario it has
+        # as a site that goes over without a break, else for the scenario it has; the start from a dead bus is
+        # left open beside it, where the grid can go
         first = "seamless" if "seamless" in req["scenarios"] else req["scenarios"][0]
         p = dict(zip(rows["unit_id"], rows["p_mw"].where(rows["status"] == 1, 0.0).astype(float)))
         if tie_open and i4.viable:
@@ -2771,7 +2772,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
                            dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=(),
                            rerun_hours=None, progress=None, unclear=None, island_hourly=None,
                            sections=()) -> FrequencyStudy:
-    """E1–E6 at ``hours``, ``[(period, hour)]`` (plan I6b; the driver gives
+    """E1–E7 at ``hours``, ``[(period, hour)]`` (plan I6b; the driver gives
     every hour of the plan), in each of the campus's island ``scenarios``:
 
     * ``seamless``: E1 on I4's ΔP_AC with the UPS transfers and walk-in, its
@@ -2812,8 +2813,8 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     sets, are not judged at all.
 
     ``sections`` (``section_loss.read_sections``): the sections of the boards
-    in two; the loss of each is E7, one row per hour with the section in
-    ``unit``."""
+    in two; the loss of each is E7, with the section in ``unit``: one row per
+    hour, and a second one left open where the site also starts from a dead bus."""
     refuse_built(campus)
     import pandas as pd
 
