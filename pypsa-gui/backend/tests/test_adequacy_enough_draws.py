@@ -972,6 +972,12 @@ def test_few_short_draws_count_what_rare_joint_outages_may_add(monkeypatch):
     high = E.PlanDraws(hub, 40.0, limit=1000)
     high.need = 0
     assert high([a, b]) is True and high.verdict == "pass"
+    # A plan still open by its draws alone: counted at the last look, which ends the drawing, not before.
+    for limit, added in ((500, 5.0), (1000, 0.0)):
+        near = E.PlanDraws(hub, 0.13, limit=limit)
+        near.need = 0
+        near([a, b])
+        assert near.verdict is None and near._joint_h == pytest.approx(added)
     # Enough short draws in both periods: nothing to add.
     seen.clear()
     done = E.PlanDraws(hub, 4.0, limit=1000)
