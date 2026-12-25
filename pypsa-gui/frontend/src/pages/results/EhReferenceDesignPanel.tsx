@@ -1996,7 +1996,7 @@ export function EhReferenceDesignPanel() {
                         </span>
                       )}
                       {certification.repair_note && (
-                        <span data-testid="eh-certification-repair" className={certification.repair_low ? 'text-warn' : 'text-muted'}>
+                        <span data-testid="eh-certification-repair" className="text-muted">
                           {certification.repair_note}
                         </span>
                       )}
