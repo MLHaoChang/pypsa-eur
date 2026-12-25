@@ -583,6 +583,14 @@ def hours_behind(n, cfg: CommercialConfig, buses: dict[str, str]) -> dict[str, n
     return out
 
 
+def pays_for_a_plant_away(n, cfg: CommercialConfig) -> bool:
+    """Whether a PPA on what the site uses itself names a plant that is not behind the meter in some period. It paid
+    for all that plant made before E1-55, also where no boundary moved."""
+    named = {a for c in cfg.contracts if getattr(c, "kind", None) == "as_consumed_btm" for a in c.asset_ids}
+    gens = in_the_run(n.generators)
+    return bool(hours_behind(n, cfg, gens.loc[gens.index.isin(named), "bus"].astype(str).to_dict()))
+
+
 def boundary_moved(n, cfg: CommercialConfig) -> bool:
     """Whether the site had other loads, plants or converters before E1-55, when its search walked through every
     branch, in service or not."""

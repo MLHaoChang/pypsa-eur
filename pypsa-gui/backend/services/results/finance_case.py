@@ -2275,7 +2275,8 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
 
     def moved() -> bool:
         parsed = _lp._parse(commercial) if commercial else None
-        return parsed is not None and (_lp.boundary_moved(n, parsed) or P.sides_moved(n, parsed))
+        return parsed is not None and (_lp.boundary_moved(n, parsed) or P.sides_moved(n, parsed)
+                                       or _lp.pays_for_a_plant_away(n, parsed))
 
     out: dict[str, int] = {}
     for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n)),

@@ -781,3 +781,19 @@ def test_a_feeder_that_is_off_in_every_period_moved_the_boundary():
     n.links.loc["feeder", "active"] = False
     assert n.loads["bus"].isin(["far"]).any()
     assert lp.boundary_moved(n, PARSED)
+
+
+def test_a_stored_case_with_a_ppa_on_a_plant_away_from_the_meter_reads_out_of_date():
+    """The plant stands on the grid side, no branch is off: only what the PPA pays changed."""
+    n = _site()
+    n.add("Generator", "outside", bus="grid", carrier="solar", p_nom=5.0)
+
+    def rules(kind, plant):
+        ppa = {"type": "ppa", "kind": kind, "id": "x", "price": 20.0, "tenor_years": 10}
+        ppa |= {"buyer": "site", "seller": "epc", "asset_ids": [plant]}
+        return network_rules(n, {**COMMERCIAL, "contracts": [ppa]}, {})
+
+    assert rules("as_consumed_btm", "outside") == {"site_boundary": 1}
+    assert rules("as_consumed_btm", "pv") == rules("pay_as_produced", "outside") == {}
+    n.generators.loc["outside", "active"] = False
+    assert "site_boundary" not in rules("as_consumed_btm", "outside")
