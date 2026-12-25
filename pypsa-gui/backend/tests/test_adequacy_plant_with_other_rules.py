@@ -91,7 +91,9 @@ def test_units_that_never_fail_together_cost_what_as_many_machines_cost():
     store = [_store(10.0, 60.0)]
     plant = _week([_plant(joint="", mw=16.0, mttr=72.0)], store)
     rows = _week([_unit(f"m{k}", 4.0, 0.05, 72.0) for k in range(4)], store)
-    a, b = (mc.simulate(x, draws=20_000, seed=s)[0] for s, x in enumerate((plant, rows)))
+    a, b = (
+        mc.simulate(x, draws=20_000, seed=s)[0] for s, x in enumerate((plant, rows))
+    )
     assert a.mean() > 1.0
     assert abs(a.mean() - b.mean()) < 3.5 * np.hypot(a.std(), b.std()) / 20_000**0.5
 
@@ -109,7 +111,9 @@ def test_the_line_of_a_plant_counts_an_outage_before_the_counted_week(step):
     in_week, _ = plant_chain.reach_probability(u, level, 0, 168, step_h)
     assert line.counted == (pytest.approx(in_week),)
     assert line.draws_needed == math.ceil(rare_outages.MIN_DRAWN / in_week)
-    plan = run_up.plan_of(replace(week, units=(mc.with_certain_outage(u, line.levels),)))
+    plan = run_up.plan_of(
+        replace(week, units=(mc.with_certain_outage(u, line.levels),))
+    )
     steps = 168 * (plan.repeats + 1)
     down = mc.sample_capacity(
         [u], steps, 20_000, 3, step_h=None if step_h is None else np.full(steps, step)
@@ -274,8 +278,15 @@ def test_the_exact_import_has_every_number_of_a_links_units(built):
     exact = mc_zonal.exact_import_metrics(mc_zonal.ZonalInputs(hub=hub, areas=(area,)))
     hours = mwh = 0.0
     for h in range(12):
-        now = link if built is None else replace(
-            link, capacity_mw=built[h], shares=(0.5, 0.5) if h > 5 else (), capacity_series=None
+        now = (
+            link
+            if built is None
+            else replace(
+                link,
+                capacity_mw=built[h],
+                shares=(0.5, 0.5) if h > 5 else (),
+                capacity_series=None,
+            )
         )
         a, b = _counted([own, now], load[h])
         hours, mwh = hours + a, mwh + b
