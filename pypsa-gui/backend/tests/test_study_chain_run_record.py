@@ -257,6 +257,7 @@ def test_a_load_flow_alone_marks_nothing(case, held, way):
     case.ctx().solver_state["solver_config"] = SolverConfig(mode="pf")
     case.run(way)
     assert case.stage()["status"] == "not_run"
+    assert run_record.NOT_WRITTEN not in case.log()
 
 
 @pytest.mark.parametrize("way", WAYS)

@@ -383,6 +383,9 @@ def test_a_report_on_an_open_project_reads_whether_it_is_staged(
         network=staged() if staged_network else flat(),
         loaded_project="p1",
         project_uuid="other",
+        write_epoch=0,
+        solver_state={},
+        mutation_lock=threading.RLock(),
     )
     for name in ("get_context", "get_active_context"):
         monkeypatch.setattr(PyPSAService, name, classmethod(lambda cls, *a: ctx))

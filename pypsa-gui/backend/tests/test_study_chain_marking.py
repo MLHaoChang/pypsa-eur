@@ -151,3 +151,18 @@ def test_the_line_on_the_page_says_only_what_the_state_does_not(tmp_path):
     assert line("ram", False) == (
         "The app can't track this step yet: its diagram needs one bus marked “Critical bus”, with one source."
     )
+
+
+def test_a_step_that_can_be_marked_here_is_open_and_not_untracked(tmp_path):
+    rows = [{"stage": s, "status": "not_run"} for s in ("ram", "load")]
+    states = lambda: [r["state"] for r in marking.shown(tmp_path, rows)]  # noqa: E731
+    assert states() == ["Not tracked yet"] * 2
+    (tmp_path / "metadata.json").write_text(json.dumps({B.OVERRIDES_KEY: {}}))
+    assert states() == [None, "Not tracked yet"]
+
+
+def test_only_the_inputs_say_what_a_done_step_covers():
+    done = {"status": "done", "record": {"inputs": {"ledger": {"a": 1}}}}
+    assert marking.covers({**done, "stage": "inputs"}).startswith("Covers the")
+    assert marking.covers({**done, "stage": "ram"}) is None
+    assert marking.covers({**done, "stage": "inputs", "status": "not_run"}) is None
