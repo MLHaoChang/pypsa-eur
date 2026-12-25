@@ -19,6 +19,7 @@ import openpyxl
 import pypsa
 import pytest
 import yaml
+from gridspine.drivers import campus_study
 from scipy.optimize import brentq
 
 pytestmark = [pytest.mark.live_solve, pytest.mark.slow]
@@ -185,8 +186,17 @@ def _irr(lines: list[dict]) -> float:
 
 
 def test_power_producer_the_solve_pays_into_the_investment_case(
-    client, project_storage_dir
+    client, project_storage_dir, monkeypatch
 ):
+    # The outage screen of all 8,760 hours takes up to an hour and has its own tests
+    # (tests/gridspine/test_planning_every_hour.py). Nothing here reads it, so it screens one day.
+    every_hour = campus_study._every_hour
+
+    def first_day(*args):
+        hours, lacking = every_hour(*args)
+        return hours[:24], lacking
+
+    monkeypatch.setattr(campus_study, "_every_hour", first_day)
     name = "Chain power producer"
     _new(client, "eh_ipp_hybrid", name)
     _solve(client, name)

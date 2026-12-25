@@ -9,7 +9,8 @@ return ``fn(context, item)`` per item; serially the context is built once in
 the caller, so nothing is kept between maps. A worker's exception is raised
 here with its traceback (the pool attaches it as the cause), the first
 failing item in input order, as the serial loop would; a worker that dies
-ends the map (``BrokenProcessPool``). ``should_stop()`` is asked between
+ends the map (``BrokenProcessPool``, naming the first item without a result:
+every open item is lost with it, so that one need not be the cause). ``should_stop()`` is asked between
 items and, once True, the pending items are cancelled, the running workers
 are terminated and ``Stopped`` is raised, with no worker left behind.
 
@@ -23,6 +24,7 @@ import multiprocessing
 import os
 import sys
 from concurrent.futures import FIRST_EXCEPTION, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +73,13 @@ def workers() -> int:
     return max(1, min(cpus - 1, MAX_DEFAULT_WORKERS))
 
 
+def _named(item) -> str:
+    """An item in words: an ``(period, hour)`` as the hour it is."""
+    if isinstance(item, tuple) and len(item) == 2 and all(isinstance(x, int) for x in item):
+        return f"period {item[0]} hour {item[1]}"
+    return f"item {item!r:.80}"
+
+
 def used(n_workers, n_items) -> int:
     """The processes ``ordered_map`` runs ``n_items`` on at ``n_workers``:
     never more than the items, and 1 (the caller's own) when serial."""
@@ -111,7 +120,11 @@ def ordered_map(fn, items, init, initargs=(), *, n_workers=1, should_stop=None, 
                 for f in futures[failed[0] + 1:]:
                     f.cancel()
                 wait(futures[:failed[0]])
-                raise next(f.exception() for f in futures[:failed[0] + 1] if f.exception() is not None)
+                at, error = next((i, f.exception()) for i, f in enumerate(futures) if f.exception() is not None)
+                if isinstance(error, BrokenProcessPool):
+                    raise BrokenProcessPool("a worker process died, for want of memory perhaps; "
+                                            f"{_named(items[at])} is the first without a result") from error
+                raise error
             if progress is not None and finished:
                 progress(len(items) - len(pending), len(items))
         out = [f.result() for f in futures]

@@ -116,7 +116,8 @@ class FakeEngine:
              "c8_annualised_eur_per_a": c8, "milp_annualised_eur_per_a": best}]).to_csv(index=False))
         fallback = None if best < c8 else "no AC-feasible point is cheaper than C8's"
         out.update(fallback=fallback, summary={
-            "method": "milp", "fallback": fallback is not None, "reason": fallback or "", "stop": stop,
+            "method": "milp", "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12, "finished": stop == "converged",
+            "fallback": fallback is not None, "reason": fallback or "", "stop": stop,
             "c8_cost": c8, "milp_cost": best, "c8_feasible": True, "iterations": len(rows) - 1})
         return out
 
@@ -184,7 +185,8 @@ def test_a_second_job_is_refused_for_this_project_and_any_other_while_one_runs(h
     for project in (hub, other_hub):
         with pytest.raises(HTTPException) as exc:
             ce.start_milp_job(project, SETTINGS)
-        assert exc.value.status_code == 409 and "already running" in exc.value.detail
+        assert (exc.value.status_code, exc.value.detail) == (
+            409, "A joint optimisation is already running. Try again when it has finished.")
     assert ce._milp_key(other_hub) not in ce._MILP_JOBS
     finish(hub, engine)
     engine2 = FakeEngine(iterations=1)
@@ -386,7 +388,8 @@ def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(hub, monk
     assert m["status"]["state"] == "done" and m["stale"] is False
     res = m["results"]
     assert set(res) == {"investment", "cost", "compliance_invested", "history", "comparison", "summary",
-                        "fallback", "stop", "taps"}
+                        "fallback", "stop", "taps", "tap_positions", "tap_hours_moved", "scope"}
+    assert (res["tap_positions"], res["tap_hours_moved"]) == (0, 0)
     assert res["taps"] == []             # plan C15: the tap table, empty: the drafted hub has no tap data
     assert res["investment"] and res["cost"] and res["compliance_invested"]
     assert [r["iteration"] for r in res["history"]] == [0, 1, 2]
@@ -561,7 +564,10 @@ def test_a_demand_table_that_appears_or_goes_makes_the_joint_result_out_of_date(
     kept = table.read_bytes()
     if appears:                                                # as a run from before the table
         table.unlink()
+        summary = d / ce.MILP_SUBDIR / ce.MILP_SUMMARY_FILE
+        result = summary.read_bytes()
         ce._prepare_milp_dir(d, json.loads((d / ce.SETTINGS_FILE).read_text()))
+        summary.write_bytes(result)                            # a result without its summary is out of date anyway
         assert ce._milp_stale(milp_done, d) is False
         table.write_bytes(kept)
     else:

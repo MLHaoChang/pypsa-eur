@@ -870,6 +870,8 @@ export interface CampusEquipment {
   rows: CampusEquipmentRow[]
   /** Which campus result fed the case, in words; null when the report does not say. */
   method: string | null
+  /** No finished joint optimisation confirms the cost; also when the report does not say. */
+  preliminary: boolean
   /** How many rows the campus library tagged `assumed` (Generic defaults). */
   illustrative: number
   /** The report's money line (one for every row). */
@@ -945,6 +947,15 @@ function exportTargetWords(v: string): string {
   return kind === 'bill' ? `the ${assetLabel(id)} bill item` : kind === 'export_price' ? 'the export price' : assetLabel(id)
 }
 
+/** The two marks on the campus equipment's cost (MILP-FRESH-2): one wording for the study page, the investment case, its
+ *  report and workbook and the assistant (`services/finance/campus_cost.py`, pinned by its test). */
+export const CAMPUS_COST_PRELIMINARY = 'The cost of the campus equipment is preliminary: no finished joint optimisation confirms it.'
+export const CAMPUS_COST_INCOMPLETE = 'The cost of the campus equipment is incomplete: it leaves out what the unmet needs would take.'
+export const CAMPUS_COST_BOTH = `${CAMPUS_COST_INCOMPLETE} It is also preliminary: no finished joint optimisation confirms it.`
+/** A need whose limit could not be judged, not one that is not met (`gridspine.static.campus_compliance`). */
+export const CAMPUS_NOT_JUDGED = 'reactive limit, not judged'
+export const allNotJudged = (needs: { need: string }[]) => needs.length > 0 && needs.every(u => u.need === CAMPUS_NOT_JUDGED)
+
 /** "2039", "2039 and 2051"; at most five years, then "and N more". */
 function yearsWords(when: string): string {
   const years = when.split(',')
@@ -952,7 +963,11 @@ function yearsWords(when: string): string {
   return years.length > 1 ? `${years.slice(0, -1).join(', ')} and ${years[years.length - 1]}` : when
 }
 
+const COST_PRELIMINARY = 'campus_cost_preliminary', COST_INCOMPLETE = 'campus_needs_unresolved'
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
+  campus_cost_preliminary: () => CAMPUS_COST_PRELIMINARY,
+  campus_needs_unresolved: () => CAMPUS_COST_INCOMPLETE,
   project_pre_tax: STREAM_FLAG('project cash flow before tax'),
   project_post_tax: STREAM_FLAG('project cash flow after tax'),
   equity_pre_tax: STREAM_FLAG('equity cash flow before tax'),
@@ -1166,6 +1181,11 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
   return flags.flatMap(f => {
     if (f.startsWith(LIFE_ENDS) || f.startsWith(AFTER_HORIZON) || stated.has(f)) return []
+    // both marks on the equipment's cost are one sentence, where the unmet needs stand
+    if (flags.includes(COST_INCOMPLETE) && flags.includes(COST_PRELIMINARY)) {
+      if (f === COST_PRELIMINARY) return []
+      if (f === COST_INCOMPLETE) return [line(CAMPUS_COST_BOTH, f)]
+    }
     if (f.startsWith(LIFETIME_UNKNOWN)) {
       // One line for every asset of unknown lifetime, where the first one stood (timeline.py: not checked).
       if (lifetimeSaid) return []
@@ -1243,6 +1263,7 @@ export function campusEquipment(report: InvestmentCaseReportPayload | null | und
   const money = extras.map(e => e.money_year).find((m): m is string => typeof m === 'string') ?? null
   return {
     rows, money, unresolved, lifeNotes: campusLifeNotes(reportFlags(report as InvestmentCaseReportPayload, 'project')),
+    preliminary: rows.length > 0 && study.preliminary !== false,
     method: typeof study.study_method === 'string' ? CAMPUS_METHODS[study.study_method] ?? null : null,
     illustrative: rows.filter(r => r.illustrative === true).length,
   }

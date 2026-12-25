@@ -344,15 +344,35 @@ export interface ParallelScope {
   rating_ratio: string
 }
 
+/** One direction's smallest distance to the reactive limit; below 0 the connection is outside it. `import`: the
+ *  grid supplies reactive power. With everything in service; the outages are not judged. */
+export interface BandDistance {
+  direction: 'import' | 'export'
+  mvar: number
+  period: number
+  hour: number
+  band_mvar: number
+}
+
 /** Who buys the PCC switchgear, and (plan C13; absent in older runs) the rules
  *  for adding units in parallel, (plan C15; absent in older runs) who moves
  *  the PCC transformer's taps, and (plan C14; absent in older runs) the study
  *  horizon. */
 export interface InvestScope {
+  /** Smallest distance to the operator's reactive limits (CAP-RESERVE-1), each hour against its own limit. */
+  band_distance?: BandDistance[]
+  /** Leading reactive demands the campus file leaves out; absent when there are none. `band_distance` lacks them. */
+  leading_left_out?: { load: string; mvar: number }[]
+  /** Hours at a power the operator's curve does not cover: they have no limit and no distance. */
+  band_hours_outside?: number
   pcc_switchgear: 'campus' | 'grid_operator'
   parallel?: ParallelScope
   pcc_tap_control?: PccTapControl
   horizon?: HorizonScope
+  /** How many hours the purchases were checked at: every hour of the project (E9-01). */
+  hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
 }
 
 /** One transformer's tap in one hour and case of the re-check (plan C15,
@@ -505,6 +525,8 @@ export interface CampusResults {
   ibr_q_curve_not_computed?: boolean
   /** Null throughout when the run did not invest. */
   investment: InvestmentRow[] | null
+  /** The purchases are from before every hour was checked (E9-01). */
+  investment_out_of_date?: boolean
   cost: CostRow[] | null
   compliance_invested: InvestedComplianceRow[] | null
   history: HistoryRow[] | null
@@ -512,20 +534,22 @@ export interface CampusResults {
   scope: InvestScope | null
   /** Null when the run did not invest. */
   cost_basis?: CostBasis | null
-  /** The on-load taps of the re-check and how many critical hours moved one
+  /** The on-load taps of the re-check and how many hours moved one
    *  (plan C15); null when the run did not invest, absent in older runs. */
   taps?: TapRow[] | null
+  /** How many tap positions the run has; `taps` holds the ones that moved furthest. */
+  tap_positions?: number | null
   tap_hours_moved?: number | null
 }
 
 // ── the joint optimisation (MILP) as a background job (plan C12) ────────────
 // `POST /{name}/milp` starts it (202 with the record), `GET /{name}/milp` is the
 // record (null when no job has run since the backend started), `POST
-// /{name}/milp/cancel` asks it to stop, keeping the best point found so far.
+// /{name}/milp/cancel` asks it to stop, keeping the least-cost choice.
 
 export type MilpJobState = 'running' | 'done' | 'cancelled' | 'failed'
 /** Why the loop ended (`summary.stop`). */
-export type MilpStop = 'converged' | 'stalled' | 'delta_floor' | 'max_iter' | 'cancelled'
+export type MilpStop = 'converged' | 'stalled' | 'delta_floor' | 'max_iter' | 'cancelled' | 'limit' | 'not_held' | 'fallback'
 
 /** The job's record (`campus_electrical_service.start_milp_job`). `iteration`,
  *  `max_iter` and `best_cost` are null until the loop's warm start is solved;
@@ -556,6 +580,9 @@ export interface MilpHistoryRow {
   rho?: number | null
   choice: string
   note?: string | null
+  /** The round (E9-01) and how many hours it chose for; absent in an older run. */
+  round?: number | null
+  hours?: number | null
 }
 
 /** Per need, the least-cost choice against the joint one (`campus_milp_comparison.csv`). */
@@ -576,6 +603,22 @@ export interface MilpSummary {
   milp_cost: number
   c8_feasible: boolean
   iterations: number
+  /** Every hour of the project, all of them checked; absent in a run from before E9-01. */
+  hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
+  /** The hours the joint choice was made for. */
+  hours_in_set?: number
+  rounds?: number
+  seconds?: number
+  limit_rounds?: number
+  limit_seconds?: number
+  /** The search ended by itself and no need is open, so it confirms the cost (MILP-FRESH-2). */
+  finished?: boolean
+  /** Why it does not, when a cheaper purchase breaks a limit the search does not know. */
+  set_aside?: string
+  /** Which method the purchase shown comes from. */
+  plant_from?: 'joint' | 'least_cost'
 }
 
 /** What the last finished job chose (`run_milp/`). `fallback` is the reason the
@@ -589,6 +632,7 @@ export interface MilpResults {
   summary: MilpSummary
   fallback: string | null
   stop: MilpStop
+  scope?: InvestScope | null
 }
 
 /** One resonance of the scan (`gridspine.static.harmonic_scan.RESONANCE_COLUMNS`). */
@@ -886,6 +930,8 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
+  /** No joint optimisation confirms their cost (MILP-FRESH-2); null when there are none. */
+  owner_assets_preliminary?: boolean | null
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
   /** A study run is going on in the backend now (its own request, another
@@ -1796,7 +1842,7 @@ export const campusApi = {
   milpStatus: (project: string) =>
     client.get<MilpJobRecord | null>(`${base(project)}/milp`, quiet).then(r => r.data ?? null),
 
-  /** Ask the running job to stop; it keeps the best point found so far. */
+  /** Ask the running job to stop; it keeps the least-cost choice. */
   cancelMilp: (project: string) =>
     client.post<{ state: MilpJobState; cancelling: boolean }>(`${base(project)}/milp/cancel`, undefined, quiet)
       .then(r => r.data),

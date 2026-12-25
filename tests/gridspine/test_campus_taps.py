@@ -542,6 +542,7 @@ def test_a_pcc_voltage_out_of_band_is_the_grid_set_point_and_never_moves_a_tap(t
     assert len(out["taps"]) and set(out["taps"]["tap_pos"]) == {5} and set(out["taps"]["moved_by"]) == {0}
     got = row(out, "reactive")
     assert got["status"] == "unresolved" and got["reason"].startswith("pcc_voltage")
+    assert not out["state"].feasible and not out["state"].else_feasible
     assert "the grid set-point is outside the band: the operator's voltage, not a campus measure" in got["reason"]
 
 

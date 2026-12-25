@@ -777,7 +777,9 @@ def test_unresolved_needs_flag_the_case_list_the_needs_and_keep_the_assets(
     payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"]["project"]["payload"]
     assert "campus_needs_unresolved" in payload["flags"]
     # Listed once (a repeated need and reason is one line), with the method it came from.
-    assert payload["campus_study"] == {"study_method": "least_cost", "unresolved": [NEED]}
+    assert payload["campus_study"] == {"study_method": "least_cost", "preliminary": True,
+                                       "unresolved": [NEED]}
+    assert "campus_cost_preliminary" in body["flags"] and "campus_cost_preliminary" in payload["flags"]
 
 
 def test_a_study_with_only_an_unresolved_need_builds_without_extras_and_is_flagged(
@@ -799,10 +801,11 @@ def test_a_study_with_only_an_unresolved_need_builds_without_extras_and_is_flagg
     assert payload["campus_study"]["unresolved"] == [NEED]
 
 
-def test_a_study_that_states_nothing_new_keeps_the_digest_and_adds_no_flag():
+def test_a_study_that_states_nothing_new_keeps_the_digest_but_for_the_preliminary_flag():
     """GK plan condition 1. A response with no `unresolved` (empty or absent),
     no `study_method` and no cost tag keeps the `extra_assets` digest from
-    before campus-IC 02/05 (pinned to its old formula), and adds no flag. Each
+    before campus-IC 02/05 (pinned to its old formula), with one flag: a study
+    that does not say whether its cost is final reads preliminary. Each
     statement then enters it: today's producer states a method and a tag for
     every asset, so every stored campus report reads stale once."""
     import routers.results as R
@@ -812,13 +815,13 @@ def test_a_study_that_states_nothing_new_keeps_the_digest_and_adds_no_flag():
     untagged["meta"] = {k: v for k, v in untagged["meta"].items()
                         if k not in ("provenance", "illustrative")}
     bare = [{k: v for k, v in untagged.items() if k != "meta"}]
-    before = json_digest({"source_hash": "0123456789abcdef", "stale": False, "flags": [],
-                          "assets": bare})
+    before = json_digest({"source_hash": "0123456789abcdef", "stale": False,
+                          "flags": ["campus_cost_preliminary"], "assets": bare})
     old = _response([untagged])
     old.pop("study_method", None)
     for resp in (old, _with(old, unresolved=[])):
         src = R._ic_campus_from_response(resp, None, unsaved=False)
-        assert src.refusal is None and src.flags == ()
+        assert src.refusal is None and src.flags == ("campus_cost_preliminary",)
         assert src.digest == before
         assert src.summary is None          # so the case keeps its hash (issue 05 test 3)
     # The same statements give the same digest; each one changes it.
@@ -829,8 +832,13 @@ def test_a_study_that_states_nothing_new_keeps_the_digest_and_adds_no_flag():
         assert a.digest == R._ic_campus_from_response(resp, None, unsaved=False).digest
         assert a.digest not in seen
         seen.add(a.digest)
+    # MILP-FRESH-2: the mark enters too, whichever way it stands; only a preliminary cost is flagged
+    for stated, flags in ((True, ("campus_cost_preliminary",)), (False, ())):
+        a = R._ic_campus_from_response(_with(old, preliminary=stated), None, unsaved=False)
+        assert (a.flags, a.summary.preliminary) == (flags, stated) and a.digest not in seen
+        seen.add(a.digest)
     with_need = R._ic_campus_from_response(_with(old, unresolved=[NEED]), None, unsaved=False)
-    assert with_need.flags == ("campus_needs_unresolved",)
+    assert with_need.flags == ("campus_needs_unresolved", "campus_cost_preliminary")
     lit = _asset()
     lit["meta"] = {**lit["meta"], "provenance": "literature", "illustrative": False}
     assert R._ic_campus_from_response(_response([lit]), None, unsaved=False).digest \
@@ -1010,7 +1018,7 @@ def test_the_report_rows_carry_the_cost_tag_and_the_case_hash_ignores_no_summary
     assert (rows[0]["provenance"], rows[0]["illustrative"]) == ("assumed", True)
     assert (_extra_assets_block(case)[0]["provenance"], _extra_assets_block(case)[0]["illustrative"]) \
         == (None, None)
-    assert _campus_study_block(summary) == {"study_method": "least_cost",
+    assert _campus_study_block(summary) == {"study_method": "least_cost", "preliminary": None,
                                             "unresolved": [{"need": "reactive", "reason": "why"}]}
     plain = S.to_finance_case("s2")
     assert finance_case_hash(dataclasses.replace(plain, campus=None)) == finance_case_hash(plain)

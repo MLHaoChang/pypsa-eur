@@ -425,6 +425,29 @@ describe('compliance with the investment', () => {
 })
 
 
+describe('the hours the purchases were checked at', () => {
+  it('says that every hour of the project was checked', async () => {
+    api.state.mockResolvedValue(stateWith(results({ scope: { pcc_switchgear: 'campus', hours_total: 168 } })))
+    renderPanel()
+    expect((await screen.findByTestId('invest-hours')).textContent).toBe('Checked at every hour of the project (168).')
+    expect(screen.queryByTestId('invest-out-of-date')).toBeNull()
+  })
+
+  it('says how many hours have no solution, and claims nothing for them', async () => {
+    api.state.mockResolvedValue(stateWith(results({ scope: { pcc_switchgear: 'campus', hours_total: 168, hours_judged: 167 } })))
+    renderPanel()
+    expect((await screen.findByTestId('invest-hours')).textContent).toBe(
+      "Checked at 167 of the project's 168 hours. 1 hour has no load flow solution, so it does not count as passed.")
+  })
+
+  it('reads purchases checked at the critical hours only as out of date', async () => {
+    api.state.mockResolvedValue(stateWith(results({ investment_out_of_date: true })))
+    renderPanel()
+    expect((await screen.findByTestId('invest-out-of-date')).textContent).toMatch(/^Out of date: .*another hour/)
+    expect(screen.queryByTestId('invest-hours')).toBeNull()
+  })
+})
+
 describe('the joint optimisation beside the least-cost choice', () => {
   const milpResults = (over: Partial<MilpResults> = {}): MilpResults => ({
     investment: [row({ library_id: 'TR_110_20_50', capex_eur: 1_800_000, annualised_eur_per_a: 150_000 }),
@@ -475,6 +498,40 @@ describe('the joint optimisation beside the least-cost choice', () => {
     expect(screen.getByTestId('invest-transformer GRID_IMPORT').textContent).toContain('TR 110 20 63')
     expect(within(block).queryByTestId('milp-fallback')).toBeNull()
     expect(within(block).queryByTestId('milp-cancelled')).toBeNull()
+  })
+
+  it('says that every hour was checked and for how many hours the choice was made', async () => {
+    const summary = { ...milpResults().summary, hours_total: 168, hours_in_set: 19, rounds: 2, seconds: 610, limit_rounds: 5,
+                      limit_seconds: 3600, plant_from: 'joint' as const }
+    api.state.mockResolvedValue(withMilp({ results: milpResults({ summary }) }))
+    renderPanel()
+    expect((await screen.findByTestId('milp-hours')).textContent).toBe(
+      'The purchase shown is from the joint optimisation. It was checked at every hour of the project (168). The joint '
+      + 'optimisation chose for 19 of these hours, in 2 of at most 5 rounds, so its cost is optimal for those 19 hours only.')
+  })
+
+  it('names the least-cost choice when it stands, without a claim on its cost', async () => {
+    const summary = { ...milpResults().summary, hours_total: 168, hours_in_set: 15, rounds: 1, limit_rounds: 5,
+                      plant_from: 'least_cost' as const, stop: 'limit' as const }
+    api.state.mockResolvedValue(withMilp({ results: milpResults({ summary, stop: 'limit' }) }))
+    renderPanel()
+    const text = (await screen.findByTestId('milp-hours')).textContent!
+    expect(text).toContain('is from the least-cost choice')
+    expect(text).toMatch(/in 1 of at most 5 rounds\.$/)
+    expect(screen.getByTestId('milp-summary').textContent).toContain('stopped at the search limit')
+  })
+
+  it('reads a result from before every hour was checked as out of date', async () => {
+    api.state.mockResolvedValue(withMilp({ results: milpResults() }))
+    renderPanel()
+    expect((await screen.findByTestId('milp-hours')).textContent).toMatch(/^Out of date: .*critical hours only/)
+  })
+
+  it('gives an older result one reason for being out of date', async () => {
+    api.state.mockResolvedValue(withMilp({ results: milpResults(), stale: true }))
+    renderPanel()
+    await screen.findByTestId('milp-hours')
+    expect(screen.queryByTestId('milp-stale')).toBeNull()
   })
 
   it("says the margin rule is the owner's, never met by inverter Q, and that costs are not quotes", async () => {
@@ -537,13 +594,15 @@ describe('the joint optimisation beside the least-cost choice', () => {
   })
 
   it('warns when the least-cost run it was based on has changed', async () => {
-    api.state.mockResolvedValue(withMilp({ results: milpResults(), stale: true }))
+    const summary = { ...milpResults().summary, hours_total: 168, hours_in_set: 19 }
+    api.state.mockResolvedValue(withMilp({ results: milpResults({ summary }), stale: true }))
     renderPanel()
     expect((await screen.findByTestId('milp-stale')).textContent).toMatch(/has changed since/)
   })
 
   it('names no change when only the app now solves it more accurately', async () => {
-    api.state.mockResolvedValue(withMilp({ results: milpResults(), stale: true, only_rules_changed: true }))
+    const summary = { ...milpResults().summary, hours_total: 168, hours_in_set: 19 }
+    api.state.mockResolvedValue(withMilp({ results: milpResults({ summary }), stale: true, only_rules_changed: true }))
     renderPanel()
     expect((await screen.findByTestId('milp-stale')).textContent).toBe('Out of date: the app now solves this more '
       + 'accurately. Run the joint optimisation again before using these numbers.')
@@ -659,7 +718,7 @@ describe('investment: on-load taps set per hour and case (plan C15)', () => {
     tap_hours_moved: 1,
     selection: [{ period: 2030, hour: 158, reasons: ['max_consumption_mw'] },
                 { period: 2030, hour: 19, reasons: ['max_import_q_mvar'] }],
-    scope: { pcc_switchgear: 'campus', pcc_tap_control: 'campus' },
+    scope: { pcc_switchgear: 'campus', pcc_tap_control: 'campus', hours_total: 168 },
     ...over,
   })
 
@@ -667,11 +726,18 @@ describe('investment: on-load taps set per hour and case (plan C15)', () => {
     api.state.mockResolvedValue(stateWith(tapped()))
     renderPanel()
     const line = (await screen.findByTestId('invest-taps-summary')).textContent
-    expect(line).toContain('set per critical hour and per case')
+    expect(line).toContain('set per hour and per case')
     expect(line).toContain('an N-1 case after the tap changers act, the reactive dispatch held')
-    expect(line).toContain('1 of the 2 critical hours moved a tap')
+    expect(line).toContain('1 of the 168 hours moved a tap')
     expect((await screen.findByTestId('invest-tap-scope')).textContent)
       .toBe('PCC transformer taps: moved by the campus')
+  })
+
+  it('says when it shows only the positions that moved furthest', async () => {
+    api.state.mockResolvedValue(stateWith(tapped({ tap_positions: 52_560 })))
+    renderPanel()
+    expect((await screen.findByTestId('invest-taps')).querySelector('summary')!.textContent)
+      .toMatch(/^Tap positions \(the \d+ that moved furthest, of 52560\)$/)
   })
 
   it('names the grid operator when it holds the PCC taps', async () => {
@@ -847,12 +913,149 @@ describe('which result feeds the investment case', () => {
     expect(line.textContent).toMatch(/^Investment case uses: least cost\.$/)
   })
 
+  it.each([
+    ['nothing said', undefined, 0, /is preliminary: .*Run the joint optimisation to its end\.$/],
+    ['preliminary', true, 0, /is preliminary: .*Run the joint optimisation to its end\.$/],
+    ['confirmed, needs unmet', false, 2, /^The cost of the campus equipment is incomplete: /],
+    ['both: the unmet need comes before a joint optimisation', true, 1, /^The cost of the campus equipment is incomplete: .* It is also preliminary: no finished joint optimisation confirms it\.$/],
+  ])('marks the cost: %s', async (_, preliminary, unmet, text) => {
+    const r = results()
+    r.unresolved = Array.from({ length: unmet }, () => ({ need: 'reactive', reason: 'none left' }))
+    api.state.mockResolvedValue(stateWith(r, { owner_assets_count: 2, owner_assets_method: 'least_cost',
+      owner_assets_preliminary: preliminary, owner_assets_unresolved: unmet }))
+    renderPanel()
+    const marks = await screen.findAllByTestId('invest-cost-marks')
+    expect(marks).toHaveLength(2)
+    for (const m of marks) expect(m.textContent).toMatch(text)
+  })
+
+  it('has no mark on a confirmed cost that meets every need', async () => {
+    api.state.mockResolvedValue(stateWith(results(), { owner_assets_count: 2, owner_assets_method: 'least_cost',
+      owner_assets_preliminary: false, owner_assets_unresolved: 0 }))
+    renderPanel()
+    await screen.findByTestId('invest-ic-source')
+    expect(screen.queryByTestId('invest-cost-marks')).toBeNull()
+  })
+
+  it('marks the least-cost table by its own unmet needs, not by the joint choice that the case uses', async () => {
+    const r = results()
+    r.unresolved = [{ need: 'reactive', reason: 'the curve' }]
+    api.state.mockResolvedValue(stateWith(r, { owner_assets_count: 2, owner_assets_method: 'milp',
+      owner_assets_preliminary: false, owner_assets_unresolved: 0 }))
+    renderPanel()
+    for (const m of await screen.findAllByTestId('invest-cost-marks')) expect(m.textContent).toMatch(/^The cost .* is incomplete/)
+  })
+
+  it('does not ask for a joint optimisation that has already ended', async () => {
+    const milp = { status: null, stale: false, results: milpOf({ stop: 'converged' }) }
+    api.state.mockResolvedValue(stateWith(results(), { owner_assets_count: 2, owner_assets_preliminary: true, milp }))
+    renderPanel()
+    for (const m of await screen.findAllByTestId('invest-cost-marks')) {
+      expect(m.textContent).toMatch(/is preliminary/)
+      expect(m.textContent).not.toMatch(/Run the joint/)
+    }
+  })
+
+  it('shows what the joint choice leaves open, with its own distance to the limit', async () => {
+    const base = milpOf()
+    const milp = { status: null, stale: false, results: { ...base,
+      investment: [{ ...results().investment![0], need: 'reactive', status: 'unresolved' as const, reason: 'the curve allows 8 Mvar' }],
+      scope: { pcc_switchgear: 'campus' as const, band_distance: [
+        { direction: 'import' as const, mvar: 0.4, period: 2030, hour: 7, band_mvar: 10 }] } } }
+    api.state.mockResolvedValue(stateWith(results(), { milp }))
+    renderPanel()
+    const block = await screen.findByTestId('campus-milp')
+    expect(within(block).getByTestId('milp-unresolved').textContent).toBe('1 need the study could not meetreactive: the curve allows 8 Mvar')
+    expect(within(block).getByTestId('invest-cost-marks').textContent).toMatch(/is incomplete/)
+    expect(within(block).getByTestId('invest-band-distance').textContent).toMatch(/0.40 Mvar when the site draws reactive power \(2030, hour 7\)/)
+  })
+
+  it.each([
+    [[{ direction: 'import' as const, mvar: -0.001, period: 2030, hour: 7, band_mvar: 10 }], 0, /at the limit when the site draws reactive power \(2030, hour 7\)/],
+    [[], 1, /^1 hour lies outside the power range of the operator's curve, so no limit is known there\.$/],
+    [[], 3, /^3 hours lie outside/],
+  ])('names a distance inside the tolerance and the hours without a limit (%#)', async (rows, outside, text) => {
+    const r = results()
+    r.scope = { ...r.scope!, band_distance: rows, band_hours_outside: outside }
+    api.state.mockResolvedValue(stateWith(r))
+    renderPanel()
+    expect((await screen.findByTestId('invest-band-distance')).textContent!.trim()).toMatch(text)
+  })
+
+  it('keeps "not judged" apart from "not met", and gives no figures for a need nothing was tried for', async () => {
+    const r = results()
+    const open = { ...r.investment![0], library_id: null, units: 0, capex_eur: 0, annualised_eur_per_a: 0, status: 'unresolved' as const }
+    r.investment = [{ ...open, need: 'reactive limit, not judged', reason: 'no limit at this power' }]
+    r.unresolved = [{ need: 'reactive limit, not judged', reason: 'no limit at this power' }]
+    api.state.mockResolvedValue(stateWith(r, { owner_assets_count: 1, owner_assets_method: 'least_cost', owner_assets_unresolved: 1 }))
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('unresolved')).textContent).toMatch(/^1 need the study could not judge/)
+    expect(screen.getByTestId('invest-ic-unresolved').textContent).toMatch(/it is not shown that the case is compliant\.$/)
+    const row = screen.getByTestId('invest-reactive limit, not judged').textContent!
+    expect(row).not.toContain('€')
+    for (const m of screen.getAllByTestId('invest-cost-marks')) expect(m.textContent).toMatch(/is incomplete/)
+    unmount()
+    r.unresolved = [...r.unresolved, { need: 'reactive', reason: 'over' }]
+    renderPanel()
+    expect((await screen.findByTestId('unresolved')).textContent).toMatch(/^2 needs the study could not meet or judge/)
+    expect(screen.getByTestId('invest-ic-unresolved').textContent).toMatch(/not compliant without it\.$/)
+  })
+
+  it('says why a joint choice does not confirm the cost when a cheaper one was set aside', async () => {
+    const base = milpOf({ stop: 'converged', fallback: null })
+    api.state.mockResolvedValue(stateWith(results(), { milp: { status: null, stale: false, results: { ...base,
+      summary: { ...base.summary, finished: false, set_aside: 'a cheaper purchase was set aside' } } } }))
+    renderPanel()
+    expect((await screen.findByTestId('milp-set-aside')).textContent).toBe('Not confirmed: a cheaper purchase was set aside.')
+  })
+
+  it('says that a finished joint optimisation confirms the cost, and only then', async () => {
+    const base = milpOf({ stop: 'converged' })
+    const milp = (finished: boolean, stale = false) => ({ status: null, stale,
+      results: { ...base, summary: { ...base.summary, finished } } })
+    for (const [m, said] of [[milp(true), true], [milp(false), false], [milp(true, true), false]] as const) {
+      api.state.mockResolvedValue(stateWith(results(), { milp: m }))
+      const { unmount } = renderPanel()
+      await screen.findByTestId('campus-milp')
+      expect(screen.queryByTestId('milp-confirms') !== null).toBe(said)
+      unmount()
+    }
+  })
+
+  it('gives the distance to the reactive limit per direction, and says when it is outside', async () => {
+    const r = results()
+    r.scope = { ...r.scope!, band_distance: [
+      { direction: 'import', mvar: -1.5, period: 2030, hour: 7, band_mvar: 10 },
+      { direction: 'export', mvar: 6.25, period: 2035, hour: 3, band_mvar: 10 }] }
+    api.state.mockResolvedValue(stateWith(r))
+    renderPanel()
+    const line = await screen.findByTestId('invest-band-distance')
+    expect(line.textContent).toBe(
+      "Distance to the operator's reactive limit: outside by 1.50 Mvar when the site draws reactive power (2030, hour 7), "
+      + '6.25 Mvar when it supplies reactive power (2035, hour 3). Judged with everything in service; not judged in outages. ')
+    expect(line.className).toContain('text-warn')
+  })
+
+  it('does not call the distance judged while a leading reactive demand is left out, for either choice', async () => {
+    const scope = { ...results().scope!, leading_left_out: [{ load: 'cooling', mvar: 2 }, { load: 'IT', mvar: 0.5 }],
+      band_distance: [{ direction: 'export' as const, mvar: 6.25, period: 2035, hour: 3, band_mvar: 10 }] }
+    const joint = { ...milpOf(), scope }
+    api.state.mockResolvedValue(stateWith({ ...results(), scope }, { milp: { status: null, results: joint, stale: false } }))
+    renderPanel()
+    const lines = await screen.findAllByTestId('invest-band-distance')
+    expect(lines.map(l => l.textContent)).toEqual(Array(2).fill(
+      "Distance to the operator's reactive limit: 6.25 Mvar when the site supplies reactive power (2035, hour 3). "
+      + 'Calculated with everything in service, without outages. Leaves out a leading reactive demand: '
+      + 'cooling (2.00 Mvar), IT (0.50 Mvar), so the true distance is smaller when the site supplies reactive power. '))
+    for (const l of lines) expect(l.className).toContain('text-warn')
+  })
+
   it('says why the least cost feeds it when a joint optimisation is stale', async () => {
     api.state.mockResolvedValue(stateWith(results(), {
       owner_assets_count: 2, owner_assets_method: 'least_cost', milp: { status: null, stale: true, results: milpOf() } }))
     renderPanel()
     expect((await screen.findByTestId('invest-ic-source')).textContent)
-      .toBe('Investment case uses: least cost. The joint optimisation is stale; run it again to use it.')
+      .toBe('Investment case uses: least cost. The joint optimisation is out of date; run it again to use it.')
   })
 
   it('says why the least cost feeds it when the joint optimisation kept the least-cost choice', async () => {

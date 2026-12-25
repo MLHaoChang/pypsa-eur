@@ -34,6 +34,7 @@ import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
+from services.finance import campus_cost
 from services.results_workbook.registry import register
 from services.results_workbook.views import HORIZON, Key, Table, ViewData, write_view
 from services.results_workbook.views_network import (
@@ -55,6 +56,11 @@ LABEL_COLUMNS = frozenset({"Period", "period", "hour", "snapshot", "year", "case
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
+
+#: Said wherever the purchases of an older study are shown.
+PURCHASES_OUT_OF_DATE = ("the purchases, and the checks with them, are out of date: they were checked at the "
+                         "critical hours only. Run the campus study again.")
+
 
 def _scalar(v: Any) -> Any:
     if isinstance(v, (list, tuple)):
@@ -274,6 +280,8 @@ def _grid_code(run, project) -> ViewData | None:
                        "worst one.")
     elif state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
+    if res.get("investment_out_of_date"):
+        d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
@@ -320,8 +328,12 @@ def _electrical_design(run, project) -> ViewData | None:
                         "cost has no horizon value (EUR/a of different periods do not add)."])
     if state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
+    if res.get("investment_out_of_date"):
+        d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     cost = res.get("cost") or []
     if cost:
+        d.notes += [f"{run.name}: {m}" for m in campus_cost.marks(
+            state.get("owner_assets_preliminary") is not False, bool(res.get("unresolved")))]
         periods = {str(p) for p in _periods(n)}
         for field, label, unit in (("capex_eur", "Electrical capex", "EUR"),
                                    ("capex_replacement_eur", "Electrical capex, renewals", "EUR"),

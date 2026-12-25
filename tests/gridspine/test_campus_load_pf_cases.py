@@ -1,6 +1,7 @@
 """The campus verdicts at another load power factor (LOAD-PF-1). The oracle is the
 test campus solved directly in pandapower, never the code under test."""
 import copy
+import json
 import re
 from types import SimpleNamespace
 
@@ -448,8 +449,9 @@ def test_the_driver_reads_the_bought_equipment_and_the_projects_active_front_end
     assert seen["active_front_ends"] == {"grid_import"}
 
 
+@pytest.mark.parametrize("method", ["least_cost", "milp"])
 @pytest.mark.parametrize("q", [-2.0, 2.0])
-def test_a_leading_demand_reaches_the_written_verdicts(tmp_path, q):
+def test_a_leading_demand_reaches_the_written_verdicts(tmp_path, q, method):
     from gridspine.drivers import campus_study as cs
     from tests.gridspine.test_campus_hourly import solved_hub
 
@@ -464,7 +466,11 @@ def test_a_leading_demand_reaches_the_written_verdicts(tmp_path, q):
     cs.prepare_campus(run, cs.draft_from_project(nc).spec, nc)
     cs.rank_campus(run, k=1)
     cs.size_campus(run)
-    cs.invest_campus(run)
+    cs.invest_campus(run, method=method)
+    # GK on #3291: the distance to the reactive limit was measured without a leading demand, and says so.
+    scope = json.loads((run / cs.INVEST_SCOPE_JSON).read_text())
+    assert scope["band_distance"]
+    assert scope.get("leading_left_out") == ([{"load": name, "mvar": 2.0}] if q < 0 else None)
     out = cs.load_pf_campus(run, k=1)["checks"]
     want = "unknown" if q < 0 else "pass"
     for table, columns in ((cs.COMPLIANCE_CSV, ["status_as_is"]),

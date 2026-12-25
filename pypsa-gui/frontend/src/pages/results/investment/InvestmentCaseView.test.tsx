@@ -570,6 +570,16 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
       expect(line).not.toMatch(/MILP/)
     })
 
+  it.each([[undefined, [], true, false], [true, [], true, false], [false, [], false, false],
+           [false, [{ need: 'reactive', reason: 'none' }], false, true]])(
+    'marks the equipment cost (preliminary %s, unmet %j)', async (preliminary, unresolved, isPreliminary, isIncomplete) => {
+      await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                           campus_study: { study_method: 'least_cost', preliminary, unresolved } })
+      const head = screen.getByRole('heading', { name: /^Campus electrical equipment/ }).textContent ?? ''
+      expect([/preliminary/.test(head), /incomplete/.test(head)]).toEqual([isPreliminary, isIncomplete])
+      expect(screen.getByTestId('ic-campus-method').textContent).not.toMatch(/The cost of/)   // the list says it once
+    })
+
   it('tags assumed costs and says they are generic defaults', async () => {
     await renderCampus({
       extra_assets: [campusAsset('campus:TR_132_33_40#1'),
@@ -665,6 +675,15 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     fireEvent.click(within(note).getByRole('button', { name: 'See Electrical design ›' }))
     expect(openPanel).toHaveBeenCalledWith('results', 'results')
     expect(useUIStore.getState().resultsTabRequest).toBe('electrical_design')
+  })
+
+  it.each([
+    [['reactive limit, not judged'], /^The grid study could not judge 1 need, so by this screening it is not shown that the design meets the grid-code profile:/],
+    [['reactive limit, not judged', 'reactive'], /^The grid study could not meet or judge 2 needs, so by this screening the design does not meet the grid-code profile:/],
+  ])('does not call a limit that was not judged a miss: %j', async (names, text) => {
+    await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',
+                                                          unresolved: names.map(need => ({ need, reason: 'why' })) } })
+    expect(screen.getByTestId('ic-campus-unresolved').textContent).toMatch(text)
   })
 
   it('in Guided, unmet needs point to Grid study and Guided stays Guided', async () => {
