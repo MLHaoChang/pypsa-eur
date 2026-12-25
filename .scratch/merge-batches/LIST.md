@@ -26,27 +26,26 @@ State of 25 December, 02:00Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 37 | 81 | 7979ad30 | #3126 #3305 | **on hold**: must land together with #3415 (ef9d90c0; GK A2 and UX OK, second pass 18 open). Join #3415 into 81, carry it up |
-| 38 | 82 | 5ddb6c9b | #3248 #3333 #3346 #3361 #3367 #3369 | second pass (18) on #3367 @f103ce14 and #3369 @58f883b6 |
-| 39 | 83 | a67f2b2e | #3342 #3345 #3358 #3362 |  |
-| 40 | 84 | 323208c6 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 |  |
-| 41 | 85 | d0c88f0e | #3177 #3227 #3294 #3310 |  |
-| 42 | 86 | f3849b2c | #3080 #3099 #3131 #3133 #3159 |  |
-| 43 | 87 | 5f722026 | #3115 #3128 #3158 #3239 #3371 |  |
-| 44 | 88 | b6c08b62 | #3270 #3377 | #3377 @9e721221: one more commit coming (page journeys accept the new verdict words), then four one-line renewals |
-| 45 | 89 | 70a6a4eb | #3077 #3323 #3354 #3366 |  |
-| 46 | 90 | 6657d5a2 | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
-| 47 | 91 | 96e9243d | #3219 #3261 #3357 #3386 | second pass (17) on #3219 and #3261 |
-| 48 | 92 | 6e440eed | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | second pass (17) on six |
-| 49 | 93 | ef4a4288 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
-| 50 | 94 | 369a7a8d | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | 5a910017 | #3085 | starts here; the join with #3359 is to be read by GK A2 |
+| 37 | 81 | cf4cd5e6 | #3126 #3305 #3415 | complete; #3415 lands together with #3126 |
+| 38 | 82 | 2d933325 | #3248 #3333 #3346 #3361 #3367 #3369 | complete |
+| 39 | 83 | 51c15fe2 | #3342 #3345 #3358 #3362 |  |
+| 40 | 84 | 968d36f0 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 |  |
+| 41 | 85 | 8161c5c9 | #3177 #3227 #3294 #3310 |  |
+| 42 | 86 | 42639754 | #3080 #3099 #3131 #3133 #3159 |  |
+| 43 | 87 | 76152ba3 | #3115 #3128 #3158 #3239 #3371 |  |
+| 44 | 88 | 6188009b | #3270 #3377 | #3377 @9e721221: one more commit coming (page journeys accept the new verdict words), then four one-line renewals |
+| 45 | 89 | 44506692 | #3077 #3323 #3354 #3366 |  |
+| 46 | 90 | 6bd7ef9b | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
+| 47 | 91 | 667a95ab | #3219 #3261 #3357 #3386 | second pass (17) on #3219 and #3261 |
+| 48 | 92 | d0611ce7 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | second pass (17) on six |
+| 49 | 93 | 687fcbb9 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
+| 50 | 94 | 70c7ade9 | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | 843146a5 | #3085 | starts here; the join with #3359 is to be read by GK A2 |
 
 ## Next steps, in order
 
 1. Land #3424, then #3425, each when green.
-2. Join #3415 into branch 81 and carry it up to 95. Known clashes above 85: `test_energy_hub_battery_rule.py`, `test_adequacy_front.py`, `LoopPanel.tsx`, `MarginLoopPanel.tsx`; keep both sides.
-3. Batches in pairs of up to about 8,500 lines: 37 + 38, 39 + 40, 41, and so on.
+2. Batches in pairs of up to about 8,500 lines: 37 + 38, 39 + 40, 41, and so on.
 
 ## Not in a batch yet
 
