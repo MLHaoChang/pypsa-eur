@@ -15,7 +15,7 @@ the solve the asset is read as if it already stood as them.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -190,10 +190,15 @@ class _Components:
     def __getattr__(self, name):
         return getattr(self._components, name)
 
+    def __getitem__(self, name):
+        return self.links if name in ("Link", "links") else self._components[name]
+
 
 @dataclass(frozen=True)
 class _Active:
     by_period: dict
+    #: Without build years: `by_period` has them counted already (`period_utils.active_assets`).
+    static: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     def get_active_assets(self, period="ALL"):
         return self.by_period[period]
