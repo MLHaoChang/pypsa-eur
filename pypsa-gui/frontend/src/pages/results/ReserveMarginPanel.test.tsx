@@ -304,7 +304,6 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
       ],
       imports_without_data: ['poc'],
       store_batteries: ['pack'],
-      warning: 'The margin can be too high.',
       judged_by_average: true,
     })
     renderPanel()
