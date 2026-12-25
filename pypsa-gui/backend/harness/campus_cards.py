@@ -94,8 +94,10 @@ def _note(name: str, i: int, text: str) -> dict:
 
 def _load(text: str | None) -> dict:
     """A stored file's mapping ({} for none, or for text that is not one)."""
+    from services import campus_electrical_service as ce
+
     try:
-        spec = yaml.safe_load(text) if text is not None else None
+        spec = ce.load_yaml(text) if text is not None else None
     except yaml.YAMLError:
         spec = None
     return spec if isinstance(spec, dict) else {}
@@ -137,7 +139,7 @@ def campus_text(project) -> str | None:
     from services import campus_electrical_service as ce
 
     f = ce.campus_dir(project) / ce.CAMPUS_FILE
-    return f.read_text() if f.is_file() else None
+    return f.read_text(encoding="utf-8", errors="replace") if f.is_file() else None
 
 
 def _save_campus_preview(args: dict) -> list[dict]:
@@ -171,12 +173,13 @@ MILP_LABELS = {
     "invest": "Buy assets from the library (least cost, AC-checked)",
     "pcc_switchgear_by_operator": "PCC switchgear owned by the grid operator (not costed)",
     "pcc_tap_control": "PCC transformer taps held by",
+    "cable_derating": "Usable cable current, of rated",
 }
 
 
 def _milp_words(key: str, value) -> str:
     """A setting's value as the run panel shows it."""
-    if key == "margin" and isinstance(value, (int, float)):
+    if key in ("margin", "cable_derating") and isinstance(value, (int, float)):
         return f"{round(value * 100, 6):g}%"
     if key == "pf" and value is None:
         return "the grid code's widest range"

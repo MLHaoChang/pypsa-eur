@@ -408,7 +408,9 @@ def test_the_run_writes_the_cases_from_its_own_hours_and_they_read_back(tmp_path
     b0, b2 = D.psse_campus(
         run,
         plant=PLANT,
-        system={(2030, 0): _request(iter(_request().cases), chain_fingerprint=CHAIN)},
+        system={(2030, 0): _request(iter(_request().cases))},
+        chain_fingerprint=CHAIN,
+        chain_stage="planning",
     )
     m = read_manifest(b0.path / PP.SUBDIR)
     assert list(m["system_cases"]) == ["sys_load_step", "sys_load_playback"]
@@ -416,7 +418,7 @@ def test_the_run_writes_the_cases_from_its_own_hours_and_they_read_back(tmp_path
         k: (p["period"], p["hour"], p["network_sha256"])
         for k, p in m["dispatch_points"].items()
     } == {"a": (2030, 0, SHA), "b": (2030, 1, SHA)}
-    assert m["chain_fingerprint"] == CHAIN
+    assert (m["chain_fingerprint"], m["chain_stage"]) == (CHAIN, "planning")
     assert "system_cases" not in read_manifest(b2.path / PP.SUBDIR)
     # no path and no project of the run is in any file of the pack
     for f in (b0.path / PP.SUBDIR).iterdir():
@@ -622,6 +624,7 @@ def written(tmp_path_factory):
         system_cases=[sys_case("load_step"), sys_case("load_playback")],
         dispatch_rows={"peak": hour_of()},
         chain_fingerprint=CHAIN,
+        chain_stage="planning",
     )
     return b.path / PP.SUBDIR
 
@@ -636,7 +639,7 @@ def _edit(pack, change):
     m = json.loads((pack / "manifest.json").read_text())
     change(m)
     if "system_cases.json" in m["files"]:
-        keys = ("dispatch_points", "system_cases", "chain_fingerprint")
+        keys = ("dispatch_points", "system_cases", "chain_fingerprint", "chain_stage")
         text = json.dumps({k: m[k] for k in keys if k in m})
         (pack / "system_cases.json").write_text(text)
         m["files"]["system_cases.json"] = RB.file_sha256(text)
@@ -800,7 +803,12 @@ def test_a_wrong_type_anywhere_is_refused_or_read_and_never_crashes(fresh):
             m = json.loads(manifest)
             change(m)
             if isinstance(m.get("files"), dict):
-                keys = ("dispatch_points", "system_cases", "chain_fingerprint")
+                keys = (
+                    "dispatch_points",
+                    "system_cases",
+                    "chain_fingerprint",
+                    "chain_stage",
+                )
                 text = json.dumps({k: m[k] for k in keys if k in m})
                 (fresh / "system_cases.json").write_text(text)
                 m["files"]["system_cases.json"] = RB.file_sha256(text)
@@ -864,6 +872,10 @@ def test_a_refusal_never_quotes_a_whole_value(fresh, tmp_path):
             "h",
             chain_fingerprint=long,
         )
+    assert len(str(exc.value)) < 300
+    _edit(fresh, lambda m: m.update(chain_fingerprint=CHAIN, chain_stage=long))
+    with pytest.raises(ContractError, match="chain_stage 'fff") as exc:
+        read_manifest(fresh)
     assert len(str(exc.value)) < 300
     assert quoted("ab" * 32) == repr("ab" * 32)  # a hash is quoted whole
     assert len(quoted("a" * (QUOTED_CHARS + 1))) < 120

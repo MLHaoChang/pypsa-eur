@@ -645,3 +645,47 @@ def test_a_chat_without_an_id_has_no_scope(held):
     finally:
         chat_tools.set_chat_session(held.session)
     assert V.request_scope() == (held.scope, PROJ)
+
+
+def test_a_held_ct_per_kwh_value_applies_with_its_scale_in_the_lineage(held):
+    # SCU05-CTKWH-1: the parser read 7.25 ct/kWh as 0.0725 /kWh; the citation in ct/kWh
+    # agrees with it at ×1/100, and the lineage records the scale.
+    quote = "Arbeitspreis Spitze 7.25 ct/kWh"
+    held.store.put(
+        "f5",
+        held.scope,
+        PROJ,
+        source=SOURCE,
+        values=[
+            {
+                **VALUES[0],
+                "source_value": "7.25",
+                "source_unit": "ct/kwh",
+                "quote": quote,
+            }
+        ],
+    )
+    cite = {**PEAK, "quote": quote, "unit": "ct/kWh"}
+    p = DC.plan_active(_args(fetch_id="f5", citations=[cite], currency="EUR"))
+    (cell,) = p["cells"]
+    assert (cell["value"], cell["unit"]) == (0.0725, "/kWh")
+    assert (
+        cell["source"]["fetch_id"],
+        cell["source"]["raw_unit"],
+        cell["source"]["scale"],
+    ) == ("f5", "ct/kWh", "100")
+    # The ct quote cited in another unit refuses the whole call, as any other disagreement.
+    for unit in ("EUR/kWh", "EUR/MWh"):
+        d = _gone(
+            lambda unit=unit: DC.plan_active(
+                _args(fetch_id="f5", citations=[{**cite, "unit": unit}], currency="EUR")
+            )
+        )
+        assert d["error_kind"] == "live_fetch_values_disagree", unit
+    # The /MWh quote read as ct/kWh is another number: it refuses, nothing is taken.
+    d = _gone(
+        lambda: DC.plan_active(
+            _args(citations=[{**PEAK, "unit": "ct/kWh"}], currency="EUR")
+        )
+    )
+    assert d["error_kind"] == "live_fetch_values_disagree"

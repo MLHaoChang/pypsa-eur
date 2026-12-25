@@ -27,3 +27,7 @@ Related: `.scratch/dc-template-review-2026-11-24/issues/28` (wording only)
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` or `.scratch/`.
 
 `gridspine/drivers/campus_study.py:352`, `services/campus_electrical_service.py`, `services/campus_island_cuts.py`
+
+## Comments
+
+From issue 12, 2026-12-22: the draft now states the hourly balance in its notes (`_balance_note` in `gridspine/producers/campus.py`). That line is not renewed after a re-solve; the run-time balance this issue asks for can call the same function.

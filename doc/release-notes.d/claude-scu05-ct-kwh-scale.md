@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Tariff values quoted in ct/kWh, from an uploaded document or a live tariff fetch, now fill a /kWh tariff item, divided by 100 like a /MWh quote is divided by 1000. The row and its source record the raw value, unit and scale; `ct` counts only as a euro cent, and any other sub-unit is still refused by name.

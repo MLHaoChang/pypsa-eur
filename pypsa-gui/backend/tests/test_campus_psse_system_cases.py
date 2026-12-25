@@ -220,7 +220,10 @@ def test_a_stop_is_asked_between_packs_and_passes_through(ran):
         pytest.skip("the campus has one island hour")
     with pytest.raises(Stopped):
         ce._psse_bundles(
-            run, hub, stop, lambda: {hours[0]: SystemRequest([case], {"p": hours[0]})}
+            run,
+            hub,
+            should_stop=stop,
+            system=lambda: {hours[0]: SystemRequest([case], {"p": hours[0]})},
         )
     assert len(asked) == 2 and _tree(run / "psse") == before
 

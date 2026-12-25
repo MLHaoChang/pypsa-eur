@@ -10,11 +10,13 @@ What the service does is ``test_campus_electrical_service.py``'s business.
 """
 import re
 
+import pypsa
 import pytest
 
 from db.models import Project, User
 from services import project_registry
 from services import campus_electrical_service as ce
+from tests.test_campus_electrical_service import hub_network
 from tests.test_worksheet_foreign_lock import _is_lock_refusal, same_org_other_user  # noqa: F401
 
 
@@ -59,19 +61,19 @@ def test_each_route_calls_its_service_function_with_the_row(client, hub, monkeyp
     ({"k": 2, "pf": 0.95}, {"k": 2, "pf": 0.95, "profile": None,
                                                     "margin": 0.2, "n_minus_1": True, "invest": True,
                                                     "pcc_switchgear_by_operator": False,
-                                                    "pcc_tap_control": "campus"}),
+                                                    "pcc_tap_control": "campus", "cable_derating": 0.8}),
     ({"invest": False}, {"k": 3, "pf": None, "profile": None,
                                                   "margin": 0.2, "n_minus_1": True, "invest": False,
                                                   "pcc_switchgear_by_operator": False,
-                                                  "pcc_tap_control": "campus"}),
+                                                  "pcc_tap_control": "campus", "cable_derating": 0.8}),
     ({"pcc_switchgear_by_operator": True}, {"k": 3, "pf": None, "profile": None,
                                                                    "margin": 0.2, "n_minus_1": True, "invest": True,
                                                                    "pcc_switchgear_by_operator": True,
-                                                                   "pcc_tap_control": "campus"}),
+                                                                   "pcc_tap_control": "campus", "cable_derating": 0.8}),
     ({"pcc_tap_control": "grid_operator"}, {"k": 3, "pf": None, "profile": None,
                                                                      "margin": 0.2, "n_minus_1": True, "invest": True,
                                                                      "pcc_switchgear_by_operator": False,
-                                                                     "pcc_tap_control": "grid_operator"}),
+                                                                     "pcc_tap_control": "grid_operator", "cable_derating": 0.8}),
 ])
 def test_run_queues_the_study_with_the_settings_and_answers_202(client, hub, monkeypatch, payload, expected):
     """The run is a solve-queue job (E2E demo plan 2026-10-14, D1): the route
@@ -180,7 +182,7 @@ def test_the_milp_routes_answer_202_200_and_200_and_call_their_service_functions
     assert resp.status_code == 200 and resp.json() == {"state": "running", "cancelling": True}
     assert calls == [("start", "Router Hub", {"k": 2, "pf": 0.95, "profile": None, "margin": 0.2,
                                               "n_minus_1": True, "invest": True, "pcc_switchgear_by_operator": False,
-                                              "pcc_tap_control": "campus"}),
+                                              "pcc_tap_control": "campus", "cable_derating": 0.8}),
                      ("status", "Router Hub"), ("cancel", "Router Hub")]
 
 
@@ -256,3 +258,50 @@ def test_the_powerfactory_bundles_are_reads_a_lock_does_not_refuse_and_the_zip_n
     for verb in ("post", "put", "delete"):
         assert getattr(client, verb)(base).status_code == 405, verb
     assert other_org_client.get(base).status_code == 404 and other_org_client.get(f"{base}/x/download").status_code == 404
+
+
+@pytest.fixture
+def hub_folder(client, _auth_db, seeded_identity, hub):
+    """The folder of ``hub`` with a solved network that ``edit_network`` changes and a drafted campus file."""
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        row = db.query(Project).filter(Project.name == "Router Hub").one()
+        folder = project_registry.ensure_project_dir(row)
+    hub_network().export_to_netcdf(str(folder / ce.NETWORK_FILE))
+    resp = client.post("/api/campus-electrical/Router Hub/draft", json={})
+    assert resp.status_code == 200, resp.text
+    return folder
+
+
+def edit_network(folder, change):
+    path = folder / ce.NETWORK_FILE
+    n = pypsa.Network(str(path))
+    change(n)
+    path.unlink()
+    n.export_to_netcdf(str(path))
+
+
+def test_an_infinite_reactive_demand_does_not_stop_the_page(client, hub_folder):
+    """JSON has no infinity: the page's demands leave such a load out, and keep the others."""
+    edit_network(hub_folder, lambda n: n.add("Load", ["odd", "plain"], bus="mv", p_set=1.0, q_set=[float("inf"), 0.75]))
+    resp = client.get("/api/campus-electrical/Router Hub")
+    assert resp.status_code == 200, resp.text
+    demands = resp.json()["site_load_demands"]
+    assert demands["plain"]["pf"] == pytest.approx(0.8) and "odd" not in demands
+
+
+@pytest.mark.parametrize("table, name, column, section, field", [
+    ("storage_units", "bess", "max_hours", "units", "e_mwh"),
+    ("links", "grid_import", "p_nom", "transformers", "sn_mva"),
+    ("buses", "grid", "eh_sk_mva", "pcc", "sk_max_mva"),
+])
+def test_an_infinite_value_of_the_project_does_not_stop_the_page(client, hub_folder, table, name, column, section, field):
+    """What a draft made now would take over leaves out what JSON cannot hold."""
+    edit_network(hub_folder, lambda n: getattr(n, table).__setitem__(
+        column, getattr(n, table)[column].where(getattr(n, table).index != name, float("inf"))))
+    resp = client.get("/api/campus-electrical/Router Hub")
+    assert resp.status_code == 200, resp.text
+    values = resp.json()["site_values"]
+    assert all(field not in item for item in values.get(section, {}).values())
+    # a transformer of infinite size is refused by the draft itself: then the form compares nothing
+    assert table == "links" or values["units"]["pv"]["p_mw"]["value"] == 20.0

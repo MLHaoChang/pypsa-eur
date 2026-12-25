@@ -154,7 +154,10 @@ _AMMONIA = {
         Generator={"__buy_nh3": "Bought-in ammonia", "__lost_nh3": "Ammonia shortfall"},
         Link={"haber_bosch": "Ammonia synthesis (Haber-Bosch)"},
         Load={"nh3_delivery": "Ammonia delivery"},
-        Store={"nh3_tank": "Ammonia tank"},
+        Store={
+            "nh3_tank": "Ammonia tank",
+            "nh3_tank_existing": "Existing ammonia tank",
+        },
     ),
 }
 
@@ -341,7 +344,7 @@ def recorded_template_id(project_dir: str | pathlib.Path | None) -> str | None:
         meta = json.loads(
             (pathlib.Path(project_dir) / "metadata.json").read_text("utf-8")
         )
-    except (OSError, ValueError, UnicodeDecodeError):
+    except (OSError, ValueError, RecursionError):
         return None
     tid = meta.get("template_id") if isinstance(meta, dict) else None
     return tid if isinstance(tid, str) else None

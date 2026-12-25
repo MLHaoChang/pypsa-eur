@@ -6,12 +6,20 @@ The tables carry the judgment as the read-back wrote it: the case summary
 unknown case or row stays unknown, and a status the read-back does not write
 reads unknown. A measured value is printed only for a row judged pass or
 fail, and never alike its limit when the two differ. A run with no stored
-judgment, or one whose judgment no longer matches its pack, is pending (None).
+judgment is pending (None). One whose judgment no longer matches its pack is
+out of date with no tables; one whose campus run no longer matches the project
+is out of date with its tables marked.
 """
 
 from __future__ import annotations
 
 from models.report import Table
+from services.grid_compliance.sources import OutOfDate, judged_against_run
+
+WITHHELD = (
+    "Out of date: the stored judgment no longer matches the pack it judged, "
+    "so its tables are left out."
+)
 
 CASE_COLUMNS = ["Case", "Kind", "Status", "Detail"]
 ROW_COLUMNS = [
@@ -59,22 +67,26 @@ def _row(case_id, r: dict) -> list[str]:
     ]
 
 
-def gc07_tables(project) -> list[Table] | None:
+def gc07_tables(project) -> list[Table] | OutOfDate | None:
     """The case summary and the judged rows of the stored judgment; None when
-    the latest campus run has none or it is stale. An unreadable judgment
+    the latest campus run has none. An unreadable judgment, or one whose run lost its manifest,
     raises, so the tracker shows the source as unavailable, never present."""
     from services import campus_judgment
     from services.grid_compliance.ssti_source import _text
 
     got = campus_judgment.stored(project)
-    if got is None or got["stale"]:
+    if got is None:
+        if campus_judgment.judgment_without_run(project):
+            raise ValueError("the judged campus run has no manifest")
         return None
+    if got["stale"]:
+        return OutOfDate(WITHHELD, None, campus_judgment.remedy(project, got))
     cases = got["judgment"]["cases"]
     n = campus_judgment.counts(cases)
     caption = (
         f"Pack read-back: {n['pass']} pass, {n['fail']} fail, {n['unknown']} unknown."
     )
-    return [
+    tables = [
         Table(
             table_id="gc07_cases",
             columns=CASE_COLUMNS,
@@ -100,3 +112,4 @@ def gc07_tables(project) -> list[Table] | None:
             source_path="/compliance/judgment.json/cases/rows",
         ),
     ]
+    return judged_against_run(project, tables)

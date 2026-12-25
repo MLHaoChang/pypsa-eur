@@ -24,7 +24,7 @@ REFUSALS = frozenset({"network_scope_required", "no_saved_project", "unknown_gri
 # The planning row counts violations over cases the scorecard does not store (GC-03).
 NOT_SCALAR = ("energization_peak:", "lole", "oscillation", "harmonic_distortion", "flicker", "current_distortion",
               "planning_criteria")
-CATEGORICAL = ("frequency_support", "dynamic:", "grid_former", "ride_through:")
+CATEGORICAL = ("frequency_support", "dynamic:", "grid_former", "ride_through:", "fuel_on_site")
 # Caveats the scorecard states, carried with a checked line so a pass never reads as final.
 CAVEATS = {"ramp_rate": "This is before mitigation.",
            "rapid_voltage_change": "This is before mitigation. It is a screening upper bound.",

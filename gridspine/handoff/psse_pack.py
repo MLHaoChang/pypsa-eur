@@ -87,6 +87,8 @@ from gridspine.handoff.raw_writer import (
     _bus_numbers,
     fault_bypasses,
     raw_elements,
+    shunts_manifest,
+    shunts_readme,
     write_raw,
 )
 from gridspine.handoff.seq_writer import NOT_WRITTEN, write_seq
@@ -101,8 +103,10 @@ from gridspine.handoff.test_battery import (
     ratings_json,
 )
 from gridspine.ingest.pandapower_source import registry_from_net
-from gridspine.schema.contracts import ContractError, quoted
+from gridspine.schema.chain import chain_record
+from gridspine.schema.contracts import ContractError
 from gridspine.schema.model_set import manifest as model_set_manifest
+from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static.contingency_set import (
     branch_contingencies,
@@ -131,6 +135,15 @@ SUBDIR = "psse_v35"
 PACK = "psse"
 PACK_VERSION = "1"
 BATTERY_JSON = "battery.json"
+#: What a pack says when a genset has no governor, or no dynamic model at all.
+INCOMPLETE = (
+    "This pack is incomplete. {}A run can look plausible and still be wrong. Its island cases give no "
+    "frequency result until {} data is added."
+)
+NO_GOVERNOR = "No governor is written for {}, so its engine keeps a constant power. "
+NO_DYNAMICS = (
+    "No dynamic model is written for {}: the campus file gives it no island data. "
+)
 #: the manifest's ``system_cases`` and ``dispatch_points``, repeated as a hashed file
 SYSTEM_JSON = "system_cases.json"
 #: the pack's .dyr as the system scripts read it
@@ -186,7 +199,6 @@ _REPCA1_NEEDS_PLANT = (
 )
 #: The head line of a .dyr record: bus number, 'MODEL', 'ID'.
 _DYR_HEAD = re.compile(r"^\s*(\d+)\s+'[^']*'\s+'([^']*)'")
-_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 #: how a load case changes its load, per kind (D3, D4)
 _LOAD_NOTES = {
     "load_step": "one step of constant-MVA PL at t_event_s",
@@ -251,6 +263,40 @@ def _dyr_heads(dyr_lines) -> set:
         (int(h[1]), h[2].strip())
         for h in (_DYR_HEAD.match(ln) for ln in dyr_lines)
         if h is not None
+    }
+
+
+def _incomplete(campus, dyr_lines) -> dict:
+    """
+    What the gensets of ``dyr_lines`` lack, by unit: a machine without a governor record (``no_governor``) and
+    a genset without a machine record (``no_dynamics``), with the pack's words for it. Empty when none lacks any.
+    """
+    models = {}
+    for ln in dyr_lines:
+        if h := _DYR_HEAD.match(ln):
+            models.setdefault((int(h[1]), h[2].strip()), set()).add(ln.split("'")[1])
+    kinds = campus.units["kind"].to_dict()
+    no_governor, no_dynamics = [], []
+    for uid, num, mid, *_ in machine_records(campus.net):
+        own = models.get((num, mid.strip()), set())
+        if "GENSAL" in own:
+            if not own & {"DEGOV1", "GGOV1", "TGOV1"}:
+                no_governor.append(uid)
+        elif kinds.get(uid) == "genset":
+            no_dynamics.append(uid)
+    if not no_governor and not no_dynamics:
+        return {}
+    said = (NO_GOVERNOR.format(", ".join(no_governor)) if no_governor else "") + (
+        NO_DYNAMICS.format(", ".join(no_dynamics)) if no_dynamics else ""
+    )
+    needs = " and ".join(
+        ["the supplier's governor"] * bool(no_governor)
+        + ["the island"] * bool(no_dynamics)
+    )
+    return {
+        **({"no_governor": no_governor} if no_governor else {}),
+        **({"no_dynamics": no_dynamics} if no_dynamics else {}),
+        "why": INCOMPLETE.format(said, needs),
     }
 
 
@@ -427,6 +473,7 @@ def check_system_request(
     system_cases=None,
     dispatch_points=None,
     chain_fingerprint=None,
+    chain_stage=None,
 ) -> tuple:
     """
     ``(system cases, {raw: RawIds})`` of a pack for these ``write_psse_pack``
@@ -438,13 +485,8 @@ def check_system_request(
     are the pack's, whose .dyr the cases share; a machine channel has a record
     in that .dyr; and no id is a battery case's, no file name already the pack's.
     """
-    if chain_fingerprint is not None and not (
-        isinstance(chain_fingerprint, str) and _FINGERPRINT.fullmatch(chain_fingerprint)
-    ):
-        raise ContractError(
-            f"psse pack: chain_fingerprint {quoted(chain_fingerprint)} is not 64 "
-            "lower-case hex digits"
-        )
+    refuse_built(campus)
+    chain_record("psse pack", chain_fingerprint, chain_stage)
     if (system_cases is None) != (dispatch_points is None):
         raise ContractError(
             "psse pack: give system_cases and their dispatch_points together, or neither"
@@ -689,6 +731,7 @@ def write_psse_pack(
     system_cases=None,
     dispatch_points=None,
     chain_fingerprint=None,
+    chain_stage=None,
 ) -> dict:
     """
     Write the pack into ``out`` and return its manifest (also written as
@@ -722,6 +765,7 @@ def write_psse_pack(
     (``test_battery.files_hash``); with scripts it holds ``battery.json``, the
     battery the scripts run, at the pack's contract version (GC-27).
     """
+    refuse_built(campus)
     if (model_set is None) != (variant is None):
         raise ContractError(
             "psse pack: give the GC-01 model_set and its variant together, or neither"
@@ -749,6 +793,7 @@ def write_psse_pack(
         system_cases=system_cases,
         dispatch_points=dispatch_points,
         chain_fingerprint=chain_fingerprint,
+        chain_stage=chain_stage,
     )
     xdpp = source_reactances(sync_lines)
     out = Path(out)
@@ -893,9 +938,7 @@ def write_psse_pack(
         )
         files.append(RATINGS_JSON)
     system = {}
-    fingerprint = (
-        {} if chain_fingerprint is None else {"chain_fingerprint": chain_fingerprint}
-    )
+    cited = chain_record("psse pack", chain_fingerprint, chain_stage)
     if sys_cases:
         new, system = _write_system(
             out, sys_cases, dispatch_points, raw_ids, names["dyr"], case, xdpp
@@ -906,7 +949,7 @@ def write_psse_pack(
             if notes:
                 system["dispatch_points"][label]["plant_assumed"] = notes
         (out / SYSTEM_JSON).write_text(
-            json.dumps(system | fingerprint, indent=2) + "\n",
+            json.dumps(system | cited, indent=2) + "\n",
             encoding="utf-8",
             newline="\n",
         )
@@ -946,6 +989,7 @@ def write_psse_pack(
             if xdpp
             else {}
         ),
+        **shunts_manifest(net),
         "dyr": {"not_written": no_record},
         "contingencies": {
             "written": int(len(cs)) - len(con_skipped),
@@ -969,8 +1013,9 @@ def write_psse_pack(
     if ratings is not None:
         manifest.update(ratings.as_dict())
     manifest.update(system)
-    if chain_fingerprint is not None:
-        manifest["chain_fingerprint"] = chain_fingerprint
+    if incomplete := _incomplete(campus, sync_lines):  # only then, so bytes stay
+        manifest["incomplete"] = incomplete
+    manifest.update(cited)
     (out / "README.md").write_text(_readme(manifest), encoding="utf-8")
     # every file but the manifest, hashed from its bytes on disk (GC-27)
     manifest["files"] = {f: file_sha256((out / f).read_bytes()) for f in files}
@@ -1115,6 +1160,8 @@ def _system_readme(m) -> list:
 
 def _readme(m) -> str:
     lines = [f"# {m['case']}: PSS/E v{m['psse_version']} study pack", ""]
+    if "incomplete" in m:
+        lines += [f"**{m['incomplete']['why']}**", ""]
     if m["not_for_submission"]:
         mark = m["not_for_submission"]
         lines += [f"**{mark[:1].upper()}{mark[1:]}.**", ""]
@@ -1142,10 +1189,12 @@ def _readme(m) -> str:
         lines += [
             "## Study chain",
             "",
+            f"- record: the {m['chain_stage']} stage's",
             f"- fingerprint: `{m['chain_fingerprint']}`",
             "",
         ]
     lines += _system_readme(m)
+    lines += shunts_readme(m)
     lines += ["## Assumed values", ""]
     lines += [
         f"- {a['unit']}: {', '.join(a['models'])}, every value {a['source']} "

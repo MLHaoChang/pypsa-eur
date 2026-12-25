@@ -28,6 +28,15 @@ _SUCCESS_STATUSES = {"ok", "optimal"}
 # more-specific combined cases (infeasible_or_unbounded) precede their parts.
 # Matched against a lowercased haystack built from condition (+ optional detail).
 _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
+    # First: the condition holds asset names, which may contain any other rule's words.
+    (
+        ("limits_per_period_broken",),
+        "limits_per_period_broken",
+        "The result breaks a size limit",
+        "The solve built a size outside the limits you set for a period, so its result "
+        "is not used. This is a fault in the app, not in your project. Please report it "
+        "with the lines below.",
+    ),
     (
         ("site_location_missing",),
         "site_location_missing",
@@ -82,6 +91,22 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "then run again.",
     ),
     (
+        ("capex_budget_exceeded",),
+        "capex_budget_exceeded",
+        "Investment budget not held",
+        "The solve built more new capacity than an investment budget allows, so its plan is not "
+        "shown as a result. The log gives the cost of what was built and the budget. Run it again; "
+        "if it happens again, please report it with the log.",
+    ),
+    (
+        ("ramp_limit_exceeded",),
+        "ramp_limit_exceeded",
+        "Ramp limit not held",
+        "The plan changes an asset's output faster than its ramp limit allows, so it is not shown "
+        "as a result. This is a fault of the app, not of your model. Please report it with the log, "
+        "which names the asset, the step and the limit.",
+    ),
+    (
         ("validation_failed",),
         "validation",
         "Validation failed before solving",
@@ -126,10 +151,17 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         ("time_limit", "time limit", "timelimit"),
         "time_limit",
         "Solver time limit reached",
-        "The solver stopped at the configured time limit before finishing. "
+        "The solver stopped at the configured time limit before it had a valid plan. "
         "Increase the time limit (and, for unit-commitment / MIP runs, loosen "
         "the MIP gap), or shrink the model — fewer snapshots, or use "
         "representative periods — and re-run.",
+    ),
+    (
+        ("iteration_limit", "iteration limit"),
+        "iteration_limit",
+        "Solver iteration limit reached",
+        "The solver stopped at the iteration limit in the solver options before it had a valid plan. "
+        "Raise or remove that limit and re-run.",
     ),
     (
         ("singular", "numerical", "ill-conditioned", "ill conditioned",

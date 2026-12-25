@@ -96,6 +96,7 @@ from gridspine.handoff.test_battery import (
     voltage_factor,
 )
 from gridspine.schema.contracts import ContractError, quoted
+from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
 
 #: kind -> (psspy calls used, note)
@@ -839,6 +840,7 @@ def dispatch_ids(campus, label) -> RawIds:
     Refused: a switch state the RAW does not hold, a power or setpoint that is
     not finite, and an in-service bus with no in-service grid source.
     """
+    refuse_built(campus)
     from pandapower.topology import unsupplied_buses
 
     net = campus.net
@@ -973,6 +975,7 @@ def not_held(campus, xdpp) -> list:
     service are left out: they act on nothing. ``xdpp`` is ``write_raw``'s, the
     X''d it writes as ZX.
     """
+    refuse_built(campus)
     net = campus.net
     raw = raw_elements(net)
     mbase = {(num, mid.strip()): mva for _, num, mid, mva, _ in machine_records(net)}
