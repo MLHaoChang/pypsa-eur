@@ -64,6 +64,30 @@ describe('BackupInputs (section 5)', () => {
     expect((screen.getByTestId('island-backup-save') as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('an emptied field brings "not set" back where that has a rule of its own, and only there', async () => {
+    const user = userEvent.setup()
+    vi.mocked(campusApi.island).mockResolvedValue(state({ ...CONFIG, requirements: { ...CONFIG.requirements,
+      scenarios: ['seamless'], island_loss_mw: { value: 0.5, source: 'datasheet' } } }))
+    mount()
+    expect((await screen.findByTestId('island-backup-source-battery_reserve_s')).textContent).toMatch(
+      /^Battery must last after an outage \(s\): — not set: the longer of two times is used/)
+    await user.click(screen.getByTestId('island-backup-edit'))
+    const saveButton = screen.getByTestId('island-backup-save') as HTMLButtonElement
+    const battery = screen.getByLabelText('Battery must last after an outage (s)')
+    await user.type(battery, '0')
+    expect(screen.getByRole('alert').textContent).toBe('Battery must last after an outage: enter a number above 0, or leave it empty.')
+    await user.clear(battery)                      // it was not set: nothing to save
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(saveButton.disabled).toBe(true)
+    await user.clear(screen.getByLabelText('Losses of the island (MW)'))
+    await user.click(saveButton)
+    await waitFor(() => expect(campusApi.patchIsland).toHaveBeenCalledWith(
+      'Demo', { requirements: { island_loss_mw: null } }, 'rev1'))
+    await user.click(await screen.findByTestId('island-backup-edit'))
+    await user.clear(screen.getByLabelText('UPS bridge (s)'))
+    expect(screen.getByRole('alert').textContent).toBe('UPS bridge: enter a number.')
+  })
+
   it('is absent when the project has no island config', async () => {
     vi.mocked(campusApi.island).mockResolvedValue(state(null))
     mount()

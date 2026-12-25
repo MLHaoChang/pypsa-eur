@@ -300,16 +300,21 @@ def _latency(technology: str) -> dict:
 
 
 def store_latency(n: pypsa.Network, name: str, override: float | None = None) -> tuple[float, str]:
-    """(latency s, basis) of Store `name`: a given `override`, else its own `control` column when set, else
-    its `storage_technology`'s assumed control (`TECHNOLOGY_CONTROL`); every control reads
+    """(latency s, basis) of Store (or StorageUnit) `name`: a given `override`, else a Store's own `control` column
+    when set, else its `storage_technology`'s assumed control (`TECHNOLOGY_CONTROL`); every control reads
     `smoothing.response_latency`, an unknown one as grid following. One source for every reader of a
     smoothing store's latency, so the tier split and the control-settings sheet cannot disagree."""
     if override is not None:
         return float(override), "given"
-    control = n.stores.at[name, "control"] if "control" in n.stores.columns else None
+    unit = name not in n.stores.index
+    # A StorageUnit's own `control` is PyPSA's power flow type (PQ, PV, Slack), not a converter control.
+    control = n.stores.at[name, "control"] if not unit and "control" in n.stores.columns else None
     if isinstance(control, str) and control.strip():
         r = response_latency(name, {"control": control.strip()})
         return r["latency_s"], f"{r['basis']}, from the store's control {control.strip()}"
+    if unit:
+        r = _latency(None)
+        return r["latency_s"], f"{r['basis']}, assumed for a battery"
     tech = n.stores.at[name, "storage_technology"] if "storage_technology" in n.stores.columns else None
     r = _latency(tech)
     return r["latency_s"], f"{r['basis']}, assumed for {tech}"
