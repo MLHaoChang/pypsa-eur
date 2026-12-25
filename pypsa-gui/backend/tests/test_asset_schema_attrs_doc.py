@@ -14,7 +14,7 @@ import re
 
 import pytest
 
-from services.asset_schema.attrs_doc import ATTRS_DOC, attrs_doc, class_line
+from services.asset_schema.attrs_doc import ATTRS_DOC, _SHARED, attrs_doc, class_line, shared_line
 from services.asset_schema.fields import fields_for, known_components
 
 CLASSES = known_components()
@@ -52,6 +52,8 @@ def test_batch_create_points_at_the_same_docs():
 @pytest.mark.parametrize("component", CLASSES)
 def test_every_typed_column_is_listed_with_its_stored_unit(component):
     typed, derived = _typed_and_derived(class_line(component))
+    if component in shared_line().partition(" also: ")[0].split(", "):
+        typed += "," + shared_line()  # the columns several classes have alike are written once
     for f in fields_for(component):
         if f.key == "name":
             continue
@@ -59,6 +61,12 @@ def test_every_typed_column_is_listed_with_its_stored_unit(component):
         assert listed, f"{component}.{f.key} missing from the {'derived' if f.derived else 'typed'} list"
         if not f.derived and f.unit_storage:
             assert f"{f.key}{'*' if f.required else ''} ({f.unit_storage})" in typed
+
+
+@pytest.mark.parametrize("component", CLASSES)
+def test_the_shared_columns_are_the_same_on_every_class_that_has_them(component):
+    rows = {c: [f for f in fields_for(c) if f.key in _SHARED] for c in CLASSES}
+    assert rows[component] in ([], rows["Generator"])
 
 
 @pytest.mark.parametrize("component", CLASSES)
@@ -116,4 +124,32 @@ def test_the_docs_stay_compact():
     # 5000 (owner DGS-EXTRAS-DOCCAP): room for the PowerFactory DGS Generator and Load extras
     # (short-circuit power, R/X ratios, rated MVA, harmonic source and spectrum; DGS-EXTRAS-1).
     # 5200 (owner EC10-DOCCAP, expert-catalogue 10): room for the load-flow inputs of Bus, Line and Transformer.
-    assert len(attrs_doc()) < 5200
+    # 5500 (owner ASSUMED-RANGE-DOCCAP): the good and bad case of a missing outage rate,
+    # written once for four classes.
+    assert len(attrs_doc()) < 5500
+
+
+def test_a_long_option_list_is_printed_once_and_the_others_name_that_class():
+    """E6-03: "harmonic_source=as Generator" must point to a line that prints every option."""
+    import re
+
+    lines = {line.split(":", 1)[0]: line for line in attrs_doc().split("\n")}
+    options = "harmonic_source=" + "|".join({f.key: f for f in fields_for("Load")}["harmonic_source"].options)
+    refs = {c: re.findall(r"(\w+)\*?=as (\w+)", line) for c, line in lines.items()}
+    assert {c for c, r in refs.items() if r} == {"Link", "Load", "StorageUnit"}
+    assert all(r == [("harmonic_source", "Generator")] for r in refs.values() if r)
+    assert options in lines["Generator"] and attrs_doc().count(options) == 1
+
+
+def test_a_list_is_never_named_after_a_class_with_another_list_or_field(monkeypatch):
+    import dataclasses
+
+    from services.asset_schema import attrs_doc as ad
+
+    long = {f.key: f for f in fields_for("Load")}["harmonic_source"]
+    other = dataclasses.replace(long, options=(*long.options[:-1], "something else"))
+    renamed = dataclasses.replace(long, key="another_source")
+    first = known_components()[0]
+    for earlier in (other, renamed):
+        monkeypatch.setattr(ad, "fields_for", lambda c, e=earlier: (e,) if c == first else (long,))
+        assert f"=as {first}" not in ad._class_entry("Load", long)

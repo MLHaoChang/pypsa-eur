@@ -849,6 +849,15 @@ describe('adequacy loops 04: a not-confident finish', () => {
     verdict: 'Not confident: no plan was confirmed to meet 2 h.',
   }
 
+  it('says "Not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
+    const reason = 'Not decided: a reason.'
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...NOT_CONFIDENT, verdict: reason, not_decided: reason })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-status')).textContent).toBe('Not decided')
+    expect((await screen.findByTestId('margin-loop-verdict')).textContent).toBe(reason)
+    expect(screen.queryByTestId('margin-loop-not-confident-key')).toBeNull()
+  })
+
   it('says "Not confident" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(NOT_CONFIDENT)
     await openPanel()
@@ -859,6 +868,16 @@ describe('adequacy loops 04: a not-confident finish', () => {
       .toMatch(/at or below the LOLE goal, but not by enough to call it a pass\./)
     expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
     expect(chip.textContent).not.toMatch(/met/i)
+  })
+
+  it('does not call a target plainly met while supply without failure data helps to meet it', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...NOT_CONFIDENT, status: 'met', confident: true, no_failure_data: { names: ['Solar 1'], text: '' } })
+    await openPanel()
+    const chip = await screen.findByTestId('margin-loop-status')
+    expect(chip.textContent).toBe('Target met, failure data missing')
+    expect(chip.className).toMatch(/text-warn/)
+    expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
   })
 })
 

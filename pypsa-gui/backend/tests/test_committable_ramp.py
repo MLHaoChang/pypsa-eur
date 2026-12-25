@@ -10,7 +10,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services.solver import committable_ramp as R
+from services.solver import committable_ramp as R, label_order
 
 P = 20.0  # module size, MW
 
@@ -97,8 +97,26 @@ def _masked(m, name, unit="gt"):
     return bool((m.constraints[name].labels.sel(name=unit) == -1).all())
 
 
-def test_pypsa_alone_writes_the_wrong_row_and_ours_replaces_it():
+def _without_label_order(monkeypatch):
+    """PyPSA and linopy as they come, without the app's correction of the order of the names (E1-54)."""
+    monkeypatch.setattr(
+        label_order, "_in_order_of", lambda first, other, skip=(): other
+    )
+
+
+def test_the_app_corrects_the_size_in_pypsas_own_row():
+    """E1-54: the row no longer reads the PV's 4 MW, with or without this module."""
+    n = _net(ramp_limit_start_up=0.5)
+    n.optimize.create_model(include_objective_constant=False)
+    c = n.model.constraints[R.UP].sel(snapshot=1, name="gt")
+    assert float(c.rhs.values) == 0.0
+    coeffs, _sign, _rhs = _row(n.model, R.UP, 1)
+    assert coeffs[("Generator-status", 1)] == pytest.approx(-10.0)
+
+
+def test_pypsa_alone_writes_the_wrong_row_and_ours_replaces_it(monkeypatch):
     """The repro: PyPSA's row for the unit reads p_t − p_{t−1} ≤ 4.0 (the PV's p_nom, no status)."""
+    _without_label_order(monkeypatch)
     n = _net(ramp_limit_start_up=0.5)
     n.optimize.create_model(include_objective_constant=False)
     c = n.model.constraints[R.UP].sel(snapshot=1, name="gt")
@@ -186,7 +204,7 @@ def _assert_within(p, s, *, ru, rsu, rd, rsd, p0=0.0, s0=0.0):
     assert ((p - pp) >= down - 1e-6).all(), pd.DataFrame({"dp": p - pp, "down": down})
 
 
-def test_the_start_up_ramp_binds_in_a_solve():
+def test_the_start_up_ramp_binds_in_a_solve(monkeypatch):
     """With the row, the start hour runs at RSU·P = 10 MW and the backup covers the rest; PyPSA's own row
     (≤ 4 MW of change) would make the unit unusable (below its 8 MW minimum load)."""
     n = _net(ramp_limit_start_up=0.5)
@@ -203,6 +221,7 @@ def test_the_start_up_ramp_binds_in_a_solve():
     assert (p[s > 0] >= 0.4 * P - 1e-6).all()
     _assert_within(p, s, ru=1.0, rsu=0.5, rd=1.0, rsd=1.0)
 
+    _without_label_order(monkeypatch)
     plain = _net(ramp_limit_start_up=0.5)
     plain.optimize(
         solver_name="highs",

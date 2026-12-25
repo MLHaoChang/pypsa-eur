@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 
 from models.report import Table
+from services.grid_compliance.sources import OutOfDate, judged_against_run
 
 UIF_COLUMNS = ["Bus", "Case", "Machine", "UIF", "Threshold", "Verdict", "Note"]
 RESONANCE_COLUMNS = [
@@ -282,7 +283,7 @@ def _resonance_table(row: dict, frame, path: str) -> Table:
     )
 
 
-def gc08_tables(project) -> list[Table] | None:
+def gc08_tables(project) -> list[Table] | OutOfDate | None:
     """The ``SOURCES["GC-08"]`` provider (``grid_compliance.sources``)."""
     from services.adequacy import grid_readiness as G
 
@@ -319,7 +320,7 @@ def gc08_tables(project) -> list[Table] | None:
     # record at all GC-08 is unavailable (GC-08c, GK A2 N3, ruling (7))
     if all(G.ssti_record(read["meta"], key) is None for key, *_ in shown):
         raise SstiSourceUnavailable(G.SSTI_RECORD_UNREADABLE)
-    return [
+    tables = [
         build()
         if G.ssti_record(read["meta"], key) is not None
         else _unreadable_table(
@@ -327,6 +328,7 @@ def gc08_tables(project) -> list[Table] | None:
         )
         for key, rid, columns, build in shown
     ]
+    return judged_against_run(project, tables)
 
 
 def _unreadable_table(row: dict, columns: list, path: str) -> Table:

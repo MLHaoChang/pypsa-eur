@@ -234,7 +234,8 @@ def _hashed_report(**kw):
     hashes = FindingsHashes(ledger_hash=packs.ledger_hash(ledger),
                             intake_hash=run_hashes.intake_hash(INTAKE),
                             option_network_hashes={"f1": "h" * 16},
-                            compiled_hash="c" * 16, option_compiled_hashes={"f1": "e" * 16})
+                            compiled_hash="c" * 16, option_compiled_hashes={"f1": "e" * 16},
+                            solve_rules=run_hashes.study_rules())
     hashes = hashes.model_copy(update=kw)
     return _report(hashes=hashes), ledger
 

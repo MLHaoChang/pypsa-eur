@@ -18,7 +18,16 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
-from services.solver import candidate_start, committable_ramp, scuc, whole_numbers
+from services.solver import (
+    always_on,
+    candidate_start,
+    committable_ramp,
+    module_units,
+    ramp_limits,
+    scuc,
+    stopped_solves,
+    whole_numbers,
+)
 from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
@@ -53,6 +62,21 @@ def _co2_hourly_efficiency(n, cfg) -> bool:
     return bool(priced_by_hourly_efficiency(n, cfg))
 
 
+def _cells_wear(n, cfg) -> bool:
+    """The solve charges a battery's cells for the wear of their use (`battery_wear`)."""
+    from services.solver.battery_wear import reaches
+
+    return reaches(n, cfg)
+
+
+def _electric_by_bus(n, cfg) -> bool:
+    """E1-46: a solve left out the load on a bus named DC, LV or low voltage. Whatever the limits: a study
+    adds its own, and the hours of unserved energy are counted at the solve."""
+    from services.carrier_kind import reads_differently
+
+    return reads_differently(n)
+
+
 def _constant_load_growth(n, cfg) -> bool:
     """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
     from services.adequacy.demand import scaled_constant_loads
@@ -71,9 +95,54 @@ def _converter_period_weights(n, cfg) -> bool:
     )
 
 
-#: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
-#: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
-#: year brings that check with it (E1-23).
+def _shut_branch_opens_its_ring(n, cfg) -> bool:
+    """E1-41: a line or transformer that can carry nothing in an hour kept its ring closed, and the others with
+    it. The load flow after the solve let power through one that is not in a ring too."""
+    from services.solver.open_branches import by_opening, in_a_ring
+
+    if getattr(cfg, "run_ac_pf_after_lopf", False):
+        return any(gone for _hours, gone in by_opening(n, n.snapshots))
+    return bool(in_a_ring(n, n.snapshots))
+
+
+def _sized_line_gets_its_impedance(n, cfg) -> bool:
+    """E1-42: a line that the solve sized kept the impedance of the size it had before."""
+    from services.solver.built_rings import changes_a_plan
+
+    return changes_a_plan(n, cfg)
+
+
+def _line_losses_leave_the_rating(n, cfg) -> bool:
+    """E1-50: with line losses a line stopped at about 95 % of its rating."""
+    from services.solver.line_losses import touches
+
+    return touches(n, cfg)
+
+
+def _margin_counts_reach(n, cfg) -> bool:
+    """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
+    from services.solver.adequacy import reach_changes_the_margin
+
+    return reach_changes_the_margin(n, cfg)
+
+
+def _margin_branch_limits(n, cfg) -> bool:
+    """Issue 07: the reserve margin counted more than the branches let through to the loads."""
+    from services.solver.adequacy import branch_limits_change_the_margin
+
+    return branch_limits_change_the_margin(n, cfg)
+
+
+def _margin_rings(n, cfg) -> bool:
+    """Issue 09: the reserve margin let power choose its way in a ring of lines."""
+    from services.solver.adequacy import ring_changes_the_margin
+
+    return ring_changes_the_margin(n, cfg)
+
+
+#: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
+#: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
+#: the battery wear reaches them. A new rule that reaches such a year is added there too.
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
@@ -82,14 +151,26 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "limits_per_period": (1, _limits_per_period),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
+    module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
+    always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
+    "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
     # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
     "unit_loss_cover": (1, scuc.cover_grew),
+    stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
+    "battery_wear": (1, _cells_wear),
+    "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
+    "sized_line_gets_its_impedance": (1, _sized_line_gets_its_impedance),
+    "line_losses_leave_the_rating": (1, _line_losses_leave_the_rating),
+    "margin_counts_reach": (1, _margin_counts_reach),
+    "margin_branch_limits": (1, _margin_branch_limits),
+    "margin_rings": (1, _margin_rings),
 }
 
 

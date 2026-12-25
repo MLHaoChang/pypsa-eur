@@ -54,10 +54,11 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
-from services.solver import committable_ramp, inactive_parts
+from services.solver import built_rings, committable_ramp, inactive_parts, open_branches
 from services.solver.candidate_start import not_running
 
 inactive_parts.install()
+open_branches.install()
 
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
@@ -453,6 +454,7 @@ def priced_start_cost(n, comp: str, name: str, attr: str, var: pd.Series | None)
 
 def _fix_capacities(m) -> None:
     """Every extendable capacity fixed at the plan's optimum."""
+    built_rings.fix(m, built_rings.solved_sizes(m))
     for attr, nom in (("generators", "p_nom"), ("links", "p_nom"), ("storage_units", "p_nom"),
                       ("stores", "e_nom"), ("lines", "s_nom"), ("transformers", "s_nom")):
         df = getattr(m, attr)
@@ -513,6 +515,7 @@ def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, flo
     # operating cost of the window (capex is a constant, not a decision).
     # The ramp rows are the unit's own, so the check has them as the plan does (E1-32).
     common = dict(snapshots=sns, solver_name=cfg.solver_name, solver_options=solver_options,
+                  transmission_losses=bool(getattr(cfg, "transmission_losses", False)),
                   include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, None), **kw)
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No

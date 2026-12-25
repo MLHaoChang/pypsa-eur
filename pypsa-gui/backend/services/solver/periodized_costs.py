@@ -99,6 +99,8 @@ def real_rate(nominal: float, inflation: float) -> float:
 class UnusableRealRate(ValueError):
     """The inflation leaves no usable real rate; the message names both inputs."""
 
+    code = "real_rate_unusable"
+
 
 @dataclass(frozen=True)
 class Rates:
@@ -644,6 +646,9 @@ def _reference_build_year(n) -> float:
     """
     import numpy as _np
     import pandas as _pd
+
+    from services.period_utils import in_the_run
+
     # Multi-period → anchor PV discounting on the first investment period.
     try:
         if isinstance(n.snapshots, _pd.MultiIndex) and len(n.investment_periods) > 0:
@@ -656,7 +661,7 @@ def _reference_build_year(n) -> float:
         df = getattr(n, comp_attr, None)
         if df is None or df.empty or "build_year" not in df.columns:
             continue
-        bys = df["build_year"]
+        bys = in_the_run(df)["build_year"]
         finite = bys[_np.isfinite(bys)]
         if len(finite) > 0:
             mn = float(finite.min())
