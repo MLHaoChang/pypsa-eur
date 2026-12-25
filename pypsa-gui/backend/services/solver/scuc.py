@@ -33,16 +33,17 @@ frames frequency containment, used here generically). The contingency list ``scu
 component names (Generator, StorageUnit or Link). Empty means the automatic list:
 
 - every committable Generator on an electric bus, and every committable Link that turns a fuel or another energy into
-  electricity (a fuel cell, a turbine); every responding battery StorageUnit (carrier names a battery or BESS), that has
-  or can get a size: the largest one may stay off, or stand in another period, and then says nothing about the loss
-  of those that run (E1-52);
+  electricity (a fuel cell, a turbine); every responding battery StorageUnit (carrier names a battery or BESS). Each
+  only when it has or can get a size: the largest one may stay off, or stand in another period, and then says nothing
+  about the loss of those that run (E1-52). A bus whose carrier the app doesn't know counts as electric here;
 - every grid-import Link (``eh_role == "grid_import"``).
 
 A loss is the whole output of one row of the network: a unit made of several modules is one loss, a string of single
 units one loss each. In a plan over several periods a part has its rows in the periods it is in service.
 
 ``not_covered`` names everything else that can give power to the site: units without on/off decisions, storage that
-holds no reserve, the link that discharges a battery built as a Store, a Store on an electric bus. A part that is switched off is on neither list: its loss is no loss. One that the user named gets a note.
+holds no reserve, the link that discharges a battery built as a Store, a Store on an electric bus. A part
+that is switched off is on neither list: its loss is no loss. One that the user named gets a note.
 
 A name that is not exactly one Generator, StorageUnit or Link, or a response time that is not a positive finite
 number, is refused before any build (`issues`, `ValidationRefused`). Each LP build appends a record to
@@ -60,7 +61,12 @@ import numpy as np
 import pandas as pd
 
 from services.adequacy.slack import LOST_SLACK_PREFIX, slack_generator_mask
-from services.carrier_kind import BATTERY, carrier_kind, electric_buses
+from services.carrier_kind import (
+    BATTERY,
+    carrier_kind,
+    electric_buses,
+    unknown_bus_carriers,
+)
 from services.solver.bess_roles import is_battery
 from services.solver.operating_reserve import (
     FAST_RAMPED,
@@ -153,9 +159,16 @@ def _most(n, comp: str, name: str, attr: str, *, least=False) -> float:
     return float(c.static.at[name, attr])
 
 
+def _power_buses(n) -> set[str]:
+    """The buses where a lost supply counts: all but those known to carry something else than electricity, so that a
+    carrier the app doesn't know hides no loss."""
+    return electric_buses(n).union(*unknown_bus_carriers(n).values())
+
+
 def _ports(n, name: str, elec: set[str]) -> list[str]:
     """The efficiency columns of the Link's outputs on electric buses."""
     links = n.links
+    imports = _imports(links)
     ends = [
         c
         for c in links.columns
@@ -164,7 +177,7 @@ def _ports(n, name: str, elec: set[str]) -> list[str]:
     return [
         "efficiency" if c == "bus1" else f"efficiency{c[3:]}"
         for c in ends
-        if str(links.at[name, c]) in elec
+        if str(links.at[name, c]) in elec or (c == "bus1" and name in imports)
     ]
 
 
@@ -181,7 +194,7 @@ def supply_links(n) -> list[str]:
     """The Links in service that turn a fuel or another energy into electricity, or discharge a battery built as a
     Store: they give power to an electric bus and take none. A grid import is not one of them."""
     links = _in_service(n, "Link")
-    elec = electric_buses(n)
+    elec, power = electric_buses(n), _power_buses(n)
     fed = set(
         classify(n)["source_links"]
     )  # from a fuel bus that doesn't say what it carries
@@ -190,11 +203,13 @@ def supply_links(n) -> list[str]:
     for name in sorted(map(str, links.index)):
         if name in imports or not _can_run(links, name):
             continue
-        ports = _ports(n, name, elec)
-        if str(links.at[name, "bus0"]) not in elec or name in fed:
-            gives = sum(_most(n, "Link", name, p) for p in ports) > 0
+        ports = _ports(n, name, power)
+        bus0 = str(links.at[name, "bus0"])
+        if ports:  # not a feeder between two electric buses
+            gives = bus0 not in elec or name in fed
+            gives = gives and sum(_most(n, "Link", name, p) for p in ports) > 0
         else:  # one link for both directions, drawn from the site
-            gives = not ports and _most(n, "Link", name, "p_min_pu", least=True) < 0
+            gives = bus0 in power and _most(n, "Link", name, "p_min_pu", least=True) < 0
         if gives:
             out.append(name)
     return out
@@ -209,14 +224,14 @@ def auto_contingencies(n) -> list[tuple[str, str]]:
     gens, units, links = (
         _in_service(n, c) for c in ("Generator", "StorageUnit", "Link")
     )
-    elec = electric_buses(n)
+    power = _power_buses(n)
     responding = set(assets(n)["storage_units"])
     on_off = set(_on_off(links))
     return [
         *(
             ("Generator", str(g))
             for g in sorted(_on_off(gens))
-            if str(gens.at[g, "bus"]) in elec and _can_run(gens, g)
+            if str(gens.at[g, "bus"]) in power and _can_run(gens, g)
         ),
         *(
             ("StorageUnit", s)
@@ -236,7 +251,7 @@ def not_covered(n) -> list[tuple[str, str]]:
     )
     behind = set(links.loc[_imports(links), "bus0"].astype(str))
     fuel = set(n.links.loc[classify(n)["source_links"], "bus0"].astype(str))
-    site = electric_buses(n) - behind - fuel
+    site = _power_buses(n) - behind - fuel
     slack = slack_generator_mask(n.generators)
     draws = set(_withdrawing_generators(n))
     draws -= set(_two_way_withdrawers(n, draws))
@@ -325,8 +340,8 @@ def cover_grew(n, cfg) -> bool:
     if not enabled(cfg):
         return False
     listed = contingencies(n, cfg)
-    elec = electric_buses(n)
-    if any(c == "Link" and _ports(n, x, elec) != ["efficiency"] for c, x in listed):
+    power = _power_buses(n)
+    if any(c == "Link" and _ports(n, x, power) != ["efficiency"] for c, x in listed):
         return True
     if _get(cfg, "scuc_contingencies", None):
         return False
@@ -803,10 +818,12 @@ def _loss(n, comp, name, gvar, svar, lvar, sns, da):
         # Only what it gives is a loss (GK A S5): loss ≥ Σ η·p and loss ≥ 0, so an exporting link (p < 0) loses
         # nothing and never lowers the operating-reserve requirement the row also carries. A link without an
         # electric output can give power at bus0 only, run backwards.
-        ports = _ports(n, name, electric_buses(n))
+        power = _power_buses(n)
+        ports = _ports(n, name, power)
         gives = sum(_dense(n, "Link", p, sns, [name]) for p in ports)
         if not ports:
-            gives = pd.DataFrame(-1.0, index=sns, columns=[name])
+            back = -1.0 if str(n.links.at[name, "bus0"]) in power else 0.0
+            gives = pd.DataFrame(back, index=sns, columns=[name])
         m = var.model
         loss = m.add_variables(lower=0.0, coords=[sns], name=f"{_AUX_L}-{name}")
         m.add_constraints(

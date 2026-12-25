@@ -1258,3 +1258,50 @@ def test_an_efficiency_that_varies_by_the_hour_counts_as_supply():
     assert scuc.supply_links(n) == []
     n.links_t.p_min_pu["turbine"] = [0.0, -1.0, 0.0, 0.0]  # and gives it for an hour
     assert scuc.supply_links(n) == ["turbine"]
+
+
+def _named_by_voltage() -> pypsa.Network:
+    """The site and the grid on buses whose carrier the app does not know."""
+    n = _with_an_import()
+    n.buses["carrier"] = "33 kV"
+    n.links.loc["poc", "p_nom"] = 50.0
+    n.generators.loc["far", ["p_nom", "marginal_cost"]] = [50.0, 1.0]
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=20.0)
+    return n
+
+
+def test_a_carrier_the_app_does_not_know_hides_no_loss():
+    n = _named_by_voltage()
+    assert [x for _, x in scuc.auto_contingencies(n)] == ["g1", "g2", "g3", "poc"]
+    assert scuc.not_covered(n) == [("Generator", "pv"), ("StorageUnit", "bess")]
+    n.buses.loc["site", "carrier"] = "heat"  # known not to be electric
+    assert [x for _, x in scuc.auto_contingencies(n)] == ["poc"]
+    n = _fleet()
+    n.add("Bus", "tank", carrier="fluid 7")
+    n.add("Link", "turbine", bus0="tank", bus1="site", p_nom=9.0, committable=True)
+    n.add("Link", "maker", bus0="site", bus1="tank", p_nom=9.0, committable=True)
+    assert [x for _, x in scuc.auto_contingencies(n)][-1] == "turbine"
+
+
+@pytest.mark.parametrize("carrier", ["33 kV", "heat"])
+def test_the_loss_of_an_import_is_what_it_gives_whatever_its_bus_is_called(carrier):
+    n = _named_by_voltage()
+    n.buses.loc["site", "carrier"] = carrier
+    n.optimize.create_model()
+    sns = n.snapshots
+    scuc.add_rows(n, sns, [("Link", "poc")], 10.0, None)
+    n.model.remove_constraints(f"{scuc.ROW}-0")  # nothing here can respond
+    loss = n.model.variables[f"{scuc._AUX_L}-poc"]
+    n.model.add_constraints(n.model["Link-p"].sel(name="poc") == 50.0, name="full")
+    n.model.objective = n.model.objective.expression + loss.sum()
+    n.model.solve(solver_name="highs", output_flag=False)
+    assert loss.solution.min() == pytest.approx(50.0)
+
+
+def test_a_site_with_an_unknown_carrier_gets_no_plan_that_leaves_the_import_uncovered():
+    """The gensets hold no response there yet (issue 34), so nothing can cover the import: no plan, and no plan that
+    reads as covered."""
+    n = _named_by_voltage()
+    fn = scuc._wrap_with_scuc(n, None, SolverConfig(**ON), queue.SimpleQueue())
+    status, condition = n.optimize(solver_name="highs", extra_functionality=fn)
+    assert (status, condition) == ("warning", "infeasible")

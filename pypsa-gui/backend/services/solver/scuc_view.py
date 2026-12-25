@@ -27,10 +27,10 @@ OTHER = "Asset"
 
 
 def _seconds(x: Any) -> float | None:
-    """A finite, non-negative number of seconds, else None (a build whose solve never ended)."""
+    """A finite, non-negative number (of seconds or minutes), else None (a build whose solve never ended)."""
     try:
         v = float(x)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return v if math.isfinite(v) and v >= 0 else None
 
@@ -39,9 +39,18 @@ def _count(x: Any) -> int:
     """A non-negative whole count, else 0 (a missing or unreadable field)."""
     try:
         v = float(x)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
     return int(v) if math.isfinite(v) and v >= 0 else 0
+
+
+def _text(x: Any) -> str:
+    """The name as text that every answer can carry."""
+    return str(x).encode("utf-8", "replace").decode("utf-8")
+
+
+def _index(x: Any) -> int | None:
+    return x if isinstance(x, int) and 0 <= x < 10**9 else None
 
 
 def _total(values: list[float | None]) -> float | None:
@@ -57,7 +66,7 @@ def _named(parts: Any) -> list[dict[str, str]]:
             "kind": str(c.get("kind"))
             if str(c.get("kind")) in KINDS
             else KIND.get(str(c.get("component")), OTHER),
-            "name": str(c.get("name")),
+            "name": _text(c.get("name")),
         }
         for c in (parts if isinstance(parts, list) else [])
         if isinstance(c, dict)
@@ -70,21 +79,22 @@ def read(n) -> dict[str, Any]:
     rec = meta.get(META_KEY) if isinstance(meta, dict) else None
     if not isinstance(rec, dict):
         return {"title": TITLE, "on": False, "message": OFF}
+    builds = rec.get("builds") if isinstance(rec.get("builds"), list) else []
     windows = [
         {
-            "window": b.get("window"),
+            "window": _index(b.get("window")),
             "snapshots": _count(b.get("snapshots")),
             "rows": _count(b.get("rows")),
             "build_s": _seconds(b.get("build_s")),
             "solve_s": _seconds(b.get("solve_s")),
         }
-        for b in rec.get("builds") or []
+        for b in builds
         if isinstance(b, dict)
     ]
     return {
         "title": TITLE,
         "on": True,
-        "response_min": rec.get("response_min"),
+        "response_min": _seconds(rec.get("response_min")),
         "losses": _named(rec.get("contingencies")),
         "not_covered": _named(rec.get("not_covered")),
         "windows": windows,
