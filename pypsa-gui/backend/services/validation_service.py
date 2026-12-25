@@ -28,7 +28,7 @@ import pandas as pd
 
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
-from services.solver import inactive_parts
+from services.solver import inactive_parts, own_controls
 from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
 
 inactive_parts.install()
@@ -776,7 +776,8 @@ def _check_sclopf(n, cfg) -> list[Issue]:
     # If the user picked ALL passive branches, any radial subnet will have at
     # least one bridge whose outage islands part of the system → infeasible.
     try:
-        n.determine_network_topology()
+        with own_controls.kept(n):
+            n.determine_network_topology()
         for sn in n.sub_networks.obj:
             n_buses = len(sn.buses())
             n_branches = len(sn.branches())

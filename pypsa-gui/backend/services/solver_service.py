@@ -100,7 +100,7 @@ from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
 from services.solver import built_rings as _built_rings
 from services.solver import run_deadline as _run_deadline
-from services.solver import whole_numbers
+from services.solver import own_controls, whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
     _wrap_with_ens_cap,
@@ -919,6 +919,7 @@ def run_simulation(
     # once-guarded wrapper after the apply; stays None on the PF path / pre-apply.
     restore_modelling = None
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
+    controls = None  # the generators' own, before the solve marks a slack in each island
     # One time limit for all solves of this run. Not as a decorator: `run_simulation` stays its own code object.
     _one_time_limit = _run_deadline.begin()
     try:
@@ -951,7 +952,7 @@ def run_simulation(
             )
 
             _check_stop(stop_event, phase, "before validation")
-            controls = network.generators["control"].copy()  # the solve marks a slack in each island
+            controls = network.generators["control"].copy()
             phase("Running pre-flight validation...")
             issues = validate_for_run(network, config)
             if issues:
@@ -1923,6 +1924,7 @@ def run_simulation(
             phase(
                 f"Solve complete (status={status}, condition={condition}, {solve_secs:.2f} s)"
             )
+            own_controls.put_back(network, controls)
 
             # Explainability: on a CONFIRMED-infeasible solve, point at the likely
             # structural cause (HiGHS exposes no exact IIS). Read-only, runs only
@@ -2035,7 +2037,7 @@ def run_simulation(
                     from services.workflow_tools import hold_solve_inputs
                     release_ac_pf = hold_solve_inputs(network, lock)
                     try:
-                        ac_pf_out = run_ac_pf_stage(network, config, log_queue, controls)
+                        ac_pf_out = run_ac_pf_stage(network, config, log_queue)
                     finally:
                         release_ac_pf()
                     try:
@@ -2230,6 +2232,8 @@ def run_simulation(
         _heartbeat.shutdown()
         if status not in ("ok", "optimal"):
             _built_rings.notes_stay(network)
+        if controls is not None:
+            own_controls.put_back(network, controls)
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()

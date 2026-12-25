@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from services import change_log_service, vintage_service
 from services.pypsa_service import PyPSAService
+from services.solver import own_controls
 
 router = APIRouter()
 
@@ -194,7 +195,8 @@ def _build_busmap(n: Any, req: ClusterRequest) -> pd.Series | None:
                 if "sub_network" in n.transformers.columns
                 else None
             )
-            n.determine_network_topology()
+            with own_controls.kept(n):
+                n.determine_network_topology()
             if "sub_network" not in n.buses.columns:
                 raise HTTPException(500, "Failed to determine sub-network topology.")
             # Auto labels prefixed with `auto:` so they can't collide with a

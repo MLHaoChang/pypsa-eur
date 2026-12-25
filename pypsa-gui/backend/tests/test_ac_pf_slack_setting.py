@@ -3,12 +3,14 @@
 import queue
 import threading
 
+import pandas as pd
 import pypsa
 import pytest
 
 from services import ac_pf_service
+from services.solver import own_controls
 from services.solver_service import SolverConfig, run_simulation
-from services.validation_service import _check_stage2_ac_pf
+from services.validation_service import _check_stage2_ac_pf, validate_for_run
 
 
 def _net(control="PQ") -> pypsa.Network:
@@ -64,21 +66,102 @@ def test_the_chosen_bus_balances_the_flow_and_holds_its_voltage():
     assert 0.0 < power["large"] < 1.0 and power["small"] == pytest.approx(0.0)
 
 
-def test_the_former_slack_keeps_its_own_control_in_the_first_run_and_holds_its_voltage_in_the_second():
-    """A solve leaves an island's first generator marked Slack, so only the first run can tell what it was."""
+def test_two_runs_with_a_chosen_slack_bus_are_the_same():
+    """The solve marks an island's first generator Slack. That is not the user's choice, and it does not stay."""
     n = _net()
-    _, state, lines = _run(n, "b")
-    assert state["ac_pf_results"]["buses_t.v_mag_pu"].iloc[0]["a"] > 1.004
-    assert not [line for line in lines if "was the slack" in line]
-    assert n.generators.control["ga"] == "Slack"
+    volts = []
+    for _ in range(2):
+        _, state, lines = _run(n, "b")
+        volts.append(state["ac_pf_results"]["buses_t.v_mag_pu"].iloc[0].to_dict())
+        assert not [line for line in lines if "was the slack" in line]
+        assert set(n.generators.control) == {"PQ"}
+    assert volts[0]["a"] > 1.004 and volts[1] == volts[0]
 
+
+def test_a_slack_that_the_user_marked_holds_its_voltage_and_the_log_says_so():
+    n = _net()
+    n.generators.loc["ga", "control"] = "Slack"
     _, state, lines = _run(n, "b")
     assert state["ac_pf_results"]["buses_t.v_mag_pu"].iloc[0]["a"] == pytest.approx(1.0)
-    assert [
-        line
-        for line in lines
-        if "Generator 'ga' was the slack; it now holds its bus at 1 pu" in line
-    ]
+    said = "Generator 'ga' was the slack; it now holds its bus at 1 pu"
+    assert [line for line in lines if said in line]
+    assert n.generators.control["ga"] == "Slack"
+
+
+OWN = {"ga": "PQ", "small": "PV", "large": "PV", "gc": "PQ"}
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {},
+        {"mode": "pf"},
+        {"run_ac_pf_after_lopf": True},
+        {"run_ac_pf_after_lopf": True, "ac_pf_slack_bus": "a"},
+        {"solve_strategy": "rolling", "rolling_horizon": 1, "rolling_overlap": 0},
+        {"sclopf": True, "sclopf_include_all_lines": True},
+    ],
+    ids=str,
+)
+@pytest.mark.parametrize("load", [50.0, 9e3], ids=["runs", "fails"])
+def test_a_run_leaves_every_control_as_the_user_set_it(config, load):
+    n = _net()
+    n.add("Line", "am2", bus0="a", bus1="mid", x=10.0, r=1.0, s_nom=100.0)
+    n.add("Line", "mb2", bus0="mid", bus1="b", x=10.0, r=1.0, s_nom=100.0)
+    n.generators["control"] = pd.Series(OWN)
+    n.buses.loc["a", "control"] = "Slack"  # which a power flow alone asks for
+    n.loads.loc["load", "p_set"] = load
+    seen = []
+    status = run_simulation(
+        SolverConfig(**config),
+        n,
+        threading.Lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **_: seen.append(n.generators.control.to_dict()),
+    )
+    if load == 50.0:
+        assert status[0] == "ok", status
+    assert n.generators.control.to_dict() == OWN
+
+
+def test_the_record_of_a_runs_inputs_has_the_users_controls():
+    """Not the marks that the solve set."""
+    from services import workflow_tools
+
+    n, seen = _net(), []
+    original = workflow_tools._record_solve_inputs
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            workflow_tools,
+            "_record_solve_inputs",
+            lambda net, cfg: (
+                seen.append(set(net.generators.control)),
+                original(net, cfg),
+            ),
+        )
+        _run(n, "")
+    assert seen and all(controls == {"PQ"} for controls in seen)
+
+
+def test_the_check_of_the_outage_list_leaves_the_controls_alone():
+    n = _net()
+    validate_for_run(n, SolverConfig(sclopf=True, sclopf_include_all_lines=True))
+    assert set(n.generators.control) == {"PQ"}
+
+
+def test_a_generator_that_is_gone_or_new_does_not_disturb_the_others():
+    n = _net()
+    with own_controls.kept(n):
+        n.generators["control"] = "Slack"
+        n.remove("Generator", "ga")
+        n.add("Generator", "new", bus="a", control="PV")
+    assert n.generators.control.to_dict() == {
+        "small": "PQ",
+        "large": "PQ",
+        "gc": "PQ",
+        "new": "PV",
+    }
 
 
 @pytest.mark.parametrize("control", ["PV", "Slack"])

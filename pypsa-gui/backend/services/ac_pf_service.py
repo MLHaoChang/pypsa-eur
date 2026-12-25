@@ -19,6 +19,7 @@ import pandas as pd
 
 from services.adequacy.slack import slack_generator_mask
 from services.pypsa_service import PyPSAService
+from services.solver import own_controls
 from services.solver_service import (
     _DISPATCH_FIX_ACCESSORS,
     _normalise_dynamic_indexes,
@@ -301,31 +302,28 @@ def slack_bus_gone(bus: str) -> str:
             "bus, or set it to Auto.")
 
 
-def _make_slack(n, bus: str, before_solve: pd.Series | None, phase) -> None:
+def _make_slack(n, bus: str, phase) -> None:
     """
     Make `bus` the slack bus of its island for the coming `pf()`.
 
     PyPSA reads the slack from the generators, never from `buses.control`: the one
     marked Slack, else the island's first. So a generator on the bus is marked: the
-    one that is Slack already, else the largest. Any other Slack of the island gets
-    the control it had before the solve, which marks each island's first generator
-    Slack for good. Where that is Slack too, or not known (`before_solve` None), it
-    goes on holding its bus voltage (PV), as PyPSA has it for a second one.
+    one that is Slack already, else the largest. Any other Slack of the island goes
+    on holding its bus voltage (PV), as PyPSA has it for a second one.
     The caller puts the controls back after the flow.
     """
     candidates = slack_candidates(n, bus)
     gens = n.generators
     marked = gens.loc[candidates, "control"] == "Slack"
     chosen = marked.idxmax() if marked.any() else gens.loc[candidates, "p_nom"].idxmax()
-    n.determine_network_topology()
+    with own_controls.kept(n):
+        n.determine_network_topology()
     islands = gens["bus"].map(n.buses["sub_network"])
     here = islands == n.buses.at[bus, "sub_network"]
     for name in gens.index[here & (gens["control"] == "Slack") & (gens.index != chosen)]:
-        own = None if before_solve is None else before_solve.get(name)
-        gens.loc[name, "control"] = "PQ" if own == "PQ" else "PV"
-        if own != "PQ":
-            volts = float(n.buses.at[gens.at[name, "bus"], "v_mag_pu_set"])
-            phase(f"Stage 2: Generator '{name}' was the slack; it now holds its bus at {volts:g} pu.")
+        gens.loc[name, "control"] = "PV"
+        volts = float(n.buses.at[gens.at[name, "bus"], "v_mag_pu_set"])
+        phase(f"Stage 2: Generator '{name}' was the slack; it now holds its bus at {volts:g} pu.")
     gens.loc[chosen, "control"] = "Slack"
 
 
@@ -616,7 +614,6 @@ def run_ac_pf_stage(
     network,
     config: SolverConfig,
     log_queue,
-    controls_before_solve: pd.Series | None = None,
 ) -> dict:
     """
     Run Stage 2 (AC PF) on a network that has LP-stage dispatch populated.
@@ -707,14 +704,13 @@ def run_ac_pf_stage(
     try:
         # LOAD-PF-2: a load without a stated reactive demand gets the default of its kind, for this flow only
         with load_reactive.applied(network, ctx, phase) as loads:
-            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision, controls_before_solve),
+            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision),
                     **loads}
     finally:
         _restore_result_state(network, live_lp)
 
 
-def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision,
-                      controls_before_solve: pd.Series | None = None) -> dict:
+def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision) -> dict:
     """Steps 2-6 of `run_ac_pf_stage`: run the flow and capture its tables.
     Leaves the PF values in the live frames; the caller restores the LP's."""
 
@@ -771,7 +767,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
             from services.solver.pf_seed import run_pf
 
             if known:
-                _make_slack(network, asked, controls_before_solve, phase)
+                _make_slack(network, asked, phase)
             (pf_result, seeded_by), no_generator, slack_of = pf_parts.solve(network, lambda m: run_pf(
                 m,
                 phase,

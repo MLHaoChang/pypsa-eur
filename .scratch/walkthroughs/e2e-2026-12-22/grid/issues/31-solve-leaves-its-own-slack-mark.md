@@ -1,6 +1,6 @@
 # A solve leaves its own Slack mark on a generator
 
-Status: ready-for-agent
+Status: fixed (claude/solve-keeps-controls)
 Severity: minor
 Review: GK B
 Area: grid (e2e walkthrough 2026-12-22)
