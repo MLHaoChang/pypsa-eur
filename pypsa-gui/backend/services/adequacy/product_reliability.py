@@ -20,11 +20,14 @@ The share of a contract that a system delivers when its machines fail, per produ
   strictly whose failure helps a product (GK A2). The range spans all of these runs.
 * Machines without data never fail and are named; until a result says "not decided" for them, no figure is shown to
   anyone.
+* **Bought-in product** stands beside the shares and never in them: what is lost for good, up to what can be bought in
+  the hour in which it was missed, at that hour's price, the cheapest first.
 * The system's own electricity shortfall is not returned: ``mc.py`` gives that figure (T8).
 """
 
 from __future__ import annotations
 
+import math
 import zlib
 from collections.abc import Callable, Sequence
 from functools import partial
@@ -91,6 +94,16 @@ NOTES_UNITS = (
 NOTE_HELD_BACK = (
     "“{}” was not started in about {:.0f} hours a year, because it would have had to stop again before its minimum "
     "running time. What its contract misses in them counts as missed."
+)
+
+#: For a product that can be bought in.
+NOTE_BOUGHT = (
+    "“{}” is bought in only for what its contract misses for good. It is never part of the delivered share. Its supplier "
+    "is taken to deliver at any time."
+)
+NOTE_BOUGHT_LESS = (
+    "Nobody has said what the delivery connection of “{}” carries. If less can come in late than assumed, more has to be "
+    "bought in."
 )
 
 NOTE_TURNED_ALONE = (
@@ -160,20 +173,43 @@ def draw_outages(
     return out
 
 
+def _bought(system: ProductSystem, account, hours, counts) -> np.ndarray:
+    """``(buy-ins, 2)``: the amount bought from each in the year that counts, and its cost (NaN without a price): what
+    is lost for good, in the hour in which it was missed, the cheapest first."""
+    out = np.zeros((len(system.buy_ins), 2))
+    here = hours[counts]
+    for name, (bus, _terms) in system.products.items():
+        mine = [i for i, x in enumerate(system.buy_ins) if x.bus == bus]
+        if not mine:
+            continue
+        lost = (account.short[name] - account.made_up[name])[counts].clip(min=0.0)
+        prices = np.array([system.buy_ins[i].price[here] for i in mine])
+        for place in np.argsort(prices, axis=0, kind="stable"):  # NaN comes last
+            for k, i in enumerate(mine):
+                offer = system.buy_ins[i].high[here]
+                amount = np.where(place == k, np.minimum(lost, offer), 0.0)
+                lost = lost - amount
+                paid = amount > 0.0
+                out[i] += amount.sum(), (amount[paid] * prices[k, paid]).sum()
+    return out
+
+
 def _years(machines, groups, seed, hours, counts, dispatch: Dispatch, chunk: int):
-    """``(products, _CHUNK, 2)``: missed and made up in every year of the ``chunk``-th batch; and the hours in which
-    each unit was held back, ``(units, _CHUNK)``."""
+    """``(products, _CHUNK, 2)``: missed and made up in every year of the ``chunk``-th batch; the hours in which each
+    unit was held back, ``(units, _CHUNK)``; and ``_bought`` of every year, ``(buy-ins, _CHUNK, 2)``."""
     # By number, not by ``spawn``: the k-th batch is the same however many there are, and ``seed`` stays as it was.
     own = np.random.SeedSequence(seed.entropy, spawn_key=(*seed.spawn_key, chunk))
     out = draw_outages(machines, hours.size, _CHUNK, own, groups)
     found = np.empty((len(dispatch.system.products), _CHUNK, 2))
-    held_back = []
+    held_back, bought = [], []
     for d in range(_CHUNK):
         account = dispatch.run({m: x[d] for m, x in out.items()}, hours)
         for i, p in enumerate(dispatch.system.products):
             found[i, d] = [x[p][counts].sum() for x in (account.short, account.made_up)]
         held_back.append([x[counts].sum() for x in account.held_back.values()])
-    return found, np.array(held_back, dtype=float).T
+        bought.append(_bought(dispatch.system, account, hours, counts))
+    held_back = np.array(held_back, dtype=float).T
+    return found, held_back, np.array(bought).swapaxes(0, 1)
 
 
 def _calm(hours, counts, dispatch: Dispatch, _task) -> dict:
@@ -210,8 +246,32 @@ class Years:
         names = [f.machine for f in self.system.flows if f.unit is not None]
         if not names:
             return {}
-        hours = np.concatenate([h for _x, h in self.batches], axis=1)[:, : int(draws)]
+        hours = np.concatenate([x[1] for x in self.batches], axis=1)[:, : int(draws)]
         return dict(zip(names, hours.mean(axis=1).tolist()))
+
+    def bought_in(self, product: str, draws: int) -> dict | None:
+        """What ``product`` buys in a year on average, and in the year in which it buys most. ``cost`` None: a price is
+        missing. None when nothing can be bought."""
+        bus, _terms = self.system.products[product]
+        mine = [i for i, x in enumerate(self.system.buy_ins) if x.bus == bus]
+        if not mine:
+            return None
+        years = np.concatenate([x[2] for x in self.batches], axis=1)
+        years = years[mine, : int(draws)]
+
+        def said(amount, cost) -> dict:
+            known = math.isfinite(cost)
+            return {"amount": float(amount), "cost": float(cost) if known else None}
+
+        whole = years.sum(axis=0)
+        return {
+            **said(*whole.mean(axis=0)),
+            "most_in_a_year": said(*whole[whole[:, 0].argmax()]),
+            "by": {
+                self.system.buy_ins[i].name: said(*x.mean(axis=0))
+                for i, x in zip(mine, years)
+            },
+        }
 
     def upto(self, draws: int) -> tuple[dict, list]:
         """``({product: {"contract", "in_time", "made_up", "missed_without_outages", "lines"}}, rare)`` of the first
@@ -219,7 +279,7 @@ class Years:
         ``[{"name", "chance"}]``, what the draws hold too few outages of."""
         batches = range(len(self.batches), -(-int(draws) // _CHUNK))
         self.batches += self.spread(self.work, batches)
-        years = np.concatenate([x for x, _h in self.batches], axis=1)[:, : int(draws)]
+        years = np.concatenate([x[0] for x in self.batches], axis=1)[:, : int(draws)]
         rare = too_rare(self.chains, int(draws), self.hours.size)
         key = tuple(rare)
         if self.chains and key not in self.lines:
@@ -284,6 +344,7 @@ def _figures(years: Years, draws: int) -> tuple[dict, list]:
                 lines.get("with_make_up"),
                 looks,
             ),
+            "bought_in": years.bought_in(name, draws),
             "make_up_hours": terms.make_up_hours,
             "delivery_limit": terms.delivery_limit,
         }
@@ -339,6 +400,10 @@ def _period(
     for name, x in products.items():
         if x["missed_without_outages"] > 1e-6 * x["contract"]:
             notes.append(NOTE_SHORT_ALREADY.format(name))
+        if x["bought_in"]:
+            notes.append(NOTE_BOUGHT.format(name))
+            if x["make_up_hours"] and x["delivery_limit"] is None:
+                notes.append(NOTE_BOUGHT_LESS.format(name))
     return {
         "products": products,
         "held_back_hours": held_back,

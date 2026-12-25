@@ -237,6 +237,9 @@ def runs(monkeypatch):
         def held_back(self, _draws):
             return {}
 
+        def bought_in(self, _product, _draws):
+            return None
+
     monkeypatch.setattr(R, "Years", Years)
     return seen
 
@@ -547,6 +550,89 @@ def test_the_year_after_the_run_in_is_the_one_that_counts():
         )
         first.append(account.short["h2"][:year].sum() - missed)
     assert min(map(abs, first)) > 1.0  # another year would give another figure
+
+
+# ── bought in ─────────────────────────────────────────────────────────────
+
+
+def _with_offers(n, **offers):
+    """``offers``: ``name=(capacity, price per hour of the day)``."""
+    for name, (size, price) in offers.items():
+        n.add("Generator", name, bus="h2", p_nom=size, process_role="buy_in")
+        if np.ndim(price):
+            n.generators_t.marginal_cost[name] = price
+        else:
+            n.generators.loc[name, "marginal_cost"] = price
+    return n
+
+
+def _bought_after(n, begin: int, end: int, make_up: int, counts=slice(None)):
+    system = read_system(n, terms=[ProductTerms("h2", make_up_hours=make_up)])
+    hours = np.resize(system.year, 1200)
+    out = np.zeros(1200, dtype=bool)
+    out[begin:end] = True
+    account = Dispatch(system).run({"link:electrolyser": out}, hours)
+    return R._bought(system, account, hours, counts)
+
+
+def test_the_cheapest_offer_of_the_missed_hour_is_bought_first():
+    """25 MWh missed in each of 24 h. The first 12: 20 for 100 and 5 for 200; then 20 for 200 and 5 for 300."""
+    a = (20.0, np.r_[np.full(12, 100.0), np.full(12, 300.0)])
+    n = _with_offers(_hub(0.0), a=a, b=(20.0, 200.0), never=(20.0, 0.0))
+    found = _bought_after(n, 96, 120, make_up=0)
+    np.testing.assert_allclose(
+        found,
+        [[300.0, 24e3 + 18e3], [300.0, 12e3 + 48e3], [0.0, 0.0]],
+        atol=0.1,
+    )
+    # More than both can supply: the rest stays lost, and an offer without a price has no cost.
+    n = _with_offers(_hub(0.0), a=(10.0, 100.0), last=(5.0, 0.0))
+    found = _bought_after(n, 96, 120, make_up=0)
+    np.testing.assert_allclose(found, [[240.0, 24e3], [120.0, np.nan]], atol=0.1)
+
+
+def test_only_what_is_lost_for_good_is_bought_and_only_in_the_year_that_counts():
+    """100 h out: 15.8 MWh an hour are to spare, and each amount can come in for 48 h more."""
+    n = _with_offers(_hub(0.0), a=(50.0, 100.0))
+    lost = 100 * 25.0 - 48 * (60.0 * 0.68 - 25.0)
+    ((amount, cost),) = _bought_after(n, 96, 196, make_up=48)
+    assert (amount, cost) == pytest.approx((lost, 100.0 * lost), abs=0.5)
+    ((amount, _cost),) = _bought_after(n, 96, 196, make_up=720)
+    assert amount == pytest.approx(0.0, abs=1e-3)
+    ((amount, _cost),) = _bought_after(n, 96, 196, make_up=0, counts=slice(100, 150))
+    assert amount == pytest.approx(50 * 25.0, abs=1e-2)
+
+
+def test_bought_in_product_stands_beside_the_share():
+    terms = [ProductTerms("h2", make_up_hours=48)]
+    kw = {"draws": 20, "seed": 3, "terms": terms}
+    hub = _failing(mttr=100.0)
+    alone = _study(hub, **kw)["periods"]["ALL"]
+    bought = _study(_with_offers(hub, a=(50.0, 100.0)), **kw)["periods"]["ALL"]
+    without, x = (p["products"]["h2"] for p in (alone, bought))
+    assert without.pop("bought_in") is None
+    extra = x.pop("bought_in")
+    assert x == without
+    lost = x["missed"] - x["made_up"]
+    assert lost > 0.0 and extra["amount"] == pytest.approx(lost)
+    assert extra["cost"] == pytest.approx(100.0 * lost)
+    assert extra["by"] == {"a": {"amount": extra["amount"], "cost": extra["cost"]}}
+    most = extra["most_in_a_year"]
+    worst = (1.0 - x["with_make_up"]["worst_years"][0]) * x["contract"]
+    assert most["amount"] == pytest.approx(worst)
+    assert most["cost"] == pytest.approx(100.0 * worst)
+    said = [y for y in bought["notes"] if y not in alone["notes"]]
+    assert len(said) == 2 and "never part of the delivered share" in said[0]
+    assert "delivery connection" in said[1]
+
+
+def test_a_missing_price_leaves_the_cost_open():
+    n = _with_offers(_failing(mttr=100.0), a=(50.0, 0.0))
+    terms = [ProductTerms("h2", make_up_hours=0, delivery_limit=40.0)]
+    found = _study(n, 10, seed=3, terms=terms)["periods"]["ALL"]
+    x = found["products"]["h2"]["bought_in"]
+    assert x["amount"] > 0.0 and x["cost"] is None and x["by"]["a"]["cost"] is None
+    assert not any("delivery connection" in y for y in found["notes"])
 
 
 def test_the_range_allows_for_every_look():
