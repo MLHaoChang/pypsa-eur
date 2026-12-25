@@ -178,21 +178,35 @@ echo "merge-base: $mbase"
 echo "behind:     $behind merge(s) on $base_branch since merge-base"
 # When the merge adds nothing to the head, what lands is the head's difference from
 # $base_branch itself. A merge base can be older, and then shows $base_branch's own work.
-if merged=$(git merge-tree --write-tree "$master" "$head" 2>/dev/null) &&
-  [[ ${merged%%$'\n'*} == "$(git rev-parse "$head^{tree}")" && $mbase != "$master" ]]; then
+# With several merge bases git picks one, so there the reviews are for what the merge
+# changes on $base_branch. batch_check.py (own_comparison) follows the same rule.
+fail=0
+reasons=()  # why the PR is blocked; appended to the RESULT line
+merged=$(git merge-tree --write-tree "$master" "$head" 2>/dev/null) || merged=
+merged=${merged%%$'\n'*}
+if [[ $merged == "$(git rev-parse "$head^{tree}")" && $mbase != "$master" ]]; then
   mbase=$master
   echo "compared:   with $base_branch itself, which the head holds in full"
 fi
+own=("$mbase" "$head") # the two sides that the PR's own changes are read from
+if [[ $mbase != "$master" && $(git merge-base --all "$master" "$head" | wc -l) -gt 1 ]]; then
+  if [[ -n $merged ]]; then
+    own=("$master" "$merged")
+    echo "compared:   several merge bases: read git diff ${own[*]}"
+  else
+    echo "compared:   several merge bases and no clean merge: blocks until $base_branch is merged in"
+    fail=1
+    reasons+=("several merge bases and no clean merge")
+  fi
+fi
 
-fail=0
-reasons=()  # why the PR is blocked; appended to the RESULT line
 if [[ -n ${PREMERGE_EXPECT_HEAD:-} && $PREMERGE_EXPECT_HEAD != "$head" ]]; then
   echo "expected head $PREMERGE_EXPECT_HEAD"
   fail=1
   reasons+=("the head is not the expected one")
 fi
 # --no-renames: a file moved out of a reviewed folder must count as changed there.
-changed=$(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$head")
+changed=$(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "${own[@]}")
 
 kind=member
 if ((!only_verdicts)); then # everything up to the reviewer verdicts
@@ -310,7 +324,7 @@ echo "== reviewer verdicts"
 # A batch PR needs no OK of its own: batch_check.py checks that all its files come
 # from fully reviewed member PRs. A NOT OK on the batch PR still blocks.
 need_rows=
-if [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "$mbase" "$head"); then
+if [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "${own[@]}"); then
   echo "required reviews: not read"
   fail=1
   reasons+=("required reviews: not read")

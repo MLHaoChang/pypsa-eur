@@ -1424,13 +1424,46 @@ def test_a_head_that_holds_all_of_master_is_compared_with_master(
     assert "scripts/coord" not in out.split("== reviewer verdicts")[1]
 
 
-def test_a_head_that_lacks_a_commit_of_master_is_compared_with_the_merge_base(repos):
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_several_merge_bases_are_compared_with_what_the_merge_changes(
+    repos, template_script, template
+):
+    """Both sides of the diff count: the names are the same with either base."""
+    remote, clone = repos
+    text = "".join(f"{n}\n" for n in range(30))
+    commit(remote, {"gridspine/f.py": text}, "f")
+    git(remote, "branch", "-f", "pr", "master")
+    for name in "ab":
+        files = (
+            {"gridspine/f.py": f"check\n{text}"} if name == "a" else {"b2.py": "b\n"}
+        )
+        batch_of(remote, f"claude/batch-{name}", files)
+        merge_into_pr(remote, f"claude/batch-{name}")
+    head = publish_pr(remote, {"gridspine/f.py": text.replace("25\n", "pr\n")})
+    for name in "ab":
+        land(remote, f"claude/batch-{name}")
+    master = commit(remote, {"c.txt": "c\n"}, "master moves on")
+    assert len(git(remote, "merge-base", "--all", "master", head).split()) == 2
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    out = run(clone, comments=[], PREMERGE_WAIVE="", **(kw if template else {})).stdout
+    old, new = out.split("several merge bases: read git diff ")[1].split()[:2]
+    assert old == master
+    removed = git(clone, "diff", "-U0", old, new, "--", "gridspine/f.py").split("\n")
+    assert [x for x in removed if x[0] == "-" and x[:3] != "---"] == ["-check", "-25"]
+    assert git(clone, "diff", "--name-only", old, new) == "gridspine/f.py"
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_several_merge_bases_and_a_conflict_block_a_member_too(
+    repos, template_script, template
+):
     remote, clone = repos
     head = with_two_merge_bases(remote)
     commit(remote, {"a.py": "new\na2\n"}, "master moves on")
-    status, out = gate(clone, head)
-    assert status == 1 and "compared:" not in out, out
-    assert "code       a.py" in out
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    status, out = gate(clone, head, **(kw if template else {}))
+    assert status == 1 and "code       a.py" in out, out
+    assert "several merge bases and no clean merge" in out.split("RESULT")[1]
 
 
 @pytest.mark.parametrize("template", [False, True], ids=["live", "template"])

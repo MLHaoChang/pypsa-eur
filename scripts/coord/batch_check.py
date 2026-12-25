@@ -17,7 +17,8 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
 - what each one merges is already in master, or is the current head of exactly one open
   PR against master (a member) that premerge.sh finds fully reviewed;
 - a member's merge changes only files that the member's own comparison with master
-  shows, because its reviews are for those;
+  shows, because its reviews are for those. Lines it removes there and not in that
+  comparison are listed as a NOTICE, which does not change the result;
 - it holds current master, so the tree its full run tested is the tree that lands;
 - every gate file that lands was changed by a member, exactly as on that member's reviewed
   head: two members, or a member and master, cannot combine into an unreviewed version;
@@ -38,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -51,6 +53,7 @@ BASE = os.environ.get("PREMERGE_BASE", "master")
 BATCH_PREFIX = "claude/batch-"
 WORKFLOW = ".github/workflows/test.yaml"
 JOURNEYS = ("GUI owner journeys (browser)", "GUI template journeys (browser)")
+SHOWN = 10  # removed lines listed per file
 WAIVER = re.compile(r"#(\d+)\s+((?:GK|UX|SECOND PASS):.*\S)")
 
 
@@ -108,14 +111,56 @@ def member_pr(sha):
     return prs[0], None
 
 
-def own_changes(sha, master):
-    """What premerge.sh compares for this member, and so what its reviews are for."""
-    base = git("merge-base", master, sha).stdout.strip()
+def own_comparison(sha, master):
+    """The two sides premerge.sh compares for this member: its reviews are for those."""
+    bases = git("merge-base", "--all", master, sha).stdout.split()
     alone = git("merge-tree", "--write-tree", master, sha, check=False)
     tree = git("rev-parse", f"{sha}^{{tree}}").stdout.strip()
-    if not alone.returncode and alone.stdout.split("\n")[0] == tree:
-        base = master
-    return changes(base, sha)
+    merged = None if alone.returncode else alone.stdout.split("\n")[0]
+    if merged == tree:
+        return master, sha
+    if merged and len(bases) > 1:
+        return master, merged
+    return git("merge-base", master, sha).stdout.strip(), sha
+
+
+def removed_lines(old, new, name):
+    """How often ``git diff old new`` takes each line out of the file ``name``."""
+    options = ("-U0", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv")
+    res = subprocess.run(
+        ["git", "diff", *options, old, new, "--", f":(literal){name}"],
+        check=True,
+        capture_output=True,
+    )
+    lines = res.stdout.decode(errors="replace").split("\n")
+    start = next((i for i, line in enumerate(lines) if line.startswith("@@")), None)
+    if start is None:
+        return Counter()
+    return Counter(line[1:] for line in lines[start:] if line.startswith("-"))
+
+
+def print_removals(number, before, commit, own):
+    """List what this merge takes out and the member's own comparison does not show."""
+    found = {}
+    for name in changes(before, commit):
+        extra = removed_lines(before, commit, name) - removed_lines(*own, name)
+        if extra:
+            found[name] = list(extra.elements())
+    if not found:
+        return
+    print(f"  NOTICE: #{number} removes lines its own comparison does not show:")
+    for name, lines in found.items():
+        print(f"    {printable(name)}: {len(lines)} line(s)")
+        for line in lines[:SHOWN]:
+            print(f"      - {printable(line)[:100]}")
+        if len(lines) > SHOWN:
+            print(f"      and {len(lines) - SHOWN} more")
+    print(f"    read: git diff {before} {commit}")
+
+
+def printable(text):
+    """The text of a PR without the characters that could move the cursor."""
+    return "".join(c if c.isprintable() else "?" for c in text)
 
 
 def read_history(head, master):
@@ -151,8 +196,10 @@ def read_history(head, master):
             problems.append(f"{commit[:10]} merges {parents[1]}, which {why}")
             continue
         print(f"  {commit[:10]} merges #{pr['number']} @{parents[1]}")
-        own = own_changes(parents[1], master)
-        unseen = next((n for n in changes(parents[0], commit) if n not in own), None)
+        own = own_comparison(parents[1], master)
+        print_removals(pr["number"], parents[0], commit, own)
+        shown = changes(*own)
+        unseen = next((n for n in changes(parents[0], commit) if n not in shown), None)
         if unseen:
             problems.append(
                 f"#{pr['number']} changes {unseen} here, which its own comparison with "

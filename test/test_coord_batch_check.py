@@ -4,12 +4,14 @@
 
 """``premerge.sh`` with ``batch_check.py`` on a batch PR, against real git repositories."""
 
+import importlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -333,11 +335,61 @@ def either_hub(request, tmp_path):
     return request.getfixturevalue("template")(batches_only=True)
 
 
-def test_a_change_outside_the_member_s_own_comparison_blocks(either_hub, monkeypatch):
+def test_a_member_with_several_merge_bases_is_compared_with_what_lands(
+    either_hub, monkeypatch
+):
     hub = either_hub
     name = two_merge_bases(hub, monkeypatch, master_goes_on=True)
-    hub.batch(take_out(hub, 1, "claude/pr-1", name))
-    hub.blocked(f"BLOCKS: #1 changes {name} here, which its own comparison")
+    sha = take_out(hub, 1, "claude/pr-1", name)
+    hub.batch(sha)
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+    out = hub.premerge(1).stdout
+    assert f"GK required (e.g. {name})" in out
+    old, new = out.split("several merge bases: read git diff ")[1].split()[:2]
+    assert old == git(hub.remote, "rev-parse", "master")
+    assert git(hub.clone, "diff", "--name-status", old, new) == f"D\t{name}"
+    hub.comments(1, *(f"{who} OK @{sha}: checked" for who in ("GK", "SECOND PASS")))
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "NOTICE" not in res.stdout
+
+
+def test_removed_lines_the_member_s_own_comparison_lacks_are_listed(either_hub):
+    hub = either_hub
+    text = "".join(f"{n}\n" for n in range(20))
+    hub.commit({"gridspine/f.py": text, "gridspine/g.py": "g\n"})
+    one = hub.member(1, {"gridspine/f.py": "top\x1b[A\n" + text})
+    git(hub.remote, "checkout", "-q", "-B", "claude/pr-2", one)
+    two = hub.commit(
+        {"gridspine/f.py": text.replace("15\n", "x\n"), "gridspine/g.py": ""}
+    )
+    git(hub.remote, "checkout", "-q", "master")
+    notes = [f"{who} OK @{two}: checked" for who in ("GK", "SECOND PASS")]
+    hub.pull(2, "claude/pr-2", two, comments=notes)
+    head = hub.batch(one, two)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    first = git(hub.remote, "rev-parse", f"{head}^1")
+    want = """  NOTICE: #2 removes lines its own comparison does not show:
+    gridspine/f.py: 1 line(s)
+      - top?[A
+    read: git diff """
+    assert want + f"{first} {head}\n" in res.stdout
+    assert res.stdout.count("NOTICE") == 1
+
+
+def test_a_long_list_of_removed_lines_is_cut_and_says_so(capsys, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts/coord"))
+    bc = importlib.import_module("batch_check")
+    lines = Counter({f"line {n}": 1 for n in range(12)})
+    monkeypatch.setattr(bc, "changes", lambda *_: {"f.py": False})
+    monkeypatch.setattr(
+        bc, "removed_lines", lambda old, *_: lines if old == "a" else Counter()
+    )
+    bc.print_removals(5, "a", "b", ("c", "d"))
+    out = capsys.readouterr().out
+    assert "f.py: 12 line(s)" in out and "      and 2 more\n" in out
+    assert out.count("      - line") == 10
 
 
 def test_a_member_that_starts_from_another_member_blocks_on_its_files(either_hub):

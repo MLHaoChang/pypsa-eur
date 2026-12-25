@@ -144,6 +144,8 @@ Verdicts stay on the member PRs; the batch PR needs no OK of its own. Premerge o
 - The batch PR's own latest Test run ran every shard, the QA job and both browser journeys, and all passed. A member labelled `lands-in-batch` ran no tests of its own; this run is its test.
 - The batch holds current master. When master moved after the full run, merge master into the batch and let the full run finish again; so land one batch before you build the next.
 
+When it prints a NOTICE with removed lines, the merge lead names them on the batch PR, and a reviewer of the PR that removes them confirms each file with one line, "removal of <file> from #N read: intended". Without that line the batch does not land.
+
 If a head moved, a verdict changed or an OK is missing, it refuses the batch: build a new one without that member. A waiver names one member, `PREMERGE_WAIVE="#<pr> GK: <reason>"`; it is printed, goes in the batch PR's body too, and never covers a gate file. A waiver for the whole batch is refused. A member from a fork needs `PREMERGE_ALLOW_FORK=<pr>`.
 
 Before you build the batch, `python3 scripts/coord/gates.py <member> …` shows what each member still needs. "SECURITY: settle" means you decide whether the PR touches a trust boundary, and log it.
