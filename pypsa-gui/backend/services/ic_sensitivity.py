@@ -121,7 +121,7 @@ def opex_step(n, owned, f: float, global_rate: Rates | float) -> list[str]:
         moved = False
         row = df.loc[name]
         derived = fuel_curve.owned(row) if comp == "Generator" else ()
-        inputs = (fuel_curve.PRICE, fuel_curve.OM_HOUR) if derived else ()
+        inputs = (fuel_curve.PRICE, fuel_curve.OM_MWH, fuel_curve.OM_HOUR) if derived else ()
         for col in ("marginal_cost", "stand_by_cost", *inputs):
             v = number(row.get(col))
             if v:
