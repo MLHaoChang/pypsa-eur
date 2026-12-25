@@ -148,6 +148,7 @@ export interface Store {
 }
 export interface Load {
   name: string; bus: string; carrier: string; p_set: number; q_set: number; sign: number
+  load_pf?: number | null
   // Read-only, from `_serialize_component`: the largest-magnitude value of
   // `loads_t.p_set[name]` when the load has a profile, else the static p_set,
   // else null. The Bus card's "Peak load" row reads it (bug 4).
@@ -908,10 +909,15 @@ export interface CompareStudy {
   // Unserved energy reached and allowed, ‱ of demand.
   achieved_ens_permyriad: number | null
   ens_cap_permyriad: number | null
-  // Expected loss of load, h per year.
+  // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
-  // True on a pass, false on a fail, null when no goal was set.
+  // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
+  // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
+  verdict?: string | null
+  worst_period?: string | null
+  // A period of the stored study cannot be read: no hours, no verdict.
+  periods_unreadable?: boolean
 }
 
 // ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────
@@ -1630,4 +1636,21 @@ export interface GridRiskProduction {
   overlap_rule?: string; overlap_label?: string; lines?: GridRiskLine[]
   total?: { label: string; overlap_rule: string; incomplete: boolean; lower_bound_lines: string[];
             by_period: Record<string, GridRiskCell> }
+}
+
+/** What counts for a load while its field "Power factor of this load" is empty (LOAD-PF-3). */
+export interface LoadReactiveBasis {
+  load: string
+  source: 'project' | 'campus file' | 'assumed'
+  pf: number | null
+  /** Its reactive demand comes hour by hour. */
+  series: boolean
+  /** Its 0 Mvar come from a grid file. */
+  file_zero: boolean
+}
+
+/** A load whose power factor no study reads. */
+export interface LoadPfUnused {
+  load: string
+  unused: 'switched off' | 'not on an AC bus'
 }

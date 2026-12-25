@@ -268,11 +268,12 @@ def critical_feeders(
         resolve_outage_params,
     )
 
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import demand_buses
 
     # Electrical buses only: a conversion Link from a fuel or heat bus is a
     # supplying unit the fleet walk already samples, not a feeder.
-    buses = [str(b) for b in electrical_columns(n, [str(b) for b in hub_buses])]
+    electric = demand_buses(n)
+    buses = [str(b) for b in hub_buses if str(b) in electric]
     if not buses or "eh_critical" not in n.buses.columns:
         return [], {}
     crit = {b for b in buses if _truthy(n.buses.at[b, "eh_critical"])}
@@ -869,7 +870,7 @@ def _period_value(label):
     return int(x) if x.is_integer() else str(label)
 
 
-def _paired_blocks(by_period: dict, periods) -> list | None:
+def paired_blocks(by_period: dict, periods) -> list | None:
     """``[(the MC's own key, slice)]`` per block of ``periods``; None when the
     MC reports no period, or only some of them (the caller then works on the
     whole horizon). A key no block has is refused by name: read as "not
@@ -909,7 +910,7 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     w = np.asarray(weights, dtype=float)
     by_period = res.get("by_period") or {}
     # Every period the MC reports, a single one too, so it matches the total.
-    blocks = _paired_blocks(by_period, periods)
+    blocks = paired_blocks(by_period, periods)
     use_periods = blocks is not None
     if not use_periods:
         blocks = [("_all", slice(None))]
@@ -1061,7 +1062,7 @@ def bound_undrawn(
         return res
     out = dict(res)
     by_period = res.get("by_period") or {}
-    blocks = _paired_blocks(by_period, periods)
+    blocks = paired_blocks(by_period, periods)
     if blocks is not None:
         new_by = dict(by_period)
         tot_hi = 0.0

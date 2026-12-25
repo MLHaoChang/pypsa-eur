@@ -612,14 +612,14 @@ def run_ac_pf_stage(
     }
     try:
         # LOAD-PF-2: a load without a stated reactive demand gets the default of its kind, for this flow only
-        with load_reactive.applied(network, ctx, phase) as loads:
-            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision), **loads}
+        with load_reactive.applied(network, ctx, phase) as (loads, drawn):
+            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision, drawn), **loads}
     finally:
         _restore_result_state(network, live_lp)
 
 
-def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision) -> dict:
-    """Steps 2-6 of `run_ac_pf_stage`: run the flow and capture its tables.
+def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision, drawn=None) -> dict:
+    """Steps 2-6 of `run_ac_pf_stage`: run the flow and capture its tables. ``drawn``: the Mvar of Links, per bus.
     Leaves the PF values in the live frames; the caller restores the LP's."""
 
     # 2. Strip VOLL slack generators (defensive — usually already removed
@@ -674,7 +674,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
                 x_tol=config.ac_pf_x_tol,
                 use_seed=False,
                 distribute_slack=False,
-            ))
+            ), drawn)
             alone = [p["bus"] for p in no_generator
                      if p["buses"] == 1 and network.buses.at[p["bus"], "carrier"] in ("", "AC")]
             fed_by_links = [p for p in no_generator if p["buses"] > 1]

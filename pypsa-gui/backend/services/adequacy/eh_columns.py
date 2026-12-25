@@ -50,6 +50,10 @@ def _as_bool(value) -> bool:
     raise ValueError(f"expected true/false, got {value!r}")
 
 
+#: The largest rated apparent power that is stored (``gridspine.static.harmonics.RATED_MVA_MAX``).
+RATED_MVA_MAX = 1e6
+
+
 def coerce_eh_value(component_class: str, col: str, value):
     """The stored value for one API-written cell; ValueError names the rule.
 
@@ -70,29 +74,41 @@ def coerce_eh_value(component_class: str, col: str, value):
             raise ValueError(f"{col}: expected a number, got {value}")
         try:
             v = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{col}: expected a number, got {value!r}") from None
         if not math.isfinite(v) or v < 0:
             raise ValueError(f"{col}: must be a finite number >= 0, got {v!r}")
+        if col == "rated_mva" and v > RATED_MVA_MAX:
+            raise ValueError(f"Rated apparent power: it is above {RATED_MVA_MAX:,.0f} MVA; check the unit.")
         return v
     if kind == "float_signed":
         if value is None or value == "":
             return float("nan")
         try:
             v = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{col}: expected a number, got {value}") from None
         if not math.isfinite(v):
             raise ValueError(f"{col}: must be a finite number, got {v}") from None
         return v
     if kind == "dc_ac_ratio":
         return dc_ac_ratio(value)
-    if kind == "fraction":
+    if kind == "power_factor":
         if value is None or value == "":
             return float("nan")
         try:
             v = float(value)
         except (TypeError, ValueError):
+            v = float("nan")
+        if isinstance(value, bool) or not 0 < v <= 1:
+            raise ValueError(f"{col}: enter a number above 0 and up to 1, got {value}")
+        return v
+    if kind == "fraction":
+        if value is None or value == "":
+            return float("nan")
+        try:
+            v = float(value)
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{col}: expected a number, got {value!r}") from None
         if not math.isfinite(v) or not 0 <= v <= 1:
             raise ValueError(f"{col}: must be within 0..1, got {v!r}")
@@ -150,7 +166,7 @@ def sk_number(value) -> float | None:
         return None
     try:
         v = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return None if math.isnan(v) else v
 
@@ -188,7 +204,7 @@ def dc_ac_ratio(value, label: str | None = "DC/AC ratio") -> float:
         return float("nan")
     try:
         v = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"{pre}expected a number such as 1.25, got “{value}”") from None
     if math.isnan(v):
         return v
@@ -236,7 +252,7 @@ def _checked_text(kind: str, value) -> str:
 
 
 def _default(kind: str):
-    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "role": "", "bess_role": "", "tier": "",
+    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "power_factor": float("nan"), "role": "", "bess_role": "", "tier": "",
             "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": "",
             "start_method": "", "ride_through_curve": ""}[kind]
 
@@ -250,7 +266,7 @@ def ensure_eh_column(n, component_class: str, col: str) -> None:
     kind = eh_columns_for(component_class)[col]
     df[col] = pd.Series(_default(kind), index=df.index,
                         dtype=bool if kind == "bool" else
-                        float if kind in ("float_nonneg", "float_signed", "fraction", "dc_ac_ratio") else object)
+                        float if kind in ("float_nonneg", "float_signed", "fraction", "power_factor", "dc_ac_ratio") else object)
 
 
 def normalise_eh_columns(n) -> None:
@@ -283,7 +299,7 @@ def normalise_eh_columns(n) -> None:
                         except ValueError:
                             return float("nan")
                     df[col] = df[col].map(_r).astype(float)
-                elif kind in ("float_nonneg", "float_signed", "fraction"):
+                elif kind in ("float_nonneg", "float_signed", "fraction", "power_factor"):
                     df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
                 else:
                     df[col] = df[col].map(

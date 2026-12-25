@@ -19,7 +19,32 @@ def _hours(v: float) -> str:
 
 
 def figure(verdict: str | None, said: dict) -> str:
-    """The shortfall of the case that decides, or of both when neither does."""
+    """The shortfall of the case that decides, or of both when neither does; of a staged plan, in the period the
+    verdict comes from."""
+    period = said.get("period")
+    if said.get("good_period"):
+        good, bad = (
+            _hours(said[k]["lole_h_per_year"]) for k in ("good_case", "bad_case")
+        )
+        return (
+            f"{good} h a year in {said['good_period']} in the good case, "
+            f"{bad} in {period} in the bad case"
+        )
+    return _cases(verdict, said) + (f", in the {period} period" if period else "")
+
+
+def stages_note(said: dict) -> str:
+    """Which case the hours in the list of a staged plan's periods are for (UX (68))."""
+    out = (
+        "These hours are for the bad case of the assumed failure data. The ranges in brackets run from the good case "
+        "to the bad case."
+    )
+    if any(u["bad"] is None for u in said["units"]):
+        out += " Where there is no bad case, the good case is used."
+    return out
+
+
+def _cases(verdict: str | None, said: dict) -> str:
     good, bad = (_hours(said[k]["lole_h_per_year"]) for k in ("good_case", "bad_case"))
     if said["cause"] == "no_bad_end":
         return f"{good} h a year in the good case"
@@ -103,8 +128,35 @@ def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
     return out
 
 
+def hold_text(names: list[str]) -> str:
+    """Why a goal that would be reached is not decided: these units have no failure data."""
+    one = len(names) == 1
+    return (
+        f"Not decided. The goal is reached if {quoted(names)} never {'fails' if one else 'fail'}, but "
+        f"{'it has' if one else 'they have'} no failure data. {_enter(names)}, or choose assumed failure data for "
+        f"{'it' if one else 'them'}."
+    )
+
+
+def missing_note(no_data: dict | None) -> str:
+    """What a loop that sizes the plan says of its supply without failure data; "" without any."""
+    return f" {no_data['text']}" if no_data else ""
+
+
+def met_condition(status: str, no_data: dict | None) -> str:
+    """What a met verdict of a loop that sizes the plan adds when supply without failure data helped to meet it."""
+    if status != "met" or not no_data:
+        return ""
+    names = no_data["names"]
+    one = len(names) == 1
+    return (
+        f" This holds only if {quoted(names)} never {'fails' if one else 'fail'}: {'it has' if one else 'they have'} no "
+        "failure data, so a reliability study of this plan stays not decided."
+    )
+
+
 def sizing_note(n, inputs) -> str:
-    """What a loop that sizes the plan says of its assumed failure data; "" without any. It samples the bad ends."""
+    """The loops sample the bad ends of assumed failure data, and say so; "" without any."""
     from services.adequacy.range_certificate import fleet_ranges
 
     units, _alike = fleet_ranges(n, inputs)
@@ -140,6 +192,14 @@ def front_note(units: dict[str, bool]) -> str:
             "shortfall can be higher."
         )
     return ""
+
+
+def front_note_without_data(names: list[str]) -> str:
+    """What the comparison of designs by cost says of the supply without failure data in any of the designs."""
+    return (
+        f"Every design counts {quoted(names)} as never failing, because {'it has' if len(names) == 1 else 'they have'} "
+        "no failure data. The real shortfall can be higher."
+    )
 
 
 def without_data(n, *, buses=None, storage=()) -> dict | None:

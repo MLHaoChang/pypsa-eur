@@ -250,7 +250,7 @@ export interface ControlSettingsSheet {
   state: 'fresh' | 'stale' | 'unknown'
   /** Why it is stale or unknown: the run's network or grid code differs, or the compared costs left out the
    *  transformer (`unknown`: cannot be told). */
-  state_reason?: 'inputs' | 'transformer_cost' | null
+  state_reason?: 'inputs' | 'transformer_cost' | 'load_power_factor' | null
   intent: string | null
   outcome: string | null
   sheet_ok: boolean | null
@@ -691,8 +691,14 @@ export interface HarmonicFilterResults {
 export interface HarmonicEmissionRow {
   level: 'poc' | 'unit'
   poc?: string | null
+  /** The element's class (Load, Link, ...); absent in runs from before E6-03. */
+  component?: string | null
   unit?: string | null
   label?: string | null
+  /** The sources without inputs at a connection point, as the run's table holds them: "[]" for none. */
+  no_input_units?: string | string[] | null
+  /** Where a source's spectrum comes from: "declared linear" for one that emits nothing. */
+  spectrum_source?: string | null
   u_h_pct?: Record<string, number> | string | null
   thd_pct?: number | null
   thd_limit_pct?: number | null
@@ -829,6 +835,8 @@ export interface CampusState {
   site_load_kinds?: Record<string, string>
   /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
   site_load_demands?: Record<string, SiteLoadDemand>
+  /** The loads of which the project gives no reactive demand and no power factor now. */
+  site_loads_open?: string[]
   /** What a draft made now would take from the project and its solve, by section, element name and field. */
   site_values?: SiteValues
   /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
@@ -868,7 +876,7 @@ export interface CampusState {
 
 export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
 export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
-export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
+export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number; /** Typed as a power factor on the load. */ typed?: boolean }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
 export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'
@@ -1342,8 +1350,11 @@ export interface GridReadinessHarmonics {
   worst_order: number | null
   worst_u_h_pct: number | null
   failing_orders: number[]
+  /** The first five names; the count is of all. */
   no_input_units: string[]
+  no_input_count?: number
   demo_spectrum_units: string[]
+  demo_spectrum_count?: number
 }
 
 export type GridLimitItem = 'connection_ramp' | 'oscillation' | 'fault_level'
@@ -1706,7 +1717,8 @@ export interface DcHiresSettings {
 }
 
 /** GET .../dc-cooling-plant: `plant` null with the plant off. `basis` is `solved` or an unsolved
- *  estimate (never screen text); `run_state` is null before a solve. */
+ *  estimate (never screen text); `run_state` is null before a solve and `not_compared` when no solve
+ *  recorded the inputs of the results on the network. */
 export type DcCoolingPlantView = { plant: null } | {
   plant: {
     pue_hourly: (number | null)[]
@@ -1715,7 +1727,7 @@ export type DcCoolingPlantView = { plant: null } | {
     notes: string[]
   }
   basis: string
-  run_state: 'fresh' | 'out_of_date' | null
+  run_state: 'fresh' | 'out_of_date' | 'not_compared' | null
   cooling_plant_note: string
 }
 

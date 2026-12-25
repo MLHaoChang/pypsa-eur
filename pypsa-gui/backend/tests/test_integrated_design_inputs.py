@@ -50,6 +50,7 @@ OUTAGE_COLUMNS = (
     "eh_role",
 )
 RULE_MODULES = {
+    "services.carrier_kind",
     "services.adequacy.mc",
     "services.adequacy.copt",
     "services.adequacy.critical_feeders",

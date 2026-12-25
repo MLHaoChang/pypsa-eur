@@ -32,7 +32,7 @@ from db.session import get_db
 from db.models import Project as ProjectRow
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from models.design_intent import DesignIntentSpec
-from services import period_utils
+from services import load_reactive, period_utils
 from models.schemas import (
     CompareState,
     CompareStudy,
@@ -356,6 +356,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     calculation of since."""
     from services.adequacy.eh_report import old_shortfall_cost
     from services.adequacy.engine_revision import outdated
+    from services.adequacy.lole_verdict import read_stages
     from services.study_state import edited_since
 
     rec = _saved_results_state(project_dir).get("eh_study_record")
@@ -368,7 +369,18 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     # The project is not open, so its network cannot prove the study unaffected.
     if edited is False and outdated(rec):
         edited = True
-    certified = report.get("certified")
+    certified, hours = report.get("certified"), report.get("mc_lole_h")
+    # E4-11: a staged plan is judged on its worst period, so that is the figure beside the verdict.
+    at = report
+    for key in ("sections", "certification", "payload"):
+        at = at.get(key) if isinstance(at, dict) else None
+    at = at if isinstance(at, dict) else {}
+    verdict = at.get("verdict")
+    read = read_stages(at)
+    if read is None:
+        certified = verdict = hours = worst = None
+    elif worst := read[1]:
+        hours = worst["lole_h_per_year"]
     period = report.get("period_basis")
     old_cost = old_shortfall_cost(report)
     return CompareStudy(
@@ -378,8 +390,11 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
         period_basis=period if isinstance(period, str) else None,
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),
-        mc_lole_h=_safe_float(report.get("mc_lole_h"), None),
+        mc_lole_h=_safe_float(hours, None),
         certified=certified if isinstance(certified, bool) else None,
+        worst_period=worst["period"] if worst else None,
+        periods_unreadable=read is None,
+        verdict=verdict if verdict in ("pass", "fail", "inconclusive") else None,
     )
 
 
@@ -791,6 +806,7 @@ def project_sizing_inputs(row, project, network, config, req: dict, grid_code: s
 
     resolved, sources = _intent_inputs(row, project, network, config, req, grid_code=grid_code)
     sizing = intent_inputs.apply_pq(network, resolved)
+    load_reactive.mark_imported(network, project.directory)   # its solves see no metadata.json
     # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
     # intent's run take the same inputs.
     inputs = project_inputs(sizing, project.directory)

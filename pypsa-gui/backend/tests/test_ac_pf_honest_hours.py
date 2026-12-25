@@ -469,9 +469,9 @@ def test_what_a_link_could_not_get_is_unserved_and_the_flow_still_carries_it():
         "peak_mw": pytest.approx(20),
         "carried_mw": pytest.approx(15),
     }
-    # The link keeps its 30 MW: x = 5, r = 1 ohm at 110 kV.
+    # The link keeps its 30 MW, and draws 9.86 Mvar at the assumed power factor 0.95: x = 5, r = 1 ohm at 110 kV.
     assert out["ac_pf_results"]["generators_t.p"]["g"].iloc[0] == pytest.approx(
-        30 + _line_loss(30, 0, 1.0, 5.0), rel=1e-4
+        30 + _line_loss(30, 9.86, 1.0, 5.0), rel=1e-6
     )
 
 
