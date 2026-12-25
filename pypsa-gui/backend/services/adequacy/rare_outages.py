@@ -375,7 +375,9 @@ def draw_chances(inputs, most: int, *, areas=(), least=DECIDE_DRAWN):
             if plant:
                 first = _first_rare(chain, most, start, end, inputs.step_h, least)[0]
                 level = first - 1 if first else units_built(chain, start)
-            out.append(_touched(inputs, chain, k, 0, level) if level or not plant else 0.0)
+            out.append(
+                _touched(inputs, chain, k, 0, level) if level or not plant else 0.0
+            )
         yield out
 
 
