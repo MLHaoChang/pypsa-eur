@@ -61,9 +61,10 @@ FEEDERS_NOT_GIVEN = (
 )
 FEEDERS_LEFT_OUT = "The interruptions of {names} by its feeders are not in the count."
 NOT_EVERY_SET = (
-    "This site has more than five units whose output changes by the hour or that have "
-    "planned maintenance. For the rare outages in the upper end, each of them was "
-    "taken out alone and all together, not every combination."
+    "The units of this site whose output changes by the hour or that have planned "
+    "maintenance can fail in too many combinations to try each. For the rare outages in "
+    "the upper end, each of them was taken out alone, in part and as a whole, and all "
+    "of them together."
 )
 NO_CRITICAL = "No load is named critical."
 ORDER_DECIDES = "It depends on whether the critical load is cut last."
