@@ -132,6 +132,7 @@ def lole_verdict(
         out["verdict"] = "miss"
         return out
     rare_h = sum(float(r["upper_h"]) for r in rare_outages or ())
+    first = math.inf if event_h is None else lole + float(event_h) + rare_h
     for other in (worst_ways, worst_starts):
         if other:
             there = other.get("event_h")
@@ -145,6 +146,12 @@ def lole_verdict(
         # Only so at the worst values: no number of draws settles that.
         from services.adequacy.start_range import HELD
 
+        apart = [r for r in rare_outages or () if r["draws_needed"] is None]
+        if apart and first > target:
+            # Missed with the assumed values as well: that comes first.
+            out["held_by"] = [r["name"] for r in apart]
+            out["held_apart"], out["settle_reason"] = True, APART_REASON
+            return out
         if worst_ways and float(worst_ways["lole_hours"]) > target:
             out["settle_reason"] = worst_ways["held"]
             return out

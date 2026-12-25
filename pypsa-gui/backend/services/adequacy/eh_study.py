@@ -570,6 +570,47 @@ def certification_verdict(*, lole_ci, target_h: float | None,
     return "inconclusive", "the LOLE 95% CI straddles the target"
 
 
+def _held_back(res: dict, drawn: float, ways: float, starts: float, hi: float, target_h: float, passes) -> dict | None:
+    """``rare_outages_held``: why an undecided result that its own draws would
+    pass is no pass; None where ``undecided_text`` says it. The upper end grows
+    from ``drawn`` over the ``ways`` that lose most and the worst ``starts`` to
+    ``hi`` with the outages too rare to draw. A cause that alone holds the pass
+    back comes first (GK A2 (14)), and that the goal holds with the assumed
+    chance of a failed start is said only where nothing else holds it back.
+    ``passes(upper end)``."""
+    from services.adequacy.lole_verdict import deciding_outages
+    from services.adequacy.mc import MAX_DRAWS
+    from services.adequacy.rare_outages import rare_text
+    from services.adequacy.start_range import AS_WELL, HELD, unsure
+
+    if not passes(drawn):
+        return None
+    n = int(res["n_samples"])
+    lines, rare = res.get("rare_outages") or [], hi - starts
+    by_starts = passes(ways) and not passes(starts)
+    if by_starts and passes(ways + rare):
+        worst = res["worst_starts"]
+        why = HELD if worst["lole_hours"] > target_h else unsure(n, MAX_DRAWS)
+        return {"text": f"{worst['text']} {why}", "names": [], "draws_needed": None, "starts": True}
+    alone = not passes(drawn + rare)
+    if not lines or not (alone or passes(ways)):
+        return None
+    others = []
+    if not passes(ways):
+        others.append(res["worst_ways"]["text"])
+    if by_starts:
+        others.append(f"{res['worst_starts']['text']} {AS_WELL}")
+    upper = hi if not others else drawn + rare if alone else ways + rare
+    held = deciding_outages(lines, upper - target_h)
+    text = rare_text(held, n, MAX_DRAWS)
+    if others:
+        text = " ".join([text.replace("to settle it.", "to settle that part."), *others])
+    apart = any(x["draws_needed"] is None for x in held)
+    return {"text": text, "names": [x["name"] for x in held],
+            "draws_needed": None if apart or others else max(x["draws_needed"] for x in held),
+            "apart": apart}
+
+
 def _stage_mc_certify(st: _Study) -> None:
     """MC LOLE certification of the ENS plan (spec decisions 1–2, §4 P11).
 
@@ -698,12 +739,10 @@ def _stage_mc_certify(st: _Study) -> None:
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
     # frozen plan a later stage (fmea_top) records.
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
-    from services.adequacy.lole_verdict import deciding_outages
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
         expected_state_outages,
         lines_of_pockets,
-        rare_text,
         with_rare_outages,
     )
 
@@ -785,27 +824,17 @@ def _stage_mc_certify(st: _Study) -> None:
         lole_ci=(lo, hi), target_h=target_h, resolution_floor_h=floor,
         n_samples=res.get("n_samples"), ens_met=st.ens_met,
         horizon_years=horizon_years)
-    rare_held = None
     worst, ways = res.get("worst_starts"), res.get("worst_ways")
-    if worst:
-        # E4-40: the range with the worst chance of a failed start, before
-        # what is too rare for the draws.
-        from services.adequacy.start_range import HELD, unsure
-
-        if (verdict == "inconclusive" and _passes({**res, "lole_ci": drawn_ci})
-                and not _passes({**res, "lole_ci": worst["range_h"]})):
-            note = f"{worst['text']} {HELD if worst['lole_hours'] > target_h else unsure(int(res['n_samples']), mc_mod.MAX_DRAWS)}"
-            rare_held = {"text": note, "names": [], "draws_needed": None, "starts": True}
-        drawn_ci = worst["range_h"]
-    if rare_held is None and verdict == "inconclusive" and res.get("rare_outages") and _passes(
-            {**res, "lole_ci": drawn_ci}):
-        held = deciding_outages(res["rare_outages"], hi - target_h)
-        note = rare_text(held, int(res["n_samples"]), mc_mod.MAX_DRAWS)
-        rare_held = {"text": note,
-                     "names": [x["name"] for x in held],
-                     "draws_needed": (None if any(x["draws_needed"] is None for x in held)
-                                      else max(x["draws_needed"] for x in held)),
-                     "apart": any(x["draws_needed"] is None for x in held)}
+    # E4-41, E4-40: the range over the ways that lose most, then with the worst
+    # chance of a failed start as well, both before what is too rare to draw.
+    ways_ci = ways["range_h"] if ways else drawn_ci
+    starts_ci = worst["range_h"] if worst else ways_ci
+    rare_held = _held_back(
+        res, drawn_ci[1], ways_ci[1], starts_ci[1], hi, target_h,
+        lambda upper: _passes({**res, "lole_ci": [lo, upper]}),
+    ) if verdict == "inconclusive" else None
+    if rare_held:
+        note = rare_held["text"]
     # template-e2e 21: a target under the floor is not a straddle; the
     # verdict text and Improve state the floor and the fewest draws.
     is_below = below_floor(target_h, floor)

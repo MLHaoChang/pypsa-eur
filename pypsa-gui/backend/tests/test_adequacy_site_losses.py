@@ -718,3 +718,52 @@ def test_a_small_way_beside_the_feeder_of_a_section_with_the_most_supply():
     _two_ways(n, "island", "crit", "link")
     got = _certified(n)
     assert got["verdict"] != "pass" and got["lole_ci"][1] == pytest.approx(8760.0)
+
+
+def _held_by(*, ways=1.0, starts=1.0, mean=5.0, rare=0.0, apart=False):
+    """``eh_study._held_back`` with a goal of 3 h that the draws alone (up to 1 h) meet."""
+    from services.adequacy.eh_study import _held_back
+    from services.adequacy.rare_outages import APART
+
+    starts = max(ways, starts)
+    line = dict(name="farm", upper_h=rare, draws_needed=None if apart else 1500)
+    line["upper_h_per_year"] = rare
+    line |= dict(kind=APART) if apart else dict(kind="unit", expected_draws=0.5)
+    res = dict(
+        n_samples=1000,
+        rare_outages=[line] if rare else [],
+        worst_ways=dict(text="WAYS."),
+        worst_starts=dict(text="STARTS.", lole_hours=mean),
+    )
+    return _held_back(res, 1.0, ways, starts, starts + rare, 3.0, lambda up: up <= 3.0)
+
+
+def test_a_cause_that_alone_holds_the_goal_back_is_named_first():
+    """GK A2 (14): a load that nothing reaches misses the goal, whatever the chance of a failed start."""
+    from services.adequacy.start_range import AS_WELL, HELD
+
+    only = _held_by(starts=5.0)
+    assert only["text"] == f"STARTS. {HELD}" and only["starts"]
+    # A rare outage that fits under the goal without the failed starts.
+    assert _held_by(starts=5.0, rare=1.0)["text"] == f"STARTS. {HELD}"
+    both = _held_by(starts=5.0, rare=100.0)
+    assert both["text"].endswith(f"STARTS. {AS_WELL}") and both["names"] == ["farm"]
+    assert "to settle that part." in both["text"] and both["draws_needed"] is None
+    # Neither the ways nor the rare outage alone, but both.
+    assert "STARTS." not in _held_by(ways=2.5, rare=1.0)["text"]
+    three = _held_by(ways=2.5, starts=5.0, rare=1.0)
+    assert HELD not in three["text"] and three["names"] == ["farm"]
+    # The ways alone: the text on an undecided result says it.
+    assert _held_by(ways=5.0) is None and _held_by(ways=5.0, rare=1.0) is None
+    assert _held_by(ways=5.0, rare=100.0)["text"].endswith("WAYS.")
+    assert _held_by(rare=100.0)["draws_needed"] == 1500
+
+
+def test_a_loop_names_what_cannot_be_reached_before_failed_starts():
+    from services.adequacy.lole_verdict import APART_REASON, lole_verdict
+
+    line = dict(name="farm", upper_h=8760.0, draws_needed=None)
+    worst = dict(lole_hours=5.0, event_h=0.1)
+    got = lole_verdict(0.5, (0.2, 8765.0), 2.0, 0.1, 1000, 64000, [line], worst)
+    assert got["settle_reason"] == APART_REASON and got["held_by"] == ["farm"]
+    assert "held_starts" not in got
