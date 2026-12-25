@@ -1111,6 +1111,24 @@ def _network(project) -> Path:
     return solved_network(project) or nc
 
 
+def checked_solve(project, nc: Path):
+    """The saved solve in ``nc`` judged against the project's inputs (``saved_solve.require``): a 409 when it
+    is out of date. None for the Guided study's own solve, whose run stamp ``solved_network`` checks."""
+    from services import saved_solve
+
+    if nc.name == study_solve_file():
+        return None
+    return saved_solve.require(nc.parent, project.name)
+
+
+def _solve_unchanged(project, nc: Path, solve, *read: str) -> None:
+    """Refuse when ``nc`` (or a sha256 the study ``read``) is no longer the solve that was judged."""
+    from services import saved_solve
+
+    if solve is not None:
+        saved_solve.unchanged(solve, project.name, _sha256_file(nc), *read)
+
+
 def _active_study_record(project) -> dict | None:
     """The finished Guided study's run record when the results selector serves its run for this
     project (DC coherence 04, owner decision DC-STUDY-RUN-1): the project is the request's active
@@ -2549,6 +2567,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     if (d / CAMPUS_FILE).is_file() and not overwrite:
         raise HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to replace your edits")
     _refuse_dropping_switches(d / CAMPUS_FILE)
+    solve = checked_solve(project, nc)
     with _netcdf_lock():
         try:
             island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
@@ -2558,6 +2577,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
         except (ContractError, dc_layout.DcLayoutError) as exc:
             raise _unprocessable(exc)
     state_load_kinds(project, result.spec["campus"]["units"])
+    _solve_unchanged(project, nc, solve)
     return yaml.safe_dump(result.spec, sort_keys=False), result.skipped, layout
 
 
@@ -3640,6 +3660,15 @@ def _publish_run(work: Path, published: Path, settings: dict) -> None:
     _remove_tree(backup)
 
 
+def _record_solve_check(run_dir: Path, nc: Path, solve) -> None:
+    from services import saved_solve
+    from services.provenance_graph.runs import SavedRun
+
+    if solve is None:       # the Guided study's own solve: its stamp named this run
+        solve = SavedRun("current", None, _file_digest(nc))
+    saved_solve.write_check(run_dir, solve, nc)
+
+
 def run(project, settings: dict, *, progress=None, should_stop=None, hour_progress=None) -> dict:
     """Prepare, rank and size the campus, then buy the electrical assets from
     the library (``invest``, default on); returns ``get_state``.
@@ -3664,6 +3693,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
     study_run = settings.pop(_STUDY_SOLVE_KEY, None)
     s = _settings(settings, profiles(project), project)
     nc = _job_network(project, study_run)
+    solve = checked_solve(project, nc)
     with _lock(_island_paths(project)[0]):     # an edit of the island settings writes both files under it
         spec = stored_campus(campus)
         switches = has_switches(spec)
@@ -3695,6 +3725,9 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                     differences = _write_island_tables(project, work, spec, nc, island_settings,
                                                        project_layout(project))
                 load_kinds = _run_load_kinds(project, nc, spec["campus"]["units"])  # of the network just prepared
+                _solve_unchanged(project, nc, solve,
+                                 json.loads((work / cs.CAMPUS_MANIFEST).read_text())["network_sha256"])
+                _record_solve_check(work, nc, solve)
                 if drafted != "none":
                     (work / LAYOUT_USED_FILE).write_text(json.dumps({"sha256": drafted}))
                 stage("rank")
@@ -3807,6 +3840,7 @@ def enqueue_run(project, settings: dict, user=None) -> dict:
     # again when the job starts (DC coherence 04).
     if nc.name == study_solve_file():
         s = {**s, _STUDY_SOLVE_KEY: network_source(project)}
+    checked_solve(project, nc)      # here too, so the refusal answers the request; `run` checks again
     job, created = sq.solve_queue.enqueue_unique(
         project.name, project_key=project_registry.registry_key(project),
         storage_dir=str(project_registry.ensure_project_dir(project)),

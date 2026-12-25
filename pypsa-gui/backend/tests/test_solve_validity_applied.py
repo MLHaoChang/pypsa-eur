@@ -8,6 +8,7 @@ sealed before the record existed keeps the reconstruction mirror."""
 from __future__ import annotations
 
 import contextlib
+import copy
 
 import pytest
 
@@ -350,7 +351,10 @@ def test_the_record_leaves_the_fingerprints_and_dispatch_digest_unchanged(
 
 
 @pytest.mark.live_solve
-def test_a_failed_solve_drops_the_previous_record(reset_backend, monkeypatch):
+def test_a_failed_solve_that_wrote_nothing_keeps_the_previous_record(
+    reset_backend, monkeypatch
+):
+    """The last run's dispatch stays, so what was applied to it stays too (GridSpine coherence 01)."""
     import queue
     import threading
 
@@ -367,7 +371,8 @@ def test_a_failed_solve_drops_the_previous_record(reset_backend, monkeypatch):
     )
     install_network_into_backend(_sealed(_committable(), options={"mip_rel_gap": 0.9}))
     live = PyPSAService.get_network()
-    assert sv.APPLIED_KEY in live.meta
+    record = copy.deepcopy(live.meta[sv.APPLIED_KEY])
+    assert record["options"] == {"mip_rel_gap": 0.9}
     cfg = SolverConfig(solver_name="highs")
     sim_router._state["solver_config"] = cfg
     status, _cond = run_simulation(
@@ -379,7 +384,7 @@ def test_a_failed_solve_drops_the_previous_record(reset_backend, monkeypatch):
         state_update=lambda **k: None,
     )
     assert status not in ("ok", "optimal")
-    assert sv.APPLIED_KEY not in live.meta
+    assert live.meta[sv.APPLIED_KEY] == record
 
 
 def test_an_integer_option_stays_an_integer():

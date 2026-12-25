@@ -25,7 +25,7 @@ import pytest
 
 from gridspine.drivers.status import stage_status
 from gridspine.drivers.study import StudyConfig, run_study
-from gridspine.drivers.year_study import res_cf_for
+from gridspine.drivers.year_study import dispatch_from_network, res_cf_for
 from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
 from gridspine.producers.pypsa_nodal import (
     COMMITMENT_INFERRED,
@@ -37,7 +37,7 @@ from gridspine.producers.pypsa_nodal import (
     to_loads_table,
     to_pypsa,
 )
-from gridspine.schema.contracts import ContractError
+from gridspine.schema.contracts import ContractError, SourceChanged
 
 HOURS = 24
 INDEX = pd.date_range("2030-01-01", periods=HOURS, freq="h")
@@ -229,3 +229,34 @@ def test_an_unsolved_source_fails_in_the_dispatch_stage_with_an_artifact(grid, t
     error = json.loads((out / "error_dispatch.json").read_text())
     assert error["stage"] == "dispatch"
     assert not (out / "dispatch.csv").exists()
+
+
+@pytest.mark.parametrize("when", ["before the load", "during the load", "restored during the load"])
+def test_a_project_saved_while_the_study_reads_it_is_refused(solved, tmp_path, monkeypatch, when):
+    """The file is hashed before and after it is loaded: either hash alone misses one of these saves."""
+    from gridspine.drivers import year_study
+
+    path = tmp_path / "network.nc"
+    solved[0].export_to_netcdf(path)
+    judged = hashlib.sha256(path.read_bytes()).hexdigest()
+    real = year_study.load_solved_network
+
+    def save():
+        path.write_bytes(path.read_bytes() + b"saved again")
+
+    judged_bytes = path.read_bytes()
+
+    def load(src):
+        network = real(src)
+        if when == "during the load":
+            save()
+        if when == "restored during the load":  # the judged file is back, but another was read first
+            path.write_bytes(judged_bytes)
+        return network
+
+    if when != "during the load":
+        save()
+    monkeypatch.setattr(year_study, "load_solved_network", load)
+    with pytest.raises(SourceChanged):
+        dispatch_from_network(path, tmp_path / "run", network_sha256=judged)
+    assert not (tmp_path / "run" / "dispatch.csv").exists()
