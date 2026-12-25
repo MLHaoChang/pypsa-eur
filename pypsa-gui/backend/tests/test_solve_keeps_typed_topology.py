@@ -166,7 +166,7 @@ def test_a_separate_ac_flow_keeps_both():
 def test_an_ac_flow_that_fails_keeps_what_was_typed_and_the_last_answer(monkeypatch):
     n = _solve(_two_regions())
 
-    def fails(m, flow):
+    def fails(m, flow, *_):
         m.determine_network_topology()
         for part in m.sub_networks.obj:
             part.find_bus_controls()
