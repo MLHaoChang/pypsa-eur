@@ -527,6 +527,14 @@ def test_a_study_without_front_is_masters():
     assert (
         report.sections["levers"].payload["base_cost_eur"] == report.cost_at_target_eur
     )
+    # The lever rows' fields for a connection the solve sizes (E8-11): empty for this row,
+    # pinned here by value.
+    levers = report.sections["levers"].payload
+    e811 = {"refusal", "solved_sizes_mw", "cap_without_effect_mw"}
+    assert levers["options"]
+    for o in levers["options"]:
+        assert {k: o.pop(k) for k in e811} == dict.fromkeys(e811)
+        assert o["applied"].pop("sized_links", []) == []
     # The sizing payload's horizon (template-e2e 20, #2138): pinned here by value.
     assert report.sections["sizing"].payload["horizon"] == "8,760 h"
     # The certification's step note (E4-03; the solve weights each step 1095 h): pinned here by value.
@@ -637,6 +645,13 @@ def test_a_study_without_front_is_masters():
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
+    # What was counted as one unit (E4-56), newer than the digest.
+    counted = report.sections["certification"].payload.pop("one_unit")
+    assert [(r["name"], r["mw"], r["units"]) for r in counted["rows"]] == [
+        ("base", 60.0, 1),
+        ("peaker", 40.0, 1),
+        ("grid_supply", 200.0, 1),
+    ]
     # The note on the cost per MWh is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
     # master's wording.
     notes = (

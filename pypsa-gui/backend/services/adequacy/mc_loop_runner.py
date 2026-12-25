@@ -16,6 +16,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
+from services.adequacy import study_rules
 from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
@@ -184,6 +185,7 @@ def start_mc(
         # (`link_supply`): split at a trusted import Link, the hub side is
         # the fleet and the demand, the Link a sampled unit; the grid side
         # drops out instead of being netted as must-take on a copper plate.
+        from services.adequacy.island_config import project_island
         from services.adequacy.link_supply import (
             assemble_fleet,
             fleet_side,
@@ -218,7 +220,8 @@ def start_mc(
         try:
             inputs = assemble_fleet(
                 n, scope, side=side, vre_assets=vre_names,
-                cfg=solver_state.get("solver_config"))
+                cfg=solver_state.get("solver_config"),
+                island=project_island(project_dir))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # DC chain 72: the project's common-cause groups, applied to the
@@ -240,7 +243,8 @@ def start_mc(
 
         ranged, alike = range_certificate.fleet_ranges(n, inputs)
         no_data = without_data(side, storage=inputs.storage)
-        fleet_with = _ram_steps(n, project_dir) if ranged else None
+        several = any(u.joint for u in inputs.units)
+        fleet_with = _ram_steps(n, project_dir) if ranged or several else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -306,6 +310,7 @@ def start_mc(
                     "ram_inputs_basis": ram_inputs_basis,
                     "common_cause_not_in_fleet": common_cause_block["not_in_fleet"],
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+                    **study_rules.mark(),
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
@@ -388,10 +393,21 @@ def start_mc(
                 return _goal_block(m, mc_goal["target_lole_h"], target_horizon)
 
             goal, assumed = goal_of(metrics), None
-            if ranged:
+            if ranged or several:
+                cases, same = range_certificate.with_plants(ranged, alike, inputs)
+
+                def at(ends):
+                    return decided(fleet_with(range_certificate.fleet_at(fleet, ends)))
+
+                # The run above has the average joint failures of a plant's
+                # units, which the capacity credits start from; its hours are
+                # shown, the bad end decides.
+                shown = metrics if several else None
+                if several:
+                    metrics = at({k: r.bad or r.good for k, (r, _key) in cases.items()})
                 metrics, goal, assumed = range_certificate.check(
-                    metrics, lambda ends: decided(fleet_with(range_certificate.fleet_at(fleet, ends))),
-                    ranged, alike=alike, goal_of=goal_of, inputs=inputs, stop_event=stop_event)
+                    metrics, at, cases, alike=same, goal_of=goal_of,
+                    inputs=inputs, stop_event=stop_event, shown=shown)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,
@@ -635,12 +651,15 @@ def _goal_block(metrics: dict, target: dict, target_horizon: float | None) -> di
     later goal change never re-labels it."""
     if metrics.get("goal") is None:
         return None
-    from services.adequacy.lole_verdict import undecided_text
+    from services.adequacy.lole_verdict import ONE_OF_TWO, OTHER_MISSING, undecided_text
 
     goal, target_h = metrics["goal"], float(target["value"])
     return {"target_lole_h": target_h, "target_source": target["source"], **goal,
             **({"undecided": undecided_text(metrics, target_horizon, target_horizon / target_h)}
-               if goal["verdict"] == "not_confident" else {})}
+               if goal["verdict"] == "not_confident" else {}),
+            # B5: the connection's data settles it, no draw count does.
+            **({"undecided_by_battery": True}
+               if goal.get("settle_reason") in (ONE_OF_TWO, OTHER_MISSING) else {})}
 
 
 def _installed(n, name: str) -> dict | None:

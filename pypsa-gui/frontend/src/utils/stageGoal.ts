@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 // E4-11: a goal in h/yr holds in every period of a staged plan. The verdict comes from the worst period, so the
 // figures beside a verdict are that period's, never the average over all years.
-import type { EhReferenceDesignReport, EhStage } from '../api/simulation'
+import type { BatteryResult, EhReferenceDesignReport, EhStage } from '../api/simulation'
 
 /** The words the server stores for a period (`lole_verdict._RANK`). */
 const VERDICTS = ['pass', 'not_confident', 'inconclusive', 'miss', 'fail']
@@ -55,3 +55,12 @@ export function judgedLole(
 /** " in the 2035 period", or nothing for a plan with one period. */
 export const inPeriod = (worst: EhStage | null | undefined): string =>
   worst ? ` in the ${worst.period} period` : ''
+
+/** The yearly shortfall of a study's result the other way (BATTERY-RELIEF-2), of the period its verdict is about where
+ *  the plan has several; null without one. */
+export function besideLole(batteries: BatteryResult | null | undefined, worst: EhStage | null | undefined): number | null {
+  const beside = batteries?.beside
+  const hours = worst ? beside?.by_period?.[worst.period]?.lole_hours : undefined
+  const perYear = worst ? (typeof hours === 'number' ? hours / worst.years : null) : beside?.lole_h_per_year
+  return typeof perYear === 'number' && Number.isFinite(perYear) ? perYear : null
+}

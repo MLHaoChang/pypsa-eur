@@ -6,6 +6,7 @@ and the figure beside. The rule itself: ``test_adequacy_battery_relief.py``.
 """
 
 import dataclasses
+import functools
 import json
 
 import numpy as np
@@ -16,8 +17,8 @@ import pytest
 from services.adequacy import elcc, link_supply
 from services.adequacy import mc as M
 from services.adequacy.coupling import snapshot_hash
+from services.adequacy.enough_draws import _with_beside, draw_plan
 from services.adequacy.grid_connection import battery_field, either_h, span_both
-from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.occurrence import OutageRateError
 
 
@@ -165,6 +166,9 @@ def test_a_link_known_by_its_carrier_only_is_not_trusted():
     inp = link_supply.assemble_fleet(n, hub_fleet_scope(n, ImportOverlaySpec()))
     assert inp.connection_unknown == (("carrier_only", ("a",), ""),)
     assert _words(inp)[1].endswith("If it is, set its role to “Grid import”.")
+    # The page folds the first ``rule_notes`` sentences: here they say what the user has to settle.
+    assert battery_field(inp)["batteries"]["rule_notes"] == 0
+    assert battery_field(_fleet(_site()))["batteries"]["rule_notes"] == 2
 
 
 def test_an_import_link_left_out_for_its_data_is_named_beside_a_usable_one():
@@ -269,7 +273,8 @@ def test_the_result_says_which_links_count_as_separate_connections():
     """Without the text that joins two Links, the user has to see that each one counts by itself."""
     note = (
         "The study counts “a” and “b” as separate connections, so one can fail while the other still works. If they "
-        "are one cable or transformer, the supply is less reliable than this result says."
+        "are one cable or transformer, the supply is less reliable than this result says. If so, enter the same "
+        "text as “Physical connection” on each of them and run the study again."
     )
     n = _site()
     assert _words(_fleet(n)).count(note) == 1
@@ -417,8 +422,9 @@ def test_an_unknown_connection_spans_both_and_decides_only_what_both_agree_on():
     between = (beside["lole_hours"] + got["lole_hours"]) / 2
 
     def verdict(goal):
-        return lole_verdict(both["lole_hours"], both["lole_ci"], goal, got["event_h"], got["n_samples"], 2000,
-                            other_h=either_h(both))  # fmt: skip
+        """Each result is drawn until it is decided by itself."""
+        return draw_plan(lambda hub, _areas, **kw: M.mc_adequacy(hub, **kw), _fleet(n), goal,
+                         first=200, seed=1, limit=16_000, either=True)["goal"]  # fmt: skip
 
     assert (
         verdict(between)["verdict"] == "not_confident"
@@ -446,6 +452,19 @@ def test_a_control_on_a_connection_out_of_use_is_read(links, watches, use):
         )
 
 
+def test_a_battery_names_the_class_that_holds_its_fields():
+    """The page opens the battery's form from it."""
+    from services.solver.split_storage import migrate_storage_unit
+
+    def component(n):
+        (use,) = battery_field(_fleet(n))["batteries"]["uses"]
+        return use["component"]
+
+    split = _site()
+    migrate_storage_unit(split, "bess")
+    assert component(_site()) == "StorageUnit" and component(split) == "Store"
+
+
 def test_a_connection_without_capacity_is_named():
     inp = _fleet(_site(links=(("a", 0.0),)))
     (note,) = battery_field(inp)["batteries"]["notes"]
@@ -464,6 +483,7 @@ def _hidden(lole, ci, other, other_ci):
     batteries = {
         "connection_unknown": [{"cause": "no_link"}],
         "matters": True,
+        "uses": [],
         "beside": beside,
     }
     return {
@@ -475,16 +495,31 @@ def _hidden(lole, ci, other, other_ci):
     }
 
 
+def _decided(run, target):
+    """``run`` with the goal block of a study, each of its results decided by its own range."""
+
+    def one(res):
+        low, high = res["lole_ci"]
+        word = "pass" if high <= target else "miss" if low > target else "not_confident"
+        goal = {"verdict": word, "confident": word == "pass", "range_h": [low, high],
+                "settle_draws": None, "settle_reason": None}  # fmt: skip
+        return {**res, "goal": goal}
+
+    def once(simulate):
+        second = isinstance(simulate, functools.partial)
+        return one({**run, **run["batteries"]["beside"]} if second else run)
+
+    return _with_beside(M.mc_adequacy, once, lambda res: res)
+
+
 def test_the_goal_of_a_run_reads_the_range_over_both_results():
     from services.adequacy.mc_loop_runner import _goal_block
 
     goal = {"value": 2.0, "source": "project"}
     run = _hidden(1.9, [1.7, 1.99], 1.8, [1.4, 2.4])
-    assert _goal_block(run, goal, 2.0)["verdict"] == "not_confident"
-    assert (
-        _goal_block(_hidden(1.9, [1.7, 1.99], 1.8, [1.4, 1.95]), goal, 2.0)["verdict"]
-        == "pass"
-    )
+    assert _goal_block(_decided(run, 2.0), goal, 2.0)["verdict"] == "not_confident"
+    run = _hidden(1.9, [1.7, 1.99], 1.8, [1.4, 1.95])
+    assert _goal_block(_decided(run, 2.0), goal, 2.0)["verdict"] == "pass"
 
 
 def test_a_stopped_run_without_the_other_result_decides_no_goal():
@@ -492,12 +527,12 @@ def test_a_stopped_run_without_the_other_result_decides_no_goal():
 
     run = _hidden(15.8, [15.0, 16.0], 0.4, [0.1, 0.9])
     del run["batteries"]["beside"]
-    got = _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)
+    goal = {"value": 3.0, "source": "project"}
+    got = _goal_block(_decided(run, 3.0), goal, 3.0)
     assert got["verdict"] == "not_confident" and "stopped" in got["settle_reason"]
+    assert got["undecided_by_battery"] is True
     run["batteries"]["matters"] = False
-    assert (
-        _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)["verdict"] == "miss"
-    )
+    assert _goal_block(_decided(run, 3.0), goal, 3.0)["verdict"] == "miss"
 
 
 def test_two_equal_results_leave_no_figure_beside():
@@ -703,13 +738,13 @@ def test_one_connection_with_two_outage_rates_is_refused():
 
 @pytest.mark.parametrize("first, second", [(2.0, 2.9), (2.9, 2.0)])
 def test_a_goal_is_judged_on_the_worse_of_two_results(first, second):
-    got = lole_verdict(first, [1.8, 3.4], 3.0, 0.5, 2000, 2000, other_h=second)
+    got = _decided(_hidden(first, [1.8, 3.4], second, [1.8, 3.4]), 3.0)["goal"]
     assert got["verdict"] == "not_confident"
 
 
 @pytest.mark.parametrize("first, second", [(3.0, 2.9), (2.9, 3.0)])
 def test_a_result_exactly_at_the_goal_agrees_with_one_below_it(first, second):
-    got = lole_verdict(first, [2.8, 3.4], 3.0, 0.5, 2000, 2000, other_h=second)
+    got = _decided(_hidden(first, [2.8, 3.4], second, [2.8, 3.4]), 3.0)["goal"]
     assert "only one of the two results" not in str(got["settle_reason"])
 
 

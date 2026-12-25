@@ -31,8 +31,10 @@ bus (E4-34).
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 
 import numpy as np
 
@@ -86,13 +88,23 @@ def unfavourable_end(count: int, years: int, worst: float, error: float) -> floa
 @dataclass(frozen=True)
 class _Chain:
     """One thing that is up or out: ``mw`` ``(H,)`` while it is up, and the units
-    it takes along (a shared event)."""
+    it takes along (a shared event). ``plant``: of a plant of several units
+    (E4-56), its units' shares and its laws, one per length of a step."""
 
     q: float
     left: float  # the share of what is known of its state that a step leaves
     mw: np.ndarray | None = None
     members: frozenset = frozenset()
     name: str = ""
+    plant: tuple | None = None
+
+    def states(self, lag: int | None) -> tuple:
+        """``((part that is up, chance), ...)``, all up first; at the worst
+        ``lag`` steps after an hour."""
+        if self.plant is not None:
+            return _plant_states(*self.plant, lag)
+        out = self.out(lag)
+        return (1.0, 1.0 - out), (0.0, out)
 
     def out(self, lag: int | None) -> float:
         """Its chance to be out; or the highest one ``lag`` steps after an hour,
@@ -105,13 +117,59 @@ class _Chain:
         return self.q + (1.0 - self.q if known >= 0.0 else -self.q) * known
 
 
-def _chain(x, step_h, mw=None, members=()) -> _Chain:
+@lru_cache(maxsize=4096)
+def _plant_states(shares: tuple, laws: tuple, lag: int | None) -> tuple:
+    """``_Chain.states`` of a plant with the units ``shares``. ``laws``: the first
+    is that of the shortest step, which forgets the state it was in the slowest."""
+    from services.adequacy import plant_chain
+
+    # Per number of units, the chance that at least so many are out.
+    least = np.max([np.cumsum(x.stationary[::-1])[::-1] for x in laws], axis=0)
+    even = len(laws) == 1
+    if lag is not None:
+        after = np.linalg.matrix_power(laws[0].transitions, lag)
+        tails = np.cumsum(after[:, ::-1], axis=1)[:, ::-1]
+        worst = tails.max(axis=0)
+        # From all of them out, the ones still out are any of them.
+        even = bool(np.all(worst - tails[-1] <= 1e-12) and np.all(worst >= least))
+        least = np.maximum(worst, least)
+    least[0] = 1.0
+    down = np.maximum(-np.diff(least, append=0.0), 0.0)
+    down /= down.sum()
+    if even:
+        parts = plant_chain.levels(shares, down)
+    else:  # the largest ones first
+        big = np.concatenate([[0.0], np.cumsum(sorted(shares, reverse=True))])
+        parts = [
+            (max(1.0 - x / big[-1], 0.0) if j < len(shares) else 0.0, p)
+            for j, (x, p) in enumerate(zip(big, down))
+        ]
+    return tuple((float(x), float(p)) for x, p in sorted(parts, reverse=True) if p > 0)
+
+
+def _plant(u, span, step_h) -> tuple | None:
+    """``_Chain.plant`` of ``u`` in the steps ``span``; None for one unit."""
+    from services.adequacy import plant_chain
+
+    shares = plant_chain.shares_at(u, span.start)
+    if not shares:
+        return None
+    whole = math.fsum(shares)
+    lengths = [None] if step_h is None else np.unique(step_h)
+    laws = tuple(
+        plant_chain.law_at(u, len(shares), 0, None if d is None else [d])
+        for d in lengths
+    )
+    return tuple(x / whole for x in shares), laws
+
+
+def _chain(x, step_h, mw=None, members=(), plant=None) -> _Chain:
     from services.adequacy.mc import transition_probs
 
     shortest = {} if step_h is None else {"step_h": float(np.min(step_h))}
     t = transition_probs(float(x.q), x.mttr_hours, name=x.name, **shortest)
     left = 1.0 - t.p_fail - t.p_repair
-    return _Chain(float(x.q), left, mw, frozenset(members), x.name)
+    return _Chain(float(x.q), left, mw, frozenset(members), x.name, plant)
 
 
 class _Levels:
@@ -121,15 +179,18 @@ class _Levels:
         mw, p = np.zeros(1), np.ones(1)
         self.left_out = []
         for c in sorted(chains, key=lambda c: -float(c.mw[0])):
-            out = c.out(lag)
+            states = c.states(lag)[::-1]
             more, back = np.unique(
-                np.round(np.concatenate([mw, mw + float(c.mw[0])]), 9),
+                np.round(
+                    np.concatenate([mw + part * float(c.mw[0]) for part, _ in states]),
+                    9,
+                ),
                 return_inverse=True,
             )
             if more.size > MAX_LEVELS:
                 self.left_out.append(c.name)  # counts as out for good
                 continue
-            p = np.bincount(back, np.concatenate([p * out, p * (1.0 - out)]))
+            p = np.bincount(back, np.concatenate([p * x for _, x in states]))
             mw = more
         self.mw, self.p = mw, p
         self.below = np.concatenate([[0.0], np.cumsum(p)])
@@ -145,14 +206,16 @@ class _Levels:
 
 
 def _combinations(chains, lag):
-    """``(chance, which are up)`` of every combination."""
-    for bits in range(1 << len(chains)):
-        up = [not bits >> i & 1 for i in range(len(chains))]
-        chance = math.prod(
-            1.0 - c.out(lag) if on else c.out(lag) for c, on in zip(chains, up)
-        )
+    """``(chance, the part of each that is up)`` of every combination."""
+    for found in itertools.product(*(c.states(lag) for c in reversed(chains))):
+        chance = math.prod(p for _, p in reversed(found))
         if chance > 0.0:
-            yield chance, up
+            yield chance, [part for part, _ in reversed(found)]
+
+
+def _bits(chains) -> float:
+    """The combinations of ``chains`` as so many things that are up or out."""
+    return sum(math.log2(max(len(c.states(None)), 2)) for c in chains)
 
 
 @dataclass
@@ -166,7 +229,7 @@ class _Side:
     roughly: list = field(default_factory=list)
 
 
-def _side(units, mine, hours, span, step_h, planned, room: int, hit=()) -> _Side:
+def _side(units, mine, hours, span, step_h, planned, room: float, hit=()) -> _Side:
     """The units ``mine`` in one period; ``room``: how many may go one by one;
     ``hit``: those a shared event takes down."""
     from services.adequacy.copt import _availability_mw
@@ -182,14 +245,21 @@ def _side(units, mine, hours, span, step_h, planned, room: int, hit=()) -> _Side
         if never and i not in hit:
             side.sure = side.sure + mw
             continue
-        chain = _Chain(0.0, 0.0, mw, name=u.name) if never else _chain(u, step_h, mw)
+        chain = (
+            _Chain(0.0, 0.0, mw, name=u.name)
+            if never
+            else _chain(u, step_h, mw, plant=_plant(u, span, step_h))
+        )
         if np.ptp(mw) <= 1e-9:
             side.fixed[i] = chain
         else:
             varying.append((i, chain))
     varying.sort(key=lambda x: -float(x[1].mw.mean()))
-    side.varying = varying[:room]
-    for i, c in varying[room:]:
+    for i, c in varying:
+        if _bits([c]) <= room:
+            room -= _bits([c])
+            side.varying.append((i, c))
+            continue
         # Always there: the least it has in any hour while it is up.
         side.fixed[i] = replace(c, mw=np.full(c.mw.shape, c.mw.min()))
         side.roughly.append(c.name)
@@ -255,18 +325,19 @@ class _Period:
         self.areas = []
         for a in areas:
             idx = [int(i) for i in a.import_idx]
-            if len(idx) + len(a.common_mode) > room:
+            exact = side(units, idx, planned, math.inf)
+            chains = [(i, c) for i, c in exact.fixed.items()] + exact.varying
+            most = max(len(idx), _bits(c for _, c in chains))
+            if most + len(a.common_mode) > room:
                 self.areas.append(None)  # counts as cut off
                 self.roughly.update(units[i].name for i in idx)
                 continue
-            exact = side(units, idx, planned, len(idx))
-            chains = [(i, c) for i, c in exact.fixed.items()] + exact.varying
             modes = [
                 _chain(_Named(m.link, m.q, m.mttr_hours), step_h)
                 for m in a.common_mode
                 if float(m.q) > 0.0
             ]
-            room -= len(chains) + len(modes)
+            room -= _bits(c for _, c in chains) + len(modes)
             grid = None
             if a.grid is not None:
                 masks = {int(i): np.asarray(m, bool) for i, m in a.grid.planned_out}
@@ -291,11 +362,11 @@ class _Period:
         self.need = np.asarray(inputs.residual, dtype=float)[span] + firm
         rest = [i for i in range(len(units)) if i not in apart | links]
         self.hub = side(units, rest, planned, room)
-        room -= len(self.hub.varying)
+        room -= _bits(c for _, c in self.hub.varying)
         self.own = []
         for p, own in self.pockets:
             there = side(units, own, planned, room)
-            room -= len(there.varying)
+            room -= _bits(c for _, c in there.varying)
             feeders = [
                 _chain(
                     _Named(*f),
@@ -324,7 +395,7 @@ class _Period:
             if a and a.grid is not None:
                 grids *= _Levels(a.grid.fixed.values(), None).mw.size
         feeders = sum(2 ** len(f) for _, f, _ in self.own)
-        return 2.0 ** len(self.chains) * self.n * (grids + feeders)
+        return 2.0 ** _bits(self.chains) * self.n * (grids + feeders)
 
     def short(self, lag=None) -> np.ndarray:
         """``(2, H)``: per hour the chance of a shortfall and the MW missing."""
@@ -344,7 +415,7 @@ class _Period:
             mw = side.sure
             for i, c in side.varying:
                 if up[id(c)] and i not in down:
-                    mw = mw + c.mw
+                    mw = mw + up[id(c)] * c.mw
             return mw
 
         for chance, on in _combinations(self.chains, lag):
@@ -359,7 +430,7 @@ class _Period:
                 offered = a.sure + a.firm
                 for i, c in a.links:
                     if up[id(c)] and i not in down:
-                        offered = offered + c.mw
+                        offered = offered + up[id(c)] * c.mw
                 if a.grid is None:
                     needs = [(p, need - offered) for p, need in needs]
                     continue

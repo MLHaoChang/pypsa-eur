@@ -169,7 +169,7 @@ class PlanDraws:
         # Everything that can fail: drawn often enough in every period at ``need`` draws, or never within the limit.
         # Per period, since an outage may matter in one of them only.
         pockets = _pocket_lines(inputs)
-        self._chances = [*ro.draw_chances(inputs, areas), *(p.chance for p in pockets)]
+        self._chances = [*ro.draw_chances(inputs, self.limit, areas=areas), *(p.chance for p in pockets)]
         self.need = self._needed_for(self._only)
         self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN)  # fmt: skip
         # A combination of feeders with a line of its own there is simulated, which holds what its load lacks (E4-37).

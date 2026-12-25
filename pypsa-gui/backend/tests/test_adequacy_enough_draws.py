@@ -357,6 +357,26 @@ def test_everything_that_can_fail_must_be_drawn_often_enough():
     assert E.PlanDraws(none, 1.0).need == math.ceil(30 / unit)
 
 
+def test_a_plant_is_drawn_until_its_units_were_out_together_often_enough():
+    """E4-56: every number of its units out at once is drawn 30 times, or has a line of its own."""
+    from services.adequacy.plant_chain import reach_probability
+
+    u = CoptUnit(name="plant", capacity_mw=40.0, q=0.002, mttr_hours=20.0, shares=(0.125,) * 8, joint="mean")  # fmt: skip
+    inputs = mc.MCInputs(
+        units=(u,), residual=np.full(168, 25.0), weights=np.ones(168), periods=(("ALL", 0, 168),))  # fmt: skip
+    chances = [reach_probability(u, j, 0, 168)[0] for j in range(1, 9)]
+    often = [p for p in chances if p * 1000 >= 30]
+    plan = E.PlanDraws(inputs, 5.0, limit=1000)
+    assert 0 < len(often) < 8
+    assert plan.need == math.ceil(30 / often[-1])
+    [line] = plan.rare
+    assert line.name == f"plant, {len(often) + 1} or more units at once"
+    assert line.chance == pytest.approx((chances[len(often)],))
+    # Drawn on, each number of them is seen often enough, down to all eight.
+    everything = E.PlanDraws(inputs, 5.0, limit=10**9)
+    assert everything.rare == [] and everything.need == math.ceil(30 / chances[-1])
+
+
 def test_an_outage_too_rare_to_draw_counts_on_the_upper_end():
     q = 1e-7
     rare = _plan(units=((10.0, q), (10.0, 0.05)), load=15.0, feeders=())

@@ -18,8 +18,9 @@ on:
 # Cancel any in-progress runs when a new run is triggered. A label event that says
 # nothing about testing (another label, a closed PR, a batch PR) gets a group of
 # its own, so it cancels nothing; its jobs all skip.
+# The daily run has its own too: it once cancelled the test of a landing on master.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'lands-in-batch' || github.event.pull_request.state != 'open' || startsWith(github.head_ref, 'claude/batch-')) && format('-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'lands-in-batch' || github.event.pull_request.state != 'open' || startsWith(github.head_ref, 'claude/batch-')) && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -62,14 +63,44 @@ jobs:
             - 'pixi.toml'
             - 'pixi.lock'
             - '.github/workflows/test.yaml'
+          # Everything outside pypsa-gui/backend that the backend imports or its
+          # tests read. test/test_ci_backend_filter.py fails if one is missing,
+          # and names what is left out on purpose.
           gui_backend:
             - 'pypsa-gui/backend/**'
+            - 'gridspine/**'
+            - 'tests/gridspine/**'
+            - 'pypsa-gui/.gitignore'
+            - 'pypsa-gui/CHATBOT.md'
+            - 'pypsa-gui/CONTEXT.md'
+            - 'pypsa-gui/build-macos.sh'
+            - 'pypsa-gui/gui-requirements.txt'
+            - 'pypsa-gui/pypsa-gui.spec'
+            - 'docs/superpowers/notes/2026-09-28-mvp1-s2-seed-rows-technology-data-v0.14.0.csv'
+            - 'docs/superpowers/research/2026-10-12-campus-asset-reference-costs.yaml'
+            - '.scratch/assistant-assurance/issues/22-workbook-mean-price-unweighted.md'
+            - '.scratch/assistant-assurance/issues/23-emissions-route-static-efficiency.md'
+            - '.scratch/assistant-assurance/issues/60-store-asset-route-weighting-basis.md'
+            - '.scratch/business-case/issues/20a-sensitivities-in-chat.md'
+            - '.scratch/dc-template-study-chain/issues/31b-scenario-bundle-in-chat.md'
+            - '.scratch/expert-catalogue/issues/14-exp-cat-04-follow-ups.md'
+            - '.scratch/guided-results/issues/05-expert-results-parity.md'
+            - '.scratch/integrated-design/issues/01-read-the-design-in-chat.md'
+            - '.scratch/integrated-design/issues/40-set-the-goal-in-chat.md'
+            - '.scratch/guided-results/issues/20-chat-reads-ammonia-cost.md'
+            - '.scratch/site-commercial-ux/issues/05-library-scope-and-live-lookup.md'
+            - '.scratch/walkthroughs/e2e-2026-12-09/grid/issues/04c-grid-code-setting-in-chat.md'
+            - '.scratch/gridspine-library-eu/build_dea_storage_battery.py'
+            - '.scratch/live-copilot/issues/08-release-evidence.md'
+            - '.scratch/live-copilot/issues/48-pending-delivery-report-undo-wire-rows.md'
+            - '.scratch/live-voice/application-coverage.md'
+            - '.scratch/live-voice/issues/05-workflow-validation.md'
+            - '.scratch/study-harness/issues/12c-readers.md'
             - '.scratch/library-gap-implementation/register/**'
             - '.scratch/library-gap-implementation/research/lg09_recipe.py'
             - '.scratch/library-gap-implementation/baseline/native-inventory.json'
             - '.scratch/gridspine-library-eu/source-register.json'
             - '.scratch/gridspine-library-research/terms/clearances.json'
-            - 'gridspine/templates/data/campus_assets.yaml'
             - 'pypsa-gui/tool-error-kinds.json'
             - 'pypsa-gui/tool-error-kinds.d/**'
             - 'pixi.toml'
@@ -82,6 +113,7 @@ jobs:
             - '.github/workflows/test.yaml'
           gui_journeys:
             - 'pypsa-gui/backend/**'
+            - 'gridspine/**'
             - 'pypsa-gui/frontend/**'
             - 'pixi.toml'
             - 'pixi.lock'
@@ -150,7 +182,7 @@ jobs:
     # the cap is there so a solve that stops converging fails loudly instead of
     # holding a runner for the six-hour default. Sharding is the lasting fix
     # (.scratch/ci-gridspine-runtime/issues/01-shard-gridspine-suite.md).
-    timeout-minutes: 60
+    timeout-minutes: 120
 
     defaults:
       run:
@@ -194,9 +226,11 @@ jobs:
   #                        (`--num-shards`/`--shard-id`, tests/_shard.py)
   #   gui-backend-qa       the pilot evaluation gate and the qa_*.py drivers,
   #                        once, beside the shards
-  #   gui-backend          "GUI backend", the check branch protection and the
-  #                        sessions look for: green only if every job above is,
-  #                        and green on its own when no backend file changed
+  #   gui-backend          "GUI backend", the check premerge.sh and the sessions
+  #                        look for: green only if every job above is. It has that
+  #                        name only when the suite ran. With no file in the
+  #                        `gui_backend` filter changed it says "not run" instead of passing as a run
+  #                        (#3038 merged that way and broke master).
   gui-backend-tests:
     name: GUI backend shard ${{ matrix.shard }}/8
     needs: changes
@@ -305,7 +339,10 @@ jobs:
         pixi run gui-qa-drivers
 
   gui-backend:
-    name: GUI backend
+    name: >-
+      ${{ needs.changes.outputs.gui_backend == 'true' && 'GUI backend'
+      || needs.changes.outputs.gui_backend == 'false' && 'GUI backend (not run: no file in its filter changed)'
+      || 'GUI backend (not run: changes unknown)' }}
     needs: [changes, gui-backend-tests, gui-backend-qa]
     if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
     runs-on: ubuntu-latest
@@ -313,7 +350,7 @@ jobs:
     steps:
     - name: Skip - no backend changes
       if: needs.changes.result == 'success' && needs.changes.outputs.gui_backend != 'true'
-      run: echo "Skipping tests because no pypsa-gui/backend changes detected"
+      run: echo "Not run - no file in the gui_backend filter changed"
 
     - name: Require every shard and the QA job
       if: needs.changes.result != 'success' || needs.changes.outputs.gui_backend == 'true'
@@ -555,21 +592,39 @@ jobs:
     - name: Setup cache keys
       run: |
         echo "WEEK=$(date +'%Y%U')" >> $GITHUB_ENV # data
+        for n in 1 2; do # the first form is GNU's, the second macOS's
+          echo "WEEK_$n=$(date -d "$((7 * n)) days ago" +'%Y%U' 2>/dev/null || date -v-$((7 * n))d +'%Y%U')" >> $GITHUB_ENV
+        done
         echo "MONTH=$(date +'%Y%m')" >> $GITHUB_ENV # cutouts
         echo "VERSIONS_HASH=${{ hashFiles('data/versions.csv') }}" >> $GITHUB_ENV
 
-    - uses: actions/cache@v6
+    # A run starts from this week's data, complete or partial. A pull request may
+    # also start from an older week's: its files are in folders named by version, so
+    # only what is missing is downloaded. Master and the scheduled runs never do, so
+    # they still show when a download no longer works.
+    - uses: actions/cache/restore@v6
+      id: data
       with:
         path: data
         key: data-${{ env.WEEK }}-${{ env.VERSIONS_HASH }}
+        restore-keys: |
+          data-${{ env.WEEK }}-${{ env.VERSIONS_HASH }}-partial-
+          ${{ github.event_name == 'pull_request' && format('data-{0}-{1}', env.WEEK_1, env.VERSIONS_HASH) || '' }}
+          ${{ github.event_name == 'pull_request' && format('data-{0}-{1}', env.WEEK_2, env.VERSIONS_HASH) || '' }}
 
-    - uses: actions/cache@v6
+    - uses: actions/cache/restore@v6
+      id: cutouts
       with:
         path: cutouts
         key: cutouts-${{ env.MONTH }}
+        restore-keys: |
+          cutouts-${{ env.MONTH }}-partial-
+          ${{ github.event_name == 'pull_request' && 'cutouts-' || '' }}
 
     - name: Restore git-tracked files in data/
-      run: git checkout HEAD -- data/
+      run: |
+        git checkout HEAD -- data/
+        touch "$RUNNER_TEMP/restored"
 
     - name: Run pylint check on scripts
       # check for undefined variables to reuse functions across scripts
@@ -582,6 +637,34 @@ jobs:
         SNAKEMAKE_STORAGE_CACHED_HTTP_SKIP_REMOTE_CHECKS: "1"
       run: |
         pixi run integration-tests
+
+    # Not after a cancelled job: it may have stopped in the middle of a file.
+    - name: Choose the keys to save the data under
+      if: success() || failure()
+      id: save
+      env:
+        DATA_KEY: ${{ steps.data.outputs.cache-primary-key }}
+        DATA_RESTORED: ${{ steps.data.outputs.cache-matched-key }}
+        CUTOUTS_KEY: ${{ steps.cutouts.outputs.cache-primary-key }}
+        CUTOUTS_RESTORED: ${{ steps.cutouts.outputs.cache-matched-key }}
+        STATUS: ${{ job.status }}
+        SUFFIX: ${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+      run: |
+        data=$(.github/scripts/data_cache_key.sh data "$DATA_KEY" "$DATA_RESTORED" "$STATUS" "$RUNNER_TEMP/restored" "$SUFFIX")
+        cutouts=$(.github/scripts/data_cache_key.sh cutouts "$CUTOUTS_KEY" "$CUTOUTS_RESTORED" "$STATUS" "$RUNNER_TEMP/restored" "$SUFFIX")
+        printf 'data=%s\ncutouts=%s\n' "$data" "$cutouts" | tee -a "$GITHUB_OUTPUT"
+
+    - uses: actions/cache/save@v6
+      if: (success() || failure()) && steps.save.outputs.data != ''
+      with:
+        path: data
+        key: ${{ steps.save.outputs.data }}
+
+    - uses: actions/cache/save@v6
+      if: (success() || failure()) && steps.save.outputs.cutouts != ''
+      with:
+        path: cutouts
+        key: ${{ steps.save.outputs.cutouts }}
 
     - name: Upload artifacts
       if: always()

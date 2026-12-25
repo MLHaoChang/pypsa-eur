@@ -187,11 +187,11 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   belowFloor?: boolean
   /** The figure counts supply without failure data as never failing, so under the goal is not a pass. */
   noFailureData?: boolean
-  /** Both cases of assumed failure data: the bar is the case that decides, or the good one when none does; the line runs
-   *  from the good to the bad one. */
+  /** Both cases of assumed failure data: the bar is the average where there is one, else the case that decides, or the
+   *  good one when none does; the line runs from the good to the bad one. */
   assumed?: AssumedCases | null
 }) {
-  const lole = assumed ? decidingCase(assumed) ?? assumed.good : figure
+  const lole = assumed ? assumed.average ?? decidingCase(assumed) ?? assumed.good : figure
   const range: [number, number | null] | null = !assumed ? runs : assumed.bad == null || assumed.missedIn ? null : [assumed.good, assumed.bad]
   const undecided = noFailureData || (assumed != null && decidingCase(assumed) == null)
   const top = Math.max(lole, target ?? 0, range?.[1] ?? 0) * 1.2 || 1
@@ -208,7 +208,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   // A missed goal's range has no upper end (E4-32): the line runs to the edge of the chart.
   const ciEnd = ci ? ci[1] ?? top : 0
   const ciWords = ci && (ci[1] === null ? `above ${words(ci[0])}` : `${words(ci[0])} to ${words(ci[1])}`)
-  const shown = undecided && ciWords ? ciWords : words(lole)
+  const shown = undecided && ciWords && assumed?.average == null ? ciWords : words(lole)
   const title = assumed?.missedIn && assumed.bad != null
     ? `Goal missed in both cases, in different periods: ${words(assumed.good)} in ${assumed.missedIn[0]} in the good case, ${words(assumed.bad)} in ${assumed.missedIn[1]} in the bad case`
     : target != null
@@ -267,7 +267,9 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
         </div>
         {ci && (
           <p data-testid="hub-results-reliability-ci-words" className="mt-1 text-[10.5px] text-muted">
-            {assumed && ci[1] !== null ? `The line runs from the good case (${words(ci[0])}) to the bad case (${words(ci[1])}) of the assumed failure data.`
+            {assumed && ci[1] !== null ? `${assumed.average == null ? '' : 'The bar is the average. '}The line runs from the good case (${words(ci[0])}) to the bad case (${words(ci[1])}) of ${
+              [(assumed.average == null || assumed.failureData) && 'the assumed failure data',
+                assumed.average != null && 'how often several units fail at the same time'].filter(Boolean).join(' and of ')}.`
               : `The line marks the likely range: ${ciWords}.`}
           </p>
         )}
@@ -278,7 +280,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
         )}
         {undecided && assumed != null && assumed.bad == null && (
           <p data-testid="hub-results-reliability-good-only" className="mt-1 text-[10.5px] text-muted">
-            This is the good case. There is no bad case.
+            {assumed.average == null ? 'This is the good case. There is no bad case.' : 'There is no bad case.'}
           </p>
         )}
         <p className="mt-1 text-[10.5px] text-muted" aria-hidden="true">Expected shortfall (h/yr) · lower is better</p>

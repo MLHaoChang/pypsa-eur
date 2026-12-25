@@ -1013,6 +1013,10 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case, monkeypatch):
             "step as 52.1429 h for the batteries, so the two can differ."
         ],
     }
+    # So is the line that names what was counted as one unit (E4-56).
+    assert [
+        (r["name"], r["mw"], r["units"]) for r in got["payload"].pop("one_unit")["rows"]
+    ] == [("gen_a", 500.0, 1), ("gen_b", 500.0, 1)]
     # E4-32 draws until the goal is decided: its own keys, the draws and the range
     # that decides are pinned here; the floor's keys went.
     want, pay = golden["payload"], got["payload"]
