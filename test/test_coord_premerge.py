@@ -90,6 +90,7 @@ def run(
     workflows=WORKFLOWS_DONE,
     pr=MEMBER,
     script=SCRIPT,
+    args=("7",),
     **env,
 ):
     """Run premerge.sh against a fake gh (check runs, workflow runs, comments)."""
@@ -145,7 +146,7 @@ def run(
             (bin_dir / tool).symlink_to(shutil.which(tool))
         path = str(bin_dir)
     return subprocess.run(
-        ["bash", str(script), "7"],
+        ["bash", str(script), *args],
         cwd=clone,
         capture_output=True,
         text=True,
@@ -1475,6 +1476,14 @@ def test_several_merge_bases_and_a_conflict_block_a_member_too(
     status, out = gate(clone, head, **(kw if template else {}))
     assert status == 1 and "code       a.py" in out, out
     assert "several merge bases and no clean merge" in out.split("RESULT")[1]
+    # A batch asks only for the member's reviews, and there no conflict is looked for.
+    kw = {"PREMERGE_WAIVE": ""} | (kw if template else {})
+    notes = [f"{who} OK @{head}: checked" for who in ("GK", "SECOND PASS", "SECURITY")]
+    res = run(clone, comments=notes, args=("--verdicts", "7"), **kw)
+    assert "== conflicts" not in res.stdout
+    assert res.returncode == 1 and "several merge bases and no" in res.stdout, (
+        res.stdout
+    )
 
 
 @pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
