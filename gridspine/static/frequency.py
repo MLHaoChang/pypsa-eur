@@ -57,7 +57,7 @@ import math
 import numpy as np
 
 from gridspine.schema.switches import refuse_built
-from gridspine.static import parallel
+from gridspine.static import parallel, section_loss
 from gridspine.static import every_hour
 from gridspine.static.every_hour import alike_hours, judge_hours
 
@@ -1743,12 +1743,15 @@ def emt_flags(m, limits, f0=F0, scr_pcc=math.nan, gfl_share=math.nan, island_scr
 
 # ── the campus: its equipment, the EMT inputs and the hour sweeps ───────────
 
-def equipment(campus, f0=F0):
+def equipment(campus, f0=F0, without=()):
     """The island's frequency-sensitive equipment for ``judge``: each UPS's
     input window, f0 ± ``f_window_hz``, and each load's ``f_trip_hz`` (an
-    under-frequency trip below f0, an over-frequency trip above it)."""
+    under-frequency trip below f0, an over-frequency trip above it), but of
+    the units ``without``."""
     out = []
     for uid, b in sorted(campus.island["units"].items()):
+        if uid in without:
+            continue
         v = b["values"]
         if b["kind"] == "ups":
             out.append((f"UPS window {uid}", f0 - v["f_window_hz"], f0 + v["f_window_hz"]))
@@ -1966,7 +1969,7 @@ NO_CRITICAL_LOAD = "not applicable: no critical load"
 #: What an E4 row's ``binding`` holds where the units left do not carry the
 #: hour's critical load, before the reason.
 NOT_CARRIED = "the units left do not carry the critical load"
-NOT_APPLICABLE = (TIE_OPEN_NA, NO_CRITICAL_LOAD)
+NOT_APPLICABLE = (TIE_OPEN_NA, NO_CRITICAL_LOAD, *section_loss.NOT_APPLICABLE)
 #: What E1 and the bridge read when every hour is tie-open.
 TIE_OPEN_NOT_EVALUATED = "not evaluated (tie open in every hour)"
 
@@ -2480,7 +2483,7 @@ def _ride_rows(ih) -> dict:
 
 
 def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset(), rerun_hours=None,
-                   unclear=None, ih=None):
+                   unclear=None, ih=None, sections=()):
     """What every island hour of ``campus_frequency_study`` shares; built
     once per worker (``parallel.ordered_map``)."""
     limits, req = _limits(campus, unclear)
@@ -2491,6 +2494,7 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
             "kw": {"t_end": t_end, "dt": dt, "f0": f0, "floor": floor},
             "tie_open": frozenset(tie_open), "rerun_hours": rerun_hours,
             "ride": _ride_rows(ih),
+            "sections": [section_loss.on_site(campus, s) for s in sections],
             "pickup_unclear": "; ".join(str((unclear or {})[f]) for f in _PICKUP_REQUIREMENTS if f in (unclear or {})),
             "ride_unclear": "; ".join(str((unclear or {})[f]) for f in _RIDE_REQUIREMENTS if f in (unclear or {})),
             "step_unclear": str(unclear["pickup_blocks"]) if load_step_mw is None and "pickup_blocks" in (unclear or {})
@@ -2735,6 +2739,15 @@ def _study_hour(c, hour_key):
             if res.trace is not None:
                 ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
                                      emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt))
+    if c["sections"]:
+        # judged once: as a site that goes over without a break, else for the scenario it has
+        first = "seamless" if "seamless" in req["scenarios"] else req["scenarios"][0]
+        p = dict(zip(rows["unit_id"], rows["p_mw"].where(rows["status"] == 1, 0.0).astype(float)))
+        if tie_open and i4.viable:
+            p |= i4.units.set_index("unit_id")["p_mw"].astype(float).to_dict()
+        for scenario in dict.fromkeys([first, *(["ups_bridged"] if "ups_bridged" in req["scenarios"] and not tie_open else [])]):
+            ev += section_loss.section_rows(c, {**key, "scenario": scenario}, campus, rows, isl if tie_open else opening, p,
+                                            0.0 if tie_open else dp_e1, i4, tie_open, scenario)
     return ev, losses, bridge, planned, ups, keep, whole
 
 
@@ -2756,7 +2769,8 @@ def worst_events(events):
 
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
                            dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=(),
-                           rerun_hours=None, progress=None, unclear=None, island_hourly=None) -> FrequencyStudy:
+                           rerun_hours=None, progress=None, unclear=None, island_hourly=None,
+                           sections=()) -> FrequencyStudy:
     """E1–E6 at ``hours``, ``[(period, hour)]`` (plan I6b; the driver gives
     every hour of the plan), in each of the campus's island ``scenarios``:
 
@@ -2795,7 +2809,11 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     ``unclear`` (``two_values``): the requirements with two values. An event
     that breaks no other limit then has ``ok`` None and says so in
     ``binding``; E2, E4 and the UPS bridge, whose steps such a requirement
-    sets, are not judged at all."""
+    sets, are not judged at all.
+
+    ``sections`` (``section_loss.read_sections``): the sections of the boards
+    in two; the loss of each is E7, one row per hour with the section in
+    ``unit``."""
     refuse_built(campus)
     import pandas as pd
 
@@ -2809,7 +2827,8 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
         rerun_hours = frozenset((int(p), int(h)) for p, h in rerun_hours)
     alike = alike_hours(hours, [t.reset_index(drop=True) for t in (hourly, iu, ih) if t is not None], tie_open, rerun_hours)
     ran = judge_hours(hours, _study_hour, _study_context,
-                      (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours, unclear, ih), alike=alike,
+                      (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours, unclear, ih,
+                       section_loss.read_sections(sections)), alike=alike,
                       n_workers=workers, should_stop=should_stop, progress=progress)
     ev, losses, bridge, planned, ups, keep, whole = (
         [{**row, "period": p, "hour": h} for p, h in hours for row in ran[(p, h)][i]] for i in range(7))

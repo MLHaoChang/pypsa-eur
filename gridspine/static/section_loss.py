@@ -1,0 +1,309 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+E7: a fault on one section of a switchboard in two sections, joined by a
+coupler (integrated design, issue 37, step 7). The coupler opens and the whole
+section is gone at once: its generators, batteries, UPSs and loads. Can the
+units on the other section hold the frequency?
+
+What is lost comes from the site's layout, by name (``read_sections``); the
+powers come from the hour. Two moments are judged:
+
+* an hour with the tie open: the site is an island already. The units E2, E3
+  and E5 start from, without the lost ones, take lost output minus lost load;
+* an hour with the tie closed: only a loss that leaves the other section
+  without a way to the grid, an islanding of what is left. The units E1 opens
+  with, without the lost ones, take E1's import plus lost output minus lost
+  load.
+
+A load with a second feed does not go away: it comes back on the units left,
+at once or after its changeover time, and one behind a lost UPS moves to the
+UPS named for it.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+from collections.abc import Iterable, Mapping
+
+from gridspine.schema.campus import quoted
+from gridspine.schema.contracts import ContractError
+
+EVENT = "E7"
+#: How the loss of a section is judged. Of its own, beside ``frequency.EVENT_RULE``: a study without a board in two
+#: sections does not depend on it.
+SECTION_RULE = "section-loss-1"
+GRID_HOLDS = "not applicable: the grid holds the frequency"
+NO_LOAD = "not applicable: no load on the section left in this hour"
+NOT_APPLICABLE = (GRID_HOLDS, NO_LOAD)
+#: What no result covers, said beside every one.
+BESIDE = (
+    "The voltage dip of the fault, and what the UPSs do in it, are not checked.",
+    "It is not checked whether the two sections stay in step until the coupler opens.",
+    "Overloaded cables and transformers of the section left are not checked here.",
+    "Losses are taken as they were before the fault.",
+    "In hours with the grid, a board fault during a grid outage is not checked.",
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class Changeover:
+    """How a load comes back on the section left: ``after_s`` seconds later, behind the UPS ``ups`` when its own is
+    lost."""
+
+    after_s: float = 0.0
+    ups: str | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class Section:
+    """One section of the board at bus ``board``. ``lost``: every unit, line and transformer of the campus that a
+    fault of it takes away. ``second_feed``: the loads that also hang on the other section. ``apart``: of the lost
+    loads, those a source of their own still feeds."""
+
+    section: str
+    board: str
+    lost: frozenset[str]
+    second_feed: Mapping[str, Changeover] = dataclasses.field(default_factory=dict)
+    apart: frozenset[str] = frozenset()
+
+    def record(self) -> dict:
+        """The section as ``read_sections`` reads it."""
+        return {
+            "section": self.section,
+            "board": self.board,
+            "lost": sorted(self.lost),
+            "second_feed": {
+                x: dataclasses.asdict(c) for x, c in sorted(self.second_feed.items())
+            },
+            "apart": sorted(self.apart),
+        }
+
+
+def _names(where, value) -> frozenset[str]:
+    names = None if isinstance(value, (str, Mapping)) or not isinstance(value, Iterable) else list(value)
+    if names is None or not all(isinstance(x, str) and x for x in names):
+        raise ContractError(f"{where} must be a list of names")
+    return frozenset(names)
+
+
+def _changeover(where, value) -> Changeover:
+    if not isinstance(value, Mapping) or set(value) - {"after_s", "ups"}:
+        raise ContractError(f"{where} takes after_s and ups")
+    after, ups = value.get("after_s", 0.0), value.get("ups")
+    if (
+        isinstance(after, bool)
+        or not isinstance(after, (int, float))
+        or not (math.isfinite(after) and after >= 0.0)
+    ):
+        raise ContractError(f"{where}.after_s must be a number of seconds, 0 or more")
+    if ups is not None and not (isinstance(ups, str) and ups):
+        raise ContractError(f"{where}.ups must be the name of a UPS")
+    return Changeover(float(after), ups)
+
+
+def read_sections(value) -> tuple[Section, ...]:
+    """The sections of ``value``, a list of ``{section, board, lost, second_feed, apart}`` in the campus's names,
+    checked. ``second_feed``: a list of loads that stay supplied without a gap, or ``{load: {after_s, ups}}``."""
+    if isinstance(value, (str, Mapping)) or not isinstance(value, Iterable):
+        raise ContractError("the board sections must be a list")
+    out = []
+    for i, item in enumerate(value):
+        if isinstance(item, Section):
+            out.append(item)
+            continue
+        where = f"board section {i + 1}"
+        if not isinstance(item, Mapping):
+            raise ContractError(f"{where} must be a mapping")
+        if unknown := set(item) - {f.name for f in dataclasses.fields(Section)}:
+            raise ContractError(f"{where} has fields that are not known: {quoted(sorted(map(str, unknown)))}")
+        for field in ("section", "board"):
+            if not (isinstance(item.get(field), str) and item[field]):
+                raise ContractError(f"{where} needs {field}, a name")
+        feed = item.get("second_feed") or {}
+        if isinstance(feed, Mapping):
+            feed = {str(x): _changeover(f"{where}.second_feed.{x}", v) for x, v in feed.items()}
+        else:
+            feed = dict.fromkeys(sorted(_names(f"{where}.second_feed", feed)), Changeover())
+        lost = _names(f"{where}.lost", item.get("lost", ()))
+        if both := lost & set(feed):
+            raise ContractError(f"{where} names {quoted(sorted(both))} as lost and as fed from both sections")
+        out.append(
+            Section(item["section"], item["board"], lost, feed, _names(f"{where}.apart", item.get("apart") or ()))
+        )
+    if len({(s.board, s.section) for s in out}) != len(out):
+        raise ContractError("a board section is given twice")
+    return tuple(out)
+
+
+_BRANCHES = (
+    ("line", ("from_bus", "to_bus")),
+    ("trafo", ("hv_bus", "lv_bus")),
+    ("trafo3w", ("hv_bus", "mv_bus", "lv_bus")),
+    ("impedance", ("from_bus", "to_bus")),
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class Site:
+    """What the campus says of the loss of ``section``, the same in every hour. ``why``: why it can't be checked at
+    all, or ""; ``grid``: the section left still has a way to the grid; ``several``: gensets of several machines in
+    one row on this board, whose machines may stand on both sections; ``whole``: lost gensets without a unit size."""
+
+    section: Section
+    why: str = ""
+    grid: bool = False
+    several: tuple[str, ...] = ()
+    whole: tuple[str, ...] = ()
+
+
+def on_site(campus, section: Section) -> Site:
+    """``section`` read on ``campus``."""
+    net, units = campus.net, campus.units
+    bus = {str(name): i for i, name in net.bus["name"].items()}
+    branches = [
+        (str(row["name"]), [row[e] for e in ends])
+        for table, ends in _BRANCHES
+        if table in net and len(net[table])
+        for _, row in net[table].iterrows()
+    ]
+    named = set(section.lost) | set(section.second_feed)
+    known = set(units.index) | {name for name, _ in branches}
+    if unknown := named - known:
+        return Site(section, f"the campus file does not have {quoted(sorted(unknown))}")
+    if section.board not in bus:
+        return Site(section, f"the campus file has no bus “{section.board}”")
+    if other := [x for x in section.second_feed if x not in units.index or units.at[x, "kind"] != "load"]:
+        return Site(section, f"{quoted(sorted(other))} is fed from both sections but is no load")
+    joined, todo = {bus[section.board]}, True
+    while todo:
+        todo = False
+        for name, ends in branches:
+            if name not in section.lost and joined & set(ends) and not set(ends) <= joined:
+                joined |= set(ends)
+                todo = True
+    grid = bool(joined & set(net.ext_grid["bus"]))
+    cut = [
+        str(x)
+        for x in units.index
+        if x not in named and bus[str(units.at[x, "bus"])] not in joined
+    ]
+    if cut:
+        return Site(section, f"{quoted(sorted(cut))} has no way to the section left, but is not named as lost")
+
+    def machine(x):
+        size = (campus.island["units"].get(x) or {"values": {}})["values"].get("unit_mw", math.nan)
+        return float(size), float(units.at[x, "p_mw"])
+
+    gensets = [str(x) for x in units.index if units.at[x, "kind"] == "genset"]
+    several = [
+        x
+        for x in gensets
+        if units.at[x, "bus"] == section.board and machine(x)[0] < machine(x)[1] * (1.0 - 1e-9)
+    ]
+    whole = [x for x in gensets if x in section.lost and math.isnan(machine(x)[0])]
+    return Site(section, grid=grid, several=tuple(several), whole=tuple(whole))
+
+
+def _moved(campus, units, site: Site, p):
+    """``(units, "")`` with the IT load of each lost UPS on the UPS named for it, or ``(units, why)`` where that is
+    not known."""
+    s = site.section
+    behind = {
+        x: b["it_load"]
+        for x, b in campus.island["units"].items()
+        if b["kind"] == "ups"
+    }
+    for load in sorted({x for u in s.lost & set(behind) for x in behind[u]} - s.lost):
+        if any(load in behind[u] for u in set(behind) - s.lost):
+            continue
+        change = s.second_feed.get(load)
+        if change is None:
+            return units, f"“{load}” stays, but the UPS that carries it is lost"
+        if change.ups not in set(behind) - s.lost:
+            return units, f"it is not stated which UPS then carries “{load}”"
+        if change.after_s > 0.0:
+            return units, f"“{load}” changes to another UPS only after {change.after_s:g} s"
+        units = [
+            dataclasses.replace(u, ups={**u.ups, "it_mw": u.ups["it_mw"] - p[load]})
+            if u.name == change.ups
+            else u
+            for u in units
+        ]
+    return units, ""
+
+
+def section_rows(c, key, campus, rows, start, p, dp_grid, i4, tie_open, scenario) -> list:
+    """
+    E7 of one hour, one row (``frequency.EVENT_COLUMNS``) per section.
+
+    ``start``: the units before the fault, ``p`` each unit's MW then (loads
+    negative); ``dp_grid``: the import that is lost with the grid (0 with the
+    tie open). ``scenario`` is the one the rows are of.
+    """
+    from gridspine.static import frequency as F
+
+    out = []
+    there = F.built(rows)
+    loads = [x for x in campus.units.index if campus.units.at[x, "kind"] == "load" and x in there]
+    for site in c["sections"]:
+        s = site.section
+
+        def not_run(why, na=False, s=s):
+            return F._not_applicable(key, EVENT, F.EVENT_COLUMNS, why if na else f"{F.NOT_CHECKED}: {why}", unit=s.section)
+
+        left = [p[x] for x in loads if x not in s.lost]
+        if site.why:
+            out.append(not_run(site.why))
+        elif site.grid and not tie_open:
+            out.append(not_run(GRID_HOLDS, na=True))
+        elif any(math.isnan(p[x]) for x in there if campus.units.at[x, "kind"] != "ups"):
+            out.append(not_run("the power of a unit or load in this hour is not known"))
+        elif not -sum(left) > 1e-9:
+            out.append(not_run(NO_LOAD, na=True))
+        elif site.several:
+            out.append(not_run(f"{quoted(site.several)} stands for several machines in one row, and it is not stated on "
+                               "which section each stands"))
+        elif scenario != "seamless":
+            out.append(not_run("the start of only the other section's gensets from a dead bus is not calculated"
+                               if scenario == "ups_bridged" else "the site is not set to go over to island operation without a break"))
+        elif tie_open and not i4.viable:
+            out.append(not_run("", s=s) | {"ok": False, "binding": f"{F.NOT_VIABLE}: {i4.reason}"})
+        else:
+            out.append(_run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run))
+    return out
+
+
+def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
+    from gridspine.static import frequency as F
+
+    s, f0 = site.section, c["f0"]
+    us, why = _moved(campus, [u for u in start if u.name.removesuffix(F.STANDING) not in s.lost], site, p)
+    if why:
+        return not_run(why)
+    dp = dp_grid + sum(p[x] for x in s.lost & there)
+    # a load that changes over is away until then
+    away = [(x.after_s, p[load]) for load, x in s.second_feed.items() if x.after_s > 0.0 and load in there]
+    limits, eq, kw = c["limits"], F.equipment(campus, f0, without=s.lost), dict(c["kw"])
+    kw["floor"] = F.trip_floor(limits, eq, f0)
+    if not tie_open:
+        us = F._on_schedule(us, dp)
+
+    def event(t):
+        return dp + sum(mw for after, mw in away if t < after)
+
+    trace = F.settled_run(us, lambda t, h: F.simulate(us, event, islanding=not tie_open, **{**kw, "t_end": t, "dt": h}),
+                          max([kw["t_end"], *(after + kw["t_end"] for after, _ in away)]), kw["dt"])
+    row = F._event_row(key, EVENT, dp, trace, limits, c["req"]["values"]["rocof_window_ms"], eq, f0, unit=s.section,
+                       dp_source=None if tie_open else "I4 ΔP_AC" if i4.viable else "lossless import")
+    for u in us:
+        if u.model == "ups" and any(x.ups == u.name for x in s.second_feed.values()) and F.overloaded(u.ups["it_mw"], u.p_n):
+            small = f"UPS {u.name}: rated {u.p_n:.4g} MW, below its IT load of {u.ups['it_mw']:.4g} MW"
+            if small not in (row["binding"] or ""):
+                row |= {"ok": False, "binding": "; ".join(filter(None, [row["binding"] if F.failed(row["ok"]) else "", small]))}
+    if site.whole:
+        one = f"{quoted(site.whole)} counted as one machine, because no unit size is stated"
+        row["note"] = "; ".join(filter(None, [row["note"], one]))
+    return row
