@@ -204,8 +204,11 @@ def test_the_planning_record_keeps_the_solve_rules_of_its_run(env, monkeypatch, 
             FP,
             None,
             frozenset(),
-            {**solve_rules.touching_in(ctx), **solve_rules.cost_touching_in(ctx)},
-            solve_rules.touching_with_a_margin(ctx),
+            solve_rules={
+                **solve_rules.touching_in(ctx),
+                **solve_rules.cost_touching_in(ctx),
+            },
+            floor_rules=solve_rules.touching_with_a_margin(ctx),
         )
         state = study_chain.chain_state(env.dir, probe)
         return next(s for s in state["stages"] if s["stage"] == "planning")[
