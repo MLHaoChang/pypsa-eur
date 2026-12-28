@@ -96,24 +96,28 @@ def test_a_battery_that_reaches_one_load_may_give_that_loads_loss_too():
     assert np.allclose(most, 10 / 0.95)
 
 
+def _study(site, goal=None, **kw):
+    """The study's own way: the expected figures, with the most that can be lost on the upper end."""
+    from services.adequacy.enough_draws import draw_plan
+    from services.adequacy.mc import mc_adequacy
+
+    def simulate(hub, _areas, **sampling):
+        return mc_adequacy(hub, **sampling)
+
+    kw = {"first": 100, "seed": 0, "both_starts": True, **kw}
+    return draw_plan(kw.pop("simulate", simulate), site, goal, **kw)
+
+
 def test_two_ways_in_give_the_result_two_ends():
     """10.20 MW over the good feeder, 11.11 over the poor one: 10.5 MW may or may not do."""
-    from services.adequacy.mc import exactly, mc_adequacy
-    from services.adequacy.rare_outages import with_rare_outages
-
     n = _site(0.98, hub=10.5)
     n.add("Link", "poor", bus0="mv", bus1="it", p_nom=30.0, efficiency=0.9)
-    x = sampled_fleet(n)
-
-    def run(inputs, _areas, draws):
-        return mc_adequacy(inputs, **exactly(draws), seed=0)
-
-    res = with_rare_outages(run(x, (), 20), x, run)
+    res = _study(sampled_fleet(n))
     assert res["lole_hours"] == 0.0 and res["lole_ci"] == [0.0, HOURS]
     assert "loses most" in res["worst_ways"]["text"]
+    assert res["worst_ways"]["lole_hours"] == HOURS
     n.generators.loc["hub", "p_nom"] = 11.2
-    x = sampled_fleet(n)
-    assert with_rare_outages(run(x, (), 20), x, run)["lole_ci"] == [0.0, 0.0]
+    assert _study(sampled_fleet(n))["lole_ci"] == [0.0, 0.0]
 
 
 def test_the_result_says_that_the_plan_did_not_count_resistance():
@@ -251,30 +255,70 @@ def test_a_simulated_grid_that_ends_behind_the_feeder_saves_its_loss(hub, short)
 
 
 def test_a_goal_that_only_the_better_way_meets_is_held():
-    from services.adequacy.lole_verdict import lole_verdict
+    from services.adequacy.lole_verdict import undecided_text
     from services.adequacy.lossy_run import HELD
 
-    ways = {"lole_hours": 5.0, "event_h": 1.0, "held": HELD}
-    got = lole_verdict(1.0, [0.5, 6.0], 3.0, 1.0, 500, 2000, worst_ways=ways)
-    assert got["verdict"] == "not_confident" and got["settle_reason"] == HELD
-    ways["lole_hours"] = 1.5
-    got = lole_verdict(1.0, [0.5, 3.5], 3.0, 1.0, 500, 2000, worst_ways=ways)
-    assert got["verdict"] == "pass"
+    n = _site(0.98, hub=10.5)
+    n.add("Link", "poor", bus0="mv", bus1="it", p_nom=30.0, efficiency=0.9)
+    x = sampled_fleet(n)
+    got = _study(x, 3.0)
+    assert got["goal"]["verdict"] == "not_confident"
+    assert got["goal"]["settle_reason"] == HELD and "held_starts" not in got["goal"]
+    years = float(x.nyears)
+    said = undecided_text(got, 3.0, years)
+    assert f"{HOURS / years:.3g} h/yr without electricity" in said and HELD in said
+    n.generators.loc["hub", "p_nom"] = 11.2
+    assert _study(sampled_fleet(n), 3.0)["goal"]["verdict"] == "pass"
+    n.generators.loc["hub", "p_nom"] = 10.1
+    assert _study(sampled_fleet(n), 3.0)["goal"]["verdict"] == "miss"
 
 
-def test_a_stop_before_the_poorer_way_is_known_leaves_every_hour_open():
-    from services.adequacy.mc import BatchStopped, exactly, mc_adequacy
-    from services.adequacy.rare_outages import with_rare_outages
+def test_a_loop_judges_the_plan_by_the_most_that_can_be_lost():
+    """It must not stop at a plan that the study then can't pass."""
+    n = _site(0.98, hub=10.5)
+    n.add("Link", "poor", bus0="mv", bus1="it", p_nom=30.0, efficiency=0.9)
+    got = _study(sampled_fleet(n), 3.0, both_starts=False)
+    assert got["goal"]["verdict"] == "miss" and got["lole_hours"] == HOURS
+    assert "worst_ways" not in got
+
+
+def test_the_losses_stay_the_reason_when_failed_starts_come_on_top():
+    """``_of_both_starts``: what already held the goal back is named, not the run after it."""
+    from services.adequacy.enough_draws import _of_both_starts
+
+    def block(word, low, high, **more):
+        return {"verdict": word, "confident": word == "pass", "range_h": [low, high], "settle_draws": None,
+                "settle_reason": None, **more}  # fmt: skip
+
+    usual, most = block("pass", 0.5, 1.5), block("miss", 4.0, None)
+    first = _of_both_starts(
+        usual, {"goal": most, "lole_hours": 5.0}, 1.0, 1.0, "held_ways", "WHY"
+    )
+    assert first["held_ways"] == {"h_per_year": 5.0, "why": "WHY", "missed": True}
+    for word, high in (("not_confident", 9.0), ("miss", None)):
+        there = block(word, 4.0, high, settle_reason="limit")
+        got = _of_both_starts(first, {"goal": there, "lole_hours": 6.0}, 1.0, 1.0)
+        assert got["verdict"] == "not_confident" and got["settle_reason"] == "WHY"
+        assert got["held_ways"] == first["held_ways"] and "held_starts" not in got
+
+
+def test_a_stop_before_the_poorer_way_is_known_leaves_the_goal_open():
+    from services.adequacy.lole_verdict import WAYS_MISSING, undecided_text
+    from services.adequacy.mc import BatchStopped, mc_adequacy
 
     n = _site(0.98, hub=12.0)
     n.add("Link", "poor", bus0="mv", bus1="it", p_nom=30.0, efficiency=0.9)
     x = sampled_fleet(n)
 
-    def stopped(*_):
-        raise BatchStopped
+    def simulate(hub, _areas, **sampling):
+        if not any(p.worst for p in hub.parts):
+            raise BatchStopped
+        return mc_adequacy(hub, **sampling)
 
-    res = with_rare_outages(mc_adequacy(x, **exactly(20), seed=0), x, stopped)
-    assert res["lole_ci"][1] >= HOURS
+    got = _study(x, 3.0, simulate=simulate)
+    assert got["goal"]["verdict"] == "not_confident" and got["goal"]["stopped"]
+    assert WAYS_MISSING in undecided_text(got, 3.0, 1.0)
+    assert _study(x, simulate=simulate)["stopped"]
 
 
 @pytest.mark.parametrize("firm", [False, True])
@@ -340,8 +384,6 @@ def _ward(eff):
 def test_what_a_cut_off_section_loses_inside_counts_in_the_upper_end(eff, short):
     """GK A2 (14): 10 x 0.97 = 9.7 MW, 0.1 short; 10 x 0.98 = 9.8, enough."""
     from services.adequacy.lossy_run import worst_ways
-    from services.adequacy.mc import exactly, mc_adequacy
-    from services.adequacy.rare_outages import with_rare_outages
 
     x = _ward(eff)
     assert (x.pockets[0].lossy_load is None) == (eff == 1.0)
@@ -353,10 +395,7 @@ def test_what_a_cut_off_section_loses_inside_counts_in_the_upper_end(eff, short)
     [(lole, _eue)] = _simulate_blocks(worst_ways(x), draws=40, seed=0).values()
     assert set(lole) == ({0.0, short} if short else {0.0})
 
-    def run(inputs, _areas, draws):
-        return mc_adequacy(inputs, **exactly(draws), seed=0)
-
-    res = with_rare_outages(run(x, (), 40), x, run)
+    res = _study(x)
     assert res["lole_hours"] == res["lole_ci"][0] == 0.0
     assert (res["lole_ci"][1] > 5.0) == bool(short)
     assert "“ward”" in res["worst_ways"]["text"]
@@ -443,25 +482,33 @@ def test_a_section_without_supply_counts_its_inner_loss_in_the_upper_end(eff, sh
     assert loses_inside([p], w) == (["ward"] if short else [])
 
 
-def test_the_study_carries_that_section_in_its_range():
-    from services.adequacy.mc import MCInputs, exactly, mc_adequacy
-    from services.adequacy.rare_outages import with_rare_outages
+def test_the_study_carries_that_section_in_its_range(monkeypatch):
+    """A section without supply of its own counts in closed form, and what it loses inside only in the upper end."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.mc import MCInputs
 
     unit = CoptUnit(name="set", capacity_mw=50.0, q=0.0, mttr_hours=24.0)
     x = MCInputs(
         units=(unit,), residual=np.full(HOURS, 9.8), weights=np.ones(HOURS), periods=(("ALL", 0, HOURS),)
     )  # fmt: skip
+    ward, lossy = object(), object()
+    monkeypatch.setattr(cf, "with_inner_losses", lambda ps: [lossy for _ in ps])
+    monkeypatch.setattr(
+        cf, "pocket_terms", lambda ps, _w, _s: (2.0 if ps == [lossy] else 0.0, 0.0)
+    )
+    monkeypatch.setattr(cf, "compose", lambda r, ps, **_: (
+        {**r, "lole_hours": 2.0, "lole_ci": [2.0, 3.0]} if ps == [lossy] else r))  # fmt: skip
+    seen = []
 
-    def run(inputs, _areas, draws):
-        return mc_adequacy(inputs, **exactly(draws), seed=0)
+    def bound(res, lossy=False):
+        seen.append(lossy)
+        return res
 
-    def whole(r):
-        return {**r, "lole_hours": 2.0, "lole_ci": [2.0, 3.0]}
-
-    res = run(x, (), 40)
-    assert "worst_ways" not in with_rare_outages(res, x, run, whole=whole)
-    res = with_rare_outages(res, x, run, whole=whole, inside=["ward"])
-    assert (res["lole_hours"], res["lole_ci"]) == (0.0, [0.0, 3.0])
+    monkeypatch.setattr(cf, "loses_inside", lambda ps, _w: [])
+    assert "worst_ways" not in _study(x, closed=[ward], bound=bound) and not any(seen)
+    monkeypatch.setattr(cf, "loses_inside", lambda ps, _w: ["ward"])
+    res = _study(x, closed=[ward], bound=bound)
+    assert (res["lole_hours"], res["lole_ci"]) == (0.0, [0.0, 3.0]) and any(seen)
     assert "“ward”" in res["worst_ways"]["text"]
 
 
@@ -491,7 +538,11 @@ def test_a_certified_study_does_not_pass_on_a_loss_it_left_out(ohm, high):
     assert report.mc_lole_h == pytest.approx(0.876, rel=0.01), sec.note
     assert lo == pytest.approx(0.876, rel=0.01)
     if high:
-        assert hi == pytest.approx(174.3, rel=0.01) and sec.payload["verdict"] != "pass"
+        # Missed at that end: settled before its upper end was known.
+        assert hi is None and sec.payload["verdict"] == "inconclusive"
+        assert sec.payload["worst_ways"]["lole_h_per_year"] == pytest.approx(
+            174.3, rel=0.01
+        )
         assert "“crit”" in sec.payload["worst_ways"]["text"]
     else:
         assert hi == pytest.approx(0.876, rel=0.01) and sec.payload["verdict"] == "pass"
@@ -512,7 +563,9 @@ def test_a_part_of_the_hub_needs_what_its_own_cables_lose():
     n.add("Link", "in", bus0="a", bus1="b", p_nom=20.0)
     net = _net(n, {"in": ("a", "b", 0.1, 0 * ten, 2 * ten)})
     net.group = {"a": ("a",), "b": ("b", "c"), "c": ("b", "c")}
-    inputs = SimpleNamespace(units=(), storage=(), residual=ten, common_cause=())
+    inputs = SimpleNamespace(
+        units=(), storage=(), residual=ten, common_cause=(), periods=(("ALL", 0, 4),)
+    )
     hub = _Hub(n, net, inputs, {"c": ten}, {}, ())
     [with_cable] = [i for i, g in enumerate(hub.groups) if g == ("b", "c")]
     assert not hub.lost[1 - with_cable].any()
@@ -571,25 +624,23 @@ def test_what_the_result_says_of_the_most_that_can_be_lost():
     from types import SimpleNamespace
 
     from services.adequacy import lossy_run as L
-    from services.adequacy.start_range import undecided_text
 
     ways = SimpleNamespace(parts=[SimpleNamespace(worst=(1, 1))], pockets=())
     none = SimpleNamespace(parts=[], pockets=())
-    one = L.worst_ways_said(none, 5.0, ["a"])
+    one = L.worst_ways_said(none, 5.0, 1.0, ["a"])
     assert "inside “a” lose while its feeders are out" in one["text"]
-    assert (one["held"], one["line"]) == (L.HELD_INSIDE, L.INSIDE)
-    many = L.worst_ways_said(none, 5.0, list("abc"))
+    assert one["held"] == L.HELD_INSIDE
+    many = L.worst_ways_said(none, 5.0, 1.0, list("abc"))
     assert "inside “a”, “b” and “c” lose while their feeders are out" in many["text"]
     assert (
-        "“e” and 2 more lose" in L.worst_ways_said(none, 5.0, list("abcdefg"))["text"]
+        "“e” and 2 more lose"
+        in L.worst_ways_said(none, 5.0, 1.0, list("abcdefg"))["text"]
     )
-    both = L.worst_ways_said(ways, 5.0, ["a"])
-    assert (both["held"], both["line"]) == (L.HELD_BOTH, L.WAYS)
-    assert L.worst_ways_said(ways, 5.0)["held"] == L.HELD
-    text = undecided_text(2.0, 1.0, 5.0, 3.0, draws=10, most=10, covers=["x", "y", "z"])
-    assert "also covers x, y, and z." in text
-    text = undecided_text(2.0, 1.0, 5.0, 3.0, draws=10, most=10, covers=["x", "y"])
-    assert "also covers x and y." in text
+    both = L.worst_ways_said(ways, 5.0, 1.0, ["a"])
+    assert both["held"] == L.HELD_BOTH
+    assert L.worst_ways_said(ways, 5.0, 1.0)["held"] == L.HELD
+    assert "At that end 5 h/yr" in one["text"]
+    assert "can't show any difference" in L.worst_ways_said(ways, 1.0, 5.0)["text"]
 
 
 def _section_with_a_set(*, hub, town, ohm):
@@ -668,7 +719,8 @@ def test_a_feeder_without_loss_that_fails_leaves_the_poorer_one(over):
         n.add("Line", "joint", bus0="island", bus1="mid", s_nom=100.0, x=0.1, r=0.0)
         n.links.at["crit_feeder", "bus0"] = "mid"
     got = _certified(n)
-    assert got["verdict"] != "pass" and got["lole_ci"][1] >= 87.6
+    assert got["verdict"] != "pass" and got["lole_ci"][1] is None
+    assert got["worst_ways"]["lole_h_per_year"] >= 80.0
 
 
 def test_a_section_with_the_most_supply_pays_its_feeder_once():
@@ -706,7 +758,8 @@ def test_a_small_way_without_loss_does_not_carry_it_all(kind):
     n.links.loc["import_poc", "p_nom"] = 0.001
     _two_ways(n, "island", "crit", kind)
     got = _certified(n)
-    assert got["verdict"] != "pass" and got["lole_ci"][1] == pytest.approx(8760.0)
+    assert got["verdict"] != "pass" and got["lole_ci"][1] is None
+    assert got["worst_ways"]["lole_h_per_year"] == pytest.approx(8760.0)
 
 
 def test_a_small_way_beside_the_feeder_of_a_section_with_the_most_supply():
@@ -717,53 +770,5 @@ def test_a_small_way_beside_the_feeder_of_a_section_with_the_most_supply():
     n.remove("Link", "crit_feeder")
     _two_ways(n, "island", "crit", "link")
     got = _certified(n)
-    assert got["verdict"] != "pass" and got["lole_ci"][1] == pytest.approx(8760.0)
-
-
-def _held_by(*, ways=1.0, starts=1.0, mean=5.0, rare=0.0, apart=False):
-    """``eh_study._held_back`` with a goal of 3 h that the draws alone (up to 1 h) meet."""
-    from services.adequacy.eh_study import _held_back
-    from services.adequacy.rare_outages import APART
-
-    starts = max(ways, starts)
-    line = dict(name="farm", upper_h=rare, draws_needed=None if apart else 1500)
-    line["upper_h_per_year"] = rare
-    line |= dict(kind=APART) if apart else dict(kind="unit", expected_draws=0.5)
-    res = dict(
-        n_samples=1000,
-        rare_outages=[line] if rare else [],
-        worst_ways=dict(text="WAYS."),
-        worst_starts=dict(text="STARTS.", lole_hours=mean),
-    )
-    return _held_back(res, 1.0, ways, starts, starts + rare, 3.0, lambda up: up <= 3.0)
-
-
-def test_a_cause_that_alone_holds_the_goal_back_is_named_first():
-    """GK A2 (14): a load that nothing reaches misses the goal, whatever the chance of a failed start."""
-    from services.adequacy.start_range import AS_WELL, HELD
-
-    only = _held_by(starts=5.0)
-    assert only["text"] == f"STARTS. {HELD}" and only["starts"]
-    # A rare outage that fits under the goal without the failed starts.
-    assert _held_by(starts=5.0, rare=1.0)["text"] == f"STARTS. {HELD}"
-    both = _held_by(starts=5.0, rare=100.0)
-    assert both["text"].endswith(f"STARTS. {AS_WELL}") and both["names"] == ["farm"]
-    assert "to settle that part." in both["text"] and both["draws_needed"] is None
-    # Neither the ways nor the rare outage alone, but both.
-    assert "STARTS." not in _held_by(ways=2.5, rare=1.0)["text"]
-    three = _held_by(ways=2.5, starts=5.0, rare=1.0)
-    assert HELD not in three["text"] and three["names"] == ["farm"]
-    # The ways alone: the text on an undecided result says it.
-    assert _held_by(ways=5.0) is None and _held_by(ways=5.0, rare=1.0) is None
-    assert _held_by(ways=5.0, rare=100.0)["text"].endswith("WAYS.")
-    assert _held_by(rare=100.0)["draws_needed"] == 1500
-
-
-def test_a_loop_names_what_cannot_be_reached_before_failed_starts():
-    from services.adequacy.lole_verdict import APART_REASON, lole_verdict
-
-    line = dict(name="farm", upper_h=8760.0, draws_needed=None)
-    worst = dict(lole_hours=5.0, event_h=0.1)
-    got = lole_verdict(0.5, (0.2, 8765.0), 2.0, 0.1, 1000, 64000, [line], worst)
-    assert got["settle_reason"] == APART_REASON and got["held_by"] == ["farm"]
-    assert "held_starts" not in got
+    assert got["verdict"] != "pass" and got["lole_ci"][1] is None
+    assert got["worst_ways"]["lole_h_per_year"] == pytest.approx(8760.0)

@@ -612,7 +612,16 @@ def test_a_campus_save_during_an_island_save_waits_and_is_kept(project, monkeypa
 
 
 @pytest.mark.parametrize(
-    "text", ["campus: [", "campus: {units: null}", "campus: {units: [1]}", "[" * 5000]
+    "text",
+    [
+        "campus: [",
+        "campus: {units: null}",
+        "campus: {units: [1]}",
+        "[" * 5000,
+        "campus: " + "9" * 5000,
+        # read by PyYAML, past the depth of a campus file
+        "campus: {units: {}}\nx: " + "[" * 60 + "]" * 60,
+    ],
 )
 def test_a_broken_campus_file_does_not_block_the_island_save(project, text):
     path = ce.campus_dir(project) / ce.CAMPUS_FILE

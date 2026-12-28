@@ -100,16 +100,13 @@ def electrical_demand(
     """``(load, MW per hour)`` of the loads on electrical buses, as the
     engines read them (``demand.demand_frame_for``)."""
     from services.adequacy.demand import demand_frame_for
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_loads
 
     if n.loads is None or n.loads.empty:
         return []
-    buses = set(electrical_columns(n, list(n.buses.index)))
     frame = demand_frame_for(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
     out = []
-    for load in n.loads.index:
-        if str(n.loads.at[load, "bus"]) not in buses:
-            continue
+    for load in electric_loads(n):
         if frame is not None and load in getattr(frame, "columns", []):
             mw = frame[load].reindex(n.snapshots).to_numpy(dtype=float)
         else:

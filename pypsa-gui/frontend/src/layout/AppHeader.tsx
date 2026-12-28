@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tansta
 import { useNavigate } from 'react-router-dom'
 import { useSimulationStore, appLog } from '../store/simulationStore'
 import { networkApi } from '../api/network'
-import { simulationApi, resultsApi, createLogStream } from '../api/simulation'
+import { simulationApi, resultsApi, createLogStream, LIVE_LOG_ENDED } from '../api/simulation'
 import { projectsApi } from '../api/projects'
 import { downloadProjectBundle, saveProjectQuietly, type BundleSaveResult } from '../utils/projectActions'
 import { useSolveQueue, useEnqueueSolve, useAbortJob, activeJobForProject } from '../hooks/useSolveQueue'
@@ -36,7 +36,8 @@ import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
 import { useRunGate } from '../hooks/useRunGate'
 import { useVerdictStudyEntry } from '../hooks/useVerdictStudyEntry'
 import { useGoalStudy } from '../pages/hubDesign/useGoalStudy'
-import { staleKindsSentence, uncheckedKindsSentence, useStaleRunKinds, useUncheckedRunKinds } from '../hooks/useStaleRunKinds'
+import { RULES_CHANGED_SENTENCE, useOnlyRulesChanged } from '../hooks/useOnlyRulesChanged'
+import { staleKindsSentence, uncheckedKindsSentence, useStaleRunKinds, useUncheckedReason, useUncheckedRunKinds } from '../hooks/useStaleRunKinds'
 import { openFlowTarget, openSectionInExpert, openThreeFutures } from './flowNavigation'
 import { componentLabel } from '../utils/componentLabels'
 import { signFirstEuro } from '../utils/format'
@@ -389,7 +390,7 @@ export default function AppHeader() {
 
   const ALL_NETWORK_KEYS = ['buses', 'lines', 'links', 'generators', 'loads', 'storage_units',
     'stores', 'transformers', 'meta', 'load_profiles', 'generator_profiles', 'link_profiles',
-    'timeseries', 'carriers', 'snapshots', 'undoInfo', 'profile_readiness']
+    'timeseries', 'carriers', 'snapshots', 'undoInfo', 'profile_readiness', 'asset_costs']
 
   const undoMut = useMutation({
     mutationFn: networkApi.undo,
@@ -508,7 +509,7 @@ export default function AppHeader() {
         : result.downloadMode === 'download' ? ' — downloaded'
         : result.downloadMode === 'reused' ? ' — updated saved file'
         : '' // 'picker' — first save / location chosen
-      toast.success(`Saved · ${result.saved}${suffix}${result.layoutHint}`)
+      if (!result.side_files_warning) toast.success(`Saved · ${result.saved}${suffix}${result.layoutHint}`)
       setSavedFlash(true)
       // Cancel any in-flight flash timer before scheduling a new one so
       // back-to-back saves don't queue multiple deferred resets.
@@ -673,11 +674,13 @@ export default function AppHeader() {
   // Held until the kind is known, so a study's header never flashes Run LOPF.
   const kindPending = useOpenProjectKindPending()
   const staleKinds = useStaleRunKinds()
+  const rulesOnly = useOnlyRulesChanged() && !staleKinds.includes('Study')
   const uncheckedKinds = useUncheckedRunKinds()
+  const uncheckedReason = useUncheckedReason()
   // "Out of date" and "unchecked" are separate words: an unchecked kind is never read as current (PG-04b).
   const staleText = [
-    staleKinds.length ? staleKindsSentence(staleKinds) : '',
-    uncheckedKinds.length ? uncheckedKindsSentence(uncheckedKinds) : '',
+    staleKinds.length ? (rulesOnly ? RULES_CHANGED_SENTENCE : staleKindsSentence(staleKinds)) : '',
+    uncheckedKinds.length ? uncheckedKindsSentence(uncheckedKinds, uncheckedReason) : '',
   ].filter(Boolean).join(' ')
 
   // SSE cleanup ref — close the stream on Abort / unmount so a long-lived
@@ -835,6 +838,13 @@ export default function AppHeader() {
         }
         setStatus('failed')
         appLog('ERROR', `${label}: ${reason}`)
+        qcRef.invalidateQueries({ queryKey: ['solveQueue'] })
+      },
+      // The server ended the stream itself, without an outcome to report.
+      () => {
+        esCleanupRef.current = null
+        appLog('WARN', LIVE_LOG_ENDED)
+        setStatus('idle')
         qcRef.invalidateQueries({ queryKey: ['solveQueue'] })
       },
     )

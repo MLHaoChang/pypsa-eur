@@ -6,7 +6,8 @@ E4-40: which generators of a study can fail to start, and how often.
 
 Every fuel-fired generator with outage data has to start when it is called. How
 often that fails is its ``start_failure_rate``, a chance per start; empty means
-assumed, and 0 leaves the set out. A value makes any other generator a set too. Sets of one carrier can fail together
+assumed, and 0 leaves the set out. A value makes any other generator a set too. A generator that stands for several
+units is as many sets. Sets of one carrier can fail together
 (``starts.Group``), unless the user's own common-cause groups say how.
 
 The study runs on the assumed value (``START_FAILURE``) and once more on the
@@ -31,7 +32,7 @@ __all__ = [
     "START_FAILURE_HIGH",
     "entered",
     "sets_of",
-    "starts_of",
+    "with_starts",
     "without_groups_of",
 ]
 
@@ -97,54 +98,83 @@ def sets_of(n) -> list[str]:
     ]
 
 
-def _group(members: tuple, high: bool) -> Group:
+def _group(members: tuple, sets, high: bool) -> Group:
+    """The units of one row already fail together while running (``plant_chain``,
+    E4-56), so only their starts are left to share; with another row beside, all
+    of them share both here."""
     start, run = (
         joint_shares(len(members), m, high=high).of_one() for m in ("start", "run")
     )
-    return Group(members, starts=start, running=run)
+    rows = {sets[k][0] for k in members}
+    return Group(members, starts=start, running=run if len(rows) > 1 else ())
 
 
-def starts_of(n, units) -> Starts | None:
-    """The sets among ``units``, which begin with ``n``'s own generators, or
-    None when nothing has to start."""
-    own = _sets(n, units)
+def _with_groups(inputs, groups: list[tuple]):
+    """``inputs`` with the sets of each of ``groups`` sharing causes, and no
+    failure while running counted by the row and by its group."""
 
-    def model(assumed: float, high: bool) -> Starts:
-        sets = []
-        for i, name in own:
-            p = entered(n, name)
-            sets.append((i, assumed if p is None else p))
-        of: dict[str, list[int]] = {}
-        for k, (_i, name) in enumerate(own):
-            of.setdefault(_carrier(n, name), []).append(k)
-        groups = tuple(
-            _group(tuple(members), high) for members in of.values() if len(members) > 1
-        )
-        return Starts(tuple(sets), groups=groups)
+    def grouped(model: Starts, high: bool) -> Starts:
+        made = tuple(_group(g, model.sets, high) for g in groups if len(g) > 1)
+        return dataclasses.replace(model, groups=made, measured={})
 
+    own = inputs.starts
+    high = None if own.high is None else grouped(own.high, True)
+    starts = dataclasses.replace(grouped(own, False), high=high)
+    beside = {starts.sets[k][0] for g in starts.groups if g.running for k in g.members}
+    units = list(inputs.units)
+    for i in {i for i, _p in starts.sets}:
+        if getattr(units[i], "shares", ()):
+            units[i] = dataclasses.replace(
+                units[i], joint="" if i in beside else units[i].joint or "mean"
+            )
+    return dataclasses.replace(inputs, units=tuple(units), starts=starts)
+
+
+def with_starts(n, inputs):
+    """``inputs`` with the generators of ``n`` that have to start, each unit of a
+    plant by itself; unchanged when nothing has to."""
+    own = [
+        (i, name, j)
+        for i, name in _sets(n, inputs.units)
+        for j in range(len(getattr(inputs.units[i], "shares", ())) or 1)
+    ]
     if not own:
-        return None
-    return dataclasses.replace(
-        model(START_FAILURE, False), high=model(START_FAILURE_HIGH, True)
+        return inputs
+
+    def model(assumed: float) -> Starts:
+        chance = {name: entered(n, name) for _i, name, _j in own}
+        return Starts(
+            tuple(
+                (i, assumed if chance[name] is None else chance[name])
+                for i, name, _j in own
+            ),
+            unit=tuple(j for _i, _name, j in own)
+            if len({i for i, _name, _j in own}) < len(own)
+            else (),
+        )
+
+    of: dict[str, list[int]] = {}
+    for k, (_i, name, _j) in enumerate(own):
+        of.setdefault(_carrier(n, name), []).append(k)
+    starts = dataclasses.replace(model(START_FAILURE), high=model(START_FAILURE_HIGH))
+    return _with_groups(
+        dataclasses.replace(inputs, starts=starts), [tuple(x) for x in of.values()]
     )
 
 
-def without_groups_of(starts: Starts | None, taken) -> Starts | None:
-    """``starts`` with the units ``taken`` (places in the fleet), which the
-    user's own common-cause groups cover, sharing no cause here as well."""
+def without_groups_of(inputs, taken):
+    """``inputs`` with the units ``taken`` (places in the fleet), which the
+    user's own common-cause groups cover, sharing no cause with other rows here
+    as well. The units of one row still do."""
+    starts, taken = inputs.starts, set(taken)
     if starts is None or not starts.groups:
-        return starts
-    out = {k for k, (i, _p) in enumerate(starts.sets) if i in set(taken)}
-
-    def left(model: Starts, table_high: bool) -> Starts:
-        groups = []
-        for g in model.groups:
-            members = tuple(k for k in g.members if k not in out)
-            if members == g.members:
-                groups.append(g)
-            elif len(members) > 1:
-                groups.append(_group(members, table_high))
-        return dataclasses.replace(model, groups=tuple(groups), measured={})
-
-    high = None if starts.high is None else left(starts.high, True)
-    return dataclasses.replace(left(starts, False), high=high)
+        return inputs
+    groups = []
+    for g in starts.groups:
+        kept = tuple(k for k in g.members if starts.sets[k][0] not in taken)
+        groups.append(kept)
+        groups += [
+            tuple(k for k in g.members if starts.sets[k][0] == i)
+            for i in sorted({starts.sets[k][0] for k in g.members} & taken)
+        ]
+    return _with_groups(inputs, groups)

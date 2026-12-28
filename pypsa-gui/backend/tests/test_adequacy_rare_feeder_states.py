@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 
 import numpy as np
+import pypsa
 import pytest
 
 from services.adequacy import critical_feeders as cf
@@ -138,7 +139,7 @@ def test_a_point_of_the_front_goes_by_the_combinations_it_drew(monkeypatch):
             "pocket_states_drawn": {"crit": states},
         }
         monkeypatch.setattr(mc, "mc_adequacy", lambda *a, res=res, **k: res)
-        rec, err = front._mc_point("WORK", _cfg(), None, None, 7, 3)
+        rec, err = front._mc_point(pypsa.Network(), _cfg(), None, None, 7, 3)
         assert err is None
         marks.append(rec.get("rare_outages_left_out", False))
     assert marks == [False, True]
@@ -193,7 +194,11 @@ def test_a_combination_drawn_rarely_is_carried_and_said():
     assert "came up rarely or not at all in the simulation" in note
 
 
-def test_a_rare_outage_of_a_feeder_counts_for_the_hub_that_lives_on_the_bus():
+@pytest.mark.parametrize("most", [500, 256_000])
+def test_a_rare_outage_of_a_feeder_counts_for_the_hub_that_lives_on_the_bus(
+    monkeypatch, most
+):
+    monkeypatch.setattr("services.adequacy.enough_draws.MAX_LOOP_DRAWS", most)
     # A plant at the must-stay-on bus sends the hub the 5 MW it lacks 8 h a
     # night; the feeder is out 1e-3, for 500 h at a time: 2.92 h/yr. The bus's
     # own load runs 2 h a day, so its closed form has 0.73 h of them.
@@ -216,8 +221,13 @@ def test_a_rare_outage_of_a_feeder_counts_for_the_hub_that_lives_on_the_bus():
         outage_rate_basis="EFORd",
         mttr_hours=8.0,
     )
+    n.generators["start_failure_rate"] = 0.0  # the plant starts every night (E4-40)
     payload = _run(n, _pack(target_lole_h=2.0)).sections["certification"].payload
     assert payload["critical_feeders"][0]["model"] == "sampled"
-    assert "crit_feeder" in [x["name"] for x in payload["rare_outages"]]
-    assert payload["lole_ci"][1] >= 2.92
-    assert payload["verdict"] == "inconclusive"
+    if most == 500:  # too few draws for it: on the upper end
+        assert "crit_feeder" in [x["name"] for x in payload["rare_outages"]]
+        assert payload["lole_ci"][1] >= 2.92
+        assert payload["verdict"] == "inconclusive"
+    else:  # drawn often enough: the hub's hours and the bus's own
+        assert payload["lole_h_per_year"] == pytest.approx(2.92 + 0.73, rel=0.3)
+        assert payload["verdict"] == "fail"

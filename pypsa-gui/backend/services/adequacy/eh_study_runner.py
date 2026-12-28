@@ -28,6 +28,8 @@ from models.energy_hub import (
     default_strong_grid_pack,
     default_weak_flexible_pack,
 )
+from services.adequacy import study_rules
+from services.adequacy.assumed_ranges import RECORD_KEY, ends_used
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
@@ -324,7 +326,9 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
     study solves, with the project's template. A failure leaves the key
     absent ("not recorded"), never an empty list ("none assumed")."""
     from services import network_lengths
-    from services.adequacy.run_assumptions import run_assumptions, study_assumptions
+    from services.adequacy.island_config import project_island
+    from services.adequacy.run_assumptions import (
+        fuel_supply_rows, run_assumptions, study_assumptions)
     from services.flow_service import read_template
 
     project_dir = network_lengths.active_project_dir()
@@ -334,8 +338,8 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
 
     def record_from(network) -> None:
         try:
-            rows = study_assumptions(
-                run_assumptions(network, cfg, template), goal_sources, requested)
+            rows = fuel_supply_rows(network) + study_assumptions(
+                run_assumptions(network, cfg, template, project_island(project_dir)), goal_sources, requested)
         except Exception:
             logger.exception("eh_study: the run's assumed inputs could not be read")
             return
@@ -362,9 +366,9 @@ def _with_supply_reach(rows: list, payload) -> list:
     return [*rows, *supply_reach_rows(cert.get("supply_reach") or ())]
 
 
-def _solves_publisher(record: dict, study_ctx):
-    """``on_solves`` for one study (template-e2e 69): write the live step
-    count onto THIS study's record, and only while it is still the study's
+def _solves_publisher(record: dict, study_ctx, key: str = "solves_consumed"):
+    """``on_solves`` for one study (template-e2e 69), and ``on_drawing`` with
+    ``key="drawing"``: write the live step count onto THIS study's record, and only while it is still the study's
     project's current record (a late call from a replaced study changes
     nothing; #1038). The slot and its lock are the ones captured when the
     study started, never re-resolved from the active project, which a
@@ -372,10 +376,10 @@ def _solves_publisher(record: dict, study_ctx):
     of its own locks, so the state lock is never taken in reverse order."""
     slot, state_lock = study_ctx.solver_state, study_ctx.solver_state_lock
 
-    def publish(n: int) -> None:
+    def publish(value) -> None:
         with state_lock:
             if slot.get("eh_study") is record:
-                record["solves_consumed"] = int(n)
+                record[key] = value
 
     return publish
 
@@ -597,6 +601,9 @@ def start_eh_study(
         "study": "eh_study",
         # E4-02 / E4-03: which correction of the Monte Carlo made its figures.
         ENGINE_KEY: ENGINE_REVISION,
+        # The ends of every machine class the study's network used; an update
+        # that changes one puts the study out of date (``outdated``).
+        RECORD_KEY: {},
         "archetype": archetype,
         "stages": list(stages) if stages is not None else None,
         "budget_solves": budget,
@@ -605,6 +612,8 @@ def start_eh_study(
         # live update only overwrites this key and never adds one to the
         # record the GET copies without a lock.
         "solves_consumed": 0,
+        # E4-32: how far the certification has drawn (``enough_draws``).
+        "drawing": None,
         "pack_overrides": normalised_overrides(body.pack_overrides),
         "dtc_attribution": dtc_attribution,
         # Where each goal field came from: stored / template / default / override.
@@ -632,6 +641,7 @@ def start_eh_study(
         # template-e2e 59 (2): the marker every study record carrying that
         # basis has (the EH study's own rule, a record with a "report", stays).
         FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+        **study_rules.mark(),
         "thread": None,
         "stop_event": stop_event,
     }
@@ -643,6 +653,7 @@ def start_eh_study(
     # project this request started on.
     record_assumptions = _assumptions_recorder(record, cfg, body, plan["goal_sources"])
     publish_solves = _solves_publisher(record, study_ctx)
+    publish_drawing = _solves_publisher(record, study_ctx, "drawing")
 
     cap_mw = pack.import_overlay.import_p_nom_mw
 
@@ -651,6 +662,7 @@ def start_eh_study(
         (template-e2e 12), so an edit is in both the copy and the revision or
         in neither. The mutation lock is held here: no ``lock=``."""
         dirty_state.capture(record, study_ctx)
+        record[RECORD_KEY] = ends_used(live)
         if cap_mw is not None:
             # template-e2e 02c (GK A 32 D1): the cap is read again in the
             # hold the revision is captured in; any later edit is counted.
@@ -704,6 +716,7 @@ def start_eh_study(
                 dsr_buses=dsr_buses,
                 on_private_copy=record_assumptions,
                 on_solves=publish_solves,
+                on_drawing=publish_drawing,
                 on_copy_locked=take_revision,
                 source_ctx=study_ctx,
                 on_sidecars=keep_sidecars,
@@ -747,6 +760,7 @@ def start_eh_study(
                     report=payload,
                     error=error,
                     finished_at=time.time(),
+                    drawing=None,
                 )
         except _StaleImportCap as exc:
             fail(exc.sentence)

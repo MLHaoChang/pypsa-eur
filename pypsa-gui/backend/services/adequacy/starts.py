@@ -23,6 +23,9 @@ failures over the year; in truth they come when the load needs the set.
   (``Group``), and is part of each set's own rate, not on top of it. A cause
   found at a start keeps the sets it takes from starting, called or not; one
   that comes while running takes them out. Each set has a repair of its own.
+* A row of the network that stands for several units (``CoptUnit.shares``) is as
+  many sets: each unit has to start by itself. They keep one rate: the row's
+  own outages are lowered by what its units lose to failed starts on average.
 * The random numbers are the sets' own (``_KEY``): with a chance of 0 every
   draw is what it was, bit for bit.
 """
@@ -88,10 +91,12 @@ def _which(shares_, v: float) -> tuple:
 @dataclass(frozen=True)
 class Starts:
     """``sets``: ``((index in MCInputs.units, chance per start), ...)`` in the
-    order they are called. ``blocked``: per set the share of the time a failed
+    order they are called, a unit as often as it has sets; ``unit``: per set its
+    place among the units of its row, () when each row is one unit. ``blocked``: per set the share of the time a failed
     start takes it out, () before ``settled`` measured it."""
 
     sets: tuple = ()
+    unit: tuple = ()
     blocked: tuple = ()
     groups: tuple = ()
     #: Per set the rate its shared causes while running go by, once ``settled``.
@@ -106,9 +111,15 @@ def _with_rate(unit, q: float):
 
     other = replace(unit, q=q)
     # The mark is no field, so ``replace`` leaves it behind.
-    return (
-        with_certain_outage(other) if getattr(unit, "certain_outage", False) else other
-    )
+    mark = getattr(unit, "certain_outage", False)
+    return with_certain_outage(other, mark) if mark else other
+
+
+def _by_row(model, x) -> np.ndarray:
+    """``x`` per set, averaged over the sets of its row."""
+    _rows, which = np.unique([i for i, _p in model.sets], return_inverse=True)
+    x = np.asarray(x, dtype=float)
+    return (np.bincount(which, x) / np.bincount(which))[which]
 
 
 def _shared(model) -> np.ndarray:
@@ -159,6 +170,22 @@ def settled(inputs, run=None, *, key=(), stop_event=None):
     return kept(inputs, ("starts", key), lambda: _lowered(inputs, q, blocked))
 
 
+def unmeasured(inputs):
+    """``inputs`` for a fleet whose units fail at another rate than the one it was
+    made from: its sets have to be measured again (``settled``)."""
+    if inputs.starts is None:
+        return inputs
+    high = inputs.starts.high
+    return replace(
+        inputs,
+        starts=replace(
+            inputs.starts,
+            high=None if high is None else replace(high, measured={}),
+            measured={},
+        ),
+    )
+
+
 def _alone(stop_event):
     from services.adequacy import mc
 
@@ -204,7 +231,8 @@ def _measure(inputs, run) -> tuple:
                 seen[k] = seen.get(k, 0.0) + share * v
         # Of the time its other outages leave it.
         up = np.maximum(seen["up"], 1e-300)
-        away, blocked = seen["held"] / up, np.maximum(seen["blocked"] / up, 1e-12)
+        away = _by_row(plain.starts, seen["held"] / up)
+        blocked = np.maximum(seen["blocked"] / up, 1e-12)
         goal = np.clip(1.0 - (1.0 - stated) / (1.0 - away), 0.0, None)
         moved = way * (goal - q)
         q = q + moved
@@ -269,11 +297,13 @@ def above_rate(inputs, key=()) -> list[str]:
     if model is None or key not in model.measured:
         return []
     _q, blocked = model.measured[key]
-    return [
-        str(inputs.units[i].name)
-        for (i, _p), b in zip(model.sets, blocked)
-        if b > float(inputs.units[i].q) * (1 + MEASURE_TOL) and b > 1e-9
-    ]
+    return list(
+        dict.fromkeys(
+            str(inputs.units[i].name)
+            for (i, _p), b in zip(model.sets, _by_row(model, blocked))
+            if b > float(inputs.units[i].q) * (1 + MEASURE_TOL) and b > 1e-9
+        )
+    )
 
 
 def notes(inputs) -> list[str]:
@@ -304,10 +334,28 @@ def _mw(unit, steps: int) -> np.ndarray:
     return mw
 
 
+def parts(inputs) -> np.ndarray:
+    """``(sets, steps)``: the part of its row's MW that each set is, 0 for a unit
+    that isn't built yet."""
+    from services.adequacy.plant_chain import shares_at
+
+    model, steps = inputs.starts, np.asarray(inputs.residual).size
+    out = np.ones((len(model.sets), steps))
+    for k, ((i, _p), j) in enumerate(zip(model.sets, model.unit)):
+        if not getattr(inputs.units[i], "shares", ()):
+            continue
+        for _label, start, end in inputs.periods:
+            shares = shares_at(inputs.units[i], start) or (1.0,)
+            whole = math.fsum(shares)
+            out[k, start:end] = shares[j] / whole if j < len(shares) else 0.0
+    return out
+
+
 class Run:
     """The sets' part of one hour loop, shared by ``mc._run_blocks`` and
     ``mc_zonal._run_zonal``. ``up``: unit index -> ``(H, draws)`` bool, the hours
-    its own outages leave it. ``pockets``: the ``mc._PocketRun``, or None."""
+    its own outages leave it, ``(H, units, draws)`` for a row of several units.
+    ``pockets``: the ``mc._PocketRun``, or None."""
 
     def __init__(self, inputs, up, draws, seed, *, exclude=frozenset(), pockets=None):
         from services.adequacy.mc import transition_probs
@@ -320,8 +368,18 @@ class Run:
         self.inputs, self.pockets = inputs, pockets
         self.here = np.array([i not in exclude for i, _p in model.sets])
         self.p = np.array([p for _i, p in model.sets], dtype=float)
-        self.up = np.stack([up[i] for i, _p in model.sets], axis=1)  # (H, K, draws)
-        self.mw = np.stack([_mw(inputs.units[i], steps) for i, _p in model.sets])
+        units = model.unit or (0,) * len(model.sets)
+        self.up = np.stack(  # (H, K, draws)
+            [
+                up[i] if up[i].ndim == 2 else up[i][:, j]
+                for (i, _p), j in zip(model.sets, units)
+            ],
+            axis=1,
+        )
+        self.part = parts(inputs)
+        self.mw = self.part * np.stack(
+            [_mw(inputs.units[i], steps) for i, _p in model.sets]
+        )
         self.at_start = np.array(model.blocked or [0.0] * self.p.size)
         length = (
             np.ones(steps)

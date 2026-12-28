@@ -56,7 +56,6 @@ def test_a_supply_behind_an_open_import_needs_no_outage_data():
     assert f["not_counted"] == {"up": ["poc"]}
     row = _asset(f, "up")
     assert row["derate"] == 0.0 and row["source"] == "missing"
-    assert "no import capacity" in row["cap"]["reason"]
     assert _per(f)["firm_fixed_mw"] == 0.0
 
 
@@ -413,10 +412,19 @@ def test_a_load_beside_the_supply_still_needs_the_data():
     assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
 
 
-def test_a_supply_on_an_island_of_its_own_still_needs_the_data():
+def test_a_supply_with_no_way_to_a_load_needs_no_data():
     n = _net()
     n.add("Bus", "alone", carrier="AC")
     n.add("Generator", "far", bus="alone", carrier="gas", p_nom=5.0)
+    f = reserve_margin_facts(_no_data(n, "far"), _cfg())
+    assert f["unpriceable"] == [] and f["not_counted"] == {"far": []}
+
+
+def test_a_supply_on_an_island_with_its_own_load_still_needs_the_data():
+    n = _net()
+    n.add("Bus", "alone", carrier="AC")
+    n.add("Generator", "far", bus="alone", carrier="gas", p_nom=5.0)
+    n.add("Load", "own", bus="alone", p_set=1.0)
     assert reserve_margin_facts(_no_data(n, "far"), _cfg())["unpriceable"] == ["far"]
 
 

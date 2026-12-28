@@ -27,6 +27,7 @@ from services.adequacy.mc import (
     _block_store_names,
     _dispatch,
     _fullest_first,
+    _passes,
     _PocketRun,
     _store_mw,
     _within_room,
@@ -116,7 +117,7 @@ def site_parts(n, inputs, seen, netted_mw, beside, firm=(), cfg=None) -> tuple:
     ``connected``'s; ``netted_mw``: MW per step of the must-take generators; ``beside``: ``(name, bus, MW)`` of the Links that
     supply the site, and which of them never fail (``firm``)."""
     from services.adequacy.losses import site_losses
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     from services.solver.storage_inventory import list_storages
 
     if seen is None:
@@ -152,8 +153,7 @@ def site_parts(n, inputs, seen, netted_mw, beside, firm=(), cfg=None) -> tuple:
     for s in inputs.storage:
         bus = place[s.name]
         stores[bus] = stores.get(bus, 0.0) + float(s.p_nom_mw)
-    electric = electrical_columns(n, list(n.buses.index))
-    found = site_losses(n, [str(b) for b in electric], supply, peaks, stores)
+    found = site_losses(n, [str(b) for b in electric_buses(n)], supply, peaks, stores)
     if found is None:
         return (), []
     out = []
@@ -179,11 +179,6 @@ def site_parts(n, inputs, seen, netted_mw, beside, firm=(), cfg=None) -> tuple:
     return tuple(out), loss_notes(found, cfg)
 
 
-#: The ``kind`` of the line for a run not finished (``rare_outages``), and its
-#: name where power has several ways.
-WAYS = "losses on the way that loses most"
-#: Its name where only the losses inside a cut-off section are left out.
-INSIDE = "losses inside a section while it is cut off"
 #: Why a pass is withheld when only the way that loses most breaks the goal.
 HELD = (
     "The goal holds if power takes the cable or transformer that loses least, but not if it takes the one that loses "
@@ -199,6 +194,13 @@ HELD_BOTH = (
     "The goal holds for the expected losses, but not with the most that can be lost: on the way that loses most, and "
     "inside a section that must stay on while its feeders are out. Plan more supply, give that section more of its own, "
     "or reduce these losses."
+)
+
+
+#: ... and where they may hold it with the most as well.
+UNSURE = (
+    "The goal holds for the expected losses, but it isn't certain with the most that can be lost. Plan more supply, or "
+    "reduce these losses."
 )
 
 
@@ -225,39 +227,66 @@ def worst_ways(inputs):
     return dataclasses.replace(inputs, parts=parts, pockets=pockets)
 
 
-def worst_ways_said(inputs, per_year: float, inside=()) -> dict:
-    """What a result says about the run of ``worst_ways(inputs)``: ``text``,
-    what the upper end ``covers``, why a pass is ``held`` and the name of the
-    ``line`` when it did not finish. ``inside``: the sections without supply of
-    their own that lose power inside."""
+def raised_by(res: dict, other: dict, inputs, inside=()) -> dict:
+    """``res`` bounded by ``other``, the same study with the most that can be
+    lost, whose hours go out as ``worst_ways``."""
+    from services.adequacy.start_range import bounded_by
+
+    years = float(inputs.nyears) or 1.0
+    there, usual = (float(x["lole_hours"]) / years for x in (other, res))
+    said = worst_ways_said(inputs, there, usual, inside)
+    return {
+        **bounded_by(res, other),
+        "worst_ways": {
+            "lole_hours": float(other["lole_hours"]),
+            "lole_h_per_year": there,
+            "text": said["text"],
+        },
+    }
+
+
+def held_text(goal: dict, target: float) -> str:
+    """Why the most that can be lost holds back a pass (``enough_draws``), and
+    what helps; ``target`` in h/yr."""
+    held = goal["held_ways"]
+    return (
+        f"with the most that can be lost inside the site, {held['h_per_year']:.3g} h/yr without electricity are "
+        f"expected, and the goal is {target:.3g} h/yr. "
+        + (held["why"] if held["missed"] else UNSURE)
+    )
+
+
+def worst_ways_said(inputs, per_year: float, usual: float, inside=()) -> dict:
+    """What a result says about the run of ``worst_ways(inputs)``: ``text`` and
+    why a pass is ``held``. ``usual``: the hours a year without it. ``inside``:
+    the sections without supply of their own that lose power inside."""
     from services.adequacy.critical_feeders import _quoted
 
     ways = any(p.worst for p in inputs.parts)
     names = [p.name for p in inputs.pockets if p.lossy_load is not None]
     names = [*names, *inside]
     sections = _quoted(names)
-    text, covers = [], []
+    text = []
     if ways:
-        covers.append(
-            "the cable or transformer that loses most, where power has several ways"
-        )
         text.append(
             "Power can reach some loads over more than one cable or transformer, and which one carries it changes with "
             "the outages. The expected hours count the one that loses least, the upper end of the range the one that "
             "loses most."
         )
     if names:
-        covers.append(f"the most that is lost inside {sections} while cut off")
         text.append(
             f"What cables and transformers inside {sections} lose while {'their' if len(names) > 1 else 'its'} feeders "
             "are out is only in the upper end of the range, at the most it can be."
         )
-    text.append(f"At that end {per_year:.3g} h/yr would be expected.")
+    # More losses never help, so fewer hours are chance.
+    text.append(
+        "This simulation can't show any difference."
+        if per_year < usual
+        else f"At that end {per_year:.3g} h/yr would be expected."
+    )
     return {
         "text": " ".join(text),
-        "covers": covers,
         "held": HELD_INSIDE if not ways else HELD_BOTH if names else HELD,
-        "line": WAYS if ways else INSIDE,
     }
 
 
@@ -567,8 +596,10 @@ class PartRun(_PocketRun):
         #: and those parts as in ``split_up``; the one where it counts is the
         #: reference there.
         self.inside = {k: self._inner_run(k) for k in self.split_up}
-        #: MW that arrive in a part from a grid simulated beside the site.
+        #: MW that arrive in a part from a grid simulated beside the site, and
+        #: per step with nothing failed.
         self.arrives: dict = {}
+        self.arrives_built: dict = {}
         #: Per part those that hang on it, directly or not, with the way there.
         self.behind = [[] for _ in parts]
         for j, p in enumerate(parts):
@@ -623,13 +654,47 @@ class PartRun(_PocketRun):
     def _piece(self, i: int, x: Section, h: int):
         return float(x.load[h]) - self.section_t[i][h].astype(np.float64)
 
-    def _gap(self, k: int, h: int, plain):
+    def _piece_built(self, i: int, x: Section, h: int):
+        at = len(self.pockets) + len(self.parts) + i
+        return float(x.load[h]) - float(self.own_full[at][h])
+
+    def _built_gap(self, k: int, h: int) -> float:
+        return float(self._gap(k, h, super()._built_gap(k, h), self._piece_built))
+
+    def planned(self, h: int, whole):
+        """With what is lost on the way, nothing failed: ``split``'s nets."""
+        whole = super().planned(h, whole)
+        built = [
+            float(p.load[h])
+            - float(self.own_full[len(self.pockets) + j][h])
+            - (float(self.arrives_built[j][h]) if j in self.arrives_built else 0.0)
+            for j, p in enumerate(self.parts)
+        ]
+        takes = []
+        for k in range(len(self.pockets)):
+            net = self._as_built(k, h)
+            takes.append(np.where(self.alone[k], np.minimum(self.carried[k], net), net))
+        for j, here in enumerate(self.holds):
+            for k in here:
+                built[j] = built[j] + takes[k] - super()._built_gap(k, h)
+        for k, mine in self.split_up.items():
+            for j, i, x in mine:
+                built[j] = built[j] - np.where(
+                    self.alone[k], self._piece_built(i, x, h), 0.0
+                )
+            if self.top[k] is not None:
+                built[self.top[k]] = built[self.top[k]] + np.where(
+                    self.alone[k], takes[k], 0.0
+                )
+        return whole + self._through(h, built)[1]
+
+    def _gap(self, k: int, h: int, plain, piece=None):
         """With what is lost between its own parts."""
         if k not in self.split_up:
             return plain
         nets: dict = {None: plain}
         for j, i, x in self.split_up[k]:
-            mine = self._piece(i, x, h)
+            mine = (piece or self._piece)(i, x, h)
             nets[j] = nets.get(j, 0.0) + mine
             nets[None] = nets[None] - mine
         out = 0.0
@@ -712,21 +777,23 @@ class PartRun(_PocketRun):
                 return deficit + change
             net = self.nets[j] + change
 
-    def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d, order):
+    def dispatch(
+        self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d, order, split=None
+    ):
         left = np.repeat(p_nom[:, None], deficit.size, axis=1)
         self._alone_first(h, soc, left, p_nom, e_nom, eff_s, eff_d, order)
         work = self._work(soc, e_nom, eff_s, eff_d, order=order)
-        rest, _slope = self._in_order(h, deficit, soc, left, eff_s, eff_d, work)
+        rest, _slope = self._in_order(h, deficit, soc, left, eff_s, eff_d, work, split)
         return rest
 
     def flow(
-        self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy=None
+        self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d, split=None, busy=None
     ) -> tuple:
         power, own_slope, unserved, short = self._alone_flow(
             h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy
         )
         work = self._work(soc, e_nom, eff_s, eff_d, busy=busy)
-        rest, slope = self._in_order(h, deficit, soc, power, eff_s, eff_d, work)
+        rest, slope = self._in_order(h, deficit, soc, power, eff_s, eff_d, work, split)
         return rest, slope + own_slope, unserved, short
 
     def _work(self, soc, e_nom, eff_s, eff_d, *, order=None, busy=None):
@@ -799,14 +866,18 @@ class PartRun(_PocketRun):
         power = np.maximum(power - np.abs(_store_mw(slopes, eff_s, eff_d)), 0.0)
         return power, own + slopes, unserved, short
 
-    def _in_order(self, h: int, deficit, soc, left, eff_s, eff_d, work) -> tuple:
+    def _in_order(
+        self, h: int, deficit, soc, left, eff_s, eff_d, work, split=None
+    ) -> tuple:
         """``(rest, change of the stores)``: each part's stores for what it lacks
         and with what it has left, then the reference's stores (or, with a
         surplus, all of them), then the parts' stores for what is still missing.
 
         ``work(need, power, share, limits)`` runs some stores for ``need`` MW of
         the reference; a MW at a store's bus is ``share`` MW of the reference.
-        ``left``: MW each store can still give or take, at its bus."""
+        ``left``: MW each store can still give or take, at its bus. ``split``:
+        all stores serve its ``first``, then the ``free`` ones the ``rest``
+        (``mc._passes``)."""
         total = np.zeros(soc.shape)
         given = np.zeros(soc.shape)
         free = np.full(deficit.shape, np.inf)
@@ -821,8 +892,9 @@ class PartRun(_PocketRun):
 
         def run(need, which, share, at=None):
             nonlocal left, total, given
+            may = which & able
             power = self.gate(
-                h, np.where(which, np.maximum(left, 0.0), 0.0), need, soc, given
+                h, np.where(may, np.maximum(left, 0.0), 0.0), need, soc, given
             )
             # A pocket's limit counts at its bus too; all of its stores share it.
             lack, spare = (
@@ -877,40 +949,46 @@ class PartRun(_PocketRun):
             rest = run(-need, mine[:, None], share)
             return self._settle(j, net + (need + rest), deficit)
 
-        for lack, which in ((True, ~kept), (False, one > 0.0)):
-            for j, mine in enumerate(self.in_part):
-                deficit = serve(j, mine & which, one, deficit, lack=lack)
-                into, back = reach[j]
-                share = (
-                    back
-                    if lack
-                    else np.divide(1.0, into, out=one.copy(), where=into > 0.0)
-                )
-                behind = (back if lack else into) > 0.0
-                share = np.where(behind, share, 1.0)
-                deficit = serve(j, behind & which, share, deficit, lack=lack)
-        into, back = self._shares(None)
-        into[~inside] = back[~inside] = 1.0
-        # A shortfall: the reference's stores. A surplus: every store it reaches.
-        which = np.where(deficit > 0.0, (~inside & ~kept)[:, None], into[:, None] > 0.0)
-        deficit = run(deficit, which, 1.0 / np.where(into > 0.0, into, 1.0))
+        into_top, back_top = self._shares(None)
+        into_top[~inside] = back_top[~inside] = 1.0
 
         def last(which, deficit):
             need = np.maximum(deficit, 0.0)
             if not (which.any() and need.any()):
                 return deficit
-            rest = run(need, which[:, None], np.where(back > 0.0, back, 1.0))
+            rest = run(need, which[:, None], np.where(back_top > 0.0, back_top, 1.0))
             return np.where(deficit > 0.0, rest, deficit)
 
-        deficit = last(inside & ~kept & (back > 0.0), deficit)
-        if kept.any():
-            for j, mine in enumerate(self.in_part):
-                deficit = serve(j, mine & kept, one, deficit, lack=True)
-                there = reach[j][1]
-                share = np.where(there > 0.0, there, 1.0)
-                deficit = serve(j, (there > 0.0) & kept, share, deficit, lack=True)
-            deficit = last(kept & (back > 0.0), deficit)
-        return deficit, total
+        out = np.zeros(deficit.shape)
+        for deficit, able in _passes(deficit, split):
+            for lack, which in ((True, ~kept), (False, one > 0.0)):
+                for j, mine in enumerate(self.in_part):
+                    deficit = serve(j, mine & which, one, deficit, lack=lack)
+                    into, back = reach[j]
+                    share = (
+                        back
+                        if lack
+                        else np.divide(1.0, into, out=one.copy(), where=into > 0.0)
+                    )
+                    behind = (back if lack else into) > 0.0
+                    share = np.where(behind, share, 1.0)
+                    deficit = serve(j, behind & which, share, deficit, lack=lack)
+            # A shortfall: the reference's stores. A surplus: every store it reaches.
+            which = np.where(
+                deficit > 0.0, (~inside & ~kept)[:, None], into_top[:, None] > 0.0
+            )
+            deficit = run(deficit, which, 1.0 / np.where(into_top > 0.0, into_top, 1.0))
+
+            deficit = last(inside & ~kept & (back_top > 0.0), deficit)
+            if kept.any():
+                for j, mine in enumerate(self.in_part):
+                    deficit = serve(j, mine & kept, one, deficit, lack=True)
+                    there = reach[j][1]
+                    share = np.where(there > 0.0, there, 1.0)
+                    deficit = serve(j, (there > 0.0) & kept, share, deficit, lack=True)
+                deficit = last(kept & (back_top > 0.0), deficit)
+            out = out + deficit
+        return out, total
 
     def _drawn_over(self, k: int, j) -> float | None:
         """The share of a MW that reaches part ``j`` of pocket ``k`` from where

@@ -19,11 +19,11 @@ output's unit) answers `not_established` naming that part, never a lower figure.
 from __future__ import annotations
 
 from services.period_utils import (
-    active_period_years,
-    is_multi_period,
     snapshot_weights,
+    years_in_service,
 )
 from services.results.load_frames import corrected_marginal_prices
+from services.solver.process_uc import commitment_cost_t
 
 #: PyPSA-Eur's ``MWh_NH3_per_tNH3`` (config.default.yaml), used for an MWh bus with no ``mwh_per_t``.
 DEFAULT_MWH_PER_T = 5.166
@@ -144,6 +144,7 @@ def compute_lcoa(n, cfg, *, result_df, price_limit=...):
 def _lcoa(n, cfg, names, result_df) -> dict:
     import numpy as _np
     import pandas as _pd
+    from services.compare.economics import link_efficiency_t, link_output_t
     from services.solver.periodized_costs import periodized_cost_view
     from services.solver_service import fom_per_horizon
 
@@ -163,12 +164,10 @@ def _lcoa(n, cfg, names, result_df) -> dict:
     # Horizon-total years for the annuitised fixed cost, as LCOH: the OPEX and
     # input sums already span every period's years through `weights`.
     # Each Link pays for the years it is in service, by its build year and lifetime (E1-27).
-    active_years = None
-    if is_multi_period(n):
-        try:
-            active_years = active_period_years(n, "Link").sum(axis=1)
-        except Exception as exc:
-            raise _NotValued("the investment periods' years are missing") from exc
+    try:
+        active_years = years_in_service(n, "Link")
+    except Exception as exc:
+        raise _NotValued("the investment periods' years are missing") from exc
 
     try:
         with periodized_cost_view(n, cfg) as view:
@@ -233,7 +232,14 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         eff = _part(links.at[name, "efficiency"], "efficiency", name)
         consume = disp.clip(lower=0)
         mwh_per_t, basis = _mwh_per_t(n, links.at[name, "bus1"])
-        nh3_t = float((consume * energy_weights).sum()) * eff / mwh_per_t
+        nh3_t = (
+            float(
+                link_output_t(
+                    disp, link_efficiency_t(n, name, eff, sns), energy_weights
+                ).sum()
+            )
+            / mwh_per_t
+        )
         # A built Link that made no NH3 still carries its fixed cost into the fleet (GK B2 (7) L1).
         # The typed costs as entered: the per-horizon helpers fill a gap with 0.
         _part(links.at[name, "capital_cost"], "capital cost", name)
@@ -242,9 +248,12 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         cc = _part(cap_costs.get(name), "capital cost", name)
         fom = _part(fom_costs.get(name), "fixed O&M", name)
         mc = _part(links.at[name, "marginal_cost"], "marginal cost", name)
-        years = 1.0 if active_years is None else float(active_years.loc[name])
+        years = float(active_years.loc[name])
         fixed = (cc + fom) * p_nom * years
         vom = float((disp.abs() * mc * weights).sum())
+        committed = commitment_cost_t(n, "Link", name)
+        if committed is not None:
+            vom += float((committed.reindex(sns) * weights).sum())
         electricity = float(
             (consume * _bus_price(links.at[name, "bus0"], name) * weights).sum()
         )

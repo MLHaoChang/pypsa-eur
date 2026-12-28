@@ -150,7 +150,7 @@ class Run:
         sets = [(k, i, inputs.units[i]) for k, (i, _p) in enumerate(inputs.starts.sets)]
         self.sets = [
             [
-                (k, u.aside)
+                (k, u.aside * calls.part[k])
                 for k, i, u in sets
                 if i in names and getattr(u, "aside", None) is not None
             ]

@@ -433,6 +433,10 @@ class InvestmentCaseReport(BaseModel):
     # None when the build did not read it (left out of the dump, so reports
     # stored before it keep their bytes).
     network_fingerprint: str | None = None
+    # When the run stored this report (epoch seconds). The run record beside it is the LAST
+    # run's, which may have failed or been stopped; None (left out of the dump) on a report
+    # stored before the field existed.
+    created_at: float | None = None
     # Headline figures — None until a stage establishes them (never 0).
     cost_at_target_eur: float | None = None
     excludes_shed_cost: Literal[True] = True
@@ -473,10 +477,11 @@ class InvestmentCaseReport(BaseModel):
         return self
 
     @model_serializer(mode="wrap")
-    def _no_fingerprint_key_when_unread(self, handler):
+    def _no_key_when_unread(self, handler):
         data = handler(self)
-        if isinstance(data, dict) and data.get("network_fingerprint") is None:
-            data.pop("network_fingerprint", None)
+        for key in ("network_fingerprint", "created_at"):
+            if isinstance(data, dict) and data.get(key) is None:
+                data.pop(key, None)
         return data
 
 

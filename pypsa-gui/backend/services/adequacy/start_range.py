@@ -345,17 +345,40 @@ def unknown(inputs, name=NAME, kind=STARTS):
     )
 
 
+def bounded_by(res: dict, other: dict) -> dict:
+    """``res`` with the upper ends of ``other``, the same study where nothing can be better, and its lines, which
+    say what is on that end. Where chance gives ``other`` fewer hours, the higher end of the two."""
+    from services.adequacy.lole_verdict import span
+
+    out = dict(res)
+    theirs = other.get("by_period") or {}
+    periods = {k: dict(v) for k, v in (res.get("by_period") or {}).items()}
+    for mine, there in [
+        (out, other),
+        *((x, theirs[lab]) for lab, x in periods.items()),
+    ]:
+        for ci in ("lole_ci", "eue_ci"):
+            if mine.get(ci) is not None and there.get(ci) is not None:
+                bounds = float(there["lole_hours"]) >= float(mine["lole_hours"])
+                high = (there[ci] if bounds else span(mine[ci], there[ci]))[1]
+                mine[ci] = [mine[ci][0], high]
+        if there.get("rare_outages"):
+            mine["rare_outages"] = there["rare_outages"]
+        else:
+            mine.pop("rare_outages", None)
+    if periods:
+        out["by_period"] = periods
+    return out
+
+
 def raised_by(res: dict, other: dict, inputs) -> dict:
-    """``ends_of`` the same study at the worst values, whose hours go out as
-    ``worst_starts``."""
-    out = ends_of(res, other)
+    """``res`` bounded by the same study at the worst values, whose hours go out as ``worst_starts``: more failed
+    starts never help."""
+    out = bounded_by(res, other)
     years = float(inputs.nyears) or 1.0
     out["worst_starts"] = {
         "lole_hours": float(other["lole_hours"]),
         "lole_h_per_year": float(other["lole_hours"]) / years,
-        "event_h": other.get("event_h"),
-        # Before what is too rare for the draws goes on top.
-        "range_h": out["lole_ci"],
         "text": worst_text(
             float(other["lole_hours"]) / years,
             float(res["lole_hours"]) / years,
@@ -365,28 +388,12 @@ def raised_by(res: dict, other: dict, inputs) -> dict:
     return out
 
 
-def ends_of(res: dict, other: dict) -> dict:
-    """``res`` with its upper ends at least those of ``other``."""
-    out = dict(res)
-    periods = {k: dict(v) for k, v in (res.get("by_period") or {}).items()}
-    for ci in ("lole_ci", "eue_ci"):
-        if res.get(ci) is None or other.get(ci) is None:
-            continue
-        low, high = (float(x) for x in res[ci])
-        out[ci] = [low, max(high, float(other[ci][1]))]
-        for lab, block in periods.items():
-            low, high = (float(x) for x in block[ci])
-            block[ci] = [low, max(high, float(other["by_period"][lab][ci][1]))]
-    if periods:
-        out["by_period"] = periods
-    return out
-
-
 def _below(other: dict, res: dict) -> bool:
     """Whether the whole range of ``other`` lies below that of ``res``."""
     if other.get("lole_ci") is None or res.get("lole_ci") is None:
         return False
-    return float(other["lole_ci"][1]) < float(res["lole_ci"][0])
+    high = other["lole_ci"][1]
+    return high is not None and float(high) < float(res["lole_ci"][0])
 
 
 def worst_text(per_year: float, usual: float, *, apart: bool = False) -> str:
@@ -419,56 +426,20 @@ HELD = (
 )
 
 
-#: After another cause that alone holds the goal back and what the worst values
-#: give, where those hold it back on their own too (UX (68)).
-AS_WELL = "That alone also keeps the goal from being confirmed: enter the chance your generators have, or plan more supply."
+#: ... and where they may hold it with the worst one too.
+UNSURE = (
+    "The goal holds with the assumed chance that a generator fails to start, but it isn't certain with the worst one "
+    "measured. Enter the chance your generators have, or plan more supply."
+)
 
 
-def _way_on(draws: int, most: int, *, chance: bool) -> str:
-    """What can still decide the goal: more runs only while more are allowed, the entered chance only where it alone
-    holds the goal back."""
-    enter = "enter the chance your generators have to fail at a start"
-    if draws < most:
-        return (
-            f"Raise the simulation runs per check{', or ' + enter if chance else ''}."
-        )
-    way = (
-        f"{enter[0].upper()}{enter[1:]}, or plan more supply."
-        if chance
-        else "Plan more supply."
-    )
-    return f"This took {draws:,} runs, the most a study can make. {way}"
+def held_text(goal: dict, target: float) -> str:
+    """Why the worst values alone hold back a pass (``enough_draws``), and what helps; ``target`` in h/yr."""
+    from services.adequacy.start_failures import START_FAILURE_HIGH
 
-
-def unsure(draws: int, most: int) -> str:
-    """``HELD`` where the hours at the worst values meet the goal, but not their range."""
+    hours = float(goal["held_starts"]["h_per_year"])
     return (
-        "The goal holds with the assumed chance that a generator fails to start. With the worst one measured the "
-        f"expected hours meet it too, but that isn't certain yet. {_way_on(draws, most, chance=True)}"
-    )
-
-
-def undecided_note(goal: float) -> str:
-    return f"the goal of {goal:.3g} h/yr lies between the lower and the upper end of the range"
-
-
-def undecided_text(
-    hours: float,
-    low: float,
-    high: float,
-    goal: float,
-    *,
-    draws: int,
-    most: int,
-    covers=(),
-) -> str:
-    """Why a study with such generators is not decided, and what helps; all hours per year. ``covers``: what the upper
-    end covers besides chance, else the worst starts."""
-    covers = covers or ("the worst chance measured that a generator fails to start",)
-    *first, last = covers
-    also = f"{', '.join(first)}{',' * (len(first) > 1)} and {last}" if first else last
-    return (
-        f"Not decided: about {hours:.3g} h/yr are expected, and {undecided_note(goal)}, {low:.3g} to {high:.3g} h/yr. "
-        f"The upper end also covers {also}. "
-        f"{_way_on(draws, most, chance=False)}"
+        f"with generators that fail to start as often as the worst ones measured ({100 * START_FAILURE_HIGH:.3g} % of "
+        f"the starts), {hours:.3g} h/yr without electricity are expected, and the goal is {target:.3g} h/yr. "
+        + (HELD if goal["settle_reason"] == HELD else UNSURE)
     )

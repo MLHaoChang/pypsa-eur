@@ -1,9 +1,12 @@
 import { useState } from 'react'
+import { StageGoalList } from '../../components/StageGoalList'
+import { stagesNote } from './assumedData'
+import { AssumedDataLines } from './AssumedDataLines'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Dices, Square } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
 import type {
-  ElccCandidate, ElccInstalled, ElccRow, McGoalVerdict, McMetrics, McRequestBody, McStatus, ElccPortfolioBlock, ElccPortfolioPeriod,
+  ElccCandidate, ElccInstalled, ElccRow, EhStage, McGoalVerdict, McMetrics, McRequestBody, McStatus, ElccPortfolioBlock, ElccPortfolioPeriod,
 } from '../../api/simulation'
 import { blockerMessage } from '../../utils/blockerMessage'
 import { NATIVE_OUTCOME_WORDS } from '../../components/activityWords'
@@ -14,9 +17,12 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { BatteryNote, batteryUndecidedText } from './BatteryNote'
+import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { StepClockNote } from './StepClockNote'
+import { LoopDrawing } from './LoopDrawing'
 import {
-  activityChipText, basisSuffix, foldChipText, foldChipTitle,
+  activityChipText, basisSuffix, foldChipText, foldChipTitle, severalYears, worstPeriod, yearlyAverage,
   ramChipText, ramChipTitle,
   type AdequacyReportPayload, type CoptPayload,
 } from './adequacy'
@@ -80,10 +86,11 @@ export function trim(v: number): string {
  * of the display.
  */
 export function ciRange(
-  ci: [number, number] | null | undefined, unit = '',
+  ci: [number, number | null] | null | undefined, unit = '',
 ): string | null {
   if (!ci || ci.length !== 2) return null
   const [lo, hi] = ci
+  if (hi === null) return isFinite(lo) ? `above ${trim(lo)}${unit ? ` ${unit}` : ''}` : null
   if (!isFinite(lo) || !isFinite(hi)) return null
   return `${trim(lo)}–${trim(hi)}${unit ? ` ${unit}` : ''}`
 }
@@ -113,16 +120,49 @@ export function loleStatement(m: McMetrics): string {
   return `${trim(m.lole_hours)} ${unit}`
 }
 
+/** E4-11: the same for a staged plan, which reaches its goal in every period (UX (68)). */
+function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
+  const goal = `The goal is ${trim(g.target_lole_h)} h/yr in every period.`
+  const hours = `${trim(worst.lole_h_per_year)} h/yr`
+  if (g.verdict === 'pass') {
+    return `${NATIVE_OUTCOME_WORDS.met} in every period. The highest is ${worst.period}: ${hours}. ${goal}`
+  }
+  if (g.verdict === 'miss') {
+    const missed = (g.stages ?? []).filter(s => s.verdict === 'miss').map(s => s.period)
+    const more = missed.length - 5
+    const years = more > 0 ? `${missed.slice(0, 5).join(', ')} and ${more} more`
+      : missed.length > 1 ? `${missed.slice(0, -1).join(', ')} and ${missed[missed.length - 1]}` : worst.period
+    return `Goal missed in ${years}${missed.length > 1 ? `, worst in ${worst.period}` : ''}: ${hours}${g.store_order ? `, ${g.store_order}` : ''}. ${goal}`
+  }
+  if (g.undecided) return g.undecided
+  const settle = g.settle_draws != null
+    ? ` About ${g.settle_draws.toLocaleString('en-GB')} draws would settle it.` : ''
+  return `${NATIVE_OUTCOME_WORDS.not_confident} in ${worst.period}: ${hours}, but not by enough to call it a pass. ${goal}${settle}`
+}
+
 /** The run against the project's goal in words (walkthrough asset-investment
  *  01): the loops' words for met and not confident (`NATIVE_OUTCOME_WORDS`).
  *  A goal nobody set is marked beside it with the shared AssumedChip. */
 export function mcGoalText(g: McGoalVerdict): string {
+  if (g.undecided_by_battery && !g.undecided) return batteryUndecidedText(g)
+  if (g.worst_stage) return stagedGoalText(g, g.worst_stage)
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
   if (g.verdict === 'miss') return `Goal missed: above the ${goal}${g.store_order ? `, ${g.store_order}` : ''}`
+  if (g.undecided) return g.undecided
   const settle = g.settle_draws != null
     ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''
   return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but not by enough to call it a pass${settle}`
+}
+
+/** What ended a run's drawing where the goal's own words don't say it; null when it drew to its end. */
+export function drawsNote(m: McMetrics, goal?: McGoalVerdict | null): string | null {
+  const drawn = `${m.n_samples.toLocaleString('en-GB')} draws`
+  if (m.stopped || goal?.stopped) return goal?.undecided ? null : `Stopped after ${drawn}`
+  if (m.precise === false) return `Not more precise after ${drawn}, the most there are`
+  // A run from before E4-32 stopped on the estimate's spread, with or without a goal.
+  return m.converged === false && m.precise === undefined && !goal?.range_h
+    ? 'draw cap reached before the target coefficient of variation' : null
 }
 
 /** Why the Expert verdict can differ from the Guided one (HOLISTIC-1, fleet
@@ -286,11 +326,26 @@ export function EngineComparison({ adequacy, copt, mc }: {
   mc: McStatus | null
 }) {
   const m = mc?.result?.metrics ?? null
+  // A plan over several years reads per year in both rows, its interval too.
+  const several = m != null && severalYears(m) != null
+  const coptWorst = copt ? worstPeriod(copt.metrics) : null
+  // `name`: with a goal the hours carry the range that decided it, not the usual 95 % interval (E4-32).
+  const range = (ci: [number, number | null] | null | undefined, unit: string, name = '95% CI') => {
+    const text = ci && several
+      ? ciRange([ci[0] / m!.horizon_years!, ci[1] === null ? null : ci[1] / m!.horizon_years!], `${unit}/yr`)
+      : ciRange(ci)
+    if (!text) return ''
+    return several ? `, ${name} ${text}` : ` (${text})`
+  }
+  const floor = m?.resolution_floor_h
+  const mcLole = m && (m.lole_hours > 0
+    ? yearlyAverage(m.lole_hours, 'h', m)
+    : floor != null && floor > 0 ? yearlyAverage(floor, 'h', m, '< ') : null)
   const mcValue = m
-    ? `EUE ${trim(m.eue_mwh)} MWh`
-      + (ciRange(m.eue_ci) ? ` (${ciRange(m.eue_ci)})` : '')
-      + ` · LOLE ${loleStatement(m)}`
-      + (ciRange(m.lole_ci) ? ` (${ciRange(m.lole_ci)})` : '')
+    ? `EUE ${yearlyAverage(m.eue_mwh, 'MWh', m) ?? `${trim(m.eue_mwh)} MWh`}`
+      + range(m.eue_ci, 'MWh')
+      + ` · LOLE ${mcLole ?? loleStatement(m)}`
+      + range(m.lole_ci, 'h', mc?.result?.goal?.range_h ? 'range' : undefined)
     : null
 
   const rows: EngineRow[] = [
@@ -309,8 +364,10 @@ export function EngineComparison({ adequacy, copt, mc }: {
     {
       engine: 'copt', label: 'COPT', metric: 'EUE / LOLE',
       value: copt
-        ? `EUE ${trim(copt.metrics.eue_mwh)} MWh · LOLE `
-          + `${trim(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`
+        ? `EUE ${yearlyAverage(copt.metrics.eue_mwh, 'MWh', copt.metrics) ?? `${trim(copt.metrics.eue_mwh)} MWh`}`
+          + ` · LOLE ${yearlyAverage(copt.metrics.lole_hours, 'h', copt.metrics)
+            ?? `${trim(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`}${
+            coptWorst ? `, worst period ${coptWorst}` : ''}, storage not counted`
         : null,
       fidelity: copt?.fidelity ?? 'analytic_convolution',
       storage: { text: '—', title: COPT_STORAGE_TIP, structural: true },
@@ -493,7 +550,9 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="mc-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note}
+        marksChanged={!!payload?.sites_marked?.length}
+        testId="mc-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -522,15 +581,16 @@ export function McPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="mc-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops soon — the batch of draws in flight is dropped, a bisection probe in flight finishes, and the rows priced so far are kept."
+                title="Stops soon: the figures of the last look at the goal and the rows priced so far are kept."
               >
                 <Square size={9} /> Abort
               </button>
             )}
+            {running && <LoopDrawing drawing={payload?.drawing} testId="mc-drawing" />}
             {payload?.status === 'aborted' && (
               <span className="text-[10px] text-warn" data-testid="mc-aborted">
-                {result ? `Stopped — the headline metrics are from the batches that
-                finished, and only the ELCC rows priced before you aborted are
+                {result ? `Stopped: the headline metrics are from the last look at the goal,
+                and only the ELCC rows priced before you aborted are
                 below. Rows that never ran are absent, not zero.`
                   : 'Stopped before the first batch of draws finished, so there is no result.'}
               </span>
@@ -538,6 +598,11 @@ export function McPanel() {
             {blocked && (
               <span className="text-[10px] text-warn" data-testid="mc-blocked">
                 Blocked: {blocked}
+              </span>
+            )}
+            {payload?.not_decided && (
+              <span className="text-[10px] text-warn" data-testid="mc-not-decided">
+                {payload.not_decided}
               </span>
             )}
             {payload?.error && payload.status !== 'aborted' && (
@@ -683,7 +748,7 @@ export function McPanel() {
                 </span>
                 {loleCi && (
                   <span className="text-[10px] text-muted font-mono" data-testid="mc-lole-ci">
-                    95% CI {loleCi} · n={m.n_samples}
+                    {result?.goal?.range_h ? 'Range' : '95% CI'} {loleCi} · n={m.n_samples}
                   </span>
                 )}
               </div>
@@ -701,12 +766,16 @@ export function McPanel() {
               {result?.goal && (
                 <span data-testid="mc-goal-verdict"
                   className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
-                  {mcGoalText(result.goal)}
+                  {result.assumed_ranges?.text
+                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.` : result.no_failure_data?.holds
+                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.`
+                      : <>{mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}{m.one_unit?.text}</>}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}
                 </span>
               )}
+              <StageGoalList stages={result?.goal?.stages} worst={result?.goal?.worst_stage} goal note={stagesNote(result)} />
               {result?.goal && (
                 <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
                   {MC_FLEET_NOTE}
@@ -727,13 +796,22 @@ export function McPanel() {
                   {m.worst_starts.text}
                 </span>
               )}
-              {m.converged === false && (
-                <span className="text-[10px] text-warn self-end">
-                  draw cap reached before the target coefficient of variation
+              {result?.assumed_ranges && (
+                <span data-testid="mc-assumed-figure" className="text-[10px] text-muted self-end">
+                  Shortfall: {result.assumed_ranges.figure}.
+                </span>
+              )}
+              {drawsNote(m, result?.goal) && (
+                <span data-testid="mc-draws-note" className="text-[10px] text-warn self-end">
+                  {drawsNote(m, result?.goal)}
                 </span>
               )}
             </div>
           )}
+          {m && <BatteryNote batteries={m.batteries} unit={basisSuffix(m)} />}
+          <SiteAssumedNote rows={m?.site_assumed} settled={payload?.sites_marked} />
+
+          <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text} testId="mc-assumed-data" />
 
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
@@ -746,6 +824,12 @@ export function McPanel() {
             />
           </div>
 
+          {result?.elcc_draws != null && (
+            <p className="text-[10.5px] text-muted" data-testid="elcc-own-run">
+              The capacity credit is worked out from a simulation of its own, with {result.elcc_draws.toLocaleString('en-GB')} draws,
+              so its shortfall can differ a little from the figure above.
+            </p>
+          )}
           {elcc.length > 0 && (
             <div className="flex flex-col gap-1">
               <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">

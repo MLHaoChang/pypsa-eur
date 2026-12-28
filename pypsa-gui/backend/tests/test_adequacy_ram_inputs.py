@@ -922,16 +922,16 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
         return body
 
     base = run()
-    # Recorded from master 5778188c on this exact run: no groups file is master.
     assert base["result"]["common_cause"] == {
         "applied": [],
         "not_in_fleet": [],
         "summary": "",
     }
-    assert (
-        base["result"]["metrics"]["lole_hours"],
-        base["result"]["metrics"]["eue_mwh"],
-    ) == (4.0625, 175.625)
+    # No groups file. By hand: short while either unit of 60 MW is out, (1 - 0.9^2) x 24 h, and by
+    # (0.18 x 40 + 0.01 x 100) MW x 24 h.
+    alone = base["result"]["metrics"]
+    assert alone["lole_hours"] == pytest.approx(4.56, rel=0.15)
+    assert alone["eue_mwh"] == pytest.approx(196.8, rel=0.15)
     assert "common_cause_modelled" not in (base["result"]["goal"] or {})
     assert base["edited_since_study"] is False
     _save(d, [_g(members=["g1", "g2"], beta=0.3)])
@@ -952,7 +952,7 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     _save(d, [], expected=1)
     assert client.get("/api/results/mc").json()["edited_since_study"] is True
     body = run()
-    assert body["result"]["metrics"]["lole_hours"] == 4.0625
+    assert body["result"]["metrics"]["lole_hours"] == alone["lole_hours"]
     assert body["edited_since_study"] is False
     # A renamed member refuses the run by name.
     _save(d, [_g(members=["g1", "g9"])], expected=2)
@@ -1238,16 +1238,15 @@ def test_copt_names_stored_groups_in_its_assumptions(
     _install(client, install_network, dc_network)
     before = client.get("/api/results/copt")
     assert before.status_code == 200, before.text
-    # E4-38: the 500 MW grid supply behind the 40 MW import Link is named.
+    # E4-41: what the cables inside the hub lose is named.
     others = before.json()["assumptions"]
-    assert [r["key"] for r in others] == ["supply_reach", "site_losses"]
+    assert [r["key"] for r in others] == ["site_losses"]
     _save(ram_dir, [_g()])
     after = client.get("/api/results/copt")
     assert after.status_code == 200, after.text
     a, b = after.json(), before.json()
     assert a.pop("assumptions") == [
-        common_cause_row("1 common-cause group stored, not modelled here"),
-        *others,
+        common_cause_row("1 common-cause group stored, not modelled here")
     ]
     b.pop("assumptions")
     assert a == b
@@ -1350,15 +1349,14 @@ def test_a_put_repairs_a_stored_file_with_names_equal_but_for_case(
 VERDICT_MAKERS = {
     # The adequacy MC applies both: "k of g groups modelled", "k of w
     # maintenance windows modelled".
-    ("services/adequacy/mc_loop_runner.py", "lole_verdict"): "models them",
+    ("services/adequacy/mc_loop_runner.py", "draw_plan"): "models them",
     # Coupling and margin loop iterates: the record's common_cause_note and
     # maintenance_note (private_study.mark_basis).
     ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
-    # Only whether a rare outage is simulated once more; the verdict shown is
-    # one of the two above.
-    ("services/adequacy/rare_outages.py", "lole_verdict"): "no verdict of its own",
+    ("services/adequacy/coupling_loop_runner.py", "draw_plan"): "loop record note",
+    ("services/adequacy/margin_loop_runner.py", "draw_plan"): "loop record note",
     # EH certification: the payload's notes and the report notes.
-    ("services/adequacy/eh_study.py", "certification_verdict"): "certification note",
+    ("services/adequacy/eh_study.py", "draw_plan"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",
 }
 

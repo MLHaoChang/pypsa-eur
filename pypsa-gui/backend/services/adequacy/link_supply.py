@@ -116,13 +116,13 @@ def losses_matter(n) -> bool:
     then do a study's figures from before that rule differ. An import Link's
     loss has always been counted."""
     from services.adequacy.losses import branch_shares
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
 
     scope = loop_scope(n)
     split = scope.mode == "hub_side"
     away = set(scope.excluded_buses) if split else set()
     imports = {str(x) for x in scope.import_links} if split else set()
-    inside = {str(b) for b in electrical_columns(n, list(n.buses.index))} - away
+    inside = {str(b) for b in electric_buses(n)} - away
     shares = branch_shares(n, inside, lambda *_: float("inf"))
     return any(
         ((s > 0.0) & (s < 1.0)).any()
@@ -139,7 +139,7 @@ def reach_matters(n) -> bool:
     network, since the screens ask again and again."""
     from services.adequacy.connected import electrical_demand, reach_of
     from services.adequacy.copt import must_take_generators, occurrence_units
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     from services.solver.storage_inventory import list_storages
 
     scope = loop_scope(n)
@@ -160,7 +160,7 @@ def reach_matters(n) -> bool:
         *must_take_generators(n),
         *(name for name, _mw, _row in occurrence_units(n)),
     ]
-    buses = set(electrical_columns(n, list(n.buses.index)))
+    buses = electric_buses(n)
     supplies = {str(n.generators.at[g, "bus"]) for g in gens}
     supplies |= {str(e.bus) for e in list_storages(n)} & buses
     firm = firm_backup_units(n)[2]
@@ -252,9 +252,12 @@ def sampled_fleet(
     cfg=None,
     demand_scaled_in_place: bool = False,
     vre_assets=(),
+    island=None,
 ):
     """``MCInputs`` for the loops and the MC study: ``snapshot_inputs`` plus
-    the supplying Links (module docstring). Call under the PyPSAService lock."""
+    the supplying Links (module docstring). Call under the PyPSAService lock.
+    Joint failures of a plant's units are at their average: a loop puts them
+    at the bad case itself, once the lock is free (``joint_ends.at_bad_ends``)."""
     return assemble_fleet(
         n,
         loop_scope(n, keep_zero_capacity=keep_zero_capacity),
@@ -262,6 +265,7 @@ def sampled_fleet(
         cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place,
         vre_assets=vre_assets,
+        island=island,
     )
 
 
@@ -274,6 +278,7 @@ def assemble_fleet(
     demand_scaled_in_place: bool = False,
     vre_assets=(),
     side=None,
+    island=None,
 ):
     """``MCInputs`` for ``scope`` (a ``hub_fleet_scope`` result): the units in
     AL-4 order, the residual net of the firm-block imports, and the notes.
@@ -283,10 +288,11 @@ def assemble_fleet(
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
     from services.adequacy.connected import connected
+    from services.adequacy.eh_stages import SENDS_AWAY, site_assumed_note
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.lossy_run import site_parts, with_losses_in_limits
     from services.adequacy.mc import snapshot_inputs
-    from services.adequacy.start_failures import starts_of
+    from services.adequacy.start_failures import with_starts
 
     notes: list[str] = []
     imports_out: list[str] = []
@@ -305,8 +311,11 @@ def assemble_fleet(
         candidates += sorted(str(x) for x in scope.import_links)
         import_units = sorted(scope.import_units, key=lambda u: u.name)
         firm = np.asarray(scope.import_firm_mw, dtype=np.float64)
+        notes += [site_assumed_note(row) for row in scope.site_assumed or ()]
         for m in scope.link_models:
-            if m.model == "firm_block":
+            if m.reason == SENDS_AWAY:
+                notes.append(f"import Link {m.name}: {m.reason}; not counted")
+            elif m.model == "firm_block":
                 notes.append(_never_failing(m))
             elif m.model == "islanded":
                 if m.reason:
@@ -328,7 +337,11 @@ def assemble_fleet(
         notes.append(scope.note)
     seen = connected(side, cfg, demand_scaled_in_place=demand_scaled_in_place)
     firm_units, firm_notes, firm_cands = firm_backup_units(
-        side, keep_zero_capacity=keep_zero_capacity, seen=seen
+        side,
+        keep_zero_capacity=keep_zero_capacity,
+        cfg=cfg,
+        island=island,
+        seen=seen,
     )
     beside, netted = _beside(n, scope, side, firm_units), {}
     inputs = snapshot_inputs(
@@ -345,8 +358,9 @@ def assemble_fleet(
             if m.model == "firm_block"
             and (mw := scope.link_grid.get(m.name, {}).get("aside")) is not None
         },
+        island=island,
     )
-    inputs = dataclasses.replace(inputs, starts=starts_of(side, inputs.units))
+    inputs = with_starts(side, inputs)
     never_fail = {m.name for m in scope.link_models if m.model == "firm_block"}
     all_units = (*inputs.units, *import_units, *firm_units)
     parts, lost = site_parts(side, dataclasses.replace(inputs, units=all_units), seen,
@@ -354,11 +368,12 @@ def assemble_fleet(
     notes += lost
     inputs = with_losses_in_limits(side, dataclasses.replace(inputs, parts=parts), seen)
     if firm is None and not candidates and not firm_cands and not notes:
-        return inputs  # AL-5: byte-equal but for the sets that must start (E4-40)
+        # AL-5: byte-equal but for the sets that must start (E4-40)
+        return _with_connections(n, scope, side, inputs)
     residual = inputs.residual
     if firm is not None:
         residual = np.ascontiguousarray(residual - firm)
-    return dataclasses.replace(
+    inputs = dataclasses.replace(
         inputs,
         units=tuple(inputs.units) + tuple(import_units) + tuple(firm_units),
         residual=residual,
@@ -372,8 +387,44 @@ def assemble_fleet(
         )
         + tuple(inputs.reach),
         supply_links=tuple(candidates + firm_cands),
+        site_assumed=tuple(scope.site_assumed or ()),
         loads_off=off,
     )
+    return _with_connections(n, scope, side, inputs)
+
+
+def _with_connections(n, scope, side, inputs):
+    """``inputs`` with the site's grid connections, what hides one from the app
+    and each battery's stated control (BATTERY-RELIEF-2); unchanged without a
+    battery."""
+    from services.adequacy.grid_connection import battery_uses, unknown_causes
+    from services.adequacy.mc import connection_names
+
+    names = {u.name for u in scope.import_units}
+    unknown = unknown_causes(n, scope)
+    inputs = dataclasses.replace(
+        inputs,
+        import_idx=tuple(i for i, u in enumerate(inputs.units) if u.name in names),
+        import_firm=tuple(
+            (m.name, scope.link_grid[m.name]["delivered"])
+            for m in scope.link_models
+            if m.model == "firm_block"
+        ),
+        connection_unknown=unknown,
+    )
+    in_use = [
+        name
+        for name, size in zip(
+            connection_names(inputs),
+            [inputs.units[i].capacity_mw for i in inputs.import_idx]
+            + [float(mw.max()) for _name, mw in inputs.import_firm],
+        )
+        if size > 0.0
+    ]
+    storage, uses = battery_uses(
+        n, side, inputs.storage, in_use, [str(x) for x in scope.import_links], unknown
+    )
+    return dataclasses.replace(inputs, storage=storage, battery_uses=uses)
 
 
 def _beside(n, scope, side, firm_units) -> list[tuple]:
@@ -466,6 +517,7 @@ def _fuel_exclusions(
     """``(why_not, fuel_generators)`` for one input ``port`` of a firm Link.
     ``why_not`` lists EVERY failed condition of the unlimited-fuel rule (each
     test reads its own words, #1257 F1a); empty means the port is fine."""
+    from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
     from services.adequacy.slack import slack_generator_mask
 
     why: list[str] = []
@@ -524,7 +576,10 @@ def _fuel_exclusions(
                 f"{port} {bus} fuel Generator {g} (carrier {carrier}) is under "
                 f"an energy cap (GlobalConstraint {', '.join(caps)})"
             )
-        if fuel_outage is not None and str(fuel_outage.at[g, "source"]) == "asset":
+        if fuel_outage is not None and str(fuel_outage.at[g, "source"]) in (
+            "asset",
+            RANGE_SOURCE,
+        ):
             why.append(
                 f"{port} {bus} fuel Generator {g} has its own outage data, "
                 "which the Link's outage does not carry"
@@ -541,30 +596,17 @@ def _fills_a_store(n, seen, bus, mw) -> bool:
     return bool((paths[str(bus)] & (mw > 0)).any())
 
 
-def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
-    """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3).
-    ``seen``: ``connected``'s answer; a Link counts in the hours in which the
-    bus it feeds reaches a load (E4-38)."""
-    from services.adequacy.activity import ActivityContext, period_blocks
-    from services.adequacy.connected import supply_notes
-    from services.adequacy.copt import CoptUnit
+def firm_link_candidates(n) -> list[str]:
+    """The Links that can supply an electrical bus in the firm-backup role, sorted; not yet whether each is credited."""
     from services.adequacy.eh_stages import _series
-    from services.adequacy.energization import capped_mw
-    from services.adequacy.metrics import electrical_columns
-    from services.adequacy.occurrence import (
-        OutageRateError,
-        basis_refusal,
-        rate_is_usable,
-        refuse_bases,
-        resolve_outage_params,
-    )
     from services.adequacy.slack import is_slack_carrier, is_slack_name
+    from services.carrier_kind import electric_buses
     from services.solver.storage_inventory import list_storages
 
     ldf = getattr(n, "links", None)
     if ldf is None or ldf.empty:
-        return [], [], []
-    elec = set(electrical_columns(n, list(n.buses.index)))
+        return []
+    elec = electric_buses(n)
     split = {x for e in list_storages(n) for x in (e.charger, e.discharger) if x}
     cands: list[str] = []
     for lk in ldf.index:
@@ -580,9 +622,34 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
         # consumer on bus1, not supply.
         if np.any(_series(n, lk, "efficiency", 1.0) > 0.0):
             cands.append(str(lk))
+    return sorted(cands)
+
+
+def firm_backup_units(
+    n, *, keep_zero_capacity: bool = False, cfg=None, island=None, seen=None
+):
+    """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3).
+    ``seen``: ``connected``'s answer; a Link counts in the hours in which the
+    bus it feeds reaches a load (E4-38)."""
+    from services.adequacy.activity import ActivityContext, period_blocks
+    from services.adequacy.connected import supply_notes
+    from services.adequacy.copt import CoptUnit, split_plants
+    from services.adequacy.eh_stages import _series
+    from services.adequacy.energization import capped_mw
+    from services.carrier_kind import electric_buses
+    from services.adequacy.occurrence import (
+        OutageRateError,
+        basis_refusal,
+        rate_is_usable,
+        refuse_bases,
+        resolve_outage_params,
+    )
+
+    cands = firm_link_candidates(n)
     if not cands:
         return [], [], []
-    cands.sort()
+    ldf = n.links
+    elec = electric_buses(n)
     params = resolve_outage_params(n, "links")
     fuel_outage = resolve_outage_params(n, "generators")
     blocks = period_blocks(n.snapshots)
@@ -593,6 +660,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
     notes: list[str] = []
     bad: list[str] = []
     bad_basis: list[str] = []
+    rated: dict[str, float] = {}
     for lk in cands:
         ports = _input_ports(n, lk)
         why: list[str] = []
@@ -671,8 +739,12 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
                 source=src,
                 capacity_series=None if constant else delivered.copy(),
                 aside=aside,
+                # Its size over the periods is the only thing that changes.
+                builds_up=series is not None
+                and np.allclose(delivered * cap_max, c_max * series),
             )
         )
+        rated[lk] = float(cap_max)
     refuse_bases(bad_basis, "firm Link(s)")
     if bad:
         raise OutageRateError(
@@ -681,7 +753,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
             "value (or clear it) before running an adequacy engine on this "
             "network."
         )
-    return units, notes, cands
+    return split_plants(units, n, "Link", rated, cfg, island), notes, cands
 
 
 def nothing_to_sample(inputs) -> str | None:

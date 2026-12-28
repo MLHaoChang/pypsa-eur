@@ -15,6 +15,7 @@ from services.adequacy import mc
 from services.adequacy import mc_zonal as Z
 from services.adequacy import rare_outages as R
 from services.adequacy.copt import CoptUnit
+from tests._against_goal import against_goal
 from services.adequacy.lole_verdict import (
     deciding_outages,
     lole_verdict,
@@ -366,6 +367,19 @@ def test_all_outages_run_together_only_where_the_stores_are_alike(stores, togeth
     assert (len(marks[0]) == 2) is together and all(len(m) == 1 for m in marks[1:])
 
 
+def test_outages_never_run_together_where_an_outage_may_let_the_battery_help():
+    """BATTERY-RELIEF-2: with the connection out as well a battery may help, so that run bounds nothing."""
+    inputs = _inputs([_unit("a"), _unit("b")], storage=(_store(),), import_idx=(0,))
+    marks = []
+
+    def run(hub, _areas, draws):
+        marks.append([u.name for u in hub.units if getattr(u, "certain_outage", 0)])
+        return _run(hub, _areas, draws)
+
+    R.with_rare_outages(_simulate(inputs, 200, seed=2), inputs, run, passes=_goal(0.0))
+    assert marks and all(len(m) == 1 for m in marks)
+
+
 def test_a_stop_starts_no_further_run():
     inputs = _inputs([_unit("a"), _unit("b")], storage=(_store(),))
     res = _simulate(inputs, 200, seed=2)
@@ -486,10 +500,10 @@ def test_a_loop_does_not_pass_on_an_outage_it_never_drew():
         m.get("rare_outages"),
     )
     assert judge(res, 3.0)["verdict"] == "pass"
-    got = judge(R.against_goal(res, inputs, 3.0, seed=22), 3.0)
+    got = judge(against_goal(res, inputs, 3.0, seed=22), 3.0)
     assert got["verdict"] == "not_confident"
     assert got["settle_draws"] is None and "2000" in got["settle_reason"]
-    assert judge(R.against_goal(res, inputs, 20.0, seed=22), 20.0)["verdict"] == "pass"
+    assert judge(against_goal(res, inputs, 20.0, seed=22), 20.0)["verdict"] == "pass"
     # One more draw as heavy as the heaviest seen is no help either.
     heavy = {
         **res,
@@ -520,7 +534,7 @@ def test_the_reason_says_what_settles_it():
     text = R.rare_text([_line(drawn=5.58, need=2000)], 2000, 2000)
     assert "so rare that only about 6 of the 2,000 runs hold one." in text
     assert text.endswith(
-        "Raise the simulation runs per check to at least 2,000 to settle it."
+        "Run the study again to the end: at least 2,000 runs can settle it."
     )
     assert "about 1 of the 200 runs holds one" in R.rare_text(
         [_line(drawn=1.0)], 200, 2000
@@ -560,14 +574,14 @@ def test_a_plan_that_misses_the_goal_is_not_simulated_again(monkeypatch):
     res = _simulate(inputs, 100)
     assert R.rare_outages(inputs, 100) and res["lole_hours"] > 3.0
     monkeypatch.setattr(mc, "mc_adequacy", None)
-    assert R.against_goal(res, inputs, 3.0, seed=0) is res
+    assert against_goal(res, inputs, 3.0, seed=0) is res
 
 
 def test_the_reliability_check_shows_the_line_beside_a_missed_goal():
     # Its range is what the user reads, so it counts the outage there too.
     inputs = _inputs([_unit("own", cap=5.0, q=0.3, mttr=4.0), _unit("grid")])
     res = _simulate(inputs, 200, seed=2)
-    out = R.against_goal(res, inputs, 1e-9, seed=2, skip_miss=False)
+    out = against_goal(res, inputs, 1e-9, seed=2, skip_miss=False)
     assert [x["name"] for x in out["rare_outages"]] == ["grid"]
     assert out["lole_hours"] == res["lole_hours"]
 
@@ -654,7 +668,7 @@ def test_one_rare_unit_takes_one_run_and_a_pass_with_the_lines_none():
 
 def test_without_a_goal_the_range_still_counts_the_outage():
     inputs = _inputs([_unit()])
-    out = R.against_goal(_simulate(inputs, 500, seed=22), inputs, None, seed=22)
+    out = against_goal(_simulate(inputs, 500, seed=22), inputs, None, seed=22)
     assert out["lole_ci"][1] >= Q * 8760 * 0.9
 
 
@@ -722,7 +736,7 @@ def test_a_loop_stops_simulating_once_the_goal_holds(monkeypatch):
     inputs = _inputs([_unit()], storage=(_store(),))
     res = _simulate(inputs, 500, seed=22)
     monkeypatch.setattr(mc, "mc_adequacy", None)
-    out = R.against_goal(res, inputs, 130.0, seed=22)
+    out = against_goal(res, inputs, 130.0, seed=22)
     assert out["lole_ci"][1] == pytest.approx(126.988, abs=1e-3)
 
 
@@ -783,6 +797,6 @@ def test_a_stop_reaches_the_runs_a_loop_makes(monkeypatch):
         return real(*a, **kw)
 
     monkeypatch.setattr(mc, "mc_adequacy", pressed)
-    out = R.against_goal(res, inputs, 1e-9, seed=2, stop_event=stop, skip_miss=False)
+    out = against_goal(res, inputs, 1e-9, seed=2, stop_event=stop, skip_miss=False)
     assert seen == [stop]
     assert out["lole_ci"] == _raw(res, inputs)["lole_ci"]

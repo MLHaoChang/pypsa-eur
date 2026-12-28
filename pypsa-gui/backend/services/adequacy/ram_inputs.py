@@ -25,7 +25,6 @@ holds through ``check``.
 
 from __future__ import annotations
 
-import dataclasses
 import errno
 import hashlib
 import json
@@ -719,9 +718,7 @@ def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:
     if applied:
         inputs = common_cause.mc_inputs(inputs, applied)
         taken = {int(m) for e in inputs.common_cause for m in e.members}
-        inputs = dataclasses.replace(
-            inputs, starts=without_groups_of(inputs.starts, taken)
-        )
+        inputs = without_groups_of(inputs, taken)
     return inputs, block
 
 

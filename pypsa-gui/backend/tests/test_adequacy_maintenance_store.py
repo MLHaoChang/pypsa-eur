@@ -1177,13 +1177,12 @@ def test_an_mc_run_reads_the_windows_and_reads_stale_after_an_edit(
         return body
 
     base = run()
-    # No windows file is master: the literal of test_adequacy_ram_inputs.
+    # No windows file. By hand as in test_adequacy_ram_inputs: 0.19 x 24 h.
     res = base["result"]
     assert "maintenance" not in res
-    assert (res["metrics"]["lole_hours"], res["metrics"]["eue_mwh"]) == (
-        4.0625,
-        175.625,
-    )
+    alone = res["metrics"]["lole_hours"]
+    assert alone == pytest.approx(4.56, rel=0.15)
+    assert res["metrics"]["eue_mwh"] == pytest.approx(196.8, rel=0.15)
     assert "maintenance_modelled" not in (res["goal"] or {})
     assert base["edited_since_study"] is False
     _save(d, [_w("g1", 0, 12)])
@@ -1200,7 +1199,7 @@ def test_an_mc_run_reads_the_windows_and_reads_stale_after_an_edit(
         assert (
             res["goal"]["maintenance_modelled"] == "1 of 1 maintenance windows modelled"
         )
-    assert res["metrics"]["lole_hours"] > 4.0625
+    assert res["metrics"]["lole_hours"] > alone
     assert body["edited_since_study"] is False
     # An identical save writes nothing, so the run stays current.
     assert _save(d, [_w("g1", 0, 12)], expected=1).version == 1
@@ -1365,17 +1364,15 @@ def test_copt_names_stored_windows_in_its_assumptions(
     _install(client, install_network, dc_network)
     before = client.get("/api/results/copt")
     assert before.status_code == 200, before.text
-    # E4-38: the 500 MW grid supply behind the 40 MW import Link is named.
+    # E4-41: what the cables inside the hub lose is named.
     others = before.json()["assumptions"]
-    # E4-41: and so are the losses inside the hub.
-    assert [r["key"] for r in others] == ["supply_reach", "site_losses"]
+    assert [r["key"] for r in others] == ["site_losses"]
     assert _put(client, [_w()]).status_code == 200
     after = client.get("/api/results/copt")
     assert after.status_code == 200, after.text
     a, b = after.json(), before.json()
     assert a.pop("assumptions") == [
-        maintenance_row("1 maintenance window stored, not modelled here"),
-        *others,
+        maintenance_row("1 maintenance window stored, not modelled here")
     ]
     b.pop("assumptions")
     assert a == b

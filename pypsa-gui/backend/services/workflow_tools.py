@@ -582,10 +582,12 @@ def solve_freshness(ctx=None, after_pf=False):
     provenance graph (`provenance_graph.runs`): True when stale (the inputs
     changed, the dispatch no longer matches the network, or the current inputs
     cannot be read: fail closed), False when fresh, None when no solve recorded
-    its inputs: no claim either way. `results_current` is Check answers' own
+    its inputs, or not its island settings: no claim either way. `results_current` is Check answers' own
     guard (`calculations.solve_matches_inputs`), so every read agrees on it; a
     stale verdict is never current. `after_pf` (study harness 15) also accepts
-    the solve's own AC power flow as current."""
+    the solve's own AC power flow as current. `only_rules_changed` is there, and
+    true, when the solve is stale and yet no input changed: the app's own solve
+    rules did (`runs.only_rules_changed`), so a text must not blame the inputs."""
     from harness.calculations import solve_matches_inputs
     from services.provenance_graph import runs
     from services.pypsa_service import PyPSAService
@@ -593,9 +595,13 @@ def solve_freshness(ctx=None, after_pf=False):
     read = runs.read(ctx)
     if read.solved is None:
         return {"inputs_changed_since_solve": None, "results_current": False}
-    changed = runs.results_verdicts(read)["optimisation"].state != "fresh"
+    verdict = runs.results_verdicts(read)["optimisation"]
+    if read.island_unrecorded and verdict.state != "stale":
+        return {"inputs_changed_since_solve": None, "results_current": False}
+    changed = verdict.state != "fresh"
     return {"inputs_changed_since_solve": changed,
-            "results_current": not changed and solve_matches_inputs(ctx, after_pf=after_pf)}
+            "results_current": not changed and solve_matches_inputs(ctx, after_pf=after_pf),
+            **({"only_rules_changed": True} if changed and runs.only_rules_changed(ctx) else {})}
 
 
 _EXTRA_PORT = re.compile(r"(bus|efficiency)(\d+)")
@@ -784,6 +790,13 @@ def matching_input_fingerprint(ctx, recorded, *, exact=False):
     return recorded if recorded is not None and recorded in digests else current
 
 
+def only_rules_changed(ctx) -> bool:
+    """Whether the stored solve is out of date only because the app's solve rules changed."""
+    from services.provenance_graph import runs
+
+    return runs.only_rules_changed(ctx)
+
+
 def solve_is_current(ctx, *, exact=False) -> bool | None:
     """Whether the last solve's figures are those of today's inputs AND of the solve rules the app has today
     (`solve_rules`); None when no solve recorded its inputs. A reader that judges a stored solve asks this one
@@ -798,7 +811,26 @@ def solve_is_current(ctx, *, exact=False) -> bool | None:
 
 
 def _digest_sets(ctx, forms):
-    """`{exact: (newest digest, frozenset of every vouching recipe's digest)}` for each form, from one walk."""
+    """`{exact: (newest digest, frozenset of every vouching recipe's digest)}` for each form, from one walk.
+
+    A second walk vouches for a run recorded before `inactive_parts`, when PyPSA could give the slack role to a
+    switched-off generator: its digest holds that choice, with the same inputs. Only a network with one needs it."""
+    found = _recipe_digest_sets(ctx, forms)
+    if not _has_inactive_generator(ctx):
+        return found
+    from services.solver.inactive_parts import pypsa_topology
+    earlier = _input_digests(ctx, forms, vouching_recipes(), topology=pypsa_topology)
+    return {exact: (newest, known | {digest for (form, _), digest in earlier.items() if form == exact})
+            for exact, (newest, known) in found.items()}
+
+
+def _has_inactive_generator(ctx) -> bool:
+    snapshot = _solve_snapshot(ctx.network)
+    return not (ctx.network if snapshot is None else snapshot).generators["active"].astype(bool).all()
+
+
+def _recipe_digest_sets(ctx, forms):
+    """`_digest_sets` under the topology step this process runs."""
     vouching = vouching_recipes()
     if len(vouching) == 1:
         digests = _input_digests(ctx, forms)
@@ -836,7 +868,7 @@ def _network_input_fingerprint(ctx, *, exact=False):
     return input_digest_set(ctx, exact=exact)[0]
 
 
-def _input_digests(ctx, forms, recipes=None):
+def _input_digests(ctx, forms, recipes=None, **walk):
     """`{exact: digest}` for each form in `forms` (False: plain, True: exact) under the newest recipe, from one
     private copy and one pass over it: the copy, the topology and every read outside the frames are shared, and
     each form's parts are the text and order its own hash has always had. The walk's index texts
@@ -844,15 +876,30 @@ def _input_digests(ctx, forms, recipes=None):
     still from the one walk."""
     token = _INDEX_TEXTS.set({})
     try:
-        return _walk_digests(ctx, forms) if recipes is None else _walk_digests(ctx, forms, recipes)
+        return _walk_digests(ctx, forms) if recipes is None else _walk_digests(ctx, forms, recipes, **walk)
     finally:
         _INDEX_TEXTS.reset(token)
 
 
-def _walk_digests(ctx, forms, recipes=None):
+def island_inputs_unrecorded(ctx, recorded) -> bool:
+    """Whether a solve with the island rows on stamped `recorded` before the stamp held what those rows read
+    (`solver.island.fingerprint_part`): everything else it was solved with is unchanged."""
+    from services.solver.island import fingerprint_part
+
+    if fingerprint_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None)) is None:
+        return False
+    if recorded in _walk_digests(ctx, (False,), vouching_recipes(), island=False).values():
+        return True
+    if not _has_inactive_generator(ctx):
+        return False
+    from services.solver.inactive_parts import pypsa_topology
+    return recorded in _walk_digests(ctx, (False,), vouching_recipes(), island=False, topology=pypsa_topology).values()
+
+
+def _walk_digests(ctx, forms, recipes=None, island=True, topology=None):
     """`_input_digests`' walk: `{exact: digest}` under the newest recipe, or, given `recipes`,
     `{(exact, version): digest}`. The network parts are written once; each recipe adds its own config line and
-    user time-series tail."""
+    user time-series tail. ``topology`` replaces the network's own topology step."""
     # PyPSA assigns a slack control while solving. Canonicalise controls on a
     # private copy, retaining user PV/slack choices, rather than mistaking the
     # deterministic PQ→Slack assignment for a parameter edit.
@@ -860,7 +907,7 @@ def _walk_digests(ctx, forms, recipes=None):
     # from, never its own transient changes (the reader's config still counts).
     snapshot = _solve_snapshot(ctx.network)
     n = _network_copy(ctx.network if snapshot is None else snapshot)
-    n.determine_network_topology()
+    n.determine_network_topology() if topology is None else topology(n)
     for subnet in n.sub_networks.obj:
         subnet.find_bus_controls()
     _canonical_branch_carriers(n)
@@ -910,12 +957,17 @@ def _walk_digests(ctx, forms, recipes=None):
         both("split-storage/1")
         frame(tags)
     # AS-03: the envelope-floor flags and run-hour caps, likewise only when present.
-    from services.solver.envelope_floors import GENERATOR_COLUMNS, STORE_COLUMNS
+    from services.solver.envelope_floors import GENERATOR_COLUMNS, STORE_COLUMNS, UNIT_COLUMNS, smoothing_units
     for table, cols in ((n.stores, STORE_COLUMNS), (n.generators, GENERATOR_COLUMNS)):
         present = [c for c in cols if c in table.columns]
         if present:
             both("envelope-floors/1")
             frame(table[present])
+    # E6-18: the same flag on a StorageUnit, only when one is marked.
+    marked = smoothing_units(n)
+    if marked:
+        both("envelope-floors-units/1")
+        frame(n.storage_units.loc[marked, list(UNIT_COLUMNS)])
     # AS-02, template-e2e 02b: the energization schedule in MW, which a solve turns into p_max_pu
     # (`energization.apply_energization`). Not a PyPSA input, so the loop above skips it: a schedule edited or
     # uploaded left the fingerprint as it was. Appended only when the column holds a value.
@@ -950,6 +1002,19 @@ def _walk_digests(ctx, forms, recipes=None):
         if tags is not None:
             both(label)
             frame(tags)
+        if tags is not None and label.startswith("pcs-statcom-links"):
+            # LOAD-PF-2: the power factors its rows take from the campus file or a default. Only when one is taken.
+            from services import load_reactive
+            home = getattr(ctx, "storage_dir", None)
+            found = [load_reactive.solve_tags(n, k, Path(home) if home else None)
+                     for k in tags.index]
+            if any(found):
+                both("load-pf/1")
+                both(json.dumps(found))
+            # The Mvar a load states grow with its MW (GK #3323); before, a solve left them. Only where both are there.
+            if grown := load_reactive.grown_tags(n, ctx.solver_state.get("solver_config")):
+                both("load-growth-mvar/1")
+                both(json.dumps(grown))
     # AS-06: the sizing loop's cut tags, likewise only when a Store or Link carries one.
     from services.solver.sizing_cuts import sizing_cuts_tags
     for label, tags in zip(("sizing-cuts-stores/1", "sizing-cuts-links/1"), sizing_cuts_tags(n)):
@@ -968,6 +1033,11 @@ def _walk_digests(ctx, forms, recipes=None):
     for label, tags in _bess_role_tags(n):
         both(label)
         frame(tags, iso=label.startswith("bess-schedule"))
+    # BATTERY-RELIEF-2: a battery's stated control at the grid connection, appended only when one is entered.
+    from services.adequacy.grid_connection import control_tags
+    for label, tags in control_tags(n):
+        both(label)
+        frame(tags)
     # DC 07 S2: the curtailable load's price, share and duration come from the saved DC
     # spec, outside the network and the config; appended only when curtailment is on.
     from services.solver import dc_curtailment as _dcc
@@ -1008,6 +1078,18 @@ def _walk_digests(ctx, forms, recipes=None):
     if part is not None:
         both("contingency-dispatch/1")
         both(part)
+    # Microgrid walkthrough issue 04: the island rows read the project's island settings, the applied cuts and the
+    # campus frequency, all outside the network and the config. Appended only when the rows are on.
+    from services.solver.island import fingerprint_part as _island_part
+    part = _island_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None)) if island else None
+    if part is not None:
+        both("island-rows/1")
+        both(part)
+    # Grid audit 01: a run solved before `inactive_parts` kept a switched-off line or transformer in its
+    # loops, so its flows and cost may be wrong. The mark makes such a run out of date; appended only when
+    # a passive branch is switched off (`active` itself is hashed above).
+    if any((~n.static(cls)["active"].astype(bool)).any() for cls in n.passive_branch_components):
+        both("inactive-branches/1")
     newest_only = recipes is None
     recipes = INPUT_RECIPES[:1] if newest_only else recipes
     cfg = ctx.solver_state["solver_config"]
@@ -1032,13 +1114,18 @@ def cost_the_parts_own_problem(n, change) -> str | None:
     """Why a change sets a cost a target's investment parts own (the single edit's rule and words,
     `network_crud.check_parts_own_costs`), naming the target; None when it does not. The sweep (TCU 09) and the
     experiment preflight copy (TCU 11) share it, each refusing with its own kind."""
-    from services.asset_schema.derive import split_parts
+    from services.asset_schema.derive import number, split_parts
     from services.asset_schema.schema import CLASS_ATTR, COMPOSITE
     from services.network_crud import check_parts_own_costs
 
+    frame = getattr(n, CLASS_ATTR[change.component_class])
+    if change.attribute == "capital_cost" and "overnight_cost" in frame.columns:
+        for name in change.names:
+            if name in frame.index and number(frame.at[name, "overnight_cost"]) is not None:
+                return (f"{change.component_class} {name}: its yearly cost comes from its upfront cost, so this change "
+                        "would have no effect. Change the upfront cost instead.")
     if change.component_class not in COMPOSITE:
         return None
-    frame = getattr(n, CLASS_ATTR[change.component_class])
     for name in change.names:
         if name not in frame.index:
             continue  # the caller's own write refuses an unknown name
@@ -1070,7 +1157,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
         # LC-17: a case without a name takes the one its card showed.
         from harness import sweep_card
         with chat_tools._acting() as (db, user):
-            base = project_registry.resolve_project(db, user, baseline_project_id)
+            base = chat_tools._project_for_edit(db, user, baseline_project_id)
             cases = sweep_card.named(cases, _load_context(base).network)
     from harness.experiment_execution import assert_sweep_admission
     from harness.experiment_reconciliation import checkpoint
@@ -1087,7 +1174,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
     outcomes = []
     try:
         with chat_tools._acting() as (db, user):
-            base = project_registry.resolve_project(db, user, baseline_project_id)
+            base = chat_tools._project_for_edit(db, user, baseline_project_id)
             if gs.kind_of(base) != gs.CAPACITY_EXPANSION:
                 _refuse("unsupported_sensitivity_project", "This sweep supports network component parameters; use GridSpine config tools for study refinement.", 409)
             resident = PyPSAService.get_context(project_registry.registry_key(base))

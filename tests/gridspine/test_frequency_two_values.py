@@ -13,6 +13,7 @@ import pytest
 from gridspine.drivers import campus_study as D
 from gridspine.schema.contracts import ContractError
 from gridspine.static import frequency as F
+from gridspine.static import governor
 from tests.gridspine.test_campus_island_frequency_driver import campus_spec, write_run
 
 ROCOF = "frequency_limits.transition.rocof_hz_per_s"
@@ -116,9 +117,26 @@ def test_the_run_names_the_limit_in_its_rows_and_its_summary(tmp_path):
     hours = {
         (int(p), int(h)) for p, h in events.loc[was_ok, ["period", "hour"]].to_numpy()
     }
-    assert hours <= {tuple(h) for h in out["not_judged_hours"]}
+    # every hour of the plan is counted: those left open say why
+    left = {(p, h): why for p, h, why in out["not_judged_hours"]}
+    failing = {tuple(h) for h in out["failing_hours"]}
+    assert hours <= set(left) and set(left.values()) == {ROCOF_TEXT}
+    assert out["hours_judged"] == out["hours_total"] - len(set(left) - failing)
     with pytest.raises(ContractError, match="settings and the campus file differ"):
         D.gfm_settings_campus(run)
+
+
+def test_the_governor_note_holds_nothing_to_a_limit_with_two_values(
+    tmp_path, monkeypatch
+):
+    asked = []
+    monkeypatch.setattr(
+        governor, "frequency_notes", lambda campus, f_min: asked.append(f_min) or []
+    )
+    run = write_run(tmp_path / "run", campus_spec())
+    for path in (None, ROCOF, "frequency_limits.transition.f_min_hz"):
+        D.island_frequency_campus(run, differences=path and {path: (48.0, 47.0)})
+    assert asked[0] == asked[1] > 40 and asked[2] is None
 
 
 def test_two_values_of_the_pickup_leave_the_pickup_and_its_bridge_unjudged(tmp_path):
@@ -150,7 +168,8 @@ def test_a_rocof_window_with_two_values_leaves_the_rocof_unjudged(tmp_path):
     assert out["not_judged"] == [
         "not judged: the island settings and the campus file hold different values for the rate-of-change window: 250 ms and 500 ms"
     ]
-    assert not pd.read_csv(run / D.FREQ_E1_HOURLY_CSV)["ok"].map(F.passed).any()
+    events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    assert len(events) and not events["ok"].map(F.passed).any()
 
 
 def test_a_scenario_only_one_file_holds_is_not_judged(tmp_path):
@@ -215,6 +234,19 @@ def test_a_relay_the_two_sensitivities_decide_differently_is_not_judged(
         run, differences={"relay_sensitivity": (campus, campus + 0.01)}
     )
     assert all(("sees" in r["verdict"]) == sees for r in _verdicts(run).values())
+
+
+@pytest.mark.parametrize(
+    "cleared, judged", [(1.19, True), (1.2, False), (1.49, False), (1.5, True)]
+)
+def test_the_bounds_between_two_sensitivities(cleared, judged):
+    """A relay sees the fault from exactly the sensitivity times its pickup."""
+    from gridspine.static.island_hours import _two_values
+
+    unclear = F.two_values({"relay_sensitivity": (1.5, 1.2)}, F.RELAY_REQUIREMENT_WORDS)
+    row = {"verdict": "blind", "detail": "", "i_pickup_ka": 1.0, "cleared_ka": cleared}
+    (out,) = _two_values([row], unclear, "i_pickup_ka", "sees the fault")
+    assert (out["verdict"] == "blind") == judged
 
 
 def test_two_values_of_the_fault_sources_leave_no_relay_passing(tmp_path):
