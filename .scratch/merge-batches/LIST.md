@@ -37,14 +37,14 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 |---|---|---|---|---|
 | 46 | 90 | af763a03 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running** (again, since master was merged in with the same content); complete |
 | 47 | 91 | a88e1834 | #3219 #3261 #3357 #3386 | **#3465, full test running**; complete |
-| 48 | 92 | caa1299a | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 #3467 | complete |
-| 49 | 93 | 4bc364ad | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 #3065 | #3065 is a gate file: before landing, GK merge rules, Security and (19) on the exact batch head; the log must say "each in one shard" |
-| 50 | 94 | ede268a2 | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | complete |
-| 51 | 95 | 4f44a477 | #3085 #3188 #3395 #3414 | #3395: GK and second pass (17) renew on its new head b4feb58e (a merge of master and one test) |
-| 52 | 96 | 9820c985 | #3081 | complete |
-| 53 | 97 | 280262fa | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
-| 54 | 98 | 704c068f | #3396 #3428 #3453 #3456 #3060 #3463 | full (about 5,400 lines); #3463's base to master before landing |
-| 55 | 99 | 86e69304 | #3427 #3334 | nearly full (4,700 lines); the owner has accepted the figures of #3427. Next in this or the following batch once complete: #3431, #3443, #3439, #3445, #3447, #3399, #3411 |
+| 48 | 92 | 4c0b6c00 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 #3467 #3065 | #3065 is a gate file: GK merge rules, Security and second pass (19) on the exact batch head; the log must say "each in one shard" |
+| 49 | 93 | 46abb0b3 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | complete |
+| 50 | 94 | de8953f6 | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | complete |
+| 51 | 95 | 0721015e | #3085 #3188 #3395 #3414 | complete |
+| 52 | 96 | 35bf195a | #3081 | complete |
+| 53 | 97 | a87713ba | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
+| 54 | 98 | 9057df23 | #3396 #3428 #3453 #3456 #3060 #3463 | full (about 5,400 lines); #3463's base to master before landing |
+| 55 | 99 | e23e5f9c | #3427 #3334 | nearly full (4,700 lines); the owner has accepted the figures of #3427. Next in this or the following batch once complete: #3431, #3443, #3439, #3445, #3447, #3399, #3411 |
 
 ## Next steps, in order
 
