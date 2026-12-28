@@ -520,6 +520,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
     )
     from services.adequacy.link_supply import loop_scope
     from services.adequacy.occurrence import OutageRateError
+    from services.adequacy.unit_sizes import UnitSizeError
 
     n, cfg, folder = taken.network, taken.solver_config, pathlib.Path(folder)
     try:
@@ -539,7 +540,10 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         absent = C.Absent("electrical_model", why)
         facts = dataclasses.replace(facts, absent=(*facts.absent, absent))
 
-    offered = offers.offer(n, cfg, island)
+    try:
+        offered = offers.offer(n, cfg, island)
+    except UnitSizeError as exc:
+        raise job.Refused(str(exc)) from exc
     scope = loop_scope(offered.network)
     outside = frozenset(map(str, scope.excluded_buses))
     loads = _demand(n, cfg, outside)

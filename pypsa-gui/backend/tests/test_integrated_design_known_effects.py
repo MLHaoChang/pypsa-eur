@@ -23,7 +23,7 @@ def site(engines=1):
     n.add("Link", "tie", bus0="far", bus1="main", p_nom=2.0)
     n.add("Link", "step", bus0="main", bus1="back", p_nom=2.0)
     for k in range(engines):
-        n.add("Generator", f"engine{k}", bus="main", p_nom=1.0)
+        n.add("Generator", f"engine{k}", bus="main", p_nom=1.1)
     n.add("Load", "plant", bus="main", p_set=1.0)
     n.add("Load", "lab", bus="back", p_set=0.1)
     return n
@@ -154,3 +154,94 @@ def test_the_data_centre_with_two_more_generators_as_worked_out_before():
     found = E.of(n, outside={"grid"}, loads_mwh=ones, peaks_mw=peaks)
     hours = sum(x.adds for x in found["lole"])
     assert hours == pytest.approx(5.48 - 0.30, abs=0.03)
+
+
+def behind_a_cable(*peaks):
+    """A connection of 40 MW, a board, a cable of 40 MW, and the main board with 10 MW of its own and the loads."""
+    n = pypsa.Network()
+    for bus in ("far", "transit", "main"):
+        n.add("Bus", bus, carrier="AC")
+    n.add("Link", "tie", bus0="far", bus1="transit", p_nom=40.0)
+    n.add("Link", "cable", bus0="transit", bus1="main", p_nom=40.0)
+    n.add("Generator", "genset", bus="main", p_nom=10.0)
+    names = {f"load{k}": mw for k, mw in enumerate(peaks)}
+    for x, mw in names.items():
+        n.add("Load", x, bus="main", p_set=mw)
+    adds = effects(n, {x: mw * 8760 for x, mw in names.items()}, names)[0]
+    return {i: x[C.SWITCHGEAR] for i, x in adds.items()}
+
+
+def test_what_is_left_has_to_carry_the_loads_together():
+    """10 MW carry each load of 8 MW and not both, so two of them stand like one of 16 MW."""
+    one, two = behind_a_cable(16.0), behind_a_cable(8.0, 8.0)
+    # The second load has a breaker of its own, which is one more on the main board too.
+    assert two["lole"] == pytest.approx(one["lole"] + 0.8 + EACH)
+    assert one["lole"] == pytest.approx(5 * EACH + 4 * 0.8)
+    small = behind_a_cable(4.0, 4.0)
+    # Of the breakers only those of the two loads take anything out; a board that a source is on always counts.
+    assert small["lole"] == pytest.approx(6 * EACH + 2 * 0.8)
+    # All 16 MW count where the rest is short, 8 where a breaker takes one load.
+    assert two["eens"] == pytest.approx((6 * EACH + 3 * 0.8) * 16 + 2 * 0.8 * 8)
+
+
+def second_link(p_nom=10.0, **own):
+    """10 MW of import for a load of 8 MW, and a second link from the site to the grid."""
+    n = pypsa.Network(snapshots=range(2))
+    for bus in ("far", "main"):
+        n.add("Bus", bus, carrier="AC")
+    n.add("Link", "tie", bus0="far", bus1="main", p_nom=10.0)
+    if p_nom:
+        n.add("Link", "second", bus0="main", bus1="far", p_nom=p_nom, **own)
+    n.add("Load", "plant", bus="main", p_set=8.0)
+    return effects(n, {"plant": 70080.0}, {"plant": 8.0})[0]["lole"][C.SWITCHGEAR]
+
+
+@pytest.mark.parametrize(
+    "way_back, spares",
+    [
+        (0.0, False),  # it only sells
+        (-0.1, False),  # 1 MW
+        ([-1.0, 0.0], False),  # not in every hour
+        (-1.0, True),
+        ([-0.8, -1.0], True),
+    ],
+)
+def test_a_second_link_spares_a_breaker_only_by_what_it_brings_back(way_back, spares):
+    alone = second_link(p_nom=0)
+    assert alone == pytest.approx(2 * EACH + 2 * 0.8)
+    # The link has a breaker on the board either way.
+    expected = alone + EACH - 0.8 * spares
+    assert second_link(p_min_pu=way_back) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("home, spares", [(-1.0, True), (-0.05, False), (0.0, False)])
+def test_a_link_between_two_boards_has_a_size_for_each_way(home, spares):
+    """The second supply stands on the back board, so what it gives to the main one goes against the link."""
+    n = site(engines=0)
+    n.links.loc["step", ["p_nom", "p_min_pu"]] = [2.0, home]
+    n.add("Generator", "spare", bus="back", p_nom=2.0)
+    layout = B.layout_of(n, outside={"far"}, loads=LOADS, peaks_mw=PEAKS)
+    tie = next(c for c in layout.connections if c.element == "links/tie")
+    assert layout.harmless(opened=tie) is spares
+    # Drawn from the back board to the main one, the same link is the same.
+    n.links.loc["step", ["bus0", "bus1", "p_min_pu", "p_max_pu"]] = ["back", "main", -1.0, -home]  # fmt: skip
+    layout = B.layout_of(n, outside={"far"}, loads=LOADS, peaks_mw=PEAKS)
+    assert layout.harmless(opened=tie) is spares
+
+
+def test_a_link_that_only_runs_backwards_feeds_the_other_way():
+    n = site(engines=0)
+    n.links.loc["step", ["bus0", "bus1", "p_min_pu", "p_max_pu"]] = ["back", "main", -1.0, 0.0]  # fmt: skip
+    assert effects(n)[0] == effects(site(engines=0))[0]
+
+
+def test_the_losses_of_a_link_and_a_third_port_count():
+    """The third port gives half of what the link takes in; two ports that both take pass nothing on."""
+    n = site(engines=0)
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Link", "unit", bus0="gas", bus1="main", bus2="back", p_nom=2.0, efficiency=0.4, efficiency2=0.5)  # fmt: skip
+    layout = B.layout_of(n, outside={"far"}, loads=LOADS, peaks_mw=PEAKS)
+    assert layout.power["links/unit"] == 0 and "links/unit" not in layout.both_ways
+    n.links.loc["tie", "efficiency"] = 0.9
+    layout = B.layout_of(n, outside={"far"}, loads=LOADS, peaks_mw=PEAKS)
+    assert layout.power["links/tie"] == pytest.approx(1.8)

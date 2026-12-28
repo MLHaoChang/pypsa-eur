@@ -594,6 +594,15 @@ def test_the_machines_of_a_row_are_drawn_one_by_one(tmp_path, monkeypatch):
     assert figure(split).low == pytest.approx(raw * 0.92)
 
 
+def test_two_sizes_of_a_unit_on_offer_are_refused(tmp_path):
+    n = site()
+    n.generators.loc["spare", "p_nom_mod"] = 5.0
+    cfg = config()
+    cfg.firm_power_unit_mw = {"spare": 4.0}
+    with pytest.raises(job.Refused, match="Make them equal"):
+        design(tmp_path, n, cfg=cfg)
+
+
 def test_a_size_that_cannot_be_used_is_refused_in_its_own_words(tmp_path):
     n = site()
     own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")

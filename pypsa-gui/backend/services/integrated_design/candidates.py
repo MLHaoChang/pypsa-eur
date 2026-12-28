@@ -74,13 +74,13 @@ def offer(
     """The offer for network ``n`` (left untouched). ``island``: the project's island settings, for a genset's unit
     size; ``library``: the campus asset library; ``transformer``: the outage data of a site transformer, a
     ``BopDefault`` (the shipped one when None)."""
+    from services.adequacy.unit_sizes import named_sizes, unit_sizes
     from services.solver.periodized_costs import (
         fom_horizon_factor,
         periodized_capital_costs,
     )
 
     big = n.copy()
-    units_of = (island or {}).get("units") or {}
     demand = _demand(n, cfg)
     peak = float(demand.sum(axis=1).max()) if len(demand.columns) else 0.0
     costs = periodized_capital_costs(n, cfg)
@@ -108,7 +108,10 @@ def offer(
                     _left(name, f"the project fixes it at its limit of {least:g} MW")
                 )
                 continue
-            size, source = _unit_size(n, df, row, units_of.get(name) or {}, peak, limit)
+            # Two entered sizes that differ are refused, whatever the capacity.
+            unit_sizes(n, component, [name], {name: 0.0}, cfg, island)
+            named = named_sizes(n, component, name, cfg, island)
+            size, source = _unit_size(n, df, row, named, peak, limit)
             if size is None:
                 left.append(_left(name, source))
                 continue
@@ -193,14 +196,12 @@ def _demand(n, cfg):
     return out[electrical_columns(n, on)].fillna(0.0)
 
 
-def _unit_size(n, df: str, row, unit: Mapping, peak: float, limit: float):
-    """``(size, source)`` of one unit, or ``(None, reason)``. An assumed size never goes beyond the project's limit."""
-    size = _finite((unit.get("unit_mw") or {}).get("value"))
-    if size:
-        return size, C.Source(C.ASSUMED, "unit size in the project's island settings")
-    size = _finite(row.get("p_nom_mod"))
-    if size:
-        return size, C.Source("user", "module size set in the project")
+def _unit_size(n, df: str, row, named: list, peak: float, limit: float):
+    """``(size, source)`` of one unit, or ``(None, reason)``. ``named``: the sizes the project names
+    (``unit_sizes.named_sizes``), of which an entered one goes first. An assumed size never goes beyond the project's limit."""
+    if named:
+        place, size, assumed = min(named, key=lambda x: x[2])
+        return size, C.Source(C.ASSUMED if assumed else "user", f"unit size from {place}")  # fmt: skip
     if df == "generators" and row.name not in n.generators_t.p_max_pu.columns:
         # A row of a wind or solar park or a battery is a whole plant, one of an engine or a turbine is a machine.
         g = n.generators
