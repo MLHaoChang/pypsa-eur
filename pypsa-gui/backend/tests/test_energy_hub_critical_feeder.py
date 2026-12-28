@@ -928,7 +928,7 @@ def test_a_reliable_sampled_pocket_under_the_floor_is_never_a_pass(monkeypatch):
     assert pay["n_samples"] == 32_000
     assert pay["verdict"] == "inconclusive"
     assert pay["undecided"].startswith(
-        "Not decided: too few draws. 32,000 simulated draws are the most there are. "
+        "Not decided: after 32,000 simulated draws, the most there are, it is not clear whether the goal is met. "
     )
     assert "the goal is 0.001 h/yr" in pay["undecided"]
     assert "More draws than the app can make would be needed." in pay["undecided"]

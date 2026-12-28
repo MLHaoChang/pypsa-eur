@@ -61,8 +61,8 @@ describe('certificationHeadline.next', () => {
   })
 
   it('an undecided study → its own sentence', () => {
-    const cert = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, undecided: 'Not decided: too few draws.' }))!
-    expect(cert.next).toBe('Not decided: too few draws.')
+    const cert = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, undecided: 'Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.' }))!
+    expect(cert.next).toBe('Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.')
   })
 
   it('a missed goal\'s range has no upper end, per year', () => {

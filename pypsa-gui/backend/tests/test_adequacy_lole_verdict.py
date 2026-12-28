@@ -296,11 +296,11 @@ def _undecided(*, draws=256000, hours=5.6, **goal):
 
 
 _AT_THE_END = (
-    "Not decided: too few draws. 256,000 simulated draws are the most there are. The estimate is 2.8 h/yr without "
+    "Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met. The estimate is 2.8 h/yr without "
     "supply, almost surely between 2.5 and 3.2 h/yr, and the goal is 3 h/yr. "
 )
 _STOPPED = _AT_THE_END.replace(
-    "too few draws. 256,000 simulated draws are the most there are.",
+    "after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.",
     "stopped after 4,000 simulated draws.",
 )
 _RARE = "Outages of “grid” are too rare to draw often enough. "
@@ -355,7 +355,7 @@ def test_an_undecided_staged_study_speaks_of_its_worst_period():
     worst = {"period": "2035", "lole_h_per_year": 2.8, "lole_ci_h_per_year": [2.5, 3.2]}
     said = _undecided(hours=1.0, range_h=[0.5, 1.5], stages=[worst], worst_stage=worst)
     assert said.startswith(
-        "Not decided: in the 2035 period, too few draws. 256,000 simulated draws are the most there are. "
+        "Not decided: in the 2035 period, after 256,000 simulated draws, the most there are, it is not clear whether the goal is met. "
         "The estimate is 2.8 h/yr without supply, almost surely between 2.5 and 3.2 h/yr, and the goal is 3 h/yr. "
     )
 

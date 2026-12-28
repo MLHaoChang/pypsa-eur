@@ -614,7 +614,7 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
     head = (
         f"Not decided: stopped after {drawn}. "
         if goal.get("stopped")
-        else f"Not decided: too few draws. {drawn[0].upper()}{drawn[1:]} are the most there are. "
+        else f"Not decided: after {drawn}, the most there are, it is not clear whether the goal is met. "
     ) + (
         f"The estimate is {float(res['lole_hours']) / years:.3g} h/yr without supply, {where}/yr, "
         f"and the goal is {target_h / years:.3g} h/yr. "

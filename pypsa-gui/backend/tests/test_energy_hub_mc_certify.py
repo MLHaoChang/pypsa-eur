@@ -221,7 +221,7 @@ def test_a_target_below_the_resolution_floor_is_inconclusive():
     sec = _cert(report)
     assert sec.payload["verdict"] == "inconclusive"
     # No longer called too small a goal: the draws that would decide it (E4-32).
-    assert "too few draws" in (sec.note or "")
+    assert "the most there are, it is not clear whether the goal is met" in (sec.note or "")
     assert report.certified is False
 
 
@@ -487,7 +487,7 @@ def test_a_ci_straddling_the_target_is_inconclusive(monkeypatch):
     lo, hi = sec.payload["lole_ci"]
     assert lo < sec.payload["lole_h_per_horizon"] == first["lole_h_per_horizon"] < hi
     assert sec.payload["verdict"] == "inconclusive"
-    assert "Not decided: too few draws. 500 simulated draws" in (sec.note or "")
+    assert "Not decided: after 500 simulated draws, the most there are," in (sec.note or "")
     assert report.certified is False
 
 

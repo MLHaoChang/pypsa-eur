@@ -93,7 +93,7 @@ def test_the_studys_verdict_is_the_drawing_rules(verdict, expected):
     assert S.study_verdict(_drawn(verdict), 6.0, years=2.0, ens_met=False) == (expected[0], None)
 
 
-HEAD = ("Not decided: too few draws. 256,000 simulated draws are the most there are. The estimate is 2.5 h/yr "
+HEAD = ("Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met. The estimate is 2.5 h/yr "
         "without supply, almost surely between 2 and 4.5 h/yr, and the goal is 3 h/yr. ")
 
 
@@ -109,7 +109,7 @@ HEAD = ("Not decided: too few draws. 256,000 simulated draws are the most there 
     ({"held_by": [], "held_by_also": ["joint"]}, HEAD + "Units that rarely fail at the same time may cost more "
      "than the draws show. Check their outage data, or plan supply for such an outage."),
     ({"settle_draws": 400_000, "stopped": True},
-     HEAD.replace("too few draws. 256,000 simulated draws are the most there are", "stopped after 256,000 simulated "
+     HEAD.replace("after 256,000 simulated draws, the most there are, it is not clear whether the goal is met", "stopped after 256,000 simulated "
      "draws") + "Run the study again to the end."),
 ])
 def test_an_undecided_study_says_why_and_what_to_do(goal, note):

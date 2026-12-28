@@ -247,9 +247,9 @@ describe('headline (§5.5)', () => {
 
   it('puts the assumed unit size after "Not decided" in the study\'s own sentence of a staged plan', () => {
     const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
-    const undecided = 'Not decided: in the 2035 period, too few draws.'
+    const undecided = 'Not decided: in the 2035 period, after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.'
     expect(headline(review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3, one_unit }), report(cert({ undecided }))))
-      .toBe(`Not decided${one_unit}: in the 2035 period, too few draws.`)
+      .toBe(`Not decided${one_unit}: in the 2035 period, after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.`)
   })
   it('names the assumed unit size in an undecided verdict too, whatever leaves it open', () => {
     const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
