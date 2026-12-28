@@ -262,7 +262,7 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason", "range_h",
+               "event_h", "settle_draws", "settle_reason", "range_h", "feeder_text",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
@@ -304,6 +304,10 @@ LOOP_NOT_CONFIDENT = "not_confident"
 
 def _not_confident_words(loop):
     from services.adequacy.lole_verdict import range_text, settle_text
+    if loop.get("feeder_text"):  # E4-13
+        return ("the loop's nearest plan estimates LOLE at or below the goal, but not everything that can fail is "
+                f"simulated, so the rule is not evaluated; it never counts as met; {loop['feeder_text']}"
+                + (f"; {_assumption_words(loop)}" if _assumption_words(loop) else ""))
     if loop.get("draws_limit"):
         # E4-27: drawn up to the limit; the estimate may lie above the goal too.
         why = (f"after {int(loop['draws_limit']):,} draws, the most for one plan, the loop couldn't decide whether "
@@ -339,6 +343,7 @@ def engine_step(task, rule_id):
 
 def _loop_converged(env, rule):
     from services.adequacy.coupling import NOTHING_TO_SAMPLE
+    from services.adequacy.site_shortfall import OUT_OF_REACH
     step = engine_step(env.task, rule["id"])
     if step is None:
         return NoEvidence("not_started", "the engine loop for this rule has not run")
@@ -347,6 +352,8 @@ def _loop_converged(env, rule):
     loop = (step.get("result") or {}).get("loop")
     if not isinstance(loop, dict):
         reason = step.get("error") or "the engine loop left no record"
+        if OUT_OF_REACH in str(reason):  # E4-13: no plan meets the goal, so there was nothing to search
+            return Looped(False, {"status": "unreachable", "error": str(reason)})
         if NOTHING_TO_SAMPLE in str(reason):
             # GK A (19) SH11-L1: the runner's own refusal, typed (F1: cause-neutral).
             return NoEvidence(LOOP_NOTHING_TO_SAMPLE, NOTHING_TO_SAMPLE_DETAIL)

@@ -160,31 +160,13 @@ def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
         )
     )
     if zonal is not None:
-        firm = any(a.grid is not None and not a.grid.units for a in zonal.areas)
-        if firm:
+        if any(a.grid is not None and not a.grid.units for a in zonal.areas):
             out.append(
                 _statement(
                     "grid_limited",
                     "The grid gives no more than its generators have left after its own "
                     "loads. They are taken as never failing, because they have no outage "
                     "data.",
-                )
-            )
-        if any(a.grid is not None and a.grid.units for a in zonal.areas):
-            out.append(
-                _statement(
-                    "mc_differs",
-                    "The outages of the grid's own units are counted "
-                    "here, but not in the Monte Carlo run on this tab, so the two "
-                    "can differ.",
-                )
-            )
-        elif firm:
-            out.append(
-                _statement(
-                    "mc_differs",
-                    "The Monte Carlo run on this tab counts the link at its full size, "
-                    "so its shortfall can be too low.",
                 )
             )
         out.append(
@@ -309,10 +291,7 @@ def warning_texts(scope: dict | None) -> list[str]:
 
 def statement_texts(scope: dict | None, but=()) -> list[str]:
     """The sentences of a payload's ``scope`` block, for the surfaces that
-    print them; the one about the tab's own Monte Carlo row stays on the tab.
-    ``but``: ids the surface already says in its own words."""
+    print them. ``but``: ids the surface already says in its own words."""
     return [
-        s["text"]
-        for s in (scope or {}).get("statements", ())
-        if s["id"] not in ("mc_differs", *but)
+        s["text"] for s in (scope or {}).get("statements", ()) if s["id"] not in but
     ]
