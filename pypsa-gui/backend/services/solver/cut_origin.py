@@ -19,11 +19,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import pathlib
+
+logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_frequency_cuts"
 FOUND_FOR = "found_for"
 VERSION = 1  # of the record
+MAX_COUNT = 1_000_000  # a record with more cuts is none this app writes
 #: The states, for a file that holds cuts.
 THIS_SITE, EARLIER_SITE, UNKNOWN = "this_site", "earlier_site", "unknown"
 #: The parts in the order they are named, in the user's words.
@@ -85,9 +89,17 @@ def campus_digest(project_dir) -> str | None:
         for uid, unit in units.items():
             if unit.get("pypsa_name") is not None:
                 units[uid] = {k: v for k, v in unit.items() if k not in REFRESHED}
-    except (yaml.YAMLError, OSError, KeyError, TypeError, AttributeError):
+        return _sha(spec)
+    except (
+        yaml.YAMLError,
+        OSError,
+        KeyError,
+        TypeError,
+        ValueError,
+        AttributeError,
+        RecursionError,
+    ):
         return None
-    return _sha(spec)
 
 
 def engine_rules() -> dict | None:
@@ -113,7 +125,7 @@ def _run_rules(project_dir) -> dict | None:
     try:
         summary = json.loads(path.read_text())
         return {k: v for k, v in summary.items() if k.endswith("_rule")}
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, RecursionError):
         return None
 
 
@@ -155,7 +167,9 @@ def compare(found, now: dict, *, project_known=()) -> tuple[str, list[str]]:
         was, is_now = found.get(part), now.get(part)
         if was is None or is_now is None:
             untold = True
-        elif was != is_now and not (part == "project" and was in project_known):
+        elif was != is_now and not (
+            part == "project" and isinstance(was, str) and was in project_known
+        ):
             changed.append(part)
     if "time" in changed and "project" in changed:
         changed.remove(
@@ -170,12 +184,21 @@ def _read(project_dir) -> dict:
     return read_cuts_file(project_dir)
 
 
-def _against(project_dir, found, inputs: dict) -> dict:
-    state, changed = compare(
-        found,
-        {**_site(project_dir, inputs), "rules": engine_rules()},
-        project_known=inputs["known"],
-    )
+def _against(project_dir, found, inputs) -> dict:
+    """The state of cuts found for ``found`` against the project whose `inputs_of` ``inputs()`` gives. A project whose
+    files cannot be compared makes it unknown: this only words a result, so it never fails a solve or a page."""
+    try:
+        now = inputs()
+        state, changed = compare(
+            found,
+            {**_site(project_dir, now), "rules": engine_rules()},
+            project_known=now["known"],
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "the site of the frequency cuts could not be compared", exc_info=True
+        )
+        state, changed = UNKNOWN, []
     return {"state": state, "changed": changed}
 
 
@@ -187,7 +210,7 @@ def of_project(project_dir, inputs) -> dict | None:
     if not cuts:
         return None
     return {
-        **_against(project_dir, data.get(FOUND_FOR), inputs()),
+        **_against(project_dir, data.get(FOUND_FOR), inputs),
         "applied": len(cuts),
         "not_applied": 0,
     }
@@ -195,7 +218,8 @@ def of_project(project_dir, inputs) -> dict | None:
 
 def record(network, config, ctx) -> None:
     """Keep in ``network.meta`` which cuts this solve used, with their state. ``ctx`` is the
-    context the solve's own fingerprints were made with. A solve that used none says so while the project has any, or it would read as one from before the record."""
+    context the solve's own fingerprints were made with. A solve that used none says so while the project has any, or
+    it would read as one from before the record."""
     from services.solver.island import CUTS_USED_ATTR, OPERATIONAL_ATTR
 
     if (
@@ -222,7 +246,7 @@ def record(network, config, ctx) -> None:
         "applied": used["given"] - used["not_applied"],
         "not_applied": used["not_applied"],
         **(
-            _against(storage, found, inputs_of(ctx))
+            _against(storage, found, lambda: inputs_of(ctx))
             if storage
             else {"state": UNKNOWN, "changed": []}
         ),
@@ -251,7 +275,8 @@ def _recorded(meta) -> dict | None:
     if not isinstance(rec, dict) or rec.get("version") != VERSION:
         return None
     if not all(
-        isinstance(rec.get(k), int) and rec[k] >= 0 for k in ("applied", "not_applied")
+        type(rec.get(k)) is int and 0 <= rec[k] <= MAX_COUNT
+        for k in ("applied", "not_applied")
     ):
         return None
     changed = rec.get("changed", [])
@@ -404,12 +429,13 @@ def _of_study(ctx, network) -> dict | None:
         or not getattr(ctx, "storage_dir", None)
     ):
         return rec if rec and rec.get("state") else None
-    return {
-        **rec,
-        **_against(
-            ctx.storage_dir, _read(ctx.storage_dir).get(FOUND_FOR), inputs_of(ctx)
-        ),
-    }
+    from services.solver.island import IslandRefusal
+
+    try:
+        found = _read(ctx.storage_dir).get(FOUND_FOR)
+    except IslandRefusal:
+        return {**rec, "state": UNKNOWN, "changed": []}  # cannot tell
+    return {**rec, **_against(ctx.storage_dir, found, lambda: inputs_of(ctx))}
 
 
 def note(ctx) -> str | None:

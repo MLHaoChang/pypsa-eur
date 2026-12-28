@@ -77,6 +77,44 @@ def test_studies_are_named_beside_it_while_the_cuts_are_in_force(
     assert co.results_notes(ctx) == said
 
 
+DAMAGED = {
+    "not UTF-8": b'{"cuts": [], "note": "\xff"}',
+    "cuts a number": b'{"cuts": 5}',
+    "cuts true": b'{"cuts": true}',
+    "a cut a number": b'{"cuts": [5]}',
+    "deep": b"[" * 200_000,
+    "a long number": b'{"cuts": [{"required": ' + b"9" * 5000 + b"}]}",
+}
+
+
+@pytest.mark.parametrize("damage", DAMAGED)
+def test_a_damaged_cuts_file_is_refused_by_name_and_breaks_no_page(
+    client,  # noqa: F811
+    solved,  # noqa: F811
+    damage,
+    monkeypatch,
+):
+    from services import study_solve
+
+    monkeypatch.setattr(
+        "services.dispatch_status.dispatch_status", lambda *a, **k: "fresh"
+    )
+    solved.solver_state["solver_config"].island_constraints = True
+    assert client.post("/api/projects/Tool Baseline").status_code == 200
+    folder = pathlib.Path(solved.storage_dir)
+    (folder / isl.CUTS_FILE).write_bytes(DAMAGED[damage])
+    with pytest.raises(isl.IslandRefusal, match=isl.CUTS_FILE):
+        isl.read_cuts_file(folder)
+    study = pypsa.Network()
+    study.meta = {co.META_KEY: OLD}
+    for held in (None, {"network": study}):
+        monkeypatch.setattr(study_solve, "fallback", lambda _ctx=None, held=held: held)
+        for page in ("flow", "results-summary"):
+            res = client.get(f"/api/projects/Tool Baseline/{page}")
+            assert res.status_code == 200, res.text
+    assert "it is not known for which version" in co.note(solved)
+
+
 def test_compare_carries_it_for_the_side_it_is_about(client, solved, monkeypatch):  # noqa: F811
     monkeypatch.setattr(
         "services.dispatch_status.dispatch_status", lambda *a, **k: "fresh"

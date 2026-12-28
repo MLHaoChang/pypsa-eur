@@ -587,6 +587,7 @@ def test_after_a_crash_or_in_a_copy_the_old_cuts_are_in_force(
         _run(old_cuts, solve, None)
     data = isl.read_cuts_file(tmp_path)
     assert "set_aside" in data and not isl.set_aside(tmp_path, data)
+    assert str(_dir(old_cuts)) not in json.dumps(data)  # the file travels in bundles
 
 
 @pytest.mark.parametrize("ends", [True, False])
@@ -783,6 +784,44 @@ def test_a_solve_that_used_no_cuts_never_reads_as_one_from_before_the_record(
     )
 
 
+@pytest.mark.parametrize(
+    "broken", ["a list", "a table", "campus keys", "island", "inputs"]
+)
+def test_files_that_cannot_be_compared_make_the_origin_unknown_and_stop_no_solve(
+    tmp_path, monkeypatch, broken
+):
+    from services.workflow_tools import _record_solve_inputs
+
+    ctx = PyPSAService.build_context()
+    ctx.network, ctx.storage_dir = pypsa.Network(), str(tmp_path)
+    ctx.solver_state["solver_config"] = ON
+    found = {**co.found_for(tmp_path, co.inputs_of(ctx)), "rules": co.engine_rules()}
+    if broken == "campus keys":
+        (tmp_path / ce.SUBDIR).mkdir()
+        (tmp_path / ce.SUBDIR / ce.CAMPUS_FILE).write_text(
+            "campus: {units: {}, 5: a, b: c}\n"
+        )
+        assert co.campus_digest(tmp_path) is None
+    elif broken == "island":
+        (tmp_path / "island_config.json").write_bytes(b"\xff")
+    elif broken == "inputs":
+        monkeypatch.setattr(co, "inputs_of", lambda ctx: 1 / 0)
+    else:
+        found["project"] = ["x"] if broken == "a list" else {"x": 1}
+    setattr(
+        ctx.network,
+        isl.CUTS_USED_ATTR,
+        {"given": 1, "not_applied": 0, "found_for": found},
+    )
+    with PyPSAService.solving_context(ctx):
+        _record_solve_inputs(ctx.network, ON)
+    meta = ctx.network.meta
+    assert meta["assistant_solve_input_fingerprint"]
+    assert meta["assistant_solve_exact_input_fingerprint"]
+    said = co.EARLIER_SITE if broken in ("a list", "a table") else co.UNKNOWN
+    assert (meta[co.META_KEY]["applied"], meta[co.META_KEY]["state"]) == (1, said)
+
+
 @pytest.mark.parametrize("folder", ["none", "empty", "unreadable"])
 def test_a_solve_without_cuts_has_no_record_where_the_project_has_none(
     tmp_path, folder
@@ -839,6 +878,20 @@ def test_a_solve_without_rows_or_a_project_folder_has_no_note(tmp_path):
             "state": "earlier_site",
             "changed": [],
             "applied": "2",
+            "not_applied": 0,
+        },
+        {
+            "version": co.VERSION,
+            "state": "earlier_site",
+            "changed": [],
+            "applied": True,
+            "not_applied": 0,
+        },
+        {
+            "version": co.VERSION,
+            "state": "earlier_site",
+            "changed": [],
+            "applied": 10**5000,
             "not_applied": 0,
         },
     ],

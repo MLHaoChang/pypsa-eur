@@ -142,6 +142,7 @@ Every refusal, a sidecar that fails validation included, is an
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import numbers
@@ -274,23 +275,27 @@ _PROCESS = uuid.uuid4().hex
 
 
 def read_cuts_file(storage_dir) -> dict:
-    """The project's ``island_cuts.json`` (``{}`` without one); a file that is not a JSON object is refused by name."""
+    """The project's ``island_cuts.json`` (``{}`` without one); a file that cannot be read, is not a JSON object or
+    holds something else than a list of cuts is refused by name."""
     path = pathlib.Path(storage_dir) / CUTS_FILE
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text())
-    except json.JSONDecodeError as exc:
+        data = json.loads(path.read_bytes().decode("utf-8"))
+    except (ValueError, RecursionError, OSError) as exc:    # not UTF-8, too deep, a whole number too long
         raise IslandRefusal(f"{CUTS_FILE} is not valid: {exc}") from exc
     if not isinstance(data, dict):
         raise IslandRefusal(f"{CUTS_FILE} is not valid: it holds no cuts table")
+    cuts = data.get("cuts")
+    if cuts is not None and not (isinstance(cuts, list) and all(isinstance(cut, dict) for cut in cuts)):
+        raise IslandRefusal(f"{CUTS_FILE} is not valid: its cuts are not a list of cuts")
     return data
 
 
 def aside_mark(storage_dir) -> str:
     """What a new search writes under ``set_aside`` while it solves without the old cuts: this process and this
-    folder, so a copy of the folder, or a restart, reads the cuts as in force."""
-    return f"{_PROCESS}:{pathlib.Path(storage_dir).resolve()}"
+    folder, so a copy of the folder, or a restart, reads the cuts as in force. A hash: the file travels in bundles."""
+    return hashlib.sha256(f"{_PROCESS}:{pathlib.Path(storage_dir).resolve()}".encode()).hexdigest()
 
 
 def set_aside(storage_dir, data: dict) -> bool:
