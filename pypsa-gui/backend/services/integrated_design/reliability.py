@@ -283,12 +283,13 @@ class Fleet:
         load = np.sum([p.load, *parks], axis=0)
         if critical:
             load = np.maximum(load - self.others.get(p.name, 0.0), 0.0)
-        return dataclasses.replace(
-            p,
-            load=load,
-            feeders=tuple(p.feeders[k] for k in there),
-            feeder_mw=tuple(p.feeder_mw[k] for k in there) if p.feeder_mw else (),
-        )
+        # Every list with one entry for each feeder.
+        lists = {
+            x: tuple(found[k] for k in there)
+            for x in ("feeders", "feeder_mw", "back_mw", "back_eff")
+            if (found := getattr(p, x, ()))
+        }
+        return dataclasses.replace(p, load=load, **lists)
 
 
 def fleet_of(

@@ -182,8 +182,10 @@ def execute(
             why = TOO_LONG.format(hours=LONGEST_S / 3600)
             return _end(run, project_dir, FAILED, why)
         return _end(run, project_dir, ABORTED, STOPPED)
-    except (Refused, inputs.NotReadable) as exc:
+    except Refused as exc:
         return _end(run, project_dir, FAILED, str(exc))
+    except inputs.NotReadable as exc:
+        return _end(run, project_dir, FAILED, exc.told)
     except Exception:
         logger.exception("integrated design: the run failed")
         return _end(run, project_dir, FAILED, CRASHED)

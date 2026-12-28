@@ -261,6 +261,32 @@ def test_a_build_without_the_study_says_that_the_checks_were_not_made(tmp_path, 
     assert done.result.compliance.cause == C.MODEL_ABSENT
 
 
+def test_a_build_without_the_study_runs_a_design_from_a_project(tmp_path, monkeypatch):
+    """From what the run takes to the stored result, not with what a test hands to the engine."""
+    from services import campus_electrical_service as ce
+    from services.project_context import ProjectContext
+
+    monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)
+    (tmp_path / "metadata.json").write_text(json.dumps({"name": "p"}))
+    ctx = ProjectContext(network=site(), storage_dir=str(tmp_path))
+    ctx.solver_state["solver_config"] = config()
+    goal = C.Goal(C.CAPEX, (hours(150.0),))
+    ended = job.execute(
+        lambda: ctx,
+        tmp_path,
+        lambda *_: goal,
+        engine.design,
+        threading.Event(),
+        may_write=lambda: True,
+    )
+    now = inputs.now(tmp_path, ctx)
+    shown = input_values.of(ctx.network, tmp_path)
+    got = store.read(tmp_path, dataclasses.replace(now, inputs=shown))
+    assert ended == job.COMPLETED, got.attempts
+    assert got.state == store.CURRENT, got.because
+    assert got.result.compliance.status == C.NOT_RUN
+
+
 def test_the_faults_that_are_not_simulated_are_on_the_bad_end_only(plain):
     row = plain[0].result.upgrade.confirmed
     i = figure(row)
@@ -345,6 +371,43 @@ def test_wear_that_cannot_be_read_stays_in_the_running_cost_and_is_named(
     assert "cell_wear" in {x.id for x in r.left_out}
 
 
+@pytest.mark.parametrize("component", ["Link", "Store", "Line", "Transformer"])
+def test_what_is_not_on_offer_and_has_no_minimum_is_not_there(tmp_path, component):
+    n = site()
+    ends = dict(bus="main") if component == "Store" else dict(bus0="main", bus1="back")
+    n.add("Bus", "back", carrier="AC")
+    n.add("Line", "there", bus0="main", bus1="back", s_nom=5.0, x=0.1)
+    size = "e_nom" if component == "Store" else "s_nom" if component != "Link" else "p_nom"  # fmt: skip
+    data = {f"{size}_extendable": True, f"{size}_max": 5.0, "capital_cost": 1.0}
+    n.add(component, "maybe", **ends, **data)
+    r = design(tmp_path, n).result
+    assert {x.dispatch for x in r.upgrade.simulated} == {C.SERVED}
+    assert "not_offered:maybe" in {x.id for x in r.left_out}
+
+
+def test_a_project_that_no_solve_takes_is_refused_at_the_start(tmp_path, monkeypatch):
+    n = site()
+    n.add("Generator", "nothing", bus="main", p_nom=0.0)
+    looked = []
+    monkeypatch.setattr(engine.Judge, "look", lambda *a: looked.append(a))
+    with pytest.raises(job.Refused, match="Generator 'nothing' — p_nom must be > 0"):
+        design(tmp_path, n)
+    assert not looked
+
+
+def test_a_new_site_without_a_grid_and_without_a_unit(tmp_path):
+    """Nothing supplies it until the first unit is built: every hour is short, and all of the demand is missing."""
+    n = site()
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    r = design(tmp_path, n).result
+    base = r.baseline.result
+    assert r.site.grid == C.GRID_ABSENT and base.dispatch == C.NOT_SERVED
+    lost = figure(base, "eens")
+    assert (lost.value, lost.high) == (87_600, 87_600) and figure(base).value == 8760
+    assert r.upgrade.row.units.counts
+    assert C.Result.from_dict(json.loads(json.dumps(r.to_dict()))) == r
+
+
 def test_a_goal_on_the_share_of_the_demand(tmp_path):
     """438 of 87,600 MWh are half a percent."""
     n = site()
@@ -388,6 +451,23 @@ def test_failure_data_that_nobody_entered_is_told_as_assumed(tmp_path):
     assert i.assumed == ("failure data of old",)
     (kept,) = [x for x in i.held_back if x.id == "assumed_data"]
     assert "of “old” are assumed" in kept.text and kept.effect == C.EITHER
+
+
+@pytest.mark.parametrize(
+    "stated, code, said",
+    [
+        ("", "no_control_stated", "The project does not say"),
+        ("none", "no_control", "It has no automatic control"),
+        ("automatic", "control_not_counted", "This version does not count that yet"),
+    ],
+)
+def test_what_is_stated_about_a_battery_is_told(tmp_path, stated, code, said):
+    n = site()
+    n.add("Carrier", "battery")
+    n.add("StorageUnit", "store", bus="main", carrier="battery", p_nom=1.0)
+    n.storage_units["relief_control"] = stated
+    (use,) = design(tmp_path, n).result.baseline.result.batteries
+    assert (use.use, use.code) == (C.BATTERY_HELD, code) and said in use.reason
 
 
 def test_a_goal_that_a_battery_could_reach_is_not_missed(tmp_path):
@@ -622,7 +702,7 @@ def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
     """One engine of 10 MW that is out a tenth of the time, and a battery for 4 h, or one that is seldom there: under
     876 h, and no second figure."""
     n = site(outage_rate_value=0.1, mttr_hours=12.0)
-    n.links.loc["tie", ["p_nom", "p_max_pu"]] = 0.0
+    n.links.loc["tie", "p_max_pu"] = 0.0
     own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
     n.add("Generator", "main", bus="main", p_nom=10.0, carrier="e", **own)
     pack = dict(p_nom=100.0, max_hours=0.4, outage_rate_value=out, mttr_hours=1.0)
@@ -630,6 +710,7 @@ def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
     r = design(tmp_path, n).result
     base, i = r.baseline.result, figure(r.baseline.result)
     assert r.site.grid == C.GRID_ABSENT
+    assert base.dispatch == C.SERVED
     assert [b.use for b in base.batteries] == [C.BATTERY_OFF_GRID]
     assert least < i.value < most and i.beside == () and not i.battery_matters
     assert "battery_failures" in {x.id for x in r.left_out}

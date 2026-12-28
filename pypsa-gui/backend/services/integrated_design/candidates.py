@@ -258,7 +258,7 @@ def _settle(n, big, offered: set, named: set, left: list) -> None:
         frame, now = getattr(n, df), getattr(big, df)
         for name in frame.index[frame[f"{nom}_extendable"].astype(bool)]:
             least = float(frame.at[name, f"{nom}_min"])
-            if least <= 0 and df in ("generators", "storage_units"):
+            if least <= 0:  # a fixed size of 0 would be refused before each solve
                 big.remove(component, name)
             else:
                 now.at[name, nom] = least

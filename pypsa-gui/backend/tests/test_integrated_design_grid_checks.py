@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 """The grid checks of a design. One test runs the whole campus study on a shipped site; the others fix its answers."""
 
+import dataclasses
 import json
 import pathlib
 import shutil
@@ -256,7 +257,7 @@ def test_a_screen_with_a_problem_stays_visible_beside_checks_that_pass():
     line = G._overall([check(row())], screens)
     assert line.startswith(f"Passed: {check(row()).label}. ")
     assert line.endswith("6 screens do not count here; 1 of them shows a problem: system strength")  # fmt: skip
-    told = {x.text for x in G.not_covered(screens)}
+    told = {x.text for x in G.not_covered(screens, True)}
     assert any("System strength is only screened" in x and "shows a problem" in x for x in told)  # fmt: skip
     assert sum("shows no problem. A dynamic study" in x for x in told) == 5
 
@@ -338,8 +339,31 @@ def test_the_curve_of_the_inverters_is_a_check_of_its_own():
     assert curve("fail", code=None) is None
 
 
-def test_the_moment_the_grid_is_lost_is_named_as_not_covered():
-    assert "grid_loss" in {x.id for x in G.not_covered({})}
+@pytest.mark.parametrize("alone", [True, False])
+def test_the_moment_the_grid_is_lost_is_named_as_not_covered(alone):
+    """It never reads as judged where the project has no settings for running without the grid."""
+    (said,) = [x.text for x in G.not_covered({}, alone) if x.id == "grid_loss"]
+    assert ("is judged by a frequency model" in said) is alone
+    assert ("are not judged" in said and "Enter them" in said) is not alone
+
+
+@pytest.mark.parametrize("off_grid", [True, False])
+def test_a_site_without_a_grid_and_without_its_settings_is_not_decided(project, monkeypatch, off_grid):  # fmt: skip
+    """Frequency and voltage are its normal operation, so the rest never reads as a pass."""
+    offered, cfg, _, folder = project
+    (folder / "island_config.json").unlink()
+    cfg = dataclasses.replace(cfg, island_constraints=False)
+    monkeypatch.setattr(
+        ce, "run", lambda *_, **__: {"results": {"compliance": [row()]}}
+    )
+    code = None if off_grid else I.grid_code(folder)
+    got, left = G.run(built(offered, FOUR), cfg, None, folder, code, "pin", DESIGN, stop=threading.Event())  # fmt: skip
+    assert got.checks, got.reason
+    alone = [x for x in got.checks if x.id == G.ISLAND]
+    assert len(alone) == off_grid and "grid_loss" in {x.id for x in left}
+    if off_grid:
+        assert alone[0].status == C.OPEN and "Enter them" in alone[0].detail
+        assert got.status != C.PASS
 
 
 # --- what the project's own campus file gives ---

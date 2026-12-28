@@ -11,6 +11,7 @@ import importlib
 import importlib.util
 import json
 import pathlib
+import os
 import shutil
 import subprocess
 import sys
@@ -83,7 +84,58 @@ RULE_MODULES = {
     "models.energy_hub",
 }
 #: What the engine imports and no digest holds, with why it changes no figure.
+_OWN_STUDY = "the project's own study: its files, queue, page or export, which a design never uses"
+_FOLDER = "names or opens the folder; the design's is private"
 CHANGES_NO_FIGURE = {
+    "harness.guards": {"fingerprint": "makes the digest itself"},
+    "routers.projects": {
+        "_drop_unopened_staged_flow": _OWN_STUDY,
+        "_solver_config_from_dict": "reads the stored settings, whose values are pinned",
+        "saved_flow_only": _OWN_STUDY,
+    },
+    "routers.results": {"_results_run": _OWN_STUDY},
+    "services": {
+        "atomic_io": "writes a file",
+        "campus_island_tuning": _OWN_STUDY,
+        "emt_playback": _OWN_STUDY,
+        "grid_code_setting": "reads the grid code, which is pinned",
+        "project_registry": _FOLDER,
+        "solve_queue": _OWN_STUDY,
+        "study_solve": _OWN_STUDY,
+    },
+    "services.adequacy.grid_readiness": {"SCENARIO_WORDS": "the words for a case"},
+    "services.atomic_io": {"atomic_write_text": "writes a file"},
+    "services.campus_grid_code_service": {"_write_atomic": "writes a file"},
+    "services.campus_island_tuning": {"write_island_files": _OWN_STUDY},
+    "services.compare": {"chosen_sheet": _OWN_STUDY},
+    "services.compare.chosen_sheet": {"LINK_COLUMNS": _OWN_STUDY},
+    "services.dc_load_profile": {"META_KEY": "the name of an entry of the network"},
+    "services.dispatch_status": {"dispatch_status": "whether a stored solve is there"},
+    "services.equipment_schedule": {"RATINGS_LIBRARY_FILE": _OWN_STUDY},
+    "services.grid_compliance": {"model_sets": _OWN_STUDY, "tracker": _OWN_STUDY},
+    "services.grid_compliance.store": {"GridComplianceError": _OWN_STUDY},
+    "services.gridspine_service": {
+        "CAPACITY_EXPANSION": "the kind of a project",
+        "kind_of": "the kind of a project",
+    },
+    "services.integrated_design": {
+        "inputs": "makes the pins themselves",
+        "job": "the run around the calculation",
+    },
+    "services.network_crud": {
+        "rederive_imported_parts": "the prices at another rate, for a solve without a fill, which no design runs"
+    },
+    "services.provenance_graph": {
+        "Pin": _OWN_STUDY,
+        "pin_broken": _OWN_STUDY,
+        "pin_stale": _OWN_STUDY,
+    },
+    "services.pypsa_service": {"PyPSAService": "holds the open network and its locks"},
+    "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
+    "services.run_actions": {"_display_name": "writes a name in a sentence"},
+    "services.study.findings": {"copy_network": "copies a network"},
+    "services.study_chain.record": {"PROVENANCES": "the kinds of a source"},
+    "services.workflow_tools": {"solve_freshness": _OWN_STUDY},
     "models.schemas": {"FIRM_POWER_K_MAX": "the limit of a sizing setting"},
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
     "services.adequacy.ram_exchange": {
@@ -105,7 +157,8 @@ CHANGES_NO_FIGURE = {
     "services.solver": {"firm_power": "a sizing setting, which no design runs"},
     "services.solver.runtime": {"_safe_log": "writes to the log"},
     "services.solver_service": {
-        "_canonical_load_carrier_key": "passes on the one of services.solver.assumptions"
+        "SolverConfig": "the settings, whose values are pinned",
+        "_canonical_load_carrier_key": "passes on the one of services.solver.assumptions",
     },
     "services.study_chain": {"record": "names the run of a sizing setting"},
 }
@@ -311,6 +364,102 @@ def test_the_grid_code_is_pinned_with_its_content(ctx, monkeypatch):
     assert inputs.grid_code(d) is None
 
 
+def test_a_profile_of_the_project_is_pinned_by_the_bytes_of_its_file(ctx, monkeypatch):
+    from services import campus_electrical_service as ce
+    from services.study_chain import basis
+
+    d = folder(ctx)
+    shipped = inputs.grid_code(d)
+    assert shipped["file"] is None
+    from gridspine.templates import grid_codes
+
+    own = grid_code_setting.profile_dirs(d)[0] / "our_code.yaml"
+    own.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(grid_codes.load_grid_code("eu_rfg_dcc_ce", raw=True))
+    own.write_text(text)
+    (d / ce.SUBDIR / grid_code_setting.GRID_CODE_FILE).write_text(
+        json.dumps({"profile": "our_code"})
+    )
+    first = inputs.now(d, ctx).pins["grid_code"]
+    code = inputs.grid_code(d)
+    assert code["file"] == hashlib.sha256(text.encode()).hexdigest()
+    # The same content in other bytes is another file.
+    own.write_text(text + "\n")
+    assert inputs.grid_code(d)["profile"] == code["profile"]
+    second = inputs.now(d, ctx).pins["grid_code"]
+    assert None not in (first, second) and first != second
+    # The same bytes under another name are another code.
+    assert inputs._code_pin(code) != inputs._code_pin({**code, "id": "other"})
+    load = basis.load_project_profile
+
+    def swapped(*a):
+        found = load(*a)
+        own.write_text(text)
+        return found
+
+    monkeypatch.setattr(basis, "load_project_profile", swapped)
+    assert inputs.grid_code(d) is None
+    assert inputs.grid_code(d) is not None
+
+
+def test_a_changed_rule_of_the_solve_puts_a_result_out_of_date(ctx, monkeypatch):
+    from services.solver import solve_rules
+
+    touching = solve_rules.touching_in
+    before = inputs.now(ctx.storage_dir, ctx).pins
+    monkeypatch.setattr(
+        solve_rules, "touching_in", lambda c: {**touching(c), "new_rule": 2}
+    )
+    after = inputs.now(ctx.storage_dir, ctx).pins
+    assert None not in (before["solve_rules"], after["solve_rules"])
+    assert {k for k in before if before[k] != after[k]} == {"solve_rules"}
+
+
+READ_ERRORS = (OSError, ValueError, TypeError, RecursionError, OverflowError)
+
+
+def _raising(error):
+    def broken(_x):
+        raise error("no")
+
+    return broken
+
+
+def test_an_input_that_cannot_be_read_is_unknown_and_starts_no_run(
+    ctx, tmp_path, monkeypatch
+):
+    for name in ("outage_inputs", "solved_sizes", "settings"):
+        for error in READ_ERRORS:
+            with monkeypatch.context() as m:
+                m.setattr(inputs, name, _raising(error))
+                got = inputs.now(ctx.storage_dir, ctx).pins
+                assert got[name] is None
+                assert sum(v is None for v in got.values()) == 1
+                with pytest.raises(inputs.NotReadable, match=name) as told:
+                    inputs.take(ctx, ctx.storage_dir, tmp_path / name / error.__name__)
+                # The user reads no internal name.
+                assert name not in told.value.told and "read in the project" in told.value.told  # fmt: skip
+    for error in READ_ERRORS:
+        with monkeypatch.context() as m:
+            m.setattr(grid_code_setting, "resolve_dir", _raising(error))
+            assert inputs.grid_code(ctx.storage_dir) is None
+
+
+@pytest.mark.parametrize("bound_to", [None, "another"])
+def test_a_run_reads_one_project(ctx, tmp_path, bound_to):
+    """A rename or a Save As between the request and the lock: the network is of one project, the files of another."""
+    d = ctx.storage_dir
+    ctx.storage_dir = bound_to and str(tmp_path / bound_to)
+    with pytest.raises(inputs.NotReadable, match="another folder"):
+        inputs.take(ctx, d, tmp_path / "run")
+    assert not (tmp_path / "run").exists()
+    assert ctx.mutation_lock.acquire(blocking=False)
+    ctx.mutation_lock.release()
+    # The same folder in another spelling is the same project.
+    ctx.storage_dir = os.path.join(d, "..", os.path.basename(d))
+    assert inputs.take(ctx, d, tmp_path / "run")
+
+
 def _code(source):
     return inputs._of_code(compile(source, "x.py", "exec"))
 
@@ -399,7 +548,6 @@ def test_the_rules_hold_every_step_of_the_design():
                 left.append(whole)
     own = {x for x in inputs.DESIGN_MODULES if x.startswith(package)}
     assert direct == own
-    assert {"services.adequacy.board_faults", "services.campus_electrical_service"} == set(inputs.DESIGN_MODULES) - own  # fmt: skip
 
 
 def test_the_rules_hold_the_whole_campus_study():
@@ -410,7 +558,10 @@ def test_the_rules_hold_the_whole_campus_study():
 
 @pytest.mark.parametrize("name", [
     "gridspine.static.campus_compliance", "gridspine.schema.campus", "services.integrated_design.grid_checks",
-    "services.integrated_design.search", "services.campus_electrical_service",
+    "services.integrated_design.search", "services.campus_electrical_service", "services.adequacy.board_faults",
+    "services.adequacy.island_survival", "services.solver.island", "services.campus_island_verdict",
+    "services.adequacy.island_config", "services.site_facts", "services.solver.periodized_costs",
+    "services.asset_schema.derive",
 ])  # fmt: skip
 def test_a_change_of_a_check_puts_every_result_out_of_date(monkeypatch, name):
     whole, code_of = inputs.rules(), inputs._code_of
@@ -449,19 +600,23 @@ def _imports(name):
                 yield module, what
 
 
+def _pinned():
+    return {*inputs.RULE_MODULES, *inputs.DESIGN_MODULES, *inputs.ALSO_PINNED}
+
+
 def _left_out(name):
     """What the module ``name`` uses of the app that no digest holds and ``CHANGES_NO_FIGURE`` does not name."""
     return {
         (module, what)
         for module, what in _imports(name)
-        if module not in inputs.RULE_MODULES
-        and f"{module}.{what}" not in inputs.RULE_MODULES
+        if module not in _pinned()
+        and f"{module}.{what}" not in _pinned()
         and what not in inputs.RULE_HELPERS.get(module, ())
         and what not in CHANGES_NO_FIGURE.get(module, {})
     }
 
 
-@pytest.mark.parametrize("name", sorted(RULE_MODULES))
+@pytest.mark.parametrize("name", sorted({*RULE_MODULES, *inputs.DESIGN_MODULES}))
 def test_nothing_the_engine_imports_is_left_out(name):
     assert _left_out(name) == set()
 
@@ -476,7 +631,9 @@ def test_a_module_that_is_dropped_from_the_rules_is_found(monkeypatch):
 
 
 def test_nothing_is_named_that_the_engine_does_not_import():
-    used = {x for name in RULE_MODULES for x in _imports(name)}
+    used = {
+        x for name in (*RULE_MODULES, *inputs.DESIGN_MODULES) for x in _imports(name)
+    }
     named = {(m, x) for m, xs in CHANGES_NO_FIGURE.items() for x in xs}
     assert named <= used
 
@@ -622,8 +779,8 @@ def test_a_run_has_the_settings_and_the_grid_code_that_are_pinned(ctx, tmp_path)
     assert taken.solver_config.mc_draws == 55
     assert taken.pins["settings"] == inputs._digest({"mc_draws": 55})
     assert taken.grid_code == inputs.grid_code(ctx.storage_dir)
-    assert set(taken.grid_code) == {"id", "profile"}
-    assert taken.pins["grid_code"] == inputs._digest(taken.grid_code)
+    assert set(taken.grid_code) == {"id", "profile", "file"}
+    assert taken.pins["grid_code"] == inputs._code_pin(taken.grid_code)
 
 
 @pytest.mark.parametrize(

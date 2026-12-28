@@ -15,6 +15,8 @@ import copy
 import dataclasses
 import logging
 import math
+import queue
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -39,6 +41,8 @@ class Normal:
     running_eur: float | None = None
     wear_eur: float | None = 0.0
     solved: object = None
+    #: What the check before the solve refused, in its words.
+    refused: str | None = None
 
 
 def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
@@ -60,9 +64,10 @@ def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
     ctx.storage_dir, ctx.network = str(folder), n
     ctx.solver_state["solver_config"] = own
     told: dict = {}
+    log: queue.SimpleQueue = queue.SimpleQueue()
     try:
         with PyPSAService.solving_context(ctx):
-            _solve_once(own, n, ctx.mutation_lock, None, told, stop)
+            _solve_once(own, n, ctx.mutation_lock, log, told, stop)
     except Exception:  # noqa: BLE001 - one set that cannot be solved must not lose the others
         if stop is not None and stop.is_set():
             raise Stopped from None
@@ -74,6 +79,9 @@ def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
     if word in INFEASIBLE:
         why = "The site cannot run with these units when nothing fails: some load is not served, or a rule of the project is broken."
         return Normal(C.NOT_SERVED, why)
+    if word == "validation_failed":
+        why = _first_refusal(log)
+        return Normal(C.NOT_SOLVED, f"The site was not calculated. {why}", refused=why)
     if not word.startswith("optimal"):
         return Normal(
             C.NOT_SOLVED, f"The optimisation ended without an answer: {word}."
@@ -89,6 +97,17 @@ def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
     if not battery_wear.unreadable(n):
         wear = math.fsum(x["objective_eur"] for x in battery_wear.charged(n)) / years
     return Normal(C.SERVED, None, float(n.objective) / years, wear, n)
+
+
+def _first_refusal(log) -> str:
+    """The first thing the check before a solve found wrong."""
+    while not log.empty():
+        found = re.fullmatch(
+            r"\[VALIDATION\] ERROR: (.*) \[\w+\]", str(log.get()), re.S
+        )
+        if found:
+            return f"{found[1].rstrip('.')}."
+    return "It gave no reason."
 
 
 def island_of(island: Mapping, members: Mapping[str, tuple[str, ...]], units: C.UnitSet) -> dict:  # fmt: skip

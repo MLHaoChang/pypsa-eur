@@ -428,7 +428,7 @@ def test_links_and_stores_stay_at_their_minimum_and_are_named():
     (x,) = [x for x in got.left_out if x.id == "not_offered:fuel_cell"]
     assert "minimum of 10 MW" in x.text and x.effect == C.BETTER
     got, _ = by_id(T.BUILDERS["eh_ammonia_staged"]())
-    assert got.network.stores.at["nh3_tank", "e_nom"] == 0.0
+    assert "nh3_tank" not in got.network.stores.index
     assert any("nh3_tank" in x.id and "0 MWh" in x.text for x in got.left_out)
 
 

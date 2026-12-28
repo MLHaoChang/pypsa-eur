@@ -48,10 +48,16 @@ MOST_SETS = 5_000
 _FIGURES = {"lole": "hours", "eens": "energy", "eens_share": "energy"}
 
 _CALCULATED = C.Source(C.CALCULATED, "simulation of random outages")
-_HELD = (
-    "The project does not say that it starts by itself when something fails, so its help is not counted. The range "
-    "reaches to what it could do at the best"
-)
+_HELD = "The project does not say that it starts by itself when something fails, so its help is not counted"
+#: By what the project states about the control of a battery.
+_STATED = {
+    "none": ("no_control", "It has no automatic control, so its help is not counted"),
+    "automatic": (
+        "control_not_counted",
+        "The project says that it starts by itself when something fails. This version does not count that yet",
+    ),
+}
+_AT_BEST = "The range reaches to what it could do at the best"
 NO_DATA = "“{name}” has no failure data and is taken as never failing. Enter its failure rate and repair time"
 #: Machines that fail together are out at the same time more often, so a site that needs all of them is short less often.
 #: The good end of a range is taken this many times for each group of machines of one kind: the largest effect that the
@@ -104,6 +110,8 @@ class _Site:
     version: C.SiteVersion
     facts: C.Site
     loads_mwh: Mapping[str, float]
+    #: The most each of them takes in an hour, MW.
+    peaks_mw: Mapping[str, float]
     outside: frozenset[str]
     island: (
         Mapping | None
@@ -161,6 +169,11 @@ class Judge:
         """The site without upgrades, when nothing fails."""
         if self._solved is None:
             self._solved = self._dispatch(C.UnitSet())
+            if self._solved.refused:
+                raise job.Refused(
+                    f"The project does not pass the check before a calculation. {self._solved.refused} Correct that, "
+                    "and start again."
+                )
         return self._solved
 
     def _built(self, units: C.UnitSet):
@@ -224,7 +237,9 @@ class Judge:
             ),
         ]
         try:
-            sized = known_effects.of(built, outside=s.outside, loads_mwh=s.loads_mwh)
+            sized = known_effects.of(
+                built, outside=s.outside, loads_mwh=s.loads_mwh, peaks_mw=s.peaks_mw
+            )
         except LayoutError as exc:
             sized = {}
             text = f"The faults of the switchboards could not be sized: {exc}"
@@ -286,12 +301,18 @@ class Judge:
         return math.fsum((parts[0], -parts[1]))
 
     def _use(self, battery: str, bridges: bool) -> C.BatteryUse:
+        from services.adequacy.grid_connection import _text
+
         if bridges:
             (why,) = C.BATTERY_CODES[C.BATTERY_NOT_COUNTED]
             return C.BatteryUse(battery, C.BATTERY_NOT_COUNTED, why, _BRIDGES)
         if self.site.facts.grid == C.GRID_ABSENT:
             return C.BatteryUse(battery, C.BATTERY_OFF_GRID)
-        return C.BatteryUse(battery, C.BATTERY_HELD, "no_control_stated", _HELD)
+        n = self.site.offered.network
+        rows, name = n.storage_units, self.site.offered.members.get(battery, (battery,))
+        said = _text(rows, name[0], "relief_control") if name[0] in rows.index else ""
+        code, why = _STATED.get(said, ("no_control_stated", _HELD))
+        return C.BatteryUse(battery, C.BATTERY_HELD, code, f"{why}. {_AT_BEST}")
 
     def _row(self, units: C.UnitSet, drawn: reliability.Yearly) -> C.Evaluated:
         s, fixed = self.site, self._of_set(units)
@@ -356,7 +377,7 @@ class Judge:
         own, worst = (x.helped if off_grid else x.held for x in (figure, whole))
         matters = figure.matters or whole.matters
         good = (own.low if off_grid else figure.low) * TOGETHER ** fixed["alike"]
-        most = {"h/yr": C.HOURS_A_YEAR, C.SHARE: 1.0}.get(unit, math.inf)
+        most = {"h/yr": C.HOURS_A_YEAR, C.SHARE: 1.0}.get(unit, demand)
         value = min(own.value * part, most)
         high = worst.high * part + math.fsum(x.adds for x in sized)
         batteries = fixed["row"]["batteries"]
@@ -386,6 +407,7 @@ class Judge:
             else fixed["held_back"],
             assumed=fixed["assumed"],
             reference=C.Amount(demand, "MWh/yr") if share == C.OF_DEMAND else None,
+            worst=demand if index == "eens" else None,
             beside=beside,
             battery_matters=(matters and not off_grid) if batteries else None,
             sized=sized,
@@ -416,6 +438,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
     site = read_site(taken, folder, goal, run)
     judge = Judge(site)
     run.check()
+    judge.baseline  # noqa: B018 - refuses a project that no solve takes, before the first draw
     first = judge.look(C.UnitSet(), 1)
     needed = _least_cost(site, judge)
     seconds = {C.BASELINE: time.monotonic() - began}
@@ -574,6 +597,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         version=C.site_version(_versions(taken, goal, island, facts)),
         facts=facts,
         loads_mwh=loads,
+        peaks_mw=offers._demand(n, cfg)[list(loads)].max().to_dict(),
         outside=outside,
         island=island if cfg.island_constraints else None,
         settings_without_grid=None

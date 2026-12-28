@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from services.adequacy.bop import BOP_LIBRARY
 
@@ -36,6 +36,10 @@ BUS_REPAIR_H = 87.0
 BREAKER_YEARS, BREAKER_REPAIR_H = 1000.0, 5.2
 
 SECTION, COUPLER, LOAD_BREAKER, TRIP = "section", "coupler", "load_breaker", "trip"
+
+
+#: Rounding, in MW.
+_MW = 1e-6
 
 
 class LayoutError(ValueError):
@@ -55,13 +59,18 @@ class Layout:
     """The boards of a site. ``boards``: the sections of each, one or two; two have a coupler between them.
     ``connections``: every breaker, in the direction of the supply for an element between two boards. ``sources``: the
     elements that can feed the site; a battery is none, since it runs empty. ``loads``: those the goal counts. ``both_ways``: the
-    elements between two boards that carry power in either direction."""
+    elements between two boards that carry power in either direction. ``power``: MW that a source gives in its worst hour
+    or that another element can carry; ``needs``: the most MW each load takes. Without ``needs`` a path is enough. ``off``: elements that are switched
+    off. Their breakers can fail, and they carry nothing."""
 
     boards: Mapping[str, tuple[str, ...]]
     connections: tuple[Connection, ...]
     sources: frozenset[str]
     loads: frozenset[str]
     both_ways: frozenset[str] = frozenset()
+    power: Mapping[str, float] = field(default_factory=dict)
+    needs: Mapping[str, float] = field(default_factory=dict)
+    off: frozenset[str] = frozenset()
 
     def __post_init__(self):
         sections = [s for found in self.boards.values() for s in found]
@@ -99,6 +108,78 @@ class Layout:
             if c.element in self.loads and c.section in here and c != opened
         )
 
+    def kept(
+        self, lost: Collection[str] = (), opened: Connection | None = None
+    ) -> frozenset[str]:
+        """The loads that this state costs nothing: each has a path to a source, and what still reaches it carries it in
+        every hour, or is all that reached it before."""
+        there = self.served(lost, opened)
+        if not self.needs:
+            return there
+        return frozenset(
+            x
+            for x in there
+            if self.carries((x,), lost, opened)
+            or (
+                self._feeding(x, lost, opened) == self._feeding(x)
+                and self._flow((x,), lost, opened) >= self._flow((x,)) - _MW
+            )
+        )
+
+    def carries(
+        self,
+        loads: Collection[str],
+        lost: Collection[str] = (),
+        opened: Connection | None = None,
+    ) -> bool:
+        """Whether the sources carry ``loads`` together, at the most each takes, in their own worst hour."""
+        if not self.needs:
+            return True
+        needed = math.fsum(self.needs[x] for x in loads)
+        return self._flow(loads, lost, opened) >= needed - _MW
+
+    def _feeding(self, load, lost=(), opened=None) -> frozenset[str]:
+        at = {c.section for c in self.connections if c.element == load and c != opened}
+        return frozenset(
+            x for x in self.sources if at & self.reached((x,), lost, opened)
+        )
+
+    def _flow(self, loads: Collection[str], lost=(), opened=None) -> float:
+        """The most MW that the sources bring to ``loads`` in that state."""
+        import networkx as nx
+
+        g = nx.DiGraph()
+        g.add_nodes_from(("in", "out"))
+
+        def add(a, b, mw: float) -> None:
+            mw += g[a][b]["capacity"] if g.has_edge(a, b) else 0.0
+            g.add_edge(a, b, capacity=mw)
+
+        ends: dict[str, list[str | None]] = {}
+        for c in self.connections:
+            alive = c.section not in lost and c != opened
+            ends.setdefault(c.element, []).append(c.section if alive else None)
+        for x, found in ends.items():
+            if x in self.off:
+                continue
+            live = [s for s in found if s is not None]
+            if x in self.sources:
+                for s in live:
+                    add("in", s, self.power[x])
+            elif x in loads:
+                for s in live:
+                    add(s, ("load", x), self.needs[x])
+                add(("load", x), "out", self.needs[x])
+            elif x not in self.loads and len(live) == 2:
+                add(*live, self.power[x])
+                if x in self.both_ways:
+                    add(*live[::-1], self.power[x])
+        for pair in self.boards.values():
+            if len(pair) == 2 and not set(pair) & set(lost):
+                for a, b in (pair, pair[::-1]):
+                    add(a, b, math.inf)
+        return float(nx.maximum_flow_value(g, "in", "out"))
+
     def reached(
         self,
         start: Collection[str],
@@ -121,6 +202,8 @@ class Layout:
                     steps.setdefault(a, set()).add(b)
         for element, found in ends.items():
             if element in self.loads or element in self.sources or len(found) != 2:
+                continue
+            if element in self.off:
                 continue
             if any(Connection(element, s) not in live for s in found):
                 continue
@@ -199,10 +282,10 @@ def board_faults(
     out = []
     for board, sections in layout.boards.items():
         feeds = {s: bool(set(layout.on(s)) & layout.sources) for s in sections}
-        if layout.served(sections) == layout.loads and not any(feeds.values()):
+        if layout.kept(sections) == layout.loads and not any(feeds.values()):
             continue
         for s in sections:
-            cut = layout.served((s,)) != layout.loads
+            cut = layout.kept((s,)) != layout.loads
             share = 1.0 if cut else given.get(s, 1.0)
             k = len(layout.on(s))
             out.append(Part(SECTION, s, k, share, *_of(rates, k, share)))
@@ -213,7 +296,7 @@ def board_faults(
         if len(sections) == 2:
             out.append(Part(COUPLER, board, 1, 1.0, *_of(rates, 1, 1.0)))
     for c in layout.connections:
-        if layout.served(opened=c) != layout.loads:
+        if layout.kept(opened=c) != layout.loads:
             rate = BOP_LIBRARY["mv_switchgear"].failure_rate_per_year
             where = f"{c.element} at {c.section}"
             out.append(
@@ -323,9 +406,16 @@ _TWO_BUSES = ("links", "lines", "transformers")
 _SIZES = ("p_nom_opt", "p_nom", "e_nom_opt", "e_nom", "s_nom_opt", "s_nom")
 
 
-def layout_of(n, *, outside: Collection[str], loads: Collection[str]) -> Layout:
+def layout_of(
+    n,
+    *,
+    outside: Collection[str],
+    loads: Collection[str],
+    peaks_mw: Mapping[str, float] | None = None,
+) -> Layout:
     """The boards of the network ``n``: each electrical bus that is not ``outside`` (the grid's own side of the
-    connection), in one piece. ``loads``: the names of the loads the goal counts; a unit on offer is in ``n`` with
+    connection), in one piece. ``loads``: the names of the loads the goal counts; ``peaks_mw``: the most each takes,
+    with which a source counts for a load only where it can carry it. A unit on offer is in ``n`` with
     its size. An element is named with its table, ``generators/gas_1``. What has no size is not there; what is not used in
     this run still has its breaker. A grid connection is a source: its other end is not on a board of the site."""
     buses = [
@@ -333,9 +423,10 @@ def layout_of(n, *, outside: Collection[str], loads: Collection[str]) -> Layout:
         for b in n.buses.index
         if str(b) not in outside and str(n.buses.at[b, "carrier"]) in ("AC", "DC")
     ]
-    connections, sources, both = [], set(), set()
+    connections, sources, both, power, off = [], set(), set(), {}, set()
     for table in (*_ONE_BUS, *_TWO_BUSES):
         frame = getattr(n, table)
+        able = _worst_share(n, table) if peaks_mw is not None else {}
         ports = [c for c in ("bus", "bus0", "bus1", "bus2", "bus3") if c in frame]
         for name in frame.index:
             row = frame.loc[name]
@@ -346,11 +437,16 @@ def layout_of(n, *, outside: Collection[str], loads: Collection[str]) -> Layout:
             ends = [str(row[c]) for c in ports]
             here = [b for b in ends if b in buses]
             connections += [Connection(element, b) for b in here]
+            if table != "loads" and not bool(row.get("active", True)):
+                off.add(element)
+                continue
             if table == "generators" and here:
                 sources.add(element)
             if table in _TWO_BUSES and len(here) == 1:
                 if set(ends) & set(outside):
                     sources.add(element)
+            if peaks_mw is not None and table in ("generators", *_TWO_BUSES):
+                power[element] = next(x for x in sizes if x > 0) * able[name]
             back = "p_min_pu" in frame and float(row["p_min_pu"]) < 0
             if len(here) == 2 and (table != "links" or back):
                 both.add(element)
@@ -360,4 +456,17 @@ def layout_of(n, *, outside: Collection[str], loads: Collection[str]) -> Layout:
         sources=frozenset(sources),
         loads=frozenset(f"loads/{x}" for x in loads),
         both_ways=frozenset(both),
+        power=power,
+        off=frozenset(off),
+        needs={f"loads/{x}": float(mw) for x, mw in (peaks_mw or {}).items()},
     )
+
+
+def _worst_share(n, table: str) -> Mapping[str, float]:
+    """The share of its size that each element of ``table`` can use in its worst hour."""
+    component = n.components[table].name
+    share = "s_max_pu" if table in ("lines", "transformers") else "p_max_pu"
+    out = n.get_switchable_as_dense(component, share).min().clip(lower=0.0)
+    if table == "links":
+        out *= n.get_switchable_as_dense(component, "efficiency").min().clip(lower=0.0)
+    return out
