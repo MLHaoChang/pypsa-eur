@@ -1756,8 +1756,7 @@ def _fullest_first_split(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch,
         given = np.maximum(-slope, 0.0) * eff_dispatch[:, None]
         of = np.where(able, np.maximum(p_nom - given, 0.0), 0.0)
         if by_power:
-            left, more = _now_by_power(need, soc, of, p_nom, e_nom, eff_dispatch,
-                                       busy)
+            left, more = _now_by_power(need, soc, of, p_nom, e_nom, eff_dispatch)
         else:
             left, more = _fullest_first(need, soc, of, e_nom, eff_store,
                                         eff_dispatch, busy)
@@ -1767,13 +1766,10 @@ def _fullest_first_split(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch,
     return _served(deficit, split, once), slope
 
 
-def _now_by_power(need, soc, p_nom, power, e_nom, eff_dispatch, busy=None,
+def _now_by_power(need, soc, p_nom, power, e_nom, eff_dispatch,
                   give_room=None) -> tuple:
-    """``_discharge_by_power`` at this moment, as ``_fullest_first``."""
-    if busy is not None:  # the others stand still
-        still = np.ones(need.shape, dtype=bool)
-        still[busy] = False
-        need = np.where(still, 0.0, need)
+    """``_discharge_by_power`` at this moment, as ``_fullest_first``. For draws
+    already at the step's end too: ``_follow_step`` gives those no time."""
     left, give = _by_power(need, np.where(soc > _empty_tol(e_nom), p_nom, 0.0),
                            np.broadcast_to(power, soc.shape), *(give_room or ()))
     return left, -give / eff_dispatch[:, None]
@@ -2263,7 +2259,7 @@ class _PocketRun:
                     room = (self.room_of,
                             np.array([*give, np.full(deficit.shape, np.inf)]))
                 rest, used = _now_by_power(need, soc, of, p_nom[:, None], e_nom,
-                                           eff_d, busy, room)
+                                           eff_d, room)
                 if room is not None:
                     give[:] = list(room[1][:-1])
             else:

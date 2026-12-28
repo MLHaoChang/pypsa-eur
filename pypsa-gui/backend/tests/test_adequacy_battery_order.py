@@ -165,10 +165,32 @@ def test_when_one_is_empty_the_others_without_a_control_take_its_share(out, step
 
 
 @pytest.mark.parametrize("step", STEPS)
-def test_with_no_connection_in_service_all_of_them_help(out, step):
+@pytest.mark.parametrize("held, controlled", [(5.0, 5.0), (8.0, 2.0)])
+def test_with_no_connection_in_service_all_of_them_help(out, step, held, controlled):
+    """10 MW are missing, 5 of them planned: ``held`` gives those and may give what else it can."""
     out.symmetric_difference_update({"gen", "grid"})
-    site = _site(_bat("held", 130.0), _bat("ctl", 130.0, _control()), step=step)
-    assert _short(site) == pytest.approx((0.0, 0.0))  # 10 MW are missing, 5 MW each
+    site = _site(_bat("held", 200.0, mw=held), _bat("ctl", 200.0, _control(), mw=controlled), step=step)  # fmt: skip
+    assert _short(site) == pytest.approx((0.0, 0.0))
+
+
+@pytest.mark.parametrize("step, hours, mwh", [
+    (None, 18.0, 52.0),  # the seventh hour is short of 1 MW as a whole
+    (1.0, 17.6, 52.8), (4.0, 17.6, 52.8), (24.0, 17.6, 52.8),
+])  # fmt: skip
+def test_losses_empty_it_earlier(out, step, hours, mwh):
+    """``held`` gives half of its 64 MWh: 5 MW for 6.4 h. Then the other takes the planned 5 MW and has none left."""
+    held = dataclasses.replace(_bat("held", 64.0), eff_dispatch=0.5)
+    site = _site(held, _bat("ctl", 200.0, _control()), step=step)
+    assert _short(site) == pytest.approx((hours, mwh))
+
+
+@pytest.mark.parametrize("step", [8.0, 24.0])
+def test_two_that_trade_places_reach_the_end_of_a_long_step(out, step):
+    """``held`` gives 1 of the planned 5 MW, the two equal ones share the other 4, and the fuller one takes the 3 MW:
+    they trade places without end. Together they give 7 MW, so 120 MWh last 17.14 h."""
+    site = _site(_bat("held", 200.0, mw=1.0), _bat("x", 60.0, _control(), mw=12.0),
+                 _bat("y", 60.0, _control(), mw=10.0), step=step)  # fmt: skip
+    assert _short(site) == pytest.approx((24.0 - 120.0 / 7.0, 48.0), abs=0.3)
 
 
 @pytest.mark.parametrize("step", [None, 1.0, 2.0])
@@ -203,6 +225,29 @@ def test_one_kind_only_stays_as_it_was(step, controls):
     )
     assert new[1].mean() > 0.0
     assert np.array_equal(new[0], old[0]) and np.array_equal(new[1], old[1])
+
+
+@pytest.mark.parametrize("left_over", [(), (_bat("left", 1e-9, mw=1e-9),)])
+def test_where_every_one_starts_the_fullest_goes_first(out, monkeypatch, left_over):
+    """The order is a draw's own. In the first ``x`` does not start: it gives the planned 5 MW, and with it empty after
+    12 h ``y`` has nothing left for the 3 MW. In the second both do, and their 160 MWh last 20 h."""
+    made = B.Relief.__init__
+
+    class Draws:
+        def __init__(self, first):
+            self.first = first
+
+        def random(self, n):
+            return np.r_[self.first, np.ones(n - 1)]
+
+    def init(self, *a, **kw):
+        made(self, *a, **kw)
+        self.rng = {key: Draws(0.0 if key[0] == "x" else 1.0) for key in self.rng}
+
+    monkeypatch.setattr(B.Relief, "__init__", init)
+    site = _site(_bat("x", 60.0, _control(0.1)), _bat("y", 100.0, _control(0.05)), *left_over, step=1.0)  # fmt: skip
+    lole, eue = M.simulate(site, draws=2, seed=0, initial_soc_frac=1.0)
+    assert lole == pytest.approx([12.0, 4.0]) and eue == pytest.approx([36.0, 32.0])
 
 
 @pytest.mark.parametrize(
