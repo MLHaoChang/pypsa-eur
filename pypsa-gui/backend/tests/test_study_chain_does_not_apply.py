@@ -288,6 +288,28 @@ def test_the_gate_finds_no_evidence_unread(site, monkeypatch):  # noqa: F811
 
 
 @OTHER
+def test_the_chat_names_the_cause_as_the_page_does(site):  # noqa: F811
+    """A record from before the app could tell names the load as open; no reader waits for it."""
+    study_chain.record_stage(site["folder"], "inputs")
+    study_chain.record_stage(
+        site["folder"],
+        "time_base",
+        network_fingerprint=study_chain.context_probe(site["ctx"]).fingerprint,
+        network=site["ctx"].network,
+    )
+    path = site["folder"] / "metadata.json"
+    held = json.loads(path.read_text())
+    made = held[study_chain.META_KEY]["records"]["time_base"]
+    made["inputs"]["upstream"]["load"] = R.NOT_RUN
+    path.write_text(json.dumps(held))
+    said = site["client"].get(f"/api/projects/{site['name']}/study-chain").json()
+    page = next(s for s in said["stages"] if s["stage"] == "time_base")
+    _, _, gate = _call(site, "study_chain_gate", {"stage": "time_base"})
+    assert "upstream:load:not_applicable" in page["stale_because"]
+    assert _answer(gate)["stale_because"] == page["stale_because"]
+
+
+@OTHER
 def test_a_damaged_network_is_not_a_site_without_the_load(site, monkeypatch):  # noqa: F811
     from services import site_facts
 

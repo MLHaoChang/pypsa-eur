@@ -34,31 +34,48 @@ NOT_RECORDED = (
 )
 REACHED, MISSED, NOT_DECIDED = R.VERDICTS
 _WORST_FIRST = (MISSED, NOT_DECIDED, REACHED)
+NOT_FINISHED = "The load profile was not finished. Generate it again."
 CANT_COMPARE = "The app can't check now whether the battery is large enough"
 CANT_READ = "The figures of the load profile cannot be read. Generate it again"
 NO_SIZE = (
     "The size of the battery “{}” is not known: no optimisation matches the project now. "
     "Run the optimisation"
 )
-
+NO_FIGURE = (
+    "the load profile does not hold a figure for each of them. Generate it again"
+)
+#: The inputs of a torsional limit that the grid study may assume, as the load profile's card names them.
+_ASSUMED_WORDS = {"eps": "oscillation tolerance", "clearance": "frequency clearance"}
 
 #: A battery that also carries the load through an outage may be emptied by the smoothing first.
 BRIDGES = "Not checked here: whether it still bridges an outage at its lowest charge"
 
 
 def _bridges(project_dir, name: str) -> bool:
-    """Whether the island data holds the battery for riding through an outage: a UPS, or ride-through storage."""
+    """Whether the island data holds the battery for riding through an outage: a UPS, or ride-through storage. Data
+    that cannot be read may hold it, so it counts."""
     from services.adequacy.grid_readiness import _read_json, _ups_names
     from services.adequacy.island_config import SIDECAR_NAME
 
-    island = _read_json(pathlib.Path(project_dir) / SIDECAR_NAME)
-    needs = island.get("requirements") if isinstance(island, dict) else None
-    listed = needs.get("ride_through_storage") if isinstance(needs, dict) else None
-    return name in _ups_names(island) or (isinstance(listed, list) and name in listed)
+    path = pathlib.Path(project_dir) / SIDECAR_NAME
+    if not path.is_file():
+        return False
+    island = _read_json(path)
+    units, needs = (
+        (island.get("units", {}), island.get("requirements", {}))
+        if isinstance(island, dict)
+        else (None, None)
+    )
+    listed = needs.get("ride_through_storage", []) if isinstance(needs, dict) else None
+    if not isinstance(units, dict) or not isinstance(listed, list):
+        return True
+    return name in _ups_names(island) or name in listed
 
 
 def _band(manifest) -> tuple[str, bool]:
     lo, hi = manifest["soc_band"]
+    if not (R._plain_number(lo) and R._plain_number(hi) and 0 <= lo < hi <= 1):
+        raise ValueError("the usable part of the battery is not a range")
     return f"from {100 * lo:.3g} % to {100 * hi:.3g} %", str(
         manifest["soc_source"]
     ).startswith("assumed")
@@ -77,6 +94,11 @@ def battery(manifest: dict, name: str, power: float, hours: float) -> tuple[str,
     ]
     if not all(R._plain_number(v) and v >= 0 for v in needs):
         raise ValueError("a requirement is not a number of 0 or more")
+    if not all(R._plain_number(v) and v >= 0 for v in (power, hours)):
+        return (
+            NOT_DECIDED,
+            f"The size of the battery “{name}” is not a number. Check it in the battery's settings",
+        )
     need_mw, moves, need_mwh = needs
     energy = power * hours
     band, assumed = _band(manifest)
@@ -111,12 +133,13 @@ def _name(row: dict) -> str:
 
 
 def _named(rows: list[dict]) -> str:
-    return "; ".join(f"{_name(r)}: {r['reason'].rstrip('.')}" for r in rows)
+    return ". ".join(f"{_name(r)}: {r['reason'].rstrip('.')}" for r in rows)
 
 
 def torsional(found: dict | None, power: float | None) -> list[tuple[str, str]]:
     """``(state, sentence)`` for the machines' torsional limits, ``found`` being ``load_smoothing_store``'s answer: None
     where the grid study gives none, and then nothing is said. ``power``: the battery's, None when it is not known."""
+    from services.solver.load_smoothing_store import below
     from services.solver.torsional_bands import ASSUMED_INPUTS
 
     if found is None:
@@ -139,21 +162,23 @@ def torsional(found: dict | None, power: float | None) -> list[tuple[str, str]]:
             (
                 NOT_DECIDED,
                 "The torsional limits need an EMT study, which this step does not replace: "
-                + "; ".join(map(_name, rows)),
+                + ", ".join(map(_name, rows)),
             )
         )
     shaped, passed = by.pop("pass_shaped", []), by.pop("pass", [])
     if rows := [r for rs in by.values() for r in rs]:
-        out.append((NOT_DECIDED, f"Torsional limits not checked: {_named(rows)}"))
+        out.append(
+            (NOT_DECIDED, f"Some torsional limits are not checked. {_named(rows)}")
+        )
     if shaped:
         need = found["power_floor_mw"]
-        short = power is not None and power < need - 1e-6
+        short = power is not None and below(power, need)
         state = MISSED if short else NOT_DECIDED if power is None else REACHED
         out.append(
             (
                 state,
                 "The torsional limits are kept only with at least "
-                f"{need:.4g} MW of battery power for smoothing: {'; '.join(map(_name, shaped))}",
+                f"{need:.4g} MW of battery power for smoothing: {', '.join(map(_name, shaped))}",
             )
         )
     judged = [r for r in passed if r["limit_mw"] is not None]
@@ -161,14 +186,14 @@ def torsional(found: dict | None, power: float | None) -> list[tuple[str, str]]:
         out.append(
             (
                 REACHED,
-                f"Within the torsional limit: {'; '.join(map(_name, judged))}",
+                f"Within the torsional limit: {', '.join(map(_name, judged))}",
             )
         )
     if free := [r for r in passed if r["limit_mw"] is None]:
         out.append((REACHED, _named(free)))
     names = {a for r in shaped + judged for a in r["assumed"]}
     if names:
-        listed = ", ".join(sorted(names, key=ASSUMED_INPUTS.index))
+        listed = ", ".join(_ASSUMED_WORDS[a] for a in ASSUMED_INPUTS if a in names)
         out.append((REACHED, f"The torsional limits rest on assumed values: {listed}"))
     return out
 
@@ -247,7 +272,10 @@ class Now:
         from services.solver.torsional_bands import read_bands
 
         run = ("current", self._manifest, None)
-        bands = S._torsional(read_bands(self._dir), run)
+        read = read_bands(self._dir)
+        bands = S._torsional(read, run)
+        if bands and bands["state"] == "current" and len(bands["rows"]) != len(read[0]):
+            bands = {"state": "not_evaluated", "reason": NO_FIGURE}
         n = self._probe.still
         name = V.run_unit(n)
         unit = n.storage_units.loc[name]

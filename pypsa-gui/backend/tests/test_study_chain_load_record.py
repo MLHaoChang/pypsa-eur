@@ -34,6 +34,7 @@ DC = {
     "ai_workload": {},
 }
 URL = "/api/campus-electrical/dc/dc-load"
+REPO, NAN = pathlib.Path(__file__).resolve().parents[2], float("nan")
 
 
 class Made:
@@ -277,6 +278,20 @@ def test_a_scenario_copy_keeps_its_own_stages(dc):
     assert dc.load()["attempt"] is None
 
 
+def test_a_scenario_copy_does_not_ask_for_a_run_that_cannot_mark_it(dc):
+    project_meta.update_key(dc.folder, B.OVERRIDES_KEY, lambda _: {"a": 1})
+    row = dc.load()
+    assert row["marking"]["where"] == marking.NOT_YET and row["next_run"] is None
+
+
+def test_a_run_that_breaks_off_is_said(ran, monkeypatch):
+    monkeypatch.setattr(RUN, "generate_and_store", _raise(ValueError("x")))
+    with pytest.raises(ValueError):
+        ran.generate(500)
+    row = ran.load()
+    assert row["status"] == "failed" and row["attempt"]["reason"] == L.NOT_FINISHED
+
+
 def test_a_deleted_project_is_not_brought_back(ran):
     digest = ran.manifest()["digest"]
     limits = study_chain.stage_limits(ran.folder, "load")
@@ -373,8 +388,11 @@ def _island(dc, held) -> None:
         ({"units": {"UNIT": {"kind": "ups"}}}, True),
         ({"requirements": {"ride_through_storage": ["UNIT"]}}, True),
         ({"units": {"UNIT": {"kind": "bess"}, "other": {"kind": "ups"}}}, False),
-        ({"units": [], "requirements": {"ride_through_storage": 3}}, False),
-        ([], False),
+        ({"units": {}, "requirements": {}}, False),
+        ({}, False),
+        ({"units": []}, True),
+        ({"requirements": {"ride_through_storage": 3}}, True),
+        ([], True),
     ],
 )
 def test_a_battery_that_also_bridges_an_outage_says_what_is_not_checked(
@@ -391,6 +409,34 @@ def test_the_templates_ups_battery_does_not_stop_at_large_enough(ran):
     assert L.BRIDGES in ran.load()["covers"]
     ran.size(p_nom=1.0)
     assert L.BRIDGES not in ran.load()["covers"]
+
+
+@pytest.mark.parametrize("size", [{"p_nom": NAN}, {"max_hours": NAN}])
+def test_a_size_that_is_not_a_number_is_never_large_enough(ran, size):
+    ran.size(**size)
+    said = ran.load()["verdict"]
+    assert said["state"] == "not_decided" and "not a number" in said["line"]
+
+
+@pytest.mark.parametrize("band", [[NAN, NAN], [0.9, 0.1], [0.1, 2], ["a", "b"]])
+def test_a_range_that_is_none_is_not_used(ran, band):
+    ran.manifest(lambda held: held.update(soc_band=band))
+    assert ran.load().get("verdict", {}).get("state") != "reached"
+
+
+def test_a_window_name_no_file_can_have_reads_as_gone(ran):
+    path = ran.folder / "dc_hires" / "manifest.json"
+    held = json.loads(path.read_text())
+    held["windows"][0]["file"] = "x" * 400
+    path.write_text(json.dumps(held))
+    assert R.LOAD_GONE_CODE in ran.load()["stale_because"]
+
+
+def test_the_dynamics_playback_reads_the_same_stage(ran):
+    from services import emt_playback
+
+    said = emt_playback._chain_record(ran.folder, ran.ctx)
+    assert "load" not in said.get("later", {}), said
 
 
 # ── the torsional limits ────────────────────────────────────────────────────
@@ -438,13 +484,47 @@ def _worst(found) -> str | None:
         (_bands(_row("not_evaluated")), 9.0, "not_decided", "because of this"),
         (_bands(_row("something new")), 9.0, "not_decided", "because of this"),
         (_bands(_row("fail"), _row("emt", machine="gt2")), 9.0, "missed", "gt2"),
-        (_bands(_row("pass", assumed=["eps"])), 9.0, "reached", "assumed values: eps"),
+        (
+            _bands(_row("pass", assumed=["eps"])),
+            9.0,
+            "reached",
+            "assumed values: oscillation tolerance",
+        ),
     ],
 )
 def test_the_torsional_limits(found, power, state, says):
     answer = L.torsional(found, power)
     assert _worst(answer) == state
     assert says in " ".join(line for _, line in answer)
+
+
+def test_the_assumed_inputs_are_named_as_on_the_card():
+    from services.solver.torsional_bands import ASSUMED_INPUTS
+
+    card = REPO / "frontend/src/pages/hubDesign/loadSmoothingWords.ts"
+    line = next(x for x in card.read_text().splitlines() if "ASSUMED_WORDS:" in x)
+    assert set(L._ASSUMED_WORDS) == set(ASSUMED_INPUTS)
+    for key, words in L._ASSUMED_WORDS.items():
+        assert f"{key}: '{words}'" in line
+
+
+def test_the_page_and_the_report_give_the_same_causes():
+    page = (REPO / "frontend/src/components/studyChain/stageChain.tsx").read_text()
+    for code in (R.LOAD_CODE, R.LOAD_GONE_CODE):
+        assert f"'{code}') return '{chapters._because_words(code, {})}'" in page
+    said = chapters._because_words("upstream:load:not_applicable", {"load": "X"})
+    before, after = said.split("“X”")
+    assert before in page and after in page
+
+
+def test_bands_the_run_holds_no_figure_for_are_not_checked(ran, monkeypatch):
+    from services.solver import torsional_bands
+
+    monkeypatch.setattr(torsional_bands, "read_bands", lambda d: ([{}], None))
+    monkeypatch.setattr(S, "current_run", lambda *a, manifests, **k: manifests[0])
+    ran.manifest(lambda held: held.update(torsional=[]))
+    said = ran.load()["verdict"]
+    assert said["state"] == "not_decided" and L.NO_FIGURE.rstrip(".") in said["line"]
 
 
 def test_a_band_with_no_limit_is_not_called_within_it():

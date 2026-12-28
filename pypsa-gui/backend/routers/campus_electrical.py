@@ -1491,7 +1491,8 @@ def run_dc_hires(
     ``digest`` and ``view`` (the ``state_view``, or null when it cannot be read just now). It writes no
     settings: with none stored it runs with the seed-1 defaults (assumed), so a sensitivity case never leaves
     its base's marker.
-    Every input is read once, before anything is written. Refusals, in order, each writing nothing: 423 locked;
+    Every input is read once, before anything is written. A stored run marks the load stage of the study chain, and one
+    that fails after it began marks it as failed (`load_record`). The earlier refusals, in order, write nothing: 423 locked;
     409 ``study_running``, ``project_not_open``, ``smoothing_ramp_unknown``, ``smoothing_no_scheduled_bess``,
     ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``,
     ``dc_hires_settings_stored_invalid`` (a stored block that no longer validates is kept, never defaulted);
@@ -1546,6 +1547,9 @@ def run_dc_hires(
             except OSError:
                 load_record.failed(proj.directory, load_record.NOT_STORED)
                 _hires_refuse(500, {"error_kind": "load_profile_store_failed", "message": "The load profile could not be saved. Try again."})
+            except Exception:
+                load_record.failed(proj.directory, load_record.NOT_FINISHED)
+                raise
             load_record.write(proj.directory, digest, limits, defaults=assumed)
     except R.RunInProgress:
         _hires_refuse(409, {"error_kind": "load_profile_run_in_progress", "message": "The load profile is already being generated. Wait for it to finish."})

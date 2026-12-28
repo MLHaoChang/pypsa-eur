@@ -238,11 +238,15 @@ def stored_probe(project_dir, name: str, registry_key: str) -> NetworkProbe:
 
 def _now(ctx) -> dict:
     """What a probe holds beside the network's fingerprint."""
+    return {"still": _still(ctx), **live_facts(ctx)}
+
+
+def live_facts(ctx) -> dict:
+    """What the load stage compares beside the network, for any probe built from an open context."""
     from services.profile_gen.apply import commercial_timezone
     from services.workflow_tools import solve_freshness
 
     return {
-        "still": _still(ctx),
         "timezone": commercial_timezone(ctx),
         "optimised": lambda: solve_freshness(ctx)["results_current"],
     }

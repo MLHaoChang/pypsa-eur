@@ -84,10 +84,10 @@ def shown(project_dir, rows: list[dict], diagram: bool | None = None) -> list[di
     (None once done), what it ``covers``, the ``state`` to read in place of its status, or None, and its
     ``next_run``."""
     out = []
-    absent = {r["stage"] for r in rows if r["status"] == R.NOT_APPLICABLE}
+    absent = not_applicable(rows)
     for row in rows:
         if absent & set(map(R.waits_on, row.get("stale_because") or ())):
-            row = {**row, "stale_because": _not_waiting(row["stale_because"], absent)}
+            row = {**row, "stale_because": not_waiting(row["stale_because"], absent)}
         mark = (
             None
             if row["status"] in NEEDS_NO_MARK
@@ -97,7 +97,11 @@ def shown(project_dir, rows: list[dict], diagram: bool | None = None) -> list[di
     return out
 
 
-def _not_waiting(codes: list[str], absent: set[str]) -> list[str]:
+def not_applicable(rows) -> set[str]:
+    return {r["stage"] for r in rows if r["status"] == R.NOT_APPLICABLE}
+
+
+def not_waiting(codes: list[str], absent: set[str]) -> list[str]:
     """``stale_because`` for a reader: a record made before the app could tell that a stage does not apply names it as
     open, and nothing that the user can do would close it."""
     return [
@@ -266,9 +270,11 @@ def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
     by = writers(stage)
     # A scenario copy holds the values it was made with; one that cannot be read is still a copy.
     held, problem = project_meta.read_key_checked(project_dir, B.OVERRIDES_KEY)
-    if SCENARIO_COPY in by and (held is not None or problem):
+    copy = held is not None or problem
+    if SCENARIO_COPY in by and copy:
         return {"where": HERE, "by": [SCENARIO_COPY], **_MARKED}
-    own = [w for w in by if w in _OWN]
+    # what is run by hand on a copy marks nothing there
+    own = [] if copy else [w for w in by if w in _OWN]
     no_setup = stage == LOAD_STAGE and own and not _has_setup(project_dir)
     if own and not no_setup and not (stage == DIAGRAM_STAGE and diagram is False):
         return {"where": HERE, "by": own, **_MARKED}

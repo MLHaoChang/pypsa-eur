@@ -298,7 +298,8 @@ SIZE_TOLERANCE = 1e-6
 
 
 def below(has: float, needs: float) -> bool:
-    return has < needs - SIZE_TOLERANCE
+    """Whether ``has`` does not meet ``needs``; a value that is not a number meets nothing."""
+    return not has >= needs - SIZE_TOLERANCE
 
 
 def shortfall(p_nom: float, max_hours: float, power_mw: float, nameplate_mwh: float):
@@ -312,12 +313,15 @@ def windows_there(project_dir, hires: dict) -> bool:
     """Whether the files of the 06 windows that the manifest names are in the project; not read here."""
     root = pathlib.Path(project_dir) / HIRES_DIR
     rows = hires.get("windows")
-    return isinstance(rows, list) and all(
-        isinstance(r, dict)
-        and isinstance(r.get("file"), str)
-        and (root / r["file"]).is_file()
-        for r in rows
-    )
+    try:
+        return isinstance(rows, list) and all(
+            isinstance(r, dict)
+            and isinstance(r.get("file"), str)
+            and (root / r["file"]).is_file()
+            for r in rows
+        )
+    except (OSError, ValueError):  # a name no file can have
+        return False
 
 
 def apply_schedule(n, unit: str, manifest: dict) -> pd.Series:

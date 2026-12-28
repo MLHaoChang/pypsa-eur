@@ -57,6 +57,7 @@ def study_chain_gate(stage: str = "") -> dict:
                 "It is not 'not run'; the stored record needs repair.",
             },
         )
+    absent = marking.not_applicable(env.cache.get("study_chain", {}).values())
     record = row.get("record") or {}
     basis = {x["id"]: x["basis"] for x in rules}
     mark = (
@@ -84,7 +85,7 @@ def study_chain_gate(stage: str = "") -> dict:
         **marking.words(row, mark),
         "status": row["status"],
         "freshness": row["freshness"],
-        "stale_because": row["stale_because"],
+        "stale_because": marking.not_waiting(row["stale_because"], absent),
         "skip_reason": record.get("reason")
         if record.get("status") == R.SKIPPED
         else None,
