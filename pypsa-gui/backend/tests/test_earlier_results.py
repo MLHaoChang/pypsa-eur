@@ -6,6 +6,7 @@ and runs `g` at 10 MW. In the second run the load is 20 MW, and the last of thre
 
 from __future__ import annotations
 
+import json
 import queue
 import threading
 import time
@@ -27,9 +28,18 @@ from services.gridspine_service import _require_solved_network
 from services.provenance_graph import runs
 from services.solve_queue import solve_queue
 from services.solve_snapshot import TAG_KEY
-from services.solver import built_rings, earlier_results, solve_rules, unsolved_hours
+from services.solver import (
+    battery_wear,
+    built_rings,
+    earlier_results,
+    solve_rules,
+    unsolved_hours,
+)
 from services.solver.operational_gap import GAP_KEY
 from services.solver_service import run_simulation
+from tests.test_battery_wear import cfg as battery_cfg
+from tests.test_battery_wear import net as battery_net
+from tests.test_battery_wear import run as battery_run
 
 SETTINGS = {
     "myopic": {"solve_strategy": "myopic", "multi_investment_periods": True},
@@ -510,6 +520,150 @@ def test_a_queued_run_without_a_plan_leaves_the_earlier_results(
     before.pop(("record", TAG_KEY))
     _same(before, _shown(ctx.network))
     assert client.get("/api/results/lost_load").json() == lost
+
+
+ENDS_EARLY = (*ENDS, "refused")
+
+
+@pytest.mark.parametrize("how", ENDS_EARLY)
+def test_the_battery_wear_of_the_earlier_plan_stays_on_record(
+    monkeypatch, reset_backend, how
+):
+    """Its cost is part of the plan. The rules of the next run empty the record before that run solves anything."""
+    n = battery_net()
+    battery_run(n, battery_cfg())
+    before = battery_wear.charged(n)
+    assert before and before[0]["eur_per_year"] > 0
+
+    _end_early(monkeypatch, n, how, battery_cfg(), load="l")
+    assert battery_wear.charged(n) == before
+
+
+@pytest.mark.parametrize("how", ENDS_EARLY)
+def test_every_record_and_table_that_the_rules_empty_comes_back(
+    monkeypatch, reset_backend, how
+):
+    """The failed run has these rules switched off: it takes the records out and writes none of its own."""
+    n = _net("one go")
+    n.add("StorageUnit", "s", bus="b", p_nom=1.0)
+    assert _solve(n, "one go")[0][0] == "ok"
+    for key in (
+        "firm_power",
+        "scuc",
+        "contingency_dispatch",
+        "dc_curtailment",
+        "ic_reserve",
+        "pcs_statcom_basis",
+        "operational_run",
+    ):
+        n.meta[key] = {"of": "the earlier run"}
+    n.buses_t["dc_curtailment_p"] = pd.DataFrame({"b": 3.0}, index=n.snapshots)
+    n.storage_units_t["ic_reserve_mw"] = pd.DataFrame({"s": 1.0}, index=n.snapshots)
+    before = _shown(n)
+
+    config = SolverConfig(solver_name="highs")
+    _end_early(monkeypatch, n, how, config, load="l")
+    _same(before, _shown(n))
+
+
+def _end_early(monkeypatch, n, how, config, load):
+    """A run without a plan, or one that the check before it refuses. The inputs are then as they were."""
+    stop, bus = threading.Event(), n.loads.at[load, "bus"]
+    with monkeypatch.context() as patch:
+        if how == "refused":
+            n.loads.at[load, "bus"] = "nowhere"
+        else:
+
+            def ends(self, *args, **kwargs):
+                if how == "infeasible":
+                    return "warning", "infeasible"
+                if how == "stop":
+                    stop.set()
+                    raise KeyboardInterrupt
+                raise RuntimeError("the solver broke down")
+
+            patch.setattr(linopy.Model, "solve", ends)
+        end = run_simulation(config, n, threading.RLock(), stop, queue.Queue())
+    n.loads.at[load, "bus"] = bus
+    assert end[0] not in ("ok", "optimal")
+    assert how != "refused" or end[1] == "validation_failed"
+
+
+@pytest.mark.parametrize("failed", [False, True], ids=["", "a failed run between"])
+def test_windows_leave_the_entered_initial_fill(monkeypatch, reset_backend, failed):
+    """300 MWh of load, 62 of them in store at the start: 238 from the generator, however often the project is solved.
+    Each window's start was left in the asset tables, and the next runs gave 290 and 300."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=6, freq="h"))
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=50.0)
+    n.add("Generator", "g", bus="b", p_nom=60.0, marginal_cost=10.0)
+    n.add("StorageUnit", "s", bus="b", p_nom=50.0, max_hours=2.0)
+    n.storage_units["state_of_charge_initial"] = 50.0
+    n.add("Store", "e", bus="b", e_nom=20.0, e_initial=12.0)
+    for turn in range(3):
+        if failed and turn == 1:
+            with monkeypatch.context() as patch:
+                stop = _fail(patch, n, "rolling", "error")
+                assert _solve(n, "rolling", stop)[0][0] == "error"
+            n.loads.at["l", "p_set"] = 50.0
+        assert _solve(n, "rolling")[0][0] == "ok"
+        assert n.generators_t.p["g"].sum() == pytest.approx(238.0)
+        assert n.storage_units.at["s", "state_of_charge_initial"] == 50.0
+        assert n.stores.at["e", "e_initial"] == 12.0
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [7, 1.5, True, ["time_limit"], {"a": 1}, "\ud800", "x" * 5000],
+    ids=["whole", "number", "yes", "list", "object", "cannot be written", "long"],
+)
+def test_a_project_opens_whatever_its_file_says_of_the_last_run(
+    client, project, stored
+):
+    """The file can come from elsewhere. What is no text, or none that can be written, counts as not given."""
+    ctx = project("one go")
+    assert _run(client)[0] == "completed"
+    assert client.post("/api/projects/demo", params={"force": True}).status_code == 200
+    path = next(Path(ctx.storage_dir).rglob("metadata.json"))
+    meta = json.loads(path.read_text()) | {"condition": stored}
+    path.write_text(json.dumps(meta))
+
+    assert client.get("/api/projects/demo").status_code == 200
+    answer = client.get("/api/simulation/status")
+    assert answer.status_code == 200
+    said = answer.json()["condition"]
+    assert len(said) <= 200 if stored == "x" * 5000 else said == "optimal"
+
+
+@pytest.mark.parametrize("restored", [True, False])
+def test_a_run_that_was_reset_writes_only_beside_its_own_network(
+    monkeypatch, client, project, restored
+):
+    """While the old run still hangs, the project gets another network: that one's records are not the old run's."""
+    ctx = project("one go")
+    assert _run(client)[0] == "completed"
+    entered, go = threading.Event(), threading.Event()
+    ctx.solver_state["last_lost_load"] = {"of": "the earlier run"}
+
+    def hangs(self, *args, **kwargs):
+        entered.set()
+        go.wait(30)
+        raise RuntimeError("the solver broke down")
+
+    monkeypatch.setattr(linopy.Model, "solve", hangs)
+    assert client.post("/api/simulation/run").status_code < 300
+    assert entered.wait(30)
+    worker = ctx.solver_state["thread"]
+    assert client.post("/api/simulation/force_reset").status_code == 200
+    if restored:
+        ctx.network = _net("one go")
+        ctx.solver_state["last_lost_load"] = {"of": "the restored version"}
+    go.set()
+    worker.join(60)
+
+    of = "the restored version" if restored else "the earlier run"
+    assert ctx.solver_state["last_lost_load"] == {"of": of}
 
 
 @pytest.mark.parametrize("last", [1, 5], ids=["at once", "during the search"])

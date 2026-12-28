@@ -955,14 +955,15 @@ def run_simulation(
         # surfaced as a graceful `[PHASE] Failed` instead of crashing the
         # worker before any sentinel is emitted on log_queue (which would
         # hang the SSE consumer waiting for `None`).
-        extra_fn = build_lp_chain(network, config, log_queue)
-
         tmp_log.touch()
         tail_thread = threading.Thread(
             target=_tail_log_file, args=(tmp_log, log_queue, tail_stop), daemon=True
         )
         tail_thread.start()
         with lock, _earlier_results_unless_planned():
+            # Before the chain: its rules take the records of the plan before out of the network.
+            _earlier = earlier_results.Earlier(network)
+            extra_fn = build_lp_chain(network, config, log_queue)
             # SP-1: held before the first lasting normalisation, so a reader
             # outside the lock hashes the inputs the solve started from until
             # `refresh()` below publishes the normalised ones: never a mix.
@@ -1146,7 +1147,6 @@ def run_simulation(
             # keeps. From here to the restore, readers outside the lock hash
             # them, never the transient transforms below.
             release_inputs.refresh()
-            _earlier = earlier_results.Earlier(network)
 
             # assistant-assurance 18: the options and commitment the solve call
             # applied, sealed next to the input fingerprints below. Stays None
@@ -1594,15 +1594,16 @@ def run_simulation(
                         _roll_logger = logging.getLogger("pypsa.optimization.abstract")
                         _roll_logger.addHandler(_roll_catcher)
                         try:
-                            network.optimize.optimize_with_rolling_horizon(
-                                horizon=H,
-                                overlap=O,
-                                solver_name=config.solver_name,
-                                transmission_losses=bool(config.transmission_losses),
-                                extra_functionality=extra_fn,
-                                **proc_uc_kwargs,
-                                **merged_solver_options,
-                            )
+                            with _operational.initial_fill_kept(network):
+                                network.optimize.optimize_with_rolling_horizon(
+                                    horizon=H,
+                                    overlap=O,
+                                    solver_name=config.solver_name,
+                                    transmission_losses=bool(config.transmission_losses),
+                                    extra_functionality=extra_fn,
+                                    **proc_uc_kwargs,
+                                    **merged_solver_options,
+                                )
                         finally:
                             _roll_logger.removeHandler(_roll_catcher)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)

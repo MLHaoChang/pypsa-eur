@@ -238,6 +238,7 @@ def saved_run_status(condition: str | None, objective) -> str:
 
 def opened_run(network, meta: dict, has_results: bool) -> dict:
     """The run state of a project just opened: ``meta`` as saved with it, ``has_results`` as its network reads."""
+    from services.adequacy.eh_review import _stored_text
     from services.solver import earlier_results, solve_rules
 
     out = {"status": "idle", "condition": None, "objective": None, "solve_time": None, "last_failure": None}
@@ -246,8 +247,8 @@ def opened_run(network, meta: dict, has_results: bool) -> dict:
         out["last_failure"] = classify_failure("failed", RESULTS_FOR_SOME_HOURS)
     elif has_results:
         out.update({k: meta.get(k) for k in ("objective", "solve_time")})
-        out["condition"] = meta.get("condition") or "optimal"
-        out["status"] = saved_run_status(meta.get("condition"), out["objective"])
+        out["condition"] = _stored_text(meta.get("condition"), 200) or "optimal"
+        out["status"] = saved_run_status(out["condition"], out["objective"])
         if out["status"] == "failed" and (card := classify_failure("failed", out["condition"])):
             out["last_failure"] = card
             if earlier_results.RULE in solve_rules.recorded(network):  # else they may be a mix from before the rule

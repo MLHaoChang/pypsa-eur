@@ -267,6 +267,24 @@ def still_sizeable(n) -> list[str]:
 
 
 @contextlib.contextmanager
+def initial_fill_kept(n) -> Iterator[None]:
+    """A loop over windows writes the fill each window starts from into the asset tables: on exit they hold the
+    entered initial fill again."""
+    saved = {
+        comp: n.components[comp].static[col].copy()
+        for comp, col in INITIAL_ATTR.items()
+        if col in n.components[comp].static
+    }
+    try:
+        yield
+    finally:
+        for comp, values in saved.items():
+            live = n.components[comp].static
+            keep = values.index.intersection(live.index)
+            live.loc[keep, INITIAL_ATTR[comp]] = values.loc[keep]
+
+
+@contextlib.contextmanager
 def non_cyclic(n) -> Iterator[list[str]]:
     """Turn every storage cyclic flag off for the run (C1) and restore the
     flags, and the initial state PyPSA's rolling loop overwrites, on exit.
@@ -283,14 +301,12 @@ def non_cyclic(n) -> Iterator[list[str]]:
                 if flag in df.columns:
                     saved.append((comp, flag, df[flag].copy()))
                     on |= df[flag].astype(bool)
-            init = INITIAL_ATTR[comp]
-            if init in df.columns:
-                saved.append((comp, init, df[init].copy()))
             turned_off += [f"{comp}/{name}" for name in df.index[on]]
             for flag in flags:
                 if flag in df.columns:
                     df[flag] = False
-        yield turned_off
+        with initial_fill_kept(n):
+            yield turned_off
     finally:
         for comp, col, values in saved:
             live = n.components[comp].static

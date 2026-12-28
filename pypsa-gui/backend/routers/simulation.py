@@ -1692,8 +1692,14 @@ def run():
         # writes lost-load / AC-PF results into THIS (foreground) project's
         # state without importing the module global. A future multi-project
         # dispatcher passes the solving project's own state_update instead.
+        # After a reset the project can get another network (a restored version, say) while this run still ends:
+        # what this run writes would then stand beside the wrong one.
+        def _own_state_update(**kw):
+            if PyPSAService.get_network() is n:
+                _state_update(**kw)
+
         status, condition = run_simulation(
-            config, n, lock, stop_event, log_queue, state_update=_state_update
+            config, n, lock, stop_event, log_queue, state_update=_own_state_update
         )
         # Results now live in the in-memory network and are NOT on disk: this
         # path, unlike the queue's, does not persist. They are unsaved work,
@@ -1722,7 +1728,7 @@ def run():
         disowned = _state.get("thread") is not threading.current_thread()
         if status not in ("ok", "optimal") and (not disowned or _state.get("thread") is None):
             from services.project_context import result_state_after_no_plan
-            _state_update(**result_state_after_no_plan(_earlier_state, _state))
+            _own_state_update(**result_state_after_no_plan(_earlier_state, _state))
         if disowned:
             return
         # Map run_simulation's returned status to the lifecycle status the

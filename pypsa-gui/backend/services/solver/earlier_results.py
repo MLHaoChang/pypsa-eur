@@ -120,7 +120,7 @@ class Earlier:
             return KEPT if self.any else NONE
         for c in network.components:
             tables = self._varying.get(c.name, {})
-            for attr in _varying(c):
+            for attr in dict.fromkeys([*tables, *_varying(c)]):
                 if attr in tables:
                     c.dynamic[attr] = tables[attr]
                 else:
