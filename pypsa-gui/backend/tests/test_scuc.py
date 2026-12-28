@@ -1298,13 +1298,52 @@ def test_the_loss_of_an_import_is_what_it_gives_whatever_its_bus_is_called(carri
     assert loss.solution.min() == pytest.approx(50.0)
 
 
-def test_a_site_with_an_unknown_carrier_gets_no_plan_that_leaves_the_import_uncovered():
-    """The gensets hold no response there yet (issue 34), so nothing can cover the import: no plan, and no plan that
-    reads as covered."""
+def test_a_site_whose_units_the_app_cannot_count_is_refused_in_words():
+    """No unit counts there, so nothing can answer a loss or hold a reserve."""
+    from services.solver.runtime import ValidationRefused
+    from services.validation_service import validate_for_run
+
     n = _named_by_voltage()
-    fn = scuc._wrap_with_scuc(n, None, SolverConfig(**ON), queue.SimpleQueue())
-    status, condition = n.optimize(solver_name="highs", extra_functionality=fn)
-    assert (status, condition) == ("warning", "infeasible")
+    reserve = SolverConfig(reserve_share_load=0.2)
+    with pytest.raises(ValidationRefused) as refused:
+        scuc._wrap_with_scuc(n, None, SolverConfig(**ON), queue.SimpleQueue())
+    (issue,) = refused.value.issues
+    assert "“site” (carrier “33 kV”)" in issue.message
+    assert "Set the carrier of the bus to AC." in issue.message
+    codes = {
+        i.code
+        for cfg in (SolverConfig(**ON), reserve)
+        for i in validate_for_run(n, cfg)
+        if i.severity == "error"
+    }
+    assert codes == {"scuc_nothing_covers_a_loss", "reserve_nothing_holds_it"}
+    n.buses["carrier"] = "AC"
+    assert scuc.issues(n, SolverConfig(**ON)) == []
+    assert operating_reserve.issues(n, reserve) == []
+    n.remove("Load", n.loads.index)
+    n.buses["carrier"] = "33 kV"
+    assert scuc.issues(n, SolverConfig(**ON)) == []
+    assert operating_reserve.issues(n, reserve) == []
+
+
+def test_a_site_with_nothing_that_can_hold_a_reserve_is_refused_in_words():
+    n = _fleet(units=0)
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=500.0)
+    ((*_, message),) = operating_reserve.issues(n, SolverConfig(reserve_share_load=0.2))
+    assert "no unit that can be controlled and no battery" in message
+    assert operating_reserve.issues(n, SolverConfig(reserve_share_wind=0.2)) == []
+    assert operating_reserve.issues(n, SolverConfig(reserve_share_pv=0.2))
+    assert operating_reserve.issues(n, SolverConfig()) == []
+
+
+@pytest.mark.parametrize("cfg", [ON, {"reserve_share_load": 0.2}])
+def test_the_plants_of_a_grid_whose_import_is_off_do_nothing_for_the_site(cfg):
+    n = _with_an_import()
+    n.add("Load", "town", bus="grid", p_set=10.0)
+    n.links.loc["poc", "active"] = False
+    assert operating_reserve.behind_imports(n) == {"grid"}
+    assert "far" not in operating_reserve.assets(n)["dispatchable"]
+    assert operating_reserve.reserve_changed(n, SolverConfig(**cfg))
 
 
 def _named_by_voltage_beside_ac(grid_load=0.0) -> pypsa.Network:
