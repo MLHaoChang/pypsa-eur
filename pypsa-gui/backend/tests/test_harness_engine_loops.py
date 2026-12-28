@@ -866,6 +866,39 @@ def test_a_goal_less_target_is_a_typed_refusal_and_the_run_needs_the_user(
     )
 
 
+def _reading(record):
+    env = run_gates.Env(task=record, ctx=ctx(), project=None, project_dir=None)
+    return run_gates._loop_converged(env, {"id": "res.adequacy.margin"})
+
+
+@pytest.mark.parametrize("kind", ["goal_out_of_reach", "feeder_hours_unknown"])
+def test_a_search_that_its_feeders_stop_says_why_in_full(
+    granted, ok, loops, monkeypatch, kind
+):
+    """E4-13: a goal that no plan can reach is not met; unknown hours leave it open."""
+    with_rules(monkeypatch, engine_rule())
+    why = "The search did not start: " + "x" * 700 + " What to do."
+    loops.raise_on_start = HTTPException(422, {"error_kind": kind, "message": why})  # fmt: skip
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    got = _reading(record)
+    if kind == "goal_out_of_reach":
+        assert got == run_gates.Looped(False, {"status": "unreachable", "error": why})
+    else:
+        assert (got.value, got.reason) == (kind, why)
+
+
+def test_a_withheld_pass_says_what_is_not_simulated(monkeypatch):
+    loop = {"status": "not_confident", "feeder_text": "a second feeder would settle it."}  # fmt: skip
+    step = {"status": "succeeded", "result": {"loop": loop}}
+    monkeypatch.setattr(run_gates, "engine_step", lambda task, rule: step)
+    monkeypatch.setattr(run_gates, "_goal_problem", lambda env, loop: None)
+    got = _reading({})
+    assert got.value == "not_confident"
+    assert "never counts as met. A second feeder would settle it." in got.reason
+    assert ";" not in got.reason
+
+
 # ── Condition 6: the catch is the 422 set only (#1020) ──────────────────────
 
 

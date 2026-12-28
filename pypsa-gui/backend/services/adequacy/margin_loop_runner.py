@@ -392,10 +392,9 @@ def start_margin_loop(
         return site_shortfall.ready(*_read())
 
     def _hash(site) -> str:
-        """sha256 over exactly what the MC reads — the sorted
-        ``(name, capacity_mw)`` unit vector, the sorted
-        ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual
-        bytes. NOT the objective: degenerate optima give equal cost for
+        """sha256 over exactly what the MC reads: units, storage and residual
+        of the site and of the grid behind it, and the feeders.
+        NOT the objective: degenerate optima give equal cost for
         different plans. Equal hash ⇒ bit-identical MC under the same seed and
         draw count, so the controller's plateau reuse is exact."""
         # Phase 12d: one implementation for both loops, testable
@@ -1112,7 +1111,7 @@ def start_margin_loop(
                 or _verdict_copy(status, m_star, rows_out, nearest_out,
                                  base_restored=bool(base_restored))
                 + met_range_text(final_out, nyears)
-                + site_shortfall.loop_note(last_site[0], status, target)
+                + site_shortfall.feeders_share_text(last_site[0], status, target)
                 + met_condition(status, missing),
                 no_failure_data=missing,
                 warning=warning,

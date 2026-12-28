@@ -183,10 +183,10 @@ def start_mc(
         installed = {nm: _installed(n, nm) for nm in vre_names}
         # Adequacy loops 03: the study samples the loops' fleet
         # (`link_supply`): split at a trusted import Link, the hub side is
-        # the fleet and the demand, the Link a sampled unit; the grid side
-        # drops out instead of being netted as must-take on a copper plate.
-        # E4-13: and with it the grid behind that Link and the feeders of loads
-        # that must stay on, as the energy hub study reads them.
+        # the fleet and the demand, the Link a sampled unit; the grid side is
+        # not netted as must-take on a copper plate. E4-13: it is an area of its
+        # own with its outages, and the feeders of loads that must stay on are
+        # counted, as the energy hub study reads them.
         from services.adequacy import site_shortfall
         from services.adequacy.eh_stages import read_plan
         from services.adequacy.island_config import project_island

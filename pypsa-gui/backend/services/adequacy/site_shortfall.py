@@ -219,8 +219,7 @@ def withheld(frozen, res: dict, goal_h: float | None) -> dict:
         stages.append(judged(s, hi and hi * years, goal_h / total * years, w, years))
     worst = worst_stage(stages)
     held = _held(worst["feeder_text"]) if "feeder_text" in worst else {}
-    keep = ("stages", "worst_stage")
-    out = {**goal, **held, **dict(zip(keep, (stages, worst)))}
+    out = {**goal, **held, "stages": stages, "worst_stage": worst}
     return {**res, "goal": out}
 
 
@@ -367,10 +366,10 @@ def _bad_case_text(n, feeders) -> str:
     )
 
 
-def loop_note(frozen, status: str, goal_h: float) -> str:
+def feeders_share_text(frozen, status: str, goal_h: float) -> str:
     """What the verdict of a loop that did not meet its goal adds, with a leading space: the hours that the feeders
     take whatever is built. "" without any worth a tenth of the goal."""
-    if status == "met" or frozen is None:
+    if status == "met":
         return ""
     inputs = frozen.mc_inputs
     weights, years = np.asarray(inputs.weights, dtype=float), float(inputs.nyears)

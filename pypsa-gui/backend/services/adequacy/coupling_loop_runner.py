@@ -397,9 +397,8 @@ def start_coupling_loop(
         return site_shortfall.ready(*_read())
 
     def _hash(site) -> str:
-        """sha256 over exactly what the MC reads — the sorted
-        ``(name, capacity_mw)`` unit vector, the sorted
-        ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual bytes.
+        """sha256 over exactly what the MC reads: units, storage and residual
+        of the site and of the grid behind it, and the feeders.
 
         NOT the objective (plan [B3]): degenerate optima give equal cost for
         different plans, and with DSR configured the objective moves (variable
@@ -880,7 +879,7 @@ def start_coupling_loop(
                     base_restored=bool(base_restored),
                 )
                 + met_range_text((res or {}).get("final"), nyears)
-                + site_shortfall.loop_note(last_site[0], status, target)
+                + site_shortfall.feeders_share_text(last_site[0], status, target)
                 + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram")),
                 no_failure_data=missing,

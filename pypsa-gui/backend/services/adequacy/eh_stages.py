@@ -201,7 +201,7 @@ class FleetScope:
     #: E4-29 (``_hub_parts``): ``{"short": [{buses, links, lole_h}],
     #: "not_checked": why, or None, "never_out": [Links]}``; empty with none.
     critical_parts: dict = field(default_factory=dict)
-    # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
+    # Set by ``link_supply.loop_scope``: the screening's caveat; ``read_plan`` clears it.
     loop_note: str | None = None
 
     @property

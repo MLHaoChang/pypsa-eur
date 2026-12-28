@@ -195,7 +195,7 @@ def test_a_site_without_feeders_or_a_failing_grid_is_drawn_as_before():
     assert after == before and before["lole_hours"] > 0.0
     assert site_shortfall.counted_text(site) == ""
     assert _refusal(n, 1e-6) is None
-    assert site_shortfall.loop_note(site, "unreachable", 1.0) == ""
+    assert site_shortfall.feeders_share_text(site, "unreachable", 1.0) == ""
 
 
 # ── The loops ───────────────────────────────────────────────────────────────
@@ -343,7 +343,7 @@ def test_a_connection_without_a_size_yet_still_belongs_to_its_grid():
 
 
 def test_what_a_loops_verdict_adds():
-    note, site = site_shortfall.loop_note, _site_of(_hub())
+    note, site = site_shortfall.feeders_share_text, _site_of(_hub())
     said = (
         " Of the 90 h/yr that the goal allows, outages of “crit_feeder” (87.6 h/yr) take 87.6 h/yr. They cut off "
         "loads that must stay on, and more capacity on the grid side does not help against them."

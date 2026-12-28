@@ -2,10 +2,10 @@
 Must-stay-on buses behind internal feeders (asset-investment walkthrough
 2026-11-17, issue 02).
 
-The sequential MC and the COPT are single-area: ``hub_fleet_scope`` merges
-every bus on the hub side of the import Link into one copper plate, so the
-outage of an internal Link that is the only path to an ``eh_critical`` bus is
-never drawn. On the Island Microgrid template the study certified 0.0 h/yr
+The fleet of the sequential MC and the COPT is single-area: ``hub_fleet_scope``
+merges every bus on the hub side of the import Link into one copper plate, so
+the outage of an internal Link that is the only path to an ``eh_critical`` bus
+is not in it. On the Island Microgrid template the study certified 0.0 h/yr
 while the hospital's only feeder (unavailability 0.01 at the time) cut it off
 0.01 × 8,760 = 87.6 h/yr (about 1.95 h/yr with the template's values today).
 
@@ -1671,8 +1671,8 @@ def left_out_feeders(rows: list[dict], pockets: list[Pocket], inputs) -> list[di
 
 
 def loop_note(rows: list[dict]) -> str | None:
-    """The caveat for the views that keep the copper plate (the coupling and
-    margin loops, Expert's Monte Carlo), naming the Links; None with none."""
+    """The caveat for the views that keep the copper plate (the screening),
+    naming the Links; None with none."""
     names = [
         str(r["name"])
         for r in rows

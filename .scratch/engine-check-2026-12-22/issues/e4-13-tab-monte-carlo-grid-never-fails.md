@@ -48,3 +48,4 @@ Two pull requests. The first counts these outages, the second stops a "met" wher
 - A loop does not start where feeders alone take more hours than the goal allows, or where their hours are not known, unless a solve may build something there. The reason stands where the verdict would.
 - The hub study's figures do not change, so no stored study is marked out of date.
 - The capacity credits still leave feeders and the grid's units out, and the run says so.
+- The screening still leaves the feeders out and says so. It counts them with E4-23, which reads every single feed.
