@@ -210,7 +210,7 @@ def _run_golden(client, api_project, project_row, project_storage_dir, cache):
         sid = r.json()["study_id"]
         r = client.post(f"/api/projects/wp6-golden/studies/{sid}/run", json={})
         assert r.status_code == 202, r.text
-        rec = wait_run(client, "wp6-golden", sid, timeout=1200.0)
+        rec = wait_run(client, "wp6-golden", sid)
     assert rec["status"] == "done", rec
     base = project_row("wp6-golden")
     forks = {o: project_row(f"wp6-golden-opt-{o}") for o in ("none", "bess_2h")}
