@@ -44,7 +44,7 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | 52 | 96 | 62cabedf | #3081 | complete |
 | 53 | 97 | bfb12310 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
 | 54 | 98 | d178df35 | #3396 #3428 #3453 #3456 #3060 #3463 | full (about 5,400 lines); #3463's base to master before landing |
-| 55 | 99 | 71a4a892 | | being filled: #3427 (the owner has accepted its figures), #3334, #3431, #3443, #3439, #3445, #3447, #3399, #3411 come in once their approvals are complete |
+| 55 | 99 | a5d460d0 | #3427 #3334 | nearly full (4,700 lines); the owner has accepted the figures of #3427. Next in this or the following batch once complete: #3431, #3443, #3439, #3445, #3447, #3399, #3411 |
 
 ## Next steps, in order
 
