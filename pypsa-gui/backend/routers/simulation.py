@@ -1694,6 +1694,7 @@ def run():
         # dispatcher passes the solving project's own state_update instead.
         # After a reset the project can get another network (a restored version, say) while this run still ends:
         # what this run writes would then stand beside the wrong one.
+        @_solve_snapshot.keeper  # still the project's own state: a successful solve keeps its copy
         def _own_state_update(**kw):
             if PyPSAService.get_network() is n:
                 _state_update(**kw)
