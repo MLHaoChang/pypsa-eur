@@ -390,3 +390,24 @@ def test_the_network_is_free_while_the_ends_are_tried(
         assert r.status_code == 200, r.text
         loop._poll(client, 300.0)
     assert free and all(free)
+
+
+def test_the_tabs_run_draws_both_ends_of_a_plant_of_several_units(
+    client, install_network, monkeypatch
+):
+    """Each case reads the network anew and takes the plant's end with it."""
+    from services.adequacy import site_shortfall
+    from tests import test_adequacy_mc_endpoint as check
+
+    ends = set()
+
+    def seen(frozen, *a, real=site_shortfall.draw, **kw):
+        ends.update(u.joint for u in frozen.mc_inputs.units if u.shares)
+        return real(frozen, *a, **kw)
+
+    monkeypatch.setattr(site_shortfall, "draw", seen)
+    n = check._ranged()
+    n.generators.loc["g1", ["outage_rate_value", "mttr_hours"]] = [0.2, 4.0]
+    n.generators["p_nom_mod"] = [30.0, 0.0]
+    check._check(client, install_network, n)
+    assert {"low", "high"} <= ends
