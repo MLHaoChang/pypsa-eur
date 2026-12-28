@@ -533,6 +533,17 @@ def not_confident_copy(
     )
 
 
+#: More draws than this are no way out for anyone.
+MOST_NAMED_DRAWS = 100_000_000
+
+
+def _would_decide(draws) -> str:
+    """How many draws would decide a goal that lies next to the estimate, or to the hours at the worst values."""
+    if int(draws) > MOST_NAMED_DRAWS:
+        return f"Even {MOST_NAMED_DRAWS:,} draws would not decide it. "
+    return f"About {int(draws):,} draws would decide it. "
+
+
 def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: float) -> str:  # fmt: skip
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
     from services.adequacy.rare_outages import failures_of
@@ -545,8 +556,8 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     )
     if goal.get("settle_draws") is not None:
         return head + (
-            f"About {int(goal['settle_draws']):,} draws would decide it. Plan a "
-            "little more supply, or allow more shortfall. "
+            _would_decide(goal["settle_draws"])
+            + "Plan a little more supply, or allow more shortfall. "
         )
     if goal.get("held_by_also"):
         return head + _held_by_also(goal)
@@ -640,7 +651,7 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
         f"and the goal is {target_h / years:.3g} h/yr. "
     )
     if goal.get("settle_draws") is not None:
-        head += f"About {int(goal['settle_draws']):,} draws would decide it. "
+        head += _would_decide(goal["settle_draws"])
         return head + (
             "Run the study again to the end."
             if goal.get("stopped")
