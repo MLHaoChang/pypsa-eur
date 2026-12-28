@@ -76,3 +76,19 @@ def test_the_grids_fault_level(n):
     assert found(n) == []
     n.buses.loc["grid", "eh_sk_mva"] = math.inf
     assert found(n) == [("fault_level", "grid")]
+
+
+def test_only_infinite_storage_hours_count(n):
+    n.add(
+        "StorageUnit", ["bess", "ups"], bus="site", p_nom=1.0, max_hours=[2.0, math.inf]
+    )
+    units = {x: {"pypsa_name": x} for x in ("bess", "ups")}
+    file = {
+        "campus": {"pcc": {"pypsa_name": "grid"}, "units": units}
+    }  # a file without cables or transformers
+    assert infinite_values(n, file) == [{"what": "hours", "name": "ups"}]
+
+
+def test_a_file_whose_connection_bus_left_the_project(n):
+    n.buses["eh_sk_mva"] = math.inf
+    assert infinite_values(n, {"campus": {"pcc": {"pypsa_name": "old"}}}) == []
