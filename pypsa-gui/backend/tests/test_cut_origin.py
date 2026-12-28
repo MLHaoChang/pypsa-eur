@@ -379,7 +379,7 @@ def test_a_refresh_does_not_outdate_the_cuts_even_when_it_adds_a_unit(ext_hub, u
     path = ce.campus_dir(ext_hub) / ce.CAMPUS_FILE
     if user_edits:
         spec = yaml.safe_load(path.read_text())
-        next(iter(spec["campus"]["units"].values()))["note"] = "mine"
+        spec["campus"]["units"]["PV"]["k_sc"] = {"value": 1.3, "source": "user"}
         path.write_text(yaml.safe_dump(spec, sort_keys=False))
     _resolve(ext_hub, pv2=9.0)
     assert any(c.get("added") for c in cic.refresh_ratings(ext_hub))
