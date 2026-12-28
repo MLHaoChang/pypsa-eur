@@ -31,6 +31,7 @@ from services.compare.support import (
 from services import period_utils
 from services.process_products import product_value, shortfalls
 from services.results.load_frames import corrected_marginal_prices
+from services.solver.process_uc import commitment_cost_t
 
 
 if TYPE_CHECKING:
@@ -67,6 +68,16 @@ def vom_t(flow: pd.Series, hourly_mc: pd.Series | None, static_mc: float, weight
     price = hourly_mc if hourly_mc is not None else flow * 0.0 + static_mc
     price = price.where(_np.isfinite(price), 0.0)
     return flow * price * weights
+
+
+def running_cost_t(n, component: str | None, name: str, flow: pd.Series, hourly_mc: pd.Series | None,
+                   static_mc: float, weights: pd.Series) -> pd.Series:
+    """`vom_t` plus what a committed unit pays beside its output (`process_uc.commitment_cost_t`: stand-by,
+    starts, stops), in EUR: all of what the solve paid to run it. ``component`` as in `hourly_marginal_cost`."""
+    cost = vom_t(flow, hourly_mc, static_mc, weights)
+    comp = {"generators": "Generator", "links": "Link"}.get(component)
+    committed = commitment_cost_t(n, comp, name) if comp else None
+    return cost if committed is None else cost + committed.reindex(flow.index).fillna(0.0) * weights
 
 
 def link_efficiency_t(n, name: str, static_eff: float, sns) -> float | pd.Series:
@@ -416,7 +427,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             # p (p0, p_dispatch) x the hour's price x weight, every hour as the objective has it.
             # Both the headline opex AND the gen_cost split bucket get the VOM contribution. For
             # storage_units this is the discharge VOM only; the charge cost has its own bucket below.
-            opex_t = vom_t(discharge_series, mc_t, mc, weights)
+            opex_t = running_cost_t(n, component, asset_name, discharge_series, mc_t, mc, weights)
             if float(opex_t.abs().sum()) > 0:
                 opex_total = float(opex_t.sum())
                 opex_pp = _per_period_groupby(opex_t, sns, is_multi)
@@ -490,10 +501,10 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         _accum(bucket["lost_production_eur"], float(lost_t.sum()), _per_period_groupby(lost_t, sns, is_multi))
 
     # CAPEX: vintage path first, then plain path for assets without vintages.
-    _walk_capex_vintage("Generator",   n.generators)
-    _walk_capex_vintage("StorageUnit", n.storage_units)
-    _walk_capex_vintage("Store",       n.stores)
-    _walk_capex_vintage("Link",        n.links)
+    _walk_capex_vintage("Generator",   period_utils.in_the_run(n.generators))
+    _walk_capex_vintage("StorageUnit", period_utils.in_the_run(n.storage_units))
+    _walk_capex_vintage("Store",       period_utils.in_the_run(n.stores))
+    _walk_capex_vintage("Link",        period_utils.in_the_run(n.links))
     # Passive branches, per the 2026-08-13 ruling that a line's capital cost
     # is part of what the system costs. These no-op unless a branch actually
     # carries a `vintage_results` entry — passive branches are not normally
@@ -501,17 +512,17 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
     # symmetry matters: an omission here is invisible, and this walk being one
     # class short of `_compute_total_annuitised_capex` is exactly how Compare's
     # own two tabs came to disagree by 7500 MEUR on the golden fixture.
-    _walk_capex_vintage("Line",        n.lines)
-    _walk_capex_vintage("Transformer", n.transformers)
-    _walk_capex_plain("Generator",   n.generators,    "p_nom")
-    _walk_capex_plain("StorageUnit", n.storage_units, "p_nom")
-    _walk_capex_plain("Store",       n.stores,        "e_nom")
-    _walk_capex_plain("Link",        n.links,         "p_nom")
+    _walk_capex_vintage("Line",        period_utils.in_the_run(n.lines))
+    _walk_capex_vintage("Transformer", period_utils.in_the_run(n.transformers))
+    _walk_capex_plain("Generator",   period_utils.in_the_run(n.generators),    "p_nom")
+    _walk_capex_plain("StorageUnit", period_utils.in_the_run(n.storage_units), "p_nom")
+    _walk_capex_plain("Store",       period_utils.in_the_run(n.stores),        "e_nom")
+    _walk_capex_plain("Link",        period_utils.in_the_run(n.links),         "p_nom")
     # Sized on `s_nom` (apparent power), not `p_nom` — a walk that reached for
     # the power field would silently contribute zero here, which is the same
     # trap `test_compare_store_capex_parity.py` was written to catch on Stores.
-    _walk_capex_plain("Line",        n.lines,         "s_nom")
-    _walk_capex_plain("Transformer", n.transformers,  "s_nom")
+    _walk_capex_plain("Line",        period_utils.in_the_run(n.lines),         "s_nom")
+    _walk_capex_plain("Transformer", period_utils.in_the_run(n.transformers),  "s_nom")
 
     # DISPATCH/OPEX/REVENUE: storage uses `_t.p` (signed, grid-side) so the
     # GWh match the dispatch summary + `/results/storage_dispatch`. Stores
@@ -547,8 +558,9 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                 except (TypeError, ValueError):
                     mc = 0.0
                 # The shared rule (`vom_t`): a non-finite hour books only itself (GK B on #2527).
-                group_vom = group_vom + vom_t(flow[name].reindex(sns).fillna(0.0).astype(float),
-                                              _mc_series(component, name), mc, weights)
+                group_vom = group_vom + running_cost_t(n, component, name,
+                                                       flow[name].reindex(sns).fillna(0.0).astype(float),
+                                                       _mc_series(component, name), mc, weights)
             total = float(group_vom.sum())
             if total == 0:
                 continue
@@ -724,8 +736,10 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         # fixed + vom [+ charge] only), so e.g. "solar LCOE" reads identically
         # on the Results and Compare tabs. The penalties stay visible in
         # opex_meur (total) and their own split buckets — just not in the ratio.
-        def _lcoe(capex_eur: float, opex_eur: float, dispatch_mwh: float) -> float:
-            return (capex_eur + opex_eur) / dispatch_mwh if dispatch_mwh > 1e-9 else 0.0
+        # Without output there is no cost per MWh: None, never 0.0 (E5-14: a paid plant that never ran read as
+        # the cheapest). A period without output has no entry in `by_period`.
+        def _lcoe(capex_eur: float, opex_eur: float, dispatch_mwh: float) -> float | None:
+            return (capex_eur + opex_eur) / dispatch_mwh if dispatch_mwh > 1e-9 else None
         _curt_b = agg.get("curtailment_cost_eur") or {"total": 0.0, "by_period": {}}
         _ll_b = agg.get("lost_load_cost_eur") or {"total": 0.0, "by_period": {}}
         cash_opex_total = agg["opex_eur"]["total"] - _curt_b["total"] - _ll_b["total"]
@@ -737,7 +751,9 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             cash_opex_pp = (agg["opex_eur"]["by_period"].get(p, 0.0)
                             - _curt_b["by_period"].get(p, 0.0)
                             - _ll_b["by_period"].get(p, 0.0))
-            lcoe_pp[p] = _lcoe(capex_pp + wear_b["by_period"].get(p, 0.0), cash_opex_pp, mwh)
+            lcoe_p = _lcoe(capex_pp + wear_b["by_period"].get(p, 0.0), cash_opex_pp, mwh)
+            if lcoe_p is not None:
+                lcoe_pp[p] = lcoe_p
 
         lost_prod = agg.get("lost_production_eur")
         # assistant-assurance 17: on an integer (MIP) solve the bus duals are not prices, so every figure
@@ -756,7 +772,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             capex_meur=CarrierPeriodValue(**capex_m),
             wear_cost_meur=CarrierPeriodValue(**_to_meur(wear_b)),
             dispatch_gwh=CarrierPeriodValue(**disp_g),
-            lcoe_eur_per_mwh=None if priced_opex else CarrierPeriodValue(total=lcoe_total, by_period=lcoe_pp),
+            lcoe_eur_per_mwh=None if priced_opex or lcoe_total is None else CarrierPeriodValue(total=lcoe_total, by_period=lcoe_pp),
         )
 
     # Per-Link levelised cost. Closes BLOCKER from Compare View audit
@@ -807,7 +823,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                 mc_t = _mc_series("links", link_name)
                 opex_eur_total = 0.0
                 opex_eur_pp: dict[str, float] = {}
-                opex_t = vom_t(p0_series.abs(), mc_t, mc, weights)
+                opex_t = running_cost_t(n, "links", link_name, p0_series.abs(), mc_t, mc, weights)
                 if float(opex_t.abs().sum()) > 0:
                     opex_eur_total = float(opex_t.sum())
                     opex_eur_pp = _per_period_groupby(opex_t, sns, is_multi)
@@ -908,7 +924,8 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     cx = capex_eur_pp.get(p_key, 0.0)
                     ox = opex_eur_pp.get(p_key, 0.0)
                     ix = input_eur_pp.get(p_key, 0.0)
-                    lcoh_pp[p_key] = (cx + ox + ix) / out_mwh if out_mwh > 1e-9 else 0.0
+                    if out_mwh > 1e-9:          # no output, no cost per MWh: no entry
+                        lcoh_pp[p_key] = (cx + ox + ix) / out_mwh
 
                 carrier_str = None
                 try:

@@ -176,6 +176,9 @@ function ReportTable({ table }: { table: IslandTable }) {
       <h4 className="text-[12.5px] font-semibold">{table.title}</h4>
       <p className="text-[11px] text-muted" data-testid="island-model">Model: {table.model}</p>
       <p className="text-[11px] text-muted italic mb-1" data-testid="island-caveat">{table.caveat}</p>
+      {table.hours_note && (
+        <p className="text-[11px] text-warn mb-1" data-testid="island-hours-note">{table.hours_note}</p>
+      )}
       {table.cable_r_basis && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-cable-r-basis">
           {table.cable_r_basis}

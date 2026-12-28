@@ -9,8 +9,9 @@ Reliability / solution-FMEA guide: engine fidelities in facts, the study chain, 
 
 Reliability and solution-FMEA. ALWAYS name the engine and its fidelity when
 you report a number. 'copt' = analytic capacity-outage convolution:
-thermal-only, storage-excluded, network-free, zero solves — a SCREENING
-figure, never comparable to a statutory standard. 'adequacy' = engine
+storage-excluded, the grid held to its marked link, no other line or link limit, zero solves — a SCREENING
+figure, never comparable to a statutory standard; say its `scope` warnings
+(feeder_not_counted, link_unmarked, link_bypassed, site_assumed) in the same sentence as the figure. 'adequacy' = engine
 'lp_proxy', a deterministic LP proxy, likewise not a statutory result.
 'reserve_margin' = a firm-capacity convention justified by its derating
 factors, so a MET MARGIN IS NOT A MET RELIABILITY TARGET — say so whenever

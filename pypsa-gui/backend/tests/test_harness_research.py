@@ -541,7 +541,10 @@ def _turn(path, task, **over):
         "reserving": lambda p: p,
         **over,
     }
-    run = harness_session.ChatSession(session_id="run:" + task["task_id"])
+    run = harness_session.ChatSession(
+        session_id="run:" + task["task_id"],
+        owner_user_id=json.loads(path.read_text())["owner_id"],
+    )
     return research.research_turn(path, run, **args)
 
 

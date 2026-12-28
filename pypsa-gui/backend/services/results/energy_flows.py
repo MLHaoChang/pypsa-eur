@@ -67,7 +67,7 @@ try:
 except ImportError:  # a build without gridspine: the one pinned fallback, not a new copy
     from services.solver.process_uc import _fallback_truthy as _truthy
 from services.adequacy.slack import slack_generator_mask
-from services.period_utils import is_multi_period
+from services.period_utils import in_the_run, is_multi_period
 from services.process_products import shortfalls
 
 _log = logging.getLogger(__name__)
@@ -166,8 +166,9 @@ def _before(df: pd.DataFrame, name: str, rows: np.ndarray, fallback: float) -> f
 
 
 def _storages(n, result_df, rows, bus_ix, dt) -> list[_Storage]:
+    # A switched-off unit has no level to follow: it would seem to lose its starting one.
     out: list[_Storage] = []
-    su = n.storage_units
+    su = in_the_run(n.storage_units)
     if len(su):
         p_dis = _frame(n, result_df, "storage_units_t", "p_dispatch")
         p_sto = _frame(n, result_df, "storage_units_t", "p_store")
@@ -190,7 +191,7 @@ def _storages(n, result_df, rows, bus_ix, dt) -> list[_Storage]:
             st.cyclic = bool(su.at[nm, "cyclic_state_of_charge"])
             st.soc0 = _before(soc, nm, rows, float(su.at[nm, "state_of_charge_initial"]))
             out.append(st)
-    sto = n.stores
+    sto = in_the_run(n.stores)
     if len(sto):
         names = list(sto.index)
         p = _cols(_frame(n, result_df, "stores_t", "p"), names, "store dispatch", rows)

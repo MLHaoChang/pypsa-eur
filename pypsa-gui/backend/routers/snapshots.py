@@ -71,6 +71,7 @@ from routers.projects import (
     _replace_dir_keeping,
     _retire_closed_dir,
     _restore_results_state,
+    _saved_condition,
     _safe_project_dir,
     _solver_config_from_dict,
 )
@@ -971,7 +972,7 @@ def restore_snapshot(
     # Gate on `has_dispatch` ALONE (computed from the loaded network), not the
     # cached `meta["has_results"]` flag which can drift stale — same fix as
     # load_project. A stale/absent flag must not hide genuinely-present dispatch.
-    _sim_state_update(**opened_run(n_loaded, proj_meta, has_dispatch))
+    _sim_state_update(**opened_run(n_loaded, proj_meta | {"condition": _saved_condition(proj_meta, n_loaded)}, has_dispatch))
 
     # Restore the solve-time _state side-results (lopf_results / ac_pf_results /
     # last_lost_load) from the snapshot's results_state.pkl — same as

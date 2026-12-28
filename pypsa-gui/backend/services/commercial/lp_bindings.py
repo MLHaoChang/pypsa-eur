@@ -111,6 +111,7 @@ from services.commercial.tariff_engine import (
     is_windowed_tiered,
     window_rate,
 )
+from services.period_utils import in_the_run
 
 EXPORT_PRICE_ATTR = "ic_export_price"
 # The wholesale import price on the import Link(s) (IPP ticket 07): a persisted input like
@@ -672,7 +673,7 @@ def _converting_links(n, cfg: CommercialConfig) -> dict[str, tuple[list[int], bo
     edges: dict[str, set[str]] = {}
     charged_seed: set[str] = set()
     candidates: list[tuple[str, list[int], set[str]]] = []
-    for name in n.links.index:
+    for name in in_the_run(n.links).index:
         if name in meter or str(n.links.at[name, "bus0"]) not in seen:
             continue
         ports = [(k, b, inp) for k, b, inp in ports_of(name) if b in seen]
@@ -689,7 +690,7 @@ def _converting_links(n, cfg: CommercialConfig) -> dict[str, tuple[list[int], bo
             charged_seed |= ne_out           # site electricity enters the non-electric side
         if e_out and ne_in:
             candidates.append((str(name), [k for k, b, _ in ports if electric(b)], ne_in))
-    primary_seed = {str(n.generators.at[g, "bus"]) for g in n.generators.index
+    primary_seed = {str(n.generators.at[g, "bus"]) for g in in_the_run(n.generators).index
                     if can_produce(g) and str(n.generators.at[g, "bus"]) in seen
                     and not electric(str(n.generators.at[g, "bus"]))}
 

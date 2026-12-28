@@ -53,6 +53,8 @@ import uuid
 from importlib import resources
 from pathlib import Path
 
+from services.stream_access import TurnAccess
+
 logger = logging.getLogger(__name__)
 
 LOOP = "L1"
@@ -533,7 +535,8 @@ def agent_turn(path, ctx, session, *, tools, message, provider=None, recheck, sc
     offered = []
     said = []  # the model's words before a call: the ledger row's reason
     try:
-        for kind, payload in loop.run_turn(session, message, provider=provider, ui_context={"ui_mode": "guided"}):
+        for kind, payload in loop.run_turn(session, message, provider=provider, ui_context={"ui_mode": "guided"},
+                                           access=TurnAccess.without_sign_in(session.owner_user_id)):
             tid = payload.get("tool_use_id") if isinstance(payload, dict) else None
             eventlog.record(session, "runner/frame", frame=kind, loop=(scope or {}).get("loop", LOOP),
                             **({"tool_use_id": tid} if tid else {}),
