@@ -205,6 +205,7 @@ def test_a_round_hands_its_cuts_firm_floor_derates_and_stop_to_the_sizing_loop()
         "status": "converged",
         "verdict": "converged",
         "cost_eur": 5.0,
+        "library_in_cost": True,
         "sizes": {},
         "cuts": {"p_floor_mw": 2.0},
         "run_id": "t/r2/plan",
@@ -279,7 +280,7 @@ def test_the_ram_check_reads_the_planned_capacities():
 )
 def test_a_ram_result_on_assumed_values_names_them_in_its_source(assumptions, note):
     model = type("Model", (), {"assumptions": assumptions})()
-    assert FT._assumed(model) == note
+    assert FT._assumed({"ALL": model}) == note
 
 
 def test_the_plan_reads_the_project_sidecars_from_storage_dir(tmp_path):

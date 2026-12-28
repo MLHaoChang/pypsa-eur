@@ -54,7 +54,7 @@ from harness.guards import fingerprint
 from services.study_chain.record import PROVENANCES
 
 #: Raised by every change of a field: a stored result is read only when it has exactly the fields of its version.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 #: No whole number in a record is larger: a JSON reader in the browser is exact up to here.
 MAX_WHOLE = 2**53 - 1
 #: No amount in a record is as large, so sums and products of them stay finite.
@@ -403,7 +403,8 @@ class Site:
 @dataclass(frozen=True)
 class Product:
     """What the site promises to deliver besides power, whether a store may bridge an outage of it, and whether a
-    bought-in amount counts as delivered."""
+    bought-in amount counts as delivered. ``contract_by_period``, by the period's name, when the contract is not the same
+    in every period: it names every period of the site, and ``contract`` is the first one's (``Result`` checks both)."""
 
     id: str
     label: str
@@ -413,11 +414,27 @@ class Product:
     store_may_bridge: bool
     source: Source
     bought_in_counts: bool = False
+    contract_by_period: Mapping[str, float] | None = None
 
     def __post_init__(self):
         for what in ("id", "label", "unit", "contract_unit"):
             _text(getattr(self, what), f"a product's {what}")
         _number(self.contract, "a product's contract")
+        if self.contract_by_period is None:
+            return
+        _need(bool(self.contract_by_period), "a contract by period names its periods")
+        for period, contract in self.contract_by_period.items():
+            _text(period, "a period of a product's contract")
+            _number(contract, f"a product's contract in {period}")
+            _need(
+                contract > 0,
+                f"a product without a contract in {period} is not supported: it would be a product that starts or ends "
+                "with a period",
+            )
+        object.__setattr__(self, "contract_by_period", dict(self.contract_by_period))
+
+    def __hash__(self) -> int:
+        return hash((self.id, self.contract))
 
 
 @dataclass(frozen=True)
@@ -1959,6 +1976,18 @@ class Result:
 
     def _check_together(self) -> None:
         """What has to be the same in every row, and what the load flow of the outage states has to have judged."""
+        names = [p.name for p in self.site.periods]
+        for product in self.goal.products:
+            by_period = product.contract_by_period
+            if by_period is not None:
+                _need(
+                    set(by_period) == set(names),
+                    f"the contract of {product.id} by period names every period of the site and no other",
+                )
+                _need(
+                    by_period[names[0]] == product.contract,
+                    f"the contract of {product.id} is the one of the site's first period",
+                )
         rows = self._rows()
         _need(
             len({(r.annual_of, frozenset(r.annual_parts)) for r in rows}) == 1,

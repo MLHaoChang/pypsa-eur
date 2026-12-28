@@ -48,7 +48,7 @@ export default function ScucResult() {
     refetchOnWindowFocus: false,
   })
   if (!data || isFetching || status?.running || !data.on) return null
-  return <ScucCard payload={data} outOfDate={outOfDate} />
+  return <ScucCard payload={data} outOfDate={outOfDate || data.out_of_date === true} />
 }
 
 function Fold({ open, onToggle, closed, testId }: {

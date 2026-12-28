@@ -159,9 +159,10 @@ ELECTRICAL_ASSUMED = {
     "switchgear": 39,
 }
 #: Every literature-tagged field per kind, as on master 8628de3d plus the seven 110/33 kV units'
-#: cost, lifetime and fixed O&M (integrated design 27).
+#: cost, lifetime and fixed O&M (integrated design 27), less the cost of the 33/11 kV units of 16, 20 and 25 MVA
+#: (integrated design 06).
 LITERATURE = {
-    "transformers": 118,
+    "transformers": 115,
     "cables": 35,
     "capacitor_banks": 18,
     "shunt_reactors": 9,

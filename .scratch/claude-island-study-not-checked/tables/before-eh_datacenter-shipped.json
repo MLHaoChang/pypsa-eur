@@ -1,0 +1,39 @@
+{
+ "template": "eh_datacenter",
+ "mode": "shipped",
+ "cost": {
+  "ups_bridged": 2208643.041878417
+ },
+ "variants": {
+  "baseline": {
+   "status": "ok",
+   "condition": "optimal",
+   "objective": 37538332.18217749,
+   "reason": null,
+   "fuel": null,
+   "missing": null,
+   "skipped": null
+  },
+  "ups_bridged": {
+   "status": "ok",
+   "condition": "optimal",
+   "objective": 39746975.22405591,
+   "reason": null,
+   "fuel": {
+    "status": "not checked",
+    "reason": "the gensets have no fuel bus"
+   },
+   "missing": {},
+   "skipped": null
+  }
+ },
+ "rows": [
+  {
+   "id": "ride_through:ups_bridged",
+   "verdict": "pass",
+   "project_value": "feasible",
+   "limit": "bridge 600 s on \u201cBESS new\u201d",
+   "note": "The plan, sized with the island rows, is feasible. The study is the stored one, re-run it after a network edit."
+  }
+ ]
+}

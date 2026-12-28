@@ -11,7 +11,11 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services.results.cfe_converters import _electricity_per_unit, _storage_cost
+from services.results.cfe_converters import (
+    TooManyPaths,
+    _electricity_per_unit,
+    _storage_cost,
+)
 from services.results.cfe_score import _names, compute_cfe_score, definition
 from services.solver import cfe_constraint as CC
 from services.solver_service import SolverConfig
@@ -583,6 +587,33 @@ def test_a_mesh_of_two_way_pipes_ends_and_leaves_the_share_open():
     with pytest.raises(CC.CfeShareRefusal, match="and 40 more join too many") as no:
         CC._build(n, n.snapshots, 0.5, SolverConfig(commercial=COMMERCIAL), None)
     assert no.value.code == CC.CONVERTER_PATHS
+
+
+def _row(buses: int) -> list:
+    """An electrolyser into the first of ``buses``, each feeding the next without loss."""
+    first = (1.0, {}, {"h0": 0.5})
+    return [first] + [
+        (0.0, {f"h{i}": 1.0}, {f"h{i + 1}": 1.0}) for i in range(buses - 1)
+    ]
+
+
+def test_a_long_row_of_product_buses_is_refused_and_a_short_one_followed():
+    """1,500 in a row ran into Python's limit on nested calls: the page answered 500."""
+    assert _electricity_per_unit(_row(100), {})["h99"] == pytest.approx(2.0)
+    with pytest.raises(TooManyPaths):
+        _electricity_per_unit(_row(1500), {})
+
+
+def test_a_dense_mesh_is_given_up_in_time():
+    """Every link looked at counts: 60 buses joined to each other took 17 s."""
+    import time
+
+    buses = range(60)
+    ways = [(1.0, {a: 1.0}, {b: 1.0}) for a in buses for b in buses if a != b]
+    before = time.monotonic()
+    with pytest.raises(TooManyPaths):
+        _electricity_per_unit(ways, {})
+    assert time.monotonic() - before < 2.0
 
 
 def test_a_converter_that_makes_nothing_has_no_way_back():

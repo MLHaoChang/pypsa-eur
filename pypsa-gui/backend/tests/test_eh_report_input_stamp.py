@@ -95,6 +95,9 @@ def test_never_current_by_default(project):  # noqa: F811
         {**stamp, "digest": 123},
         {**stamp, "form": "exact"},
         {k: v for k, v in stamp.items() if k != "form"},
+        {**stamp, "solve_rules": ["co2_hourly_efficiency"]},
+        {**stamp, "solve_rules": "co2_hourly_efficiency"},
+        {**stamp, "solve_rules": None},
         "v2:abc",
     ):
         assert (

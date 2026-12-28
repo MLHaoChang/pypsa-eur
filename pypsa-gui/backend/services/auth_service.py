@@ -66,13 +66,11 @@ def resolve_session_row(db: DBSession, raw_token: str) -> Session | None:
     """
     token_hash = _hash_token(raw_token)
     session = db.scalar(select(Session).where(Session.token_hash == token_hash))
-    if session is None:
-        return None
-    if session.revoked_at is not None:
-        return None
-    if _ensure_utc(session.expires_at) <= _now_utc():
-        return None
-    return session
+    return session if session is not None and session_is_live(session) else None
+
+
+def session_is_live(session: Session) -> bool:
+    return session.revoked_at is None and _ensure_utc(session.expires_at) > _now_utc()
 
 
 def resolve_session(db: DBSession, raw_token: str) -> User | None:

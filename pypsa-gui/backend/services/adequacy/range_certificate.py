@@ -33,6 +33,7 @@ _REASONS = (
     "below_floor",
     "min_draws",
     "resolution_floor_h",
+    "undecided_by_battery",
 )
 
 
@@ -358,8 +359,11 @@ def _certify(st, once, fixed_plan) -> None:
     verdict = found.verdict if payload["verdict"] is not None else None
     note = payload.pop("_note")
     case = payload
+    by_battery = payload.pop("undecided_by_battery", None)
     if verdict == "inconclusive" and found.cause == "draws":
         case = payload if payload["verdict"] == "inconclusive" else good
+        if case is payload and by_battery:
+            payload["undecided_by_battery"] = True
         payload.update({k: case[k] for k in _REASONS if k in case})
         note = note if case is payload else good["_note"]
     elif verdict == "inconclusive":

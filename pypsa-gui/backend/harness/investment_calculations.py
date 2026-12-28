@@ -16,7 +16,7 @@ import re
 from harness import answer_numbers
 from harness import profile_common as common
 from services import figure_words as FW
-from services.finance.irr_note import note_of
+from services.finance.irr_note import note_of, stored_notes
 
 PROFILE = "investment-case/1"
 LCOE_PROFILE = "investment-lcoe/1"
@@ -182,8 +182,8 @@ def source(ctx, entity, state, profile=PROFILE):
             lcoe_not_established=payload.get("lcoe_not_established"),
             has_counterfactual=bool(payload.get("has_counterfactual")),
         )
-    elif payload.get("irr_notes"):
-        raw["irr_notes"] = dict(payload["irr_notes"])
+    elif notes := stored_notes(payload):
+        raw["irr_notes"] = notes
     return raw
 
 

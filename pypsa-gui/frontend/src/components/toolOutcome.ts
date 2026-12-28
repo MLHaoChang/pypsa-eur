@@ -94,6 +94,15 @@ export function matpowerGapSentence(at: ExportedSnapshot | null): string | null 
   return gaps ? `${gaps} ${gaps === 1 ? 'load has' : 'loads have'} no figure for that hour; what is missing counts as 0.` : null
 }
 
+/** The branches that the MATPOWER case does not limit, though the network has a number for them. Null when there is none. */
+export function matpowerNoLimitSentence(at: ExportedSnapshot | null): string | null {
+  const [assumed, zero] = [at?.assumed_ratings ?? 0, at?.unrated ?? 0]
+  const branches = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
+  return [assumed && `${branches(assumed, 'branch has', 'branches have')} only an assumed rating; the file gives ${assumed === 1 ? 'it' : 'them'} no limit.`,
+    zero && `${branches(zero, 'line has', 'lines have')} a rating of 0, which in this format is no limit; the file names ${zero === 1 ? 'it' : zero > 5 ? 'the first five' : 'them'}.`]
+    .filter(Boolean).join(' ') || null
+}
+
 function hourSentence(at: ExportedSnapshot): string | null {
   if (at.snapshots < 2) return null
   const period = at.period == null ? '' : ` of period ${at.period}`

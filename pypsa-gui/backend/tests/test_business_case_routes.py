@@ -14,6 +14,7 @@ import threading
 
 import pytest
 
+from services.adequacy import study_rules
 from tests.conftest import build_network
 from tests.fixtures.investment_case.sam import sam_case as S
 from tests.test_investment_case_routes import (
@@ -266,6 +267,7 @@ def test_c1_goal_free_config_drops_only_the_named_field():
             "load_growth_pct_per_year",
             "load_growth_base_year",
             "load_scalers_derived",
+            "design_goal",
         }
     )
     d = {
@@ -464,7 +466,8 @@ def test_a_run_stores_the_report_and_it_reads_stale_on_its_own_inputs(
     assert "thread" not in body and "stop_event" not in body
     rep = body["report"]
     assert rep["basis"]["label"] == "the project on its own"
-    assert rep["study_rules"] == ["staged_links_and_stores"]
+    assert rep["study_rules"] == study_rules.mark()[study_rules.KEY]
+    assert "staged_links_and_stores" in rep["study_rules"]
     assert rep["ic_case_hash"] == "case-hash-for-test"
     assert set(rep["kpis"]) >= {
         "ebitda_margin_gross",
