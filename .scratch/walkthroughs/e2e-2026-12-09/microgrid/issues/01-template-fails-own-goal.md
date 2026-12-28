@@ -1,6 +1,6 @@
 # Island Microgrid example fails its own reliability goal out of the box, and the top recommendation is circular
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still there; following the advice also drops the feeder finding, `eh_review.py:174-196` and `_Rerun.with_`)
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-09)
 
