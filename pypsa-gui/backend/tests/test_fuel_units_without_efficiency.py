@@ -57,7 +57,7 @@ def test_standing_and_new_units_emit_the_fuels_co2_over_the_librarys_efficiency(
     for n, technology in _built():
         units = _fuel_units(n)
         efficiency = eh_templates._pack_efficiency(technology)
-        assert efficiency == {"diesel-genset": 0.35, "gas-genset": 0.41}[technology]
+        assert efficiency == {"diesel-genset": 0.35, "gas-genset": 0.48}[technology]
         assert units.p_nom_extendable.nunique() == 2  # both kinds are there
         assert units.efficiency.tolist() == pytest.approx([efficiency] * len(units))
         rows = {r["name"]: r for r in _emissions(_run_at_full_load(n))["by_generator"]}
@@ -94,7 +94,7 @@ def test_a_site_says_it_for_its_own_fuel_and_only_with_gensets():
             if r["item"] == "genset efficiency"
         ]
 
-    assert rows({"site_type": "industrial"}) == ["41% of the fuel's energy"]
+    assert rows({"site_type": "industrial"}) == ["48% of the fuel's energy"]
     none = {
         "site_type": "industrial",
         "existing": {"gensets": {"count": 0}},

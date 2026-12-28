@@ -2,6 +2,6 @@
 
 * Fix(pypsa-gui): The outage table counts every plant with an hourly availability, such as wind farms, with its outages. Until now plants beyond a limit counted at their expected output, which could make the shortfall far too small. An earlier table with more than eight such plants reads as out of date.
 
-* Feat(pypsa-gui): A reliability verdict says when a plant's unit size is only assumed, for example "if the 40 MW of “gas” are one unit (assumed)", and the project's open items list it.
+* Feat(pypsa-gui): A reliability verdict says when a plant's unit size is only assumed, for example "if the 40 MW of “gas” are one unit (assumed)", and the project's open items list it. The About sheet of the results workbook now gives the verdict in the same words as the results page, with what it rests on.
 
 * Feat(pypsa-gui): The forms of generators and supplying Links have a “Unit size (MW)” field: how much of the plant fails at once. It shows how many units the studies count, and any other place that names a size. A solve with a firm power rule uses the size too.

@@ -20,6 +20,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from services.adequacy.rare_outages import quoted
+
 #: The spawn key the controls' streams sit under, far past any child ``spawn`` gives, like ``mc._POCKET_STREAM_KEY``.
 _CONTROL_STREAM_KEY = 0x0BA77E1
 
@@ -54,6 +56,37 @@ class Split:
     rest: np.ndarray  # (draws,)
     free: np.ndarray  # (S, draws) bool
     mixed: np.ndarray  # (draws,) bool
+
+
+class BatteryOrderUnknown(ValueError):
+    """E4-60: the hours short would depend on which battery happens to be the fullest. Every reader shows this as
+    "not decided" with the text, never as an error, 0 h or a missed goal."""
+
+    def __init__(self, names):
+        names = list(names)
+        one = len(names) == 1
+        #: Without the way out, for a note that has little room.
+        self.short = (
+            f"Not decided: this site has more than one battery, and at least one ({quoted(names)}) reacts to a failure "
+            "by itself. The app can't yet tell which of them covers the planned use, so it states no hours without "
+            "supply."
+        )
+        super().__init__(
+            f"{self.short} To get a result, clear “Automatic overload control” on "
+            f"{'that battery' if one else 'these batteries'}. All batteries then count for planned use only, which is "
+            "on the safe side."
+        )
+
+
+def refuse_unknown_order(inputs) -> None:
+    """Raise ``BatteryOrderUnknown`` where ``Split``'s two passes may go to different batteries. All with a control is
+    no way out: one of them may fail to start, or watch another connection."""
+    if inputs.connection_unknown or not (inputs.import_idx or inputs.import_firm):
+        return
+    built = [s for s in inputs.storage if s.p_nom_mw > 0.0]
+    controlled = [s.name for s in built if s.control is not None]
+    if len(built) > 1 and controlled:
+        raise BatteryOrderUnknown(controlled)
 
 
 class Relief:

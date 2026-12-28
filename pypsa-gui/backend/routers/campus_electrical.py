@@ -135,6 +135,8 @@ class RunSettings(BaseModel):
     #: Who moves the PCC transformer's on-load taps (plan C15): the campus, or
     #: the grid operator (they then stay at the campus file's position).
     pcc_tap_control: Literal["campus", "grid_operator"] = "campus"
+    #: The share of its rated current a library cable may carry as laid, in the investment and the schedule.
+    cable_derating: float = Field(ce.DEFAULTS["cable_derating"], gt=0, le=1)
 
 
 class ExtractRequest(BaseModel):
@@ -997,7 +999,7 @@ def recommend_gfm_settings(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Recommend GFM settings from the last campus run's island hours, as a
+    """Recommend GFM settings for every hour of the last campus run, as a
     campus job of the solve queue; follow it on the campus state's run job."""
     from services import campus_island_tuning as cit
     _check_lock(proj, db, user)

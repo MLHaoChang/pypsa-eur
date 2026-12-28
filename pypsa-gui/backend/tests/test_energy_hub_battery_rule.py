@@ -170,15 +170,15 @@ def test_the_readers_carry_the_treatment(unknown):
 
 def test_results_that_keep_the_batteries_help_say_so():
     from services.adequacy.engine_revision import battery_note_field
-    from services.adequacy.grid_connection import MARGIN_NOTE
+    from services.adequacy.grid_connection import SWEEP_NOTE
 
     n = _hub(True)
-    assert battery_note_field(n, MARGIN_NOTE) == {"battery_note": MARGIN_NOTE}
+    assert battery_note_field(n, SWEEP_NOTE) == {"battery_note": SWEEP_NOTE}
     n.remove("StorageUnit", "bess")
-    assert battery_note_field(n, MARGIN_NOTE) == {}
+    assert battery_note_field(n, SWEEP_NOTE) == {}
     islanded = _hub(True)
     islanded.links["p_nom"] = 0.0
-    assert battery_note_field(islanded, MARGIN_NOTE) == {}
+    assert battery_note_field(islanded, SWEEP_NOTE) == {}
 
 
 def test_a_ups_alone_gets_no_sentence_on_the_grid_area():
@@ -408,3 +408,17 @@ def test_a_period_is_compared_with_its_own_second_result():
     assert out["verdict"] == "not_confident"
     assert out["worst_stage"]["period"] == "2035"
     assert [s["verdict"] for s in out["stages"]] == ["pass", "not_confident"]
+
+
+def test_several_batteries_with_a_control_get_a_reason_and_no_hours():
+    """E4-60: the hours would depend on which battery is the fullest."""
+    n = _hub(link_data=True, relief_control="automatic", relief_protects='["grid_import"]', relief_response_s=1.0,
+             relief_failure_on_demand=0.01, relief_source="site test")  # fmt: skip
+    n.add("StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0)  # fmt: skip
+    report, cert = _certificate(n, 350.0)
+    section = report.sections["certification"]
+    assert section.status == "not_established"
+    assert section.note.startswith(
+        "Not decided: this site has more than one battery, and at least one (“bess”)"
+    )
+    assert "mc_lole_h" not in (cert or {}) and "verdict" not in (cert or {})

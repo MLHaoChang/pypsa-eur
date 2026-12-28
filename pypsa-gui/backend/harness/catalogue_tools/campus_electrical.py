@@ -83,6 +83,8 @@ TOOLS = [
         "pcc_tap_control (campus|grid_operator, default campus) says who moves "
         "the on-load taps of the transformers at the PCC; with grid_operator "
         "they stay at the campus file's position. "
+        "cable_derating (default 0.8, assumed) is the share of its rated current "
+        "a library cable may carry as laid. "
         "422 without a campus file or a saved network, or for a bad "
         "setting. Safety: execution_long_running.",
         {
@@ -95,6 +97,7 @@ TOOLS = [
             "invest": {"type": "boolean"},
             "pcc_switchgear_by_operator": {"type": "boolean"},
             "pcc_tap_control": {"type": "string", "enum": ["campus", "grid_operator"]},
+            "cable_derating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
         },
         ["project_id"],
     ),
@@ -227,7 +230,9 @@ TOOLS = [
     _t(
         "campus_island_cuts",
         "The frequency cuts of a hub project's island study (I7) and the apply "
-        "job: {limit, max_trials, proposed, applied, trials, job}. proposed: "
+        "job: {limit, max_trials, proposed, proposed_total, applied, applied_total, "
+        "trials, job}. Each list holds the first 3 cuts; its total says how many "
+        "there are, so name the total (the 3 are the earliest, not the worst). proposed: "
         "the cuts the last campus run's island frequency check needs at each "
         "failing hour, each with its kind (inertia MW·s, headroom_up / "
         "headroom_down MW, droop_gain MW/Hz), required against current, the "
@@ -266,7 +271,9 @@ TOOLS = [
         "not_run (none for the last campus run), ready, or stale (the campus "
         "run changed since: recommend again). recommendation (gridspine's "
         "heuristic screening, never a certificate): status (recommended, "
-        "unchanged, not_achievable, incomplete), settings per GFM unit "
+        "unchanged, not_achievable, incomplete), hours_limit (when there, "
+        "the settings pass only at the hours it names: say so with the status, "
+        "never that they pass at every hour), settings per GFM unit "
         "(current -> recommended droop_pct, tau_f_s or H_v_s, i_max_pu, "
         "H_equivalent_s), the cases before and after with their binding check, "
         "capacity (when not_achievable: the inertia, headroom or droop gain the "
@@ -289,12 +296,13 @@ TOOLS = [
         "campus_recommend_gfm_settings",
         "Recommend grid-forming settings for a hub project's island from its "
         "last campus run: one droop and one inertia (tau_f or H_v) per GFM "
-        "converter that make the island-hour events E1, E2, E3 and E5 pass with "
-        "margin, or the capacity needed when none within the bounds does (E4, "
+        "converter that make E1, E2, E3 and E5 pass with margin at every hour the "
+        "campus run could check (the result's hours_limit says when that is not "
+        "every hour of the plan), or the capacity needed when none within the bounds does (E4, "
         "the UPS-bridged genset start, has no GFM in it and is not a case). "
         "i_max stays at its value (hardware) unless allow_i_max (default "
         "false) lets it rise to 1.5 pu. It runs as a solve-queue job of kind "
-        "campus (seconds to a minute; the search caps its simulations): "
+        "campus (minutes, longer for a long plan; the search caps its checks): "
         "returns the queue job {id, kind, status, position}; follow it with "
         "wait_for_job, then read the result with campus_island_gfm_settings. "
         "422 when the last campus run has no island frequency check (run the "

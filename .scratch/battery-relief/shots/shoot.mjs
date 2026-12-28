@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Pictures of a battery's control and of how results count the batteries: the app's own components on a temporary
 // page (removed in `finally`), with the engine's answers for the hub of tests/test_energy_hub_battery_rule.py.
-// Run: node shoot.mjs <dir with eh.json (one entry per case, and the server's `notes`) and catalogue.json>, then scripts/coord/shots.sh on the PNGs.
+// Run: node shoot.mjs <dir with eh.json (one entry per case, the server's `notes`, and `reserve`: the reserve margin of tests/test_margin_batteries.py solved without and with a control) and catalogue.json>, then scripts/coord/shots.sh on the PNGs.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -59,9 +59,7 @@ Object.assign(resultsApi, {
   getCouplingLoop: async () => ({ ...loop, study: 'coupling_loop', eps0: 100, eps_star: null, iterations: [row({ eps_permyriad: 100 }), row({ eps_permyriad: 25 })] }),
   getMarginLoop: async () => ({ ...loop, study: 'margin_loop', lever: 'reserve_margin', lever_label: 'planning reserve margin', lever_unit: '%', margin0: 0.21, margin_tight: 0.2, margin_ceiling: 2.2,
     lever_star: null, probe_solves: 1, iterations: [row({ lever_value: 0.21 }), row({ lever_value: 0.84 })] }),
-  getReserveMargin: async () => ({ margin: 0.15, horizon_wide: true, battery_note: D.notes.margin, derating_bases: { FOR: 1 },
-    by_period: [{ period: 'ALL', peak_mw: 80, required_mw: 92, firm_mw: 107, margin_achieved: 0.34, met: true, binding: false, n_peak_hours: 1, peak_snapshots: ['2030-01-01 18:00:00'], max_achievable_mw: 107, max_achievable_unbounded: false, net_window: null }],
-    assets: [{ name: 'bess', period: 'ALL', kind: 'storage', capacity_mw: 25, derate: 0.98, basis: 'FOR', source: 'asset', extendable: false, firm_mw: 24.5, energy_limited: true, profile_kind: 'none', nettable: false, netted: false, derate_net: null }] }),
+  getReserveMargin: async () => ({ ...D.reserve[kase], configured: true }),
   getFmeaModes: async () => ({ source: 'eh_study', study_finished_at: 1790000000, voll_eur_per_mwh: 5000, battery_note: D.notes.sweep, per_mode: ['grid_import', 'grid_import_2'].map((name, i) => ({ mode_id: 'link:' + name + ':forced_outage', name, failure_class: 'B', component_class: 'Link',
     occurrence_per_year: 4 - i, occurrence_basis: 'FOR', severity_eur: 9000, criticality_eur_per_year: 9000 * (4 - i), delta_eue_mwh: 1.8, in_metric_scope: true, engine: 'lp', fidelity: 'dispatch' })) }),
   getFmeca: async () => { throw new Error('not in this picture') }, getWorksheet: async () => ({ version: 1, manual_rows: [], overlays: {} }), getStressScenarios: async () => ({ scenarios: [] }),
@@ -104,7 +102,7 @@ const SHOTS = [
   ['expert-unknown-undecided-dark', 'expert', 'dark', 'undecided'], ['expert-unknown-decided', 'expert', 'light', 'decided'],
   ['form-not-stated', 'form', 'light', 'empty'], ['form-none', 'form', 'light', 'none'], ['form-automatic', 'form', 'light', 'automatic'], ['form-filled-dark', 'form', 'dark', 'filled'],
   ['cost-curve', 'front', 'light', 'held'],
-  ['loop', 'loop', 'light', 'held'], ['margin-loop', 'margin', 'light', 'held'], ['reserve-margin', 'reserve', 'light', 'held'], ['failure-check', 'fmea', 'light', 'held'],
+  ['loop', 'loop', 'light', 'held'], ['margin-loop', 'margin', 'light', 'held'], ['reserve-margin', 'reserve', 'light', 'held'], ['reserve-margin-controlled-dark', 'reserve', 'dark', 'controlled'], ['failure-check', 'fmea', 'light', 'held'],
   ['hub-design', 'hub', 'light', 'held'], ['compare', 'compare', 'light', 'held'],
   ['guided-off-grid', 'guided', 'light', 'off-grid'], ['guided-old-study', 'guided', 'light', 'old'],
   ['guided-form', 'guided-form', 'light', 'filled'], ['form-links-unread', 'form', 'light', 'automatic', 'unread'], ['form-no-links', 'form', 'light', 'automatic', 'none']]
@@ -129,7 +127,7 @@ try {
       if (toggle && await p.getByTestId(toggle).waitFor({ timeout: 60000 }).then(() => true, () => false)) await p.getByTestId(toggle).click()
       if (isForm && view !== 'guided-form') { await p.getByTestId('panel-lens').selectOption('adequacy'); await p.getByTestId('panel-depth').getByRole('button').last().click() }
       const at = isForm ? p.getByTestId('asset-enum-relief_control') : view === 'front' ? p.getByTestId('front-view-batteries') : view === 'compare' ? p.getByTestId('compare-study-batteries').last()
-        : kase === 'old' ? p.getByText('Expected shortfall').first() : view === 'reserve' || view === 'fmea' ? p.getByTestId('battery-line') : p.getByTestId('battery-note')
+        : kase === 'old' ? p.getByText('Expected shortfall').first() : view === 'fmea' ? p.getByTestId('battery-line') : p.getByTestId('battery-note')
       await at.waitFor({ timeout: 25000 })
       if (view === 'compare') for (const d of await p.getByTestId('compare-study-batteries').locator('summary').all()) await d.click()
       if (links) await p.getByText(links === 'none' ? /has no links/ : /could not be read/).waitFor({ timeout: 25000 })

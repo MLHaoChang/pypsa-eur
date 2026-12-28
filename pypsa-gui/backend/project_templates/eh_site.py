@@ -156,7 +156,8 @@ PRESETS: dict[str, dict] = {
 #: industry and offices, synthetic bells for the rest.
 LOAD_PROFILES = ("industrial", "commercial", "hospital", "campus", "flat")
 _PACK_PROFILE = {"industrial": "industrial_two_shift", "commercial": "commercial_office"}
-_FUEL = {"gas": ("gas", 0.20, 165.0, "gas-genset"),
+#: Carrier, t CO2 per MWh, EUR/MWh_el (None: `eh_templates.genset_marginal_cost`), pack technology.
+_FUEL = {"gas": ("gas", 0.20, None, "gas-genset"),
          "diesel": ("diesel", 0.27, 260.0, "diesel-genset")}
 HORIZON_END = 2045
 #: Bounds that keep a site inside what the template is built for.
@@ -591,6 +592,8 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     years = [s["year"] for s in p["stages"]]
     last_peak = p["stages"][-1]["peak_mw"]
     fuel_carrier, fuel_co2, fuel_mc, fuel_tech = _FUEL[ex["gensets"]["fuel"]]
+    if fuel_mc is None:
+        fuel_mc = _T.genset_marginal_cost()
 
     n = _T._base(f"{_LABEL[p['site_type']]} Energy Hub")
     for c, co2 in (("AC", 0.0), (fuel_carrier, fuel_co2), ("solar", 0.0), ("battery", 0.0),
@@ -970,6 +973,13 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
             {"item": "existing site", "value": ", ".join(existing_assets(p))
                                                + f": COD {years[0]}-01-01, overnight cost 0",
              "source": "assumed", "note": "in service at the first period and sunk"},
+            *([_T.gas_price_row(standing=p["existing"]["gensets"]["count"] > 0, other_gas_units=False),
+               _T.genset_methane_row()]
+              if p["existing"]["gensets"]["fuel"] == "gas" else [
+            {"item": "diesel running cost",
+             "value": f"{_FUEL['diesel'][2]:g} EUR/MWh of electricity (fuel and variable upkeep)",
+             "source": "assumed",
+             "note": "not a published price. Set your own fuel cost and upkeep as each genset's marginal cost"}]),
             *([_T.genset_efficiency_row(_FUEL[p["existing"]["gensets"]["fuel"]][3])]
               if p["existing"]["gensets"]["count"] or p["candidates"]["genset"]["enabled"] else []),
             {"item": "money year", "value": "pack prices (2025 EUR) are read as real base-year EUR",
