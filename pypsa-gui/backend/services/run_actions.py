@@ -2096,7 +2096,8 @@ def mg_frequency(project, task, revision) -> dict:
     tie is open, where E1 and the bridge were not judged, and `"note"`, the
     summary's word when that is every hour (SH 40), with `"not_judged"`, a
     sentence, where hours were not judged, and `"two_values"`, in words, when some
-    limits have two values and other limits fail; else `{"state", "reason"}` for no evidence. Current as
+    limits have two values and other limits fail, and `"beside"`, what no such run
+    checks at a site with a board in two sections; else `{"state", "reason"}` for no evidence. Current as
     the campus contingency read is (B6): the step completed, the published
     run is the one it settled on, and the network is at its revision."""
     from services import campus_electrical_service as ce
@@ -2208,11 +2209,24 @@ def mg_frequency(project, task, revision) -> dict:
             if 0 < n <= total
             else left["not_judged"],
         }
+    said = []
     if short:  # the check counted losses, or a time, the plan never held
-        said = f"The plan reserves too little: {'; '.join(short)}"
+        said.append(f"The plan reserves too little: {'; '.join(short)}")
+    try:
+        sections = ce.cs.board_sections(run)
+        why = ce.section_loss.why_not_judged(summary, sections)
+    except (OSError, ValueError):
+        sections, why = (), "the list of the board's sections cannot be read"
+    if why:
+        said.append(f"{why[0].upper()}{why[1:]}. Run the campus study again")
+    if said:
+        said = ". ".join(said)
         if not hours:
             return {"state": "not_judged", "reason": said}
         left["not_judged"] = ". ".join(filter(None, [left.get("not_judged"), said]))
+    # a site that is never on the grid has no outage that comes first
+    if sections and len(tie_open) < total:
+        left["beside"] = [ce.section_loss.SCOPE]
     return {
         "hours": hours,
         "tie_open_hours": tie_open,

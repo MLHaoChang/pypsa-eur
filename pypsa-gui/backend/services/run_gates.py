@@ -1409,6 +1409,7 @@ def _mg_frequency(env):
         detail.append(f"E1 and bridge: {out['note']}")
     if out.get("not_judged"):
         detail.append(out["not_judged"])
+    detail += out.get("beside", [])
     detail += out["governor_notes"]  # where the governor model for PSS/E does worse than this check
     return Detailed(len(out["hours"]), detail, run_actions.MG_FREQUENCY_BASIS)
 

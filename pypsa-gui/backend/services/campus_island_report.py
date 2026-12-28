@@ -447,7 +447,9 @@ def _read(path, columns, missing, notes=None, note_column=None):
     rows, and its distinct texts go in ``notes[note_column]`` in first-seen
     order. An empty or whitespace-only cell holds no text; any other value is
     one, read as a string."""
-    df = pd.read_csv(path)
+    from services.campus_island_verdict import read_rows
+
+    df = read_rows(path)
     if note_column is not None and list(df.columns)[-1:] == [note_column]:
         text = list(dict.fromkeys(str(v) for v in df.pop(note_column) if pd.notna(v) and str(v).strip()))
         if text and notes is not None:

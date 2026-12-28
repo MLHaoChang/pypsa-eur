@@ -207,11 +207,21 @@ def _hour(row) -> tuple:
     return int(row["period"]), int(row["hour"])
 
 
+def read_rows(path) -> pd.DataFrame:
+    """A table of the run, ``unit`` as text: a section of a board may be named "1" or "NA"."""
+    df = pd.read_csv(path, converters={"unit": str})
+    return (
+        df.assign(unit=df["unit"].where(df["unit"] != ""))
+        if "unit" in df.columns
+        else df
+    )
+
+
 def _table(run, name, title, columns, gaps) -> list[dict]:
     """The rows of one table, ``title`` its name for the user; one that is
     missing, off its columns or not readable is a gap."""
     try:
-        df = pd.read_csv(run / name)
+        df = read_rows(run / name)
         if set(columns) - set(df.columns):
             raise ValueError(name)
         return df.astype({"period": int, "hour": int}).to_dict("records")

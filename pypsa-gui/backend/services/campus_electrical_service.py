@@ -127,7 +127,7 @@ try:
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
-    from gridspine.static import parallel
+    from gridspine.static import parallel, section_loss
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
@@ -144,7 +144,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     drawn_as = None
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
-    cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
+    cs = SizingCriteria = parallel = section_loss = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
     EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = None
 
@@ -1771,7 +1771,8 @@ def _island_rule_pins(run: Path) -> list[Pin]:
     """The rules the island checks were made under, against those applied now:
     which gensets count, and for the frequency check how an event is judged
     and that every hour is. A pin for each summary the run wrote, stale when
-    it was made under another rule, or names none, or cannot be read."""
+    it was made under another rule, or names none, or cannot be read; and one
+    for the loss of a board section where the run judged it."""
     pins = []
     for name, rules in ((cs.FREQ_SUMMARY_JSON,
                          {"running_rule": RUNNING_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}),
@@ -1780,6 +1781,9 @@ def _island_rule_pins(run: Path) -> list[Pin]:
             try:
                 summary = json.loads((run / name).read_text())
                 stored = str({key: summary.get(key) for key in rules})
+                if (block := summary.get("sections")) is not None:
+                    pins.append(Pin("section_rule", block.get("rule") if isinstance(block, dict) else None,
+                                    lambda: section_loss.SECTION_RULE))
             except (OSError, ValueError, AttributeError):
                 stored = None
             pins.append(Pin(name, stored, lambda now=str(rules): now))

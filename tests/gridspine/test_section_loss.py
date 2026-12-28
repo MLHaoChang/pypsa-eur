@@ -685,6 +685,7 @@ def test_other_names_give_the_same_figures():
         [dict(A, apart=["L2"])],
         [dict(A, lost=[], second_feed={"L1": {"after_s": -1}})],
         [dict(A, lost=[], second_feed={"L1": {"after_s": math.nan}})],
+        [dict(A, lost=[], second_feed={"L1": {"after_s": 10**400}})],
         [dict(A, lost=[], second_feed={"L1": {"ups": 3}})],
         [A, A],
     ],

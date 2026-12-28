@@ -107,11 +107,11 @@ def _changeover(where, value) -> Changeover:
     if not isinstance(value, Mapping) or set(value) - {"after_s", "ups"}:
         raise ContractError(f"{where} takes after_s and ups")
     after, ups = value.get("after_s", 0.0), value.get("ups")
-    if (
-        isinstance(after, bool)
-        or not isinstance(after, (int, float))
-        or not (math.isfinite(after) and after >= 0.0)
-    ):
+    try:
+        seconds = not isinstance(after, bool) and math.isfinite(after) and after >= 0.0
+    except (TypeError, OverflowError):  # no number, or a whole one beyond any float
+        seconds = False
+    if not seconds:
         raise ContractError(f"{where}.after_s must be a number of seconds, 0 or more")
     if ups is not None and not (isinstance(ups, str) and ups):
         raise ContractError(f"{where}.ups must be the name of a UPS")
