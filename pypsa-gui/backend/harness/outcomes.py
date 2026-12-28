@@ -2051,11 +2051,47 @@ def _matpower_snapshot(live, text: str):
 
 def _in_service(live, at):
     """``live`` with only the rows that exist and are on in the snapshot ``at`` left on."""
-    copy = live.copy(snapshots=live.snapshots[:0])
+    from services.solver.periodized_costs import _static_private_copy
+
+    # PyPSA refuses to copy a network that still holds its solver model.
+    without_model = _static_private_copy(live)
+    without_model._model = None
+    copy = without_model.copy(snapshots=live.snapshots[:0])
     for cls in MATPOWER_CLASSES - {"Bus"}:
         mask = live.c[cls].get_activity_mask().loc[at]
         copy.static(cls)["active"] = mask.reindex(copy.static(cls).index).astype(bool)
     return copy
+
+
+def _as_built(live):
+    """``live`` with the sizes its solve chose, for a file that says it has those: a copy that shares the time series.
+    None where that cannot be true: nothing is sized, there is no solve, or its inputs have changed since."""
+    import numpy as np
+
+    from services.provenance_graph import runs
+    from services.solver import built_rings
+    from services.solver.periodized_costs import _static_private_copy
+
+    if not live.is_solved or runs.kept_run_withheld(live):
+        return None
+    n, sized = _static_private_copy(live), 0
+    # The lines and typed transformers bring the impedance of their size.
+    built_rings.fix(n, built_rings.solved_sizes(n))
+    for table, nom in (
+        (n.generators, "p_nom"),
+        (n.lines, "s_nom"),
+        (n.transformers, "s_nom"),
+    ):
+        for name in table.index[table[f"{nom}_extendable"].astype(bool)]:
+            size = float(table.at[name, f"{nom}_opt"])
+            if not np.isfinite(size):
+                return None
+            sized += 1
+            if size > built_rings.HELD:
+                table.at[name, nom] = size
+            else:
+                table.at[name, "active"] = False
+    return n if sized else None
 
 
 def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
@@ -2086,6 +2122,10 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         return True
 
     try:
+        if "%% Sizes are the ones the last run chose" in text:
+            live = _as_built(live)
+            if live is None:
+                return False
         at = _matpower_snapshot(live, text)
         if at is None:
             return False

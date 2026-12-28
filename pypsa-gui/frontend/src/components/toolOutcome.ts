@@ -85,7 +85,9 @@ export function matpowerSnapshotSentence(at: ExportedSnapshot | null): string | 
   if (!at) return null
   return [hourSentence(at),
     at.assumed_output && 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result.',
-    at.extendable && 'Sizes are the entered ones, not those a solve chose.'].filter(Boolean).join(' ') || null
+    at.solved_sizes ? 'Sizes are the ones the last run chose.' : at.extendable && 'Sizes are the entered ones, because there is no up-to-date run.',
+    at.not_built && `${at.not_built} ${at.not_built === 1 ? 'part that the run did not build is' : 'parts that the run did not build are'} switched off in the file.`]
+    .filter(Boolean).join(' ') || null
 }
 
 /** The loads with a gap in the hour of the MATPOWER case. Null when there is none. */

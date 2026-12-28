@@ -269,6 +269,7 @@ def _export_matpower(snapshot: str | None = None, period: int | None = None) -> 
     """The file, what it leaves out and the snapshot it holds, of one state of the network."""
 
     def read(n):
+        n = _at_chosen_sizes(n)
         at, hour = _matpower_hour(n, snapshot, period)
         text, left_out = _matpower_text(n, at), _matpower_left_out(n)
         return text, left_out, hour, _unrated(n)
@@ -279,6 +280,48 @@ def _export_matpower(snapshot: str | None = None, period: int | None = None) -> 
                            + (f". Not limited in the file, since their rating is 0: {_names(unrated)}"
                               if unrated else ""))
     return text, left_out, hour
+
+
+#: The parts a solve may size that the case holds, with the column of the size.
+_SIZED = (("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom"))
+
+
+def _chosen(n, cls: str, size: str):
+    """The sizes that a solve chose for the ``cls`` it may size."""
+    table = n.static(cls)
+    return table.loc[table[f"{size}_extendable"].astype(bool), f"{size}_opt"].astype(float)
+
+
+def _at_chosen_sizes(n):
+    """``n`` as its solve built it, on a copy that shares the time series: the sizes, a line's impedance at its size,
+    and switched off what was not built, since a rating of 0 is no limit in the format. ``n`` itself where nothing is
+    sized, or where no run is up to date: sizes of an earlier run never leave in the file."""
+    import numpy as np
+
+    from routers.results import _dispatch_ready
+    from services.solver import built_rings
+    from services.solver.periodized_costs import _static_private_copy
+
+    chosen = {(cls, size): _chosen(n, cls, size) for cls, size in _SIZED}
+    if not any(len(c) for c in chosen.values()) or not _dispatch_ready(n):
+        return n
+    if not all(np.isfinite(c).all() for c in chosen.values()):
+        return n
+    m = _static_private_copy(n)
+    built_rings.fix(m, built_rings.solved_sizes(m))
+    not_built = {}
+    for (cls, size), c in chosen.items():
+        table, built = m.static(cls), c > built_rings.HELD
+        table.loc[c.index[built], size] = c[built]
+        table.loc[c.index[~built], "active"] = False
+        not_built[cls] = c.index[~built].tolist()
+    m._matpower_not_built = not_built
+    return m
+
+
+def _not_built(n) -> dict[str, list[str]] | None:
+    """What the solve did not build, by class; None where ``n`` has the entered sizes."""
+    return getattr(n, "_matpower_not_built", None)
 
 
 def _one_line(text, limit: int = 100) -> str:
@@ -349,8 +392,10 @@ def _assumed_ratings(n) -> int:
 
 
 def _unrated(n) -> list[str]:
-    """The lines with a rating of 0, or none: the file reads its 0 as no limit. A transformer without one is left out."""
-    return n.lines.index[~(n.lines["s_nom"] > 0) & ~_assumed(n, "Line")].tolist()
+    """The lines with a rating of 0, or none: the file reads its 0 as no limit. A transformer without one is left out.
+    A line that the solve did not build is off."""
+    lines = n.lines.index[~(n.lines["s_nom"] > 0) & ~_assumed(n, "Line")]
+    return lines.difference((_not_built(n) or {}).get("Line", []), sort=False).tolist()
 
 
 def _names(names: list[str]) -> str:
@@ -485,8 +530,9 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
                 "loads_without_figure": _without_figure(n, "Load", at, "p_set", "q_set"),
                 "assumed_ratings": _assumed_ratings(n),
                 "unrated": len(_unrated(n)),
-                "extendable": any(bool(n.static(cls)[f"{size}_extendable"].any()) for cls, size in
-                                  (("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom")))}
+                "extendable": any(bool(n.static(cls)[f"{size}_extendable"].any()) for cls, size in _SIZED),
+                "solved_sizes": _not_built(n) is not None,
+                "not_built": sum(map(len, (_not_built(n) or {}).values()))}
 
 
 def _matpower_text(n, at=None) -> str:
@@ -549,6 +595,9 @@ def _matpower_text(n, at=None) -> str:
         gaps=_without_figure(n, "Load", at, "p_set", "q_set"),
         assumed=_assumed_ratings(n),
         unrated=_names(_unrated(n)),
+        solved_sizes=_not_built(n) is not None,
+        not_built=_names([name for names in (_not_built(n) or {}).values() for name in names]),
+        extendable=any(len(_chosen(n, cls, size)) for cls, size in _SIZED),
         hour=_one_line(" ".join(str(x) for x in (at if isinstance(at, tuple) else (at,)))),
     )
     return content
