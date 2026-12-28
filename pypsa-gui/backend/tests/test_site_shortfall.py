@@ -257,6 +257,35 @@ def test_which_goals_a_feeder_keeps_out_of_reach():
     assert _refusal(n, 1.0)
 
 
+def test_a_refusal_for_an_assumed_rate_says_that_it_is_the_bad_case():
+    n = _hub()
+    n.links.at["crit_feeder", "outage_rate_value"] = float("nan")
+    n.links["outage_range"] = ["own" if x == "crit_feeder" else "" for x in n.links.index]  # fmt: skip
+    for col, v in (("failures_per_year_good", 0.1), ("repair_hours_good", 5.0),
+                   ("failures_per_year_bad", 2.0), ("repair_hours_bad", 50.0)):  # fmt: skip
+        n.links[col] = v
+    assert _refusal(n, 1.0)["message"].endswith(
+        "This is for the bad case of the assumed failure data of “crit_feeder”: enter their own data if you have it."
+    )
+
+
+def test_a_search_asks_for_the_outage_data_of_a_feeder_first():
+    """As in the study, no plan could be shown to reach the goal without it."""
+    n = _hub()
+    n.links.at["crit_feeder", "outage_rate_value"] = float("nan")
+    refused = _refusal(n, 1.0)
+    assert refused["error_kind"] == "feeder_hours_unknown"
+    assert "Outage data for crit_feeder, a second feeder" in refused["message"]
+    site = _site_of(n)
+    assert site_shortfall.counted_text(site) == ""
+    res = site_shortfall.draw(site, 1.0, first=200, seed=1)
+    assert res["goal"]["verdict"] == "pass"
+    held = site_shortfall.withheld(site, res, 1.0)["goal"]
+    assert held["verdict"] == "not_confident"
+    study = _run(n, _pack()).sections["certification"].payload
+    assert study["verdict"] == "inconclusive"
+
+
 def test_a_feeder_whose_hours_are_only_a_bound_keeps_a_goal_open():
     n = _hub()
     n.add("Bus", "mid", carrier="AC")
@@ -264,7 +293,7 @@ def test_a_feeder_whose_hours_are_only_a_bound_keeps_a_goal_open():
     n.add("Link", "f2", bus0="mid", bus1="crit", p_nom=20.0, carrier="AC",
           outage_rate_value=1e-6, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
     refused = _refusal(n, 50.0)
-    assert refused["error_kind"] == "goal_out_of_reach"
+    assert refused["error_kind"] == "feeder_hours_unknown"
     assert refused["message"].startswith("The search did not start: ")
     assert "f2 feeds a must-stay-on bus through another bus" in refused["message"]
     site = _site_of(n)

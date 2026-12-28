@@ -2,12 +2,12 @@
 // where the loop's verdict would, and no earlier verdict stands beside it.
 import { blockerMessage } from '../../utils/blockerMessage'
 
-/** `services/adequacy/site_shortfall.py`'s refusal; any other one is a blocked start. */
-const OUT_OF_REACH = 'goal_out_of_reach'
+/** `services/adequacy/site_shortfall.py`'s refusals; any other one is a blocked start. */
+const KINDS = ['goal_out_of_reach', 'feeder_hours_unknown']
 
 export function notStartedReason(err: unknown): string | null {
   const detail = (err as { response?: { data?: { detail?: { error_kind?: string } } } })?.response?.data?.detail
-  return detail?.error_kind === OUT_OF_REACH ? blockerMessage(err) : null
+  return KINDS.includes(detail?.error_kind ?? '') ? blockerMessage(err) : null
 }
 
 export function LoopNotStarted({ reason, testId }: { reason: string; testId: string }) {

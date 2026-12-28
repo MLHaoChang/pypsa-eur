@@ -20,8 +20,9 @@ import numpy as np
 from services.adequacy import critical_feeders as cf
 from services.adequacy.joint_ends import sides
 
-#: ``out_of_reach``'s ``error_kind``.
+#: ``out_of_reach``'s ``error_kind``: feeders take more hours than the goal, or it is not known how many they take.
 OUT_OF_REACH = "goal_out_of_reach"
+FEEDER_UNKNOWN = "feeder_hours_unknown"
 
 
 def _hub(frozen):
@@ -272,8 +273,10 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
     ]
     counted = [p for p in fixed if not p.bound]
     hours, _ = cf.pocket_terms(counted, weights)
+    kind = OUT_OF_REACH
     if hours > goal_h:
         text = feeders_bar_text(counted, weights, goal_h, years)
+        text += _bad_case_text(n, {f for p in counted for f in p.feeders})
     else:
         rows = [
             r
@@ -284,9 +287,10 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
             frozen, critical_pockets=fixed, scope={"critical_feeders": rows}
         )
         text, _why = _bounded(only, hours, goal_h, weights, years)
+        kind = FEEDER_UNKNOWN
     if not text:
         return None
-    return {"error_kind": OUT_OF_REACH, "message": f"The search did not start: {text}"}
+    return {"error_kind": kind, "message": f"The search did not start: {text}"}
 
 
 def counted_text(frozen, *, credits: bool = False) -> str:
@@ -297,8 +301,10 @@ def counted_text(frozen, *, credits: bool = False) -> str:
 
     names = list(
         dict.fromkeys(
-            f if isinstance(f, str) else f[0]
-            for p in (*frozen.critical_pockets, *(frozen.mc_pockets or ()))
+            f
+            for p in frozen.critical_pockets
+            # Not one with a bound only, nor a part of the hub.
+            if not p.bound and p.unmet is None
             for f in p.feeders
         )
     )
@@ -345,6 +351,19 @@ def feeders_bar_text(pockets, weights, goal_h: float, years: float) -> str:
     return (
         f"{text} With a second {'feeder of the same kind' if one else 'one of the same kind beside each'}, "
         f"{'it' if one else 'they'} would take {twice:.2g} h/yr, assuming that the two never fail together."
+    )
+
+
+def _bad_case_text(n, feeders) -> str:
+    from services.adequacy.range_certificate import ranged_units
+    from services.adequacy.scope_statements import quoted
+
+    names = [name for _comp, name in ranged_units(n) if name in feeders]
+    return (
+        f" This is for the bad case of the assumed failure data of {quoted(names)}: enter their own data if you have "
+        "it."
+        if names
+        else ""
     )
 
 
