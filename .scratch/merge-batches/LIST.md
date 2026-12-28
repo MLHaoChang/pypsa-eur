@@ -40,11 +40,11 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | 48 | 92 | 77580eb0 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 | complete |
 | 49 | 93 | cb186316 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 #3065 | #3065 is a gate file: before landing, GK merge rules, Security and (19) on the exact batch head; the log must say "each in one shard" |
 | 50 | 94 | 1c2778bd | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | complete |
-| 51 | 95 | 88062a46 | #3085 #3188 #3395 #3414 | complete |
-| 52 | 96 | 933ab821 | #3081 | complete |
-| 53 | 97 | 6f155ece | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
-| 54 | 98 | fd8f854c | #3396 #3428 #3453 #3456 #3060 #3463 | full (about 5,400 lines); #3463's base to master before landing |
-| 55 | 99 | fd8f854c | | being filled: #3427 (the owner has accepted its figures), #3334, #3431, #3443, #3439, #3445, #3447, #3399, #3411 come in once their approvals are complete |
+| 51 | 95 | 0919aa7b | #3085 #3188 #3395 #3414 | #3395: GK and second pass (17) renew on its new head b4feb58e (a merge of master and one test) |
+| 52 | 96 | 62cabedf | #3081 | complete |
+| 53 | 97 | bfb12310 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
+| 54 | 98 | d178df35 | #3396 #3428 #3453 #3456 #3060 #3463 | full (about 5,400 lines); #3463's base to master before landing |
+| 55 | 99 | 71a4a892 | | being filled: #3427 (the owner has accepted its figures), #3334, #3431, #3443, #3439, #3445, #3447, #3399, #3411 come in once their approvals are complete |
 
 ## Next steps, in order
 
