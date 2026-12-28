@@ -79,6 +79,7 @@ def basis_note(models: Iterable) -> str:
         return f"{BASIS_NOTE} {HIGHEST_HOUR_NOTE}"
     return BASIS_NOTE
 
+
 FLEET_ALL_OUT = (
     "every unit in the diagram would have to be assumed out to meet the "
     "target, so no firm floor follows from it"
