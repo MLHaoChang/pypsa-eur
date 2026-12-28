@@ -12,7 +12,7 @@ import { useUIStore } from '../store/uiStore'
 import { networkApi } from '../api/network'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SaveNameModal } from '../components/SaveNameModal'
-import { StoredResultsDialog, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
+import { NOT_SAVED_FOR_RESULTS, StoredResultsDialog, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
 import { ioApi } from '../api/io'
 import { workbookApi } from '../api/workbook'
 import {
@@ -246,7 +246,7 @@ function ProjectHeaderCard({
   void tick  // referenced to keep the per-minute rerender from being optimised out
   const relative = formatRelativeTime(lastSavedIso)
   const savedLine = heldForResults
-    ? 'Not saved: saving would remove stored results. Choose Save to decide.'
+    ? NOT_SAVED_FOR_RESULTS
     : relative
     ? (dirty ? `Unsaved · last save ${relative}` : `Saved ${relative}`)
     : (dirty ? 'Unsaved changes' : 'Saved')

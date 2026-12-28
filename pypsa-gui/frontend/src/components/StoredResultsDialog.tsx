@@ -6,6 +6,9 @@ import { SaveNameModal } from './SaveNameModal'
 // The save refused with `stored_results_replaced`: the project of that name has
 // result tables that the open network does not have. The user's yes repeats the
 // save with `replaceResults`; until then the server has written nothing.
+/** Where the refused save shows without the question (`saveHeldForResults` in uiStore). */
+export const NOT_SAVED_FOR_RESULTS = 'Not saved: saving would remove stored results. Choose Save to decide.'
+
 export interface StoredResultsQuestion { name: string; message: string; results: string[] }
 
 /** The question in a refused save, or null when it was refused for another reason. */

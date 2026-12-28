@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { networkApi } from '../api/network'
+import { NOT_SAVED_FOR_RESULTS } from './StoredResultsDialog'
 import { simulationApi } from '../api/simulation'
 import { useSimulationStore } from '../store/simulationStore'
 import { solveProgressLabel } from '../utils/solveProgress'
@@ -193,7 +194,7 @@ export default function StatusBar() {
           aria-hidden
           className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
           style={{ background: dirtyUnknown && !heldForResults ? 'var(--color-muted)' : dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
-          title={heldForResults ? 'Not saved: saving would remove stored results. Choose Save to decide.'
+          title={heldForResults ? NOT_SAVED_FOR_RESULTS
             : dirtyUnknown
             ? 'Unknown save state — could not reach the backend to check for unsaved edits'
             : dirty ? (dirtyCount === 0 ? UNSAVED_UNCOUNTED

@@ -22,7 +22,7 @@ import { useUIStore, type UiMode } from '../store/uiStore'
 import ShareButton from './ShareButton'
 import { UI_MODE_TITLES, uiModeToast } from '../utils/uiMode'
 import { formatApiDetail } from '../api/client'
-import { StoredResultsDialog, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
+import { NOT_SAVED_FOR_RESULTS, StoredResultsDialog, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
 import { mismatchSentence } from '../utils/projectMismatch'
 import { evaluateMutation, readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../utils/mutationGuard'
 import { useAuthMode } from '../auth/AuthModeProvider'
@@ -1006,7 +1006,7 @@ export default function AppHeader() {
       const ok = await saveProjectQuietly(currentProject)
       if (!ok) {
         appLog('ERROR', `Pre-run snapshot of '${currentProject}' failed — cannot queue the solve.`)
-        toast.error('Save failed — cannot queue the solve.')
+        toast.error(useUIStore.getState().saveHeldForResults ? NOT_SAVED_FOR_RESULTS : 'Save failed — cannot queue the solve.')
         return
       }
       // Pop the bottom panel open on the Log tab so the stream is visible the
