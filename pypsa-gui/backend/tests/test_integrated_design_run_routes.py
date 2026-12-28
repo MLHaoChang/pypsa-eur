@@ -246,7 +246,7 @@ def test_a_damaged_project_file_is_refused_by_name(
     r = client.post(url(name))
     assert refusal(r) == (422, run.REFUSED), r.text
     assert r.json()["detail"]["message"] == says
-    assert file in says
+    assert file not in says and "start the run" in says
     assert SECRET not in r.text + caplog.text
     assert paused.list_jobs() == []
 

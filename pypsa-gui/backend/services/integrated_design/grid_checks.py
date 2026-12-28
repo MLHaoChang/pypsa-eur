@@ -27,6 +27,7 @@ from fastapi import HTTPException
 
 from services.integrated_design import contracts as C
 from services.integrated_design import normal_operation
+from services.integrated_design.reliability import named
 
 try:
     from gridspine.schema.refusal import load_yaml
@@ -92,12 +93,14 @@ def available() -> bool:
     return ce.CAMPUS_AVAILABLE
 
 
-def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | None, pin: str, design, *, stopped) -> tuple[C.Compliance, tuple[C.LeftOut, ...]]:  # fmt: skip
+def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | None, pin: str, design, *, stop) -> tuple[C.Compliance, tuple[C.LeftOut, ...]]:  # fmt: skip
     """``n``: the network of the design, all sizes fixed; it is changed. ``cfg``: the project's settings.
     ``island``: those for running without the grid, for this set. ``code``: the grid code, its id and content, None for
     a site without a grid; ``pin``: its digest. The checks, and what they do not cover. Raises
-    ``campus_electrical_service.CampusRunAborted`` when ``stopped`` says so."""
+    ``campus_electrical_service.CampusRunAborted`` or ``search.Stopped`` when ``stop`` is set."""
     from services import campus_electrical_service as ce
+
+    from services.solver.island import CUTS_FILE
 
     strategy = C.Pinned("the settings of the campus study", C.fingerprint(SETTINGS))
     grid_code = C.Pinned(code["id"], pin) if code else None
@@ -120,7 +123,9 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
             (own / SIDECAR_NAME).write_text(
                 json.dumps(_of_units(n, island)), encoding="utf-8"
             )
-        normal = normal_operation.dispatch(n, cfg, own, island=True)
+        # Found for the site as it was, not for this design: its own study says whether it needs any.
+        (own / CUTS_FILE).unlink(missing_ok=True)
+        normal = normal_operation.dispatch(n, cfg, own, island=True, stop=stop)
         if normal.solved is None:
             why = f"The grid checks need a dispatch of this design, and there is none: {normal.reason}"
             return C.Compliance(design, C.OPEN, (), grid_code, strategy, reason=why), ()
@@ -134,7 +139,7 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
             spec = yaml.safe_load(ce.draft(project, overwrite=True)["campus_yaml"])
             typed.into(spec["campus"])
             ce.save_campus(project, yaml.safe_dump(spec, sort_keys=False))
-            study = ce.run(project, settings, should_stop=stopped)["results"]
+            study = ce.run(project, settings, should_stop=stop.is_set)["results"]
         except HTTPException as exc:
             told = exc.detail
             told = told.get("message") if isinstance(told, dict) else told
@@ -337,7 +342,7 @@ def _check(row: Mapping, study: Mapping, campus: Mapping, code: Mapping | None) 
     if row["check"] == "switchgear" and status == C.OPEN:
         bare = [x["bus"] for x in study["short_circuit"] if x["rated_ka"] is None]
         if bare:
-            told = f"No rating is entered for the switchgear at {', '.join(bare)}"
+            told = f"No rating is entered for the switchgear at {named(bare)}"
     remedy = None
     if status == C.FAIL and row["status_with_measures"] == "pass":
         remedy = f"Proposal, not in the design's cost: {told}"
@@ -404,6 +409,10 @@ def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.
                 )
             elif not r["converged"]:
                 open_.append(f"{when}: the load flow has no solution")
+            elif r["islanded"] and r["verdict"] == "pass":
+                open_.append(
+                    f"{when}: whether the part that is cut off can run alone is not judged"
+                )
             elif r["verdict"] == "fail":
                 pct = max((_number(r[f"stage{k}_loading_pct"]) or 0.0, k) for k in (1, 2))  # fmt: skip
                 if pct[0] > 100:

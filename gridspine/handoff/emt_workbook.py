@@ -134,6 +134,20 @@ PARAM_UNITS = {
     "va_degree": "deg",
     "step": "-",
     "max_step": "-",
+    # DC 50: the load playback (emt_playback)
+    "time_s": "s",
+    "load_mw": "MW",
+    "poc_mw": "MW",
+    "bess_mw": "MW",
+    "resolution_s": "s",
+    "samples": "-",
+    "max_step_load_mw": "MW",
+    "max_step_poc_mw": "MW",
+    "max_step_bess_mw": "MW",
+    "focus_start_s": "s",
+    "focus_end_s": "s",
+    "window_mean_load_mw": "MW",
+    "dispatch_load_mw": "MW",
 }
 
 #: The provenance of a value the campus holds without a tag.

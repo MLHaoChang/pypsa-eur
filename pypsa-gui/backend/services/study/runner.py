@@ -1062,7 +1062,8 @@ def _finish(db, ctx, record, *, study_id, base_row_id, base_dir, created, outcom
                 option_compiled_hashes={
                     str(solved_rows[k].id): v["engine_digest"]
                     for k, v in details.items()
-                    if k in solved_rows and v.get("engine_digest")}),
+                    if k in solved_rows and v.get("engine_digest")},
+                solve_rules=run_hashes.study_rules()),
             baseline=baseline,
             honesty_notes=tuple(
                 (["options_not_established:" + ",".join(pending)] if pending else [])

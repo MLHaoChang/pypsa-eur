@@ -10,6 +10,7 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import pathlib
 import shutil
 import subprocess
 import sys
@@ -38,6 +39,11 @@ OUTAGE_COLUMNS = (
     "outage_rate_basis",
     "mttr_hours",
     "p_max_pu_includes_outages",
+    "outage_range",
+    "failures_per_year_good",
+    "repair_hours_good",
+    "failures_per_year_bad",
+    "repair_hours_bad",
     "common_mode_rate",
     "common_mode_mttr_hours",
     "common_mode_basis",
@@ -45,6 +51,7 @@ OUTAGE_COLUMNS = (
     "eh_role",
 )
 RULE_MODULES = {
+    "services.carrier_kind",
     "services.adequacy.mc",
     "services.adequacy.copt",
     "services.adequacy.critical_feeders",
@@ -52,10 +59,15 @@ RULE_MODULES = {
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",
+    "services.adequacy.assumed_ranges",
+    "services.adequacy.range_certificate",
+    "services.adequacy.range_text",
     "services.adequacy.common_cause",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
     "services.adequacy.mc_zonal",
+    "services.adequacy.battery_relief",
+    "services.adequacy.grid_connection",
     "services.adequacy.slack",
     "services.adequacy.energization",
     "services.adequacy.activity",
@@ -80,6 +92,10 @@ CHANGES_NO_FIGURE = {
     },
     "services.adequacy.redundancy": {
         "_detach_solver_model": "frees the solver's memory before a copy"
+    },
+    "services.adequacy.scope_statements": {
+        "scope_statements": "the sentences beside a figure on what it leaves out",
+        "with_rounding": "the sentence on the step the import is counted in",
     },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
     "services.asset_schema.settings": {
@@ -315,9 +331,14 @@ def test_the_rules_change_with_what_the_code_does_and_not_with_comments():
 
 
 def test_the_rules_are_those_of_the_reliability_engine(monkeypatch):
-    from services.adequacy import occurrence
+    from services.adequacy import assumed_ranges, occurrence
 
     assert occurrence.FLAG_COL in OUTAGE_COLUMNS
+    assert {
+        assumed_ranges.CLASS_COL,
+        *assumed_ranges.GOOD_COLS,
+        *assumed_ranges.BAD_COLS,
+    } <= set(OUTAGE_COLUMNS)
     assert set(inputs.RULE_MODULES) == RULE_MODULES
     whole = inputs.rules()
     with monkeypatch.context() as m:
@@ -328,6 +349,86 @@ def test_the_rules_are_those_of_the_reliability_engine(monkeypatch):
             with monkeypatch.context() as m:
                 m.setattr(importlib.import_module(name), x, "other")
                 assert inputs.rules.__wrapped__() != whole, (name, x)
+
+
+#: Modules of the design that its steps import and no digest holds, with why an edit there leaves a result current.
+NOT_RULES = {
+    "contracts": "the record: a stored one with another shape is refused by its version",
+    "job": "starts, stops and stores a run",
+    "store": "reads and writes the result",
+    "inputs": "names what a run reads; the digests are made here",
+    "input_values": "lists the inputs for the page",
+}
+
+
+def _reached(start, inside):
+    """Every module under ``inside`` that ``start`` imports, itself or through another, read from the sources."""
+    found, left = set(), [start]
+    while left:
+        name = left.pop()
+        try:
+            spec = importlib.util.find_spec(name)
+        except ModuleNotFoundError:
+            continue  # a name in a module
+        if name in found or not name.startswith(inside) or spec is None:
+            continue
+        found.add(name)
+        with open(spec.origin, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                left += [x.name for x in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                module = importlib.util.resolve_name("." * node.level + node.module, name.rpartition(".")[0])  # fmt: skip
+                left += [module, *(f"{module}.{x.name}" for x in node.names)]
+    return found
+
+
+def test_the_rules_hold_every_step_of_the_design():
+    package = "services.integrated_design"
+    direct, left = set(), [f"{package}.engine"]
+    while left:
+        name = left.pop()
+        short = name.removeprefix(f"{package}.")
+        if name in direct or short in NOT_RULES:
+            continue
+        direct.add(name)
+        for module, what in _imports(name):
+            whole = f"{module}.{what}" if module == package else module
+            if whole.startswith(f"{package}."):
+                left.append(whole)
+    own = {x for x in inputs.DESIGN_MODULES if x.startswith(package)}
+    assert direct == own
+    assert {"services.adequacy.board_faults", "services.campus_electrical_service"} == set(inputs.DESIGN_MODULES) - own  # fmt: skip
+
+
+def test_the_rules_hold_the_whole_campus_study():
+    found = set(inputs._campus_study())
+    assert found == _reached(inputs.CAMPUS_STUDY, "gridspine") | set(inputs.CAMPUS_DATA)
+    assert {f"gridspine.static.{x}" for x in ("campus_compliance", "campus_sc", "frequency", "voltage_stability", "campus_flow")} <= found  # fmt: skip
+
+
+@pytest.mark.parametrize("name", [
+    "gridspine.static.campus_compliance", "gridspine.schema.campus", "services.integrated_design.grid_checks",
+    "services.integrated_design.search", "services.campus_electrical_service",
+])  # fmt: skip
+def test_a_change_of_a_check_puts_every_result_out_of_date(monkeypatch, name):
+    whole, code_of = inputs.rules(), inputs._code_of
+    other = compile("LIMIT = 2", "x.py", "exec")
+    monkeypatch.setattr(inputs, "_code_of", lambda x: other if x == name else code_of(x))  # fmt: skip
+    assert inputs.rules.__wrapped__() != whole
+
+
+def test_a_change_of_the_equipment_data_puts_every_result_out_of_date(monkeypatch):
+    whole, read = inputs.rules(), pathlib.Path.read_bytes
+    monkeypatch.setattr(pathlib.Path, "read_bytes", lambda p: read(p) + b"#" if p.name == "campus_assets.yaml" else read(p))  # fmt: skip
+    assert inputs.rules.__wrapped__() != whole
+
+
+def test_a_build_without_the_campus_study_has_rules_too(monkeypatch):
+    monkeypatch.setattr(inputs, "CAMPUS_STUDY", "no_such_package.study")
+    assert inputs._campus_study() == {}
+    assert inputs.rules.__wrapped__() != inputs.rules()
 
 
 def _imports(name):

@@ -39,8 +39,19 @@ from services.integrated_design import search as S
 FEW = 10
 #: The chance of error at each end of a range, at a look and at the confirmation.
 AT_A_LOOK, AT_THE_END = 0.005, 0.025
+#: Names of the project in one sentence.
+MOST_NAMED = 5
 #: Draws times hours of one batch: 20,000 draws of a week. A longer horizon is drawn in more batches.
 CELLS = 20_000 * 168
+
+
+def named(names: Iterable) -> str:
+    """Names from the project in a sentence: in quotes, five at most."""
+    names = [f"“{x}”" for x in names]
+    more = len(names) - MOST_NAMED
+    if more > 0:
+        return f"{', '.join(names[:MOST_NAMED])} and {more} more"
+    return " and ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))
 
 
 class NotSupported(ValueError):
@@ -333,7 +344,7 @@ def fleet_of(
     known = {*fleet._unit, *fleet._stores, *inputs.vre_profiles, *feeders}
     if lost := offered - known:
         raise NotSupported(
-            f"The simulation does not know what {', '.join(sorted(lost))} adds."
+            f"The simulation does not know what {named(sorted(lost))} adds. Take that out of what may be built, and start again."
         )
     return fleet
 
@@ -377,7 +388,8 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
     chained = sorted(x for x, r in rows.items() if r.get("chained"))
     if chained:
         raise NotSupported(
-            f"{', '.join(chained)} feeds a must-stay-on bus through a bus without supply. Its outages cannot be drawn."
+            f"{named(chained)} feeds a must-stay-on bus through a bus without supply, so its outages cannot be drawn. "
+            "Connect the must-stay-on bus directly to a bus that has supply, and start again."
         )
     pockets = _critical_pockets(n, scope, inputs, cfg=cfg)
     specs = {
@@ -400,17 +412,17 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
         left = load - np.sum([np.zeros_like(load), *(inputs.vre_profiles[x] for x in parks)], axis=0)  # fmt: skip
         if parks and not unknown and (left < 0).any():
             raise NotSupported(
-                f"{', '.join(parks)} can give more than {name} takes. What it sends out through {', '.join(p.feeders)} "
-                "cannot be simulated yet."
+                f"{named(parks)} can give more than {named([name])} takes. What it sends out through {named(p.feeders)} "
+                "cannot be simulated yet. Connect it to the main bus of the site, and start again."
             )
         if unknown or set(missing) - set(parks) or (p.bound and not missing):
             why = (
-                f"{', '.join(unknown)} has no failure data"
+                f"{named(unknown)} has no failure data. Enter its failure rate and repair time"
                 if unknown
-                else "the simulation does not know every unit behind it"
+                else "the simulation does not know every unit behind it. Connect those units to the main bus of the site"
             )
             raise NotSupported(
-                f"The outages of {', '.join(p.feeders)}, in front of {name}, cannot be drawn: {why}."
+                f"The outages of {named(p.feeders)}, in front of {named([name])}, cannot be drawn: {why}."
             )
         behind |= dict.fromkeys(parks, name)
         out.append(
