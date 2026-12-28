@@ -1,0 +1,1 @@
+LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "

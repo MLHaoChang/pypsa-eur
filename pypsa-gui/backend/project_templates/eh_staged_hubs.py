@@ -323,7 +323,8 @@ def build_eh_microgrid_staged(T, planning=None) -> "pypsa.Network":  # noqa: F82
     def candidates(net, y):
         g = f"diesel_new_{y}"
         net.add("Generator", g, bus="island", carrier="diesel", p_nom=0.0, p_nom_extendable=True,
-                p_nom_max=8.0, marginal_cost=260.0, build_year=y)
+                p_nom_max=8.0, marginal_cost=260.0, build_year=y,
+                efficiency=T._pack_efficiency("diesel-genset"))
         T._price(net, "generators", g, "diesel-genset")
         T._outage(net, "generators", g, 0.05, 48.0)
         b = f"bess_new_{y}"
@@ -392,8 +393,9 @@ MG_TRANSITION_ROCOF = 2.0
 
 #: The island's grid-forming battery settings (study-harness 40, owner SH40-FREQ-1):
 #: 2 % droop and τ_f 0.3 s (equivalent H about 7 s), retuned from 4 % and 0.1 s so
-#: both microgrid templates pass the island frequency check (E2, E3, E5) at their
-#: own island hours. The GFM settings recommender asked for 4 % / 0.53 s on the
+#: both microgrid templates passed the island frequency check (E2, E3, E5) at their
+#: own island hours, with standing diesels counted. Without them (OFFGRID-DIESEL-1)
+#: four results fail: ``.scratch/offgrid-running-diesels/issues/04-*``. The GFM settings recommender asked for 4 % / 0.53 s on the
 #: single-year island and 1.8 % / 0.045 s on the staged one; this one setting
 #: passes both with the stiffer droop and the higher inertia.
 MG_GFM_DROOP_PCT = 2.0
@@ -776,6 +778,7 @@ def _mg_meta(T, planning=None) -> dict:
              "source": "assumed",
              "note": "it seeds the site/grid split and carries nothing; its 0.97 efficiency is "
                      "kept (no flow, so the solve is unchanged)"},
+            T.genset_efficiency_row("diesel-genset"),
             {"item": "diesel running cost", "value": "260 EUR/MWh (fuel and variable O&M)",
              "source": "synthetic",
              "note": f"the single-year template's marginal cost, in base-year ({y0}) money, "
@@ -807,6 +810,8 @@ def _mg_meta(T, planning=None) -> dict:
             "The island rows hold the steady island: grid-forming battery and diesel droop. They "
             "also keep the headroom the frequency check asks for: the largest load step, any one "
             "unit's trip and the PV lost.",
+            "The island frequency check passes in the hours it looks at, which are not all hours. The plan "
+            "keeps enough power for each event, but does not limit the frequency it settles at.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "

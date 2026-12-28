@@ -55,6 +55,7 @@ import math
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 
 LABEL = "screening; binding answer is the EMT study"
 DEFAULT_THRESHOLD = 0.1
@@ -439,6 +440,7 @@ def islands(campus) -> bool:
     Whether the campus is screened islanded: its PCC tie is normally open, or it declares island
     requirements (``campus.island["requirements"]``), so it can run with the grid out (GC-08e).
     """
+    refuse_built(campus)
     island = getattr(campus, "island", None) or {}
     return bool(campus.tie_normally_open) or island.get("requirements") is not None
 
@@ -452,6 +454,7 @@ def campus_uif(
     ``islands``. Two gensets on one bus each take their own K_G there (GC-08f,
     ``island_sc.fold_k_g_on_shared_buses``), so SC_tot is the IEC 60909 sum of their admittances.
     """
+    refuse_built(campus)
     from gridspine.static.harmonic_scan import grid_c
 
     if fault_levels is None:

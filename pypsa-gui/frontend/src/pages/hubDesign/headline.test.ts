@@ -75,6 +75,23 @@ describe('headline (§5.5)', () => {
       'Not decided: with 1 simulation run, the smallest shortfall it can show is 52.1 h/yr, more than your 3 h/yr goal. Set at least 18 runs per check (section 8, Scenarios & optimisation) to decide it.')
   })
 
+  // E4-03: part of a longer step can count, so a whole step is named instead.
+  it('below the floor on 3 h steps: names one full time step', () => {
+    const at = (over: Record<string, unknown>) => headline(
+      review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: over.target_lole_h as number }),
+      report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0], horizon_years: 1,
+        resolution_floor_h: 52.1, n_samples: 1, below_floor: true,
+        clock: { step_hours: [3], stores_weight_hours: [3], notes: [] }, ...over }) }))
+    expect(at({ target_lole_h: 3, min_draws: 18 })).toBe(
+      'Not decided: with 1 simulation run, one full time step without supply already counts as 52.1 h/yr, more than your 3 h/yr goal. Set at least 18 runs per check (section 8, Scenarios & optimisation) to decide it.')
+    expect(at({ target_lole_h: 3, min_draws: 18, n_samples: 2 }))
+      .toMatch(/with 2 simulation runs, one full time step without supply already counts as/)
+    expect(at({ target_lole_h: 0, min_draws: null })).toBe(
+      'Not decided: with 1 simulation run, one full time step without supply counts as 52.1 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
+    expect(at({ target_lole_h: 3, min_draws: 18, clock: { step_hours: [1], stores_weight_hours: [52], notes: [] } }))
+      .toMatch(/the smallest shortfall it can show is 52\.1 h\/yr/)
+  })
+
   // GK A ask 1: past the 2000-run cap the sentence names no run count.
   it('below the floor past the 2000-run cap: no run count, allow more shortfall', () => {
     const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0],
@@ -96,6 +113,33 @@ describe('headline (§5.5)', () => {
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 0 })
     expect(headline(rv, r)).toBe(
       'Not decided: with 500 simulation runs, the smallest shortfall it can show is 0.104 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
+  })
+
+  it('inconclusive held by an outage too rare for the runs says so in the study\'s own sentence', () => {
+    const held = { text: 'An outage of “grid_import” is so rare that few runs hold one.',
+      names: ['grid_import'], draws_needed: 3585 }
+    const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 18,
+      lole_ci: [15, 39], horizon_years: 1, target_lole_h: 25 }) })
+    const text = headline(review({ verdict: 'inconclusive', mc_lole_h_per_year: 18,
+      target_lole_h: 25, rare_outages_held: held }), r)
+    expect(text).toBe(`Not decided: ${held.text}`)
+  })
+
+  it.each([
+    ['inconclusive', 'Not decided. It depends on “Mill 1”.'],
+    ['pass', 'Reached even in the bad case.'],
+    ['fail', 'Not reached, even in the good case of the assumed failure data.'],
+  ])('a %s with assumed failure data is the study\'s own sentence, with the case it names', (verdict, text) => {
+    const rv = review({ verdict, mc_lole_h_per_year: 41, target_lole_h: 25,
+      assumed_ranges: { text, figure: '3 h a year in the good case, 41 in the bad case', notes: [] } })
+    expect(headline(rv, null)).toBe(`${text} Shortfall: 3 h a year in the good case, 41 in the bad case, for a goal of 25 h a year.`)
+  })
+
+  it('supply without failure data holds the goal back: that sentence, and no other cause', () => {
+    const text = 'Not decided. The goal is reached if “Solar 1” never fails, but it has no failure data. Enter its failure rate and repair time.'
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 3, target_lole_h: 25, no_failure_data: text, no_failure_data_holds: true,
+      assumed_ranges: { text: null, figure: '3 h a year in the good case, 4 in the bad case', notes: [] } })
+    expect(headline(rv, null)).toBe(text)
   })
 
   it('inconclusive held by a feeder bound names the feeder, not more runs (GK A F6\')', () => {
@@ -180,6 +224,16 @@ describe('headline (§5.5)', () => {
     expect(headline(rv, report())).toMatch(/^Not decided: about 1\.0 h\/yr of shortfall expected, under the 3 h\/yr goal\. The Crit feeder reaches .* cannot bound\. A feeder straight from a supplied bus would settle it\.$/)
   })
 
+  it('inconclusive held by feeders that can fail together says so, not a chain', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
+      feeder_bound: { pockets: [], chained: ['fa', 'fb'], unbounded: ['fa and fb can fail together'] } })
+    expect(headline(rv, report())).toBe(
+      'Not decided: about 1.0 h/yr of shortfall expected, under the 3 h/yr goal. fa and fb can fail together.')
+    const both = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['f'], bound_h_per_year: 9, no_data: [] }], chained: [], unbounded: ['fa and fb can fail together'] } })
+    expect(headline(both, report())).toMatch(/would settle it\. fa and fb can fail together\.$/)
+  })
+
   it('pass: one decimal, under the goal', () => {
     expect(headline(review({ verdict: 'pass', mc_lole_h_per_year: 0.44, target_lole_h: 3 }), report()))
       .toBe('Certified: about 0.4 h/yr of shortfall, under the 3 h/yr goal.')
@@ -221,6 +275,21 @@ describe('headline (§5.5)', () => {
   it('reads the report when the review summary lacks the shortfall (mc_lole_h)', () => {
     expect(headline(review({ verdict: 'pass', target_lole_h: 3 }), report({ mc_lole_h: 1.04 })))
       .toBe('Certified: about 1.0 h/yr of shortfall, under the 3 h/yr goal.')
+  })
+})
+
+describe('headline: only one of the two battery results meets the goal', () => {
+  const over = { verdict: 'inconclusive', mc_lole_h_per_year: 475.7, target_lole_h: 350, undecided_by_battery: true }
+  it('names both results and never offers more runs', () => {
+    const said = headline(review({ ...over, batteries: { uses: [], notes: [], beside: { id: 'battery_help', lole_hours: 9, lole_h_per_year: 249 } } }), report())
+    expect(said).toBe("Not decided: only one of the two results, with and without the batteries' help, meets your 350 h/yr goal (about 249.0 and 475.7 h/yr of shortfall). More simulation runs would not settle it.")
+    expect(headline(review(over), report())).toMatch(/meets your 350 h\/yr goal\. More simulation runs would not settle it\.$/)
+  })
+  it('gives both figures of the period a staged plan is judged on', () => {
+    const worst_stage = { period: '2035', years: 10, lole_h_per_year: 400, lole_ci_h_per_year: [380, 420] as [number, number], verdict: 'inconclusive' }
+    const beside = { id: 'battery_help' as const, lole_hours: 3000, lole_h_per_year: 200, by_period: { 2035: { lole_hours: 3000 } } }
+    expect(headline(review({ ...over, worst_stage, batteries: { uses: [], notes: [], beside } }), report()))
+      .toContain('meets your 350 h/yr goal in the 2035 period (about 300.0 and 400.0 h/yr of shortfall)')
   })
 })
 

@@ -800,6 +800,8 @@ def test_a_project_s_own_outage_columns_round_trip_with_nothing_left_out(
     client, install_network, session_ctx, _auth_db
 ):
     """Issue 07: the asset form's outage fields the writer emits are read back, not left out."""
+    from services.adequacy.assumed_ranges import End, Range, range_of
+
     n = _network(stale=False)
     n.generators.loc["G1", ["outage_rate_value", "outage_rate_basis", "mttr_hours"]] = [
         0.05,
@@ -810,6 +812,15 @@ def test_a_project_s_own_outage_columns_round_trip_with_nothing_left_out(
     n.add(
         "Generator", "G2", bus="B1", p_nom=5.0
     )  # no outage values: blank cells, not a refusal
+    n.add(
+        "Generator",
+        "G3",
+        bus="B1",
+        p_nom=5.0,
+        outage_range="own",
+        failures_per_year_good=1.0,
+        repair_hours_good=10.0,
+    )
     install_network(n)
     session_ctx(client)
     assert client.post("/api/projects/WB Outages").status_code == 200
@@ -834,10 +845,19 @@ def test_a_project_s_own_outage_columns_round_trip_with_nothing_left_out(
     assert got.generators.loc["G2", ["outage_rate_value", "mttr_hours"]].isna().all()
     s = got.storage_units.loc["s"]
     assert (s["outage_rate_value"], s["mttr_hours"]) == (0.02, 12.0)
+    assert range_of(got.generators.loc["G3"]) == Range(End(1.0, 10.0), None)
 
 
 # H2 (GK B 69, issue 07): the asset form's inputs a workbook carries beyond PyPSA's attributes and the other
 # custom columns. A field added to the form fails here until someone decides it belongs in the workbook.
+# ASSUMED-RANGE-1: what stands in for a missing outage rate goes where the rate goes, or a round trip would lose it.
+ASSUMED_RANGE = [
+    "outage_range",
+    "failures_per_year_good",
+    "repair_hours_good",
+    "failures_per_year_bad",
+    "repair_hours_bad",
+]
 FORM_COLUMNS = {
     "Carrier": ["unit"],
     "Bus": ["country"],
@@ -852,10 +872,26 @@ FORM_COLUMNS = {
         "outage_rate_value",
         "outage_rate_basis",
         "mttr_hours",
+        *ASSUMED_RANGE,
     ],
-    "StorageUnit": ["outage_rate_value", "outage_rate_basis", "mttr_hours"],
-    "Store": ["outage_rate_value", "outage_rate_basis", "mttr_hours"],
-    "Link": ["outage_rate_value", "outage_rate_basis", "mttr_hours"],
+    "StorageUnit": [
+        "outage_rate_value",
+        "outage_rate_basis",
+        "mttr_hours",
+        *ASSUMED_RANGE,
+    ],
+    "Store": [
+        "outage_rate_value",
+        "outage_rate_basis",
+        "mttr_hours",
+        *ASSUMED_RANGE,
+    ],
+    "Link": [
+        "outage_rate_value",
+        "outage_rate_basis",
+        "mttr_hours",
+        *ASSUMED_RANGE,
+    ],
 }
 
 

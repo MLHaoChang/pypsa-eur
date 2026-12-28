@@ -96,6 +96,7 @@ from routers import projects as projects_router
 from routers import simulation as sim_router
 from routers.projects import _RESULTS_STATE_KEYS
 from services import project_registry, undo_service
+from services.project_context import STUDY_KEYS
 from services.pypsa_service import PyPSAService
 from services.solve_queue import solve_queue
 from services.solver_service import SolverConfig
@@ -227,6 +228,10 @@ def _reset_solve_queue_or_exit() -> None:
 
 def _reset_backend_state() -> None:
     """Fresh singleton network (unbound) + cleared lifecycle/result state."""
+    # First, so that nothing below can leave it behind: the mark that lets a
+    # session take this context over is for one test only.
+    if PyPSAService._active is not None:
+        PyPSAService._active.adoptable = False
     # `allow_during_study=True` is exactly the internal caller the opt-out
     # exists for (Phase 11 review, finding 9): a test that leaves a live
     # study thread in the process foreground would otherwise raise 409 OUT
@@ -255,6 +260,8 @@ def _reset_backend_state() -> None:
     _campaign.reset()
     sim_router._state["solver_config"] = SolverConfig()
     sim_router._state_update(**{k: None for k in _RESULTS_STATE_KEYS})
+    # A swap keeps a study that is still running, so the reset above does too.
+    sim_router._state_update(**{k: None for k in STUDY_KEYS})
     sim_router._state_update(status="idle", condition=None, objective=None, solve_time=None)
     # Clear solver-worker handles too, so a FUTURE test that exercises
     # POST /api/simulation/run can't observe a stale in-flight worker via
@@ -952,6 +959,9 @@ def install_network_into_backend(n: pypsa.Network, name: str | None = None) -> p
     if name is not None:
         n.name = name
         PyPSAService.set_loaded_project(name)
+    # A server hands its process foreground to nobody. This network is meant for
+    # the session under test, so mark it.
+    PyPSAService.get_active_context().adoptable = True
     # Step 0b: drop every resident SCRATCH context so the next request
     # re-adopts what was just installed.
     #

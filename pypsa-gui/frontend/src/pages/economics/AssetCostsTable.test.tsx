@@ -48,7 +48,7 @@ describe('AssetCostsTable out-of-date costs', () => {
       { ...row('cheap_loan', {}), parts: [], upfront_error: why }, row('pv_b', {})] })
     render(<QueryClientProvider client={new QueryClient()}><AssetCostsTable /></QueryClientProvider>)
     const text = (await screen.findByTestId('asset-cost-Generator-cheap_loan')).textContent
-    expect(text).toContain(`cannot be worked out: ${why}`)
+    expect(text).toContain(`cannot be worked out from this asset's own rate: ${why}. Raise that rate or lower the inflation.`)
     expect(text).toContain('50 €/kW/yr')
     expect(text).not.toContain('not priced')
     expect(screen.queryByText(/not priced: the model builds them for free/)).toBeNull()

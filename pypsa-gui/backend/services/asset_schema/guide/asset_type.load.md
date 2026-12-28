@@ -1,7 +1,7 @@
 ## What it means
 
-A data hall is an electrical demand, which can be modelled as a load or as a link when it needs more detail. It represents the computing equipment and its cooling. On a site it is usually the main reason for supply reliability needs.
+An electrical load is any use of power on the site that has no type of its own, such as offices, workshops or a village. Its demand can be one constant value or a profile over time. A data centre has its own type, the data hall.
 
 ## Example
 
-A data hall drawing 5 MW.
+An office building drawing 0.2 MW on average, with a peak of 0.4 MW.

@@ -72,6 +72,16 @@ const num = (v: number | null | undefined, digits = 3) =>
 const qty = (v: number | null | undefined, unit: string, digits = 3) => `${num(v, digits)}${NBSP}${unit}`
 const plural = (n: number, one: string, many: string) => `${n}${NBSP}${n === 1 ? one : many}`
 
+const MOST_NAMED = 5
+/** Which gensets a row was tested without (E4-20); null for a row without gensets. */
+function sparesOut(p?: DcBackupProof): string | null {
+  if (!p?.genset_fleet_mw || !p.gensets_out || p.verdict === 'not_shown') return null
+  const out = p.gensets_out.map(u => `${u.name} (${u.units > 1 ? `${u.units} units, ` : ''}${qty(u.mw, 'MW')})`)
+  const more = out.length - MOST_NAMED
+  const named = out.slice(0, MOST_NAMED).join(', ') + (more > 0 ? ` and ${more} more` : '')
+  return `tested ${out.length ? `without ${named}` : 'with every genset'}, ${qty(p.genset_in_service_mw, 'MW')} of gensets left.`
+}
+
 /** The stored backup mode of a data-centre project, or null when it has no `dc_load`. */
 function storedArch(meta: unknown): string {
   const a = (meta as { dc_load?: { spec?: { architecture?: string } } } | null)?.dc_load?.spec?.architecture ?? 'ac'
@@ -162,6 +172,7 @@ function Assessment({ result, stale, stored }: { result: DcBackupAssessment; sta
   const crit = result.windows?.critical ?? w
   const short = result.windows?.shortfall
   const legs = (['genset', result.mode] as DcBackupMode[]).filter((m, i, a) => a.indexOf(m) === i)
+  const spares = legs.flatMap(m => { const words = sparesOut(result.proofs[m]); return words ? [{ m, words }] : [] })
   const assumed = c.inputs.filter(i => i.assumed)
   return (
     <div className="mt-2 space-y-2 text-[12px]" data-testid="dc-backup-result" data-stale={stale}>
@@ -210,6 +221,14 @@ function Assessment({ result, stale, stored }: { result: DcBackupAssessment; sta
             })}
           </tbody>
         </table>
+        <div data-testid="dc-backup-gensets-out">
+          {spares.length === 2 && spares[0].words === spares[1].words
+            ? <p className="text-[11px] text-muted">Both {spares[0].words}</p>
+            : spares.map(({ m, words }) => <p key={m} className="text-[11px] text-muted">{MODE_LABEL[m]}: {words}</p>)}
+          {[...new Set(legs.flatMap(m => result.proofs[m]?.gensets_out_notes ?? []))].map(note => (
+            <p key={note} className="text-[11px] text-warn">{note}</p>
+          ))}
+        </div>
         {result.mode !== 'genset' && (
           <p data-testid="dc-backup-sizing">
             {plural(s.strings_n, 'string', 'strings')} of {qty(s.string_mw, 'MW')} ({SPARE[s.redundancy] ?? s.redundancy}),{' '}

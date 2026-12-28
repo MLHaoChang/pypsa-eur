@@ -120,7 +120,11 @@ def test_a_folded_static_availability_is_outside_the_plain_table(classical, chec
 
 def test_a_capacity_off_the_grid_is_outside_the_plain_table(classical, checked):
     classical.network.generators.at["thermal1", "p_nom"] = 60.5
-    assert refused(checked, classical) == {"copt_conventions_not_reproduced"}
+    frames = ask(checked, classical, {})
+    assert set(reasons(frames).values()) == {"copt_conventions_not_reproduced"}
+    said = detail(frames)  # why, and the app's own figures (E7-02)
+    assert "only units of whole MW" in said["why"]
+    assert said["app_figures"]["screening_lole_h"] == engine()["lole_hours"]
 
 
 def test_no_fleet_is_named(classical, checked):
@@ -315,3 +319,51 @@ def test_the_v2_card_writes_the_figures_and_units_out(classical, checked):
     assert printed("Screening expected unserved energy over the modelled horizon (COPT)", "MWh")
     assert printed("Highest hourly loss-of-load probability (COPT)", "(scale 0 to 1)")
     assert not any(line.startswith("Screening EUE") or line.endswith(" probability.") for line in lines)
+
+
+def behind_a_link(ctx, *, grid_rate=None, link_rate=0.25):
+    """The hand fleet with a 20 MW link to a 500 MW supply."""
+    n = ctx.network
+    n.add("Bus", "grid", carrier=n.buses.at["B1", "carrier"])
+    n.add("Carrier", "supply")
+    n.add("Generator", "far", bus="grid", carrier="supply", p_nom=500)
+    if grid_rate is not None:
+        n.generators.loc["far", ["outage_rate_value", "mttr_hours"]] = [grid_rate, 10.0]
+    n.add("Link", "tie", bus0="grid", bus1="B1", p_nom=20)
+    n.links.loc["tie", ["eh_role", "outage_rate_value", "mttr_hours"]] = ["grid_import", link_rate, 10.0]
+    return ctx
+
+
+def test_the_grid_counts_up_to_its_link(classical, checked):
+    """E7-02. 70 MW short with 60 or less and the tie down, 40 + 20, or less; 100 MW short with 80 or less."""
+    behind_a_link(classical)
+    p, q = 0.75, 0.25
+    lolp = [0.18 * q + 0.08 + 0.02, 0.28]
+    eue = [0.18 * q * 10 + 0.08 * (p * 10 + q * 30) + 0.02 * (p * 50 + q * 70),
+           0.18 * (p * 20 + q * 40) + 0.08 * (p * 40 + q * 60) + 0.02 * (p * 80 + q * 100)]
+    values = published(classical, {"screening_lole": 3 * sum(lolp), "screening_eue": 3 * sum(eue),
+                                   "screening_lolp_max": max(lolp)})
+    assert engine()["lole_hours"] == pytest.approx(values["screening_lole"])
+    frames = ask(checked, classical, values)
+    assert answered(checked, frames) == values
+    assert "The grid counts only through “tie”, up to 20 MW and with the link's own outages." in public_text(frames)
+
+
+def test_a_link_that_never_fails_lowers_what_the_check_has_to_meet(classical, checked):
+    """50 MW short with 40 or less, 80 MW short with 60 or less: 100 - 30 and 100 MW, less the 20 MW of the tie."""
+    behind_a_link(classical, link_rate=None)
+    lolp = [0.08 + 0.02, 0.18 + 0.08 + 0.02]
+    eue = [0.08 * 10 + 0.02 * 50, 0.18 * 20 + 0.08 * 40 + 0.02 * 80]
+    values = published(classical, {"screening_lole": 3 * sum(lolp), "screening_eue": 3 * sum(eue),
+                                   "screening_lolp_max": max(lolp)})
+    assert engine()["lole_hours"] == pytest.approx(values["screening_lole"])
+    assert answered(checked, ask(checked, classical, values)) == values
+
+
+def test_a_sampled_grid_is_not_recalculated_and_the_apps_figure_is_given(classical, checked):
+    behind_a_link(classical, grid_rate=0.1)
+    frames = ask(checked, classical, {})
+    assert set(reasons(frames).values()) == {"copt_grid_sampled"}
+    said = detail(frames)
+    assert "does not recalculate" in said["why"]
+    assert said["app_figures"]["screening_lole_h"] == engine()["lole_hours"]
