@@ -252,3 +252,11 @@ def test_a_damaged_record_of_a_project_file_still_gives_an_answer(odd):
     json.dumps(_record(n), allow_nan=False, ensure_ascii=False).encode()
     n.meta["scuc"] = dict.fromkeys(n.meta["scuc"], odd)
     json.dumps(_record(n), allow_nan=False, ensure_ascii=False).encode()
+
+
+def test_a_total_that_is_no_finite_number_reads_as_none():
+    n = _fleet()
+    build = {"build_s": 1e308, "solve_s": 1.0}
+    n.meta[scuc.META_KEY] = {"response_min": 10.0, "builds": [build, build]}
+    out = _record(n)
+    assert out["build_s"] is None and out["solve_s"] == 2.0
