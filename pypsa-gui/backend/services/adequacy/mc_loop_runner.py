@@ -407,11 +407,11 @@ def start_mc(
                 def at(ends):
                     net = range_certificate.network_at(copied, ends)
                     there = loop_scope(net)
-                    case = site_shortfall.ready(
-                        *read_plan(net, there, cfg=solver_config, island=island), there)
-                    case = frozen_with(case, ends)
-                    return decided(site_shortfall.with_fleet(
-                        case, fleet_with(case.mc_inputs)))
+                    case, hub_there = read_plan(net, there, cfg=solver_config, island=island)
+                    # The groups first: units that fail together are no sure supply for a part of the hub.
+                    case = site_shortfall.with_fleet(case, fleet_with(case.mc_inputs))
+                    case = site_shortfall.ready(case, hub_there, there)
+                    return decided(frozen_with(case, ends))
 
                 # The run above has the average joint failures of a plant's
                 # units, which the capacity credits start from; its hours are
@@ -560,7 +560,8 @@ def _with_maintenance(goal: dict | None, block: dict) -> dict | None:
 
 def _ram_steps(n, project_dir):
     """``fleet -> fleet`` with the project's common-cause groups and maintenance windows, both read now; the worker
-    applies it to the fleet at the ends of the assumed ranges."""
+    applies it to a fleet read at the ends of the assumed ranges. Setting a plant's end before or after it gives the
+    same fleet."""
     from services.adequacy import ram_inputs as R
 
     if not project_dir:

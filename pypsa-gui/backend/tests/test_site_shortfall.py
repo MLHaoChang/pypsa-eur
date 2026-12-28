@@ -230,6 +230,32 @@ def test_a_loop_draws_the_projects_groups_and_windows_as_the_tab_does(
     assert bool(len(mine.planned_out)) == windows
 
 
+@pytest.mark.parametrize("study", ["mc", *LOOPS])
+def test_every_case_of_a_plant_has_the_groups_from_its_reading_on(
+    client, install_network, session_ctx, monkeypatch, study
+):
+    """The parts of the hub are read with the groups on the fleet: units that fail together are no sure supply."""
+    folder = _stored_site(client, install_network, session_ctx)
+    _goal(session_ctx, client, 8760.0)
+    session_ctx(client).network.generators.loc["engine_0", "p_nom_mod"] = 10.0
+    _save(folder, [_g(members=["engine_0", "engine_1"], beta=0.3)])
+    read, drawn = [], []
+    for name, seen in (("ready", read), ("draw", drawn)):
+
+        def watched(case, *args, real=getattr(site_shortfall, name), seen=seen, **kw):
+            seen.append(case.mc_inputs)
+            return real(case, *args, **kw)
+
+        monkeypatch.setattr(site_shortfall, name, watched)
+    if study == "mc":
+        _tab(client, install_network, None)
+        assert {"low", "high"} <= {x.units[0].joint for x in drawn}
+    else:
+        _loop(client, study)
+        assert {x.units[0].joint for x in drawn} <= {"low", "high"}
+    assert read and drawn and all(x.common_cause for x in read + drawn)
+
+
 @pytest.mark.parametrize("loop", LOOPS)
 def test_a_window_can_break_the_goal_of_a_loop(
     client, install_network, session_ctx, loop
