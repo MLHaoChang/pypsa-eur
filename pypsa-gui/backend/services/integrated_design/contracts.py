@@ -106,6 +106,8 @@ BATTERY_CODES = {
         *NOTHING_STATED,
         "control_incomplete",
         "connection_not_watched",
+        # Stated, but the engine does not count one yet.
+        "control_not_counted",
     ),
     BATTERY_UNKNOWN: ("connection_unknown",),
     BATTERY_NOT_COUNTED: ("ups",),
@@ -173,9 +175,11 @@ SINGLE_PERIOD = "all"
 CAPEX, LIFETIME_COST = "capex", "lifetime_cost"
 MINIMISE = (CAPEX, LIFETIME_COST)
 #: What a yearly cost contains: the investment in the row's units spread over their life, their fixed O&M, the running
-#: cost (fuel, energy bought, CO2) and the income from sales, which is negative.
+#: cost (fuel, energy bought, CO2), the wear of battery cells (no payment: the extra for replacing them before the end of
+#: their stated life) and the income from sales, which is negative.
 CAPITAL, FIXED_OM, OPERATION, SALES = ("capital", "fixed_om", "operation", "sales")
-COST_PARTS = (CAPITAL, FIXED_OM, OPERATION, SALES)
+CELL_WEAR = "cell_wear"
+COST_PARTS = (CAPITAL, FIXED_OM, OPERATION, CELL_WEAR, SALES)
 #: Whether a lifetime cost counts the cost of outages, such as the value of unserved energy.
 OUTAGES_COUNTED, OUTAGES_LEFT_OUT = "counted", "left_out"
 OUTAGE_COSTS = (OUTAGES_COUNTED, OUTAGES_LEFT_OUT)
@@ -953,7 +957,8 @@ class Index:
     figure; ``causes`` splits it by them. ``covered`` is the share
     of the outage states a load flow judged, None without one. ``unjudged``, together, lies inside the range on the bad
     side, and so does ``sized``, the effects of known size that are not simulated. ``held_back``: what it does not count, so that it shows no goal reached, and a missed one only when all of
-    that can only make it worse. ``reference``: what a share of a fixed amount is a share of. ``beside``: figures
+    that can only make it worse. ``reference``: what a share of a fixed amount is a share of.
+    ``worst``: the most an energy can be, all of the demand, where the engine knows it. ``beside``: figures
     shown beside it. ``battery_matters``: whether in some draw a battery was held or its control was needed, so
     that the other treatment would have changed what it does; None without a battery and for the site as a whole. ``assumed``: the inputs behind it that are assumed.
     ``assumed_range``: its machines with an assumed good and bad case, None without one; with a ``cause`` it decides
@@ -981,6 +986,7 @@ class Index:
     held_back: tuple[LeftOut, ...] = ()
     assumed: tuple[str, ...] = ()
     reference: Amount | None = None
+    worst: float | None = None
     beside: tuple[Beside, ...] = ()
     battery_matters: bool | None = None
     sized: tuple[Sized, ...] = ()
@@ -1023,6 +1029,11 @@ class Index:
             self.unit != "h/yr" or self.high <= HOURS_A_YEAR,
             f"a year has at most {HOURS_A_YEAR} hours",
         )
+        if self.worst is not None:
+            _need(
+                self.index == "eens" and self.high <= self.worst,
+                "only an energy names the most it can be, and never lies above it",
+            )
         _need(
             (self.reference is not None)
             == (self.share_of in (OF_NO_FAILURES, OF_DEMAND)),
@@ -1048,11 +1059,10 @@ class Index:
         self._check_causes()
 
     def _at_worst(self, value: float) -> bool:
-        """Whether ``value`` cannot be worse: nothing delivered, every hour short, or no demand supplied. The worst
-        amount in another unit is not known here."""
+        """Whether ``value`` cannot be worse: nothing delivered, every hour short, or no demand supplied."""
         if INDICES[self.index].rule == AT_LEAST:
             return value <= 0
-        most = {"h/yr": HOURS_A_YEAR, SHARE: 1}.get(self.unit)
+        most = {"h/yr": HOURS_A_YEAR, SHARE: 1}.get(self.unit, self.worst)
         return most is not None and value >= most
 
     def _check_coverage(self) -> None:
@@ -1226,7 +1236,7 @@ class Evaluated:
             _one_of(part, COST_PARTS, "a part of a yearly cost")
             _finite(amount, f"the {part} part of a yearly cost")
             _need(
-                amount >= 0 or part in (OPERATION, SALES),
+                amount >= 0 or part in (OPERATION, CELL_WEAR, SALES),
                 f"the {part} part of a yearly cost is not negative",
             )
         _need(

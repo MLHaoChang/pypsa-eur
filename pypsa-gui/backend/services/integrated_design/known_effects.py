@@ -31,27 +31,24 @@ COOLING_H = 0.2
 RESTORE_H = BOP_LIBRARY["protection_restore"].mttr_hours
 
 
-def of(n, *, outside: Collection[str], loads_mwh: Mapping[str, float]) -> dict[str, tuple[C.Sized, ...]]:  # fmt: skip
+def of(n, *, outside: Collection[str], loads_mwh: Mapping[str, float], peaks_mw: Mapping[str, float]) -> dict[str, tuple[C.Sized, ...]]:  # fmt: skip
     """The lines for the hours short (``lole``) and for the energy (``eens``) a year of network ``n``. ``outside``: the
-    buses of the grid's own side; ``loads_mwh``: the demand a year of each load that the goal counts. Raises
+    buses of the grid's own side; ``loads_mwh``: the demand a year of each load that the goal counts, and
+    ``peaks_mw`` the most it takes in an hour: a source counts for a load only where it can carry it. Raises
     ``board_faults.LayoutError`` where the network does not show how a load is fed."""
-    layout = B.layout_of(n, outside=outside, loads=loads_mwh)
+    layout = B.layout_of(n, outside=outside, loads=loads_mwh, peaks_mw=peaks_mw)
     demand = {f"loads/{x}": v for x, v in loads_mwh.items()}
     every = math.fsum(demand.values())
-    taken = {
-        f"{c.element} at {c.section}": layout.loads - layout.served(opened=c)
-        for c in layout.connections
-    }
+    states = {f"{c.element} at {c.section}": ((), c) for c in layout.connections}
     parts = B.board_faults(layout, BAD_END)
 
     def energy(p: B.Part) -> float:
-        lost = (
-            taken[p.where]
-            if p.kind == B.LOAD_BREAKER
-            else layout.loads - layout.served((p.where,))
-        )
-        # A fault that cuts no load off can still leave the rest short of supply, of every load at the worst.
-        mwh = math.fsum(demand[x] for x in lost) if lost else every
+        state = states[p.where] if p.kind == B.LOAD_BREAKER else ((p.where,), None)
+        rest = layout.kept(*state)
+        lost = layout.loads - rest
+        # The rest can be short of supply too, every load at the worst, unless it is known to be carried.
+        part = lost and layout.carries(rest, *state)
+        mwh = math.fsum(demand[x] for x in lost) if part else every
         return p.hours * mwh / C.HOURS_A_YEAR
 
     trips = [p for p in parts if p.kind == B.TRIP]
