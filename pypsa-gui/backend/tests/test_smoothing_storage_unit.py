@@ -11,6 +11,7 @@ import queue
 from types import SimpleNamespace
 
 import pandas as pd
+import pypsa
 import pytest
 
 from project_templates import eh_templates as T
@@ -1102,3 +1103,33 @@ def test_a_reserve_that_is_there_all_along_leaves_older_plans_alone():
     cfg = SimpleNamespace(envelope_floors={"backup_mwh": 20.0})
     assert solve_rules._smoothing_per_period(n, cfg) is False
     assert EF.refusals(n, {"backup_mwh": 20.0}) == []
+
+
+@pytest.mark.parametrize("p_sm", [40.0, 10.0])
+@pytest.mark.parametrize(
+    "years, second, said",
+    [
+        ((2030, 2040), (30.0, 40.0), True),
+        ((2030, 2040), (20.0, 50.0), True),  # the oscillation counts as well
+        ((2030, 2040), (30.0, 10.0), False),
+        ((), (30.0, 40.0), False),
+    ],
+)
+def test_the_smoothing_check_says_that_one_phase_sets_the_need_of_every_period(
+    years, second, said, p_sm
+):
+    from services.adequacy import sizing_loop_runner as SLR
+
+    n = _staged(*years) if years else pypsa.Network()
+    phases = [
+        {"swing_mw": s, "oscillation": {"amplitude_mw": a, "period_s": 2.0}}
+        for s, a in ((30.0, 10.0), second)
+    ]
+    inp = SimpleNamespace(envelope={"phases": phases}, simulated_floors=None)
+    floors = {"power_floor_mw": 20.0, "energy_floor_mwh": 0.0}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(SLR, "_smoothing_floors", lambda inp: (floors, floors))
+        m.setattr(SLR, "_out_of_reach", lambda *a: None)
+        out = SLR._smoothing(n, inp, {"p_sm": p_sm, "e_sm": 0.0})
+    assert out["ok"] is (p_sm == 40.0)
+    assert ("Every period is held to the load phase" in out["note"]) is said

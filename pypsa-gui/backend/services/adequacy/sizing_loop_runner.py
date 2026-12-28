@@ -1088,13 +1088,25 @@ def _smoothing(n, inp, sizes) -> dict:
     shown = {} if inp.simulated_floors is None else {
         "floors": {"closed_form": {k: closed[k] for k in floors}, "simulated": dict(inp.simulated_floors)}}
     ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
+    held = _held_to_the_largest_phase(n, inp)
     if ok:
-        return _check("smoothing", True, value=sizes["p_sm"], limit=p_floor, **shown)
+        return _check("smoothing", True, value=sizes["p_sm"], limit=p_floor, note=held, **shown)
     why = _out_of_reach(n, p_floor, e_floor)
     if why is not None:
-        return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor, note=why, **shown)
+        return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor,
+                      note=" ".join(filter(None, (why, held))), **shown)
     return _check("smoothing", False, cut={"p_floor_mw": p_floor, "e_floor_mwh": e_floor}, value=sizes["p_sm"],
-                  limit=p_floor, **shown)
+                  limit=p_floor, note=held, **shown)
+
+
+def _held_to_the_largest_phase(n, inp) -> str:
+    """GK A2: one requirement for the whole plan, said where the load's phases swing by different amounts."""
+    swings = {float(ph["swing_mw"]) + float((ph.get("oscillation") or {}).get("amplitude_mw") or 0.0)
+              for ph in inp.envelope.get("phases") or [] if ph.get("swing_mw") is not None}
+    if len(periods_of(n.snapshots)) < 2 or len(swings) < 2:
+        return ""
+    return ("Every period is held to the load phase with the largest swing, so periods before it may get more smoothing "
+            "than they need.")
 
 
 def _pst_pairs(n, inp, sizes, q_dyn_free: dict) -> list[tuple]:
