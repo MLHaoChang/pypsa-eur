@@ -283,9 +283,11 @@ def solved_sizes(n) -> dict:
         df = c.static
         for size in ("p_nom", "s_nom", "e_nom"):
             solved = f"{size}_opt"
-            if solved not in df.columns:
+            extendable = f"{size}_extendable"
+            # Without the other two the column is no size that a solve gave.
+            if not {solved, size, extendable} <= set(df.columns):
                 continue
-            of = zip(df.index, df[solved], df[size], df[f"{size}_extendable"])
+            of = zip(df.index, df[solved], df[size], df[extendable])
             rows = {
                 str(k): _set_value(x)
                 for k, x, fixed, free in of
@@ -316,7 +318,15 @@ def _or_none(read):
     def tried(*args):
         try:
             return read(*args)
-        except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            RecursionError,
+            OverflowError,
+            LookupError,
+            AttributeError,
+        ):
             return None
 
     return tried
@@ -344,6 +354,12 @@ def grid_code(project_dir) -> dict | None:
 
 def _own_profile(name: str, dirs) -> str | None:
     """The digest of the bytes of the project's own profile ``name``, None for a shipped one."""
+    from gridspine.schema.refusal import MAX_WRITTEN_CHARS
+
+    for path in (pathlib.Path(d) / f"{name}.yaml" for d in dirs):
+        # The loader takes none that is larger, so it is not read at all.
+        if path.exists() and path.stat().st_size > MAX_WRITTEN_CHARS:
+            raise ValueError("the grid code file is too large")
     found = [data for d in dirs if (data := _bytes(d, f"{name}.yaml")) is not None]
     return hashlib.sha256(b"".join(found)).hexdigest() if found else None
 

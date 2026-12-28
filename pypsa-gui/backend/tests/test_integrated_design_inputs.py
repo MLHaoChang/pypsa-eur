@@ -389,6 +389,13 @@ def test_a_profile_of_the_project_is_pinned_by_the_bytes_of_its_file(ctx, monkey
     assert inputs.grid_code(d)["profile"] == code["profile"]
     second = inputs.now(d, ctx).pins["grid_code"]
     assert None not in (first, second) and first != second
+    # One the loader would refuse for its size is not read.
+    from gridspine.schema import refusal
+
+    with monkeypatch.context() as m:
+        m.setattr(refusal, "MAX_WRITTEN_CHARS", len(text))
+        m.setattr(inputs, "_bytes", lambda *_: pytest.fail("the file was read"))
+        assert inputs.grid_code(d) is None
     # The same bytes under another name are another code.
     assert inputs._code_pin(code) != inputs._code_pin({**code, "id": "other"})
     load = basis.load_project_profile
@@ -416,7 +423,7 @@ def test_a_changed_rule_of_the_solve_puts_a_result_out_of_date(ctx, monkeypatch)
     assert {k for k in before if before[k] != after[k]} == {"solve_rules"}
 
 
-READ_ERRORS = (OSError, ValueError, TypeError, RecursionError, OverflowError)
+READ_ERRORS = (OSError, ValueError, TypeError, RecursionError, OverflowError, KeyError, AttributeError)  # fmt: skip
 
 
 def _raising(error):
@@ -932,6 +939,13 @@ def test_each_solved_size_moves_the_digest(ctx):
     news()
     n.meta["vintage_results"]["generators"]["g"]["initial_capacity"] = 2.0
     news()
+
+
+@pytest.mark.parametrize("table, size", [("generators", "s_nom"), ("buses", "p_nom")])
+def test_a_column_that_is_no_solved_size_is_not_read(ctx, table, size):
+    before = inputs.now(ctx.storage_dir, ctx).pins
+    getattr(ctx.network, table)[f"{size}_opt"] = 5.0
+    assert inputs.now(ctx.storage_dir, ctx).pins == before
 
 
 def test_the_solved_sizes_survive_a_saved_network(ctx, tmp_path):
