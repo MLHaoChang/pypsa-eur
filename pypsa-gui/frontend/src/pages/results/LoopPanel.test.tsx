@@ -835,6 +835,15 @@ describe('adequacy loops 04: a not-confident finish', () => {
     verdict: 'Not confident: no plan was confirmed to meet 2 h.',
   }
 
+  it('says "Not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
+    const reason = 'Not decided: a reason.'
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...NOT_CONFIDENT, verdict: reason, not_decided: reason })
+    await openPanel()
+    expect((await screen.findByTestId('loop-status')).textContent).toBe('Not decided')
+    expect((await screen.findByTestId('loop-verdict')).textContent).toBe(reason)
+    expect(screen.queryByTestId('loop-not-confident-key')).toBeNull()
+  })
+
   it('says "Not confident" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(NOT_CONFIDENT)
     await openPanel()

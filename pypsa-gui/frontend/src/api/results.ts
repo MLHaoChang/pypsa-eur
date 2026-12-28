@@ -70,6 +70,8 @@ export interface ObjectiveDecomposition {
   /** The sizing's charge for cells that wear out before their stated life; no payment. Only where charged. */
   battery_wear_eur?: number
   battery_wear?: BatteryWear[]
+  /** The same wear on the cost totals' basis: in what the solve minimised, in no total. */
+  battery_wear_total_eur?: number
   /** Batteries whose cells have no price and life of their own: the sizing cannot count their wear. */
   battery_wear_not_charged?: string[]
   /** Of those, the ones with a lifetime or discount rate outside the limits: which one, and the limits in words. */

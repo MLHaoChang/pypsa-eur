@@ -193,7 +193,7 @@ def _is_uuid_named(name: str) -> bool:
 def _read_metadata(directory: Path) -> dict:
     try:
         data = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         # A corrupt metadata.json costs the parent pointer, not the project.
         return {}
     return data if isinstance(data, dict) else {}

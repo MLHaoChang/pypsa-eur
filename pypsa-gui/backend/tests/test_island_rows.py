@@ -67,6 +67,8 @@ def _island(*, units=None, sustained_h=4.0, k=None, scenarios=("planned",), rt=N
     limits = dict(_LIMITS, rocof_hz_per_s=_a(rocof), qss_band_hz=_a(qss))
     req = {"bridge_s": _a(bridge_s), "sustained_h": _a(sustained_h),
            "rocof_window_ms": _a(500.0), "gfm_margin": _a(margin), "scenarios": list(scenarios),
+           # off here, so that each case is sized by its own row; test_island_reserve_rows has theirs
+           "island_loss_mw": _a(0.0), "battery_reserve_s": _a(1e-9),
            "frequency_limits": {"transition": dict(limits), "steady_island": dict(limits)}}
     if blocks is not None:
         req["pickup_blocks"] = _a(list(blocks))

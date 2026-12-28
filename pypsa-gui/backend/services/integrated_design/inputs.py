@@ -67,12 +67,21 @@ RULE_MODULES = (
         for name in (
             "mc",
             "mc_zonal",
+            "battery_relief",
+            "grid_connection",
             "copt",
             "critical_feeders",
+            "critical_load",
             "link_supply",
             "lole_verdict",
             "occurrence",
             "rare_outages",
+            "plant_chain",
+            "joint_unit_failures",
+            "joint_ends",
+            "unit_sizes",
+            "one_unit",
+            "hub_parts",
             "assumed_ranges",
             "range_certificate",
             "range_text",
@@ -98,6 +107,7 @@ RULE_MODULES = (
 )
 #: The functions and constants the engine uses of modules that do much else, so an edit elsewhere in them changes nothing.
 RULE_HELPERS = {
+    "models.process_unit": ("RELIEF_COLUMNS", "RELIEF_RESPONSE_MAX_S"),
     "services.solver.assumptions": (
         "_canonical_load_carrier_key",
         "_LOAD_ELECTRICAL_ALIASES",
@@ -110,8 +120,9 @@ RULE_HELPERS = {
     "services.process_products": ("is_product_bus", "_cell"),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
-    "services.solver.process_uc": ("_fallback_truthy",),
+    "services.solver.process_uc": ("_fallback_truthy", "flag_column"),
     "services.solver.split_storage": ("_tagged",),
+    "services.vintage_service": ("get_all_bounds",),
 }
 
 

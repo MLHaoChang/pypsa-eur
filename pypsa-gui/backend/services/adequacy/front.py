@@ -35,6 +35,8 @@ import logging
 import math
 import queue
 
+from services.adequacy.battery_relief import BatteryOrderUnknown
+
 logger = logging.getLogger(__name__)
 
 # A point is one capacity-expansion solve. The budget counts every LP solve
@@ -613,7 +615,14 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
 
 
 def _mc_point(
-    work, cfg, lock, pack, draws: int, seed, cov_target: float = FRONT_COV_TARGET
+    work,
+    cfg,
+    lock,
+    pack,
+    draws: int,
+    seed,
+    cov_target: float = FRONT_COV_TARGET,
+    island=None,
 ) -> tuple[dict | None, str | None]:
     """Sampled-outage LOLE/EUE of the fleet ``work`` built, pinned draws."""
     from services.adequacy import eh_stages
@@ -627,11 +636,26 @@ def _mc_point(
 
             _mc_net, boundary = arch.hub_boundary_copy(work, pack)
             frozen = eh_stages.freeze_fixed_plan(
-                work, cfg, lock, overlay=pack.import_overlay, boundary=boundary
+                work,
+                cfg,
+                lock,
+                overlay=pack.import_overlay,
+                boundary=boundary,
+                island=island,
             )
             hub_buses = set(boundary["hub_buses"])
         else:
-            frozen = eh_stages.freeze_fixed_plan(work, cfg, lock)
+            # E7-02: without a pack the site is read as the Monte Carlo tab
+            # reads it, never the supply behind the grid link in full.
+            from models.energy_hub import ImportOverlaySpec
+
+            frozen = eh_stages.freeze_fixed_plan(
+                work,
+                cfg,
+                lock,
+                overlay=ImportOverlaySpec(import_carriers=[]),
+                island=island,
+            )
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: freezing the fleet failed")
         return None, f"fleet could not be frozen: {exc}"
@@ -656,6 +680,8 @@ def _mc_point(
                 seed=seed,
                 cov_target=cov_target,
             )
+    except BatteryOrderUnknown as exc:
+        return None, exc.short
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: MC failed")
         return None, f"MC failed: {exc}"
@@ -716,6 +742,7 @@ def _mc_record(res: dict, cov_target: float) -> dict:
         "time_basis": res.get("time_basis"),
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
+        **({"batteries": res["batteries"]} if "batteries" in res else {}),
     }
 
 
@@ -1179,9 +1206,10 @@ def run_front_study(
                 "with the full MC"
             ),
             "unit_note": (
-                "each asset row is sampled as one unit at its "
-                "built size, so an extendable block fails as "
-                "one unit"
+                "each plant is sampled as the units it is made of, at "
+                "its built size, and as one unit where no unit size is "
+                "entered; how often units of one plant fail together is "
+                "the average of a published survey"
             ),
         },
         "cost_basis": (
@@ -1243,6 +1271,17 @@ def _sweep(
     """Every grid point, then the uncapped reference when no column is
     uncapped. Runs inside the study's solving context, so the solver's
     transient marks land on the private base, never the foreground."""
+    from services.adequacy.island_config import project_island
+    from services.pypsa_service import PyPSAService
+
+    # Unreadable settings stop no solve, only the count of a plant's units.
+    island, unread = None, None
+    try:
+        island = project_island(PyPSAService.solve_target_context().storage_dir)
+    except ValueError as exc:
+        unread = (
+            f"the island settings, which can name unit sizes, could not be read: {exc}"
+        )
     for idx, (lv, cap) in enumerate(itertools.product(lvls, caps)):
         if stop_event is not None and stop_event.is_set():
             result["aborted"] = True
@@ -1251,9 +1290,11 @@ def _sweep(
         result["solves"] += 1
         rec["index"] = idx
         rec["mc"], rec["mc_error"] = (None, "point not solved")
-        if work is not None:
+        if work is not None and unread:
+            rec["mc_error"] = unread
+        elif work is not None:
             rec["mc"], rec["mc_error"] = _mc_point(
-                work, cfg, lock, pack, int(mc_draws), seed
+                work, cfg, lock, pack, int(mc_draws), seed, island=island
             )
         points.append(rec)
 
@@ -1288,6 +1329,11 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         else "Sampled-outage reliability was not available for every point, so the "
         "whole front is ranked on the dispatch model's ENS instead."
     )
+    undecided = [
+        e for p in ok if (e := p.get("mc_error") or "").startswith("Not decided: ")
+    ]
+    if undecided:
+        result["reliability_basis_note"] += " " + undecided[0]
     rare = [
         f"#{p['index'] + 1}"
         for p in ok
