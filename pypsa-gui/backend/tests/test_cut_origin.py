@@ -21,7 +21,7 @@ from services.pypsa_service import PyPSAService
 from services.solver import cut_origin as co
 from services.solver import island as isl
 from tests.test_campus_island_cuts import _propose, _row, saved, solved_as  # noqa: F401
-from tests.test_campus_island_cuts_e2e import SETTINGS, hub, user_and_db  # noqa: F401
+from tests.test_campus_island_cuts_e2e import SETTINGS, _network, _sidecar, user_and_db  # noqa: F401
 from tests.test_campus_island_service import project  # noqa: F401
 
 
@@ -89,18 +89,36 @@ def _searched_files(tmp_path_factory):
     return tmp_path_factory.mktemp("searched") / "project"
 
 
+def _hub(user_and_db, network, sidecar):  # noqa: F811
+    db, user = user_and_db
+    row = project_registry.create_root(db, user, "Cut Hub")
+    d = project_registry.ensure_project_dir(row)
+    network.storage_units.at["bess", "p_nom_max"] = 1000.0      # the app refuses a size without an upper bound
+    network.export_to_netcdf(str(d / "network.nc"))
+    (d / "island_config.json").write_text(json.dumps(sidecar))
+    return row
+
+
+def _with_proposals(user_and_db):  # noqa: F811
+    """The hub with a campus run that proposes cuts: the campus file is of before the island rows, at a 10 MW battery."""
+    row = _hub(user_and_db, _network(), _sidecar())
+    ce.draft(row)
+    _solve(row)
+    ce.run(row, SETTINGS)
+    return row
+
+
 @pytest.fixture
-def searched(hub, _searched_files):  # noqa: F811
-    """The hub after a search at its 20 MW load. The search takes minutes, so it runs once and its files are shared."""
+def searched(user_and_db, _searched_files):  # noqa: F811
+    """The hub after a search at its 20 MW load. The search takes long, so it runs once and its files are shared."""
     if not _searched_files.exists():
-        with _edited(hub) as n:
-            n.storage_units.at["bess", "p_nom_max"] = 1000.0    # the app refuses a size without an upper bound
-        _solve(hub)
-        ce.run(hub, SETTINGS)
-        _search(hub)
-        shutil.copytree(_dir(hub), _searched_files)
-    shutil.copytree(_searched_files, _dir(hub), dirs_exist_ok=True)
-    return hub
+        row = _with_proposals(user_and_db)
+        _search(row)
+        shutil.copytree(_dir(row), _searched_files)
+        return row
+    row = _hub(user_and_db, _network(), _sidecar())
+    shutil.copytree(_searched_files, _dir(row), dirs_exist_ok=True)
+    return row
 
 
 @pytest.mark.slow
@@ -116,7 +134,7 @@ def test_the_loops_own_design_is_this_site_and_stays_so(searched):
 
 
 @pytest.mark.slow
-def test_a_smaller_load_says_the_cuts_are_old_and_a_new_search_gives_a_fresh_start(searched, hub):  # noqa: F811
+def test_a_smaller_load_says_the_cuts_are_old_and_a_new_search_gives_a_fresh_start(searched):
     old, oversized = _file(searched)["cuts"], _battery(searched)
     _set_load(searched, 16.0)
     _solve(searched)
@@ -135,53 +153,63 @@ def test_a_smaller_load_says_the_cuts_are_old_and_a_new_search_gives_a_fresh_sta
 
     cic.clear_cuts(searched)                                    # a project that never had the old cuts
     _solve(searched)
-    ce.run(searched, SETTINGS)
+    cic._rerun(searched, SETTINGS)
     _search(searched)
     assert (_battery(searched), float(_solved(searched).objective)) == (pytest.approx(again), pytest.approx(cost))
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("axis", ["3 h", "shorter"])
-def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(searched, axis):
+def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(user_and_db, axis):  # noqa: F811
     """A cut names its hour by position: on another axis it would bind another hour, or none."""
-    cuts = len(_file(searched)["cuts"])
-    with _edited(searched) as n:
-        n.set_snapshots(pd.date_range("2030-07-01", periods=2, freq="3h") if axis == "3 h" else n.snapshots[:1])
-    _solve(searched)
-    rec = _of_solve(searched)
-    assert (rec["applied"], rec["not_applied"], rec["changed"]) == (0, cuts, ["time"])
-    assert co.sentence(rec).startswith(f"{cuts} frequency cuts were not used in this solve, because the time steps "
-                                       "changed")
-    assert _battery(searched) < 100.0 and len(_file(searched)["cuts"]) == cuts
+    hours = pd.date_range("2030-07-01", periods=6, freq="h")
+    n, sidecar = _network(), _sidecar()
+    n.set_snapshots(hours)
+    sidecar["requirements"]["sustained_h"]["value"] = 3.0
+    row = _hub(user_and_db, n, sidecar)
+    _solve(row)
+    free = _battery(row)
+    cuts = [{"period": 2030, "hour": h, "scenario": "seamless", "kind": "headroom_up", "required": 300.0} for h in (0, 1)]
+    (_dir(row) / cic.CUTS_FILE).write_text(json.dumps(
+        {"cuts": cuts, "trials": [], co.FOUND_FOR: co.found_for(_dir(row), _dir(row) / "network.nc")}))
+    _solve(row)
+    assert _battery(row) > free + 100.0 and _of_solve(row)["applied"] == 2     # on their own axis they bind
+
+    with _edited(row) as n:
+        n.set_snapshots(pd.date_range("2030-07-01", periods=2, freq="3h") if axis == "3 h" else hours[:4])
+    _solve(row)
+    rec = _of_solve(row)
+    assert (rec["applied"], rec["not_applied"], rec["changed"]) == (0, 2, ["time"])
+    assert co.sentence(rec).startswith("2 frequency cuts were not used in this solve, because the time steps changed")
+    assert _battery(row) < free + 100.0 and _file(row)["cuts"] == cuts
 
 
 @pytest.mark.slow
-def test_a_trial_that_builds_a_new_unit_does_not_outdate_its_own_cuts(searched, monkeypatch):
+def test_a_trial_that_builds_a_new_unit_does_not_outdate_its_own_cuts(user_and_db, monkeypatch):  # noqa: F811
     """`refresh_ratings` adds a unit the solve built, bus and all."""
     real = cic.refresh_ratings
 
-    def refresh(row):
+    def refresh(project):
         import yaml
 
-        changed = real(row)
-        path = ce.campus_dir(row) / ce.CAMPUS_FILE
+        changed = real(project)
+        path = ce.campus_dir(project) / ce.CAMPUS_FILE
         spec = yaml.safe_load(path.read_text())
         unit = {**spec["campus"]["units"]["BESS"], "pypsa_name": "built now"}
         spec["campus"]["units"]["NEW"] = unit
         path.write_text(yaml.safe_dump(spec, sort_keys=False))
         return [*changed, {"unit": "NEW", "added": True}]
 
+    row = _with_proposals(user_and_db)
     monkeypatch.setattr(cic, "refresh_ratings", refresh)
-    cic.clear_cuts(searched)
-    _solve(searched)
-    ce.run(searched, SETTINGS)
-    cic.apply_loop(searched, solve=_solve, rerun=lambda p: refresh(p), stop_event=threading.Event())
-    assert _file(searched)["cuts"] and cic.get_cuts(searched)["origin"]["state"] == co.THIS_SITE
+    cic.apply_loop(row, solve=_solve, rerun=lambda p: refresh(p), stop_event=threading.Event())
+    assert "NEW" in (ce.campus_dir(row) / ce.CAMPUS_FILE).read_text()
+    assert _file(row)["cuts"] and cic.get_cuts(row)["origin"]["state"] == co.THIS_SITE
 
 
-def test_the_engines_rules_are_all_the_frequency_summary_records(hub):  # noqa: F811
+@pytest.mark.slow
+def test_the_engines_rules_are_all_the_frequency_summary_records(searched):
     """A rule added to the summary has to be compared too."""
-    assert co._run_rules(_dir(hub)) == co.engine_rules()
+    assert co._run_rules(_dir(searched)) == co.engine_rules()
 
 
 # ── the comparison ──────────────────────────────────────────────────────────
