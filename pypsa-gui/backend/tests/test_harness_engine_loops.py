@@ -899,6 +899,22 @@ def test_a_withheld_pass_says_what_is_not_simulated(monkeypatch):
     assert ";" not in got.reason
 
 
+@pytest.mark.parametrize("status, kind, how", [
+    ("aborted", "search_stopped", "was stopped"), ("failed", "search_failed", "ended with an error"),
+])  # fmt: skip
+def test_an_unfinished_search_finds_nothing_about_a_plan(monkeypatch, status, kind, how):
+    loop = {"status": status, "error": "Boom in /srv/x.py", "feeders_share": "Outages of “f” take 2 h/yr."}
+    step = {"status": "succeeded", "result": {"loop": loop}}
+    monkeypatch.setattr(run_gates, "engine_step", lambda task, rule: step)
+    monkeypatch.setattr(run_gates, "_goal_problem", lambda env, loop: None)
+    env = run_gates.Env(task={}, ctx=None, project=None, project_dir=None)
+    [got] = run_gates.evaluate([engine_rule()], env)
+    assert (got["verdict"], got["facts"][0]["value"]) == ("not_evaluated", kind)
+    assert got["reason"] == (
+        f"The search {how} before it was finished, so it isn't known whether a plan meets the goal. Run it again."
+    )
+
+
 @pytest.mark.parametrize(
     "loop, said",
     [
