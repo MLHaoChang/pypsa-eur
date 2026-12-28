@@ -26,7 +26,7 @@ import { formatApiDetail } from '../api/client'
 import toast from 'react-hot-toast'
 import { toastBusyStudy } from '../utils/studySwitchToast'
 import {
-  invalidateNetworkQueries, saveProjectQuietly,
+  invalidateNetworkQueries, saveBeforeLeaving,
   resetBackendNetwork, slugify as slugifyName, downloadProjectBundle,
   formatRelativeTime, abortRunningSim, switchToProject,
 } from '../utils/projectActions'
@@ -769,6 +769,7 @@ function ProjectSectionContent({
           toast.success(`Opened “${name}”`, { id: tId })
           break
         case 'noop':
+        case 'stayed':
           toast.dismiss(tId)
           break
         case 'abort-failed':
@@ -811,7 +812,7 @@ function ProjectSectionContent({
         toast.error('Could not abort the running simulation. Try again in a moment.')
         return
       }
-      if (currentProject) await saveProjectQuietly(currentProject)
+      if (currentProject && !(await saveBeforeLeaving(currentProject))) return
       // No `targetName` → backend uses the bundle's metadata.json name (or
       // the filename) and registers it as a fresh project. Importing replaces
       // the in-memory network, so the prior auto-save above is essential.
@@ -1325,13 +1326,14 @@ export default function Sidebar() {
       // Auto-save the active project so it isn't lost when the new tab
       // takes over the single backend network slot.
       if (currentProject && currentProject !== name) {
-        await saveProjectQuietly(currentProject)
+        if (!(await saveBeforeLeaving(currentProject))) return null
       }
       await resetBackendNetwork()
       await projectsApi.save(name, overwrite) // force only after the wizard's overwrite warning
       return name
     },
-    onSuccess: (name: string) => {
+    onSuccess: (name: string | null) => {
+      if (name === null) return // the user stayed with the open network
       // G4 (guided-mode spec §3.4): a new project starts Guided unless the
       // user chose a mode explicitly. First, before anything moves.
       useUIStore.getState().noteNewProjectCreated('blank')

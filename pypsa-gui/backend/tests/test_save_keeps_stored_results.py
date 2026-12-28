@@ -8,6 +8,8 @@ under the project's own name used to drop `results_state.pkl` without a word."""
 # ruff: noqa: F811 -- shared public harness fixtures
 from __future__ import annotations
 
+import types
+
 import pytest
 
 from tests.test_results_after_a_swap import _get, _import, _solved, _solved_project
@@ -90,7 +92,114 @@ def test_a_project_without_stored_results_is_not_asked(client, folder):
 def test_a_file_that_cannot_be_read_is_not_dropped_either(client, folder):
     (folder / "results_state.pkl").write_bytes(b"no pickle")
     detail = client.post(f"/api/projects/{NAME}").json()["detail"]
-    assert detail["results"] == ["other result tables"]
+    assert detail["results"] == ["stored results"]
+    assert "does not have. Saving" in detail["message"]
+
+
+def test_results_stored_after_the_question_was_settled_stay(
+    client, folder, monkeypatch
+):
+    """Another tab stores results between the check and the write: they are not removed."""
+    from routers import projects
+
+    path = folder / "results_state.pkl"
+    stored = path.read_bytes()
+    path.unlink()
+    real = projects._check_save_allowed
+
+    def check(*a, **kw):
+        n = real(*a, **kw)
+        path.write_bytes(stored)
+        return n
+
+    monkeypatch.setattr(projects, "_check_save_allowed", check)
+    assert client.post(f"/api/projects/{NAME}").status_code == 200
+    assert path.read_bytes() == stored
+
+
+def test_someone_without_access_learns_nothing(client, folder, other_org_client):
+    r = other_org_client.post(f"/api/projects/{NAME}", params={"expect": NAME})
+    assert "stored" not in r.text
+
+
+@pytest.fixture
+def acting_user(client, _auth_db, bound_ctx):
+    """The signed-in user and their open network, as a chat turn binds them."""
+    from services import chat_tools
+
+    user_id = client.get("/api/auth/me").json()["id"]
+    token = chat_tools._ACTING_USER_ID.set(str(user_id))
+    with bound_ctx(client):
+        yield
+    chat_tools._ACTING_USER_ID.reset(token)
+
+
+def _card(args, monkeypatch, decide=None):
+    """The confirmation card of a `save_project` call, and whether it ran."""
+    from harness import approvals, confirm
+
+    pc = types.SimpleNamespace(token="t")
+    session = types.SimpleNamespace(
+        issue_confirmation=lambda **kw: pc,
+        wait_for_decision=lambda token: decide() if decide else "approve",
+    )
+    for name in ("asked", "decided"):
+        monkeypatch.setattr(approvals, name, lambda *a, **kw: True)
+    monkeypatch.setattr(approvals, "links", lambda *a, **kw: None)
+    monkeypatch.setattr("services.run_envelope.admit", lambda *a, **kw: None)
+    monkeypatch.setattr("harness.attention.confirmation", lambda *a, **kw: None)
+    gate = confirm._confirm_destructive_tool(
+        session,
+        tool_use_id="u",
+        tool_name="save_project",
+        args=args,
+        tier="destructive",
+        tool_results_collector=[],
+    )
+    events = []
+    while True:
+        try:
+            events.append(next(gate))
+        except StopIteration as stop:
+            return events[0][1], stop.value
+
+
+@pytest.mark.parametrize("params", [{"replace_results": True}, {"force": True}])
+def test_the_assistants_card_names_what_goes(folder, acting_user, monkeypatch, params):
+    card, ran = _card({"name": NAME, **params}, monkeypatch)
+    assert {"lost load", "adequacy"} <= set(card["results_dropped"]) and ran
+
+
+def test_a_card_without_the_yes_names_nothing(folder, acting_user, monkeypatch):
+    card, _ = _card({"name": NAME}, monkeypatch)
+    assert "results_dropped" not in card
+
+
+def test_the_card_tells_a_stranger_nothing(
+    folder, acting_user, second_identity, monkeypatch
+):
+    from services import chat_tools
+
+    token = chat_tools._ACTING_USER_ID.set(str(second_identity["user_id"]))
+    try:
+        card, _ = _card({"name": NAME, "replace_results": True}, monkeypatch)
+    finally:
+        chat_tools._ACTING_USER_ID.reset(token)
+    assert "results_dropped" not in card
+
+
+def test_an_approval_does_not_cover_results_stored_since(
+    folder, acting_user, monkeypatch
+):
+    path = folder / "results_state.pkl"
+    stored = path.read_bytes()
+    path.unlink()
+    card, ran = _card(
+        {"name": NAME, "replace_results": True},
+        monkeypatch,
+        decide=lambda: path.write_bytes(stored) and "approve",
+    )
+    assert "results_dropped" not in card and not ran
 
 
 def test_the_yes_to_results_does_not_open_the_other_guards(client, folder):

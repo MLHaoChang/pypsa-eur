@@ -3344,21 +3344,45 @@ def _results_to_save(ctx) -> dict:
     return state
 
 
+def _results_a_save_drops(ctx, dest: pathlib.Path) -> list[str]:
+    """The kinds of result tables stored in ``dest`` that a save of ``ctx`` would
+    remove without putting any in their place."""
+    if not (dest / "results_state.pkl").exists():
+        return []
+    if any(v is not None for v in _results_to_save(ctx).values()):
+        return []
+    kept = [k for k, v in _saved_results_state(dest).items() if v is not None]
+    if not kept:  # a file that cannot be read may still hold some
+        return ["stored results"]
+    words = [w for k, w in _STORED_RESULT_WORDS.items() if k in kept]
+    return words + ["other result tables"] * bool(set(kept) - set(_STORED_RESULT_WORDS))
+
+
+def results_a_save_drops(name: str, *, db: DBSession, user: User) -> list[str]:
+    """`_results_a_save_drops` for the open network saved as ``name``, for the
+    assistant's confirmation card. Empty for a project the user may not open."""
+    from services import project_acl, project_registry
+
+    project = project_registry.find_project(db, user, name)
+    if project is None or not project_acl.can_access_project(db, user, project):
+        return []
+    ctx = PyPSAService.get_active_context()
+    if ctx.loaded_project == project.name:
+        return []
+    return _results_a_save_drops(ctx, project_registry.project_dir(project))
+
+
 def _refuse_dropping_stored_results(ctx, name: str, dest: pathlib.Path) -> None:
     """409 `stored_results_replaced` when this save would remove the result tables
     stored with ``name`` and has none to put in their place."""
-    if not (dest / "results_state.pkl").exists():
+    words = _results_a_save_drops(ctx, dest)
+    if not words:
         return
-    if any(v is not None for v in _results_to_save(ctx).values()):
-        return
-    kept = [k for k, v in _saved_results_state(dest).items() if v is not None]
-    words = [w for k, w in _STORED_RESULT_WORDS.items() if k in kept]
-    if not words or set(kept) - set(_STORED_RESULT_WORDS):
-        words.append("other result tables")
+    named = "" if words == ["stored results"] else f": {', '.join(words)}"
     raise HTTPException(409, {
         "error_kind": "stored_results_replaced",
-        "message": f"Project “{name}” has stored results that the open network does not have: "
-                   f"{', '.join(words)}. Saving under this name removes them. "
+        "message": f"Project “{name}” has stored results that the open network does not have{named}. "
+                   "Saving under this name removes them. "
                    "To keep them, save under another name.",
         "results": words,
     })
@@ -3787,7 +3811,9 @@ def _write_context(
         # (see `_unwrap_results_state`). Legacy bare-dict bundles still load.
         payload = {"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state}
         _atomic_write_with(results_path, lambda p: p.write_bytes(pickle.dumps(payload)))
-    elif results_path.exists():
+    elif results_path.exists() and (force or replace_results or loaded == name):
+        # Another project's file only goes with a yes: one that appeared after
+        # the guard above, which ran under the lock, stays.
         # A run that produced no result-side data (e.g. a fresh import
         # before any solve, or a save after Reset) shouldn't leave a stale
         # pickle around to confuse the next load.
