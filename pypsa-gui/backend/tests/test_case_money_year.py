@@ -358,6 +358,25 @@ def test_a_variable_cost_of_another_year_is_used_as_recorded_and_named(
         )
 
 
+def test_only_variable_costs_that_the_case_pays_are_named(ipp, stamps, variable_cost):
+    n, cfg = ipp
+    old = {"source": "a price list", "currency": "EUR", "currency_year": 2025}
+    kept = n.generators.copy()
+    n.generators["start_up_cost"] = 7.0
+    n.generators["shut_down_cost"] = 0.0
+    for name in ("wind_farm", "pv_plant"):  # the panels have no running cost line
+        stamps["Generator"][name].update(start_up_cost=old, shut_down_cost=old)
+    try:
+        case, _ = _case(n, cfg)
+    finally:
+        n.generators["start_up_cost"] = kept["start_up_cost"]
+        n.generators["shut_down_cost"] = kept["shut_down_cost"]
+    rows = [r for r in _block(case)["kept"] if r["reason"] == "variable_cost"]
+    assert [(r["asset"], r["item_text"], r["amount"]) for r in rows] == [
+        ("wind_farm", "start-up cost", 7.0)
+    ]
+
+
 def test_a_case_that_states_no_money_year_converts_nothing_and_names_the_years(ipp):
     n, cfg = ipp
     before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))

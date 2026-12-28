@@ -60,25 +60,62 @@ def _room_of(n, link: str) -> np.ndarray:
     return np.maximum(min(size, _NO_LIMIT_MW) * _dense(n, link, "p_max_pu"), 0.0)
 
 
-def _takes_export(n, supply: list[str], export: str) -> bool:
-    """Whether the grid's supply also takes what the site exports: it may run below zero where the export
-    arrives, and nothing there is a taker of its own."""
+def _takes_export(n, supply: list[str]) -> bool:
+    """Whether the grid's supply also takes what the site exports: it may run below zero. With a price it
+    does so before a free taker beside it, since that lowers the solve's cost."""
     from services.results import finance_case as F
 
-    bus = str(n.links.at[export, "bus1"])
-    here = [
-        str(g)
-        for g in F.in_the_run(n.generators).index
-        if str(n.generators.at[g, "bus"]) == bus
-    ]
-    return not any(F._is_sink(n, g) for g in here) and any(
+    return any(
         (
             F._series(n, "generators_t", "p_min_pu", g, n.generators.at[g, "p_min_pu"])
             < 0.0
         ).any()
-        for g in here
-        if g in supply
+        for g in supply
     )
+
+
+def beside_two_way_supply(n, commercial) -> bool:
+    """Whether a battery that wears stands on a site whose export goes back into a priced grid supply: its
+    fade once counted the import alone. `commercial` is the stored form; every owner's battery counts."""
+    from models.commercial import CommercialConfig
+    from services.commercial import participants
+    from services.results import finance_case as F
+
+    export = commercial.get("export_link") if isinstance(commercial, dict) else None
+    if not export or export not in n.links.index:
+        return False
+    try:
+        parsed = CommercialConfig.model_validate(commercial)
+    except ValueError:  # no case can be built from it either
+        return False
+    vf = commercial.get("value_flows")
+    owned = vf.get("asset_owners") if isinstance(vf, dict) else None
+    batteries = [
+        (o.get("component"), o.get("asset_id"))
+        for o in owned or ()
+        if isinstance(o, dict)
+    ]
+    if not any(
+        comp in F._STORAGE_FRAMES
+        and name in getattr(n, F._STORAGE_FRAMES[comp][0]).index
+        and F.can_degrade(n, comp, name)
+        for comp, name in batteries
+    ):
+        return False
+    supply, _why = F._supply(n, parsed, participants.classify_buses(n, parsed))
+    priced = any(
+        np.any(
+            F._series(
+                n,
+                "generators_t",
+                "marginal_cost",
+                g,
+                n.generators.at[g, "marginal_cost"],
+            )
+        )
+        for g in supply
+    )
+    return priced and _takes_export(n, supply)
 
 
 def without(
@@ -191,7 +228,7 @@ def without(
             return "flow"
         now = np.clip(gp[supply].to_numpy(dtype=float), 0.0, None).sum(axis=1)
         more_supply = more_grid
-        if export and _takes_export(n, supply, export):
+        if export and _takes_export(n, supply):
             more_out = lp0[export].to_numpy(dtype=float) - p0[export].reindex(
                 n.snapshots
             ).to_numpy(dtype=float)

@@ -2432,7 +2432,8 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     are in `owner_assets_digest`. `running_costs` 1: the case counts start-up costs weighted like the objective
     (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05).
     `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of operation
-    (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network lock."""
+    (`investment_year_moved`). `battery_net_supply` 1: a worn battery moves a grid supply that also takes the
+    export by import less export (`battery_fade.beside_two_way_supply`). Never raises (what it cannot read is version 0); the caller holds the network lock."""
     from services.fuel_curve import running_costs
     from services.solver.process_uc import counts_starts
 
@@ -2447,7 +2448,8 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     out: dict[str, int] = {}
     for rule, touches in (("switched_off_beside", off),
                           ("running_costs", lambda: counts_starts(n) or running_costs(n)),
-                          ("investment_year", lambda: investment_year_moved(n, commercial, finance))):
+                          ("investment_year", lambda: investment_year_moved(n, commercial, finance)),
+                          ("battery_net_supply", lambda: _fade.beside_two_way_supply(n, commercial))):
         try:
             if touches():
                 out[rule] = 1

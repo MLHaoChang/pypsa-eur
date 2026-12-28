@@ -1,0 +1,5 @@
+* Fix(pypsa-gui): In the investment case, a battery that loses capacity now changes the energy bought from a grid supply that also takes the site's export by the import less the export. It counted the import alone, so the ageing battery's cost of energy was too high on such sites. Stored cases of these sites show as out of date.
+
+* Fix(pypsa-gui): The investment case names variable costs (per MWh, per start or per hour) that were recorded in another year's money. They are used as recorded.
+
+* Fix(pypsa-gui): A result whose report records no currency shows the bare amount and says "in the report's currency" beside it, instead of showing euros or "report currency 11 m".
