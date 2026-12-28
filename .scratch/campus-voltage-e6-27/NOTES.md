@@ -1,8 +1,9 @@
 # E6-27: notes from #3291 on the staged data centre's voltage
 
 **Update, 28 Dec 2026.** The template no longer shows this case. Solved as the app solves it (its own settings and island
-rows), it passes in all 504 hours: 0.9528 pu at the worst, `SITE_TRANSFO` out, 2035 hour 24, no bank bought. The figures
-below belong to a plan of the same cost from a bare `n.optimize`, in which the UPS battery recharges in other hours
+rows), it passes in all 504 hours: 0.9545 pu at the worst, `SITE_TRANSFO` out, 2035 hour 155, with one 5 Mvar capacitor bank
+from 2035. The study reads the project's own files there, so the IT load has its own power factor (0.98 instead of the
+general 0.95). Without those files: 0.9528 pu, hour 24, no bank. The figures below belong to a plan of the same cost from a bare `n.optimize`, in which the UPS battery recharges in other hours
 (`.scratch/engine-prices/issues/03-equal-cost-battery-hours.md`). The fault in the search is still there: a user's project
 can meet it.
 

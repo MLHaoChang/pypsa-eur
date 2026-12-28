@@ -48,7 +48,7 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
         row["hours_failing_with_measures"] == row["hours_unsolved_with_measures"] == 0
     )
     if tid == "eh_datacenter_staged":  # the lowest of all hours, with a transformer out
-        assert row["value_with_measures"] == pytest.approx(0.9528, abs=1e-4)
+        assert row["value_with_measures"] == pytest.approx(0.9545, abs=1e-4)
         assert row["worst_case_with_measures"] == "N-1:SITE_TRANSFO"
     step = {
         "id": "solve.3",
