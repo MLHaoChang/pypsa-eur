@@ -177,7 +177,8 @@ def reach_matters(n) -> bool:
             return True
         # Whether that hides anything, or a store counted for too much, only the sizes say.
         try:
-            inputs = assemble_fleet(n, scope)
+            # Which store reaches what does not depend on the plants' unit sizes.
+            inputs = assemble_fleet(n, scope, island=None)
         except ValueError:
             return True  # the study refuses these inputs by itself
         if inputs.hidden is not None or any(
