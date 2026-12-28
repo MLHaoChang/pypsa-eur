@@ -431,6 +431,17 @@ def test_the_fingerprint_reads_all_that_a_plan_changes():
     shifted = _hub()
     shifted.loads["p_set"] = [51.0, 9.0]  # the same total, split otherwise
     assert of(shifted) != of(_hub())
+    # One hour in a long year, which ``repr`` leaves out.
+    site = _site_of(_hub())
+    long = dataclasses.replace(site.critical_pockets[0], load=np.ones(8760))
+    changed = dataclasses.replace(
+        long, load=np.where(np.arange(8760) == 4000, 2.0, 1.0)
+    )
+    assert site_shortfall.fingerprint(
+        dataclasses.replace(site, critical_pockets=[long])
+    ) != site_shortfall.fingerprint(
+        dataclasses.replace(site, critical_pockets=[changed])
+    )
 
 
 def test_several_feeders_in_one_sentence():
