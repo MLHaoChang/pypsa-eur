@@ -360,7 +360,8 @@ def test_a_site_without_a_grid_and_without_its_settings_is_not_decided(project, 
     got, left = G.run(built(offered, FOUR), cfg, None, folder, code, "pin", DESIGN, stop=threading.Event())  # fmt: skip
     assert got.checks, got.reason
     alone = [x for x in got.checks if x.id == G.ISLAND]
-    assert len(alone) == off_grid and "grid_loss" in {x.id for x in left}
+    (said,) = [x.text for x in left if x.id == "grid_loss"]
+    assert len(alone) == off_grid and "are not judged" in said
     if off_grid:
         assert alone[0].status == C.OPEN and "Enter them" in alone[0].detail
         assert got.status != C.PASS

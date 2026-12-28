@@ -5,6 +5,7 @@
 import pypsa
 import pytest
 
+from services.adequacy import board_faults as B
 from services.adequacy.board_faults import LayoutError
 from services.integrated_design import contracts as C
 from services.integrated_design import known_effects as E
@@ -91,6 +92,23 @@ def test_what_is_switched_off_has_a_breaker_and_carries_nothing(on):
     n.add("Generator", "old", bus="back", p_nom=5.0, active=on)
     hours = effects(n)[0]["lole"]
     assert hours[C.SWITCHGEAR] == pytest.approx(9 * EACH + (2 if on else 4) * 0.8)
+
+
+def test_a_load_that_nothing_carries_whole_needs_only_what_reaches_it():
+    """The tie brings half of what the plant takes. A battery on the board is not among what reaches it."""
+    n = site(engines=0)
+    n.links.loc["tie", "p_nom"] = 0.5
+    n.add("StorageUnit", "pack", bus="main", p_nom=1.0)
+    hours = effects(n)[0]["lole"][C.SWITCHGEAR]
+    assert hours == pytest.approx(6 * EACH + 5 * 0.8)
+
+
+def test_no_path_leads_through_what_is_switched_off():
+    n = site()
+    n.add("Link", "step2", bus0="main", bus1="back", p_nom=2.0, active=False)
+    layout = B.layout_of(n, outside={"far"}, loads=LOADS)
+    step = next(c for c in layout.connections if c.element == "links/step")
+    assert layout.served(opened=step) == {"loads/plant"}
 
 
 def test_two_feeders_that_each_carry_half_are_both_needed():
