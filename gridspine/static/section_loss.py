@@ -255,20 +255,22 @@ def on_site(campus, section: Section) -> Site:
     )
 
 
-def _moved(campus, units, section: Section, p):
+def _moved(campus, units, section: Section, p, there):
     """
     ``(units, changed, "")`` with every UPS left carrying the loads it feeds after the loss, ``changed`` the names of
-    those whose load is another one; ``(units, set(), why)`` where that load is not known.
+    those whose load is another one; ``(units, set(), why)`` where that load is not known. ``there``: the units and
+    loads built in the hour's period; a load whose own UPS is not built yet hangs on the grid.
     """
     lost = section.lost
     feeds = {
-        x: set(b["it_load"])
+        x: set(b["it_load"]) & there
         for x, b in campus.island["units"].items()
-        if b["kind"] == "ups"
+        if b["kind"] == "ups" and x in there
     }
     left = {x: loads - lost for x, loads in feeds.items() if x not in lost}
     changed = {x for x in left if left[x] != feeds[x]}
-    for load in sorted(set().union(*feeds.values()) - lost):
+    named = {x for x, c in section.second_feed.items() if c.ups is not None} & there
+    for load in sorted(named.union(*feeds.values()) - lost):
         change = section.second_feed.get(load)
         on = {x for x in left if load in left[x]}
         if not on:
@@ -278,6 +280,9 @@ def _moved(campus, units, section: Section, p):
                     set(),
                     f"“{load}” stays, but the UPS that carries it is lost",
                 )
+            if change.ups in campus.island["units"] and change.ups not in there:
+                why = f"UPS “{change.ups}”, which then carries “{load}”, is not built in this year"
+                return units, set(), why
             if change.ups not in left:
                 return units, set(), f"it is not stated which UPS then carries “{load}”"
             on = {change.ups}
@@ -401,7 +406,7 @@ def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
         for u in start
         if u.name.removesuffix(F.STANDING) not in s.lost
     ]
-    us, changed, why = _moved(campus, stay, s, p)
+    us, changed, why = _moved(campus, stay, s, p, there)
     if why:
         return not_run(why)
     dp = dp_grid + sum(p[x] for x in s.lost & there)

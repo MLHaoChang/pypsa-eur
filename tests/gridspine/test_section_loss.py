@@ -234,6 +234,51 @@ def test_the_load_of_a_lost_ups_moves_to_the_one_named_for_it(rating, ok):
         assert "UPS UPS2: rated 10 MW, below its IT load of 16 MW" in row["binding"]
 
 
+def not_built(rows, *names):
+    """``rows`` with the units ``names`` not built yet in the period."""
+    return rows.assign(status=(~rows["unit_id"].isin(names)).astype(int))
+
+
+@pytest.mark.parametrize("tie_open", [(HOUR,), ()])
+def test_a_load_cannot_move_to_a_ups_that_is_not_built_yet(tie_open):
+    fed = dict(A, lost=[*LOST_UPS, "TR2"], second_feed={"L1": {"ups": "UPS2"}})
+    rows = rows_(UPS1=0.0, UPS2=0.0)
+    _, st = study(with_ups(10.0), rows, sections=(fed,), tie_open=tie_open)
+    assert F.failed(e7(st).loc["A"]["ok"])  # built, it is too small
+    rows = not_built(rows, "UPS2")
+    _, st = study(with_ups(10.0), rows, sections=(fed,), tie_open=tie_open)
+    row = e7(st).loc["A"]
+    assert not F.passed(row["ok"]) and not F.failed(row["ok"])
+    assert row["binding"] == (
+        "not checked: UPS “UPS2”, which then carries “L1”, is not built in this year"
+    )
+
+
+def test_a_load_whose_own_ups_is_not_built_yet_hangs_on_the_grid_and_needs_none_named():
+    fed = dict(A, lost=LOST_UPS, second_feed=["L1"])
+    rows = not_built(rows_(UPS1=0.0, UPS2=0.0), "UPS1")
+    _, st = study(with_ups(), rows, sections=(fed,))
+    # with it built, the same layout does not say which UPS takes the load
+    _, built = study(with_ups(), rows_(UPS1=0.0, UPS2=0.0), sections=(fed,))
+    assert F.passed(e7(st).loc["A"]["ok"])
+    assert "not stated which UPS then carries “L1”" in e7(built).loc["A"]["binding"]
+
+
+def test_a_load_from_the_grid_that_moves_to_a_ups_counts_in_its_rating():
+    fed = dict(A, lost=LOST_UPS, second_feed={"L1": {"ups": "UPS2"}})
+    rows = not_built(rows_(UPS1=0.0, UPS2=0.0), "UPS1")
+    _, st = study(with_ups(10.0), rows, sections=(fed,))
+    row = e7(st).loc["A"]
+    assert F.failed(row["ok"]) and "UPS2: rated 10 MW, below" in row["binding"]
+
+
+def test_a_load_that_is_not_built_yet_moves_nowhere():
+    fed = dict(A, lost=LOST_UPS, second_feed={"L1": {"ups": "UPS2"}})
+    rows = not_built(rows_(UPS1=0.0, UPS2=0.0), "UPS2", "L1")
+    _, st = study(with_ups(10.0), rows, sections=(fed,))
+    assert F.passed(e7(st).loc["A"]["ok"])
+
+
 def test_a_ups_lost_with_its_load_leaves_nothing_behind():
     gone = dict(A, lost=[*LOST_UPS, "L1"])
     _, st = study(with_ups(10.0), rows_(UPS1=0.0, UPS2=0.0), sections=(gone,))
