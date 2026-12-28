@@ -247,14 +247,14 @@ class Endless:
     """A solve that ends only when it is interrupted, as the solver's own thread does."""
 
     def __init__(self):
-        self.there = threading.Event()
+        self.there, self.given_up = threading.Event(), False
 
     def __call__(self, *a, **kw):
         self.there.set()
-        until = time.monotonic() + 60
+        until = time.monotonic() + 30
         while time.monotonic() < until:
             time.sleep(0.02)
-        raise AssertionError("nobody ended the solve")
+        self.given_up = True
 
 
 @pytest.fixture
@@ -287,7 +287,8 @@ def test_a_stop_ends_the_solve_under_way(proj, endless):
     stop = threading.Event()
     threading.Thread(target=lambda: endless.there.wait(60) and stop.set()).start()
     assert execute(proj, solving, stop) == job.ABORTED
-    assert endless.there.is_set() and reasons(proj) == {"baseline": job.STOPPED}
+    assert endless.there.is_set() and not endless.given_up
+    assert reasons(proj) == {"baseline": job.STOPPED}
     assert store.read(proj, NOW).result == RESULT
 
 
@@ -295,7 +296,7 @@ def test_a_run_ends_after_its_longest_time_also_in_a_solve(proj, endless, monkey
     _run(proj)
     monkeypatch.setattr(job, "LONGEST_S", 3.6)
     assert execute(proj, solving) == job.FAILED
-    assert endless.there.is_set()
+    assert endless.there.is_set() and not endless.given_up
     assert reasons(proj) == {"baseline": job.TOO_LONG.format(hours=0.001)}
     assert store.read(proj, NOW).result == RESULT
 
@@ -332,6 +333,7 @@ def test_what_a_run_says_is_short_and_can_be_sent(proj, reason, told):
     (said,) = {a["reason"] for a in job.attempts(proj).values()}
     assert told(said) and len(said) <= job.MOST_REASON
     said.encode()
+    assert (proj / "metadata.json").stat().st_size < 10_000
 
 
 @pytest.mark.parametrize("reason", [LONG, HALF])

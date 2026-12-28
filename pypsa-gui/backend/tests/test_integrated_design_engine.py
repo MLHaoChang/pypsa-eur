@@ -239,6 +239,20 @@ def test_a_stop_during_the_grid_checks_ends_the_run(tmp_path, monkeypatch):
         design(tmp_path, site())
 
 
+def test_every_solve_of_the_run_can_be_stopped(tmp_path, monkeypatch):
+    run, seen, dispatch = Run(), [], normal_operation.dispatch
+    n = site()
+    n.links.loc["tie", "p_nom"] = 5.0  # so the least-cost plan is solved too
+
+    def watched(*a, stop=None, **kw):
+        seen.append(stop)
+        return dispatch(*a, stop=stop, **kw)
+
+    monkeypatch.setattr(normal_operation, "dispatch", watched)
+    design(tmp_path, n, run=run)
+    assert len(seen) == 4 and all(x is run.stop for x in seen)
+
+
 def test_a_build_without_the_study_says_that_the_checks_were_not_made(tmp_path, monkeypatch):  # fmt: skip
     monkeypatch.setattr(grid_checks, "available", lambda: False)
     done = design(tmp_path, site())
