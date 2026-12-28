@@ -61,7 +61,7 @@ describe('headline (§5.5)', () => {
       id: 'certification_inconclusive', severity: 'medium', title: 't', recommendation: 'r', actions: [],
       evidence: { verdict: 'inconclusive', lole_ci_per_horizon: [4.4, 7.8] } }])
     expect(headline(rv, r)).toBe(
-      'Not decided: the shortfall estimate (2.2–3.9 h/yr) straddles the 3 h/yr goal: more simulation runs would settle it.')
+      'Not decided: the shortfall estimate (2.2–3.9 h/yr) straddles the 3 h/yr goal. Run the study again: it now draws outages until the goal is decided.')
   })
 
   it('inconclusive without a horizon: the evidence interval is read as is', () => {
@@ -69,7 +69,7 @@ describe('headline (§5.5)', () => {
       id: 'certification_inconclusive', severity: 'medium', title: 't', recommendation: 'r', actions: [],
       evidence: { lole_ci_per_horizon: [1.6, 4.2] } }])
     expect(headline(rv, report())).toBe(
-      'Not decided: the shortfall estimate (1.6–4.2 h/yr) straddles the 3 h/yr goal: more simulation runs would settle it.')
+      'Not decided: the shortfall estimate (1.6–4.2 h/yr) straddles the 3 h/yr goal. Run the study again: it now draws outages until the goal is decided.')
   })
 
   it('converts the finding\'s horizon interval by its own years when no report is loaded', () => {
@@ -87,7 +87,7 @@ describe('headline (§5.5)', () => {
       below_floor: true, min_draws: 18 }) })
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 3 })
     expect(headline(rv, r)).toBe(
-      'Not decided: with 1 simulation run, the smallest shortfall it can show is 52.1 h/yr, more than your 3 h/yr goal. Set at least 18 runs per check (section 8, Scenarios & optimisation) to decide it.')
+      'Not decided: with 1 draw, the smallest shortfall it can show is 52.1 h/yr, more than your 3 h/yr goal. Run the study again: it now draws outages until the goal is decided.')
   })
 
   // E4-03: part of a longer step can count, so a whole step is named instead.
@@ -98,27 +98,27 @@ describe('headline (§5.5)', () => {
         resolution_floor_h: 52.1, n_samples: 1, below_floor: true,
         clock: { step_hours: [3], stores_weight_hours: [3], notes: [] }, ...over }) }))
     expect(at({ target_lole_h: 3, min_draws: 18 })).toBe(
-      'Not decided: with 1 simulation run, one full time step without supply already counts as 52.1 h/yr, more than your 3 h/yr goal. Set at least 18 runs per check (section 8, Scenarios & optimisation) to decide it.')
+      'Not decided: with 1 draw, one full time step without supply already counts as 52.1 h/yr, more than your 3 h/yr goal. Run the study again: it now draws outages until the goal is decided.')
     expect(at({ target_lole_h: 3, min_draws: 18, n_samples: 2 }))
-      .toMatch(/with 2 simulation runs, one full time step without supply already counts as/)
+      .toMatch(/with 2 draws, one full time step without supply already counts as/)
     expect(at({ target_lole_h: 0, min_draws: null })).toBe(
-      'Not decided: with 1 simulation run, one full time step without supply counts as 52.1 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
+      'Not decided: with 1 draw, one full time step without supply counts as 52.1 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
     expect(at({ target_lole_h: 3, min_draws: 18, clock: { step_hours: [1], stores_weight_hours: [52], notes: [] } }))
       .toMatch(/the smallest shortfall it can show is 52\.1 h\/yr/)
   })
 
-  // GK A ask 1: past the 2000-run cap the sentence names no run count.
-  it('below the floor past the 2000-run cap: no run count, allow more shortfall', () => {
+  // GK A ask 1: past the 256,000-draw limit the sentence names no run count.
+  it('below the floor past the 256,000-draw limit: no run count, allow more shortfall', () => {
     const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0],
       horizon_years: 1, target_lole_h: 0.01, resolution_floor_h: 168, n_samples: 1,
-      below_floor: true, min_draws: 16800 }) })
+      below_floor: true, min_draws: 256_001 }) })
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 0.01 })
     expect(headline(rv, r)).toBe(
-      'Not decided: with 1 simulation run, the smallest shortfall it can show is 168 h/yr, more than your 0.01 h/yr goal, and even 2000 runs (the most allowed) could not decide it. Allow more shortfall (section 8, Scenarios & optimisation) to decide it.')
+      'Not decided: with 1 draw, the smallest shortfall it can show is 168 h/yr, more than your 0.01 h/yr goal, and even 256,000 draws (the most there are) could not decide it. Allow more shortfall (section 8, Scenarios & optimisation) to decide it.')
     const at = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0],
       horizon_years: 1, target_lole_h: 0.01, resolution_floor_h: 20, n_samples: 1,
-      below_floor: true, min_draws: 2000 }) })
-    expect(headline(rv, at)).toMatch(/Set at least 2000 runs per check/)
+      below_floor: true, min_draws: 256_000 }) })
+    expect(headline(rv, at)).toMatch(/Run the study again: it now draws/)
   })
 
   it('below the floor with a zero goal: no run count settles it', () => {
@@ -127,7 +127,7 @@ describe('headline (§5.5)', () => {
       below_floor: true, min_draws: null }) })
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 0 })
     expect(headline(rv, r)).toBe(
-      'Not decided: with 500 simulation runs, the smallest shortfall it can show is 0.104 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
+      'Not decided: with 500 draws, the smallest shortfall it can show is 0.104 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
   })
 
   it('inconclusive held by an outage too rare for the runs says so in the study\'s own sentence', () => {
@@ -262,9 +262,9 @@ describe('headline (§5.5)', () => {
 
   it('puts the assumed unit size after "Not decided" in the study\'s own sentence of a staged plan', () => {
     const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
-    const undecided = 'Not decided: in the 2035 period, too few draws.'
+    const undecided = 'Not decided: in the 2035 period, after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.'
     expect(headline(review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3, one_unit }), report(cert({ undecided }))))
-      .toBe(`Not decided${one_unit}: in the 2035 period, too few draws.`)
+      .toBe(`Not decided${one_unit}: in the 2035 period, after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.`)
   })
   it('names the assumed unit size in an undecided verdict too, whatever leaves it open', () => {
     const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
@@ -327,8 +327,8 @@ describe('headline: only one of the two battery results meets the goal', () => {
   const over = { verdict: 'inconclusive', mc_lole_h_per_year: 475.7, target_lole_h: 350, undecided_by_battery: true }
   it('names both results and never offers more runs', () => {
     const said = headline(review({ ...over, batteries: { uses: [], notes: [], beside: { id: 'battery_help', lole_hours: 9, lole_h_per_year: 249 } } }), report())
-    expect(said).toBe("Not decided: only one of the two results, with and without the batteries' help, meets your 350 h/yr goal (about 249.0 and 475.7 h/yr of shortfall). More simulation runs would not settle it.")
-    expect(headline(review(over), report())).toMatch(/meets your 350 h\/yr goal\. More simulation runs would not settle it\.$/)
+    expect(said).toBe("Not decided: only one of the two results, with and without the batteries' help, meets your 350 h/yr goal (about 249.0 and 475.7 h/yr of shortfall). More draws would not settle it.")
+    expect(headline(review(over), report())).toMatch(/meets your 350 h\/yr goal\. More draws would not settle it\.$/)
   })
   it('gives both figures of the period a staged plan is judged on', () => {
     const worst_stage = { period: '2035', years: 10, lole_h_per_year: 400, lole_ci_h_per_year: [380, 420] as [number, number], verdict: 'inconclusive' }

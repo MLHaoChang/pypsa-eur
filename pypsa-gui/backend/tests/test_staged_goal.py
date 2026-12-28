@@ -574,4 +574,4 @@ def test_no_number_of_runs_settles_a_stage_whose_loads_lie_apart():
     assert [s["verdict"] for s in p["stages"]] == ["pass", "inconclusive"]
     held = p["rare_outages_held"]
     assert held["apart"] is True and held["draws_needed"] is None
-    assert "More runs can't settle it" in held["text"]
+    assert "More draws can't settle it" in held["text"]

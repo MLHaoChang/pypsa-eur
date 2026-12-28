@@ -159,7 +159,7 @@ export function mcGoalText(g: McGoalVerdict): string {
 export function drawsNote(m: McMetrics, goal?: McGoalVerdict | null): string | null {
   const drawn = `${m.n_samples.toLocaleString('en-GB')} draws`
   if (m.stopped || goal?.stopped) return goal?.undecided ? null : `Stopped after ${drawn}`
-  if (m.precise === false) return `Not more precise after ${drawn}, the most there are`
+  if (m.precise === false) return `The figure is less precise than asked: ${drawn} are the most there are`
   // A run from before E4-32 stopped on the estimate's spread, with or without a goal.
   return m.converged === false && m.precise === undefined && !goal?.range_h
     ? 'draw cap reached before the target coefficient of variation' : null
