@@ -96,7 +96,8 @@ import pandas as pd
 
 from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
-from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, refuse_unusable_demand, stated_demands
+from gridspine.ingest.load_pf import (LOAD_PF, PF_SAME, default_load_pf, endless_demand, left_out_mvar, refuse_unusable_demand,
+                                      stated_demands)
 from gridspine.schema.campus import (
     P_TOL_MW,
     PCC_TIE_OPEN,
@@ -909,6 +910,30 @@ def links_of(element) -> tuple:
     """The project Links a drafted cable or transformer stands for."""
     names = element.get("pypsa_names") or [element.get("pypsa_name")]
     return tuple(x for x in names if x)
+
+
+#: Where a project network holds the size of an element, by table.
+_SIZES = {"generators": "p_nom", "storage_units": "p_nom", "links": "p_nom", "stores": "e_nom", "lines": "s_nom",
+          "transformers": "s_nom"}
+
+
+def infinite_values(n, campus) -> list[dict]:
+    """What the project states as infinite for an element of the campus file, ``[{what, name}]``: ``size``, ``hours``
+    (of storage) and ``fault_level`` (of the grid's bus); and the ``reactive_demand`` of any load a draft reads. No
+    study can use one, and a draft either holds it as it is or refuses."""
+    c = campus["campus"]
+    named = [x for s in ("units", "transformers", "cables") for e in (c.get(s) or {}).values() for x in links_of(e)]
+    out = [{"what": "reactive_demand", "name": str(x)} for x in endless_demand(n)]
+    for table, col in _SIZES.items():
+        df = getattr(n, table)
+        out += [{"what": "size", "name": str(x)} for x in dict.fromkeys(named)
+                if x in df.index and math.isinf(_rating(df, x, col))]
+    hours = n.storage_units["max_hours"].astype(float)
+    out += [{"what": "hours", "name": str(x)} for x in dict.fromkeys(named) if x in hours.index and math.isinf(hours[x])]
+    pcc = c["pcc"].get("pypsa_name")
+    if pcc in n.buses.index and "eh_sk_mva" in n.buses and n.buses.at[pcc, "eh_sk_mva"] == math.inf:
+        out.append({"what": "fault_level", "name": str(pcc)})
+    return out
 
 
 def _branches(n, campus) -> dict:

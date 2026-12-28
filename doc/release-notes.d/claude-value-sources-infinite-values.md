@@ -1,0 +1,1 @@
+* Change(pypsa-gui): The campus page (Grid study) names each infinite value of the project that it cannot use: the reactive demand of a load, the size or the storage hours of a unit, and the grid's fault level. They were left out without a word, and one of them could hide every comparison with the project.

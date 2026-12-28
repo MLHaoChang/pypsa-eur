@@ -122,7 +122,7 @@ try:
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.ingest.load_pf import CARD, demand_sources, pf_on_loads, stated_demands
-    from gridspine.producers.campus import state_default_load_pf
+    from gridspine.producers.campus import infinite_values, state_default_load_pf
     from gridspine.static.campus_compliance import UNSOLVED
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
@@ -1920,6 +1920,7 @@ def get_state(project) -> dict:
         "site_loads_open": _site_loads_open(project) if campus.is_file() else [],
         "site_values": _site_values_or_none(project) if campus.is_file() else {},
         "site_missing": _site_missing_or_none(project, campus) if campus.is_file() else {},
+        "site_infinite": _site_infinite_or_none(project, campus) if campus.is_file() else [],
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "island_notes": campus_island_sync.notes(project),
         # Why the run does not describe the island settings of now, in words; None when it does.
@@ -3282,6 +3283,23 @@ def _site_missing_or_none(project, campus_path: Path) -> dict:
     except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
         logger.warning("campus units not compared with the project %s", project.name, exc_info=True)
         return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_infinite(nc_key: tuple, campus_key: tuple) -> tuple[dict, ...]:
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    return tuple(infinite_values(n, load_yaml(Path(campus_key[0]).read_bytes())))
+
+
+def _site_infinite_or_none(project, campus_path: Path) -> list[dict]:
+    """``infinite_values`` of the project: what ``site_values`` and ``site_load_demands`` leave out, by name. Never
+    fails the state."""
+    try:
+        return list(_read_site_infinite(_file_key(_network(project)), _file_key(campus_path)))
+    except Exception:                                          # noqa: BLE001 - logged; the page then says nothing
+        logger.warning("infinite values not read from the project %s", project.name, exc_info=True)
+        return []
 
 
 def _site_kinds_or_none(project) -> dict:

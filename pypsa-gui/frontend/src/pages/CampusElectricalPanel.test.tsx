@@ -11,7 +11,7 @@ import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { parse } from 'yaml'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { CampusRunJob, CampusState, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
+import type { CampusRunJob, CampusState, InfiniteValue, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
 import CampusElectricalPanel from './campusTestParts'
 import OnePart, { CampusResultsPanel as ResultsOnly, CampusStudyPanel as StudyOnly } from './CampusElectricalPanel'
 import { useCampusRunNotice, useCampusSettingsDraft } from '../store/campusSettingsDraft'
@@ -750,6 +750,28 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getByText('Worst with the assets')).toBeTruthy()
     expect(screen.getByTestId('compliance-hours').textContent).toMatch(
       /cover the 168 hours of the run; 3 of them have no load-flow solution\. .*judged 12 chosen hours/)
+  })
+
+  it('names the values of the project that are infinite and so not used, five at most', async () => {
+    const values: InfiniteValue[] = [
+      { what: 'reactive_demand', name: 'odd' }, { what: 'size', name: 'pv' }, { what: 'hours', name: 'bess' },
+      { what: 'fault_level', name: 'grid' }, { what: 'size', name: 'chp' }, { what: 'size', name: 'g1' }, { what: 'size', name: 'g2' },
+    ]
+    const lines = async (site_infinite: InfiniteValue[]) => {
+      api.state.mockResolvedValue({ ...sized(), site_infinite })
+      renderPanel()
+      return [...(await screen.findByTestId('campus-infinite-values')).children].map(p => p.textContent)
+    }
+    expect(await lines(values)).toEqual([
+      'The reactive demand of “odd” is infinite, so it is not used here. Correct it in the project.',
+      'The size of “pv” is infinite, so it is not used here. Correct it in the project.',
+      'The storage hours of “bess” are infinite, so they are not used here. Correct them in the project.',
+      'The grid’s fault level at “grid” is infinite, so it is not used here. Correct it in the project.',
+      'The size of “chp” is infinite, so it is not used here. Correct it in the project.',
+      'and 2 more infinite values are not used here.',
+    ])
+    cleanup()
+    expect((await lines(values.slice(0, 6))).at(-1)).toBe('and 1 more infinite value is not used here.')
   })
 
   it('names what the island settings and the campus file hold differently, and why a run is out of date', async () => {

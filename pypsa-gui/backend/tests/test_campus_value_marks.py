@@ -4,6 +4,7 @@
 """Where a value of the campus file comes from, in the app (SOURCE-FLAG-1, engine check E7-07)."""
 
 import json
+import math
 
 import pypsa
 import pytest
@@ -172,6 +173,51 @@ def test_values_that_cannot_be_read_never_fail_the_state(hub, monkeypatch):  # n
     monkeypatch.setattr(ce, "_read_site_names", lambda *a: 1 / 0)
     state = ce.get_state(hub)
     assert state["site_values"] == {} and state["site_missing"] == {}
+
+
+def test_the_state_names_what_the_project_states_as_infinite(hub):  # noqa: F811
+    ce.draft(hub)
+    assert ce.get_state(hub)["site_infinite"] == []
+
+    def endless(n):
+        n.generators.loc["pv", "p_nom"] = math.inf
+        n.generators.loc["grid_supply", "p_nom"] = math.inf  # the grid, no element of the file
+        n.storage_units.loc["bess", "max_hours"] = math.inf
+        n.buses.loc["grid", "eh_sk_mva"] = math.inf
+
+    _edit_network(hub, endless)
+    state = ce.get_state(hub)
+    assert [(v["what"], v["name"]) for v in state["site_infinite"]] == [
+        ("size", "pv"),
+        ("hours", "bess"),
+        ("fault_level", "grid"),
+    ]
+    assert "p_mw" not in state["site_values"]["units"].get("pv", {})
+    json.dumps(state, allow_nan=False)
+
+
+def test_an_infinite_value_is_named_also_where_no_draft_can_be_made(hub):  # noqa: F811
+    """The draft refuses both, and then the page has no value of the project at all."""
+    ce.draft(hub)
+
+    def endless(n):
+        n.links.loc["grid_import", "p_nom"] = math.inf
+        n.loads.loc["dc_load", "q_set"] = math.inf
+
+    _edit_network(hub, endless)
+    state = ce.get_state(hub)
+    assert state["site_values"] == {}
+    assert [(v["what"], v["name"]) for v in state["site_infinite"]] == [
+        ("reactive_demand", "dc_load"),
+        ("size", "grid_import"),
+    ]
+
+
+def test_infinite_values_that_cannot_be_read_never_fail_the_state(hub, monkeypatch):  # noqa: F811
+    ce.draft(hub)
+    ce._read_site_infinite.cache_clear()
+    monkeypatch.setattr(ce, "infinite_values", lambda *a: 1 / 0)
+    assert ce.get_state(hub)["site_infinite"] == []
 
 
 def test_an_edit_in_the_app_is_the_users_own_and_never_a_datasheet():
