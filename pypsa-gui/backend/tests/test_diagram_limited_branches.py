@@ -23,7 +23,7 @@ IMPORT = "grid_import"
 def site(cooling=False):
     """The data centre; without ``cooling`` only the servers are critical. The site
     transformer is out 0.5 % of the year, as when the finding's hours were worked out
-    (48.28 as shipped); the template has published data for it since."""
+    (48.28 as shipped; 48.25 now); the template has published data for it since."""
     n = T.build_eh_datacenter()
     # No library step-up transformer, so the enumeration needs no extra part.
     n.buses.at["dc_mv", "v_nom"] = 0.9
@@ -485,7 +485,7 @@ def test_an_asset_that_is_off_in_another_period_only_is_not_listed():
     n = T.build_eh_datacenter_staged()
     for name, year, life in (
         ("later", 2035, 30),
-        ("gone", 2010, 18),
+        ("gone", 2010, 20),
         ("now", 2027, 30),
     ):
         n.add(

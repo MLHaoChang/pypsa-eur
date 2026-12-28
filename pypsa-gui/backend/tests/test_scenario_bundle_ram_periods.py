@@ -602,6 +602,12 @@ def test_an_old_mix_figure_with_a_limit_is_not_shown(monkeypatch):
     assert shown(was, limited=True) == {"value": None, "reason": M.LIMITS_FIGURE}
     assert shown(now, limited=True)["value"] == now["value"]
     assert shown(was)["value"] == 0.99
+    # A figure without a value keeps its own reason.
+    none = {"value": None, "reason": "no diagram"}
+    assert shown(none, limited=True)["reason"] == "no diagram"
+    for state in (None, {}, {"network": None}):
+        fork = {"state": state, "result": {"figures": {"availability": was}}}
+        assert OR.mix_figures([fork])[0]["availability"]["value"] == 0.99
 
 
 @pytest.mark.parametrize("code", [R.LIMITS_CODE, R.SCHEDULE_CODE, R.ALL_PERIODS_CODE])
