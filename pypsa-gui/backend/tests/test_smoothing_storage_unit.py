@@ -506,7 +506,7 @@ def test_an_unmarked_battery_is_named_and_no_cut_is_handed_on():
     assert "Not counted: reactive power that swings against the load" in pst["note"]
     assert f"{27 * COS_PSI:.4g} MVA" in pst["note"] and "1.752 MVA" in pst["note"]
     for text in (pst["note"], _check(out, "smoothing")["note"], out["verdict"]):
-        assert "“bess_smoothing_new”" in text and "not marked" in text
+        assert "“bess_smoothing_new” could be one by its battery role." in text
 
 
 @pytest.mark.parametrize("largest, reaches", [(19.0, False), (21.0, True)])

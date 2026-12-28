@@ -198,11 +198,12 @@ def test_normaliser_is_idempotent_and_only_touches_present_columns():
 
 
 def test_whitelist_shape():
-    assert set(EH_CUSTOM_COLUMNS) == {"Bus", "Link", "StorageUnit"}
+    assert set(EH_CUSTOM_COLUMNS) == {"Bus", "Link", "StorageUnit", "Store"}
     assert set(EH_CUSTOM_COLUMNS["Bus"]) == {
         "eh_poc", "eh_critical", "eh_sk_mva", "eh_ibr_mva"}
     assert set(EH_CUSTOM_COLUMNS["Link"]) == {"eh_role"}
-    assert set(EH_CUSTOM_COLUMNS["StorageUnit"]) == {"eh_bess_role"}
+    assert set(EH_CUSTOM_COLUMNS["StorageUnit"]) == {"eh_bess_role", "smoothing_tier"}
+    assert set(EH_CUSTOM_COLUMNS["Store"]) == {"smoothing_tier"}
 
 
 # ── readiness preflight: predicts what the driver then does ─────────────────

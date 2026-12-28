@@ -67,6 +67,11 @@ def coerce_eh_value(component_class: str, col: str, value):
             return _as_bool(value)
         except ValueError as exc:
             raise ValueError(f"{col}: {exc}") from exc
+    if kind == "mark":  # stored as 1.0 or 0.0; a battery that nobody marked keeps its blank
+        try:
+            return float("nan") if value is None or value == "" else float(_as_bool(value))
+        except ValueError as exc:
+            raise ValueError(f"Smoothing battery: {exc}") from exc
     if kind == "float_nonneg":
         if value is None or value == "":
             return float("nan")
@@ -284,7 +289,7 @@ def _checked_text(kind: str, value) -> str:
 
 
 def _default(kind: str):
-    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "power_factor": float("nan"), "role": "", "bess_role": "", "tier": "",
+    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "power_factor": float("nan"), "role": "", "bess_role": "", "mark": float("nan"), "tier": "",
             "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": "",
             "start_method": "", "ride_through_curve": "", "relief_control": "", "relief_protects": "", "relief_source": "",
             "relief_response": float("nan"), "relief_failure": float("nan")}[kind]

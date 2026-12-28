@@ -40,7 +40,7 @@ EH_BESS_ROLES: tuple[str, ...] = ("", "load_side", "generation_side", "both")
 # Custom (non-PyPSA) columns the GUI may write. Each maps to a kind:
 # "bool" (flag, default False), "float_nonneg" (MVA, default NaN) or
 # "role" (one of EH_LINK_ROLES, default "") or "bess_role" (one of EH_BESS_ROLES,
-# default ""). Read from the catalogue's tag
+# default "") or "mark" (1.0, 0.0 or NaN: `solver.envelope_floors` reads it). Read from the catalogue's tag
 # rows (services/asset_schema/settings.py `eh_kind`), in their order.
 EH_CUSTOM_COLUMNS: dict[str, dict[str, str]] = eh_custom_columns()
 

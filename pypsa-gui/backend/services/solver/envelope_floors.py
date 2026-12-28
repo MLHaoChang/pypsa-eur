@@ -139,6 +139,20 @@ def marked_out_of_service(n: pypsa.Network) -> list[str]:
     return [b for b in _flagged(n.stores, "smoothing_tier") + smoothing_units(n) if b not in runs]
 
 
+def could_be_marked(n: pypsa.Network) -> list[str]:
+    """The batteries in service whose role takes smoothing: a StorageUnit with such a role, and a Store with its own
+    charger and discharger whose role is such or not set (the mark then makes it load side)."""
+    from services.solver import bess_roles
+
+    def takes(frame, name, unset: bool) -> bool:
+        role = bess_roles.role_of(frame, name)
+        return bess_roles.SMOOTHING in bess_roles.constraint_sets(role) if role else unset
+
+    return [str(u) for u in n.storage_units.index if _runs(n, "StorageUnit", u) and takes(n.storage_units, u, False)] + [
+        str(s) for s in n.stores.index if _runs(n, "Store", s) and takes(n.stores, s, True)
+        and all((link := _link(n, s, end)) is not None and _runs(n, "Link", link) for end in ("charger", "discharger"))]
+
+
 def _asks_smoothing(n: pypsa.Network, floors: dict[str, float]) -> bool:
     """Whether a row of this solve reads the smoothing slice: a floor, or the sizing loop's Pst cut."""
     return bool(floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0

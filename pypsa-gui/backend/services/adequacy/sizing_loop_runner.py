@@ -63,7 +63,7 @@ from services.adequacy import sizing_loop as sl
 from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
-from services.solver.envelope_floors import (_flagged, floors_from_envelope, has_smoothing_battery, marked_out_of_service,
+from services.solver.envelope_floors import (_flagged, could_be_marked, floors_from_envelope, has_smoothing_battery, marked_out_of_service,
                                              smoothing_reach)
 from services.solver import built_rings, inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
@@ -1018,20 +1018,22 @@ def _smoothing_floors(inp) -> tuple[dict, dict]:
 
 
 def _no_smoothing_battery(n) -> str:
-    """Why no battery counts as smoothing: the marked ones out of service, else the load-side ones in service that are
-    not marked (never guessed)."""
-    from services.solver import bess_roles
-
+    """Why no battery counts as smoothing: the marked ones out of service, else the ones in service whose role takes
+    smoothing and that are not marked (never guessed)."""
     off = [f"“{b}”" for b in marked_out_of_service(n)]
     if off:
         return (f"The smoothing battery {off[0]} is out of service. Put it back in service." if len(off) == 1
                 else f"The smoothing batteries {', '.join(off)} are out of service. Put them back in service.")
-    unmarked = [f"“{u}”" for u in n.storage_units.index[n.components["StorageUnit"].get_active_assets()]
-                if bess_roles.role_of(n.storage_units, u) == "load_side"]
-    beside = "" if not unmarked else (f" {unmarked[0]} is on the load side but not marked." if len(unmarked) == 1
-                                      else f" {', '.join(unmarked)} are on the load side but not marked.")
-    return (f"No battery is marked as a smoothing battery.{beside} The app has no setting for this mark yet; the data "
-            "centre templates come with a marked battery.")
+    fit = [f"“{b}”" for b in could_be_marked(n)]
+    if not fit:
+        return ("No battery is marked as a smoothing battery, and none has a battery role that allows it. Add a battery "
+                "for this, or set the role of one to load side, then mark it.")
+    if len(fit) == 1:
+        return (f"No battery is marked as a smoothing battery. {fit[0]} could be one by its battery role. If it smooths "
+                "the load swing, mark it.")
+    names = f"{', '.join(fit[:-1])} and {fit[-1]}" if len(fit) <= 5 else f"{', '.join(fit[:5])} and {len(fit) - 5} more"
+    return (f"No battery is marked as a smoothing battery. {names} could be by their battery roles. Mark those that "
+            "smooth the load swing.")
 
 
 def _apart(a: float, b: float) -> tuple[str, str]:

@@ -104,7 +104,7 @@ class Setting:
     ] = ()  # "<METHOD> <path> <body field>"; "*" for an undeclared body
     default: Any = None  # the engine's own default, shown never written; None: none
     eh_kind: str = (
-        ""  # bool | float_nonneg | role | bess_role: an EH_CUSTOM_COLUMNS column
+        ""  # bool | float_nonneg | role | bess_role | mark: an EH_CUSTOM_COLUMNS column
     )
 
 
@@ -244,6 +244,22 @@ SETTINGS: tuple[Setting, ...] = (
         {F.ADEQUACY: "uses", F.DISPATCH: "uses"},
         default="",
         eh_kind="bess_role",
+    ),
+    *(
+        Setting(
+            scope,
+            _s(
+                "smoothing_tier",
+                "Smoothing battery",
+                "The sizing counts this battery for the fast load swings of the data centre.",
+                kind="bool",
+            ),
+            "general",
+            {F.ADEQUACY: "uses", F.DISPATCH: "uses"},
+            default=False,
+            eh_kind="mark",
+        )
+        for scope in ("StorageUnit", "Store")
     ),
     # The grid connection.
     Setting(

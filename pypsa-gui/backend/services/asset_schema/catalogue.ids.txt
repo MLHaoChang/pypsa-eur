@@ -275,6 +275,7 @@ storage_unit.power_part_overnight_cost
 storage_unit.rated_apparent_power
 storage_unit.running_cost
 storage_unit.smallest_size
+storage_unit.smoothing_battery
 storage_unit.source
 storage_unit.standing_loss
 storage_unit.starts_within
@@ -307,6 +308,7 @@ store.outage_rate_basis
 store.overnight_cost
 store.running_cost
 store.smallest_size
+store.smoothing_battery
 store.source
 store.standing_loss
 store.starts_within

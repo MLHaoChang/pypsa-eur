@@ -1105,9 +1105,42 @@ export function EhBusInputs({ fs, set, poc = false }: { fs: FS; set: SetFS; poc?
 export function ehStoragePayload(fs: FS, current: object): Record<string, unknown> {
   const role = (fs.eh_bess_role ?? '').trim()
   const cur = current as Record<string, unknown>
-  if (String(cur.eh_bess_role ?? '') === role) return {}
-  return { eh_bess_role: role }
+  if (String(cur.eh_bess_role ?? '') === role) return smoothingMarkPayload(fs, current)
+  return { eh_bess_role: role, ...smoothingMarkPayload(fs, current) }
 }
+
+/** The mark of a smoothing battery as the form holds it. The network keeps 1, 0 or no value. */
+export function smoothingMarkSeed(asset: object): string {
+  return Number((asset as Record<string, unknown>).smoothing_tier ?? 0) > 0 ? 'true' : 'false'
+}
+
+/** The mark's part of a StorageUnit's or a Store's PUT: sent only when changed. */
+export function smoothingMarkPayload(fs: FS, current: object): Record<string, unknown> {
+  const marked = fs.smoothing_tier === 'true'
+  return marked === (smoothingMarkSeed(current) === 'true') ? {} : { smoothing_tier: marked }
+}
+
+/** Whether a Store is a battery with a charger and a discharger of its own. */
+export function isSplitBattery(store: object): boolean {
+  const s = store as Record<string, unknown>
+  return !!s.charger && !!s.discharger
+}
+
+/** The mark of a smoothing battery (E6-18): offered when `fits`, and shown whenever it is set. A role that takes
+ *  no smoothing never clears it, `misfit` says what to do. */
+export function SmoothingMark({ fs, set, fits, misfit }: { fs: FS; set: SetFS; fits: boolean; misfit: string }) {
+  const tip = useGuideField('smoothing_tier', 'The sizing counts this battery for the fast load swings of the data centre. Where it may choose the size, it makes the battery large enough to keep flicker and ramps within their limits. Several batteries can share this. A UPS battery usually isn\'t one of them.')
+  if (!fits && fs.smoothing_tier !== 'true') return null
+  return (
+    <div data-testid="smoothing-mark" data-field="smoothing_tier" className="col-span-2">
+      <ChkInput label={plainNameOf('StorageUnit', 'smoothing_tier') ?? 'Smoothing battery'} k="smoothing_tier" fs={fs} set={set} tip={tip} />
+      {!fits && <p role="alert" data-testid="smoothing-mark-misfit" className="text-[11px] text-warn">{misfit}</p>}
+    </div>
+  )
+}
+
+/** The battery roles that take smoothing (`bess_roles.constraint_sets`). */
+export const takesSmoothing = (role: unknown) => role === 'load_side' || role === 'both'
 
 export function EhStorageInputs({ fs, set }: { fs: FS; set: SetFS }) {
   const tip = useGuideField('eh_bess_role', "What each battery is for. A load side battery smooths the site's demand and carries it through a grid failure. A generation side battery moves cheap energy to dear hours and keeps spare power in reserve. Both sides does both.")
@@ -1115,6 +1148,8 @@ export function EhStorageInputs({ fs, set }: { fs: FS; set: SetFS }) {
     <div data-testid="eh-storage-role" className="col-span-2">
       <SelInput label={plainNameOf('StorageUnit', 'eh_bess_role') ?? 'Battery role'} k="eh_bess_role" fs={fs} set={set}
         options={[...BESS_ROLES]} tip={tip} optionLabel={bessRoleLabel} />
+      <SmoothingMark fs={fs} set={set} fits={takesSmoothing(fs.eh_bess_role)}
+        misfit="This battery role takes no smoothing. Set it to load side or both sides, or remove the mark." />
     </div>
   )
 }

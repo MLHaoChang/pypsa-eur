@@ -75,6 +75,11 @@ import {
   ehBusPayload,
   ehLinkPayload,
   ehStoragePayload,
+  isSplitBattery,
+  SmoothingMark,
+  smoothingMarkPayload,
+  smoothingMarkSeed,
+  takesSmoothing,
   useGlobalDiscountRate,
   useBuildYearOptions,
   defaultLifetime,
@@ -401,8 +406,10 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
   })
 
   const startEdit = () => {
-    setForm(seedExtras(su, { ...seedForm(specs, asset), eh_bess_role: su.eh_bess_role ?? '' },
-      loadExtras(editScope('StorageUnit'))))
+    setForm({
+      ...seedExtras(su, { ...seedForm(specs, asset), eh_bess_role: su.eh_bess_role ?? '' }, loadExtras(editScope('StorageUnit'))),
+      smoothing_tier: smoothingMarkSeed(su),
+    })
     setOpen(true)
   }
 
@@ -555,6 +562,7 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
       payload.name = form.name?.trim() || store.name
       payload.bus = (form.bus as string | undefined)?.trim() || store.bus
       payload.carrier = form.carrier || current.carrier
+      Object.assign(payload, smoothingMarkPayload(form, current))
       // Extras last: a value the user just typed in the extras picker wins.
       Object.assign(payload, extrasPatch(form, loadExtras(editScope('Store'))))
       // 05d U1: a bus move that leaves the costs as seeded keeps them as stored and sends no claim.
@@ -580,7 +588,7 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
   const startEdit = () => {
     const base = seedForm(specs, asset)
     base.lifetime = defaultLifetime(store.lifetime)
-    setForm(seedExtras(store, base, loadExtras(editScope('Store'))))
+    setForm({ ...seedExtras(store, base, loadExtras(editScope('Store'))), smoothing_tier: smoothingMarkSeed(store) })
     setOpen(true)
   }
 
@@ -662,6 +670,10 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
       {vintageOpen && (
         <VintagePeriodBoundsModal componentClass="Store" name={store.name} onClose={() => setVintageOpen(false)} />
       )}
+      <SmoothingMark fs={form} set={setForm}
+        fits={isSplitBattery(store) && (!store.eh_bess_role || takesSmoothing(store.eh_bess_role))}
+        misfit={isSplitBattery(store) ? 'This battery’s role takes no smoothing. Remove the mark.'
+          : 'This store has no charger and discharger of its own, so it can’t smooth the load. Remove the mark.'} />
       <ExtrasSection
         componentClass="Store"
         fs={form}

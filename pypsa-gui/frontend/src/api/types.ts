@@ -125,8 +125,15 @@ export interface StorageUnit {
   lifetime: number | null
   /** Battery role (DC chain 04): '' unset, load_side, generation_side or both. */
   eh_bess_role?: string
+  /** The mark of a smoothing battery (E6-18): 1 marked, 0 or null not. */
+  smoothing_tier?: number | boolean | null
 }
 export interface Store {
+  smoothing_tier?: number | boolean | null
+  /** A battery with its own charger and discharger Link: their names, and the battery's role. */
+  charger?: string | null
+  discharger?: string | null
+  eh_bess_role?: string | null
   // Adequacy occurrence attributes (custom GUI columns, spec §5.4).
   // null/NaN = unset → per-carrier library default at analysis time.
   outage_rate_value?: number | null

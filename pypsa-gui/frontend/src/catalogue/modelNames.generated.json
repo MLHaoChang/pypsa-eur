@@ -250,6 +250,7 @@
     "relief_source": "Source",
     "repair_hours_bad": "Bad case: hours to repair",
     "repair_hours_good": "Good case: hours to repair",
+    "smoothing_tier": "Smoothing battery",
     "standing_loss": "Standing loss",
     "state_of_charge_initial": "Initial state of charge"
   },
@@ -285,6 +286,7 @@
     "relief_source": "Source",
     "repair_hours_bad": "Bad case: hours to repair",
     "repair_hours_good": "Good case: hours to repair",
+    "smoothing_tier": "Smoothing battery",
     "standing_loss": "Standing loss"
   },
   "Transformer": {

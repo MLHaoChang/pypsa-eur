@@ -556,7 +556,7 @@ def test_a_shaped_band_no_battery_can_reach_is_not_cut():
         "Raise their largest size, or lower the load swing."
     )
     assert _check(_cur(_row("pass_shaped")), flagged=False)["note"].startswith(
-        "No battery is marked as a smoothing battery. The app has no setting"
+        "No battery is marked as a smoothing battery, and none has a battery role that allows it."
     )
 
 
