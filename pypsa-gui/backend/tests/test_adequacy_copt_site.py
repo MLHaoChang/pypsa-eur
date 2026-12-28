@@ -605,6 +605,8 @@ def test_a_grid_without_a_unit_to_count_brings_nothing(supply):
     assert any(
         "no supply on the grid side" in r.get("shown", "") for r in out["assumptions"]
     )
+    [said] = [s for s in out["scope"]["statements"] if s["id"] == "link_open"]
+    assert said["text"].startswith("“tie” brings nothing: no supply on the grid side")
     assert out["metrics"]["lole_hours"] == pytest.approx(_counted(DIESELS)[0])
 
 
