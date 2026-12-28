@@ -395,6 +395,8 @@ def test_a_profile_of_the_project_is_pinned_by_the_bytes_of_its_file(ctx, monkey
     with monkeypatch.context() as m:
         m.setattr(refusal, "MAX_WRITTEN_CHARS", len(text))
         m.setattr(inputs, "_bytes", lambda *_: pytest.fail("the file was read"))
+        with pytest.raises(ValueError, match="too large"):
+            inputs._own_profile("our_code", grid_code_setting.profile_dirs(d))
         assert inputs.grid_code(d) is None
     # The same bytes under another name are another code.
     assert inputs._code_pin(code) != inputs._code_pin({**code, "id": "other"})
