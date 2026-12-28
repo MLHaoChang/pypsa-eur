@@ -1311,26 +1311,18 @@ def _smoothing_ctx(proj: AuthorizedProject):
 
 
 def _quiet_read(ctx, read):
-    """``read(network, timezone)`` under the context's write epoch (``study_chain._quiet``), never under the
-    mutation lock a solve holds: a write in flight, or one that lands during the read, is retried once, then
-    a 409 ``network_busy`` (GK B (98) 5)."""
+    """``read(network, timezone)`` under the context's write epoch (``study_chain.quiet_read``), never under
+    the mutation lock a solve holds: a write in flight, or one that lands during the read, is retried for up to
+    ``QUIET_WAIT_S`` (another read holds the lock too), then a 409 ``network_busy`` (GK B (98) 5)."""
     from services import study_chain
     from services.profile_gen.apply import commercial_timezone
 
-    for _ in range(2):
-        epoch = study_chain._quiet(ctx)
-        if epoch is None:
-            continue
-        try:
-            out = read(ctx.network, commercial_timezone(ctx))
-        except Exception:
-            if study_chain._quiet(ctx) == epoch:
-                raise  # the network held still: the refusal is the read's own
-            continue  # a write landed mid-read: what was raised may be a half-changed network's
-        if study_chain._quiet(ctx) == epoch:
-            return out
-    raise HTTPException(409, detail={"error_kind": "network_busy",
-                                     "message": "The network is being changed; try again.", "field": None})
+    try:
+        return study_chain.quiet_read(ctx, lambda: read(ctx.network, commercial_timezone(ctx)))
+    except study_chain.NetworkBusy:
+        raise HTTPException(409, detail={"error_kind": "network_busy",
+                                         "message": "The network is being changed; try again.",
+                                         "field": None}) from None
 
 
 def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
@@ -1340,17 +1332,23 @@ def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
     from services.solver import load_smoothing_view as v
 
     ctx = _smoothing_ctx(proj)
-    problem = None
+
+    def read(n, tz):
+        # The ramp is read with the network, so a wait never pairs an old one with a newer network.
+        try:
+            ramp, problem = connection_ramp(_row(proj, db)), None
+        except RampUnreadable as err:
+            if name != "state_view":
+                raise
+            # DC 40c R3: the state reads as it does with no ramp, and says why the ramp cannot be read.
+            ramp, problem = None, str(err)
+        return getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz), problem
+
     try:
-        ramp = connection_ramp(_row(proj, db))
-    except RampUnreadable as err:
-        if name != "state_view":
-            _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
-        # DC 40c R3: the state reads as it does with no ramp, and says why the ramp cannot be read.
-        ramp, problem = None, str(err)
-    try:
-        out = _quiet_read(ctx, lambda n, tz: getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz))
+        out, problem = _quiet_read(ctx, read)
         return {**out, "ramp_problem": problem} if problem is not None else out
+    except RampUnreadable as err:
+        _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
     except v.RunNotCurrent as err:
         if err.state == "stale":
             detail = {"error_kind": "smoothing_run_stale", "message": v.STALE_WORDS, "field": None}
@@ -1510,18 +1508,18 @@ def run_dc_hires(
     _check_lock(proj, db, user)
     PyPSAService.refuse_if_study_running("generate the load profile")
     ctx = _smoothing_ctx(proj)
-    try:
+
+    def take(n, tz):
         ramp = connection_ramp(_row(proj, db))
+        unit = v.run_unit(n)
+        return (ramp, unit, S._unit_params(n, unit) if unit is not None else None, tz)
+
+    try:
+        ramp, unit, params, timezone = _quiet_read(ctx, take)
     except RampUnreadable as err:
         _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
     if ramp is None:
         _hires_refuse(409, {"error_kind": "smoothing_ramp_unknown", "message": "Set the connection ramp limit in Connection, then generate the load profile."})
-
-    def take(n, tz):
-        unit = v.run_unit(n)
-        return (unit, S._unit_params(n, unit) if unit is not None else None, tz)
-
-    unit, params, timezone = _quiet_read(ctx, take)
     if unit is None:
         _hires_refuse(409, {"error_kind": "smoothing_no_scheduled_bess", "message": "Add a load-side battery to smooth the load, then generate the load profile."})
     spec = v.project_spec(proj.directory)

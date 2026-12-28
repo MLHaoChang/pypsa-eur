@@ -163,6 +163,7 @@ NAN_IS_UNSET = {
     ("Generator", "failures_per_year_bad"),
     ("Generator", "repair_hours_bad"),
     ("Generator", "replacement_hours"),
+    ("Generator", "om_cost_per_mwh"),
     ("Generator", "om_cost_per_run_hour"),
     ("Generator", "outage_rate_value"),
     ("Generator", "overnight_cost"),
