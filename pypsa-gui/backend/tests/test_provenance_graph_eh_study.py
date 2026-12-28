@@ -7,13 +7,10 @@ the run to its inputs, each pinned recorded-vs-current. GK B conditions W1-W7 ar
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import dataclasses
 import json
 import math
-import threading
-import time
 from pathlib import Path
 
 import pypsa

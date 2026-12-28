@@ -35,7 +35,6 @@ from services.network_read import NetworkBusy, ctx_read
 from services.project_context import WriteEpoch
 from services.pypsa_service import PyPSAService
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
-from services import network_read
 
 
 class _Overlaps:

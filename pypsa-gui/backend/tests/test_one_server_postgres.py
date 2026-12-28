@@ -183,7 +183,9 @@ def test_second_server_is_refused_until_the_first_one_dies(
 
     other.kill()
     other.wait()
-    app_workers.hold_project_store(cluster.url(), tmp_path / "p")  # raises if still held
+    app_workers.hold_project_store(
+        cluster.url(), tmp_path / "p"
+    )  # raises if still held
     app_workers.hold_project_store(
         cluster.url(), tmp_path / "p"
     )  # a second lifespan entry

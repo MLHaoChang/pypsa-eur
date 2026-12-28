@@ -5,6 +5,7 @@ No time limit on the code under test: it passes by answering while the holder
 still holds. Code that waits for the lock only gets it once the holder gives up,
 which fails the test.
 """
+
 from __future__ import annotations
 
 import contextlib

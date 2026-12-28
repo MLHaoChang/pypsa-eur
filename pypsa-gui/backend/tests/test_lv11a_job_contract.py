@@ -892,7 +892,9 @@ def test_the_foreground_phase_is_the_records_kind_then_the_handles(baseline):
 
 
 @pytest.mark.parametrize("family", ["ad", "rpt"])
-def test_a_verified_cancel_returns_without_waiting_out_the_bound(baseline, monkeypatch, family):
+def test_a_verified_cancel_returns_without_waiting_out_the_bound(
+    baseline, monkeypatch, family
+):
     monkeypatch.setattr(ja, "CANCEL_SETTLE_MAX_SECONDS", 120.0)
     ctx, *_ = baseline
     started = [_start(ctx, family)]
@@ -906,7 +908,9 @@ def test_a_verified_cancel_returns_without_waiting_out_the_bound(baseline, monke
         _stop_all(started)
 
 
-def test_a_job_that_finished_first_returns_without_waiting_out_the_bound(baseline, monkeypatch):
+def test_a_job_that_finished_first_returns_without_waiting_out_the_bound(
+    baseline, monkeypatch
+):
     monkeypatch.setattr(ja, "CANCEL_SETTLE_MAX_SECONDS", 120.0)
     ctx, *_ = baseline
     started = [_start(ctx, "ad", ends_as="done")]  # it completes as the stop lands
