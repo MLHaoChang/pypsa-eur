@@ -233,6 +233,49 @@ def test_a_link_that_only_runs_backwards_feeds_the_other_way():
     n = site(engines=0)
     n.links.loc["step", ["bus0", "bus1", "p_min_pu", "p_max_pu"]] = ["back", "main", -1.0, 0.0]  # fmt: skip
     assert effects(n)[0] == effects(site(engines=0))[0]
+    layout = B.layout_of(n, outside={"far"}, loads=LOADS, peaks_mw=PEAKS)
+    assert "links/step" not in layout.both_ways
+    # Nothing on the back board could feed the main one.
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    n.add("Generator", "spare", bus="back", p_nom=2.0)
+    with pytest.raises(LayoutError, match="loads/plant has no path to a source"):
+        effects(n)
+
+
+def test_a_link_that_only_sells_is_no_source():
+    n = site()
+    n.add("Link", "sells", bus0="main", bus1="far", p_nom=9.0)
+    layout = B.layout_of(n, outside={"far"}, loads=LOADS, peaks_mw=PEAKS)
+    assert layout.sources == {"links/tie", "generators/engine0"}
+
+
+def short_together(cables, supplies):
+    """Two loads of 1 MW that together take more than ``cables`` bring them from ``supplies``."""
+    n = pypsa.Network()
+    for bus in ("far", "main", "back"):
+        n.add("Bus", bus, carrier="AC")
+    for k, mw in enumerate(supplies):
+        n.add("Link", f"tie{k}", bus0="far", bus1="main", p_nom=mw)
+    for k, mw in enumerate(cables):
+        n.add("Link", f"cable{k}", bus0="main", bus1="back", p_nom=mw)
+    for x in ("one", "two"):
+        n.add("Load", x, bus="back", p_set=1.0)
+    both = {"one": 1.0, "two": 1.0}
+    return B.layout_of(n, outside={"far"}, loads=both, peaks_mw=both)
+
+
+@pytest.mark.parametrize(
+    "cables, supplies, lost",
+    [
+        ((1.2, 0.4), (3.0,), "links/cable1"),  # the same supply, and less of it
+        ((1.5,), (2.0, 2.0), "links/tie1"),  # as much, from one supply instead of two
+    ],
+)
+def test_loads_that_are_short_together_need_all_that_they_had(cables, supplies, lost):
+    layout = short_together(cables, supplies)
+    opened = next(c for c in layout.connections if c.element == lost)
+    assert layout.kept(opened=opened) == {"loads/one", "loads/two"}
+    assert not layout.harmless(opened=opened)
 
 
 def test_the_losses_of_a_link_and_a_third_port_count():
