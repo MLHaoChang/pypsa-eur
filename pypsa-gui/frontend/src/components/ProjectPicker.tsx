@@ -122,6 +122,7 @@ export default function ProjectPicker({
                       <p className="text-[10px] text-muted truncate">
                         {missing
                           ? 'Files missing from disk'
+                          : p.details_unreadable ? 'Its details cannot be read'
                           : `${p.bus_count} buses · ${p.snapshot_count} snapshots · ${fmtDate(p.created_at)}`}
                       </p>
                     </div>

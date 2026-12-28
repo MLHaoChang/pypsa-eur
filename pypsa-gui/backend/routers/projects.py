@@ -1050,6 +1050,25 @@ def _project_info_db(db, project) -> ProjectInfo:
     export/import round-trips.
     """
     from db.models import Project as _Project
+
+    parent = None
+    if project.parent_project_id is not None:
+        parent = db.get(_Project, project.parent_project_id)
+    created_at = (project.created_at or datetime.now(tz=timezone.utc)).isoformat()
+    try:
+        info = _info_from_files(project, parent, created_at)
+        # As the answer is sent: a value that JSON or UTF-8 cannot carry counts as unreadable here.
+        json.dumps(info.model_dump(mode="json"), allow_nan=False, ensure_ascii=False).encode()
+    except Exception:  # noqa: BLE001 — one project's files never decide for the others
+        logger.warning("Project %s: its details could not be read", project.id, exc_info=True)
+        info = _with_row(
+            ProjectInfo(name=project.name, created_at=created_at, has_solver_config=False, bus_count=0,
+                        snapshot_count=0, details_unreadable=True), project, parent)
+    return info
+
+
+def _info_from_files(project, parent, created_at: str) -> ProjectInfo:
+    """What the project's own files say, under its registry row."""
     from services import project_registry
 
     # `project_dir`, not the raw column: this runs for every row of
@@ -1061,11 +1080,7 @@ def _project_info_db(db, project) -> ProjectInfo:
     else:
         info = ProjectInfo(
             name=project.name,
-            created_at=(
-                project.created_at.isoformat()
-                if project.created_at is not None
-                else datetime.now(tz=timezone.utc).isoformat()
-            ),
+            created_at=created_at,
             has_solver_config=(d / "solver_config.json").exists(),
             bus_count=0,
             snapshot_count=0,
@@ -1076,6 +1091,14 @@ def _project_info_db(db, project) -> ProjectInfo:
             # the list was the only place still claiming it was fine.
             missing=not d.is_dir(),
         )
+    _with_row(info, project, parent)
+    if parent is not None:
+        _mark_study_owned(info, d, parent)
+    return info
+
+
+def _with_row(info: ProjectInfo, project, parent) -> ProjectInfo:
+    """``info`` with what the registry row decides."""
     info.name = project.name
     info.id = str(project.id)
     # The DB row wins over whatever `_project_info` decoded from the bundle's
@@ -1085,13 +1108,7 @@ def _project_info_db(db, project) -> ProjectInfo:
     info.scenario_description = project.scenario_description
     info.scenario_type = project.scenario_type
     info.project_kind = project.project_kind
-    parent_name = None
-    if project.parent_project_id is not None:
-        parent = db.get(_Project, project.parent_project_id)
-        parent_name = parent.name if parent is not None else None
-        if parent is not None:
-            _mark_study_owned(info, d, parent)
-    info.parent_project = parent_name
+    info.parent_project = parent.name if parent is not None else None
     return info
 
 
