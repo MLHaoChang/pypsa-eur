@@ -255,7 +255,10 @@ def test_the_event_with_the_grid_counts_once_for_one_connection():
     }
     # An event without a repair time would be left out: refused (E4-12).
     n.links["common_mode_mttr_hours"] = np.nan
-    with pytest.raises(OutageRateError, match="links “a”, “b” and “c” have a rate for outages they share"):
+    with pytest.raises(
+        OutageRateError,
+        match="links “a”, “b” and “c” have a rate for outages they share",
+    ):
         _scope(n)
     n.links["common_mode_mttr_hours"] = [6.0, 12.0, 6.0]
     with pytest.raises(OutageRateError, match="failures together with the grid differ"):
