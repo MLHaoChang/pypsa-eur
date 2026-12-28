@@ -42,6 +42,21 @@ NO_SIZE = (
 )
 
 
+#: A battery that also carries the load through an outage may be emptied by the smoothing first.
+BRIDGES = "Not checked here: whether it still bridges an outage at its lowest charge"
+
+
+def _bridges(project_dir, name: str) -> bool:
+    """Whether the island data holds the battery for riding through an outage: a UPS, or ride-through storage."""
+    from services.adequacy.grid_readiness import _read_json, _ups_names
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    island = _read_json(pathlib.Path(project_dir) / SIDECAR_NAME)
+    needs = island.get("requirements") if isinstance(island, dict) else None
+    listed = needs.get("ride_through_storage") if isinstance(needs, dict) else None
+    return name in _ups_names(island) or (isinstance(listed, list) and name in listed)
+
+
 def _band(manifest) -> tuple[str, bool]:
     lo, hi = manifest["soc_band"]
     return f"from {100 * lo:.3g} % to {100 * hi:.3g} %", str(
@@ -242,10 +257,10 @@ class Now:
         if size is None:
             return [(NOT_DECIDED, NO_SIZE.format(name)), *torsional(bands, None)]
         power = float(unit[size])
-        return [
-            battery(self._manifest, name, power, float(unit["max_hours"])),
-            *torsional(bands, power),
-        ]
+        state, line = battery(self._manifest, name, power, float(unit["max_hours"]))
+        if state == REACHED and _bridges(self._dir, name):
+            line = f"{line}. {BRIDGES}"
+        return [(state, line), *torsional(bands, power)]
 
 
 def _assumed(manifest: dict, defaults: bool) -> list[dict]:

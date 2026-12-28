@@ -164,7 +164,7 @@ def test_what_the_run_read_marks_it_out_of_date(ran, change):
     change(ran)
     row = ran.load()
     assert row["status"] == "out_of_date" and R.LOAD_CODE in row["stale_because"]
-    assert row["verdict"] is None and row["next_run"]["runs"][-1] == "load_profile"
+    assert "verdict" not in row and row["next_run"]["runs"][-1] == "load_profile"
     ran.said()
 
 
@@ -201,7 +201,7 @@ def test_a_saved_copy_asks_for_the_run(ran):
     said = ran.client.get("/api/projects/copy/study-chain").json()
     row = next(s for s in said["stages"] if s["stage"] == "load")
     assert (row["status"], row["stale_because"]) == ("out_of_date", [R.LOAD_GONE_CODE])
-    assert row["verdict"] is None and row["next_run"]["text"] == marking.PROFILE_AGAIN
+    assert "verdict" not in row and row["next_run"]["text"] == marking.PROFILE_AGAIN
 
 
 def test_a_busy_network_leaves_the_stage_done_but_not_decided(ran):
@@ -363,6 +363,36 @@ def test_a_size_from_the_optimisation_counts_only_while_it_is_current(ran, monke
     assert ran.load()["state"] == "Done, goal missed"
 
 
+def _island(dc, held) -> None:
+    (dc.folder / "island_config.json").write_text(json.dumps(held))
+
+
+@pytest.mark.parametrize(
+    "held, bridges",
+    [
+        ({"units": {"UNIT": {"kind": "ups"}}}, True),
+        ({"requirements": {"ride_through_storage": ["UNIT"]}}, True),
+        ({"units": {"UNIT": {"kind": "bess"}, "other": {"kind": "ups"}}}, False),
+        ({"units": [], "requirements": {"ride_through_storage": 3}}, False),
+        ([], False),
+    ],
+)
+def test_a_battery_that_also_bridges_an_outage_says_what_is_not_checked(
+    ran, held, bridges
+):
+    _island(ran, json.loads(json.dumps(held).replace("UNIT", ran.unit)))
+    said = ran.load()["verdict"]
+    assert said["state"] == "reached"
+    assert (L.BRIDGES in said["line"]) is bridges
+
+
+def test_the_templates_ups_battery_does_not_stop_at_large_enough(ran):
+    assert ran.unit == "ups_battery"
+    assert L.BRIDGES in ran.load()["covers"]
+    ran.size(p_nom=1.0)
+    assert L.BRIDGES not in ran.load()["covers"]
+
+
 # ── the torsional limits ────────────────────────────────────────────────────
 
 
@@ -444,35 +474,33 @@ def test_bands_that_came_after_the_run_ask_for_it_again(ran, monkeypatch):
 ODD = [None, "x", True, -1, float("nan"), float("inf"), 10**400, [], {}, [[1]]]
 
 
-@pytest.mark.parametrize("odd", ODD, ids=[f"odd{i}" for i in range(len(ODD))])
-@pytest.mark.parametrize(
-    "key", ["requirements", "soc_band", "soc_source", "bands", "torsional", "value"]
-)
-def test_a_stored_value_it_cannot_read_is_never_a_reached_goal(ran, key, odd):
+@pytest.mark.parametrize("key", ["requirements", "soc_band", "soc_source", "value"])
+def test_a_stored_value_it_cannot_read_is_never_a_reached_goal(ran, key):
+    path = ran.folder / "dc_hires" / "smoothing" / "manifest.json"
+    whole = path.read_text()
+
     def change(held):
-        if key == "value":
-            for row in held["requirements"]:
-                row["value"] = odd
-        else:
+        if key != "value":
             held[key] = odd
+            return
+        for row in held["requirements"]:
+            row["value"] = odd
 
-    if (key, odd) in (("soc_source", "x"), ("bands", None), ("torsional", None)):
-        return
-    ran.manifest(change)
-    row = ran.load()
-    if key in ("bands", "torsional"):  # the project has no bands: not read
-        return
-    assert (row["verdict"] or {}).get("state") != "reached"
+    for odd in ODD:
+        path.write_text(whole)
+        ran.manifest(change)
+        row = ran.load()
+        if (key, odd) != ("soc_source", "x"):  # any text names a source
+            assert row.get("verdict", {}).get("state") != "reached", odd
 
 
-@pytest.mark.parametrize("odd", ODD, ids=[f"odd{i}" for i in range(len(ODD))])
-def test_a_record_it_cannot_read_opens_the_page(ran, odd):
+def test_a_record_it_cannot_read_opens_the_page(ran):
     path = project_meta.meta_path(ran.folder)
     held = json.loads(path.read_text())
-    held[study_chain.META_KEY]["records"]["load"]["inputs"][R.LOAD_PINS] = odd
-    path.write_text(json.dumps(held))
-    row = ran.load()
-    assert row["status"] != "done"
+    for odd in ODD:
+        held[study_chain.META_KEY]["records"]["load"]["inputs"][R.LOAD_PINS] = odd
+        path.write_text(json.dumps(held))
+        assert ran.load()["status"] != "done", odd
 
 
 def test_every_reader_says_the_same(ran):

@@ -786,7 +786,8 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         applies=applies(project_dir, probe.still),
     )
     for row in stages:
-        row["verdict"] = _verdict_of(row, load)
+        if found := _verdict_of(row, load):
+            row["verdict"] = found
     if problem:
         problems = [problem]
     else:

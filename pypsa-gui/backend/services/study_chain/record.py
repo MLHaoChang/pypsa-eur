@@ -218,7 +218,11 @@ def waits_on(code: str) -> str | None:
     """The stage before it that a ``stale_because`` code names as open: not one that ran again or does not apply."""
     kind, _, rest = code.partition(":")
     stage, _, status = rest.partition(":")
-    return stage if kind == "upstream" and status not in ("changed", NOT_APPLICABLE) else None
+    return (
+        stage
+        if kind == "upstream" and status not in ("changed", NOT_APPLICABLE)
+        else None
+    )
 
 
 def pins_network(record: Any) -> bool:
