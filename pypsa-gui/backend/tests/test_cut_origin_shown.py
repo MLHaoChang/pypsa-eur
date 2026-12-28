@@ -1,0 +1,115 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E8-35: every place that shows a solve's cost or sizes says when they rest on old frequency cuts."""
+
+from __future__ import annotations
+
+import io
+import queue
+
+import openpyxl
+import pypsa
+import pytest
+
+from services.pypsa_service import PyPSAService
+from services.solver import cut_origin as co
+from services.solver import island as isl
+from services.solver.diagnostics import _diagnose_infeasibility, take_constraint_hints
+from services.solver_service import SolverConfig
+from tests.test_compare_eh_study import _child
+from tests.test_pg13_edit_keeps_run import _solved_site
+from tests.test_project_flow import _flow, site  # noqa: F401
+from tests.test_solve_rules_stored_results import solved  # noqa: F401
+from tests.test_template_marker import baseline, eh_base  # noqa: F401
+
+OLD = {"state": co.EARLIER_SITE, "changed": ["project"], "applied": 3, "not_applied": 0}
+SAID = co.sentence(OLD)
+
+
+def test_the_flow_carries_the_sentence_to_the_results_pages(client, site, session_ctx):  # noqa: F811
+    project = _solved_site(client, site, "cuts_flow")
+
+    def notes():
+        row = next(s for s in _flow(client, project)["sections"] if s["section"] == "results")
+        return row.get("frequency_cuts_notes")
+
+    assert notes() is None
+    session_ctx(client).network.meta[co.META_KEY] = OLD
+    assert notes() == [SAID]
+
+
+@pytest.mark.parametrize("on, cuts, said", [(True, 1, [co.STUDIES]), (False, 1, []), (True, 0, [])])
+def test_studies_are_named_while_cuts_are_in_force(tmp_path, on, cuts, said):
+    (tmp_path / isl.CUTS_FILE).write_text(
+        '{"cuts": [%s]}' % ('{"period": 2030, "hour": 0, "kind": "inertia", "required": 9.0}' if cuts else ""))
+    ctx = PyPSAService.build_context()
+    ctx.network, ctx.storage_dir = pypsa.Network(), str(tmp_path)
+    ctx.solver_state["solver_config"] = SolverConfig(island_constraints=on)
+    assert co.results_notes(ctx) == said
+
+
+def test_compare_carries_it_for_the_side_it_is_about(client, solved, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("services.dispatch_status.dispatch_status", lambda *a, **k: "fresh")
+    assert client.post("/api/projects/Tool Baseline").status_code == 200
+    _child(client)
+    solved.network.meta[co.META_KEY] = OLD
+    assert client.post("/api/projects/Tool Baseline").status_code == 200
+
+    def said(name):
+        res = client.get(f"/api/projects/{name}/results-summary")
+        assert res.status_code == 200, res.text
+        return res.json()["frequency_cuts_note"]
+
+    assert (said("Tool Baseline"), said("Tool What If")) == (SAID, None)
+
+
+def _about(blob, sheet="About"):
+    return {r[0]: r[1] for r in openpyxl.load_workbook(io.BytesIO(blob))[sheet].iter_rows(values_only=True) if r[0]}
+
+
+@pytest.mark.parametrize("note", [SAID, None])
+def test_the_results_workbook_says_it_on_its_first_sheet(note):
+    from services import results_workbook as RW
+    from tests.test_results_workbook_views_grid import _rdf
+
+    n = pypsa.Network()
+    blob = RW.build_results_workbook(RW.WorkbookInputs(
+        network=n, cfg=SolverConfig(), lost_load=None, result_df=_rdf, views=[], project="Base",
+        solved_settings=lambda: None, freshness={"results_current": True, "frequency_cuts_note": note}))
+    assert _about(blob).get("Frequency cuts") == note
+
+
+@pytest.mark.parametrize("note", [SAID, None])
+def test_the_investment_case_workbook_says_it(note):
+    from services.finance.export_xlsx import build_workbook
+    from tests.test_finance_export_xlsx import _report
+
+    assert _about(build_workbook(_report(), project="p", cuts_note=note)).get("Frequency cuts") == note
+
+
+def test_the_report_discloses_it(solved):  # noqa: F811
+    from services.reports import evidence as E
+    from services.reports import network_chapters as N
+
+    solved.network.meta[co.META_KEY] = OLD
+    network = N._read_sources(solved, solved.network, None)
+    assert SAID in E.collect_evidence(study_report=None, eh_report=None, worksheet=None, network=network).required_disclosures
+
+
+@pytest.mark.parametrize("used, said", [
+    ({"given": 3, "not_applied": 1}, "2 frequency cuts of an earlier search were in force. If the site changed since"),
+    ({"given": 1, "not_applied": 1}, None), (None, None)])
+def test_a_solve_without_a_plan_names_the_cuts_as_a_possible_cause(used, said):
+    n = pypsa.Network()
+    setattr(n, isl.CUTS_USED_ATTR, used)
+    log: queue.SimpleQueue = queue.SimpleQueue()
+    take_constraint_hints()
+    _diagnose_infeasibility(n, SolverConfig(), log)
+    text = " ".join(log.get() for _ in range(log.qsize()))
+    hints = [h["text"] for h in take_constraint_hints() if h["constraint"] == co.LABEL]
+    if said is None:
+        assert "earlier search" not in text and hints == []
+    else:
+        assert said in text and "possible cause" in text
+        assert len(hints) == 1 and hints[0].startswith(said)

@@ -587,18 +587,23 @@ def solve_freshness(ctx=None, after_pf=False):
     stale verdict is never current. `after_pf` (study harness 15) also accepts
     the solve's own AC power flow as current. `only_rules_changed` is there, and
     true, when the solve is stale and yet no input changed: the app's own solve
-    rules did (`runs.only_rules_changed`), so a text must not blame the inputs."""
+    rules did (`runs.only_rules_changed`), so a text must not blame the inputs.
+    `frequency_cuts_note` is there when the solve rests on frequency cuts not
+    known to be found for this site (`solver.cut_origin`)."""
     from harness.calculations import solve_matches_inputs
     from services.provenance_graph import runs
     from services.pypsa_service import PyPSAService
+    from services.solver import cut_origin
     ctx = ctx or PyPSAService.get_active_context()
     read = runs.read(ctx)
     if read.solved is None:
         return {"inputs_changed_since_solve": None, "results_current": False}
     changed = runs.results_verdicts(read)["optimisation"].state != "fresh"
+    cuts_note = cut_origin.note(ctx)
     return {"inputs_changed_since_solve": changed,
             "results_current": not changed and solve_matches_inputs(ctx, after_pf=after_pf),
-            **({"only_rules_changed": True} if changed and runs.only_rules_changed(ctx) else {})}
+            **({"only_rules_changed": True} if changed and runs.only_rules_changed(ctx) else {}),
+            **({"frequency_cuts_note": cuts_note} if cuts_note else {})}
 
 
 _EXTRA_PORT = re.compile(r"(bus|efficiency)(\d+)")
@@ -1361,11 +1366,12 @@ def _record_solve_inputs(network, config):
         ctx.network = network
         ctx.solver_state["solver_config"] = config
     with one_input_walk():  # issue 225: the two reads, and nothing between them
-        plain_digest = _network_input_fingerprint(ctx)
+        plain_digest, known = input_digest_set(ctx)
         exact_digest = _network_input_fingerprint(ctx, exact=True)
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
     network.meta["assistant_solve_input_fingerprint"] = plain_digest
     network.meta["assistant_solve_exact_input_fingerprint"] = exact_digest
-    from services.solver import solve_rules
+    from services.solver import cut_origin, solve_rules
 
     solve_rules.record(network, config)
+    cut_origin.record(network, config, ctx, plain_digest, known)

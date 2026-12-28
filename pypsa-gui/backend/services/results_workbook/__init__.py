@@ -176,6 +176,8 @@ def _about(ws, inp: WorkbookInputs, statuses: list[tuple[str, str, str]], figs) 
         ("Run finished at", run.get("finished_at") or meta.get("assistant_solve_at") or "not recorded"),
         *([("Verdict", inp.verdict)] if inp.verdict else []),
         ("Results", _freshness_text(inp)),
+        *([("Frequency cuts", inp.freshness["frequency_cuts_note"])]
+          if (inp.freshness or {}).get("frequency_cuts_note") else []),
         ("Input fingerprint", "recorded at the solve" if meta.get("assistant_solve_input_fingerprint")
          else "none recorded for this solve"),
         ("Workflow", flow_scope.preset_label(inp.preset_template)),

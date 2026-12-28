@@ -1,0 +1,360 @@
+"""
+E8-35: applied frequency cuts say which site they were found for.
+
+The hub of the cuts loop's end-to-end test, solved by the app's own solve, so every record is the app's. The finder's
+case: the cuts are found at a 20 MW load, then the load falls to 16 MW.
+"""
+import contextlib
+import json
+import queue
+import shutil
+import threading
+
+import pandas as pd
+import pypsa
+import pytest
+
+from services import campus_electrical_service as ce
+from services import campus_island_cuts as cic
+from services import project_registry
+from services.pypsa_service import PyPSAService
+from services.solver import cut_origin as co
+from services.solver import island as isl
+from tests.test_campus_island_cuts import _propose, _row, saved, solved_as  # noqa: F401
+from tests.test_campus_island_cuts_e2e import SETTINGS, hub, user_and_db  # noqa: F401
+from tests.test_campus_island_service import project  # noqa: F401
+
+
+def _dir(row):
+    return project_registry.project_dir(row)
+
+
+def _file(row):
+    path = _dir(row) / cic.CUTS_FILE
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+@contextlib.contextmanager
+def _edited(row):
+    path = str(_dir(row) / "network.nc")
+    n = pypsa.Network(path)
+    yield n
+    n.export_to_netcdf(path)
+
+
+def _solve(row, **config):
+    """The app's solve of the saved project, saved again as the queue does."""
+    from services.solver_service import SolverConfig
+    from services.solver_service import run_simulation
+
+    d = _dir(row)
+    ctx = PyPSAService.build_context()
+    ctx.network, ctx.storage_dir = pypsa.Network(str(d / "network.nc")), str(d)
+    cfg = SolverConfig(**{"island_constraints": True, "mode": "lopf", **config})
+    ctx.solver_state["solver_config"] = cfg
+    log = queue.SimpleQueue()
+    with PyPSAService.solving_context(ctx):
+        status, condition = run_simulation(cfg, ctx.network, threading.Lock(), threading.Event(), log,
+                                           state_update=lambda **kw: None, uc_check=False)
+    if status not in ("ok", "optimal"):
+        lines = [str(log.get()) for _ in range(log.qsize())]
+        raise RuntimeError(f"the hub solve ended {status}: {condition}\n" + "\n".join(lines[-15:]))
+    ctx.network.export_to_netcdf(str(d / "network.nc"))
+    return float(ctx.network.objective)
+
+
+def _search(row):
+    return cic.apply_loop(row, solve=_solve, rerun=lambda p: cic._rerun(p, SETTINGS), stop_event=threading.Event())
+
+
+def _solved(row):
+    return pypsa.Network(str(_dir(row) / "network.nc"))
+
+
+def _battery(row):
+    return float(_solved(row).storage_units.at["bess", "p_nom_opt"])
+
+
+def _of_solve(row):
+    return co.of_solve(_solved(row), project_dir=_dir(row))
+
+
+def _set_load(row, mw):
+    with _edited(row) as n:
+        n.loads.at["dc_load", "p_set"] = mw
+
+
+@pytest.fixture(scope="module")
+def _searched_files(tmp_path_factory):
+    return tmp_path_factory.mktemp("searched") / "project"
+
+
+@pytest.fixture
+def searched(hub, _searched_files):  # noqa: F811
+    """The hub after a search at its 20 MW load. The search takes minutes, so it runs once and its files are shared."""
+    if not _searched_files.exists():
+        with _edited(hub) as n:
+            n.storage_units.at["bess", "p_nom_max"] = 1000.0    # the app refuses a size without an upper bound
+        _solve(hub)
+        ce.run(hub, SETTINGS)
+        _search(hub)
+        shutil.copytree(_dir(hub), _searched_files)
+    shutil.copytree(_searched_files, _dir(hub), dirs_exist_ok=True)
+    return hub
+
+
+@pytest.mark.slow
+def test_the_loops_own_design_is_this_site_and_stays_so(searched):
+    """No solved size, no size the loop writes to the campus file and no cut makes the cuts old."""
+    assert cic.get_cuts(searched)["origin"]["state"] == co.THIS_SITE
+    _solve(searched)
+    rec = _of_solve(searched)
+    assert rec["state"] == co.THIS_SITE and rec["applied"] == len(_file(searched)["cuts"]) > 0
+    assert co.sentence(rec) is None
+    out = cic.get_cuts(searched)
+    assert out["origin"]["state"] == co.THIS_SITE and out["new_search"] is False
+
+
+@pytest.mark.slow
+def test_a_smaller_load_says_the_cuts_are_old_and_a_new_search_gives_a_fresh_start(searched, hub):  # noqa: F811
+    old, oversized = _file(searched)["cuts"], _battery(searched)
+    _set_load(searched, 16.0)
+    _solve(searched)
+    rec = _of_solve(searched)
+    assert (rec["state"], rec["changed"], rec["applied"]) == (co.EARLIER_SITE, ["project"], len(old))
+    assert "found for an earlier version of this project (changed since: project inputs)" in co.sentence(rec)
+    assert _file(searched)["cuts"] == old                       # nothing is taken back silently
+    assert _battery(searched) == pytest.approx(oversized)
+    assert cic.get_cuts(searched)["new_search"] is True
+
+    out = _search(searched)
+    assert out["trials"][0]["without_cuts"] is True and out["trials"][0]["added"] == []
+    assert cic.get_cuts(searched)["origin"]["state"] == co.THIS_SITE
+    again, cost = _battery(searched), float(_solved(searched).objective)
+    assert again < 0.8 * oversized
+
+    cic.clear_cuts(searched)                                    # a project that never had the old cuts
+    _solve(searched)
+    ce.run(searched, SETTINGS)
+    _search(searched)
+    assert (_battery(searched), float(_solved(searched).objective)) == (pytest.approx(again), pytest.approx(cost))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("axis", ["3 h", "shorter"])
+def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(searched, axis):
+    """A cut names its hour by position: on another axis it would bind another hour, or none."""
+    cuts = len(_file(searched)["cuts"])
+    with _edited(searched) as n:
+        n.set_snapshots(pd.date_range("2030-07-01", periods=2, freq="3h") if axis == "3 h" else n.snapshots[:1])
+    _solve(searched)
+    rec = _of_solve(searched)
+    assert (rec["applied"], rec["not_applied"], rec["changed"]) == (0, cuts, ["time"])
+    assert co.sentence(rec).startswith(f"{cuts} frequency cuts were not used in this solve, because the time steps "
+                                       "changed")
+    assert _battery(searched) < 100.0 and len(_file(searched)["cuts"]) == cuts
+
+
+@pytest.mark.slow
+def test_a_trial_that_builds_a_new_unit_does_not_outdate_its_own_cuts(searched, monkeypatch):
+    """`refresh_ratings` adds a unit the solve built, bus and all."""
+    real = cic.refresh_ratings
+
+    def refresh(row):
+        import yaml
+
+        changed = real(row)
+        path = ce.campus_dir(row) / ce.CAMPUS_FILE
+        spec = yaml.safe_load(path.read_text())
+        unit = {**spec["campus"]["units"]["BESS"], "pypsa_name": "built now"}
+        spec["campus"]["units"]["NEW"] = unit
+        path.write_text(yaml.safe_dump(spec, sort_keys=False))
+        return [*changed, {"unit": "NEW", "added": True}]
+
+    monkeypatch.setattr(cic, "refresh_ratings", refresh)
+    cic.clear_cuts(searched)
+    _solve(searched)
+    ce.run(searched, SETTINGS)
+    cic.apply_loop(searched, solve=_solve, rerun=lambda p: refresh(p), stop_event=threading.Event())
+    assert _file(searched)["cuts"] and cic.get_cuts(searched)["origin"]["state"] == co.THIS_SITE
+
+
+def test_the_engines_rules_are_all_the_frequency_summary_records(hub):  # noqa: F811
+    """A rule added to the summary has to be compared too."""
+    assert co._run_rules(_dir(hub)) == co.engine_rules()
+
+
+# ── the comparison ──────────────────────────────────────────────────────────
+
+FOUND = {"project": "p", "time": "t", "island": "i", "campus": "c", "rules": {"running_rule": "1"}}
+
+
+@pytest.mark.parametrize("now, known, answer", [
+    ({}, (), (co.THIS_SITE, [])),
+    ({"project": "q"}, (), (co.EARLIER_SITE, ["project"])),
+    ({"project": "q"}, ("p",), (co.THIS_SITE, [])),                       # an older recipe's digest of the same inputs
+    ({"project": "q", "time": "u"}, (), (co.EARLIER_SITE, ["time"])),     # the inputs hold the axis: only it is named
+    ({"island": "j", "campus": "d"}, (), (co.EARLIER_SITE, ["island", "campus"])),
+    ({"rules": {"running_rule": "1", "event_rule": "1"}}, (), (co.EARLIER_SITE, ["rules"])),
+    ({"campus": None}, (), (co.UNKNOWN, [])),                             # what cannot be read is never "this site"
+    ({"campus": None, "island": "j"}, (), (co.EARLIER_SITE, ["island"])),
+])
+def test_what_makes_cuts_old(now, known, answer):
+    assert co.compare(FOUND, {**FOUND, **now}, project_known=known) == answer
+
+
+@pytest.mark.parametrize("found", [None, {}, {**FOUND, "rules": None}])
+def test_cuts_without_a_full_record_are_of_unknown_origin(found):
+    assert co.compare(found, FOUND) == (co.UNKNOWN, [])
+
+
+@pytest.mark.parametrize("rec, text", [
+    (None, None),
+    ({"project": "p", "time": "t"}, None),
+    ({"state": co.THIS_SITE, "changed": [], "applied": 2, "not_applied": 0}, None),
+    ({"state": co.THIS_SITE, "changed": [], "applied": 1, "not_applied": 1},
+     "1 frequency cut was not used in this solve. Search for new cuts in the campus study."),
+    ({"state": co.UNKNOWN, "changed": [], "applied": 1, "not_applied": 0},
+     "Solved with 1 frequency cut of unknown origin: it is not known which version of this project they were found for. "
+     "The design may be larger than needed. Search for new cuts in the campus study."),
+    ({"state": co.EARLIER_SITE, "changed": ["island", "rules"], "applied": 3, "not_applied": 0},
+     "Solved with 3 frequency cuts found for an earlier version of this project (changed since: island settings and "
+     "frequency check rules). The design may be larger than needed. Search for new cuts in the campus study."),
+])
+def test_the_sentence(rec, text):
+    assert co.sentence(rec) == text
+
+
+def test_only_the_sizes_a_refresh_writes_are_left_out_of_the_campus_file(tmp_path):
+    import yaml
+
+    def digest(**units):
+        (tmp_path / ce.SUBDIR).mkdir(exist_ok=True)
+        (tmp_path / ce.SUBDIR / ce.CAMPUS_FILE).write_text(yaml.safe_dump({"campus": {"units": units}}))
+        return co.campus_digest(tmp_path)
+
+    mine = {"pypsa_name": "bess", "p_mw": {"value": 1.0}, "droop_pct": {"value": 2.0}}
+    typed = {"p_mw": {"value": 1.0}}
+    base = digest(A=mine, B=typed)
+    assert digest(A={**mine, "p_mw": {"value": 9.0}}, B=typed) == base
+    assert digest(A={**mine, "droop_pct": {"value": 3.0}}, B=typed) != base
+    assert digest(A=mine, B={"p_mw": {"value": 9.0}}) != base
+
+
+# ── a new search ────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def old_cuts(saved):  # noqa: F811
+    """Cuts in force from before the record, and a campus run that proposes one more."""
+    (_dir(saved) / cic.CUTS_FILE).write_text(json.dumps({"cuts": [
+        {"period": 2030, "hour": 0, "scenario": "seamless", "kind": "inertia", "required": 90.0}], "trials": []}))
+    _propose(saved, [_row(required=25.0)])
+    return saved
+
+
+def _in_force(row):
+    data = isl.read_cuts_file(_dir(row))
+    return [] if isl.set_aside(_dir(row), data) else [c["required"] for c in data.get("cuts") or []]
+
+
+def _run(row, solve, rerun):
+    return cic.apply_loop(row, solve=solve, rerun=rerun, stop_event=threading.Event())
+
+
+def test_a_file_without_a_record_reads_unknown_and_keeps_its_bytes(old_cuts):
+    before = (_dir(old_cuts) / cic.CUTS_FILE).read_bytes()
+    out = cic.get_cuts(old_cuts)
+    assert out["origin"]["state"] == co.UNKNOWN and out["new_search"] is True and out["origin"]["note"]
+    assert (_dir(old_cuts) / cic.CUTS_FILE).read_bytes() == before
+
+
+def test_a_new_search_starts_without_the_old_cuts(old_cuts):
+    seen, proposals = [], [[_row(required=25.0)], []]
+    out = _run(old_cuts, lambda p: seen.append(_in_force(p)) or 1.0, lambda p: _propose(p, proposals.pop(0)))
+    assert seen == [[], [25.0]] and out["stopped"] == "all pass"
+    assert [t["trial"] for t in out["trials"]] == [1, 2]
+    assert _file(old_cuts)[co.FOUND_FOR]["project"] == "these inputs"
+
+
+def test_a_first_round_that_passes_ends_with_its_own_verdict(old_cuts):
+    out = _run(old_cuts, lambda p: 1.0, lambda p: _propose(p, []))
+    assert (out["stopped"], out["applied"], len(out["trials"])) == ("all pass", [], 1)
+    assert out["trials"][0]["verdict"] == "pass" and _file(old_cuts)["cuts"] == []
+
+
+@pytest.mark.parametrize("end", [RuntimeError("infeasible"), RuntimeError("the hub solve ended aborted"), KeyboardInterrupt()])
+def test_a_first_solve_that_does_not_complete_puts_the_file_back(old_cuts, end):
+    before = (_dir(old_cuts) / cic.CUTS_FILE).read_bytes()
+
+    def solve(p):
+        assert _in_force(p) == []
+        raise end
+
+    with pytest.raises(type(end)):
+        _run(old_cuts, solve, None)
+    assert (_dir(old_cuts) / cic.CUTS_FILE).read_bytes() == before
+
+
+def test_after_a_crash_or_in_a_copy_the_old_cuts_are_in_force(old_cuts, monkeypatch, tmp_path):
+    def solve(p):
+        (tmp_path / cic.CUTS_FILE).write_bytes((_dir(p) / cic.CUTS_FILE).read_bytes())
+        assert _in_force(p) == []
+        with monkeypatch.context() as m:
+            m.setattr(isl, "_PROCESS", "the next process")
+            assert _in_force(p) == [90.0]
+        raise RuntimeError("stop here")
+
+    with pytest.raises(RuntimeError):
+        _run(old_cuts, solve, None)
+    data = isl.read_cuts_file(tmp_path)
+    assert "set_aside" in data and not isl.set_aside(tmp_path, data)
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_a_cut_taken_back_during_the_first_solve_stays_taken_back(old_cuts, ends):
+    def solve(p):
+        cic.remove_cut(p, period=2030, hour=0, kind="inertia")
+        if not ends:
+            raise RuntimeError("infeasible")
+        return 1.0
+
+    with pytest.raises(RuntimeError, match="were changed while the search ran" if ends else "infeasible"):
+        _run(old_cuts, solve, None)
+    assert _file(old_cuts)["cuts"] == []
+
+
+def test_a_campus_run_that_fails_after_the_first_solve_is_told_with_what_holds_now(old_cuts):
+    def rerun(p):
+        raise RuntimeError("no such bus")
+
+    with pytest.raises(RuntimeError, match="solved without the earlier frequency cuts, and they were taken back.*no such bus"):
+        _run(old_cuts, lambda p: 1.0, rerun)
+    assert _file(old_cuts)["cuts"] == []
+
+
+def test_cuts_of_a_changed_site_are_not_added_to_those_in_force(saved):  # noqa: F811
+    _propose(saved, [_row(required=25.0)])
+
+    def rerun(p):
+        solved_as(p, "other inputs")
+        _propose(p, [_row(required=40.0)])
+
+    out = _run(saved, lambda p: 1.0, rerun)
+    assert out["stopped"] == cic.SITE_CHANGED and [c["required"] for c in _file(saved)["cuts"]] == [25.0]
+
+
+# ── a solve from before the record ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize("on, solved, cuts, state", [
+    (True, True, True, co.UNKNOWN), (False, True, True, None), (True, False, True, None), (True, True, False, None)])
+def test_a_solve_from_before_the_record(tmp_path, on, solved, cuts, state):
+    from types import SimpleNamespace
+
+    n = pypsa.Network()
+    n.meta = {"assistant_solve_input_fingerprint": "x"} if solved else {}
+    if cuts:
+        (tmp_path / cic.CUTS_FILE).write_text(json.dumps({"cuts": [{"hour": 0}]}))
+    rec = co.of_solve(n, config=SimpleNamespace(island_constraints=on), project_dir=tmp_path)
+    assert (rec and rec["state"]) == state

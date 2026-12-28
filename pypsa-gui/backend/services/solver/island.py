@@ -147,6 +147,7 @@ import math
 import numbers
 import pathlib
 import re
+import uuid
 
 import numpy as np
 import pandas as pd
@@ -220,7 +221,9 @@ def load_project_island() -> dict | None:
     except ContractError as exc:
         raise IslandRefusal(f"{SIDECAR_NAME} is not a valid island config: {exc}") from exc
     if island is not None:
-        island["cuts"] = load_applied_cuts(pathlib.Path(storage))
+        data = read_cuts_file(storage)
+        island["cuts"] = [] if set_aside(storage, data) else list(data.get("cuts") or [])
+        island["cuts_found_for"] = data.get("found_for")
         island["f_hz"] = campus_f_hz(storage)
     return island
 
@@ -264,16 +267,39 @@ def campus_f_hz(project_dir) -> float:
 CUTS_FILE = "island_cuts.json"
 
 
-def load_applied_cuts(storage_dir) -> list[dict]:
-    """The applied cuts of the project at ``storage_dir`` (``[]`` without
-    ``island_cuts.json``); a file that is not JSON is refused by name."""
+#: Where a sizing solve leaves what it did with the applied cuts, for `cut_origin.record`.
+CUTS_USED_ATTR = "_island_cuts_used"
+#: This process: a search that set the cuts aside and died with its process has them in force again.
+_PROCESS = uuid.uuid4().hex
+
+
+def read_cuts_file(storage_dir) -> dict:
+    """The project's ``island_cuts.json`` (``{}`` without one); a file that is not a JSON object is refused by name."""
     path = pathlib.Path(storage_dir) / CUTS_FILE
     if not path.is_file():
-        return []
+        return {}
     try:
-        return list(json.loads(path.read_text()).get("cuts") or [])
-    except (json.JSONDecodeError, AttributeError) as exc:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError as exc:
         raise IslandRefusal(f"{CUTS_FILE} is not valid: {exc}") from exc
+    if not isinstance(data, dict):
+        raise IslandRefusal(f"{CUTS_FILE} is not valid: it holds no cuts table")
+    return data
+
+
+def aside_mark(storage_dir) -> str:
+    """What a new search writes under ``set_aside`` while it solves without the old cuts: this process and this
+    folder, so a copy of the folder, or a restart, reads the cuts as in force."""
+    return f"{_PROCESS}:{pathlib.Path(storage_dir).resolve()}"
+
+
+def set_aside(storage_dir, data: dict) -> bool:
+    return data.get("set_aside") == aside_mark(storage_dir)
+
+
+def load_applied_cuts(storage_dir) -> list[dict]:
+    """The applied cuts of the project at ``storage_dir`` (``[]`` without ``island_cuts.json``)."""
+    return list(read_cuts_file(storage_dir).get("cuts") or [])
 
 
 _UNSET = object()
@@ -1105,6 +1131,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     from services.adequacy.island_config import GFM_CONTROLS
 
     emit = emit or (lambda msg: None)
+    setattr(n, CUTS_USED_ATTR, None)
     skipped = None if check else dispatch_only(n, island)
     if skipped:
         n._island_facts = {"skipped": skipped,
@@ -1198,8 +1225,13 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
             unit_rating[g] = float(frame.at[g, "p_nom"]) * eff
 
     labels = {_period_label(p, s_p): (p, s_p) for p, s_p in _periods(sns)}
-    cuts_by, not_applied = _sort_cuts(island.get("cuts") or (), labels, "seamless" in scenarios)
+    given, found_for = island.get("cuts") or (), island.get("cuts_found_for")
+    if given and _other_axis(found_for, sns):
+        cuts_by, not_applied = {}, [{**cut, "reason": OTHER_AXIS} for cut in given]
+    else:
+        cuts_by, not_applied = _sort_cuts(given, labels, "seamless" in scenarios)
     facts["cuts"] = {"applied": [], "not_applied": not_applied}
+    setattr(n, CUTS_USED_ATTR, {"given": len(given), "not_applied": len(not_applied), "found_for": found_for})
 
     def active(names, comp_of, period):
         label = "ALL" if period is None else period
@@ -1438,6 +1470,17 @@ def _cut_row(m, lhs: _Lin, cut, coord, facts):
     expr = _total(terms)
     m.add_constraints(expr >= cut["required"] - const, name=name)
     facts["cuts"]["applied"].append(name)
+
+
+#: Why cuts found on another time axis have no row: a cut names its hour by position.
+OTHER_AXIS = "it was found for other time steps, so its hour is another one here"
+
+
+def _other_axis(found_for, snapshots) -> bool:
+    from services.solver.cut_origin import time_digest
+
+    was = found_for.get("time") if isinstance(found_for, dict) else None
+    return was is not None and was != time_digest(snapshots)
 
 
 def _sort_cuts(cuts, labels, seamless) -> tuple[dict, list]:

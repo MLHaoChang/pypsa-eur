@@ -55,6 +55,9 @@ const kindWords = (id: string) => KIND_WORDS[id] ?? id
 const TH = 'text-left font-medium px-2'
 const TD = 'px-2'
 
+export const NEW_SEARCH_CONFIRM = 'Search for new cuts? The site is first solved and checked without the cuts in force now. '
+  + 'Once that solve is saved, those cuts are gone, and the search adds the ones this site needs.'
+
 export type CutsMode = 'all' | 'read' | 'actions'
 
 /** `shown`: the Results tab's bound cuts (A5.2 S6c), rendered in place of this section's own read. */
@@ -116,6 +119,8 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
+      {data?.origin?.note && <p className="text-[12px] text-warn mb-2" data-testid="cuts-origin">{data.origin.note}</p>}
+
       {data && read && (
         <>
           <ProposedTable rows={data.proposed} />
@@ -133,8 +138,9 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
             Review them in Results › Control › Island & ride-through.
           </p>}
           <div className="flex gap-2 items-center mt-2">
-            <Btn onClick={() => apply.mutate()} disabled={!applicable || isRunning || apply.isPending}>
-              <Play size={13} /> Apply cuts (up to {data.max_trials} trials)
+            <Btn onClick={() => { if (!data.new_search || window.confirm(NEW_SEARCH_CONFIRM)) apply.mutate() }}
+                 disabled={(!applicable && !data.new_search) || isRunning || apply.isPending}>
+              <Play size={13} /> {data.new_search ? 'Search for new cuts' : 'Apply cuts'} (up to {data.max_trials} trials)
             </Btn>
             {isRunning && (
               <Btn onClick={() => cancel.mutate()} disabled={cancel.isPending}>
@@ -165,7 +171,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
               {data.trials.map(t => (
                 <tr key={t.trial}>
                   <td className={TD}>{t.trial}</td>
-                  <td className={TD}>{t.added.map(c => `${kindWords(c.kind)} ${hourWords(c.period, c.hour)} ≥ ${num(c.required)}`).join('; ')}</td>
+                  <td className={TD}>{t.without_cuts ? 'none: solved without the earlier cuts' : t.added.map(c => `${kindWords(c.kind)} ${hourWords(c.period, c.hour)} ≥ ${num(c.required)}`).join('; ')}</td>
                   <td className={TD}>{cost(t.objective)}</td>
                   <td className={TD}>{(t.refreshed ?? []).map(refreshedText).join('; ') || 'none'}</td>
                   <td className={`${TD} whitespace-normal min-w-[260px]`}>{t.verdict}</td>

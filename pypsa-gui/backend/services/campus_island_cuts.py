@@ -32,7 +32,15 @@ import pandas as pd
 from fastapi import HTTPException
 
 from services import project_registry, project_write_gate
-from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_estimates, load_applied_cuts
+from services.solver import cut_origin
+from services.solver.island import (
+    CUTS_FILE,
+    IslandRefusal,
+    aside_mark,
+    campus_f_hz,
+    cut_estimates,
+    read_cuts_file,
+)
 
 #: gridspine's frozen contract (``frequency.CUT_COLUMNS``,
 #: ``campus_study.FREQ_CUTS_CSV``).
@@ -55,11 +63,27 @@ def _cuts_path(project):
 
 
 def _state(project) -> dict:
-    path = _cuts_path(project)
-    if not path.is_file():
-        return {"cuts": [], "trials": []}
-    data = json.loads(path.read_text())
-    return {"cuts": load_applied_cuts(path.parent), "trials": list(data.get("trials") or [])}
+    data = read_cuts_file(_cuts_path(project).parent)
+    found = {cut_origin.FOUND_FOR: data[cut_origin.FOUND_FOR]} if data.get(cut_origin.FOUND_FOR) else {}
+    return {"cuts": list(data.get("cuts") or []), "trials": list(data.get("trials") or []), **found}
+
+
+def _origin(project) -> dict | None:
+    """Which site the applied cuts were found for (``cut_origin.of_project``); None without cuts."""
+    from services import campus_electrical_service as ce
+
+    return cut_origin.of_project(project_registry.project_dir(project), ce._network(project))
+
+
+def _found_for(project) -> dict:
+    from services import campus_electrical_service as ce
+
+    return cut_origin.found_for(project_registry.project_dir(project), ce._network(project))
+
+
+def _of_another_site(origin) -> bool:
+    """Whether a search has to start without the applied cuts: they are not known to be found for this site."""
+    return origin is not None and origin["state"] != cut_origin.THIS_SITE
 
 
 def _write(project, state) -> None:
@@ -158,8 +182,12 @@ def get_cuts(project) -> dict:
         # the file can come with an imported project: an entry that is no object is served as it is
         if isinstance(trial, dict) and "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
+    origin = _origin(project)
+    if origin is not None:
+        origin["note"] = cut_origin.sentence(origin)
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
-           "applied": state["cuts"], "trials": state["trials"]}
+           "applied": state["cuts"], "trials": state["trials"], "origin": origin,
+           "new_search": _of_another_site(origin)}
     from services.campus_island_report import _finite
 
     return _finite(json.loads(json.dumps(out, default=ce._jsonable)))
@@ -359,6 +387,47 @@ def _restore(snapshot: dict) -> None:
             atomic_write_bytes(path, data)
 
 
+CUTS_CHANGED = ("The frequency cuts were changed while the search ran, so it stopped. The cuts are as they were changed "
+                "to.")
+SITE_CHANGED = ("The project was changed while the search ran, so the next cuts would not fit the ones in force. Run the "
+                "campus study, then search again.")
+
+
+def _search_without(project, state, *, solve, rerun, may_write) -> dict:
+    """The round a search starts with when the applied cuts are not known to be this site's: solve and run the campus
+    without them. The file keeps them, marked as set aside (``island.aside_mark``), until that solve is saved, so a
+    round that does not get there, whatever ends it, leaves them in force. Returns the round's entry of the history.
+    Not one of the ``MAX_TRIALS``."""
+    path = _cuts_path(project)
+    before = path.read_bytes()
+    trial = {"trial": len(state["trials"]) + 1, "added": [], "without_cuts": True, "objective": None, "refreshed": [],
+             "verdict": UNFINISHED}
+    may_write()
+    _write(project, {**json.loads(before), "set_aside": aside_mark(path.parent)})
+    own = path.read_bytes()
+    try:
+        may_write()
+        trial["objective"] = solve(project)
+    except BaseException:
+        if path.is_file() and path.read_bytes() == own:     # else someone took a cut back meanwhile: theirs stays
+            _restore({path: before})
+        raise
+    if not path.is_file() or path.read_bytes() != own:
+        raise RuntimeError(CUTS_CHANGED)
+    state.pop(cut_origin.FOUND_FOR, None)
+    state["cuts"] = []
+    state["trials"].append(trial)
+    _write(project, state)              # the saved design was made without them
+    try:
+        trial["refreshed"] = rerun(project) or []
+    except project_write_gate.RequesterViewOnly:
+        raise
+    except Exception as exc:  # noqa: BLE001 - said with what the project holds now
+        raise RuntimeError("The site was solved without the earlier frequency cuts, and they were taken back. The campus "
+                           f"study after it failed: {getattr(exc, 'detail', None) or exc}") from exc
+    return trial
+
+
 #: A trial written with its cuts before its solve, until the trial ends.
 UNFINISHED = "not finished"
 
@@ -387,14 +456,37 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
     from services import campus_island_verdict
 
     state = _state(project)
-    new = _cuts_to_apply(project, state["cuts"])
     trials, stopped, refused = [], f"all {MAX_TRIALS} trials were used", None
+    if _of_another_site(_origin(project)):
+        first = len(state["trials"]) + 1
+        try:
+            trial = _search_without(project, state, solve=solve, rerun=rerun, may_write=may_write)
+            may_write()
+        except project_write_gate.RequesterViewOnly:
+            return {"trials": [], "stopped": project_write_gate.KIND, "applied": _state(project)["cuts"],
+                    "refused": {"trial": first, "before": "solve"}}
+        proposed = _proposed_rows(project)
+        new = _new_cuts(proposed, [])
+        found = _judge(project, proposed, new)
+        trial.update(verdict=found.verdict, judged=found.record)
+        trials.append(trial)
+        _write(project, state)
+        if not found.fails or not new or stop_event.is_set():
+            stopped = (found.stopped if not found.fails else found.dead_end if not new else "stopped by the user")
+            return {"trials": trials, "stopped": stopped, "applied": [], "refused": None}
+    else:
+        new = _cuts_to_apply(project, state["cuts"])
+    if not state["cuts"]:
+        state[cut_origin.FOUND_FOR] = _found_for(project)
     idle: dict = {}     # the cuts that only units that do not run have met: applying them again buys more of the same
     files = _trial_files(project)
     for i in range(MAX_TRIALS):
         before, read, step = _snapshot(files), set(), "cuts"
         try:
             may_write()
+            if _moved(state, project):
+                stopped = SITE_CHANGED
+                break
             state["cuts"] = _merge(state["cuts"], new)
             trial = {"trial": len(state["trials"]) + 1, "added": new, "objective": None,
                      "refreshed": [], "verdict": UNFINISHED}
@@ -403,10 +495,14 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             step = "solve"
             may_write()
             objective = solve(project)
+            campus = _campus_digest(project)
             read.update(files)  # the saved hub read the cuts and the campus YAML
             step = "rerun"
             may_write()
             refreshed = rerun(project) or []
+            if refreshed and state[cut_origin.FOUND_FOR]["campus"] == campus:
+                # the loop's own writing: new sizes, and units this solve built
+                state[cut_origin.FOUND_FOR]["campus"] = _campus_digest(project)
             proposed = _proposed_rows(project)
             here = _idle_growth(project, new, proposed, refreshed)
             idle |= here
@@ -434,6 +530,17 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             stopped = "stopped by the user"
             break
     return {"trials": trials, "stopped": stopped, "applied": state["cuts"], "refused": refused}
+
+
+def _campus_digest(project) -> str | None:
+    return cut_origin.campus_digest(project_registry.project_dir(project))
+
+
+def _moved(state, project) -> bool:
+    """Whether the run that proposes the next cuts stands on another site than the cuts in force."""
+    if not state["cuts"]:
+        return False
+    return cut_origin.compare(state.get(cut_origin.FOUND_FOR), _found_for(project))[0] == cut_origin.EARLIER_SITE
 
 
 def remove_cut(project, *, period, hour, kind, scenario="seamless") -> dict:
@@ -593,7 +700,13 @@ def start_apply_job(project, user_id) -> dict:
             "message": f"The last campus study ran on {known.get(settings.get('profile'), settings.get('profile'))}, "
                        f"and the project's grid code is now {known.get(set_code, set_code)}. Run the campus "
                        "study again first: each trial reruns it."})
-    _cuts_to_apply(project, _state(project)["cuts"])
+    if not _of_another_site(_origin(project)):      # else the search makes its own campus run first
+        if ce._stale(project, ce.campus_dir(project)):
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "campus_cuts_out_of_date",
+                "message": "The proposed cuts are out of date: the project changed after the last campus run. Run the "
+                           "campus study again."})
+        _cuts_to_apply(project, _state(project)["cuts"])
     record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
               "trials": 0, "max_trials": MAX_TRIALS, "stopped": None, "error": None,
               "message": "applying the cuts", "thread": None, "stop_event": threading.Event()}

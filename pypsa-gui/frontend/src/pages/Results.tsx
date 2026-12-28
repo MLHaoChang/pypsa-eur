@@ -76,6 +76,7 @@ import SpecialistPacketTab from './results/SpecialistPacketTab'
 import { useOpenProjectKind } from '../hooks/useOpenProjectKind'
 import { STUDY_KIND } from '../utils/projectActions'
 import EquipmentScheduleTab from './results/EquipmentScheduleTab'
+import FrequencyCutsNote from '../components/FrequencyCutsNote'
 import ResultsOutOfDate from '../components/ResultsOutOfDate'
 import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../hooks/useResultsOutOfDate'
 import { useResultsStatus } from '../hooks/useResultsStatus'
@@ -1092,6 +1093,7 @@ export default function Results() {
           {/* The last run's figures after an input edit (provenance-graph 14): one band above every tab. */}
           {(figuresOutOfDate || (runOutOfDate && activeGroup === 'handoff')) && !discussedRun
             && <div className="shrink-0 px-4 pt-2"><ResultsOutOfDate figures={figuresOutOfDate} /></div>}
+          {!discussedRun && <div className="shrink-0 px-4 pt-2 empty:hidden"><FrequencyCutsNote /></div>}
           <div className="flex-1 min-h-0 overflow-hidden">
             {(() => {
               // Overview is multi-period-only; if it's somehow the active tab on

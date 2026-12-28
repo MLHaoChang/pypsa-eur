@@ -467,6 +467,7 @@ def get_results_summary(
         has_solve=has_solve,
         unsolved_reason=unsolved_reason,
         solve_outdated=has_solve and _solve_outdated(src, temp_n),
+        frequency_cuts_note=_frequency_cuts_note(src, temp_n) if has_solve else None,
         capacity=capacity,
         dispatch=dispatch,
         loading=loading,
@@ -648,6 +649,16 @@ def _solve_outdated(directory: pathlib.Path, n) -> bool:
     except HTTPException:
         cfg = None  # unreadable settings: the rules read their defaults
     return bool(solve_rules.outdated(n, cfg))
+
+
+def _frequency_cuts_note(directory: pathlib.Path, n) -> str | None:
+    from services.solver import cut_origin
+
+    try:
+        cfg = _project_solver_config(directory)
+    except HTTPException:
+        cfg = None
+    return cut_origin.note_of_file(n, cfg, directory)
 
 
 def _price_limit(directory: pathlib.Path, n):

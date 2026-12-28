@@ -1848,6 +1848,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     # Out of date although nobody changed an input: the Results page then says so (`solve_rules`).
     rules_only = ({"only_rules_changed": True}
                   if by_kind["optimisation"] == "stale" and runs.only_rules_changed() else {})
+    # The frequency cuts the results rest on, when they are not known to be this site's (`cut_origin`).
+    from services.solver import cut_origin
+
+    if cuts := cut_origin.results_notes(PyPSAService.get_active_context()):
+        rules_only["frequency_cuts_notes"] = cuts
     loadflow_requested = _loadflow_requested(facts)
 
     run_request = {"optimisation": True, "study": study_requested,

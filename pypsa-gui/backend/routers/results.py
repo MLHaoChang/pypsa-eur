@@ -3468,9 +3468,12 @@ def get_investment_case_export():
     # ("investment_case_investment_case.xlsx") told the user nothing.
     project = PyPSAService.get_active_context().loaded_project
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
+    from services.solver import cut_origin
+
     # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report, project=project),
+        content=build_workbook(report, project=project,
+                               cuts_note=cut_origin.note(PyPSAService.get_active_context())),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 

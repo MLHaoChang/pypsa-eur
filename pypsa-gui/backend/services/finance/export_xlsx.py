@@ -157,7 +157,7 @@ def _currency_year(payload: dict) -> Any:
     return "not stated" if v is None else v
 
 
-def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) -> bytes:
+def build_workbook(report: InvestmentCaseReport, *, project: str | None = None, cuts_note: str | None = None) -> bytes:
     from openpyxl import Workbook
 
     wb = Workbook()
@@ -188,6 +188,8 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
         # The terminal value's method (IC S0b plan S6); its terms are on the project sheet.
         ["Terminal value method", (project_payload.get("terminal_value") or {}).get("method")],
     ]
+    if cuts_note:       # `solver.cut_origin`: the solve's sizes, and so the case, may rest on old frequency cuts
+        rows.append(["Frequency cuts", cuts_note])
     # Campus equipment bought as owner capex (IC G2 plan G-10), one row each.
     for e in project_payload.get("extra_assets") or []:
         rows.append(["Extra asset", f"{e.get('name')}: {e.get('kind')}, {e.get('quantity')} "
