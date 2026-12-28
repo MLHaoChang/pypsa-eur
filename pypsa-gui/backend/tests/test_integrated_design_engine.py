@@ -345,13 +345,16 @@ def with_battery():
 WORN = {"currency_year": 2030, "replacement_rule": "part_lifetimes"}
 
 
-def test_the_wear_of_battery_cells_is_a_part_of_its_own(tmp_path):
+@pytest.mark.parametrize("years", [1.0, 0.5])
+def test_the_wear_of_battery_cells_is_a_part_of_its_own(tmp_path, years):
     """The battery takes 8 MWh a day at 20 and gives them back at 200 EUR/MWh; the rest of the running cost is wear."""
     cfg = SolverConfig(finance=WORN)
-    r = design(tmp_path, with_battery(), cfg=cfg).result
+    n = with_battery()
+    n.snapshot_weightings[["objective", "generators"]] *= years
+    r = design(tmp_path, n, cfg=cfg).result
     row = next(x for x in r.upgrade.simulated if x.units.counts == {"store": 1})
     parts = row.annual_parts
-    assert parts[C.CELL_WEAR] > 1_000
+    assert parts[C.CELL_WEAR] == pytest.approx(51_072, rel=1e-3)
     assert parts[C.OPERATION] == pytest.approx(-8 * 180 * 365)
     assert sum(parts.values()) == pytest.approx(row.annual_cost_eur)
     assert r.baseline.result.annual_parts[C.CELL_WEAR] == 0
