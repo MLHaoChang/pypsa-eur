@@ -299,13 +299,13 @@ def test_a_member_named_like_a_batch_waits_for_the_batch_it_merged(hub):
     hub.blocked(why, PREMERGE_ALLOW_FORK="1")
 
 
-def two_merge_bases(hub, monkeypatch, master_goes_on):
+def two_merge_bases(hub, monkeypatch, master_goes_on, folder="gridspine"):
     """A member that merged two branches which master merged too."""
     for name, year in (("a", 2020), ("b", 2021)):  # git picks the later one as base
         git(hub.remote, "checkout", "-q", "-b", f"side-{name}", "master")
         with monkeypatch.context() as dated:
             dated.setenv("GIT_COMMITTER_DATE", f"{year}-01-01T00:00:00Z")
-            hub.commit({f"gridspine/{name}.py": f"{name}\n"})
+            hub.commit({f"{folder}/{name}.py": f"{name}\n"})
     git(hub.remote, "checkout", "-q", "-B", "claude/pr-1", "side-a")
     git(hub.remote, "merge", "-q", "--no-ff", "-m", "b", "side-b")
     git(hub.remote, "checkout", "-q", "master")
@@ -317,7 +317,7 @@ def two_merge_bases(hub, monkeypatch, master_goes_on):
     assert len(bases) == 2
     base = git(hub.remote, "merge-base", "master", "claude/pr-1")
     assert base == git(hub.remote, "rev-parse", "side-b")
-    return "gridspine/a.py"  # which that base does not have
+    return f"{folder}/a.py"  # which that base does not have
 
 
 def take_out(hub, number, branch, name, files=None):
@@ -352,6 +352,39 @@ def test_a_member_with_several_merge_bases_is_compared_with_what_lands(
     res = hub.premerge()
     assert res.returncode == 0, res.stdout + res.stderr
     assert "NOTICE" not in res.stdout
+
+
+GATE_OKS = ("GK", "SECOND PASS", "SECURITY")
+
+
+def test_with_several_merge_bases_a_reviewed_gate_file_can_go(either_hub, monkeypatch):
+    hub = either_hub
+    name = two_merge_bases(hub, monkeypatch, True, folder=".github/scripts")
+    sha = take_out(hub, 1, "claude/pr-1", name)
+    hub.batch(sha)
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+    hub.comments(1, *(f"{who} OK @{sha}: checked" for who in GATE_OKS))
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+@pytest.mark.parametrize("touched", [False, True])
+def test_with_several_merge_bases_only_a_gate_file_both_change_blocks(
+    either_hub, monkeypatch, touched
+):
+    hub = either_hub
+    name = two_merge_bases(hub, monkeypatch, True, folder=".github/scripts")
+    git(hub.remote, "checkout", "-q", "claude/pr-1")
+    files = {name: "a\nmember\n"} if touched else {"gridspine/x.py": "x\n"}
+    sha = hub.commit(files)
+    git(hub.remote, "checkout", "-q", "master")
+    hub.commit({name: "top\na\n"})
+    notes = [f"{who} OK @{sha}: checked" for who in GATE_OKS]
+    hub.pull(1, "claude/pr-1", sha, comments=notes)
+    hub.batch(sha)
+    out = hub.premerge().stdout
+    assert (f"{name} would land in a version nobody reviewed" in out) == touched, out
+    assert ("RESULT: ok to merge" in out) != touched, out
 
 
 def test_the_two_sides_a_member_is_compared_by(hub, monkeypatch):

@@ -221,7 +221,10 @@ def unreviewed_gate_files(members, head, master):
     for pr in members:
         sha = pr["head"]["sha"]
         # From the merge base on purpose, not as premerge.sh compares: it is stricter.
-        own = gate_files(git("merge-base", master, sha).stdout.strip(), sha)
+        # One of several bases would show gate files that came in through another.
+        bases = git("merge-base", "--all", master, sha).stdout.split()
+        sides = own_comparison(sha, master) if len(bases) > 1 else (bases[0], sha)
+        own = gate_files(*sides)
         changed.update(own)
         problems += [
             f"#{pr['number']}: {name} would land in a version nobody reviewed"

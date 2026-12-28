@@ -1486,8 +1486,12 @@ def test_the_overlap_counts_from_all_merge_bases(repos, template_script, templat
     commit(remote, {"c.txt": "c\n"}, "master moves on")
     _, out = gate(clone, head, **kw)
     assert "several merge bases" in out and overlap_of(out) == "none"
-    # Each came with one base only, and master takes it back: the other base is no proof.
+    # Master goes on with a file that the PR leaves alone.
     files = [f"scripts/coord/{name}.sh" for name in "ab"]
+    commit(remote, dict.fromkeys(files, "master\n"), "master goes on")
+    _, out = gate(clone, head, **kw)
+    assert "several merge bases" in out and overlap_of(out) == "none"
+    # Each came with one base only, and master takes it back: the other base is no proof.
     head = publish_pr(remote, dict.fromkeys(files, "x\npr\n"))
     git(remote, "rm", "-q", *files)
     git(remote, "commit", "-q", "-m", "master takes them back")
