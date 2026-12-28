@@ -77,7 +77,7 @@ describe('Guided and Expert name a figure alike', () => {
   })
 
   it('NPV with no tax pack: the pre-tax name, and the one sentence for the cause', () => {
-    const report = { npv_at_wacc: null, sections: { project: { payload: { project_pre_tax_npv: -2e6 } } } } as never
+    const report = { npv_at_wacc: null, sections: { project: { payload: { currency: 'EUR', project_pre_tax_npv: -2e6 } } } } as never
     const t = tiles({ investment: { study: null, report } }).investment
     expect(t).toMatchObject({ label: figureName('project_npv_pre_tax'), lead: 'What the design is worth' })
     expect(t.basis).toBe(NO_TAX_PACK_BASIS)

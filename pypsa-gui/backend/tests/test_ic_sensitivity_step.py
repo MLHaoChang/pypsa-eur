@@ -222,6 +222,17 @@ def test_a_run_from_before_shows_the_note_of_its_own_case(guards):
     assert read["out_of_date"] is True and "irr_note" not in read["base"]
 
 
+def test_the_steps_read_the_saved_copys_hash_and_the_screen_the_reports(guards):
+    """The two differ on an unchanged project: neither may stand in for the other."""
+    base = guards.R._ics_base()[1]
+    assert (base["assumptions_hash"], base["report_hash"]) == ("h0", "r0")
+    kept = {"base": base, "steps": {}}
+    guards.mp.setattr(ics, "settle", lambda _dir: kept)
+    assert guards.R.get_investment_case_sensitivities()["out_of_date"] is False
+    kept["base"] = {**base, "report_hash": "h0"}
+    assert guards.R.get_investment_case_sensitivities()["out_of_date"] is True
+
+
 def test_a_running_solve_refuses_as_busy(guards):
     guards.mp.setattr(guards.R, "_solver_in_flight", lambda: True)
     refused("ic_sensitivity_network_busy", ics.card, ARGS)

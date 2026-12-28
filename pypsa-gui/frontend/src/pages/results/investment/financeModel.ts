@@ -423,19 +423,24 @@ export function reportCurrency(report: InvestmentCaseReportPayload): string | nu
   return typeof v === 'string' && v ? v : null
 }
 
+/** A figure's basis line; it says so when the report records no currency, so the bare amount is no silent €. */
+export const withReportCurrency = (basis: string | undefined, report: InvestmentCaseReportPayload): string | undefined =>
+  reportCurrency(report) ? basis : [basis, "in the report's currency"].filter(Boolean).join(' · ')
+
 /** A headline figure in words. Money reads in the one money notation, "-€ 2.4 m" (te-e2e 52,
- *  UX-RULES-1107); the case's currency, EUR when the report states none. */
+ *  UX-RULES-1107), in the case's currency; the bare figure when the report records none
+ *  (`withReportCurrency` says so in the basis line). */
 export function fmtHeadline(kind: HeadlineKind, v: number | null, currency?: string | null): string {
   if (v === null) return NOT_ESTABLISHED
   switch (kind) {
-    case 'money': return signedMoney(v, currency || 'EUR')
+    case 'money': return signedMoney(v, currency)
     case 'pct': return `${(v * 100).toFixed(2)} %`
     case 'ratio': return `${v.toFixed(2)}×`
     case 'years': return `${v.toFixed(1)} years`
     // PRICE-TILE-1: "€ 413.2/MWh", rounded as the LCOE tile rounds it.
     case 'price': {
-      const sym = SYMBOL[currency || 'EUR'] ?? currency ?? '€'
-      return joinFigure(kpiFigure(String(v), '€/MWh')).replace('€', sym)
+      const text = joinFigure(kpiFigure(String(v), '€/MWh'))
+      return currency ? text.replace('€', SYMBOL[currency] ?? currency) : text.replace(/€\s?/, '')
     }
     default: return fmtAmount(v)
   }

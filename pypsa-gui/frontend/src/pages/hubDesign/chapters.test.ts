@@ -133,7 +133,7 @@ describe('chapterTiles', () => {
     expect(t.investment.basis).toBe(figureBasis('project_npv'))
     // Beside the after-tax project NPV only: a pre-tax one (no tax pack) gets no equity line.
     t = byId({ ...NONE, investment: { study: done, report: { ...report(0.12, 0.08), npv_at_wacc: null,
-      sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 5e6, equity_post_tax_npv: -11.19e6,
+      sections: { project: { status: 'ok', payload: { currency: 'EUR', project_pre_tax_npv: 5e6, equity_post_tax_npv: -11.19e6,
         cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never } })
     expect(t.investment.basis).toBe(NO_TAX_PACK_BASIS)
   })
@@ -144,8 +144,9 @@ describe('chapterTiles', () => {
         cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never } }).investment
     expect(value('USD').value).toBe(signedMoney(13e6, 'USD'))
     expect(value('USD').basis).toContain(equityNpvLine(-11.19e6, 'USD'))
-    expect(value().value).toBe(signedMoney(13e6, 'report currency'))
-    expect(value().basis).toContain(equityNpvLine(-11.19e6, 'report currency'))
+    expect(value()).toMatchObject({ value: '13\u00a0m', unit: '' })
+    expect(value().basis).toBe(`${figureBasis('project_npv')} · ${figureName('equity_npv')}: -11\u00a0m · in the report's currency`)
+    expect(value('USD').basis).not.toContain("in the report's currency")
   })
 
   it('investment: running, stale, refused', () => {
@@ -189,7 +190,7 @@ describe('chapterTiles', () => {
 
   // E2E microgrid 2026-12-22: both read as facts the app did not know.
   it('investment: tax not established with a pack set (unset tax losses) is not called "No tax pack"', () => {
-    const report = { npv_at_wacc: null, sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 3e6 } },
+    const report = { npv_at_wacc: null, sections: { project: { status: 'ok', payload: { currency: 'EUR', project_pre_tax_npv: 3e6 } },
       tax: { status: 'not_established', note: 'tax losses are not set', payload: { tax_pack_id: 'eu_de' } } } } as unknown as InvestmentCaseReportPayload
     // A reopened project has the stored report and no run record.
     const t = byId({ ...NONE, investment: { study: { status: 'idle' }, report } })

@@ -55,6 +55,7 @@ const REPORT: InvestmentCaseReportPayload = {
   completeness: { ...COMPLETENESS },
   sections: {
     project: { status: 'ok', payload: {
+      currency: 'EUR',
       years: YEARS, equity_post_tax_irr: 0.12, equity_pre_tax_irr: 0.14, equity_post_tax_npv: null,
       lifecycle_npv: -5000000, payback_years: 7.25, solved_ppa_price: null, solve_ppa_status: null,
       has_counterfactual: true, incremental_net: [0, 100, 110], counterfactual_net: [0, -900, -910],
@@ -597,6 +598,16 @@ describe('InvestmentCaseView: costs in another money year or currency (MONEY-YEA
     fireEvent.click(more[0])
     expect(within(table).getAllByRole('row')).toHaveLength(7)
     expect(screen.queryByRole('button', { name: /Show all/ })).toBeNull()
+  })
+
+  it('a report that records no currency shows bare figures and says so in the basis line', async () => {
+    const { currency: _none, ...payload } = REPORT.sections!.project!.payload as Record<string, unknown>
+    api.getReport.mockResolvedValue({ ...REPORT,
+      sections: { ...REPORT.sections, project: { status: 'ok', payload } } } as never)
+    renderView()
+    await waitFor(() => expect(screen.getByTestId('ic-headline-npv_at_wacc').textContent).toBe('1.2\u00a0m'))
+    expect(screen.getByTestId('ic-basis').textContent).toMatch(/ · in the report's currency$/)
+    expect(screen.getByTestId('ic-headlines').textContent).not.toContain('€')
   })
 
   it('a cost in another currency is warned about under the headline figures', async () => {
