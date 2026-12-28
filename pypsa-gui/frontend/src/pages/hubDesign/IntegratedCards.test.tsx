@@ -17,6 +17,7 @@ const toast = vi.hoisted(() => vi.fn())
 vi.mock('react-hot-toast', async original => ({ ...await original<object>(), default: toast }))
 
 import { ReliabilityGoalEditor } from '../../components/reliabilityGoal/ReliabilityGoalEditor'
+import { CO2_LIMIT } from '../../hooks/useReliabilityGoal'
 import { openDesignGoal } from '../../layout/flowNavigation'
 import { DESIGN_GOAL_TITLE, SHARED_CO2, SHARED_SHORTFALL } from './designGoalWords'
 import { DESIGN_GOAL_INTRO, IntegratedGoalCard, IntegratedRunCard } from './IntegratedCards'
@@ -163,6 +164,10 @@ describe('a value of both goals', () => {
     editor('guided', { target_lole_h: '5' })
     await screen.findByTestId('hub-goal-co2-shared')
     expect((screen.getByTestId('hub-goal-lole') as HTMLInputElement).value).toBe('5')
+    cleanup()
+    editor('guided', { [CO2_LIMIT]: '700' })
+    await screen.findByTestId('hub-goal-lole-shared')
+    expect((screen.getByTestId('hub-goal-co2') as HTMLInputElement).value).toBe('700')
     cleanup()
     readable = false
     editor('guided')

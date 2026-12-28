@@ -196,6 +196,24 @@ describe('the integrated design', () => {
     expect(screen.getByTestId('results-outside-scope')).toBeTruthy()
   })
 
+  it('without a result it says "Outside scope" like the other tabs', async () => {
+    getFlowScope.mockResolvedValue(registry(['capacity', 'commercial']))
+    design.current = { state: 'none', answer: null }
+    await renderResults()
+    fireEvent.click(screen.getByTestId('design-line'))
+    expect(screen.getByTestId('results-outside-scope')).toBeTruthy()
+  })
+
+  it('a failed solve is not told as a failure of the design', async () => {
+    status.current = { running: false, status: 'failed', condition: null, objective: null, solve_time: null, failure: { title: 'Infeasible', hint: null } }
+    design.current = { state: 'current', answer: {} }
+    await renderResults()
+    fireEvent.click(screen.getByTestId('design-line'))
+    expect(screen.queryByTestId('results-ghead-failed')).toBeNull()
+    fireEvent.click(screen.getByTestId('results-cardtab-adequacy'))
+    expect(await screen.findByTestId('results-ghead-failed')).toBeTruthy()
+  })
+
   it('is one click from Summary, and says nothing of the solve: no freshness, hours or band', async () => {
     runOutOfDate.current = true
     await renderResults()

@@ -51,6 +51,30 @@ it('a link to the reliability goal ends on the allowed shortfall there', async (
   expect(useUIStore.getState().solverBlockRequest).toBeNull()
 })
 
+it('waits with such a link until the goal is read', async () => {
+  let answer = (_: unknown) => {}
+  page = new Promise(done => { answer = done })
+  http.get.mockImplementation(async (url: string) => ({ data: url.endsWith('/integrated-design/goal') ? await page : [] }))
+  useUIStore.setState({ solverBlockRequest: 'goal' })
+  mount()
+  await screen.findByText('Save settings')
+  await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+  expect(useUIStore.getState().solverBlockRequest).toBe('goal')
+  await act(async () => answer(examples.confirmed))
+  await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Expected shortfall, h a year'))
+})
+
+it('each value moves only where that goal holds it: without a CO₂ target the limit stays here', async () => {
+  const { groups, ...rest } = examples.confirmed
+  page = { ...rest, groups: groups.map(g => ({ ...g, rows: g.rows.filter(r => !r.id.startsWith('co2/')) })) }
+  useUIStore.setState({ solverBlockRequest: 'co2' })
+  mount()
+  expect(await screen.findByTestId('solver-goal-lole-shared')).toBeTruthy()
+  expect(screen.queryByTestId('solver-goal-co2-shared')).toBeNull()
+  await waitFor(() => expect(useUIStore.getState().solverBlockRequest).toBeNull())
+  expect(card()).toBeNull()
+})
+
 it.each(['cannot be read', 'was filled in by an Improve card'])('stays on the old field when the goal %s', async why => {
   if (why === 'cannot be read') page = null
   else useImprovePrefillStore.getState().set({ project: 'Demo', title: 'x', goal: { target_lole_h: '4' } })

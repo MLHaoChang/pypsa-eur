@@ -35,6 +35,12 @@ it('Guided needs no Back inside section 8, and has one from another section', ()
   expect([ui().flowReturn?.section, ui().activeSection]).toEqual(['readiness', 'scenarios'])
 })
 
+it('Guided keeps the way back to an open detail panel, also inside section 8', () => {
+  useUIStore.setState({ uiMode: 'guided', activeSlidePanel: 'hubDesign', fieldDrawer: { section: 'assets', panel: null, component: 'Bus', entity: 'hub', field: 'v_nom' } })
+  openDesignGoal(SHARED_CO2)
+  expect(ui().flowReturn).not.toBeNull()
+})
+
 it('a link to the CO₂ limit and one to the ENS target name their own value', () => {
   openCo2Limit()
   expect(ui().solverBlockRequest).toBe('co2')
