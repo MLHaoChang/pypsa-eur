@@ -85,6 +85,16 @@ def test_the_demo_limit_is_ledgered_and_only_the_transition_is_relaxed():
     assert any("2 Hz/s" in s for s in meta["study_notes"])
 
 
+def _before_the_repair(monkeypatch, droop_pct, tau_f_s):
+    """The template's island before MG-REPAIR-1: these battery settings, and only the reserve the check asks for."""
+    monkeypatch.setattr(H, "MG_STAGED_GFM_DROOP_PCT", droop_pct)
+    monkeypatch.setattr(H, "MG_STAGED_GFM_TAU_F_S", tau_f_s)
+    island = H._mg_island(T)
+    for key in ("island_loss_mw", "battery_reserve_s"):
+        del island["requirements"][key]
+    monkeypatch.setitem(T.ISLAND_CONFIG, TID, island)
+
+
 def _project(user_and_db, monkeypatch, tmp_path):  # noqa: F811
     """``(row, directory)`` of a solved project of the staged microgrid with its campus drafted."""
     n, _cfg, _state = _solve(TID, monkeypatch, tmp_path)
@@ -99,12 +109,14 @@ def _project(user_and_db, monkeypatch, tmp_path):  # noqa: F811
 
 @pytest.mark.live_solve
 @pytest.mark.slow
-def test_the_shipped_microgrid_is_told_that_it_lacks_stored_energy(user_and_db, reset_backend,  # noqa: F811
-                                                                   monkeypatch, tmp_path):
+def test_a_microgrid_that_lacks_stored_energy_is_told_so(user_and_db, reset_backend,  # noqa: F811
+                                                         monkeypatch, tmp_path):
     """
     No setting helps a battery that runs empty, so none is offered, and the answer names it (E3-02). The plan holds
-    the battery's rating for 20 s (E3-10), so it lasts that long; these events need longer.
+    the battery's rating for 20 s (E3-10), so it lasts that long; these events need longer. The template itself
+    holds 60 s since MG-REPAIR-1, so the plan is made with the settings it had before.
     """
+    _before_the_repair(monkeypatch, 2.0, 0.3)
     row, _ = _project(user_and_db, monkeypatch, tmp_path)
     cit.recommend(_frequency_check(row), max_sims=cit.MAX_SIMS)
     rec = cit.get_settings(row)["recommendation"]
@@ -126,12 +138,9 @@ def test_the_microgrid_gets_a_recommendation_it_can_apply(user_and_db, reset_bac
 
     # The demo starts from the grid-forming settings the template shipped
     # before study-harness 40 (4 % droop, τ_f 0.1 s), so that there is something
-    # to improve: the retuned ones were already chosen for this check. As shipped
-    # the template fails it in 36 of its 504 hours; in 15 of them a battery runs empty or full during the event
-    # (E3-02), which no setting mends; hence the half-full batteries.
-    monkeypatch.setattr(H, "MG_GFM_DROOP_PCT", PRE_SH40_GFM[0])
-    monkeypatch.setattr(H, "MG_GFM_TAU_F_S", PRE_SH40_GFM[1])
-    monkeypatch.setitem(T.ISLAND_CONFIG, TID, H._mg_island(T))
+    # to improve: the retuned ones were already chosen for this check. No
+    # setting mends a battery that runs empty (E3-02); hence the half-full batteries.
+    _before_the_repair(monkeypatch, *PRE_SH40_GFM)
     row, d = _project(user_and_db, monkeypatch, tmp_path)
     run = _frequency_check(row, _hold_half)
 

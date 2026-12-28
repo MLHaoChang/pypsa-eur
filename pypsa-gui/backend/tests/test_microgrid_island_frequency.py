@@ -20,8 +20,8 @@ none failing, and the summary says they were not evaluated.
 
 OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts,
 which the passes above rested on, and since E3-09 every island hour is judged,
-not the critical ones only. 56 of 168 hours then failed in ``eh_microgrid`` and
-316 of 504 in ``eh_microgrid_staged``. Since MG-REPAIR-1 (2026-12-23) both plans
+not the critical ones only. 70 of 168 hours then failed in ``eh_microgrid`` and
+36 of 504 in ``eh_microgrid_staged``. Since MG-REPAIR-1 (2026-12-23) both plans
 hold their own events, the island's losses and 60 s of each battery's rating
 (E3-10), the staged one with 1.5 % droop and τ_f 0.316 s, and no hour fails.
 """
