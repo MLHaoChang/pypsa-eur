@@ -36,7 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_LABELS } from './islandWords'
+import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, notSetWords } from './islandWords'
 import type { IslandNote } from '../api/campusElectrical'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
@@ -68,7 +68,7 @@ const COLUMN_WORDS: Record<string, string> = {
   unit_id: 'Unit', control: 'Control mode', role: 'Role', p0_mw: 'Power before (MW)', p_mw: 'Power (MW)',
   q_mvar: 'Reactive power (MVAr)', k_mw_per_hz: 'Droop gain (MW/Hz)', saturated: 'At current limit',
   loading_pct: 'Loading (%)', bus: 'Bus', vm_pu: 'Voltage (pu)', in_band: 'In band', branch: 'Branch',
-  ikss_max_ka: 'Max fault current (kA)', ikss_min_ka: 'Min fault current (kA)',
+  ikss_max_ka: 'Max fault current (kA)', ikss_min_ka: 'Min fault current (kA)', ikss_min_end_ka: 'Min fault current, hot cables (kA)',
   ikss_min_n1_ka: 'Min fault current, one out (kA)', largest_out: 'Largest unit out', method_min: 'Min-current method',
   relay: 'Relay', fault_bus: 'Fault bus', timing: 'Timing', relay_ka: 'Relay current (kA)',
   initial_ka: 'Initial current (kA)', fault_total_ka: 'Total fault current (kA)', bypass_ka: 'Bypass current (kA)',
@@ -85,9 +85,9 @@ const COLUMN_WORDS: Record<string, string> = {
   rocof_window_hz_per_s: 'Rate of change over window (Hz/s)', nadir_hz: 'Lowest frequency (Hz)',
   t_nadir_s: 'Time to lowest (s)', df_qss_hz: 'Settled shift (Hz)', t_return_s: 'Time to return (s)',
   collapse_s: 'Collapse time (s)', trip_s: 'Trip time (s)', binding: 'Limiting check', worst: 'Worst case', emt: 'EMT check',
-  block: 'Block', t_block_s: 'Block time (s)', i4_viable: 'Island load flow viable', i4_reason: 'Reason',
+  block: 'Block', blocks: "Blocks for this hour's load", needed_for: 'Time needed for', t_block_s: 'Block time (s)', i4_viable: 'Island load flow viable', i4_reason: 'Reason',
   dp_ac_mw: 'AC power step (MW)', import_lossless_mw: 'Import, lossless (MW)', losses_mw: 'Losses (MW)',
-  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
+  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', rating_mw: 'Rating (MW)', must_last_s: 'Battery must last (s)', lasts_min: 'Battery empty or full after (min)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
   pickup_complete: 'Pickup complete', ready_s: 'Ready after (s)', dropped: 'Dropped', energy_mwh: 'Energy used (MWh)',
   join_s: 'Joins after (s)', until_s: 'Holds until (s)', import_mw: 'Import (MW)', feasible: 'Feasible',
   ramp_s: 'Ramp time (s)', shortfall_mw: 'Shortfall (MW)', ups: 'UPS', drops: 'Drops', first_drop_s: 'First drop (s)',
@@ -101,7 +101,8 @@ const columnWords = (c: string) => COLUMN_WORDS[c] ?? (c.charAt(0).toUpperCase()
  *  reads as its name with spaces. A dotted field is a frequency limit of a named mode. */
 const FIELD_WORDS: Record<string, string> = {
   sustained_h: 'Sustained ride-through (h)', bridge_s: 'UPS bridge (s)', fuel_autonomy_h: 'Fuel autonomy (h)',
-  genset_redundancy_n: 'Genset redundancy (N+k)', gfm_margin: 'Grid-forming margin',
+  genset_redundancy_n: 'Genset redundancy (N+k)', island_loss_mw: 'Losses of the island (MW)',
+  battery_reserve_s: 'Battery must last after an outage (s)', gfm_margin: 'Grid-forming margin',
   i_max_sensitivity_pu: 'Current limits tried (pu)', relay_sensitivity: 'Relay sensitivity',
   gfl_min_case: 'Grid-following units in the minimum fault case',
   rocof_window_ms: 'Rate-of-change window (ms)', scenarios: 'Scenarios', linearised_uc: 'Linearised unit commitment',
@@ -147,7 +148,10 @@ const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 const LIMIT_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^island-n1-(up|down)-(.+)$/i, m => `Island N-1: loss of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`],
   [/^island-e2-up(?:-(.+))?$/i, m => `Island: largest load step, upward reserve${m[1] ? ` (${displayName(m[1])})` : ''}`],
+  [/^island-reserve-(?:energy(?:-start)?|(?:steady|e\d|n1)-up.*-(?:start|end))-(.+)$/i, m => `Island: energy kept in ${displayName(m[1])} for an outage`],
+  [/^island-reserve-(?:room(?:-start)?|(?:steady|e\d|n1)-down.*-(?:start|end))-(.+)$/i, m => `Island: room kept in ${displayName(m[1])} for an outage`],
   [/^island-e5-up$/i, () => 'Island: loss of the PV output, upward reserve'],
+  [/^island-ups-bridge-(.+)$/i, m => `Island: UPS bridging, ${displayName(m[1])}`],
 ]
 export function limitWords(raw: string): string {
   for (const [re, f] of LIMIT_PATTERNS) { const m = raw.match(re); if (m) return f(m) }
@@ -175,6 +179,9 @@ function ReportTable({ table }: { table: IslandTable }) {
       <h4 className="text-[12.5px] font-semibold">{table.title}</h4>
       <p className="text-[11px] text-muted" data-testid="island-model">Model: {table.model}</p>
       <p className="text-[11px] text-muted italic mb-1" data-testid="island-caveat">{table.caveat}</p>
+      {table.hours_note && (
+        <p className="text-[11px] text-warn mb-1" data-testid="island-hours-note">{table.hours_note}</p>
+      )}
       {table.cable_r_basis && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-cable-r-basis">
           {table.cable_r_basis}
@@ -190,13 +197,13 @@ function ReportTable({ table }: { table: IslandTable }) {
           inputs, a ledger reason) stays on one line with the full text on
           hover, so an island-hours table of many rows keeps its height. */}
       <div className="max-h-[420px] overflow-auto border border-border rounded" data-testid="island-table-scroll">
-        <table className="text-[12px] whitespace-nowrap">
+        <table className={`text-[12px] whitespace-nowrap ${table.id === 'costs' ? 'w-full' : ''}`}>
           <thead className="sticky top-0 bg-bg-2 z-10">
-            <tr>{table.columns.map(c => <th key={c} className="text-left font-medium px-2">{columnWords(c)}</th>)}<th /></tr>
+            <tr>{table.columns.map(c => <th key={c} className={`text-left font-medium px-2 ${table.id === 'costs' ? 'whitespace-normal align-bottom min-w-[96px]' : ''}`}>{columnWords(c)}</th>)}<th /></tr>
           </thead>
           <tbody>
             {table.rows.map((row, i) => (
-              <tr key={i} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
+              <tr key={i} className={table.id === 'costs' ? 'align-top' : undefined} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
                 {row.map((v, j) => {
                   const col = table.columns[j]
                   const text = ((table.id === 'requirements' && j === 0) || (table.id === 'differences' && col === 'field' && !String(v).includes(' '))) && typeof v === 'string' ? fieldWords(v)
@@ -205,6 +212,11 @@ function ReportTable({ table }: { table: IslandTable }) {
                     : col === 'row' && typeof v === 'string' ? limitWords(v)
                     : (table.id === 'costs' || (table.id === 'binding' && col === 'sum of duals')) && typeof v === 'number' ? money(v, 'EUR')
                     : cell(v)
+                  // A reason is a full sentence, read in place: it wraps rather than hides behind a hover.
+                  if (table.id === 'costs' && col === 'reason') {
+                    return <td key={j} data-testid="island-reason"
+                      className="px-2 w-1/2 min-w-[200px] whitespace-normal text-left">{text}</td>
+                  }
                   // A run's summary holds whole sentences: they wrap, so they are read without a hover.
                   if (text.length > LONG && table.id.endsWith('_summary'))
                     return <td key={j} className="px-2 min-w-[320px] max-w-[640px] whitespace-normal">{text}</td>
@@ -270,6 +282,8 @@ export default function CampusIslandSection({ name }: { name: string }) {
     onError: e => setRefusal(errorText(e)),
   })
 
+  // A staged project: the study does not run on it, so the button says why instead of failing on a click.
+  const studyRefusal = island.data?.study_refusal?.message
   const req = config?.requirements
   const dirty = saved ? !!diff && Object.keys(diff.patch).length > 0
     : config !== null && JSON.stringify(config) !== JSON.stringify(saved)
@@ -315,11 +329,12 @@ export default function CampusIslandSection({ name }: { name: string }) {
               return (
                 <div key={field} className="flex gap-2 items-center text-[12px]">
                   <span className="w-56">{label}</span>
-                  <span id={`island-${field}`} data-testid={`island-${field}-value`} className="w-28 font-mono">
-                    {tagged?.value ?? 'not set'}
+                  <span id={`island-${field}`} data-testid={`island-${field}-value`}
+                    className={tagged || !ISLAND_REQUIREMENT_DEFAULTS[field] ? 'w-28 font-mono' : 'flex-1 text-muted'}>
+                    {tagged?.value ?? notSetWords(field, req.scenarios)}
                   </span>
                   {tagged?.source === 'assumed' ? <Tag tone="warn">assumed</Tag>
-                    : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{tagged.source}</span>}
+                    : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{ISLAND_SOURCE_WORDS[tagged.source] ?? tagged.source}</span>}
                 </div>
               )
             })}
@@ -356,11 +371,16 @@ export default function CampusIslandSection({ name }: { name: string }) {
             {refused.map(r => <li key={r}>{r}</li>)}
           </ul>
         )}
-        <div className="flex justify-end gap-2 mt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 mt-2">
           <Btn onClick={() => save.mutate()} disabled={save.isPending || !dirty || !!textError || !config || refused.length > 0}>
             <Save size={13} /> Save island config
           </Btn>
-          <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty}>
+          {studyRefusal && (
+            <p id="island-study-refusal" data-testid="island-study-refusal"
+              className="flex-1 min-w-[200px] text-[12px] text-muted">{studyRefusal}</p>
+          )}
+          <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty || !!studyRefusal}
+            aria-describedby={studyRefusal ? 'island-study-refusal' : undefined}>
             <Play size={13} /> {run.isPending ? 'Solving the variants…' : 'Run cost-of-islanding study'}
           </Btn>
         </div>
@@ -405,6 +425,17 @@ function UnitControlRows({ units, lists }: {
   )
 }
 
+/** Where the governor model written for PSS/E does worse than the frequency check, above the check's result. */
+function GovernorWarning({ table }: { table: IslandReport['tables'][number] }) {
+  const notes = table.rows.filter(r => r[0] === 'governor_notes').map(r => String(r[1]))
+  if (notes.length === 0) return null
+  return (
+    <div data-testid="island-governor-notes" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-1">
+      {notes.map(x => <p key={x}>{x}</p>)}
+    </div>
+  )
+}
+
 export function IslandReportView({ report }: { report: IslandReport | undefined }) {
   if (!report) return null
   // A table with no rows says nothing a header can; they are named in one line instead.
@@ -435,7 +466,9 @@ export function IslandReportView({ report }: { report: IslandReport | undefined 
               {GROUP_TITLES[t.group] ?? t.group}
             </h3>
           )}
-          <ReportTable table={t} />
+          {t.id === 'freq_summary' && <GovernorWarning table={t} />}
+          {/* the governor's notes stand in the box above; the report's table keeps them */}
+          <ReportTable table={t.id === 'freq_summary' ? { ...t, rows: t.rows.filter(r => r[0] !== 'governor_notes') } : t} />
         </div>
       ))}
     </div>

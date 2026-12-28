@@ -24,6 +24,7 @@ import {
 import { runUnderReview } from './planReview'
 import RevisionDrafts from './RevisionDrafts'
 import { fmtCurrency } from '../../utils/format'
+import { useChatProfiles } from '../../hooks/useChatProfiles'
 
 const POLL_MS = 4000
 const PRESENT_EVERY_MS = 60_000
@@ -86,6 +87,15 @@ function Budgets({ view }: { view: RunMonitorView }) {
   return <div data-testid="run-budgets">{parts.join(' · ')}</div>
 }
 
+/** What research did not find at this stage, by name, and that the template's value stays. */
+function ResearchStops({ stage, view, only }: { stage: string; view: RunMonitorView; only?: string }) {
+  return <>{(view.monitor.research?.steps ?? [])
+    .filter(s => s.stage === stage && RESEARCH_STOP[s.status] && s.gaps.length && (!only || s.status === only))
+    .map(s => <div key={s.status} data-testid="run-research-step" data-status={s.status}>
+      {RESEARCH_STOP[s.status]}: {s.gaps.map(g => gapWords(g)).join(', ')} {s.gaps.length === 1
+        ? 'stays as the template has it' : 'stay as the template has them'}.</div>)}</>
+}
+
 function CurrentStage({ stage, view }: { stage: RunStage; view: RunMonitorView }) {
   return <div className="ml-4 mt-0.5 space-y-0.5 text-muted" data-testid="run-current-stage">
     {(stage.gate ?? []).map((r, i) => <div key={i} data-testid="run-gate-rule" data-verdict={r.verdict}>
@@ -94,10 +104,7 @@ function CurrentStage({ stage, view }: { stage: RunStage; view: RunMonitorView }
       {r.verdict === 'not_evaluated' && r.reason && REASON_IN_WORDS.has(r.fact) && <span data-testid="run-gate-reason">. {r.reason}</span>}
     </div>)}
     {stage.loop && <div data-testid="run-loop">Round {stage.loop.round} of {stage.loop.of}</div>}
-    {(view.monitor.research?.steps ?? []).filter(s => s.stage === stage.stage && RESEARCH_STOP[s.status] && s.gaps.length)
-      .map(s => <div key={s.status} data-testid="run-research-step" data-status={s.status}>
-        {RESEARCH_STOP[s.status]}: {s.gaps.map(g => gapWords(g)).join(', ')} {s.gaps.length === 1
-          ? 'stays as the template has it' : 'stay as the template has them'}.</div>)}
+    <ResearchStops stage={stage.stage} view={view} />
     <Budgets view={view} />
   </div>
 }
@@ -183,6 +190,23 @@ function Link({ children, onClick, disabled, testId }: {
 function Action({ children, onClick, disabled }: { children: string; onClick: () => void; disabled?: boolean }) {
   return <button type="button" disabled={disabled} onClick={onClick}
     className="text-link underline underline-offset-2 disabled:opacity-40">{children}</button>
+}
+
+/** A run stopped because its model can't be used: why, and the model Resume
+ *  goes on with, named before anything is sent to it. */
+function ModelStop({ problem, busy, onResume }: { problem: string; busy: boolean; onResume: (profileId: string) => void }) {
+  const profiles = useChatProfiles().data
+  const chosen = useChatStore((s) => s.profileId ?? s.boundProfileId) ?? profiles?.active_profile_id
+  const next = profiles?.profiles.find(p => p.id === chosen)
+  // A model that can't be used either would only stop the run again: no button for it.
+  const ready = next?.run_ready === true
+  const how = problem.endsWith('It has no key') ? 'Add its key in Settings or choose another model'
+    : next && !ready ? 'Choose another model' : 'Choose a model'
+  return <>
+    <p className="text-muted" data-testid="run-model-problem">
+      {`${problem}. No other model was asked. ${how} in the chat\u2019s model menu, then resume the run.`}</p>
+    {next && ready && <Action disabled={busy} onClick={() => onResume(next.id)}>{`Resume with ${next.label}`}</Action>}
+  </>
 }
 
 export default function RunMonitor({ task, disabled, disabledReason, onRequest }: {
@@ -336,7 +360,8 @@ export default function RunMonitor({ task, disabled, disabledReason, onRequest }
             ? currentWords : STAGE_STATUS_WORDS[s.status] ?? 'to do'}</span>
           {/* Study harness 15 (GK B): a stage the profile skips says why, e.g. no report until issue 50. */}
           {s.status === 'skipped' && s.reason && <div data-testid="run-stage-reason" className="text-muted">{s.reason}</div>}
-          {now && !cancelled && <CurrentStage stage={s} view={view} />}
+          {now && !cancelled ? <CurrentStage stage={s} view={view} />
+            : <div className="ml-4 text-muted"><ResearchStops stage={s.stage} view={view} only="not_available" /></div>}
         </li>
       })}
       {hasReport && <li data-testid="run-report-row">
@@ -356,6 +381,8 @@ export default function RunMonitor({ task, disabled, disabledReason, onRequest }
       {stop.words}{stop.fix && (stop.fix !== 'resume' || can.has('resume')) && <>: {stop.fix === 'resume'
         ? <Action disabled={busy} onClick={() => fix('resume')}>{stop.fixWords}</Action>
         : <Link disabled={busy} onClick={() => fix(stop.fix!)}>{stop.fixWords}</Link>}</>}
+      {run.model_problem && <ModelStop problem={run.model_problem} busy={busy || !can.has('resume')}
+        onResume={profileId => void act(() => resumeRun(taskId, sessionId, profileId))} />}
       {run.status === 'paused' && <p className="text-muted" data-testid="run-resume-note">
         Nothing runs until you resume: it picks up at {stoppedAt}.</p>}
       {run.status === 'paused' && view.envelope?.state === 'granted' && <p className="text-muted" data-testid="run-paused-expiry">

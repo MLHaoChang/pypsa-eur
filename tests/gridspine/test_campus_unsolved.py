@@ -42,6 +42,9 @@ def ranked(tmp_path, *scale):
     n.links_t.p0["grid_import"], n.links_t.p1["grid_import"] = grid / 0.99, -grid
     n.export_to_netcdf(str(tmp_path / "network.nc"))
     spec = cs.draft_from_project(tmp_path / "network.nc").spec
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":
+            unit["pf"]["value"] = 0.98  # the hours below are picked at this power factor
     trafos = spec["campus"]["transformers"]
     name = next(iter(trafos))
     trafos[name]["sn_mva"]["value"], trafos[name]["vk_percent"]["value"] = 40.0, 16.0
@@ -106,11 +109,9 @@ def test_a_peak_without_any_solution_withdraws_the_exchange_too(tmp_path):
 def test_a_study_with_no_solved_hour_is_refused_before_it_writes(tmp_path):
     run = ranked(tmp_path, 40.0, 40.0)
     before = {p.name: p.read_bytes() for p in run.iterdir()}
-    with pytest.raises(
-        ContractError, match="no selected hour has a load-flow solution"
-    ) as exc:
+    with pytest.raises(ContractError, match="no hour has a load-flow solution") as exc:
         cs.size_campus(run)
-    for hour in cs.selected_hours(run)["hour"]:
+    for hour in range(5):  # the first five of all hours, then how many more
         assert f"period 2030 hour {int(hour)}" in str(exc.value)
     assert {p.name: p.read_bytes() for p in run.iterdir()} == before
 
@@ -133,9 +134,7 @@ def test_the_invest_re_check_refuses_when_nothing_solves(tmp_path, monkeypatch):
         return cases
 
     monkeypatch.setattr(campus_invest, "solve_cases", lost)
-    with pytest.raises(
-        ContractError, match="no selected hour has a load-flow solution"
-    ) as exc:
+    with pytest.raises(ContractError, match="no hour has a load-flow solution") as exc:
         cs.invest_campus(run)
     for hour in cs.selected_hours(run)["hour"]:
         assert f"period 2030 hour {int(hour)}" in str(exc.value)

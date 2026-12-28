@@ -761,15 +761,24 @@ def _wrap_with_objective_scale(network: "pypsa.Network", user_fn, cfg, log_queue
     return wrapper
 
 
+def _stopped(condition) -> str:
+    """The log line of a stop without a plan; it keeps the solver's own word for the failure card."""
+    at = {"time_limit": "its time limit", "iteration_limit": "its iteration limit"}
+    where = at.get(str(condition), "a limit" if "limit" in str(condition) else "an early point")
+    return f"The solver stopped at {where} without a valid plan ({condition}). There is no result."
+
+
 def _no_solution_is_a_failure(network: "pypsa.Network", status: str, condition: str,
                               phase) -> tuple[str, str]:
-    """A solver can stop on a limit (time, iterations) before it finds any
-    feasible point. linopy still returns status "ok" with that condition
-    (e.g. "time_limit"), and the objective is then not finite. That is no
-    solution: return status "warning" with the solver's condition, so the run
-    is a failure (`classify_failure` names the limit) and never reads as
-    completed. A stop WITH an incumbent (finite objective) keeps its status
-    and its condition, so the record still says it is not proven optimal."""
+    """A solver can stop on a limit (time, iterations) before it has a plan.
+    `stopped_solves` then returns "warning" with the solver's condition for every
+    solve; this says so in the run's log. An objective that is not finite is no
+    solution either. The run is a failure (`classify_failure` names the limit)
+    and never reads as completed. A stop WITH a valid plan keeps its status and
+    its condition, so the record still says it is not proven optimal."""
+    if status == "warning" and "limit" in str(condition):
+        phase(_stopped(condition))
+        return status, condition
     if status not in ("ok", "optimal") or str(condition) in ("ok", "optimal"):
         return status, condition
     try:
@@ -778,17 +787,19 @@ def _no_solution_is_a_failure(network: "pypsa.Network", status: str, condition: 
         objective = math.nan
     if math.isfinite(objective):
         return status, condition
-    phase(f"Solver stopped ({condition}) without a feasible solution — there is no result.")
+    phase(_stopped(condition))
     return "warning", condition
 
 
-def _rescale_results_for_objective(network: "pypsa.Network", log_queue=None) -> None:
+def _rescale_results_for_objective(network: "pypsa.Network", log_queue=None, windowed: bool = False) -> None:
     """
     Reverse the LP-objective scaling on reported result fields.
 
     Called once per solve, right after `n.optimize(...)` returns (success
     OR failure — duals from a failed solve are usually empty, but the
-    call is no-op safe). Multiplies every value the user reads back in
+    call is no-op safe). First adds a connection schedule's shadow prices
+    to `links_t.mu_upper` (`add_schedule_duals`), unless the run was solved
+    in windows (`windowed`). Multiplies every value the user reads back in
     EUR / €/MWh by ``1/scale`` so the GUI labels stay correct.
 
     Touches:
@@ -799,6 +810,11 @@ def _rescale_results_for_objective(network: "pypsa.Network", log_queue=None) -> 
       • global_constraints.mu (per-constraint shadow price)
     """
     import math as _math
+
+    from services.adequacy.energization import add_schedule_duals
+
+    if not windowed:
+        add_schedule_duals(network)  # before the rescale, so they get it too
 
     scale = getattr(network, "_pypsa_gui_objective_scale", 1.0)
     try:

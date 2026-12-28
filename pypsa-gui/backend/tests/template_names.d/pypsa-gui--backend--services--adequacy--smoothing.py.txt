@@ -1,0 +1,19 @@
+NO_BATTERY = "unknown, no battery/UPS"
+"basis": "UPS, walks in over " + ("an unknown time" if w is None else f"{w:g} s")}
+else "walks in over an unknown time"), "UPS"
+it = [x for x in units[u].get("it_load") or [] if x in n.loads.index]
+return (f"UPS {u}: {keep:.3g} MWh kept to bridge {carried:.3g} MW for {bridge_s:g} s"
++ ("" if known else " (its IT load is not in the network: its rating)"))
+return {"covered_battery_mw": s_b, "covered_ups_mw": s_u, "ups_walk_in_s": w,
+"ups_ramp_mw_per_min": 60.0 * s_u / w if s_u > 0 else 0.0, "oscillation_covered_mw": a_c}
+("UPS walk-in", cover["ups_ramp_mw_per_min"] <= ramp + 1e-9)) if not ok]
+missing = ["UPS walk-in not known"] if reserve["ups"]["mw"] > 0 and reserve["ups"]["walk_in_s"] is None else []
+if cover["covered_ups_mw"] > 0:
+words.append(f"the UPS carries {cover['covered_ups_mw']:.3g} MW of the step and walks it onto the "
+f"grid over {cover['ups_walk_in_s']:g} s, {cover['ups_ramp_mw_per_min']:.3g} MW/min"
++ ("" if cover["ups_ramp_mw_per_min"] <= ramp + 1e-9
+words.insert(0, f"{', '.join(missing)}: the UPS's share of the step is not counted")
+covered = min(s, ph["covered_battery_mw"] + ph["covered_ups_mw"], s - leak)
+return {"step_mw": s, "covered_battery_mw": max(0.0, covered - ph["covered_ups_mw"]),
+"covered_ups_mw": ph["covered_ups_mw"], "ups_ramp_mw_per_min": ph["ups_ramp_mw_per_min"],
+"ups_walk_in_s": ph["ups_walk_in_s"], "covered_step_mw": covered,

@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import { resultsApi, isPricesWithheld } from '../../api/simulation'
 import { networkApi } from '../../api/network'
 import { displayedResultsApi } from '../../api/displayedResults'
+import { getObjectiveDecomposition } from '../../api/results'
 import ResultState from '../../components/ResultState'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
@@ -86,6 +87,10 @@ export default function Prices() {
     queryKey: nk(currentProject, 'results', 'emissions'),
     queryFn: resultsApi.getEmissions,
   })
+  const { data: decomposition } = useQuery({
+    queryKey: nk(currentProject, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
+  })
+  const wear = decomposition?.battery_wear
   const { data: buses = [] } = useQuery({ queryKey: nk(currentProject, 'buses'), queryFn: networkApi.getBuses })
 
   const filter = useResultsFilter()
@@ -428,6 +433,11 @@ export default function Prices() {
               subsidises their dispatch by that amount, which the LP dual reflects as a negative price when the
               renewable is marginal. Switch to <span className="font-medium">Merit order</span> to see prices
               without that subsidy.
+            </div>
+          )}
+          {priceSource === 'lp' && wear?.some(w => w.eur_per_year > 0) && (
+            <div className="mb-2 text-[10px] text-muted italic" data-testid="prices-battery-wear">
+              Where a battery sets the price, the price includes the wear of its cells. That part is not a payment.
             </div>
           )}
           <div ref={hourlyChartRef}>

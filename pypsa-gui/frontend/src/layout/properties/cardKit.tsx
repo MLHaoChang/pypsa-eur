@@ -4,7 +4,7 @@
 // MiniProfileChart, VintageCloneButton. Extracted verbatim from PropertiesPanel
 // (Step 1 of the card-split) — pure leaf helpers; the Edit cards stay in
 // PropertiesPanel and import these. No back-dependency on PropertiesPanel.
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCatalog } from '../../hooks/useCatalog'
 import { useGuideField } from '../../components/GuidedTour'
@@ -549,17 +549,21 @@ export function discountRatePct(rate: number | null | undefined): string {
   return (rate * 100).toString()
 }
 
-export function TxtInput({ label, k, fs, set, tip, badge }: {
+export function TxtInput({ label, k, fs, set, tip, badge, suggest }: {
   label: string; k: string; fs: FS; set: SetFS; tip?: string; badge?: React.ReactNode
+  /** Texts offered while typing; any other text stays allowed. */
+  suggest?: readonly string[]
 }) {
+  const listId = useId()
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
       <FieldLabel className="text-[9px] text-muted" badge={badge}>
         <InfoTip text={tip}>{label}</InfoTip>
       </FieldLabel>
-      <input type="text" value={fs[k] ?? ''}
+      <input type="text" value={fs[k] ?? ''} list={suggest?.length ? listId : undefined}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
         className="bg-bg border border-border rounded px-1.5 py-0.5 text-xs focus:outline-none focus:border-accent" />
+      {!!suggest?.length && <datalist id={listId}>{suggest.map(t => <option key={t} value={t} />)}</datalist>}
     </label>
   )
 }

@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+Whether the app can mark a study stage as done on a project, read from the stage writers themselves.
+
+A stage is done only by its record, and few stages have a writer (issue 78 of ``dc-template-study-chain``): the runners
+of ``bundle_chain`` write on scenario copies, and the feedback run writes one stage on the project. Where there is none
+the limit is the app's and not the user's, so the gate and the chain say it in words.
+
+A page starts the scenario copies ("Three futures") for the templates that ship a data-centre load only, and none starts
+the feedback run. So a reason names the copies there, and nothing that the user cannot find elsewhere.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from services import project_meta, site_facts, template_marker
+from services.study_chain import bundle as B
+from services.study_chain import record as R
+
+logger = logging.getLogger(__name__)
+
+#: The app marks the stage on this project; only in the copies that a page makes from it; or not at all yet.
+HERE, ELSEWHERE, NOT_YET = "here", "elsewhere", "not_yet"
+FEEDBACK_RUN, SCENARIO_COPY = "feedback_run", "scenario_copy"
+_IN_COPIES = "only in the copies that “Three futures” makes, on the Scenarios page (in Guided: on the Improve card)"
+_NOT_YET = "not possible yet"
+#: The copies leave the reliability stage out where they cannot draw its diagram (``bundle_chain``).
+DIAGRAM_STAGE = "ram"
+_NO_DIAGRAM = (
+    "not possible yet: its diagram needs one bus marked “Critical bus”, with one source"
+)
+
+
+def writers(stage: str) -> list[str]:
+    """What writes ``stage``'s record today."""
+    from services.study_chain import bundle_chain, feedback_store
+
+    return [FEEDBACK_RUN] * (stage == feedback_store.STAGE) + [SCENARIO_COPY] * (
+        stage in bundle_chain.STAGE_RUNNERS
+    )
+
+
+def draws_diagram(n) -> bool:
+    """Whether the copies can draw the reliability diagram of the network. They cannot for a damaged one either, and it
+    is no reason to refuse the chain's read."""
+    from services.adequacy.rbd import template_rbd
+
+    try:
+        template_rbd(n)
+    except ValueError:
+        return False
+    except Exception as exc:  # noqa: BLE001 - e.g. a link to a bus that is not there
+        # one line without a traceback: the Guided pages poll this read
+        logger.warning(
+            "the reliability diagram cannot be checked: %s", type(exc).__name__
+        )
+        return False
+    return True
+
+
+def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
+    """``{"where", "by", "reason", "note"}`` of ``stage`` on the project: the reason as a clause, the note as the
+    whole statement; both None where the app marks it. ``diagram``: ``draws_diagram`` of the open network, None when it
+    cannot be read now."""
+    by = writers(stage)
+    # A scenario copy holds the values it was made with; one that cannot be read is still a copy.
+    held, problem = project_meta.read_key_checked(project_dir, B.OVERRIDES_KEY)
+    if SCENARIO_COPY in by and (held is not None or problem):
+        return {"where": HERE, "by": by, "reason": None, "note": None}
+    copies = SCENARIO_COPY in by and site_facts.ships_data_centre(
+        template_marker.read_marker(project_dir)
+    )
+    more, whose = "", "This is a limit of the app, not of your inputs. "
+    if copies and stage == DIAGRAM_STAGE and diagram is False:
+        copies, reason, more = False, _NO_DIAGRAM, _NO_DIAGRAM.removeprefix(_NOT_YET)
+        whose = ""  # the user can mark the bus
+    elif copies:
+        reason, more = _IN_COPIES, f", {_IN_COPIES}"
+    else:
+        reason = _NOT_YET
+    return {
+        "where": ELSEWHERE if copies else NOT_YET,
+        "by": by,
+        "reason": reason,
+        "note": f"The stage “{R.STAGE_LABELS[stage]}” can't be finished on this project yet{more}. "
+        f"{whose}Until then the report lists the stage as not done.",
+    }

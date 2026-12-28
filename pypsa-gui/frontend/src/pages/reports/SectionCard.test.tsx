@@ -87,6 +87,14 @@ describe('SectionCard — round-trip marks (WP14)', () => {
     expect((button as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it.each(['charts_from_results', 'integrated_design'])('offers no rewriting of %s, whose text is the app’s own', id => {
+    render(<SectionCard section={section({ section_id: id, source: 'code' })} doc={DOC} project="Demo" onRegenerate={vi.fn()} />)
+    expect(screen.queryByTestId('section-regenerate')).toBeNull()
+    cleanup()
+    render(<SectionCard section={section()} doc={DOC} project="Demo" onRegenerate={vi.fn()} />)
+    expect(screen.getByTestId('section-regenerate')).toBeTruthy()
+  })
+
   it('shows none of the marks on a plain model section', () => {
     render(<SectionCard section={section()} doc={DOC} project="Demo" />)
     const card = screen.getByTestId('report-section')

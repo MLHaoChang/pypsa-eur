@@ -204,8 +204,7 @@ def test_a_run_started_on_v2_resolves_v2_at_every_later_stage(tmp_path, monkeypa
     """S7: each later stage's own resolver (the gates' `run_gates._profile`,
     explore's `run_explore._profile`, the report job's `run_report.start`, the
     hand-off's `run_handoff.run_step`) reads @2 for a run started on it."""
-    from harness import run_report
-    from routers import report_jobs
+    from harness import run_model, run_report
     from services import chat_tools, run_gates
 
     seen = []
@@ -236,13 +235,13 @@ def test_a_run_started_on_v2_resolves_v2_at_every_later_stage(tmp_path, monkeypa
     assert run_gates._profile(env)["version"] == 2
     assert run_explore._profile(task)["version"] == 2
 
-    def no_llm():
+    def no_llm(task):
         raise RuntimeError("stop after the profile was read")
 
     monkeypatch.setattr(
         chat_tools, "_report_project", lambda: SimpleNamespace(uuid=PID)
     )
-    monkeypatch.setattr(report_jobs, "_resolve_profile", no_llm)
+    monkeypatch.setattr(run_model, "resolve", no_llm)
     assert (
         run_report.start(path, ctx, task["steps"][0], instance=None)
         == "report_start_failed"

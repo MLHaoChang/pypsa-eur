@@ -34,8 +34,9 @@ from services.adequacy.island_config import ContractError
 try:
     from gridspine.producers.campus import draft_campus, draft_requirements
     from gridspine.schema.island import ffr_sizing
+    from gridspine.schema.refusal import load_yaml
 except ImportError:  # pragma: no cover - build-shape branch
-    draft_campus = draft_requirements = ffr_sizing = None
+    draft_campus = draft_requirements = ffr_sizing = load_yaml = None
 
 #: The fields an FFR preset sizes from the unit's rating (``ffr_sizing``).
 _FFR_SIZED = ("fw_k_mw_per_hz", "fw_ramp_mw_per_s", "fw_p_limit_mw")
@@ -69,7 +70,7 @@ def _campus_spec(path: pathlib.Path) -> dict:
         return x is None or isinstance(x, dict) and "value" not in x
 
     try:
-        spec = yaml.safe_load(path.read_text())
+        spec = load_yaml(path.read_bytes())
         campus = spec["campus"]
         units = list(campus["units"].values())
         if all(isinstance(unit, dict) for unit in units) and all(

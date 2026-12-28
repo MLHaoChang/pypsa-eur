@@ -41,9 +41,11 @@ def test_every_staged_template_is_pinned():
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("tid", sorted(PINS))
-def test_week_template_objective_is_unchanged(tid):
+def test_week_template_objective_is_unchanged(tid, monkeypatch):
     from tests.test_energy_hub_template_staged import at_the_nominal_rate
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
+    before_the_engine(monkeypatch, T)  # E5-31 made the gas gensets engines; the pins are older
     # REAL-RATE-1 changed only the batteries' yearly cost: at 7 % the pins stand.
     n = at_the_nominal_rate(_build(tid))
     _assert_objective(n, PINS[tid])
