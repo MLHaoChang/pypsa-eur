@@ -1944,3 +1944,18 @@ def test_a_not_confident_lole_loop_is_not_evaluated_and_never_met(tmp_path):
     assert "never counts as met" in result["reason"]
     assert "about 1,200 draws would settle it" in result["reason"]
     assert not run_gates.converged({"status": "not_confident"})
+
+
+def test_a_loop_the_app_cannot_judge_gives_its_own_reason(tmp_path):
+    """E4-60: there is no nearest plan, so the gate may not speak of one."""
+    path, lole, granted = _capped_lole(tmp_path)
+    task = json.loads(path.read_text())
+    step = _looped(lole, granted, status="not_confident")
+    step["result"]["loop"].update(not_decided="Not decided: a reason.")
+    task["steps"].append(step)
+    [result] = run_gates.evaluate([lole], run_gates.Env(task, None, None, None))
+    assert result["verdict"] == "not_evaluated"
+    assert (
+        "Not decided: a reason." in result["reason"]
+        and "nearest" not in result["reason"]
+    )

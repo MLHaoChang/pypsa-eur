@@ -11,4 +11,5 @@ def answer_looks(until, lole_h: float, event_h: float = 0.0) -> None:
     ``lole_h``, all alike but one that is worth ``event_h`` of the mean."""
     draws = np.full(until.limit, float(lole_h) - event_h)
     draws[0] += event_h * until.limit
-    until(draws)
+    # All of a draw's hours in the first period, none in the others.
+    until([draws, *(draws * 0.0 for _ in until.inputs.periods[1:])])

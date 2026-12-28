@@ -68,6 +68,17 @@ def test_a_failed_energy_limited_plan_is_high_with_a_tighter_replan():
     _validate_action(act)
 
 
+def test_the_certification_evidence_carries_the_horizon_its_interval_covers():
+    # The headline divides `lole_ci_per_horizon` by it to show h/yr.
+    cert = {"verdict": "fail", "target_lole_h": 3.0, "lole_ci": [62.25, 108.2],
+            "horizon_years": 18.0, "draws": 500, "converged": True}
+    out = review_report(_report(sections={"certification": {
+        "status": "ok", "note": None, "payload": cert}}), RECORD)
+    ev = _by_id(out, "certification_fail")["evidence"]
+    assert ev["lole_ci_per_horizon"] == [62.25, 108.2]
+    assert ev["horizon_years"] == 18.0
+
+
 def test_inconclusive_offers_more_draws_and_no_target_offers_one():
     cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500}
     out = review_report(_report(sections={"certification": {
@@ -649,12 +660,12 @@ def test_below_the_floor_offers_the_minimum_draws_not_double():
 
 
 def test_an_outage_too_rare_for_the_runs_offers_the_runs_it_needs_or_none():
-    def finding(need):
+    def finding(need, **more):
         held = {"text": "So rare.", "names": ["grid_import"], "draws_needed": need}
         out = review_report(_report(sections={"certification": {
             "status": "ok", "payload": _floor_cert(
                 below_floor=False, draws=500, n_samples=500,
-                rare_outages_held=held)}}), RECORD)
+                rare_outages_held=held, **more)}}), RECORD)
         assert out["summary"]["rare_outages_held"] == held
         return _by_id(out, "certification_inconclusive")
 
@@ -665,6 +676,13 @@ def test_an_outage_too_rare_for_the_runs_offers_the_runs_it_needs_or_none():
     assert f["actions"] == []
     act = finding(1500)["actions"][0]
     assert act["args"]["mc"] == {"draws": 1500}
+    _validate_action(act)
+    assert finding(2000)["actions"] and not finding(2001)["actions"]
+    # E4-32: the study draws on by itself; only a stopped one is worth another run.
+    assert finding(1500, limit_draws=256000)["actions"] == []
+    [act] = finding(3585, limit_draws=256000, stopped=True)["actions"]
+    assert act["effect"] == "run the study again and let it finish"
+    assert "draws" not in (act["args"].get("mc") or {})
     _validate_action(act)
 
 

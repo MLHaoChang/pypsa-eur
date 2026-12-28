@@ -1,0 +1,2 @@
+"dc_series_edited": "the IT load or cooling series was edited by hand.",
+_SKIP_FALLBACK = "the data-centre settings did not accept the change."

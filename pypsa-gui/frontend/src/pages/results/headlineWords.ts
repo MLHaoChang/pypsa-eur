@@ -41,6 +41,8 @@ interface Words {
   /** The Results tab that owns the figure, and its name for the "›" link. */
   tab: string
   tabLabel: string
+  /** The tab's own section; without it Investment lands on Participants. */
+  section?: string
 }
 
 export const HEADLINE_WORDS: Record<string, Words> = {
@@ -55,7 +57,7 @@ export const HEADLINE_WORDS: Record<string, Words> = {
   hydrogen_output: { label: 'Hydrogen output', tab: '', tabLabel: '' },
   lcoe: {
     label: figureName('lcoe_real'),
-    tab: 'investment', tabLabel: 'Investment case',
+    tab: 'investment', tabLabel: 'Investment case', section: 'case',
   },
   peak_line_loading: { label: 'Peak line loading', tab: 'loadflow', tabLabel: 'Load flow' },
   // The data-centre fact (DC 27): the strip is its only Results home, so no tab link.

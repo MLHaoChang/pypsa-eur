@@ -2,8 +2,12 @@ import toast from 'react-hot-toast'
 import type { ImportSummary } from '../api/types'
 import { appLog } from '../store/simulationStore'
 
-/** Says what the reader of an imported file had to assume, until it is dismissed. The log keeps it. */
+let shown: string[] = []
+
+/** Says what the reader of an imported file had to assume, until it is dismissed or the next file is in. The log keeps it. */
 export function showImportNotes(summary: ImportSummary) {
+  shown.forEach(id => toast.dismiss(id))
+  shown = summary.notes ?? []
   for (const note of summary.notes ?? []) {
     toast(t => (
       <span className="flex flex-col items-start gap-2">

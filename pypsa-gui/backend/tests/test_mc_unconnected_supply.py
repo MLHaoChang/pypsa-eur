@@ -265,7 +265,7 @@ def test_loads_apart_are_named_and_never_read_as_met():
     )
     assert (goal["verdict"], goal["held_apart"], goal["settle_draws"]) == (
         "not_confident",
-        True,
+        ["joins “camp” with “load”"],
         None,
     )
     assert goal["settle_reason"] == APART_REASON
@@ -275,6 +275,40 @@ def test_loads_apart_are_named_and_never_read_as_met():
         and "More runs can't settle it" in said
         and "too rare" not in said
     )
+
+
+def test_a_plan_whose_loads_lie_apart_stays_open_however_many_draws_are_made():
+    from services.adequacy import enough_draws as E
+    from services.adequacy.lole_verdict import APART_REASON, not_confident_copy
+
+    def judged(rate, goal_h, shut=range(24)):
+        n = _two_islands(shut)
+        n.generators.at["diesel", "outage_rate_value"] = rate
+        fleet = sampled_fleet(n)
+
+        def simulate(hub, _areas, **kw):
+            return mc_adequacy(hub, **kw)
+
+        res = E.draw_plan(simulate, fleet, goal_h, first=500, limit=2000)
+        return res, res["goal"]
+
+    # What the parts may hide is 24 h, beside nothing drawn: only that is named.
+    res, goal = judged(0.0, 3.0)
+    assert (goal["verdict"], goal["settle_draws"]) == ("not_confident", None)
+    assert (goal["held_by"], goal["held_by_also"]) == ([], ["apart"])
+    assert goal["settle_reason"] == APART_REASON and goal["range_h"][1] == 24.0
+    text = not_confident_copy({**res, "goal": goal}, 3.0, "a margin of 5%")
+    assert "No open connection joins “camp” with “load”" in text
+    assert "Join the parts, or study each one on its own." in text
+    # A diesel too rarely out to be drawn is named beside it.
+    _res, goal = judged(1e-6, 3.0)
+    assert (goal["held_apart"], goal["settle_draws"]) == (
+        ["joins “camp” with “load”"],
+        None,
+    )
+    # Hidden hours that the goal can bear leave the pass.
+    assert judged(0.0, 8.0, range(6))[1]["verdict"] == "pass"
+    assert judged(0.0, 5.0, range(6))[1]["verdict"] == "not_confident"
 
 
 def test_only_the_hours_apart_are_open_unless_a_store_links_them():

@@ -104,6 +104,7 @@ def test_the_view_enum_lists_exactly_the_routed_views():
     ("asset_costs", "get_asset_costs", ()),
     ("asset_schema", "get_asset_schema", ("Generator",)),
     ("attribute_catalog", "get_attribute_catalog", ("Generator",)),
+    ("assumed_ranges", "get_assumed_ranges", ()),
 ])
 def test_each_view_reaches_its_route(monkeypatch, view, handler, args):
     from routers import network as R
@@ -118,6 +119,7 @@ def test_the_real_asset_reads_and_their_refusals(grid):
     assert "assets" in chat_tools.get_asset_reference("asset_costs")
     assert chat_tools.get_asset_reference("attribute_catalog", "Line")["component"] == "Line"
     assert chat_tools.get_asset_reference("asset_schema", "Line")
+    assert chat_tools.get_asset_reference("assumed_ranges")["classes"][0]["good"]["source"]
     for call in (lambda: chat_tools.get_asset_reference("everything"),
                  lambda: chat_tools.get_asset_reference("asset_schema")):
         with pytest.raises(HTTPException) as exc:

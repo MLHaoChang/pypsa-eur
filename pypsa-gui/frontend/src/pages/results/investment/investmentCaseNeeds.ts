@@ -99,7 +99,8 @@ export function comparedLine(report: InvestmentCaseReportPayload, noLoad = false
 
 /** Why a run did not start or finish, in the words the panel shows. */
 export type Blocker =
-  | { kind: 'needs'; needs: Need[] }
+  /** `detail`: why a solved project needs a new solve, shown in place of the need's own words. */
+  | { kind: 'needs'; needs: Need[]; detail?: string }
   | { kind: 'wait'; text: string }
   /** No plain fix; `detail` is a stored run's own reason (Expert shows it). */
   | { kind: 'unknown'; detail: string | null; internal?: boolean }
@@ -141,7 +142,8 @@ export function blockerOf(err: unknown, study: InvestmentCaseStudy | null | unde
   if (study && ['refused', 'error', 'failed'].includes(String(study.status))) {
     const code = study.error_code ?? study.code ?? null
     const need = needOf(code)
-    return need ? { kind: 'needs', needs: [need] } : { kind: 'unknown', detail: reasonOf(study, code), ...(code === 'internal_error' ? { internal: true } : {}) }
+    const why = need === 'solve' && code !== 'not_solved' ? reasonOf(study, code) : null
+    return need ? { kind: 'needs', needs: [need], ...(why ? { detail: why } : {}) } : { kind: 'unknown', detail: reasonOf(study, code), ...(code === 'internal_error' ? { internal: true } : {}) }
   }
   return null
 }
