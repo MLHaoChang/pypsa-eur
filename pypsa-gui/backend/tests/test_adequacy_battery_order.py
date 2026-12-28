@@ -217,6 +217,7 @@ def test_a_size_left_over_by_the_solver_is_no_battery(rest):
     )
     assert np.array_equal(new[1], old[1])
     assert M.mc_adequacy(site, draws=50)["lole_hours"] >= 0.0
+    B.refuse_worse_order(site, lambda by_level: pytest.fail("one battery has no order to check"))  # fmt: skip
 
 
 # ── where the order would leave the planned use uncovered ──────────────────
