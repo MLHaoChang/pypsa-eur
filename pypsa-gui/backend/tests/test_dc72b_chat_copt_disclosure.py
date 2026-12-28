@@ -145,9 +145,8 @@ def test_saving_windows_changes_no_digest_and_the_note_still_reaches_notes(
     assert KEY not in records.public(after)
     # The note reaches notes() from the record, after the calculation's own lines.
     lines = copt_calculations.notes(after["raw"], after[KEY])
-    assert (
-        lines[:2] == copt_calculations.notes(before["raw"]) and lines[2:] == after[KEY]
-    )
+    own = copt_calculations.notes(before["raw"])
+    assert lines[: len(own)] == own and lines[len(own) :] == after[KEY]
 
 
 def test_public_is_byte_equal_with_and_without_the_note(classical, checked):

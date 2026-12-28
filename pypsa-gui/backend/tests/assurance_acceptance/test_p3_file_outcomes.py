@@ -600,6 +600,28 @@ def test_an_excel_export_of_a_template_is_completed(template_in_project, harness
     ).network.meta.get("asset_params")
 
 
+@pytest.mark.parametrize("marked, want", [(True, "completed"), (False, "uncertain")])
+def test_an_excel_export_with_an_assumed_rating_names_its_number(
+    template_in_project, harness, monkeypatch, marked, want
+):
+    """The file says "assumed 133.3…" where the network says "assumed"; a file without the mark is not the network."""
+    from routers import io as io_router
+    from services.pypsa_service import PyPSAService
+
+    n = PyPSAService.get_network()
+    n.add("Bus", ["rated_a", "rated_b"], v_nom=20.0)
+    n.add("Line", "rated", bus0="rated_a", bus1="rated_b", x=0.1, s_nom=400 / 3)
+    n.lines["s_nom_source"] = "assumed"
+    if not marked:
+        changed = n.copy()
+        changed.lines["s_nom_source"] = "file"
+        monkeypatch.setattr(
+            io_router, "_export_excel_bytes", lambda: _excel_bytes(changed)
+        )
+    out = _stream(harness, "export_excel", {})["_outcome"]
+    assert out["outcome"] == want, out
+
+
 def test_an_excel_export_off_by_more_than_its_tolerance_reads_uncertain(
     template_in_project, harness, monkeypatch
 ):
