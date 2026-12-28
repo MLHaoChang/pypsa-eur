@@ -798,11 +798,20 @@ export async function saveProjectQuietly(name: string, clearUndo = false): Promi
  */
 export async function saveBeforeLeaving(name: string, leaveUnsaved = false): Promise<boolean> {
   const saved = await trySave(name, false)
-  return leaveUnsaved || typeof saved === 'boolean' || askLeaveUnsaved(saved)
+  if (leaveUnsaved || typeof saved === 'boolean') return true
+  for (;;) {
+    const answer = await askLeaveUnsaved(saved)
+    if (typeof answer === 'string') return answer === 'leave'
+    if (await trySave(answer.saveAs, false, name) === true) {
+      toast.success(`Saved as project “${answer.saveAs}”`)
+      return true
+    }
+    toast.error(`Could not save as ‘${answer.saveAs}’.`)
+  }
 }
 
 // The one save behind both: true, false, or the question that refused it.
-async function trySave(name: string, clearUndo: boolean): Promise<boolean | StoredResultsQuestion> {
+async function trySave(name: string, clearUndo: boolean, previousProject = name): Promise<boolean | StoredResultsQuestion> {
   // Mid-solve the worker thread holds the PyPSA lock; save_project would
   // block on metadata-write lock acquisition until either the solve
   // finishes or axios times out at 30s. Project-switch flows call
@@ -857,7 +866,7 @@ async function trySave(name: string, clearUndo: boolean): Promise<boolean | Stor
     // The 3D site sidecar flushes beside the layout, same reasons, same
     // debounce: a Save-As re-homes the pending document to the new name.
     try {
-      const sr = await flushPendingSitesToServer(name, { previousProject: name })
+      const sr = await flushPendingSitesToServer(name, { previousProject })
       if (sr.status === 'local') appLog('WARN', 'Sites server write failed — kept the site document in localStorage')
     } catch (e) {
       appLog('WARN', `Sites flush failed: ${e instanceof Error ? e.message : String(e)}`)
@@ -866,7 +875,7 @@ async function trySave(name: string, clearUndo: boolean): Promise<boolean | Stor
     // same reason: a drag inside its debounce window must not be lost when
     // the tab closes right after an autosave.
     try {
-      const mr = await flushPendingMapLayoutToServer(name)
+      const mr = await flushPendingMapLayoutToServer(name, { previousProject })
       if (mr.status === 'local') appLog('WARN', 'Map layout server write failed — kept the routes in localStorage')
     } catch (e) {
       appLog('WARN', `Map layout flush failed for '${name}': ${e instanceof Error ? e.message : String(e)}`)
@@ -892,6 +901,7 @@ async function trySave(name: string, clearUndo: boolean): Promise<boolean | Stor
       stopLockHeartbeat()
     }
     const question = storedResultsQuestion(e, name)
+    if (question) useUIStore.getState().noteSaveHeldForResults(name)
     appLog('WARN', `Could not save '${name}': ${question?.message ?? String((e as Error)?.message ?? e)}`)
     return question ?? false
   }

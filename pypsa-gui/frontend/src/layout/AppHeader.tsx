@@ -547,6 +547,7 @@ export default function AppHeader() {
     onError: (e: unknown, { name }) => {
       const question = storedResultsQuestion(e, name)
       if (question) {
+        useUIStore.getState().noteSaveHeldForResults(name)
         setResultsQuestion(question)
         return
       }
@@ -1208,6 +1209,7 @@ export default function AppHeader() {
         question={resultsQuestion}
         onConfirm={name => { setResultsQuestion(null); saveMut.mutate({ name, replaceResults: true }) }}
         onCancel={() => setResultsQuestion(null)}
+        onSaveAs={name => { setResultsQuestion(null); saveMut.mutate({ name }) }}
       />
 
       {/* Breadcrumb back to the workspace. The workbench used to be a dead end

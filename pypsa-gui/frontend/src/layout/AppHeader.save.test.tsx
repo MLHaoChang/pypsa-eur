@@ -112,4 +112,15 @@ describe('what a finished header Save says', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Save and remove results' }))
     await waitFor(() => expect(projectsApi.save).toHaveBeenLastCalledWith('demo', false, true, 'demo', true, false, true))
   })
+
+  it('stored results: saves under another free name instead', async () => {
+    vi.spyOn(projectsApi, 'list').mockResolvedValue([])
+    vi.mocked(projectsApi.save).mockRejectedValueOnce(reject409({
+      error_kind: 'stored_results_replaced', message: 'Saving under this name removes them.' }))
+    renderHeader()
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Save under another name…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(projectsApi.save).toHaveBeenLastCalledWith('demo_copy', false, true, undefined, true))
+  })
 })

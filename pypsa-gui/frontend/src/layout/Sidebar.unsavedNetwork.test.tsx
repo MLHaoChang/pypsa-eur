@@ -118,4 +118,17 @@ describe('Save as project refusals', () => {
     await waitFor(() => expect(useUIStore.getState().currentProject).toBe('my_grid'))
     expect(projectsApi.save).toHaveBeenLastCalledWith('my_grid', false, true, undefined, true, false, true)
   })
+
+  it('stored results: another free name saves the network there', async () => {
+    vi.mocked(projectsApi.list).mockResolvedValue([])
+    vi.mocked(projectsApi.save).mockRejectedValueOnce({ response: { status: 409, data: { detail: {
+      error_kind: 'stored_results_replaced', message: 'Saving under this name removes them.' } } } })
+    mount()
+    fireEvent.click(await screen.findByTestId('sidebar-save-as-project'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save under another name…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(useUIStore.getState().currentProject).toBe('my_grid_copy'))
+    expect(projectsApi.save).toHaveBeenLastCalledWith('my_grid_copy', false, true, undefined, true)
+  })
 })

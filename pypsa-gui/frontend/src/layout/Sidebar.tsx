@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import { networkApi } from '../api/network'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { SaveNameModal } from '../components/SaveNameModal'
 import { StoredResultsDialog, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
 import { ioApi } from '../api/io'
 import { workbookApi } from '../api/workbook'
@@ -181,61 +182,13 @@ function OpenProjectModal({
   )
 }
 
-// ── Save name prompt modal ─────────────────────────────────────────────────────
-function SaveNameModal({
-  initial, onSave, onClose,
-}: {
-  initial: string; onSave: (name: string) => void; onClose: () => void
-}) {
-  const [name, setName] = useState(initial)
-  const inputRef = useRef<HTMLInputElement>(null)
-  useEffect(() => { inputRef.current?.focus(); inputRef.current?.select() }, [])
-  const commit = () => { const n = name.trim(); if (n) onSave(n) }
-  return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center"
-      style={{ background: 'var(--scrim)' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose() }}
-    >
-      <div className="bg-bg rounded-xl shadow-2xl w-80 overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <span className="text-sm font-semibold text-text">Save project</span>
-          <button onClick={onClose} aria-label="Close" className="p-1 text-muted hover:text-text"><X size={15} /></button>
-        </div>
-        <div className="p-4 space-y-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-text">Project name</span>
-            <input
-              ref={inputRef}
-              type="text"
-              value={name}
-              onChange={e => setName(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') onClose() }}
-              className="px-2.5 py-1.5 text-xs border border-border rounded focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20"
-              placeholder="my_project"
-            />
-            <span className="text-[10px] text-muted">Saved to the backend projects folder</span>
-          </label>
-          <div className="flex gap-2 justify-end">
-            <button onClick={onClose} className="px-3 py-1.5 border border-border rounded text-xs text-muted hover:text-text transition-colors">Cancel</button>
-            <button
-              onClick={commit}
-              disabled={!name.trim()}
-              className="px-4 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
-            >Save</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // ── Project card and its actions (expanded footer, guided section, flyout) ─────
 // Header card for the open project. Shows the active project's name + dirty
 // dot + last-saved timestamp + autosave indicator. Falls back to an
 // empty-state hint when no project is loaded. With `menu`, the name row also
 // carries the button that opens the project's actions (the Expert footer).
 function ProjectHeaderCard({
-  currentProject, lastSavedIso, dirty, autosaveEnabled, onToggleAutosave,
+  currentProject, lastSavedIso, dirty: edited, autosaveEnabled, onToggleAutosave,
   menu, unsavedNetwork, onSaveUnsaved,
 }: {
   currentProject: string | null
@@ -250,6 +203,8 @@ function ProjectHeaderCard({
 }) {
   // Tick once per minute so "Saved Xm ago" updates without polling the
   // backend. 60 s granularity is fine — the label only changes minute-to-minute.
+  const heldForResults = useUIStore(s => s.saveHeldForResults)
+  const dirty = edited || heldForResults
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const id = setInterval(() => setTick(t => t + 1), 60_000)
@@ -290,7 +245,9 @@ function ProjectHeaderCard({
 
   void tick  // referenced to keep the per-minute rerender from being optimised out
   const relative = formatRelativeTime(lastSavedIso)
-  const savedLine = relative
+  const savedLine = heldForResults
+    ? 'Not saved: saving would remove stored results. Choose Save to decide.'
+    : relative
     ? (dirty ? `Unsaved · last save ${relative}` : `Saved ${relative}`)
     : (dirty ? 'Unsaved changes' : 'Saved')
   // Plain text: the project is renamed in the header field only (UX-flow #11).
@@ -351,7 +308,7 @@ function ProjectHeaderCard({
         </div>
       ) : renameButton}
       <div className="text-[10px] text-muted mt-1 leading-relaxed flex items-center gap-1.5">
-        <span className="truncate min-w-0 flex-1">{savedLine}</span>
+        <span role={heldForResults ? 'status' : undefined} className={`${heldForResults ? '' : 'truncate '}min-w-0 flex-1`}>{savedLine}</span>
         {compact && autosaveToggle}
       </div>
       {!compact && autosaveToggle}
@@ -607,6 +564,7 @@ function ProjectSectionContent({
         )
       }
     } catch (e: unknown) {
+      if (storedResultsQuestion(e, name)) useUIStore.getState().noteSaveHeldForResults(name)
       const status = (e as { response?: { status?: number } })?.response?.status
       if (status === 409) {
         const raw = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
@@ -958,6 +916,7 @@ function ProjectSectionContent({
         question={resultsQuestion}
         onConfirm={name => { setResultsQuestion(null); void handleSaveUnsaved(name, true) }}
         onCancel={() => setResultsQuestion(null)}
+        onSaveAs={name => { setResultsQuestion(null); void handleSaveUnsaved(name) }}
       />
       {showCopyModal && (
         <SaveNameModal
