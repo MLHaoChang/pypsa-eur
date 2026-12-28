@@ -13,6 +13,8 @@ escalates from the case's base year as before. The network and its stamps are ne
   both come from one source. An asset priced by parts takes its upkeep as a share of each part, so it
   follows the parts.
 * Equipment of a grid study (`ExtraOwnerAsset`) states its own `money_year`.
+* A variable cost (per MWh, per start or per hour) is never converted: the owner's decisions cover purchase
+  costs and yearly upkeep. One recorded in another year or currency is named.
 
 A cost in another currency than the case's is never converted, whatever its year: it counts as recorded, and
 the report warns (`money_text.other_currency`). One with no recorded year or currency is used as recorded and
@@ -41,6 +43,7 @@ from services.library.reference_apply import _hand_typed
 #: A stamp of the generic pack states no currency: its prices are EUR (`provenance.record`).
 _PACK_SOURCE = "generic_defaults@"
 _DUE = "due"
+_VARIABLE = ("marginal_cost", "start_up_cost", "shut_down_cost", "stand_by_cost")
 #: How the costs are converted, in the staleness key of a case that converts one: raise it when the same
 #: recorded costs would give other figures, so stored cases go out of date (GK finance).
 METHOD = 1
@@ -281,6 +284,22 @@ def _upkeep_records(
     return out
 
 
+def _variable_records(n, comp: str, name: str, fin) -> list[MoneyConversion]:
+    """The asset's variable costs recorded in another money than the case's: used as recorded, and named.
+    One without a recorded year or currency counts as the case's own, as before."""
+    stamps, row = provenance.get(n, comp, name), getattr(n, CLASS_ATTR[comp]).loc[name]
+    out = []
+    for field in _VARIABLE:
+        v, m = number(row.get(field)), _stamp_money(stamps.get(field))
+        why = _verdict(m, fin)
+        if v and why in (_DUE, "other_currency"):
+            why = "variable_cost" if why == _DUE else why
+            out += _entry(
+                name, field, v, m, fin, why, price=_price(n, comp, name, field)
+            )
+    return out
+
+
 def to_case_money(
     n, owned, assets, templates, counterfactual, fin, base_year: int
 ) -> CaseMoney:
@@ -294,10 +313,13 @@ def to_case_money(
         out.append(new)
         records += got
     plan: dict[str, _Upkeep] = {}
+    lines = {ln.source_id for t in (*templates, *counterfactual)
+             for ln in t.lines if ln.source == "asset" and ln.amount}  # fmt: skip
     for comp, name in owned:
+        if comp in CLASS_ATTR and f"opex:{comp}:{name}" in lines:
+            records += _variable_records(n, comp, name, fin)
         key = f"fom:{comp}:{name}"
-        paid = any(ln.source_id == key and ln.amount for t in (*templates, *counterfactual)
-                   for ln in t.lines if ln.source == "asset")  # fmt: skip
+        paid = key in lines
         if not paid or comp not in CLASS_ATTR:
             continue
         plan[key] = up = _upkeep(n, comp, name, fin)

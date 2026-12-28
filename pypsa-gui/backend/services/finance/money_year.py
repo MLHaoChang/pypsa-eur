@@ -28,7 +28,8 @@ class MoneyConversion:
     * ``other_currency``: its currency is not the case's; read first, whatever its year;
     * ``no_money_year``: the cost records no money year (a person typed it, or its source states none);
     * ``no_currency``: its currency is not recorded;
-    * ``no_case_year``: the case states no money year.
+    * ``no_case_year``: the case states no money year;
+    * ``variable_cost``: a cost per MWh, per start or per hour, which the case never converts.
 
     On a converted cost ``note`` is None, or ``year_from_investment``: upkeep that records no year of its
     own, taken in the money year of the same asset's investment cost."""

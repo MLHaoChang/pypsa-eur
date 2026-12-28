@@ -49,6 +49,16 @@ def stamps(ipp):
     n.meta = kept
 
 
+@pytest.fixture
+def variable_cost(ipp):
+    """2 EUR per MWh on the wind farm, for the case alone: the solve stays as it was."""
+    n, _cfg = ipp
+    was = n.generators.at["wind_farm", "marginal_cost"]
+    n.generators.loc["wind_farm", "marginal_cost"] = 2.0
+    yield
+    n.generators.loc["wind_farm", "marginal_cost"] = was
+
+
 def _fin(cfg, **over):
     return {**cfg.finance, **over}
 
@@ -301,6 +311,51 @@ def test_the_same_inputs_run_when_no_conversion_is_due(ipp, stamps):
                     e["currency_year"] = 2031
     case, _ = _case(n, cfg, _fin(cfg, currency_year=2031))
     assert case.money_conversions == ()
+
+
+@pytest.mark.parametrize(
+    "stamp, reason",
+    [
+        ({"currency": "EUR", "currency_year": 2025}, "variable_cost"),
+        ({"currency": "GBP", "currency_year": 2030}, "other_currency"),
+        ({"currency": "EUR", "currency_year": 2030}, None),
+        ({"currency": "EUR"}, None),
+    ],
+    ids=["other_year", "other_currency", "case_money", "no_year"],
+)
+def test_a_variable_cost_of_another_year_is_used_as_recorded_and_named(
+    ipp, stamps, variable_cost, stamp, reason
+):
+    """GK finance on #3427: neither converted nor named, it looked like the case's own money."""
+    n, cfg = ipp
+    comp, name = "Generator", "wind_farm"
+    before, res = _case(n, cfg)
+    paid = {
+        ln.source_id for t in before.templates for ln in t.lines if ln.stream == "vom"
+    }
+    assert paid == {"opex:Generator:wind_farm"}
+    entry = {"source": "a price list", **stamp}
+    stamps[comp].setdefault(name, {})["marginal_cost"] = entry
+    case, after = _case(n, cfg)
+    assert after.metrics == res.metrics and case.templates == before.templates
+    got = _records(case, converted=False).get((name, "marginal_cost"))
+    if reason is None:
+        assert got is None
+        return
+    assert got.note == reason
+    text = next(r["text"] for r in _block(case)["kept"] if r["item"] == "marginal_cost")
+    asset = T_.asset(name)
+    if reason == "other_currency":
+        assert (
+            text
+            == f"{asset}, variable cost: priced in GBP, so it is not converted to 2030 money"
+        )
+        assert "GBP per MWh" in _block(case)["warning"]
+    else:
+        assert (
+            text
+            == f"{asset}, variable cost: recorded in 2025 money, and the case does not convert variable costs"
+        )
 
 
 def test_a_case_that_states_no_money_year_converts_nothing_and_names_the_years(ipp):

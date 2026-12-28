@@ -18,6 +18,10 @@ _ITEMS = {
     "fixed_om": "yearly fixed O&M",
     "power": "power part",
     "energy": "energy part",
+    "marginal_cost": "variable cost",
+    "start_up_cost": "start-up cost",
+    "shut_down_cost": "shut-down cost",
+    "stand_by_cost": "stand-by cost",
 }
 _KEPT = {
     "no_money_year": "no money year is recorded",
@@ -85,6 +89,9 @@ def kept(row: dict, to_year: int | None = None) -> str:
     """Say why ("battery, power part: no money year is recorded") a cost was used as recorded. `to_year` is the
     case's money year: the sentence on another currency names it."""
     to = f" to {to_year} money" if to_year is not None else ""
+    if row["reason"] == "variable_cost":
+        why = f"recorded in {row['money_year']} money, and the case does not convert variable costs"
+        return f"{asset(row['asset'])}, {item(row)}: {why}"
     why = (
         _KEPT.get(row["reason"])
         or f"priced in {row['currency']}, so it is not converted{to}"
