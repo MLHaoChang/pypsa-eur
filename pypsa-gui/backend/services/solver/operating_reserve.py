@@ -242,8 +242,8 @@ def hold_in_time(n, sns, names, held, rf, key: str) -> None:
     for g, size in by_module(n.generators, names).items():
         x = module_shares.plant(n, "Generator", str(g), math.inf, float(size), sns)
         if x.few is not None:
-            cap = xr.DataArray(rf[g].to_numpy(dtype=float) * x.size, coords=[sns])
-            module_shares.hold(n.model, f"{key}-{g}", x, held.sel(name=g), cap)
+            cap = xr.DataArray(rf[g].to_numpy(dtype=float) * size, coords=[sns])
+            module_shares.groups(n.model, f"{key}-{g}", x, held.sel(name=g), cap)
 
 
 def ramped_units(n, sns, names) -> list[str]:

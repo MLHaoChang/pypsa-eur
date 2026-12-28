@@ -911,24 +911,18 @@ def _loss_of_one(n, comp, name, modules: _Module, sns, own, ramp_factor):
     x = module_shares.plant(n, comp, name, modules.most, modules.size, sns)
     cap = None
     if ramp_factor is not None:
-        cap = ramp_factor * float(n.generators.at[name, "ramp_limit_up"]) * x.size
-    key = f"{_AUX_L}-{comp}-{name}"
-    out, ready, more = module_shares.shares(m, key, x, own, cap)
-    gives = _gives(n, name, sns)[name] if comp == "Link" else pd.Series(1.0, index=sns)
-    _lose(m, f"{key}-one", loss, out, ready, gives)
-    if more is not None:
-        per = xr.DataArray(gives.to_numpy(), coords=[sns])
-        full = np.maximum(per * x.least, per * x.most).clip(min=0.0)
-        m.add_constraints(loss - more * full >= 0, name=f"{key}-of-the-rest")
+        cap = ramp_factor * float(n.generators.at[name, "ramp_limit_up"]) * modules.size
+    module_shares.lose_one(
+        m, f"{_AUX_L}-{comp}-{name}", x, loss, _per(n, comp, name, sns), own, cap
+    )
     return loss
 
 
-def _lose(m, key, loss, out, ready, gives: pd.Series) -> None:
-    per = xr.DataArray(gives.to_numpy(), coords=[out.indexes["snapshot"]])
-    row = loss - out * per
-    if ready is not None:
-        row = row - ready
-    m.add_constraints(row >= 0, name=key, mask=out.labels != -1)
+def _per(n, comp, name, sns) -> xr.DataArray:
+    """What the site loses per MW of the plant's own variable."""
+    if comp == "Link":
+        return xr.DataArray(_gives(n, name, sns)[name].to_numpy(), coords=[sns])
+    return xr.DataArray(1.0, coords=[sns])
 
 
 def _write_modules(n, sns, holders, shared, ramp_factor):
@@ -946,24 +940,18 @@ def _write_modules(n, sns, holders, shared, ramp_factor):
             )
             held = m.variables[_AUX_G].sel(name=names)
             size = on_size(gens, names)
-            outs, adds = module_shares.of_modules(
+            adds = module_shares.of_modules(
                 m, "Generator", "scuc", names, size, most, held, cap
             )
         for comp, name in shared:
             if not module_shares.planned_apart(m, comp, [name]):
                 continue
-            loss = m.variables[f"{_AUX_L}-{comp}-{name}"]
-            key = label(comp, f"scuc-loss-{name}")
-            if comp == "Generator" and name in names:
-                one = pd.Series(1.0, index=sns)
-                _lose(m, key, loss, outs.sel(name=name), adds.sel(name=name), one)
-                continue
-            out = m.variables[label(comp, "p")].sel(name=name)
-            gives = (
-                _gives(n, name, sns)[name]
-                if comp == "Link"
-                else pd.Series(1.0, index=sns)
+            lost = m.variables[label(comp, "p")].sel(name=name) * _per(
+                n, comp, name, sns
             )
-            _lose(m, key, loss, out, None, gives)
+            if comp == "Generator" and name in names:
+                lost = lost + adds.sel(name=name)
+            loss = m.variables[f"{_AUX_L}-{comp}-{name}"]
+            m.add_constraints(loss - lost >= 0, name=label(comp, f"scuc-loss-{name}"))
 
     return write
