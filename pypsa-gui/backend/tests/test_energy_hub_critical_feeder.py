@@ -1205,15 +1205,13 @@ def test_the_generic_sites_double_outage_withholds_a_pass_under_it(monkeypatch):
 def test_the_generic_site_is_not_certified_where_its_generators_may_not_start(
     monkeypatch,
 ):
-    """E4-40: at the assumed chance the 2 h/yr goal holds, at the worst one measured it does not."""
+    """E4-40: failures at a start that these draws hardly hold count on the upper end. Without them the goal holds at
+    64,000 draws (above); with them it is still open there (0.26 h/yr, up to 3.8 in 2027), as at the 16,000 here."""
     pay = _generic_site(2.0, monkeypatch, start_failure_rate=float("nan"))
     assert pay["verdict"] == "inconclusive"
     assert pay["worst_starts"]["lole_h_per_year"] < 2.0
     assert any(x["kind"] == "failed starts" for x in pay["rare_outages"])
-    assert (
-        "failures that hit several generators at once"
-        in pay["rare_outages_held"]["text"]
-    )
+    assert "it is not clear whether the goal is met" in pay["undecided"]
 
 
 def test_the_worst_starts_hold_the_hours_of_the_feeders_too():
@@ -1222,7 +1220,9 @@ def test_the_worst_starts_hold_the_hours_of_the_feeders_too():
     n = _hub_with_one_critical_feeder()
     n.generators["carrier"] = "gas"
     n.generators["start_failure_rate"] = float("nan")
-    pay = _run(n, _pack()).sections["certification"].payload
+    # A goal that holds: a missed one leaves the range without an upper end.
+    pay = _run(n, _pack(200.0)).sections["certification"].payload
+    assert pay["verdict"] == "pass"
     feeder = pay["critical_pocket_lole_h_per_year"]
     assert feeder > 1.0
     worst = pay["worst_starts"]
@@ -1232,7 +1232,7 @@ def test_the_worst_starts_hold_the_hours_of_the_feeders_too():
 
 @pytest.mark.parametrize(
     "goal, verdict",
-    [(14.7, "fail"), (19.0, "inconclusive"), (22.0, "inconclusive"), (23.0, "pass")],
+    [(14.7, "fail"), (19.0, "inconclusive"), (21.0, "inconclusive"), (22.0, "pass")],
 )
 def test_a_goal_between_the_usual_and_the_worst_starts_is_not_decided(goal, verdict):
     """Four hours of load each evening on one set: 14.9 h a year, 14.6 of them the feeder's, and 21.4 at the worst
@@ -1251,8 +1251,7 @@ def test_a_goal_between_the_usual_and_the_worst_starts_is_not_decided(goal, verd
     )
     assert pay["verdict"] == verdict
     if verdict == "inconclusive":
-        said = "not with the worst one measured" if goal < 21.4 else "isn't certain yet"
-        assert said in sec.note
+        assert "not with the worst one measured" in sec.note
 
 
 def test_the_generic_site_without_its_second_feeder_still_fails_certification(
