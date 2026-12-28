@@ -72,7 +72,7 @@ export function ReliabilityGoalEditor({
   const label: Record<GoalNumberField, ReactNode> = guided ? {
     target_lole_h: <Term k="shortfall_hours">{SHORTFALL_LABEL}</Term>,
     ens_cap_permyriad: <><Term k="energy_strictness">Energy strictness</Term> ({ENS_UNIT})</>,
-    mc_draws: <InfoTip text={fieldTip('mc_draws')}>Simulation runs at the first look</InfoTip>,
+    mc_draws: <InfoTip text={fieldTip('mc_draws')}>Draws at the first look</InfoTip>,
   } : {
     target_lole_h: <InfoTip text={fieldTip('target_lole_h')}>{SHORTFALL_LABEL}</InfoTip>,
     ens_cap_permyriad: <InfoTip text={fieldTip('ens_cap_permyriad')}>{`ENS target (${ENS_UNIT})`}</InfoTip>,

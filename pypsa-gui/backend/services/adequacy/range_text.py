@@ -7,6 +7,7 @@ once here; the study's review, the Guided headline and the reliability check sho
 
 from __future__ import annotations
 
+from services.adequacy.lole_verdict import FAULT_NEXT
 from services.adequacy.rare_outages import quoted
 
 
@@ -131,7 +132,7 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
     if said["cause"] == "fault":
         return (
             "Not decided. The bad case of the assumed failure data came out better than the good case. That is a fault "
-            "in the simulation: please report it."
+            f"in the simulation. {FAULT_NEXT}"
         )
     if said["cause"] == "not_looked" and not names:
         return f"Not decided. It depends on {together(plants)}. {_SPARE}"
