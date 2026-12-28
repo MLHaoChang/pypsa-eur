@@ -38,7 +38,7 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | 46 | 90 | af763a03 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running** (again, since master was merged in with the same content); complete |
 | 47 | 91 | a88e1834 | #3219 #3261 #3357 #3386 | **#3465, full test running**; complete |
 | 48 | 92 | 77580eb0 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 | complete |
-| 49 | 93 | cb186316 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 #3065 | #3065 (gate file): second pass (19) on 622cc7ce; then GK merge rules, Security and (19) on the exact batch head; the log must say "each in one shard" |
+| 49 | 93 | cb186316 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 #3065 | #3065 is a gate file: before landing, GK merge rules, Security and (19) on the exact batch head; the log must say "each in one shard" |
 | 50 | 94 | 18307b61 | #3180 #3344 #3353 #3359 #3413 | complete |
 | 51 | 95 | 4963c01a | #3085 #3188 #3395 #3414 | complete |
 | 52 | 96 | b505bb31 | #3081 | complete |
