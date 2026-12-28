@@ -35,15 +35,15 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
 | 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 | **#3452, rerun of one part (a stopwatch test)**; GK app: three small test commits (94dc60a6, 41898ec4, 4d3fccc4) |
-| 46 | 90 | 98ebe508 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running**; second pass (18): the join |
+| 46 | 90 | 98ebe508 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running**; when batch 45 is live, master is merged in (same content, one merge base) and the test runs again on that head; second pass (18): the join |
 | 47 | 91 | b1819239 | #3219 #3261 #3357 #3386 | complete |
 | 48 | 92 | 8f2056de | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
 | 49 | 93 | c439ecd6 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | GK app: five small commits |
 | 50 | 94 | a774c20d | #3180 #3344 #3353 #3359 #3413 | GK app: four small commits |
 | 51 | 95 | 3aa6da85 | #3085 #3188 #3395 #3414 | GK app: dd2e6c07 |
-| 52 | 96 | 103724a6 | #3081 | GK app: dd6a251d, the join, and one test commit; second pass has read the first two |
-| 53 | 97 | 0da14284 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge is in (finance and UX OK); GK app: two test commits (11848b58, 57c3b7fe) |
-| 54 | 98 | 90ac5c8d | #3396 #3428 | being filled: #3427 (the owner has accepted its figures), #3446, #3431, #3443, #3334, #3445, #3447, #3399, #3411, #3060 come in after their second pass |
+| 52 | 96 | 4941e8f1 | #3081 | GK app: dd6a251d, the join, and two test commits; second pass has read the first two |
+| 53 | 97 | a6aa2de8 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge is in (finance and UX OK); GK app: two test commits (11848b58, 57c3b7fe) |
+| 54 | 98 | 739bd3c3 | #3396 #3428 | being filled: #3427 (the owner has accepted its figures), #3446, #3431, #3443, #3334, #3445, #3447, #3399, #3411, #3060 come in after their second pass |
 
 ## Next steps, in order
 
