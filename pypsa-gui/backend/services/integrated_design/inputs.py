@@ -278,7 +278,12 @@ def grid_code(project_dir) -> dict | None:
 
 def _own_profile(name: str, dirs) -> str | None:
     """The digest of the bytes of the project's own profile ``name``, None for a shipped one."""
-    from gridspine.schema.refusal import MAX_WRITTEN_CHARS
+    try:
+        from gridspine.schema.refusal import MAX_WRITTEN_CHARS
+    except ImportError as exc:
+        raise OSError(
+            "a grid code needs gridspine, which this build does not have"
+        ) from exc
 
     for path in (pathlib.Path(d) / f"{name}.yaml" for d in dirs):
         # The loader takes none that is larger, so it is not read at all.
