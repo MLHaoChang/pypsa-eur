@@ -124,24 +124,24 @@ describe('certificationHeadline.next', () => {
   it('inconclusive below the floor → the minimum draws', () => {
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       below_floor: true, min_draws: 18 }))!.next).toBe(
-      'Next: raise the simulation runs per check to at least 18. With fewer, the smallest shortfall it can show is above your goal, so a tighter plan cannot settle it.')
+      'Next: run the study again: it now draws outages until the goal is decided. With fewer than 18 draws, the smallest shortfall it can show is above your goal, so a tighter plan cannot settle it.')
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 0,
       below_floor: true, min_draws: null }))!.next).toBe(
-      'Next: allow some shortfall in the reliability goal. No number of simulation runs can show that a 0 h/yr goal is met.')
+      'Next: allow some shortfall in the reliability goal. No number of draws can show that a 0 h/yr goal is met.')
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       below_floor: false }))!.next).toBe(INCONCLUSIVE_NEXT)
-    // GK A ask 1: past the 2000-run cap no run count is named.
+    // GK A ask 1: past the 256,000-draw limit no count is named.
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 0.01,
-      below_floor: true, min_draws: 2001 }))!.next).toBe(
-      'Next: allow more shortfall in the reliability goal. Even 2000 simulation runs (the most allowed) could not show that this goal is met.')
+      below_floor: true, min_draws: 256_001 }))!.next).toBe(
+      'Next: allow more shortfall in the reliability goal. Even 256,000 draws (the most there are) could not show that this goal is met.')
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 0.01,
-      below_floor: true, min_draws: 2000 }))!.next).toMatch(/at least 2000\./)
+      below_floor: true, min_draws: 256_000 }))!.next).toMatch(/fewer than 256000 draws/)
   })
 
   it('inconclusive below the floor on 3 h steps → names one full time step (E4-03)', () => {
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, below_floor: true,
       min_draws: 18, clock: { step_hours: [3], stores_weight_hours: [3], notes: [] } }))!.next).toBe(
-      'Next: raise the simulation runs per check to at least 18. With fewer, one full time step without supply is already above your goal, so a tighter plan cannot settle it.')
+      'Next: run the study again: it now draws outages until the goal is decided. With fewer than 18 draws, one full time step without supply is already above your goal, so a tighter plan cannot settle it.')
   })
 
   it('no target (verdict null) → set a target', () => {

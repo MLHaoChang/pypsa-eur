@@ -46,7 +46,7 @@ def _goal(client, value):
 # resolves 8760/168 = 52.1 h/yr, 256,000 draws 0.000204 h/yr.
 CAP_REFUSAL = (
     LABEL + "the 0.0001 h/yr goal cannot be decided. A check that finds no "
-    "shortfall cannot show it is met. With 256,000 runs, the most there are, "
+    "shortfall cannot show it is met. With 256,000 draws, the most there are, "
     "one full time step without supply still counts as 0.000204 h/yr. Allow more shortfall in the goal."
 )
 

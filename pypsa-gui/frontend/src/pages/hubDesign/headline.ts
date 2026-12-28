@@ -10,7 +10,7 @@ import { displayName } from '../../utils/displayName'
 import { plainIds } from './plainWords'
 import { verdictWord } from './verdictWords'
 import { sectionMeta } from '../../layout/flowSections'
-import { MAX_GOAL_DRAWS } from '../../hooks/useReliabilityGoal'
+import { MAX_STUDY_DRAWS } from '../../hooks/useReliabilityGoal'
 
 type OkReview = Extract<EhReview, { status: 'ok' }>
 
@@ -52,7 +52,7 @@ function topRisk(report: EhReferenceDesignReport | null): string {
 /** Three significant digits, as the study start's refusal words the step. */
 const g3 = (v: number): string => String(Number(v.toPrecision(3)))
 
-const runs = (k: number): string => `${k} simulation run${k === 1 ? '' : 's'}`
+const draws = (k: number): string => `${k} draw${k === 1 ? '' : 's'}`
 
 /** The below-floor sentence (template-e2e 21), or null when the report does
  *  not say the goal is under the resolution floor. */
@@ -67,12 +67,12 @@ function belowFloor(report: EhReferenceDesignReport | null, target: number): str
   const goal = sectionMeta('scenarios')
   const where = `section ${goal.number}, ${goal.label}`
   const need = num(p.min_draws)
-  const seen = `with ${runs(n)}, ${!countsPartSteps(p.clock) ? 'the smallest shortfall it can show is'
+  const seen = `with ${draws(n)}, ${!countsPartSteps(p.clock) ? 'the smallest shortfall it can show is'
     : `one full time step without supply ${need == null ? 'counts' : 'already counts'} as`} ${g3(floor / years)} h/yr`
-  if (need != null && need > MAX_GOAL_DRAWS)
-    return `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal, and even ${MAX_GOAL_DRAWS} runs (the most allowed) could not decide it. Allow more shortfall (${where}) to decide it.`
+  if (need != null && need > MAX_STUDY_DRAWS)
+    return `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal, and even ${MAX_STUDY_DRAWS.toLocaleString('en-GB')} draws (the most there are) could not decide it. Allow more shortfall (${where}) to decide it.`
   return need != null
-    ? `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal. Set at least ${need} runs per check (${where}) to decide it.`
+    ? `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal. Run the study again: it now draws outages until the goal is decided.`
     : `${verdictWord('inconclusive')}: ${seen}, and a ${g(target)} h/yr goal allows none. Allow some shortfall (${where}) to decide it.`
 }
 
@@ -153,8 +153,8 @@ function sentence(review: OkReview, report: EhReferenceDesignReport | null): str
     const other = besideLole(s.batteries, s.worst_stage)
     const both = "of the two results, with and without the batteries' help,"
     return lole != null && other != null
-      ? `${verdictWord('inconclusive')}: only one ${both} meets your ${g(target)} h/yr goal${where} (about ${other.toFixed(1)} and ${lole.toFixed(1)} h/yr of shortfall). More simulation runs would not settle it.`
-      : `${verdictWord('inconclusive')}: only one ${both} meets your ${g(target)} h/yr goal${where}. More simulation runs would not settle it.`
+      ? `${verdictWord('inconclusive')}: only one ${both} meets your ${g(target)} h/yr goal${where} (about ${other.toFixed(1)} and ${lole.toFixed(1)} h/yr of shortfall). More draws would not settle it.`
+      : `${verdictWord('inconclusive')}: only one ${both} meets your ${g(target)} h/yr goal${where}. More draws would not settle it.`
   }
   // E4-32: the study's own sentence says why it stayed undecided and what to do.
   const undecided = verdict === 'inconclusive' && report ? certificationPayload(report)?.undecided : null
@@ -166,7 +166,7 @@ function sentence(review: OkReview, report: EhReferenceDesignReport | null): str
   if (verdict === 'inconclusive' && target != null) {
     const ci = interval(review, report)
     if (ci) {
-      return `${verdictWord('inconclusive')}: the shortfall estimate${where} (${ci[0].toFixed(1)}–${ci[1].toFixed(1)} h/yr) straddles the ${g(target)} h/yr goal: more simulation runs would settle it.`
+      return `${verdictWord('inconclusive')}: the shortfall estimate${where} (${ci[0].toFixed(1)}–${ci[1].toFixed(1)} h/yr) straddles the ${g(target)} h/yr goal. Run the study again: it now draws outages until the goal is decided.`
     }
   }
   if (verdict === 'pass' && lole != null && target != null) {

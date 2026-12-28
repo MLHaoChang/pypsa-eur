@@ -931,7 +931,7 @@ def test_a_reliable_sampled_pocket_under_the_floor_is_never_a_pass(monkeypatch):
         "Not decided: too few draws. 32,000 simulated draws are the most there are. "
     )
     assert "the goal is 0.001 h/yr" in pay["undecided"]
-    assert "draws would decide it" in pay["undecided"]
+    assert "More draws than the app can make would be needed." in pay["undecided"]
 
 
 def test_composed_and_sampled_pockets_are_each_counted_once():

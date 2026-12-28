@@ -558,7 +558,7 @@ describe('drawsNote', () => {
     settle_draws: null, settle_reason: null, range_h: [5, null] as [number, null] }
   it('says what ended the drawing, once', () => {
     expect(drawsNote({ ...m, converged: true, precise: true })).toBeNull()
-    expect(drawsNote({ ...m, precise: false })).toBe('Not more precise after 4,000 draws, the most there are')
+    expect(drawsNote({ ...m, precise: false })).toBe('The figure is less precise than asked: 4,000 draws are the most there are')
     expect(drawsNote({ ...m, precise: false, stopped: true })).toBe('Stopped after 4,000 draws')
     expect(drawsNote(m, { ...g, stopped: true })).toBe('Stopped after 4,000 draws')
     // The goal's own words say it already.

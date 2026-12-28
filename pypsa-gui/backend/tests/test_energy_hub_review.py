@@ -68,12 +68,16 @@ def test_a_failed_energy_limited_plan_is_high_with_a_tighter_replan():
     _validate_action(act)
 
 
-def test_inconclusive_offers_more_draws_and_no_target_offers_one():
+#: E4-32: the study draws on by itself, so a study from before it is run again as it is.
+DRAWS_ON = "run the study again: it now draws outages until the goal is decided"
+
+
+def test_inconclusive_offers_another_run_and_no_target_offers_one():
     cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500}
     out = review_report(_report(sections={"certification": {
         "status": "ok", "payload": cert}}), RECORD)
     act = _by_id(out, "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 1000}
+    assert act["effect"] == DRAWS_ON and "mc" not in act["args"]
     _validate_action(act)
     out = review_report(_report(certified=None, mc_lole_h=4.2, sections={
         "certification": {"status": "ok", "payload": {"verdict": None,
@@ -311,7 +315,7 @@ def test_rerun_actions_keep_mc_dsr_and_dtc_config():
     rep = _report(sections={"certification": {"status": "ok", "payload": {
         "verdict": "inconclusive", "target_lole_h": 3.0, "draws": 300}}})
     act = _by_id(review_report(rep, record), "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 600, "seed": 3}
+    assert act["args"]["mc"] == {"draws": 300, "seed": 3}
     assert act["args"]["dsr_buses"] == ["dc_mv"]
     assert act["args"]["dtc_config"]["critical_bus_ids"] == ["it_bus"]
     _validate_action(act)
@@ -624,8 +628,7 @@ def test_a_feeder_bound_on_a_pass_adds_no_inconclusive_finding():
 
 
 # template-e2e 21: below the resolution floor, doubling the draws cannot
-# settle it; the finding names the floor and Improve offers the fewest draws
-# that resolve the goal.
+# settle it; the finding names the floor and Improve offers another run.
 def _floor_cert(**over):
     return {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 1,
             "n_samples": 1, "horizon_years": 1.0, "lole_ci": [0.0, 0.0],
@@ -633,7 +636,7 @@ def _floor_cert(**over):
             **over}
 
 
-def test_below_the_floor_offers_the_minimum_draws_not_double():
+def test_below_the_floor_offers_another_run_that_draws_on():
     out = review_report(_report(sections={"certification": {
         "status": "ok", "payload": _floor_cert()}}), RECORD)
     f = _by_id(out, "certification_inconclusive")
@@ -643,12 +646,11 @@ def test_below_the_floor_offers_the_minimum_draws_not_double():
     assert "at least 18 draws" in f["recommendation"]
     assert "straddles" not in f["title"]
     act = f["actions"][0]
-    assert act["args"]["mc"] == {"draws": 18}
-    assert act["effect"] == "set simulation runs per check to 18 (was 1)"
+    assert act["effect"] == DRAWS_ON and "mc" not in act["args"]
     _validate_action(act)
 
 
-def test_an_outage_too_rare_for_the_runs_offers_the_runs_it_needs_or_none():
+def test_an_outage_too_rare_for_the_draws_offers_another_run_to_an_older_study():
     def finding(need, **more):
         held = {"text": "So rare.", "names": ["grid_import"], "draws_needed": need}
         out = review_report(_report(sections={"certification": {
@@ -659,14 +661,12 @@ def test_an_outage_too_rare_for_the_runs_offers_the_runs_it_needs_or_none():
         return _by_id(out, "certification_inconclusive")
 
     f = finding(3585)
-    assert f["title"] == ("Certification not decided: the runs hold too few "
+    assert f["title"] == ("Certification not decided: the draws hold too few "
                           "outages of “grid_import”")
     assert f["recommendation"] == "Not a failure. So rare."
-    assert f["actions"] == []
-    act = finding(1500)["actions"][0]
-    assert act["args"]["mc"] == {"draws": 1500}
+    [act] = f["actions"]
+    assert act["effect"] == DRAWS_ON and "mc" not in act["args"]
     _validate_action(act)
-    assert finding(2000)["actions"] and not finding(2001)["actions"]
     # E4-32: the study draws on by itself; only a stopped one is worth another run.
     assert finding(1500, limit_draws=256000)["actions"] == []
     [act] = finding(3585, limit_draws=256000, stopped=True)["actions"]
@@ -690,8 +690,8 @@ def test_a_damaged_reason_of_a_stored_study_is_read_as_far_as_it_goes(held, name
         "status": "ok", "payload": _floor_cert(
             below_floor=False, draws=500, n_samples=500, rare_outages_held=held, rare_outages=rows)}}), RECORD)
     f = _by_id(out, "certification_inconclusive")
-    assert f["title"] == f"Certification not decided: the runs hold too few outages{names}"
-    assert len(f["actions"]) == (need is not None)
+    assert f["title"] == f"Certification not decided: the draws hold too few outages{names}"
+    assert [a["effect"] for a in f["actions"]] == [DRAWS_ON]
     assert out["summary"]["rare_outages_held"]["draws_needed"] == need
     assert f["evidence"]["rare_outages"] == [{
         "name": "a", "kind": "unit", "expected_draws": 0.5, "draws_needed": None,
@@ -733,25 +733,7 @@ def test_below_the_floor_on_long_steps_names_a_full_step():
 
 
 
-def test_below_the_floor_keeps_doubling_when_that_is_more():
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(draws=300, n_samples=300,
-                                               min_draws=320)}}), RECORD)
-    act = _by_id(out, "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 600}
-
-
-def test_below_the_floor_clamps_the_offer_at_the_draw_cap():
-    """GK A ask 2: doubling 1500 would pass the cap; the offer is exactly 2000."""
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(draws=1500, n_samples=1500,
-                                               min_draws=1600)}}), RECORD)
-    act = _by_id(out, "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 2000}
-    assert act["effect"] == "set simulation runs per check to 2000 (was 1500)"
-
-
-@pytest.mark.parametrize("min_draws", [2001, None])
+@pytest.mark.parametrize("min_draws", [256_001, None])
 def test_below_the_floor_beyond_the_draw_cap_offers_no_rerun(min_draws):
     out = review_report(_report(sections={"certification": {
         "status": "ok", "payload": _floor_cert(min_draws=min_draws,
@@ -775,9 +757,7 @@ def test_the_straddle_finding_is_unchanged_when_not_below_the_floor():
         assert f["recommendation"] == (
             "Not a failure: the sample cannot yet tell pass from fail. More MC "
             "draws narrow the interval; a slightly tighter plan moves it clear.")
-        assert f["actions"][0]["effect"] == (
-            "re-run the MC with 1000 draws (was 500) to narrow the confidence "
-            "interval")
+        assert f["actions"][0]["effect"] == DRAWS_ON
 
 
 def test_below_the_floor_states_the_floor_per_year_on_a_longer_horizon():
@@ -804,7 +784,7 @@ def test_a_boolean_min_draws_is_not_a_draw_count():
 
 
 def test_below_the_floor_reads_the_draws_it_ran():
-    # The title counts the samples the MC drew; the action's "was" the draws asked.
+    # The title counts the samples the MC drew.
     def finding(**over):
         return _by_id(review_report(_report(sections={"certification": {
             "status": "ok", "payload": _floor_cert(**over)}}), RECORD),
@@ -812,15 +792,28 @@ def test_below_the_floor_reads_the_draws_it_ran():
     assert "with 3 draws the" in finding(n_samples=3)["title"]
     assert "with 1 draw the" in finding(n_samples=None)["title"]
     f = finding(draws=None, n_samples=500, min_draws=1200)
-    assert f["actions"][0]["effect"] == "set simulation runs per check to 1200 (was 500)"
     assert "with 500 draws" in f["title"]
 
 
 def test_below_the_floor_at_the_draw_cap_still_offers_it():
     act = _by_id(review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(min_draws=2000)}}), RECORD),
+        "status": "ok", "payload": _floor_cert(min_draws=256_000)}}), RECORD),
         "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 2000}
+    assert act["effect"] == DRAWS_ON
+
+
+def test_a_verdict_undecided_by_the_connection_keeps_the_batteries_notes():
+    note = "The app can't tell which connection limits this site."
+    cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": "Not decided: x.",
+            "undecided_by_battery": True, "batteries": {"notes": [note]}}
+
+    def said(**over):
+        out = review_report(_report(sections={"certification": {"status": "ok", "payload": {**cert, **over}}}), RECORD)
+        return _by_id(out, "certification_inconclusive")["recommendation"]
+
+    assert said() == f"Not a failure. Not decided: x. {note}"
+    # Another cause: the notes stand elsewhere.
+    assert said(undecided_by_battery=False) == "Not a failure. Not decided: x."
 
 
 def test_below_the_floor_without_a_floor_value_does_not_raise():

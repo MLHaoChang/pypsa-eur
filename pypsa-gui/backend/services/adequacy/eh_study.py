@@ -473,7 +473,7 @@ def draws_short_for(weight: tuple[float, float] | None, pack,
         return None
     return (f"Reliability goal: the {float(target):g} h/yr goal "
             "cannot be decided. A check that finds no shortfall cannot show "
-            f"it is met. With {MAX_LOOP_DRAWS:,} runs, the most there are, one full "
+            f"it is met. With {MAX_LOOP_DRAWS:,} draws, the most there are, one full "
             "time step without supply still counts as "
             f"{w_min / MAX_LOOP_DRAWS / years:.3g} h/yr. Allow more shortfall in "
             "the goal.")
@@ -497,7 +497,7 @@ def study_verdict(res: dict, target_h: float | None, *, years: float,
         if res.get("stopped"):
             note += f"; stopped after {ran}"
         elif not res.get("precise"):
-            note += f"; not more precise after {ran}, the most there are"
+            note += f"; the figure is less precise than asked, since {ran} are the most there are"
         return None, note
     verdict = STUDY_VERDICT[res["goal"]["verdict"]]
     if verdict == "inconclusive":
