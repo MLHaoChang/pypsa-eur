@@ -61,6 +61,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 
 from services.adequacy.slack import LOST_SLACK_PREFIX, slack_generator_mask
 from services.carrier_kind import (
@@ -69,6 +70,7 @@ from services.carrier_kind import (
     electric_buses,
     power_buses,
 )
+from services.solver import module_shares, module_stages
 from services.solver.bess_roles import is_battery
 from services.solver.operating_reserve import (
     FAST_RAMPED,
@@ -82,9 +84,8 @@ from services.solver.operating_reserve import (
     behind_imports,
     by_module,
     grid_imports,
-    held_apart,
+    hold_in_time,
     in_service,
-    in_time,
     most,
     nothing_holds,
     on_size,
@@ -559,8 +560,6 @@ def add_rows(
     n, snapshots, listed, response, shares, log_queue=None, duration_h=None
 ) -> int:
     """Add one row per contingency and snapshot; returns the number of rows added."""
-    import xarray as xr
-
     m = n.model
     gvar = m.variables["Generator-p"] if "Generator-p" in m.variables else None
     svar = (
@@ -686,19 +685,20 @@ def add_rows(
                 <= da(rf[ramp_fixed].mul(gens.loc[ramp_fixed, "p_nom"]), ramp_fixed),
                 name=f"{_AUX_G}-ramp-fixed",
             )
-        apart = held_apart(n, [g for g in ramped if g in set(committed)])
-        if apart:
-            share = in_time(rf[apart], avail)
-            full = (share * avail[apart]).mul(on_size(gens, apart))
-            m.add_constraints(
-                r.sel(name=apart)
-                + p.sel(name=apart) * da(share, apart)
-                - stat.sel(name=apart) * da(full, apart)
-                <= 0,
-                name=f"{_AUX_G}-ramp-modules",
-            )
         for g in holders:
             responders[("Generator", g)] = r.sel(name=g)
+        hold_in_time(
+            n,
+            sns,
+            [
+                g
+                for g in ramped
+                if g in set(committed) and ("Generator", g) not in listed
+            ],
+            r,
+            rf,
+            _AUX_G,
+        )
 
     # Storage: the operating reserve's three forms (power, energy, cancelled charge).
     sus = names_in(svar, sel["storage_units"])
@@ -799,30 +799,31 @@ def add_rows(
         held = held + req_var
     m.add_constraints(held == -series(req_const), name=_AUX_T)
 
+    shared: list[tuple[str, str]] = []  # the plants whose modules share
     added = 0
     for i, (comp, name) in enumerate(listed):
         on = _active(n, comp, sns, [name])[name] > 0
         if not on.any():
             continue  # in no period of this build: no loss
-        modules = _modules(n, comp).get(name)
-        runs = None if modules is None else _runs(m, comp, name, modules, sns)
-        loss = _loss(n, comp, name, gvar, svar, lvar, sns, da, runs)
-        lhs = spare
         own = responders.get((comp, name))
-        if own is not None and runs is None:
-            lhs = lhs - own
-        elif own is not None and math.isfinite(float(gens.at[name, "ramp_limit_up"])):
-            # The other modules respond, each as far as it can ramp.
-            rest = m.add_variables(
-                lower=0.0, coords=[sns], name=f"{_AUX_G}-rest-{name}"
+        modules = _modules(n, comp).get(name)
+        ramped = comp == "Generator" and math.isfinite(
+            float(gens.at[name, "ramp_limit_up"])
+        )
+        lhs = spare
+        if modules is None:
+            lhs = lhs if own is None else lhs - own
+            loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
+        elif comp == "Generator" and own is not None and not ramped:
+            # One module at the most it can give. Exact without a ramp limit: the row counts the plant's whole headroom,
+            # and what the lost module gave below that is room the others don't have.
+            full = _avail(n, comp, sns, [name]) * modules.size
+            loss = _runs(m, comp, name, modules, sns) * da(full, [name]).isel(name=0)
+        else:
+            shared.append((comp, name))
+            loss = _loss_of_one(
+                n, comp, name, modules, sns, own, ramp_factor if ramped else None
             )
-            m.add_constraints(rest - own <= 0, name=f"{_AUX_G}-rest-room-{name}")
-            each = ramp_factor * float(gens.at[name, "ramp_limit_up"]) * modules.size
-            others = m.variables["Generator-status"].sel(name=name) - runs
-            m.add_constraints(
-                rest - others * each <= 0, name=f"{_AUX_G}-rest-ramp-{name}"
-            )
-            lhs = lhs - own + rest
         m.add_constraints(
             lhs - loss >= 0,
             name=f"{ROW}-{i}",
@@ -831,6 +832,7 @@ def add_rows(
             ),
         )
         added += int(on.sum())
+    module_stages.beside(m, _write_modules(n, sns, holders, shared, ramp_factor))
     _safe_log(
         log_queue,
         f"{LABEL} (rows {ROW}-*, one per contingency and snapshot): {len(listed)} contingency(ies) "
@@ -841,7 +843,7 @@ def add_rows(
     return added
 
 
-_BOTH_WAYS = ("p_max_pu", "p_min_pu")
+_BOTH_WAYS = ("p_min_pu", "p_max_pu")
 
 
 class _Module(NamedTuple):
@@ -879,34 +881,89 @@ def _runs(m, comp, name, modules: _Module, sns):
     return runs
 
 
-def _loss(n, comp, name, gvar, svar, lvar, sns, da, runs=None):
-    if runs is not None and comp == "Generator":
-        # One module at the most it can give. Exact without a ramp limit: the row counts the plant's whole headroom,
-        # and what the lost module gave below that is room the others don't have.
-        size = _modules(n, comp)[name].size
-        return runs * da(_avail(n, comp, sns, [name]) * size, [name]).isel(name=0)
+def _loss(n, comp, name, gvar, svar, lvar, sns, da):
     var = {"Generator": gvar, "StorageUnit": svar, "Link": lvar}[comp]
     if comp == "Link":
-        # Only what it gives is a loss (GK A S5): loss ≥ Σ η·p and loss ≥ 0, so an exporting link (p < 0) loses
-        # nothing and never lowers the operating-reserve requirement the row also carries. A link without an
-        # electric output can give power at bus0 only, run backwards.
-        power = power_buses(n)
-        ports = _ports(n, name, power)
-        gives = sum(_dense(n, "Link", p, sns, [name]) for p in ports)
-        if not ports:
-            back = -1.0 if str(n.links.at[name, "bus0"]) in power else 0.0
-            gives = pd.DataFrame(back, index=sns, columns=[name])
         m = var.model
         loss = m.add_variables(lower=0.0, coords=[sns], name=f"{_AUX_L}-{name}")
-        if runs is not None:
-            # The most it can give forward or, at bus0, run backwards.
-            size = _modules(n, comp)[name].size * _active(n, comp, sns, [name])
-            ends = [gives * _dense(n, comp, x, sns, [name]) for x in _BOTH_WAYS]
-            full = ends[0].where(ends[0] > ends[1], ends[1]).clip(lower=0.0)
-            full = da(full * size, [name]).isel(name=0)
-            given = runs * full
-        else:
-            given = (var.sel(name=[name]) * da(gives, [name])).sum("name")
+        given = (var.sel(name=[name]) * da(_gives(n, name, sns), [name])).sum("name")
         m.add_constraints(loss - given >= 0, name=f"{_AUX_L}-{name}")
         return loss
     return var.sel(name=name)
+
+
+def _gives(n, name, sns) -> pd.DataFrame:
+    """What the site gets per MW of the Link. Only what it gives is a loss (GK A S5): loss ≥ Σ η·p and loss ≥ 0, so an
+    exporting link (p < 0) loses nothing and never lowers the operating-reserve requirement the row also carries. A link
+    without an electric output can give power at bus0 only, run backwards."""
+    power = power_buses(n)
+    ports = _ports(n, name, power)
+    if ports:
+        return sum(_dense(n, "Link", p, sns, [name]) for p in ports)
+    back = -1.0 if str(n.links.at[name, "bus0"]) in power else 0.0
+    return pd.DataFrame(back, index=sns, columns=[name])
+
+
+def _loss_of_one(n, comp, name, modules: _Module, sns, own, ramp_factor):
+    """The loss of a module, whichever it is: what it gives and what it would have added (`module_shares`)."""
+    m = n.model
+    loss = m.add_variables(lower=0.0, coords=[sns], name=f"{_AUX_L}-{comp}-{name}")
+    x = module_shares.plant(n, comp, name, modules.most, modules.size, sns)
+    cap = None
+    if ramp_factor is not None:
+        cap = ramp_factor * float(n.generators.at[name, "ramp_limit_up"]) * x.size
+    key = f"{_AUX_L}-{comp}-{name}"
+    out, ready, more = module_shares.shares(m, key, x, own, cap)
+    gives = _gives(n, name, sns)[name] if comp == "Link" else pd.Series(1.0, index=sns)
+    _lose(m, f"{key}-one", loss, out, ready, gives)
+    if more is not None:
+        per = xr.DataArray(gives.to_numpy(), coords=[sns])
+        full = np.maximum(per * x.least, per * x.most).clip(min=0.0)
+        m.add_constraints(loss - more * full >= 0, name=f"{key}-of-the-rest")
+    return loss
+
+
+def _lose(m, key, loss, out, ready, gives: pd.Series) -> None:
+    per = xr.DataArray(gives.to_numpy(), coords=[out.indexes["snapshot"]])
+    row = loss - out * per
+    if ready is not None:
+        row = row - ready
+    m.add_constraints(row >= 0, name=key, mask=out.labels != -1)
+
+
+def _write_modules(n, sns, holders, shared, ramp_factor):
+    """The rows of the plants whose modules have outputs of their own (`module_stages.beside`)."""
+    label = module_shares.label
+
+    def write(m):
+        gens = n.generators
+        names = module_shares.planned_apart(m, "Generator", holders)
+        if names:
+            most = _avail(n, "Generator", sns, names)
+            cap = pd.DataFrame(
+                {g: ramp_factor * float(gens.at[g, "ramp_limit_up"]) for g in names},
+                index=sns,
+            )
+            held = m.variables[_AUX_G].sel(name=names)
+            size = on_size(gens, names)
+            outs, adds = module_shares.of_modules(
+                m, "Generator", "scuc", names, size, most, held, cap
+            )
+        for comp, name in shared:
+            if not module_shares.planned_apart(m, comp, [name]):
+                continue
+            loss = m.variables[f"{_AUX_L}-{comp}-{name}"]
+            key = label(comp, f"scuc-loss-{name}")
+            if comp == "Generator" and name in names:
+                one = pd.Series(1.0, index=sns)
+                _lose(m, key, loss, outs.sel(name=name), adds.sel(name=name), one)
+                continue
+            out = m.variables[label(comp, "p")].sel(name=name)
+            gives = (
+                _gives(n, name, sns)[name]
+                if comp == "Link"
+                else pd.Series(1.0, index=sns)
+            )
+            _lose(m, key, loss, out, None, gives)
+
+    return write

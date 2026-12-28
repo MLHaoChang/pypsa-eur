@@ -76,11 +76,13 @@ LP and a MILP (a committable unit makes the solve a MILP, whose duals are absent
 
 from __future__ import annotations
 
+import functools
 import math
 from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 
 from services.carrier_kind import unknown_bus_carriers
 from services.results.carrier_kpis import _without_hydrogen_words
@@ -93,10 +95,14 @@ from services.solver.renewable_fraction import (
     classify,
 )
 from services.solver.bess_roles import RESERVE, takes
+from services.solver import module_shares, module_stages
 from services.solver.runtime import _safe_log
 
 ROW = "operating_reserve"
 LABEL = "Operating reserve"
+#: ``generators_t`` tables of a solve, one per product: the MW that the modules of a plant could add in time, where
+#: they were planned one by one.
+READY = "eh_modules_ready_mw"
 SHARES = ("reserve_share_load", "reserve_share_pv", "reserve_share_wind")
 _AUX = "operating_reserve-StorageUnit-r"
 _AUX_G = "operating_reserve-Generator-h"
@@ -230,26 +236,14 @@ def on_size(gens: pd.DataFrame, names) -> pd.Series:
     return size
 
 
-def held_apart(n, names) -> list[str]:
-    """The plants of on/off modules whose ramp limits can keep one module fuller than another (`module_units.slow`).
-    The solve has one output for the plant here, so what its modules can add in time is counted at the least: all the
-    room in as few modules as possible, `in_time` of the plant's room. Any other plant can share its output evenly."""
-    from services.solver.committable_ramp import unit_limits
-    from services.solver.module_units import several, slow
-
-    c = n.c.generators
-    plants = several(c.static.loc[names])
-    if plants.empty:
-        return []
-    least, most_ = (c.da[k].sel(name=plants) for k in ("p_min_pu", "p_max_pu"))
-    limits = (x.fillna(1.0) for x in unit_limits(n, c, plants)[:4])
-    return [str(x) for x in plants[slow(least, most_, *limits).values]]
-
-
-def in_time(rf: pd.DataFrame, avail: pd.DataFrame) -> pd.DataFrame:
-    """The part of a module's room that it can add within the response time, at worst."""
-    share = rf / avail[rf.columns].where(avail[rf.columns] > 0)
-    return share.clip(upper=1.0).fillna(1.0)
+def hold_in_time(n, sns, names, held, rf, key: str) -> None:
+    """Keep ``held`` to what the modules can add in time where a start or a stop limit holds some of them down. ``rf``
+    is what one can ramp in time, p.u. of it. Where the modules are planned one by one, `_write_modules` does it."""
+    for g, size in by_module(n.generators, names).items():
+        x = module_shares.plant(n, "Generator", str(g), math.inf, float(size), sns)
+        if x.few is not None:
+            cap = xr.DataArray(rf[g].to_numpy(dtype=float) * x.size, coords=[sns])
+            module_shares.hold(n.model, f"{key}-{g}", x, held.sel(name=g), cap)
 
 
 def ramped_units(n, sns, names) -> list[str]:
@@ -267,8 +261,6 @@ def _sustain_bound(
     duration D. Cancelling the planned charge draws no stored energy, but the plan charges only through its own
     step w(t), so the cancelled charge is credited for at most min(D, w(t)) hours and the rest comes from the
     end-of-step SoC (the same soc(t) the step-energy bound reads, GK B F1; GK A R2 amended)."""
-    import xarray as xr
-
     idx = soc.indexes["snapshot"]
     if (w.reindex(idx).astype(float) >= duration_h).all():
         # Every step lasts at least D: the step-energy row r ≤ (1 − η_d·η_s)·p_store + η_d·soc/w already implies
@@ -532,6 +524,8 @@ def _avail(n, comp: str, sns, names) -> pd.DataFrame:
 
 def _wrap_with_operating_reserve(network, user_fn, cfg, log_queue=None):
     """Chain the per-snapshot reserve rows after ``user_fn``; ``user_fn`` unchanged when the reserve is off."""
+    for attr in [k for k in network.generators_t if k.startswith(READY)]:
+        del network.generators_t[attr]  # no record of an earlier run
     shares = shares_of(cfg)
     if shares is None:
         return user_fn
@@ -546,8 +540,6 @@ def _wrap_with_operating_reserve(network, user_fn, cfg, log_queue=None):
 
 
 def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
-    import xarray as xr
-
     a, b, c = shares
     products = products or products_of({})
     m = n.model
@@ -798,17 +790,12 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
             h.sel(name=com) - stat.sel(name=com) * da(rf[com].mul(p_nom), com) <= 0,
             name=f"{tag}-ramp-status",
         )
-        apart = [g for g in held_apart(n, com) if g in com]
-        if apart:
-            share = in_time(rf[apart], avail)
-            m.add_constraints(
-                h.sel(name=apart)
-                + p.sel(name=apart) * da(share, apart)
-                - stat.sel(name=apart)
-                * da((share * avail[apart]).mul(p_nom[apart]), apart)
-                <= 0,
-                name=f"{tag}-ramp-modules",
-            )
+        hold_in_time(n, sns, com, h, rf, tag)
+        module_stages.beside(
+            m,
+            functools.partial(_write_modules, n, sns, com, pr, rf),
+            functools.partial(_read_modules, sns, com, pr),
+        )
     if ext:
         m.add_constraints(
             h.sel(name=ext) + p.sel(name=ext) - gext.sel(name=ext) * da(avail, ext)
@@ -838,6 +825,37 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
             h.sel(name=fix) <= da(rf[fix].mul(p_nom), fix), name=f"{tag}-ramp-fixed"
         )
     return h
+
+
+def _write_modules(n, sns, com, pr, rf, m) -> None:
+    """The reserve of a plant whose modules have outputs of their own is what each can add (`module_shares`)."""
+    names = module_shares.planned_apart(m, "Generator", com)
+    if names:
+        size, most_ = on_size(n.generators, names), _avail(n, "Generator", sns, names)
+        held = m.variables[f"{ROW}{pr.tag}-Generator-ramped"].sel(name=names)
+        key = f"reserve{pr.tag}"
+        module_shares.of_modules(
+            m, "Generator", key, names, size, most_, held, rf[names]
+        )
+
+
+def _read_modules(sns, com, pr, m, n) -> None:
+    """Keep what the modules of the plan can add: the plant's output alone doesn't tell it."""
+    names = module_shares.planned_apart(m, "Generator", com)
+    if not names:
+        return
+    ready = module_shares.ready_of(
+        m,
+        "Generator",
+        names,
+        on_size(n.generators, names),
+        _avail(n, "Generator", sns, names),
+        _ramp_frame(n, sns, names, pr.response_min),
+    )
+    kept = n.generators_t.get(READY + pr.tag, pd.DataFrame(index=n.snapshots))
+    kept = kept.reindex(columns=kept.columns.union(names, sort=False))
+    kept.loc[sns, names] = ready.to_numpy()
+    n.generators_t[READY + pr.tag] = kept
 
 
 # ── the result ──────────────────────────────────────────────────────────────
@@ -914,7 +932,6 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
         pr.key: _ramp_frame(n, sns, sorted(ramped), pr.response_min) for pr in products
     }
     modules = by_module(gens, sel["dispatchable"])
-    apart = set(held_apart(n, sorted(ramped)))
     for g in sel["dispatchable"]:
         size = modules.get(g, _solved_p_nom(gens, g))
         if (
@@ -942,9 +959,10 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
             if g in ramped:
                 # What it can ramp within T (the LP's ramped variable is ≥ 0, so a negative room reads 0).
                 lim = (ramp_caps[pr.key][g] * size * on).fillna(np.inf)
-                if g in apart:
-                    lim = in_time(ramp_caps[pr.key][[g]], avail)[g] * room
                 hold = np.minimum(room, lim).clip(lower=0.0)
+                own = _col(n.generators_t.get(READY + pr.tag), g, sns)
+                if own is not None:  # its modules were planned one by one
+                    hold = own.where(own.notna(), hold)
             by[pr.key].append((str(g), "generator", hold.mask(hold.abs() <= _ABS, 0.0)))
     su = n.storage_units
     su_t = n.storage_units_t
