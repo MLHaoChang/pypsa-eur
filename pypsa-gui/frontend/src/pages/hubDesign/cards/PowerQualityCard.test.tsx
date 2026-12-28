@@ -56,7 +56,7 @@ function mount(node: React.ReactNode) {
   return render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>)
 }
 
-const refusal = (kind: string) => Object.assign(new Error(kind), { response: { data: { detail: { error_kind: kind } } } })
+const refusal = (kind: string, message?: string) => Object.assign(new Error(kind), { response: { data: { detail: { error_kind: kind, message } } } })
 
 beforeEach(() => {
   ui.currentProject = 'Site A'; ui.readOnly = false; api.get.mockReset(); api.record.mockReset()
@@ -173,6 +173,13 @@ describe('PowerQualityBlock', () => {
     api.get.mockRejectedValue(refusal('pq_not_dc'))
     const { container } = mount(<><PowerQualityBlock /><PowerQualitySection /></>)
     await vi.waitFor(() => expect(container.innerHTML).toBe(''))
+  })
+
+  it('says Not checked, with the reason, where the app cannot tell whether there is a data-centre load', async () => {
+    api.get.mockRejectedValue(refusal('pq_dc_not_known', "Not checked: the app can't tell."))
+    mount(<PowerQualityBlock />)
+    expect(await screen.findByText("Not checked: the app can't tell.")).toBeTruthy()
+    expect(screen.getByText('Not checked')).toBeTruthy()
   })
 
   it('a project that is not open reads Not yet available with the precondition', async () => {

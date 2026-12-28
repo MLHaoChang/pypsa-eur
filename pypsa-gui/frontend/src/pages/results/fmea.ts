@@ -4,6 +4,7 @@
 // aggregator /results/fmea_modes both satisfy it.
 import { GOAL_CARD_TITLE, GOAL_VOLL_LABEL } from '../hubDesign/cards/goalCardWords'
 import { isStudySourced, STUDY_REPRICE } from './fmeaSourceWords'
+import type { CoptPayload } from './adequacy'
 
 export interface ModesPayload {
   per_mode: Array<Record<string, unknown>>
@@ -12,6 +13,8 @@ export interface ModesPayload {
   // modes cannot be priced" — the worksheet says which.
   voll_eur_per_mwh?: number | null
   sweep_status?: string | null
+  /** How the sweep counts the batteries, where that differs from the reliability simulation. */
+  battery_note?: string | null
   sweep_error?: string | null
   /** template-e2e 59: the sweep solves a private copy and never touches the
    *  user's network, so there is no closing re-solve; the backend reports
@@ -23,14 +26,20 @@ export interface ModesPayload {
    *  study's `fmea_top` rows (the ones the report lists), `live` for the
    *  COPT screening of the current network plus the last sweep. */
   source?: 'eh_study' | 'live' | null
+  /** E7-02: what the live COPT rows count of the site and its grid link. */
+  scope?: CoptPayload['scope']
   /** When the study that wrote those rows finished (epoch seconds). */
   study_finished_at?: number | null
   /** Whether the network was edited after that study (null: cannot tell). */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** template-e2e 59 (2): whether the project changed after the last finished
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */
   edited_since_sweep?: boolean | null
+  /** The same reason, for the sweep's rows. */
+  sweep_out_of_date_note?: string | null
 }
 
 /**

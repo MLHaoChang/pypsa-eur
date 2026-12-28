@@ -363,6 +363,14 @@ def has_own_lane(kind: str | None) -> bool:
     return kind == KIND_INTEGRATED_DESIGN
 
 
+def _tell_stopped_while_waiting(job: SolveJob) -> None:
+    """A design that is stopped before it runs never reaches its runner, so its page is told here. Outside `_lock`."""
+    if job.kind == KIND_INTEGRATED_DESIGN:
+        from services.integrated_design import run as design
+
+        design.stopped_while_waiting(job)
+
+
 class SolveQueue:
     """FIFO dispatcher: enqueue saved projects, solve them one at a time."""
 
@@ -647,6 +655,22 @@ class SolveQueue:
             job = self._jobs.get(job_id)
             return job.log_queue if job is not None else None
 
+    def solve_awaits_context(self, project_key: str | None, log_queue: Any) -> bool:
+        """
+        True while a solve of this project runs whose log is not `log_queue`:
+        its job is `running`, and the project's state still shows the run
+        before it. A `capture` job solves a copy and never takes that state.
+        """
+        with self._lock:
+            return project_key is not None and any(
+                job.project_key == project_key
+                and job.kind == KIND_SOLVE
+                and job.status == "running"
+                and job.capture is None
+                and job.log_queue is not log_queue
+                for job in self._jobs.values()
+            )
+
     def abort(self, job_id: uuid.UUID) -> dict | None:
         """
         Abort a RUNNING job (signal its stop_event) or cancel a QUEUED one
@@ -658,6 +682,7 @@ class SolveQueue:
             job = self._jobs.get(job_id)
             if job is None:
                 return None
+            waited = job.status == "queued"
             if job.status == "running":
                 ev = job.stop_event
             elif job.status == "queued":
@@ -703,6 +728,8 @@ class SolveQueue:
                 ev.set()
             except Exception:
                 pass
+        if waited:
+            _tell_stopped_while_waiting(job)
         return pub
 
     def cancel_if_queued(self, job_id: uuid.UUID) -> bool:
@@ -748,6 +775,7 @@ class SolveQueue:
                 "(row missing, terminal-regression guard, or a DB error) — "
                 "status may read stale until the next mirror", job.id,
             )
+        _tell_stopped_while_waiting(job)
         return True
 
     def pause(self) -> None:

@@ -661,9 +661,24 @@ generation P produced positive) times `scaling`, as the RAW writes them; a shunt
 absorbed positive, at its `vn_kv`. Harmonic filters are in `filters.csv`, not here. A
 combined-cycle plant is one unit here, split into its machines only in the RAW. Empty tap columns
 mean no tap changer, or one the RAW does not apply (the row's `note` names it). `{BUILDER}` reads these tables into a PSCAD project; it has not been run
-against PSCAD here. The manifest's `chain_fingerprint` ties the pack to a study-chain record when
-the exporter is given one (`chain_fingerprint=`); a pack without it was not tied to a chain record.
+against PSCAD here. {{chain}}
 """
+UNTIED = """The manifest's `chain_fingerprint` ties the pack to a study-chain record when
+the exporter is given one (`chain_fingerprint=`); a pack without it was not tied to a chain record."""
+TIED = """The manifest's `chain_fingerprint` ties the pack to the project's {stage} record
+(`chain_stage`) in its study chain; it says nothing about a later stage."""
+
+
+def tied_to(chain_stage) -> str:
+    """The README's sentence on the study-chain record cited, naming its stage; without one, how to cite one."""
+    if chain_stage is None:
+        return UNTIED
+    return TIED.format(stage=chain_stage.replace("_", " "))
+
+
+def readme_note(chain_stage=None) -> str:
+    """The network's README note, with what `tied_to` says."""
+    return README_NOTE.format(chain=tied_to(chain_stage))
 
 
 def builder_text() -> str:

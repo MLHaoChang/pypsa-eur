@@ -16,7 +16,8 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services.results.load_shape import load_shape
+from services.adequacy.energization import apply_energization, wrap_lp
+from services.results.load_shape import _limit_words, at_import_limit, import_limit, load_shape
 from tests.golden import fixture as gf
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -111,6 +112,169 @@ def test_unserved_load_and_flagged_intervals_come_from_the_lost_load_capture():
     assert w["series"]["unserved"]["status"] == "ok"
     assert w["series"]["unserved"]["mw"][10] == pytest.approx(1.5)
     assert 10 in w["flagged"] and "unserved load" in w["flag_basis"]
+
+
+@pytest.mark.parametrize(
+    ("schedule", "pu", "words"),
+    [(None, 1.0, "grid import at 40 MW connection"),
+     (30.0, 1.0, "grid import at the connection's limit of 30 MW, below its size of 40 MW"),
+     (50.0, 1.0, "grid import at 40 MW connection"),
+     (None, [1.0, 0.5], "grid import at the connection's limit, which varies from 20 to 40 MW this week"),
+     ([float("nan"), 10.0], 1.0, "grid import at the connection's limit, which varies from 10 to 40 MW this week")])
+def test_the_week_flags_the_hours_at_the_connections_limit(schedule, pu, words):
+    """E8-12: the limit is the size times p_max_pu, or the connection schedule where that is lower (`site-import/1`
+    counts the same hours: test_site_import_assurance). Hour 0 has room, hour 1 is at whatever the limit is."""
+    idx = pd.date_range("2030-03-04", periods=2, freq="h")
+    n = pypsa.Network(snapshots=idx)
+    n.add("Bus", ["site", "grid"])
+    n.add("Carrier", "grid")
+    n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=100, marginal_cost=50)
+    n.add("Generator", "own", bus="site", p_nom=100, marginal_cost=90)
+    n.add("Link", "tie", bus0="grid", bus1="site", p_nom=40, eh_role="grid_import",
+          p_max_pu=pd.Series(pu, index=idx))
+    limit = np.fmin(np.broadcast_to(np.nan if schedule is None else schedule, 2), 40.0 * np.broadcast_to(pu, 2))
+    n.add("Load", "demand", bus="site", p_set=pd.Series([5.0, 60.0], index=idx))
+    if schedule is not None:
+        n.links_t["eh_energization_mw"] = pd.DataFrame({"tie": np.broadcast_to(schedule, 2)}, index=idx)
+        undo = apply_energization(n)
+    _solve(n)
+    if schedule is not None:
+        undo()
+    assert n.links_t.p0["tie"].to_numpy() == pytest.approx([5.0, limit[1]])
+    week = load_shape(n)["week"]
+    assert week["flagged"] == [1] and week["flag_basis"] == [words]
+
+
+def test_a_week_is_flagged_against_its_own_hours_limits():
+    """The basis names the limit in the week on screen, not the year's."""
+    idx = pd.date_range("2030-03-04", periods=24 * 14, freq="h")
+    n = _site(idx, 12.0, np.zeros(len(idx)))
+    n.links["eh_role"] = "grid_import"
+    n.add("Generator", "own", bus="site", p_nom=100, marginal_cost=90)
+    n.links_t["eh_energization_mw"] = pd.DataFrame({"tie": np.repeat([3.0, 6.0], 24 * 7)}, index=idx)
+    undo = apply_energization(n)
+    _solve(n)
+    undo()
+    size = n.links.at["tie", "p_nom"]
+    for week, mw in ((0, 3), (1, 6)):
+        w = load_shape(n, week=week)["week"]
+        assert w["flag_basis"] == [f"grid import at the connection's limit of {mw} MW, below its size of {size:g} MW"]
+        assert len(w["flagged"]) == 24 * 7
+
+
+def _tie(idx, load, schedule=None, pu=1.0, periods=None, **link):
+    """A grid connection of 40 MW into a site with dearer power of its own, solved with its schedule."""
+    n = pypsa.Network(snapshots=idx)
+    if periods:
+        n.investment_periods = periods
+    n.add("Bus", ["site", "grid"])
+    n.add("Carrier", "grid")
+    n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=100, marginal_cost=50)
+    n.add("Generator", "own", bus="site", p_nom=100, marginal_cost=90)
+    n.add("Link", "tie", bus0="grid", bus1="site", eh_role="grid_import",
+          p_max_pu=pd.Series(pu, index=idx), **{"p_nom": 40, **link})
+    n.add("Load", "demand", bus="site", p_set=pd.Series(load, index=idx))
+    if schedule is not None:
+        n.links_t["eh_energization_mw"] = pd.DataFrame({"tie": np.broadcast_to(schedule, len(idx))}, index=idx)
+    undo = apply_energization(n)
+    status, _ = n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, None),
+                           multi_investment_periods=bool(periods))
+    undo()
+    assert status == "ok"
+    return n
+
+
+@pytest.mark.parametrize(("schedule", "words"), [
+    (None, "grid import at 40 MW connection"),
+    (30.0, "grid import at the connection's limit of 30 MW, below its size of 40 MW")])
+def test_the_week_reads_the_solved_size_of_a_connection_the_solve_sizes(schedule, words):
+    """Entered at 10 MW, sized to 40 MW: the limit is not the entered size."""
+    n = _tie(pd.date_range("2030-03-04", periods=2, freq="h"), [20.0, 60.0], schedule,
+             p_nom=10, p_nom_extendable=True, p_nom_min=40, p_nom_max=40)
+    week = load_shape(n)["week"]
+    assert week["flagged"] == [1] and week["flag_basis"] == [words]
+
+
+@pytest.mark.parametrize(("schedule", "pu"), [(None, [1.0, 1.0, 0.5, 0.5]), ([40.0, 40.0, 20.0, 20.0], 1.0)])
+def test_each_period_is_flagged_against_its_own_limits(schedule, pu):
+    """20 MW is at the limit in 2040 only."""
+    idx = pd.MultiIndex.from_product([[2030, 2040], pd.date_range("2030-03-04", periods=2, freq="h")],
+                                     names=["period", "timestep"])
+    n = _tie(idx, [5.0, 20.0, 5.0, 20.0], schedule, pu, periods=[2030, 2040])
+    for period, flagged, mw in ((2030, [], "40 MW connection"),
+                                (2040, [1], "the connection's limit of 20 MW, below its size of 40 MW")):
+        week = load_shape(n, period=period)["week"]
+        assert week["flagged"] == flagged and week["flag_basis"] == [f"grid import at {mw}"], period
+
+
+def test_the_second_week_flags_only_the_hours_at_its_own_limit():
+    """4 MW is above the first week's limit and has room in the second."""
+    hours = 24 * 7
+    n = _tie(pd.date_range("2030-03-04", periods=2 * hours, freq="h"), [4.0] * (2 * hours - 1) + [12.0],
+             np.repeat([3.0, 6.0], hours))
+    assert load_shape(n, week=0)["week"]["flagged"] == list(range(hours))
+    assert load_shape(n, week=1)["week"]["flagged"] == [hours - 1]
+
+
+def test_an_hour_closed_by_the_schedule_is_not_at_the_limit():
+    week = load_shape(_tie(pd.date_range("2030-03-04", periods=2, freq="h"), [20.0, 20.0], [0.0, 10.0]))["week"]
+    assert week["flagged"] == [1]
+
+
+def test_an_hour_counts_as_at_the_limit_from_a_thousandth_below_it():
+    limit = np.full(4, 1000.0)
+    assert at_import_limit(np.array([998.9, 999.0, 999.5, 1000.0]), limit).tolist() == [False, True, True, True]
+
+
+def test_a_site_without_a_grid_supply_flags_no_import():
+    """The connection has a limit, but no flow is known as grid import."""
+    n = _tie(pd.date_range("2030-03-04", periods=2, freq="h"), [20.0, 60.0])
+    n.generators["carrier"] = ""
+    n.buses["carrier"] = "AC"
+    week = load_shape(n)["week"]
+    assert week["series"]["grid"]["status"] == "not_modelled"
+    assert week["flagged"] == [] and week["flag_basis"] == []
+
+
+def test_one_unreadable_size_leaves_no_limit_for_the_whole_connection():
+    links = [{"p_nom_opt": -1.0, "p_max_pu": [1.0]}, {"p_nom_opt": 6.0, "p_max_pu": [1.0]}]
+    assert import_limit(links, 1) is None
+
+
+def test_a_negative_schedule_value_takes_nothing_off_another_connections_limit():
+    links = [{"p_nom_opt": 10.0, "p_max_pu": [1.0, 1.0], "schedule_mw": [-5.0, 4.0]},
+             {"p_nom_opt": 6.0, "p_max_pu": [1.0, 1.0]}]
+    assert import_limit(links, 2).tolist() == [6.0, 10.0]
+
+
+@pytest.mark.parametrize(("limit", "size", "words"), [
+    ([0.0, 0.0], 40.0, "grid import at the connection's limit (0 MW all week, so no import)"),
+    ([0.0, 40.0], 40.0, "grid import at the connection's limit, which varies from 0 to 40 MW this week"),
+    ([37.4213, 37.4213], 37.4213, "grid import at 37.4 MW connection"),
+    ([30.04, 30.04], 30.0, "grid import at the connection's limit of 30.04 MW, above its size of 30 MW"),
+    ([29.96, 30.0], 30.0, "grid import at the connection's limit, which varies from 29.96 to 30 MW this week"),
+    ([0.004, 0.004], 40.0, "grid import at the connection's limit of 0.004 MW, below its size of 40 MW"),
+    ([1e5, 1e5 + 1e-5], 1e5, "grid import at 100000 MW connection"),
+    ([30.0, 30.0 + 1e-10], 30.0, "grid import at 30 MW connection"),
+])
+def test_the_flag_words_name_the_limit_and_keep_different_figures_apart(limit, size, words):
+    assert _limit_words(np.array(limit), size) == words
+
+
+@pytest.mark.parametrize("connection", [
+    [], [{"p_nom_opt": None, "p_max_pu": [1.0, 1.0]}], [{"p_nom_opt": float("nan"), "p_max_pu": [1.0, 1.0]}],
+    [{"p_nom_opt": -1.0, "p_max_pu": [1.0, 1.0]}], [{"p_nom_opt": 5.0, "p_max_pu": [1.0]}],
+    [{"p_nom_opt": 5.0, "p_max_pu": [1.0, float("nan")]}], [{"p_nom_opt": 0.0, "p_max_pu": [1.0, 1.0]}],
+    [{"p_nom_opt": 5.0, "p_max_pu": [1.0, 1.0], "schedule_mw": [1.0]}],
+    [{"p_nom_opt": 5.0, "p_max_pu": [1.0, 1.0], "schedule_mw": [0.0, -1.0]}]])
+def test_an_import_limit_that_cannot_be_read_is_none(connection):
+    assert import_limit(connection, 2) is None
+
+
+def test_the_import_limit_adds_links_each_held_to_its_own_schedule():
+    links = [{"p_nom_opt": 10.0, "p_max_pu": [1.0, 0.5], "schedule_mw": [4.0, None]},
+             {"p_nom_opt": 6.0, "p_max_pu": [1.0, 1.0]}]
+    assert import_limit(links, 2).tolist() == [10.0, 11.0]
 
 
 def test_week_picker_selects_another_week_and_clamps():

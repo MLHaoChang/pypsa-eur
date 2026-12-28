@@ -1047,6 +1047,7 @@ def test_the_approval_card_names_what_the_step_is_held_to(hub):  # noqa: F811
     assert notes == [
         "Grid-code profile: SAGC data centre",
         "Campus study settings: N-1 on, investment on, held to SAGC data centre",
+        "Usable cable current, of rated: 80%",
         "Contingency depth (k): 3",
         "Sizing margin: 20%",
         "PCC switchgear owned by the operator: no",
