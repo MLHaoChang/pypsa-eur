@@ -712,6 +712,42 @@ def test_each_owner_sees_the_wear_of_its_own_battery_only(reset_backend):
     assert (wear == 0.0).all() and "battery_fade_other_owner:bess" in notes
     worn = _built(n, cfg, True, "dev")
     assert not any(ln.battery for ln in worn.templates[0].lines)
+    n.storage_units.loc["bess", "active"] = False
+    off = _built(n, cfg, True, "dev")
+    assert "switched_off:bess" not in off.flags  # the site's, not in this case
+    assert not any(f.startswith("battery_fade") for f in off.flags)
+
+
+@pytest.mark.live_solve
+def test_energy_sold_under_a_contract_may_miss_its_hour_on_the_flows_without_the_battery(
+    reset_backend,
+):
+    """All the panels' energy leaves while the battery serves the site: the contract is met. Without the
+    battery the panels serve the site first, which is no fault of the case."""
+    from tests.test_value_flow_reconciliation import PPA
+
+    noon, busy = np.isin(HOUR, [10, 11, 12, 13]), np.isin(HOUR, [11, 12])
+    price = np.where(busy, 100.0, np.where(noon, 99.0, 1.0))
+    n = _day(price, np.where(busy, 0.2, 0.0), panels=1.0, battery=0.25)
+    n.links_t["p_max_pu"] = pd.DataFrame(
+        {"import": np.where(noon, 0.0, 1.0)}, index=n.snapshots
+    )
+    com = _config(n)
+    com["value_flows"]["externals"].append("trader")
+    com["contracts"] = [
+        {
+            **PPA,
+            "seller": "site",
+            "buyer": "trader",
+            "changes_dispatch": False,
+            "asset_ids": ["pv"],
+        }
+    ]
+    n, cfg = M._solve(n, com)
+    export, sun = n.links_t.p0["export"], n.generators_t.p["pv"]
+    assert (export[noon] >= sun[noon] - 1e-6).all() and sun.sum() > 1.0
+    wear, _, _ = _checked(n, cfg)
+    assert wear.min() < 0.0
 
 
 @pytest.mark.live_solve
