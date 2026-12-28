@@ -159,6 +159,63 @@ def test_the_results_file_is_written_in_the_same_step(
     assert ("results_state.pkl", True) in held
 
 
+def test_a_failed_write_leaves_the_earlier_pair(
+    client, folder, session_state, monkeypatch
+):
+    from routers import projects
+
+    session_state(client).update(last_solve_settings={"voll_eur_per_mwh": 1.0})
+    before = _files(folder)
+    pathlike = type(folder)
+    write_bytes = pathlike.write_bytes
+
+    def _full(self, data):
+        if "results_state" in self.name:
+            raise OSError("disk full")
+        return write_bytes(self, data)
+
+    monkeypatch.setattr(pathlike, "write_bytes", _full)
+    with pytest.raises(OSError, match="disk full"):
+        client.post(f"/api/projects/{NAME}")
+    monkeypatch.undo()
+    assert _files(folder) == before
+    with projects._one_save_at_a_time(folder, timeout=0):
+        pass  # released
+    assert str(folder.resolve()) not in projects._SAVE_LOCKS
+
+
+def test_a_network_that_cannot_be_written_leaves_the_earlier_results(
+    client, folder, session_state, monkeypatch
+):
+    from services.pypsa_service import PyPSAService
+
+    session_state(client).update(last_solve_settings={"voll_eur_per_mwh": 1.0})
+    before = _files(folder)
+
+    def _fail(n, path):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(PyPSAService, "export_network_to_netcdf", _fail)
+    with pytest.raises(OSError, match="disk full"):
+        client.post(f"/api/projects/{NAME}")
+    assert _files(folder) == before
+
+
+def test_a_request_waits_only_briefly_for_another_save(client, folder, monkeypatch):
+    from routers import projects
+
+    waits = []
+    real = projects._one_save_at_a_time
+
+    def _seen(dest, *, timeout):
+        waits.append(timeout)
+        return real(dest, timeout=timeout)
+
+    monkeypatch.setattr(projects, "_one_save_at_a_time", _seen)
+    client.post(f"/api/projects/{NAME}")
+    assert waits == [5]
+
+
 def test_someone_without_access_learns_nothing(client, folder, other_org_client):
     r = other_org_client.post(f"/api/projects/{NAME}", params={"expect": NAME})
     assert "stored" not in r.text

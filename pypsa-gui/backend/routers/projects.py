@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import uuid
+import weakref
 import zipfile
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -2960,6 +2961,7 @@ def save_project(
         expect=expect,
         rebind=rebind,
         replace_results=replace_results,
+        save_wait=5,  # a request holds a worker thread; the end of a solve may wait longer
         parent_project_override=parent_project_override,
         scenario_description_override=scenario_description_override,
         apply_overrides=apply_overrides,
@@ -3523,14 +3525,17 @@ def _meta_locked_or_409(project_dir, message: str | None = None):
         raise HTTPException(409, project_meta.busy_detail(message)) from exc
 
 
-_SAVE_LOCKS: dict[str, threading.RLock] = {}
+_SAVE_LOCKS: weakref.WeakValueDictionary[str, threading.RLock] = weakref.WeakValueDictionary()
+_SAVE_LOCKS_GUARD = threading.Lock()
 
 
 @contextlib.contextmanager
-def _one_save_at_a_time(dest: pathlib.Path, *, timeout: float = 60):
+def _one_save_at_a_time(dest: pathlib.Path, *, timeout: float):
     """One writer of ``dest``'s network and results files in this process. Take it
-    after `ctx.mutation_lock`. Still busy after ``timeout`` → 409, nothing written."""
-    lock = _SAVE_LOCKS.setdefault(str(dest.resolve()), threading.RLock())
+    after `ctx.mutation_lock`; nothing takes that lock while holding this one. An
+    entry goes with its last holder. Still busy after ``timeout`` → 409, nothing written."""
+    with _SAVE_LOCKS_GUARD:
+        lock = _SAVE_LOCKS.setdefault(str(dest.resolve()), threading.RLock())
     if not lock.acquire(timeout=timeout):
         raise HTTPException(409, project_meta.busy_detail(
             "Another save of this project is still running; nothing was saved. Retry in a moment."))
@@ -3586,6 +3591,7 @@ def _write_context(
     user: User | None = None,
     project_row=None,
     solver_config_override=None,
+    save_wait: float = 60,
 ):
     """
     Persist `ctx`'s in-memory network to ``projects/<name>/``.
@@ -3686,7 +3692,7 @@ def _write_context(
     # serialised against concurrent compare-state / results-summary reads.
     # `_one_save_at_a_time`: another context can save the same project. Its network
     # and results files must not mix with these, nor come between the guard and them.
-    with ctx.mutation_lock, _one_save_at_a_time(dest):
+    with ctx.mutation_lock, _one_save_at_a_time(dest, timeout=save_wait):
         # Fix review, F2: re-checked INSIDE the lock the export holds. The
         # gate above is the cheap early refusal; `_publish_study` takes this
         # same lock to publish, so a study that was not live here cannot
@@ -3734,12 +3740,6 @@ def _write_context(
             _backup_network_ts_to_user_ts(n, store=ctx.user_ts)
             _reapply_user_ts_to_network(n, store=ctx.user_ts)
 
-        # Atomic replace so a crash mid-save leaves the previous file intact.
-        with PyPSAService.get_netcdf_io_lock():
-            _atomic_write_with(
-                nc_path,
-                lambda p: PyPSAService.export_network_to_netcdf(n, p))
-
         # Persist solve-time _state fields that n.export_to_netcdf doesn't
         # capture. Without these, after reload:
         #   • `?source=lopf` falls back to the live network — which is the
@@ -3754,20 +3754,34 @@ def _write_context(
         # dtypes, _t-schema). The DataFrame dicts here are bounded by the
         # number of snapshots × component count, same order of magnitude as
         # the .nc itself, so disk overhead is acceptable.
-        import pickle
         results_state = _results_to_save(ctx)
         results_path = dest / "results_state.pkl"
+
+        def _write_network() -> None:
+            # Atomic replace so a crash mid-save leaves the previous file intact.
+            with PyPSAService.get_netcdf_io_lock():
+                _atomic_write_with(
+                    nc_path,
+                    lambda p: PyPSAService.export_network_to_netcdf(n, p))
+
+        def _write_results(p: pathlib.Path) -> None:
+            # The network goes in once the results are safely beside it: a write
+            # that fails leaves the earlier network with its earlier results.
+            p.write_bytes(payload)
+            _write_network()
+
         if any(v is not None for v in results_state.values()):
             # Versioned envelope so a future shape change can be detected on load
             # (see `_unwrap_results_state`). Legacy bare-dict bundles still load.
-            payload = {"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state}
-            _atomic_write_with(results_path, lambda p: p.write_bytes(pickle.dumps(payload)))
-        elif results_path.exists():
+            payload = pickle.dumps({"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state})
+            _atomic_write_with(results_path, _write_results)
+        else:
+            _write_network()
             # A run that produced no result-side data (e.g. a fresh import
             # before any solve, or a save after Reset) shouldn't leave a stale
             # pickle around to confuse the next load.
             try:
-                results_path.unlink()
+                results_path.unlink(missing_ok=True)
             except OSError:
                 pass
 
