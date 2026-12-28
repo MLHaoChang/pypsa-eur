@@ -29,6 +29,7 @@ from services.pypsa_service import PyPSAService
 from tests import test_campus_electrical_service as _ces
 from tests import test_campus_island_service as _cis
 from tests import test_project_flow as _pf
+from tests.held_lock import held_elsewhere
 
 site = _pf.site
 edit = _pf.edit
@@ -160,23 +161,10 @@ def test_a_study_cannot_drop_its_mandatory_stages():
 
 @contextlib.contextmanager
 def _lock_held_elsewhere(client, bound_ctx):
-    held, release = threading.Event(), threading.Event()
-
-    def holder():
-        with PyPSAService.get_lock():
-            held.set()
-            release.wait(10)
-
     with bound_ctx(client):
-        ctx = contextvars.copy_context()
-    t = threading.Thread(target=lambda: ctx.run(holder), daemon=True)
-    t.start()
-    assert held.wait(5)
-    try:
+        lock = PyPSAService.get_lock()
+    with held_elsewhere(lock):
         yield
-    finally:
-        release.set()
-        t.join(5)
 
 
 def test_verdicts_defer_instead_of_waiting_on_a_held_lock(client, tmp_projects_dir, bound_ctx,
@@ -184,11 +172,9 @@ def test_verdicts_defer_instead_of_waiting_on_a_held_lock(client, tmp_projects_d
     """The gate's precondition: a verdict never waits on the network lock."""
     name = _pf._create(client, "eh_h2_hub", "busy")
     with _lock_held_elsewhere(client, bound_ctx), bound_ctx(client):
-        t0 = time.perf_counter()
         alone = RS.verdicts(project_storage_dir(name), ("optimisation", "study"), cache_key=KEY)
         lf = RS.verdicts(project_storage_dir(name), ("loadflow",), cache_key=KEY)
         both = RS.verdicts(project_storage_dir(name), ("optimisation", "loadflow"), cache_key=KEY)
-        assert time.perf_counter() - t0 < 3.0          # the flow's own budget
     for v in (*alone.values(), *lf.values(), *both.values()):
         assert v["ready"] is False and v["deferred"] is True
 

@@ -214,16 +214,18 @@ def test_a_lock_still_held_by_a_dead_process_is_retried_briefly(lock_path):
 
 def test_the_retry_does_not_hold_the_launch_indefinitely(lock_path):
     """A genuine second instance must still be refused promptly."""
+    tries = []
+
     def contended(fd):
+        tries.append(fd)
         raise OSError(errno.EWOULDBLOCK, "held")
 
-    started = time.monotonic()
     with mock.patch.object(single_instance, "_lock", contended):
         with pytest.raises(AlreadyRunning):
             SingleInstance(lock_path, retry_for=0.3, retry_interval=0.05).acquire()
-    elapsed = time.monotonic() - started
 
-    assert elapsed < 3, f"refusing a second launch took {elapsed:.1f}s"
+    # 0.3 s of retries 0.05 s apart; a slow runner makes fewer, never more.
+    assert 1 < len(tries) <= 8
 
 
 def test_a_failed_acquire_leaks_no_file_descriptor(lock_path):

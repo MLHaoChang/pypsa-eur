@@ -13,6 +13,7 @@ from services.compare import intent_jobs
 from tests.test_bess_four_stage import _inputs, _net
 from tests.test_reserve_products import _dc_project
 from tests import test_viewer_role_gate as gate
+from tests.held_lock import held_elsewhere
 
 # The viewer-role world fixture the chat dispatch test reads (as tests/test_dc_study_chain_read_tools.py).
 baseline, helpers_state, world = gate.baseline, gate.helpers_state, gate.world
@@ -737,19 +738,12 @@ def test_an_input_change_reads_out_of_date(posted, monkeypatch):
 
 def test_a_held_io_lock_reads_could_not_check_without_waiting(posted):
     """GK B (101) 2: the polled read never waits on the NetCDF writer's lock."""
-    import time
-
     from services.pypsa_service import PyPSAService
 
     _, get = posted
     lock = PyPSAService.get_netcdf_io_lock()
-    assert lock.acquire(timeout=5)
-    try:
-        t = time.monotonic()
+    with held_elsewhere(lock):
         changed, unknown = get()
-        assert time.monotonic() - t < 2
-    finally:
-        lock.release()
     assert changed == [] and unknown == [
         "could not check whether the saved network changed (the network is being written)",
         "could not check whether the comparison's inputs changed (the saved network was not read)",

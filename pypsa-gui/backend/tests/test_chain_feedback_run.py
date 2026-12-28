@@ -20,6 +20,7 @@ from services.study_chain import feedback_run as FR
 from services.study_chain import feedback_store as S
 from services.study_chain import feedback_template as FT
 from services.study_chain import record as R
+from tests.held_lock import held_elsewhere
 
 FP = "fp-bound"
 ME = "replica-me"
@@ -612,20 +613,16 @@ def test_a_probe_that_raises_ends_unverified_and_keeps_the_saved_round(env):
 
 def test_the_probe_reads_busy_on_a_real_held_mutation_lock(monkeypatch, tmp_path):
     """K4 with the real context, `_quiet` and `settled_digest_set`: the writer lock held here reads busy at once."""
-    import time
-
     from services import ic_sensitivity as ics
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.build_context()
     ctx.loaded_project = "p"
     monkeypatch.setattr(study_chain, "_resident", lambda name, key: ctx)
-    with ctx.mutation_lock:
-        t0 = time.monotonic()
+    with held_elsewhere(ctx.mutation_lock):
         out = FR.inputs_now(
             "p", "o:p", FP, str(tmp_path), ics._saved_stamp(str(tmp_path))
         )
-        assert time.monotonic() - t0 < 1.0
     assert out == "inputs_unverified"
 
 

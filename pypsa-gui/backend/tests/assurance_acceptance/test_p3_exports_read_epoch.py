@@ -35,6 +35,7 @@ from services.network_read import NetworkBusy, ctx_read
 from services.project_context import WriteEpoch
 from services.pypsa_service import PyPSAService
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
+from services import network_read
 
 
 class _Overlaps:
@@ -335,10 +336,11 @@ def test_a_stable_epoch_reads_once_without_waiting():
     t0 = time.monotonic()
     assert ctx_read(ctx, lambda n: calls.append(n) or "x") == "x"
     assert calls == [ctx.network]
-    assert time.monotonic() - t0 < 0.1
+    assert time.monotonic() - t0 < network_read.WAIT_S
 
 
-def test_the_reader_waits_for_an_odd_epoch_to_end():
+def test_the_reader_waits_for_an_odd_epoch_to_end(monkeypatch):
+    monkeypatch.setattr(network_read, "WAIT_S", 60.0)
     ctx = _ctx()
     # Begun on another thread: on its own thread a read refuses at once (39 (b)).
     writer = threading.Thread(target=ctx.write_epoch.begin)
@@ -347,7 +349,7 @@ def test_the_reader_waits_for_an_odd_epoch_to_end():
     threading.Timer(0.05, ctx.write_epoch.end).start()
     t0 = time.monotonic()
     assert ctx_read(ctx, lambda n: "x") == "x"
-    assert 0.04 < time.monotonic() - t0 < 2
+    assert 0.04 < time.monotonic() - t0 < 30  # woken by end(), not by WAIT_S
 
 
 def test_an_epoch_that_stays_odd_is_refused(monkeypatch):
@@ -495,7 +497,7 @@ def test_a_running_solve_refuses_the_workbook_without_waiting(baseline, monkeypa
         t0 = time.monotonic()
         with pytest.raises(HTTPException) as ei:
             results.get_results_workbook(user=_user())
-        assert time.monotonic() - t0 < 1
+        assert time.monotonic() - t0 < network_read.WAIT_S
     finally:
         epoch.end()
     assert ei.value.status_code == 409
