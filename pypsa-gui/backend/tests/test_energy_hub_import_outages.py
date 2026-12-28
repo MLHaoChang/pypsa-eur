@@ -262,5 +262,7 @@ def test_islanded_certify_network_link_has_no_occurrence_data():
     n.add("Generator", "grid_supply", bus="grid", carrier="custom_fuel", p_nom=500.0)
     frozen = _freeze(n)
     assert [m["model"] for m in frozen.scope["import_link_models"]] == ["firm_block"]
-    # Nothing stands behind it, so it brings nothing (E4-51).
-    assert frozen.scope["import_firmness"] == "grid_limited"
+    assert frozen.scope["import_firmness"] == "planning_limit_only"
+    # Less stands behind the 50 MW Link than it can carry (E4-51).
+    n.generators.loc["grid_supply", "p_nom"] = 20.0
+    assert _freeze(n).scope["import_firmness"] == "grid_limited"
