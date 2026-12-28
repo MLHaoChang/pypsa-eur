@@ -696,6 +696,8 @@ def test_the_run_judges_the_sections_it_is_given_at_every_hour(tmp_path):
         3,
     )
     assert not block["failing_hours"] and not block["not_checked"]
+    # for issue 37, which reads the field and not the sentence
+    assert block["grid_outage_checked"] is False
     assert (
         "In hours with the grid, a board fault during a grid outage is not checked."
         in block["beside"]

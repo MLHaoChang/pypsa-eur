@@ -464,7 +464,8 @@ def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
 def judged(sections, events, plan) -> dict:
     """
     What the frequency summary keeps of E7: its rule, the ``sections`` it was run for, the hours of ``plan`` in
-    which every section has a result or no event, the hours due, what fails or is open per section, and ``BESIDE``.
+    which every section has a result or no event, the hours due, what fails or is open per section, ``BESIDE``, and
+    for a reader of fields that a board fault during a grid outage is not checked (``SCOPE``).
     """
     from gridspine.static import frequency as F
 
@@ -498,6 +499,7 @@ def judged(sections, events, plan) -> dict:
             x: {why: len(hours) for why, hours in by.items()}
             for x, by in sorted(open_.items())
         },
+        "grid_outage_checked": False,
         "beside": list(BESIDE),
     }
 
