@@ -745,11 +745,16 @@ def grid_risk_beside(cell: dict | None) -> str:
 def grid_risk_after_repair(cell: dict | None) -> str:
     """What an N-1 figure leaves out (E4-16b), in the tab's words (`afterRepairWords`): nothing where the tank covered
     none of the output lost."""
-    lost, every = (cell or {}).get("t_per_year"), (cell or {}).get("gross_t_per_year")
-    if lost is None or every is None or every - lost <= 1e-6 * every:
+    from services.results.grid_risk_production import more_may_be_missing
+
+    if not more_may_be_missing(cell):
         return ""
     return ("Counted until the units run again: if the plant has no spare capacity to refill its tank afterwards, "
-            f"up to {fmt_tonnes_year(every)} are missing")
+            f"up to {fmt_tonnes_year(cell['gross_t_per_year'])} are missing")
+
+
+#: Beside the total where a line may miss more than it counts, in the tab's words (`GridRiskTab.TotalTile`).
+MORE_MAY_BE_MISSING = "the lines may overlap, but more is missing if the plant can't refill its tank"
 
 
 #: The lines whose rows the table lists under them (the island's two, one per N-1 site transformer).
@@ -850,8 +855,9 @@ def grid_risk_table(payload: dict, source_path: str):
                     rows.append([*lead, f"– {r['label']}", rt, reur, "",
                                  "; ".join(x for x in (grid_risk_beside(rc), *(grid_risk_flag_words(f) for f in rflags)) if x), ""])
         tt, teur = _grid_risk_values(payload["total"]["by_period"].get(p))
-        status = "upper bound" + (", incomplete" if payload["total"]["incomplete"] else "")
-        rows.append([*lead, "Total", tt, teur, status, "the lines may overlap", ""])
+        more = any(grid_risk_after_repair(ln["by_period"].get(p)) for ln in payload["lines"])
+        status = ("estimate" if more else "upper bound") + (", incomplete" if payload["total"]["incomplete"] else "")
+        rows.append([*lead, "Total", tt, teur, status, MORE_MAY_BE_MISSING if more else "the lines may overlap", ""])
     columns = [*(["Period"] if multi else []), "Line", "t/yr", "EUR/yr", "Status", "Notes", "Source"]
     return EvidenceTable(table_id=GRID_RISK, columns=columns, rows=rows,
                          caption="Grid risk to production: lost tonnes, then EUR, per year",
@@ -861,8 +867,11 @@ def grid_risk_table(payload: dict, source_path: str):
 def grid_risk_disclosures(payload: dict) -> list[str]:
     head = "Grid risk to production"
     lines = payload["lines"]
+    more = any(grid_risk_after_repair(c) for ln in lines for c in ln["by_period"].values())
     out = [f"{head}: each grid risk as lost tonnes, then EUR, per year, as expected values, not a forecast. "
-           "The total is an upper bound: the lines may overlap (the same event can sit in two lines)."]
+           + ("The total is an estimate: the lines may overlap (the same event can sit in two lines), but more is "
+              "missing if the plant can't refill its tank." if more else
+              "The total is an upper bound: the lines may overlap (the same event can sit in two lines).")]
     missing = [ln for ln in lines if ln["status"] == "missing"]
     if missing:
         n = len(missing)

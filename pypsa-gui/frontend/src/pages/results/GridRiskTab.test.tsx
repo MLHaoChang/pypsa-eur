@@ -227,6 +227,9 @@ describe('Grid risk to production (G2P-13)', () => {
     const shown = (gross: number | null) => {
       const by_period = { _: { ...cell(75.9, 7000), gross_t_per_year: gross } }
       const { unmount } = render(<GridRiskBody data={data([line('n_1', { by_period })])} mode={mode} />)
+      const total = screen.getByTestId('grid-risk-total-bound').textContent
+      expect(total).toBe(gross === 120
+        ? "estimatethe lines may overlap, but more is missing if the plant can't refill its tank" : 'upper boundthe lines may overlap')
       const said = screen.queryByTestId('grid-risk-n_1-after-repair')?.textContent?.replace(/\u00a0/g, ' ')
       unmount()
       return said

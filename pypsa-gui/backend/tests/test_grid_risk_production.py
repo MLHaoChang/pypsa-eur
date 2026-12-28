@@ -963,7 +963,7 @@ def test_a_skipped_transformer_gets_no_row_and_the_basis_says_so(monkeypatch):
     n1 = _n1(n)
     assert [r["key"] for r in n1["rows"]] == ["site_trafo"]
     assert (
-        "is not counted. It covers only the transformers listed. Not counted: site_trafo_b ("
+        "until the units run again. It covers only the transformers listed. Not counted: site_trafo_b ("
         in n1["basis"]
     )
     assert "—" not in n1["basis"]
@@ -1009,3 +1009,20 @@ def test_island_outside_blocks_prices_rate_times_mass_pull_per_product(net2, tmp
     assert c["outside"]["eur_per_year"] == pytest.approx(
         RATE * 0.5 * MTTR_IMPORT * events * LPV
     )
+
+
+@pytest.mark.parametrize(
+    "gross, rule", [(120.0, "estimate"), (75.9, "upper_bound"), (None, "upper_bound")]
+)
+def test_the_total_is_no_upper_bound_where_a_tank_may_stay_empty(
+    monkeypatch, net, gross, rule
+):
+    """E4-16b: what is missed after the repair is not counted, so more can be missing than the total says."""
+    prod = {**_prod(75.9, 200.0), "gross_t_per_year": gross}
+    _fake_loss(monkeypatch, {"site_trafo": {"_": ([prod], None)}})
+    out = G.grid_risk_production(net)
+    label = out["total"]["label"]
+    assert (out["overlap_rule"], out["total"]["overlap_rule"]) == (rule, rule)
+    assert out["overlap_label"] == label
+    assert label.startswith("estimate (" if rule == "estimate" else "upper bound (")
+    assert _line(out, "n_1")["basis"].count("Counted until the units run again") == 1

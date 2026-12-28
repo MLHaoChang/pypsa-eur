@@ -338,10 +338,23 @@ def test_the_report_says_that_a_delivery_missed_after_the_repair_is_not_counted(
     table, _ = _rows(ev)
     [row] = [r for r in table.rows if r[0] == "– site_trafo out of service"]
     assert ("no spare capacity to refill its tank" in row[4]) is said
+    total = table.rows[-1]
+    first = C.grid_risk_disclosures(ev.sections[C.GRID_RISK].payload)[0]
+    more = (
+        "the lines may overlap, but more is missing if the plant can't refill its tank"
+    )
+    assert total[3].split(",")[0] == ("estimate" if said else "upper bound")
+    assert total[4] == (more if said else "the lines may overlap")
+    assert first.endswith(
+        "The total is an estimate: the lines may overlap (the same event can sit in two lines), but more is missing "
+        "if the plant can't refill its tank."
+        if said
+        else "The total is an upper bound: the lines may overlap (the same event can sit in two lines)."
+    )
     out = [
         x.replace("\u00a0", " ")
         for x in C.grid_risk_disclosures(ev.sections[C.GRID_RISK].payload)
-        if "refill its tank" in x
+        if "Counted until" in x
     ]
     assert out == (
         [

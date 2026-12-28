@@ -3,7 +3,7 @@
 // t/yr, then EUR/yr, per period. One tile group in both modes; Expert adds one table with the rows, the basis,
 // the flags in words and the source file with its stamp. A missing input reads "Missing: <form word> ›",
 // never 0; EUR without a lost-production value reads "Unavailable: no lost-production value ›". The total is
-// an upper bound: the lines may overlap. The per-unit breakdown stays in the campus results (12b-3).
+// an upper bound, since the lines may overlap, or an estimate where an N-1 figure leaves something out (E4-16b). The per-unit breakdown stays in the campus results (12b-3).
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { displayedResultsApi } from '../../api/displayedResults'
@@ -188,6 +188,7 @@ function TotalTile({ data, period, eurTarget, mode }: {
   const total = data.total!
   const cell = total.by_period[period]
   const missing = (data.lines ?? []).filter(l => l.status === 'missing').length
+  const more = (data.lines ?? []).some(l => l.status !== 'missing' && afterRepairWords(l.by_period[period] as unknown as Record<string, unknown> | undefined))
   return (
     <div data-testid="grid-risk-total" className="flex flex-col gap-1 rounded-[8px] border border-border bg-bg-2 px-3 py-2 min-w-[11rem]">
       <span className="text-[11px] font-semibold text-text">Total</span>
@@ -196,8 +197,10 @@ function TotalTile({ data, period, eurTarget, mode }: {
       </span>
       <EurLine cell={cell} eurTarget={eurTarget} testId="grid-risk-total-eur" mode={mode} />
       <span data-testid="grid-risk-total-bound" className="inline-flex flex-wrap items-baseline gap-1.5">
-        <Tag tone="warn">upper bound</Tag>
-        <span className="text-[11px] text-muted">the lines may overlap</span>
+        <Tag tone="warn">{more ? 'estimate' : 'upper bound'}</Tag>
+        <span className="text-[11px] text-muted max-w-[16rem]">
+          {more ? "the lines may overlap, but more is missing if the plant can't refill its tank" : 'the lines may overlap'}
+        </span>
       </span>
       {(data.lines ?? []).some(l => l.status !== 'missing' && isDemo(l)) && (
         <span data-testid="grid-risk-total-demo" className="inline-flex flex-wrap items-baseline gap-1.5">

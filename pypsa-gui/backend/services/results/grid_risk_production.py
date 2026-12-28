@@ -48,6 +48,8 @@ from datetime import UTC
 
 OVERLAP_RULE = "upper_bound"
 OVERLAP_LABEL = "upper bound (lines may overlap)"
+#: The total's label where a line leaves out what a tank that is never refilled misses later (E4-16b).
+ESTIMATE_LABEL = "estimate (lines may overlap, but more is missing if the plant can't refill its tank)"
 LINE_KEYS = ("ride_through", "island", "n_1", "connection")
 LABELS = {
     "ride_through": "Ride-through (voltage dips)",
@@ -633,8 +635,8 @@ def _n_1(n, lost_load, periods) -> dict:
         "hours × outage rate / repair time, each event the mean undelivered tonnes over every start "
         "hour of the solved dispatch, with inventory credited. Assumed: the outages' lengths are spread around the "
         "repair time, with the same chance of a repair in every hour, so most outages are shorter than the average "
-        "and a few much longer, and the solved weeks repeat. What the units "
-        "catch up later is not counted"
+        "and a few much longer, and the solved weeks repeat. Counted until "
+        "the units run again"
         + (
             f". It covers only the transformers listed. Not counted: {', '.join(skipped)} (no outage rate, "
             "no repair time or no process unit behind it)"
@@ -744,6 +746,20 @@ def _solve_stamp(n) -> dict:
     return {k: rec[k] for k in ("solved_at", "revision") if rec.get(k) is not None}
 
 
+def more_may_be_missing(cell) -> bool:
+    """Whether the tank covered some of an N-1 figure's output lost: a plant without spare capacity never refills it, so
+    a later delivery is missed too, which is not counted (E4-16b)."""
+    lost, every = (cell or {}).get("t_per_year"), (cell or {}).get("gross_t_per_year")
+    return lost is not None and every is not None and every - lost > 1e-6 * every
+
+
+def _overlap(lines) -> dict:
+    """What the total is, for a reader of the payload alone."""
+    if any(more_may_be_missing(c) for ln in lines for c in ln["by_period"].values()):
+        return {"overlap_rule": "estimate", "overlap_label": ESTIMATE_LABEL}
+    return {"overlap_rule": OVERLAP_RULE, "overlap_label": OVERLAP_LABEL}
+
+
 def _total(lines, periods) -> dict:
     by_period = {}
     for p in periods:
@@ -760,9 +776,10 @@ def _total(lines, periods) -> dict:
             elif eur is not None:
                 eur += c["eur_per_year"]
         by_period[k] = _cell(t, eur, ef)
+    said = _overlap(lines)
     return {
-        "label": OVERLAP_LABEL,
-        "overlap_rule": OVERLAP_RULE,
+        "label": said["overlap_label"],
+        "overlap_rule": said["overlap_rule"],
         "incomplete": any(ln["status"] == "missing" for ln in lines),
         "lower_bound_lines": [ln["key"] for ln in lines if ln["status"] == "partial"],
         "by_period": by_period,
@@ -790,8 +807,7 @@ def grid_risk_production(
         "unit": "t/yr",
         "currency": "EUR",
         "eur_inputs": eur_inputs(n, lost_load),
-        "overlap_rule": OVERLAP_RULE,
-        "overlap_label": OVERLAP_LABEL,
+        **_overlap(lines),
         "lines": lines,
         "total": _total(lines, periods),
     }
