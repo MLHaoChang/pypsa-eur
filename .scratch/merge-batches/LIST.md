@@ -43,7 +43,7 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | 51 | 95 | d807234c | #3085 #3188 #3395 #3414 | GK app: dd2e6c07 |
 | 52 | 96 | ff1ccaaf | #3081 | GK app: dd6a251d, the join, and two test commits; second pass has read the first two |
 | 53 | 97 | e0a7a15d | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge is in (finance and UX OK); GK app: two test commits (11848b58, 57c3b7fe) |
-| 54 | 98 | 4dc49cf3 | #3396 #3428 | being filled: #3427 (the owner has accepted its figures), #3431, #3443, #3334, #3445, #3447, #3399, #3411, #3060 with #3463 come in after their second pass |
+| 54 | 98 | 4e72f75f | #3396 #3428 #3456 | being filled: #3427 (new head first; the owner has accepted its figures), #3431, #3443, #3334, #3445, #3447, #3399, #3411, #3060 with #3463 come in after their second pass |
 
 ## Next steps, in order
 
