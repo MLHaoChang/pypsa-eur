@@ -591,11 +591,13 @@ def _judged_block(st: _Study, res: dict, target_h, years: float, weights, frozen
             verdict, note, hi=hi, pockets=pockets, rows=feeders, weights=weights, target_h=target_h, years=years,
             short=cf.parts_in((frozen.scope or {}).get("critical_parts"), pockets, weights, years))
 
-    if not (goal.get("held_by") or {"joint", "apart"} & set(goal.get("held_by_also", ()))):
+    lines = res.get("rare_outages") or []
+    held = []
+    if goal.get("held_by") or {"joint", "apart"} & set(goal.get("held_by_also", ())):
+        held = deciding_outages(lines, hi - target_h)
+    if not held:
         verdict, note, feeder_bound = bounded(verdict, note, hi)
         return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound, "rare_held": None}
-    lines = res["rare_outages"]
-    held = deciding_outages(lines, hi - target_h)
     note = rare_text(held, int(res["n_samples"]), int(goal["limit_draws"]))
     if goal.get("stopped"):
         note = f"Stopped after {int(res['n_samples']):,} simulated draws. {note}"
