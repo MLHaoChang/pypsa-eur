@@ -79,7 +79,9 @@ def _add_drawn(copy, drawn: pd.DataFrame) -> None:
         copy.add("Load", name, bus=bus, p_set=0.0, q_set=drawn[bus])
 
 
-def solve(network, pf, drawn: pd.DataFrame | None = None) -> tuple[object, list[dict], pd.Series]:
+def solve(
+    network, pf, drawn: pd.DataFrame | None = None
+) -> tuple[object, list[dict], pd.Series]:
     """``pf(network)``, on a repaired copy where PyPSA needs one; and the parts that no generator balances: the
     balancing bus, the number of buses, and the power (MW) that it had to make up in each snapshot; and per bus the
     one that balanced its part (a line that is open in every snapshot leaves a balancing bus on each side). ``drawn``:
