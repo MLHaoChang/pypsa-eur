@@ -684,3 +684,26 @@ def test_the_job_says_while_its_first_round_runs_without_the_old_cuts(
     assert cic.start_apply_job(old_cuts, user_id=None)["without_cuts"] is True
     _wait_done(old_cuts)
     assert seen[:2] == [True, False]
+
+
+def test_a_re_run_of_fixed_sizes_keeps_the_record_of_the_run_that_chose_them(tmp_path):
+    from types import SimpleNamespace
+
+    n = pypsa.Network()
+    chosen = {
+        "version": co.VERSION,
+        "state": co.EARLIER_SITE,
+        "changed": ["project"],
+        "applied": 2,
+        "not_applied": 0,
+    }
+    n.meta = {co.META_KEY: chosen}
+    setattr(n, isl.OPERATIONAL_ATTR, True)
+    co.record(
+        n,
+        SimpleNamespace(island_constraints=True),
+        SimpleNamespace(storage_dir=tmp_path),
+        "x",
+        (),
+    )
+    assert n.meta[co.META_KEY] == chosen
