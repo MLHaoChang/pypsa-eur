@@ -295,13 +295,16 @@ export const projectsApi = {
   // (Save-As, clone, first save). Without it, the backend stays bound to the
   // prior project and every subsequent save of the new name 409s until reload.
   // Save-a-Copy leaves it false so the original stays the active binding.
-  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false, background = false) =>
+  // `replaceResults=true` is the user's yes to the 409 `stored_results_replaced`:
+  // the save may remove the result tables stored under `name`.
+  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false, background = false, replaceResults = false) =>
     client.post<SaveResult>(`/projects/${encodeURIComponent(name)}`, null, {
       params: {
         ...(force ? { force: true } : {}),
         ...(clearUndo ? {} : { clear_undo: false }),
         ...(expect ? { expect } : {}),
         ...(rebind ? { rebind: true } : {}),
+        ...(replaceResults ? { replace_results: true } : {}),
       },
       ...(background ? { background: true } : {}),
     }).then(r => {

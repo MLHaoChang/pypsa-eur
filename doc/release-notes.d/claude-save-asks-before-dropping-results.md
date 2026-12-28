@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Saving a network under the name of a project with stored results (lost load, adequacy, the investment case and others) now asks before it removes them, when the open network has no results of its own. This happened after importing a file into a project, undoing the import and saving under the old name.

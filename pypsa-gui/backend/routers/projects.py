@@ -2879,6 +2879,7 @@ def save_project(
     clear_undo: bool = True,
     expect: str | None = None,
     rebind: bool = False,
+    replace_results: bool = False,
     *,
     parent_project_override: str | None = None,
     scenario_description_override: str | None = None,
@@ -2957,6 +2958,7 @@ def save_project(
         force=force,
         expect=expect,
         rebind=rebind,
+        replace_results=replace_results,
         parent_project_override=parent_project_override,
         scenario_description_override=scenario_description_override,
         apply_overrides=apply_overrides,
@@ -3317,6 +3319,51 @@ def _carried_study_chain(existing_meta: dict, bound_dir, loaded: str | None, nam
     return {key: source_meta[key]} if key in source_meta else {}
 
 
+# What `results_state.pkl` holds, in the words of the question before it is removed.
+# A key without a word is counted under "other result tables".
+_STORED_RESULT_WORDS = {
+    "last_lost_load": "lost load",
+    "adequacy_report": "adequacy",
+    "last_reserve_margin": "reserve margin",
+    "last_solve_settings": "solve settings",
+    "ac_pf_results": "AC power flow",
+    "investment_case_report": "investment case",
+    "business_case_report": "business case",
+    "eh_study_record": "finished study",
+}
+
+
+def _results_to_save(ctx) -> dict:
+    """What a save of ``ctx`` puts into ``results_state.pkl``."""
+    # P33b D-1: the finished EH study record's mirror, derived from the LIVE
+    # record (never from the always-None mirror key), compared against the
+    # `network_revision` written to metadata.json when it is restored.
+    from services.study_state import finished_study_record
+    state = {k: ctx.solver_state.get(k) for k in _RESULTS_STATE_KEYS}
+    state["eh_study_record"] = finished_study_record(ctx.solver_state.get("eh_study"))
+    return state
+
+
+def _refuse_dropping_stored_results(ctx, name: str, dest: pathlib.Path) -> None:
+    """409 `stored_results_replaced` when this save would remove the result tables
+    stored with ``name`` and has none to put in their place."""
+    if not (dest / "results_state.pkl").exists():
+        return
+    if any(v is not None for v in _results_to_save(ctx).values()):
+        return
+    kept = [k for k, v in _saved_results_state(dest).items() if v is not None]
+    words = [w for k, w in _STORED_RESULT_WORDS.items() if k in kept]
+    if not words or set(kept) - set(_STORED_RESULT_WORDS):
+        words.append("other result tables")
+    raise HTTPException(409, {
+        "error_kind": "stored_results_replaced",
+        "message": f"Project “{name}” has stored results that the open network does not have: "
+                   f"{', '.join(words)}. Saving under this name removes them. "
+                   "A new solve or study run is needed to get them back.",
+        "results": words,
+    })
+
+
 def _check_save_allowed(
     ctx,
     name: str,
@@ -3327,11 +3374,12 @@ def _check_save_allowed(
     rebind: bool,
     nc_path: pathlib.Path,
     dest: pathlib.Path,
+    replace_results: bool = False,
 ):
     """
     Refuse a save that would destroy data. Returns the network to write.
 
-    Three guards, in this order, and the order is the point — `ctx.network` is
+    Four guards, in this order, and the order is the point — `ctx.network` is
     read BETWEEN the second and third exactly as it was inline, so no guard sees
     a network it did not see before.
 
@@ -3345,6 +3393,10 @@ def _check_save_allowed(
     3. **empty network** — never overwrite a project that had buses with a blank
        one. This is what stops autosave wiping a project after a server restart,
        when the browser still holds `currentProject` but the backend is empty.
+    4. **stored results**: the network is not the one this project has open (an
+       import unbinds it, and the undo of the import does not bind it again) and
+       carries no results, while the project has some stored. `replace_results`
+       is the user's yes to this one question; `force` covers it too.
 
     MUST be called INSIDE `ctx.mutation_lock`, after `loaded` has been read
     there. Both halves are a TOCTOU requirement, not a style: reading the
@@ -3427,6 +3479,8 @@ def _check_save_allowed(
                 f"({existing_meta['bus_count']} buses) with an empty network. "
                 "Load the project first or reset it explicitly.",
             )
+    if not force and not replace_results and loaded != name:
+        _refuse_dropping_stored_results(ctx, name, dest)
     return n
 
 
@@ -3479,6 +3533,7 @@ def _write_context(
     force: bool = False,
     expect: str | None = None,
     rebind: bool = False,
+    replace_results: bool = False,
     *,
     parent_project_override: str | None = None,
     scenario_description_override: str | None = None,
@@ -3525,6 +3580,9 @@ def _write_context(
     network stays bound to the ORIGINAL project (the only valid autosave
     target); without this the post-Save-As autosave/Ctrl+S would 409 forever
     against the stale old binding until the user reloaded.
+
+    Stored results (``replace_results``): the caller has asked the user and may
+    remove the result tables stored under ``name`` (`stored_results_replaced`).
 
     Scenario-tree fields: when ``apply_overrides=True`` the two `*_override`
     kwargs replace the values that would otherwise round-trip from existing
@@ -3605,7 +3663,7 @@ def _write_context(
         n = _check_save_allowed(
             ctx, name,
             loaded=loaded, expect=expect, force=force, rebind=rebind,
-            nc_path=nc_path, dest=dest,
+            nc_path=nc_path, dest=dest, replace_results=replace_results,
         )
 
         # Ensure time series round-trip correctly:
@@ -3722,13 +3780,7 @@ def _write_context(
     # number of snapshots × component count, same order of magnitude as
     # the .nc itself, so disk overhead is acceptable.
     import pickle
-    results_state = {k: ctx.solver_state.get(k) for k in _RESULTS_STATE_KEYS}
-    # P33b D-1: the finished EH study record's mirror, derived from the LIVE
-    # record (never from the always-None mirror key), compared against the
-    # `network_revision` written to metadata.json below when it is restored.
-    from services.study_state import finished_study_record
-    results_state["eh_study_record"] = finished_study_record(
-        ctx.solver_state.get("eh_study"))
+    results_state = _results_to_save(ctx)
     results_path = dest / "results_state.pkl"
     if any(v is not None for v in results_state.values()):
         # Versioned envelope so a future shape change can be detected on load

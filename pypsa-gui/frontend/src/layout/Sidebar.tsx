@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import { networkApi } from '../api/network'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { StoredResultsDialog, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
 import { ioApi } from '../api/io'
 import { workbookApi } from '../api/workbook'
 import {
@@ -414,6 +415,7 @@ function ProjectSectionContent({
   // rides along so the prompt can say which case the user is in — "you have
   // unsaved edits" and "we could not find out" are different sentences and
   // only one of them is a claim.
+  const [resultsQuestion, setResultsQuestion] = useState<StoredResultsQuestion | null>(null)
   const [pendingReload, setPendingReload] = useState<{ name: string; depthKnown: boolean } | null>(null)
   // Route back to the projects home (the workspace surface that now owns
   // create / import / duplicate).
@@ -914,12 +916,19 @@ function ProjectSectionContent({
     </>
   )
 
-  const handleSaveUnsaved = async (name: string) => {
+  const handleSaveUnsaved = async (name: string, replaceResults = false) => {
     setShowSaveUnsaved(false)
     try {
       // rebind: the loaded network becomes this project's, as the wizard's .nc import does.
-      await projectsApi.save(name, false, true, undefined, true)
+      await (replaceResults
+        ? projectsApi.save(name, false, true, undefined, true, false, true)
+        : projectsApi.save(name, false, true, undefined, true))
     } catch (e) {
+      const question = storedResultsQuestion(e, name)
+      if (question) {
+        setResultsQuestion(question)
+        return
+      }
       // Plain words, never the status line: a taken name is the common refusal.
       const status = (e as { response?: { status?: number } })?.response?.status
       toast.error(status === 409
@@ -940,10 +949,15 @@ function ProjectSectionContent({
       {showSaveUnsaved && unsavedNetwork && (
         <SaveNameModal
           initial={slugify(unsavedNetwork)}
-          onSave={handleSaveUnsaved}
+          onSave={name => { void handleSaveUnsaved(name) }}
           onClose={() => setShowSaveUnsaved(false)}
         />
       )}
+      <StoredResultsDialog
+        question={resultsQuestion}
+        onConfirm={name => { setResultsQuestion(null); void handleSaveUnsaved(name, true) }}
+        onCancel={() => setResultsQuestion(null)}
+      />
       {showCopyModal && (
         <SaveNameModal
           initial={slugify(`${currentProject || pn}_copy`)}
