@@ -165,7 +165,7 @@ def test_a_file_that_is_read_slowly(route, request, connections):
     [
         "bundle",
         "workbook",
-        f"uploads/{uuid.uuid4().hex}/blob",
+        f"uploads/{'0' * 32}/blob",
         f"reports/{'0' * 16}/figures/fig",
     ],
 )
