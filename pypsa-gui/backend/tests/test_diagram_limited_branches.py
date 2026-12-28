@@ -473,6 +473,7 @@ def test_a_schedule_and_a_limit_are_not_multiplied(pu, energized, mw):
     m = rbd.template_rbd(n, period="ALL")
     if not mw:
         assert IMPORT not in names(m)
+        assert rbd.has_limited_branch(n) is False
         return
     (link,) = [c for c in rbd.components(m.root) if c.name == IMPORT]
     assert link.capacity_mw == pytest.approx(mw * n.links.at[IMPORT, "efficiency"])
@@ -556,3 +557,29 @@ def test_a_staged_table_without_a_whole_diagram_reads_its_periods():
     n = T.build_eh_datacenter_staged()
     n.add("Link", "second", bus0="grid", bus1="it_bus", p_nom=50.0, active=False)
     assert len(table(n)["stages"]) == 3
+
+
+@pytest.mark.parametrize("ends", [("unit_bus", "dc_mv"), ("dc_mv", "unit_bus")])
+def test_a_step_up_that_is_off_is_listed_whichever_way_it_was_drawn(ends):
+    n = site()
+    n.add("Bus", "unit_bus", v_nom=0.4)
+    n.add("Generator", "unit", bus="unit_bus", carrier="gas", p_nom=8.0)
+    n.add("Line", "cable", bus0=ends[0], bus1=ends[1], s_nom=10.0, x=0.1, active=False)
+    # A Link carries one way: this one runs out of the source bus, so it is no way in.
+    n.add("Link", "out", bus0="dc_mv", bus1="unit_bus", p_nom=1.0, active=False)
+    got = notes(rbd.template_rbd(n, period="ALL"))
+    assert (got["cable"], got["unit"]) == (
+        "switched off",
+        "its connection cable is left out",
+    )
+    assert "out" not in got
+
+
+def test_a_feeder_that_is_off_is_listed_whichever_way_it_was_drawn():
+    n = site()
+    n.add("Line", "one", bus0="dc_mv", bus1="it_bus", s_nom=9.0, x=0.1, active=False)
+    n.add("Line", "two", bus0="it_bus", bus1="dc_mv", s_nom=9.0, x=0.1, active=False)
+    n.add("Link", "away", bus0="it_bus", bus1="dc_mv", p_nom=9.0, active=False)
+    got = notes(rbd.template_rbd(n, period="ALL"))
+    assert got["one"] == got["two"] == "switched off"
+    assert "away" not in got

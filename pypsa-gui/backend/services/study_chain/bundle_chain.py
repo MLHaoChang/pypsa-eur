@@ -262,7 +262,7 @@ def _run_ram(r: StageRun) -> None:
 
     target, judged = _ram_target(r)
 
-    counted = False
+    counted = limited = False
 
     def skip(reason: str, by_period: dict | None = None) -> None:
         # Recorded skipped with its reason, never failed: planning still runs,
