@@ -226,10 +226,13 @@ def _margin_battery_control(n, cfg) -> bool:
 def _smoothing_per_period(n, cfg) -> bool:
     """E6-25: a floor, flicker limit or backup reserve was met by every battery of the plan together, and each held it in
     every hour of the plan; now by those in service in each period, each in its own hours. The two differ where a battery
-    is out of service in some period."""
+    is out of service in some period, or where the flicker limit asked for dynamic reactive power in a period in which
+    it no longer counts."""
     from services.solver import envelope_floors as ef
+    from services.solver.sizing_cuts import pst_leaves_out_a_period
 
-    return bool(len(n.investment_periods)) and ef.left_out_somewhere(n, ef._floors(cfg))
+    return bool(len(n.investment_periods)) and (
+        ef.left_out_somewhere(n, ef._floors(cfg)) or pst_leaves_out_a_period(n))
 
 
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
