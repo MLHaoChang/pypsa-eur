@@ -184,9 +184,17 @@ def _listed(parts: list[str]) -> str:
     return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
 
 
+def shown_name(name) -> str:
+    """A name from the project as a sentence shows it: at most 80 characters, without what can't be printed."""
+    text = "".join(
+        " " if c.isspace() else c for c in str(name) if c.isspace() or c.isprintable()
+    )
+    return text if len(text) <= 80 else f"{text[:79]}…"
+
+
 def quoted(names) -> str:
     """“a”, “b” and “c”; past ``_LINKS_NAMED`` names, how many more there are."""
-    parts = [f"“{x}”" for x in names[:_LINKS_NAMED]]
+    parts = [f"“{shown_name(x)}”" for x in names[:_LINKS_NAMED]]
     if (k := len(names) - _LINKS_NAMED) > 0:
         parts.append(f"{k} more")
     return _listed(parts)
