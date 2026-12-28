@@ -31,9 +31,9 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
-## Built (branches claude/batch-1222-92 and claude/batch-1228-93 to 99), in landing order
+## Built (branches claude/batch-1222-92 and claude/batch-1228-93 to 98, batch 55: claude/batch-1228-99-1), in landing order
 
-The older branches claude/batch-1222-93 to 99 are out of use: they hold #3475, which goes into the first batch after #3086. Batches 48 to 55 land as built, then #3086 alone. From then on nobody joins by hand in a batch: a PR with a conflict merges master itself.
+The older branches claude/batch-1222-93 to 99 are out of use: they hold #3475. The first batch after #3086 takes #3475, #3479, #3480 (tests, GK app open) and #3471 (merges master itself first). Batches 48 to 55 land as built, then #3086 alone. From then on nobody joins by hand in a batch: a PR with a conflict merges master itself.
 
 State of 28 December, 22:45Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
 
