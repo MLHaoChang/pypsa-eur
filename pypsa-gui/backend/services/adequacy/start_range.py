@@ -433,17 +433,27 @@ UNSURE = (
 )
 
 
+def top_text(goal: dict) -> str:
+    """What the upper end counts where the result at the worst values sets it and neither is decided."""
+    from services.adequacy.start_failures import START_FAILURE_HIGH
+
+    return (
+        "The upper end counts generators that fail to start as often as the worst ones measured "
+        f"({100 * START_FAILURE_HIGH:.3g} % of the starts), where {goal['top_starts']['h_per_year']:.3g} h/yr are "
+        "expected. "
+    )
+
+
 def held_text(goal: dict, target: float) -> str:
     """Why the worst values alone hold back a pass (``enough_draws``), and what helps; ``target`` in h/yr."""
     from services.adequacy.start_failures import START_FAILURE_HIGH
 
-    hours = float(goal["held_starts"]["h_per_year"])
+    missed = goal["settle_reason"] in (HELD, HELD_OPEN)
+    hours = f"{float(goal['held_starts']['h_per_year']):.3g}"
+    if hours == f"{target:.3g}":
+        hours = f"a little more than {hours}" if missed else f"about {hours}"
     return (
         f"with generators that fail to start as often as the worst ones measured ({100 * START_FAILURE_HIGH:.3g} % of "
-        f"the starts), {hours:.3g} h/yr without electricity are expected, and the goal is {target:.3g} h/yr. "
-        + (
-            goal["settle_reason"]
-            if goal["settle_reason"] in (HELD, HELD_OPEN)
-            else UNSURE
-        )
+        f"the starts), {hours} h/yr without electricity are expected, and the goal is {target:.3g} h/yr. "
+        + (goal["settle_reason"] if missed else UNSURE)
     )

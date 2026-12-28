@@ -344,6 +344,7 @@ def _open(goal: dict, why: str) -> dict:
         "held_by_also",
         "held_apart",
         "held_starts",
+        "top_starts",
         "undecided",
         "store_order",
     )

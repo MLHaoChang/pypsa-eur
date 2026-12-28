@@ -530,6 +530,13 @@ def test_a_pass_needs_the_goal_at_the_worst_values_too(usual, worst, verdict, he
     else:
         assert goal["range_h"][1] == max(tops)
     assert ("held_starts" in goal) is held
+    top = usual[0] == worst[0] == "not_confident"
+    assert ("top_starts" in goal) is top
+    if top:
+        said = undecided_text({**a, "goal": goal}, 2.0, 1.0)
+        assert "The upper end counts generators that fail to start as often" in said
+        assert f"where {worst[1]:g} h/yr are expected" in said
+        assert "Enter the chance your generators have, plan a little more" in said
     if held:
         said = undecided_text({**a, "goal": goal}, 2.0, 1.0)
         assert f"{worst[1]:g} h/yr without electricity are expected" in said
@@ -566,6 +573,17 @@ def test_what_a_goal_names_is_among_the_lines_of_its_result(worst):
     else:
         assert out["goal"]["held_by"] == ["cable"] and out["rare_outages"] == lines
         assert all(x["rare_outages"] == lines for x in out["by_period"].values())
+
+
+def test_hours_that_print_like_the_goal_are_told_apart_from_it():
+    for why, said in (
+        (start_range.HELD, "a little more than 3 h/yr without"),
+        (None, "about 3 h/yr without"),
+    ):
+        goal = {"held_starts": {"h_per_year": 3.001}, "settle_reason": why}
+        assert said in start_range.held_text(goal, 3.0)
+        more = {**goal, "held_starts": {"h_per_year": 3.2}}
+        assert ", 3.2 h/yr without" in start_range.held_text(more, 3.0)
 
 
 def test_each_stage_needs_the_goal_at_the_worst_values_too():

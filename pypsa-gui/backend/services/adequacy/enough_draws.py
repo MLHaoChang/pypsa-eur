@@ -898,7 +898,8 @@ def _of_both_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
     if "stages" in a:
         out = {**out, "stages": a["stages"], "worst_stage": a["worst_stage"]}
     out = {**out, "verdict": said, "range_h": spread, "confident": said == "pass"}
-    held = at_worst / years
+    usual, held = hours / years, at_worst / years
+    still = {a["verdict"], b["verdict"]} == {"not_confident"}
     if "stages" in a and "stages" in b:
         rows = []
         for x, y in zip(a["stages"], b["stages"]):
@@ -914,7 +915,11 @@ def _of_both_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
         words = [r["verdict"] for r in rows]
         out["verdict"] = "miss" if "miss" in words else "pass" if set(words) == {"pass"} else "not_confident"  # fmt: skip
         out["confident"] = out["verdict"] == "pass"
-        held = next(y["lole_h_per_year"] for y in b["stages"] if y["period"] == at)
+        mine, there = (
+            next(x for x in s["stages"] if x["period"] == at) for s in (a, b)
+        )
+        usual, held = mine["lole_h_per_year"], there["lole_h_per_year"]
+        still = {mine["verdict"], there["verdict"]} == {"not_confident"}
         if at != about:
             # The reasons are those of another period.
             out = {k: v for k, v in out.items() if k not in _HELD_BY}
@@ -924,6 +929,9 @@ def _of_both_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
         or out["settle_reason"] in (start_range.HELD, start_range.HELD_OPEN)
     ):
         out["held_starts"] = {"h_per_year": held}
+    elif out["verdict"] == "not_confident" and still and held >= usual:
+        # Neither result is decided, and the upper end is the one at the worst.
+        out["top_starts"] = {"h_per_year": held}
     return out
 
 
