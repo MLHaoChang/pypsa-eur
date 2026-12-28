@@ -1,210 +1,210 @@
 {
-  "id": "eh_microgrid",
-  "name": "Island Microgrid",
   "description": "Island system that must run without its 20 MW subsea tie: PV, wind, battery, three diesel units, a critical hospital feeder and residential demand. Tagged for an off-grid study.",
-  "recommended_archetype": "off_grid",
-  "pack_overrides": {},
-  "stages": null,
   "dtc_attribution": null,
+  "id": "eh_microgrid",
+  "ledger": [
+    {
+      "item": "investment case",
+      "note": "the staged microgrid's basis (owner decision M2e a); the investment-case route re-solves the island without the candidates",
+      "source": "assumed",
+      "value": "compared with the island as it stands today: the existing diesels, PV, wind and battery, without the candidates, and no grid"
+    },
+    {
+      "item": "point of connection",
+      "note": "as the staged microgrid: it seeds the site/grid split and carries nothing",
+      "source": "assumed",
+      "value": "subsea_tie, normally open (p_max_pu 0), no tariff, clock UTC"
+    },
+    {
+      "item": "single-year horizon",
+      "note": "the week is dated 2030, the first operating year; the case ends in 2045, the staged templates' horizon end. The week already weighs a year, so nothing is annualised",
+      "source": "assumed",
+      "value": "one representative week weighted 8,760/168 h, repeated for each of the 15 operating years 2030-2044, escalated and degraded"
+    },
+    {
+      "item": "dates",
+      "note": "a single period has no stage, so every asset shares one COD; close one year before it and capex paid then, as the staged templates",
+      "source": "assumed",
+      "value": "every COD 2030-01-01, financial close 2029-01-01"
+    },
+    {
+      "item": "existing island",
+      "note": "in service and sunk: no capex in the case; only the candidates the plan builds are investments. The solve is unchanged",
+      "source": "assumed",
+      "value": "pv_plant, wind_turbines, diesel_1, diesel_2, diesel_3, island_battery, hospital_feeder: overnight cost 0, lifetime unlimited"
+    },
+    {
+      "item": "finance inputs",
+      "note": "the week's running costs and the pack's capex are held flat to 2030 (the first operating year) and escalate from there, the staged microgrid's rule from its first period (2027); the terminal value is the remaining-life annuity of each part",
+      "source": "assumed",
+      "value": "the staged microgrid's: pack prices (2025 EUR) taken as real 2030 EUR (the base year), escalation 2 %/yr from 2030, inflation 2 %, all equity at 7 %, pre-tax; PV degrades 0.5 %/yr, the rest not"
+    },
+    {
+      "item": "battery inverter replacement",
+      "note": "bess_new's inverter is re-bought in 2039 (replacement_rule part_lifetimes); the cash then changes sign twice, so the IRR is flagged irr_multiple_sign_changes. The NPV is unaffected",
+      "source": "assumed",
+      "value": "after 10 years (inv_power_lifetime)"
+    },
+    {
+      "item": "island sidecar",
+      "note": "eh_staged_hubs._mg_island_single_year (UX review N2, decision F); the island checks and the report's islanding chapter read it",
+      "source": "assumed",
+      "value": "seamless: the staged microgrid's blocks on the plain unit names (diesel droop, grid-forming batteries, PV and wind Q(U)); the tie is open, so there is no import to lose"
+    },
+    {
+      "item": "island unit data",
+      "note": "demo values as the staged microgrid's, except the batteries' droop (there 1.5 %) and tau_f (0.316 s); not from a datasheet or a grid code",
+      "source": "assumed",
+      "value": "diesel droop 4 %, H 1.5 s; batteries droop 2 %, tau_f 0.3 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), pf 0.95; sustained 24 h, bridge 600 s; losses 0.025 MW, batteries last 60 s"
+    },
+    {
+      "item": "transition RoCoF limit",
+      "note": "the staged microgrid's demo value (eh_staged_hubs.MG_TRANSITION_ROCOF), relaxed from the data center's 1 Hz/s so a tuned grid-forming battery can meet it; not taken from a grid code",
+      "source": "assumed",
+      "value": "2 Hz/s over 500 ms (the steady island keeps 1 Hz/s)"
+    },
+    {
+      "item": "island rows",
+      "note": "the site has no grid to fall back on, so the plan is sized for them (owner decision)",
+      "source": "assumed",
+      "value": "on, seamless: the island's own events (the largest load step, any one unit's trip, the PV lost), its losses and the energy in each battery"
+    },
+    {
+      "item": "island-capability break-even",
+      "note": "the island as it stands today is then solved without them, and the investment case states what holding them would have to be worth",
+      "source": "assumed",
+      "value": "shown where today's island cannot meet the island rows"
+    },
+    {
+      "item": "genset efficiency",
+      "note": "defaults pack 2026-12-07, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
+      "source": "assumed",
+      "value": "35% of the fuel's energy"
+    },
+    {
+      "item": "diesel running cost",
+      "note": "the template's marginal cost, in 2030 money, escalating 2 %/yr (the case books it as opex); replace with the island's fuel contract",
+      "source": "synthetic",
+      "value": "260 EUR/MWh (fuel and variable O&M)"
+    },
+    {
+      "component": "Link",
+      "entity": "subsea_tie",
+      "field": "connection_ramp",
+      "item": "connection_ramp",
+      "label": "Connection ramp limit",
+      "note": "assumed: 10% of the 20 MW connection per minute; RfG/DCC set no ramp limit for a load connection, so this is a placeholder of the order a network operator writes into a connection offer for large loads",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "MW/min",
+      "value": 2.0
+    },
+    {
+      "component": "Link",
+      "entity": "subsea_tie",
+      "field": "oscillation",
+      "item": "oscillation",
+      "label": "Power oscillation limit",
+      "note": "assumed: peak-to-peak power oscillation at most 1 % of the connection in the 0.1-2 Hz band (forced-oscillation concern for large loads, NERC 2025 large-loads white paper); no code value",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "% of connection, peak-to-peak",
+      "value": 1.0
+    },
+    {
+      "component": "Link",
+      "entity": "subsea_tie",
+      "field": "efficiency",
+      "item": "import_efficiency",
+      "label": "Import efficiency",
+      "note": "assumed: the subsea_tie Link's efficiency (losses = 1 - efficiency); what reaches the site side of the PoC Link. Losses further in (transformers, UPS) are not in it",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "p.u.",
+      "value": 0.97
+    },
+    {
+      "component": null,
+      "entity": null,
+      "field": "target_lole_h",
+      "item": "lole_goal",
+      "label": "Reliability goal (LOLE)",
+      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study certifies the site against it",
+      "panel": "simparams",
+      "section": "scenarios",
+      "source": "assumed",
+      "unit": "h/yr",
+      "value": 3.0
+    },
+    {
+      "component": "Link",
+      "entity": "hospital_feeder",
+      "field": "outage_rate_value",
+      "item": "hospital_feeder_outage_rate",
+      "label": "Hospital feeder outage rate (1 km of buried cable assumed)",
+      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.000222365
+    },
+    {
+      "component": "Link",
+      "entity": "hospital_feeder",
+      "field": "mttr_hours",
+      "item": "hospital_feeder_mttr",
+      "label": "Hospital feeder mean time to repair (1 km of buried cable assumed)",
+      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "h",
+      "value": 93.4506
+    },
+    {
+      "item": "tax",
+      "note": "a stand-in: the template is priced in EUR on German data; pick your country's tax rule. Depreciation straight line by the BMF AfA-Tabelle AV (2000): 3.1.2 Stromerzeugung 19 years, 3.1.3 Akkumulatoren 10, 3.1.5 Windkraftanlagen 16, 3.1.6 Photovoltaikanlagen 20; assets it does not list assumed, network lifetime, else 20 years. Hebesatz: Destatis 2023 average 407 %, rounded to 400 %",
+      "source": "assumed",
+      "value": "German corporate tax (pack eu_de), Hebesatz 400 %"
+    }
+  ],
+  "name": "Island Microgrid",
+  "pack_overrides": {},
+  "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
+  "recommended_archetype": "off_grid",
+  "site": {
+    "goals": [
+      {
+        "index": "lole",
+        "limit": 3.0,
+        "subject": "critical_load",
+        "why": "3 hours a year for the critical load, the app's default"
+      }
+    ],
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "residential",
+        "name": "residential"
+      },
+      {
+        "component": "Load",
+        "kind": "hospital",
+        "name": "hospital_load"
+      }
+    ],
+    "products": []
+  },
+  "stages": null,
   "study_notes": [
     "The off_grid pack islands the subsea tie; the island must be adequate on its own resources.",
     "The subsea tie is normally open (p_max_pu = 0), so the FMEA worksheet sweeps the same islanded system; set it to 1 to study tie-connected operation.",
     "Class-C stress scenarios (dunkelflaute, heatwave) are preloaded for the FMEA sweep.",
     "The island rows hold the largest load step, any one unit's trip and the PV lost in every hour, with 0.025 MW for the island's losses. Each battery can last 60 s at its rating; the check asks for 20 s. The example passes its island frequency check in all 168 hours.",
     "After a solve the investment case compares the plan with the island as it stands today (the existing diesels, PV, wind and battery, no grid), re-solved without the candidates. The representative week stands for each of the 15 operating years (2030-2044)."
-  ],
-  "ledger": [
-    {
-      "item": "investment case",
-      "value": "compared with the island as it stands today: the existing diesels, PV, wind and battery, without the candidates, and no grid",
-      "source": "assumed",
-      "note": "the staged microgrid's basis (owner decision M2e a); the investment-case route re-solves the island without the candidates"
-    },
-    {
-      "item": "point of connection",
-      "value": "subsea_tie, normally open (p_max_pu 0), no tariff, clock UTC",
-      "source": "assumed",
-      "note": "as the staged microgrid: it seeds the site/grid split and carries nothing"
-    },
-    {
-      "item": "single-year horizon",
-      "value": "one representative week weighted 8,760/168 h, repeated for each of the 15 operating years 2030-2044, escalated and degraded",
-      "source": "assumed",
-      "note": "the week is dated 2030, the first operating year; the case ends in 2045, the staged templates' horizon end. The week already weighs a year, so nothing is annualised"
-    },
-    {
-      "item": "dates",
-      "value": "every COD 2030-01-01, financial close 2029-01-01",
-      "source": "assumed",
-      "note": "a single period has no stage, so every asset shares one COD; close one year before it and capex paid then, as the staged templates"
-    },
-    {
-      "item": "existing island",
-      "value": "pv_plant, wind_turbines, diesel_1, diesel_2, diesel_3, island_battery, hospital_feeder: overnight cost 0, lifetime unlimited",
-      "source": "assumed",
-      "note": "in service and sunk: no capex in the case; only the candidates the plan builds are investments. The solve is unchanged"
-    },
-    {
-      "item": "finance inputs",
-      "value": "the staged microgrid's: pack prices (2025 EUR) taken as real 2030 EUR (the base year), escalation 2 %/yr from 2030, inflation 2 %, all equity at 7 %, pre-tax; PV degrades 0.5 %/yr, the rest not",
-      "source": "assumed",
-      "note": "the week's running costs and the pack's capex are held flat to 2030 (the first operating year) and escalate from there, the staged microgrid's rule from its first period (2027); the terminal value is the remaining-life annuity of each part"
-    },
-    {
-      "item": "battery inverter replacement",
-      "value": "after 10 years (inv_power_lifetime)",
-      "source": "assumed",
-      "note": "bess_new's inverter is re-bought in 2039 (replacement_rule part_lifetimes); the cash then changes sign twice, so the IRR is flagged irr_multiple_sign_changes. The NPV is unaffected"
-    },
-    {
-      "item": "island sidecar",
-      "value": "seamless: the staged microgrid's blocks on the plain unit names (diesel droop, grid-forming batteries, PV and wind Q(U)); the tie is open, so there is no import to lose",
-      "source": "assumed",
-      "note": "eh_staged_hubs._mg_island_single_year (UX review N2, decision F); the island checks and the report's islanding chapter read it"
-    },
-    {
-      "item": "island unit data",
-      "value": "diesel droop 4 %, H 1.5 s; batteries droop 2 %, tau_f 0.3 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), pf 0.95; sustained 24 h, bridge 600 s; losses 0.025 MW, batteries last 60 s",
-      "source": "assumed",
-      "note": "demo values as the staged microgrid's, except the batteries' droop (there 1.5 %) and tau_f (0.316 s); not from a datasheet or a grid code"
-    },
-    {
-      "item": "transition RoCoF limit",
-      "value": "2 Hz/s over 500 ms (the steady island keeps 1 Hz/s)",
-      "source": "assumed",
-      "note": "the staged microgrid's demo value (eh_staged_hubs.MG_TRANSITION_ROCOF), relaxed from the data center's 1 Hz/s so a tuned grid-forming battery can meet it; not taken from a grid code"
-    },
-    {
-      "item": "island rows",
-      "value": "on, seamless: the island's own events (the largest load step, any one unit's trip, the PV lost), its losses and the energy in each battery",
-      "source": "assumed",
-      "note": "the site has no grid to fall back on, so the plan is sized for them (owner decision)"
-    },
-    {
-      "item": "island-capability break-even",
-      "value": "shown where today's island cannot meet the island rows",
-      "source": "assumed",
-      "note": "the island as it stands today is then solved without them, and the investment case states what holding them would have to be worth"
-    },
-    {
-      "item": "genset efficiency",
-      "value": "35% of the fuel's energy",
-      "source": "assumed",
-      "note": "defaults pack 2026-12-07, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity"
-    },
-    {
-      "item": "diesel running cost",
-      "value": "260 EUR/MWh (fuel and variable O&M)",
-      "source": "synthetic",
-      "note": "the template's marginal cost, in 2030 money, escalating 2 %/yr (the case books it as opex); replace with the island's fuel contract"
-    },
-    {
-      "item": "connection_ramp",
-      "label": "Connection ramp limit",
-      "value": 2.0,
-      "unit": "MW/min",
-      "source": "assumed",
-      "note": "assumed: 10% of the 20 MW connection per minute; RfG/DCC set no ramp limit for a load connection, so this is a placeholder of the order a network operator writes into a connection offer for large loads",
-      "section": "connection",
-      "panel": null,
-      "component": "Link",
-      "entity": "subsea_tie",
-      "field": "connection_ramp"
-    },
-    {
-      "item": "oscillation",
-      "label": "Power oscillation limit",
-      "value": 1.0,
-      "unit": "% of connection, peak-to-peak",
-      "source": "assumed",
-      "note": "assumed: peak-to-peak power oscillation at most 1 % of the connection in the 0.1-2 Hz band (forced-oscillation concern for large loads, NERC 2025 large-loads white paper); no code value",
-      "section": "connection",
-      "panel": null,
-      "component": "Link",
-      "entity": "subsea_tie",
-      "field": "oscillation"
-    },
-    {
-      "item": "import_efficiency",
-      "label": "Import efficiency",
-      "value": 0.97,
-      "unit": "p.u.",
-      "source": "assumed",
-      "note": "assumed: the subsea_tie Link's efficiency (losses = 1 - efficiency); what reaches the site side of the PoC Link. Losses further in (transformers, UPS) are not in it",
-      "section": "connection",
-      "panel": null,
-      "component": "Link",
-      "entity": "subsea_tie",
-      "field": "efficiency"
-    },
-    {
-      "item": "lole_goal",
-      "label": "Reliability goal (LOLE)",
-      "value": 3.0,
-      "unit": "h/yr",
-      "source": "assumed",
-      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study certifies the site against it",
-      "section": "scenarios",
-      "panel": "simparams",
-      "component": null,
-      "entity": null,
-      "field": "target_lole_h"
-    },
-    {
-      "item": "hospital_feeder_outage_rate",
-      "label": "Hospital feeder outage rate (1 km of buried cable assumed)",
-      "value": 0.000222365,
-      "unit": "p.u. (FOR)",
-      "source": "assumed",
-      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
-      "section": "assets",
-      "panel": null,
-      "component": "Link",
-      "entity": "hospital_feeder",
-      "field": "outage_rate_value"
-    },
-    {
-      "item": "hospital_feeder_mttr",
-      "label": "Hospital feeder mean time to repair (1 km of buried cable assumed)",
-      "value": 93.4506,
-      "unit": "h",
-      "source": "assumed",
-      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
-      "section": "assets",
-      "panel": null,
-      "component": "Link",
-      "entity": "hospital_feeder",
-      "field": "mttr_hours"
-    },
-    {
-      "item": "tax",
-      "value": "German corporate tax (pack eu_de), Hebesatz 400 %",
-      "source": "assumed",
-      "note": "a stand-in: the template is priced in EUR on German data; pick your country's tax rule. Depreciation straight line by the BMF AfA-Tabelle AV (2000): 3.1.2 Stromerzeugung 19 years, 3.1.3 Akkumulatoren 10, 3.1.5 Windkraftanlagen 16, 3.1.6 Photovoltaikanlagen 20; assets it does not list assumed, network lifetime, else 20 years. Hebesatz: Destatis 2023 average 407 %, rounded to 400 %"
-    }
-  ],
-  "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
-  "site": {
-    "loads": [
-      {
-        "component": "Load",
-        "name": "residential",
-        "kind": "residential"
-      },
-      {
-        "component": "Load",
-        "name": "hospital_load",
-        "kind": "hospital"
-      }
-    ],
-    "products": [],
-    "goals": [
-      {
-        "index": "lole",
-        "subject": "critical_load",
-        "limit": 3.0,
-        "why": "3 hours a year for the critical load, the app's default"
-      }
-    ]
-  }
+  ]
 }
