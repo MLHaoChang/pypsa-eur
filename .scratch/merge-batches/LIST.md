@@ -25,6 +25,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 42 | #3441 | 072a6b75 | #3080 #3099 #3131 #3133 #3159 #3436 | **live since 11:27Z**, master a8b91306; removals checked |
 | 43 | #3442 | d8830586 | #3115 #3128 #3158 #3239 #3371 | **live since 11:30Z**, master 4c565684; removals checked |
 | 44 | #3451 | 2de419dd | #3270 #3377 | **live since 18:56Z, 28 December**, master 786edd91; removals checked |
+| 45 | #3452 | 244e7240 | #3077 #3323 #3354 #3366 | **live since 19:42Z, 28 December**, master b34de5c0; removals checked. One rerun: a stopwatch test |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -34,20 +35,19 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 | **#3452, rerun of one part (a stopwatch test)**; GK app: three small test commits (94dc60a6, 41898ec4, 4d3fccc4) |
-| 46 | 90 | 98ebe508 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running**; when batch 45 is live, master is merged in (same content, one merge base) and the test runs again on that head; second pass (18): the join |
-| 47 | 91 | b1819239 | #3219 #3261 #3357 #3386 | complete |
-| 48 | 92 | 8f2056de | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
-| 49 | 93 | c439ecd6 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | GK app: five small commits |
-| 50 | 94 | a774c20d | #3180 #3344 #3353 #3359 #3413 | GK app: four small commits |
-| 51 | 95 | 3aa6da85 | #3085 #3188 #3395 #3414 | GK app: dd2e6c07 |
-| 52 | 96 | 4941e8f1 | #3081 | GK app: dd6a251d, the join, and two test commits; second pass has read the first two |
-| 53 | 97 | a6aa2de8 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge is in (finance and UX OK); GK app: two test commits (11848b58, 57c3b7fe) |
-| 54 | 98 | 739bd3c3 | #3396 #3428 | being filled: #3427 (the owner has accepted its figures), #3446, #3431, #3443, #3334, #3445, #3447, #3399, #3411, #3060 come in after their second pass |
+| 46 | 90 | af763a03 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running** (again, since master was merged in with the same content); second pass (18): the join |
+| 47 | 91 | a88e1834 | #3219 #3261 #3357 #3386 | **#3465, full test running**; complete |
+| 48 | 92 | 4061dedc | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
+| 49 | 93 | cf5f54de | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | GK app: five small commits |
+| 50 | 94 | e2507a0e | #3180 #3344 #3353 #3359 #3413 | GK app: four small commits |
+| 51 | 95 | a05f4895 | #3085 #3188 #3395 #3414 | GK app: dd2e6c07 |
+| 52 | 96 | 74c844bd | #3081 | GK app: dd6a251d, the join, and two test commits; second pass has read the first two |
+| 53 | 97 | 86f4b44c | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge is in (finance and UX OK); GK app: two test commits (11848b58, 57c3b7fe) |
+| 54 | 98 | 9b28c49a | #3396 #3428 | being filled: #3427 (the owner has accepted its figures), #3446, #3431, #3443, #3334, #3445, #3447, #3399, #3411, #3060 come in after their second pass |
 
 ## Next steps, in order
 
-1. **Landing goes on (since 28 December, 17:05Z).** Batches 1 to 44 are live; the full test of master 786edd91 is running.
+1. **Landing goes on (since 28 December, 17:05Z).** Batches 1 to 45 are live; the full test of master b34de5c0 is running.
 2. Batches 44 and 45 are being tested, two at once; the next PR opens when one of them has landed.
 
 A landing may stop the run on master that is still going; the newest one counts (MASTER-RUN-1). Look at its jobs before each landing.
