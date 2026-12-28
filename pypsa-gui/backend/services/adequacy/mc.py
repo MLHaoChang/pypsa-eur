@@ -231,20 +231,33 @@ class PocketSpec:
     pocket is also on its own in an hour the feeders that are in carry less
     than its load less its units: the hub gives it what they carry and it
     lacks the rest. Connected, its stores charge with at most what the feeders
-    have left. What a pocket sends to the hub is not limited."""
+    have left.
+
+    ``back_mw`` (E4-28): MW that leave the pocket for the hub at most through
+    each of ``feeders`` and then each of ``outlets`` per hour, and
+    ``back_eff`` the share of it that arrives (none given: all of it);
+    ``outlets``, in the form of ``feeders``: the Links that only lead out of
+    the pocket. With sizes and no ``back_mw`` nothing limits what the pocket
+    sends. What the feeders lose on the way in is not counted."""
     name: str
     feeders: tuple
     load: np.ndarray
     units: tuple = ()
     stores: tuple = ()
     feeder_mw: tuple = ()
+    outlets: tuple = ()
+    back_mw: tuple = ()
+    back_eff: tuple = ()
+    #: Chains ``(names of feeders and outlets, q, mttr_hours)``: in every draw
+    #: these Links are out together at some time, for ``rare_outages``.
+    certain: tuple = ()
 
     def __post_init__(self):
         # GK A C5: the units' own chain check for every feeder, and a load
         # the dispatch can use.
         if not self.feeders:
             raise ValueError(f"pocket {self.name}: no feeder")
-        for f in self.feeders:
+        for f in (*self.feeders, *self.outlets):
             name, q, mttr = f
             if not (math.isfinite(float(q)) and 0.0 <= float(q) < 1.0):
                 raise ValueError(f"feeder {name}: unavailability {q} is "
@@ -260,7 +273,20 @@ class PocketSpec:
         if self.feeder_mw and len(self.feeder_mw) != len(self.feeders):
             raise ValueError(f"pocket {self.name}: {len(self.feeder_mw)} feeder "
                              f"sizes for {len(self.feeders)} feeders")
-        for mw in self.feeder_mw:
+        if self.back_mw and not self.feeder_mw:
+            raise ValueError(f"pocket {self.name}: back_mw needs feeder_mw")
+        if (self.back_mw or self.outlets) and len(self.back_mw) != len(
+                self.feeders) + len(self.outlets):
+            raise ValueError(f"pocket {self.name}: {len(self.back_mw)} sizes back "
+                             "to the hub for its feeders and outlets")
+        if self.back_eff and len(self.back_eff) != len(self.back_mw):
+            raise ValueError(f"pocket {self.name}: {len(self.back_eff)} "
+                             f"efficiencies for {len(self.back_mw)} sizes back")
+        if not all(np.all((np.asarray(e) > 0) & (np.asarray(e) <= 1))
+                   for e in self.back_eff):
+            raise ValueError(f"pocket {self.name}: an efficiency back to the hub "
+                             "is above 0 and at most 1")
+        for mw in (*self.feeder_mw, *self.back_mw, *self.back_eff):
             if np.shape(mw) != load.shape or not np.all(np.asarray(mw) >= 0):
                 raise ValueError(f"pocket {self.name}: a feeder's size must be a "
                                  "non-negative (H,) series")
@@ -321,7 +347,8 @@ def _pocket_cuts(pockets, H, draws, seed, blocks,  # noqa: N803
     ``(_POCKET_STREAM_KEY, crc32(pocket name))`` from ``seed``'s sequence (the
     batch's own child) without advancing it: a pocket's draws do not depend
     on the other pockets or on their order (GK A C1). ``paths`` (E4-06): a
-    sink, pocket name -> each feeder's own ``(H, draws)`` up path."""
+    sink, pocket name -> each feeder's own ``(H, draws)`` up path, then each
+    outlet's."""
     import zlib
     from types import SimpleNamespace
 
@@ -334,17 +361,31 @@ def _pocket_cuts(pockets, H, draws, seed, blocks,  # noqa: N803
             entropy=base.entropy,
             spawn_key=(*base.spawn_key, _POCKET_STREAM_KEY,
                        zlib.crc32(str(p.name).encode())))
-        streams = iter(root.spawn(len(p.feeders)))
+        streams = iter(root.spawn(
+            len(p.feeders) + len(p.outlets) + len(p.certain)))
         cut = np.ones((H, draws), dtype=bool)
-        for name, q, mttr in p.feeders:
-            stream = np.random.default_rng(next(streams))
+        links = list(zip((*p.feeders, *p.outlets), streams))
+        certain = []
+        for (together, q, mttr), stream in zip(p.certain, streams):
+            chain = with_certain_outage(SimpleNamespace(
+                name=" and ".join(together), q=float(q), mttr_hours=float(mttr)))
+            event = np.empty((H, draws), dtype=bool)
+            _unit_chain(np.random.default_rng(stream), chain, H, draws, blocks,
+                        event, step_h)
+            certain.append((together, event))
+        for i, ((name, q, mttr), stream) in enumerate(links):
+            stream = np.random.default_rng(stream)
             if float(q) <= 0.0:
                 up[:] = True
             else:
                 _unit_chain(stream, SimpleNamespace(name=str(name), q=float(q),
                                                     mttr_hours=float(mttr)),
                             H, draws, blocks, up, step_h)
-            cut &= ~up
+            for together, event in certain:
+                if name in together:
+                    up &= event
+            if i < len(p.feeders):
+                cut &= ~up
             if paths is not None:
                 paths.setdefault(p.name, []).append(up.copy())
         cuts.append(cut)
@@ -557,7 +598,7 @@ def _hours_text(values) -> str:
 
 
 def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
-                    demand_scaled_in_place: bool = False) -> MCInputs:
+                    demand_scaled_in_place: bool = False, island=None) -> MCInputs:
     """
     Freeze a network into MCInputs. Call this ONCE under the PyPSAService lock;
     everything downstream is lock-free (spec §1).
@@ -591,7 +632,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     # is built (the fifteenth finding).
     units, residual, weights = fleet_and_residual(
         n, keep_zero_capacity=keep_zero_capacity, cfg=cfg,
-        demand_scaled_in_place=demand_scaled_in_place)
+        demand_scaled_in_place=demand_scaled_in_place, island=island)
     snapshots = n.snapshots
 
     # np.ascontiguousarray on .to_numpy(copy=True): no view onto a pandas block
@@ -921,13 +962,109 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
             out[h] = state
 
 
-def with_certain_outage(chain):
+def _plant_chain(stream, u, H, draws, blocks, step_h=None) -> np.ndarray:  # noqa: N803
+    """``(H, draws)``: the part of a plant's capacity that is up, from a chain
+    of each of its units and their joint failures (``plant_chain``, E4-56).
+    Every block starts from the stationary state of the units built by then.
+    It reads only the row's own ``stream``."""
+    from services.adequacy import plant_chain
+
+    out = np.empty((H, draws), dtype=np.float64)
+    marks = getattr(u, "certain_outage", None) or (0,) * len(blocks)
+    for (_label, start, end), level in zip(blocks, marks):
+        shares = tuple(u.shares)
+        if u.builds_up and u.capacity_series is not None:
+            built = float(u.capacity_series[start]) / float(u.capacity_mw)
+            shares = plant_chain.built_shares(shares, built) or (1.0,)
+        part = np.asarray(shares, dtype=np.float64) / math.fsum(shares)
+        first = plant_chain.law_at(u, len(shares), start, step_h)
+        laws = plant_chain.laws_between(u, len(shares), start, end, step_h)
+        steps = (_plant_steps(stream, first, laws, draws) if not level
+                 else _plant_steps_given(stream, first, laws, draws, level))
+        for h, down in enumerate(steps, start):
+            # Exactly the whole when all are up, whatever the parts' rounding.
+            out[h] = np.where(down.any(axis=0), part @ ~down, 1.0)
+    return out
+
+
+def _some(stream, m: int, count) -> np.ndarray:
+    """``(m, len(count))`` True for ``count`` of ``m`` units chosen at random."""
+    rank = stream.random((m, len(count))).argsort(axis=0).argsort(axis=0)
+    return rank < count
+
+
+def _pick(stream, chances, size: int) -> np.ndarray:
+    cum = np.cumsum(chances)
+    at = np.searchsorted(cum, stream.random(size) * cum[-1], side="right")
+    return np.minimum(at, np.flatnonzero(chances)[-1])
+
+
+def _plant_steps(stream, first, laws, draws):
+    """Each step's ``(units, draws)`` mask of the units that are down."""
+    m = first.m
+    down = _some(stream, m, _pick(stream, first.stationary, draws))
+    yield down
+    for law in laws:
+        u01 = stream.random((m, draws))
+        fails = u01 < law.p_alone
+        if law.events:
+            # At most one joint failure a step; the units it takes are any.
+            sizes, chances = zip(*law.events)
+            which = np.searchsorted(np.cumsum(chances), stream.random(draws),
+                                    side="right")
+            hit = np.flatnonzero(which < len(sizes))
+            if len(hit):
+                fails[:, hit] |= _some(stream, m, np.asarray(sizes)[which[hit]])
+        down = np.where(down, u01 >= law.p_repair, fails)
+        yield down
+
+
+def _plant_steps_given(stream, first, laws, draws, level):
+    """``_plant_steps`` given that ``level`` or more units are down at once in
+    every draw, at some step. How many are down is a chain of its own; until
+    the level is reached, each of its steps is weighted with the chance to
+    reach it from there (``plant_chain.reach_chances``). Which units they are
+    is any choice of that number."""
+    from services.adequacy import plant_chain
+
+    m = first.m
+    g = plant_chain.reach_chances(laws, level, m)
+    count = _pick(stream, first.stationary * g[0], draws)
+    down = _some(stream, m, count)
+    reached = count >= level
+    kept: dict = {}
+    yield down
+    for t, law in enumerate(laws):
+        then = np.empty(draws, dtype=np.int64)
+        for d in np.unique(count):
+            for sure in (False, True):
+                who = np.flatnonzero((count == d) & (reached == sure))
+                if len(who):
+                    row = law.transitions[d]
+                    then[who] = _pick(stream, row if sure else row * g[t + 1], len(who))
+        stays = np.empty(draws, dtype=np.int64)
+        for d, d2 in set(zip(count.tolist(), then.tolist())):
+            who = np.flatnonzero((count == d) & (then == d2))
+            key = (id(law), d, d2)
+            if key not in kept:
+                kept[key] = plant_chain.stays_and_fails(law, d, d2)
+            stays[who] = _pick(stream, kept[key], len(who))
+        # Ranked at random, the units that are down first: they take 0 .. count-1.
+        rank = (stream.random((m, draws)) + ~down).argsort(axis=0).argsort(axis=0)
+        down = np.where(down, rank < stays, rank - count < then - stays)
+        count = then
+        reached = reached | (count >= level)
+        yield down
+
+
+def with_certain_outage(chain, levels=True):
     """``chain`` (a unit, a common-cause or a common-mode event) marked so that
-    every draw holds an outage of it (``_certain_outage_chain``)."""
+    every draw holds an outage of it (``_certain_outage_chain``); for a plant,
+    ``levels`` or more of its units at once, per period (0: as it comes)."""
     import copy
 
     marked = copy.copy(chain)
-    object.__setattr__(marked, "certain_outage", True)
+    object.__setattr__(marked, "certain_outage", levels)
     return marked
 
 
@@ -1162,7 +1299,11 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
 
         # One block of uniforms per unit, consumed identically whether or not
         # the unit is included — that identity IS the bit-identity guarantee.
-        if q > 0.0:
+        level = None
+        if q > 0.0 and getattr(u, "shares", ()):
+            level = _plant_chain(children[i], u, H, draws, blocks, step_h)
+            state_path.fill(True)
+        elif q > 0.0:
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
         else:
             state_path.fill(True)
@@ -1173,6 +1314,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
             # Out for maintenance in its windows (DC chain 72 PR 2a).
             state_path[out_mask] = False
         if included:
+            if level is not None:
+                cap = level * cap
             np.add(acc, cap, out=acc, where=state_path)
             for k in mine:
                 np.add(parts[k], cap, out=parts[k], where=state_path)
@@ -1297,7 +1440,7 @@ def _active_storage(inputs: MCInputs, storage_enabled: bool, exclude_storage):
 
 
 def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
-              charge_room=None):
+              charge_room=None, give_room=None):
     """
     One hour of greedy, NON-ANTICIPATIVE dispatch, vectorised across draws.
 
@@ -1316,6 +1459,7 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
     draw (DC COH 28: a cut-off pocket's stores serve only the pocket).
     ``charge_room`` (E4-06): ``(row, room)``, the row of ``room`` ``(R, draws)``
     each store shares, MW its feeders leave for charging; ``room`` is used up.
+    ``give_room`` (E4-28): the same for what the stores give.
     """
     n_store, n_draw = soc.shape
     cols = np.arange(n_draw)
@@ -1332,6 +1476,10 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
         ed = eff_dispatch[si]
         pn = p_nom[si, cols] if per_draw else p_nom[si]
         give = np.minimum(np.minimum(pn, cur * ed), need)
+        if give_room is not None:
+            row, room = give_room
+            give = np.minimum(give, room[row[si], cols])
+            room[row[si], cols] -= give
         soc[si, cols] = cur - give / ed
         need -= give
 
@@ -1354,19 +1502,18 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
 
 
 def _dispatch_split(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
-                    split: Split | None, charge_room=None):
+                    split: Split | None):
     """``_dispatch`` for the site's own balance. With a ``split`` every store
     serves its first part, then the free ones, with the power they have left,
-    the rest (BATTERY-RELIEF-2, B3). A surplus is all in the first part, so
-    ``charge_room`` limits only that one."""
+    the rest (BATTERY-RELIEF-2, B3). ``_PocketRun`` does the same with its limits."""
     if split is None:
         return _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch,
-                         order, charge_room)
+                         order)
     p_nom = np.broadcast_to(p_nom if np.ndim(p_nom) == 2 else p_nom[:, None],
                             soc.shape)
     before = soc.copy()
     left = _dispatch(split.first, soc, p_nom, e_nom, eff_store, eff_dispatch,
-                     order, charge_room)
+                     order)
     given = (before - soc) * eff_dispatch[:, None]
     return left + _dispatch(
         split.rest, soc, np.where(split.free, np.maximum(p_nom - given, 0.0), 0.0),
@@ -1433,16 +1580,11 @@ def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch,
 
 
 def _fullest_first_split(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch,
-                         split: Split | None, busy=None,
-                         charge_room=None) -> tuple:
-    """``_dispatch_split`` at this moment, as ``_fullest_first``.
-    ``charge_room``: ``_within_room``'s ``(in_pocket, room)``."""
+                         split: Split | None, busy=None) -> tuple:
+    """``_dispatch_split`` at this moment, as ``_fullest_first``."""
     first = deficit if split is None else split.first
     left, slope = _fullest_first(first, soc, p_nom, e_nom, eff_store,
                                  eff_dispatch, busy)
-    if charge_room is not None:
-        left, slope = _within_room(left, slope, first, soc, p_nom, e_nom,
-                                   eff_store, eff_dispatch, busy, *charge_room)
     if split is None:
         return left, slope
     given = np.maximum(-slope, 0.0) * eff_dispatch[:, None]
@@ -1544,26 +1686,36 @@ def _first_meeting(soc, slope, trade) -> np.ndarray:
     return until
 
 
+def _store_mw(slope, eff_store, eff_dispatch) -> np.ndarray:
+    """``(S, draws)`` MW at the bus of stores whose energy changes by
+    ``slope``: positive while they charge."""
+    return np.where(slope > 0.0, slope / eff_store[:, None],
+                    slope * eff_dispatch[:, None])
+
+
 def _within_room(rest, slope, need, soc, p_nom, e_nom, eff_store, eff_dispatch,
-                 busy, in_pocket, room) -> tuple:
+                 busy, in_pocket, room, give) -> tuple:
     """``_fullest_first``'s ``(rest, slope)`` with the stores of each pocket
-    charging at most ``room`` MW together (E4-06): a pocket above it fills its
-    own stores with that much, by the same rule, and the others share what is
-    left, until no pocket is above."""
+    charging at most ``room`` MW together (E4-06) and giving at most ``give``
+    (E4-28): a pocket above it uses its own stores for that much, by the same
+    rule, and the others share what is left, until no pocket is above."""
     p_nom, need = p_nom.copy(), need.copy()
     held = np.zeros(soc.shape)
     for _ in in_pocket:
-        taken = np.maximum(slope, 0.0) / eff_store[:, None]
-        over = [taken[inside].sum(axis=0) > room[k] + SHORTFALL_TOL
+        mw = _store_mw(slope, eff_store, eff_dispatch)
+        limit = [np.where(need > 0.0, give[k], room[k])
+                 for k in range(len(in_pocket))]
+        over = [np.abs(mw[inside].sum(axis=0)) > limit[k] + SHORTFALL_TOL
                 for k, inside in enumerate(in_pocket)]
         if not np.any(over):
             break
         for k, inside in enumerate(in_pocket):
             own = np.where(over[k], p_nom, 0.0) * inside[:, None]
-            _, used = _fullest_first(np.where(over[k], -room[k], 0.0), soc, own,
-                                     e_nom, eff_store, eff_dispatch, busy)
+            _, used = _fullest_first(
+                np.where(over[k], np.copysign(limit[k], need), 0.0), soc, own,
+                e_nom, eff_store, eff_dispatch, busy)
             held += used
-            need += (used / eff_store[:, None]).sum(axis=0)
+            need += _store_mw(used, eff_store, eff_dispatch).sum(axis=0)
             p_nom = np.where(own > 0.0, 0.0, p_nom)
         rest, slope = _fullest_first(need, soc, p_nom, e_nom, eff_store,
                                      eff_dispatch, busy)
@@ -1672,6 +1824,15 @@ def block_store_arrays(stores, start: int, end: int, *, any_series: bool):
     return len(kept), p, e, es, ed
 
 
+def _passes(deficit, split: Split | None) -> list:
+    """The parts of the hub's deficit, each with the stores that may serve it
+    (BATTERY-RELIEF-2, B3): all of them the first, the free ones the rest."""
+    every = np.ones((1, 1), dtype=bool)
+    if split is None:
+        return [(deficit, every)]
+    return [(split.first, every), (split.rest, split.free)]
+
+
 class _PocketRun:
     """DC COH 28: the pockets' part of one hour loop, shared by
     ``_simulate_blocks`` and ``mc_zonal.simulate_zonal_blocks``.
@@ -1683,7 +1844,12 @@ class _PocketRun:
     it is short counts once in the LOLE with the hub's (``account``: the
     union) and its unserved MWh in the EUE. Connected, it is copper plate.
     With ``PocketSpec.feeder_mw`` it is also on its own while the feeders that
-    are in cannot carry what it needs (E4-06)."""
+    are in cannot carry what it needs (E4-06), and what it sends to the hub
+    stays within ``PocketSpec.back_mw`` (E4-28): a surplus of its units above
+    that charges its own stores, and what they cannot take is lost. Where the
+    way back has losses its stores help the hub last (``_export``), and a
+    surplus they store counts in full as taken from the hub, a little more
+    than would have arrived."""
 
     def __init__(self, pockets, own_t, cuts, paths=None):
         self.pockets = tuple(pockets)
@@ -1692,6 +1858,7 @@ class _PocketRun:
         self.paths = paths or {}
         self.alone: list = []
         self.room: list = []
+        self.give: list = []
         self.carried: list = []
         self.own_def: list = []
         self.in_pocket = None
@@ -1731,7 +1898,8 @@ class _PocketRun:
         self.in_pocket = np.array(
             [[nm in p.stores for nm in names] for p in self.pockets],
             dtype=bool).reshape(len(self.pockets), len(names))
-        # Which row of the charging room each store shares; the last: no limit.
+        # Which row of the charging room and of what may be given back each
+        # store shares; the last: no limit.
         self.room_of = np.where(self.in_pocket.any(axis=0),
                                 self.in_pocket.argmax(axis=0), len(self.pockets))
 
@@ -1744,74 +1912,164 @@ class _PocketRun:
         return sum(np.where(up[h], float(mw[h]), 0.0)
                    for up, mw in zip(self.paths[p.name], p.feeder_mw))
 
+    def _back(self, k: int, h: int) -> tuple:
+        """Per draw, the MW that can leave the pocket for the hub this hour
+        and the share of it that arrives, the Links loaded in proportion."""
+        p = self.pockets[k]
+        if not p.back_mw:
+            cut = self.cuts[k][h]
+            return np.where(cut, 0.0, np.inf), np.ones(cut.shape)
+        paths = self.paths[p.name]
+        back = sum(np.where(up[h], float(mw[h]), 0.0)
+                   for up, mw in zip(paths, p.back_mw))
+        if not p.back_eff:
+            return back, np.ones(back.shape)
+        arrive = sum(np.where(up[h], float(mw[h]) * float(e[h]), 0.0)
+                     for up, mw, e in zip(paths, p.back_mw, p.back_eff))
+        return back, np.divide(arrive, back, out=np.ones(back.shape),
+                               where=arrive < back)
+
     def split(self, h: int, deficit):
-        self.own_def, self.alone, self.room, self.carried = [], [], [], []
+        self.own_def, self.alone, self.room, self.give = [], [], [], []
+        self.carried = []
+        self.export: list = []
         for k, p in enumerate(self.pockets):
             carried = self._carried(k, h)
             gap = float(p.load[h]) - self.own_t[k][h].astype(np.float64)
-            alone = (carried <= 0.0) | (gap > carried + SHORTFALL_TOL)
-            deficit = deficit + np.where(alone, carried - gap, 0.0)
-            self.own_def.append(np.where(alone, gap - carried, 0.0))
+            short = gap > np.where(carried <= 0.0, 0.0, carried + SHORTFALL_TOL)
+            back, arrives = self._back(k, h)
+            sent = np.minimum(np.maximum(-gap, 0.0), back)
+            lost = np.maximum(-gap, 0.0) - sent
+            alone = short | (lost > 0.0)
+            deficit = deficit + np.where(short, carried - gap,
+                                         lost + sent * (1.0 - arrives))
+            self.own_def.append(np.where(short, gap - carried, -lost))
             self.alone.append(alone)
             self.carried.append(carried)
-            self.room.append(np.maximum(carried - gap, 0.0))
+            drawn = np.where(short, carried, np.maximum(gap, 0.0))
+            self.room.append(np.maximum(carried - drawn, 0.0) + sent)
+            whole = arrives >= 1.0
+            self.give.append(drawn + np.where(whole, back - sent, 0.0))
+            self.export.append((np.where(whole, 0.0, back - sent), arrives))
         return deficit
 
+    def _as_built(self, k: int, h: int) -> float:
+        """MW pocket ``k`` takes from the hub with nothing failed; below 0, what
+        arrives there of its surplus (E4-28)."""
+        p = self.pockets[k]
+        gap = float(p.load[h]) - float(self.own_full[k][h])
+        if gap >= 0.0 or not p.back_mw:
+            return gap
+        back = [float(mw[h]) for mw in p.back_mw]
+        eff = [float(e[h]) for e in p.back_eff] or [1.0] * len(back)
+        arrives = sum(mw * e for mw, e in zip(back, eff))
+        return -min(-gap, sum(back)) * (arrives / sum(back) if sum(back) > 0.0 else 0.0)
+
     def planned(self, h: int, whole: float):
-        """What would be missing at the hub without a failure (B1): ``whole``,
-        or, where it is smaller, that with the pockets now on their own taking
-        only what their feeders carry, not their load less their units as
-        built."""
-        on_own = whole
+        """What would be missing at the hub without a failure (B1): ``whole``
+        with what the pockets' ways back hold back or lose (E4-28), each pocket
+        that is on its own taking what its feeders carry where that is less.
+        Each for itself: one that takes more now hides none that takes less."""
         for k, p in enumerate(self.pockets):
-            gap = float(p.load[h]) - self.own_full[k][h]
-            on_own = on_own + np.where(self.alone[k], self.carried[k] - gap, 0.0)
-        return np.minimum(whole, on_own)
+            net = self._as_built(k, h)
+            gap = float(p.load[h]) - float(self.own_full[k][h])
+            whole = whole + (net - gap) + np.where(
+                self.alone[k], np.minimum(self.carried[k] - net, 0.0), 0.0)
+        return whole
 
     def _mine(self) -> list:
-        """Per pocket, ``(S, draws)`` bool: its stores, where it is on its own."""
+        """Per pocket, ``(S, draws)`` bool: its stores, where it lacks
+        something or loses a surplus and they serve it first."""
         return [self.in_pocket[k][:, None] & self.alone[k][None, :]
                 for k in range(len(self.pockets))]
 
     def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
                  order, split=None):
-        mine = self._mine()
-        held = np.logical_or.reduce(mine) if mine else np.zeros_like(soc,
-                                                                     dtype=bool)
-        limit = None
-        if self.paths and self.in_pocket.any():
-            limit = (self.room_of, np.array(
-                [*self.room, np.full(deficit.shape, np.inf)]))
-        deficit = _dispatch_split(
-            deficit, soc, np.where(held, 0.0, p_nom[:, None]), e_nom, eff_s,
-            eff_d, order, split, limit)
-        for k, m in enumerate(mine):
+        left = np.repeat(p_nom[:, None], deficit.size, axis=1)
+        for k, m in enumerate(self._mine()):
+            if not m.any():
+                continue
+            before = soc.copy()
             self.own_def[k] = _dispatch(self.own_def[k], soc,
                                         np.where(m, p_nom[:, None], 0.0),
                                         e_nom, eff_s, eff_d, order)
-        return deficit
+            left -= np.abs(_store_mw(soc - before, eff_s, eff_d))
+        room = give = None
+        if self.in_pocket.any():
+            free = np.full(deficit.shape, np.inf)
+            room = (self.room_of, np.array([*self.room, free]))
+            give = (self.room_of, np.array([*self.give, free]))
+        ways = [way for way, _ in self.export]
+        out = np.zeros(deficit.shape)
+
+        def serve(need, able, *limits):
+            nonlocal left
+            before = soc.copy()
+            rest = _dispatch(need, soc, np.where(able, np.maximum(left, 0.0), 0.0),
+                             e_nom, eff_s, eff_d, order, *limits)
+            left = left - np.abs(_store_mw(soc - before, eff_s, eff_d))
+            return rest
+
+        for need, able in _passes(deficit, split):
+            out = out + self._export(serve(need, able, room, give), able, ways, serve)
+        return out
+
+    def _exports(self) -> bool:
+        return any(room.any() for room, _ in self.export)
+
+    def _export(self, rest, able, ways, serve):
+        """What the hub still lacks (``rest``) after the stores of each pocket
+        whose way back has losses gave what may leave it, of those that may
+        serve this part (``able``). ``ways``: the MW each way back still has,
+        used up here. ``serve(need, which stores)`` has them give and returns
+        what they could not."""
+        if not self._exports():
+            return rest
+        for k, ((_room, arrives), inside) in enumerate(zip(self.export, self.in_pocket)):
+            need = np.minimum(np.maximum(rest, 0.0) / arrives, ways[k])
+            if need.any():
+                sent = need - serve(need, inside[:, None] & able)
+                ways[k] = np.maximum(ways[k] - sent, 0.0)
+                rest = rest - sent * arrives
+        return rest
 
     def flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
              split=None, busy=None) -> tuple:
         """``dispatch`` for ``_follow_step``: ``(rest, slope, unserved,
         short)``, the hub's deficit after its stores, the stores' slope, and
         the pockets' own unserved MW and whether one of them is short."""
-        mine = self._mine()
-        limit = ((self.in_pocket, self.room)
-                 if self.paths and self.in_pocket.any() else None)
-        rest, slope = _fullest_first_split(
-            deficit, soc, np.where(np.logical_or.reduce(mine), 0.0,
-                                   p_nom[:, None]), e_nom, eff_s, eff_d, split,
-            busy, limit)
+        power = np.repeat(p_nom[:, None], deficit.size, axis=1)
+        slope = np.zeros(soc.shape)
         unserved = np.zeros(deficit.shape)
         short = np.zeros(deficit.shape, dtype=bool)
-        for own, m in zip(self.own_def, mine):
+        for own, m in zip(self.own_def, self._mine()):
             own, used = _fullest_first(own, soc, np.where(m, p_nom[:, None], 0.0),
                                        e_nom, eff_s, eff_d, busy)
-            slope = slope + used
+            slope += used
             unserved += np.maximum(own, 0.0)
             short |= own > SHORTFALL_TOL
-        return rest, slope, unserved, short
+        power = np.maximum(power - np.abs(_store_mw(slope, eff_s, eff_d)), 0.0)
+        give, ways = list(self.give), [way for way, _ in self.export]
+        out = np.zeros(deficit.shape)
+
+        def serve(need, able, limited=False):
+            nonlocal power, slope
+            of = np.where(able, power, 0.0)
+            rest, used = _fullest_first(need, soc, of, e_nom, eff_s, eff_d, busy)
+            if limited and self.in_pocket.any():
+                rest, used = _within_room(rest, used, need, soc, of, e_nom, eff_s,
+                                          eff_d, busy, self.in_pocket, self.room,
+                                          give)
+                gave = np.maximum(-_store_mw(used, eff_s, eff_d), 0.0)
+                give[:] = [np.maximum(g - gave[inside].sum(axis=0), 0.0)
+                           for g, inside in zip(give, self.in_pocket)]
+            power = np.maximum(power - np.abs(_store_mw(used, eff_s, eff_d)), 0.0)
+            slope = slope + used
+            return rest
+
+        for need, able in _passes(deficit, split):
+            out = out + self._export(serve(need, able, True), able, ways, serve)
+        return out, slope, unserved, short
 
     def count_drawn(self, sink) -> None:
         """DC COH 29b: add into ``sink`` (pocket name -> int) the (hour,
@@ -1834,7 +2092,7 @@ class _PocketRun:
         under the name."""
         names = [f[0] for f in p.feeders]
         code = np.zeros(self.paths[p.name][0].shape, dtype=np.int32)
-        for j, up in enumerate(self.paths[p.name]):
+        for j, up in enumerate(self.paths[p.name][:len(names)]):
             code |= (~up).astype(np.int32) << j
         n_state = 1 << len(names)
         cells = np.zeros(n_state, dtype=np.int64)
@@ -2186,6 +2444,8 @@ def _cov(mean: float, sem: float) -> float:
 def fleet_disclosures(inputs: MCInputs) -> dict:
     """What a result sampled on ``inputs`` says about its fleet; empty when
     there is nothing to say."""
+    from services.adequacy.one_unit import one_unit
+
     out: dict = {}
     if inputs.fleet_notes:
         out["fleet_notes"] = list(inputs.fleet_notes)
@@ -2193,7 +2453,7 @@ def fleet_disclosures(inputs: MCInputs) -> dict:
         out["site_assumed"] = [dict(row) for row in inputs.site_assumed]
     if inputs.loads_off:
         out["loads_off"] = list(inputs.loads_off)
-    return out
+    return out | one_unit(inputs.units)
 
 
 def _states_drawn(drawn: dict) -> dict:
