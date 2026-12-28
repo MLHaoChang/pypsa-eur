@@ -39,10 +39,10 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | 47 | 91 | 1a40b9bc | #3219 #3261 #3357 #3386 | complete |
 | 48 | 92 | e5206e6a | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
 | 49 | 93 | ec6dec90 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 |  |
-| 50 | 94 | b9a9a984 | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | 07e406e0 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
-| 52 | 96 | dd6a251d | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
-| 53 | 97 | 5d504fc2 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | tests run; the join of #3218 is to be read, and whether the cost build-up names the battery wear (#3213) |
+| 50 | 94 | 9368f95a | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | a48509c1 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
+| 52 | 96 | d29ad93b | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
+| 53 | 97 | 11848b58 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | tests run; the join of #3218 is to be read, and whether the cost build-up names the battery wear (#3213) |
 
 ## Next steps, in order
 
