@@ -20,6 +20,7 @@ import inspect
 import json
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -759,8 +760,7 @@ def test_an_island_setting_saved_while_the_loop_runs_settles_not_applied(
 ):
     """Such a save moves no edit counter: only the basis on the loop's own
     record tells. The step stores none of it."""
-    from services.adequacy.front_runner import study_basis
-    from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
+    from services.adequacy.private_study import PrivateStudy, mark_basis
 
     island = tmp_path / "island_config.json"
     island.write_text('{"enabled": false}')
@@ -769,19 +769,24 @@ def test_an_island_setting_saved_while_the_loop_runs_settles_not_applied(
     task, path, _ = granted()
     runner = harness_runner.Runner("a", agent_provider=Never())
     _waiting(runner, path, task)
-    basis = {
-        "project_dir": str(tmp_path),
-        "sidecar_digests": study_basis(tmp_path),
-        FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
-    }
-    loops.records[0].update(basis)
+    [running], before = loops.records, set(loops.records[0])
+    private = PrivateStudy(
+        ctx=SimpleNamespace(storage_dir=tmp_path),
+        live=None,
+        revision=0,
+        digests=None,
+        project_dir=str(tmp_path),
+    )
+    mark_basis(running, ctx(), private, "margin_loop")  # as the real loop's worker does
+    basis = set(running) - before
+    assert {"project_dir", "sidecar_digests"} <= basis
     if saved:
         island.write_text('{"enabled": true}')
     loops.release_all(status="met")
     record = go(runner, path, task)
     loop = engine_steps(record)[0]["result"]["loop"]
     assert loop["applied"] is not saved
-    assert not basis.keys() & loop.keys()
+    assert not basis & loop.keys()
     if saved:
         assert record["run"]["status"] == "needs_user"
         assert stage_of(record)["reason"] == "inputs_changed"
