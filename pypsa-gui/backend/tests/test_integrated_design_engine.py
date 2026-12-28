@@ -559,13 +559,28 @@ def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
     assert r.upgrade.outcome == C.PROVEN
 
 
+def test_a_refused_check_without_a_reason_says_where_to_look(tmp_path, monkeypatch):
+    monkeypatch.setattr(normal_operation, "_first_refusal", lambda log: normal_operation.NO_REASON)
+    n = site()
+    n.add("Generator", "nothing", bus="main", p_nom=0.0, carrier="e")
+    with pytest.raises(job.Refused, match="“Readiness and run” shows what is wrong"):
+        design(tmp_path, n)
+
+
+def test_settings_without_the_grid_that_cannot_be_read_name_no_file(tmp_path):
+    (tmp_path / SIDECAR_NAME).write_text("{broken")
+    with pytest.raises(job.Refused, match="running without the grid are not valid") as exc:  # fmt: skip
+        design(tmp_path, site())
+    assert SIDECAR_NAME not in str(exc.value) and "JSON" not in str(exc.value)
+
+
 def test_a_row_that_stands_for_several_machines_is_not_decided(tmp_path):
     n = site()
     own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
     n.add("Generator", "three", bus="main", p_nom=3.0, p_nom_mod=1.0, carrier="e", **own)  # fmt: skip
     r = design(tmp_path, n).result
     assert "several:three" in ids(r.upgrade.row)
-    assert "three stands for 3 machines" in figure(r.upgrade.row).held_back[0].text
+    assert "“three” stands for 3 machines" in figure(r.upgrade.row).held_back[0].text
     assert r.upgrade.outcome != C.PROVEN
 
 
@@ -658,7 +673,8 @@ def test_a_site_that_is_not_served_when_nothing_fails_says_so(tmp_path):
     first = r.baseline
     assert first.result.annual_cost_eur is None
     (told,) = [x.text for x in r.left_out if x.id == "running_cost"]
-    assert "it does not serve its load" in told
+    assert told.startswith("What the upgrades add or save a year is not known")
+    assert "it does not serve its load. The yearly cost shown" in told
     costs = shown(r)["answer"]["tables"]["costs"]
     (yearly,) = [x for x in costs if x["name"].startswith("Yearly")]
     assert (yearly["name"], yearly["before"]) == (

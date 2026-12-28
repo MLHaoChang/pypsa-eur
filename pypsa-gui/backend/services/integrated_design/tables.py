@@ -206,7 +206,11 @@ def _costs(t: W._Told) -> list[dict]:
 
     yearly_notes, worn = notes, row.annual_parts.get(C.CELL_WEAR, 0.0)
     if abs(worn) >= 1.0:
-        said = f"{t.money(worn)} of it is the wear of battery cells: no payment, but the extra for replacing them sooner."
+        said = (
+            f"{t.money(worn)} of it is the wear of battery cells: no payment, but the extra for replacing them sooner."
+            if worn > 0
+            else f"{t.money(-worn)} less wear of battery cells is in it: no payment, but what replacing them later saves."
+        )
         yearly_notes = " ".join(filter(None, (notes, said)))
     if row.annual_of == C.OF_DIFFERENCE:
         name, was = "Yearly cost, difference to the site without upgrades", "none"

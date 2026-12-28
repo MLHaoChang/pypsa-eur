@@ -25,6 +25,8 @@ from services.integrated_design.search import Stopped
 
 logger = logging.getLogger(__name__)
 
+NO_REASON = "It gave no reason."
+
 #: MWh that count as lost load; under it is what a solver leaves of a zero.
 SHED = 1e-3
 INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
@@ -107,7 +109,7 @@ def _first_refusal(log) -> str:
         )
         if found:
             return f"{found[1].rstrip('.')}."
-    return "It gave no reason."
+    return NO_REASON
 
 
 def island_of(island: Mapping, members: Mapping[str, tuple[str, ...]], units: C.UnitSet) -> dict:  # fmt: skip

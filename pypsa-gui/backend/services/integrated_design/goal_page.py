@@ -586,7 +586,7 @@ def _groups(rows: list[_Row], told: Mapping, wrong: Mapping, days: Mapping, offe
             if p is not None:
                 reference = f"Contract: {W.contract(p)}."
             elif subject == C.EXPORT:
-                reference = "A share is counted against what the plant as first sized would export without failures, on the same weather."
+                reference = "A share is counted against what the site as it is today would export without failures, on the same weather."
             out[subject, product] = {
                 "id": f"{subject}/{product or ''}",
                 "title": W._clean(p.label if p else product or TITLES[subject]),

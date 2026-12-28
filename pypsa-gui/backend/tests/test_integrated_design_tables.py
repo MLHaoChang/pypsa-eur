@@ -248,7 +248,12 @@ def test_an_income_keeps_its_minus():
 
 @pytest.mark.parametrize(
     "wear, said",
-    [(0.0, None), (0.4, None), (3e4, "€ 30 k of it"), (-3e4, "−€ 30 k of it")],
+    [
+        (0.0, None),
+        (0.4, None),
+        (3e4, "€ 30 k of it"),
+        (-3e4, "€ 30 k less wear of battery cells"),
+    ],
 )
 def test_the_wear_of_battery_cells_is_named_beside_the_yearly_cost(wear, said):
     t = X.W._Told(M.result())

@@ -110,7 +110,7 @@ def test_a_site_is_asked_only_for_what_it_can_be_judged_on():
     assert [g["part"] for g in v["groups"]] == ["reliability"] * 5 + ["sustainability"]
     references = [g["reference"] for g in v["groups"]]
     assert references[3] == "Contract: 9,000 t a year."
-    assert "first sized" in references[4] and not any(references[:3])
+    assert "as it is today" in references[4] and not any(references[:3])
     assert [g["make_up"] is not None for g in v["groups"]] == [False] * 3 + [True] + [False] * 2  # fmt: skip
     assert v["not_yet"] == [P.INTERRUPTIONS]
     assert page(offer=G.Offer(frozenset({C.WHOLE_SITE})))["not_yet"] == []
