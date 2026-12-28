@@ -25,7 +25,9 @@ at its limit, short of supply or gone; and each pocket cut off or not.
 
 from __future__ import annotations
 
-from itertools import combinations, product
+from functools import partial
+from hashlib import blake2b
+from itertools import chain, combinations, product
 from math import prod
 
 import numpy as np
@@ -41,8 +43,8 @@ __all__ = ["most_by_one_outage", "too_many_sets"]
 MAX_BATTERIES = 3
 
 #: With more ways than this for the changing units at one place to stand, not every one
-#: is looked at: five units that are there or gone, or one of 15 units and one alone.
-MAX_WAYS = 32
+#: is looked at: seven units that are there or gone, or three plants of four units.
+MAX_WAYS = 128
 
 
 def _most(x, w, starts, batteries=(), limited=False) -> float:
@@ -231,27 +233,34 @@ def most_by_one_outage(inputs, areas=(), critical=None) -> dict:
     if inputs.step_h is not None:
         w = w / np.asarray(inputs.step_h, dtype=float)
     nothing = np.zeros(hours)
-    hub = [x + y for x, y in product(_loads(inputs), _areas(areas, hours))]
+    ways = [_loads(inputs), _areas(areas, hours)]
     inside = {}
     for p in inputs.pockets:
         inside[p.name], changes = _pocket_loads(p, inputs)
-        hub = [x + y for x, y in product(hub, changes)]
-    #: Per subject and part of the site the loads a level of supply is held against,
-    #: and when the subject has any load there.
+        ways.append(changes)
+
+    def hub(cut=nothing):
+        # One at a time: there can be thousands.
+        return (sum(way, -cut) for way in product(*ways))
+
+    #: Per subject and part of the site the lists of loads a level of supply is held
+    #: against, each made when it is read, and when the subject has any load there.
     always = np.ones(hours, dtype=bool)
-    parts = {ALL_LOAD: [(x, always) for x in (hub, *inside.values())]}
+    parts = {ALL_LOAD: [([hub], always)]}
+    parts[ALL_LOAD] += [([partial(iter, x)], always) for x in inside.values()]
     if critical is not None:
         c = critical
         mine = c.hub + sum(c.pockets.values(), nothing)
         others = [nothing, c.hub_other]
         others.append(c.hub_other + sum(c.pockets_other.values(), nothing))
-        parts[CUT_FIRST] = [(hub, mine > 0.0)]
+        parts[CUT_FIRST] = [([hub], mine > 0.0)]
         # Between those where a feeder limits what cutting other load frees.
-        parts[CUT_LAST] = [([x - y for x in hub for y in others], mine > 0.0)]
+        parts[CUT_LAST] = [([partial(hub, y) for y in others], mine > 0.0)]
         for k, loads in inside.items():
             on = c.pockets[k] > 0.0
-            parts[CUT_FIRST].append((loads, on))
-            parts[CUT_LAST].append(([x - c.pockets_other[k] for x in loads], on))
+            parts[CUT_FIRST].append(([partial(iter, loads)], on))
+            own = [x - c.pockets_other[k] for x in loads]
+            parts[CUT_LAST].append(([partial(iter, own)], on))
     behind = [s.p_nom_mw for a in areas if a.grid is not None for s in a.grid.storage]
     stores = [*(s.p_nom_mw for s in inputs.storage), *behind]
     limited = bool(behind) or any(p.stores for p in inputs.pockets)
@@ -261,11 +270,15 @@ def most_by_one_outage(inputs, areas=(), critical=None) -> dict:
         out[label] = {}
         for s, of_subject in parts.items():
             most = 0.0
-            for loads, on in of_subject:
+            for lists, on in of_subject:
                 # Many ways to stand give the same load.
-                each = {
-                    (y := np.where(on, x, 0.0)[a:b]).tobytes(): y for x in loads
-                }.values()
-                most += max(_most(y, w[a:b], starts, stores, limited) for y in each)
+                seen, here = set(), 0.0
+                for x in chain.from_iterable(each() for each in lists):
+                    y = np.where(on, x, 0.0)[a:b]
+                    key = blake2b(y.tobytes(), digest_size=16).digest()
+                    if key not in seen:
+                        seen.add(key)
+                        here = max(here, _most(y, w[a:b], starts, stores, limited))
+                most += here
             out[label][s] = max(most, float(w[a:b].max()))
     return out
