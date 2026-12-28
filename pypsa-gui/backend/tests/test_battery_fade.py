@@ -443,6 +443,29 @@ def test_the_site_without_the_battery_hour_by_hour():
     assert (got.frames["storage_units_t", "p_dispatch"]["bess"] == 0.0).all()
 
 
+@pytest.mark.parametrize("taker", ["supply", "sink"])
+def test_a_grid_supply_that_also_takes_the_export_moves_by_the_net_flow(taker):
+    # 1: gives 4, all of it exported.   2: stores 3 of the plant's.   3: stores 2 that are bought.
+    n, cfg = _small([0, 0, 2], [9, 5, 0], [0, 3, 2], [4, 0, 0])
+    n.links["efficiency"] = 0.5
+    n.links_t["p1"] = -n.links_t["p0"] * 0.5
+    if taker == "supply":
+        n.generators.loc["supply", "p_min_pu"] = -1.0
+        n.generators_t["p"]["supply"] = [-4.5, -2.5, 2.0]
+    else:  # a generator of its own takes it: the supply is the import alone
+        n.add("Generator", "sink", bus="grid", p_nom=50.0, p_min_pu=-1.0, p_max_pu=0.0)
+        n.generators_t["p"]["sink"] = [-4.5, -2.5, 0.0]
+    got, imp, out = _alone(n, cfg)
+    p = got.frames["generators_t", "p"]["supply"]
+    bought = np.subtract(imp, [0, 0, 2])
+    arrived = np.multiply(np.subtract(out, [9, 5, 0]), 0.5)
+    assert (arrived != 0.0).any() and (bought != 0.0).any()
+    was = n.generators_t["p"]["supply"]
+    assert list(p - was) == pytest.approx(
+        list(bought - arrived if taker == "supply" else bought)
+    )
+
+
 def test_the_surplus_given_back_stays_inside_the_connection_and_off_a_negative_price():
     n, cfg = _small([0, 0], [3, 3], [4, 4], [0, 0], limits=(10, 5), price=[5.0, -5.0])
     assert _alone(n, cfg)[1:] == ([0, 0], [5, 3])

@@ -60,6 +60,27 @@ def _room_of(n, link: str) -> np.ndarray:
     return np.maximum(min(size, _NO_LIMIT_MW) * _dense(n, link, "p_max_pu"), 0.0)
 
 
+def _takes_export(n, supply: list[str], export: str) -> bool:
+    """Whether the grid's supply also takes what the site exports: it may run below zero where the export
+    arrives, and nothing there is a taker of its own."""
+    from services.results import finance_case as F
+
+    bus = str(n.links.at[export, "bus1"])
+    here = [
+        str(g)
+        for g in F.in_the_run(n.generators).index
+        if str(n.generators.at[g, "bus"]) == bus
+    ]
+    return not any(F._is_sink(n, g) for g in here) and any(
+        (
+            F._series(n, "generators_t", "p_min_pu", g, n.generators.at[g, "p_min_pu"])
+            < 0.0
+        ).any()
+        for g in here
+        if g in supply
+    )
+
+
 def without(
     n, parsed, sides, batteries: list[tuple[str, str]], result_df
 ) -> Without | str:
@@ -169,6 +190,12 @@ def without(
         if any(g not in gp.columns for g in supply):
             return "flow"
         now = np.clip(gp[supply].to_numpy(dtype=float), 0.0, None).sum(axis=1)
+        more_supply = more_grid
+        if export and _takes_export(n, supply, export):
+            more_out = lp0[export].to_numpy(dtype=float) - p0[export].reindex(
+                n.snapshots
+            ).to_numpy(dtype=float)
+            more_supply = more_grid - more_out * _dense(n, export, "efficiency")
         for g in supply:  # one price: which of them gives more does not matter
             part = np.divide(
                 np.clip(gp[g].to_numpy(dtype=float), 0.0, None),
@@ -176,7 +203,7 @@ def without(
                 out=np.full(size, 1.0 / len(supply)),
                 where=now > _EPS,
             )
-            gp[g] = gp[g].to_numpy(dtype=float) + more_grid * part
+            gp[g] = gp[g].to_numpy(dtype=float) + more_supply * part
         frames["generators_t", "p"] = gp
     for comp, name in batteries:
         accessor = F._STORAGE_FRAMES[comp][1]
