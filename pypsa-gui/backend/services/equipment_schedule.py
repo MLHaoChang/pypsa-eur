@@ -982,7 +982,9 @@ def to_xlsx(schedule: dict) -> bytes:
     with pd.ExcelWriter(buf, engine="openpyxl") as xw:
         if schedule.get("stale"):
             words = out_of_date.words(out_of_date.DC_GRID_STUDY)
-            pd.DataFrame([words]).to_excel(xw, sheet_name="Out of date", index=False, header=False)
+            pd.DataFrame([words]).to_excel(
+                xw, sheet_name="Out of date", index=False, header=False
+            )
         pd.DataFrame(schedule["rows"], columns=COLUMNS).assign(
             kind=[KIND_LABELS.get(r["kind"], r["kind"]) for r in schedule["rows"]]
         ).rename(columns=_HEAD).to_excel(xw, sheet_name="Schedule", index=False)
