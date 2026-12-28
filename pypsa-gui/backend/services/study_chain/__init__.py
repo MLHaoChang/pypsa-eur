@@ -150,7 +150,7 @@ def _may_wait(ctx, deadline: float) -> bool:
     return getattr(ctx, "solver_state_lock", None) is None or not _solve_running(ctx)
 
 
-def quiet_read(ctx, read):
+def quiet_read(ctx, read, *, wait: bool = True):
     """``read()`` while the context's network holds still (``_quiet`` before
     and after, the same token) and ``ctx`` is still the published context, else
     ``NetworkBusy``. ``read`` takes every input it pairs with the network, so
@@ -161,8 +161,9 @@ def quiet_read(ctx, read):
     passed, and at least twice. An answer is never kept across a wait: a REST
     edit moves no epoch. What ``read`` raises on a network that held still is
     its own, raised at once. For a page read only, from a plain ``def`` route:
-    the flow poll and the pins keep ``_quiet``, which never waits."""
-    deadline = time.monotonic() + QUIET_WAIT_S
+    the flow poll and the pins keep ``_quiet``, which never waits. ``wait=False``
+    is for a read that a page polls: two tries, no waiting."""
+    deadline = time.monotonic() + (QUIET_WAIT_S if wait else 0)
     since = replacements(ctx)
     tries = 0
     while True:
