@@ -35,7 +35,7 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
 | 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 | **#3452, rerun of one part (a stopwatch test)**; GK app: three small test commits (94dc60a6, 41898ec4, 4d3fccc4) |
-| 46 | 90 | 98ebe508 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running**; second pass (18): #3459 and the join |
+| 46 | 90 | 98ebe508 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running**; second pass (18): the join |
 | 47 | 91 | b1819239 | #3219 #3261 #3357 #3386 | complete |
 | 48 | 92 | 8f2056de | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
 | 49 | 93 | c439ecd6 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | GK app: five small commits |
@@ -43,6 +43,7 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | 51 | 95 | 3aa6da85 | #3085 #3188 #3395 #3414 | GK app: dd2e6c07 |
 | 52 | 96 | 966713cb | #3081 | GK app: dd6a251d and the join; second pass has read both |
 | 53 | 97 | 59f92cec | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge is in (finance and UX OK); GK app: 11848b58 |
+| 54 | 98 | 7338ba76 | #3396 #3428 | being filled: #3427 (the owner has accepted its figures), #3446, #3431, #3443, #3334, #3445, #3447, #3399, #3411, #3060 come in after their second pass |
 
 ## Next steps, in order
 
@@ -68,7 +69,7 @@ Heads as of 28 December. "GK", "2nd", "SEC", "UX", "FIN" name the verdict that i
 
 ## Engine revision numbers
 
-4 = master · 5 = #3264 #3326 #3337 · 6 = #3164 · 7 = #3126 · 8 = #3377 · 9 = #3270 · 10 = #3277 · 11 = #3299 · 12 = #3450 (E4-32) · 13 = #3368 · 14 = #3304 · 15 = #3390 · 16 = #3301 · 17 = E4-34/36 · 18 = #3378 · 19 = #3385 · 20 = #3243 · 21 = E4-43 part 2 · 22 = DC-GAS-SOURCE-2 · 23 = #3391 · 24 = #3374 · 25 = #3404 · 26 = #3430 · 27 = the full rule for several batteries · 28 = #3437 (cable length, on #3390) · next free: 29. The numbers rise in landing order: #3374 (24) lands after 10 to 23, or whatever lands later takes a number above the live one
+Live: 9 (#3270). Since 28 December a number is given at landing: #3277 keeps 10. Every other PR with a new number takes the next free one when its batch is built, #3374 first, with a short renewal by GK A2. The numbers the PRs carry now reserve nothing. If the owner's yes on #3277 is not there by 06:00Z on 29 December, #3374 goes first with 10 and #3277 gets a new number.
 
 ## Without a run of their own
 
