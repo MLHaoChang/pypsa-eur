@@ -24,6 +24,7 @@ from gates import (  # noqa: E402
     fetch_targets,
     names,
     needs,
+    notes,
     review_states,
     waiting,
 )
@@ -155,6 +156,22 @@ def kind(line):
     return rows[0][0] if rows else None
 
 
+def test_a_finance_ok_clears_its_not_ok_and_says_which_head_it_is_for():
+    no, old, now = (
+        ("FINANCE", *v) for v in (("NOT OK", HEAD), ("OK", OLD), ("OK", HEAD))
+    )
+    left = [
+        (needs(["docs/n.md"], s, "ok"), notes(s, m))
+        for m in ([no], [no, old], [no, now], [old, no], [])
+        for s in [review_states(m, HEAD)]
+    ]
+    why = ["FINANCE: builder fixes"]
+    remark = [f"FINANCE OK is for @{OLD}, not the current head"]
+    assert left == [(why, []), ([], remark), ([], []), (why, []), ([], [])]
+    carried = review_states([old], HEAD) | {"FINANCE": "carried ok"}
+    assert notes(carried, [old]) == remark
+
+
 @pytest.mark.parametrize(
     "line, who",
     [
@@ -173,6 +190,7 @@ def kind(line):
         ("Result of the UX review: NOT OK", "UX"),
         ("Result: NOT-OK for UX", "UX"),
         ("Re-check by SECURITY: NOT OK", "SECURITY"),
+        (f"FINANCE NOT OK, on the figures @{HEAD}", "FINANCE"),
         ("Result: NOT OK", "?"),
         ("My NOT OK (UX, SECURITY) stays", "?"),
         ("Reviewed: **NOT** OK", "?"),
@@ -213,7 +231,7 @@ def test_a_not_ok_of_no_single_reviewer_stays_until_it_is_edited():
     ],
 )
 def test_a_gate_file_needs_the_gatekeeper_and_security(path):
-    states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
+    states = review_states([], HEAD)
     want = [f"{who}: first review" for who in ("GK", "SECOND PASS", "SECURITY")]
     assert needs([path], states, "ok") == want
 

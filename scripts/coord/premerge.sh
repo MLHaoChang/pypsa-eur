@@ -314,17 +314,18 @@ fi # only_verdicts
 open_before=${#reasons[@]}
 echo
 echo "== reviewer verdicts"
-# The gatekeeper (GK), UX, second-pass (SECOND PASS) and security (SECURITY) reviewers
-# post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..." (and so on) as PR comments. A
-# NOT OK newer than that reviewer's last OK blocks, for all four. Which later commits an
+# The gatekeeper (GK), UX, second-pass (SECOND PASS), security (SECURITY) and finance
+# (FINANCE) reviewers post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..." (and so on) as
+# PR comments. A NOT OK newer than that reviewer's last OK blocks, for all five. Which later commits an
 # OK carries over is decided by carries.py.
 #
 # Required reviews (owner decision STRUCTURE-1; gate_files.py holds the rules, and
 # gates.py shows the same): a missing or stale OK blocks when the PR's own files need
 # that reviewer. Every file needs GK and SECOND PASS, a screen UX as well, except that a
 # test file or pixi.lock needs only GK (owner decision TEST-REVIEW-1) and a note none.
-# A reviewer of any of the four kinds that has posted a verdict must have a current or
-# carried OK, whatever the files.
+# A reviewer of any of the first four kinds that has posted a verdict must have a current or
+# carried OK, whatever the files. FINANCE is never required, and any later OK of it
+# clears its NOT OK, whatever head it names.
 # PREMERGE_WAIVE="GK: <reason>" (or another kind, or "GK: ...; UX: ...") waives one,
 # and the waiver is printed.
 #
@@ -345,7 +346,7 @@ while IFS=$'\t' read -r who file; do [[ -z $who ]] || need[$who]=$file; done <<<
 gate=${need[GATE]:-}
 waive=${PREMERGE_WAIVE:-}
 [[ $kind != batch ]] || waive=
-declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)
+declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0 [FINANCE]=0)
 carry_why=
 # Every page of a list: `gh api --paginate` can stop silently after the first one.
 gh_pages() { # gh_pages <path> <jq that prints one line per item>
@@ -392,7 +393,7 @@ fi
 if verdicts=$(command -v gh >/dev/null &&
   gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' \
     | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 -I "$script_dir/verdicts.py"); then
-  for who in GK UX "SECOND PASS" SECURITY; do
+  for who in GK UX "SECOND PASS" SECURITY FINANCE; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
       echo "$who: no verdict posted (blocks only when required below)"
@@ -410,7 +411,9 @@ if verdicts=$(command -v gh >/dev/null &&
     ((last_ok)) || continue
     x=$(sed -n "${last_ok}p" <<<"$mine" | cut -f3)
     full=$(git rev-parse -q --verify "$x^{commit}" 2>/dev/null || true)
-    if [[ -z $full ]]; then
+    if [[ $who == FINANCE && $full != "$head" ]]; then
+      echo "$who OK @${full:-$x}: not the current head (does not block): see whether money code changed since"
+    elif [[ -z $full ]]; then
       echo "$who OK @$x: unknown commit (not fetched), cannot compare to the head"
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
@@ -430,6 +433,7 @@ if verdicts=$(command -v gh >/dev/null &&
     fail=1
     reasons+=("unreadable NOT OK")
   fi
+  # Not FINANCE: its NOT OK blocks until a later FINANCE OK, on whatever head.
   for who in GK UX "SECOND PASS" SECURITY; do
     why=${need[$who]:-}
     # A review that has begun must end in an OK on this head (owner decision OK-FRESH-1).

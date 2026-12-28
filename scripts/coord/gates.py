@@ -35,7 +35,8 @@ from gate_files import is_code, is_gate_file, is_partly_gate, required
 from verdicts import UNKNOWN, verdicts
 
 REPO = "MLHaoChang/pypsa-eur"
-REVIEWS = ("GK", "SECOND PASS", "SECURITY", "UX")
+REVIEWS = ("GK", "SECOND PASS", "SECURITY", "UX", "FINANCE")
+ON_ANY_HEAD = ("FINANCE",)  # an OK on an older head stays good, as in premerge.sh
 GOOD = ("success", "skipped")  # as premerge.sh
 UNTESTED = "own tests skipped, needs the batch's full test"
 
@@ -84,6 +85,8 @@ def needs(files, states, ci, waits=()):
         state = states[who]
         if state == "NOT OK":
             out.append(f"{who}: builder fixes")
+        elif state == "old ok" and who in ON_ANY_HEAD:
+            continue
         elif state.startswith("old"):
             out.append(f"{who}: re-check this head")
         elif state == "-" and who in need:
@@ -99,6 +102,16 @@ def needs(files, states, ci, waits=()):
     if ci != "ok":
         out.append(ci if ci == UNTESTED else f"CI {ci}")
     return out + list(waits)
+
+
+def notes(states, markers):
+    """What the merge lead should know and nothing waits for."""
+    last = {who: sha for who, _, sha in markers}
+    return [
+        f"{who} OK is for @{last[who]}, not the current head"
+        for who in ON_ANY_HEAD
+        if states[who] in ("old ok", "carried ok")
+    ]
 
 
 def git_ok(*args):
@@ -257,6 +270,8 @@ def main():
                 "  needs: "
                 + ("; ".join(left) if left else "nothing here; run premerge.sh")
             )
+            for note in notes(states, markers):
+                print(f"  note: {note}")
     return failed
 
 

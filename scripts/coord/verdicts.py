@@ -12,12 +12,14 @@ import os
 import re
 import sys
 
-VERDICT = re.compile(r"^(GK|UX|SECOND PASS|SECURITY) (NOT OK|OK) @([0-9a-f]{7,40})")
+VERDICT = re.compile(
+    r"^(GK|UX|SECOND PASS|SECURITY|FINANCE) (NOT OK|OK) @([0-9a-f]{7,40})"
+)
 LOOKS_LIKE_VERDICT = re.compile(
-    r"(?:GK|UX|SECOND PASS|SECURITY) (?:NOT OK|OK) @[0-9a-f]{7,40}"
+    r"(?:GK|UX|SECOND PASS|SECURITY|FINANCE) (?:NOT OK|OK) @[0-9a-f]{7,40}"
 )
 MARKS = re.compile(r"[*_`~]")
-REVIEWER = r"(GK|GATEKEEPER|UX|SECOND[\s-]+PASS|SECURITY)\b"
+REVIEWER = r"(GK|GATEKEEPER|UX|SECOND[\s-]+PASS|SECURITY|FINANCE)\b"
 NOT_OK = r"\bNOT\W{0,2}OK\b"
 # A first line that starts with a reviewer and says NOT OK, before any other "OK", or
 # that starts with NOT OK and names its reviewer.

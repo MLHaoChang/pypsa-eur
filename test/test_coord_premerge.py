@@ -1401,6 +1401,41 @@ def test_a_scratch_name_that_only_starts_like_a_note_is_named(repos):
     assert sha[:7] in refused(clone, old)
 
 
+@pytest.mark.parametrize("args", [("7",), ("--verdicts", "7")], ids=["all", "member"])
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_later_finance_ok_clears_a_finance_not_ok(
+    repos, template_script, template, args
+):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    head = publish_pr(remote, {"gridspine/x.py": "y\n"})
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = {"args": args, "PREMERGE_WAIVE": ""} | (kw if template else {})
+    held = [f"{who} OK @{head}: checked" for who in ("GK", "SECOND PASS")]
+    no, stale, now = (
+        f"FINANCE {v}" for v in (f"NOT OK @{head}", f"OK @{old}", f"OK @{head}")
+    )
+    ready = 0 if template or len(args) == 2 else READY
+
+    def verdict(*notes):
+        res = run(clone, comments=[*held, *notes], **kw)
+        return res.returncode, res.stdout
+
+    assert verdict()[0] == ready
+    for notes in ([no], [now, no]):
+        status, out = verdict(*notes)
+        assert status == 1, out
+        assert (
+            f"FINANCE NOT OK @{head} is newer than the last FINANCE OK: blocks" in out
+        )
+    status, out = verdict(no, stale)
+    assert status == ready, out
+    assert f"FINANCE OK @{old}: not the current head (does not block)" in out
+    status, out = verdict(no, now)
+    assert status == ready, out
+    assert f"FINANCE OK @{head}: current" in out and "not the current head" not in out
+
+
 def test_a_gate_file_moved_away_still_makes_a_gate_file_pr(repos):
     remote, clone = repos
     commit(remote, {"scripts/coord/x.sh": "x\n"}, "gate file")
