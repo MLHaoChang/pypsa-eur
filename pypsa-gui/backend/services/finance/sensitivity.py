@@ -26,6 +26,7 @@ import os
 import threading
 import time
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -97,8 +98,9 @@ def ppa_step(commercial: dict, owner: str, f: float) -> tuple[dict, list[str]]:
     a party to priced × `f`, the ids of the contracts touched). A
     fixed-price PPA's `price` scales; a market-plus-premium PPA's
     `premium_eur_per_mwh` does (its price is the market's). Refused
-    `no_ppa_contract` when the owner has no PPA with a price."""
+    `no_ppa_contract` when the owner has no PPA, or only ones priced at zero."""
     touched: list[str] = []
+    zero: list[str] = []
     contracts = []
     for c in commercial.get("contracts") or []:
         if c.get("type", "ppa") == "ppa" and (
@@ -109,10 +111,17 @@ def ppa_step(commercial: dict, owner: str, f: float) -> tuple[dict, list[str]]:
                 if c.get("pricing") == "market_plus_premium"
                 else "price"
             )
-            if c.get(field) is not None:
+            if c.get(field):  # a price of 0 stays 0: nothing to change
                 c = {**c, field: float(c[field]) * f}
                 touched.append(str(c.get("id")))
+            elif c.get(field) is not None:
+                zero.append("premium" if field != "price" else "price")
         contracts.append(c)
+    if not touched and zero:
+        raise StepRefused(
+            "no_ppa_contract",
+            f"the {zero[0]} of the owner's PPA is zero, so there is nothing to change",
+        )
     if not touched:
         raise StepRefused(
             "no_ppa_contract", "the owner has no PPA with a price to change"
@@ -136,13 +145,17 @@ def discount_rate_step(finance: dict, delta: float) -> dict:
     return {**finance, "wacc_nominal": new}
 
 
-def degradation_step(finance: dict, delta: float) -> tuple[dict, list[str]]:
+def degradation_step(
+    finance: dict, delta: float, *, storages: Collection[str] = ()
+) -> tuple[dict, list[str]]:
     """(the finance inputs with every stated degradation rate moved by
     `delta`, floored at 0; the assets whose rate the floor held). A list of
     yearly steps moves entry by entry. Refused `no_degradation` when no
-    asset states one."""
+    asset states one. A 0 stated for one of `storages` stays: its capacity follows the
+    wear curve, not a rate (E5-23), and a rate would replace that curve."""
     rates = finance.get("degradation_by_asset") or {}
-    if not rates:
+    curve = {a for a, v in rates.items() if a in storages and v == 0}
+    if not set(rates) - curve:
         raise StepRefused("no_degradation", "no asset states a degradation rate")
     floored: list[str] = []
     out: dict[str, Any] = {}
@@ -157,7 +170,11 @@ def degradation_step(finance: dict, delta: float) -> tuple[dict, list[str]]:
 
     for asset, v in rates.items():
         out[asset] = (
-            [move(x, asset) for x in v] if isinstance(v, list) else move(v, asset)
+            v
+            if asset in curve
+            else (
+                [move(x, asset) for x in v] if isinstance(v, list) else move(v, asset)
+            )
         )
     return {**finance, "degradation_by_asset": out}, floored
 

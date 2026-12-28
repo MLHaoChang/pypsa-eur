@@ -23,7 +23,7 @@ import { fmtHeadline, HEADLINES, headlines, reportCurrency, studyStale } from '.
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { useChapterTiles } from '../ChaptersSection'
-import { equityNpvBeside, NO_TAX_PACK_BASIS, npvFigure, REPORT_CURRENCY, type ChapterInputs } from '../chapters'
+import { equityNpvBeside, npvFigure, preTaxBasis, REPORT_CURRENCY, type ChapterInputs } from '../chapters'
 import { plainReason } from '../plainWords'
 
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
@@ -117,7 +117,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
     return (<>
       <Kpi testId="hub-plant-npv" label={figureName(npv.id)}
         value={npv.value != null ? signedMoney(npv.value, icCurrency) : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
-        basis={npv.id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS}
+        basis={npv.id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(icReport)}
         reason={npv.value != null ? undefined
           : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'}
         link={OPEN_CASE} />

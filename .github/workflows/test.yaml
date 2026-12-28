@@ -182,7 +182,7 @@ jobs:
     # the cap is there so a solve that stops converging fails loudly instead of
     # holding a runner for the six-hour default. Sharding is the lasting fix
     # (.scratch/ci-gridspine-runtime/issues/01-shard-gridspine-suite.md).
-    timeout-minutes: 60
+    timeout-minutes: 120
 
     defaults:
       run:
