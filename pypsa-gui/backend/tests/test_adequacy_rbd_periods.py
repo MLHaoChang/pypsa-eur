@@ -258,7 +258,9 @@ def test_an_import_without_a_schedule_for_the_period_keeps_its_capacity(monkeypa
 
     n = staged()
     eff = n.links.at["grid_import", "efficiency"]
-    monkeypatch.setattr(energization, "energized_mw_by_period", lambda n, link: None)
+    monkeypatch.setattr(
+        energization, "energized_mw_by_period", lambda n, link, **_highest: None
+    )
     got = _import_mw(rbd.template_rbd(n, period=2027))
     assert got == pytest.approx(33.0 * eff)
 
