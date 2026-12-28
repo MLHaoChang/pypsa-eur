@@ -38,6 +38,7 @@ import toast from 'react-hot-toast'
 import {
   deleteLLMProfile,
   deleteLLMProfileKey,
+  fetchLLMSettingsOrNull,
   postLLMActive,
   postLLMRole,
   postLLMTest,
@@ -159,6 +160,7 @@ interface ProfileRowProps {
 
 type Price = Pick<LLMProfileOut, 'input_price_eur' | 'output_price_eur'>
 
+const MODEL_CHANGED = 'Price not saved: the model was changed or deleted in the meantime.'
 const MAX_PRICE = 1_000_000 // the server's own limit (llm_config)
 // "1,500" is 1.5 to one reader and 1500 to another.
 const TWO_WAYS = /^(?!0+[.,])\d+[.,]\d{3}$|[.,].*[.,]/
@@ -680,16 +682,26 @@ export default function AssistantModelSettings() {
   })
 
   const priceMutation = useMutation({
-    mutationFn: ({ profile: p, price }: { profile: LLMProfileOut; price: Price }) => putLLMProfile(p.id, {
-      label: p.label, preset: p.preset, wire: p.wire, base_url: p.base_url, model: p.model, tools: p.tools,
-      vision: p.vision, auth: p.auth, fallback_model: p.fallback_model, max_output_tokens: p.max_output_tokens,
-      ...price,
-    }),
+    // The save sends the whole profile, so it starts from the stored one: this page may be older
+    // than another admin's change of the address, which must not come back with the price.
+    mutationFn: async ({ profile: shown, price }: { profile: LLMProfileOut; price: Price }) => {
+      const p = (await fetchLLMSettingsOrNull())?.profiles.find(stored => stored.id === shown.id)
+      if (p?.model !== shown.model) throw new Error(MODEL_CHANGED)
+      return putLLMProfile(p.id, {
+        label: p.label, preset: p.preset, wire: p.wire, base_url: p.base_url, model: p.model, tools: p.tools,
+        vision: p.vision, auth: p.auth, fallback_model: p.fallback_model, max_output_tokens: p.max_output_tokens,
+        ...price,
+      })
+    },
     onSuccess: (_saved, { price }) => {
       refreshAll()
       toast.success(price.input_price_eur === null ? 'Price removed.' : 'Price saved.')
     },
-    onError: () => toast.error('Could not save this price.'),
+    onError: (error) => {
+      const changed = error.message === MODEL_CHANGED
+      if (changed) refreshAll()
+      toast.error(changed ? MODEL_CHANGED : 'Could not save this price.')
+    },
   })
 
   async function runTest(id: string) {

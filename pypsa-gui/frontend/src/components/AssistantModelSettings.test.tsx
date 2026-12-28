@@ -472,6 +472,29 @@ describe('AssistantModelSettings', () => {
     expect(toast.success).toHaveBeenCalledWith('Price saved.')
   })
 
+  it('saves a price into the model as it is stored now, not as the page loaded it', async () => {
+    vi.mocked(putLLMProfile).mockResolvedValue(payload().profiles[1])
+    const { user, type, save } = await editPrice({})
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(
+      payload({ profiles: [builtIn, { ...local, base_url: 'https://new.example/v1' }] }))
+    await type('3', '15')
+    await user.click(save)
+    await waitFor(() => expect(putLLMProfile).toHaveBeenCalled())
+    expect(vi.mocked(putLLMProfile).mock.calls[0][1]).toMatchObject({ base_url: 'https://new.example/v1', input_price_eur: 3 })
+  })
+
+  it.each([['deleted', false], ['given another model name', true]])('saves no price when the model was %s meanwhile', async (_what, kept) => {
+    const { user, type, save } = await editPrice({})
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ profiles: kept ? [builtIn, { ...local, model: 'other' }] : [builtIn] }))
+    await type('3', '15')
+    await user.click(save)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      'Price not saved: the model was changed or deleted in the meantime.'))
+    expect(putLLMProfile).not.toHaveBeenCalled()
+  })
+
   it('removes a price that is cleared, and says so', async () => {
     vi.mocked(putLLMProfile).mockResolvedValue(payload().profiles[1])
     const { user, fields, type, save } = await editPrice({ input_price_eur: 1.125, output_price_eur: 15 })
