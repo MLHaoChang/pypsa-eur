@@ -744,7 +744,7 @@ def test_the_run_judges_the_sections_it_is_given_at_every_hour(tmp_path):
     # for issue 37, which reads the field and not the sentence
     assert block["grid_outage_checked"] is False
     assert (
-        "In hours with the grid, a board fault during a grid outage is not checked."
+        "Not checked: a board fault and a grid outage at the same time."
         in block["beside"]
     )
     assert (

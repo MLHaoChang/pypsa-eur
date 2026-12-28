@@ -199,7 +199,7 @@ def test_the_report_says_what_fails_what_is_open_and_what_no_result_covers(saved
         "source of its own, which is not checked. The loss of section “B” is not checked in 1 hour, because no layout."
     )
     assert said.endswith(
-        "In hours with the grid, a board fault during a grid outage is not checked."
+        "Not checked: a board fault and a grid outage at the same time."
     )
 
 

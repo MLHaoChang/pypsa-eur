@@ -40,8 +40,8 @@ SECTION_RULE = "section-loss-1"
 GRID_HOLDS = "not applicable: the grid holds the frequency"
 NO_LOAD = "not applicable: no load on the section left in this hour"
 NOT_APPLICABLE = (GRID_HOLDS, NO_LOAD)
-#: Said beside the verdict too.
-SCOPE = "In hours with the grid, a board fault during a grid outage is not checked"
+#: Said beside the verdict too. Both orders: a fault in an outage, and an outage before the board is repaired.
+SCOPE = "Not checked: a board fault and a grid outage at the same time"
 #: How long an event is followed after its last load is back.
 LAST_STEP_S = 20.0
 #: What no result covers, said beside every one.
@@ -470,7 +470,7 @@ def judged(sections, events, plan) -> dict:
     """
     What the frequency summary keeps of E7: its rule, the ``sections`` it was run for, the hours of ``plan`` in
     which every section has a result or no event, the hours due, what fails or is open per section, ``BESIDE``, and
-    for a reader of fields that a board fault during a grid outage is not checked (``SCOPE``).
+    for a reader of fields that a board fault and a grid outage at the same time are not checked (``SCOPE``).
     """
     from gridspine.static import frequency as F
 
