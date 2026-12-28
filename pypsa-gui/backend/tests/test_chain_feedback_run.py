@@ -20,7 +20,7 @@ from services.study_chain import feedback_run as FR
 from services.study_chain import feedback_store as S
 from services.study_chain import feedback_template as FT
 from services.study_chain import record as R
-from tests.held_lock import held_elsewhere
+from tests.held_lock import held_never_waited
 
 FP = "fp-bound"
 ME = "replica-me"
@@ -619,7 +619,7 @@ def test_the_probe_reads_busy_on_a_real_held_mutation_lock(monkeypatch, tmp_path
     ctx = PyPSAService.build_context()
     ctx.loaded_project = "p"
     monkeypatch.setattr(study_chain, "_resident", lambda name, key: ctx)
-    with held_elsewhere(ctx.mutation_lock):
+    with held_never_waited(ctx):
         out = FR.inputs_now(
             "p", "o:p", FP, str(tmp_path), ics._saved_stamp(str(tmp_path))
         )

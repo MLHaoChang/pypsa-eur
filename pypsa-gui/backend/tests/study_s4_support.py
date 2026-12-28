@@ -59,7 +59,7 @@ def create_pack_study(client, path_project: str, base: str, intake=None,
 
 
 #: Not a speed limit: only stops a hung worker from holding the CI shard.
-RUN_HANG_GUARD_S = 600.0
+RUN_HANG_GUARD_S = 1200.0
 
 
 def wait_run(client, base: str, study_id: str) -> dict:

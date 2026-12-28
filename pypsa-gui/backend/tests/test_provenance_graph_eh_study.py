@@ -25,7 +25,7 @@ from services.provenance_graph.explain import (
     explain_study_figure,
 )
 from services.pypsa_service import PyPSAService
-from tests.held_lock import held_elsewhere
+from tests.held_lock import held_never_waited
 
 
 def _net():
@@ -694,7 +694,7 @@ def test_a_busy_lock_reads_network_busy_uncompared_never_stale_and_never_waits(s
         int(study.network_revision or 0) + 1
     )  # an edit that would read stale
     _goal(study, target_lole_h=9.0)
-    with held_elsewhere(study.mutation_lock):
+    with held_never_waited(study):
         out = explain_study_figure("expected_shortfall")
     assert out["outcome"]["state"] == "uncompared"
     assert all(s["state"] != "stale" for s in out["steps"])

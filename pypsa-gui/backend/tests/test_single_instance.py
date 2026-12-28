@@ -224,7 +224,8 @@ def test_the_retry_does_not_hold_the_launch_indefinitely(lock_path):
             SingleInstance(lock_path, retry_for=0.3, retry_interval=0.05).acquire()
 
     # 0.3 s of retries 0.05 s apart; a slow runner makes fewer, never more.
-    assert 1 < len(tries) <= 8
+    # That it retries at all is the dead-process test's.
+    assert len(tries) <= 8
 
 
 def test_a_failed_acquire_leaks_no_file_descriptor(lock_path):

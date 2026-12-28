@@ -15,7 +15,7 @@ from services import chat_tools, project_meta, study_chain
 from services.study_chain import NetworkProbe
 from services.study_chain import record as R
 from tests import test_viewer_role_gate as gate
-from tests.held_lock import held_elsewhere
+from tests.held_lock import held_never_waited
 
 TOOL = "study_chain_gate"
 
@@ -180,7 +180,7 @@ def test_a_held_mutation_lock_never_blocks_the_real_probe(world):
     study_chain.record_stage(
         world["path"], "load", network_fingerprint="pinned-before-the-write"
     )
-    with held_elsewhere(ctx.mutation_lock):
+    with held_never_waited(ctx):
         out = _result(world, "load")
         record = {r["rule"]: r for r in out["rules"]}["dc.chain.load.record"]
         assert record["verdict"] in ("fail", "not_evaluated")

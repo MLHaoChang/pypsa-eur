@@ -47,7 +47,7 @@ import pytest
 import routers.simulation as SIM
 from services import study_state as STUDY
 from services.pypsa_service import PyPSAService
-from tests.held_lock import held_elsewhere
+from tests.held_lock import held_never_waited
 
 
 def _network() -> pypsa.Network:
@@ -130,7 +130,7 @@ def test_preflight_does_not_block_on_a_held_lock(install_network):
     holds the lock for minutes, and the route must return in milliseconds
     with `deferred`, not wait it out."""
     install_network(_network())
-    with held_elsewhere(PyPSAService.get_lock()):
+    with held_never_waited(PyPSAService.get_active_context()):
         out = SIM.preflight()
     assert out["deferred"] is True
 

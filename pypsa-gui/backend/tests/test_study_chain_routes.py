@@ -19,7 +19,7 @@ import pytest
 from services import flow_service, project_meta, study_chain
 from services.study_chain import record as R
 from tests import test_viewer_role_gate as gate
-from tests.held_lock import held_elsewhere
+from tests.held_lock import held_elsewhere, held_never_waited
 
 baseline, helpers_state, world, as_user = (
     gate.baseline,
@@ -173,7 +173,7 @@ def test_a_held_mutation_lock_does_not_stop_the_comparison(
     _seed(project_storage_dir(name), net_of(name))
     net_of(name)  # the committed state's fingerprint, cached before the edit
     ctx = ctx_of(name)
-    with held_elsewhere(ctx.mutation_lock):
+    with held_never_waited(ctx):
         body = _chain(client, name)
     assert body["network"] == {"compared": True, "note": None}
     assert _st(body)["load"] == ("done", "fresh")

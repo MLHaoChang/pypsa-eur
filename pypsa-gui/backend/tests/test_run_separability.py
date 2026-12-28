@@ -28,7 +28,7 @@ from services.pypsa_service import PyPSAService
 from tests import test_campus_electrical_service as _ces
 from tests import test_campus_island_service as _cis
 from tests import test_project_flow as _pf
-from tests.held_lock import held_elsewhere
+from tests.held_lock import held_never_waited
 
 site = _pf.site
 edit = _pf.edit
@@ -161,8 +161,8 @@ def test_a_study_cannot_drop_its_mandatory_stages():
 @contextlib.contextmanager
 def _lock_held_elsewhere(client, bound_ctx):
     with bound_ctx(client):
-        lock = PyPSAService.get_lock()
-    with held_elsewhere(lock):
+        ctx = PyPSAService.get_active_context()
+    with held_never_waited(ctx):
         yield
 
 

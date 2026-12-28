@@ -25,7 +25,7 @@ import pytest
 
 from routers import simulation as sim_router  # noqa: F401 — monkeypatched
 from services.pypsa_service import PyPSAService
-from tests.held_lock import held_elsewhere
+from tests.held_lock import held_never_waited
 
 INPUTS = ("project", "carriers", "connection", "loads", "assets", "profiles",
           "commercial", "scenarios")
@@ -947,7 +947,7 @@ def test_a_held_network_lock_defers_the_flow_instead_of_waiting(client, tmp_proj
     with contextlib.ExitStack() as holders:
         def check(*a, **k):
             # The request's own lock is taken just after the preflight released it.
-            holders.enter_context(held_elsewhere(PyPSAService.get_lock()))
+            holders.enter_context(held_never_waited(PyPSAService.get_active_context()))
             assert k.get("lock_blocking") is False
             return real(*a, **k)
 

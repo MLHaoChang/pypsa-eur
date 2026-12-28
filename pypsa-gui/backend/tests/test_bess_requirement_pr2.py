@@ -13,7 +13,7 @@ from services.compare import intent_jobs
 from tests.test_bess_four_stage import _inputs, _net
 from tests.test_reserve_products import _dc_project
 from tests import test_viewer_role_gate as gate
-from tests.held_lock import held_elsewhere
+from tests.held_lock import held_never_waited
 
 # The viewer-role world fixture the chat dispatch test reads (as tests/test_dc_study_chain_read_tools.py).
 baseline, helpers_state, world = gate.baseline, gate.helpers_state, gate.world
@@ -741,8 +741,7 @@ def test_a_held_io_lock_reads_could_not_check_without_waiting(posted):
     from services.pypsa_service import PyPSAService
 
     _, get = posted
-    lock = PyPSAService.get_netcdf_io_lock()
-    with held_elsewhere(lock):
+    with held_never_waited(PyPSAService, "_netcdf_io_lock"):
         changed, unknown = get()
     assert changed == [] and unknown == [
         "could not check whether the saved network changed (the network is being written)",
