@@ -235,7 +235,6 @@ def test_an_old_result_does_not_decide_whether_the_connection_is_in_use():
 @pytest.mark.parametrize("control", [None, STATED])
 def test_stages_of_a_connection_and_a_battery_count_as_their_original(control):
     """With limits per period the solve works on "poc@2040" and "bat@2040"; the check before it on the originals."""
-    from services.period_utils import life_is_assumed
     from services.vintage_service import apply_vintage_bounds
 
     n = _years(_hub(control=control))
@@ -442,6 +441,7 @@ def _credit(n, P):
     ],
 )
 def test_the_check_and_the_solve_agree_on_limits_per_period(link, limits, credits):
+    from services.period_utils import life_is_assumed
     from services.vintage_service import apply_vintage_bounds
 
     n = _years(_hub())

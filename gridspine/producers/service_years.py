@@ -6,8 +6,10 @@ import pandas as pd
 
 
 def _assumed_life(n) -> float:
-    """The years the solve took for an asset without an entered lifetime (the app's `period_utils.assumed_life`): 25
-    where the project file holds no number above 0."""
+    """
+    The years the solve took for an asset without an entered lifetime (the app's `period_utils.assumed_life`): 25
+    where the project file holds no number above 0.
+    """
     try:
         years = float((n.meta or {}).get("assumed_lifetime"))
     except (TypeError, ValueError, OverflowError):
@@ -16,9 +18,11 @@ def _assumed_life(n) -> float:
 
 
 def in_service(n, component: str, period) -> pd.Series:
-    """Which assets of ``component`` are in service in ``period`` (the app's `period_utils.active_assets`). One without a
+    """
+    Which assets of ``component`` are in service in ``period`` (the app's `period_utils.active_assets`). One without a
     build year is in service from the first period, and one with an upfront cost and no lifetime for the years the solve
-    assumed. PyPSA's own `get_active_assets` takes the year 0 and the endless lifetime as entered."""
+    assumed. PyPSA's own `get_active_assets` takes the year 0 and the endless lifetime as entered.
+    """
     c = n.c[component]
     df = c.static
     if "build_year" not in df.columns or df.empty:
