@@ -541,15 +541,15 @@ def expire_engine(task_path, ticket, *, instance, now, lapsed_ok=False) -> bool:
 
 def engine_record(ctx, study, job):
     """(state, record) of the step's own loop: "running", "ended" or "lost".
+    The record is a copy of the whole one: what it read says whether it is
+    still the project's (`run_loops.engine_applied`).
 
     The slot is read under the solver-state lock and is the step's only when
     its `started_at` is the step's and, while the study handle is registered,
     its origin is that handle's (C8, #1038). A stranger loop in the slot, an
     empty slot (the process restarted) or a running record whose worker died
     is "lost": its status is never this step's."""
-    from services.adequacy import study_rules
     from services.adequacy.coupling import LOOP_STATUSES
-    from services.run_gates import LOOP_FIELDS
     lock = getattr(ctx, "solver_state_lock", None)
     if lock is None:
         return "lost", None
@@ -564,8 +564,7 @@ def engine_record(ctx, study, job):
             return "lost", None
         status = record.get("status")
         thread = record.get("thread")
-        # The rules it ran under are for `engine_applied`; `settle_engine` keeps them out of the step.
-        copy = {k: record[k] for k in (*LOOP_FIELDS, study_rules.KEY) if k in record}
+        copy = dict(record)
     if status in LOOP_STATUSES:
         return "ended", copy
     if status == "running" and (not isinstance(thread, threading.Thread) or thread.is_alive()
@@ -603,10 +602,10 @@ def settle_engine(task_path, ticket, *, instance, ctx):
             return "running"
         try:
             from harness import run_loops
-            from services.adequacy import study_rules
-            record["applied"] = run_loops.engine_applied(task_path, ctx, step, record)
-            record.pop(study_rules.KEY, None)
-            tasks.settle_engine(task_path, ticket, record, "ended")
+            from services.run_gates import LOOP_FIELDS
+            applied = run_loops.engine_applied(task_path, ctx, step, record)
+            kept = {k: record[k] for k in LOOP_FIELDS if k in record}
+            tasks.settle_engine(task_path, ticket, {**kept, "applied": applied}, "ended")
         finally:
             ctx.mutation_lock.release()
         return state

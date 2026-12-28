@@ -753,6 +753,40 @@ def test_a_loop_in_a_project_with_stages_is_applied_when_it_ran_under_todays_rul
     assert study_rules.KEY not in loop
 
 
+@pytest.mark.parametrize("saved", [True, False])
+def test_an_island_setting_saved_while_the_loop_runs_settles_not_applied(
+    granted, ok, loops, monkeypatch, tmp_path, saved
+):
+    """Such a save moves no edit counter: only the basis on the loop's own
+    record tells. The step stores none of it."""
+    from services.adequacy.front_runner import study_basis
+    from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
+
+    island = tmp_path / "island_config.json"
+    island.write_text('{"enabled": false}')
+    with_rules(monkeypatch, engine_rule())
+    loops.hold()
+    task, path, _ = granted()
+    runner = harness_runner.Runner("a", agent_provider=Never())
+    _waiting(runner, path, task)
+    basis = {
+        "project_dir": str(tmp_path),
+        "sidecar_digests": study_basis(tmp_path),
+        FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+    }
+    loops.records[0].update(basis)
+    if saved:
+        island.write_text('{"enabled": true}')
+    loops.release_all(status="met")
+    record = go(runner, path, task)
+    loop = engine_steps(record)[0]["result"]["loop"]
+    assert loop["applied"] is not saved
+    assert not basis.keys() & loop.keys()
+    if saved:
+        assert record["run"]["status"] == "needs_user"
+        assert stage_of(record)["reason"] == "inputs_changed"
+
+
 def test_restore_defaults_to_base(granted, ok, loops, monkeypatch):
     with_rules(monkeypatch, engine_rule())
     task, path, _ = granted()
