@@ -621,3 +621,12 @@ def test_a_branch_from_the_critical_bus_to_itself_is_no_feeder():
     want = hours(rbd.template_rbd(n, period="ALL"))
     n.add("Line", "loop", bus0="it_bus", bus1="it_bus", s_nom=100.0, x=0.1)
     assert hours(rbd.template_rbd(n, period="ALL")) == want
+
+
+def test_the_failure_table_refuses_a_site_with_nothing_in_service():
+    n = site()
+    off(n, "generators", *GENSETS)
+    off(n, "links", IMPORT)
+    with pytest.raises(F.FmecaRefusal) as exc:
+        table(n)
+    assert "Left out: “genset_1”" in exc.value.plain
