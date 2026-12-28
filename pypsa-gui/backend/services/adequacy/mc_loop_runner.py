@@ -652,7 +652,7 @@ def _sidecar_basis(project_dir) -> dict | None:
         shutil.rmtree(snap, ignore_errors=True)
 
 
-def _goal_block(metrics: dict, target: dict, target_horizon: float | None, inputs) -> dict | None:
+def _goal_block(metrics: dict, target: dict, target_horizon: float | None, inputs=None) -> dict | None:
     """How ``enough_draws`` decided this run against the project's goal, with
     the goal in h/yr and where it came from (``default`` = the site type's
     assumed goal); None when no goal applies. Stored with the result, so a
