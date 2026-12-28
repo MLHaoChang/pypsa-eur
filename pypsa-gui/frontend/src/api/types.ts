@@ -3,6 +3,9 @@ import type { ReserveDirection, ReserveKind } from './reserves'
 export interface Bus {
   name: string; v_nom: number; carrier: string; x: number; y: number
   country: string; unit: string; control: string; sub_network: string
+  /** What the last solve found (absent before one); `control` and `sub_network` stay as typed. */
+  control_solved?: string | null
+  sub_network_solved?: string | null
   // Energy Hub tags (P14, custom columns — absent until first set).
   eh_poc?: boolean | null
   eh_critical?: boolean | null
@@ -85,6 +88,8 @@ export interface Generator {
   p_nom_opt?: number
   // PyPSA AC control mode. Consumed by n.pf() in Stage 2; defaults to 'PQ'.
   control: 'PQ' | 'PV' | 'Slack'
+  /** What the last solve found; `control` stays as typed. */
+  control_solved?: string | null
   marginal_cost: number; capital_cost: number; fom_cost: number
   overnight_cost: number | null
   discount_rate: number | null
@@ -153,6 +158,8 @@ export interface Load {
   // `loads_t.p_set[name]` when the load has a profile, else the static p_set,
   // else null. The Bus card's "Peak load" row reads it (bug 4).
   p_set_peak?: number | null
+  /** Critical wherever it is connected (custom column, absent until first set). */
+  eh_critical?: boolean | null
 }
 export interface Transformer {
   name: string; bus0: string; bus1: string; type: string; s_nom: number
@@ -247,6 +254,8 @@ export interface SolverConfig {
   // snapshot uses the period's price; periods missing from the dict fall
   // back to the scalar `co2_price`. Ignored on flat (single-period) networks.
   co2_price_per_period?: Record<string, number>
+  // Pay the CO₂ price for removed CO₂ too (CO2-REMOVAL-1). Missing or false: it earns nothing.
+  co2_price_pays_removal?: boolean
   // The CO₂ limit goal (DC review 02, `services/solver/co2_cap.py`): t CO₂ per
   // year, one cap row per investment period. null = off; 0 = no emissions.
   co2_limit_t_per_yr?: number | null

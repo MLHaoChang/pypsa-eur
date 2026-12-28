@@ -43,6 +43,7 @@ dc_cooling.water_price
 dc_cooling.wet_bulb_below_air_temperature_by
 demand_response.demand_response_price
 demand_response.demand_response_volume
+emissions.pay_for_removed_co2_at_this_price
 generator.ac_control
 generator.availability
 generator.availability_includes_outages
@@ -79,6 +80,7 @@ generator.minimum_up_time
 generator.must_start_and_stop_unit_commitment
 generator.name
 generator.no_load_fuel
+generator.o_and_m_per_mwh
 generator.o_and_m_per_running_hour
 generator.outage_rate_basis
 generator.overnight_cost

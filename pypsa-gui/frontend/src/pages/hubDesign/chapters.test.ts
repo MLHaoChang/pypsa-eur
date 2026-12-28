@@ -2,7 +2,7 @@
 // or a state in words, never 0 or "—" for what did not run.
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { describe, expect, it } from 'vitest'
-import { chapterTiles, equityNpvLine, NO_TAX_PACK_BASIS, type ChapterInputs } from './chapters'
+import { chapterTiles, equityNpvLine, NO_TAX_PACK_BASIS, TAX_NOT_ESTABLISHED_BASIS, type ChapterInputs } from './chapters'
 import type { InvestmentCaseReportPayload } from '../../api/types'
 import type { GridReadinessCount } from '../../api/campusElectrical'
 import { countFixture } from '../../components/gridReadiness/countFixture'
@@ -187,6 +187,24 @@ describe('chapterTiles', () => {
     expect(tile().warning).toBeUndefined()
   })
 
+  // E2E microgrid 2026-12-22: both read as facts the app did not know.
+  it('investment: tax not established with a pack set (unset tax losses) is not called "No tax pack"', () => {
+    const report = { npv_at_wacc: null, sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 3e6 } },
+      tax: { status: 'not_established', note: 'tax losses are not set', payload: { tax_pack_id: 'eu_de' } } } } as unknown as InvestmentCaseReportPayload
+    // A reopened project has the stored report and no run record.
+    const t = byId({ ...NONE, investment: { study: { status: 'idle' }, report } })
+    expect(t.investment.basis).toBe(TAX_NOT_ESTABLISHED_BASIS)
+  })
+
+  it('grid plan: a count still being read, or one that could not be, is not "have not run"', () => {
+    const campus = { results: { compliance: [{}] }, stale: false } as never
+    let t = byId({ ...NONE, grid: { campus, notHub: false, count: null, countRead: 'reading' } })
+    expect(t.grid_plan).toMatchObject({ state: 'running', reason: 'Reading the grid-check results…' })
+    t = byId({ ...NONE, grid: { campus, notHub: false, count: null, countRead: 'read_failed' } })
+    expect(t.grid_plan).toMatchObject({ state: 'read_failed' })
+    expect(t.grid_plan.reason).toBe('The grid-check results could not be read. Try again in a moment.')
+  })
+
   it('grid plan reads the one count: its after-run rows, counted once by the backend', () => {
     const count = (after: Partial<GridReadinessCount['after_run']>) =>
       countFixture({ after_run: { state: 'ready', pass: 2, judged: 3, without_limit: 0, not_checked: 0, ...after } })
@@ -194,6 +212,9 @@ describe('chapterTiles', () => {
     let t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({}) } })
     expect(t.grid_plan).toMatchObject({ state: 'ready', value: '2 of 3', unit: 'checks pass',
       basis: 'Grid checks, with the proposed measures', open: { panel: 'campusResults' } })
+    const closed = { results: { compliance: [{}], not_calculated: 'This campus has switches.' }, stale: false } as never
+    t = byId({ ...NONE, grid: { campus: closed, notHub: false, count: count({}) } })
+    expect(t.grid_plan.basis).toBe('Grid checks only. Some studies do not support switches yet.')
     // an unknown check is neither passed nor counted; the tile says how many were left out and why
     t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({ pass: 1, judged: 1, without_limit: 1, not_checked: 1 }) } })
     expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass', caveat: '1 without a limit · 1 not checked' })
@@ -267,10 +288,10 @@ describe('chapterTiles', () => {
         .not.toMatch(/island rows/)
       expect(ctl({ state: 'ready', reason: '', recommendation: na })!.text).not.toMatch(/island rows/)
     })
-    it('nothing to tune (no case evaluated) is not applicable, with the reason', () => {
-      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
-        cases: [], simulations: 0 }) })).toMatchObject(
-        { state: 'not_applicable', text: expect.stringMatching(/nothing to tune/) })
+    it('nothing checked is not applicable, with the reason and the events that fail', () => {
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'nothing_checked', changed: false, settings: {},
+        cases: [], simulations: 0, left_out: 'E4 fails.' }) })).toMatchObject({ state: 'not_applicable',
+        text: 'Grid-forming settings: nothing was checked: this run has no event these settings can change. E4 fails.' })
       // an unchanged result that evaluated cases is still a pass with margin
       expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
         simulations: 12 }) })).toMatchObject({ state: 'ready', text: expect.stringMatching(/pass with margin/) })

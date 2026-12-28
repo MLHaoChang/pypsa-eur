@@ -244,6 +244,46 @@ def test_dsr_and_voll_are_disclosed_and_it_still_closes(reset_backend):
 
 
 @pytest.mark.live_solve
+@pytest.mark.parametrize("multi", [False, True])
+def test_a_co2_price_is_disclosed_and_it_still_closes(reset_backend, multi):
+    from services.results.cost_breakdown import compute_cost_breakdown
+
+    n = _network(multi=multi)
+    n.add("Carrier", "taxed", co2_emissions=0.3)
+    n.generators.loc["grid_supply", "carrier"] = "taxed"
+    n, cfg = _solve(n, _commercial(), multi=multi, co2_price=50.0)
+    inputs, _, ledger, res = _ledger(n, cfg)
+    paid = 0.0
+    for p in inputs.periods:
+        assert res.periods[p].ok is True, _checks(res, p)
+        years = 1.0 if p == "_" else float(n.investment_period_weightings.years[int(p)])
+        paid += ledger.disclosures[p]["co2_price"] * years
+    assert paid > 0 and "co2_price_not_a_cash_flow" in ledger.flags
+    assert paid == pytest.approx(compute_cost_breakdown(n, cfg)["co2_cost"])
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("multi", [False, True])
+def test_a_removal_credit_has_its_own_disclosure_and_it_still_closes(reset_backend, multi):
+    from services.results.cost_breakdown import compute_cost_breakdown
+
+    n = _network(multi=multi)
+    n.add("Carrier", "removing", co2_emissions=-0.3)
+    n.generators.loc["grid_supply", "carrier"] = "removing"
+    n, cfg = _solve(n, _commercial(), multi=multi, co2_price=10.0, co2_price_pays_removal=True)
+    inputs, _, ledger, res = _ledger(n, cfg)
+    paid = 0.0
+    for p in inputs.periods:
+        assert res.periods[p].ok is True, _checks(res, p)
+        years = 1.0 if p == "_" else float(n.investment_period_weightings.years[int(p)])
+        paid += ledger.disclosures[p]["co2_removal_credit"] * years
+        assert "co2_price" not in ledger.disclosures[p]          # no plant emits: the credit is all there is
+    assert "co2_removal_credit_not_a_cash_flow" in ledger.flags
+    assert "co2_price_not_a_cash_flow" not in ledger.flags
+    assert paid == pytest.approx(compute_cost_breakdown(n, cfg)["co2_removal_credit"]) and paid < 0
+
+
+@pytest.mark.live_solve
 def test_an_unsettled_contract_or_a_dead_retail_contract_makes_the_result_none(reset_backend):
     """#1: a PPA on a missing asset and a retail contract on another tariff
     never vanish — the ledger says it cannot be established."""

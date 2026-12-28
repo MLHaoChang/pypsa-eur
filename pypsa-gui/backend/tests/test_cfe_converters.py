@@ -520,15 +520,26 @@ def test_the_words_name_what_draws_and_the_store_that_leaks():
     assert "“electrolyser” and “fuel_cell” drew" in _score(n)["words"][0]
 
 
-@pytest.mark.parametrize("columns", [["import"], []])
-def test_a_converter_without_a_result_column_leaves_the_share_open(columns):
+def test_a_converter_without_a_result_column_leaves_the_share_open():
     n = _site()
     _electrolyser(n)
     n.add("Load", "mill", bus="site", p_set=10.0)
     _dispatch(n, gen={"pv": 10.0}, loads={"mill": 10.0})
-    n.links_t.p0 = n.links_t.p0[columns]
+    n.links_t.p0 = n.links_t.p0[["import"]]
     got = _score(n)
     assert got["score"] is None and "load_not_established:electrolyser" in got["flags"]
+
+
+def test_a_wholly_empty_link_table_reads_every_converter_as_idle():
+    """A save leaves out a table of zeros (`test_cfe_hourly` reopens a solved one)."""
+    n = _site()
+    _electrolyser(n)
+    n.add("Load", "mill", bus="site", p_set=10.0)
+    _dispatch(n, gen={"pv": 10.0}, loads={"mill": 10.0})
+    n.links_t.p0 = n.links_t.p0[[]]
+    got = _score(n)
+    assert got["score"] == pytest.approx(1.0) and got["converter_draw_mwh"] == 0.0
+    assert not [f for f in got["flags"] if f.startswith("load_not_established")]
 
 
 def test_an_hourly_efficiency_counts_each_way_at_its_dearest_hour():

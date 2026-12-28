@@ -57,6 +57,9 @@ class OwnerAsset:
     name: str
     carrier: str
     basis: float            # depreciable basis (installed cost incl. contingency, + IDC)
+    campus_kind: str | None = None          # a campus study's equipment (`ExtraOwnerAsset.kind`) ...
+    voltage_kv: float | None = None         # ... and a cable's rated voltage: its useful life depends on it
+    only_plant: bool = False                # ... that serves only a plant: it follows the plant's life
 
 
 @dataclass
@@ -84,7 +87,7 @@ def _refused_for(name: str, e: Exception) -> str:
     """The `missing` entry of an asset whose class cannot be applied: with the reason when it is in
     words, else without one and the reason in the log."""
     if isinstance(e, ClassRefused):
-        return f"depreciation_class:{name}:{e}"
+        return f"depreciation_class:{name}: {e}"       # ": " ends the name, which may hold a ":" itself
     logger.warning("the depreciation class of %s cannot be applied: %r", name, e)
     return f"depreciation_class:{name}"
 
@@ -167,6 +170,29 @@ def _open_class(cls: str, pack: JurisdictionPack, acquired: date | None, *, late
     return cls
 
 
+def write_off_notes(flags) -> list[str]:
+    """What the flags say about write-offs, in words: one line for all the assumed
+    ones, then each closed one."""
+    assumed = [f.partition(":")[2].rpartition(":") for f in dict.fromkeys(flags)
+               if f.startswith("depreciation_class_assumed:")]
+    notes = [w for w in map(write_off_words, flags) if w]
+    if not assumed:
+        return notes
+    names = [f"“{name}” ({years.removeprefix('macrs_')} years)" for name, _, years in assumed[:5]]
+    if len(assumed) > 5:
+        names.append(f"{len(assumed) - 5} more")
+    said = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    which = "its depreciation class" if len(assumed) == 1 else "their depreciation classes"
+    if assumed[0][2].startswith("macrs_"):
+        return [f"The tax write-off of {said} is assumed from IRS asset class 00.4, a plant's own power "
+                f"distribution above 500 kW, by analogy: set {which} to replace it, for example for a smaller "
+                "system. In this class the whole cost can be written off in the first year; as part of a building "
+                "(39 years) it cannot. Equipment that serves only one plant follows that plant's class instead.", *notes]
+    return [f"The tax write-off of {said} is assumed from the German table for public energy supply, "
+            f"by analogy: set {which} to replace it. "
+            "Equipment that serves only one plant follows that plant's life instead.", *notes]
+
+
 def write_off_words(flag: str) -> str | None:
     """A flag of a write-off that is closed for a purchase, in words; None for any other flag.
     The finance page says the same (`financeModel.ts` PROJECT_FLAG_WORDS)."""
@@ -207,15 +233,41 @@ def _degressive_window(pack: JurisdictionPack, acquired: date) -> Rule | RuleLoo
                  <= date.fromisoformat(w.value["acquired_to"])), None)
 
 
-def _default_class(pack: JurisdictionPack, acq: date | None, carrier: str,
+def _campus_life(pack: JurisdictionPack, asset: OwnerAsset, res: ResolvedTax) -> int | None:
+    """The useful life of campus equipment by kind, a cable's by its voltage; None for any other asset.
+    Refused, with the reason, where the table gives no default."""
+    lives, kind = pack.rule("afa_campus_useful_life_years"), asset.campus_kind
+    if asset.only_plant:
+        raise ClassRefused("it serves only a plant, so it follows that plant's life and not the table")
+    if kind == "cable":
+        if asset.voltage_kv is None:
+            raise ClassRefused("its voltage is not known: enter it in the asset library, or set the class")
+        kind = "cable_above_1kv" if asset.voltage_kv > 1.0 else "cable_low_voltage"
+    if lives.status != "ok" or kind is None:
+        return None
+    if kind not in lives.value:
+        raise ClassRefused("the German table has no line for it")
+    res.sources["afa_campus_useful_life_years"] = lives.source
+    return int(lives.value[kind])
+
+
+def _default_class(pack: JurisdictionPack, acq: date | None, asset: OwnerAsset,
                    res: ResolvedTax) -> str | None:
     if pack.jurisdiction != "eu_de":
-        return None                 # US: the 2025 act changed energy classes — the case states it
+        # US: the 2025 act changed energy classes — the case states it. Only campus equipment has a default.
+        campus = pack.rule("macrs_campus_class")
+        if campus.status != "ok" or asset.campus_kind is None:
+            return None
+        if asset.only_plant:
+            raise ClassRefused("it serves only a plant, so it follows that plant's class")
+        res.sources["macrs_campus_class"] = campus.source
+        return str(campus.value)
     lives = pack.rule("afa_useful_life_years")
-    if lives.status != "ok" or carrier not in lives.value:
+    if lives.status == "ok" and asset.carrier in lives.value:
+        res.sources["afa_useful_life_years"] = lives.source
+        n = int(lives.value[asset.carrier])
+    elif (n := _campus_life(pack, asset, res)) is None:
         return None
-    res.sources["afa_useful_life_years"] = lives.source
-    n = int(lives.value[carrier])
     deg = pack.rule("degressive_afa")
     if deg.status == "ok":
         if acq is None:
@@ -253,7 +305,7 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
     `first` is the class of the asset's first purchase, None when this is that purchase."""
     typed = fin.depreciation_class_by_asset.get(a.name)
     try:
-        cls = typed or _default_class(pack, acquired, a.carrier, res)
+        cls = typed or _default_class(pack, acquired, a, res)
     except ValueError as e:
         res.missing.append(_refused_for(a.name, e))
         return None
@@ -277,6 +329,10 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
     except (KeyError, ValueError, ZeroDivisionError) as e:
         res.missing.append(_refused_for(a.name, e))
         return None
+    if typed is None and a.campus_kind and first is None:      # CAMPUS-DEPR-1: said, with its years, never silent
+        years = wanted if wanted.startswith("macrs_") else wanted.rsplit("_", 1)[1]
+        assumed = f"depreciation_class_assumed:{a.name}:{years}"
+        res.flags.extend([assumed] if assumed not in res.flags else [])
     if cls != wanted and wanted.startswith(("db_", "cca_")):
         when = str(in_service.year) if later else acquired.isoformat()
         res.closed.setdefault(("depreciation_class_closed", a.name, cls), set()).add(when)

@@ -566,7 +566,7 @@ def fmeca_table(
                 f"Loss of redundancy in {block}: no cut of {max_order} failures "
                 "or fewer. Larger ones were not checked."
                 if truncated
-                else "No effect on supply: in no minimal cut set."
+                else "No effect on supply at peak load: in no minimal cut set."
             )
         else:
             more = (

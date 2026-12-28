@@ -778,7 +778,17 @@ export const label = (k: string) => k.replace(/_/g, ' ')
 // The staleness parts the generic label reads poorly (IC G3), worded as in the
 // view's fallback stale text. Not in `label`: the report's own `extra_assets`
 // block keeps its plain caption.
+// The exported workbook says the same words (`STALE_PART_WORDS` in export_xlsx.py; parity test in
+// test_investment_case_routes.py).
 const STALE_PART_LABELS: Record<string, string> = {
+  finance: 'the finance inputs',
+  value_flows: 'the value flows',
+  commercial: 'the commercial terms',
+  solver_config: 'the solver settings',
+  dispatch: 'the dispatch',
+  packs: 'the tax pack',
+  energization: "the connection's stages",
+  degradation: "the battery's degradation curve",
   extra_assets: "the grid checks' equipment",
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
@@ -975,6 +985,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     return `The CO2 price is in ${price} money; the real case is in ${money} money.`
   },
   co2_price_not_established: v => `The CO2 price is not established: ${v.replace(/_/g, ' ')}.`,
+  co2_removal_credit_not_a_cash_flow: () => 'What the CO₂ price pays for removed CO₂ is not in this case, so its return can be too low.',
   co2_price_not_applied: v => `The CO2 price is not applied: ${v.replace(/_/g, ' ')}.`,
   load_shed_excluded: v => `The comparison excludes ${v || 'not established'} MWh of shed load.`,
   counterfactual_includes_conversion_load: v => `The comparison includes ${v} MWh of the site's conversion load, using its actual draw.`,
@@ -1050,6 +1061,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',
   island_critical_load_mw: v => `The island capability carries a mean critical load of ${v} MW.`,
+  critical_loads_differ: v => `The electrical model and the reliability study don't mark the same loads as critical: ${v}. `
+    + "The value per MWh of critical load uses the reliability study's marks. Mark the same loads in both.",
   close_in_start_year: v => `The investment is placed at the end of ${v}, one year before the end of the first year of income, because the financial close falls in the year operation starts. NPV is valued there.`,
   investment_in_money_of: v => `The investment has the price of ${v}: the growth rate for capex moves the overnight cost to that year.`,
   investment_money_not_moved: v => `No growth rate for capex is stated, so the investment keeps its price of ${v} although it is placed a year earlier.`,
@@ -1079,6 +1092,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcoe_not_established: () => 'The LCOE is not established.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
+  depreciation_class_assumed: v => assumedWriteOffWords([v]),
   degressive_afa_elected: v => decliningBalanceWords(v ? [v] : []),
   // A write-off closed for a purchase (backend tax_layers.write_off_words says the same).
   depreciation_class_closed: v => {
@@ -1108,6 +1122,26 @@ function taxLayerLabel(layer: string): string {
 }
 
 const LIFETIME_UNKNOWN = 'asset_lifetime_unknown:'
+const ASSUMED_WRITE_OFF = 'depreciation_class_assumed:'
+
+/** The write-offs assumed for campus equipment, one sentence for all (backend tax_layers.write_off_notes says the same). */
+function assumedWriteOffWords(tails: string[]): string {
+  const names = tails.slice(0, 5).map(t => {
+    const at = t.lastIndexOf(':')      // an asset name may contain ':'
+    return `“${assetLabel(t.slice(0, at))}” (${t.slice(at + 1).replace('macrs_', '')} years)`
+  })
+  const said = listWords(tails.length > 5 ? [...names, `${tails.length - 5} more`] : names)
+  const which = tails.length > 1 ? 'their depreciation classes' : 'its depreciation class'
+  if (tails[0]?.includes(':macrs_')) {
+    return `The tax write-off of ${said} is assumed from IRS asset class 00.4, a plant's own power distribution above 500 kW, by analogy: `
+      + `set ${which} to replace it, for example for a smaller system. In this class the whole cost can be written off in the first year; `
+      + `as part of a building (39 years) it cannot. Equipment that serves only one plant follows that plant's class instead.`
+  }
+  return `The tax write-off of ${said} is assumed from the German `
+    + `table for public energy supply, by analogy: set ${which} to replace it. `
+    + 'Equipment that serves only one plant follows that plant\'s life instead.'
+}
+
 const DECLINING_BALANCE = 'degressive_afa_elected:'
 
 /** “a”, “b” and “c”; after five names, "and N more". */
@@ -1140,7 +1174,7 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
  *  - the site-today basis, when the counterfactual sentence is the site-today one;
  *  - `counterfactual_no_plant` / `counterfactual_existing_only`, when the counterfactual
  *    sentence is that no-load one (`no_load_basis`);
- *  - `baseline_island_rows_relaxed`, when the counterfactual notes are served: report.py words
+ *  - `baseline_island_rows_relaxed` and `critical_loads_differ:*`, when the counterfactual notes are served: report.py words
  *    every case flag through `baseline_text.flag_text` into them, and this one always has words
  *    (a backend contract test pins it);
  *  - `lcoe_not_established:*`, when its reason stands beside the LCOE;
@@ -1156,7 +1190,7 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
-    ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed'] : []),
+    ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed', ...flags.filter(f => f.startsWith('critical_loads_differ:'))] : []),
   ])
 }
 
@@ -1200,6 +1234,7 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
   const endOf = (code: string) => new Set(flags.filter(f => f.startsWith(`${code}:`)).map(f => f.slice(code.length + 1, f.lastIndexOf(':'))))
   const [endsEarly, cut] = [endOf('contract_ends'), endOf('contract_cut_by_horizon')]
   const paid = new Set(flags.filter(f => f.startsWith('contract_paid:')).map(f => f.split(':').slice(1, -2).join(':')))
+  const assumed = [...new Set(flags.filter(f => f.startsWith(ASSUMED_WRITE_OFF)).map(f => f.slice(ASSUMED_WRITE_OFF.length)))]
   const drawnFrom = new Map<string, string[]>()      // network element -> the study's units drawn from it
   for (const f of flags) {
     if (!f.startsWith(SAME_EQUIPMENT)) continue
@@ -1207,7 +1242,7 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     drawnFrom.set(element, [...(drawnFrom.get(element) ?? []), asset])
   }
   const declining = [...new Set(flags.filter(f => f.startsWith(DECLINING_BALANCE)).map(f => f.slice(DECLINING_BALANCE.length)))]
-  let lifetimeSaid = false, decliningSaid = false
+  let lifetimeSaid = false, assumedSaid = false, decliningSaid = false
   const line = (text: string, code: string) =>
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
   return flags.flatMap(f => {
@@ -1219,6 +1254,11 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
       const many = noLifetime.length > 1
       return [line(`No lifetime is stated for ${listWords(noLifetime)}: the case does not check whether ${many ? 'they need' : 'it needs'} `
         + 'replacing inside its horizon.', f)]
+    }
+    if (f.startsWith(ASSUMED_WRITE_OFF)) {
+      if (assumedSaid) return []
+      assumedSaid = true
+      return [line(assumedWriteOffWords(assumed), f)]
     }
     if (f.startsWith(SAME_EQUIPMENT)) {
       // One line for a network element, where its first unit stood: N-1 buys two or more units for one.
@@ -1365,6 +1405,12 @@ export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
       + 'grid code, so the case leaves out its equipment.',
     links: [{ ...GRID_STUDY, label: 'Run the grid study again in Grid study ›' }],
   },
+  // A flag too: the purchases of a campus with switches are not calculated yet.
+  campus_study_purchases_not_calculated: {
+    text: 'The grid study does not calculate purchases for a campus with switches yet, so the case does not '
+      + 'include their cost.',
+    links: [],
+  },
   campus_assets_money_year_mismatch: {
     text: 'Fix the money:',
     links: [{ lead: "the asset library's costs in", label: 'Grid connection ›', section: 'connection',
@@ -1375,13 +1421,14 @@ export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
 }
 
 /** The campus line a run ended in: the refusal, else the report's (or the
- *  run's) `campus_study_stale` flag; null otherwise. */
+ *  run's) flag that the case leaves the campus equipment out; null otherwise. */
 export function campusRefusal(s: InvestmentCaseStudy | null | undefined,
                               report?: InvestmentCaseReportPayload | null): CampusRefusal | null {
   const code = s?.status === 'refused' ? (s.error_code ?? s.code ?? null) : null
   if (code) return code in CAMPUS_REFUSALS ? CAMPUS_REFUSALS[code] : null
   const flags = [...(s?.flags ?? []), ...(report ? reportFlags(report, 'project') : [])]
-  return flags.includes('campus_study_stale') ? CAMPUS_REFUSALS.campus_study_stale : null
+  const out = ['campus_study_stale', 'campus_study_purchases_not_calculated'].find(f => flags.includes(f))
+  return out ? CAMPUS_REFUSALS[out] : null
 }
 
 /** Where the unmet-needs line points: the Results "Electrical design" tab
