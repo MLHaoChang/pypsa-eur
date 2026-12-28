@@ -555,6 +555,10 @@ def test_every_revision_has_its_rule(monkeypatch):
     camp.add("Load", "camp", bus="c", p_set=5.0)
     sets = _net()
     sets.generators["carrier"] = "diesel"
+    lossy = _net()
+    lossy.add("Bus", "ward", carrier="AC")
+    lossy.add("Load", "ward", bus="ward", p_set=1.0)
+    lossy.add("Link", "feeder", bus0="b", bus1="ward", p_nom=5.0, efficiency=0.98)
     marked_by = {
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
         5: ({"mc_lole_h": 1.0}, linked),
@@ -566,10 +570,11 @@ def test_every_revision_has_its_rule(monkeypatch):
         13: ({"mc_lole_h": 1.0}, shut),
         18: ({"mc_lole_h": 1.0}, camp),
         19: ({"mc_lole_h": 1.0}, sets),
+        25: ({"mc_lole_h": 1.0}, lossy),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
-    # and 11 mark no study alone any more. 14 to 17 belong to changes that are not here yet.
-    gone = {3, 4, 6, 11, 14, 15, 16, 17}
+    # and 11 mark no study alone any more. 14 to 17 and 20 to 24 belong to changes that are not here yet.
+    gone = {3, 4, 6, 11, *range(14, 18), *range(20, 25)}
     assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - gone
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
