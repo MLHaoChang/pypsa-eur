@@ -36,6 +36,11 @@ export interface LLMProfileOut {
   auth: 'bearer' | 'none'
   fallback_model: string | null
   max_output_tokens: number | null
+  /** EUR per million tokens; a background run keeps its cost limit with them. */
+  input_price_eur: number | null
+  output_price_eur: number | null
+  /** This price, or one the server has for the model. */
+  price_known: boolean
   /**
    * The NAME of the environment variable this profile's key lives in, or
    * `null` when it has no key concept (`auth === 'none'`). Never the value.
@@ -75,6 +80,8 @@ export interface LLMProfileIn {
   auth: 'bearer' | 'none'
   fallback_model?: string | null
   max_output_tokens?: number | null
+  input_price_eur?: number | null
+  output_price_eur?: number | null
 }
 
 /** A catalogue entry — data shipped with the app, not user-authored. */
