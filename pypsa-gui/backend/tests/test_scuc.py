@@ -1512,34 +1512,23 @@ def _plant(modules=3, *, sized=False, ramp=float("nan"), load=(52.0,) * 4):
     return n
 
 
-def _outputs(total: float, runs: int, evenly: bool) -> list[float]:
-    """What each module that runs gives: the same, or as many as possible full."""
-    if evenly:
-        return [total / runs] * runs if runs else []
-    return [min(20.0, max(0.0, total - 20.0 * k)) for k in range(runs)]
-
-
-def _in_time(outputs, ramp, minutes=10.0) -> float:
-    most = ramp * 20.0 * minutes / 60.0 if np.isfinite(ramp) else 20.0
-    return sum(min(20.0 - x, most) for x in outputs)
-
-
 def _uncovered(n) -> float:
-    """By hand, the most that is missing after any one loss, however a slow plant shares its output."""
+    """By hand, the most that is missing after any one loss where the modules that run share evenly."""
     g, p, s = n.generators, n.generators_t.p, n.generators_t.status.round()
     units = [u for u in g.index if u != "plant"]
     ramp = g.ramp_limit_up["plant"]
+    most = ramp * 20.0 / 6 if np.isfinite(ramp) else 20.0  # in 10 minutes
     missing = []
     for t in n.snapshots:
         spare = {u: s.at[t, u] * g.p_nom[u] - p.at[t, u] for u in units}
-        for evenly in (True, False) if np.isfinite(ramp) else (True,):
-            out = _outputs(p.at[t, "plant"], int(s.at[t, "plant"]), evenly)
-            for k, lost in enumerate(out):
-                rest = _in_time(out[:k] + out[k + 1 :], ramp)
-                missing.append(lost - rest - sum(spare.values()))
-            for u in units:
-                others = sum(spare[v] for v in units if v != u)
-                missing.append(p.at[t, u] - others - _in_time(out, ramp))
+        runs = int(s.at[t, "plant"])
+        one = p.at[t, "plant"] / runs if runs else 0.0
+        adds = min(20.0 - one, most)
+        if runs:
+            missing.append(one - (runs - 1) * adds - sum(spare.values()))
+        for u in units:
+            others = sum(spare[v] for v in units if v != u)
+            missing.append(p.at[t, u] - others - runs * adds)
     return max(missing)
 
 
@@ -1601,8 +1590,8 @@ def test_the_operating_reserve_counts_the_modules_that_run(sized, ramp):
     p, s = n.generators_t.p, n.generators_t.status
     size = pd.Series({"g1": 20.0, "g2": 20.0, "plant": 20.0})
     room = s[size.index] * size - p[size.index]
-    if ramp == ramp:  # 2 of 20 MW in 10 minutes
-        room["plant"] *= ramp / 6.0
+    if ramp == ramp:  # 2 of 20 MW in 10 minutes, of each module that runs
+        room["plant"] = np.minimum(room["plant"], s["plant"] * 20.0 * ramp / 6)
     assert (room.sum(axis=1) >= 26.0 - 1e-5).all()
     held = operating_reserve_result(n, (0.5, 0.0, 0.0), cfg)["per_snapshot"]
     assert [x["held_mw"] for x in held] == pytest.approx(room.sum(axis=1).tolist())
@@ -1649,11 +1638,3 @@ def test_plans_with_a_plant_of_modules_read_out_of_date():
         assert not scuc.module_response(_plant(1), cfg)
         assert not scuc.module_response(_fleet(), cfg)
     assert not scuc.module_response(_plant(3), SolverConfig())
-
-
-def test_only_a_plant_whose_ramp_can_hold_its_modules_apart_is_counted_at_the_least():
-    names = ["g1", "plant"]
-    held = operating_reserve.held_apart
-    assert held(_plant(3), names) == [] and held(_plant(1, ramp=0.6), names) == []
-    assert held(_plant(3, ramp=1.0), names) == []  # full within the hour
-    assert held(_plant(3, ramp=0.6), names) == ["plant"]

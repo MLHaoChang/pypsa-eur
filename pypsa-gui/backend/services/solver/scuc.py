@@ -40,8 +40,8 @@ component names (Generator, StorageUnit or Link). Empty means the automatic list
   (`operating_reserve.behind_imports`): the site loses no more by it than the import.
 
 A loss is the whole output of one row of the network, or one module that runs of an on/off plant of modules (its other
-modules respond); a string of single units is one loss each. With a ramp limit, and for a Link, the module counts at its
-most, not at what it gave: the solve has one output for the plant. In a plan over several periods a part has its rows in the periods it is in service.
+modules respond); a string of single units is one loss each. The module counts at what it gives
+(`module_shares`). In a plan over several periods a part has its rows in the periods it is in service.
 
 ``not_covered`` names everything else that can give power to the site: units without on/off decisions, storage that
 holds no reserve, the link that discharges a battery built as a Store, a Store on an electric bus. A part
