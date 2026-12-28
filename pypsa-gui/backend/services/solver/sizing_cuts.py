@@ -52,7 +52,7 @@ import pandas as pd
 from services.adequacy.flicker_inputs import residual_swing, voltage_form_mva
 from services.solver.envelope_floors import smoothing_by_period
 from services.solver.pcs_statcom import LINK_COLUMNS as PQ_LINK_COLUMNS
-from services.solver.pcs_statcom import _p_nom, periods_of, stands
+from services.solver.pcs_statcom import _at, _p_nom, periods_of, stands
 from services.solver.pcs_statcom import _tagged as _pq_tagged
 from services.solver.runtime import _safe_log
 
@@ -333,7 +333,6 @@ def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
     if "pst" in ROWS and "cut_pst_rhs_mva" in tags:
         swing, tan_phi = tags["pst_swing_mw"], tags.get("pst_tan_phi_swing", 0.0)
         psi = math.atan(tags["pst_xr"])
-        q_dyn = m.variables["Statcom-q_dyn"] if "Statcom-q_dyn" in m.variables else 0
         held = m.variables["EnvelopeFloor-p_smooth"] if "EnvelopeFloor-p_smooth" in m.variables else None
         by_period = smoothing_by_period(n)
         periods = pst_periods(n, link, snapshots)
@@ -346,7 +345,7 @@ def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
             names = [] if held is None else [b for b in by_period.get("ALL" if period is None else period, [])
                                              if b in held.indexes["name"]]
             p_sm = held.sel(name=names).sum() if names else 0
-            q = q_dyn.sel({q_dyn.dims[0]: period}) if "Statcom-q_dyn" in m.variables and q_dyn.ndim else q_dyn
+            q = _at(m.variables["Statcom-q_dyn"], period) if "Statcom-q_dyn" in m.variables else 0
             m.add_constraints(p_res + p_sm >= swing, name=f"Sizing-pst_p_res{tag}")
             m.add_constraints(q_res + q >= tan_phi * swing, name=f"Sizing-pst_q_res{tag}")
             m.add_constraints(math.cos(psi) * p_res + math.sin(psi) * q_res <= tags["cut_pst_rhs_mva"],
