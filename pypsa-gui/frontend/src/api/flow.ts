@@ -149,6 +149,9 @@ export interface FlowSection {
   /** `results` only: one freshness per run kind (W4b); `study` is null for a
    *  project with no study. Never feeds `run_ready`. */
   freshness_by_kind?: { optimisation: FlowFreshness, study: FlowFreshness | null, loadflow: FlowFreshness }
+  /** `results` only: the optimisation is out of date because the app now solves the project more accurately,
+   *  and no input changed; absent otherwise. */
+  only_rules_changed?: boolean
 }
 
 /** A pointer to one item: the Run's blocker, or a display-only note. */
@@ -383,7 +386,8 @@ export interface EnergizationTimelinePeriod {
 export interface EnergizationTimeline {
   unit: 'MW'
   basis: 'inputs' | 'run'
-  run_state?: 'fresh' | 'out_of_date' | null
+  /** `not_compared`: no solve recorded the inputs of these results, so nothing was checked. */
+  run_state?: 'fresh' | 'out_of_date' | 'not_compared' | null
   basis_note: string
   periods: EnergizationTimelinePeriod[]
   time_to_power:

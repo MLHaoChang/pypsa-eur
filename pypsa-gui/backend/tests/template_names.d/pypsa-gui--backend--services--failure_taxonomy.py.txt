@@ -1,0 +1,1 @@
+"The data centre's curtailable load cannot be modelled as configured: the detail "

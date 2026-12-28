@@ -142,6 +142,8 @@ def test_no_sampled_grid_anywhere_stays_on_v1():
     n.generators.at["gen_a", "carrier"] = "grid_mix"
     for c in ("outage_rate_value", "mttr_hours"):
         n.generators.at["gen_a", c] = np.nan
+    # Enough for its Link beside its own 170 MW: only then is it left out (E4-51).
+    n.generators.at["gen_a", "p_nom"] = 210.0
     frozen = _freeze(n)
     assert frozen.zonal_inputs is None
     assert frozen.scope["import_model"] == "sampled_unit"

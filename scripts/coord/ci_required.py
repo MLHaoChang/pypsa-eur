@@ -10,23 +10,65 @@ Name the check runs a head must have before "all success" can be believed.
 main Test workflow creates its check runs in stages, so a head can show only the
 quick checks, all green, for a while (coord-tooling issue 01, #1947 and #1949).
 
+A backend check that was skipped or ended before it ran is shown under its name
+expression from test.yaml, not as "GUI backend"; ``check_name`` reads that.
+
 Nothing is required until the head has any check run. Then the "Changes" job
 must exist; once it has completed, "GUI backend" and "GUI frontend" must exist
 too (a job skipped for lack of changes still has a check run, and the Changes
 job's outputs are not in the check-runs API, so both are always required).
 
+The backend suite must have run, not only have a green name: "GUI backend" counts
+with every "GUI backend shard i/N" and the QA job beside it, none of them skipped.
+Before #3067 the check went green with all of them skipped (#3038 broke master
+that way), and such a head may still be open. When no file in the backend filter
+changed, the check says so in its name (``NOT_NEEDED``), and that alone is
+accepted. Whether a check that did run failed is for the caller to report.
+
     python3 scripts/coord/ci_required.py < runs.tsv
+
+The label ``lands-in-batch`` makes the Test workflow skip itself, and putting it on
+ends a run in progress. ``--label-skip`` reads that (the last column is the id):
+``drop <id>`` names a cancelled run that says nothing, ``untested`` says this head
+was not tested. A cancelled check says nothing once a later one passed it, or once a
+later run passed "Changes", has the frontend check and the whole backend suite, and
+has that check too. A cancelled check of another workflow stays until it passes.
+A skipped run never stands in for one that ran, and a failure is never dropped.
+
+    python3 scripts/coord/ci_required.py --label-skip < runs.tsv
 """
 
+import re
 import sys
 
 CHANGES = "Changes"
 AFTER_CHANGES = ("GUI backend", "GUI frontend")
+NOT_NEEDED = "GUI backend (not run: no file in its filter changed)"  # test.yaml's name
+BACKEND_QA = "GUI backend pilot gate and QA drivers"
+SHARD = re.compile(r"GUI backend shard (\d+)/(\d+)")
+RAW_BACKEND = "needs.changes.outputs.gui_backend"  # how test.yaml's name starts
+
+
+def check_name(name):
+    """The backend check under its name, also when it shows the raw expression."""
+    if name.removeprefix("${{").lstrip().startswith(RAW_BACKEND):
+        return "GUI backend"
+    return name
+
+
+def backend_missing(ran):
+    """``ran``: names of the checks that were not skipped. The backend checks not in it."""
+    if NOT_NEEDED in ran:
+        return []
+    totals = {int(m[2]) for n in ran if (m := SHARD.fullmatch(n))}
+    shards = [f"GUI backend shard {i}/{n}" for n in totals for i in range(1, n + 1)]
+    need = ["GUI backend", *(sorted(shards) or ["GUI backend shards"]), BACKEND_QA]
+    return [n for n in need if n not in ran]
 
 
 def missing(runs):
     """``runs``: iterable of (status, conclusion, name). Return the missing names."""
-    runs = [tuple(r) for r in runs]
+    runs = [(r[0], r[1], check_name(r[2])) for r in runs]
     if not runs:
         return []
     by_name = {r[2]: r for r in runs}
@@ -34,11 +76,62 @@ def missing(runs):
         return [CHANGES]
     if by_name[CHANGES][0] != "completed":
         return list(AFTER_CHANGES)
-    return [n for n in AFTER_CHANGES if n not in by_name]
+    # A run that skipped itself has these check runs too, all skipped: beside a
+    # run that did not, it must not stand in for that run's own.
+    changes = [r for r in runs if r[2] == CHANGES]
+    skipped = sum(r[1] == "skipped" for r in changes)
+    if skipped == len(changes):  # the label's doing: label_skip says "untested"
+        return [n for n in AFTER_CHANGES if n not in by_name]
+    out = backend_missing({r[2] for r in runs if r[1] != "skipped"})
+    frontend = sum(r[2] == "GUI frontend" for r in runs)
+    return out if frontend > skipped else [*out, "GUI frontend"]
+
+
+def repeated(name, later):
+    """
+    Whether a run whose check names are ``later`` has the cancelled check ``name``.
+
+    A run ended early shows expressions unfilled and "Integration" for
+    "Integration (ubuntu)".
+    """
+    return "${{" in name or any(n == name or n.startswith(f"{name} (") for n in later)
+
+
+def label_skip(runs):
+    """``runs``: (status, conclusion, name, id). Return (ids to drop, untested)."""
+    runs = [(r[0], r[1], check_name(r[2]), int(r[3])) for r in runs]
+    passed = {}
+    for _, conclusion, name, run_id in runs:
+        if conclusion == "success":
+            passed[name] = max(run_id, passed.get(name, 0))
+    cancelled = [r for r in runs if r[1] == "cancelled"]
+    # Cancelled, then run again and passed: the later run counts.
+    drop = {r[3] for r in cancelled if passed.get(r[2], 0) > r[3]}
+    changes = [r[1] for r in runs if r[2] == CHANGES]
+    if "skipped" not in changes:
+        return drop, False
+    # A run ended early leaves checks no later one passes: a later full run counts.
+    for _, conclusion, name, start in runs:
+        if name != CHANGES or conclusion != "success":
+            continue
+        later = [r for r in runs if r[3] > start]
+        ran = {r[2] for r in later if r[1] != "skipped"}
+        if not backend_missing(ran) and any(r[2] == "GUI frontend" for r in later):
+            names = {r[2] for r in later}
+            drop |= {r[3] for r in cancelled if r[3] < start and repeated(r[2], names)}
+    cut = {r[3] for r in cancelled} - drop
+    return drop | cut, bool(cut) or all(c == "skipped" for c in changes)
 
 
 def main():
     rows = [line.rstrip("\n").split("\t") for line in sys.stdin if line.strip()]
+    if sys.argv[1:] == ["--label-skip"]:
+        drop, untested = label_skip((*r[:3], r[-1]) for r in rows if len(r) >= 4)
+        for run_id in sorted(drop):
+            print(f"drop {run_id}")
+        if untested:
+            print("untested")
+        return
     for name in missing(r for r in rows if len(r) >= 3):
         print(name)
 

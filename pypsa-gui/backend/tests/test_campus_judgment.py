@@ -30,12 +30,14 @@ FAULT = (T >= 0.2) & (T < 0.35)
 
 
 def _with_zero_sequence(project):
-    """The PCC's max-case zero sequence, so the bundles' EMT packs carry a test battery."""
+    """The PCC's max-case zero sequence, so the bundles' EMT packs carry a test
+    battery, and a connection capacity of 0.5 MW."""
     path = ce.campus_dir(project) / ce.CAMPUS_FILE
     spec = yaml.safe_load(path.read_text())
     spec["campus"]["pcc"].update(
         x0x_max={"value": 3.0, "source": "assumed"},
         r0x0_max={"value": 0.1, "source": "assumed"},
+        p_connection_mw={"value": 0.5, "source": "datasheet"},
     )
     ce.save_campus(project, yaml.safe_dump(spec, sort_keys=False))
 
@@ -116,12 +118,16 @@ def test_an_upload_judges_the_pack_and_the_stored_judgment_is_served_as_written(
     assert sum(got["status_counts"].values()) == len(_cases(run, bundle))
     for key in ("data_hash", "contract_version", "ratings"):
         assert key in got["header"], key
-    import dataclasses
-
-    from gridspine.drivers.readback import run_ratings
-
-    assert got["header"]["ratings"] == dataclasses.asdict(run_ratings(run)), (
-        "the run's ratings and sources"
+    # the hub has loads, so its connection capacity is not a plant's rated power
+    assert got["header"]["ratings"] == {
+        "rated_mw": None,
+        "mw_source": "",
+        "rated_mva": None,
+        "mva_source": "",
+    }
+    assert got["header"]["rated_p_base"].startswith(
+        "No rated power for the plant. The connection capacity (0.5 MW) is not used as its "
+        "rating, because the site has loads. Name the plant's unit"
     )
     judged = {c["case_id"]: c for c in got["cases"]}
     assert judged[case.case_id]["detail"] != "no result file"
@@ -381,7 +387,7 @@ def test_a_judgment_that_no_longer_matches_its_pack_is_stale_and_not_a_source(
     for key, value in (("data_hash", "0" * 64), ("contract_version", "0")):
         path.write_text(json.dumps({**j, "header": {**j["header"], key: value}}))
         assert cj.get_judgment(project)["stale"] is True, key
-        assert sources.read(project, "GC-07") == ("pending", None), key
+        assert sources.read(project, "GC-07") == ("out_of_date", None), key
     path.write_text(json.dumps(j))
     side = run / cj.JUDGMENT_SOURCE_FILE
     side.write_text(
@@ -518,7 +524,8 @@ def test_a_rated_judgment_for_other_campus_data_is_stale(island_run):
             json.dumps({**j, "header": {**j["header"], "campus_data_hash": value}})
         )
         assert cj.get_judgment(project)["stale"] is stale, value
-        assert (sources.read(project, "GC-07")[0] == "pending") is stale, value
+        state = "out_of_date" if stale else "present"
+        assert sources.read(project, "GC-07")[0] == state, value
 
 
 def test_the_tables_print_ids_whole_keep_a_value_apart_from_its_limit_and_hide_unjudged_values(

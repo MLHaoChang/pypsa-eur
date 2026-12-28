@@ -8,6 +8,7 @@ quotes at most `MAX_FACTS` numbers (AI-558).
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import tempfile
 
@@ -500,6 +501,10 @@ def test_an_unreadable_reader_leaves_its_chapter_not_established_with_a_hint(
     )
 
 
+# What every load flow records (LOAD-PF-2: the power factor of its loads).
+_FLOW = {"ac_pf_results": {}, "ac_pf_load_mvar": {"rows": [], "error": None}}
+
+
 @pytest.mark.parametrize(
     "state, revision, flow_answers, tokens",
     [
@@ -508,24 +513,24 @@ def test_an_unreadable_reader_leaves_its_chapter_not_established_with_a_hint(
         (None, 3, True, [{}]),
         ({"ac_pf_network_revision": 3}, 3, True, [{}]),  # no flow record
         (
-            {"ac_pf_results": {}, "ac_pf_network_revision": 3},
+            {**_FLOW, "ac_pf_network_revision": 3},
             3,
             True,
             [{"solver_kind": "ac_pf"}],
         ),
         (
-            {"ac_pf_results": {}, "ac_pf_network_revision": 0},
+            {**_FLOW, "ac_pf_network_revision": 0},
             None,
             True,
             [{"solver_kind": "ac_pf"}],
         ),
         # A flow with no recorded edit counter is not current, even at counter 0 (GK B 65).
-        ({"ac_pf_results": {}, "ac_pf_network_revision": None}, 0, True, [{}]),
-        ({"ac_pf_results": {}, "ac_pf_network_revision": None}, None, True, [{}]),
+        ({**_FLOW, "ac_pf_network_revision": None}, 0, True, [{}]),
+        ({**_FLOW, "ac_pf_network_revision": None}, None, True, [{}]),
         # A flow on another edit counter, or one whose read does not answer: the LP's proxy.
-        ({"ac_pf_results": {}, "ac_pf_network_revision": 2}, 3, True, [{}]),
+        ({**_FLOW, "ac_pf_network_revision": 2}, 3, True, [{}]),
         (
-            {"ac_pf_results": {}, "ac_pf_network_revision": 3},
+            {**_FLOW, "ac_pf_network_revision": 3},
             3,
             False,
             [{"solver_kind": "ac_pf"}, {}],
@@ -583,3 +588,116 @@ def test_the_load_flow_chapter_reads_the_flow_of_the_current_inputs(
     assert (payload["source"], proxy) == (
         ("ac_pf", False) if tokens == [{"solver_kind": "ac_pf"}] else ("lopf", True)
     )
+
+
+def test_a_flow_on_assumed_power_factors_says_so_in_the_report():
+    """LOAD-PF-2: the short line of the load flow page goes with its figures into the report."""
+    line = "Assumes a power factor for 3 of 5 loads."
+    read = {
+        **_sources()["reads"]["loadflow"],
+        "source": "ac_pf",
+        "ac_pf": {"load_power_factor": line},
+    }
+    chapter = NC._load_flow(read)
+    assert chapter["load_power_factor"] == line
+    assert NC.disclosures({NC.LOAD_FLOW: chapter}) == [
+        "Load flow: assumes a power factor for 3 of 5 loads."
+    ]
+    stated = NC._load_flow({**read, "ac_pf": {}})
+    assert NC.disclosures({NC.LOAD_FLOW: stated}) == []
+
+
+def _two_period_network(scale: float):
+    """Two periods of 3 and 10 years; wind of 10 MW x scale stands in both, a second plant from 2030."""
+    import pandas as pd
+    import pypsa
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product([[2027, 2030], range(2)]))
+    n.set_investment_periods([2027, 2030])
+    n.investment_period_weightings["years"] = pd.Series({2027: 3.0, 2030: 10.0})
+    n.add("Carrier", ["wind", "gas"])
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=20.0 * scale)
+    for name, carrier, mw, year, cost in (
+        ("w1", "wind", 10.0, 2027, 1.0),
+        ("w2", "wind", 5.0, 2030, 1.0),
+        ("g", "gas", 30.0, 2027, 50.0),
+    ):
+        n.add(
+            "Generator",
+            name,
+            bus="b",
+            carrier=carrier,
+            p_nom=mw * scale,
+            build_year=year,
+            lifetime=40,
+            marginal_cost=cost,
+        )
+    assert n.optimize(multi_investment_periods=True)[0] == "ok"
+    return n
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.01])  # 10 MW and 100 kW plants
+def test_a_multi_period_run_reports_capacity_and_energy_of_each_period(scale):
+    from services.results.statistics import compute_statistics
+
+    sources = _sources()
+    sources["not_kept"] = NC.NO_PERIOD_DIGEST
+    kept = "the app does not keep a price summary for a run with several periods yet"
+    reads = sources["reads"]
+    reads["results_summary"]["statistics"] = compute_statistics(
+        _two_period_network(scale), None
+    )
+    built = NC.payloads(sources)
+    rows = {r["carrier"]: r for r in built[NC.CAPACITY][0]["rows"]}
+    near = pytest.approx
+    assert rows["wind"]["optimal_mw_by_period"] == near(
+        {"2027": 10.0 * scale, "2030": 15.0 * scale}
+    )
+    energy = {
+        r["carrier"]: r["energy_mwh_by_period"]
+        for r in built[NC.DISPATCH][0]["generation_by_carrier"]
+    }
+    # One modelled year each, two snapshots of an hour: never multiplied by the period's years.
+    assert energy["wind"] == near({"2027": 20.0 * scale, "2030": 30.0 * scale})
+    assert energy["gas"] == near({"2027": 20.0 * scale, "2030": 10.0 * scale})
+    # No prices are kept for a multi-period run: the true reason, not "none were read".
+    assert built[NC.PRICES] == (None, f"no prices in this report: {kept}")
+    reads["results_summary"]["cost_breakdown"]["by_component"] = [
+        {"component": "Generator", "total": 5.0}
+    ]
+    assert NC.payloads(sources)[NC.PRICES][0]["not_read"] == f"prices: {kept}"
+
+
+@pytest.mark.parametrize("reason", ["multi_period_not_digested", "over_section_cap"])
+def test_a_read_keeps_the_reason_a_run_gives_for_leaving_it_out(
+    client, session_ctx, monkeypatch, reason
+):
+    from services import project_summary, retained_results, workflow_tools
+    from services.not_kept import MULTI_PERIOD_NOT_DIGESTED, OVER_SECTION_CAP, why
+    from services.run_evidence import not_kept_stub
+
+    ctx = session_ctx(client)
+    ctx.network.meta["assistant_solve_input_fingerprint"] = "x"
+    monkeypatch.setattr(
+        workflow_tools, "solve_freshness", lambda: {"results_current": True}
+    )
+    monkeypatch.setattr(project_summary, "summarise", lambda *a, **k: None)
+    stub = not_kept_stub(reason)
+    monkeypatch.setattr(
+        retained_results,
+        "ADAPTERS",
+        tuple(
+            dataclasses.replace(a, capture=lambda token: stub)
+            for a in retained_results.ADAPTERS
+            if a.section == "results_dispatch"
+        ),
+    )
+    read = NC._read_sources(ctx, ctx.network, None)
+    assert read["reads"] == {"results_dispatch": None}
+    said = {
+        MULTI_PERIOD_NOT_DIGESTED: NC.NO_PERIOD_DIGEST["results_dispatch"],
+        OVER_SECTION_CAP: why(OVER_SECTION_CAP),
+    }
+    assert read["not_kept"] == {"results_dispatch": said[reason]}

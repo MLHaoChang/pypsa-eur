@@ -1,0 +1,3 @@
+from project_templates import eh_site
+card = run_intake.card_view(intake["rows"], run_profiles.resolve(run["profile"]), eh_site.site_params,
+eh_site.entered_fields)

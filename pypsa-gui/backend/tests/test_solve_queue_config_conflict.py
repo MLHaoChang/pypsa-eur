@@ -204,6 +204,7 @@ def test_dispatch_tool_call_carries_error_kind(monkeypatch):
     import threading
     import time
     from fastapi import HTTPException
+    from harness import restrictions
     from harness.loop import dispatch_tool_call
     from harness.session import ChatSession
     from routers import solve_queue as route
@@ -220,6 +221,8 @@ def test_dispatch_tool_call_carries_error_kind(monkeypatch):
 
     monkeypatch.setattr(route, "enqueue_solve", refuse)
     monkeypatch.setattr(chat_tools, "_route", lambda h, *a, **k: h(*a, **k))
+    # No user and no project here, so no role or saved rule to read.
+    monkeypatch.setattr(restrictions, "capture", lambda *a, **k: None)
 
     session = ChatSession(model="m", owner_user_id="u1")
     frames, collector = [], []

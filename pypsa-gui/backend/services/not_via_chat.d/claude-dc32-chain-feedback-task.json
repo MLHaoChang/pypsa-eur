@@ -1,0 +1,16 @@
+{
+ "entries": [{
+  "id": "chain_feedback",
+  "title": "Chain feedback loop: plan, RAM and dispatch rounds",
+  "disposition": "unbuilt",
+  "reason": "The chain feedback loop runs as a durable task over its routes; a later slice adds the carded chat tool and the round table. Until then it is not started from chat.",
+  "page": "Study chain (later slice)",
+  "panel": null,
+  "keywords": ["feedback", "rounds", "converge"],
+  "routes": [
+   ["GET", "/api/projects/{name}/chain-feedback"],
+   ["POST", "/api/projects/{name}/chain-feedback"],
+   ["POST", "/api/projects/{name}/chain-feedback/abort"]
+  ]
+ }]
+}

@@ -1,6 +1,7 @@
 // The Guided Results headline (guided-results 01): reliability, NPV and LCOE
 // with their own state, never 0 for a missing figure; one number in one place;
 // one line when the figures do not all describe the current design (GK B G1).
+import { assumedCases } from '../../results/assumedData'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -15,10 +16,10 @@ import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { REPORT, review } from '../testFixtures'
 import captured from '../../../test/fixtures/headlineKpis.json'
 import { ResultsCard } from './ResultsCard'
-import { OUT_OF_DATE_FIGURES_REASON } from '../../../components/ResultsOutOfDate'
+import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 import { chartFigure } from '../../../components/charts/chartTheme'
 import { HEADLINE_WORDS, headlineFigure } from '../../results/headlineWords'
-import { BELOW_FLOOR_PILL, FEEDER_HELD_PILL, LCOE_NO_SOLVE, LCOE_OUT_OF_DATE, LCOE_NOT_APPLICABLE, LCOE_UNREAD, mixedSourceNote, ReliabilityBullet } from './ResultsHeadline'
+import { BELOW_FLOOR_PILL, FEEDER_HELD_PILL, LCOE_NO_SOLVE, LCOE_NOT_APPLICABLE, LCOE_UNREAD, mixedSourceNote, ReliabilityBullet } from './ResultsHeadline'
 
 vi.mock('../../../hooks/useResultsOutOfDate', () => ({ useResultsOutOfDate: vi.fn(() => false) }))
 vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
@@ -61,7 +62,7 @@ const LCOE = withLcoe(LCOE_READY).cards.find(c => c.id === 'lcoe') as HeadlineCa
 beforeEach(() => {
   vi.mocked(useProjectFlow).mockReturnValue({ flow: null } as unknown as ReturnType<typeof useProjectFlow>)
   useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', uiMode: 'guided',
-    resultsTabRequest: null, ehReportRequest: false, flowReturn: null })
+    resultsTabRequest: null, resultsSectionRequest: null, ehReportRequest: false, flowReturn: null })
   useHubDesignStore.setState({ ...HUB_DESIGN_INITIAL, project: 'Demo', ready: true, step: 'results' })
   vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
     { status: 'done', archetype: 'weak_flexible', report: REPORT, edited_since_study: false } as never)
@@ -180,7 +181,7 @@ describe('Results headline', () => {
     const lcoe = await screen.findByTestId('hub-results-lcoe')
     expect(lcoe.getAttribute('data-state')).toBe('stale')
     expect(lcoe.textContent).toContain('Out of date')
-    expect(lcoe.textContent).toContain(LCOE_OUT_OF_DATE)
+    expect(lcoe.textContent).toContain(OUT_OF_DATE_REASON)
     expect(lcoe.textContent).not.toContain(LCOE_NO_SOLVE)
     vi.mocked(useResultsOutOfDate).mockReturnValue(false)
   })
@@ -301,6 +302,7 @@ describe('Results headline', () => {
     await user.click(await screen.findByTestId('hub-results-npv-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().resultsTabRequest).toBe('investment')
+    expect(useUIStore.getState().resultsSectionRequest).toBe('case')
     expect(useUIStore.getState().flowReturn).not.toBeNull()
   })
 })
@@ -328,6 +330,48 @@ describe('ReliabilityBullet', () => {
     expect(ticks.textContent).not.toMatch(/3\.6/)
     // The axis names its unit (UX #1342).
     expect(ticks.textContent).toBe('0 h/yrGoal 3 h/yr')
+  })
+  it.each([
+    ['pass', 50, 'Expected shortfall 41 h/yr, goal 50 h/yr', 'Within goal', 'bg-success'],
+    ['fail', 2, 'Expected shortfall 3.2 h/yr, goal 2 h/yr', 'Above goal', 'bg-danger'],
+    ['inconclusive', 25, 'Expected shortfall 3.2 h/yr to 41 h/yr, goal 25 h/yr', 'Verdict not decided', 'bg-muted'],
+  ])('assumed failure data, %s: the case that decides, never a colour the verdict does not carry', (verdict, target, title, pill, tone) => {
+    render(<ReliabilityBullet lole={41} target={target} ci={[30, 45]} stale={false} assumed={{ good: 3.2, bad: 41, verdict }} />)
+    expect(screen.getByTestId('hub-results-reliability-chart').textContent!.replace(/41\.0/g, '41')).toContain(title)
+    expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe(pill)
+    expect(screen.getByTestId('hub-results-reliability-bar').className).toContain(tone)
+    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent).toMatch(/from the good case .* to the bad case/)
+  })
+  it('a staged plan on assumed failure data names the period both cases are for (E4-11)', () => {
+    render(<ReliabilityBullet lole={9} target={3} ci={null} stale={false} period="2035" assumed={{ good: 1, bad: 9, verdict: 'inconclusive' }} />)
+    expect(screen.getByTestId('hub-results-reliability-chart').textContent)
+      .toMatch(/Expected shortfall 1(\.0)? h\/yr to 9(\.0)? h\/yr in the 2035 period, goal 3 h\/yr/)
+  })
+  it('both cases miss the goal in different periods: never within the goal (UX (68))', () => {
+    const assumed = assumedCases({ text: null, figure: 'x', notes: [], good_h_per_year: 8, bad_h_per_year: 9, good_period: '2035', period: '2030' }, 'fail')
+    render(<ReliabilityBullet lole={9} target={3} ci={[8.5, 9.5]} stale={false} period="2030" assumed={assumed} />)
+    expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe('Above goal')
+    expect(screen.getByTestId('hub-results-reliability-bar').className).toContain('bg-danger')
+    expect(screen.getByTestId('hub-results-reliability-chart').textContent!.replace(/\.0/g, ''))
+      .toContain('Goal missed in both cases, in different periods: 8 h/yr in 2035 in the good case, 9 h/yr in 2030 in the bad case')
+    expect(screen.queryByTestId('hub-results-reliability-ci')).toBeNull()
+  })
+  it('assumed failure data without a bad case: under the goal is not a reached goal', () => {
+    const assumed = assumedCases({ text: null, figure: '3.2 h a year in the good case', notes: [], good_h_per_year: 3.2, bad_h_per_year: null }, 'inconclusive')
+    render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} assumed={assumed} />)
+    expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe('Verdict not decided')
+    expect(screen.getByTestId('hub-results-reliability-bar').className).toContain('bg-muted')
+    expect(screen.getByTestId('hub-results-reliability-good-only').textContent).toBe('This is the good case. There is no bad case.')
+    expect(screen.queryByTestId('hub-results-reliability-ci')).toBeNull()
+  })
+  it('supply without failure data: under the goal is not a reached goal', () => {
+    render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} noFailureData />)
+    expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe('Verdict not decided')
+    expect(screen.getByTestId('hub-results-reliability-bar').className).toContain('bg-muted')
+    expect(screen.getByTestId('hub-results-reliability-no-data').textContent).toBe('Supply without failure data is counted as never failing, so the real shortfall can be higher.')
+  })
+  it('the good case alone never stands for a reached goal', () => {
+    expect(assumedCases({ text: null, figure: '3.2 h a year in the good case', notes: [], good_h_per_year: 3.2, bad_h_per_year: null }, 'pass')).toBeNull()
   })
   it('a goal close to zero drops the 0 tick rather than overlap it', () => {
     render(<ReliabilityBullet lole={40} target={3} ci={null} stale={false} />)

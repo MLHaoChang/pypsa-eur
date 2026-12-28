@@ -32,7 +32,7 @@ export default function SiteLegend({ entries, results, shown = {} }: Props) {
   // Each band only while results of its kind show (branches, storage).
   const bands = useResultsSelector(results, useCallback(bandsOf, []), sameBands)
   const [open, setOpen] = useLegendOpen(LEGEND_KEY)
-  const hasHall = entries.some(e => e.id === 'load'), hasCooling = entries.some(e => e.id === 'dcCooling')
+  const hasHall = entries.some(e => e.id === 'dataHall'), hasLoad = entries.some(e => e.id === 'load'), hasCooling = entries.some(e => e.id === 'dcCooling')
   return (
     <CanvasLegend testId="site-legend" open={open} onOpenChange={setOpen} title="Assets · type" maxHeight="50vh">
       <AssetTypeRows rows={entries} heading={false} />
@@ -53,7 +53,7 @@ export default function SiteLegend({ entries, results, shown = {} }: Props) {
               <span className="flex flex-wrap items-center gap-1"><Swatch color={loadingColor(0)} /> &lt; 50 % <Swatch color={loadingColor(50)} /> 50–90 % <Swatch color={loadingColor(90)} /> ≥ 90 %</span>
             </>
           )}
-          {!hasHall && !hasCooling && <span className="block">A load glows brighter with the MW it draws, up to its peak.</span>}
+          {(hasLoad || (!hasHall && !hasCooling)) && <span className="block">A load glows brighter with the MW it draws, up to its peak.</span>}
         </div>
       )}
       {bands.soc && (

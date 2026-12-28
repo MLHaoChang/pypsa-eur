@@ -1,0 +1,6 @@
+{"limitations": [
+ {"method": "GET", "path": "/api/projects/{name}/integrated-design/goal", "reason": "held-by-spec",
+  "issue": ".scratch/integrated-design/issues/40-set-the-goal-in-chat.md"},
+ {"method": "POST", "path": "/api/projects/{name}/integrated-design/goal/check", "reason": "held-by-spec",
+  "issue": ".scratch/integrated-design/issues/40-set-the-goal-in-chat.md"}
+]}

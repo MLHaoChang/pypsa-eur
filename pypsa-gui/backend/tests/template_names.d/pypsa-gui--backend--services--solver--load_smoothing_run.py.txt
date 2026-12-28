@@ -1,0 +1,2 @@
+from models.flex_archetypes import DataCentreLoadSpec
+spec: DataCentreLoadSpec,

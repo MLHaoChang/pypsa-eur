@@ -82,6 +82,8 @@ UPSTREAM: dict[str, tuple[str, ...]] = {
 READS_NETWORK: frozenset[str] = frozenset(
     {"load", "time_base", "ram", "planning", "dispatch", "dynamics"}
 )
+#: The stages whose result is an optimisation: their record keeps the solve rules the app ran by.
+SOLVES: frozenset[str] = frozenset({"planning"})
 STAGE_LABELS: dict[str, str] = {
     "inputs": "Inputs and assumptions",
     "load": "Load and load-side BESS",
@@ -186,6 +188,30 @@ def ledger_index(ledger: Iterable[Any] | None) -> dict[str, Mapping]:
             if key is not None:
                 out[key] = row
     return out
+
+
+#: ``stale_because`` code of a staged network's RAM record written before
+#: availability was worked out per investment period.
+ALL_PERIODS_CODE = "all_periods"
+#: ``stale_because`` code of the RAM record of a network with one period and a
+#: connection schedule, written before availability counted the schedule.
+SCHEDULE_CODE = "connection_schedule"
+#: The mark, on a RAM record or file and on a mix's availability figure, that
+#: the schedule was counted.
+SCHEDULE_KEY = "connection_schedule"
+#: The one RAM skip that reads no diagram, so it needs no periods.
+RAM_NO_TARGET = (
+    "No firm floor is held: the study basis and the scenario give no "
+    "availability target."
+)
+
+
+def lists_periods(raw: Any) -> bool:
+    """Whether ``raw`` (a record's or RAM file's ``by_period``, or a mix
+    figure) lists investment periods. On a staged network a stored
+    availability that does not was worked out for all of them at once."""
+    periods = raw.get("periods") if isinstance(raw, Mapping) else None
+    return isinstance(periods, list) and bool(periods)
 
 
 def ledger_fingerprint(row: Mapping | None) -> str:
@@ -345,6 +371,22 @@ def _list(value: Any, what: str) -> list:
     return list(value)
 
 
+def _by_period(raw: Any) -> dict:
+    """A staged network's availability per investment period, as the RAM stage
+    worked it out (``ram_exchange.by_period``)."""
+    _need(isinstance(raw, Mapping), "by_period must be an object")
+    periods = _list(raw.get("periods"), "by_period.periods")
+    _need(bool(periods), "by_period must list the periods")
+    for row in periods:
+        _need(
+            isinstance(row, Mapping)
+            and isinstance(row.get("period"), int)
+            and "availability" in row,
+            "each period needs its year and its availability",
+        )
+    return {**raw, "periods": [dict(row) for row in periods]}
+
+
 def validate(raw: Any, group: StageGroup = STUDY) -> dict:
     """The record in canonical form; StageRecordError when it breaks the schema."""
     _need(isinstance(raw, Mapping), "a stage record must be an object")
@@ -372,6 +414,13 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
         B.CRITERIA,
         "which is not a study-basis criterion",
     )
+    rules = _or_empty(inputs.get("solve_rules"))
+    _need(
+        isinstance(rules, Mapping)
+        and all(isinstance(k, str) and isinstance(v, int) for k, v in rules.items()),
+        "inputs.solve_rules must map a rule to its version",
+    )
+    rules = dict(rules)
     more = {}
     if group.pins_inputs:
         for name in _MORE_INPUTS:
@@ -392,6 +441,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
                 group.upstream[stage],
             ),
             **({"basis": judged} if judged else {}),
+            **({"solve_rules": rules} if rules else {}),
             **more,
         },
         "artefacts": [_artefact(a) for a in _list(raw.get("artefacts"), "artefacts")],
@@ -401,6 +451,13 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
         "constraints_out": [
             _constraint(c) for c in _list(raw.get("constraints_out"), "constraints_out")
         ],
+        # Stored only when given, so older records keep their fingerprint.
+        **(
+            {"by_period": _by_period(raw["by_period"])}
+            if raw.get("by_period") is not None
+            else {}
+        ),
+        **({SCHEDULE_KEY: True} if raw.get(SCHEDULE_KEY) is True else {}),
     }
     if group.pins_inputs:
         # NaN and infinity are read from a file as numbers and have no fingerprint.
@@ -453,6 +510,9 @@ def build_record(
     now: _dt.datetime | None = None,
     basis: Mapping | None = None,
     criteria: Iterable[str] = (),
+    by_period: Mapping | None = None,
+    schedule_counted: bool = False,
+    solve_rules: Mapping[str, int] | None = None,
     group: StageGroup = STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
@@ -460,8 +520,10 @@ def build_record(
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
     records (each valid one in ``records``) and the study-basis ``criteria``
-    it judged, as they are in ``basis``. A step of the integrated design also
-    pins the ``files`` it read and its other inputs (``pins``)."""
+    it judged, as they are in ``basis``. ``solve_rules`` are the rules that
+    reached a stage that solves; a record that none reached has no such key. A
+    step of the integrated design also pins the ``files`` it read and its other
+    inputs (``pins``)."""
     _in_group(stage, group)
     _need(
         group.pins_inputs or not (files or pins),
@@ -490,12 +552,15 @@ def build_record(
                     if up in records
                 },
                 "basis": {c: B.criterion_fingerprint(judged[c]) for c in criteria},
+                "solve_rules": solve_rules,
                 "files": files,
                 "pins": pins,
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
             "constraints_out": list(constraints_out),
+            "by_period": by_period,
+            SCHEDULE_KEY: schedule_counted,
         },
         group,
     )
@@ -540,6 +605,10 @@ def evaluate(
     attempts: Mapping[str, Any] | None = None,
     store_problem: str | None = None,
     basis: Mapping | None = None,
+    staged: bool = False,
+    scheduled: bool = False,
+    solve_rules: Mapping[str, int] | None = None,
+    floor_rules: Mapping[str, int] | None = None,
     group: StageGroup = STUDY,
     files: Mapping[str, str | None] | None = None,
     pins: Mapping[str, str | None] | None = None,
@@ -562,9 +631,19 @@ def evaluate(
     - A record is ``out_of_date`` (freshness ``stale``) when a ledger row it
       read fingerprints differently or is gone, a study-basis criterion it
       judged fingerprints differently (``basis:<id>``), the network it pinned differs
-      from the current one, an upstream record differs from the one it pinned,
+      from the current one, a stage that solves (``SOLVES``) ran before a rule
+      that reaches the network today (``solve_rules``; ``floor_rules`` too when
+      the RAM stage handed on a firm floor), an upstream record differs from the one it pinned,
       or an upstream stage is not settled (not run, running, failed, out of
       date or unreadable). A skipped upstream is settled.
+    - ``staged`` (the network has investment periods): a RAM record without
+      ``by_period``, done or skipped, is out of date too
+      (``ALL_PERIODS_CODE``). It was written when one diagram counted every
+      period's assets, and its network fingerprint still matches. Only
+      ``RAM_NO_TARGET`` reads no diagram.
+    - ``scheduled`` (one period and a connection schedule): the same for a RAM
+      record without ``SCHEDULE_KEY`` (``SCHEDULE_CODE``), written when the
+      diagram left the schedule out.
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
       ``fresh`` only when every compare was made: a pinned network with no
       current fingerprint, a pinned ledger row with no readable ledger, a
@@ -583,6 +662,7 @@ def evaluate(
     attempts = attempts if isinstance(attempts, Mapping) else {}
     status_of: dict[str, str] = {}
     fresh_of: dict[str, str | None] = {}
+    has_floor = False
     out: list[dict] = []
     for stage in group.stages:
         raw, raw_attempt = records.get(stage), attempts.get(stage)
@@ -623,6 +703,8 @@ def evaluate(
             status_of[stage], fresh_of[stage] = NOT_RUN, None
             out.append(_row(stage, NOT_RUN, None, [], None, None, labels=group.labels))
             continue
+        if stage == "ram":
+            has_floor = any(c["key"] == FIRM_FLOOR for c in rec["constraints_out"])
         because: list[str] = []
         unknown = False
         for key, fp in rec["inputs"]["ledger"].items():
@@ -650,6 +732,20 @@ def evaluate(
                 network_match(pinned) if network_match else network_fingerprint
             ) != pinned:
                 because.append("network")
+        if staged and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
+            if not lists_periods(rec.get("by_period")):
+                because.append(ALL_PERIODS_CODE)
+        if scheduled and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
+            if not rec.get(SCHEDULE_KEY):
+                because.append(SCHEDULE_CODE)
+        if stage in SOLVES and rec["status"] == DONE:
+            held = rec["inputs"].get("solve_rules", {})
+            reached = {
+                **(solve_rules or {}),
+                **((floor_rules or {}) if has_floor else {}),
+            }
+            if any(held.get(k) != v for k, v in reached.items()):
+                because.append("solve_rules")
         for up in group.upstream[stage]:
             if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")

@@ -262,6 +262,25 @@ def test_no_periods_given_is_the_whole_horizon():
     assert out["lole_ci"] == pytest.approx([0.0, 87.6])
 
 
+@pytest.mark.parametrize("expected, held", [(9.9, True), (10.0, False)])
+def test_a_pocket_drawn_too_rarely_carries_its_closed_form_too(expected, held):
+    p = _sampled(u=0.0001)
+    rows = _rows(p)
+    out = cf.bound_undrawn(
+        _res({"crit": 2}, ci=(0.0, 1.0)),
+        [p],
+        rows,
+        weights=np.ones(8760),
+        periods=(),
+        years=1.0,
+        expected={"crit": expected},
+    )
+    assert out["lole_ci"][1] == pytest.approx(1.876 if held else 1.0)
+    assert {r["method"] for r in rows} == {
+        cf.RARELY_DRAWN_METHOD if held else cf.SAMPLED
+    }
+
+
 def test_a_zero_year_horizon_states_the_rows_per_horizon():
     p = _sampled(u=0.01)
     rows = _rows(p)

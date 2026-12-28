@@ -358,6 +358,11 @@ def _checked(ctx, card_id):
             code = next((s.get("reason") for s in slots if s["metric"] == metric), None)
             if _no_tile(card_id, code):
                 return None
+            if card_id == "lcoe" and raw.get("lcoe_not_established"):
+                why = raw["lcoe_not_established"]
+                return _card(
+                    card_id, state="unavailable", reason=f"{why[0].upper()}{why[1:]}."
+                )
             if card_id == "time_to_power":
                 state, why = _ttp_words(code)
                 return _card(card_id, state=state, reason=why)
@@ -575,4 +580,9 @@ def headline_kpis(
                 template=template,
                 n=ctx.network,
             )
+        if c["id"] == "system_cost" and c["state"] == "ready":
+            from services.solver.module_stages import plan_caveat
+
+            if (said := plan_caveat(ctx.network)) is not None:
+                c["caveat"] = said
     return {"kind": kind, "cards": cards}
