@@ -33,18 +33,18 @@ A batch lands when its full test is green on exactly the content that goes live:
 
 ## Built (branches claude/batch-1222-NN), in landing order
 
-State of 28 December, 22:20Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
+State of 28 December, 22:45Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 48 | 92 | 4c0b6c00 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 #3467 #3065 | #3065 is a gate file: GK merge rules, Security and second pass (19) on the exact batch head; the log must say "each in one shard" |
-| 49 | 93 | 46abb0b3 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | complete |
-| 50 | 94 | de8953f6 | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | complete |
-| 51 | 95 | 0721015e | #3085 #3188 #3395 #3414 | complete |
-| 52 | 96 | 35bf195a | #3081 | complete |
-| 53 | 97 | a87713ba | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
-| 54 | 98 | 9057df23 | #3396 #3428 #3453 #3456 #3060 #3463 | full (about 5,400 lines); #3463's base to master before landing |
-| 55 | 99 | e23e5f9c | #3427 #3334 | nearly full (4,700 lines); the owner has accepted the figures of #3427. Next in this or the following batch once complete: #3431, #3443, #3439, #3445, #3447, #3399, #3411 |
+| 48 | 92 | 694bf5aa | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 #3467 #3065 | **#3476, full test running**; GK merge rules, Security and second pass (19) on this exact head (#3065 is a gate file) |
+| 49 | 93 | b8e759c7 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | complete |
+| 50 | 94 | 546f78aa | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | complete |
+| 51 | 95 | 1db38461 | #3085 #3188 #3395 #3414 | complete |
+| 52 | 96 | 06c6370d | #3081 | complete |
+| 53 | 97 | 9eb4b4b1 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
+| 54 | 98 | 71c74cee | #3396 #3428 #3453 #3456 #3060 #3463 | full (about 5,400 lines); #3463's base to master before landing |
+| 55 | 99 | e27aa8e8 | #3427 #3334 | nearly full (4,700 lines); the owner has accepted the figures of #3427. Next in this or the following batch once complete: #3431, #3443, #3439, #3445, #3447, #3399, #3411 |
 
 ## Next steps, in order
 
