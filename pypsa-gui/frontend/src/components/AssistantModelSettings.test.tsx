@@ -491,7 +491,7 @@ describe('AssistantModelSettings', () => {
     await type('3', '15')
     await user.click(save)
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
-      'Price not saved: the model was changed or deleted in the meantime.'))
+      'Price not saved: the model was changed or deleted in the meantime. Check it below, then save the price again.'))
     expect(putLLMProfile).not.toHaveBeenCalled()
   })
 

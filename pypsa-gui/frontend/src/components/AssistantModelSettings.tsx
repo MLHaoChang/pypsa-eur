@@ -160,7 +160,7 @@ interface ProfileRowProps {
 
 type Price = Pick<LLMProfileOut, 'input_price_eur' | 'output_price_eur'>
 
-const MODEL_CHANGED = 'Price not saved: the model was changed or deleted in the meantime.'
+const MODEL_CHANGED = 'Price not saved: the model was changed or deleted in the meantime. Check it below, then save the price again.'
 const MAX_PRICE = 1_000_000 // the server's own limit (llm_config)
 // "1,500" is 1.5 to one reader and 1500 to another.
 const TWO_WAYS = /^(?!0+[.,])\d+[.,]\d{3}$|[.,].*[.,]/

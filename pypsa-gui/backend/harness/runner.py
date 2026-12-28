@@ -176,9 +176,10 @@ def budget_spent(task):
     return budget["used"]["unmetered"] or budget["used"]["cost_eur"] >= budget["limit"]["cost_eur"]
 
 
-def charge(path, usage, model):
+def charge(path, usage, *models):
     """Meter one provider call on the run's model-cost budget, from the
-    provider's usage only. An unknown model, a missing or invalid usage count
+    provider's usage only. A turn that went on with another model names both:
+    its tokens are counted together, so each kind counts at the dearer price. An unknown model, a missing or invalid usage count
     or an invalid rate table fails closed: the budget counts as spent. A
     spent budget ends the run `needs_user` and nothing more is dispatched."""
     from harness import run_model
@@ -187,7 +188,8 @@ def charge(path, usage, model):
         budget = _budget(task)
         used = budget["used"]
         try:
-            rate = run_model.rate(task, model)
+            rates = [run_model.rate(task, model) for model in models]
+            rate = {key: max(r[key] for r in rates) for key in USAGE_KEYS}
             counts = {}
             for key in USAGE_KEYS:
                 value = (usage or {}).get(key)

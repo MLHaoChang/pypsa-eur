@@ -13,9 +13,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from harness import budget as harness_budget
 from harness import research, run_explore, run_loops, run_model, run_report
 from harness import runner as harness_runner
 from harness import session as harness_session
+from harness.protocol import ProviderError
 from harness.providers import wiring
 from services import (
     assistant_tasks,
@@ -44,9 +46,14 @@ from tests.test_harness_revision_drafts import (  # noqa: F401
     reply,
     rows,
 )
-from tests.test_harness_run_loops import Script, go, record_of, say
+from tests.test_harness_run_loops import USAGE, Script, go, record_of, say
 from tests.test_harness_run_skeleton import site  # noqa: F401
 from tests.test_harness_runner import detached  # noqa: F401
+
+
+def overloaded(request):
+    raise ProviderError("rate_limited", "Too many requests.")
+
 
 RATE = {
     "input_tokens": 1.0,
@@ -540,6 +547,39 @@ def test_a_run_goes_on_with_a_model_whose_price_is_in_its_profile(
          + used["cache_create_tokens"] * 25 + used["output_tokens"] * 60) / 1e6
     )  # fmt: skip
     assert used["cost_eur"] > 0
+
+
+@pytest.mark.parametrize(
+    "answers_before, dear, counted",
+    [(1, "unlisted", 2), (1, "backup", 3), (2, "unlisted", 3), (2, "backup", 1)],
+)
+def test_a_turn_that_switches_models_counts_at_the_dearer_price(
+    session, granted, infeasible, models, monkeypatch, answers_before, dear, counted
+):
+    """A round of two answers and an explore turn of one. The model is
+    overloaded after one answer (within the round) or after two (in the explore
+    turn); the run then stays on `backup`. The other model costs nothing.
+    `counted` answers are charged."""
+    first, backup = (100 if dear == name else 0 for name in ("unlisted", "backup"))
+    monkeypatch.setenv(
+        "PYPSA_GUI_MODEL_RATES_EUR", json.dumps({"backup": dict.fromkeys(RATE, backup)})
+    )
+    monkeypatch.setattr(harness_budget, "MAX_STREAM_RETRIES", 0)
+    priced = {"input_price_eur": first, "output_price_eur": first}
+    models.save(
+        _profile("chat", model="unlisted", fallback_model="backup", **priced),
+        _profile("other"),
+    )
+    session.profile_id = "chat"
+    task, path, _ = granted()
+    turns = [cap(55.0), say("Raised it."), say("No case is worth a fork here.")]
+    turns.insert(answers_before, overloaded)
+    models.scripts["chat"] = Script(*turns)
+    go(harness_runner.Runner("a"), path, task)
+    asked = [r.model for r in models.scripts["chat"].requests]
+    assert asked == ["unlisted"] * (answers_before + 1) + ["backup"] * (3 - answers_before)  # fmt: skip
+    cost = record_of(path)["run"]["budget"]["used"]["cost_eur"]
+    assert cost == pytest.approx(counted * sum(USAGE.values()) * 100 / 1e6)
 
 
 @pytest.mark.parametrize("usage", [{}, None, {"output_tokens": 7}])

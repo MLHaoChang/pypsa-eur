@@ -631,7 +631,7 @@ def run_round(path, ctx, session, *, provider=None, recheck):
                              provider=provider, recheck=recheck, scope=scope)
     except BaseException:
         # A round that errors still spent its tokens: they count (§6.5).
-        runner.charge(path, _spent(session, usage_before), model)
+        runner.charge(path, _spent(session, usage_before), model, getattr(session, "model", None))
         raise
     after = run_envelope._load(path) or {}
     sources = {a["call_id"]: a["source"] for a in after.get("audit", [])
@@ -656,7 +656,7 @@ def run_round(path, ctx, session, *, provider=None, recheck):
                                 source=sources.get(call["id"]), stage=stage, loop=kind,
                                 failing=due_now["failing"], rules=rules))
     changed = [call["id"] for call in outcome["calls"] if call["id"] in settled]
-    runner.charge(path, outcome["usage"], model)
+    runner.charge(path, outcome["usage"], model, getattr(session, "model", None))
 
     def change(t):
         r = t["run"]
