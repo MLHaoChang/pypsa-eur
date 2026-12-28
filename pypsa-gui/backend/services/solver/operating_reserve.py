@@ -424,30 +424,53 @@ def _counted(n, behind: set[str]) -> dict[str, list[str]]:
     }
 
 
-_HOLDERS = ("Generator", "StorageUnit", "Load")
+def _on(n, comp: str, names) -> list[str]:
+    """Those of ``names`` that are not switched off."""
+    return [str(x) for x in in_service(n, comp).index.intersection(names)]
 
 
 def nothing_holds(n) -> str | None:
     """Why nothing on the site can hold a reserve or answer a loss, with what to do; None where something can."""
+    from services.solver.scuc import supply_links
+
     sel = assets(n)
-    if sel["dispatchable"] or sel["storage_units"]:
+    if _on(n, "Generator", sel["dispatchable"]) or _on(
+        n, "StorageUnit", sel["storage_units"]
+    ):
         return None
-    stands = {str(b) for c in _HOLDERS for b in n.c[c].static["bus"]}
+    gens = in_service(n, "Generator")
+    stands = {
+        str(gens.at[g, "bus"]) for g in gens.index if not _has(_carrier(n, g), _VRE_KW)
+    }
+    stands |= set(in_service(n, "StorageUnit")["bus"].astype(str))
+    stands -= behind_imports(n)
     unknown = [
         f"“{b}” (carrier “{carrier}”)"
         for carrier, buses in unknown_bus_carriers(n).items()
         for b in buses
         if b in stands
     ]
-    if not unknown:
+    if len(unknown) == 1:
         return (
-            "no unit that can be controlled and no battery stands on the site's own electric buses. "
-            "Add one, or switch this setting off."
+            f"the app doesn't know what bus {unknown[0]} carries, so the units there don't count. If it carries "
+            "electricity, set its carrier to AC. If not, set it to what it carries, for example gas."
         )
-    more = f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
+    if unknown:
+        more = f", and {len(unknown) - 3} more" if len(unknown) > 3 else ""
+        return (
+            f"the app doesn't know what the buses {', '.join(unknown[:3])}{more} carry, so the units there don't "
+            "count. If they carry electricity, set their carrier to AC. If not, set it to what they carry, for "
+            "example gas."
+        )
+    if supply_links(n) or _on(n, "Store", sel["not_counted"]):
+        return (
+            "units built as links and batteries built as stores don't count here, and no other unit that can be "
+            "controlled and no other battery is in service on the site's own electric buses. Add one as a generator "
+            "or a storage unit, or switch this setting off."
+        )
     return (
-        f"the app doesn't know whether {', '.join(unknown[:3])}{more} is electric, so the units there don't count. "
-        "Set the carrier of the bus to AC."
+        "no unit that can be controlled and no battery is in service on the site's own electric buses. "
+        "Add one or switch one on, or switch this setting off."
     )
 
 
@@ -458,7 +481,8 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
         return []
     sel = assets(n)
     asks = zip(shares, ("loads", "pv", "wind"), strict=True)
-    if not any(share and sel[part] for share, part in asks):
+    comps = {"loads": "Load", "pv": "Generator", "wind": "Generator"}
+    if not any(share and _on(n, comps[part], sel[part]) for share, part in asks):
         return []
     why = nothing_holds(n)
     if why is None:

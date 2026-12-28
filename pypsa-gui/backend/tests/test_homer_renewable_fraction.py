@@ -3732,9 +3732,11 @@ def test_a_stored_plan_with_gas_on_a_bus_of_unknown_carrier_reads_out_of_date():
     n.add("Bus", ["hub", "plant"], carrier=["AC", "33 kV"])
     n.add("Load", "load", bus="hub", p_set=50.0)
     n.add("Generator", "gas", bus="plant", carrier="gas", p_nom=99.0)
-    assert reads_other_buses(n)
     n.add("Link", "feeder", bus0="plant", bus1="hub", p_nom=99.0)
     assert not reads_other_buses(n)  # its link counted before, and does now
+    n.add("Bus", "far", carrier="33 kV")
+    n.add("Line", "tie", bus0="plant", bus1="far", s_nom=9.0, x=0.1)
+    assert reads_other_buses(n)  # now the plant itself counts
 
 
 def test_gas_on_a_bus_of_unknown_carrier_joined_by_a_line_to_the_load_counts():
@@ -3746,3 +3748,57 @@ def test_gas_on_a_bus_of_unknown_carrier_joined_by_a_line_to_the_load_counts():
     n.add("Generator", "gas", bus="plant", carrier="gas", p_nom=99.0, marginal_cost=9)
     n.optimize(solver_name="highs")
     assert renewable_fraction(n)["fraction"] == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("carrier", ["gas", "NG", "propane", "peat"])
+def test_a_fuel_that_only_heats_does_not_count_against_the_share(carrier):
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.add("Bus", ["hub", "warm", "fuel"], carrier=["AC", "heat", carrier])
+    n.add("Load", ["load", "heating"], bus=["hub", "warm"], p_set=50.0)
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=999, marginal_cost=9)
+    n.add("Generator", "gas", bus="hub", carrier="gas", p_nom=99, marginal_cost=9)
+    n.add("Generator", "pv", bus="hub", carrier="solar", p_nom=99, marginal_cost=99)
+    n.add("Link", "boiler", bus0="fuel", bus1="warm", p_nom=99, efficiency=0.9)
+    fn = _wrap_with_min_renewable_fraction(
+        n, None, SolverConfig(min_renewable_fraction=0.5), queue.SimpleQueue()
+    )
+    assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
+    assert n.generators_t.p["pv"].sum() == pytest.approx(75.0)
+    assert renewable_fraction(n)["fraction"] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("carrier", ["gas", "NG"])
+@pytest.mark.parametrize("way", ["second output", "backward", "chain"])
+def test_fuel_that_reaches_the_site_another_way_reads_as_on_a_gas_bus(carrier, way):
+    from services.solver.renewable_fraction import classify
+
+    n = pypsa.Network()
+    n.add(
+        "Bus", ["hub", "warm", "fuel", "pipe"], carrier=["AC", "heat", carrier, carrier]
+    )
+    n.add("Load", ["load", "heating"], bus=["hub", "warm"], p_set=50.0)
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=999)
+    if way == "second output":
+        n.add(
+            "Link",
+            "chp",
+            bus0="fuel",
+            bus1="warm",
+            bus2="hub",
+            p_nom=99,
+            efficiency2=0.4,
+        )
+    elif way == "backward":
+        n.add("Link", "swap", bus0="hub", bus1="fuel", p_nom=99, p_min_pu=-1)
+    else:
+        n.add(
+            "Link",
+            ["duct", "genset"],
+            bus0=["fuel", "pipe"],
+            bus1=["pipe", "hub"],
+            p_nom=99,
+        )
+    got = classify(n)
+    assert got["unattributed_generators"] == ["supply"]
+    assert got["nonren_generators"] == [] == got["source_links"]

@@ -220,15 +220,25 @@ def reads_other_buses(n) -> bool:
     return not fuel <= was
 
 
+def _served_buses(n) -> set[str]:
+    """The electrical buses, and those of unknown carrier with an electric load, a line or a transformer. A fuel
+    that only feeds heat stays out."""
+    ends = {
+        str(b) for df in (n.lines, n.transformers) for b in [*df["bus0"], *df["bus1"]]
+    }
+    return demand_buses(n) | (ends & power_buses(n))
+
+
 def classify(n) -> dict[str, list[str]]:
     """Which assets the fraction reads: non-renewable Generators counted at
     the generator, source Links (from a supply bus), slack Generators and
     Loads, all on electrical buses. Pure; see the module docstring.
 
-    A bus whose carrier the app doesn't know makes no target easier: what is not renewable counts there, with or
-    without a load on it (``power``), but solar and wind on it, and what a converter draws from it, do not."""
+    A bus whose carrier the app doesn't know makes no target easier: where it is served (`_served_buses`), what is
+    not renewable counts there, but solar and wind, and what a converter draws from it, do not. Elsewhere it reads
+    as a fuel bus: only what reaches a served bus through a Link counts."""
     known, loads = _electrical_buses(n), set(electric_loads(n))
-    elec, power = demand_buses(n), power_buses(n)
+    elec = _served_buses(n)
     gens = n.generators
     slack = slack_generator_mask(gens) if len(gens) else pd.Series(dtype=bool)
     slack = slack.reindex(gens.index, fill_value=False)
@@ -258,7 +268,7 @@ def classify(n) -> dict[str, list[str]]:
         if len(links)
         and (
             (links["bus0"].astype(str) == b)
-            & links["bus1"].astype(str).isin(power - {b})
+            & links["bus1"].astype(str).isin(elec - {b})
         ).any()
     }
     src_links = (
@@ -266,7 +276,7 @@ def classify(n) -> dict[str, list[str]]:
             l
             for l in links.index
             if str(links.at[l, "bus0"]) in supply
-            and str(links.at[l, "bus1"]) in power
+            and str(links.at[l, "bus1"]) in elec
             and str(links.at[l, "bus1"]) not in supply
         ]
         if len(links)
@@ -276,7 +286,7 @@ def classify(n) -> dict[str, list[str]]:
         "nonren_generators": [
             g
             for g in nonren
-            if gbus[g] in power and gbus[g] not in supply and g not in withdraw
+            if gbus[g] in elec and gbus[g] not in supply and g not in withdraw
         ],
         "source_links": src_links,
         "slack_generators": [g for g in gens.index if slack[g] and gbus[g] in elec],
@@ -296,16 +306,16 @@ def classify(n) -> dict[str, list[str]]:
             [
                 g
                 for g in nonren
-                if g not in withdraw and (gbus[g] not in power or gbus[g] in supply)
+                if g not in withdraw and (gbus[g] not in elec or gbus[g] in supply)
             ],
             gbus,
-            power,
+            elec,
             set(src_links),
         ),
         "injecting_generators": [
             g
             for g in _two_way_withdrawers(n, withdraw)
-            if g in nonren and gbus[g] in power
+            if g in nonren and gbus[g] in elec
         ],
         "unattributed_links": _fuel_store_links(n, elec, gbus),
         "unattributed_stores": _fuel_stocks_on_elec(n, elec)
@@ -710,7 +720,7 @@ def _net_coef(n, link: str, elec: set[str], snapshots) -> pd.Series:
 def _net_coefs(n, cls, snapshots) -> tuple[dict[str, pd.Series], list[dict]]:
     """`_net_coef` of every net-cluster Link, and the clusters with a non-finite one (GK B N4): one source for the
     KPI and the row (N3)."""
-    elec = demand_buses(n)
+    elec = _served_buses(n)
     coef = {
         l: _net_coef(n, l, elec, snapshots)
         for c in cls["net_clusters"]

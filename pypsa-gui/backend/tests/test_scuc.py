@@ -1309,7 +1309,7 @@ def test_a_site_whose_units_the_app_cannot_count_is_refused_in_words():
         scuc._wrap_with_scuc(n, None, SolverConfig(**ON), queue.SimpleQueue())
     (issue,) = refused.value.issues
     assert "“site” (carrier “33 kV”)" in issue.message
-    assert "Set the carrier of the bus to AC." in issue.message
+    assert "If it carries electricity, set its carrier to AC." in issue.message
     codes = {
         i.code
         for cfg in (SolverConfig(**ON), reserve)
@@ -1334,6 +1334,60 @@ def test_a_site_with_nothing_that_can_hold_a_reserve_is_refused_in_words():
     assert operating_reserve.issues(n, SolverConfig(reserve_share_wind=0.2)) == []
     assert operating_reserve.issues(n, SolverConfig(reserve_share_pv=0.2))
     assert operating_reserve.issues(n, SolverConfig()) == []
+
+
+def _why(n) -> str:
+    """What the reserve and the cover both say about it, without the name of the setting."""
+    ((_, code, _, first),) = operating_reserve.issues(
+        n, SolverConfig(reserve_share_load=0.2)
+    )
+    (second,) = [i[3] for i in scuc.issues(n, SolverConfig(**ON))]
+    assert code == "reserve_nothing_holds_it"
+    assert first.split(": ", 1)[1] == second.split(": ", 1)[1]
+    return first.split(": ", 1)[1]
+
+
+def test_a_unit_built_as_a_link_on_a_fuel_bus_is_not_told_to_call_the_fuel_electric():
+    n = _fleet(units=0)
+    n.add("Bus", "pipe", carrier="NG")
+    n.add("Generator", "supply", bus="pipe", carrier="gas", p_nom=900.0)
+    n.add("Link", "turbine", bus0="pipe", bus1="site", p_nom=300.0, efficiency=0.4)
+    said = _why(n)
+    assert "bus “pipe” (carrier “NG”)" in said and "If not, set it to what" in said
+    n.buses.loc["pipe", "carrier"] = "gas"
+    assert _why(n).startswith("units built as links and batteries built as stores")
+
+
+def test_a_battery_built_as_a_store_is_named_as_what_does_not_count():
+    n = _fleet(units=0)
+    n.add("Bus", "cells", carrier="battery")
+    n.add("Store", "pack", bus="cells", carrier="battery", e_nom=100.0)
+    n.add("Link", "out", bus0="cells", bus1="site", p_nom=50.0)
+    n.add("Link", "in", bus0="site", bus1="cells", p_nom=50.0)
+    assert _why(n).startswith("units built as links and batteries built as stores")
+
+
+def test_units_that_are_switched_off_hold_nothing():
+    n = _fleet()
+    cfg = SolverConfig(reserve_share_load=0.2)
+    assert operating_reserve.issues(n, cfg) == [] == scuc.issues(n, SolverConfig(**ON))
+    n.generators["active"] = False
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=500.0)
+    assert "no battery is in service" in _why(n)
+    n.generators.loc["g1", "active"] = True
+    assert operating_reserve.issues(n, cfg) == []
+    n.generators.loc["g1", "active"] = False
+    n.loads["active"] = False
+    assert operating_reserve.issues(n, cfg) == []
+
+
+def test_several_buses_of_unknown_carrier_are_named():
+    n = _fleet(units=0)
+    for i in range(5):
+        n.add("Bus", f"b{i}", carrier="33 kV")
+        n.add("Generator", f"u{i}", bus=f"b{i}", carrier="gas", p_nom=9.0)
+    said = _why(n)
+    assert "“b2” (carrier “33 kV”), and 2 more carry" in said and "b3" not in said
 
 
 @pytest.mark.parametrize("cfg", [ON, {"reserve_share_load": 0.2}])
