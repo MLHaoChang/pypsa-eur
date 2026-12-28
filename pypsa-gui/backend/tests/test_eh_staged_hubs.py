@@ -216,6 +216,9 @@ def _open(tid, monkeypatch, tmp_path):
         isl["cuts"] = []
         monkeypatch.setattr(I, "load_project_island", lambda: isl)
     install_network_into_backend(T.BUILDERS[tid]())
+    if tid in T.ISLAND_CONFIG:
+        # Solved from a project folder, as the app does: the solve records the island settings it read.
+        monkeypatch.setattr(PyPSAService.get_active_context(), "storage_dir", str(tmp_path))
     cfg = _solver_config_from_dict(T.solver_config(tid))
     sim_router._state["solver_config"] = cfg
     return PyPSAService.get_network(), cfg
@@ -231,15 +234,6 @@ def _solve(tid, monkeypatch, tmp_path):
                                   queue.SimpleQueue(), state_update=lambda **k: state.update(k))
     assert status in ("ok", "optimal"), (tid, status, cond)
     return n, cfg, state
-
-
-def _save_alone(n, project_dir):
-    """The solved network as a project's only file. `_open` hands the island rows to the solve past the project, so
-    the inputs it recorded can't be found again there and a study would refuse it as out of date: without the record
-    it is taken as a network loaded from a file, not verified."""
-    for record in ("", "exact_"):
-        n.meta.pop(f"assistant_solve_{record}input_fingerprint")
-    n.export_to_netcdf(str(project_dir / "network.nc"))
 
 
 @pytest.mark.live_solve

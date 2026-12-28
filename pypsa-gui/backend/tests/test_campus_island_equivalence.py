@@ -58,13 +58,13 @@ def _run_and_copy(row, d, name, monkeypatch):
 
 @pytest.mark.parametrize("tid", ["eh_microgrid_staged", "eh_datacenter_staged"])
 def test_template(tid, reset_backend, monkeypatch, tmp_path, user_and_db):
-    from tests.test_eh_staged_hubs import T, _save_alone, _solve
+    from tests.test_eh_staged_hubs import T, _solve
 
     n, _cfg, _state = _solve(tid, monkeypatch, tmp_path)
     db, user = user_and_db
     row = project_registry.create_root(db, user, tid)
     d = project_registry.ensure_project_dir(row)
-    _save_alone(n, d)
+    n.export_to_netcdf(str(d / "network.nc"))
     (d / "island_config.json").write_text(json.dumps(T.ISLAND_CONFIG[tid]))
     _run_and_copy(row, d, tid, monkeypatch)
 

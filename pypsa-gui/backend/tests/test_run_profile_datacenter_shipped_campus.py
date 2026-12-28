@@ -12,7 +12,7 @@ from services import campus_electrical_service as ce
 from services import run_actions, run_gates
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 from tests.test_campus_scan_and_grid_code_since_run import _publish
-from tests.test_eh_staged_hubs import _save_alone, _solve
+from tests.test_eh_staged_hubs import T, _solve
 from tests.test_run_profile_datacenter_staged import _cases, _contingency, _settle
 
 
@@ -27,7 +27,10 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
     # battery free to recharge at any hour of equal cost, and one such plan puts IT_BUS at 0.9492 pu with a
     # transformer out, against 0.95 (.scratch/engine-prices/issues/03-equal-cost-battery-hours.md).
     n, _cfg, _state = _solve(tid, monkeypatch, tmp_path)
-    _save_alone(n, project_registry.ensure_project_dir(hub))
+    project_dir = project_registry.ensure_project_dir(hub)
+    n.export_to_netcdf(str(project_dir / "network.nc"))
+    # The settings it was solved with, as the app saves them.
+    T.write_sidecars(project_dir, tid)
     _publish(hub, "sagc_dc")
     ce.draft(hub)
     frozen = run_actions.freeze(hub)

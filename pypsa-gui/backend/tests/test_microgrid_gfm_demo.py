@@ -33,7 +33,7 @@ from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
 from services import project_registry
 from tests.test_campus_island_cuts_e2e import user_and_db  # noqa: F401
-from tests.test_eh_staged_hubs import H, T, _save_alone, _solve
+from tests.test_eh_staged_hubs import H, T, _solve
 
 TID = "eh_microgrid_staged"
 #: The battery droop (%) and τ_f (s) the island shipped before study-harness 40.
@@ -91,7 +91,7 @@ def _project(user_and_db, monkeypatch, tmp_path):  # noqa: F811
     db, user = user_and_db
     row = project_registry.create_root(db, user, "Microgrid GFM demo")
     d = project_registry.ensure_project_dir(row)
-    _save_alone(n, d)
+    n.export_to_netcdf(str(d / "network.nc"))
     T.write_sidecars(d, TID)
     ce.draft(row)
     return row, d

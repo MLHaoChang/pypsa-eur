@@ -200,6 +200,7 @@ link.without_failure_data_assume
 link.yearly_capital_cost
 load.carrier
 load.connected_to
+load.critical_load
 load.demand
 load.harmonic_source
 load.harmonic_spectrum
