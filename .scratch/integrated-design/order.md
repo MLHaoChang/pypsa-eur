@@ -36,6 +36,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | beside | 04, number of outages | builder session_01G7qCumu8HVeYLgwxhyGRNU, stacked on #3277; waits for a machine | code: #3277 (E4-35; follows #3270, #3190) |
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
+| after #3351, right after 37 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; first a measurement | #3351; P0 (6) builds |
 | after #3351 and #3365 | **46, the start check names everything missing** | order written, small; session_01G7qCujS1pzRwQcdFrePppF | #3351, #3365 |
 | after #3351 | 40, only a test of the commercial terms; its two PRs are withdrawn | small | #3351 |
 | after #3351 | **39, staged plans in the run** | rewritten for #3351, three PRs; none may be built into the sizing loop | #3351, #3295, E4-49, E4-38, E4-51 |

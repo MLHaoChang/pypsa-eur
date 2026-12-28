@@ -20,6 +20,8 @@ Blocked by: #3351 on master; #3295; E4-49, E4-38, E4-51. #3164 is on master. Bef
 - `normal_operation.dispatch` uses the project's own solve, which handles periods, the grid schedule and the project's rates already.
 - Not looked at yet, the builder does it first: whether `reliability.fleet_of`, `known_effects.py`, `grid_checks.run` and the records take one period only.
 
+**Already on master from the first version of this issue:** #3332 (24 December), converter and STATCOM rows over several periods. They act in the project's own solve, only on a network that carries their tags, which no template does. The sizing loop still refuses several periods in a plain sentence, so nothing misleads. They stay as they are; PR 1 to 3 below don't build on them.
+
 ## Reused
 
 - `services.adequacy.activity.active_mask` for what stands in a period; #3164's rule for the goal in every period.
