@@ -100,16 +100,19 @@ def test_inconclusive_offers_another_run_and_no_target_offers_one():
     _validate_action(act)
 
 
-def test_an_undecided_study_says_why_and_offers_only_runs_it_can_make():
-    # E4-40: at the most runs a study can make, "more draws" was a dead end.
-    cert = {"verdict": "inconclusive", "target_lole_h": 3.0,
+def test_an_undecided_study_says_why_and_offers_a_run_only_where_one_was_stopped():
+    cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "limit_draws": 256000,
             "undecided": "Not decided: the goal lies in the range. Plan more supply."}
-    for draws, offered in ((2000, []), (1500, [{"draws": 2000}])):
+    title = "Certification not decided"
+    for more, offered, said in (
+            ({}, 0, title), ({"stopped": True}, 1, title),
+            ({"goal": {"held_starts": {"h_per_year": 3.3}}}, 0,
+             title + ": it depends on how often generators fail to start")):
         out = review_report(_report(sections={"certification": {
-            "status": "ok", "payload": {**cert, "draws": 500, "n_samples": draws}}}), RECORD)
+            "status": "ok", "payload": {**cert, **more}}}), RECORD)
         f = _by_id(out, "certification_inconclusive")
+        assert f["title"] == said and len(f["actions"]) == offered
         assert f["recommendation"] == "Not a failure. " + cert["undecided"]
-        assert [a["args"]["mc"] for a in f["actions"]] == offered
         for act in f["actions"]:
             _validate_action(act)
 
