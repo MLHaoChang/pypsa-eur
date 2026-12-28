@@ -76,10 +76,12 @@ def ranged_plants(sides: Iterable) -> dict[tuple[str, str], tuple[JointEnds, str
 
 def fleet_with(inputs, ends: dict[tuple[str, str], str]):
     """``inputs`` with the plants of ``ends`` at those ends; other keys are left alone."""
+    from services.adequacy.starts import unmeasured
+
     if inputs is None:
         return None
     return replace(
-        inputs,
+        unmeasured(inputs),
         units=tuple(
             replace(u, joint=ends.get((PLANTS, u.name), u.joint)) for u in inputs.units
         ),
@@ -116,9 +118,11 @@ def worse_end(inputs, run):
     first = run(inputs)
     if not inputs.storage or not any(u.joint for u in inputs.units):
         return inputs, first
+    from services.adequacy.starts import unmeasured
+
     other = {"low": "high", "high": "low"}
     turned = replace(
-        inputs,
+        unmeasured(inputs),
         units=tuple(
             replace(u, joint=other.get(u.joint, u.joint)) for u in inputs.units
         ),

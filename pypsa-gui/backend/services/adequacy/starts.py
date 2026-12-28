@@ -170,6 +170,22 @@ def settled(inputs, run=None, *, key=(), stop_event=None):
     return kept(inputs, ("starts", key), lambda: _lowered(inputs, q, blocked))
 
 
+def unmeasured(inputs):
+    """``inputs`` for a fleet whose units fail at another rate than the one it was
+    made from: its sets have to be measured again (``settled``)."""
+    if inputs.starts is None:
+        return inputs
+    high = inputs.starts.high
+    return replace(
+        inputs,
+        starts=replace(
+            inputs.starts,
+            high=None if high is None else replace(high, measured={}),
+            measured={},
+        ),
+    )
+
+
 def _alone(stop_event):
     from services.adequacy import mc
 

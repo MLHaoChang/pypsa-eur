@@ -192,6 +192,22 @@ def test_a_unit_of_a_plant_that_stands_still_can_fail_to_start():
     assert called > simulate(sampled_fleet(n), draws=4000, seed=1)[0].mean() > 0.0
 
 
+def test_a_fleet_at_other_ends_is_measured_again():
+    """What a set loses to its other outages at the bad end is no figure for the good one."""
+    from services.adequacy.assumed_ranges import End
+    from services.adequacy.range_certificate import fleet_at
+
+    fleet = sampled_fleet(_net(("one",), rate=0.1))
+    assert starts.settled(fleet).units[0].q > 0.05
+    good = fleet_at(
+        fleet, {("generators", "one"): End(0.01, 5.0)}
+    )  # fmt: skip
+    assert good.units[0].q < 1e-4
+    assert starts.settled(good).units[0].q <= good.units[0].q
+    worst = start_range.worst(good)
+    assert starts.settled(worst).units[0].q <= good.units[0].q
+
+
 def test_the_assumptions_count_a_plants_units():
     [chance, shared] = start_rows(_plants({"plant": 4.0}))
     ends = [
