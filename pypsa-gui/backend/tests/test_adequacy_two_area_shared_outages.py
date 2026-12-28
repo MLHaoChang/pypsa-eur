@@ -97,9 +97,7 @@ def test_copies_of_the_year_with_windows_are_mixed_by_share():
     hub = _fleet(
         [_unit("machine"), _unit("link:grid", q=0.05)], 20, planned_states=states
     )
-    z = mc_zonal.ZonalInputs(
-        hub=hub, areas=(_area(_fleet([_unit("far", 1000.0)], 0)),)
-    )
+    z = mc_zonal.ZonalInputs(hub=hub, areas=(_area(_fleet([_unit("far", 1000.0)], 0)),))
     got = mc_zonal.simulate_zonal_blocks(z, draws=200, seed=2)
 
     def alone(planned):

@@ -407,7 +407,10 @@ def test_a_verdict_names_feeders_that_supply_behind_them_can_bridge():
     assert note(alone, "unreachable", 1000.0) == ""
     both = dataclasses.replace(site, critical_pockets=[pocket, bridged])
     said = note(both, "not_confident", 90.0)
-    assert "take 87.6 h/yr. The estimate also counts outages of “ups_feeder” (87.6 h/yr)" in said
+    assert (
+        "take 87.6 h/yr. The estimate also counts outages of “ups_feeder” (87.6 h/yr)"
+        in said
+    )
 
 
 def test_the_fingerprint_reads_all_that_a_plan_changes():

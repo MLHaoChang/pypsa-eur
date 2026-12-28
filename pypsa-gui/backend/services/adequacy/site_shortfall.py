@@ -181,6 +181,7 @@ def _bytes(x) -> bytes:
 
 # ── against the goal ────────────────────────────────────────────────────────
 
+
 def _bounded(frozen, hi: float, goal_h: float, weights, years: float) -> tuple:
     """``(text, why)`` where feeders that can't be simulated keep a goal from being met, else ``(None, None)``: the
     rule of the energy hub study (``critical_feeders.bounded_verdict``)."""
@@ -275,7 +276,11 @@ def _way_to_supply(n, buses) -> set[str]:
             there = df[[size, f"{size}_opt"]].max(axis=1) > 0
             supplied |= set(df["bus"][there])
     ways = [
-        {str(b) for c, b in row.items() if c.startswith("bus") and c[3:].isdigit() and b}
+        {
+            str(b)
+            for c, b in row.items()
+            if c.startswith("bus") and c[3:].isdigit() and b
+        }
         for comp in ("links", "lines", "transformers")
         for row in getattr(n, comp).to_dict("records")
     ]
