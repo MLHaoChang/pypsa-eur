@@ -602,7 +602,9 @@ def test_a_grid_without_a_unit_to_count_brings_nothing(supply):
     out = _copt(n)
     # E4-38 says why: nothing on the grid side can feed the Link.
     assert out["scope"]["import_model"] == "islanded"
-    assert any("no supply on the grid side" in r.get("shown", "") for r in out["assumptions"])
+    assert any(
+        "no supply on the grid side" in r.get("shown", "") for r in out["assumptions"]
+    )
     assert out["metrics"]["lole_hours"] == pytest.approx(_counted(DIESELS)[0])
 
 
