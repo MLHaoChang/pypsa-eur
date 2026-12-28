@@ -1351,8 +1351,14 @@ VERDICT_MAKERS = {
     # Coupling and margin loop iterates: the record's common_cause_note and
     # maintenance_note (private_study.mark_basis).
     ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
-    ("services/adequacy/coupling_loop_runner.py", "site_shortfall.draw"): "loop record note",  # fmt: skip
-    ("services/adequacy/margin_loop_runner.py", "site_shortfall.draw"): "loop record note",  # fmt: skip
+    (
+        "services/adequacy/coupling_loop_runner.py",
+        "site_shortfall.draw",
+    ): "loop record note",
+    (
+        "services/adequacy/margin_loop_runner.py",
+        "site_shortfall.draw",
+    ): "loop record note",
     # EH certification: the payload's notes and the report notes.
     ("services/adequacy/eh_study.py", "site_shortfall.draw"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",

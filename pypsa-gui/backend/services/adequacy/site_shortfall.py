@@ -444,8 +444,12 @@ def feeders_share_text(frozen, status: str, goal_h: float) -> str:
     least = 0.1 * goal_h / years
     said = ""
     if (hours := sum(h for h, _p in found)) >= least:
+        from services.adequacy.scope_statements import quoted
+
+        # One group's hours are the sum that follows.
+        which = quoted(found[0][1].feeders) if len(found) == 1 else _with_hours(found)
         said += (
-            f" Of the {goal_h / years:g} h/yr that the goal allows, outages of {_with_hours(found)} take "
+            f" Of the {goal_h / years:g} h/yr that the goal allows, outages of {which} take "
             f"{hours:.3g} h/yr."
         )
     if sum(h for h, _p in bridged) >= least:

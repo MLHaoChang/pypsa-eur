@@ -388,7 +388,7 @@ def test_a_connection_without_a_size_yet_still_belongs_to_its_grid():
 def test_what_a_loops_verdict_adds():
     note, site = site_shortfall.feeders_share_text, _site_of(_hub())
     said = (
-        " Of the 90 h/yr that the goal allows, outages of “crit_feeder” (87.6 h/yr) take 87.6 h/yr. They cut off "
+        " Of the 90 h/yr that the goal allows, outages of “crit_feeder” take 87.6 h/yr. They cut off "
         "loads that must stay on, and more capacity on the grid side does not help against them."
     )
     assert note(site, "unreachable", 90.0) == note(site, "not_confident", 90.0) == said
