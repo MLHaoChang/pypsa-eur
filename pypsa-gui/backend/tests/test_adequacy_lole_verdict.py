@@ -289,18 +289,18 @@ def test_a_rare_outage_and_a_second_result_both_hold_a_pass_back():
 def _undecided(*, draws=256000, hours=5.6, **goal):
     from services.adequacy.lole_verdict import undecided_text
 
-    block = {"verdict": "not_confident", "range_h": [5.0, 6.4], "settle_draws": None, "settle_reason": None}  # fmt: skip
+    block = {"verdict": "not_confident", "range_h": [5.0, 6.4], "settle_draws": None, "settle_reason": None, "limit_draws": 256000}  # fmt: skip
     return undecided_text(
         {"n_samples": draws, "lole_hours": hours, "goal": block | goal}, 6.0, 2.0
     )
 
 
 _AT_THE_END = (
-    "Not decided: too few draws. 256,000 simulated draws are the most there are. The estimate is 2.8 h/yr without "
+    "Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met. The estimate is 2.8 h/yr without "
     "supply, almost surely between 2.5 and 3.2 h/yr, and the goal is 3 h/yr. "
 )
 _STOPPED = _AT_THE_END.replace(
-    "too few draws. 256,000 simulated draws are the most there are.",
+    "after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.",
     "stopped after 4,000 simulated draws.",
 )
 _RARE = "Outages of “grid” are too rare to draw often enough. "
@@ -315,8 +315,11 @@ _CHECK = "Check their outage data, or plan supply for such an outage."
 @pytest.mark.parametrize(
     "goal, said",
     [
-        ({"settle_draws": 900000}, _AT_THE_END + "About 900,000 draws would decide it. Plan a little more supply, or allow more shortfall."),
+        ({"settle_draws": 900000}, _AT_THE_END + "More draws than the app can make would be needed. Plan a little more supply, or allow more shortfall."),
         ({"settle_draws": 9000, "stopped": True, "draws": 4000}, _STOPPED + "About 9,000 draws would decide it. Run the study again to the end."),
+        # No count that nobody can run (UX (68)).
+        ({"settle_draws": 900000, "stopped": True, "draws": 4000}, _STOPPED + "Run the study again to the end."),
+        ({"settle_draws": 256000, "draws": 128000, "stopped": True}, _STOPPED.replace("4,000", "128,000") + "About 256,000 draws would decide it. Run the study again to the end."),
         ({}, _AT_THE_END + "The estimate lies on the goal itself, so more draws would not decide it. Plan a little more supply, or allow more shortfall."),
         ({"held_by": ["grid"]}, _AT_THE_END + _RARE + _CHECK),
         ({"held_by_also": ["joint"]}, _AT_THE_END + _JOINT + _CHECK),
@@ -335,12 +338,15 @@ def test_an_undecided_study_names_what_else_kept_it_open():
     from services.adequacy import lole_verdict as lv
 
     where = "The shortfall is almost surely between 2.5 and 3.2 h/yr, and the goal is 3 h/yr."
-    assert _undecided(settle_reason=lv.ONE_OF_TWO) == f"Not decided: {lv.ONE_OF_TWO}. {where}"  # fmt: skip
+    assert _undecided(settle_reason=lv.ONE_OF_TWO) == (
+        f"Not decided: {lv.ONE_OF_TWO}. {where} State which connection limits the site, or plan a little more supply."
+    )
     assert _undecided(settle_reason=lv.OTHER_MISSING) == (
         f"Not decided: {lv.OTHER_MISSING}. Run the study again to the end."
     )
     assert _undecided(settle_reason=lv.STAGE_MISSING) == (
-        f"Not decided: {lv.STAGE_MISSING}, so the goal could not be checked in each one."
+        f"Not decided: {lv.STAGE_MISSING}, so the goal could not be checked in each one. "
+        "Run the study again. If this stays, tell the person who looks after the app."
     )
 
 
@@ -349,7 +355,7 @@ def test_an_undecided_staged_study_speaks_of_its_worst_period():
     worst = {"period": "2035", "lole_h_per_year": 2.8, "lole_ci_h_per_year": [2.5, 3.2]}
     said = _undecided(hours=1.0, range_h=[0.5, 1.5], stages=[worst], worst_stage=worst)
     assert said.startswith(
-        "Not decided: in the 2035 period, too few draws. 256,000 simulated draws are the most there are. "
+        "Not decided: in the 2035 period, after 256,000 simulated draws, the most there are, it is not clear whether the goal is met. "
         "The estimate is 2.8 h/yr without supply, almost surely between 2.5 and 3.2 h/yr, and the goal is 3 h/yr. "
     )
 

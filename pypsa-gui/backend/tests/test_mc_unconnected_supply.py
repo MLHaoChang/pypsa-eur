@@ -272,7 +272,7 @@ def test_loads_apart_are_named_and_never_read_as_met():
     said = ro.rare_text(raised["rare_outages"], 50, 20_000)
     assert (
         said.startswith("No open connection joins “")
-        and "More runs can't settle it" in said
+        and "More draws can't settle it" in said
         and "too rare" not in said
     )
 
