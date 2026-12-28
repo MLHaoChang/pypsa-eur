@@ -33,7 +33,7 @@ from verdicts import verdicts  # noqa: E402
 HEAD = "a" * 40
 OLD = "b" * 40
 ENGINE = ["gridspine/x.py"]
-ALL_OK = {"GK": "ok", "SECOND PASS": "ok", "SECURITY": "ok", "UX": "ok"}
+ALL_OK = {"GK": "ok", "SECOND PASS": "ok", "SECURITY": "ok", "UX": "ok", "FINANCE": "-"}
 GREEN = [
     ("completed", "success", n)
     for n in (
