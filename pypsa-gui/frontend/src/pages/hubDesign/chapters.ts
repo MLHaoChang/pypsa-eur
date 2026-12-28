@@ -12,7 +12,7 @@ import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/gr
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { headlines, moneyConversion, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
+import { headlines, costConversion, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { FROM_EARLIER_SOLVE } from './flow'
@@ -194,7 +194,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
     value: signedMoney(figure, currency), state: stale ? 'stale' : 'ready', open,
     basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity, currency)}` : npvBasis,
     reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
-    warning: moneyConversion(report)?.warning ?? undefined,
+    warning: costConversion(report)?.warning ?? undefined,
   }
 }
 

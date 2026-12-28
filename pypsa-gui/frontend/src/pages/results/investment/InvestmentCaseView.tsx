@@ -19,7 +19,7 @@ import {
   AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
-  uncheckableReason, waccGate, campusEquipment, moneyConversion, campusRefusal, unmetNeedsLink,
+  uncheckableReason, waccGate, campusEquipment, costConversion, campusRefusal, unmetNeedsLink,
   type CampusLink,
   type GateState, type Table,
 } from './financeModel'
@@ -265,8 +265,8 @@ function useFold<T>(rows: T[], what: string): [T[], ReactNode] {
 
 /** The costs recorded in another year's money (MONEY-YEAR-2, -3): what the case
  *  converted, and what it used as recorded, with the reason. */
-function MoneyConversionBlock({ report }: { report: InvestmentCaseReportPayload }) {
-  const m = moneyConversion(report)
+function CostConversionBlock({ report }: { report: InvestmentCaseReportPayload }) {
+  const m = costConversion(report)
   const project = useUIStore(s => s.currentProject)
   // A template's escalation nobody changed is the default's, not the user's.
   const finance = useQuery({ queryKey: nk(project, 'simulation', 'finance'), queryFn: () => financeApi.getFinance(),
@@ -503,15 +503,15 @@ function Report({ report, sensitivities, cells }:
         <p className={basisStatement(report) ? '' : 'text-muted'} data-testid="ic-basis">
           Price basis: {basisStatement(report) ?? 'not stated'}</p>
         <Headlines report={report} />
-        {moneyConversion(report)?.warning && (
-          <p role="note" className="text-warn" data-testid="ic-currency-warning">{moneyConversion(report)?.warning}</p>
+        {costConversion(report)?.warning && (
+          <p role="note" className="text-warn" data-testid="ic-currency-warning">{costConversion(report)?.warning}</p>
         )}
         <CellLifeNote cells={cells} />
       </section>
       <SensitivitiesSection blocked={sensitivities} />
       <Counterfactual report={report} />
       <CampusEquipmentBlock report={report} />
-      <MoneyConversionBlock report={report} />
+      <CostConversionBlock report={report} />
       <Cashflows report={report} />
       {/* Commercial & finance owns the revenue and capture tables (W4a; #515). */}
       <ScopeGate card="commercial" testId="ic-revenue-scope">
