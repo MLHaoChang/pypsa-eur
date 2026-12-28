@@ -1199,6 +1199,33 @@ def test_the_energy_follows_the_phases_too():
     assert held.sum() >= want[2035] - 1e-6
 
 
+@pytest.mark.parametrize(
+    "simulated", [None, {"power_floor_mw": 120.0, "energy_floor_mwh": 90.0}]
+)
+def test_a_phase_replaced_before_the_plan_starts_asks_for_nothing(simulated):
+    """GK A2: 100 MW until 2024, 40 from then and 60 from 2035. The plan built 100 MW, and 120 with the simulation."""
+    from services.adequacy import sizing_loop_runner as SLR
+
+    n = _staged(2027, 2035)
+    _candidate(n, "one", False, 2027, p_nom_max=500.0, max_hours=4.0)
+    _solve_staged(n)
+    phases = (("2020-01-01", 100.0), ("2024-01-01", 40.0), ("2035-01-01", 60.0))
+    inp = _two_swings(*(_phase(*ph) for ph in phases), simulated=simulated)
+    energy = SLR._phase_needs(n, inp)[2035]["energy_floor_mwh"]
+    assert energy == pytest.approx(
+        2 * 60.0**2 / 2 / 10.0 / 60.0
+    )  # two ramps at 10 MW a minute
+    cut = SLR._smoothing(n, inp, {"p_sm": 0.0, "e_sm": 0.0})["cut"]
+    assert cut == {"p_floor_mw": 60.0, "e_floor_mwh": energy}
+    floors = _plan_for(n, inp)
+    assert {p: need["power_floor_mw"] for p, need in floors["by_period"].items()} == {
+        2027: 40.0,
+        2035: 60.0,
+    }
+    _solve_staged(n, **floors)
+    assert _bought(n, "one", False) == pytest.approx(60.0)
+
+
 def test_the_same_batteries_hold_the_largest_need_of_their_periods():
     n = _staged(2027, 2035)
     _candidate(n, "one", False, 2027)
@@ -1351,6 +1378,8 @@ def test_no_torsional_verdict_where_the_simulated_phase_runs_in_no_period(
         assert (
             out.get("value") is None and "runs in no period of the plan" in out["note"]
         )
+        # near a resonance, whatever the size of the swing
+        assert ("EMT study needed: G 20 Hz" in out["note"]) is (state == "emt")
         needs = SLR._phase_needs(n, inp)
         assert {p: need["power_floor_mw"] for p, need in needs.items()} == {
             2027: 40.0,

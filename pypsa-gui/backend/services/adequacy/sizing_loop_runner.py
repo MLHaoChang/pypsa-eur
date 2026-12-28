@@ -1133,6 +1133,8 @@ def _smoothing(n, inp, sizes) -> dict:
                  for p, need in needs.items())
         worst = max(needs, key=lambda p: needs[p]["power_floor_mw"] - mw[p])
         value, limit, note = mw[worst], needs[worst]["power_floor_mw"], _needs_note(needs, inp)
+        # the largest phase may run in none of these periods: ask for what they need, no more (GK A2)
+        p_floor, e_floor = _largest(needs, "power_floor_mw"), _largest(needs, "energy_floor_mwh")
     if ok:
         return _check("smoothing", True, value=value, limit=limit, note=note, **shown)
     why = _out_of_reach(n, p_floor, e_floor, needs)
@@ -1155,7 +1157,7 @@ def _needs_note(needs: dict, inp) -> str:
     if inp.simulated_floors is None or len(counts) == len(needs):
         return note
     return f"{note} The simulated requirement is for the largest phase, " + (
-        f"so it counts only in {', '.join(counts)}. The other periods use the calculated one." if counts else
+        f"so it counts only in {_listed(counts)}. The other periods use the calculated one." if counts else
         "which runs in no period of the plan, so every period uses the calculated one.")
 
 
@@ -1250,12 +1252,13 @@ def _torsional(n, inp, sizes) -> dict | None:
     power = smoothing_held(n, _slices(n, "EnvelopeFloor-p_smooth")) if needs else {}
     judged_in = [p for p in power if needs[p]["simulated"]]
     others = [p for p in power if not needs[p]["simulated"]]
-    if needs and not judged_in:
-        return _check("torsional", True, skipped=True, verdict="not_evaluated", bands=t["rows"],
-                      note="not evaluated: the smoothing simulation is for the largest load phase, and it runs in no "
-                           "period of the plan")
     rows = t["rows"]
     by = {s: [r for r in rows if r["state"] == s] for s in ("emt", "fail", "pass_shaped", "not_evaluated")}
+    if needs and not judged_in:
+        near = f". {EMT_STUDY}: " + ", ".join(_band_name(r) for r in by["emt"]) if by["emt"] else ""
+        return _check("torsional", True, skipped=True, verdict="not_evaluated", bands=rows,
+                      note="not evaluated: the smoothing simulation is for the largest load phase, which runs in no "
+                           f"period of the plan{near}")
     shown = {"bands": rows}
     if by["emt"]:
         return _check("torsional", False, lever="none", verdict=EMT_STUDY, **shown,
