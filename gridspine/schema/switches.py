@@ -70,17 +70,31 @@ OPEN, CLOSED = "open", "closed"
 
 #: The keys of a campus file that this module reads.
 BLOCKS = ("switches", "interlocks")
-#: The modules that read a campus with switches correctly. ``refuse_switches``
-#: refuses such a campus for every other reader. A module is added here by the
-#: change that teaches it switches, with a test of an open and a closed one.
-SWITCH_READERS = frozenset({"gridspine.static.switches"})
+#: The modules, and the single studies of ``campus_study``, that read a campus
+#: with switches correctly. ``refuse_switches`` refuses such a campus for every
+#: other reader. One is added here by the change that teaches it switches, with a test of an open and a closed one.
+SWITCH_READERS = frozenset(
+    {
+        "gridspine.ranking.campus",
+        "gridspine.static.switches",
+        "gridspine.drivers.campus_study.check_campus",
+        "gridspine.drivers.campus_study.prepare_campus",
+        "gridspine.drivers.campus_study.rank_campus",
+        "gridspine.drivers.campus_study.size_campus",
+        "gridspine.drivers.campus_study.rate_campus",
+        # these two read the ids, buses and project names only
+        "gridspine.drivers.campus_study.run_unstated",
+        "gridspine.drivers.campus_study.counted_unbuilt",
+    }
+)
 
 #: Counts a file may reach. Checked before anything is read by name.
 MAX_SWITCHES, MAX_INTERLOCKS, MAX_MEMBERS = 64, 32, 32
 #: ``allowed_positions`` answers in full up to these, and refuses above.
 MAX_POSITIONS, MAX_TRIED = 1024, 100_000
-#: The steps ``unfed_buses`` takes before it refuses.
-MAX_STEPS = 10_000
+#: The steps ``unfed_buses`` takes before it refuses: every way it takes up,
+#: compares or puts in its queue is one, so the limit holds time and memory.
+MAX_STEPS = 300_000
 
 HOURS_PER_YEAR = 8760.0
 #: The chance per demand that a changeover fails, detection, control and every
@@ -193,12 +207,24 @@ def _short(v) -> str:
     return text if len(text) <= _SHOWN else f"{text[:_SHOWN]}..."
 
 
-def _not_supported(found) -> ContractError:
-    named = " and ".join(found)
-    return ContractError(
-        f"Campus file: {named} are not supported yet. The studies would read every switch as missing "
-        f"and give a wrong result. Take the {named} out of the campus file and save it."
-    )
+#: What a study that does not know switches says in the place of its result.
+NOT_CALCULATED = "Not calculated: this study does not support switches yet."
+
+
+def refuse_beside_island(campus) -> None:
+    """
+    Refuse a built campus with switches or interlocks and island data: the
+    island checks stop a whole run, and do not know switches yet.
+    """
+    island = campus.island
+    if any(getattr(campus, key) for key in BLOCKS) and (
+        island["units"] or island["requirements"] is not None
+    ):
+        raise ContractError(
+            "Switches together with island data are not supported yet, because the island checks "
+            "would read every switch as missing. Take either the switches or the island data out of the campus file "
+            "and save it."
+        )
 
 
 def refuse_built(campus) -> None:
@@ -209,13 +235,14 @@ def refuse_built(campus) -> None:
     """
     found = [key for key in BLOCKS if getattr(campus, key, None)]
     if found:
-        raise _not_supported(found)
+        raise ContractError(NOT_CALCULATED)
 
 
 def refuse_switches(spec, reader) -> None:
     """
     The one gate: a campus description ``spec`` with switches or interlocks is
-    refused by name unless ``reader``, a module name, is in ``SWITCH_READERS``.
+    refused unless ``reader``, the name of a module or of a study, is in
+    ``SWITCH_READERS``.
     An empty block counts as none. A block beside ``campus``, where nothing
     reads it, is refused for every reader.
     """
@@ -225,7 +252,7 @@ def refuse_switches(spec, reader) -> None:
     beside = [key for key in BLOCKS if spec.get(key)]
     found = [key for key in BLOCKS if key in beside or block.get(key)]
     if found and reader not in SWITCH_READERS:
-        raise _not_supported(found)
+        raise ContractError(NOT_CALCULATED)
     if beside:
         raise ContractError(
             f"Campus file: {' and '.join(beside)} stand beside “campus”, where no study reads them. "
@@ -583,15 +610,18 @@ def unfed_buses(switching, start, edges, buses) -> list:
     todo, steps = deque([(part[start], 0)]), 0
     while todo and not all(seen.values()):
         bus, used = todo.popleft()
-        if any(used & s == s for s in seen[bus]):
-            continue  # a way that closes no more is known
-        seen[bus].append(used)
-        steps += 1
+        steps += 1 + len(seen[bus])
+        known = any(used & s == s for s in seen[bus])  # a way that closes no more
+        if not known:
+            steps += len(adjacent[bus])
         if steps > MAX_STEPS:
             raise ContractError(
                 f"campus.interlocks: too many ways through the switches of {switching.name} to tell "
                 "whether every bus can be fed; use fewer transfer switches or interlocks"
             )
+        if known:
+            continue
+        seen[bus].append(used)
         for other, one in adjacent[bus]:
             now = used | (one & counted)
             if now == used:
@@ -655,6 +685,52 @@ def allowed_positions(campus, out=(), max_operations=None) -> list:
     A switch that is out stands open and is not operated. The list is complete
     or refused, never shortened: ``max_operations`` narrows it.
     """
+    out = _out(campus, out)
+    normal, locks, tries = _tries(campus, out, max_operations)
+    found = []
+    for changed, k, now in tries:
+        if all((now & mask).bit_count() <= left for mask, left, _ in locks):
+            found.append(({**normal, **changed}, k))
+            _within(campus, "allowed positions", len(found), MAX_POSITIONS)
+    return found
+
+
+def positions_with_one_out(campus, most, max_operations=None) -> tuple:
+    """
+    ``([(position, out)], total)``: every position the interlocks allow with
+    everything in (``out`` None), then those they allow only while one
+    transformer or cable named in them is out, by its name. The combinations
+    are tried once, however many elements the interlocks name. Above ``most``
+    the list is empty and only ``total`` counts.
+    """
+    normal, locks, tries = _tries(campus, frozenset(), max_operations)
+    found, total = [], 0
+    for changed, _, now in tries:
+        over = [
+            ((now & mask).bit_count() - left, others)
+            for mask, left, others in locks
+            if (now & mask).bit_count() > left
+        ]
+        if any(n > 1 for n, _ in over):  # one element out gives room for one
+            continue
+        outs = frozenset.intersection(*(o for _, o in over)) if over else [None]
+        total += len(outs)
+        if total <= most:
+            position = {**normal, **changed}
+            found += [(position, x) for x in outs]
+    # stable: within one element the order of the combinations stays
+    found.sort(key=lambda w: (w[1] is not None, w[1] or ""))
+    return found if total <= most else [], total
+
+
+def _tries(campus, out, max_operations) -> tuple:
+    """
+    ``(normal, locks, tries)`` with the switches and elements in ``out`` out:
+    the normal position, one ``(mask, left, others)`` per interlock (its
+    switches as a bit mask, how many of them may be closed, its members that
+    are no switch) and an iterator over ``(changed, operations, closed
+    switches as a bit mask)``.
+    """
     if max_operations is not None and (
         isinstance(max_operations, bool)
         or not isinstance(max_operations, int)
@@ -663,7 +739,6 @@ def allowed_positions(campus, out=(), max_operations=None) -> list:
         raise ContractError(
             f"max_operations must be a whole number of 0 or more, got {_short(max_operations)}"
         )
-    out = _out(campus, out)
     normal = {
         n: OPEN if n in out else r["normal_position"]
         for n, r in sorted(campus.switches.items())
@@ -689,19 +764,20 @@ def allowed_positions(campus, out=(), max_operations=None) -> list:
         (
             sum(bit[m] for m in k["members"] if m in bit),
             k["max_closed"] - sum(m not in bit and m not in out for m in k["members"]),
+            frozenset(k["members"]) - set(bit),
         )
         for k in campus.interlocks.values()
     ]
-    found = []
-    for k in range(most + 1):
-        for names in combinations(moves, k):
-            kept = closed & ~sum(bit[n] for n in names)
-            for new in product(*(moves[n] for n in names)):
-                now = kept | sum(bit[n] for n, p in zip(names, new) if p != OPEN)
-                if all((now & mask).bit_count() <= left for mask, left in locks):
-                    found.append(({**normal, **dict(zip(names, new))}, k))
-                    _within(campus, "allowed positions", len(found), MAX_POSITIONS)
-    return found
+
+    def tries():
+        for k in range(most + 1):
+            for names in combinations(moves, k):
+                kept = closed & ~sum(bit[n] for n in names)
+                for new in product(*(moves[n] for n in names)):
+                    now = kept | sum(bit[n] for n, p in zip(names, new) if p != OPEN)
+                    yield dict(zip(names, new)), k, now
+
+    return normal, locks, tries()
 
 
 def _within(campus, what, n, limit):

@@ -17,6 +17,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy import study_rules
 from models.energy_hub import (
     AvailabilityTarget,
     ReferenceDesignReport,
@@ -194,6 +195,7 @@ def test_post_starts_study_and_persists_report(
     assert body["status"] == "done", body
     assert body["error"] is None, body
     assert body.get("report") is not None
+    assert body[study_rules.KEY] == study_rules.mark()[study_rules.KEY]
     assert body["report"]["archetype"] == "strong_grid"
 
     rr = client.get(REPORT_URL)

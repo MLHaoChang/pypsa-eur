@@ -81,6 +81,9 @@ def test_a_run_without_a_background_screens_and_says_it_had_none(drafted):
     assert {r["unit"] for r in emission["rows"] if r["level"] == "unit"} == {
         "compressor",
         "pump",
+        "dc_load",
+        "pv",
+        "bess",
     }
     assert len(_poc_rows(emission)) == 1 and _with_bg(emission) == []
     assert emission["label"]

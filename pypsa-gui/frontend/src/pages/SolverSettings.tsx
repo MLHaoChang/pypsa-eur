@@ -1492,6 +1492,21 @@ export function EconomicAssumptions({
         />
       </div>
 
+      <div className="px-3 pb-3">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={draft.co2_price_pays_removal === true}
+            onChange={e => patch({ co2_price_pays_removal: e.target.checked })}
+            className="accent-accent"
+          />
+          <span className="text-xs text-text">Pay for removed CO₂ at this price</span>
+        </label>
+        <p className="text-[10px] text-muted mt-1">
+          A plant that removes CO₂ (a carrier with negative CO₂ emissions, or an hourly CO₂ figure below 0) earns the CO₂ price for each tonne. Off: it earns nothing for it. Without a CO₂ price it has no effect. A period with its own price pays that price.
+        </p>
+      </div>
+
       {/* ── Per-period CO₂ price (multi-period only) ─────────────────── */}
       <Co2PricePerPeriod draft={draft} patch={patch} />
 
@@ -2085,7 +2100,7 @@ export function Stage2Panel({
   const currentProject = useUIStore(s => s.currentProject)
   const { data: buses = [] } = useQuery({ queryKey: nk(currentProject, 'buses'), queryFn: networkApi.getBuses })
 
-  // Slack-bus options. Empty value ⇒ backend auto-picks (largest gen).
+  // Slack-bus options. Empty value ⇒ the generator marked Slack, or else the first in service.
   const busOptions = useMemo(
     () => (buses as Array<{ name: string }>).map(b => b.name).sort(),
     [buses],
@@ -2118,18 +2133,18 @@ export function Stage2Panel({
         <div className="flex flex-col gap-0.5">
           <label className="text-[11px] text-muted">
             Slack bus
-            <span className="ml-1 text-[10px] text-muted/70">(auto-pick if blank)</span>
           </label>
           <select
             value={draft.ac_pf_slack_bus ?? ''}
             onChange={e => patch({ ac_pf_slack_bus: e.target.value })}
             className="px-2 py-1 border border-border rounded text-xs bg-bg"
           >
-            <option value="">— Auto (largest gen) —</option>
+            <option value="">— Auto —</option>
             {busOptions.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
           <span className="text-[10px] text-muted">
-            Empty ⇒ backend picks the bus with the largest total capacity.
+            Auto: each electrical island uses its generator marked Slack, or else its first one in service. A bus you
+            choose needs a generator in service.
           </span>
         </div>
         <div className="flex flex-col gap-0.5">

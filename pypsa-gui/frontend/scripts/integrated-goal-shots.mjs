@@ -55,6 +55,7 @@ const SHOTS = [
   ['light', 'expert', 'eh_concentrator_staged', 1080, ''], ['light', 'expert', 'too_much', 1080, ''],
   ['dark', 'expert', 'every_row', 1080, ''], ['dark', 'guided', 'nothing_more', 560, 'Reliability'], ['light', 'guided', 'typed', 560, 'Reliability'],
   ['light', 'guided', 'too_much', 560, 'Cost'], ['light', 'guided', 'card', 480, ''],
+  ['light', 'guided', 'stricter', 560, 'Reliability'], ['light', 'guided', 'no_product', 560, 'Reliability'],
 ]
 const assumed = (section, card, message) => ({ code: 'assumed_x', severity: 'warning', section, card, message, acknowledged: false, target: { section, entity: message } })
 const FLOW = { sections: [{ section: 'assets', items: [
