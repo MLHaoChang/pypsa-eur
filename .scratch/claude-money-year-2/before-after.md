@@ -1,9 +1,10 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Before and after, measured 2026-12-24
+# Before and after, measured 2026-12-28
 
-"Before" is the chain of contract fixes up to #3195 (`09ead7f1`, with batch 90 of 2026-12-24); "after" is this branch at `8fbb8700`.
+"Before" is `claude/batch-1222-97` at `5d504fc2`, which holds the contract fixes up to #3195; "after" is this branch with that batch
+merged in (`75b156a9`). The hybrid plant's figures are the ones the owner accepted on 2026-12-25 (HYBRID-FIGURES-1), unchanged.
 These replace the figures of 2026-12-22: the sizing now counts the wear of the battery cells and buys no battery for the hybrid
 plant, and the first investment is paid in the money of the year it falls in. NPV and IRR after tax, EUR. Capex is the purchase cost
 in 2030 money, before the case's contingency.
@@ -31,7 +32,7 @@ the costs read as they are.
 | and upkeep (this PR) | 115.73 m | 19.29 m | 8.56 % | -4.68 m | 73.01 |
 
 **One figure rests on an assumption:** the after-tax figures need a tax class for the switchgear, which the user picks. This table
-takes 20 years, straight line. Without a class the after-tax NPV is "not established", before and after this PR.
+takes 20 years, straight line. Without a class the after-tax NPV is "not established" (measured again on 2026-12-28).
 
 ## The other eight templates
 
@@ -39,11 +40,14 @@ Every figure compared (NPV before and after tax, IRR, equity NPV, capex) is the 
 
 | template | project NPV, before = after |
 |---|---|
-| eh_datacenter | -17,493,229.29 |
+| eh_datacenter | -18,227,160.00 |
 | eh_h2_hub | -1,065,791.62 |
 | eh_microgrid | 2,443,856.34 |
 | eh_ammonia_staged | 36,076,582.66 |
 | eh_concentrator_staged | 43,068,841.09 |
-| eh_datacenter_staged | -6,379,608.04 |
+| eh_datacenter_staged | -6,654,993.75 |
 | eh_h2_hub_staged | -9,964,338.10 |
-| eh_microgrid_staged | 27,410,169.52 |
+| eh_microgrid_staged | 27,422,713.50 |
+
+The two data centres and the staged microgrid moved since 2026-12-24 through other PRs (#3357, the gas engine's price; #3261, what the
+island plan must hold), not through this one.
