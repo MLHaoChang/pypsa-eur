@@ -21,7 +21,7 @@
 
 The first answer will read "not decided" and "Not validated". For "reached": 37 (board in two sections), #3295 (sourced data), 34 (rare outages), E4-40. For "Validated": 07 (load flow of the outage states).
 
-**Also on the way:** #3277 (E4-35), #3295, #3439 (section loss, on #3219 and #3261). On master since 24 December: #3298, #3211, #3120, #3126, #3164, #3319, #3341, #3346, #3360, #3275, #3213.
+**Also on the way:** #3277 (E4-35), #3295, #3439 (section loss; #3219 and #3261, which it stands on, are on master since 28 December). On master since 24 December: #3298, #3211, #3120, #3126, #3164, #3319, #3341, #3346, #3360, #3275, #3213.
 
 ## 2. Packages
 
