@@ -22,7 +22,6 @@ from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
 from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy import site_shortfall
-from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.enough_draws import MAX_LOOP_DRAWS
 from services.adequacy.lole_verdict import (
     LOOP_JUDGES_THE_AVERAGE,
@@ -266,7 +265,7 @@ def start_margin_loop(
         no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
-    _refusal = nothing_to_sample(inputs)
+    _refusal = site_shortfall.nothing_fails(read[0])
     if _refusal is not None:
         raise HTTPException(422, _refusal)
     # E4-13: and no search for a goal that the feeders alone keep out of reach.

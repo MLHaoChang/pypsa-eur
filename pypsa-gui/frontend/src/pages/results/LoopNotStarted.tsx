@@ -10,6 +10,16 @@ export function notStartedReason(err: unknown): string | null {
   return KINDS.includes(detail?.error_kind ?? '') ? blockerMessage(err) : null
 }
 
+/** Why the last start came to nothing, for which project, and the start of the loop stored then. */
+export interface NotStarted { project: string | null; reason: string; earlier: number | null }
+
+/** The reason, until another loop starts (the assistant can start one too). */
+export function refusedStart(
+  last: NotStarted | null, project: string | null, stored: { started_at?: number | null } | null,
+): string | null {
+  return last && last.project === project && last.earlier === (stored?.started_at ?? null) ? last.reason : null
+}
+
 export function LoopNotStarted({ reason, testId }: { reason: string; testId: string }) {
   return (
     <div className="flex flex-col items-start gap-1" role="status" data-testid={testId}>

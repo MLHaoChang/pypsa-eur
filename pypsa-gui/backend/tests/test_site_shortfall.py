@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pathlib
 import time
@@ -13,7 +14,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from models.energy_hub import ImportOverlaySpec
 from services.adequacy import enough_draws, site_shortfall
+from services.adequacy.eh_stages import freeze_fixed_plan
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.mc import mc_adequacy
 from tests.test_adequacy_copt_site import DIESELS, LOAD, _site
@@ -250,11 +253,51 @@ def test_which_goals_a_feeder_keeps_out_of_reach():
         n = _hub()
         n.add(more[0], "own", outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=8.0, **more[1])  # fmt: skip
         assert _refusal(n, 1.0) is None, more
-    # Not what it may build elsewhere, nor a feeder that is there already and may only grow.
+    # Not what it may build elsewhere, nor a feeder that carries the whole load already.
     n = _hub()
     n.generators["p_nom_extendable"] = True
     n.links.at["crit_feeder", "p_nom_extendable"] = True
     assert _refusal(n, 1.0)
+
+
+def _two_small_feeders(q=0.005):
+    n = _hub(q)
+    n.loads_t.p_set["crit_load"] = 10.0
+    n.links.at["crit_feeder", "p_nom"] = 6.0
+    n.add("Link", "second", bus0="island", bus1="crit", p_nom=6.0, carrier="AC",
+          outage_rate_value=q, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    return n
+
+
+def test_a_search_may_enlarge_feeders_that_are_too_small():
+    n = _two_small_feeders()
+    message = _refusal(n, 1.0)["message"]
+    # Either one out is a shortage: 2 q (1 - q) + q², and a further one of 6 MW is no copy of it.
+    assert f"{8760 * (1 - 0.995**2):.3g} h/yr" in message
+    assert "With a second" not in message
+    n.links["p_nom_extendable"] = n.links.index.isin(["crit_feeder", "second"])
+    assert _refusal(n, 1.0) is None
+    # Both out leaves nothing at any size: 0.219 h/yr.
+    assert "(0.219 h/yr)" in _refusal(n, 0.2)["message"]
+
+
+def test_no_promise_for_a_second_feeder_beside_one_that_is_too_small():
+    n = _hub()
+    n.loads_t.p_set["crit_load"] = 10.0
+    n.links.at["crit_feeder", "p_nom"] = 6.0
+    message = _refusal(n, 1.0)["message"]
+    assert "Add a second supply path" in message and "With a second" not in message
+
+
+def test_a_search_may_build_supply_on_the_way_to_a_load():
+    n = _hub()
+    n.add("Bus", "mid", carrier="AC")
+    n.links.at["crit_feeder", "bus1"] = "mid"
+    n.add("Link", "f2", bus0="mid", bus1="crit", p_nom=20.0, carrier="AC",
+          outage_rate_value=1e-6, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    assert _refusal(n, 1.0)["error_kind"] == "feeder_hours_unknown"
+    n.add("Generator", "own", bus="mid", p_nom_extendable=True, carrier="gas")
+    assert _refusal(n, 1.0) is None
 
 
 def test_a_refusal_for_an_assumed_rate_says_that_it_is_the_bad_case():
@@ -350,7 +393,21 @@ def test_what_a_loops_verdict_adds():
     )
     assert note(site, "unreachable", 90.0) == note(site, "not_confident", 90.0) == said
     assert note(site, "met", 90.0) == note(site, "unreachable", 1000.0) == ""
-    assert note(None, "failed", 90.0) == ""
+
+
+def test_a_verdict_names_feeders_that_supply_behind_them_can_bridge():
+    site = _site_of(_hub())
+    (pocket,) = site.critical_pockets
+    note = site_shortfall.feeders_share_text
+    bridged = dataclasses.replace(pocket, sampled=True, feeders=["ups_feeder"], q={}, feeder_mw={})  # fmt: skip
+    alone = dataclasses.replace(site, critical_pockets=[bridged])
+    assert note(alone, "unreachable", 90.0).startswith(
+        " The estimate counts outages of “ups_feeder” (87.6 h/yr), less what supply behind them bridges. They cut off "
+    )
+    assert note(alone, "unreachable", 1000.0) == ""
+    both = dataclasses.replace(site, critical_pockets=[pocket, bridged])
+    said = note(both, "not_confident", 90.0)
+    assert "take 87.6 h/yr. The estimate also counts outages of “ups_feeder” (87.6 h/yr)" in said
 
 
 def test_the_fingerprint_reads_all_that_a_plan_changes():
@@ -390,3 +447,43 @@ def test_several_feeders_in_one_sentence():
         f"With a second one of the same kind beside each, they would take {twice:.2g} h/yr"
         in message
     )
+
+
+def test_a_grid_unit_without_a_size_yet_keeps_its_place_in_the_draws():
+    n = _grid_site()
+    sized = _site_of(n)
+    far = n.generators.index[n.generators["bus"] == n.links["bus0"].iloc[0]]
+    n.generators.loc[far[0], ["p_nom", "p_nom_opt", "p_nom_extendable"]] = 0.0, 0.0, True  # fmt: skip
+    (area,), (want,) = _site_of(n).zonal_inputs.areas, sized.zonal_inputs.areas
+    assert [u.name for u in area.grid.units] == [u.name for u in want.grid.units]
+    # The hub study judges one plan, so it leaves the unit out.
+    frozen = _as_the_study_reads(n)
+    assert len(frozen.zonal_inputs.areas[0].grid.units) == len(want.grid.units) - 1
+
+
+def _as_the_study_reads(n):
+    overlay = ImportOverlaySpec(import_carriers=[])
+    return freeze_fixed_plan(n, None, contextlib.nullcontext(), overlay=overlay)
+
+
+@pytest.mark.parametrize("what", ["mc", "coupling_loop"])
+def test_a_site_whose_grid_alone_can_fail_is_studied(client, install_network, what):
+    n = _grid_site()
+    site = n.links["bus1"].iloc[0]
+    for df in (n.generators.loc[n.generators["bus"] == site], n.links):
+        frame = n.links if df is n.links else n.generators
+        frame.loc[df.index, "outage_rate_value"] = float("nan")
+        frame.loc[df.index, "outage_rate_basis"] = ""
+    n.generators.loc[n.generators["bus"] == site, "p_nom"] = 11.0
+    frozen = _site_of(n)
+    assert not frozen.mc_inputs.units and site_shortfall.nothing_fails(frozen) is None
+    assert _as_the_study_reads(n).mc_error is None
+    if what == "mc":
+        res = _tab(client, install_network, n, draws=500)
+        assert res["metrics"]["lole_hours"] > 0.0
+    else:
+        install_network(n)
+        _set_goal(voll=1000.0)
+        body = {"draws": 200, "seed": 1, "target_lole_h": 3.0, "max_solves": 1}
+        r = client.post(f"/api/results/{what}", json=body)
+        assert r.status_code == 200, r.text

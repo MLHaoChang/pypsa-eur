@@ -731,7 +731,7 @@ describe('LoopPanel run controls', () => {
     const message = 'The search did not start: outages of “feeder” (87.6 h/yr) cut off loads. Add a second supply path.'
     vi.mocked(resultsApi.startCouplingLoop).mockRejectedValue(
       httpError(422, { error_kind: 'goal_out_of_reach', message } as never))
-    const { user } = await openPanel()
+    const { user, client } = await openPanel()
     await screen.findByTestId('loop-verdict')
     await waitFor(() => expect((screen.getByRole('button', { name: /run loop/i }) as HTMLButtonElement)
       .disabled).toBe(false))
@@ -740,6 +740,11 @@ describe('LoopPanel run controls', () => {
     for (const gone of ['verdict', 'status', 'blocked', 'not-run']) {
       expect(screen.queryByTestId(`loop-${gone}`)).toBeNull()
     }
+    // Until another one starts elsewhere.
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, started_at: 99 })
+    await client.invalidateQueries()
+    await screen.findByTestId('loop-verdict')
+    expect(screen.queryByTestId('loop-not-started')).toBeNull()
   })
 
   // ★ Bite: the 409 handler discards the server detail and stores 'busy'. The

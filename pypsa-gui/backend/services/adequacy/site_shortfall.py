@@ -118,6 +118,16 @@ def ready(frozen, hub, scope):
     return add_parts(frozen, hub, scope)
 
 
+def nothing_fails(frozen) -> str | None:
+    """The refusal of a run on this site when no outage can be drawn on it, in its own fleet or in the grid's."""
+    from services.adequacy.eh_stages import something_fails
+    from services.adequacy.link_supply import nothing_to_sample
+
+    if something_fails(frozen.zonal_inputs):
+        return None
+    return nothing_to_sample(frozen.mc_inputs)
+
+
 def sampled_rates(frozen) -> list[tuple[str, float, float]]:
     """``(name, q, mttr)`` of everything whose outages are drawn."""
     units = [(u.name, u.q, u.mttr_hours) for side in sides(frozen) for u in side.units]
@@ -151,7 +161,8 @@ def fingerprint(frozen) -> str:
     for p in (*frozen.critical_pockets, *frozen.mc_pockets):
         for x in dataclasses.astuple(p):
             out.update(_bytes(x))
-    out.update(repr((frozen.scope or {}).get("critical_parts")).encode())
+    for part in ("critical_parts", "critical_feeders"):
+        out.update(repr((frozen.scope or {}).get(part)).encode())
     return out.hexdigest()
 
 
@@ -255,6 +266,39 @@ def _may_build(n, buses) -> bool:
     return False
 
 
+def _way_to_supply(n, buses) -> set[str]:
+    """``buses`` and those that power crosses from the nearest supply that is there already."""
+    supplied = set()
+    for comp, size in (("generators", "p_nom"), ("storage_units", "p_nom"), ("stores", "e_nom")):  # fmt: skip
+        df = getattr(n, comp)
+        if len(df):
+            there = df[[size, f"{size}_opt"]].max(axis=1) > 0
+            supplied |= set(df["bus"][there])
+    ways = [
+        {str(b) for c, b in row.items() if c.startswith("bus") and c[3:].isdigit() and b}
+        for comp in ("links", "lines", "transformers")
+        for row in getattr(n, comp).to_dict("records")
+    ]
+    seen, new = set(), {str(b) for b in buses}
+    while new:
+        seen |= new
+        near = [w for w in ways if w & (new - supplied)]
+        new = set().union(*near) - seen
+    return seen
+
+
+def _all_sizes(n, pocket):
+    """``pocket`` with its feeders at any size where a solve may enlarge one of them: what no size saves."""
+    grows = n.links["p_nom_extendable"].astype(bool)
+    if any(bool(grows.get(f, False)) for f in pocket.feeders):
+        return _without_sizes(pocket)
+    return pocket
+
+
+def _without_sizes(pocket):
+    return dataclasses.replace(pocket, q={}, feeder_mw={})
+
+
 def out_of_reach(n, frozen, goal_h: float) -> dict | None:
     """The refusal of a sizing loop that can't meet the goal of ``goal_h`` over the horizon whatever it builds: feeders
     alone take more hours, or can't be shown not to. None when a solve may build something there. ``n`` is only read;
@@ -265,7 +309,7 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
         return None
     weights = np.asarray(inputs.weights, dtype=float)
     fixed = [
-        p
+        _all_sizes(n, p)
         for p in frozen.critical_pockets
         # The parts of the hub depend on Links the search sizes.
         if p.unmet is None and not p.sampled and not _may_build(n, p.pocket_buses)
@@ -280,7 +324,12 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
         rows = [
             r
             for r in scope.get("critical_feeders") or []
-            if not _may_build(n, r.get("pocket_buses") or ())
+            if not _may_build(
+                n,
+                _way_to_supply(n, r.get("pocket_buses") or ())
+                if r.get("chained")
+                else r.get("pocket_buses") or (),
+            )
         ]
         only = dataclasses.replace(
             frozen, critical_pockets=fixed, scope={"critical_feeders": rows}
@@ -342,7 +391,13 @@ def feeders_bar_text(pockets, weights, goal_h: float, years: float) -> str:
         f"{goal_h / years:g} h/yr. Add a second supply path or supply on the load's own side, use equipment with fewer "
         "outages, or allow more hours in the goal."
     )
-    alone = [p for _h, p in found if len(p.feeders) == 1]
+    # A second one helps by the product only where each carries the whole load.
+    alone = [
+        p
+        for h, p in found
+        if len(p.feeders) == 1
+        and np.isclose(h, _by_hours([_without_sizes(p)], weights, years)[0][0])
+    ]
     if len(alone) != len(found):
         return text
     twice = sum(h * float(p.u) for h, p in found)
@@ -373,12 +428,26 @@ def feeders_share_text(frozen, status: str, goal_h: float) -> str:
         return ""
     inputs = frozen.mc_inputs
     weights, years = np.asarray(inputs.weights, dtype=float), float(inputs.nyears)
-    counted = [p for p in frozen.critical_pockets if not p.bound and not p.sampled]
-    found = _by_hours(counted, weights, years)
-    hours = sum(h for h, _p in found)
-    if hours * years < 0.1 * goal_h:
-        return ""
-    return (
-        f" Of the {goal_h / years:g} h/yr that the goal allows, outages of {_with_hours(found)} take {hours:.3g} h/yr. "
-        "They cut off loads that must stay on, and more capacity on the grid side does not help against them."
+    pockets = [p for p in frozen.critical_pockets if not p.bound and p.unmet is None]
+    found = _by_hours([p for p in pockets if not p.sampled], weights, years)
+    # Behind these is supply of the load's own, which can bridge an outage.
+    bridged = _by_hours(
+        [dataclasses.replace(p, sampled=False) for p in pockets if p.sampled],
+        weights,
+        years,
     )
+    least = 0.1 * goal_h / years
+    said = ""
+    if (hours := sum(h for h, _p in found)) >= least:
+        said += (
+            f" Of the {goal_h / years:g} h/yr that the goal allows, outages of {_with_hours(found)} take "
+            f"{hours:.3g} h/yr."
+        )
+    if sum(h for h, _p in bridged) >= least:
+        said += (
+            f" The estimate {'also ' if said else ''}counts outages of {_with_hours(bridged)}, less what supply "
+            "behind them bridges."
+        )
+    if not said:
+        return ""
+    return f"{said} They cut off loads that must stay on, and more capacity on the grid side does not help against them."

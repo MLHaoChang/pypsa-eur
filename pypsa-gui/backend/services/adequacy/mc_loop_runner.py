@@ -18,7 +18,6 @@ from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy import study_rules
 from services.adequacy.demand import with_loads_off
-from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
     FRESHNESS_STUDY_BASIS,
@@ -280,7 +279,7 @@ def start_mc(
             margin_payload = _copy.deepcopy(solver_state.get("last_reserve_margin"))
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
-    _refusal = nothing_to_sample(inputs)
+    _refusal = site_shortfall.nothing_fails(site)
     if _refusal is not None:
         raise HTTPException(422, _refusal)
 

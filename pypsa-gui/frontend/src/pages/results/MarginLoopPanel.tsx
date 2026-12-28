@@ -24,7 +24,7 @@ import {
   restoredWord,
   targetEcho, type LeverCopy,
 } from './LoopPanel'
-import { LoopNotStarted, notStartedReason } from './LoopNotStarted'
+import { LoopNotStarted, notStartedReason, refusedStart, type NotStarted } from './LoopNotStarted'
 
 // ── The margin-driven planning loop (Phase 9, margin-loop spec §3) ──────────
 //
@@ -161,9 +161,7 @@ export function MarginLoopPanel() {
   const { target: goalTarget } = useReliabilityGoal()
   const [restore, setRestore] = useState<'base' | 'final'>('base')
   const [blocked, setBlocked] = useState<string | null>(null)
-  // Why the last start came to nothing, and for which project.
-  const [notStarted, setNotStarted] = useState<{ project: string | null; reason: string } | null>(null)
-  const refused = notStarted?.project === currentProject ? notStarted?.reason ?? null : null
+  const [notStarted, setNotStarted] = useState<NotStarted | null>(null)
 
   const { data } = useQuery({
     queryKey: nk(currentProject, 'results', 'margin_loop'),
@@ -176,6 +174,7 @@ export function MarginLoopPanel() {
   })
   const stored = (data ?? null) as MarginLoopPayload | null
   useStudyFinishedInvalidation(data === undefined ? undefined : stored?.status ?? null)
+  const refused = refusedStart(notStarted, currentProject, stored)
   // An earlier verdict is not this start's.
   const payload = refused ? null : stored
   const running = payload?.status === 'running'
@@ -228,7 +227,8 @@ export function MarginLoopPanel() {
     // assets both say which they are.
     onError: (e: unknown) => {
       const reason = notStartedReason(e)
-      setNotStarted(reason === null ? null : { project: currentProject, reason })
+      setNotStarted(reason === null ? null
+        : { project: currentProject, reason, earlier: stored?.started_at ?? null })
       setBlocked(reason === null ? blockerMessage(e) : null)
     },
   })

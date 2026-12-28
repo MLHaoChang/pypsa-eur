@@ -22,7 +22,7 @@ import { figureHint, figureName } from '../../utils/figureWords'
 import { REFERENCE_CONDITION_WORDS } from './OperationalGap'
 import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
 import { StepClockNote } from './StepClockNote'
-import { LoopNotStarted, notStartedReason } from './LoopNotStarted'
+import { LoopNotStarted, notStartedReason, refusedStart, type NotStarted } from './LoopNotStarted'
 
 // ── The adequacy-coupled planning loop (Phase 7, plan §3 / spec §4) ──────────
 //
@@ -336,9 +336,7 @@ export function LoopPanel() {
   const { target: goalTarget } = useReliabilityGoal()
   const [restore, setRestore] = useState<'base' | 'final'>('base')
   const [blocked, setBlocked] = useState<string | null>(null)
-  // Why the last start came to nothing, and for which project.
-  const [notStarted, setNotStarted] = useState<{ project: string | null; reason: string } | null>(null)
-  const refused = notStarted?.project === currentProject ? notStarted?.reason ?? null : null
+  const [notStarted, setNotStarted] = useState<NotStarted | null>(null)
 
   const { data } = useQuery({
     queryKey: nk(currentProject, 'results', 'coupling_loop'),
@@ -352,6 +350,7 @@ export function LoopPanel() {
   })
   const stored = (data ?? null) as CouplingLoopPayload | null
   useStudyFinishedInvalidation(data === undefined ? undefined : stored?.status ?? null)
+  const refused = refusedStart(notStarted, currentProject, stored)
   // An earlier verdict is not this start's.
   const payload = refused ? null : stored
   const running = payload?.status === 'running'
@@ -407,7 +406,8 @@ export function LoopPanel() {
     // refusal, and the 422 detail explains a refusal the user can fix.
     onError: (e: unknown) => {
       const reason = notStartedReason(e)
-      setNotStarted(reason === null ? null : { project: currentProject, reason })
+      setNotStarted(reason === null ? null
+        : { project: currentProject, reason, earlier: stored?.started_at ?? null })
       setBlocked(reason === null ? blockerMessage(e) : null)
     },
   })

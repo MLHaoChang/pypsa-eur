@@ -1077,7 +1077,8 @@ def _grid_binds(network, side, residual, deliv, ratio) -> bool:
     return bool((left < deliv - 1e-9).any()) and _supply_size_known(side, solved)
 
 
-def _grid_areas(network, cfg, scope: FleetScope, hub_inputs, *, island=None):
+def _grid_areas(network, cfg, scope: FleetScope, hub_inputs, *, island=None,
+                keep_zero_capacity=False):
     """
     The zonal grid areas → ``(ZonalInputs | None, reason | None)``.
 
@@ -1133,8 +1134,9 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs, *, island=None):
         try:
             side = _hub_side_copy(
                 network, [b for b in all_buses if b not in keep])
-            g = snapshot_inputs(side, cfg=cfg, island=island)
-            if g.units or _grid_binds(network, side, g.residual, deliv, ratio):
+            g = snapshot_inputs(side, cfg=cfg, island=island,
+                                keep_zero_capacity=keep_zero_capacity)
+            if any(u.capacity_mw > 0 for u in g.units) or _grid_binds(network, side, g.residual, deliv, ratio):
                 grid = g
             else:
                 why = ("no occurrence data (no unit in this grid area carries "
@@ -1458,7 +1460,9 @@ def scope_fleet(network, scope: FleetScope, *, cfg=None,
     zonal, why = None, None
     if scope.mode == "hub_side":
         if import_model == "auto":
-            zonal, why = _grid_areas(network, cfg, scope, inputs, island=island)
+            zonal, why = _grid_areas(
+                network, cfg, scope, inputs, island=island,
+                keep_zero_capacity=bool(fleet.get("keep_zero_capacity")))
         # Review of WP4 (B1): only the "auto" path builds the chains.
         for e in scope.common_mode:
             if e["applied"] and e["area"] is None:

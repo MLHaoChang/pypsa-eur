@@ -696,7 +696,7 @@ describe('MarginLoopPanel run controls', () => {
     const message = 'The search did not start: outages of “feeder” (87.6 h/yr) cut off loads. Add a second supply path.'
     vi.mocked(resultsApi.startMarginLoop).mockRejectedValue(
       httpError(422, { error_kind: 'goal_out_of_reach', message } as never))
-    const { user } = await openPanel()
+    const { user, client } = await openPanel()
     await screen.findByTestId('margin-loop-verdict')
     await waitFor(() => expect((screen.getByRole('button', { name: /run loop/i }) as HTMLButtonElement)
       .disabled).toBe(false))
@@ -705,6 +705,11 @@ describe('MarginLoopPanel run controls', () => {
     for (const gone of ['verdict', 'status', 'blocked', 'not-run']) {
       expect(screen.queryByTestId(`margin-loop-${gone}`)).toBeNull()
     }
+    // Until another one starts elsewhere.
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, started_at: 99 })
+    await client.invalidateQueries()
+    await screen.findByTestId('margin-loop-verdict')
+    expect(screen.queryByTestId('margin-loop-not-started')).toBeNull()
   })
 
   // ★ [S12] Bite: POST the raw h/yr field — the same unit trap the cap loop
