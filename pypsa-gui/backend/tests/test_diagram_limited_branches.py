@@ -595,3 +595,29 @@ def test_a_step_up_without_a_size_has_no_rating_open_or_not():
     got = notes(rbd.template_rbd(n, period="ALL"))
     assert got["unit"].startswith("its step-up branch cable has no rating")
     assert "cable" not in got
+
+
+def test_a_staged_table_without_a_whole_diagram_refuses_what_it_cannot_check():
+    """A saved group has nothing to be checked against, so the table names why."""
+    from services.adequacy.common_cause import CommonCauseGroup
+    from services.adequacy.ram_inputs import Window
+
+    n = T.build_eh_datacenter_staged()
+    n.add("Link", "second", bus0="grid", bus1="it_bus", p_nom=50.0, active=False)
+    group = CommonCauseGroup("engines", "gas_supply", GENSETS[:2], 0.1)
+    with pytest.raises(F.FmecaRefusal, match="one source bus"):
+        table(n, (group,))
+    window = Window(GENSETS[0], 100, 124)
+    with pytest.raises(F.FmecaRefusal, match="one source bus"):
+        F.build_fmeca_payload(n, None, sweep_record=None, windows=(window,))
+    # No period has a diagram either: the whole table's reason stands.
+    n.links.loc["second", "active"] = True
+    with pytest.raises(F.FmecaRefusal, match="one source bus"):
+        table(n)
+
+
+def test_a_branch_from_the_critical_bus_to_itself_is_no_feeder():
+    n = site()
+    want = hours(rbd.template_rbd(n, period="ALL"))
+    n.add("Line", "loop", bus0="it_bus", bus1="it_bus", s_nom=100.0, x=0.1)
+    assert hours(rbd.template_rbd(n, period="ALL")) == want
