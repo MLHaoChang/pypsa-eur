@@ -167,6 +167,7 @@ def test_the_grid_counts_beside_the_projects_groups_and_windows(
     )
     assert r.status_code == 200, r.text
     folder = pathlib.Path(session_ctx(client).storage_dir)
+    plain = _tab(client, install_network, None)["metrics"]["lole_hours"]
     if groups:
         _save(folder, [_g(members=["engine_0", "engine_1"], beta=0.3)])
     if windows:
@@ -180,6 +181,8 @@ def test_the_grid_counts_beside_the_projects_groups_and_windows(
     assert ("maintenance" in res) == windows
     assert res["goal"]["verdict"] == "pass"
     assert "counted with its own outages" in res["warning"]
+    hours = res["metrics"]["lole_hours"]
+    assert hours > plain if windows else hours != plain
 
 
 # ── A site without any of it ────────────────────────────────────────────────
@@ -269,8 +272,23 @@ def _two_small_feeders(q=0.005):
     return n
 
 
-def test_a_search_may_enlarge_feeders_that_are_too_small():
+def _as_solved(n):
+    """As a solve leaves it: every size of its own is the built one."""
+    for frame, size in ((n.generators, "p_nom"), (n.links, "p_nom")):
+        frame[f"{size}_opt"] = frame[size]
+        frame_t = n.generators_t if frame is n.generators else n.links_t
+        name = "p" if frame is n.generators else "p0"
+        frame_t[name] = pd.DataFrame(0.0, index=n.snapshots, columns=frame.index)
+    n.links_t["p"] = n.links_t["p0"]
+    n._objective = 1.0
+    return n
+
+
+@pytest.mark.parametrize("solved", [False, True])
+def test_a_search_may_enlarge_feeders_that_are_too_small(solved):
     n = _two_small_feeders()
+    if solved:
+        _as_solved(n)
     message = _refusal(n, 1.0)["message"]
     # Either one out is a shortage: 2 q (1 - q) + q², and a further one of 6 MW is no copy of it.
     assert f"{8760 * (1 - 0.995**2):.3g} h/yr" in message
@@ -289,7 +307,8 @@ def test_no_promise_for_a_second_feeder_beside_one_that_is_too_small():
     assert "Add a second supply path" in message and "With a second" not in message
 
 
-def test_a_search_may_build_supply_on_the_way_to_a_load():
+@pytest.mark.parametrize("solved", [False, True])
+def test_a_search_may_build_supply_on_the_way_to_a_load(solved):
     n = _hub()
     n.add("Bus", "mid", carrier="AC")
     n.links.at["crit_feeder", "bus1"] = "mid"
@@ -297,7 +316,25 @@ def test_a_search_may_build_supply_on_the_way_to_a_load():
           outage_rate_value=1e-6, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
     assert _refusal(n, 1.0)["error_kind"] == "feeder_hours_unknown"
     n.add("Generator", "own", bus="mid", p_nom_extendable=True, carrier="gas")
+    if solved:  # and it built nothing there
+        _as_solved(n)
     assert _refusal(n, 1.0) is None
+
+
+def test_a_solve_that_built_nothing_behind_a_feeder_may_still_do_so():
+    n = _hub()
+    n.add("Generator", "own", bus="crit", p_nom_extendable=True, carrier="gas")
+    assert _refusal(_as_solved(n), 1.0) is None
+
+
+def test_a_missed_goal_stays_missed_where_feeders_are_only_bounded():
+    n = _hub()
+    n.links.at["crit_feeder", "outage_rate_value"] = float("nan")
+    site = _site_of(n)
+    miss = {"verdict": "miss", "range_h": [9.0, None], "confident": False}
+    res = site_shortfall.withheld(site, {"goal": miss}, 1.0)
+    assert res["goal"] == miss
+    assert site_shortfall.withheld(site, {"lole_hours": 1.0}, None) == {"lole_hours": 1.0}  # fmt: skip
 
 
 def test_a_refusal_for_an_assumed_rate_says_that_it_is_the_bad_case():
