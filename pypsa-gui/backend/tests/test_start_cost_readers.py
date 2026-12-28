@@ -177,8 +177,11 @@ def test_only_a_network_with_weighted_starts_or_running_costs_changes_the_case_k
     assert network_rules(n) == COUNTED
     n.generators.drop("g", inplace=True)
     assert network_rules(n) == {}
-    unread = network_rules(None)
-    assert unread["running_costs"] == 0 and set(unread.values()) == {0}
+    assert network_rules(None) == {
+        "switched_off_beside": 0,
+        "running_costs": 0,
+        "start_size": 0,
+    }
 
     base = dict(finance=None, commercial=None, dispatch="d", packs={})
     assert assumptions_digest(**base) == assumptions_digest(**base, network_rules={})
@@ -220,6 +223,23 @@ def test_the_case_key_of_the_open_project_carries_the_recipe():
         SolverConfig(), n, lock=threading.RLock(), result_df=lambda *a: None
     )[1]
     assert "running_costs" not in parts.get("case_rules", {})
+
+
+def test_the_key_holds_the_rules_of_the_settings_and_of_the_network():
+    """A German write-off per purchase (E5-07) and a sales contract (E5-01) beside a counted start (E5-06)."""
+    from services.finance.investment_case_runner import assumptions_digest
+
+    base = {
+        "finance": {
+            "tax_pack_id": "eu_de",
+            "depreciation_class_by_asset": {"g": "db_wind"},
+        },
+        "commercial": {"contracts": [{"type": "ppa"}]},
+        "dispatch": "d0",
+        "packs": {},
+    }
+    parts = assumptions_digest(**base, network_rules=COUNTED)[1]
+    assert parts["case_rules"] == {"lcoe": 2, "write_off": 1, "running_costs": 1}
 
 
 def test_an_operational_gap_stored_before_the_weight_is_stale():

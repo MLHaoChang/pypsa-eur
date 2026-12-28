@@ -3,6 +3,7 @@ The campus PowerFactory handoff (DGS + harmonic sources), its closed-loop
 read-back, and the field background in the harmonic screen (GC-05).
 """
 
+import copy
 import dataclasses
 import json
 
@@ -47,6 +48,22 @@ def case(run):
     return out
 
 
+@pytest.fixture
+def two_branch_case(tmp_path):
+    """
+    The hub with a second transformer: an export can leave one branch out
+    and still hold a row.
+    """
+
+    def edit(spec):
+        trafos = spec["campus"]["transformers"]
+        trafos["TR_2"] = copy.deepcopy(trafos["GRID_IMPORT"])
+
+    run, _ = _run(tmp_path, _hub(), edit)
+    (out,) = powerfactory_campus(run, hours=[_hour(run)])
+    return out
+
+
 def test_one_directory_per_hour_with_the_network_and_its_load_flow(run, case):
     period, hour = _hour(run)
     name = load_run_campus(run).name
@@ -81,9 +98,9 @@ def test_the_process_units_carry_their_spectra_and_bare_converters_are_listed(ca
     )
     assert statuses["PUMP"] == "spectrum"
     assert statuses["PV"] == "no spectrum" and statuses["BESS"] == "no spectrum"
-    assert "DC_LOAD" not in statuses  # a plain load: nothing to list
+    assert hs.at["DC_LOAD", "spectrum_source"] == "declared linear"
     manifest = json.loads((case / "manifest.json").read_text())
-    assert manifest["no_spectrum"] == ["BESS", "PV"]
+    assert manifest["no_spectrum"] == ["BESS", "DC_LOAD", "PV"]
     dgs = read_dgs(case / f"{case.name}.dgs")
     by_id = {r["ID"]: r for r in dgs["TypHmccur"]}
     compressor = next(r for r in dgs["ElmLod"] if r["loc_name"] == "COMPRESSOR")
@@ -146,6 +163,44 @@ def test_a_name_the_dgs_never_wrote_is_refused(case, tmp_path):
         read_back(case, bus_csv)
 
 
+@pytest.mark.parametrize(
+    "fault, words", [("twice", "more than once"), ("zero", "is 0")]
+)
+def test_a_refused_dgs_export_names_the_file_and_the_terminal_as_exported(
+    case, tmp_path, fault, words
+):
+    bus_csv, _ = _pf_exports(case, tmp_path)
+    pf = pd.read_csv(bus_csv)
+    terminal = pf.loc[1, "bus_name"]
+    if fault == "twice":
+        pf = pd.concat([pf, pf.iloc[[1]]])
+    else:
+        pf.loc[1, "vm_pu"] = 0.0
+    pf.to_csv(bus_csv, index=False)
+    with pytest.raises(ContractError, match=words) as exc:
+        read_back(case, bus_csv)
+    assert "pf_bus_in.csv" in str(exc.value) and terminal in str(exc.value)
+
+
+@pytest.mark.parametrize("col", ["bus_name", "vm_pu"])
+def test_a_dgs_export_without_a_column_is_refused_by_name(case, tmp_path, col):
+    bus_csv, _ = _pf_exports(case, tmp_path)
+    pd.read_csv(bus_csv).drop(columns=col).to_csv(bus_csv, index=False)
+    with pytest.raises(ContractError, match=f"missing required columns.*{col}"):
+        read_back(case, bus_csv)
+
+
+def test_a_blank_dgs_branch_name_is_refused_by_file_and_row(case, tmp_path):
+    bus_csv, br_csv = _pf_exports(case, tmp_path)
+    br = pd.read_csv(br_csv)
+    br.loc[0, "branch_name"] = None
+    br.to_csv(br_csv, index=False)
+    with pytest.raises(
+        ContractError, match="pf_br_in.csv: branch_name is blank in data row 1"
+    ):
+        read_back(case, bus_csv, br_csv)
+
+
 BG = "order,u_h_pct_p95\n5,2.0\n7,0.9\n"
 
 
@@ -168,7 +223,9 @@ def test_the_background_adds_a_with_background_row_by_the_iec_sum(run, tmp_path)
     assert "PQ survey" in bg["note"] and "2026-09-30" in bg["note"]
     assert "no background measured at order(s) 11" in bg["note"]
     # PUMP has no rated MVA: the background row cannot pass either
-    assert bg["verdict"] in ("unknown", "fail") and "no input for pump" in bg["note"]
+    assert (
+        bg["verdict"] in ("unknown", "fail") and "no input for Link pump" in bg["note"]
+    )
     assert "with background" in (run / HARMONICS_CSV).read_text()
 
 
@@ -253,7 +310,10 @@ def test_a_background_measured_elsewhere_is_refused(run):
         harmonics_campus(run)
 
 
-def test_an_element_powerfactory_did_not_export_is_listed_never_matched(case, tmp_path):
+def test_an_element_powerfactory_did_not_export_is_listed_never_matched(
+    two_branch_case, tmp_path
+):
+    case = two_branch_case
     bus_csv, br_csv = _pf_exports(case, tmp_path)
     bus = pd.read_csv(bus_csv, dtype=str)
     dropped = bus.loc[0, "bus_name"]
@@ -284,7 +344,7 @@ def test_a_failing_background_stays_fail_with_a_unit_missing(run):
     assert (
         bg["verdict"] == "fail"
     )  # a missing unit downgrades only a pass, never a fail
-    assert "worst order 5" in bg["note"] and "no input for pump" in bg["note"]
+    assert "worst order 5" in bg["note"] and "no input for Link pump" in bg["note"]
 
 
 def test_the_manifest_lists_exactly_its_files(case):
@@ -421,7 +481,8 @@ def test_a_branch_name_the_dgs_never_wrote_is_refused(case, tmp_path):
 
 
 @pytest.mark.parametrize("drop", ["bus", "branch"])
-def test_either_side_missing_alone_blocks_the_pass(case, tmp_path, drop):
+def test_either_side_missing_alone_blocks_the_pass(two_branch_case, tmp_path, drop):
+    case = two_branch_case
     bus_csv, br_csv = _pf_exports(case, tmp_path)
     path = bus_csv if drop == "bus" else br_csv
     df = pd.read_csv(path, dtype=str)
@@ -514,3 +575,23 @@ def test_a_campus_with_a_series_capacitor_writes_it_and_its_notes(tmp_path):
         "it in, coupler SC1~bypass open, as in steady state. A PowerFactory "
         "short-circuit run should close coupler SC1~bypass.",
     ]
+
+
+def test_the_export_matches_a_source_on_component_and_name(tmp_path):
+    """E6-03: a generator that shares the load's name never lends it its spectrum."""
+    n = _hub()
+    n.loads["harmonic_spectrum"], n.loads["rated_mva"] = "5:7", 40.0
+    n.add("Bus", "far", carrier="AC")
+    n.add("Generator", "dc_load", bus="far", carrier="tidal", p_nom=1.0)
+    n.generators.loc["dc_load", "harmonic_spectrum"] = "7:9"
+    units = harmonic_units(n, "x")
+    assert list(units.loc[units["unit"] == "dc_load", "component"]) == [
+        "Load",
+        "Generator",
+    ]
+    from gridspine.drivers.campus_study import _dgs_spectra
+
+    run, _ = _run(tmp_path, _hub())
+    harmonics, _, unmatched = _dgs_spectra(load_run_campus(run), units)
+    assert harmonics["DC_LOAD"]["spectrum"] == {5: 7.0}
+    assert "Generator dc_load" in unmatched and "Load dc_load" not in unmatched

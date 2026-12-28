@@ -176,3 +176,70 @@ def test_a_solved_plan_reads_out_of_date_when_the_years_between_purchases_change
     was = _network_input_fingerprint(ctx)
     n.generators.at["g", "investment_lifetime"] = 12.0
     assert _network_input_fingerprint(ctx) != was
+
+
+# With 7 % and 2 % inflation the real rate is 4.902 %, and a purchase every 10 years costs 0.128889 a year per EUR.
+INFLATED = SolverConfig(discount_rate=RATE, inflation_rate=0.02, annuity_rate_basis="real")
+
+
+def _yearly(nominal, years):
+    real = (1 + nominal) / 1.02 - 1
+    return real / (1 - (1 + real) ** -years)
+
+
+def test_a_repeated_purchase_is_priced_at_the_real_rate():
+    fact = periodized_capital_costs(_hub_until(2040), INFLATED)["links"]["fuel_cell"]
+    assert fact["capital_cost"] * 10.0 == pytest.approx(946_935, abs=1)
+    assert fact["overnight_cost"] * 10.0 == pytest.approx(7_346_917, abs=1)
+
+
+@pytest.mark.parametrize("hours", [8760.0, 876.0])
+def test_an_asset_with_its_own_rate_is_priced_at_that_rate_made_real(hours):
+    n = _plant(hours=hours, discount_rate=0.10)
+    before = n.generators.copy()
+    fact = periodized_capital_costs(n, INFLATED)["generators"]["g"]
+    assert fact["capital_cost"] == pytest.approx(1000.0 * _yearly(0.10, 10) * hours / 8760.0)
+    assert fact["overnight_cost"] == pytest.approx(1000.0)
+    pd.testing.assert_frame_equal(n.generators, before)
+
+
+def test_a_price_in_parts_is_left_to_its_parts():
+    """A battery with a price for its power and its energy has a life for each, so the years between two purchases
+    of the whole do not apply."""
+
+    def battery():
+        n = _plant()
+        n.add("StorageUnit", "s", bus="b", p_nom=1.0, max_hours=2.0)
+        for col, value in (
+            ("inv_power_overnight", 100.0),
+            ("inv_power_lifetime", 10.0),
+            ("inv_energy_overnight", 50.0),
+            ("inv_energy_lifetime", 15.0),
+            ("lifetime", 20.0),
+        ):
+            n.storage_units[col] = value
+        return n
+
+    n = battery()
+    n.storage_units["investment_lifetime"] = 5.0
+    # An overnight cost beside the parts is what would let the repeated purchase in.
+    same = battery()
+    for net in (n, same):
+        net.storage_units["overnight_cost"] = 999.0
+    assert (
+        periodized_capital_costs(n, CFG)["storage_units"]
+        == periodized_capital_costs(same, CFG)["storage_units"]
+    )
+
+
+@pytest.mark.parametrize("years", [10.0, 40.0])
+def test_the_log_of_the_solve_spreads_the_cost_over_the_years_between_purchases(years):
+    from services.solver.diagnostics import _log_cost_decomposition_post_solve
+
+    n = _plant(overnight_cost=1e9, discount_rate=RATE)
+    n.generators["investment_lifetime"] = years
+    n.generators["p_nom_opt"] = 1.0
+    said = []
+    _log_cost_decomposition_post_solve(n, CFG, n.snapshots, None, said.append)
+    yearly = 1000.0 * RATE / (1 - 1.07**-years)  # million EUR
+    assert any(f"2030: new_CAPEX={yearly:.2f}M€" in line for line in said), said

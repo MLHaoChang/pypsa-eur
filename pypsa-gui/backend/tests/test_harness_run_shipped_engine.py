@@ -568,7 +568,7 @@ def test_a_solver_config_put_past_the_gate_waits_for_the_write(
     def put(resident):
         with chat_tools._acting() as (db, user), workflow_tools._isolated(resident):
             simulation.update_solver_config(
-                SolverConfigSchema(discount_rate=0.0123), db=db, user=user
+                SolverConfigSchema(discount_rate=0.0623), db=db, user=user
             )
 
     def apply(cfg, changes, resolve, *, check_old=True):
@@ -592,7 +592,7 @@ def test_a_solver_config_put_past_the_gate_waits_for_the_write(
     assert seen["blocked"] is True
     assert _cases(path)["low_price"]["status"] == "running"
     cfg = seen["ctx"].solver_state["solver_config"]
-    assert cfg.discount_rate == 0.0123
+    assert cfg.discount_rate == 0.0623
     assert cfg.commercial["export_price_ref"]["id"] != "ipp_da_base"
 
 

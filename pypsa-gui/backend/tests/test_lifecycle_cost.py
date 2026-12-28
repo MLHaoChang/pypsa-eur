@@ -576,6 +576,30 @@ def test_the_degradation_pair_is_not_a_cost():
     assert with_pair.total == without.total
 
 
+def test_a_losing_sale_is_revenue_and_the_same_contract_bought_is_a_cost():
+    """E5-01: `engine._asset_costs` skips the settlement of a sale; so does this."""
+    import dataclasses
+
+    from services.finance.case import CONTRACT_CLASS, TemplateLine
+
+    base = (TemplateLine("pv_fom", "fom", -2_000.0, "opex", source="asset"),)
+    ppa = TemplateLine(
+        "contract:c1:ppa_energy",
+        "ppa_settlement",
+        -500.0,
+        CONTRACT_CLASS,
+        indexation=0.0,
+        sale=True,
+    )
+    without = lc.from_finance_result(_finance_result(lines=base))
+    sold = lc.from_finance_result(_finance_result(lines=(*base, ppa)))
+    bought = lc.from_finance_result(
+        _finance_result(lines=(*base, dataclasses.replace(ppa, sale=False)))
+    )
+    assert sold.total == without.total
+    assert bought.total > without.total
+
+
 def test_capex_not_established_in_the_cash_is_refused_by_name():
     """F3: no 0 % contingency stands in for a missing one."""
     res = _finance_result(contingency_share=None)
@@ -1467,20 +1491,40 @@ def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
     assert total - rest == pytest.approx(fom_total, rel=1e-9)
 
 
+#: The upkeep of the hydrogen hub's fuel cell, which the project buys (HUB-FC-1): 367,345.85 in 2030,
+#: rising 2 % a year until 2044, at 7 % from 2029.
+FC = sum(367_345.85 * 1.02 ** (k - 1) / 1.07**k for k in range(1, 16))
+
+
 @pytest.mark.live_solve
-def test_eh_h2_hub_lifecycle_cost_is_pinned():
+@pytest.mark.parametrize(
+    ("basis", "total", "capital", "operation"),
+    [
+        # Cell wear in the sizing leaves the battery out: 75 100 030.56 before it.
+        ("real", 72_065_616.13726167 + FC, 60_738_152.31, 11_327_463.83 + FC),
+        # REAL-RATE-1 moved it by the rate alone: on the old basis the old figures stand.
+        ("nominal", 68_799_859.43450959 + FC, 57_083_216.96, 11_716_642.48 + FC),
+    ],
+)
+def test_eh_h2_hub_lifecycle_cost_is_pinned(
+    monkeypatch, basis, total, capital, operation
+):
     """The restated figure on the shipped eh_h2_hub (GK B condition 4): the
     degradation pair skipped, and the lines its counterfactual shares (the
     bill, the new assets' FOM) booked only where they add cost. The project
     buys the 10 MW fuel cell (HUB-FC-1), so its upkeep is an added cost:
     367,345.85 a year for 2030 to 2044, rising 2 % a year, at 7 % from 2029
     = 3,763,056.93."""
-    from tests.test_template_finance_defaults import _case
+    from tests.test_template_finance_defaults import T, _case
 
+    shipped = T.solver_config
+    monkeypatch.setattr(
+        T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}
+    )
     _case_, res = _case("eh_h2_hub")
     got = lc.from_finance_result(res)
     lines = {x["key"]: x["value"] for x in got.guided()}
-    assert got.total == pytest.approx(72_562_916.3630761, rel=1e-9)
-    assert lines["capital"] == pytest.approx(57_083_216.96, abs=0.01)
-    assert lines["operation"] == pytest.approx(15_479_699.41, abs=0.01)
+    assert got.total == pytest.approx(total, rel=1e-9)
+    assert lines["capital"] == pytest.approx(capital, abs=0.01)
+    assert lines["operation"] == pytest.approx(operation, abs=0.01)
     assert lines["fuel"] == lines["unserved_energy"] == 0.0

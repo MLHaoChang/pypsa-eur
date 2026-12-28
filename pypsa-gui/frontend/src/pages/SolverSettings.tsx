@@ -65,7 +65,8 @@ const COMMON_PARAMS: Record<Solver, ParamSpec[]> = {
     { key: 'parallel',     label: 'Parallel',           kind: 'select',
       options: ['choose', 'on', 'off'] },
     { key: 'presolve',     label: 'Presolve',           kind: 'select',
-      options: ['choose', 'on', 'off'] },
+      options: ['choose', 'on', 'off'],
+      hint: 'Has no effect where decisions are whole numbers.' },
     { key: 'solver',       label: 'LP/MIP solver',      kind: 'select',
       options: ['choose', 'simplex', 'ipm', 'pdlp'] },
     // HiGHS's native objective-scaling option. Takes a base-10 EXPONENT
@@ -756,6 +757,8 @@ export default function SolverSettings() {
         <p className="text-[10px] text-muted mt-1">
           Disable only when investigating infeasibility — presolve often eliminates
           the row that triggered the failure before the solver can report it.
+          HiGHS always leaves it off where decisions are whole numbers (on/off units,
+          modules), because it can report a wrong optimum there.
         </p>
       </section>
 
@@ -2082,7 +2085,7 @@ export function Stage2Panel({
   const currentProject = useUIStore(s => s.currentProject)
   const { data: buses = [] } = useQuery({ queryKey: nk(currentProject, 'buses'), queryFn: networkApi.getBuses })
 
-  // Slack-bus options. Empty value ⇒ backend auto-picks (largest gen).
+  // Slack-bus options. Empty value ⇒ the generator marked Slack, or else the first in service.
   const busOptions = useMemo(
     () => (buses as Array<{ name: string }>).map(b => b.name).sort(),
     [buses],
@@ -2115,18 +2118,18 @@ export function Stage2Panel({
         <div className="flex flex-col gap-0.5">
           <label className="text-[11px] text-muted">
             Slack bus
-            <span className="ml-1 text-[10px] text-muted/70">(auto-pick if blank)</span>
           </label>
           <select
             value={draft.ac_pf_slack_bus ?? ''}
             onChange={e => patch({ ac_pf_slack_bus: e.target.value })}
             className="px-2 py-1 border border-border rounded text-xs bg-bg"
           >
-            <option value="">— Auto (largest gen) —</option>
+            <option value="">— Auto —</option>
             {busOptions.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
           <span className="text-[10px] text-muted">
-            Empty ⇒ backend picks the bus with the largest total capacity.
+            Auto: each electrical island uses its generator marked Slack, or else its first one in service. A bus you
+            choose needs a generator in service.
           </span>
         </div>
         <div className="flex flex-col gap-0.5">

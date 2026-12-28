@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): One project with a damaged settings file (`metadata.json`) no longer stops the others. A file nested extremely deep, with an extremely long number or without the expected structure stopped the project list, and the first two also the import or the claim of old projects. Such a project is now listed, opened and saved like one without the file.

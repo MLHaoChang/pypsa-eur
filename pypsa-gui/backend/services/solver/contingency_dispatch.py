@@ -60,8 +60,8 @@ import numpy as np
 import pandas as pd
 
 from services.adequacy.slack import slack_generator_mask
+from services.carrier_kind import electric_buses, electric_loads
 from services.solver.adequacy import _grid_imports
-from services.solver.assumptions import _canonical_load_carrier_key
 from services.solver.operating_reserve import _dense
 from services.solver.runtime import _safe_log
 
@@ -131,20 +131,9 @@ def _positive(x) -> bool:
     )
 
 
-def _elec_buses(n) -> set[str]:
-    """Electrical buses by the canonical classifier (a blank carrier counts as electrical); PyPSA always has
-    the ``carrier`` column."""
-    buses = n.buses
-    return {
-        str(b)
-        for b in buses.index
-        if _canonical_load_carrier_key(buses.at[b, "carrier"]) == "electrical"
-    }
-
-
 def imports(n) -> list[str]:
     """The grid-import Links (``adequacy._grid_imports``), sorted."""
-    return sorted(_grid_imports(n, _elec_buses(n)) or [])
+    return sorted(_grid_imports(n, electric_buses(n)) or [])
 
 
 def issues(n, scenarios, critical_loads, voll) -> list[str]:
@@ -172,10 +161,8 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
     missing = sorted(x for x in loads if x not in n.loads.index and x not in gone)
     if missing:
         out.append(f"critical_loads: not in the network: {missing}")
-    elec = _elec_buses(n)
-    off = sorted(
-        x for x in loads if x in n.loads.index and str(n.loads.at[x, "bus"]) not in elec
-    )
+    electric = set(electric_loads(n))
+    off = sorted(x for x in loads if x in n.loads.index and str(x) not in electric)
     if off:
         out.append(f"critical_loads: not on an electrical bus: {off}")
     inactive = sorted(
@@ -278,7 +265,7 @@ def check(n, scenarios, critical_loads, voll) -> None:
 def participants(n) -> dict[str, list[str]]:
     """The elements that may serve the critical load in stage 2 (before a scenario's outages): active, and for
     Generators and StorageUnits on an electrical bus; slack Generators and the grid behind an import excluded."""
-    elec = _elec_buses(n)
+    elec = electric_buses(n)
 
     def on(df, name) -> bool:
         return bool(df.at[name, "active"]) and str(df.at[name, "bus"]) in elec
@@ -359,6 +346,8 @@ def _capacity(m, comp: str, n, names):
 def add_rows(n, snapshots, scenarios, *, critical_loads, voll) -> int:
     """Add the stage-2 variables, rows and objective terms; returns the number of rows added."""
     import xarray as xr
+
+    from services.adequacy.energization import scheduled_groups
 
     if not scenarios:
         return 0
@@ -450,6 +439,21 @@ def add_rows(n, snapshots, scenarios, *, critical_loads, voll) -> int:
                 n, "Link", "efficiency", sns, links
             )
             i = bounded(tag, "Link", links, frame(cap, links), "i")
+            # A connection schedule holds in the emergency too, in MW into the link (i is what comes out).
+            eta = _dense(n, "Link", "efficiency", sns, links)
+            for link, members, e in scheduled_groups(n, sns):
+                left = [x for x in members if x in links]
+                if left:
+                    m.add_constraints(
+                        (i.sel(name=left) / frame(eta, links).sel(name=left)).sum(
+                            "name"
+                        )
+                        <= frame(
+                            e.reindex(sns).fillna(np.inf).to_frame(link), [link]
+                        ).sel(name=link, drop=True),
+                        name=f"{tag}-i-{link}-schedule",
+                    )
+                    rows += len(sns)
             supply.append(i.sum("name"))
             terms.append((i * frame(_import_price(n, sns, links), links)).sum("name"))
 

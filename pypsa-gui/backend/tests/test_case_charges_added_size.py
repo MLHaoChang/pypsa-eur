@@ -181,7 +181,7 @@ def test_a_plan_that_adds_nothing_earns_no_credit_and_has_no_lcoe(reset_backend)
     assert np.all(r.incentives.ptc == 0.0)
     assert abs(r.metrics["project_post_tax_npv"]) < 1.0
     assert r.metrics["lcoe_nominal_per_mwh"] is r.metrics["lcoe_real_per_mwh"] is None
-    assert "lcoe_not_established:nothing_added" in r.flags
+    assert "lcoe_not_established:investment_adds_almost_no_energy" in r.flags
 
 
 @pytest.mark.live_solve

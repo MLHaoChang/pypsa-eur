@@ -276,11 +276,11 @@ def test_the_h2_hub_plans_electrolysis_for_the_growing_offtake(reset_backend, mo
     r = run_case(case)
     # Re-measured 2026-10-21 (GS-2b): the electrolysers cost the row's price per MW of electrical
     # input, not x0.68; the demo NPV was +14.6 M EUR, is -2.65 M (same tolerance).
-    # Owner decision HUB-FC-1 (2026-12-23): the 10 MW fuel cell is bought, so the hub as it stands
-    # today has none. By hand, at 7 % and 2 %/yr: bought -7.35 M, its upkeep over 18 years -4.24 M,
-    # bought again in 2036 -4.46 M, two years of life left at the end +0.67 M, and the power the hub
-    # of today now buys in 2027-2029 +2.03 M: -13.35 M on the -2.65 M above.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(-15_998_072.0, rel=0.01)
+    # REAL-RATE-1: sized at 4.9 % real it was +0.31 M (-2 645 035 on the nominal basis). Owner decision HUB-FC-1
+    # (2026-12-23): the 10 MW fuel cell is bought, so the hub as it stands today has none. By hand, at 7 % and
+    # 2 %/yr: bought -7.35 M, its upkeep over 18 years -4.24 M, bought again in 2036 -4.46 M, two years of life
+    # left at the end +0.67 M, and the power the hub of today now buys in 2027-2029 +2.03 M: -13.35 M.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(307_936.0 - 13_353_037.0, rel=0.01)
 
 
 def _h2_case(n, cfg, state):
@@ -318,10 +318,10 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert bought == pytest.approx(64_120.0, rel=0.05)              # MWh of H2 a year
     # The demo's NPV, pinned (measured 2026-10-28, live solve): re-derive it if the
     # baseline or the solver changes, never loosen the tolerance.
-    # 7,823,212 before the fuel cell was bought (HUB-FC-1): the hub of today no longer pays its
-    # upkeep, EUR 367,346 a year over 15 years at 7 % and 2 %/yr = 3,763,057. Its price was charged
-    # before too.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(4_060_155.0, rel=0.01)
+    # REAL-RATE-1 and cell wear in the sizing: 7 990 327 (7 823 212 on the nominal basis). HUB-FC-1: the hub of
+    # today no longer pays the fuel cell's upkeep, EUR 367,346 a year over 15 years at 7 % and 2 %/yr
+    # = 3,763,057. Its price was charged before too.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(7_990_327.0 - 3_763_057.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -337,7 +337,7 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
     assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(
-        11_440_773.0 - 3_763_057.0, rel=0.01)                       # the same upkeep
+        11_667_705.0 - 3_763_057.0, rel=0.01)                       # the same upkeep
 
 
 @pytest.mark.live_solve
@@ -385,9 +385,10 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     r = run_case(case)
     # The demo's figure, pinned (measured 2026-12-04 with DC chain 45's battery
     # degradation, which re-buys the battery's energy part at its cycling life;
-    # 43,231,055 before it, 43,857,725 before the seamless event rows):
+    # 43,231,055 before it, 43,857,725 before the seamless event rows; 37,279,553
+    # until the sizing paid for cell wear, 2026-12-22):
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(37_279_553.0, rel=0.01)
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(40_168_839.0, rel=0.01)
 
 
 

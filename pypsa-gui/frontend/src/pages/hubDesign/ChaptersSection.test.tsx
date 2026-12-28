@@ -40,7 +40,7 @@ function mount(reliability: ChapterInputs['reliability'] = RELIABILITY) {
 const kpi = (id: string) => screen.getByTestId(`hub-chapter-${id}-kpi`)
 
 beforeEach(() => {
-  useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', resultsTabRequest: null })
+  useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', resultsTabRequest: null, resultsSectionRequest: null })
   useHubDesignStore.setState({ ...HUB_DESIGN_INITIAL, project: 'Demo', ready: true, step: 'results' })
   vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ status: 'done' } as never)
   vi.mocked(financeApi.getReport).mockResolvedValue({ npv_at_wacc: null,
@@ -72,6 +72,7 @@ describe('ChaptersSection', () => {
     await user.click(await screen.findByTestId('hub-chapter-investment-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().resultsTabRequest).toBe('investment')
+    expect(useUIStore.getState().resultsSectionRequest).toBe('case')
     await user.click(screen.getByTestId('hub-chapter-grid_plan-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('campusStudy')
   })
@@ -116,6 +117,24 @@ describe('ChaptersSection', () => {
     mount()
     await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('read_failed'))
     expect(screen.getByTestId('hub-run-grid-checks-button')).toBeTruthy()
+  })
+
+  it('the grid tile says what its count leaves out on a line of its own, not beside the figure', async () => {
+    vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance: [{}] }, stale: false } as never)
+    vi.mocked(campusApi.gridReadiness).mockResolvedValue({ count:
+      countFixture({ after_run: { state: 'ready', pass: 4, judged: 4, without_limit: 2, not_checked: 1 } }) } as never)
+    mount()
+    expect((await screen.findByTestId('hub-chapter-grid_plan-kpi-caveat')).textContent).toBe('2 without a limit · 1 not checked')
+    expect(kpi('grid_plan').querySelector('[data-kpi-value]')?.getAttribute('data-kpi-value')).toBe('4 of 4 checks pass')
+  })
+
+  it('the grid tile has no such line when every check is judged', async () => {
+    vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance: [{}] }, stale: false } as never)
+    vi.mocked(campusApi.gridReadiness).mockResolvedValue({ count:
+      countFixture({ after_run: { state: 'ready', pass: 4, judged: 4, without_limit: 0, not_checked: 0 } }) } as never)
+    mount()
+    await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('ready'))
+    expect(screen.queryByTestId('hub-chapter-grid_plan-kpi-caveat')).toBeNull()
   })
 
   it('no control line when the project has no campus', async () => {

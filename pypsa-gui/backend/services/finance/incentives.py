@@ -381,7 +381,7 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                         reasons.append(f"generation_missing:{a.name}")
                         ok = False
                         break
-                    gen += e[i_ax]
+                    gen += e[i_ax] * a.added_share    # not what stood there already (E1-14)
                 if not ok:
                     break
                 line.cash[i_ax] = per_mwh * gen * share
