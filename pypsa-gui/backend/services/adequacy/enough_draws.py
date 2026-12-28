@@ -735,8 +735,13 @@ def _with_beside(simulate, once, with_pockets) -> dict:
     # The ranges of the horizon come with the goal; EUE and the periods span both results here.
     spanned = gc.span_both({**both, "lole_ci": [0.0, 0.0], "batteries": {
         **both["batteries"], "beside": {**figures, "lole_ci": [0.0, 0.0]}}})  # fmt: skip
-    return {**both, "eue_ci": spanned["eue_ci"], "by_period": spanned["by_period"],
-            "lole_ci": goal["range_h"], "goal": goal}  # fmt: skip
+    both |= {"eue_ci": spanned["eue_ci"], "by_period": spanned["by_period"]}
+    # ``res``'s own lines, unless the goal has its reasons from ``other``.
+    return {
+        **_lines_behind(goal, both, other, res),
+        "lole_ci": goal["range_h"],
+        "goal": goal,
+    }
 
 
 def _figures_of(other: dict, beside: dict) -> dict:
@@ -821,7 +826,43 @@ def _with_worst_starts(once, inputs, at_worst) -> dict:
     goal = _of_both_starts(
         one["goal"], two, float(inputs.nyears) or 1.0, float(one["lole_hours"])
     )
-    return {**res, "lole_ci": goal["range_h"], "goal": goal}
+    return {
+        **_lines_behind(goal, res, one, two),
+        "lole_ci": goal["range_h"],
+        "goal": goal,
+    }
+
+
+def _lines_behind(goal: dict, res: dict, one: dict, two: dict) -> dict:
+    """``res`` with the lines (``rare_outages``) of the result that ``goal`` has its reasons from, ``one`` or ``two``,
+    so that what it names is among them. ``res`` has those of ``two``."""
+
+    def held(x):
+        return [x.get(k) for k in _HELD_BY]
+
+    if held(goal) == held(two["goal"]) or not any(held(goal)):
+        return res
+
+    def of(mine, there):
+        rest = {k: v for k, v in mine.items() if k != "rare_outages"}
+        lines = there.get("rare_outages")
+        return {**rest, "rare_outages": lines} if lines else rest
+
+    out = of(res, one)
+    if "by_period" in res:
+        theirs = one["by_period"]
+        out["by_period"] = {k: of(v, theirs[k]) for k, v in res["by_period"].items()}
+    return out
+
+
+def _missed_where_open(a: dict, b: dict) -> bool:
+    """Whether ``b``, which misses the goal, does so in the stage that the joined verdict of a staged plan is about:
+    the open one with the most hours in ``a``."""
+    if "stages" not in a or "stages" not in b:
+        return True
+    pairs = list(zip(a["stages"], b["stages"]))
+    still = [(x, y) for x, y in pairs if {x["verdict"], y["verdict"]} != {"pass"}]
+    return max(still, key=lambda p: p[0]["lole_h_per_year"])[1]["verdict"] == "miss"
 
 
 def _of_both_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
@@ -846,13 +887,12 @@ def _of_both_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
     said, spread = joined(
         (a["verdict"], a["range_h"]), (b["verdict"], b["range_h"]), hours, at_worst
     )
-    if a["verdict"] == "miss" or (
-        a["verdict"] != "pass" and (b["verdict"] == "miss" or said != b["verdict"])
-    ):
-        out = a
-    elif b["verdict"] == "miss":
+    if a["verdict"] != "miss" and b["verdict"] == "miss" and _missed_where_open(a, b):
         out = {k: v for k, v in a.items() if k not in _HELD_BY}
-        out |= {"settle_draws": None, "settle_reason": start_range.HELD}
+        why = start_range.HELD if a["verdict"] == "pass" else start_range.HELD_OPEN
+        out |= {"settle_draws": None, "settle_reason": why}
+    elif a["verdict"] == "miss" or (a["verdict"] != "pass" and said != b["verdict"]):
+        out = a
     else:
         out = b
     if "stages" in a:
@@ -879,7 +919,10 @@ def _of_both_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
             # The reasons are those of another period.
             out = {k: v for k, v in out.items() if k not in _HELD_BY}
             out["settle_draws"] = None
-    if a["verdict"] == "pass" and out["verdict"] == "not_confident":
+    if out["verdict"] == "not_confident" and (
+        a["verdict"] == "pass"
+        or out["settle_reason"] in (start_range.HELD, start_range.HELD_OPEN)
+    ):
         out["held_starts"] = {"h_per_year": held}
     return out
 

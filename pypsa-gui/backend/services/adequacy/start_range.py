@@ -420,6 +420,12 @@ HELD = (
 )
 
 
+#: ... where the result at the assumed chance is still open too, which more draws or better outage data can't help.
+HELD_OPEN = (
+    "So the goal can't be called met, whatever the result with the assumed chance of a failed start turns out to be. "
+    "Enter the chance your generators have, or plan more supply."
+)
+
 #: ... and where they may hold it with the worst one too.
 UNSURE = (
     "The goal holds with the assumed chance that a generator fails to start, but it isn't certain with the worst one "
@@ -435,5 +441,9 @@ def held_text(goal: dict, target: float) -> str:
     return (
         f"with generators that fail to start as often as the worst ones measured ({100 * START_FAILURE_HIGH:.3g} % of "
         f"the starts), {hours:.3g} h/yr without electricity are expected, and the goal is {target:.3g} h/yr. "
-        + (HELD if goal["settle_reason"] == HELD else UNSURE)
+        + (
+            goal["settle_reason"]
+            if goal["settle_reason"] in (HELD, HELD_OPEN)
+            else UNSURE
+        )
     )
