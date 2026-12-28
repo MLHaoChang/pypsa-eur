@@ -180,7 +180,7 @@ class Relief:
                 < control.failure_on_demand
             )
             self.failed[name] = np.where(starts, fails, self.failed[name])
-        if not self.rows:  # a stage before the first battery is built
+        if not self.rows:  # a stage without a battery
             return None
         there = _built(np.reshape(p_nom, (len(self.rows), -1))).any(axis=1)
         ruled = np.array([name in self.controls for name in self.rows], dtype=bool)

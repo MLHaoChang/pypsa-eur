@@ -311,6 +311,29 @@ def test_no_check_where_the_order_with_nothing_out_is_todays(monkeypatch, change
     assert M.mc_adequacy(site, draws=20)["lole_hours"] >= 0.0
 
 
+def test_supply_missing_in_either_order_with_nothing_out_is_no_reason():
+    """40 MW for one hour is more than the connection, the unit and both batteries give: 22 MWh missing, whoever goes
+    first."""
+    site = _site(
+        _bat("held", 60.0),
+        _bat("ctl", 60.0, _control()),
+        load=np.r_[np.full(23, 8.0), 40.0],
+    )
+    missing = M.missing_with_nothing_out(site)
+    assert (missing(True), missing(False)) == (22.0, 22.0)
+    assert M.mc_adequacy(site, draws=20)["lole_hours"] >= 1.0
+
+
+def test_with_a_connection_that_is_not_known_the_fullest_goes_first():
+    site = _site(_bat("held", 30.0), _bat("ctl", 30.0, _control()), load=PEAK,
+                 connection_unknown=(("no_outage_data", ("grid",), ""),))  # fmt: skip
+    new, old = (
+        M.simulate(x, draws=200, seed=4)
+        for x in (site, dataclasses.replace(site, order_by_level=True))
+    )
+    assert np.array_equal(new[0], old[0]) and np.array_equal(new[1], old[1])
+
+
 def test_a_connection_that_never_fails_counts_as_one():
     site = _site(_bat("held", 30.0), _bat("ctl", 30.0, _control()), load=PEAK)
     firm = dataclasses.replace(site, units=site.units[1:], residual=site.residual - 5.0, import_idx=(),
