@@ -34,15 +34,15 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
 | 44 | 88 | 2de419dd | #3270 #3377 | **#3451, full test running**; complete |
-| 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 | **#3452, full test running**; a look at four small commits (ed699e4e, 94dc60a6, 41898ec4, 4d3fccc4) |
-| 46 | 90 | 14d895a5 | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
-| 47 | 91 | 1a40b9bc | #3219 #3261 #3357 #3386 | complete |
-| 48 | 92 | e5206e6a | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
-| 49 | 93 | ec6dec90 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 |  |
-| 50 | 94 | 9368f95a | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | a48509c1 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
-| 52 | 96 | d29ad93b | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
-| 53 | 97 | 11848b58 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | tests run; the join of #3218 is to be read, and whether the cost build-up names the battery wear (#3213) |
+| 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 | **#3452, full test running**; GK app: three small test commits (94dc60a6, 41898ec4, 4d3fccc4) |
+| 46 | 90 | 98ebe508 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | second pass (18): #3459 and the join |
+| 47 | 91 | b1819239 | #3219 #3261 #3357 #3386 | complete |
+| 48 | 92 | 8f2056de | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
+| 49 | 93 | c439ecd6 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | GK app: five small commits |
+| 50 | 94 | a774c20d | #3180 #3344 #3353 #3359 #3413 | GK app: four small commits |
+| 51 | 95 | 3aa6da85 | #3085 #3188 #3395 #3414 | GK app: dd2e6c07 |
+| 52 | 96 | 966713cb | #3081 | GK app: dd6a251d and the join; second pass has read both |
+| 53 | 97 | ca008b1d | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge comes in after the finance OK; GK app: 11848b58 |
 
 ## Next steps, in order
 
