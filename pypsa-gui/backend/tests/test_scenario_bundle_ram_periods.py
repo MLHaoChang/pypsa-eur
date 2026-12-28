@@ -455,8 +455,8 @@ def test_the_chain_feedback_names_a_unit_assumed_failed_in_any_period(unknown, c
 # ── records written before availability counted a limited branch (E4-07) ────
 
 COUNTED = (
-    "an app update corrected the availability, which counted a limited connection "
-    "or feeder at its full rating"
+    "an app update corrected how the reliability diagram counts a limited "
+    "connection or feeder"
 )
 
 
@@ -543,11 +543,23 @@ def _with(comp, name, attr, value, series=False):
     return n
 
 
+def _scheduled(first, rest, start=flat):
+    n = start()
+    mw = [first] + [rest] * (len(n.snapshots) - 1)
+    n.links_t["eh_energization_mw"] = pd.DataFrame({"grid_import": mw}, n.snapshots)
+    return n
+
+
 @pytest.mark.parametrize(
     ("network", "limited"),
     [
         (flat, False),
         (_limited, True),
+        # A schedule that changes within a period, and one that does not.
+        (lambda: _scheduled(10.0, 40.0), True),
+        (lambda: _scheduled(0.0, 40.0), True),
+        (lambda: _scheduled(10.0, 10.0), False),
+        (lambda: _scheduled(10.0, 40.0, staged), True),
         (lambda: _with("links", "grid_import", "p_max_pu", 0.9, series=True), True),
         (lambda: _with("links", "site_transformer", "p_max_pu", 0.9), True),
         (lambda: _with("lines", "tie", "s_max_pu", 0.7), True),

@@ -534,7 +534,7 @@ class _PeriodView:
     (``activity``'s rule, vintages included), each branch or unit at that
     period's capacity, a connection at no more than its energized MW, and the
     period's own snapshots. Anything else is ``n``'s own. ``every_row`` keeps
-    the rows out of service too."""
+    the rows out of service too; ``highest`` reads the schedule at its highest hour."""
 
     #: Component frame -> (PyPSA class, capacity attribute, None for a load).
     _FRAMES = {
@@ -546,13 +546,15 @@ class _PeriodView:
         "loads": ("Load", None),
     }
 
-    def __init__(self, n, block: tuple, every_row: bool = False):
+    def __init__(self, n, block: tuple, every_row: bool = False, highest: bool = False):
         label, start, end = block
         self._n = n
-        self._every_row = every_row
+        self._every_row, self._highest = every_row, highest
         self.label = label
-        #: Link -> its MW before its connection's schedule capped it.
+        #: Scheduled link -> its MW before the schedule capped it.
         self.before_schedule: dict = {}
+        #: Those whose schedule lets more through in some hours than in others.
+        self.varying_schedule: set = set()
         self.snapshots = n.snapshots[start:end]
         for comp, (cls, attr) in self._FRAMES.items():
             setattr(self, comp, self._in_service(comp, cls, attr, label))
@@ -589,8 +591,8 @@ class _PeriodView:
 
     def _energized(self, df, caps: dict, label: int | str) -> dict:
         """``caps`` with each scheduled link of ``df`` at no more than the
-        least MW its connection is energized for in the period (``"all"``:
-        a network with one period)."""
+        least MW its connection is energized for in the period, or the most
+        with ``highest`` (``"all"``: a network with one period)."""
         from services.adequacy.copt import solved_capacity
         from services.adequacy.energization import (
             energized_links,
@@ -599,11 +601,18 @@ class _PeriodView:
 
         out = dict(caps)
         for link in df.index.intersection(energized_links(self._n)):
-            mw = (energized_mw_by_period(self._n, link) or {}).get(str(label))
             cap = out.get(link, solved_capacity(df.loc[link]))
-            if mw is not None and mw < cap:
-                out[link] = max(mw, 0.0)
-                self.before_schedule[link] = cap
+            low, high = (
+                (energized_mw_by_period(self._n, link, highest=x) or {}).get(str(label))
+                for x in (False, True)
+            )
+            if low is None:  # no value in this period: no schedule in it
+                continue
+            low, high = (min(max(x, 0.0), cap) for x in (low, high))
+            out[link] = high if self._highest else low
+            self.before_schedule[link] = cap
+            if low < high:
+                self.varying_schedule.add(link)
         return out
 
     def get_switchable_as_dense(self, component: str, attr: str):
@@ -647,10 +656,14 @@ class _Limits:
         low, high = (float(x[name]) for x in self._dense[comp])
         full = getattr(self._view, "before_schedule", {}).get(name)
         if comp == "links" and full is not None:
+            from services.adequacy.energization import capped_mw
+
             size = float(self._view.links.at[name, "p_nom_opt"])
             if size <= 0.0:
                 return 1.0, 1.0
-            low, high = (min(x * full / size, 1.0) for x in (low, high))
+            pu = self._view.get_switchable_as_dense("Link", "p_max_pu")[name]
+            mw = capped_mw(self._view, name, pu.fillna(1.0) * full)
+            low, high = (min(float(x) / size, 1.0) for x in (mw.min(), mw.max()))
         return low, high
 
     def limited(self, comp: str, name) -> bool:
@@ -854,7 +867,8 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     With ``period`` a branch counts at what it can carry in every hour of it: its
     rating times its lowest ``p_max_pu`` or ``s_max_pu`` (``_Limits``). One that is
     open in an hour gets no firm credit, and what is switched off or open is listed
-    as not credited. ``rated`` holds the same site at the highest hour. The table
+    as not credited. ``rated`` holds the same site at the highest hour, of the
+    limits and of the connection schedule. The table
     without a period keeps every branch at its rating: the group and window editors
     name their members from it.
     """
@@ -869,8 +883,9 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     catalogue = period is None and "ALL" not in blocks
     limits = _Limits(n, rating=period is None)
     model = _site_diagram(n, whole, limits, balance_of_plant, catalogue)
-    if not limits.varies:
+    if period is None or not (limits.varies or n.varying_schedule):
         return model
+    n = _PeriodView(whole, blocks[period], highest=True)
     most = _Limits(n, highest=True)
     return replace(
         model, rated=_site_diagram(n, whole, most, balance_of_plant, catalogue)
@@ -1280,7 +1295,7 @@ def period_rbds(n, *, balance_of_plant: bool = True) -> dict:
 
 def has_limited_branch(n) -> bool:
     """Whether a branch the diagram may read carries less than its size in some hour of
-    a period: one to the critical bus, or from units into a bus that feeds it. A stored
+    a period, or its connection schedule changes within one: a branch to the critical bus, or from units into a bus that feeds it. A stored
     figure of such a network says that it counted the limits (``study_chain.record.
     LIMITS_KEY``). False on a network it cannot read: it has no diagram either."""
     try:
@@ -1292,7 +1307,9 @@ def has_limited_branch(n) -> bool:
 
 def _any_limit(n) -> bool:
     """A cheap first look: whether any branch at all has a limit or a series."""
-    return any(
+    from services.adequacy.energization import energized_links
+
+    return bool(energized_links(n)) or any(
         len(getattr(n, f"{comp}_t")[attr].columns) > 0
         or bool((getattr(n, comp)[attr].fillna(1.0) != 1.0).any())
         for comp, attr in _Limits._ATTRS.items()
@@ -1323,7 +1340,11 @@ def _reads_a_limit(view) -> bool:
     feeders = into(critical)
     sources = {far for _comp, _name, far in feeders} - critical
     supply = [x for x in into(sources) if x[2] in units_at - critical]
-    return any(limits.limited(comp, name) for comp, name, _far in feeders + supply)
+    return any(
+        limits.limited(comp, name)
+        or (comp == "links" and name in view.varying_schedule)
+        for comp, name, _far in feeders + supply
+    )
 
 
 def undrawn_generators(n, models: dict) -> list[str]:

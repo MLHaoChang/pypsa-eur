@@ -901,8 +901,8 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return ("an app update corrected the availability, which left out the connection schedule. "
                 "Run the RAM stage again")
     if code == "branch_limits":
-        return ("an app update corrected the availability, which counted a limited connection or feeder "
-                "at its full rating. Run the RAM stage again")
+        return ("an app update corrected how the reliability diagram counts a limited connection or feeder. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1248,8 +1248,8 @@ def ram_record_lines(src: dict | None) -> list[str]:
         out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
                    "Run the RAM stage again.")
     elif src.get("limited") and not rec.get(LIMITS_KEY):
-        out.append("Out of date: an app update corrected the availability, which counted a limited connection or "
-                   "feeder at its full rating. Run the RAM stage again.")
+        out.append("Out of date: an app update corrected how the reliability diagram counts a limited connection or "
+                   "feeder. Run the RAM stage again.")
     elif listed and per.get("not_derated"):
         names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
         out.append(f"No derate, because in service only in periods without critical load: {names}.")

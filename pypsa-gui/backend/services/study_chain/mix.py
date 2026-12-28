@@ -717,8 +717,8 @@ SCHEDULE_FIGURE = (
 #: The availability of a design with a limited connection or feeder, stored
 #: before it counted the limit (E4-07).
 LIMITS_FIGURE = (
-    "out of date: an app update corrected the availability, which counted a "
-    "limited connection or feeder at its full rating. Run this option again."
+    "out of date: an app update corrected how the reliability diagram counts a "
+    "limited connection or feeder. Run this option again."
 )
 CFE_GRID_ASSUMED = "assumed: the grid counted as not carbon-free"
 

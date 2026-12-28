@@ -316,6 +316,68 @@ def test_the_cover_keeps_an_import_that_is_there_in_some_hours(low):
     assert ex["check"]["availability"] < exchange(site())["check"]["availability"]
 
 
+def schedule(n, first, rest=None):
+    """Energized MW: ``first`` for half the hours, ``rest`` after."""
+    half = len(n.snapshots) // 2
+    mw = [first] * half + [first if rest is None else rest] * (len(n.snapshots) - half)
+    n.links_t["eh_energization_mw"] = pd.DataFrame({IMPORT: mw}, index=n.snapshots)
+
+
+NO_VALUE = float("nan")
+
+
+@pytest.mark.parametrize(
+    ("mw", "cover"),
+    [
+        ((10.0, 40.0), 39.8),
+        ((0.0, 40.0), 39.8),
+        ((10.0, 20.0), 19.9),
+        ((10.0, 10.0), 10.0),
+        # An hour without a value is not capped.
+        ((10.0, NO_VALUE), 39.8),
+        # More than the import's own size holds nothing.
+        ((10.0, 90.0), 39.8),
+    ],
+)
+def test_a_schedule_and_a_limit_give_the_same_cover(mw, cover):
+    limited, scheduled = site(), site()
+    for n in (limited, scheduled):
+        n.links.loc[IMPORT, "p_nom"] = 40.0
+    half = len(limited.snapshots) // 2
+    share = [1.0 if x != x else min(x / 40.0, 1.0) for x in mw]
+    limited.links_t.p_max_pu[IMPORT] = [share[0]] * half + [share[1]] * half
+    schedule(scheduled, *mw)
+    got = exchange(scheduled)
+    assert got["floor"]["cover_mw"] == pytest.approx(cover)
+    assert got["floor"]["cover_mw"] == exchange(limited)["floor"]["cover_mw"]
+    assert got["derates"] == pytest.approx(exchange(limited)["derates"])
+    assert got["check"]["availability"] == pytest.approx(
+        exchange(limited)["check"]["availability"]
+    )
+
+
+def test_the_cover_reads_schedule_and_limit_hour_by_hour():
+    """The limit is low while the schedule is high: 15 MW is the most in any hour."""
+    n = site()
+    n.links.loc[IMPORT, "p_nom"] = 40.0
+    half = len(n.snapshots) // 2
+    n.links_t.p_max_pu[IMPORT] = [1.0] * half + [0.375] * half
+    schedule(n, 12.0, 40.0)
+    m = rbd.template_rbd(n, period="ALL")
+
+    def mw(model):
+        (link,) = [c for c in rbd.components(model.root) if c.name == IMPORT]
+        return link.capacity_mw / 0.995
+
+    assert (mw(m), mw(m.rated)) == (pytest.approx(12.0), pytest.approx(15.0))
+
+
+def test_a_steady_schedule_needs_no_second_diagram():
+    n = site()
+    schedule(n, 20.0)
+    assert rbd.template_rbd(n, period="ALL").rated is None
+
+
 def test_an_import_open_in_every_hour_leaves_the_cover():
     n = site()
     n.links.loc[IMPORT, "p_max_pu"] = 0.0
