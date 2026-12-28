@@ -28,6 +28,10 @@ Upper end, read from the network:
 2. **Coupler:** one more connection, which takes out both sections. On the safe side; no published coupler figures were found.
 3. **Load fed from one section:** its own section and the coupler count. If the goal covers loads on both sections, both count, and the hours rise by the coupler.
 4. **Load fed from both:** a section fault counts only for the hours in which the other section can't carry the load with its own units and feeders. The coupler always counts. The two feeders' own breakers no longer count alone.
+   - **A board fault during a grid outage** (planning lead, 28 December; #3439 judges a section loss in hours with the grid only). On a site with a grid it goes on the **bad end as a line of its own**, as if the units left never held: faults of all connections a year (bad end) x share of the year without the grid (bad end) x repair hours of a board fault, minus what the lines of the board already count for those hours. By hand, 10 connections, C = 0.139 h/yr each: one transformer 10 x 0.139 x 97.7 / 8,760 = **0.016 h/yr**; two, 2.6 h/yr without the grid: 0.0004. With 430 h instead of 87 h per repair 0.07 and 0.002. Number of outages the same way: 10 / 650 x 97.7 / 8,760 = 0.0002 a year.
+     - "Reached" is judged with this line in. Then the sentence of #3439 stands beside it, in these words: "Not checked: a board fault during a grid outage. It is counted as a loss of the whole site."
+     - Without the line, or where a value it needs is not known: not "reached" but "not decided", naming it. For "Validated" the case is a line of known size (VALIDATED-1), not an open check.
+     - Mutant: the sentence without the line. GK A2 confirms the line before it is built.
 5. **The load's own board stays**, in full, plus one connection for each second feeder.
 6. **Protection that trips without a fault** counts per section, by the same rule.
 7. A transfer with an interruption makes each section fault one more outage in the frequency goal.

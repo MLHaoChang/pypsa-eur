@@ -3,32 +3,33 @@
 
 # Order of the packages
 
-24 December 2026, 20:30Z, master d9a21851, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
+28 December 2026, 17:15Z, master 4c565684, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
 
 **The one thing most work waits for is P0's PR 2, #3351** (the run itself, issue 01; draft). #3059, #3119 and the records are on master; it stands on #3298.
 
 **Building packages go to sessions without this background** (owner's coordinator, 24 December): every order names files, conditions, values that must come out, and what is not in it.
 
-## 1. On the way to master
+## 1. Until a user can run the whole chain once (one-year data centre)
 
-| PRs | What | Waits for |
-|---|---|---|
-| #3298, then #3351 | equal second transformer; **the run** | - |
-| #3345 | the goal page reads the facts. #3144, #3322 and #3313 are on master | - |
-| #3211, #3295 | assumed ranges; sourced data with a good and a bad case | - |
-| #3120, then #3126 | one connection drawn as two; battery help needs a control (issue 31) | - |
-| #3277 | storage between repeated weeks (E4-35) | - |
-| #3164 | every period of a staged plan reaches the goal | - |
-| #3319, #3341, #3346, #3360 | power flow: shut lines, parts, the user's slack bus, staged flow refused. #3330 is on master | - |
-| #3219 and #3261, then #3290 with #3352 | microgrid (7). #3318 (shared fuel store, function only) and #3329 (issue 33) are on master | the island chain |
+| Step | PR | State | Who |
+|---|---|---|---|
+| Goal page and site facts | #3313, #3345 | on master, in no menu | pages (5) |
+| Baseline, search, grid checks, one result | **#3351** | draft; conflicts with master in two files; OKs of GK GridSpine, GK app and UX @925b8765; no word yet from GK A2 (reliability), finance (money) or the second pass; rule version of the campus study to be pinned | P0 (6) |
+| Run page | #3365, on #3351 | OKs there, needs master merged in | pages (5) |
+| Use this design (not needed for the first run) | #3384, #3397, on #3365 | OKs there | pages (5) |
+| All pages in the menu | no PR yet | after #3365 | pages (5) |
+
+The first answer will read "not decided" and "Not validated". For "reached": 37 (board in two sections), #3295 (sourced data), 34 (rare outages), E4-40. For "Validated": 07 (load flow of the outage states).
+
+**Also on the way:** #3277 (E4-35), #3295, #3439 (section loss, on #3219 and #3261). On master since 24 December: #3298, #3211, #3120, #3126, #3164, #3319, #3341, #3346, #3360, #3275, #3213.
 
 ## 2. Packages
 
 | Order | Package | State | Waits for |
 |---|---|---|---|
 | 1 | **01, P0's PR 2:** the run on the data centre | #3351, draft | #3298 |
-| 1, right after #3351 is live | **43, AC power flow for each stage** (STAGED-AC-1, owner) | order written, two PRs | #3360, #3319, #3341, #3346 |
-| 1, with the Run page | **45, take the design into the project** | plan written, no issue had it | #3351, PR 6 |
+| 1, right after #3351 is live | **43, AC power flow for each stage** (STAGED-AC-1, owner) | order written, two PRs | #3351 live; its other PRs are on master |
+| 1, with the Run page | **45, take the design into the project** | built: #3384, #3397 (pages (5)) | #3351, #3365 |
 | 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan has all three GOs | code: 01's PR 2 |
 | beside | 16 part 1, lost product | plan has its GO, code drafted | #3111, #3136, #3211; hybrid plant also #3120 |
 | beside | 34, rare outages as groups | ready | #3136, the grid connection's PR |
