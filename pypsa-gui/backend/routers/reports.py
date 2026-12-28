@@ -530,13 +530,13 @@ def _staged(chain: dict[str, Any]) -> bool | None:
 
 
 def _study_record_sources(project: AuthorizedProject, d: pathlib.Path, *, staged: bool | None = False,
-                          scheduled: bool = False) -> dict[str, Any]:
+                          scheduled: bool = False, limited: bool = False) -> dict[str, Any]:
     """The two stored records the study chapters print as stored (DC chain 33): the latest intent comparison's
     BESS requirement table (one locked read of the in-memory record, keyed on this project; nothing is started or
     recomputed) and the study-chain RAM stage record file. No file is no source; one that cannot be read is
     ``{"record": None}``, which the chapter says in words. ``staged``: the network has investment periods, so a RAM
     record without them reads as out of date; ``scheduled``: it has one period and a connection schedule, so one
-    that did not count it does."""
+    that did not count it does; ``limited``: the same for a limited connection or feeder."""
     import json
 
     from services.compare import intent_jobs
@@ -551,7 +551,8 @@ def _study_record_sources(project: AuthorizedProject, d: pathlib.Path, *, staged
             record = None
         out["ram_record"] = {"record": record if isinstance(record, dict) else None,
                              **({} if staged is False else {"staged": staged}),
-                             **({"scheduled": True} if scheduled else {})}
+                             **({"scheduled": True} if scheduled else {}),
+                             **({"limited": True} if limited else {})}
     return out
 
 
@@ -694,8 +695,10 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         out.update(_study_load_sources(project, d))
         out.update(_study_time_base_source(project))
         out.update(_study_ram_source(project))
+        network = out["study_chain"].get("network") or {}
         out.update(_study_record_sources(project, d, staged=_staged(out["study_chain"]),
-                                         scheduled=bool((out["study_chain"].get("network") or {}).get("scheduled"))))
+                                         scheduled=bool(network.get("scheduled")),
+                                         limited=bool(network.get("limited"))))
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
         import importlib

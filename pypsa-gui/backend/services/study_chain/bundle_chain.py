@@ -255,6 +255,7 @@ def _run_ram(r: StageRun) -> None:
     )
     from services.adequacy.activity import period_blocks
     from services.adequacy.energization import has_flat_schedule
+    from services.adequacy.rbd import has_limited_branch
     from services.adequacy.rbd import PeriodDiagramError, period_rbds
     from services.reports.evidence import _and
     from services.study_chain import availability as AV
@@ -275,12 +276,13 @@ def _run_ram(r: StageRun) -> None:
             judged=judged,
             by_period=by_period,
             schedule_counted=counted,
+            limits_counted=limited,
         )
 
     if target is None:
         return skip(RAM_NO_TARGET)
     n, _member_unused = _fork_network(r, notes=False)
-    counted = has_flat_schedule(n)
+    counted, limited = has_flat_schedule(n), has_limited_branch(n)
     labels = [b[0] for b in period_blocks(n.snapshots)]
     try:
         models = period_rbds(n)
@@ -344,6 +346,7 @@ def _run_ram(r: StageRun) -> None:
                 "rows": ex["rows"],
                 **({"by_period": by_period} if by_period is not None else {}),
                 **({R.SCHEDULE_KEY: True} if counted else {}),
+                **({R.LIMITS_KEY: True} if limited else {}),
                 "basis_note": X.BASIS_NOTE,
                 **note_field(cc_note),
                 **mw_note_field(mw_note),
@@ -363,6 +366,7 @@ def _run_ram(r: StageRun) -> None:
         judged=judged,
         by_period=by_period,
         schedule_counted=counted,
+        limits_counted=limited,
     )
 
 
@@ -609,6 +613,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     from services import ic_sensitivity as ics
     from services import study_chain
     from services.adequacy.energization import has_flat_schedule
+    from services.adequacy.rbd import has_limited_branch
     from services.period_utils import is_multi_period
     from services.provenance_graph import runs
     from services.solver import solve_rules
@@ -637,6 +642,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             digests,
             is_multi_period(ctx.network),
             has_flat_schedule(ctx.network),
+            limited=has_limited_branch(ctx.network),
             start_costs=counts_starts(ctx.network),
             solve_rules=solve_rules.touching_in(ctx),
             floor_rules=solve_rules.touching_with_a_margin(ctx),

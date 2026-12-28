@@ -714,6 +714,12 @@ SCHEDULE_FIGURE = (
     "out of date: an app update corrected the availability, which left out the "
     "connection schedule. Run this option again."
 )
+#: The availability of a design with a limited connection or feeder, stored
+#: before it counted the limit (E4-07).
+LIMITS_FIGURE = (
+    "out of date: an app update corrected the availability, which counted a "
+    "limited connection or feeder at its full rating. Run this option again."
+)
 CFE_GRID_ASSUMED = "assumed: the grid counted as not carbon-free"
 
 
@@ -762,9 +768,9 @@ def _cfe(n, cfg) -> dict:
 
 def _availability(n, target: float | None) -> dict:
     from services.adequacy.energization import has_flat_schedule
-    from services.adequacy.rbd import period_rbds
+    from services.adequacy.rbd import has_limited_branch, period_rbds
     from services.study_chain import availability as AV
-    from services.study_chain.record import SCHEDULE_KEY
+    from services.study_chain.record import LIMITS_KEY, SCHEDULE_KEY
 
     try:
         m = AV.period_metric(period_rbds(n), target=target)
@@ -785,6 +791,7 @@ def _availability(n, target: float | None) -> dict:
         # A staged network's worst period, and every period (STAGED-OUTAGE-1).
         **{k: m[k] for k in ("period", "periods") if k in m},
         **({SCHEDULE_KEY: True} if has_flat_schedule(n) else {}),
+        **({LIMITS_KEY: True} if has_limited_branch(n) else {}),
     )
 
 

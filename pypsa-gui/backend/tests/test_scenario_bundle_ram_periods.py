@@ -448,3 +448,156 @@ def test_the_chain_feedback_names_a_unit_assumed_failed_in_any_period(unknown, c
     assert f"firm cover from {cover}" in source
     for name, period in unknown.items():
         assert f"{name} failed in {period} for want of outage data" in source
+
+
+# ── records written before availability counted a limited branch (E4-07) ────
+
+COUNTED = (
+    "an app update corrected the availability, which counted a limited connection "
+    "or feeder at its full rating"
+)
+
+
+def _limited(low=0.5):
+    n = flat()
+    n.links.loc["grid_import", "p_max_pu"] = low
+    return n
+
+
+@pytest.mark.parametrize("target", [0.5, 0.999999999])
+def test_a_ram_record_counts_a_limited_import(made, monkeypatch, target):
+    probe = study_chain.NetworkProbe("fp", None, frozenset({"fp"}), limited=True)
+    study_chain.record_stage(made.dirs[0], "inputs")
+    rec, _ = run_ram(made, monkeypatch, _limited(), target)
+    assert rec["status"] == (R.DONE if target == 0.5 else R.SKIPPED)
+    assert rec[R.LIMITS_KEY] is True
+    if rec["status"] == R.DONE:
+        stored = json.loads((made.dirs[0] / BC.RAM_FILE).read_text())
+        assert stored[R.LIMITS_KEY] is True
+    assert study_chain.ram_exchange(made.dirs[0], probe)["state"] == R.FRESH
+
+    def old_form(stored):
+        del stored["records"]["ram"][R.LIMITS_KEY]
+        return stored
+
+    project_meta.update_key(made.dirs[0], study_chain.META_KEY, old_form)
+    got = study_chain.ram_exchange(made.dirs[0], probe)
+    assert (got["state"], got["rows"]) == (R.STALE, [])
+    assert got["because"] == [R.LIMITS_CODE]
+    assert study_chain.chain_state(made.dirs[0], probe)["network"]["limited"] is True
+
+
+def test_a_network_without_a_limit_keeps_its_record(made, monkeypatch):
+    study_chain.record_stage(made.dirs[0], "inputs")
+    rec, _ = run_ram(made, monkeypatch, flat(), 0.5)
+    assert R.LIMITS_KEY not in rec
+    assert R.LIMITS_KEY not in json.loads((made.dirs[0] / BC.RAM_FILE).read_text())
+    probe = study_chain.NetworkProbe("fp", None, frozenset({"fp"}))
+    assert "limited" not in study_chain.chain_state(made.dirs[0], probe)["network"]
+
+
+def test_a_skip_that_read_no_diagram_stays_with_a_limit():
+    def ram(reason):
+        rec = R.build_record(
+            "ram", status=R.SKIPPED, reason=reason, ledger=None, records={}
+        )
+        rows = R.evaluate({"ram": rec}, None, limited=True)
+        return next(r for r in rows if r["stage"] == "ram")["stale_because"]
+
+    assert R.LIMITS_CODE not in ram(R.RAM_NO_TARGET)
+    assert R.LIMITS_CODE in ram("No firm floor is held: old verdict.")
+
+
+def _with(comp, name, attr, value, series=False):
+    n = flat()
+    if comp == "lines":
+        n.add("Line", name, bus0="it_bus", bus1="dc_mv", s_nom=100.0, x=0.1)
+    if series:
+        pu = [1.0] * len(n.snapshots)
+        pu[3] = value
+        getattr(n, f"{comp}_t")[attr][name] = pu
+    else:
+        getattr(n, comp).loc[name, attr] = value
+    return n
+
+
+@pytest.mark.parametrize(
+    ("network", "limited"),
+    [
+        (flat, False),
+        (_limited, True),
+        (lambda: _with("links", "grid_import", "p_max_pu", 0.9, series=True), True),
+        (lambda: _with("links", "site_transformer", "p_max_pu", 0.9), True),
+        (lambda: _with("lines", "tie", "s_max_pu", 0.7), True),
+        (lambda: _with("lines", "tie", "s_max_pu", 0.7, series=True), True),
+        (lambda: _with("lines", "tie", "s_max_pu", 1.0), False),
+        (staged, False),
+    ],
+)
+def test_the_live_and_the_saved_network_say_they_have_a_limit(
+    monkeypatch, network, limited
+):
+    from services.provenance_graph import runs
+
+    ctx = SimpleNamespace(network=network())
+    monkeypatch.setattr(
+        runs, "settled_digest_set", lambda ctx, quiet: (True, ("fp", frozenset()))
+    )
+    assert study_chain.context_probe(ctx).limited is limited
+    monkeypatch.setattr(
+        runs, "input_digest_set", lambda ctx, exact: ("fp", frozenset())
+    )
+    seen = {}
+    monkeypatch.setattr(
+        study_chain, "chain_state", lambda d, probe: seen.update(probe=probe)
+    )
+    monkeypatch.setattr(
+        "services.ic_sensitivity._load_saved", lambda directory, name: ctx
+    )
+    BC.comparison_state("d", "f")
+    assert seen["probe"].limited is limited
+
+
+def test_the_report_says_an_old_record_left_out_the_limit(tmp_path):
+    from routers import reports
+
+    assert C._because_words(R.LIMITS_CODE, {}) == f"{COUNTED}. Run the RAM stage again"
+    rec = {"run_id": "r1", "artefact_id": "a", "check": {}, "floor": {}}
+    (tmp_path / BC.RAM_FILE).write_text(json.dumps(rec))
+    src = reports._study_record_sources(
+        SimpleNamespace(uuid="p"), tmp_path, limited=True
+    )["ram_record"]
+    assert src == {"record": rec, "limited": True}
+    line = f"Out of date: {COUNTED}. Run the RAM stage again."
+    assert line in C.ram_record_lines(src)
+    for other in (
+        {"record": rec},
+        {**src, "record": {**rec, R.LIMITS_KEY: True}},
+    ):
+        assert not any("Out of date" in x for x in C.ram_record_lines(other))
+
+
+def test_an_old_mix_figure_with_a_limit_is_not_shown(monkeypatch):
+    from services.study import option_ranking as OR
+    from services.study_chain import mix as M
+
+    monkeypatch.setattr(
+        OR,
+        "bundle_figures",
+        lambda forks: [{"cost": 1.0, "reason": None} for _ in forks],
+    )
+
+    def shown(fig, **net):
+        fork = {
+            "state": {"network": net},
+            "result": {"figures": {"availability": fig}},
+        }
+        return OR.mix_figures([fork])[0]["availability"]
+
+    was = {"value": 0.99, "meets_target": True}
+    now = M._availability(_limited(), 0.98)
+    assert now[R.LIMITS_KEY] is True
+    assert R.LIMITS_KEY not in M._availability(flat(), 0.98)
+    assert shown(was, limited=True) == {"value": None, "reason": M.LIMITS_FIGURE}
+    assert shown(now, limited=True)["value"] == now["value"]
+    assert shown(was)["value"] == 0.99

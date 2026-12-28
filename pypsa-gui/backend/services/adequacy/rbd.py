@@ -45,7 +45,7 @@ user input; ``rbd_table`` is the Expert RBD table.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -472,6 +472,11 @@ class RBDModel:
     root: Series
     not_credited: tuple = ()
     assumptions: dict = field(default_factory=dict)
+    #: The same site with every branch at the most it carries in any hour, where
+    #: that is more than in its lowest hour: what the firm floor and the derates
+    #: read, as a branch that is there in some hours can be lost in them. None
+    #: where the two are one.
+    rated: RBDModel | None = None
 
 
 class NoDiagram(ValueError):
@@ -609,7 +614,63 @@ def _not_credited(name, component: str, cap: float, note: str) -> dict:
     return {"name": name, "component": component, "capacity_mw": cap, "note": note}
 
 
-def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
+class _Limits:
+    """What a branch may carry, as a share of its rating (``p_max_pu`` of a Link
+    in its own direction, ``s_max_pu`` of a line or transformer): its lowest hour
+    among ``n``'s snapshots, its highest with ``highest``, and all of it with
+    ``rating`` (the catalogue)."""
+
+    _ATTRS = {"links": "p_max_pu", "lines": "s_max_pu", "transformers": "s_max_pu"}
+
+    def __init__(self, n, *, highest: bool = False, rating: bool = False) -> None:
+        self._n, self._highest, self.rating = n, highest, rating
+        self._dense: dict = {}
+        #: Whether a branch read so far carries more in some hours than in others.
+        self.varies = False
+
+    def _range(self, comp: str, name) -> tuple[float, float]:
+        if comp not in self._dense:
+            cls = _PeriodView._FRAMES[comp][0]
+            dense = self._n.get_switchable_as_dense(cls, self._ATTRS[comp])
+            self._dense[comp] = (dense.min(), dense.max())
+        low, high = self._dense[comp]
+        return float(low[name]), float(high[name])
+
+    def pu(self, comp: str, name) -> float:
+        if self.rating:
+            return 1.0
+        low, high = self._range(comp, name)
+        self.varies |= low != high
+        return high if self._highest else low
+
+    def left_out(self, comp: str, name) -> str | None:
+        """Why a rated branch carries nothing; None where it does."""
+        if self.pu(comp, name) > 0.0:
+            return None
+        if self._range(comp, name)[1] <= 0.0:
+            return "open: its availability is 0 in every hour"
+        return "its availability is 0 in some hours: no firm credit"
+
+    def note(self, comp: str, name, cap: float) -> str:
+        """The words beside a branch counted at ``cap`` MW, below its rating."""
+        if self.pu(comp, name) >= 1.0:
+            return ""
+        low, high = self._range(comp, name)
+        when = " in some hours" if low != high else ""
+        return f"limited to {cap:g} MW{when}: counted at that"
+
+
+def _component(
+    name: str, params: pd.DataFrame, cap: float, limit: str = ""
+) -> Component:
+    """``name`` at ``cap`` MW with its outage data; ``limit`` is ``_Limits.note``'s."""
+    c = _with_outage_data(name, params, cap)
+    if not limit:
+        return c
+    return replace(c, note=f"{c.note}. Also {limit}" if c.note else limit)
+
+
+def _with_outage_data(name: str, params: pd.DataFrame, cap: float) -> Component:
     from services.adequacy.occurrence import basis_refusal
 
     row = params.loc[name]
@@ -640,7 +701,9 @@ def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
     return Component(name, float(row["rate"]), float(row["mttr_hours"]), cap, source)
 
 
-def _step_up_branches(n, src, crit, skip: set) -> tuple[dict, dict]:
+def _step_up_branches(
+    n, src, crit, skip: set, limits: _Limits | None = None
+) -> tuple[dict, dict]:
     """Buses that reach the source bus through one explicit step-up branch,
     and why each other bus does not.
 
@@ -651,20 +714,17 @@ def _step_up_branches(n, src, crit, skip: set) -> tuple[dict, dict]:
     source bus (issue 14, GK C1: that branch is the unit's step-up, so no
     library block is added for it); ``refused`` is ``{bus: reason}`` for
     every other bus outside the site, the source and ``skip``. A branch is
-    rated at ``s_nom × min s_max_pu`` (a link at ``p_nom × min p_max_pu ×
-    efficiency``, in its own direction), the least it delivers in any hour.
+    rated at ``s_nom`` (a link at ``p_nom × efficiency``, in its own direction)
+    times what ``limits`` lets it carry (its lowest hour when None).
     Topology and voltage only, never names."""
     from services.adequacy.copt import solved_capacity
 
-    def min_pu(comp: str, attr: str, name) -> float:
-        dense = n.get_switchable_as_dense(comp, attr)
-        return float(dense[name].min()) if name in dense.columns else 1.0
-
+    limits = limits or _Limits(n)
     touching: dict = {}
     for name, row in n.links.iterrows():
         cap = (
             solved_capacity(row)
-            * min_pu("Link", "p_max_pu", name)
+            * limits.pu("links", name)
             * float(row.get("efficiency", 1.0))
         )
         for b in {row.bus0, row.bus1}:
@@ -675,10 +735,10 @@ def _step_up_branches(n, src, crit, skip: set) -> tuple[dict, dict]:
             else:
                 way = "elsewhere"
             touching.setdefault(b, []).append(("links", name, way, cap))
-    for comp, cls in (("lines", "Line"), ("transformers", "Transformer")):
+    for comp in ("lines", "transformers"):
         for name, row in getattr(n, comp).iterrows():
             nom = row.s_nom_opt if row.s_nom_extendable else row.s_nom
-            cap = float(nom) * min_pu(cls, "s_max_pu", name)
+            cap = float(nom) * limits.pu(comp, name)
             for b, far in ((row.bus0, row.bus1), (row.bus1, row.bus0)):
                 way = "into" if far == src else "elsewhere"
                 touching.setdefault(b, []).append((comp, name, way, cap))
@@ -709,7 +769,10 @@ def _step_up_branches(n, src, crit, skip: set) -> tuple[dict, dict]:
                     "(a chain of branches)"
                 )
             elif not cap > 0.0:
-                refused[b] = f"its step-up branch {name} has no rating"
+                why = limits.left_out(comp, name)
+                refused[b] = f"its step-up branch {name} " + (
+                    f"is left out ({why})" if why else "has no rating"
+                )
             else:
                 out[b] = (comp, name, cap)
     return out, refused
@@ -763,9 +826,79 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     On a staged network that is a catalogue of names and rates, marked
     ``ALL_PERIODS`` and refused as a figure; ``period_rbds`` gives the
     diagrams a figure is read from.
+
+    With ``period`` a branch counts at what it can carry in every hour of it: its
+    rating times its lowest ``p_max_pu`` or ``s_max_pu`` (``_Limits``). One that is
+    open in an hour gets no firm credit, and what is switched off or open is listed
+    as not credited. ``rated`` holds the same site at the highest hour. The table
+    without a period keeps every branch at its rating: the group and window editors
+    name their members from it.
     """
-    from services.adequacy import critical_load
     from services.adequacy.activity import period_blocks
+
+    whole = n  # a period's view leaves out what is switched off
+    blocks = {b[0]: b for b in period_blocks(n.snapshots)}
+    if period is not None:
+        n = _PeriodView(n, blocks[period])
+    elif "ALL" in blocks:
+        n = _PeriodView(n, blocks["ALL"], every_row=True)
+    catalogue = period is None and "ALL" not in blocks
+    limits = _Limits(n, rating=period is None)
+    model = _site_diagram(n, whole, limits, balance_of_plant, catalogue)
+    if not limits.varies:
+        return model
+    most = _Limits(n, highest=True)
+    return replace(
+        model, rated=_site_diagram(n, whole, most, balance_of_plant, catalogue)
+    )
+
+
+def _switched_off(whole, n, src, crit, upstream: set) -> list[dict]:
+    """What is switched off at the buses the diagram reads, each as not credited:
+    the branches to the critical bus, the imports into the source bus, the units on
+    either bus or behind an import, and the storage on either bus. ``n`` is the
+    period's view of ``whole``. A unit not built yet or retired is not listed."""
+    from services.adequacy.copt import solved_capacity
+    from services.adequacy.slack import slack_generator_mask
+    from services.carrier_kind import electric_buses
+    from services.solver.adequacy import _grid_imports
+
+    def off(comp: str):
+        df = getattr(whole, comp)
+        return df[~df.active.astype(bool) & ~df.index.isin(getattr(n, comp).index)]
+
+    out: list[dict] = []
+
+    def add(rows, comp: str) -> None:
+        for name, row in rows.iterrows():
+            cap = (
+                solved_capacity(row)
+                if "p_nom" in row.index
+                else float(row.s_nom_opt if row.s_nom_extendable else row.s_nom)
+            )
+            out.append(_not_credited(name, comp, cap, "switched off"))
+
+    links = off("links")
+    imports = _grid_imports(whole, electric_buses(whole)) or []
+    into = links.index.isin(imports) & (links.bus1 == src)
+    add(links[(links.bus1 == crit) | into], "links")
+    for comp in ("lines", "transformers"):
+        rows = off(comp)
+        add(rows[(rows.bus0 == crit) | (rows.bus1 == crit)], comp)
+    gens = off("generators")
+    gens = gens[~slack_generator_mask(gens)]
+    add(gens[gens.bus.isin({src, crit} | upstream)], "Generator")
+    units = off("storage_units")
+    add(units[units.bus.isin({src, crit})], "StorageUnit")
+    return out
+
+
+def _site_diagram(
+    n, whole, limits: _Limits, balance_of_plant: bool, catalogue: bool
+) -> RBDModel:
+    """``template_rbd``'s diagram of ``n``, a view of ``whole``, with its branches at
+    ``limits``."""
+    from services.adequacy import critical_load
     from services.adequacy.copt import solved_capacity, static_fold_factor
     from services.adequacy.demand import loads_off, refuse_no_load
     from services.adequacy.eh_study import critical_buses
@@ -774,13 +907,6 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     from services.adequacy.slack import slack_generator_mask
     from services.solver.adequacy import _grid_imports
 
-    whole = n  # a period's view leaves out the loads that are switched off
-    blocks = {b[0]: b for b in period_blocks(n.snapshots)}
-    if period is not None:
-        n = _PeriodView(n, blocks[period])
-    elif "ALL" in blocks:
-        # A flat network's whole table is read as a figure too (the FMECA).
-        n = _PeriodView(n, blocks["ALL"], every_row=True)
     critical = critical_buses(n)
     if len(critical) != 1:
         raise NoDiagram(
@@ -818,7 +944,8 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     feeders: list[tuple] = []
     for name, row in n.links[n.links.bus1 == crit].iterrows():
         eff = float(row.get("efficiency", 1.0))
-        feeders.append(("links", name, row.bus0, solved_capacity(row) * eff, eff))
+        cap = solved_capacity(row) * eff
+        feeders.append(("links", name, row.bus0, cap, eff))
     for comp in ("lines", "transformers"):
         df = getattr(n, comp)
         for name, row in df[(df.bus0 == crit) | (df.bus1 == crit)].iterrows():
@@ -827,17 +954,26 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
             # reads an unsized extendable generator.
             nom = row.s_nom_opt if row.s_nom_extendable else row.s_nom
             feeders.append((comp, name, far, float(nom), 1.0))
-    not_credited: list[dict] = [
-        _not_credited(name, comp, cap, "zero rating: carries no power")
-        for comp, name, far, cap, _eff in feeders
-        if cap <= 0.0 and far != crit
-    ]
-    feeders = [f for f in feeders if f[3] > 0.0 and f[2] != crit]
+    not_credited: list[dict] = []
+    rated, feeders = feeders, []
+    for comp, name, far, cap, eff in rated:
+        if far == crit:
+            continue
+        why = (
+            "zero rating: carries no power"
+            if cap <= 0.0
+            else limits.left_out(comp, name)
+        )
+        if why:
+            not_credited.append(_not_credited(name, comp, cap, why))
+        else:
+            feeders.append((comp, name, far, cap * limits.pu(comp, name), eff))
     if not feeders:
         raise NoDiagram(
             f"no rated branch feeds the critical bus {crit}",
-            f"Nothing with a capacity feeds the critical bus “{crit}”. Check the ratings of "
-            "the lines and transformers to it.",
+            f"Nothing with a capacity in every hour feeds the critical bus “{crit}”. Check "
+            "the ratings of the lines and transformers to it, their availability, and "
+            "whether they are switched on.",
         )
     sources = {f[2] for f in feeders}
     if len(sources) != 1:
@@ -851,7 +987,7 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     feeder_block = KofN(
         f"Feeders to {crit}",
         tuple(
-            _component(name, params[comp], cap)
+            _component(name, params[comp], cap, limits.note(comp, name, cap))
             for comp, name, _far, cap, _eff in feeders
         ),
         threshold_mw=peak,
@@ -910,6 +1046,8 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
         return _component(g, gp, cap)
 
     elec = electric_buses(n)
+    behind_none: dict = {}  # bus behind an import that is left out -> that import
+    left_out: list[str] = []  # supply that is switched off or open
     for name in _grid_imports(n, elec) or []:
         row = n.links.loc[name]
         if row.bus1 != src:
@@ -917,6 +1055,12 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
         cap = solved_capacity(row) * float(row.get("efficiency", 1.0))
         if cap <= 0.0:
             continue
+        if why := limits.left_out("links", name):
+            not_credited.append(_not_credited(name, "links", cap, why))
+            behind_none[row.bus0] = name
+            left_out.append(name)
+            continue
+        cap *= limits.pu("links", name)
         upstream = [
             u
             for g, gr in gens[gens.bus == row.bus0].iterrows()
@@ -941,7 +1085,12 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
         supply.append(
             Series(
                 f"Grid interface ({name})",
-                (pool, _component(name, params["links"], cap)),
+                (
+                    pool,
+                    _component(
+                        name, params["links"], cap, limits.note("links", name, cap)
+                    ),
+                ),
                 capacity_mw=min(cap, up_mw),
             )
         )
@@ -953,7 +1102,25 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     # branch is in series with them, as the grid interface's link is.
     explicit_step_ups: list[str] = []
     imports_upstream = {n.links.at[g, "bus0"] for g in (_grid_imports(n, elec) or [])}
-    step_ups, refused = _step_up_branches(n, src, crit, imports_upstream)
+    if not limits.rating:
+        for r in _switched_off(whole, n, src, crit, imports_upstream):
+            not_credited.append(r)
+            name = r["name"]
+            if r["component"] == "links" and whole.links.at[name, "bus1"] == src:
+                behind_none.setdefault(whole.links.at[name, "bus0"], name)
+                left_out.append(name)
+            elif r["component"] == "Generator":
+                left_out.append(name)
+    counted = {c.name for b in supply for c in components(b)}
+    for g, row in gens[gens.bus.isin(set(behind_none))].iterrows():
+        if g not in counted:
+            why = f"its connection {behind_none[row.bus]} is left out"
+            not_credited.append(
+                _not_credited(g, "Generator", solved_capacity(row), why)
+            )
+    step_ups, refused = _step_up_branches(
+        n, src, crit, imports_upstream | set(behind_none), limits
+    )
     for g, row in gens[gens.bus.isin(set(refused))].iterrows():
         not_credited.append(
             _not_credited(
@@ -979,9 +1146,8 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
         )
         block = f"{bus} via {bname}"
         explicit_step_ups.append(block)
-        supply.append(
-            Series(block, (pool, _component(bname, params[comp], cap)), capacity_mw=mw)
-        )
+        branch = _component(bname, params[comp], cap, limits.note(comp, bname, cap))
+        supply.append(Series(block, (pool, branch), capacity_mw=mw))
     for g, row in gens[gens.bus == crit].iterrows():
         not_credited.append(
             _not_credited(
@@ -1003,7 +1169,13 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     if not supply:
         raise NoDiagram(
             f"nothing supplies the source bus {src}",
-            f"Nothing supplies “{src}”, the bus that feeds the critical bus.",
+            f"Nothing supplies “{src}”, the bus that feeds the critical bus."
+            + (
+                f" Left out: {critical_load.quoted(sorted(left_out))}. Check whether they are "
+                "switched on, and their availability."
+                if left_out
+                else ""
+            ),
         )
 
     root = Series(
@@ -1028,7 +1200,7 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
             ],
             # Supply blocks behind an explicit step-up branch (issue 14).
             "explicit_step_ups": explicit_step_ups,
-            **({ALL_PERIODS: True} if period is None and "ALL" not in blocks else {}),
+            **({ALL_PERIODS: True} if catalogue else {}),
             **({"loads_off": off} if off else {}),
         },
     )
@@ -1071,6 +1243,29 @@ def period_rbds(n, *, balance_of_plant: bool = True) -> dict:
             "must stay on.",
         )
     return out
+
+
+def has_limited_branch(n) -> bool:
+    """Whether a branch the diagram may read carries less than its rating in some hour:
+    one to the critical bus, or into a bus that feeds it. A stored figure of such a
+    network says that it counted the limits (``study_chain.record.LIMITS_KEY``)."""
+    from services.adequacy.eh_study import critical_buses
+
+    def limited(buses: set) -> tuple[bool, set]:
+        low, far = False, set()
+        for comp, attr in _Limits._ATTRS.items():
+            df = getattr(n, comp)
+            df = df[df.bus1.isin(buses) | (df.bus0.isin(buses) & (comp != "links"))]
+            series = getattr(n, f"{comp}_t")[attr]
+            series = series[series.columns.intersection(df.index)]
+            low |= bool((series < 1.0).any(axis=None))
+            low |= bool((df[attr].drop(series.columns) < 1.0).any())
+            far |= set(df.bus0) | set(df.bus1)
+        return low, far - buses
+
+    critical = set(critical_buses(n))
+    here, sources = limited(critical)
+    return here or limited(sources)[0]
 
 
 def undrawn_generators(n, models: dict) -> list[str]:

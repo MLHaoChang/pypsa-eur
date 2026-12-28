@@ -330,7 +330,13 @@ def build_fmeca_payload(
         }
 
     staged = _by_stage(n, figures)
-    lead = staged.pop("lead", None) or figures(model)
+    lead = staged.pop("lead", None)
+    if lead is None:
+        # What is switched off or open has no failure modes (E4-07).
+        try:
+            lead = figures(rbd.template_rbd(n, period="ALL"))
+        except ValueError as exc:
+            raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
     return {
         **lead,
         "critical_bus": model.assumptions.get("critical_bus"),

@@ -290,8 +290,10 @@ def constraints_out(
     if not run:
         raise RamExchangeError("a RAM exchange needs the id of its run")
     gens = list(generators)
-    floor = firm_floor(model, gens, target_availability)
-    derates = block_derates(model, gens)
+    # A supply that is there in some hours only can still be lost in them (E4-07).
+    rated = getattr(model, "rated", None) or model
+    floor = firm_floor(rated, gens, target_availability)
+    derates = block_derates(rated, gens)
     return {
         "rows": _rows(floor, derates, run),
         "floor": floor,
