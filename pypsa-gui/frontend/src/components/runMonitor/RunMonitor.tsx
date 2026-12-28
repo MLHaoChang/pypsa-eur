@@ -45,10 +45,12 @@ function errorKind(err: unknown): string | null {
 /** The facts whose `reason` is written for the reader. The other reasons carry internal words and stay out. */
 const REASON_IN_WORDS = new Set(['process.motor_start'])
 const LOOP_FACT = 'adequacy.loop.converged'
+/** The same for the loop's rule, by the reason's name (`run_gates._loop_converged`). */
+const LOOP_REASONS = new Set(['feeder_hours_unknown', 'search_stopped', 'search_failed'])
 
 /** Why a rule doesn't pass, where the server wrote it for the reader: a missed reliability goal names the way on (E4-13). */
 function reasonWords(r: GateRule): string | undefined {
-  if (r.fact === LOOP_FACT) return r.verdict === 'fail' || r.value === 'feeder_hours_unknown' ? r.reason : undefined
+  if (r.fact === LOOP_FACT) return r.verdict === 'fail' || LOOP_REASONS.has(String(r.value)) ? r.reason : undefined
   return r.verdict === 'not_evaluated' && REASON_IN_WORDS.has(r.fact) ? r.reason : undefined
 }
 

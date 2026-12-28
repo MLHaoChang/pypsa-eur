@@ -302,9 +302,19 @@ def _loop_note(loop):
 LOOP_NOT_CONFIDENT = "not_confident"
 
 
+#: A search without a finding on any plan: its status -> (reason's name, words for the run's page). The names are their
+#: own, since "failed" and "aborted" also carry a step's raw error.
+LOOP_UNFINISHED = {
+    "aborted": ("search_stopped", "The search was stopped before it was finished, so it isn't known whether a plan "
+                                  "meets the goal. Run it again."),
+    "failed": ("search_failed", "The search ended with an error before it was finished, so it isn't known whether a "
+                                "plan meets the goal. Run it again."),
+}
+
+
 def _missed_words(loop):
     """Why the run stops at a loop that met no goal, and the way on, for the run's page (E4-13)."""
-    if loop.get("error"):
+    if loop.get("error"):  # the refusal before the start, written for the reader
         return str(loop["error"])
     why = ("The search used up its solves before a plan met the goal." if loop.get("status") == "budget_exhausted"
            else "No plan that the search tried meets the goal.")
@@ -400,6 +410,8 @@ def _loop_converged(env, rule):
         return NoEvidence(LOOP_NOT_CONFIDENT, str(loop["not_decided"]))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
+    if loop.get("status") in LOOP_UNFINISHED:
+        return NoEvidence(*LOOP_UNFINISHED[loop["status"]])
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
 
 

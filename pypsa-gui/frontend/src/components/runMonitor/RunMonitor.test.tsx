@@ -189,12 +189,17 @@ describe('RunMonitor', () => {
       { ...rule, verdict: 'fail', value: false, reason: why },
       { ...rule, verdict: 'not_evaluated', value: 'feeder_hours_unknown', reason: 'Enter the outage data.' },
       { ...rule, verdict: 'not_evaluated', value: 'not_started', reason: 'the engine loop has not run' },
+      { ...rule, verdict: 'not_evaluated', value: 'search_stopped', reason: 'It was stopped. Run it again.' },
+      { ...rule, verdict: 'not_evaluated', value: 'search_failed', reason: 'It ended with an error. Run it again.' },
+      { ...rule, verdict: 'not_evaluated', value: 'failed', reason: 'Traceback' },
     ]
     vi.mocked(api.getRun).mockResolvedValue(view)
     render(<AssistantResultCard result={START} disabled={false} onRequest={vi.fn()} />)
     await screen.findByTestId('run-current-stage')
     expect(screen.getAllByTestId('run-gate-rule').map(r => r.textContent)).toEqual([
-      `${name} · fail. ${why}`, `${name} · not evaluated. Enter the outage data.`, `${name} · not evaluated`])
+      `${name} · fail. ${why}`, `${name} · not evaluated. Enter the outage data.`, `${name} · not evaluated`,
+      `${name} · not evaluated. It was stopped. Run it again.`, `${name} · not evaluated. It ended with an error. Run it again.`,
+      `${name} · not evaluated`])
   })
 
   it('a failing counted rule says its count in singular or plural; a passing one only its name', async () => {
