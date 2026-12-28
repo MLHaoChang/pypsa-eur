@@ -191,6 +191,9 @@ function PriceFields({ input, output, onInput, onOutput, idPrefix }: {
       <p className="mt-1 text-[11px] text-muted">
         Background runs keep their cost limit with it. Without a price they can&apos;t use this model.
       </p>
+      {!readPrice(input, output) && (
+        <p className="mt-1 text-[11px] text-warn" role="status">Give both prices as numbers, or leave both blank.</p>
+      )}
     </fieldset>
   )
 }

@@ -401,7 +401,9 @@ describe('AssistantModelSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Set price' }))
     await user.type(screen.getByTestId('assistant-model-ollama-local-price-input'), '0')
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save price' }).disabled).toBe(true) // both or neither
+    screen.getByText('Give both prices as numbers, or leave both blank.')
     await user.type(screen.getByTestId('assistant-model-ollama-local-price-output'), '0')
+    expect(screen.queryByText('Give both prices as numbers, or leave both blank.')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Save price' }))
 
     await waitFor(() => expect(putLLMProfile).toHaveBeenCalled())
@@ -534,7 +536,7 @@ describe('A8 — unredactable key disclosure', () => {
   })
 
   it('says nothing when no key is set, rather than claiming it is safe', async () => {
-    // ADR-0001 at the render layer: `key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,` is "no value to
+    // ADR-0001 at the render layer: `key_redactable: null` is "no value to
     // describe", and must not render like either answer.
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({
       profiles: [{
