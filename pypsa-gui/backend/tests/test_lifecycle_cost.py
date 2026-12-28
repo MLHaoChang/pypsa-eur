@@ -612,7 +612,7 @@ def test_capex_not_established_in_the_cash_is_refused_by_name():
 
 def test_a_later_stage_is_annualised_at_its_escalated_capex():
     """F4: a stage's capex is escalated to the year it is paid, as the cash
-    books it (`Operating.stage_items`); stage 1 is not escalated."""
+    books it (`Operating.stage_items`); stage 1 to its own payment year (E5-24)."""
     from services.finance.engine import run_case
     from tests.test_finance_staged import LAYER, _case
 
@@ -636,7 +636,7 @@ def test_a_later_stage_is_annualised_at_its_escalated_capex():
     assert bess[0].year == cod
     assert bess[0].amount == pytest.approx(paid * crf(40.0), rel=1e-12)
     pv = [x for x in r.rows if x.technology == "pv" and x.term == lc.CAPEX]
-    assert pv[0].amount == pytest.approx(1000.0 * 1.1 * crf(40.0), rel=1e-12)
+    assert pv[0].amount == pytest.approx(1000.0 * 1.1 / 1.03 * crf(40.0), rel=1e-12)
 
 
 def test_a_part_shorter_than_the_horizon_is_annualised_once_then_rebought():
@@ -878,6 +878,19 @@ def test_campus_extra_assets_are_refused_by_name():
     with pytest.raises(
         lc.LifecycleCostRefused, match="campus_assets_not_supported: chiller"
     ):
+        lc.from_finance_result(SimpleNamespace(case=case, op=res.op, tl=res.tl))
+
+
+def test_a_campus_with_switches_is_refused_because_its_purchases_are_missing():
+    import dataclasses
+    from types import SimpleNamespace
+
+    res = _finance_result()
+    lc.from_finance_result(res)
+    case = dataclasses.replace(
+        res.case, flags=(*res.case.flags, "campus_study_purchases_not_calculated")
+    )
+    with pytest.raises(lc.LifecycleCostRefused, match="campus_assets_not_calculated"):
         lc.from_finance_result(SimpleNamespace(case=case, op=res.op, tl=res.tl))
 
 
@@ -1496,9 +1509,11 @@ def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
     ("basis", "total", "capital", "operation"),
     [
         # Cell wear in the sizing leaves the battery out: 75 100 030.56 before it.
-        ("real", 72_065_616.13726167, 60_738_152.31, 11_327_463.83),
+        # E5-24: the first investment, net of what is left of it in 2044, is paid a year before the case's year,
+        # a 1.02nd less: 1 139 853.11 off 72 065 616.14, and below 1 068 187.71 off 68 799 859.43.
+        ("real", 70_925_763.02899, 59_598_299.20, 11_327_463.83),
         # REAL-RATE-1 moved it by the rate alone: on the old basis the old figures stand.
-        ("nominal", 68_799_859.43450959, 57_083_216.96, 11_716_642.48),
+        ("nominal", 67_731_671.72524147, 56_015_029.25, 11_716_642.48),
     ],
 )
 def test_eh_h2_hub_lifecycle_cost_is_pinned(

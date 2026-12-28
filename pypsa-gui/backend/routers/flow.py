@@ -395,7 +395,9 @@ def get_energization_timeline(project: AuthorizedProject = ProjectAccessDep) -> 
             f"No timeline: {REASONS['no_dc_load_spec']}.")
     with PyPSAService.get_lock():
         n = PyPSAService.get_network()
-        return dc_energization_timeline.timeline(n, meta)
+        return dc_energization_timeline.timeline(
+            n, meta, PyPSAService.get_active_context()
+        )
 
 
 @router.put("/{name}/flow/energization")

@@ -828,7 +828,7 @@ def test_an_unsolved_network_reads_its_own_demand_not_a_left_over_dispatch():
 
 def test_the_headline_cost_has_its_basis_or_its_reason():
     def cost(value, note):
-        rows = E._t_headline({"cost_at_target_eur": value}, note).rows
+        rows = E._t_headline({"cost_at_target_eur": value}, cost_note=note).rows
         return next(v for k, v in rows if "cost" in k.lower() and "MWh" not in k)
 
     assert cost(None, "why") == "why"

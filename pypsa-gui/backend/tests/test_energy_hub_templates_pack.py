@@ -67,7 +67,7 @@ def _v(pack, key):
 
 
 def test_the_templates_name_the_pack_they_are_priced_from(eh, pack):
-    assert eh.TEMPLATE_PACK_VERSION == "2026-12-07"    # 2026-10-26 (money-year 01), then DC study chain 02's CCGT, 42's SCGT, 03's fuel cells
+    assert eh.TEMPLATE_PACK_VERSION == "2026-12-25"    # 2026-10-26 (money-year 01), then DC study chain 02's CCGT, 42's SCGT, 03's fuel cells, E5-31's gas engine
     assert pack.version == eh.TEMPLATE_PACK_VERSION
 
 

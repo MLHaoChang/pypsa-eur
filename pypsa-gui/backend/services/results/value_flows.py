@@ -165,18 +165,27 @@ def _years_of(n) -> Callable[[Any], float]:
     return lambda p: years_for_period(ymap, p)
 
 
+def _co2_parts(row) -> float:
+    """The CO2 price's cost and removal credit in a row of the cost breakdown; an unknown one is not in its total."""
+    return (row["co2_cost"] or 0.0) + (row["co2_removal_credit"] or 0.0)
+
+
 def _cost_breakdown_total(n, cb) -> dict[str, float | None]:
     """`cost_breakdown`'s total per period on the unweighted basis: the flat
-    total, or each period's `by_period` entry ÷ its years."""
+    total, or each period's `by_period` entry ÷ its years. Less the cost of a
+    CO2 price and what it pays for removed CO2, which no participant's line
+    holds (`_disclosures` names both)."""
     if cb is None:
         return {_key(p): None for p in _periods(n)}
     if not isinstance(n.snapshots, pd.MultiIndex):
-        return {"_": _fin(cb.get("total"))}
+        total = _fin(cb.get("total"))
+        return {"_": None if total is None else total - _co2_parts(cb)}
     years = _years_of(n)
     out = {}
     for entry in cb.get("by_period") or []:
         y, total = years(entry["period"]), _fin(entry.get("total"))
-        out[_key(entry["period"])] = (total / y) if (y and total is not None) else None
+        out[_key(entry["period"])] = (
+            (total - _co2_parts(entry)) / y if (y and total is not None) else None)
     return out
 
 
@@ -298,17 +307,9 @@ def export_revenue(n, commercial) -> dict[str, float | None]:
     return _export_revenue(n, _lp._parse(commercial))[0]
 
 
-def _export_split(n, parsed, sides, bill, export_intervals, flags: list[str]) -> dict | None:
-    """Per period and source, the export revenue split pro rata to each site-side
-    generator's ELECTRIC output per interval (key (component, name)); intervals
-    with no site generation go to key None. Generation is one definition with
-    the `as_consumed_btm` PPA's share (IC P3 gate, condition 2): the site's
-    Generators on electric buses (`lp_bindings.site_generators`) and what its
-    converting Links deliver to electric buses from every port
-    (`site_link_generation`, a CHP's power, not its heat). Storage discharge
-    is not generation: its export stays the site's. A generation value that is
-    not known (NaN) in a period makes that period's split not established —
-    never a silent share for the site (ADR-0001)."""
+def _site_generation(n, parsed) -> tuple[list[tuple[str, str]], np.ndarray | None]:
+    """(keys (component, name), MW per snapshot and key) of what the site generates: the plant its
+    export revenue is split over (`_export_split`)."""
     from services.commercial import lp_bindings as _lp
 
     gens = _lp.site_generators(n, parsed)
@@ -320,7 +321,33 @@ def _export_split(n, parsed, sides, bill, export_intervals, flags: list[str]) ->
                     .to_numpy(dtype=float))
     if not links.empty:
         cols.append(links.to_numpy(dtype=float))
-    gp = np.hstack(cols) if cols else None
+    return keys, np.hstack(cols) if cols else None
+
+
+def export_share(n, parsed, assets: set[str], *, rest: bool) -> np.ndarray:
+    """The part of each interval's export revenue that `_export_split` gives the plant `assets`;
+    `rest`: with the intervals without site generation. NaN where the output is unknown."""
+    keys, gp = _site_generation(n, parsed)
+    if gp is None:
+        return np.full(len(n.snapshots), float(rest))
+    g = np.clip(gp, 0.0, None)
+    tot = g.sum(axis=1)
+    mine = g[:, [name in assets for _c, name in keys]].sum(axis=1)
+    return np.where(tot == 0, float(rest), mine / np.where(tot == 0, 1.0, tot))
+
+
+def _export_split(n, parsed, sides, bill, export_intervals, flags: list[str]) -> dict | None:
+    """Per period and source, the export revenue split pro rata to each site-side
+    generator's ELECTRIC output per interval (key (component, name)); intervals
+    with no site generation go to key None. Generation is one definition with
+    the `as_consumed_btm` PPA's share (IC P3 gate, condition 2): the site's
+    Generators on electric buses (`lp_bindings.site_generators`) and what its
+    converting Links deliver to electric buses from every port
+    (`site_link_generation`, a CHP's power, not its heat). Storage discharge
+    is not generation: its export stays the site's. A generation value that is
+    not known (NaN) in a period makes that period's split not established —
+    never a silent share for the site (ADR-0001)."""
+    keys, gp = _site_generation(n, parsed)
     rev_items = [it.id for it in (parsed.import_tariff.items if parsed.import_tariff else [])
                  if it.kind == "energy" and (it.direction == "revenue"
                                              or it.measured_on == "export")]
@@ -423,6 +450,7 @@ def _hub_inputs(n, parsed, vf, bill) -> P.HubInputs | None:
 
 
 def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
+    from services.co2_override import co2_cost_items, co2_removal_items
     from services.commercial import settlement_inputs as _SI
 
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)
@@ -431,10 +459,17 @@ def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
     shed = (lost_load or {}).get("lost_load_t") if isinstance(lost_load, dict) else None
     voll = _fin((lost_load or {}).get("voll_eur_per_mwh")) if isinstance(lost_load, dict) \
         else None
+    co2, removed = co2_cost_items(n, cfg), co2_removal_items(n, cfg)
     out = {}
     for p in _periods(n):
         m = _period_mask(n, p)
         d: dict[str, float | None] = {"dsr_slack": 0.0, "voll": 0.0}
+        if co2 is None:
+            d["co2_price"] = None               # its kept price can't be read
+        elif co2:
+            d["co2_price"] = sum(v for _, at, v in co2 if p is None or at == p)
+        if removed:
+            d["co2_removal_credit"] = sum(v for _, at, v in removed if p is None or at == p)
         if frame is None and dsr_price and getattr(cfg, "dsr_buses", None):
             d["dsr_slack"] = None               # DSR configured, no committed record
         if frame is not None and not frame.empty:

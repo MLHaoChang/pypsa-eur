@@ -261,7 +261,8 @@ def test_two_segment_heat_rate_follows_both_efficiencies():
     assert g[fuel_curve.SLOPE] == pytest.approx(slope) and g[
         fuel_curve.NO_LOAD
     ] == pytest.approx(no_load)
-    assert g.marginal_cost == pytest.approx(slope * T.ccgt_fuel_price())
+    # The slope's gas plus the pack's variable O&M.
+    assert g.marginal_cost == pytest.approx(slope * T.ccgt_fuel_price() + 6.0111)
     assert g.stand_by_cost == pytest.approx(no_load * 20.0 * T.ccgt_fuel_price())
 
 

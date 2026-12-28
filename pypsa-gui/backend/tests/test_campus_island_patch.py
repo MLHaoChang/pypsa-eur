@@ -354,3 +354,17 @@ def test_put_with_the_current_base_or_none_saves(island):
     assert out["config"]["requirements"]["scenarios"] == list(
         _config()["requirements"]["scenarios"]
     )
+
+
+@pytest.mark.parametrize("field", ce.CLEARABLE_REQUIREMENTS)
+def test_a_number_with_a_rule_of_its_own_can_be_cleared(island, field):
+    """E3-10: "not set" is a choice for these two, so an empty field must bring it back."""
+    ce.patch_island(island, {"requirements": {field: 2.0}})
+    assert _stored(island)["requirements"][field]["value"] == 2.0
+    before = _stored(island)["requirements"]
+    ce.patch_island(island, {"requirements": {field: None}})
+    assert _stored(island)["requirements"] == {
+        k: v for k, v in before.items() if k != field
+    }
+    ce.patch_island(island, {"requirements": {field: None}})  # already not set
+    assert field not in _stored(island)["requirements"]
