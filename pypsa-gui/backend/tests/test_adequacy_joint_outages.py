@@ -562,6 +562,23 @@ def test_the_end_holds_for_rare_long_and_short_losses():
     assert 0.02 < worst <= 0.025
 
 
+@pytest.mark.parametrize("hits, chance_1e5", [(0, 2.3404), (5, 5.9215)])
+def test_few_hits_at_the_last_look_by_hand(hits, chance_1e5):
+    """256,000 draws, the last of ten looks, each with a tenth of 2.5 %: the chance that would show so few hits only
+    once in 400 runs (0 hits: 1 - 0.0025^(1/256,000)), times the hours short from the first one on."""
+    n, error = 256_000, 0.025 / 10
+    chance = J.highest_chance(hits, n, error)
+    assert chance == pytest.approx(chance_1e5 * 1e-5, rel=1e-4)
+    shown = sum(
+        math.comb(n, k) * chance**k * (1.0 - chance) ** (n - k) for k in range(hits + 1)
+    )
+    assert shown == pytest.approx(error, rel=1e-6)
+    # Two units of 1 % and 200 h: out together 97 h (0.99^2 x 99), 4 h by chance later, 0.9 h in the rest of the year.
+    # The code looks at a few moments only and rounds up in between.
+    [(hours, _mwh)] = J.figures(_two(), counts=[hits], years=n, error=error)
+    assert 102.0 <= hours / chance <= 115.0
+
+
 def test_a_run_that_may_stop_early_pays_for_every_look():
     early = [J.error_of(k, True) for k in range(1, 200)]
     assert sum(early) + J.error_of(3, False) <= J.ERROR
