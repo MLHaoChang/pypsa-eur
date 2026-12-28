@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import shutil
+import threading
 import types
 from pathlib import Path
 
@@ -74,7 +75,7 @@ def site(q=0.1, spare_cost=1.0, most=20.0, **own):
 
 class Run:
     def __init__(self):
-        self.steps, self.told = [], []
+        self.steps, self.told, self.stop = [], [], threading.Event()
 
     def begin(self, step):
         self.steps.append(step)
@@ -116,7 +117,7 @@ def design(folder, n, *targets, cfg=None, run=None):
 ASKED = []
 
 
-def checked(n, cfg, island, folder, code, pin, of, *, stopped):
+def checked(n, cfg, island, folder, code, pin, of, *, stop):
     ASKED.append(types.SimpleNamespace(network=n, code=code, island=island))
     rule = C.Pinned("a test", "x")
     passed = C.Check("one", "One", C.PASS, "", "a test", ASSUMED, assumed=())
@@ -316,7 +317,7 @@ def test_failure_data_that_nobody_entered_is_told_as_assumed(tmp_path):
     i = figure(r.baseline.result)
     assert i.assumed == ("failure data of old",)
     (kept,) = [x for x in i.held_back if x.id == "assumed_data"]
-    assert "of old are assumed" in kept.text and kept.effect == C.EITHER
+    assert "of “old” are assumed" in kept.text and kept.effect == C.EITHER
 
 
 @pytest.mark.parametrize("cost,idle", [(200.0, True), (1.0, False)])
@@ -338,7 +339,9 @@ def test_two_machines_of_one_kind_leave_the_answer_open(tmp_path):
     assert "alike" not in ids(rows[SPARE]) and rows[SPARE].goal_state == C.NOT_REACHED
     assert figure(rows[two]).high < 12 and rows[two].goal_state == C.NOT_DECIDED
     (kept,) = [x for x in figure(rows[two]).held_back if x.id == "alike"]
-    assert "spare (unit 1), spare (unit 2)" in kept.text and kept.effect == C.WORSE
+    assert (
+        "“spare (unit 1)” and “spare (unit 2)”" in kept.text and kept.effect == C.WORSE
+    )
 
 
 def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
@@ -401,21 +404,91 @@ def test_a_battery_of_the_site_is_named_with_its_best_help_beside(tmp_path):
     assert i.low == pytest.approx(i.beside[0].low) and i.value == pytest.approx(876, rel=0.05)  # fmt: skip
 
 
+def shown(result):
+    return words.view(store.Design(store.CURRENT, result, "2026-01-01T00:00:00Z"), 50)
+
+
 def test_a_site_that_is_not_served_when_nothing_fails_says_so(tmp_path):
     n = site()
     n.links.loc["tie", "p_nom"] = 5.0
     r = design(tmp_path, n).result
-    # One engine serves the load: whether it does costs less than before is not known, and does not read as nothing.
+    # The engine is cheaper to run than the grid, so it serves the whole load: 10 MW at 1 EUR/MWh for 8,760 hours.
     row = next(x for x in r.upgrade.simulated if x.units == SPARE)
+    (spare,) = r.candidates
     assert row.dispatch == C.SERVED and row.capex_eur > 0
-    assert {x.annual_cost_eur for x in r.upgrade.simulated} == {None}
-    assert "running_cost" in {x.id for x in r.left_out}
-    told = words.view(store.Design(store.CURRENT, r, "2026-01-01T00:00:00Z"), 50)
-    assert "not known" in json.dumps(told["answer"])
+    assert row.annual_parts[C.OPERATION] == pytest.approx(87_600)
+    assert row.annual_parts[C.CAPITAL] == pytest.approx(spare.annual_cost_eur)
+    assert {x.annual_of for x in r.upgrade.simulated} == {C.OF_SITE}
+    # Only the difference to today is missing, and it says why.
+    first = r.baseline
+    assert first.result.annual_cost_eur is None
+    (told,) = [x.text for x in r.left_out if x.id == "running_cost"]
+    assert "it does not serve its load" in told
+    costs = shown(r)["answer"]["tables"]["costs"]
+    (yearly,) = [x for x in costs if x["name"].startswith("Yearly")]
+    assert (yearly["name"], yearly["before"]) == (
+        "Yearly cost of the site",
+        "not known",
+    )
+    assert yearly["after"] not in ("not known", "none")
+    # As it is today, with its hours; every hour without its load.
+    assert (first.kind, first.dimensioned) == (C.AS_IS, ())
+    assert first.result.dispatch == C.NOT_SERVED
+    assert figure(first.result).value == pytest.approx(YEAR)
+    said = shown(r)["answer"]["tables"]
+    assert said["before"] == "As it is today"
+    assert "It cannot serve its load, even when nothing fails" in said["baseline"]
+    assert "first dimension" not in json.dumps(shown(r)).lower()
+    assert first.result.goal_state != C.REACHED
     assert C.Result.from_dict(json.loads(json.dumps(r.to_dict()))) == r
-    assert r.baseline.result.dispatch == C.NOT_SERVED
-    assert "does not serve every load" in r.baseline.note
-    assert r.baseline.result.goal_state != C.REACHED
+
+
+def two_engines_and_a_battery():
+    """The grid gives 5 MW of the 10 and is never out. A second engine is dearer to run and never needed at once with
+    the first; the least-cost plan builds 5 MW more, spread over the two cheapest things."""
+    n = site(most=10.0)
+    n.links.loc["tie", "p_nom"] = 5.0
+    data = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    n.add("StorageUnit", "battery", bus="main", carrier="battery", p_nom_extendable=True, p_nom_max=5.0,
+          p_nom_mod=5.0, max_hours=4.0, capital_cost=5e4, cyclic_state_of_charge=True, **data)  # fmt: skip
+    return n
+
+
+def test_the_search_starts_from_the_site_of_today_not_from_the_least_cost_plan(
+    tmp_path,
+):
+    """The least-cost plan is a comparison: one engine with a battery, which it does not build, is still on offer."""
+    n = two_engines_and_a_battery()
+    n.generators.loc["spare", "p_nom_max"] = 20.0
+    n.generators.loc["spare", "capital_cost"] = 1.0
+    n.loads.loc["plant", "p_set"] = 24.0  # 5 from the grid and 19 from two engines
+    r = design(tmp_path, n).result
+    note = r.baseline.note
+    assert "For comparison, and not part of this design" in note
+    assert "“spare” (20 MW)" in note and "battery" not in note
+    sets = {x.units for x in r.upgrade.simulated}
+    assert C.UnitSet({"spare": 1, "battery": 1}) in sets and C.UnitSet() in sets
+    assert r.baseline.result.units == C.UnitSet()
+    assert {x.design.sizes for x in r.upgrade.simulated} == {C.NONE}
+    # Upfront cost is that of the offered units alone.
+    spare = next(c for c in r.candidates if c.id == "spare")
+    one = next(x for x in r.upgrade.simulated if x.units == SPARE)
+    assert one.capex_eur == pytest.approx(spare.capex_eur or 0)
+
+
+def test_what_nothing_on_offer_can_serve_is_told_in_the_note(tmp_path):
+    n = site()
+    n.loads.loc["plant", "p_set"] = 100.0
+    note = design(tmp_path, n).result.baseline.note
+    assert "Also with every size free" in note and "For comparison" not in note
+
+
+def test_a_site_that_is_served_has_no_comparison(plain):
+    result = plain[0].result
+    base = result.baseline
+    assert base.kind == C.AS_IS and "comparison" not in base.note
+    assert {x.annual_of for x in result.upgrade.simulated} == {C.OF_DIFFERENCE}
+    assert "running_cost" not in {x.id for x in result.left_out}
 
 
 def test_more_sets_than_there_is_time_for(tmp_path, monkeypatch):
@@ -517,7 +590,7 @@ def test_the_cable_of_a_load_that_is_not_critical_counts_for_the_whole_site(tmp_
 def test_a_cable_that_cannot_be_drawn_keeps_the_goal_open(tmp_path):
     base = design(tmp_path, with_a_hall(), hours(8000.0)).result.baseline.result
     (kept,) = [x for x in figure(base).held_back if x.id == "feeders"]
-    assert "feeds plant, press is not" in kept.text and kept.effect == C.WORSE
+    assert "feeds “plant” and “press” is not" in kept.text and kept.effect == C.WORSE
     assert base.goal_state == C.NOT_DECIDED
 
 

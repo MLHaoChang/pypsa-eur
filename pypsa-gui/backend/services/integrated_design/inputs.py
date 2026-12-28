@@ -21,8 +21,10 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import dis
 import functools
 import hashlib
+import importlib.resources
 import importlib.util
 import math
 import os
@@ -98,6 +100,28 @@ RULE_MODULES = (
     "services.period_utils",
     "models.energy_hub",
 )
+#: The design's own steps: what is offered, how it is searched, simulated and judged.
+DESIGN_MODULES = (
+    *(
+        f"services.integrated_design.{name}"
+        for name in (
+            "engine",
+            "candidates",
+            "search",
+            "normal_operation",
+            "reliability",
+            "known_effects",
+            "grid_checks",
+        )
+    ),
+    "services.adequacy.board_faults",
+    # It drafts the electrical model and runs the study.
+    "services.campus_electrical_service",
+)
+#: The campus study, with every module of gridspine that it reaches, and the data it takes equipment values from. The
+#: grid codes are not among them: the project's own code is a pin.
+CAMPUS_STUDY = "gridspine.drivers.campus_study"
+CAMPUS_DATA = ("campus_assets.yaml", "wecc_generic.yaml")
 #: The functions and constants the engine uses of modules that do much else, so an edit elsewhere in them changes nothing.
 RULE_HELPERS = {
     "models.process_unit": ("RELIEF_COLUMNS", "RELIEF_RESPONSE_MAX_S"),
@@ -282,13 +306,66 @@ def _of_code(code: types.CodeType) -> list:
     ]
 
 
+def _code_of(name: str) -> types.CodeType | None:
+    """The compiled code of a module, None when there is no such module."""
+    try:
+        spec = importlib.util.find_spec(name)
+    except ModuleNotFoundError:
+        return None
+    if spec is None or spec.loader is None:
+        return None
+    if not hasattr(spec.loader, "get_code"):
+        # pytest loads a module named ``test_...`` in its own way, and gridspine has one.
+        source = pathlib.Path(spec.origin).read_bytes()
+        return compile(source, spec.origin, "exec", dont_inherit=True)
+    return spec.loader.get_code(name)
+
+
+def _imported(code: types.CodeType, package: str) -> set[str]:
+    """The names that ``code`` of a module in ``package`` imports, also inside its functions: each module, and each name
+    taken from one."""
+    out, last, steps = set(), "", list(dis.get_instructions(code))
+    for i, x in enumerate(steps):
+        if x.opname == "IMPORT_NAME":
+            # Before it stand how many levels up a relative import starts, and the names it takes.
+            dots = "." * steps[i - 2].argval
+            last = importlib.util.resolve_name(dots + x.argval, package)
+            out.add(last)
+        elif x.opname == "IMPORT_FROM":
+            out.add(f"{last}.{x.argval}")
+    for x in code.co_consts:
+        if isinstance(x, types.CodeType):
+            out |= _imported(x, package)
+    return out
+
+
+def _campus_study() -> dict[str, Any]:
+    """The code of the campus study and of every module of its package that it reaches, and its data. Empty in a build
+    without it."""
+    found, left = {}, [CAMPUS_STUDY]
+    package = CAMPUS_STUDY.split(".")[0]
+    while left:
+        name = left.pop()
+        if name in found or name.split(".")[0] != package:
+            continue
+        code = _code_of(name)
+        if code is not None:
+            found[name] = _of_code(code)
+            left += _imported(code, name.rpartition(".")[0])
+    if found:
+        data = importlib.resources.files(f"{package}.templates") / "data"
+        for name in CAMPUS_DATA:
+            found[name] = hashlib.sha256((data / name).read_bytes()).hexdigest()
+    return found
+
+
 @functools.cache
 def rules() -> str:
-    """The digest of the compiled code of ``RULE_MODULES`` and ``RULE_HELPERS``, which the packaged app has too."""
-    out = {}
-    for name in RULE_MODULES:
-        spec = importlib.util.find_spec(name)
-        out[name] = _of_code(spec.loader.get_code(name))
+    """The digest of the compiled code of ``RULE_MODULES``, ``DESIGN_MODULES``, the campus study and ``RULE_HELPERS``,
+    which the packaged app has too."""
+    out = _campus_study()
+    for name in (*RULE_MODULES, *DESIGN_MODULES):
+        out[name] = _of_code(_code_of(name))
     for name, used in RULE_HELPERS.items():
         module = importlib.import_module(name)
         for x in used:

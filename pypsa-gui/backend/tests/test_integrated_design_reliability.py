@@ -299,7 +299,7 @@ def test_a_transformer_that_alone_feeds_a_bus_is_drawn_and_a_second_one_relieves
 def test_every_offered_unit_is_known_to_the_simulation(dc):
     offered, f = dc
     n = offered.network
-    with pytest.raises(R.NotSupported, match="does not know what ghost adds"):
+    with pytest.raises(R.NotSupported, match="does not know what “ghost” adds"):
         R.fleet_of(
             n, SolverConfig(), {"x": ("ghost",)}, demand_mwh=1.0, batteries_fail=True
         )
@@ -320,7 +320,7 @@ def test_a_feeder_without_failure_data_is_refused_by_name():
     for column in [c for c in n.links if "outage" in c or "mttr" in c.lower()]:
         n.links.loc[name, column] = np.nan
     n.links.loc[name, "carrier"] = "unknown"
-    with pytest.raises(R.NotSupported, match=f"{name} has no failure data"):
+    with pytest.raises(R.NotSupported, match=f"“{name}” has no failure data"):
         R.fleet_of(n, SolverConfig(), {}, demand_mwh=1.0, batteries_fail=True)
 
 
@@ -361,5 +361,5 @@ def test_a_park_that_gives_more_than_its_bus_takes_is_refused_by_name():
     got = offer(n, SolverConfig())
     w = got.network
     w.add("Generator", "park", bus="it_bus", p_nom=500.0, carrier="solar")
-    with pytest.raises(R.NotSupported, match="park can give more than .* takes"):
+    with pytest.raises(R.NotSupported, match="“park” can give more than .* takes"):
         R.fleet_of(w, SolverConfig(), got.members, demand_mwh=1.0, batteries_fail=True)
