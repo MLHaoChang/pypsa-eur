@@ -3,10 +3,14 @@
 
 # 40 Commercial terms in the integrated run
 
-Status: PR 1 with session_01G7qCujS1pzRwQcdFrePppF, which has E6-18's PRs in the same file; PR 2 plan
+Status: PR 1 and PR 2 withdrawn on 28 December; a test in #3351's package takes their place
 Size: PR 1 S, PR 2 M
 Review: GK finance, GK A2
 Blocked by: PR 1: nothing. PR 2: PR 1, before 41
+
+**One run (planning lead, 28 December).** "The integrated run" here is the run users start: #3351, `services/integrated_design/engine.py`. This issue was first written for the sizing in rounds (`/chain-feedback`, `adequacy/sizing_loop_runner.py`), which plans with free sizes and gets no page of its own. Nothing here is built into that loop any more; PR 1 and PR 2 below would only open the loop's own list of settings.
+
+**What is left (S, after #3351):** #3351 solves through the project's own solve, which applies the commercial terms. Read, not run. So a test on every template that the run accepts: the yearly cost of the set without upgrades equals the project's own solve with the same fixed sizes, to 1e-6, once with and once without its contracts and price series. Mutant: the terms are left out. If a template fails it, that is a finding of its own.
 
 **Goal:** The integrated run accepts the commercial terms of every template, with the same cost as the project's own solve.
 

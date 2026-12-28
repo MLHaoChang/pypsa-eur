@@ -35,6 +35,14 @@ Blocked by: 05, 06; 07 for the final figure
 
 11. **A single transformer is judged like any other number (E6-15).** The investment step asks two or more units to carry the load when one fails, but not a single one, so with 63 MVA on offer both data centres would get one unit and no warning. In the search the outage of the only unit is simulated and a spare competes on cost. Before that, in today's investment step: one unit stays allowed and the result says "no spare: if this transformer fails, its load is out until it is repaired". 63 and 80 MVA enter the library only when the search does this.
 
+12. **A failed grid check leads back into the search** (28 December). #3351 judges the chosen set and stops there: on the data centre two checks fail and nothing follows. The way back, at most a stated number of rounds:
+    - The failed check says what the next sets need. The translation from check to need exists in the sizing in rounds (`study_chain/feedback*.py`, `adequacy/sizing_loop*.py`); it is reused, its planner with free sizes is not.
+    - A need is met by units on offer (06), never by a free size: firm power by engines, a transformer by number or rating, reactive power by the joint choice of electrical equipment (condition 9), flicker and load swing by a smoothing battery, the import by storage.
+    - It only decides what to try next (condition 3). Every new set runs through reliability and all grid checks again, and the cheapest set that passes is the answer.
+    - No unit on offer meets it: the check is named with what is missing, "not reachable with what is on offer".
+    - Flicker and load swing are judged checks of the run where the site has such a load; without its data they are open, naming it.
+    - Test: the data centre's import at 104 % when one generator is lost. The next set carries it, or the result says that none on offer does. Mutant: the failed set is offered again.
+
 ## Tests, each with a mutant that fails it
 
 - Brute force on every template with a goal, for four goal values.

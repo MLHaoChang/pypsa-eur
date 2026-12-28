@@ -29,7 +29,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 
 - **One design.** Every row of the result carries an id made from the site's inputs and its own units. Compliance names the id of the chosen row. A changed input marks the result out of date.
 - **One simulation for all sets.** Every offered unit gets its own outage history once, under its own name. A set uses its part of it, so differences between sets come from the units.
-- **Back from step 5 to step 3.** A failed check becomes a limit for the search or a named remedy. It never rules out larger sets: more assets can make fault level or voltage worse. The loop is `feedback.run_feedback`, at most a stated number of rounds.
+- **Back from step 5 to step 3.** A failed check becomes a limit for the search or a named remedy. It never rules out larger sets: more assets can make fault level or voltage worse. At most a stated number of rounds (issue 08, condition 12). **There is one run and one result for the user, #3351.** The sizing in rounds (`/chain-feedback`) gets no page; its translation from a failed check to a need is reused, its free sizes are not.
 - **A stopped solve, simulation or load flow is never a result.**
 
 ## The rules

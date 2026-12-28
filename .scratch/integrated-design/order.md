@@ -3,7 +3,7 @@
 
 # Order of the packages
 
-28 December 2026, 17:15Z, master 4c565684, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
+28 December 2026, 23:20Z, master 4c565684, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
 
 **The one thing most work waits for is P0's PR 2, #3351** (the run itself, issue 01; draft). #3059, #3119 and the records are on master; it stands on #3298.
 
@@ -14,7 +14,7 @@
 | Step | PR | State | Who |
 |---|---|---|---|
 | Goal page and site facts | #3313, #3345 | on master, in no menu | pages (5) |
-| Baseline, search, grid checks, one result | **#3351** | draft; conflicts with master in two files; OKs of GK GridSpine, GK app and UX @925b8765; no word yet from GK A2 (reliability), finance (money) or the second pass; rule version of the campus study to be pinned | P0 (6) |
+| Baseline, search, grid checks, one result | **#3351** | ready for merging apart from one point that GK A2 and the second pass share @405e0caa: loads that a source has to carry together (and a link that only sells counted as a supply). GK GridSpine, GK app, UX, finance and Security: OK | P0 (6) |
 | Run page | #3365, on #3351 | OKs there, needs master merged in | pages (5) |
 | Use this design (not needed for the first run) | #3384, #3397, on #3365 | OKs there | pages (5) |
 | All pages in the menu | no PR yet | after #3365 | pages (5) |
@@ -36,11 +36,12 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | beside | 04, number of outages | builder session_01G7qCumu8HVeYLgwxhyGRNU, stacked on #3277; waits for a machine | code: #3277 (E4-35; follows #3270, #3190) |
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
-| beside, now | **40 PR 1:** hydrogen hubs and ammonia accepted by the integrated run | session_01G7qCujS1pzRwQcdFrePppF | E6-18's PRs, same file |
-| after E6-18's PRs | **39, staged plans in the integrated run** (E6-18) | GO; three PRs | PR 1: E6-18's PRs (#3059 is on master). PR 2: nothing. PR 3: PR 1, #3164, #3295, E4-49, E4-38, E4-51 |
+| after #3351 and #3365 | **46, the start check names everything missing** | order written, small; session_01G7qCujS1pzRwQcdFrePppF | #3351, #3365 |
+| after #3351 | 40, only a test of the commercial terms; its two PRs are withdrawn | small | #3351 |
+| after #3351 | **39, staged plans in the run** | rewritten for #3351, three PRs; none may be built into the sizing loop | #3351, #3295, E4-49, E4-38, E4-51 |
 | after 39 PR 1 | 40 PR 2, contracts and prices | plan written | 40 PR 1 |
 | after 37 | **42, the search for every site** (E4-47; assistant and Guided) | plan written | 01, 37, 02 (G1, G3); full use with 06, 08 |
-| after 16 part 1 | 41, delivery goals in the integrated run (hybrid plant, products) | GO | 16 part 1, 02, 03, 40 PR 2, #3120 |
+| after 16 part 1 | 41, delivery goals in the run (hybrid plant, products) | GO, target now #3351 | #3351, 16 part 1 |
 | 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | SECOND-ENGINE-1 confirmed by the owner, 24 December; plan has all three GOs | 37, 30 point 8 |
 | after 38 PR 1 | 44, sea cable as second supply, off at first (SEA-CABLE-1, owner) | order written, small | 37, 38 PR 1 |
 | after G3 | study-chain 78: the studies mark their stages done | session_01G7qCujKhJyNruVNoRFeUQT | G3; before 10, which builds on it |
@@ -68,4 +69,4 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 - **E4-56** (a new unit of 36.67 MW counts as one unit in the reliability study): before hours of a solved plan are judged (01, 37, 38).
 - **E4-54** (critical load of the data centres without its cooling): before any goal on critical load or number of outages is judged there (01, 04, 18, 38).
 
-**None of the nine templates completes the integrated run as shipped** (E6-18). In order: one-year data centre and microgrid with E6-18's two PRs; one-year hydrogen with 40 PR 1, its product goal with 41; the staged ones with 39; the hybrid plant last, with 40 PR 2 and 41.
+**One run for the user: #3351** (28 December). The sizing in rounds (`/chain-feedback`) gets no page of its own; slice 3 of study-chain issue 32 is closed. Through #3351 the one-year data centre and microgrid run today; staged sites follow with 39, products and export with 41.

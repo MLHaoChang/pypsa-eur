@@ -3,10 +3,12 @@
 
 # 41 Sites whose goal is a delivery, in the integrated run
 
-Status: GO WITH CONDITIONS (GK A2, 24 December, worked in)
+Status: GO WITH CONDITIONS (GK A2, 24 December); target changed to #3351 on 28 December, the conditions stay
 Size: M, two PRs
 Review: GK A2, GK GridSpine, UX for the words
-Blocked by: 16 part 1, 02 (G1, G3), 03; hybrid plant also 40 PR 2 and #3120
+Blocked by: #3351 on master; 16 part 1. 02 (G1) and #3120 are on master
+
+**One run (planning lead, 28 December).** "The integrated run" here is the run users start: #3351, `services/integrated_design/engine.py`. This issue was first written for the sizing in rounds (`/chain-feedback`, `adequacy/sizing_loop_runner.py`), which plans with free sizes and gets no page of its own. Nothing here is built into that loop any more; what has to go is the refusal of goals on a product or on export in `engine.refuse` (`not_judged`), and a site without electrical load in `read_site`.
 
 **Goal:** The integrated run judges the goal the site has: hours for a load, a delivered share for a product or for export. The hybrid plant has no load and is refused today; its goal is 97 % of the energy it would deliver without failures (HYBRID-GOAL-1).
 
