@@ -561,7 +561,7 @@ def _largest(needs: dict, key: str) -> float:
 
 def _phase_needs(n, inp) -> dict:
     """GK A2: ``{period: {power_floor_mw, energy_floor_mwh, swing_mw, simulated}}``, each investment period with the load
-    phases that run in it (`phases_by_period`); {} where every period needs the same. A simulated requirement counts
+    phases that run in it (`phases_by_period`); {} where the largest phase alone sets every period. A simulated requirement counts
     where the phase it was simulated for, the largest, runs (``simulated``)."""
     phases, periods = inp.envelope.get("phases") or [], periods_of(n.snapshots)
     if len(phases) < 2 or len(periods) < 2:
@@ -575,7 +575,7 @@ def _phase_needs(n, inp) -> dict:
         closed = floors_from_envelope({"phases": running}, inp.ramp_mw_per_min)
         out[period] = {**floors_with_smoothing(closed, inp.simulated_floors if simulated else None),
                        "swing_mw": largest, "simulated": simulated}
-    return {} if all(need == next(iter(out.values())) for need in out.values()) else out
+    return {} if all(need["simulated"] for need in out.values()) and len({*map(str, out.values())}) == 1 else out
 
 
 def _size_limits(n, link: str) -> tuple[float, float]:
@@ -1143,14 +1143,20 @@ def _smoothing(n, inp, sizes) -> dict:
                   note=note, **shown)
 
 
+def _listed(periods: list) -> str:
+    return ", ".join(map(str, periods[:5])) + (f" and {len(periods) - 5} more" if len(periods) > 5 else "")
+
+
 def _needs_note(needs: dict, inp) -> str:
     said = [f"{need['power_floor_mw']:.4g} MW in {period}" for period, need in needs.items()]
     more = f" and {len(said) - 5} more" if len(said) > 5 else ""
     counts = [str(period) for period, need in needs.items() if need["simulated"]]
-    return f"Each period needs the smoothing power of its own load phases: {', '.join(said[:5])}{more}." + (
-        f" The simulated requirement is for the largest phase, so it counts only in {', '.join(counts)}. "
-        "The other periods use the calculated one."
-        if inp.simulated_floors is not None and len(counts) < len(needs) else "")
+    note = f"Each period needs the smoothing power of its own load phases: {', '.join(said[:5])}{more}."
+    if inp.simulated_floors is None or len(counts) == len(needs):
+        return note
+    return f"{note} The simulated requirement is for the largest phase, " + (
+        f"so it counts only in {', '.join(counts)}. The other periods use the calculated one." if counts else
+        "which runs in no period of the plan, so every period uses the calculated one.")
 
 
 def _pst_pairs(n, inp, sizes, q_dyn_free: dict) -> list[tuple]:
@@ -1239,6 +1245,15 @@ def _torsional(n, inp, sizes) -> dict | None:
     if t.get("state") != "current":
         return _check("torsional", True, skipped=True, verdict="not_evaluated",
                       note=f"not evaluated: {t.get('reason') or 'no current smoothing run'}")
+    # the run is that of the largest load phase, so it judges only the periods in which this phase runs
+    needs = _phase_needs(n, inp)
+    power = smoothing_held(n, _slices(n, "EnvelopeFloor-p_smooth")) if needs else {}
+    judged_in = [p for p in power if needs[p]["simulated"]]
+    others = [p for p in power if not needs[p]["simulated"]]
+    if needs and not judged_in:
+        return _check("torsional", True, skipped=True, verdict="not_evaluated", bands=t["rows"],
+                      note="not evaluated: the smoothing simulation is for the largest load phase, and it runs in no "
+                           "period of the plan")
     rows = t["rows"]
     by = {s: [r for r in rows if r["state"] == s] for s in ("emt", "fail", "pass_shaped", "not_evaluated")}
     shown = {"bands": rows}
@@ -1253,10 +1268,8 @@ def _torsional(n, inp, sizes) -> dict | None:
     assumed = f"assumed {', '.join(names)}" if names else ""
     shaped = by["pass_shaped"]
     need = float(t["power_floor_mw"]) if shaped else 0.0
-    # the run is that of the largest load phase, so it counts in the periods in which this phase runs
-    needs = {p: {"power_floor_mw": need if row["simulated"] else 0.0} for p, row in _phase_needs(n, inp).items()}
-    held = sizes["p_sm"] if not needs else min((mw for p, mw in smoothing_held(
-        n, _slices(n, "EnvelopeFloor-p_smooth")).items() if needs[p]["power_floor_mw"] > 0), default=need)
+    needs = {p: {"power_floor_mw": need if row["simulated"] else 0.0} for p, row in needs.items()}
+    held = min(power[p] for p in judged_in) if judged_in else sizes["p_sm"]
     if shaped and held < need - 1e-6:
         why = _out_of_reach(n, need, needs=needs)
         if why is not None:
@@ -1270,8 +1283,12 @@ def _torsional(n, inp, sizes) -> dict | None:
         return _check("torsional", True, skipped=True, verdict="not_evaluated", **shown,
                       note="not evaluated: " + "; ".join(f"{_band_name(r)}: {r['reason']}"
                                                          for r in by["not_evaluated"]))
-    return _check("torsional", True, value=held, limit=need, **shown,
-                  verdict=f"pass ({assumed})" if assumed else "pass")
+    verdict = f"pass ({assumed})" if assumed else "pass"
+    if others:
+        return _check("torsional", True, skipped=True, value=held, limit=need, **shown, verdict="not_evaluated",
+                      note=f"{verdict} in {_listed(judged_in)}; not evaluated in {_listed(others)}: the smoothing "
+                           "simulation is for the largest load phase, which does not run then")
+    return _check("torsional", True, value=held, limit=need, **shown, verdict=verdict)
 
 
 def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:

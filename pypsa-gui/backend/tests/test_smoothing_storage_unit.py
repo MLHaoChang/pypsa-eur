@@ -1322,6 +1322,72 @@ def test_too_small_a_battery_is_judged_by_its_own_periods_need():
     )
 
 
+def _torsional(SLR, n, inp, need, state="pass_shaped"):
+    band = {"state": state, "machine": "G", "mode_hz": 20.0, "f_lo_hz": 19.0}
+    inp.torsional = {
+        "state": "current",
+        "rows": [
+            {**band, "f_hi_hz": 21.0, "limit_mw": 1.0, "reason": "over its limit"}
+        ],
+        "power_floor_mw": need,
+    }
+    return SLR._torsional(n, inp, {"p_sm": 0.0})
+
+
+@pytest.mark.parametrize("state", ["pass_shaped", "pass", "fail", "emt"])
+def test_no_torsional_verdict_where_the_simulated_phase_runs_in_no_period(
+    monkeypatch, state
+):
+    """GK GridSpine: the check read "pass, 120 of 120 MW" with 40 and 60 MW of batteries, and nothing was judged."""
+    n = _staged(2027, 2035)
+    _candidate(n, "one", False, 2027)
+    SLR = _held(monkeypatch, {2027: 40.0, 2035: 60.0})
+    for last in (60.0, 40.0):  # also where every period needs the same
+        phases = (("2020-01-01", 100.0), ("2024-01-01", 40.0), ("2035-01-01", last))
+        simulated = {"power_floor_mw": 120.0, "energy_floor_mwh": 1.0}
+        inp = _two_swings(*(_phase(*ph) for ph in phases), simulated=simulated)
+        out = _torsional(SLR, n, inp, 120.0, state)
+        assert (out["verdict"], out["skipped"]) == ("not_evaluated", True)
+        assert (
+            out.get("value") is None and "runs in no period of the plan" in out["note"]
+        )
+        needs = SLR._phase_needs(n, inp)
+        assert {p: need["power_floor_mw"] for p, need in needs.items()} == {
+            2027: 40.0,
+            2035: last,
+        }
+        assert SLR._needs_note(needs, inp).endswith(
+            "which runs in no period of the plan, so every period uses the calculated one."
+        )
+
+
+def test_a_torsional_pass_names_the_periods_it_judged(monkeypatch):
+    n = _staged(2027, 2035)
+    _candidate(n, "one", False, 2027)
+    SLR = _held(monkeypatch, {2027: 10.0, 2035: 120.0})
+    out = _torsional(SLR, n, _two_swings(), 120.0)
+    assert (out["ok"], out["skipped"], out["verdict"]) == (True, True, "not_evaluated")
+    assert (out["value"], out["limit"]) == (120.0, 120.0)
+    assert out["note"] == (
+        "pass in 2035; not evaluated in 2027: the smoothing simulation is for the largest load phase, "
+        "which does not run then"
+    )
+    assert _torsional(SLR, n, _two_swings(), 121.0)["verdict"] == "fail"
+    same = _two_swings(_phase("2027-01-01", 100.0), _phase("2035-01-01", 100.0))
+    assert SLR._phase_needs(n, same) == {}
+    out = SLR._torsional(
+        n,
+        SimpleNamespace(
+            **{
+                **vars(same),
+                "torsional": {"state": "current", "rows": [], "power_floor_mw": 0.0},
+            }
+        ),
+        {"p_sm": 1.0},
+    )
+    assert out["verdict"] == "pass" and not out.get("skipped")
+
+
 @pytest.mark.parametrize("late, ok", [(80.0, True), (79.0, False)])
 def test_the_torsional_bands_count_where_the_largest_phase_runs(monkeypatch, late, ok):
     n = _staged(2027, 2035)
