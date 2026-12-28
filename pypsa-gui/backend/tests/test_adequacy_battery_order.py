@@ -209,6 +209,20 @@ def test_a_section_that_can_send_less_leaves_more_to_the_others(out, step):
     )
 
 
+@pytest.mark.parametrize("step", [None, 1.0, 2.0])
+def test_both_behind_one_feeder_share_what_it_lets_out(out, step):
+    """The feeder lets 6 MW out: ``held`` gives the planned 5, so 1 of the 3 MW that failed comes from the other."""
+    site = _site(_bat("held", 200.0), _bat("ctl", 200.0, _control()), step=step)
+    n = site.residual.size
+    pocket = M.PocketSpec(
+        name="p", feeders=(("f", 0.0, 24.0),), load=np.zeros(n), units=(), stores=("held", "ctl"),
+        feeder_mw=(np.full(n, 6.0),), back_mw=(np.full(n, 6.0),),
+    )  # fmt: skip
+    assert _short(dataclasses.replace(site, pockets=(pocket,))) == pytest.approx(
+        (24.0, 48.0)
+    )
+
+
 # ── today's order where nothing asks for another ───────────────────────────
 
 

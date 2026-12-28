@@ -499,12 +499,19 @@ def _two_batteries(control="automatic", role="grid_import", **second):
 
 def test_only_several_batteries_with_a_control_mark_a_study_for_the_order():
     """E4-60: made after every other correction, so only this rule is asked."""
+    from services.solver.split_storage import migrate_storage_unit
+
     old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 26})
     assert R.outdated(old, _two_batteries())
     assert R.outdated(old, _two_batteries(control="", relief_control="automatic"))
     assert not R.outdated(old, _two_batteries(control="none"))
     assert not R.outdated(old, _battery_net(relief_control="automatic"))
-    assert not R.outdated(old, _battery_net(tie=None, relief_control="automatic"))
+    alone, split = _two_batteries(), _two_batteries()
+    alone.remove("Link", "tie")  # off the grid
+    assert not R.outdated(old, alone)
+    for name in ("bess", "second"):
+        migrate_storage_unit(split, name)
+    assert R.outdated(old, split) and split.storage_units.empty
     assert not R.outdated(old, None)
     # A study that was refused has no hours, but its stage ran.
     refused = {
