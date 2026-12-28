@@ -233,20 +233,18 @@ def test_a_held_draw_and_a_charging_draw_of_one_step_do_not_touch_each_other(flo
             soc[:, cols].copy(),
             M.Split(first[cols], split.rest[cols], free[:, cols], split.mixed[cols]),
         )
+        section = M._PocketRun((None,), None, None)
+        section.in_pocket = np.array([[True, False]])
+        section.room_of = np.array([0, 1])
+        nothing, every = np.zeros(len(cols)), np.full(len(cols), np.inf)
+        section.own_def, section.alone = [nothing], [nothing > 0.0]
+        section.room, section.give = [room[0, cols]], [every]
+        section.export = [(nothing, nothing + 1.0)]
+        args = (0, deficit[cols], now, power[:, 0], e, eff_s, eff_d)
         if flow:
-            inside = np.array([[True, False]])
-            limit = (inside, room[:, cols])
-            return M._fullest_first_split(
-                deficit[cols], now, power[:, cols], e, eff_s, eff_d, part, None, limit
-            )
-        limit = (
-            np.array([0, 1]),
-            np.vstack([room[:, cols], np.full((1, len(cols)), np.inf)]),
-        )
+            return section.flow(*args, part)[:2]
         order = np.argsort(now, axis=0, kind="stable")
-        left = M._dispatch_split(
-            deficit[cols], now, power[:, cols], e, eff_s, eff_d, order, part, limit
-        )
+        left = section.dispatch(*args, order, part)
         return left, now - soc[:, cols]
 
     rest, change = run([0, 1])
