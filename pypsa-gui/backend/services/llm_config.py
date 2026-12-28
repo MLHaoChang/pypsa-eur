@@ -85,6 +85,11 @@ _AUTH_VALUES = frozenset(["bearer", "none"])
 _CREDENTIAL_QUERY_KEYS = frozenset(["key", "token", "api_key"])
 
 
+#: Stored as the active profile when the chosen one was deleted: no profile can
+#: have this id, so none is chosen until somebody chooses one.
+NONE_CHOSEN = ""
+
+
 class ProfileValidationError(ValueError):
     """A profile (or the set being saved) fails validation."""
 
@@ -712,6 +717,8 @@ def _why_active_is_unusable(active_id: str) -> str | None:
         return None
     if any(isinstance(e, dict) and e.get("id") == active_id for e in data["profiles"]):
         return "its saved settings are damaged or come from a newer version"
+    if active_id == NONE_CHOSEN:
+        return "it was deleted"
     return "it is no longer in the saved model settings"
 
 
@@ -831,7 +838,7 @@ def save_profiles(
     if (
         active_id not in seen_ids
         and active_id not in _BUILTIN_IDS
-        and active_id != stored_active
+        and active_id not in (stored_active, NONE_CHOSEN)
     ):
         raise ProfileValidationError(f"active_profile_id {active_id!r} is not a known profile")
 
