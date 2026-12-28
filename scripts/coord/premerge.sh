@@ -189,7 +189,18 @@ if [[ $merged == "$(git rev-parse "$head^{tree}")" && $mbase != "$master" ]]; th
   echo "compared:   with $base_branch itself, which the head holds in full"
 fi
 own=("$mbase" "$head") # the two sides that the PR's own changes are read from
-if [[ $mbase != "$master" && $(git merge-base --all "$master" "$head" | wc -l) -gt 1 ]]; then
+obase=$mbase # what both sides are compared with for the overlap
+mapfile -t bases < <(git merge-base --all "$master" "$head")
+if [[ $mbase != "$master" ]] && ((${#bases[@]} > 1)); then
+  # One base alone shows what came in through another as changed on both sides. So, like
+  # git's own merge, take all bases merged; a conflict in there counts as a change.
+  obase=${bases[0]}
+  for b in "${bases[@]:1}"; do
+    t=$(git merge-tree --write-tree "$obase" "$b") || (($? == 1))
+    obase=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
+      GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
+      git commit-tree "${t%%$'\n'*}" -p "$obase" -p "$b" -m "premerge bases #$pr")
+  done
   if [[ -n $merged ]]; then
     own=("$master" "$merged")
     echo "compared:   several merge bases: read git diff ${own[*]}"
@@ -241,8 +252,8 @@ code_files=()  # code overlap, waived if its tests pass on the trial merge (belo
 inv_overlap=()  # overlap files that pass if the trial merge, tests and inventory do
 reg_overlap=()  # register files that pass if the trial merge and register check do
 overlap=$(comm -12 \
-  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$master" | sort) \
-  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$head" | sort))
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$obase" "$master" | sort) \
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$obase" "$head" | sort))
 if [[ -z $overlap ]]; then
   echo "none"
 else

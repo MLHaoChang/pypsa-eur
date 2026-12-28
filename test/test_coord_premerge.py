@@ -1455,11 +1455,35 @@ def test_several_merge_bases_are_compared_with_what_the_merge_changes(
     assert git(clone, "diff", "--name-only", old, new) == "gridspine/f.py"
 
 
+def overlap_of(out):
+    return out.split("since merge-base\n")[2].split("\n\n")[0]
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_the_overlap_counts_from_all_merge_bases(repos, template_script, template):
+    """What came in with one base is no overlap, unless both sides change it later."""
+    remote, clone = repos
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = kw if template else {}
+    head = with_two_merge_bases(remote)
+    commit(remote, {"c.txt": "c\n"}, "master moves on")
+    _, out = gate(clone, head, **kw)
+    assert "several merge bases" in out and overlap_of(out) == "none"
+    # Each came with one base only, and master takes it back: the other base is no proof.
+    files = [f"scripts/coord/{name}.sh" for name in "ab"]
+    head = publish_pr(remote, dict.fromkeys(files, "x\npr\n"))
+    git(remote, "rm", "-q", *files)
+    git(remote, "commit", "-q", "-m", "master takes them back")
+    _, out = gate(clone, head, **kw)
+    assert overlap_of(out).splitlines() == [f"  code       {f}" for f in files]
+
+
 def test_with_several_merge_bases_what_master_has_is_not_the_pr_s_change(repos):
     remote, clone = repos
     head = with_two_merge_bases(remote)
     commit(remote, {"c.txt": "c\n"}, "master moves on")
-    _, out = gate(clone, head)
+    status, out = gate(clone, head)
+    assert status == READY, out
     assert "several merge bases: read git diff" in out
     assert "SECURITY required" not in out
     assert "not needed (no live coordination file changed)" in out

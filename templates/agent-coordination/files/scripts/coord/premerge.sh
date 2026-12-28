@@ -157,7 +157,18 @@ if [[ $merged == "$(git rev-parse "$head^{tree}")" && $mbase != "$base_sha" ]]; 
   echo "compared:   with $base_branch itself, which the head holds in full"
 fi
 own=("$mbase" "$head") # the two sides that the PR's own changes are read from
-if [[ $mbase != "$base_sha" && $(git merge-base --all "$base_sha" "$head" | wc -l) -gt 1 ]]; then
+obase=$mbase # what both sides are compared with for the overlap
+mapfile -t bases < <(git merge-base --all "$base_sha" "$head")
+if [[ $mbase != "$base_sha" ]] && ((${#bases[@]} > 1)); then
+  # One base alone shows what came in through another as changed on both sides. So, like
+  # git's own merge, take all bases merged; a conflict in there counts as a change.
+  obase=${bases[0]}
+  for b in "${bases[@]:1}"; do
+    t=$(git merge-tree --write-tree "$obase" "$b") || (($? == 1))
+    obase=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
+      GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
+      git commit-tree "${t%%$'\n'*}" -p "$obase" -p "$b" -m "premerge bases #$pr")
+  done
   if [[ -n $merged ]]; then
     own=("$base_sha" "$merged")
     echo "compared:   several merge bases: read git diff ${own[*]}"
@@ -211,8 +222,8 @@ code_files=()  # code overlap, waived if its tests pass on the trial merge (belo
 waive_overlap=()  # overlap files that pass if the trial merge and semantic_cmd do
 append_overlap=()  # append-only manifest overlap, waived if only lines were added (below)
 overlap=$(comm -12 \
-  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$base_sha" | sort) \
-  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$head" | sort))
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$obase" "$base_sha" | sort) \
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$obase" "$head" | sort))
 if [[ -z $overlap ]]; then
   echo "none"
 else
@@ -511,8 +522,8 @@ sem_ok=0
 unmapped=() overlap_tests=()
 removed=0 # lines taken out of an append-only file, on either side
 for f in "${append_overlap[@]}"; do
-  removed=$(( removed + $(git diff -U0 "$mbase" "$base_sha" -- "$f" | grep -c '^-[^-]' || true) \
-    + $(git diff -U0 "$mbase" "$head" -- "$f" | grep -c '^-[^-]' || true) ))
+  removed=$(( removed + $(git diff -U0 "$obase" "$base_sha" -- "$f" | grep -c '^-[^-]' || true) \
+    + $(git diff -U0 "$obase" "$head" -- "$f" | grep -c '^-[^-]' || true) ))
 done
 need_sem=0
 { { [[ -n $semantic_re ]] && grep -Eq "$semantic_re" <<<"$changed"; } \
