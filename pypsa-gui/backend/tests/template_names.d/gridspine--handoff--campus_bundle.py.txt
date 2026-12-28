@@ -1,5 +1,5 @@
+from gridspine.ingest.campus import IT_LOAD, LoadKind, check_load_kind
 DC_LOAD_VALUES = ("WECC MVS, Interim Data Center Load Representation in the WECC Composite Load Model, "
-IT_LOAD = "it"
 DC_LOAD_FEL = (f"Fel {DC_LOAD_PARAMS['Fel']:.2f} (assumed) is the source's share of a whole data centre, its cooling fans "
 for uid, kind in kinds.items() if kind.kind == IT_LOAD for k, v in DC_LOAD_PARAMS.items()],
 omitted.append((uid, "a UPS: it rides on its battery and feeds no network model"))

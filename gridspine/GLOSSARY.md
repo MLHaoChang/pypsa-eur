@@ -58,8 +58,8 @@ A battery with grid-forming control that carries the load at its bus through
 the changeover (`takes_over_without_gap`).
 
 **Switch reader**:
-A module that reads a campus with switches correctly and is on
-`SWITCH_READERS`. A module that builds a campus or reads its transformers or
+A module, or a single study of `campus_study`, that reads a campus with
+switches correctly and is on `SWITCH_READERS`. A module that builds a campus or reads its transformers or
 cables, and is not on it, refuses such a campus (`refuse_switches`). A function
 that takes a built campus and does not know switches does the same
 (`refuse_built`).

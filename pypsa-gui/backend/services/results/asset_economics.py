@@ -16,10 +16,12 @@ import logging
 
 from services.period_utils import (
     active_period_years,
+    in_the_run,
     period_years_map,
     years_for_period,
 )
 from services.results.load_frames import corrected_marginal_prices
+from services.solver.process_uc import commitment_cost_t
 from services.solver_service import fom_per_horizon, periodized_capital_costs
 
 
@@ -50,7 +52,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
 
     For each asset, computes:
       • revenue       = Σ_t p_t × price_t × weight_t      (€)
-      • vom_cost      = Σ_t |p_t| × marginal_cost × weight_t  (€)
+      • vom_cost      = Σ_t |p_t| × marginal_cost × weight_t  (€), plus a
+        committed unit's stand-by, start and stop costs
       • fixed_cost    = (capital_cost + fom_cost) × p_nom_opt × Σ years
                         — capital_cost already annuitised by PyPSA; the sum
                         is PyPSA's `periodized_cost`, the coefficient the LP
@@ -104,7 +107,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         re-measured: a number from one network is not an invariant, and the
         test is the durable form of the claim.
 
-      • Σ `vom_cost_eur` == `cost_breakdown.opex` EXACTLY. Nothing in the OPEX
+      • Σ `vom_cost_eur` == `cost_breakdown.opex` EXACTLY: a committed unit's
+        stand-by, start and stop costs are in it. Nothing in the OPEX
         walk is out of this endpoint's scope, which is why this one is
         unqualified where the first is not.
 
@@ -205,6 +209,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         table = _active_cache[comp_class]
         if table is None or name not in table.index:
             per = {int(p): years_for_period(period_years_lookup, p) for p in period_years_lookup}
+            if name not in in_the_run(n.c[comp_class].static).index:
+                return 0.0, per
             return total_years_factor, per
         row = table.loc[name]
         return float(row.sum()), {int(p): float(v) for p, v in row.items()}
@@ -305,6 +311,10 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             fixed = 0.0
         return fixed, fom
 
+    def _commitment(comp: str, name: str, index) -> _pd.Series | float:
+        cost = commitment_cost_t(n, comp, name)
+        return 0.0 if cost is None else cost.reindex(index).fillna(0.0)
+
     def _accumulate_per_period(
         series: _pd.Series,
         weights: _np.ndarray,
@@ -390,7 +400,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             # vom = Σ p × marginal_cost × weight (€). For generators p is
             # non-negative, but use |p| anyway so a backed-out p_min_pu<0
             # asset (e.g. a Link-like generator) doesn't book negative VOM.
-            vom_series = p_series.abs() * mc_series
+            # What a committed unit pays beside its output (stand-by, starts, stops) is running cost too.
+            vom_series = p_series.abs() * mc_series + _commitment("Generator", g, p_series.index)
             vom_total, vom_per_p = _accumulate_per_period(vom_series, w_vals)
             # ENERGY (LCOE denominator) on the generators basis; revenue/VOM above on objective.
             energy_total, energy_per_p = _accumulate_per_period(p_series, w_vals_energy)
@@ -481,6 +492,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
     # p = charge (acts like load). Revenue comes from discharging into the
     # market; cost comes from charging from it.
     su_rows: list[dict] = []
+    wear_lost = False
     try:
         su_p = result_df(n, "storage_units_t", "p", "lopf")
     except Exception:
@@ -495,6 +507,9 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         fom_static_su = fom_per_horizon(n, su_df["fom_cost"]) if "fom_cost" in su_df.columns else _pd.Series(0.0, index=su_df.index)
         max_hours_su = su_df["max_hours"].fillna(0.0) if "max_hours" in su_df.columns else _pd.Series(0.0, index=su_df.index)
 
+        from services.solver.battery_wear import by_asset, unreadable
+
+        wear_by_asset, wear_lost = by_asset(n), unreadable(n)
         for s in su_p.columns:
             if s not in su_df.index:
                 continue
@@ -539,8 +554,11 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             asset_years, asset_years_p = _asset_years("StorageUnit", s)
             fixed_cost = fixed_rate * p_nom_s * asset_years
             fom_cost = fom_rate * p_nom_s * asset_years
+            # The cells' wear the sizing charged by use (`solver.battery_wear`): in the LP's cost, never paid.
+            wear_pp = wear_by_asset.get(str(s), {})
+            wear = float(sum(wear_pp.values()))
 
-            net_profit = discharge_revenue_total - charge_cost_total - vom_total_su - fixed_cost
+            net_profit = discharge_revenue_total - charge_cost_total - vom_total_su - fixed_cost - wear
 
             # LCOS — total cost to deliver one MWh of discharge energy.
             # Numerator includes the cost to charge (electricity bought
@@ -548,7 +566,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             # the horizon-scaled fixed cost. Denominator = discharge MWh
             # (what the storage actually delivered, horizon-summed).
             if discharge_mwh > 1e-6:
-                lcos = (fixed_cost + vom_total_su + charge_cost_total) / discharge_mwh
+                lcos = (fixed_cost + wear + vom_total_su + charge_cost_total) / discharge_mwh
             else:
                 lcos = None
             # Spread = average discharge price − average charge price.
@@ -584,8 +602,9 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
                     dr = discharge_revenue_pp.get(p_key, 0.0)
                     cc = charge_cost_pp.get(p_key, 0.0)
                     vp = vom_pp_su.get(p_key, 0.0)
-                    np_period = dr - cc - vp - fixed_p
-                    lcos_p = ((fixed_p + vp + cc) / dm) if dm > 1e-6 else None
+                    wp = wear_pp.get(p_key, 0.0)
+                    np_period = dr - cc - vp - fixed_p - wp
+                    lcos_p = ((fixed_p + wp + vp + cc) / dm) if dm > 1e-6 else None
                     spread_p = None
                     ap_d = (dr / dm) if dm > 1e-6 else None
                     ap_c = (cc / cm) if cm > 1e-6 else None
@@ -600,6 +619,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
                         "fixed_cost_eur": _capital_derived(fixed_p),
                         "fom_cost_eur": _capital_derived(fom_p),
                         "vom_cost_eur": _safe_finite(vp),
+                        "wear_cost_eur": _safe_finite(wp),
                         "net_profit_eur": _capital_derived(np_period),
                         "lcos_eur_per_mwh": _capital_derived(lcos_p) if lcos_p is not None else None,
                         "spread_eur_per_mwh": _safe_finite(spread_p) if spread_p is not None else None,
@@ -618,6 +638,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
                 "discharge_revenue_eur": _safe_finite(discharge_revenue_total),
                 "charge_cost_eur": _safe_finite(charge_cost_total),
                 "vom_cost_eur": _safe_finite(vom_total_su),
+                "wear_cost_eur": _safe_finite(wear),
                 "fixed_cost_eur": _capital_derived(fixed_cost),
                 "fom_cost_eur": _capital_derived(fom_cost),
                 "net_profit_eur": _capital_derived(net_profit),
@@ -862,7 +883,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             input_cost_total, input_cost_per_p = _accumulate_per_period(p0_series * price0, w_vals)
             # PyPSA charges a Link's marginal_cost against p0 (the input), not
             # the output — matching how the LP builds the objective.
-            vom_total, vom_per_p = _accumulate_per_period(p0_series.abs() * l_mc_series, w_vals)
+            vom_total, vom_per_p = _accumulate_per_period(
+                p0_series.abs() * l_mc_series + _commitment("Link", ln, p0_series.index), w_vals)
             # ENERGY = what leaves bus1. Using p0 here would overstate a
             # 70%-efficient electrolyser's product by 1/0.7 and understate its
             # unit cost by the same factor.
@@ -991,6 +1013,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         "periods": periods_list,
         "generators": gen_rows,
         "storage_units": su_rows,
+        **({"battery_wear_unreadable": True} if wear_lost else {}),
         "stores": store_rows,
         "links": link_rows,
     }

@@ -40,18 +40,21 @@ FMECA_SPOF_CAP = 50
 TOOLS = [
     _t(
         "get_study_chain",
-        "Read the data-centre study chain of the active project, as the "
-        "Readiness section shows it: {started, readable, problems, network, "
+        "Read the site study chain of the active project, as the "
+        "Readiness section shows it: {data_centre_load, cannot_be_finished_here, "
+        "started, readable, problems, network, "
         "ledger, basis, stages: [{stage, label, status, freshness, "
-        "stale_because, record, attempt, problem, criteria_judged}]}. A stage's "
+        "stale_because, record, attempt, problem, criteria_judged, marking}]}. "
+        "data_centre_load is true, false, or null when the app can't tell; "
+        "cannot_be_finished_here names each stage the app can't mark as done here, "
+        "with the reason. A stage's "
         "record (null when not run) holds status, reason, ran_at, the inputs it "
         "read, its artefacts (the stage's results), the assumptions it used and "
         "constraints_out, the constraints it hands on (reliability's derates and "
         "firm-capacity floor reach planning this way). basis is the study basis "
         "(criteria and system boundary). "
         "Pass stage to return that one stage's row only. Use study_chain_gate to "
-        "say whether a stage is done. Refused on a project that is not a "
-        "data-centre template (not_a_dc_project). Safety: read.",
+        "say whether a stage is done. Safety: read.",
         {
             "stage": {
                 "type": "string",
@@ -63,11 +66,10 @@ TOOLS = [
     ),
     _t(
         "get_study_chain_assumptions",
-        "List every assumption the active data-centre project's runs used, the "
+        "List every assumption the active project's runs used, the "
         "data gaps: {rows: [...]}, each row naming the value, where it came "
         "from and whether the user gave it or it is assumed, as the data-gap "
-        "card shows them. Refused on a project that is not a data-centre "
-        "template (not_a_dc_project) and while the network is being written "
+        "card shows them. Refused while the network is being written "
         "(network_busy: ask again once the write finishes). Safety: read.",
         {},
         [],

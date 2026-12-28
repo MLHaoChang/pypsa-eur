@@ -33,6 +33,7 @@ It writes no prose. The caller narrates, and can only narrate what is here.
 from __future__ import annotations
 
 from services import report_sections
+from services.adequacy.scope_statements import statement_texts, warning_texts
 
 # Section id → (what it is, what a reader must be told about its fidelity).
 # The caveats are the routers' own sentences, condensed; they are the reason
@@ -40,8 +41,8 @@ from services import report_sections
 # prompt that a future edit can quietly drop.
 _SECTION_CAVEATS: dict[str, str] = {
     "copt": (
-        "screening only: an analytic capacity-outage convolution, "
-        "thermal-only, storage-excluded, network-free, zero LP solves. NOT "
+        "screening only: an outage table, no storage, grid held to its "
+        "marked link, no other limits, no LP solve. NOT "
         "comparable to a statutory standard"
     ),
     "adequacy": (
@@ -185,6 +186,8 @@ def _sections(read) -> list[dict]:
         else:
             row.update(_provenance(section, payload))
             row["payload"] = payload
+            if section == "copt" and (warned := warning_texts(payload.get("scope"))):
+                row["caveat"] = f"{' '.join(warned)} Also: {row['caveat']}"
         out.append(row)
     return out
 
@@ -267,8 +270,8 @@ _PRESENT_RULES: tuple[tuple[str, str], ...] = (
      "A met reserve margin is NOT a met reliability target: it is a "
      "convention justified by its derating factors."),
     ("copt",
-     "The COPT figure is a screening estimate — thermal-only, "
-     "storage-excluded, network-free — and must not be compared to a "
+     "The COPT figure is a screening estimate — storage-excluded, no line "
+     "or link limit inside the site — and must not be compared to a "
      "statutory standard."),
     ("adequacy",
      "The target result is engine 'lp_proxy', a deterministic proxy "
@@ -287,6 +290,11 @@ def _disclosures(sections: list[dict]) -> list[str]:
             note = _mc_disclosure(section["payload"])
             if note:
                 out.append(note.capitalize() + ".")
+        if section["id"] == "copt" and section["status"] == "ok":
+            # Its fixed sentence above already says no storage and no limits.
+            said = statement_texts(section["payload"].get("scope"), but=("no_limits", "storage"))
+            if said:
+                out.append("COPT screening: " + " ".join(said))
     out += _engine_warnings(sections)
     return out
 

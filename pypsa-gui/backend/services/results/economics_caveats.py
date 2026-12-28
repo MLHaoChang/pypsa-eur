@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from services.dispatch_status import dispatch_status_detail
+from services.period_utils import in_the_run
 from services.results.sizing import classify_sizing
 
 # The zero-profit equilibrium. An extendable asset the LP stopped between its
@@ -69,6 +70,7 @@ def interior_optimum_notes(n: Any, names_by_class: dict[str, list[str]]) -> list
         df = getattr(n, spec[0], None)
         if df is None or not names:
             continue
+        df = in_the_run(df)
         for name in names:
             if name not in df.index:
                 continue

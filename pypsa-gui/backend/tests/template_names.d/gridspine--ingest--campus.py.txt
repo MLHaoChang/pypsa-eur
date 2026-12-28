@@ -1,3 +1,4 @@
+IT_LOAD = "it"
 UPS_K, UPS_RX = 0.0, 0.1
 "campus: a UPS is a storage unit that feeds no fault current upstream "
 "(UPS_K = 0): its rectifier blocks it",

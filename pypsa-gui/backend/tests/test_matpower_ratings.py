@@ -129,6 +129,11 @@ def test_a_row_that_ends_before_the_rating_has_no_limit():
     assert n.lines["s_nom_source"].tolist() == ["assumed"]
 
 
+def test_a_phase_shifter_without_a_ratio_has_a_ratio_of_1():
+    n = _read(_case("100", rest=" 0 0 0 10 1"))
+    assert n.transformers[["tap_ratio", "phase_shift"]].values.tolist() == [[1, 10]]
+
+
 def test_a_load_that_is_off_does_not_count():
     n = _read(_case("0", load=200))
     assert n.transformers["s_nom"].tolist() == [np.ceil(10 * np.hypot(200, 2))]
@@ -138,13 +143,19 @@ def test_the_import_says_how_many_ratings_it_assumed(client):
     summary = _import(client, CASE5).json()
     assert summary["assumed_ratings"] == 4
     (note,) = summary["notes"]
-    assert note.startswith("The file states no limit (rateA 0) for 4 branches.")
+    assert note.startswith(
+        "The file states no limit (rateA 0) for 4 branches: "
+        "“line_2”, “line_3”, “line_4”, “line_5”. The app assumes"
+    )
     entries = client.get("/api/changelog/").json()
     assert any("4 assumed ratings" in e["description"] for e in entries)
     one = _import(client, _case("0")).json()
     assert (
-        "for 1 branch. The app assumes a rating too high to limit it" in one["notes"][0]
+        "for 1 branch: “transformer_1”. The app assumes a rating too high to limit it"
+        in one["notes"][0]
     )
+    many = _import(client, CASE14).json()
+    assert " and 15 more. The app assumes" in many["notes"][-1]
     none = _import(client, _case("40")).json()
     assert (none["assumed_ratings"], none["notes"]) == (0, [])
 
@@ -293,6 +304,49 @@ def test_a_rating_that_no_impedance_can_be_put_on_leaves_it(s_nom):
     assert after["s_nom_source"] == "file" and after["x"] == before["x"]
 
 
+def test_a_network_without_the_marks_takes_a_rating_as_before(client, install_network):
+    n = _read(CASE14)
+    n.transformers.drop(columns="s_nom_source", inplace=True)
+    install_network(n)
+    x = n.transformers.at["transformer_2", "x"]
+    _single(client, {"s_nom": 60.0})
+    assert n.transformers.at["transformer_2", "s_nom"] == 60
+    assert n.transformers.at["transformer_2", "x"] == x
+    assert "s_nom_source" not in n.transformers
+
+
+def test_an_assumed_rating_cannot_become_0(client, opened):
+    """The impedance is per unit of it, so 0 and then the real rating would lose the ohms."""
+    before = opened.transformers.loc["transformer_2"].copy()
+    got = client.put(
+        "/api/network/transformers/transformer_2", json=ENDS | {"s_nom": 0.0}
+    )
+    assert got.status_code == 422
+    assert "Enter the real rating, or keep" in got.text
+    pd.testing.assert_series_equal(opened.transformers.loc["transformer_2"], before)
+
+
+@pytest.mark.parametrize("edit", [_bulk, _chat])
+def test_nor_through_the_table_or_the_chat(client, opened, edit):
+    before = opened.transformers.loc["transformer_2"].copy()
+    with pytest.raises(Exception, match="Enter the real rating, or keep"):
+        edit(client, {"s_nom": 0.0})
+    pd.testing.assert_series_equal(opened.transformers.loc["transformer_2"], before)
+
+
+def test_a_stated_rating_and_a_line_may_be_0(client, opened):
+    _single(client, {"s_nom": 60.0})
+    _single(client, {"s_nom": 0.0})
+    assert opened.transformers.at["transformer_2", "s_nom"] == 0
+    line = opened.lines.loc["line_1"]
+    got = client.put(
+        "/api/network/lines/line_1",
+        json={"name": "line_1", "bus0": line["bus0"], "bus1": line["bus1"], "s_nom": 0},
+    )
+    assert got.status_code == 200, got.text
+    assert opened.lines.at["line_1", "s_nom_source"] == "file"
+
+
 def test_a_transformer_with_a_type_keeps_its_stored_values():
     n = _read(_case("0"))
     n.transformers["type"] = "40 MVA 110/20 kV"
@@ -350,6 +404,18 @@ def test_an_experiments_rating_is_stated_too(opened):
     )
     candidate, _, _ = assistant_tools._candidate(ctx, [change])
     assert candidate.network.lines["s_nom_source"].tolist()[:2] == ["file", "assumed"]
+
+
+def test_an_experiment_that_repeats_the_assumed_number_leaves_it_assumed(opened):
+    change = workflow_tools.SensitivityChange(
+        component_class="Line",
+        names=["line_1"],
+        attribute="s_nom",
+        value=float(opened.lines.at["line_1", "s_nom"]),
+    )
+    context = PyPSAService.get_active_context()
+    candidate, _, _ = assistant_tools._candidate(context, [change])
+    assert candidate.network.lines.at["line_1", "s_nom_source"] == "assumed"
 
 
 # ── the export ───────────────────────────────────────────────────────────
@@ -413,6 +479,19 @@ def test_a_rating_of_0_in_the_network_is_named_since_the_file_cannot_say_it(
     )
     n.lines["s_nom"] = 0.0
     assert "“line_5” and 1 more\n" in _export(client)[0]
+    n.lines.loc["line_6", "s_nom"] = 10.0
+    assert "“line_5”\n" in _export(client)[0]
+
+
+def test_a_line_with_an_assumed_rating_of_0_is_not_named_twice(client, install_network):
+    n = _read(CASE5)
+    n.lines["s_nom_source"] = ["assumed"] + ["file"] * 5
+    n.lines["s_nom"] = [0.0] + [10.0] * 5
+    install_network(n)
+    assert (_export(client)[1]["assumed_ratings"], _export(client)[1]["unrated"]) == (
+        1,
+        0,
+    )
 
 
 def test_a_types_own_rating_goes_out():
@@ -427,6 +506,7 @@ def test_the_chats_check_of_the_file_reads_0_as_no_limit():
     n = _read(CASE14.replace(" 0 1 1.06 0.94;", " 132 1 1.06 0.94;"))
     n.lines.loc["line_1", ["s_nom", "s_nom_source"]] = [0.0, "file"]
     n.lines.loc["line_2", ["s_nom", "s_nom_source"]] = [90.0, "file"]
+    n.lines.loc["line_3", ["s_nom", "s_nom_source"]] = [np.inf, "file"]
     n.transformers.loc["transformer_1", "s_nom_source"] = "file"
     n.transformers.loc["transformer_2", "type"] = "40 MVA 110/20 kV"
     # Another load than the assumed ratings were worked out from: the reader comes to other numbers.

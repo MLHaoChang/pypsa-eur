@@ -454,12 +454,15 @@ def band_gate(band: dict, sizes) -> tuple[str, str] | None:
     measured and not shaped, else None. ``sizes`` are the windows' ``(dt, samples)``.
 
     * ``emt``: a sub-synchronous resonance within the clearance (EMT study needed);
-    * ``not_evaluated``: the resonance's complement cannot be read, no UIF row gives a limit, or a window cannot
-      resolve the band (`resolvable`);
+    * ``not_evaluated``: the grid study judged no band (``not_judged``: two links may be one connection), the
+      resonance's complement cannot be read, no UIF row gives a limit, or a window cannot resolve the band
+      (`resolvable`);
     * ``pass``: no limit (UIF 0: the machine takes no share).
     """
     if band.get("emt"):
         return "emt", EMT_NEEDED
+    if band.get("not_judged"):
+        return "not_evaluated", str(band["not_judged"])
     if band.get("resonance_unread"):
         return "not_evaluated", RESONANCE_UNREAD
     if band.get("basis") == "no_row":
