@@ -5,6 +5,7 @@ Pure orchestration over `services.adequacy.sizing_loop_runner.run_sizing` (injec
 Rows carry the DC 05 columns: cost, MW/MWh/Mvar per asset, transformer and STATCOM sizes, a verdict per
 check and the loop status. Only a converged loop with no failing or unresolved check is a pass.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -17,6 +18,9 @@ _NOT_PASS = ("not_converged", "unresolved", "failed", "aborted")
 #: The rule a row's cost follows: the transformer the loop fixed is in it (E8-01). A row without the key was made
 #: before, by a loop that left it out (`chosen_sheet.cost_left_out` reads that on a kept pick).
 COST_RULE = "transformer_included"
+#: How a load without a reactive demand counts in the converter sizing (LOAD-PF-2). A row without the key was made
+#: before, with such a load at power factor 1.
+LOAD_RULE = "power_factor"
 
 
 def _unit(key: str) -> str:
@@ -36,8 +40,15 @@ def _check_rows(final: dict) -> list[dict]:
             state = "ok"
         else:
             state = "unresolved" if c.get("lever") == "none" else "fail"
-        rows.append({"name": c["name"], "state": state, "value": c.get("value"), "limit": c.get("limit"),
-                     "note": c.get("note", "")})
+        rows.append(
+            {
+                "name": c["name"],
+                "state": state,
+                "value": c.get("value"),
+                "limit": c.get("limit"),
+                "note": c.get("note", ""),
+            }
+        )
     return rows
 
 
@@ -52,8 +63,13 @@ def _outcome(result: dict) -> str:
     return "pass" if status == "converged" else "failed"
 
 
-def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile: dict | None,
-              link: str | None = None) -> dict:
+def build_row(
+    spec: DesignIntentSpec,
+    result: dict,
+    critical_mw: float,
+    profile: dict | None,
+    link: str | None = None,
+) -> dict:
     """One intent's row. `link` is the grid link, whose name the loop files the transformer size under."""
     final = result.get("final") or {}
     grid_code = grid_code_warnings(spec, profile)
@@ -70,8 +86,11 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
         "verdict": result.get("verdict", ""),
         "cost_eur": None if cost is None else float(cost),
         "assets": assets,
-        "transformer_mva": (result.get("library") or {}).get(link, result.get("fixed_transformer_mva")),
+        "transformer_mva": (result.get("library") or {}).get(
+            link, result.get("fixed_transformer_mva")
+        ),
         "cost_rule": COST_RULE,
+        "load_rule": LOAD_RULE,
         # Why the cost is not that of the sizes shown (`sizing_loop._flag_cost`), or None.
         "cost_note": final.get("cost_note"),
         "statcom_mvar": statcom,
@@ -80,7 +99,9 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
         "unresolved": list(result.get("unresolved") or []),
         "not_run": list(result.get("not_run") or []),
         "basis_note": result.get("basis_note", ""),
-        "warnings": grid_code + list(result.get("warnings") or []) + list(result.get("notes") or []),
+        "warnings": grid_code
+        + list(result.get("warnings") or [])
+        + list(result.get("notes") or []),
         # The three parts of `warnings`, so the table can show each as what it is: the loop's warnings ask the user
         # to act, its notes state a fact (an existing transformer).
         "grid_code_warnings": grid_code,
@@ -107,8 +128,16 @@ def _skipped(spec: DesignIntentSpec, reason: str) -> dict:
     return {"status": "aborted", "verdict": reason, "final": None}
 
 
-def compare_intents(prepare: Callable, specs: Sequence[DesignIntentSpec], *, critical_mw: float, profile: dict | None,
-                    runner: Callable, stop_event=None, on_progress: Callable | None = None) -> dict:
+def compare_intents(
+    prepare: Callable,
+    specs: Sequence[DesignIntentSpec],
+    *,
+    critical_mw: float,
+    profile: dict | None,
+    runner: Callable,
+    stop_event=None,
+    on_progress: Callable | None = None,
+) -> dict:
     """Run one sizing loop per spec. `prepare(spec)` returns `(network, config, inputs)` for that intent's
     scenario; `runner(network, config, inputs, stop_event=...)` is `run_sizing`. A loop that raises (a refusal
     included) is that row's failed status with its reason; a stop request ends the running loop as aborted and
@@ -122,7 +151,12 @@ def compare_intents(prepare: Callable, specs: Sequence[DesignIntentSpec], *, cri
     rows = []
     for spec in specs:
         if stop_event is not None and stop_event.is_set():
-            row = build_row(spec, _skipped(spec, "stopped before this intent ran"), critical_mw, profile)
+            row = build_row(
+                spec,
+                _skipped(spec, "stopped before this intent ran"),
+                critical_mw,
+                profile,
+            )
             rows.append(row)
             note(spec.intent, "done", row)
             continue
@@ -132,7 +166,7 @@ def compare_intents(prepare: Callable, specs: Sequence[DesignIntentSpec], *, cri
             network, config, inputs = prepare(spec)
             link = getattr(inputs, "link", None)
             result = runner(network, config, inputs, stop_event=stop_event)
-        except Exception as exc:                       # one intent's refusal must not hide the others
+        except Exception as exc:  # one intent's refusal must not hide the others
             result = {"status": "failed", "verdict": f"failed: {exc}", "final": None}
         row = build_row(spec, result, critical_mw, profile, link)
         rows.append(row)
