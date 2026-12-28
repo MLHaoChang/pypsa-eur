@@ -26,6 +26,9 @@ Run it from the coordinator's scratchpad (or pass ``--dir``), with any mix of::
 - ``--remove-pr N`` drops it.
 - ``--list`` prints one line per open-PR and session row and changes nothing:
   paste its output into a coordinator brief rather than summarising the board.
+- ``--count`` prints the builder count and changes nothing. A ``Build`` row is
+  *landing* when its ``doing`` names an open ``prs`` row (``#N``), *held* when
+  it says "held", *done* when it ends in "to archive", else *building*.
 
 Every call appends one ``- HH:MMZ ...`` line to ``coordinator-state.md``
 (your ``--log`` text, else a summary of the edits) and prints the board's path,
@@ -37,10 +40,13 @@ ready for the Artifact upload. Files live under ``--dir`` (default
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from sessions import TO_ARCHIVE
 
 OWNER_TZ = os.environ.get("COORD_TZ", "{{TZ}}")
 PR_FIELDS = ("title", "stream", "state", "eta", "head", "unblocks", "note")
@@ -137,6 +143,27 @@ def listing(rows):
     return lines
 
 
+def count(rows):
+    """Split the ``Build`` session rows into building, landing, held and done."""
+    open_prs = {str(r.get("pr")) for r in rows if r.get("board") == "prs"}
+    kinds = {"building": [], "landing": [], "held": [], "done": []}
+    for r in rows:
+        doing = str(r.get("doing", ""))
+        if r.get("board") != "sessions" or not doing.startswith("Build"):
+            continue
+        low = doing.lower()
+        if TO_ARCHIVE.search(doing):
+            kind = "done"
+        elif any(n in open_prs for n in re.findall(r"#(\d+)", doing)):
+            kind = "landing"
+        elif "held" in low:
+            kind = "held"
+        else:
+            kind = "building"
+        kinds[kind].append(doing)
+    return kinds
+
+
 def parser():
     p = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
@@ -145,6 +172,9 @@ def parser():
     p.add_argument("--dir", type=Path, default=Path(os.environ.get("COORD_DIR", ".")))
     p.add_argument(
         "--list", action="store_true", help="print the open-PR and session rows"
+    )
+    p.add_argument(
+        "--count", action="store_true", help="print building/landing/held builders"
     )
     p.add_argument("--log", help="state-log text (default: a summary of the edits)")
     p.add_argument("--session")
@@ -169,6 +199,14 @@ def main(argv=None):
     state = args.dir / "coordinator-state.md"
     data = json.loads(board.read_text()) if board.exists() else {"rows": []}
     now = datetime.now(UTC)
+
+    if args.count:
+        kinds = count(data["rows"])
+        print(", ".join(f"{k} {len(v)}" for k, v in kinds.items() if k != "done"))
+        for k in ("building", "landing", "held"):
+            for doing in kinds[k]:
+                print(f"  {k}: {doing}")
+        return 0
 
     if args.list:
         print("\n".join(listing(data["rows"])))

@@ -20,6 +20,7 @@ from pydantic import BaseModel as _BaseModel
 from pydantic import ConfigDict, StrictInt
 
 from models.schemas import Finite as _Finite
+from services.adequacy import study_rules
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -215,6 +216,7 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         # The edit counter when the study STARTED; `edited_since` and the
         # apply compare against it.
         "network_revision": None,
+        **study_rules.mark(),
         "thread": None,
         "stop_event": stop_event,
     }
@@ -296,6 +298,7 @@ def _apply_rows(
 
     from services import dirty_state
     from services.adequacy.sweep import _CAPACITY_ATTRS
+    from services.study_state import out_of_date_note
 
     if not record:
         raise HTTPException(404, "no front study has been run in this session")
@@ -303,7 +306,9 @@ def _apply_rows(
         raise HTTPException(409, f"the front study is {record.get('status')}")
     if front_edited_since(record) is not False:
         raise HTTPException(
-            409, "the network has changed since the front study started; rerun it"
+            409,
+            out_of_date_note(record)
+            or "the network has changed since the front study started; rerun it",
         )
     current = dirty_state.revision()
     if expected_revision != current:

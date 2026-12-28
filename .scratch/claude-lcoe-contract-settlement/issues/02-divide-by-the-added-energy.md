@@ -3,7 +3,7 @@
 
 # 02 · E5-02: with a comparison site, divide by the energy the investment adds
 
-Status: needs-triage; plan for the finance review, not built
+Status: ready-for-human; built; the owner decides BC-LCOE-2 (product equipment, one switch, below)
 
 Finding: `.scratch/engine-check-2026-12-22/issues/e5-02-*.md` on `claude/engine-check-e5-economics`. Owner decision BC-LCOE-1 (2026-12-22; `docs/agents/owner-decisions.md` on the coordinator's branch, not on master yet):
 
@@ -28,7 +28,7 @@ LCOE = PV(cost the investment adds) / PV(energy it adds), both at the cost of eq
 6. `lcoe_inputs` keeps its form (`value`, `energy_mwh`), now with the added energy, so the rebuilt figure in the checked results still equals the headline.
 7. The rule `lcoe` in the digest part `case_rules` goes up by one and is then present for every case with a comparison site, because the rule moves for each case with a comparison site.
 
-## Prototype, as shipped
+## First prototype (superseded by "As built" at the end)
 
 | Template | LCOE today | Energy added, share of own (discounted) | LCOE by this plan |
 |---|---|---|---|
@@ -85,3 +85,57 @@ Its generator `mine` feeds a bus counted in tonnes, and today's LCOE divides by 
 ## Tests
 
 Hand case with one old and one new unit: energy moved from the old to the new gives "not established"; energy added gives the hand figure. A shared fixed O&M line counts once. The hybrid's network charge counts. A comparison site with unknown generation gives a reason, never a number. NPV, IRR, tax and debt stay byte-equal.
+
+## As built
+
+The code is `services/finance/added_energy.py`; the finance conditions above and the later ones are in it:
+
+- The limit is 5 % of the new capacity's own output; where no new capacity runs, 5 % of all own output. "New" is capacity the comparison site lacks, never a unit that stands idle there.
+- Only electricity counts, on `site_peak.electric_bus` plus the unit of the bus: no heat, steam, hydrogen, ammonia, ore, product buy-in, shortfall or load shedding. Fuel cells and CHP Links count through `site_link_generation`.
+- The bill with bought energy and network, the bought products and the CO2 are each netted before an increase counts.
+- The O&M and fuel of a unit that makes no electricity (a boiler, an electrolyser) count only where they rise: their saving is value. The supply of a fuel that an owned Link turns into electricity stays with the electricity.
+- A carrier or bus unit the app does not know gives no figure, also at the output of a Link.
+- Differs from plan 5: with a comparison site the lifecycle cost has no figure per MWh. Its total leaves savings out line by line, so no energy covers the same units (a hand case gave 575 where the LCOE gave 254). No screen or report reads that figure; the total is unchanged.
+- A reason stands in one sentence on the screen, on the headline card and in the workbook, the report and the chat. An unknown generation names its unit.
+
+- BC-LCOE-2, open with the owner: product equipment (an electrolyser, a tank) that has a cost in the case, or uses more energy than on the comparison site, gives "not established: the investment makes another product". The switch is `added_energy.PRODUCT_RULE`, on as recommended.
+- The same rule holds without a comparison site (finance ruling on #3146): the hydrogen hub built without one showed 12.23. There every piece of product equipment that runs or has a cost counts. The lifecycle cost per MWh follows. The 5 % limit stays for cases with a comparison site only.
+- Also with the owner: equipment whose product all returns as electricity (electrolyser, tank and fuel cell, no hydrogen customer) is storage, not product equipment, so the LCOE is shown (`finance_case._all_returns`). Product leaves by a demand, by a Generator that can run negative (a sale), or by a store that ends fuller than it began. None of the nine templates has such a chain.
+- A size of at most 0.001 MW (MWh for a store) is a solver's residue: not built, so neither new capacity nor product equipment.
+
+Before (after ticket 01) and after, nominal EUR/MWh, on the nine shipped templates. NPV and IRR are equal in all of them:
+
+| Template | Before | After | With the product rule off |
+|---|---|---|---|
+| `eh_ipp_hybrid` | 87.67 | 87.77 | same |
+| `eh_h2_hub` | 11.32 | not established: makes hydrogen (its electrolyser replaces bought hydrogen) | 84.46 |
+| `eh_h2_hub_staged` | 8.82 | not established | not established: the fuel cell runs on bought and own hydrogen on the comparison site |
+| `eh_ammonia_staged` | 7.74 | not established: makes ammonia | 57.65 |
+| `eh_concentrator_staged` | 0.69 | 77.33 (it buys only PV and a battery) | same |
+| `eh_datacenter` | 110.01 | not established: adds no electricity | same |
+| `eh_datacenter_staged` | 74.08 | not established: adds no electricity | same |
+| `eh_microgrid` | 18.71 | not established: adds almost none | same |
+| `eh_microgrid_staged` | 56.16 | not established: adds almost none | same |
+
+Solved again on master bd213267, with the sizing at the real rate (#3116): hybrid 94.36 to 94.59, staged concentrator 0.82 to 82.53, hydrogen hub 12.33 before and 85.27 with the product rule off, staged ammonia 8.35 and 59.48; the other five are not established for the same reasons. NPV and IRR are equal in all nine.
+
+The hydrogen hub's figure may move again: E1-14 looks at its fuel cell (a 10 MW start size with a price).
+
+### Ammonia: from -28.82 in the first prototype to 57.65
+
+The first prototype counted the saved ammonia purchase with its sign, as a lower running cost of the owner's own units. As built it is value: bought products are a group of their own. Netting is not the cause. Present values at 7 %, 19 years, MEUR:
+
+| Line | With the investment | Comparison site | First prototype | As built |
+|---|---|---|---|---|
+| First capex | 1.449 | 0 | 1.449 | 1.449 |
+| Capex of the later stages | 42.758 | 0 | 42.758 | 42.758 |
+| Tax | 20.610 | 0 | 20.610 | 20.610 |
+| End value | -11.967 | 0 | -11.967 | -11.967 |
+| Fixed O&M, new electrolysers | 16.447 | 0 | 16.447 | 16.447 |
+| Fixed O&M, hydrogen and ammonia tanks | 0.196 | 0 | 0.196 | 0.196 |
+| Bought electricity | 5.495 | 10.546 | 0 (saving) | 0 (saving) |
+| Network charge | 1.339 | 2.590 | 0 (saving) | 0 (saving) |
+| Bought ammonia | 43.208 | 147.435 | -104.226 | 0 (saving) |
+| **Added cost** | | | **-34.733** | **69.494** |
+
+Added electricity, discounted MWh, the same in both: solar park 2,883,346 - 1,603,876 = 1,279,470; wind farm 3,940,551 - 4,014,671 = -74,120; total 1,205,350. The case buys no generator, so the added electricity is solar power that was curtailed before.

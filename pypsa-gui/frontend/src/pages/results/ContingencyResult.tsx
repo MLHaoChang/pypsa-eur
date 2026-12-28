@@ -250,6 +250,11 @@ function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
           {DISCLOSURES.map(k => (
             <li key={k} data-testid={`contingency-disclosure-${k}`}>{disclosure(r, k)}</li>
           ))}
+          {r.events.some(e => e.kind === 'unit_trip') && (
+            <li data-testid="contingency-whole-plant">
+              A unit trip takes out a whole plant, also one made of several units, so the result is on the safe side.
+            </li>
+          )}
           {r.not_modelled.filter(x => x.total > 0).map(x => (
             <li key={x.component} data-testid={`contingency-not-modelled-${x.component}`}>
               {x.label}: {x.names.map(displayName).join(', ')}.

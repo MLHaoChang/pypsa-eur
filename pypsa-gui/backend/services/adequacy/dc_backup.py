@@ -417,6 +417,26 @@ def critical_loads(island: dict | None) -> list[str]:
     ]
 
 
+def critical_in_service(n, island: dict | None) -> tuple[np.ndarray, list[str]]:
+    """The hourly critical load a backup is sized for, and the note that names
+    the critical loads that are switched off. Refused when every one is off."""
+    from services.adequacy.demand import (
+        NoLoadInService,
+        loads_off,
+        loads_off_note,
+        refuse_no_load,
+    )
+    from services.adequacy.site_peak import named_load
+
+    crit = [c for c in critical_loads(island) if c in n.loads.index]
+    try:
+        refuse_no_load(n, crit, "critical load")
+    except NoLoadInService as exc:
+        raise DcBackupError(f"backup: {exc}", "backup.mode") from exc
+    off = [x for x in loads_off(n) if x in crit]
+    return named_load(n, crit), [loads_off_note(off)] if off else []
+
+
 def genset_units(n, island: dict | None) -> list[str]:
     """The sidecar's genset units that are Generators of ``n``."""
     from services.adequacy.site_peak import genset_names
@@ -1473,11 +1493,7 @@ def assess(
     import threading
 
     from models.flex_archetypes import GensetSpec
-    from services.adequacy.site_peak import (
-        firm_genset_mw,
-        genset_unit_mw,
-        named_load,
-    )
+    from services.adequacy.site_peak import firm_genset_mw, genset_unit_mw
 
     if any(str(s).startswith(STRING_PREFIX) for s in n.storage_units.index):
         raise DcBackupError(
@@ -1486,7 +1502,7 @@ def assess(
             "backup.mode",
         )
     backup = spec.backup
-    critical = named_load(n, critical_loads(island))
+    critical, off_note = critical_in_service(n, island)
     g, g_rule = firm_genset_mw(n, island, spec.redundancy)
     sizing = size_bess(
         critical,
@@ -1496,6 +1512,7 @@ def assess(
         years=years,
     )
     sizing["firm_genset_rule"] = g_rule
+    sizing["notes"] += off_note
     # GK A 4: the genset and bess legs carry the whole critical load; the
     # hybrid strings carry only (P_c − g)⁺, so their window is the largest
     # shortfall energy. Both are reported.
@@ -1720,16 +1737,19 @@ def project_bess_sizing(
     the project stores none). The one call ``reserve_products`` and the BESS
     table's stage 4 (``bess_stage4_inputs``) both make; ``DcBackupError`` as
     ``size_bess`` refuses."""
-    from services.adequacy.site_peak import firm_genset_mw, named_load
+    from services.adequacy.site_peak import firm_genset_mw
 
     plan = planning or tpl.NATIVE_PLANNING[tid]
-    return size_bess(
-        named_load(n, critical_loads(island)),
+    critical, off_note = critical_in_service(n, island)
+    sizing = size_bess(
+        critical,
         firm_genset_mw=firm_genset_mw(n, island, spec.redundancy)[0],
         backup=spec.backup,
         redundancy=spec.redundancy,
         years=plan.analysis_years,
     )
+    sizing["notes"] += off_note
+    return sizing
 
 
 def save_backup(project_dir, tpl, backup: dict) -> dict:

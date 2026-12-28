@@ -29,14 +29,15 @@ STAGE_ENUM = [
 TOOLS = [
     _t(
         "study_chain_gate",
-        "Check one stage of the data-centre study chain on the active project: "
+        "Check one stage of the site study chain on the active project: "
         "{stage, passed, rules: [{rule, verdict ('pass', 'fail' or 'not_evaluated'), "
-        "value, reason, basis}], status, freshness, stale_because, skip_reason}. "
+        "value, reason, basis}], marking, status, freshness, stale_because, skip_reason}. "
+        "marking.note says when the app itself can't mark the stage as done here: "
+        "tell the user that, not that their inputs are wrong. "
         "A stage is done only when passed is true: its record is current (no input "
         "it read changed since) and every stage it reads is settled; dynamics may "
         "instead be skipped with a reason, shown as not run yet. Call it before "
-        "saying a dc-study-chain step is done. Refused on a project that is not a "
-        "data-centre template (not_a_dc_project) and when the stage's record cannot "
+        "saying a dc-study-chain step is done. Refused when the stage's record cannot "
         "be read (study_chain_unreadable). Safety: read.",
         {
             "stage": {

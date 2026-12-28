@@ -173,7 +173,7 @@ def test_electrical_columns_filters_on_bus_carrier():
     n.add("Bus", "b_h2", carrier="H2")
     n.add("Bus", "b_blank", carrier="")
     cols = metrics.electrical_columns(n, ["b_el", "b_h2", "b_blank", "ghost"])
-    # Blank carrier defaults electrical (matches _canonical_load_carrier_key);
+    # Blank carrier defaults electrical (`carrier_kind`);
     # a column with no matching bus is kept — the metric must not silently
     # drop shed energy it cannot classify.
     assert cols == ["b_el", "b_blank", "ghost"]

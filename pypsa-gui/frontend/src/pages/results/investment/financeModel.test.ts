@@ -103,6 +103,38 @@ describe('the report', () => {
     expect(ratios(headlines({ sections: {} })).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
   })
 
+  it('an LCOE that is not established says why, in the report’s own words (E5-02)', () => {
+    const why = 'the investment adds almost no electricity'
+    const rows = headlines({ lcoe_finance_consistent_eur_per_mwh: null, sections: { project: { status: 'ok', payload: {
+      lcoe_nominal_per_mwh: null, lcoe_real_per_mwh: null, lcoe_not_established: why } } } })
+    expect(rows.filter(h => h.id.startsWith('lcoe')).map(h => h.note)).toEqual([why, 'for the same reason as above'])
+    const shown = headlines({ lcoe_finance_consistent_eur_per_mwh: 87.8, sections: { project: { status: 'ok', payload: {
+      lcoe_not_established: null } } } })
+    expect(shown.find(h => h.id === 'lcoe')!.note).toBeNull()
+    const flags = ['lcoe_not_established:investment_adds_almost_no_energy']
+    const report = (p: object) => ({ sections: { project: { status: 'ok' as const, payload: { flags, ...p } } } })
+    expect(projectFlagWords(flags, statedFlags(report({ lcoe_not_established: why })))).toEqual([])
+    expect(projectFlagWords(flags, statedFlags(report({})))).toEqual(['The LCOE is not established.'])
+  })
+
+  it('an IRR that hangs on its early income stands last, with its note (IRR-NOTE-1)', () => {
+    const flags = ['project_pre_tax:irr_hangs_on_early_income:0.03:0.09:1']
+    const report = { project_irr_pre_tax: 0.24, project_irr_post_tax: 0.2, npv_at_wacc: 5, sections: { project: { status: 'ok' as const, payload: {
+      flags, irr_notes: { project_pre_tax: 'The first payment is 3.0 % of all investment. Without the income before the next large investment the IRR would be 9.0 % instead of 24.0 %. The net present value is the better guide.' } } } } }
+    const rows = headlines(report)
+    expect(rows[0].id).toBe('project_irr_post_tax')
+    expect(rows.find(h => h.id === 'project_irr_post_tax')!.aside).toBeUndefined()
+    expect(rows.at(-1)).toMatchObject({ id: 'project_irr_pre_tax', value: 0.24, aside: 'The first payment is 3.0 % of all investment. Without the income before the next large investment the IRR would be 9.0 % instead of 24.0 %. The net present value is the better guide.' })
+    expect(projectFlagWords(flags, statedFlags(report))).toEqual([])
+  })
+
+  it('the question under the LCOE names the added output only with a comparison site (E5-02)', () => {
+    const asks = (p: Record<string, unknown>) => headlines({ sections: { project: { status: 'ok', payload: p } } }).find(h => h.id === 'lcoe')!.asks
+    expect(asks({ lcoe_not_established: null, has_counterfactual: true })).toMatch(/^Break-even for the added output: .*adds over the comparison site/)
+    expect(asks({ lcoe_not_established: null, has_counterfactual: false })).toMatch(/^Break-even for all output/)
+    expect(asks({ has_counterfactual: true })).toMatch(/^Break-even for all output/)   // a report from before
+  })
+
   it('the storage LCOS shows only with storage, a null one with its reason', () => {
     const none = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos: { assets: {}, reasons: ['no_storage'] } } } } })
@@ -441,7 +473,7 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'The bill effect of generator degradation is a first-order estimate.',
       'The bill effect of generator degradation covers only the bill items priced by volume.',
       'The island capability carries a mean critical load of 32.161 MW.',
-      'The LCOE is computed on the incremental cash against the comparison site.',
+      'The LCOE divides the cost the investment adds by the electricity it adds over the comparison site.',
       'Levelised storage cost is not established: bess new does not discharge in the solved dispatch.',
       'Grid import is a meter link with no cost of its own, so it is not counted as an investment.',
       'Trade tax (GewSt): the tax value not yet depreciated is deducted in the last year of the case.',
@@ -520,6 +552,27 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)
     expect(projectFlagKeys.stated).toEqual(['baseline_island_rows_relaxed', 'counterfactual_basis:site_today',
                                             'counterfactual_no_plant', 'counterfactual_existing_only'])
+  })
+})
+
+describe('a study asset drawn from a network element that has a cost too (E6-13)', () => {
+  const FLAG = 'extra_asset_same_as_network_asset:'
+  const EFFECT = ', which has a cost in the network too. If they are the same equipment, its cost is counted twice and the investment is too high. The case can\'t leave one out yet.'
+  const texts = (...vs: string[]) => projectFlagLines(vs.map(v => FLAG + v)).map(l => l.text)
+
+  it('names both, also when a name holds a colon or a hash', () => {
+    expect(texts('campus:TR_132_33_63#1:GRID_IMPORT')).toEqual(
+      [`“TR 132 33 63 #1” from the grid study was drawn from “GRID_IMPORT”${EFFECT}`])
+    expect(texts('campus:TR#12:T: 1#2')).toEqual([`“TR #12” from the grid study was drawn from “T: 1#2”${EFFECT}`])
+  })
+
+  it('gives one line per network element, with at most five names', () => {
+    expect(texts('campus:TR#1:A', 'campus:CB#1:B', 'campus:TR#2:A')).toEqual([
+      `“TR #1” and “TR #2” from the grid study were drawn from “A”${EFFECT}`,
+      `“CB #1” from the grid study was drawn from “B”${EFFECT}`])
+    const units = (n: number) => texts(...Array.from({ length: n }, (_, i) => `campus:TR#${i + 1}:A`))
+    expect(units(5)).toEqual([`“TR #1”, “TR #2”, “TR #3”, “TR #4” and “TR #5” from the grid study were drawn from “A”${EFFECT}`])
+    expect(units(7)).toEqual([`“TR #1”, “TR #2”, “TR #3”, “TR #4”, “TR #5” and 2 more from the grid study were drawn from “A”${EFFECT}`])
   })
 })
 

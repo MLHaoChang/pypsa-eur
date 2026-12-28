@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 
 from services.adequacy import critical_feeders as cf
-from services.adequacy.eh_study import certification_verdict
 from services.adequacy.mc import _mean_ci
 
 HALF = 4380
@@ -124,11 +123,20 @@ def test_the_range_always_holds_its_estimate_and_ends_with_the_horizon(draws, u)
         assert all(_holds_its_estimate(s) for s in out["by_period"].values())
 
 
-def test_an_undecided_staged_study_passes_on_its_own_range():
+def test_the_stages_ends_added_up_would_be_wider():
     out = _both(_mc(*_draws()), [_composed(), _sampled()])
     summed = [sum(s["lole_ci"][k] for s in out["by_period"].values()) for k in (0, 1)]
+    lo, hi = out["lole_ci"]
+    assert summed[0] < lo and hi < summed[1]
+    assert hi - lo < 0.8 * (summed[1] - summed[0])
 
-    def verdict(ci):
-        return certification_verdict(lole_ci=ci, target_h=9.7, n_samples=400)[0]
 
-    assert (verdict(summed), verdict(out["lole_ci"])) == ("inconclusive", "pass")
+def test_an_outage_with_a_line_of_its_own_in_one_stage_is_added_for_the_other():
+    """E4-37: ``with_rare_outages`` adds that stage's hours itself."""
+    pocket, mc = _sampled(), _mc(*_draws())
+    line = {cf.mc_pocket_name(pocket): [(frozenset({"f1", "f2"}), (True, False))]}
+    out = cf.bound_undrawn(
+        mc, [pocket], [], weights=ONES, periods=STAGES, years=2.0, lines=line
+    )  # fmt: skip
+    lo, hi = mc["lole_ci"]
+    assert out["lole_ci"] == pytest.approx([lo, hi + 0.0001 * HALF])

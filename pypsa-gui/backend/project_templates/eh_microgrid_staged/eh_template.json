@@ -47,6 +47,12 @@
       "value": "subsea_tie, normally open (p_max_pu 0), no tariff"
     },
     {
+      "item": "genset efficiency",
+      "note": "defaults pack 2026-12-07, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
+      "source": "assumed",
+      "value": "35% of the fuel's energy"
+    },
+    {
       "item": "diesel running cost",
       "note": "the single-year template's marginal cost, in base-year (2027) money, escalating 2 %/yr as fuel; replace with the island's fuel contract",
       "source": "synthetic",
@@ -181,11 +187,35 @@
   ],
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "off_grid",
+  "site": {
+    "goals": [
+      {
+        "index": "lole",
+        "limit": 3.0,
+        "subject": "critical_load",
+        "why": "3 hours a year for the critical load, the app's default"
+      }
+    ],
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "residential",
+        "name": "residential"
+      },
+      {
+        "component": "Load",
+        "kind": "hospital",
+        "name": "hospital_load"
+      }
+    ],
+    "products": []
+  },
   "stages": null,
   "study_notes": [
     "Each period is the same representative week, with the period's load.",
     "Candidates are one row per period (build_year = the period).",
     "The island rows hold the steady island: grid-forming battery and diesel droop. They also keep the headroom the frequency check asks for: the largest load step, any one unit's trip and the PV lost.",
+    "The island frequency check passes in the hours it looks at, which are not all hours. The plan keeps enough power for each event, but does not limit the frequency it settles at.",
     "The transition RoCoF limit is 2 Hz/s over 500 ms, a demo value relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings that meet it (2 % droop, tau_f 0.3 s, retuned from 4 % and 0.1 s).",
     "After a solve the investment case compares the plan with the island as it stands today (the existing diesels, PV, wind and battery, no grid), re-solved without the candidates."
   ]
