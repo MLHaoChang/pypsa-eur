@@ -251,9 +251,8 @@ SETTINGS: tuple[Setting, ...] = (
         _s(
             "eh_critical",
             "Critical load",
-            "This load must not be lost, wherever it is connected. Mark also what a critical "
-            "load cannot run without, such as the cooling of servers. Every load on a critical "
-            "bus counts as critical without this mark.",
+            "This load must not be lost, wherever it is connected. Mark also what it cannot "
+            "run without, such as the cooling of servers.",
             kind="bool",
         ),
         "reliability",

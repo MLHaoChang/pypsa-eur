@@ -14,7 +14,7 @@ import type {
 import type { CompletenessRow } from '../../../components/CompletenessChips'
 import type { FlowSectionId } from '../../../api/flow'
 import { fmtAmount } from './valueFlows'
-import { signedMoney, SYMBOL } from '../../../utils/money'
+import { money, signedMoney, SYMBOL } from '../../../utils/money'
 import { figureName } from '../../../utils/figureWords'
 import { fmtEnergy, joinFigure, kpiFigure } from '../../../utils/format'
 
@@ -561,6 +561,31 @@ export function baselineCaveats(report: InvestmentCaseReportPayload): string[] {
   return BASELINE_CAVEATS.filter(([f]) => has(f)).map(([, text]) => text)
 }
 
+/** `built_without_owner:<asset>:<currency>:<purchase cost>`; an asset name may contain ':'. With `_total` the case
+ *  compares with no site, so the savings are not on two sides. */
+const WITHOUT_OWNER_KEYS = ['built_without_owner', 'built_without_owner_total']
+const WITHOUT_OWNER = /^built_without_owner(_total)?:(.*):([^:]*):([^:]*)$/
+
+/** The built assets no owner entry names, whose purchase cost the case leaves out, in one sentence; null when there is
+ *  none. The workbooks, the Word report and the assistant say the same (backend services/finance/without_owner.py;
+ *  `builtWithoutOwner.json` pins both). */
+export function withoutOwnerWords(flags: unknown): string | null {
+  const items = [...new Set(Array.isArray(flags) ? flags as string[] : [])].map(f => WITHOUT_OWNER.exec(f)).filter(m => m !== null)
+    .map(([, total, asset, currency, cost]) => ({ total, name: `“${assetLabel(asset)}”`, cost: cost ? money(Number(cost), currency) : null }))
+  if (items.length === 0) return null
+  const [{ name, cost }] = items
+  const many = items.length > 1, its = many ? 'their' : 'its'
+  const built = many
+    ? `${listUpToFive(items.map(i => `${i.name} (${i.cost ?? 'no purchase cost entered'})`))} are built but have no owner set. `
+      + 'This investment case leaves out their purchase costs.'
+    : cost ? `${name} is built but has no owner set. This investment case leaves out its purchase cost of ${cost}.`
+      : `${name} is built but has no owner set and no purchase cost entered. This investment case leaves out what it cost to buy.`
+  const both = items.some(i => i.total) ? '' : ` The project and equity NPV and IRR also leave out what ${many ? 'they save or earn'
+    : 'it saves or earns'}, so they can be too low or too high.`
+  return `${built}${both} Choose ${its} owner in Commercial & parties, under Parties, Asset owners, `
+    + `then check ${its} start date (COD) and degradation in the finance inputs.`
+}
+
 /** What the incremental figures are compared with, in a sentence, and the
  *  baseline's notes (owner decision 2026-10-15); null when the report says
  *  nothing about it. */
@@ -990,6 +1015,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     return `The CO2 price is in ${price} money; the real case is in ${money} money.`
   },
   co2_price_not_established: v => `The CO2 price is not established: ${v.replace(/_/g, ' ')}.`,
+  battery_wear_not_a_cash_flow: () => 'The wear of battery cells that the solve charged is not a payment, so it is not in this case.',
+  battery_wear_not_established: () => 'The saved record of battery wear can\'t be read, so its amount is not known. Solve again to count it.',
   co2_removal_credit_not_a_cash_flow: () => 'What the CO₂ price pays for removed CO₂ is not in this case, so its return can be too low.',
   co2_price_not_applied: v => `The CO2 price is not applied: ${v.replace(/_/g, ' ')}.`,
   load_shed_excluded: v => `The comparison excludes ${v || 'not established'} MWh of shed load.`,
@@ -1149,10 +1176,14 @@ function assumedWriteOffWords(tails: string[]): string {
 
 const DECLINING_BALANCE = 'degressive_afa_elected:'
 
+/** "a, b and c"; after five, "and N more". */
+function listUpToFive(said: string[]): string {
+  return listWords(said.length > 5 ? [...said.slice(0, 5), `${said.length - 5} more`] : said)
+}
+
 /** “a”, “b” and “c”; after five names, "and N more". */
 function namedAssets(names: string[]): string {
-  const said = names.slice(0, 5).map(n => `“${assetLabel(n)}”`)
-  return listWords(names.length > 5 ? [...said, `${names.length - 5} more`] : said)
+  return listUpToFive(names.map(n => `“${assetLabel(n)}”`))
 }
 
 /** The German declining balance taken as a default, in one sentence for all its assets (none named in an older report). */
@@ -1168,6 +1199,7 @@ function decliningBalanceWords(names: string[]): string {
 export const PROJECT_FLAG_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(PROJECT_FLAG_WORDS), ...BASELINE_CAVEATS.map(([code]) => code),
   LIFE_ENDS.slice(0, -1), NOT_REPLACED.slice(0, -1), AFTER_HORIZON.slice(0, -1), LIFETIME_UNKNOWN.slice(0, -1),
+  ...WITHOUT_OWNER_KEYS,
 ])
 
 /** A no-load plant's `no_load_basis` -> the flag it states (backend baseline_text.NO_LOAD_BASIS). */
@@ -1217,8 +1249,7 @@ function sameEquipment(v: string): [string, string] {
 }
 
 function sameEquipmentWords(assets: string[], element: string): string {
-  const named = assets.slice(0, 5).map(a => `“${a}”`)
-  const names = assets.length > 5 ? `${named.join(', ')} and ${assets.length - 5} more` : listWords(named)
+  const names = listUpToFive(assets.map(a => `“${a}”`))
   return `${names} from the grid study ${assets.length > 1 ? 'were' : 'was'} drawn from “${element}”, which has a cost in the network too. `
     + 'If they are the same equipment, its cost is counted twice and the investment is too high. The case can\'t leave one out yet.'
 }
@@ -1287,7 +1318,7 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     const colon = f.indexOf(':')
     const key = colon < 0 ? f : f.slice(0, colon)
     // Headline caveats and Counterfactual are both rendered in this report.
-    if (BASELINE_CAVEATS.some(([code]) => code === key)) return []
+    if (WITHOUT_OWNER_KEYS.includes(key) || BASELINE_CAVEATS.some(([code]) => code === key)) return []
     if (key === 'contract_ends' || key === 'contract_cut_by_horizon') {
       if (paid.has(f.slice(colon + 1, f.lastIndexOf(':')))) return []
     }

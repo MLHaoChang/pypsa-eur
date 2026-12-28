@@ -588,3 +588,18 @@ def test_unknown_generation_makes_the_export_split_not_established(reset_backend
     assert res.periods["_"].ok is not True
     dev = [ln for ln in ledger.periods["_"] if ln.source == "export_price"]
     assert dev and all(ln.amount is None for ln in dev)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("amount, flag", [(5.0, "battery_wear_not_a_cash_flow"),
+                                          (None, "battery_wear_not_established")])
+def test_battery_wear_is_flagged_as_no_cash_flow(reset_backend, monkeypatch, amount, flag):
+    from services.results import value_flows
+
+    plain = value_flows._disclosures
+    monkeypatch.setattr(value_flows, "_disclosures", lambda *a: {
+        p: {**d, "battery_wear": amount} for p, d in plain(*a).items()})
+    n, cfg = _solve(_network(), _commercial())
+    _, _, ledger, res = _ledger(n, cfg)
+    assert flag in ledger.flags
+    assert res.periods["_"].ok is True, _checks(res, "_")

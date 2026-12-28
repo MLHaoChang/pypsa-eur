@@ -21,6 +21,11 @@ vi.mock('../../api/simulation', async (importOriginal) => {
   }
 })
 
+const decompositionRead = vi.hoisted(() => vi.fn())
+vi.mock('../../api/results', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../api/results')>(), getObjectiveDecomposition: decompositionRead,
+}))
+
 // The tab reads the cost breakdown and economics as one bound view (A5.2 S3b);
 // it carries what the two mocked routes return.
 vi.mock('../../api/displayedResults', async () => {
@@ -81,6 +86,7 @@ beforeEach(() => {
   vi.mocked(resultsApi.getEconomicsByCarrier).mockReset().mockResolvedValue({})
   vi.mocked(simulationApi.getAssetCosts).mockReset().mockResolvedValue({})
   vi.mocked(simulationApi.getStatus).mockReset().mockResolvedValue(SOLVED)
+  decompositionRead.mockReset().mockResolvedValue(null)
   vi.mocked(networkApi.getGenerators).mockReset().mockResolvedValue([])
   vi.mocked(networkApi.getStorageUnits).mockReset().mockResolvedValue([])
   vi.mocked(networkApi.getStores).mockReset().mockResolvedValue([])
@@ -614,6 +620,16 @@ it('keeps the tile of a CO₂ price it cannot read, with the reason', async () =
   renderPage()
   await waterfallRows()
   expect(kpiCard('Cost of the CO₂ price').textContent).toContain('its cost is missing from the total')
+})
+
+// Battery wear is in what the solve minimised and in no cost total, so the build-up says so.
+it('names the battery wear the solve charged, outside the Total it stacks to', async () => {
+  decompositionRead.mockResolvedValue({ battery_wear_total_eur: 250_000 })
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
+  renderPage()
+  await waterfallRows()
+  await waitFor(() => expect(document.body.textContent).toContain(
+    'The solve also charged €250.00 k for the wear of battery cells. That is not a payment and is not part of Total.'))
 })
 
 it('keeps the tile of a penalty the solve did not record', async () => {

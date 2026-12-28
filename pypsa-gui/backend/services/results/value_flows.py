@@ -452,6 +452,7 @@ def _hub_inputs(n, parsed, vf, bill) -> P.HubInputs | None:
 def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
     from services.co2_override import co2_cost_items, co2_removal_items
     from services.commercial import settlement_inputs as _SI
+    from services.solver.battery_wear import charged, unreadable
 
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)
     dsr_price = float(getattr(cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0)
@@ -460,6 +461,7 @@ def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
     voll = _fin((lost_load or {}).get("voll_eur_per_mwh")) if isinstance(lost_load, dict) \
         else None
     co2, removed = co2_cost_items(n, cfg), co2_removal_items(n, cfg)
+    wear, wear_unread = charged(n), unreadable(n)
     out = {}
     for p in _periods(n):
         m = _period_mask(n, p)
@@ -470,6 +472,10 @@ def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
             d["co2_price"] = sum(v for _, at, v in co2 if p is None or at == p)
         if removed:
             d["co2_removal_credit"] = sum(v for _, at, v in removed if p is None or at == p)
+        if wear_unread:
+            d["battery_wear"] = None            # its record can't be read
+        elif wear:
+            d["battery_wear"] = sum(r["basis_eur"] for r in wear if p is None or r["period"] == p)
         if frame is None and dsr_price and getattr(cfg, "dsr_buses", None):
             d["dsr_slack"] = None               # DSR configured, no committed record
         if frame is not None and not frame.empty:
