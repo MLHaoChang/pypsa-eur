@@ -172,7 +172,7 @@ function LineTile({ line, period, eurTarget, mode }: {
           If every repair took exactly the average time: {fmtTonnesYear(cell.t_per_year_at_mean_length)}.
         </span>
       )}
-      {after && <span data-testid={`${id}-after-repair`} className="text-[11px] text-muted">{after}. The total holds the lower figure.</span>}
+      {after && <span data-testid={`${id}-after-repair`} className="text-[11px] text-muted max-w-[24rem]">{after}. The total holds the lower figure.</span>}
       {isDemo(line) && <span data-testid={`${id}-demo`}><Tag tone="warn">demo</Tag></span>}
       {/* One link per destination: a missing line's "Missing: campus study run ›" already goes there. */}
       {(line.key === 'ride_through' || line.key === 'island') && line.status !== 'missing' && (
