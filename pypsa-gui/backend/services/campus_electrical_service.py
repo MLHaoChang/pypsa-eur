@@ -4700,10 +4700,9 @@ def control_settings_file(project, name: str) -> tuple:
     except (OSError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
     state = _sheet_state(project, pdir, chosen)[0]
-    if state == chosen_sheet.STALE:  # checked against the pick above, then marked
-        words = out_of_date.words(out_of_date.INTENT_COMPARISON)
+    if words := out_of_date.words(out_of_date.INTENT_COMPARISON, state):  # checked against the pick above, then marked
         if name == chosen_sheet.SHEET_JSON:
-            data = (json.dumps({"out_of_date": words, **json.loads(data)}, indent=2) + "\n").encode()
+            data = (json.dumps({"freshness_note": words, **json.loads(data)}, indent=2) + "\n").encode()
         else:  # a comment line, as the page CSVs have it
             data = f"# {words}\n".encode() + data
     return data, _SHEET_MEDIA[name], state

@@ -15,9 +15,17 @@ INTENT_COMPARISON = "intent comparison"
 STUDY = "study"
 
 
-def words(run: str) -> str:
+def words(run: str, state: str = "stale") -> str | None:
     """The sentence. ``run`` names what to run again, as the app's pages do. It holds for a changed input
-    and for a corrected solve alike."""
+    and for a corrected solve alike. ``unknown``: the run cannot be compared with the project. ``None`` for
+    any other state: the file says nothing."""
+    if state == "unknown":
+        return (
+            f"Not checked: the app cannot tell whether this file still matches the project. "
+            f"Run the {run} again before using it."
+        )
+    if state != "stale":
+        return None
     return (
         f"Out of date: this file is from an earlier {run} that no longer matches the project. "
         f"Run the {run} again before using it."

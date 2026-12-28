@@ -485,6 +485,19 @@ def test_a_row_without_one_grid_link_names_none():
     assert C.grid_link({}) is None
 
 
+def test_a_sheet_that_cannot_be_checked_says_so_in_the_file(hub, monkeypatch):
+    from services import out_of_date
+
+    _run(hub)
+    _pick(hub)
+    fresh = ce.control_settings_file(hub, C.SHEET_CSV)[0]
+    monkeypatch.setattr(ce, "_sheet_state", lambda *a: (C.UNKNOWN, "transformer_cost"))
+    data, _media, state = ce.control_settings_file(hub, C.SHEET_CSV)
+    words = out_of_date.words("intent comparison", "unknown")
+    assert words.startswith("Not checked: ")
+    assert (data, state) == (f"# {words}\n".encode() + fresh, C.UNKNOWN)
+
+
 @pytest.mark.parametrize("name", [C.SHEET_CSV, C.SHEET_JSON])
 def test_a_sheet_out_of_date_says_so_in_the_file(hub, name):
     from services import out_of_date
@@ -499,7 +512,7 @@ def test_a_sheet_out_of_date_says_so_in_the_file(hub, name):
     if name == C.SHEET_CSV:
         assert data == f"# {words}\n".encode() + fresh
     else:
-        assert json.loads(data) == {"out_of_date": words, **json.loads(fresh)}
+        assert json.loads(data) == {"freshness_note": words, **json.loads(fresh)}
 
 
 def test_an_old_pick_that_counted_a_load_at_power_factor_1_is_out_of_date(hub):
