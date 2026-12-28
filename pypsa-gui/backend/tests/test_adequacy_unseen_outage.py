@@ -241,9 +241,13 @@ def test_two_of_three_changing_units_gone():
 
 
 def test_with_many_changing_units_the_result_says_not_every_set_was_tried():
-    seven, eight = (_inputs(_shifts(n), load=0.0, **YEAR) for n in (7, 8))
-    assert of.NOT_EVERY_SET not in of.interruptions(seven, draws=1)["notes"]
-    assert of.NOT_EVERY_SET in of.interruptions(eight, draws=1)["notes"]
+    seven, eight = (
+        of.interruptions(_inputs(_shifts(n), load=0.0, **YEAR), draws=1) for n in (7, 8)
+    )
+    assert of.NOT_EVERY_SET not in seven["notes"]
+    assert of.NOT_EVERY_SET in eight["notes"]
+    # So no goal is taken as reached there.
+    assert of.NOT_EVERY_SET in eight["by_period"]["ALL"]["upper_end_lacks"]
     assert too_many_sets(*_behind_a_grid(_shifts(8), **YEAR))
     assert not too_many_sets(*_behind_a_grid(_shifts(7), **YEAR))
     # Of seven every set: two that don't follow each other gone.

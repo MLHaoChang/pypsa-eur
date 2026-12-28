@@ -330,6 +330,7 @@ def interruptions(
         NOT_IN_IT,
         *([FEEDERS_NOT_GIVEN] if feeders is None else []),
         *(FEEDERS_LEFT_OUT.format(names=x) for x in left_out),
+        *([NOT_EVERY_SET] if too_many_sets(inputs, areas) else []),
     ]
     out: dict = {}
     for label, a, b in inputs.periods:
@@ -387,7 +388,6 @@ def interruptions(
             *lacks,
             *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
             *([AS_THE_YEAR_BEFORE] if carried else []),
-            *([NOT_EVERY_SET] if too_many_sets(inputs, areas) else []),
         ],
         "run": run,
     }
