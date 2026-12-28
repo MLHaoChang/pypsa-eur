@@ -173,7 +173,13 @@ def test_a_bundle_of_an_older_run_is_listed_and_served_as_stale(island_run):
     path.write_text(yaml.safe_dump(spec, sort_keys=False))
     listing = ce.psse_bundles(project)
     assert listing["stale"] is True
-    assert ce.psse_bundle_zip(project, listing["bundles"][0]["name"])[1] is True
+    name = listing["bundles"][0]["name"]
+    data, stale = ce.psse_bundle_zip(project, name)
+    assert stale is True
+    from services import out_of_date
+
+    said = zipfile.ZipFile(io.BytesIO(data)).read(f"{name}/{out_of_date.NOTE_FILE}")
+    assert said.decode() == out_of_date.note("DC Grid study")
 
 
 def test_a_lookup_outside_the_listing_is_refused(island_run, tmp_path):

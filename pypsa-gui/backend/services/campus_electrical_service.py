@@ -95,7 +95,7 @@ import pandas as pd
 import yaml
 from fastapi import HTTPException
 
-from services import campus_island_sync, grid_code_setting, project_registry, site_facts
+from services import campus_island_sync, grid_code_setting, out_of_date, project_registry, site_facts
 from services.provenance_graph import Pin, pin_broken, pin_stale
 # DC 14 S3: the layout pin's records (beside the campus file, in the run).
 from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
@@ -3856,6 +3856,8 @@ def _bundle_zip(listing: dict, root: Path, name: str, what: str) -> tuple:
         # manifest notes carry and which is no "not exported".
         if listing.get("filter_note") and listing["filter_note"] != DGS_FILTER_PENDING:
             zf.writestr(f"{bundle.name}/{FILTER_NOTE_FILE}", f"{listing['filter_note']}.\n\n{FILTER_NOTE_BASIS}\n")
+        if listing["stale"]:
+            zf.writestr(f"{bundle.name}/{out_of_date.NOTE_FILE}", out_of_date.note(out_of_date.DC_GRID_STUDY))
     return buf.getvalue(), listing["stale"]
 
 
@@ -4063,7 +4065,14 @@ def control_settings_file(project, name: str) -> tuple:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OSError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
-    return data, _SHEET_MEDIA[name], _sheet_state(project, pdir, chosen)[0]
+    state = _sheet_state(project, pdir, chosen)[0]
+    if state == chosen_sheet.STALE:  # checked against the pick above, then marked
+        words = out_of_date.words(out_of_date.INTENT_COMPARISON)
+        if name == chosen_sheet.SHEET_JSON:
+            data = (json.dumps({"out_of_date": words, **json.loads(data)}, indent=2) + "\n").encode()
+        else:  # a comment line, as the page CSVs have it
+            data = f"# {words}\n".encode() + data
+    return data, _SHEET_MEDIA[name], state
 
 
 # ── the harmonic emission screen, with the background harmonics at the PCC (grid-compliance 29; GC-05) ──

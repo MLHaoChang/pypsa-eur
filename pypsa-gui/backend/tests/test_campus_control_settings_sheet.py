@@ -477,3 +477,20 @@ def test_a_row_without_one_grid_link_names_none():
         C.grid_link({"row": {"assets": {"a": {}, "charger:b": {}, "e_sm": {}}}}) == "a"
     )
     assert C.grid_link({}) is None
+
+
+@pytest.mark.parametrize("name", [C.SHEET_CSV, C.SHEET_JSON])
+def test_a_sheet_out_of_date_says_so_in_the_file(hub, name):
+    from services import out_of_date
+
+    _run(hub)
+    _pick(hub)
+    fresh = ce.control_settings_file(hub, name)[0]
+    _run(hub, network="f" * 64)
+    data, _media, state = ce.control_settings_file(hub, name)
+    words = out_of_date.words("intent comparison")
+    assert state == C.STALE
+    if name == C.SHEET_CSV:
+        assert data == f"# {words}\n".encode() + fresh
+    else:
+        assert json.loads(data) == {"out_of_date": words, **json.loads(fresh)}
