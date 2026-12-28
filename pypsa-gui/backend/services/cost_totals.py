@@ -286,11 +286,14 @@ def horizon_cost_cells(n, cfg) -> list[CostCell] | None:
 
     # The CO2 price, taken off the network after the solve like the commercial terms
     # (owner decision CO2-TOTAL-1). The penalty for unserved energy stays outside.
-    from services.co2_override import co2_cost_items
+    from services.co2_override import co2_cost_items, co2_removal_items
     co2_items = co2_cost_items(n, cfg)
     if co2_items is None:  # its kept price can't be read: no total rather than one without it
         return None
     for carrier, period, v in co2_items:
         cell(f"co2:{carrier}", "", period, [(lc.VARIABLE_OPEX, v)])
+    # What the price pays for removed CO2, below 0 (CO2-REMOVAL-1).
+    for carrier, period, v in co2_removal_items(n, cfg):
+        cell(f"co2_removed:{carrier}", "", period, [(lc.VARIABLE_OPEX, v)])
 
     return cells

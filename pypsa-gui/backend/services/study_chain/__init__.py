@@ -222,7 +222,10 @@ def context_probe(ctx) -> NetworkProbe:
         fp,
         None,
         digests,
-        solve_rules={**solve_rules.touching_in(ctx), **solve_rules.cost_touching_in(ctx)},
+        solve_rules={
+            **solve_rules.touching_in(ctx),
+            **solve_rules.cost_touching_in(ctx),
+        },
         floor_rules=solve_rules.touching_with_a_margin(ctx),
         **has,
         start_costs=counts_starts(ctx.network),

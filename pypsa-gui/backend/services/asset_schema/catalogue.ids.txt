@@ -43,6 +43,7 @@ dc_cooling.water_price
 dc_cooling.wet_bulb_below_air_temperature_by
 demand_response.demand_response_price
 demand_response.demand_response_volume
+emissions.pay_for_removed_co2_at_this_price
 generator.ac_control
 generator.availability
 generator.availability_includes_outages

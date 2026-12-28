@@ -95,6 +95,8 @@ def _class_lifetime(by_class: dict[str, float | None], comp_class: str) -> float
 
 #: The component a CO2 price's cost is listed under.
 CO2_COMPONENT = "CO₂ price"
+#: The component of what the CO2 price pays for removed CO2 (below 0), never netted with the cost.
+CO2_REMOVAL_COMPONENT = "CO₂ removal credit"
 
 
 def compute_cost_breakdown(n, cfg):
@@ -382,7 +384,9 @@ def compute_cost_breakdown(n, cfg):
         # + Link/gas (rare but possible) into a single "gas" row. The
         # frontend already does the same flattening on `cost.by_carrier` for
         # the horizon-wide view.
-        c_bucket = p_entry["by_carrier"].setdefault(carrier or "", {"capex": 0.0, "opex": 0.0, "fom": 0.0})
+        # What the CO2 price pays for removal keeps a row of its own: it never nets the carrier's cost.
+        row = f"{carrier} ({CO2_REMOVAL_COMPONENT})" if comp == CO2_REMOVAL_COMPONENT else carrier or ""
+        c_bucket = p_entry["by_carrier"].setdefault(row, {"capex": 0.0, "opex": 0.0, "fom": 0.0})
         c_bucket["capex"] += capex_v
         c_bucket["opex"]  += opex_v
         c_bucket["fom"]   += fom_v
@@ -467,14 +471,17 @@ def compute_cost_breakdown(n, cfg):
 
     # The CO2 price is taken off the marginal costs after the solve, so `n.statistics()` misses it too
     # (owner decision CO2-TOTAL-1): its own component, by the carrier that emits.
-    from services.co2_override import co2_cost_items
-    _co2_items = co2_cost_items(n, cfg)
-    # None: the kept price can't be read, so the cost is unknown and missing from the total.
-    co2_cost_total = None if _co2_items is None else 0.0
-    for _carrier, _period, _v in _co2_items or ():
-        _v *= _years_for_period(_period) if _period is not None else 1.0
-        co2_cost_total += _v
-        _accumulate(CO2_COMPONENT, _carrier.lower(), _period, 0.0, _v)
+    from services.co2_override import co2_cost_items, co2_removal_items, solved_removal
+    _removing, _removal_paid = solved_removal(n, cfg)
+    _co2_totals = {}
+    for _component, _items in ((CO2_COMPONENT, co2_cost_items(n, cfg)),
+                               (CO2_REMOVAL_COMPONENT, co2_removal_items(n, cfg))):
+        # None: the kept price can't be read, so the cost is unknown and missing from the total.
+        _co2_totals[_component] = None if _items is None else 0.0
+        for _carrier, _period, _v in _items or ():
+            _v *= _years_for_period(_period) if _period is not None else 1.0
+            _co2_totals[_component] += _v
+            _accumulate(_component, _carrier.lower(), _period, 0.0, _v)
 
     # AS-12: the PCS oversize and STATCOM capital costs are LP-only terms (the sizes are not components), so
     # `n.statistics()` misses them. `cost_items` reads the persisted sizes, already x `fom_horizon_factor(n)` and,
@@ -711,8 +718,8 @@ def compute_cost_breakdown(n, cfg):
             "opex": entry["opex"],
             "fom": entry["fom"],
             "total": entry["capex"] + entry["opex"],
-            "co2_cost": None if co2_cost_total is None
-            else entry["by_component"].get(CO2_COMPONENT, {}).get("opex", 0.0),
+            **{key: None if _co2_totals[comp] is None else entry["by_component"].get(comp, {}).get("opex", 0.0)
+               for key, comp in (("co2_cost", CO2_COMPONENT), ("co2_removal_credit", CO2_REMOVAL_COMPONENT))},
             "by_component": [
                 {"component": c, "capex": v["capex"], "opex": v["opex"], "fom": v["fom"]}
                 for c, v in sorted(entry["by_component"].items())
@@ -747,7 +754,11 @@ def compute_cost_breakdown(n, cfg):
         "total": capex_total + opex_total,
         # What the CO2 price costs, already inside `opex` and `total`. The penalty for unserved energy is in
         # neither: it is no money paid, and `/results/lost_load` carries it.
-        "co2_cost": co2_cost_total,
+        "co2_cost": _co2_totals[CO2_COMPONENT],
+        # What the price pays for removed CO2, 0 or below, inside `opex` and `total` too.
+        "co2_removal_credit": _co2_totals[CO2_REMOVAL_COMPONENT],
+        # The plants that remove CO2 and earned nothing for it, though the solve had a CO2 price.
+        "co2_removal_unpaid": [] if _removal_paid else _removing,
         # Renewable-curtailment penalty (Σ curtailment_t × curtailment_cost).
         # Zero unless the user set curtailment_cost > 0 on at least one
         # renewable generator. Already weighted by snapshot × period years.

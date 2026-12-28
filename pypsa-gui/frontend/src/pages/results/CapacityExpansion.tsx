@@ -28,7 +28,7 @@ import { canonicaliseCarrier, type ComponentClass } from './carrierAliases'
 import NotSolved from './NotSolved'
 import ResultState from '../../components/ResultState'
 import { retiredSize } from './retired'
-import { CO2_COST_UNREAD, CO2_PRICE_COST, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
+import { CO2_PRICE_COST, CO2_REMOVAL_CREDIT, UNSERVED_PENALTY, co2UnreadWords, totalCostWords } from './headlineWords'
 import { totalCostBasis } from './costBasis'
 import { withheldCell } from './sectionWords'
 import { NOT_RECORDED_KPI, NotRecordedNote } from './NotRecorded'
@@ -78,6 +78,17 @@ function buildYear(obj: object): number | '' {
 // prints "—" (shared.tsx's existing "does not apply" marker — wrong word) or
 // silently renders whatever `fmtCurrency`'s own non-finite fallback is.
 type CostMode = 'annual' | 'lifetime'
+
+/** The cost build-up in a sentence: the CO₂ lines only where the solve has them. The credit's bar goes down. */
+const stackWords = (cost: { co2_cost?: number | null; co2_removal_credit?: number | null } | null | undefined, capex: string, plain: string) => {
+  const total = 'the optimised Total annual system cost'
+  const priced = `${capex}, other OPEX and the CO₂ price`
+  if (cost?.co2_removal_credit) {
+    const steps = cost.co2_cost ? priced : `${capex} and other OPEX`
+    return `${steps} stack up; the CO₂ removal credit takes off its part. What is left is ${total}.`
+  }
+  return `${cost?.co2_cost ? priced : plain} stack up to ${total}.`
+}
 
 // The per-unit CAPEX column's heading. In annualised mode the cell is the
 // asset's annual fixed cost (annuitised investment + FOM, `costPerUnit`), a
@@ -806,15 +817,23 @@ export default function CapacityExpansion() {
           { name: 'New-build CAPEX', value: expansion, color: 'var(--color-chart-key)' },
         ]
     const co2 = cost.co2_cost ?? 0
+    const removal = cost.co2_removal_credit ?? 0
     const steps = [
       ...capexSteps,
-      { name: co2 ? 'Other OPEX' : 'OPEX', value: opex - co2, color: 'var(--color-chart-2)' },
+      { name: co2 || removal ? 'Other OPEX' : 'OPEX', value: opex - co2 - removal, color: 'var(--color-chart-2)' },
       { name: 'CO₂ price', value: co2, color: 'var(--color-chart-4)' },
+      { name: CO2_REMOVAL_CREDIT, value: removal, color: 'var(--color-chart-1)' },
     ]
     let cum = 0
     const rows: Row[] = steps
       .filter(s => Math.abs(s.value) > 1e-6)
-      .map(s => { const base = cum; cum += s.value; return { name: s.name, base, value: s.value, abs: s.value, color: s.color } })
+      .map(s => {
+        const from = cum
+        cum += s.value
+        // The credit steps down: its bar hangs from the level before it.
+        const down = s.name === CO2_REMOVAL_CREDIT
+        return { name: s.name, base: down ? cum : from, value: down ? -s.value : s.value, abs: s.value, color: s.color }
+      })
     rows.push({ name: 'Total', base: 0, value: total, abs: total, color: 'var(--color-muted)' })
     return rows
   }, [cost])
@@ -971,6 +990,7 @@ export default function CapacityExpansion() {
   // In the total's own scope: the horizon unless the KPIs show one period.
   const co2Unread = cost.co2_cost === null
   const co2CostEur = (periodEntry ?? cost).co2_cost ?? 0
+  const co2RemovalEur = (periodEntry ?? cost).co2_removal_credit ?? 0
   const horizonPenaltyEur = sumOverCarriers('lost_load_cost_meur', null) ?? 0
   const penaltyUnknown = econByCarrier?.lost_load_cost_unknown === true
   const unservedPenaltyEur = sumOverCarriers('lost_load_cost_meur', periodEntry ? periodEntry.period : null) ?? 0
@@ -1070,10 +1090,14 @@ export default function CapacityExpansion() {
               : periodEntry
                 ? `Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX with the cost of a CO₂ price, for period ${filter.selectedPeriod}. Leaves out the penalty for unserved energy, which nobody pays.`
                 : 'Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX with the cost of a CO₂ price, summed across periods. Leaves out the penalty for unserved energy, which nobody pays.'} />
-          {co2Unread && <KPI label={CO2_PRICE_COST} value="" state="unavailable" reason={CO2_COST_UNREAD} />}
+          {co2Unread && <KPI label={CO2_PRICE_COST} value="" state="unavailable" reason={co2UnreadWords(cost.co2_removal_credit)} />}
           {co2CostEur !== 0 && (
             <KPI label={CO2_PRICE_COST} value={fmtCurrency(co2CostEur)} sub="in OPEX and in the total"
               hint="Σ dispatch × t CO₂ per MWh × CO₂ price over the emitting generators, weighted by snapshot and period years." />
+          )}
+          {co2RemovalEur < 0 && (
+            <KPI label={CO2_REMOVAL_CREDIT} value={fmtCurrency(co2RemovalEur)} sub="in OPEX and in the total"
+              hint="Paid for removed CO₂: Σ dispatch × t CO₂ removed per MWh × CO₂ price, weighted by snapshot and period years." />
           )}
           {(unservedPenaltyEur > 0 || penaltyUnknown) && (
             <KPI label={UNSERVED_PENALTY} sub="not in the total"
@@ -1149,14 +1173,13 @@ export default function CapacityExpansion() {
         >
           <p className="text-[11px] text-muted mb-3">
             {cost?.capex_expansion == null ? (
-              <>{cost?.co2_cost ? 'CAPEX, the CO₂ price and other OPEX' : 'CAPEX and OPEX'} stack up to the optimised Total annual system cost.{' '}
+              <>{stackWords(cost, 'CAPEX', 'CAPEX and OPEX')}{' '}
                 <span data-testid="waterfall-split-unavailable" className="text-warn">
                   The split into existing and new-build CAPEX is unavailable: it could not be computed for this solve, so CAPEX is one step.
                 </span>
               </>
             ) : (
-              <>Existing-capacity CAPEX, new-build CAPEX{cost?.co2_cost ? ', the CO₂ price and other OPEX' : ' and OPEX'} stack up to the optimised
-              Total annual system cost.</>
+              <>{stackWords(cost, 'Existing-capacity CAPEX, new-build CAPEX', 'Existing-capacity CAPEX, new-build CAPEX and OPEX')}</>
             )}{cost && cost.curtailment_cost > 0 && (
               <> A curtailment penalty of <span className="font-medium text-text">{fmtCurrency(cost.curtailment_cost)}</span>{' '}
               is a separate objective term, not part of Total.</>

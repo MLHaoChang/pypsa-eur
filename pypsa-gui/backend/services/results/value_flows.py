@@ -165,21 +165,27 @@ def _years_of(n) -> Callable[[Any], float]:
     return lambda p: years_for_period(ymap, p)
 
 
+def _co2_parts(row) -> float:
+    """The CO2 price's cost and removal credit in a row of the cost breakdown; an unknown one is not in its total."""
+    return (row["co2_cost"] or 0.0) + (row["co2_removal_credit"] or 0.0)
+
+
 def _cost_breakdown_total(n, cb) -> dict[str, float | None]:
     """`cost_breakdown`'s total per period on the unweighted basis: the flat
     total, or each period's `by_period` entry ÷ its years. Less the cost of a
-    CO2 price, which no participant's line pays (`_disclosures` names it)."""
+    CO2 price and what it pays for removed CO2, which no participant's line
+    holds (`_disclosures` names both)."""
     if cb is None:
         return {_key(p): None for p in _periods(n)}
     if not isinstance(n.snapshots, pd.MultiIndex):
         total = _fin(cb.get("total"))
-        return {"_": None if total is None else total - (cb["co2_cost"] or 0.0)}
+        return {"_": None if total is None else total - _co2_parts(cb)}
     years = _years_of(n)
     out = {}
     for entry in cb.get("by_period") or []:
         y, total = years(entry["period"]), _fin(entry.get("total"))
         out[_key(entry["period"])] = (
-            (total - (entry["co2_cost"] or 0.0)) / y if (y and total is not None) else None)
+            (total - _co2_parts(entry)) / y if (y and total is not None) else None)
     return out
 
 
@@ -444,7 +450,7 @@ def _hub_inputs(n, parsed, vf, bill) -> P.HubInputs | None:
 
 
 def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
-    from services.co2_override import co2_cost_items
+    from services.co2_override import co2_cost_items, co2_removal_items
     from services.commercial import settlement_inputs as _SI
 
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)
@@ -453,7 +459,7 @@ def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
     shed = (lost_load or {}).get("lost_load_t") if isinstance(lost_load, dict) else None
     voll = _fin((lost_load or {}).get("voll_eur_per_mwh")) if isinstance(lost_load, dict) \
         else None
-    co2 = co2_cost_items(n, cfg)
+    co2, removed = co2_cost_items(n, cfg), co2_removal_items(n, cfg)
     out = {}
     for p in _periods(n):
         m = _period_mask(n, p)
@@ -462,6 +468,8 @@ def _disclosures(n, cfg, lost_load) -> dict[str, dict[str, float | None]]:
             d["co2_price"] = None               # its kept price can't be read
         elif co2:
             d["co2_price"] = sum(v for _, at, v in co2 if p is None or at == p)
+        if removed:
+            d["co2_removal_credit"] = sum(v for _, at, v in removed if p is None or at == p)
         if frame is None and dsr_price and getattr(cfg, "dsr_buses", None):
             d["dsr_slack"] = None               # DSR configured, no committed record
         if frame is not None and not frame.empty:
