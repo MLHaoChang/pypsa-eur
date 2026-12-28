@@ -464,7 +464,7 @@ def test_an_older_study_with_a_repair_under_a_step_reads_out_of_date(project):  
     old = _done(d, live, before_the_rule=True)
     note = study_state.out_of_date_note(old, ctx=live)
     assert note.startswith(
-        "An app update now counts how often an asset with short outages fails"
+        "Since an app update, an asset with short repairs fails as often as you entered. "
     )
     assert note.endswith("Run the study again.")
 

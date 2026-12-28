@@ -624,6 +624,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
         missing_repair_time,
         rate_is_usable,
         refuse_bases,
+        refuse_common_outage_without_repair_time,
         refuse_missing_repair_time,
         resolve_outage_params,
     )
@@ -639,6 +640,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     bad_basis: list[str] = []
     no_repair: list[str] = []
     bad_cm: list[str] = []
+    no_repair_cm: list[str] = []
     common_mode: list[dict] = []
     from services.adequacy.activity import ActivityContext, period_blocks
     actx = ActivityContext(n, "links", period_blocks(n.snapshots))
@@ -665,7 +667,9 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                                 left_out=str(lk) in boundary_excluded)
         if cm is not None:
             why = cm.pop("_bad", None)
-            if why:
+            if cm.pop("_no_repair", False):
+                no_repair_cm.append(str(lk))
+            elif why:
                 bad_cm.append(f"{lk} ({why})")
             else:
                 common_mode.append(cm)
@@ -776,6 +780,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             "unavailability in [0, 1) and, with its MTTR, must imply an MTTF "
             "of at least one hour; fix the values (or clear them) before "
             "certifying the hub.")
+    refuse_common_outage_without_repair_time(no_repair_cm)
     refuse_bases(bad_basis, "import Link(s)")
     if bad:
         raise OutageRateError(
@@ -886,8 +891,8 @@ def _common_mode_entry(ldf, lk: str, *, islanded: bool, left_out: bool) -> dict 
     """
     The Link's opt-in common-mode data (plan 2026-09-28, WP4) → payload
     entry, or None when the Link carries no ``common_mode_rate``. Never
-    defaulted: a rate above 0 without a finite positive MTTR (E4-12) and a rate
-    outside ``[0, 1)`` are flagged ``_bad`` for the caller to refuse, like any rate.
+    defaulted: a rate above 0 without a finite positive MTTR is flagged ``_no_repair``
+    (E4-12) and a rate outside ``[0, 1)`` ``_bad``, for the caller to refuse.
     ``left_out``: the study leaves the Link out, so its missing MTTR refuses nothing.
     """
     from services.adequacy.occurrence import missing_repair_time, rate_is_usable
@@ -905,8 +910,7 @@ def _common_mode_entry(ldf, lk: str, *, islanded: bool, left_out: bool) -> dict 
     if islanded:
         entry["reason"] = "Link islanded — no live import for the event to take down"
     elif not left_out and missing_repair_time(rate, mttr):
-        entry["_bad"] = ("the common outage of the link and its grid has a rate but no repair time above 0 h, "
-                         "so it would be left out and the result too good: enter common_mode_mttr_hours")
+        entry["_no_repair"] = True
     elif mttr is None or mttr <= 0.0:
         entry["reason"] = ("common_mode_rate given without a finite positive "
                            "common_mode_mttr_hours — not modelled (an MTTR is "

@@ -146,7 +146,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         SHORT_REPAIR,
         repair_shorter_than_a_step,
-        "An app update now counts how often an asset with short outages fails as you entered it. "
+        "Since an app update, an asset with short repairs fails as often as you entered. "
         "This study ran before it. Where a repair is shorter than a time step, it counted too few "
         "outages, so it can show too few hours of unserved load. Run the study again.",
     ),

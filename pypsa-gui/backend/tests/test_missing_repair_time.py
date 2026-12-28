@@ -72,7 +72,8 @@ def test_the_refusal_names_the_units_and_says_what_to_do():
         with pytest.raises(MissingRepairTimeError) as exc:
             refuse_missing_repair_time(names, kind)
         assert str(exc.value).startswith(start)
-        assert "the result would look too good. Enter a repair time in hours." in str(
+        whose = "its" if " has an outage rate" in str(exc.value) else "their"
+        assert f"look too good. Enter {whose} “Mean time to repair” in hours." in str(
             exc.value
         )
 
@@ -297,9 +298,9 @@ def test_a_link_that_the_study_leaves_out_needs_no_hours_for_its_common_outage()
 
     links = pd.DataFrame({"common_mode_rate": [0.01]}, index=["poc"])
     counted = _common_mode_entry(links, "poc", islanded=False, left_out=False)
-    assert "no repair time above 0 h" in counted["_bad"]
+    assert counted["_no_repair"] is True
     entry = _common_mode_entry(links, "poc", islanded=False, left_out=True)
-    assert "_bad" not in entry and entry["applied"] is False
+    assert not {"_bad", "_no_repair"} & set(entry) and entry["applied"] is False
     assert "not modelled" in entry["reason"]
 
 

@@ -439,9 +439,24 @@ def refuse_missing_repair_time(names, kind: str = "") -> None:
         raise MissingRepairTimeError(
             f"{noun}{quoted(names)} {'has' if one else 'have'} an outage rate but no repair time above 0 h. "
             "The simulation needs to know how long one outage lasts. Without that, each outage would last "
-            "one hour, which a battery can bridge, and the result would look too good. Enter a repair time "
-            "in hours. If you clear the outage rate instead, the library's values are used. If the library "
+            "one hour, which a battery can bridge, and the result would look too good. "
+            f"Enter {'its' if one else 'their'} “Mean time to repair” in hours. If you clear the outage rate instead, the library's values are used. If the library "
             "has none for the carrier, the asset's outages are not simulated.")
+
+
+def refuse_common_outage_without_repair_time(links) -> None:
+    """The same for the common outage of an import link and its grid: no page shows its hours,
+    so the text names their column."""
+    from services.adequacy.rare_outages import quoted
+
+    links = list(links)
+    if links:
+        one = len(links) == 1
+        raise MissingRepairTimeError(
+            f"The import link{'' if one else 's'} {quoted(links)} {'has' if one else 'have'} a rate for outages "
+            f"{'it shares with its' if one else 'they share with their'} grid, but no repair time above 0 h for them. "
+            "They would be left out, and the result would look too good. Enter the hours in the column "
+            "common_mode_mttr_hours of the links, or clear the rate.")
 
 
 def refused_basis_text(name, basis) -> str:
