@@ -213,6 +213,7 @@ def test_two_statements_about_one_connection_are_refused_by_name():
         _fleet(n)
     n.links.loc["b", "mttr_hours"] = 6.0
     n.add("Bus", "grid 2", carrier="AC")
+    n.add("Generator", "supply 2", bus="grid 2", carrier="grid", p_nom=500.0)
     n.links.loc["b", "bus0"] = "grid 2"
     with pytest.raises(OutageRateError, match="do not join the same two buses"):
         _fleet(n)
@@ -401,6 +402,7 @@ def test_an_unknown_connection_spans_both_and_decides_only_what_both_agree_on():
     }.items():
         n.generators[c] = np.where(n.generators.index == "genset", v, None)
     n.remove("Link", ["a", "b"])
+    n.add("Line", "tie", bus0="grid", bus1="site", s_nom=500.0, x=0.1)
     n.generators.loc["supply", "carrier"] = "gas"
     n.buses["eh_poc"] = [True, False]
     n.loads.loc["it", "p_set"] = 60.0
