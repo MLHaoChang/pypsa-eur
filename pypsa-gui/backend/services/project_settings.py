@@ -94,7 +94,7 @@ def read_settings(project_dir: pathlib.Path | str | None) -> dict:
     path = pathlib.Path(project_dir) / "metadata.json"
     try:
         meta = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+    except (OSError, ValueError, RecursionError):
         return dict(DEFAULTS)
     return settings_from_table(meta.get(SETTINGS_KEY) if isinstance(meta, dict) else None)
 

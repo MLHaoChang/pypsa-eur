@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The investment case now warns when a transformer or cable from the campus grid study was drawn from a network element that has a cost of its own. The warning names both items and says that both costs are counted. Before, a transformer drawn as a Link gave no warning, although the study draws its transformers from Links only.

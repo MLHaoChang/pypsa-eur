@@ -50,6 +50,7 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import CRITICALITY_TIERS
+from services.adequacy.demand import loads_in_service
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services import process_products as PP
 from services.solver.process_uc import process_mask
@@ -101,7 +102,9 @@ def _usable_inventory(n, bus: str, sns, start: int) -> float:
 
 
 def _delivered(n, bus: str, sns) -> np.ndarray:
-    loads = n.loads.index[n.loads.bus.astype(str) == bus]
+    # `loads_t.p` keeps a value for a load that is switched off.
+    on = n.loads.loc[loads_in_service(n)]
+    loads = on.index[on.bus.astype(str) == bus]
     if len(loads) == 0:
         return np.zeros(len(sns))
     p = n.loads_t.p.reindex(columns=loads).reindex(sns).fillna(0.0)

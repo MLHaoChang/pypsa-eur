@@ -136,7 +136,26 @@ def _overlay(n, masks) -> list[dict] | None:
     return out
 
 
-def timeline(n, meta: dict | None) -> dict:
+def run_state(ctx) -> str:
+    """Whether the dispatch on ``ctx``'s network still matches its inputs, by the project flow's own verdict:
+    ``fresh``, ``out_of_date``, or ``not_compared`` when no solve recorded its inputs (never fresh, #1170) and no
+    value edit followed it (then out of date, as the results readers say, ``runs.kept_run_stale``). The
+    caller holds the lock it reads the figures under. The cooling plant and the SCUC record read it too."""
+    from services.provenance_graph import runs
+
+    if ctx is None:
+        return "not_compared"
+    verdict = runs.results_verdicts(runs.read_runs(ctx))["optimisation"].state
+    if verdict == "fresh":
+        return "fresh"
+    return (
+        "out_of_date"
+        if verdict == "stale" or runs.kept_run_stale(ctx)
+        else "not_compared"
+    )
+
+
+def timeline(n, meta: dict | None, ctx=None) -> dict:
     """The timeline of the open network ``n`` and its template ``meta``."""
     from harness.time_to_power_calculations import _spec
 
@@ -175,15 +194,10 @@ def timeline(n, meta: dict | None) -> dict:
         by_run = {r["period"]: r for r in run}
         for p in periods:
             p["run"] = by_run.get(p["period"])
-    run_state = None
-    if run is not None:
-        from services.dispatch_status import dispatch_status
-
-        run_state = "out_of_date" if dispatch_status(n) == "stale" else "fresh"
     return {
         "unit": "MW",
         "basis": "run" if run is not None else "inputs",
-        "run_state": run_state,
+        "run_state": None if run is None else run_state(ctx),
         "basis_note": BASIS_RUN if run is not None else BASIS_INPUTS,
         "periods": periods,
         "time_to_power": ttp,

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A finished grid study, comparison or decision study no longer reads "out of date" after a save that changed nothing. After a restart the app wrote the same network with its tables in another order; it now writes one fixed order. The first save of a project from before this change still writes another order once, so its studies ask for one more run.

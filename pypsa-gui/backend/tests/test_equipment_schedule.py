@@ -282,6 +282,26 @@ def test_every_kind_with_rating_source_and_criterion(tmp_path):
     }
 
 
+def test_the_compensation_says_which_hours_have_no_solution(tmp_path):
+    run = _run(tmp_path)
+    table = pd.read_csv(run / cs.SIZING_COMP_CSV)
+    lost = "the load flow found no solution in 1 of 4 hours"
+    table.assign(no_solution=lost).to_csv(run / cs.SIZING_COMP_CSV, index=False)
+    cap, ind = es._reactive(run)
+    assert cap["governing"].endswith(
+        f"hour 7; {lost}, so the size is not checked there"
+    )
+    assert ind["governing"] == f"none needed in the hours with a solution; {lost}"
+
+    lost = "the load flow found no solution in 4 of 4 hours"
+    table.assign(
+        no_solution=lost, required_mvar=float("nan"), recommended_mvar=float("nan")
+    ).to_csv(run / cs.SIZING_COMP_CSV, index=False)
+    for row in es._reactive(run):
+        assert row["rating"] is None and row["quantity"] is None
+        assert row["governing"] == f"PCC reactive band: not evaluated; {lost}"
+
+
 def test_switchgear_capex_is_bays_times_the_library_price(tmp_path):
     from gridspine.templates.campus_assets import load_asset_library, value
 
@@ -504,6 +524,35 @@ def test_the_transformer_price_needs_hv_lv_and_rating_to_match(tmp_path):
         run, spec, {"transformers": [*near, entry("OK", 110.0, 20.0, 63.0)]}
     )
     assert (tr["library_id"], tr["capex_eur"]) == ("OK", 2000.0)
+
+
+def test_a_unit_in_service_in_no_period_has_no_bay_and_says_so(tmp_path):
+    """E6-09: the campus file keeps the unit; a unit of one period is equipment."""
+    run = _run(tmp_path)
+    units = sorted(_spec()["campus"]["units"], key=lambda u: "LOAD" in u)
+    before = es.build(run)["rows"]
+    bus = _spec()["campus"]["units"][units[0]]["bus"]
+    rows = [
+        {"unit_id": u, "period": p, "hour": 0, "p_mw": 0.0, "status": s}
+        for u in units
+        for p, s in ((2030, 0), (2040, int(u != units[0])))
+    ]
+    pd.DataFrame(rows).to_csv(run / cs.HOURLY_CSV, index=False)
+    after = es.build(run)["rows"]
+
+    def bays(rows, at):
+        return [r for r in rows if r["asset"] == f"{at} switchgear"][0]["quantity"]
+
+    for at in {u["bus"] for u in _spec()["campus"]["units"].values()}:
+        assert bays(after, at) == bays(before, at) - (at == bus)
+    said = {r["asset"]: (r["quantity"], r["governing"]) for r in after}
+    assert said[units[0]][0] == 0
+    assert said[units[0]][1].endswith("not in service in this study")
+    assert all(
+        said[u][0] == 1 and "not in service" not in said[u][1]
+        for u in units[1:]
+        if u in said
+    )
 
 
 def test_empty_sections_of_the_campus_file_give_no_rows():
@@ -1008,3 +1057,13 @@ def test_an_assumption_unit_writes_mm_squared(tmp_path):
     out = es.build(_run(tmp_path))
     units = [a["unit"] for a in out["assumptions"] if isinstance(a.get("unit"), str)]
     assert any("mm²" in u for u in units) and not any("mm2" in u for u in units)
+
+
+def test_the_schedule_refuses_a_campus_with_switches(tmp_path):
+    run = _run(tmp_path)
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    tie = {"kind": "tie", "from_bus": "MV1", "to_bus": "MV2", "normal_position": "open"}
+    spec["campus"]["switches"] = {"TIE": tie}
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    with pytest.raises(cs.ContractError, match="switches are not supported yet"):
+        es.build(run)

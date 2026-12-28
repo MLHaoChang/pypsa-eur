@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 
 // A control that moves between press and release gets no click, so these stay where they are first painted.
 const CONTROLS = ['[data-testid="ui-mode-guided"]', '[data-testid="ui-mode-expert"]',
-  'button[aria-label$="properties panel"]', '[data-testid="header-settings"]', ':scope > :last-child > :last-child']
+  'button[aria-label$="properties panel"]', '[data-testid="header-settings"]', ':scope > :last-child > :last-child > :last-child']
 
 /** Reloads the open project with slow answers and compares every painted frame, in both modes and on narrow and wide windows. */
 export async function headerKeepsItsPlaces(page, { widths = [1024, 1280, 1440, 1920] } = {}) {
@@ -20,6 +20,11 @@ export async function headerKeepsItsPlaces(page, { widths = [1024, 1280, 1440, 1
         const places = seen[control] ??= []
         if (places.at(-1) !== at) places.push(at)
       }
+      // Run's label changes; only its right edge has to stay.
+      const run = header?.querySelector('[data-testid="run-button"]')?.getBoundingClientRect()
+      const at = run && `${Math.round(run.right)},${Math.round(run.y)}`
+      const places = seen.run ??= []
+      if (at && places.at(-1) !== at) places.push(at)
       requestAnimationFrame(frame)
     }
     requestAnimationFrame(frame)
@@ -46,7 +51,9 @@ export async function headerKeepsItsPlaces(page, { widths = [1024, 1280, 1440, 1
         assert.equal(places[control]?.length, 1, `${m}, ${width} px: ${control} moved: ${places[control]?.join(' > ')}`)
         assert.notEqual(places[control][0], 'missing', `${m}, ${width} px: ${control} is missing`)
       }
-      const last = await page.locator('header[data-no-panel-close] > :last-child > :last-child').boundingBox()
+      assert.ok(places.run.length <= 1, `${m}, ${width} px: Run moved: ${places.run.join(' > ')}`)
+      if (m === 'expert') assert.equal(places.run.length, 1, `${width} px: Run is missing`)
+      const last = await page.locator('header[data-no-panel-close] > :last-child > :last-child > :last-child').boundingBox()
       assert.ok(last.x + last.width <= width, `${m}, ${width} px: the account menu is outside the window`)
     }
   } finally {

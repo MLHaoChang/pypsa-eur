@@ -342,7 +342,7 @@ def test_what_cannot_be_read_now_is_unknown_and_never_current(proj, change):
 def test_what_changed_is_named_with_both_values(proj):
     _run(proj)
     (was,) = RESULT.inputs
-    more = C.InputValue("new", "New", 1.0, "MW")
+    more = C.InputValue("new", "New", 1.0, "MW", source=None)
     for now, before, after, state in (
         (dataclasses.replace(was, value=60.0), 55.0, 60.0, store.OUT_OF_DATE),
         (dataclasses.replace(was, unit="kW"), 55.0, 55.0, store.OUT_OF_DATE),
