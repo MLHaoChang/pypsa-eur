@@ -99,7 +99,8 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
           )}
           {losses.some(l => l.kind === 'One module of') && (
             <p className="text-[11px] text-muted" data-testid="scuc-modules">
-              The other running modules of the same unit help to cover its loss. Where that unit has a ramp limit, the
+              The other running modules of the same unit help to cover its loss. Losing the whole unit at once is not
+              covered. Where that unit has a ramp limit, the
               lost module counts at its full output, so more may stay online than strictly needed.
             </p>
           )}
