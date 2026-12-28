@@ -696,7 +696,10 @@ def test_fmeca_without_groups_is_unchanged(dc_network):
         if r[k] != was[k]
     }
     # The euros a year stay, so twice the failures cost half as much each.
-    assert moved == {("grid_supply", "occurrence_per_year"), ("grid_supply", "severity_eur")}
+    assert moved == {
+        ("grid_supply", "occurrence_per_year"),
+        ("grid_supply", "severity_eur"),
+    }
     assert {**body, "rows": 0} == {**before, "rows": 0}
     assert body["system_availability"] == rbd.availability(rbd.template_rbd(n).root)
 

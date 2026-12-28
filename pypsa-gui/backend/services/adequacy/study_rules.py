@@ -63,7 +63,9 @@ def _sampled_outages(network):
         yield from zip(found["rate"], found["mttr_hours"])
     links = getattr(network, "links", None)
     if links is not None and "common_mode_rate" in links.columns:
-        hours = links.get("common_mode_mttr_hours", pd.Series(float("nan"), links.index))
+        hours = links.get(
+            "common_mode_mttr_hours", pd.Series(float("nan"), links.index)
+        )
         yield from zip(
             pd.to_numeric(links["common_mode_rate"], errors="coerce"),
             pd.to_numeric(hours, errors="coerce"),
@@ -79,7 +81,9 @@ def own_repair_time_alone(_record: dict, network) -> bool:
             & (found["mttr_source"] == "asset")
             & (found["rate"] > 0)
         ).any()
-        for found in _outage_data(network, "generators", "links", "lines", "transformers")
+        for found in _outage_data(
+            network, "generators", "links", "lines", "transformers"
+        )
     )
 
 
@@ -88,7 +92,9 @@ def rate_without_repair_time(_record: dict, network) -> bool:
     (E4-12): a study took its outages as one hour long, or left them out."""
     from services.adequacy.occurrence import missing_repair_time
 
-    return any(missing_repair_time(rate, hours) for rate, hours in _sampled_outages(network))
+    return any(
+        missing_repair_time(rate, hours) for rate, hours in _sampled_outages(network)
+    )
 
 
 def repair_shorter_than_a_step(_record: dict, network) -> bool:
@@ -100,10 +106,14 @@ def repair_shorter_than_a_step(_record: dict, network) -> bool:
     snapshots = getattr(network, "snapshots", ())
     if not len(snapshots):
         return False
-    weights = network.snapshot_weightings["stores"].reindex(snapshots).to_numpy(dtype=float)
+    weights = (
+        network.snapshot_weightings["stores"].reindex(snapshots).to_numpy(dtype=float)
+    )
     steps, _clock = step_clock(snapshots, weights, period_blocks(snapshots))
     longest = 1.0 if steps is None else float(max(steps))
-    return any(rate > 0 and 0 < hours < longest for rate, hours in _sampled_outages(network))
+    return any(
+        rate > 0 and 0 < hours < longest for rate, hours in _sampled_outages(network)
+    )
 
 
 STAGED = "staged_links_and_stores"

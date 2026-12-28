@@ -407,8 +407,9 @@ def test_a_storage_s_repair_time_marks_nothing_and_a_link_s_does(component):
 
 @pytest.mark.parametrize("hours", [None, 0.0])
 def test_an_older_study_with_a_rate_and_no_repair_time_reads_out_of_date(
-    project, hours
-):  # noqa: F811
+    project,  # noqa: F811
+    hours,
+):
     """E4-12: it ran with outages of one hour."""
     n, live, d = project
     _typed(n, carrier="own plant", outage_rate_value=0.05, mttr_hours=hours)

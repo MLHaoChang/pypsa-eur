@@ -84,8 +84,7 @@ def _share_out(chain, step_h=None) -> float:
 
     lengths = [1.0] if step_h is None else np.unique(step_h)
     return max(
-        transition_probs(chain.q, chain.mttr_hours, step_h=float(d)).q
-        for d in lengths
+        transition_probs(chain.q, chain.mttr_hours, step_h=float(d)).q for d in lengths
     )
 
 
