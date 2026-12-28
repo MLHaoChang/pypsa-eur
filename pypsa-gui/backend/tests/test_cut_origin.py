@@ -100,6 +100,22 @@ def _of_solve(row):
     return co.of_solve(_solved(row), project_dir=_dir(row))
 
 
+def _current(row):
+    """Whether the saved solve still fits the project's inputs, the cuts it used among them."""
+    from services.provenance_graph import runs
+    from services.workflow_tools import _load_context
+
+    read = runs.read(_load_context(row))
+    return runs.results_verdicts(read)["optimisation"].state == "fresh"
+
+
+def _write_cuts(row, cuts):
+    found = co.found_for(_dir(row), cic._inputs(row))
+    (_dir(row) / cic.CUTS_FILE).write_text(
+        json.dumps({"cuts": cuts, "trials": [], co.FOUND_FOR: found})
+    )
+
+
 def _set_load(row, mw):
     with _edited(row) as n:
         n.loads.at["dc_load", "p_set"] = mw
@@ -151,6 +167,7 @@ def searched(user_and_db, _searched_files):
 def test_the_loops_own_design_is_this_site_and_stays_so(searched):
     """No solved size, no size the loop writes to the campus file and no cut makes the cuts old."""
     assert cic.get_cuts(searched)["origin"]["state"] == co.THIS_SITE
+    assert _current(searched)
     _solve(searched)
     rec = _of_solve(searched)
     assert (
@@ -205,11 +222,9 @@ def test_a_smaller_load_says_the_cuts_are_old_and_a_new_search_gives_a_fresh_sta
     )
 
 
-@pytest.mark.parametrize("axis", ["3 h", "shorter"])
-def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(
-    user_and_db, axis
-):
-    """A cut names its hour by position: on another axis it would bind another hour, or none."""
+def _hub_with_binding_cuts(user_and_db):
+    """A six-hour hub solved with two headroom cuts that make its battery at least 100 MW larger; with the battery's
+    size without them."""
     hours = pd.date_range("2030-07-01", periods=6, freq="h")
     n, sidecar = _network(), _sidecar()
     n.set_snapshots(hours)
@@ -227,19 +242,58 @@ def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(
         }
         for h in (0, 1)
     ]
-    (_dir(row) / cic.CUTS_FILE).write_text(
-        json.dumps(
-            {
-                "cuts": cuts,
-                "trials": [],
-                co.FOUND_FOR: co.found_for(_dir(row), cic._inputs(row)),
-            }
-        )
-    )
+    _write_cuts(row, cuts)
     _solve(row)
     assert (
         _battery(row) > free + 100.0 and _of_solve(row)["applied"] == 2
     )  # on their own axis they bind
+    return row, cuts, free
+
+
+@pytest.mark.parametrize(
+    "fixed, rows",
+    [("capacity_run", True), ("capacity_run", False), ("nameplate", True)],
+)
+def test_a_run_on_the_sizes_of_the_capacity_run_still_says_what_chose_them(
+    user_and_db, fixed, rows
+):
+    row, cuts, free = _hub_with_binding_cuts(user_and_db)
+    _set_load(row, 16.0)
+    _solve(row)
+    chosen = _of_solve(row)
+    assert chosen["state"] == co.EARLIER_SITE and chosen["applied"] == 2
+    with _edited(row) as n:
+        n.storage_units.loc["bess", "p_nom"] = 200.0
+    path = _dir(row) / "solver_config.json"
+    path.write_text(
+        json.dumps(
+            {
+                **json.loads(path.read_text()),
+                "fixed_sizes": fixed,
+                "island_constraints": rows,
+            }
+        )
+    )
+    _solve(row)
+    if fixed == "capacity_run":
+        assert _battery(row) > free + 100.0
+        assert _of_solve(row) == chosen
+    else:  # the sizes are the ones the user typed
+        assert _battery(row) == pytest.approx(200.0, abs=1e-3)
+        assert _of_solve(row) is None
+
+
+@pytest.mark.parametrize("axis", ["3 h", "shorter"])
+def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(
+    user_and_db, axis
+):
+    """A cut names its hour by position: on another axis it would bind another hour, or none."""
+    hours = pd.date_range("2030-07-01", periods=6, freq="h")
+    row, cuts, free = _hub_with_binding_cuts(user_and_db)
+    first = cuts[0]
+    cic.remove_cut(row, period=first["period"], hour=first["hour"], kind=first["kind"])
+    assert not _current(row)
+    _write_cuts(row, cuts)
 
     with _edited(row) as n:
         n.set_snapshots(
@@ -255,6 +309,11 @@ def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(
         "2 frequency cuts were not used in this solve, because the time steps changed"
     )
     assert _battery(row) < free + 100.0 and _file(row)["cuts"] == cuts
+    assert _current(row)
+    cic.clear_cuts(row)
+    assert _current(
+        row
+    )  # the solve did not use them, so it gives the same without them
 
 
 @pytest.mark.slow
@@ -318,6 +377,7 @@ def test_cuts_without_a_full_record_are_of_unknown_origin(found):
     [
         (None, None),
         ({"project": "p", "time": "t"}, None),
+        ({"applied": 2, "not_applied": 0}, None),
         ({"state": co.THIS_SITE, "changed": [], "applied": 2, "not_applied": 0}, None),
         (
             {"state": co.THIS_SITE, "changed": [], "applied": 1, "not_applied": 1},
@@ -512,9 +572,15 @@ def test_after_a_crash_or_in_a_copy_the_old_cuts_are_in_force(
 
 
 @pytest.mark.parametrize("ends", [True, False])
-def test_a_cut_taken_back_during_the_first_solve_stays_taken_back(old_cuts, ends):
+@pytest.mark.parametrize("every", [True, False])
+def test_a_cut_taken_back_during_the_first_solve_stays_taken_back(
+    old_cuts, ends, every
+):
     def solve(p):
-        cic.remove_cut(p, period=2030, hour=0, kind="inertia")
+        if every:
+            cic.clear_cuts(p)
+        else:
+            cic.remove_cut(p, period=2030, hour=0, kind="inertia")
         if not ends:
             raise RuntimeError("infeasible")
         return 1.0
@@ -524,7 +590,7 @@ def test_a_cut_taken_back_during_the_first_solve_stays_taken_back(old_cuts, ends
         match="were changed while the search ran" if ends else "infeasible",
     ):
         _run(old_cuts, solve, None)
-    assert _file(old_cuts)["cuts"] == []
+    assert (_file(old_cuts) or {"cuts": []})["cuts"] == []
 
 
 def test_a_campus_run_that_fails_after_the_first_solve_is_told_with_what_holds_now(
@@ -640,7 +706,11 @@ def test_a_solve_from_before_the_record(tmp_path, on, solved, cuts, state):
 
 @pytest.mark.parametrize(
     "on, used",
-    [(False, {"given": 1, "not_applied": 0, "found_for": None}), (True, None)],
+    [
+        (False, {"given": 1, "not_applied": 0, "found_for": None}),
+        (True, {"given": 0, "not_applied": 0, "found_for": None}),
+        (True, None),
+    ],
 )
 def test_a_solve_that_used_no_cuts_never_reads_as_one_from_before_the_record(
     tmp_path, on, used
@@ -656,8 +726,6 @@ def test_a_solve_that_used_no_cuts_never_reads_as_one_from_before_the_record(
         n,
         SimpleNamespace(island_constraints=on),
         SimpleNamespace(storage_dir=tmp_path),
-        "x",
-        (),
     )
     assert (
         co.of_solve(
@@ -737,7 +805,5 @@ def test_a_re_run_of_fixed_sizes_keeps_the_record_of_the_run_that_chose_them(tmp
         n,
         SimpleNamespace(island_constraints=True),
         SimpleNamespace(storage_dir=tmp_path),
-        "x",
-        (),
     )
     assert n.meta[co.META_KEY] == chosen

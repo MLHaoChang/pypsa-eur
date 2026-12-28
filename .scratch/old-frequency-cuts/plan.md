@@ -66,3 +66,10 @@ Old cuts in force with a label: accepted, except for condition 1. One state for 
 7. **Sweeps and variants.** The PR lists every run that solves with the project's cuts for a changed site, and what each shows. A comparison of a case with cuts for this site and one with old cuts says so.
 8. **New search.** Put the file back only if it is still the loop's own text, also after a cancel, a time limit or a crash. A first round that passes ends with its own campus run's verdict. The button's sentence says that the site is solved again.
 9. **The label** says "may be larger than needed", never that the design is wrong. Count and state come from the solve's own record. "Origin unknown" is never shown as "this site".
+
+## As built, after the merge with #3153 and #3465
+
+- The site's `project` part is the input fingerprint without the island part (`workflow_tools.digest_set_less_island`). The solve's own fingerprint holds the cuts it used: none of another time axis, none set aside during a new search.
+- The engine's rules are those of `static.frequency` and of `static.every_hour` (`HOURS_RULE`).
+- A run on the sizes of the last capacity run keeps the record of the run that chose them; a run on nameplate sizes has none, as the user typed them.
+- A campus with switches gets no offer of a new search, which would be refused.

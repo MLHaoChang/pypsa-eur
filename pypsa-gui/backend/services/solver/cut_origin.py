@@ -3,7 +3,8 @@
 A cut is a fixed number for one hour, found for the site as it was. The loop (`services.campus_island_cuts`) writes
 beside the cuts what they were found for (`found_for`), in parts:
 
-- ``project``: the input fingerprint of the project as saved. No solved size is in it.
+- ``project``: the input fingerprint of the project as saved, without what the island rows read (the cuts among it).
+  No solved size is in it.
 - ``time``: the snapshots and periods. A cut names its hour by position, so on another axis it means another hour:
   `solver.island` then leaves it out and records why.
 - ``island``: `island_config.json`.
@@ -93,12 +94,12 @@ def engine_rules() -> dict | None:
     """The rules of the frequency check as the app has them now, by the name a run's summary records them under;
     None in a build without the engine."""
     try:
-        from gridspine.static import frequency as F
+        from gridspine.static import every_hour, frequency
     except ImportError:
         return None
     return {
         name.lower(): value
-        for name, value in vars(F).items()
+        for name, value in {**vars(every_hour), **vars(frequency)}.items()
         if name.endswith("_RULE")
         and not name.startswith("_")
         and isinstance(value, str)
@@ -119,9 +120,9 @@ def _run_rules(project_dir) -> dict | None:
 def inputs_of(ctx) -> dict:
     """``{"project", "time", "known"}`` of a project context's current inputs; ``known`` holds the digests older
     recipes give the same inputs (FP-OLD-1)."""
-    from services.workflow_tools import input_digest_set
+    from services.workflow_tools import digest_set_less_island
 
-    digest, known = input_digest_set(ctx)
+    digest, known = digest_set_less_island(ctx)
     return {
         "project": digest,
         "time": time_digest(ctx.network.snapshots),
@@ -192,14 +193,16 @@ def of_project(project_dir, inputs) -> dict | None:
     }
 
 
-def record(network, config, ctx, digest: str, known) -> None:
-    """Keep in ``network.meta`` which cuts this solve used, with their state. ``digest`` and ``known`` are the
-    fingerprint of the inputs, never holding the cuts themselves: a fingerprint that did would make every applied cut
-    old. A solve that used none says so while the project has any, or it would read as one from before the record."""
+def record(network, config, ctx) -> None:
+    """Keep in ``network.meta`` which cuts this solve used, with their state. ``ctx`` is the
+    context the solve's own fingerprints were made with. A solve that used none says so while the project has any, or it would read as one from before the record."""
     from services.solver.island import CUTS_USED_ATTR, OPERATIONAL_ATTR
 
-    if getattr(network, OPERATIONAL_ATTR, False):
-        return  # it sizes nothing: the record is that of the run that chose the sizes
+    if (
+        getattr(network, OPERATIONAL_ATTR, False)
+        or getattr(config, "fixed_sizes", "off") == "capacity_run"
+    ):
+        return  # it keeps the sizes of an earlier run, so that run's record stands; nameplate sizes are the user's
     network.meta.pop(META_KEY, None)
     used = getattr(network, CUTS_USED_ATTR, None)
     storage = getattr(ctx, "storage_dir", None)
@@ -213,14 +216,13 @@ def record(network, config, ctx, digest: str, known) -> None:
                 "not_applied": 0,
             }
         return
-    inputs = {"project": digest, "time": time_digest(network.snapshots), "known": known}
     found = used[FOUND_FOR]
     network.meta[META_KEY] = {
         "version": VERSION,
         "applied": used["given"] - used["not_applied"],
         "not_applied": used["not_applied"],
         **(
-            _against(storage, found, inputs)
+            _against(storage, found, inputs_of(ctx))
             if storage
             else {"state": UNKNOWN, "changed": []}
         ),
@@ -315,8 +317,9 @@ def _changed(rec) -> str:
     )
 
 
-def in_force_sentence(rec) -> str | None:
-    """What the page that lists the project's cuts says about them (`of_project`): the cuts, not a solve."""
+def in_force_sentence(rec, *, can_search=True) -> str | None:
+    """What the page that lists the project's cuts says about them (`of_project`): the cuts, not a solve.
+    ``can_search``: whether that page offers a new search."""
     if not rec or rec["state"] == THIS_SITE:
         return None
     one = rec["applied"] == 1
@@ -334,7 +337,7 @@ def in_force_sentence(rec) -> str | None:
         )
     else:
         said = f"It is not known for which version of this project the {cuts} {was} found. {MAY_BE_LARGER}"
-    return f"{said} Search for new cuts below."
+    return f"{said} Search for new cuts below." if can_search else said
 
 
 def with_meaning(note: str | None) -> str | None:
@@ -347,10 +350,14 @@ LABEL = "Frequency cuts"
 
 def infeasible_line(network, config) -> str | None:
     """The cuts as a possible cause of a solve that found no plan. No state: a failed solve keeps no fingerprint."""
-    from services.solver.island import CUTS_USED_ATTR
+    from services.solver.island import CUTS_USED_ATTR, OPERATIONAL_ATTR
 
-    if not _rows_on(config):
-        return None  # what the network remembers is of an earlier solve
+    if (
+        not _rows_on(config)
+        or getattr(network, OPERATIONAL_ATTR, False)
+        or getattr(config, "fixed_sizes", "off") != "off"
+    ):
+        return None  # this solve set no cuts: what the network remembers is of an earlier one
     used = getattr(network, CUTS_USED_ATTR, None) or {"given": 0, "not_applied": 0}
     count = used["given"] - used["not_applied"]
     if not count:

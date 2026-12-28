@@ -582,7 +582,7 @@ def solve_freshness(ctx=None, after_pf=False):
     provenance graph (`provenance_graph.runs`): True when stale (the inputs
     changed, the dispatch no longer matches the network, or the current inputs
     cannot be read: fail closed), False when fresh, None when no solve recorded
-    its inputs: no claim either way. `results_current` is Check answers' own
+    its inputs, or not its island settings: no claim either way. `results_current` is Check answers' own
     guard (`calculations.solve_matches_inputs`), so every read agrees on it; a
     stale verdict is never current. `after_pf` (study harness 15) also accepts
     the solve's own AC power flow as current. `only_rules_changed` is there, and
@@ -598,7 +598,10 @@ def solve_freshness(ctx=None, after_pf=False):
     read = runs.read(ctx)
     if read.solved is None:
         return {"inputs_changed_since_solve": None, "results_current": False}
-    changed = runs.results_verdicts(read)["optimisation"].state != "fresh"
+    verdict = runs.results_verdicts(read)["optimisation"]
+    if read.island_unrecorded and verdict.state != "stale":
+        return {"inputs_changed_since_solve": None, "results_current": False}
+    changed = verdict.state != "fresh"
     cuts_note = cut_origin.note(ctx)
     return {"inputs_changed_since_solve": changed,
             "results_current": not changed and solve_matches_inputs(ctx, after_pf=after_pf),
@@ -818,13 +821,17 @@ def _digest_sets(ctx, forms):
     A second walk vouches for a run recorded before `inactive_parts`, when PyPSA could give the slack role to a
     switched-off generator: its digest holds that choice, with the same inputs. Only a network with one needs it."""
     found = _recipe_digest_sets(ctx, forms)
-    snapshot = _solve_snapshot(ctx.network)
-    if (ctx.network if snapshot is None else snapshot).generators["active"].astype(bool).all():
+    if not _has_inactive_generator(ctx):
         return found
     from services.solver.inactive_parts import pypsa_topology
     earlier = _input_digests(ctx, forms, vouching_recipes(), topology=pypsa_topology)
     return {exact: (newest, known | {digest for (form, _), digest in earlier.items() if form == exact})
             for exact, (newest, known) in found.items()}
+
+
+def _has_inactive_generator(ctx) -> bool:
+    snapshot = _solve_snapshot(ctx.network)
+    return not (ctx.network if snapshot is None else snapshot).generators["active"].astype(bool).all()
 
 
 def _recipe_digest_sets(ctx, forms):
@@ -879,7 +886,29 @@ def _input_digests(ctx, forms, recipes=None, **walk):
         _INDEX_TEXTS.reset(token)
 
 
-def _walk_digests(ctx, forms, recipes=None, topology=None):
+def island_inputs_unrecorded(ctx, recorded) -> bool:
+    """Whether a solve with the island rows on stamped `recorded` before the stamp held what those rows read
+    (`solver.island.fingerprint_part`): everything else it was solved with is unchanged."""
+    from services.solver.island import fingerprint_part
+
+    if fingerprint_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None), ()) is None:
+        return False
+    return recorded in digest_set_less_island(ctx)[1]
+
+
+def digest_set_less_island(ctx):
+    """`input_digest_set`'s plain form without what the island rows read outside the network and the config."""
+    from services.solver.inactive_parts import pypsa_topology
+
+    vouching = vouching_recipes()
+    found = _input_digests(ctx, (False,), vouching, island=False)
+    known = set(found.values())
+    if _has_inactive_generator(ctx):
+        known.update(_input_digests(ctx, (False,), vouching, island=False, topology=pypsa_topology).values())
+    return found[(False, vouching[0].version)], frozenset(known)
+
+
+def _walk_digests(ctx, forms, recipes=None, island=True, topology=None):
     """`_input_digests`' walk: `{exact: digest}` under the newest recipe, or, given `recipes`,
     `{(exact, version): digest}`. The network parts are written once; each recipe adds its own config line and
     user time-series tail. ``topology`` replaces the network's own topology step."""
@@ -1060,6 +1089,14 @@ def _walk_digests(ctx, forms, recipes=None, topology=None):
     part = _cd.fingerprint_part(n, ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None))
     if part is not None:
         both("contingency-dispatch/1")
+        both(part)
+    # Microgrid walkthrough issue 04: the island rows read the project's island settings, the applied cuts and the
+    # campus frequency, all outside the network and the config. Appended only when the rows are on.
+    from services.solver.island import fingerprint_part as _island_part
+    part = (_island_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None), n.snapshots)
+            if island else None)
+    if part is not None:
+        both("island-rows/1")
         both(part)
     # Grid audit 01: a run solved before `inactive_parts` kept a switched-off line or transformer in its
     # loops, so its flows and cost may be wrong. The mark makes such a run out of date; appended only when
@@ -1384,7 +1421,7 @@ def _record_solve_inputs(network, config):
         ctx.network = network
         ctx.solver_state["solver_config"] = config
     with one_input_walk():  # issue 225: the two reads, and nothing between them
-        plain_digest, known = input_digest_set(ctx)
+        plain_digest = _network_input_fingerprint(ctx)
         exact_digest = _network_input_fingerprint(ctx, exact=True)
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
     network.meta["assistant_solve_input_fingerprint"] = plain_digest
@@ -1392,4 +1429,4 @@ def _record_solve_inputs(network, config):
     from services.solver import cut_origin, solve_rules
 
     solve_rules.record(network, config)
-    cut_origin.record(network, config, ctx, plain_digest, known)
+    cut_origin.record(network, config, ctx)

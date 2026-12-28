@@ -179,6 +179,15 @@ def test_cuts_of_an_earlier_solve_are_no_cause_once_the_rows_are_off():
     n = pypsa.Network()
     setattr(n, isl.CUTS_USED_ATTR, {"given": 3, "not_applied": 0})
     assert co.infeasible_line(n, SolverConfig(island_constraints=False)) is None
+    on = SolverConfig(island_constraints=True)
+    assert co.infeasible_line(n, on) is not None
+    flow = SolverConfig(island_constraints=True, mode="pf")
+    assert co.infeasible_line(n, flow) is None
+    for fixed in ("capacity_run", "nameplate"):
+        cfg = SolverConfig(island_constraints=True, fixed_sizes=fixed)
+        assert co.infeasible_line(n, cfg) is None
+    setattr(n, isl.OPERATIONAL_ATTR, True)  # a re-run of fixed sizes sets no cuts
+    assert co.infeasible_line(n, on) is None
 
 
 @pytest.mark.parametrize(

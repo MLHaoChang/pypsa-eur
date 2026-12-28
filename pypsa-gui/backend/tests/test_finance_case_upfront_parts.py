@@ -306,7 +306,7 @@ def test_the_adapter_on_a_solved_two_part_battery(reset_backend):
     assert "cod_from_build_year:bess" in case.flags
     r = run_case(case)
     assert r.op.status["capex"] == "ok", r.op.reasons
-    assert float(r.op.capex.sum()) == pytest.approx(1_600_000.0 + 800_000.0 * 2)
+    assert float(r.op.capex.sum()) == pytest.approx((1_600_000.0 + 800_000.0 * 2) / 1.02)  # paid in 2029 (E5-24)
 
 
 # ── Per-part scale_capex (IC engine ask 2, owner 2026-10-13; retires C5's WORKAROUND) ──

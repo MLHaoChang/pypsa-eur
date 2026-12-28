@@ -126,7 +126,7 @@ export function PickLine({ sheet, jobId }: { sheet: ControlSettingsSheet | undef
 /** What cannot be checked of an older pick, by `state_reason`. */
 const CANT_TELL: Record<string, string | undefined> = {
   transformer_cost: 'the compared costs include the transformer',
-  load_power_factor: 'the comparison counted the reactive power of all loads',
+  load_power_factor: 'the comparison counted the reactive power of all loads and links',
 }
 
 /** The sheet beside the PSS/E cases: the picked intent, whether it passed, its state against the latest run,
@@ -156,7 +156,7 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
             The control-settings sheet is out of date: {sheet.state_reason === 'transformer_cost'
               ? 'an app update corrected how the comparison sizes the transformer and counts its cost.'
               : sheet.state_reason === 'load_power_factor'
-              ? 'an app update corrected the reactive power of loads without a reactive demand, so the converters and the STATCOM can be too small.'
+              ? 'an app update corrected the reactive power of loads and links without a reactive demand, so the converters and the STATCOM can be too small.'
               : 'the network or grid code changed since the comparison.'}{' '}
             <button type="button" className={LINK} data-testid="sheet-rerun-link" onClick={showIntentComparison}>
               Run the comparison again ›
