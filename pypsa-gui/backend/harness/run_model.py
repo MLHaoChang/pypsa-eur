@@ -98,7 +98,8 @@ def _rate_of(profile: Any, model: Any) -> dict[str, float]:
         return runner._rate(model)
     return {
         "input_tokens": price,
-        # The dearest a provider charges for writing its cache; reads as input.
+        # Reads count as input. A write to Anthropic's 5-minute cache, the only
+        # one the app asks for, costs 1.25 times the input.
         "cache_read_tokens": price,
         "cache_create_tokens": 1.25 * price,
         "output_tokens": profile.output_price_eur,
