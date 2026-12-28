@@ -200,7 +200,8 @@ def _no_answer(payload: dict) -> str | None:
     if payload.get("not_decided"):
         return str(payload["not_decided"])
     if payload.get("status") == "failed":
-        return f"The run failed: {payload.get('error') or 'no reason was recorded'}"
+        # Not the raw error: it may hold a path or a key. The payload keeps it.
+        return "The run failed. Run it again."
     return None
 
 
@@ -320,7 +321,7 @@ def _not_established(sections: list[dict]) -> list[str]:
     return report_sections.not_established(sections, lambda s: (
         f"{s['question']} — not established ({s['id']} was never run "
         f"in this session)" if s["status"] == "no_data" else
-        f"{s['question']} — not established by {s['id']}. {s['reason']}"))
+        f"{s['question']}: not established by run “{s['id']}”. {s['reason']}"))
 
 
 def _assets(count: int) -> str:

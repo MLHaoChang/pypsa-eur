@@ -661,7 +661,7 @@ def test_several_strange_or_left_out_names_read_in_the_plural():
 
 
 def test_the_notes_on_controls_say_what_is_assumed():
-    from services.adequacy.grid_connection import BatteryUse, _notes
+    from services.adequacy.grid_connection import RULE_NOTES, BatteryUse, _notes
 
     def notes(*uses):
         return _notes(
@@ -678,8 +678,12 @@ def test_the_notes_on_controls_say_what_is_assumed():
     assert apart not in notes("controlled") and apart in notes(
         "controlled", "controlled"
     )
-    first = "Batteries without a control are counted as carrying the planned use first."
-    assert first in notes("held", "controlled")
+    first = (
+        "Batteries without an automatic control are taken to cover the planned use first, so that the others stay free "
+        "for a failure."
+    )
+    # Right after the rule itself, so that the page never folds it.
+    assert notes("held", "controlled")[RULE_NOTES] == first
     assert first not in notes("held", "held") + notes("controlled", "controlled")
     alone = "The study assumes that the site can then run on its own;"
     assert notes("held")[1].startswith(alone) and not any(

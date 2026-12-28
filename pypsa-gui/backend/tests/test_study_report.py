@@ -418,7 +418,7 @@ def test_the_system_prompt_routes_write_ups_here():
 @pytest.mark.parametrize("section, payload, why", [
     ("mc", {"status": "done", "result": None, "not_decided": "Not decided: a reason."}, "Not decided: a reason."),
     ("margin_loop", {"status": "not_confident", "not_decided": "Not decided: a reason."}, "Not decided: a reason."),
-    ("coupling_loop", {"status": "failed", "error": "no solver"}, "The run failed: no solver"),
+    ("coupling_loop", {"status": "failed", "error": "no solver"}, "The run failed. Run it again."),
 ])  # fmt: skip
 def test_a_run_without_an_answer_is_listed_as_not_established(section, payload, why):
     """E4-60: it ran, so it is not "never run", and its question stays open with the run's own reason."""

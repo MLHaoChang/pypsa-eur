@@ -235,10 +235,14 @@ def test_no_hours_where_the_order_misses_more_with_nothing_out(step):
         M.mc_adequacy(site, draws=20)
     assert str(got.value) == (
         "Not decided: only some batteries of this site react to a failure by themselves (“ctl”). If the others cover "
-        "the planned use first, they run empty too early and supply is missing even with nothing out of service. The "
-        "app can't tell which battery would then be left for a failure, so it states no hours without supply. To get a "
+        "the planned use first, they run empty too early, and some demand stays uncovered even when nothing fails. "
+        "The app can't tell which battery would then be left for a failure, so it gives no hours without supply. To get a "
         "result, clear “Automatic overload control” on that battery. All batteries then count for planned use only, "
         "which is on the safe side."
+    )
+    assert (
+        str(got.value)
+        == f"{got.value.short} All batteries then count for planned use only, which is on the safe side."
     )
     enough = _site(
         _bat("held", 60.0), _bat("ctl", 60.0, _control()), step=step, load=PEAK

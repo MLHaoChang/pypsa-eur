@@ -74,17 +74,16 @@ class BatteryOrderUnknown(ValueError):
     def __init__(self, names):
         names = list(names)
         one = len(names) == 1
-        #: Without the way out, for a note that has little room.
+        #: For a note that has little room.
         self.short = (
             f"Not decided: only some batteries of this site react to a failure by themselves ({quoted(names)}). If the "
-            "others cover the planned use first, they run empty too early and supply is missing even with nothing out "
-            "of service. The app can't tell which battery would then be left for a failure, so it states no hours "
-            "without supply."
+            "others cover the planned use first, they run empty too early, and some demand stays uncovered even when "
+            "nothing fails. The app can't tell which battery would then be left for a failure, so it gives no hours "
+            "without supply. To get a result, clear “Automatic overload control” on "
+            f"{'that battery' if one else 'these batteries'}."
         )
         super().__init__(
-            f"{self.short} To get a result, clear “Automatic overload control” on "
-            f"{'that battery' if one else 'these batteries'}. All batteries then count for planned use only, which is "
-            "on the safe side."
+            f"{self.short} All batteries then count for planned use only, which is on the safe side."
         )
 
 
