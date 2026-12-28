@@ -1031,7 +1031,7 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     settle = (
         f"Run the study again to the end: at least {need:,} draws can settle it."
         if need <= max_draws
-        else f"More draws can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Check the outage "
+        else "More draws than the app can make would be needed. Check the outage "
         f"data of {of}, or plan enough supply on the site for such an outage."
     )
     return (
