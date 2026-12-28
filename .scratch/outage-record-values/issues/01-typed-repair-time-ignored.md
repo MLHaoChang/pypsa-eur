@@ -3,7 +3,7 @@
 
 # E4-30: a repair time typed without an outage rate is ignored
 
-Status: needs-triage
+Status: done (#3334)
 Rank: A proposed (makes a result too good, and no result names it)
 Review: GK A2
 
