@@ -154,23 +154,38 @@ interface ProfileRowProps {
   testState: TestState | undefined
   onTest: () => void
   onDelete: () => void
-  onSavePrice: (price: Price) => void
+  onSavePrice: (price: Price) => Promise<unknown>
 }
 
 type Price = Pick<LLMProfileOut, 'input_price_eur' | 'output_price_eur'>
 
-/** Two typed prices as numbers: null when both are blank, undefined when not usable. */
-function readPrice(input: string, output: string): Price | undefined {
-  if (!input.trim() && !output.trim()) return { input_price_eur: null, output_price_eur: null }
-  const [i, o] = [input, output].map(s => (s.trim() ? Number(s.trim().replace(',', '.')) : NaN))
-  return [i, o].every(n => Number.isFinite(n) && n >= 0) ? { input_price_eur: i, output_price_eur: o } : undefined
+const MAX_PRICE = 1_000_000 // the server's own limit (llm_config)
+// "1,500" is 1.5 to one reader and 1500 to another.
+const TWO_WAYS = /^(?!0+[.,])\d+[.,]\d{3}$|[.,].*[.,]/
+
+/** Two typed prices as numbers, both null when both are blank; or what is wrong with them. */
+function readPrice(input: string, output: string): { price: Price; problem?: undefined } | { price?: undefined; problem: string } {
+  const typed = [input.trim(), output.trim()]
+  if (typed.every(t => !t)) return { price: { input_price_eur: null, output_price_eur: null } }
+  if (typed.some(t => TWO_WAYS.test(t))) return { problem: 'Write 1500 or 1.5, without a thousands separator.' }
+  if (!typed.every(t => /^(\d+[.,]?\d*|[.,]\d+)$/.test(t))) return { problem: 'Give both prices as numbers, or leave both blank.' }
+  const [i, o] = typed.map(t => Number(t.replace(',', '.')))
+  if (Math.max(i, o) > MAX_PRICE) return { problem: 'Prices go up to \u20ac1,000,000 per million tokens.' }
+  return { price: { input_price_eur: i, output_price_eur: o } }
+}
+
+/** A stored price as `readPrice` takes it back: 1.125 becomes "1.1250". */
+function priceText(price: number | null): string {
+  const text = price === null ? '' : String(price)
+  return TWO_WAYS.test(text) ? `${text}0` : text
 }
 
 function PriceFields({ input, output, onInput, onOutput, idPrefix }: {
   input: string; output: string; onInput: (v: string) => void; onOutput: (v: string) => void; idPrefix: string
 }) {
+  const { problem } = readPrice(input, output)
   const field = (which: 'input' | 'output', value: string, onChange: (v: string) => void) => (
-    <label className="flex items-center gap-1 text-xs text-muted">
+    <label className="flex items-center gap-2 text-xs text-muted">
       {which === 'input' ? 'Input' : 'Output'}
       <input
         className="w-20 rounded border border-border bg-bg px-2 py-1 text-xs text-text"
@@ -189,11 +204,10 @@ function PriceFields({ input, output, onInput, onOutput, idPrefix }: {
         {field('output', output, onOutput)}
       </div>
       <p className="mt-1 text-[11px] text-muted">
-        Background runs keep their cost limit with it. Without a price they can&apos;t use this model.
+        Background runs need a price to keep their cost limit. Leave both blank if you don&apos;t know it: the app
+        then uses its own price for this model, if it has one.
       </p>
-      {!readPrice(input, output) && (
-        <p className="mt-1 text-[11px] text-warn" role="status">Give both prices as numbers, or leave both blank.</p>
-      )}
+      {problem && <p className="mt-1 text-[11px] text-warn" role="status">{problem}</p>}
     </fieldset>
   )
 }
@@ -202,24 +216,40 @@ function PriceFields({ input, output, onInput, onOutput, idPrefix }: {
 const BUILT_IN = new Set(['anthropic-sonnet', 'anthropic-opus'])
 
 /** A custom profile's price and its small editor. */
-function PriceRow({ profile, onSave }: { profile: LLMProfileOut; onSave: (price: Price) => void }) {
+function PriceRow({ profile, onSave }: { profile: LLMProfileOut; onSave: (price: Price) => Promise<unknown> }) {
   const [editing, setEditing] = useState(false)
   const [input, setInput] = useState('')
   const [output, setOutput] = useState('')
+  const [saving, setSaving] = useState(false)
   const own = profile.input_price_eur !== null && profile.output_price_eur !== null
-  const price = readPrice(input, output)
+  const { price } = readPrice(input, output)
+  const nothingToSave = !own && price?.input_price_eur === null
+  // The form stays open, with what was typed, until the save has worked.
+  const save = async () => {
+    if (!price) return
+    setSaving(true)
+    try {
+      await onSave(price)
+      setEditing(false)
+    } catch { /* said by the caller */ } finally {
+      setSaving(false)
+    }
+  }
   if (!editing) {
     return (
       <p className={`text-xs ${profile.price_known ? 'text-muted' : 'text-warn'}`} data-testid={`assistant-model-price-${profile.id}`}>
-        {own ? `€${profile.input_price_eur} input, €${profile.output_price_eur} output per million tokens`
+        {own ? (profile.input_price_eur === 0 && profile.output_price_eur === 0 ? 'Free: €0 per million tokens'
+          : `€${profile.input_price_eur} input, €${profile.output_price_eur} output per million tokens`)
           : profile.price_known ? 'The app knows this model\u2019s price'
-            : 'No price: background runs can\u2019t use this model'}{' '}
+            : 'No price: background runs can\u2019t use this model'}
+        {own && !profile.price_known
+          && '. Background runs can\u2019t use this model: the model it switches to when overloaded has no price.'}{' '}
         <button
           type="button"
           className="underline text-muted hover:text-text"
           onClick={() => {
-            setInput(own ? String(profile.input_price_eur) : '')
-            setOutput(own ? String(profile.output_price_eur) : '')
+            setInput(priceText(profile.input_price_eur))
+            setOutput(priceText(profile.output_price_eur))
             setEditing(true)
           }}
         >
@@ -236,8 +266,8 @@ function PriceRow({ profile, onSave }: { profile: LLMProfileOut; onSave: (price:
         <button
           type="button"
           className="rounded border border-border px-2 py-1 text-xs disabled:opacity-50"
-          disabled={!price}
-          onClick={() => { if (price) { onSave(price); setEditing(false) } }}
+          disabled={!price || nothingToSave || saving}
+          onClick={save}
         >
           Save price
         </button>
@@ -397,7 +427,7 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
   const [vision, setVision] = useState(true)
   const [inputPrice, setInputPrice] = useState('')
   const [outputPrice, setOutputPrice] = useState('')
-  const price = readPrice(inputPrice, outputPrice)
+  const { price } = readPrice(inputPrice, outputPrice)
 
   const preset = presets.find(p => p.id === presetId) ?? null
   const suggestedModels = preset?.suggested_models ?? []
@@ -655,9 +685,9 @@ export default function AssistantModelSettings() {
       vision: p.vision, auth: p.auth, fallback_model: p.fallback_model, max_output_tokens: p.max_output_tokens,
       ...price,
     }),
-    onSuccess: () => {
+    onSuccess: (_saved, { price }) => {
       refreshAll()
-      toast.success('Price saved.')
+      toast.success(price.input_price_eur === null ? 'Price removed.' : 'Price saved.')
     },
     onError: () => toast.error('Could not save this price.'),
   })
@@ -788,7 +818,7 @@ export default function AssistantModelSettings() {
             testState={testResults[p.id]}
             onTest={() => runTest(p.id)}
             onDelete={() => setDeleteTarget(p)}
-            onSavePrice={price => priceMutation.mutate({ profile: p, price })}
+            onSavePrice={price => priceMutation.mutateAsync({ profile: p, price })}
           />
         ))}
       </ul>

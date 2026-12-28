@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import toast from 'react-hot-toast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 import {
@@ -414,6 +415,84 @@ describe('AssistantModelSettings', () => {
       tools: local.tools, vision: local.vision, auth: local.auth, fallback_model: null, max_output_tokens: null,
       input_price_eur: 0, output_price_eur: 0,
     })
+  })
+
+  /** The price editor of a custom model with `price`, opened; `type` fills both fields. */
+  async function editPrice(price: Partial<ReturnType<typeof payload>['profiles'][number]>) {
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ profiles: [builtIn, { ...local, ...price }] }))
+    renderSection()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /^(Set|Change) price$/ }))
+    const fields = ['input', 'output'].map(w => screen.getByTestId<HTMLInputElement>(`assistant-model-ollama-local-price-${w}`))
+    const type = async (...values: string[]) => {
+      for (const [n, field] of fields.entries()) {
+        await user.clear(field)
+        if (values[n]) await user.type(field, values[n])
+      }
+    }
+    return { user, fields, type, save: screen.getByRole<HTMLButtonElement>('button', { name: 'Save price' }) }
+  }
+
+  it.each([
+    ['1,500', '3', 'Write 1500 or 1.5, without a thousands separator.'],
+    ['3', '1.500', 'Write 1500 or 1.5, without a thousands separator.'],
+    ['1,500.50', '3', 'Write 1500 or 1.5, without a thousands separator.'],
+    ['1000001', '3', 'Prices go up to \u20ac1,000,000 per million tokens.'],
+    ['-1', '3', 'Give both prices as numbers, or leave both blank.'],
+    ['1e3', '3', 'Give both prices as numbers, or leave both blank.'],
+    ['', '3', 'Give both prices as numbers, or leave both blank.'],
+  ])('refuses the prices "%s" and "%s" and says why', async (input, output, why) => {
+    const { type, save } = await editPrice({})
+    await type(input, output)
+    screen.getByText(why)
+    expect(save.disabled).toBe(true)
+  })
+
+  it.each([['1,5', 1.5], ['1.5', 1.5], ['1500', 1500], ['0,125', 0.125], ['.5', 0.5], ['1000000', 1000000]])(
+    'reads the price "%s" as %d', async (typed, value) => {
+      vi.mocked(putLLMProfile).mockResolvedValue(payload().profiles[1])
+      const { user, type, save } = await editPrice({})
+      await type(typed, typed)
+      await user.click(save)
+      await waitFor(() => expect(putLLMProfile).toHaveBeenCalled())
+      expect(vi.mocked(putLLMProfile).mock.calls[0][1]).toMatchObject({ input_price_eur: value, output_price_eur: value })
+    })
+
+  it('keeps the price form and what was typed when the save fails, and closes it when it works', async () => {
+    vi.mocked(putLLMProfile).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(payload().profiles[1])
+    const { user, fields, type, save } = await editPrice({})
+    await type('3', '15')
+    await user.click(save)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not save this price.'))
+    expect(fields.map(f => f.value)).toEqual(['3', '15'])
+    await waitFor(() => expect(save.disabled).toBe(false))
+    await user.click(save)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save price' })).toBeNull())
+    expect(toast.success).toHaveBeenCalledWith('Price saved.')
+  })
+
+  it('removes a price that is cleared, and says so', async () => {
+    vi.mocked(putLLMProfile).mockResolvedValue(payload().profiles[1])
+    const { user, fields, type, save } = await editPrice({ input_price_eur: 1.125, output_price_eur: 15 })
+    expect(fields.map(f => f.value)).toEqual(['1.1250', '15']) // as the form takes it back
+    expect(save.disabled).toBe(false)
+    await type('', '')
+    await user.click(save)
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Price removed.'))
+    expect(vi.mocked(putLLMProfile).mock.calls[0][1]).toMatchObject({ input_price_eur: null, output_price_eur: null })
+  })
+
+  it.each([
+    [{ input_price_eur: 0, output_price_eur: 0 }, 'Free: \u20ac0 per million tokens Change price'],
+    [{ input_price_eur: 3, output_price_eur: 15 }, '\u20ac3 input, \u20ac15 output per million tokens Change price'],
+    [{ input_price_eur: 3, output_price_eur: 15, price_known: false }, '\u20ac3 input, \u20ac15 output per million tokens. '
+      + 'Background runs can\u2019t use this model: the model it switches to when overloaded has no price. Change price'],
+  ])('says the price in the card: %o', async (price, words) => {
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ profiles: [builtIn, { ...local, ...price }] }))
+    renderSection()
+    expect((await screen.findByTestId('assistant-model-price-ollama-local')).textContent).toBe(words)
   })
 
   it('scrolls into view and clears the section request when it matches assistant-model', async () => {
