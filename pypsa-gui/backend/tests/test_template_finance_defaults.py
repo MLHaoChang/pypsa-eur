@@ -510,7 +510,8 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
         # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
         # plan, taxed a little differently (-1 837 032.50 without it).
         ("eh_h2_hub", "nominal", -1_839_806.44),
-        ("eh_microgrid", "real", 2_333_495.63),
+        # 2 443 856.34 before the island limits were on (MG-REPAIR-1).
+        ("eh_microgrid", "real", 1_238_782.05),
     ],
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(
