@@ -118,6 +118,21 @@ def test_the_screening_needs_no_repair_time():
     assert [u.q for u in units] == [0.05] * 3
 
 
+def test_the_capacity_table_keeps_a_unit_without_a_repair_time_on_either_side():
+    """It draws no outages: the site's fleet, and the grid's behind a link."""
+    from services.solver_service import SolverConfig
+    from services.adequacy.copt_endpoint import screened_scope
+    from tests.test_adequacy_copt_site import _site as hub
+
+    n = hub([(40.0, 0.05)], link=(20.0, 1.0, 0.02), supply=[(30.0, 0.1)], grid_load=5.0)
+    _, whole, areas = screened_scope(n, SolverConfig())
+    n.generators["mttr_hours"] = NAN
+    _, inputs, zonal = screened_scope(n, SolverConfig())
+    assert [(u.name, u.q) for u in inputs.units] == [(u.name, u.q) for u in whole.units]
+    [area], [want] = zonal.areas, areas.areas
+    assert [u.q for u in area.grid.units] == [u.q for u in want.grid.units] != []
+
+
 def test_the_study_route_answers_422_with_the_names(client, install_network):
     install_network(_site())
     r = client.post("/api/results/mc", json={"draws": 100, "seed": 1})

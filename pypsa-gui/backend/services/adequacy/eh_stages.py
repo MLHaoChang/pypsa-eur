@@ -1091,7 +1091,7 @@ def _grid_binds(network, side, residual, deliv, ratio) -> bool:
     return bool((left < deliv - 1e-9).any()) and _supply_size_known(side, solved)
 
 
-def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
+def _grid_areas(network, cfg, scope: FleetScope, hub_inputs, *, simulated: bool = True):
     """
     The zonal grid areas → ``(ZonalInputs | None, reason | None)``.
 
@@ -1147,7 +1147,7 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
         try:
             side = _hub_side_copy(
                 network, [b for b in all_buses if b not in keep])
-            g = snapshot_inputs(side, cfg=cfg)
+            g = snapshot_inputs(side, cfg=cfg, simulated=simulated)
             if g.units or _grid_binds(network, side, g.residual, deliv, ratio):
                 grid = g
             else:
@@ -1457,7 +1457,7 @@ def something_fails(zonal) -> bool:
 
 
 def scope_fleet(network, scope: FleetScope, *, cfg=None,
-               import_model: str = "auto"):
+               import_model: str = "auto", simulated: bool = True):
     """
     The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
     residual, and the two-area inputs when the grid behind a Link can be
@@ -1469,11 +1469,12 @@ def scope_fleet(network, scope: FleetScope, *, cfg=None,
 
     # Adequacy loops 01 (Q1 = a): the loops' own assembly of units, residual
     # and notes, on the caller's scope.
-    inputs = assemble_fleet(network, scope, cfg=cfg)
+    inputs = assemble_fleet(network, scope, cfg=cfg, simulated=simulated)
     zonal, why = None, None
     if scope.mode == "hub_side":
         if import_model == "auto":
-            zonal, why = _grid_areas(network, cfg, scope, inputs)
+            zonal, why = _grid_areas(network, cfg, scope, inputs,
+                                     simulated=simulated)
         # Review of WP4 (B1): only the "auto" path builds the chains.
         for e in scope.common_mode:
             if e["applied"] and e["area"] is None:

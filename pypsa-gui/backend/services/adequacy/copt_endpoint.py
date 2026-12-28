@@ -48,7 +48,7 @@ def screened_scope(n, cfg):
     from services.adequacy.link_supply import loop_scope
 
     scope = loop_scope(n)
-    return (scope, *scope_fleet(n, scope, cfg=cfg))
+    return (scope, *scope_fleet(n, scope, cfg=cfg, simulated=False))
 
 
 def _supply_link_of(inputs) -> dict[str, str]:

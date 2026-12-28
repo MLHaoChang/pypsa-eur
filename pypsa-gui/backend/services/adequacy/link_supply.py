@@ -177,6 +177,7 @@ def assemble_fleet(
     demand_scaled_in_place: bool = False,
     vre_assets=(),
     side=None,
+    simulated: bool = True,
 ):
     """``MCInputs`` for ``scope`` (a ``hub_fleet_scope`` result): the units in
     AL-4 order, the residual net of the firm-block imports, and the notes.
@@ -184,7 +185,7 @@ def assemble_fleet(
     network and scope give both the same fleet and the same CRN substreams.
     ``vre_assets`` is ``snapshot_inputs``' (the must-take profiles kept for
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
-    it, so the hub side is copied once."""
+    it, so the hub side is copied once. ``simulated`` is ``snapshot_inputs``'."""
     from services.adequacy.eh_stages import SENDS_AWAY, site_assumed_note
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.mc import snapshot_inputs
@@ -227,6 +228,7 @@ def assemble_fleet(
         keep_zero_capacity=keep_zero_capacity,
         cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place,
+        simulated=simulated,
     )
     firm_units, firm_notes, firm_cands = firm_backup_units(
         side, keep_zero_capacity=keep_zero_capacity

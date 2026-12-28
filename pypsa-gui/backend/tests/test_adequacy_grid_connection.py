@@ -253,9 +253,10 @@ def test_the_event_with_the_grid_counts_once_for_one_connection():
         "b": (False, "the same connection as a, whose event counts"),
         "c": (True, None),
     }
-    # An event that is not modelled at all keeps its own reason.
+    # An event without a repair time would be left out: refused (E4-12).
     n.links["common_mode_mttr_hours"] = np.nan
-    assert all("never guessed" in e["reason"] for e in _scope(n).common_mode)
+    with pytest.raises(OutageRateError, match="no repair time above 0 h"):
+        _scope(n)
     n.links["common_mode_mttr_hours"] = [6.0, 12.0, 6.0]
     with pytest.raises(OutageRateError, match="failures together with the grid differ"):
         _scope(n)

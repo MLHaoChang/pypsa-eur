@@ -557,10 +557,14 @@ def _hours_text(values) -> str:
 
 
 def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
-                    demand_scaled_in_place: bool = False) -> MCInputs:
+                    demand_scaled_in_place: bool = False,
+                    simulated: bool = True) -> MCInputs:
     """
     Freeze a network into MCInputs. Call this ONCE under the PyPSAService lock;
     everything downstream is lock-free (spec §1).
+
+    A unit with an outage rate and no repair time is refused (E4-12), unless
+    ``simulated`` is False: then no outage is drawn from the result.
 
     ``keep_zero_capacity`` is threaded straight through to
     ``fleet_and_residual`` and applied to the storage extraction too
@@ -593,9 +597,10 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     units, residual, weights = fleet_and_residual(
         n, keep_zero_capacity=keep_zero_capacity, cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place)
-    # Here and not in the walk: the analytic screening needs no repair time.
-    refuse_missing_repair_time(
-        u.name for u in units if missing_repair_time(u.q, u.mttr_hours))
+    # The analytic screening (``simulated=False``) needs no repair time.
+    if simulated:
+        refuse_missing_repair_time(
+            u.name for u in units if missing_repair_time(u.q, u.mttr_hours))
     snapshots = n.snapshots
 
     # np.ascontiguousarray on .to_numpy(copy=True): no view onto a pandas block
