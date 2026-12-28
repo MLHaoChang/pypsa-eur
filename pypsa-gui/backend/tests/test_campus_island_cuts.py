@@ -29,7 +29,6 @@ from gridspine.drivers import campus_study as D
 from gridspine.schema.island import ISLAND_HOURLY_COLUMNS, ISLAND_HOURLY_CSV
 from gridspine.static import frequency as F
 from services import project_registry
-from services.solver import cut_origin
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
 
@@ -104,17 +103,7 @@ def _propose(project, rows, events=None, bridge=(), planned=(), sweep=(), losses
 @pytest.fixture
 def saved(project):  # noqa: F811
     ce.save_island(project, _config())
-    solved_as(project, "these inputs")
     return project
-
-
-def solved_as(project, inputs):  # noqa: F811
-    """The saved solve carries the record of its inputs, as every solve with the island rows writes it."""
-    path = project_registry.project_dir(project) / "network.nc"
-    n = pypsa.Network(str(path))
-    n.meta = {**(n.meta or {}), "assistant_solve_input_fingerprint": inputs,
-              cut_origin.META_KEY: {"project": inputs, "time": cut_origin.time_digest(n.snapshots)}}
-    n.export_to_netcdf(str(path))
 
 
 class Script:

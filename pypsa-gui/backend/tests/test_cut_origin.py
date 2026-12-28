@@ -20,7 +20,7 @@ from services import project_registry
 from services.pypsa_service import PyPSAService
 from services.solver import cut_origin as co
 from services.solver import island as isl
-from tests.test_campus_island_cuts import _propose, _ready, _row, _wait_done, saved, solved_as  # noqa: F401
+from tests.test_campus_island_cuts import _propose, _ready, _resolve, _row, _wait_done, ext_hub, saved  # noqa: F401
 from tests.test_campus_island_cuts_e2e import SETTINGS, _network, _sidecar, user_and_db  # noqa: F401
 from tests.test_campus_island_service import project  # noqa: F401
 
@@ -42,16 +42,13 @@ def _edited(row):
     n.export_to_netcdf(path)
 
 
-def _solve(row, **config):
+def _solve(row):
     """The app's solve of the saved project, saved again as the queue does."""
-    from services.solver_service import SolverConfig
     from services.solver_service import run_simulation
+    from services.workflow_tools import _load_context
 
-    d = _dir(row)
-    ctx = PyPSAService.build_context()
-    ctx.network, ctx.storage_dir = pypsa.Network(str(d / "network.nc")), str(d)
-    cfg = SolverConfig(**{"island_constraints": True, "mode": "lopf", **config})
-    ctx.solver_state["solver_config"] = cfg
+    d, ctx = _dir(row), _load_context(row)
+    cfg = ctx.solver_state["solver_config"]
     log = queue.SimpleQueue()
     with PyPSAService.solving_context(ctx):
         status, condition = run_simulation(cfg, ctx.network, threading.Lock(), threading.Event(), log,
@@ -96,6 +93,7 @@ def _hub(user_and_db, network, sidecar):  # noqa: F811
     network.storage_units.at["bess", "p_nom_max"] = 1000.0      # the app refuses a size without an upper bound
     network.export_to_netcdf(str(d / "network.nc"))
     (d / "island_config.json").write_text(json.dumps(sidecar))
+    (d / "solver_config.json").write_text(json.dumps({"island_constraints": True, "mode": "lopf"}))
     return row
 
 
@@ -137,6 +135,8 @@ def test_the_loops_own_design_is_this_site_and_stays_so(searched):
 def test_a_smaller_load_says_the_cuts_are_old_and_a_new_search_gives_a_fresh_start(searched):
     old, oversized = _file(searched)["cuts"], _battery(searched)
     _set_load(searched, 16.0)
+    out = cic.get_cuts(searched)                                # edited, not solved yet
+    assert (out["origin"]["state"], out["origin"]["changed"], out["new_search"]) == (co.EARLIER_SITE, ["project"], True)
     _solve(searched)
     rec = _of_solve(searched)
     assert (rec["state"], rec["changed"], rec["applied"]) == (co.EARLIER_SITE, ["project"], len(old))
@@ -170,7 +170,7 @@ def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(user_and_
     free = _battery(row)
     cuts = [{"period": 2030, "hour": h, "scenario": "seamless", "kind": "headroom_up", "required": 300.0} for h in (0, 1)]
     (_dir(row) / cic.CUTS_FILE).write_text(json.dumps(
-        {"cuts": cuts, "trials": [], co.FOUND_FOR: co.found_for(_dir(row), _dir(row) / "network.nc")}))
+        {"cuts": cuts, "trials": [], co.FOUND_FOR: co.found_for(_dir(row), cic._inputs(row))}))
     _solve(row)
     assert _battery(row) > free + 100.0 and _of_solve(row)["applied"] == 2     # on their own axis they bind
 
@@ -181,29 +181,6 @@ def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(user_and_
     assert (rec["applied"], rec["not_applied"], rec["changed"]) == (0, 2, ["time"])
     assert co.sentence(rec).startswith("2 frequency cuts were not used in this solve, because the time steps changed")
     assert _battery(row) < free + 100.0 and _file(row)["cuts"] == cuts
-
-
-@pytest.mark.slow
-def test_a_trial_that_builds_a_new_unit_does_not_outdate_its_own_cuts(user_and_db, monkeypatch):  # noqa: F811
-    """`refresh_ratings` adds a unit the solve built, bus and all."""
-    real = cic.refresh_ratings
-
-    def refresh(project):
-        import yaml
-
-        changed = real(project)
-        path = ce.campus_dir(project) / ce.CAMPUS_FILE
-        spec = yaml.safe_load(path.read_text())
-        unit = {**spec["campus"]["units"]["BESS"], "pypsa_name": "built now"}
-        spec["campus"]["units"]["NEW"] = unit
-        path.write_text(yaml.safe_dump(spec, sort_keys=False))
-        return [*changed, {"unit": "NEW", "added": True}]
-
-    row = _with_proposals(user_and_db)
-    monkeypatch.setattr(cic, "refresh_ratings", refresh)
-    cic.apply_loop(row, solve=_solve, rerun=lambda p: refresh(p), stop_event=threading.Event())
-    assert "NEW" in (ce.campus_dir(row) / ce.CAMPUS_FILE).read_text()
-    assert _file(row)["cuts"] and cic.get_cuts(row)["origin"]["state"] == co.THIS_SITE
 
 
 @pytest.mark.slow
@@ -305,7 +282,7 @@ def test_a_new_search_starts_without_the_old_cuts(old_cuts):
     out = _run(old_cuts, lambda p: seen.append(_in_force(p)) or 1.0, lambda p: _propose(p, proposals.pop(0)))
     assert seen == [[], [25.0]] and out["stopped"] == "all pass"
     assert [t["trial"] for t in out["trials"]] == [1, 2]
-    assert _file(old_cuts)[co.FOUND_FOR]["project"] == "these inputs"
+    assert _file(old_cuts)[co.FOUND_FOR]["project"] == cic._inputs(old_cuts)["project"]
 
 
 def test_a_first_round_that_passes_ends_with_its_own_verdict(old_cuts):
@@ -368,11 +345,46 @@ def test_cuts_of_a_changed_site_are_not_added_to_those_in_force(saved):  # noqa:
     _propose(saved, [_row(required=25.0)])
 
     def rerun(p):
-        solved_as(p, "other inputs")
+        with _edited(p) as n:
+            n.loads["p_set"] = n.loads["p_set"] + 1.0
         _propose(p, [_row(required=40.0)])
 
     out = _run(saved, lambda p: 1.0, rerun)
     assert out["stopped"] == cic.SITE_CHANGED and [c["required"] for c in _file(saved)["cuts"]] == [25.0]
+
+
+def _saved_cut(row):
+    """One cut in force, found for the project as it is."""
+    found = {**co.found_for(_dir(row), cic._inputs(row)), "rules": co.engine_rules()}
+    (_dir(row) / cic.CUTS_FILE).write_text(json.dumps({"cuts": [
+        {"period": 2030, "hour": 0, "scenario": "seamless", "kind": "inertia", "required": 90.0}], "trials": [],
+        co.FOUND_FOR: found}))
+    assert cic.get_cuts(row)["origin"]["state"] == co.THIS_SITE
+
+
+def test_an_edit_during_the_campus_run_is_not_taken_for_what_the_run_read(old_cuts, monkeypatch):
+    """The run read the files at its start, so its cuts are not of the files as they are now."""
+    moved = []
+    monkeypatch.setattr(ce, "_stale", lambda *a: bool(moved))
+    out = _run(old_cuts, lambda p: 1.0, lambda p: (_propose(p, [_row(required=25.0)]), moved.append(1))[0])
+    assert out["stopped"] == cic.SITE_CHANGED and _file(old_cuts)["cuts"] == []
+
+
+@pytest.mark.parametrize("user_edits", [False, True])
+def test_a_refresh_does_not_outdate_the_cuts_even_when_it_adds_a_unit(ext_hub, user_edits):  # noqa: F811
+    """At once, not at the end of its trial: the campus run after it can fail."""
+    import yaml
+
+    _saved_cut(ext_hub)
+    path = ce.campus_dir(ext_hub) / ce.CAMPUS_FILE
+    if user_edits:
+        spec = yaml.safe_load(path.read_text())
+        next(iter(spec["campus"]["units"].values()))["note"] = "mine"
+        path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    _resolve(ext_hub, pv2=9.0)
+    assert any(c.get("added") for c in cic.refresh_ratings(ext_hub))
+    origin = cic.get_cuts(ext_hub)["origin"]
+    assert (origin["state"], origin["changed"]) == ((co.EARLIER_SITE, ["campus"]) if user_edits else (co.THIS_SITE, []))
 
 
 # ── a solve from before the record ──────────────────────────────────────────
@@ -389,6 +401,31 @@ def test_a_solve_from_before_the_record(tmp_path, on, solved, cuts, state):
         (tmp_path / cic.CUTS_FILE).write_text(json.dumps({"cuts": [{"hour": 0}]}))
     rec = co.of_solve(n, config=SimpleNamespace(island_constraints=on), project_dir=tmp_path)
     assert (rec and rec["state"]) == state
+
+
+@pytest.mark.parametrize("on, used", [(False, {"given": 1, "not_applied": 0, "found_for": None}), (True, None)])
+def test_a_solve_that_used_no_cuts_never_reads_as_one_from_before_the_record(tmp_path, on, used):
+    """The rows were off, or nothing could be sized; switching them on later changes nothing about that solve."""
+    from types import SimpleNamespace
+
+    (tmp_path / cic.CUTS_FILE).write_text(json.dumps({"cuts": [{"hour": 0}]}))
+    n = pypsa.Network()
+    n.meta = {"assistant_solve_input_fingerprint": "x"}
+    setattr(n, isl.CUTS_USED_ATTR, used)
+    co.record(n, SimpleNamespace(island_constraints=on), SimpleNamespace(storage_dir=tmp_path), "x", ())
+    assert co.of_solve(n, config=SimpleNamespace(island_constraints=True), project_dir=tmp_path) is None
+
+
+@pytest.mark.parametrize("meta", [
+    5, [], {"state": "earlier_site", "applied": 2, "not_applied": 0},
+    {"version": co.VERSION, "state": "earlier_site", "changed": 5, "applied": 2, "not_applied": 0},
+    {"version": co.VERSION, "state": "<b>", "changed": [], "applied": 2, "not_applied": 0},
+    {"version": co.VERSION, "state": "earlier_site", "changed": [], "applied": "2", "not_applied": 0}])
+def test_a_record_this_app_does_not_write_is_not_read(meta):
+    """`n.meta` can come with an uploaded file."""
+    n = pypsa.Network()
+    n.meta = {co.META_KEY: meta}
+    assert co.of_solve(n) is None
 
 
 def test_the_job_says_while_its_first_round_runs_without_the_old_cuts(old_cuts, monkeypatch):

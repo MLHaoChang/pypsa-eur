@@ -4317,6 +4317,13 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     freshness = (solve_freshness() if study is None
                  else _kept_run_freshness() if kept
                  else {"inputs_changed_since_solve": False, "results_current": True})
+    if study is not None:       # `solve_freshness` speaks of the project's own solve
+        from services.solver import cut_origin
+
+        ctx = PyPSAService.get_active_context()
+        cuts_note = (cut_origin.note_of(n, study["cfg"], getattr(ctx, "storage_dir", None)) if kept
+                     else cut_origin.note(ctx))
+        freshness |= {"frequency_cuts_note": cuts_note} if cuts_note else {}
     if not freshness.get("results_current") and not stored:
         message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
                    else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")

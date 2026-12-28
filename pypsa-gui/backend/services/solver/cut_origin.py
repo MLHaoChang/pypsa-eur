@@ -3,7 +3,7 @@
 A cut is a fixed number for one hour, found for the site as it was. The loop (`services.campus_island_cuts`) writes
 beside the cuts what they were found for (`found_for`), in parts:
 
-- ``project``: the solve's own input fingerprint, of the solve the campus run stands on. No solved size is in it.
+- ``project``: the input fingerprint of the project as saved. No solved size is in it.
 - ``time``: the snapshots and periods. A cut names its hour by position, so on another axis it means another hour:
   `solver.island` then leaves it out and records why.
 - ``island``: `island_config.json`.
@@ -22,6 +22,7 @@ import pathlib
 
 META_KEY = "assistant_solve_frequency_cuts"
 FOUND_FOR = "found_for"
+VERSION = 1       # of the record
 #: The states, for a file that holds cuts.
 THIS_SITE, EARLIER_SITE, UNKNOWN = "this_site", "earlier_site", "unknown"
 #: The parts in the order they are named, in the user's words.
@@ -98,38 +99,29 @@ def _run_rules(project_dir) -> dict | None:
         return None
 
 
-def _solved(network_path) -> dict:
-    """``{"project", "time"}`` of a saved solve; a part is None when the file does not say."""
-    import xarray as xr
+def inputs_of(ctx) -> dict:
+    """``{"project", "time", "known"}`` of a project context's current inputs; ``known`` holds the digests older
+    recipes give the same inputs (FP-OLD-1)."""
+    from services.workflow_tools import input_digest_set
 
-    from services.provenance_graph.runs import _SOLVED
-
-    try:
-        with xr.open_dataset(network_path) as ds:
-            meta = json.loads(ds.attrs.get("meta") or "{}")
-    except (OSError, ValueError):
-        return {"project": None, "time": None}
-    own = meta.get(META_KEY) or {}
-    return {"project": own.get("project") or meta.get(_SOLVED), "time": own.get("time")}
+    digest, known = input_digest_set(ctx)
+    return {"project": digest, "time": time_digest(ctx.network.snapshots), "known": known}
 
 
-def _files(project_dir) -> dict:
-    return {"island": _island_digest(project_dir), "campus": campus_digest(project_dir)}
+def _site(project_dir, inputs: dict) -> dict:
+    return {"project": inputs["project"], "time": inputs["time"], "island": _island_digest(project_dir),
+            "campus": campus_digest(project_dir)}
 
 
-def found_for(project_dir, network_path) -> dict:
-    """What the cuts of the last campus run were found for; ``network_path`` is the solve that run stands on."""
-    solved = _solved(network_path)
-    if solved["project"] and solved["time"] is None:        # a solve from before `record`
-        import pypsa
-
-        solved["time"] = time_digest(pypsa.Network(str(network_path)).snapshots)
-    return {**solved, **_files(project_dir), "rules": _run_rules(project_dir)}
+def found_for(project_dir, inputs: dict) -> dict:
+    """What the cuts of the last campus run were found for; ``inputs`` (`inputs_of`) is the project that run stands
+    on."""
+    return {**_site(project_dir, inputs), "rules": _run_rules(project_dir)}
 
 
 def compare(found, now: dict, *, project_known=()) -> tuple[str, list[str]]:
     """``(state, changed parts)``. A part that either side cannot tell makes it unknown, unless another part is known
-    to have changed. ``project_known``: further digests of the current inputs (older recipes, FP-OLD-1)."""
+    to have changed. ``project_known``: further digests of the current inputs (`inputs_of`)."""
     if not isinstance(found, dict):
         return UNKNOWN, []
     changed, untold = [], False
@@ -150,38 +142,68 @@ def _read(project_dir) -> dict:
     return read_cuts_file(project_dir)
 
 
-def of_project(project_dir, network_path) -> dict | None:
-    """The state of the cuts in the project's file against the project as saved and last solved; None without cuts."""
+def _against(project_dir, found, inputs: dict) -> dict:
+    state, changed = compare(found, {**_site(project_dir, inputs), "rules": engine_rules()},
+                             project_known=inputs["known"])
+    return {"state": state, "changed": changed}
+
+
+def of_project(project_dir, inputs) -> dict | None:
+    """The state of the cuts in the project's file against the project as it is now; None without cuts. ``inputs()``
+    gives `inputs_of` the project, and is only asked when there are cuts."""
     data = _read(project_dir)
     cuts = data.get("cuts") or []
     if not cuts:
         return None
-    state, changed = compare(data.get(FOUND_FOR), {**_solved(network_path), **_files(project_dir),
-                                                   "rules": engine_rules()})
-    return {"state": state, "changed": changed, "applied": len(cuts), "not_applied": 0}
+    return {**_against(project_dir, data.get(FOUND_FOR), inputs()), "applied": len(cuts), "not_applied": 0}
 
 
 def record(network, config, ctx, digest: str, known) -> None:
-    """Keep in ``network.meta`` what this solve used: the inputs' parts, and the cuts in force with their state.
-    ``digest`` and ``known`` are the fingerprint of the inputs, never holding the cuts themselves: a fingerprint that
-    did would make every applied cut old."""
+    """Keep in ``network.meta`` which cuts this solve used, with their state. ``digest`` and ``known`` are the
+    fingerprint of the inputs, never holding the cuts themselves: a fingerprint that did would make every applied cut
+    old. A solve that used none says so while the project has any, or it would read as one from before the record."""
     from services.solver.island import CUTS_USED_ATTR, OPERATIONAL_ATTR
 
     if getattr(network, OPERATIONAL_ATTR, False):
         return                          # it sizes nothing: the record is that of the run that chose the sizes
     network.meta.pop(META_KEY, None)
-    on = getattr(config, "island_constraints", False) and getattr(config, "mode", "lopf") == "lopf"
-    storage = getattr(ctx, "storage_dir", None)
     used = getattr(network, CUTS_USED_ATTR, None)
-    if not on or not storage or used is None:
-        return                          # the rows were off, or this solve sized nothing
-    rec = {"project": digest, "time": time_digest(network.snapshots)}
-    if used["given"]:
-        state, changed = compare(used[FOUND_FOR], {**rec, **_files(storage), "rules": engine_rules()},
-                                 project_known=known)
-        rec |= {"state": state, "changed": changed, "applied": used["given"] - used["not_applied"],
-                "not_applied": used["not_applied"]}
-    network.meta[META_KEY] = rec
+    storage = getattr(ctx, "storage_dir", None)
+    if not _rows_on(config) or used is None or not used["given"]:       # the rows were off, or they sized nothing
+        if storage and _has_cuts(storage):
+            network.meta[META_KEY] = {"version": VERSION, "applied": 0, "not_applied": 0}
+        return
+    inputs = {"project": digest, "time": time_digest(network.snapshots), "known": known}
+    found = used[FOUND_FOR]
+    network.meta[META_KEY] = {
+        "version": VERSION, "applied": used["given"] - used["not_applied"], "not_applied": used["not_applied"],
+        **(_against(storage, found, inputs) if storage else {"state": UNKNOWN, "changed": []})}
+
+
+def _rows_on(config) -> bool:
+    return bool(getattr(config, "island_constraints", False)) and getattr(config, "mode", "lopf") == "lopf"
+
+
+def _has_cuts(project_dir) -> bool:
+    from services.solver.island import IslandRefusal
+
+    try:
+        return bool(_read(project_dir).get("cuts"))
+    except IslandRefusal:
+        return False                    # a file no solve can read: the solve refuses it by name
+
+
+def _recorded(meta) -> dict | None:
+    """The record in ``n.meta`` (which can come with an uploaded file), or None unless it is one this app writes."""
+    rec = (meta or {}).get(META_KEY)
+    if not isinstance(rec, dict) or rec.get("version") != VERSION:
+        return None
+    if not all(isinstance(rec.get(k), int) and rec[k] >= 0 for k in ("applied", "not_applied")):
+        return None
+    changed = rec.get("changed", [])
+    if rec.get("state") not in (None, THIS_SITE, EARLIER_SITE, UNKNOWN) or not isinstance(changed, list):
+        return None
+    return {**rec, "changed": [p for p in changed if isinstance(p, str) and p in PART_WORDS]}
 
 
 def _cuts(count: int) -> str:
@@ -222,10 +244,12 @@ def with_meaning(note: str | None) -> str | None:
 LABEL = "Frequency cuts"
 
 
-def infeasible_line(network) -> str | None:
+def infeasible_line(network, config) -> str | None:
     """The cuts as a possible cause of a solve that found no plan. No state: a failed solve keeps no fingerprint."""
     from services.solver.island import CUTS_USED_ATTR
 
+    if not _rows_on(config):
+        return None                     # what the network remembers is of an earlier solve
     used = getattr(network, CUTS_USED_ATTR, None) or {"given": 0, "not_applied": 0}
     count = used["given"] - used["not_applied"]
     if not count:
@@ -240,25 +264,38 @@ def of_solve(network, *, config=None, project_dir=None) -> dict | None:
     """The record of the solve behind ``network``. A solve from before the record, in a project with cuts and the
     island rows on, reads "unknown"; None when no cuts can have been in force."""
     from services.provenance_graph.runs import _SOLVED
-    from services.solver.island import IslandRefusal
 
     meta = getattr(network, "meta", None) or {}
-    rec = meta.get(META_KEY)
-    if isinstance(rec, dict):
+    rec = _recorded(meta)
+    if rec is not None:
         return rec if rec.get("state") else None
-    if not meta.get(_SOLVED) or not project_dir or not getattr(config, "island_constraints", False):
+    if not meta.get(_SOLVED) or not project_dir or not _rows_on(config) or not _has_cuts(project_dir):
         return None
-    try:
-        count = len(_read(project_dir).get("cuts") or [])
-    except IslandRefusal:
-        return None
-    return {"state": UNKNOWN, "changed": [], "applied": count, "not_applied": 0} if count else None
+    return {"state": UNKNOWN, "changed": [], "applied": len(_read(project_dir)["cuts"]), "not_applied": 0}
+
+
+def _of_study(ctx, network) -> dict | None:
+    """The record of a Guided study's solve, which stands for the project while nothing was edited since. The study
+    solves a copy with settings of its own, so the cuts are held against the project, not against that copy."""
+    rec = _recorded(network.meta)
+    if rec is None or not (rec["applied"] or rec["not_applied"]) or not getattr(ctx, "storage_dir", None):
+        return rec if rec and rec.get("state") else None
+    return {**rec, **_against(ctx.storage_dir, _read(ctx.storage_dir).get(FOUND_FOR), inputs_of(ctx))}
 
 
 def note(ctx) -> str | None:
-    """`sentence` for the results of a project context."""
-    return sentence(of_solve(ctx.network, config=(ctx.solver_state or {}).get("solver_config"),
-                             project_dir=getattr(ctx, "storage_dir", None)))
+    """`sentence` for the results a project context shows: its own solve's, else its Guided study's."""
+    from services import study_solve
+
+    held = study_solve.fallback(ctx)
+    if held is not None:
+        return sentence(_of_study(ctx, held["network"]))
+    return note_of(ctx.network, (ctx.solver_state or {}).get("solver_config"), getattr(ctx, "storage_dir", None))
+
+
+def note_of(network, config, project_dir) -> str | None:
+    """`sentence` for one solved network: a saved project's, or a kept run's."""
+    return sentence(of_solve(network, config=config, project_dir=project_dir))
 
 
 STUDIES = ("Studies that change the site (sweeps, design options, reliability loops) keep these cuts too, so a design in "
@@ -267,19 +304,9 @@ STUDIES = ("Studies that change the site (sweeps, design options, reliability lo
 
 def results_notes(ctx) -> list[str]:
     """What the results pages say above every figure: `note`, and that studies of a changed site keep the cuts."""
-    from services.solver.island import IslandRefusal
-
     solved = note(ctx)
     if not solved:
         return []
-    cfg, project_dir = (ctx.solver_state or {}).get("solver_config"), getattr(ctx, "storage_dir", None)
-    try:
-        in_force = bool(getattr(cfg, "island_constraints", False) and project_dir and _read(project_dir).get("cuts"))
-    except IslandRefusal:
-        in_force = False                # a file no solve can read: the solve refuses it by name
+    storage = getattr(ctx, "storage_dir", None)
+    in_force = _rows_on((ctx.solver_state or {}).get("solver_config")) and storage and _has_cuts(storage)
     return [solved, STUDIES] if in_force else [solved]
-
-
-def note_of_file(network, config, project_dir) -> str | None:
-    """`sentence` for a saved project's network read from its file."""
-    return sentence(of_solve(network, config=config, project_dir=project_dir))

@@ -6,7 +6,10 @@
 from __future__ import annotations
 
 import io
+import json
+import pathlib
 import queue
+import re
 
 import openpyxl
 import pypsa
@@ -23,7 +26,7 @@ from tests.test_project_flow import _flow, site  # noqa: F401
 from tests.test_solve_rules_stored_results import solved  # noqa: F401
 from tests.test_template_marker import baseline, eh_base  # noqa: F401
 
-OLD = {"state": co.EARLIER_SITE, "changed": ["project"], "applied": 3, "not_applied": 0}
+OLD = {"version": co.VERSION, "state": co.EARLIER_SITE, "changed": ["project"], "applied": 3, "not_applied": 0}
 SAID = co.sentence(OLD)
 
 
@@ -108,7 +111,7 @@ def test_a_solve_without_a_plan_names_the_cuts_as_a_possible_cause(used, said):
     setattr(n, isl.CUTS_USED_ATTR, used)
     log: queue.SimpleQueue = queue.SimpleQueue()
     take_constraint_hints()
-    _diagnose_infeasibility(n, SolverConfig(), log)
+    _diagnose_infeasibility(n, SolverConfig(island_constraints=True), log)
     text = " ".join(log.get() for _ in range(log.qsize()))
     hints = [h["text"] for h in take_constraint_hints() if h["constraint"] == co.LABEL]
     if said is None:
@@ -116,3 +119,34 @@ def test_a_solve_without_a_plan_names_the_cuts_as_a_possible_cause(used, said):
     else:
         assert said in text and "clear the cuts in Grid study › Frequency cuts" in text
         assert len(hints) == 1 and hints[0].startswith(said)
+
+
+def test_cuts_of_an_earlier_solve_are_no_cause_once_the_rows_are_off():
+    n = pypsa.Network()
+    setattr(n, isl.CUTS_USED_ATTR, {"given": 3, "not_applied": 0})
+    assert co.infeasible_line(n, SolverConfig(island_constraints=False)) is None
+
+
+@pytest.mark.parametrize("now, said", [("same", None), ("other", "Changed since then: project inputs")])
+def test_a_guided_studys_solve_is_held_against_the_project(tmp_path, monkeypatch, now, said):
+    """The study solves a copy with its own settings: only the project's change makes the cuts old."""
+    from services import study_solve
+
+    ctx = PyPSAService.build_context()
+    ctx.network, ctx.storage_dir = pypsa.Network(), str(tmp_path)
+    found = {**co.found_for(tmp_path, co.inputs_of(ctx)), "rules": co.engine_rules()}
+    if now == "other":
+        found["project"] = "before"
+    (tmp_path / isl.CUTS_FILE).write_text(json.dumps({"found_for": found, "cuts": [
+        {"period": 2030, "hour": 0, "scenario": "seamless", "kind": "inertia", "required": 9.0}]}))
+    study = pypsa.Network()
+    study.meta = {co.META_KEY: {**OLD, "applied": 1}}
+    monkeypatch.setattr(study_solve, "fallback", lambda _ctx=None: {"network": study})
+    note = co.note(ctx)
+    assert note is None if said is None else said in note
+
+
+def test_the_page_and_the_workbook_explain_a_cut_alike():
+    page = (pathlib.Path(__file__).parents[2] / "frontend/src/components/FrequencyCutsNote.tsx").read_text()
+    text = re.search(r"CUTS_MEANING = (.*?)\n\n", page, re.S).group(1)
+    assert "".join(re.findall(r"'([^']*)'", text)) == co.MEANING

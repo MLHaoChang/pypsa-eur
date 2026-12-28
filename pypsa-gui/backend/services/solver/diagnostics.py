@@ -279,7 +279,7 @@ def _diagnose_infeasibility(network, config, log_queue,
                  "or raise the candidates' p_nom_max.")
             hints += 1
         from services.solver import cut_origin
-        if line := cut_origin.infeasible_line(n):
+        if line := cut_origin.infeasible_line(n, config):
             emit(f"[INFEASIBLE]   • {line}")
             add_constraint_hint(cut_origin.LABEL, line, "island")
             hints += 1

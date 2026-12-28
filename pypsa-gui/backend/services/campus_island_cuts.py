@@ -70,15 +70,18 @@ def _state(project) -> dict:
 
 def _origin(project) -> dict | None:
     """Which site the applied cuts were found for (``cut_origin.of_project``); None without cuts."""
-    from services import campus_electrical_service as ce
+    return cut_origin.of_project(project_registry.project_dir(project), lambda: _inputs(project))
 
-    return cut_origin.of_project(project_registry.project_dir(project), ce._network(project))
+
+def _inputs(project) -> dict:
+    """The saved project's current inputs, edited since its last solve or not (``cut_origin.inputs_of``)."""
+    from services.workflow_tools import _load_context
+
+    return cut_origin.inputs_of(_load_context(project))
 
 
 def _found_for(project) -> dict:
-    from services import campus_electrical_service as ce
-
-    return cut_origin.found_for(project_registry.project_dir(project), ce._network(project))
+    return cut_origin.found_for(project_registry.project_dir(project), _inputs(project))
 
 
 def _of_another_site(origin) -> bool:
@@ -354,7 +357,9 @@ def refresh_ratings(project) -> list[dict]:
     if changed:
         text = yaml.safe_dump(spec, sort_keys=False)
         ce.check_campus_text(text)
+        before = _campus_digest(project)
         ce._write_campus(project, text)
+        _restamp_campus(project, before)
     gone = [name for name in mine if name not in drafted]
     if gone:
         with ce._netcdf_lock():
@@ -458,13 +463,14 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
     state = _state(project)
     trials, stopped, refused = [], f"all {MAX_TRIALS} trials were used", None
     if _of_another_site(_origin(project)):
-        first = len(state["trials"]) + 1
+        first, trial = len(state["trials"]) + 1, None
         try:
             trial = _search_without(project, state, solve=solve, rerun=rerun, may_write=may_write)
             may_write()
         except project_write_gate.RequesterViewOnly:
             return {"trials": [], "stopped": project_write_gate.KIND, "applied": _state(project)["cuts"],
-                    "refused": {"trial": first, "before": "solve"}}
+                    "refused": {"trial": first, "before": "record" if trial else
+                                "rerun" if len(state["trials"]) == first else "solve"}}
         proposed = _proposed_rows(project)
         new = _new_cuts(proposed, [])
         found = _judge(project, proposed, new)
@@ -495,14 +501,11 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             step = "solve"
             may_write()
             objective = solve(project)
-            campus = _campus_digest(project)
             read.update(files)  # the saved hub read the cuts and the campus YAML
             step = "rerun"
             may_write()
             refreshed = rerun(project) or []
-            if refreshed and state[cut_origin.FOUND_FOR]["campus"] == campus:
-                # the loop's own writing: new sizes, and units this solve built
-                state[cut_origin.FOUND_FOR]["campus"] = _campus_digest(project)
+            state[cut_origin.FOUND_FOR] = _state(project).get(cut_origin.FOUND_FOR)     # `_restamp_campus`
             proposed = _proposed_rows(project)
             here = _idle_growth(project, new, proposed, refreshed)
             idle |= here
@@ -536,11 +539,28 @@ def _campus_digest(project) -> str | None:
     return cut_origin.campus_digest(project_registry.project_dir(project))
 
 
+def _restamp_campus(project, before) -> None:
+    """After a refresh wrote the campus file: a size or unit it took from the solve makes no cut old. ``before`` is the
+    file's digest just before it, so a user's edit stays one."""
+    state = _state(project)
+    found = state.get(cut_origin.FOUND_FOR)
+    if state["cuts"] and isinstance(found, dict) and found.get("campus") == before:
+        found["campus"] = _campus_digest(project)
+        _write(project, state)
+
+
 def _moved(state, project) -> bool:
-    """Whether the run that proposes the next cuts stands on another site than the cuts in force."""
+    """Whether the site changed since the run that proposes the next cuts read it, or since the cuts in force."""
+    from services import campus_electrical_service as ce
+
+    if ce._stale(project, ce.campus_dir(project)):
+        return True
     if not state["cuts"]:
         return False
-    return cut_origin.compare(state.get(cut_origin.FOUND_FOR), _found_for(project))[0] == cut_origin.EARLIER_SITE
+    inputs = _inputs(project)
+    return cut_origin.compare(state.get(cut_origin.FOUND_FOR),
+                              cut_origin.found_for(project_registry.project_dir(project), inputs),
+                              project_known=inputs["known"])[0] == cut_origin.EARLIER_SITE
 
 
 def remove_cut(project, *, period, hour, kind, scenario="seamless") -> dict:

@@ -1851,8 +1851,8 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     # The frequency cuts the results rest on, when they are not known to be this site's (`cut_origin`).
     from services.solver import cut_origin
 
-    if cuts := cut_origin.results_notes(PyPSAService.get_active_context()):
-        rules_only["frequency_cuts_notes"] = cuts
+    notes = cut_origin.results_notes(PyPSAService.get_active_context())
+    cuts_said = {"frequency_cuts_notes": notes} if notes else {}
     loadflow_requested = _loadflow_requested(facts)
 
     run_request = {"optimisation": True, "study": study_requested,
@@ -1862,7 +1862,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
         sections = [{"section": s, "label": F.SECTION_LABELS[s],
                      "state": "unknown" if s in F.INPUT_SECTIONS else None,
                      "required": s in F.INPUT_SECTIONS, "items": [], "summary": None,
-                     **({"freshness": freshness, "freshness_by_kind": by_kind, **rules_only}
+                     **({"freshness": freshness, "freshness_by_kind": by_kind, **rules_only, **cuts_said}
                         if s == "results" else {})}
                     for s in F.SECTION_IDS]
         reason = deferred.get("deferred_reason") or "validation deferred"
@@ -1982,7 +1982,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     check = sum(1 for it in shown if it["severity"] == "warning" and not it["acknowledged"])
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
-    by_id["results"].update(freshness_by_kind=by_kind, **rules_only)
+    by_id["results"].update(freshness_by_kind=by_kind, **rules_only, **cuts_said)
 
     # Flow order: the rows are already in it. Islanded connection items are
     # still listed on their row but do not become notes.

@@ -658,7 +658,7 @@ def _frequency_cuts_note(directory: pathlib.Path, n) -> str | None:
         cfg = _project_solver_config(directory)
     except HTTPException:
         cfg = None
-    return cut_origin.note_of_file(n, cfg, directory)
+    return cut_origin.note_of(n, cfg, directory)
 
 
 def _price_limit(directory: pathlib.Path, n):
