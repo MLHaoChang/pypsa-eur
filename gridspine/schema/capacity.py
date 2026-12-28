@@ -4,6 +4,8 @@
 worsens no existing one, intact and under N-1 (``static/capacity.py``). It is
 empty where only the DC screen ran (``method == "dc"``). ``dc_estimate_mw`` is
 the closed-form DC answer, kept beside the AC one so the gap stays visible.
+It is empty too, with ``binding_kind`` ``not_judged``, where an outage has no
+load flow solution before anything connects: no MW can be judged under it.
 ``binding_kind`` names what stopped it, and ``binding_preexisting`` says whether
 that constraint was ALREADY violated before anything connected. Such a limit
 is "blocked by an existing overload": its MW figure is the worsening tolerance
@@ -12,7 +14,8 @@ read as headroom. ``none_up_to_cap`` means nothing bound
 up to the search cap, so ``capacity_mw`` is that cap and must be read as "at
 least", never as infinity. ``not_evaluated`` names what the row could not
 judge (a series capacitor has no rating in the net, so its loading is not
-monitored), or is empty; a row that names something is partly evaluated.
+monitored; an outage has no load flow solution, or cuts the grid in two), or
+is empty; a row that names something is partly evaluated.
 
 pandas only, like every other contract in ``schema/``.
 """
@@ -28,7 +31,7 @@ METHODS = ("ac", "dc")
 BINDING_KINDS = (
     "thermal_intact", "thermal_n1",
     "v_low_intact", "v_high_intact", "v_low_n1", "v_high_n1",
-    "n1_divergence", "ac_divergence", "none_up_to_cap",
+    "n1_divergence", "ac_divergence", "none_up_to_cap", "not_judged",
 )
 CAPACITY_COLUMNS = (
     "bus", "hour", "kind", "capacity_mw", "dc_estimate_mw",
@@ -73,8 +76,12 @@ def validate_capacity(df: pd.DataFrame) -> pd.DataFrame:
         if bad.any():
             raise ContractError(f"{col} must be finite and >= 0, got {vals[bad].tolist()}")
     ac = out["method"] == "ac"
-    if out.loc[ac, "capacity_mw"].isna().any():
+    unjudged = out["binding_kind"] == "not_judged"
+    if out.loc[ac & ~unjudged, "capacity_mw"].isna().any():
         raise ContractError("capacity_mw is required on every row the AC search produced (method 'ac')")
+    if (unjudged & (~ac | out["capacity_mw"].notna() | out["not_evaluated"].isna())).any():
+        raise ContractError("a row that is not judged comes from the AC search, gives no capacity_mw and "
+                            "says what was not evaluated")
 
     pre = out["binding_preexisting"].map(
         lambda v: v if isinstance(v, (bool, np.bool_)) else {"True": True, "False": False}.get(v, v)

@@ -56,6 +56,11 @@ from models.study import (
     UpfrontGap,
     ValueStream,
 )
+from services.asset_schema.derive import (  # noqa: F401 - the study's one conversion of a purchase cost
+    effective_discount_rate,
+    scale_purchase_cost,
+    upfront_zero_beside_yearly,
+)
 from services.study import compile as C
 
 __all__ = [

@@ -1,0 +1,3 @@
+* Fix(pypsa-gui): A second server on the same database or projects folder now refuses to start and says what to stop. Before, it marked the first server's running solve as interrupted, ran queued solves twice and showed outdated values. This covers `--workers 2`, a server started twice, and a development server next to the desktop app on the same store; `--reload` works as before. **When you deploy, stop the old process before you start the new one.**
+
+* Change(pypsa-gui): With Postgres, the server now waits up to 60 seconds for the database at startup and then stops. Before, it started without it, answered 503 and never recovered the solve queue. The server also refuses to start on a disk that does not support file locks.

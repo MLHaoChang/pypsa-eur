@@ -422,3 +422,28 @@ def test_a_message_window_escapes_what_it_is_given():
 
     assert "<script>alert(1)</script>" not in out
     assert "&lt;script&gt;" in out
+
+
+def test_the_splash_says_why_a_start_was_refused(monkeypatch):
+    """And still reports a failure when the backend itself cannot be imported."""
+    import sys
+
+    from services import app_workers
+
+    gui = _gui()
+    monkeypatch.setattr(gui.launcher, "apply_environment",
+                        lambda env: (_ for _ in ()).throw(RuntimeError("boom")))
+    for refusal, module, expected in (
+        ("Another PyPSA Studio server is already using X.", app_workers, "already using X"),
+        (None, app_workers, "could not start"),
+        ("unused", None, "could not start"),
+    ):
+        monkeypatch.setattr(app_workers, "_REFUSAL", refusal)
+        monkeypatch.setitem(sys.modules, "services.app_workers", module)
+        if module is None:
+            monkeypatch.delattr(sys.modules["services"], "app_workers", raising=False)
+        shown = []
+        state = _failing_state(_Sock())
+        state["splash"].evaluate_js = shown.append
+        gui._bootstrap(state)
+        assert expected in shown[-1]

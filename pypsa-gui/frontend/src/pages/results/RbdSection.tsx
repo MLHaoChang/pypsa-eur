@@ -13,6 +13,7 @@ import { ISLAND_SOURCE_WORDS } from '../islandWords'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import type { FmecaPayload } from './FmecaSection'
 import { ccRefusal, ccFixAction } from './CommonCauseSection'
+import { failedReadState } from '../../components/ResultState'
 
 export interface RbdRow {
   path: string; depth: number; name: string; kind: string; rule: string
@@ -107,7 +108,7 @@ export default function RbdSection() {
     body = <ResultState state="not_applicable"
       reason="The diagram needs exactly one bus marked as the critical load, and this network has none or several." />
   } else if (error) {
-    body = <ResultState state="unavailable" reason="The diagram could not be read. Try again in a moment." />
+    body = <ResultState state={failedReadState(error)} reason="The diagram could not be read. Try again in a moment." />
   } else {
     body = (
       <>

@@ -142,7 +142,7 @@ export default function VintagePeriodBoundsModal({ componentClass, name, onClose
       open
       onClose={onClose}
       aria-labelledby={titleId}
-      panelClassName="bg-bg rounded-xl shadow-2xl w-[560px] max-w-[95vw] max-h-[88vh] overflow-hidden flex flex-col"
+      panelClassName="bg-bg rounded-xl shadow-2xl w-[560px] max-w-[95vw] max-h-[88vh] overflow-hidden flex flex-col border border-border"
     >
       <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
         <div className="flex items-center gap-2">

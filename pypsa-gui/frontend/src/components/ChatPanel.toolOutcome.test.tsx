@@ -440,4 +440,27 @@ describe('chat tool-line outcome marks', () => {
     expect(within(row).getByTestId('scene-unknown-check-button').textContent).toBe('Check the 3D site')
     expect(within(row).queryByText(/Approve/)).toBeNull()
   })
+
+  it.each(['guided', 'expert'] as const)('SCU 05 L4 (UX (58) 9): a refused live lookup shows words and a next step in the result slot (%s)', async (mode) => {
+    await turn(mode)
+    emit('tool_request', { tool_use_id: 'lf', tool_name: 'live_fetch_tariff', safety_tier: 'execution' })
+    emit('tool_error', { tool_use_id: 'lf', tool_name: 'live_fetch_tariff', error_kind: 'live_fetch_rate_limited',
+      message: 'Too many requests to this host; wait and try again.' })
+    const row = rows().at(-1)!
+    expect(row.textContent).toContain('✗ Live lookup refused')
+    expect(within(row).getByTestId('live-fetch-refused').textContent).toBe(
+      'Live lookup refused: Too many requests to this host.Wait a few seconds and ask again.')
+    expect(row.textContent).not.toContain('live_fetch_')
+  })
+
+  it.each(['guided', 'expert'] as const)('SCU 05 L4: a live lookup result renders its values card (%s)', async (mode) => {
+    await turn(mode)
+    emit('tool_request', { tool_use_id: 'lv', tool_name: 'live_fetch_tariff', safety_tier: 'execution' })
+    emit('tool_result', { tool_use_id: 'lv', tool_name: 'live_fetch_tariff', result: {
+      fetch_id: 'att-1', source: { host: 'a.test', final_host: 'b.test', operator: 'Asked op', final_operator: 'Op', path: '/p', fetched_at: null },
+      values: [], values_total: 0, refused: [], refused_total: 0 } })
+    const row = rows().at(-1)!
+    expect(within(row).getByTestId('live-fetch-result-source').textContent).toBe('Op · b.test')
+    expect(within(row).getByTestId('live-fetch-result-asked').textContent).toBe('Asked: a.test')
+  })
 })

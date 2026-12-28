@@ -237,3 +237,16 @@ it('a failed read says the prices could not be read, never "has not run yet" (UX
   expect(screen.getByText(/The prices could not be read/)).toBeTruthy()
   expect(screen.queryByText(/has not run yet/)).toBeNull()
 })
+
+it('a refused read (409) keeps "Not available for this run"; a failed one says "Read failed"', async () => {
+  vi.mocked(resultsApi.getPrices).mockRejectedValue(Object.assign(new Error('409'), { response: { status: 409 } }))
+  renderPage()
+  await screen.findByTestId('prices-error')
+  expect(screen.getByText('Not available for this run')).toBeTruthy()
+  expect(screen.queryByText('Read failed')).toBeNull()
+  cleanup()
+  vi.mocked(resultsApi.getPrices).mockRejectedValue(new Error('500'))
+  renderPage()
+  await screen.findByTestId('prices-error')
+  expect(screen.getByText('Read failed')).toBeTruthy()
+})

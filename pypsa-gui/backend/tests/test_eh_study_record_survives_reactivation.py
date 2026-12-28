@@ -60,17 +60,32 @@ def fake_done(monkeypatch, *, gate: threading.Event | None = None,
     monkeypatch.setattr("services.adequacy.eh_study.run_eh_study", run)
 
 
-def poll(client, timeout: float = 30.0) -> dict:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+#: Not a speed limit: only stops a hung worker from holding the CI shard.
+HANG_GUARD_S = 600.0
+
+
+def poll(client) -> dict:
+    """The study record once it is no longer running.
+
+    Waits on the study's worker thread, not on a number of seconds: a slow
+    runner just takes longer, and a worker that exits leaving the record
+    `running` fails at once.
+    """
+    guard = time.monotonic() + HANG_GUARD_S
+    while time.monotonic() < guard:
+        # Listed BEFORE the read: a worker absent here had finished, so the
+        # record read below is its last word.
+        workers = [t for t in threading.enumerate()
+                   if t.name == "adequacy-eh-study"]
         r = client.get(STUDY_URL)
         if r.status_code == 204:
             return {}
         body = r.json()
         if body.get("status") != "running":
             return body
-        time.sleep(0.05)
-    raise AssertionError("eh_study never finished")
+        assert workers, f"the study worker exited and left the record running: {body}"
+        workers[0].join(0.05)
+    raise AssertionError(f"eh_study still running after {HANG_GUARD_S:.0f}s (hung)")
 
 
 def hub_project(client, install_network, name: str) -> str:

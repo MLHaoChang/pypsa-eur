@@ -15,6 +15,7 @@ import {
 import {
   openDrawerInExpert, openFaultLevelEditor, openFlowTargetInPlace, openPocXr,
 } from '../../../layout/flowNavigation'
+import { refusalMessage } from '../../../api/icSensitivities'
 import { errorKind } from '../../../api/profiles'
 import { PageSection } from '../../../components/PageKit'
 import ResultState, { StatePill } from '../../../components/ResultState'
@@ -26,12 +27,14 @@ import {
   gapLabel, gapReason, pqGapHome, pqRecordKey, marginPct, pqFigure, pqGapsSummary, pqIndicativeKey, pqMore, spectrumWords, unitWords,
   withUnit, worstLine,
 } from '../powerQualityWords'
+import { failedReadState } from '../../../components/ResultState'
+import { BusyRead, busyRetry, isNetworkBusy } from '../../../components/BusyRead'
 
 export function usePowerQuality(project: string | null | undefined) {
   return useQuery<PowerQualityCheck>({
     queryKey: powerQualityKey(project ?? ''),
     queryFn: () => powerQualityApi.get(project as string),
-    enabled: !!project, retry: false,
+    enabled: !!project, ...busyRetry(),
   })
 }
 
@@ -273,7 +276,14 @@ export function PowerQualityBlock({ expert = false }: { expert?: boolean }) {
         <p className="text-[12px] leading-snug text-muted">{PQ_NOT_OPEN}</p>
       </div>
     )
-  } else if (q.isError) body = <ResultState state="unavailable" reason={PQ_UNAVAILABLE} />
+  } else if (q.isError && errorKind(q.error) === 'pq_dc_not_known') {
+    body = (
+      <div data-state="not_known" className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
+        <StatePill state="unavailable" label="Not checked" />
+        <p className="text-[12px] leading-snug text-muted">{refusalMessage(q.error)}</p>
+      </div>
+    )
+  } else if (q.isError && !isNetworkBusy(q.error)) body = <ResultState state={failedReadState(q.error)} reason={PQ_UNAVAILABLE} />
   else if (!q.data) body = <p className="text-xs text-muted">{PQ_READING}</p>
   else {
     body = (
@@ -292,7 +302,7 @@ export function PowerQualityBlock({ expert = false }: { expert?: boolean }) {
     <div data-testid="power-quality"
       className={`flex flex-col gap-2 text-xs${expert ? '' : ' rounded border border-border bg-panel p-4'}`}>
       {!expert && <p className="font-medium text-text">{PQ_TITLE}</p>}
-      {body}
+      <BusyRead card={PQ_TITLE} q={q}>{body}</BusyRead>
     </div>
   )
 }

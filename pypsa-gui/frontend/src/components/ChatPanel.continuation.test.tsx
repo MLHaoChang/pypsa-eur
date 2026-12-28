@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
 import { useUIStore } from '../store/uiStore'
 import { useChatStore } from '../store/chatStore'
 import ChatPanel from './ChatPanel'
@@ -31,6 +32,7 @@ vi.mock('../api/chat', async (importOriginal) => {
   }
 })
 
+vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('../api/uploads', () => ({
   deleteUpload: vi.fn(),
   getUploadBlobUrl: vi.fn(),
@@ -120,4 +122,96 @@ it('replays a continuation turn from history as the marker', async () => {
   await vi.waitFor(() => expect(useChatStore.getState().messages.length).toBeGreaterThan(0))
   const [first] = useChatStore.getState().messages
   expect([first.role, first.content]).toEqual(['system', 'The solve finished · continuing'])
+})
+
+// ── A turn the server refused because no place was free ────────────────────
+
+const busy = (call: number) => async () => {
+  const chat = await import('../api/chat')
+  const onFrame = vi.mocked(chat.createChatStream).mock.calls[call][1]
+  act(() => {
+    onFrame({ event: 'error', data: { error_kind: 'chat_server_busy', message: 'The assistant is busy.' } })
+    onFrame({ event: 'session_done', data: { reason: 'chat_server_busy' } })
+  })
+}
+
+it('offers a refused continuation again and never resends it by itself', async () => {
+  const chat = await import('../api/chat')
+  vi.mocked(chat.listContinuations).mockResolvedValue([due])
+  useChatStore.setState({ messages: [{ id: 'u1', role: 'user', content: 'Raise L1 and L2', ts: 1 }] as never })
+  renderPanel()
+  await vi.waitFor(() => expect(chat.createChatStream).toHaveBeenCalledTimes(1))
+  await busy(0)()
+
+  expect(screen.getByText('The plan did not continue')).toBeTruthy()
+  expect(useChatStore.getState().streaming).toBe(false)
+  // The "continuing" marker is gone, and re-checking what is due sends nothing.
+  expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['Raise L1 and L2'])
+  act(() => { useChatStore.setState({ sessionId: 'sess-2' }) })
+  await vi.waitFor(() => expect(chat.listContinuations).toHaveBeenCalledWith('sess-2'))
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  expect(chat.createChatStream).toHaveBeenCalledTimes(1)
+
+  act(() => { screen.getByTestId('chat-error-retry').click() })
+  await vi.waitFor(() => expect(chat.createChatStream).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(chat.createChatStream).mock.calls[1][0].continuation_job_id).toBe(due.job_id)
+})
+
+it('sends a refused voice message again as it was, without dropping the turn before it', async () => {
+  const chat = await import('../api/chat')
+  const rewind = vi.spyOn(chat, 'postChatRewind').mockResolvedValue({ ok: true, dropped: 1 } as never)
+  useChatStore.setState({ messages: [
+    { id: 'u1', role: 'user', content: 'first', ts: 1 },
+    { id: 'a1', role: 'assistant', content: 'answer', ts: 2 },
+  ] as never })
+  renderPanel()
+  await screen.findByRole('textbox')
+  await vi.waitFor(() => {
+    act(() => { window.dispatchEvent(new CustomEvent('companion:live-utterance', { detail: 'second' })) })
+    expect(chat.createChatStream).toHaveBeenCalled()
+  })
+  const sent = vi.mocked(chat.createChatStream).mock.calls[0][0]
+  expect(sent.utterance_id).toBeTruthy()
+  await busy(0)()
+  expect(useChatStore.getState().streaming).toBe(false)
+
+  act(() => { screen.getByTestId('chat-error-retry').click() })
+  await vi.waitFor(() => expect(chat.createChatStream).toHaveBeenCalledTimes(2))
+  const again = vi.mocked(chat.createChatStream).mock.calls[1][0]
+  expect([again.message, again.utterance_id, again.generation])
+    .toEqual(['second', sent.utterance_id, sent.generation])
+  expect(rewind).not.toHaveBeenCalled()
+  expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['first', 'answer', 'second'])
+})
+
+const other = { ...due, job_id: 'fg:4567cdef', task_id: 't-2' }
+
+it.each([
+  ['nothing is waiting', [], null],
+  ['only another step is waiting', [other], null],
+  ['another step is listed before it', [other, due], due.job_id],
+  ['the check failed', 'down', due.job_id],
+] as const)('sends the refused step or says it is no longer waiting: %s', async (_name, waiting, sent) => {
+  const chat = await import('../api/chat')
+  vi.mocked(chat.listContinuations).mockResolvedValue([due])
+  useChatStore.setState({ messages: [{ id: 'u1', role: 'user', content: 'Raise L1 and L2', ts: 1 }] as never })
+  renderPanel()
+  await vi.waitFor(() => expect(chat.createChatStream).toHaveBeenCalledTimes(1))
+  await busy(0)()
+  // Text in the composer holds the other step back, so only the click can send.
+  const user = (await import('@testing-library/user-event')).default.setup()
+  await user.type(screen.getByRole('textbox'), 'half a thought')
+  if (waiting === 'down') vi.mocked(chat.listContinuations).mockRejectedValue(new Error('down'))
+  else vi.mocked(chat.listContinuations).mockResolvedValue([...waiting])
+  act(() => { useChatStore.setState({ sessionId: 'sess-2' }) })
+  await vi.waitFor(() => expect(chat.listContinuations).toHaveBeenCalledWith('sess-2'))
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+
+  act(() => { screen.getByTestId('chat-error-retry').click() })
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  expect(screen.queryByTestId('chat-error-banner')).toBeNull()
+  const calls = vi.mocked(chat.createChatStream).mock.calls.slice(1)
+  expect(calls.map(([body]) => body.continuation_job_id)).toEqual(sent ? [sent] : [])
+  if (sent) expect(toast).not.toHaveBeenCalled()
+  else expect(toast).toHaveBeenCalledExactlyOnceWith('This plan step is no longer waiting, so nothing was sent.')
 })

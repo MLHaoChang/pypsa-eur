@@ -341,7 +341,7 @@ function AssetRowEditor({
     onSuccess: () => {
       const proj = useUIStore.getState().currentProject
       qc.invalidateQueries({ queryKey: nk(proj, 'vintageBounds') })
-      qc.invalidateQueries({ queryKey: nk(proj, 'vintage_results') })
+      qc.invalidateQueries({ queryKey: nk(proj, 'results', 'vintage_results') })
       toast.success(`Cleared per-period bounds on ${row.name}`)
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to clear'),

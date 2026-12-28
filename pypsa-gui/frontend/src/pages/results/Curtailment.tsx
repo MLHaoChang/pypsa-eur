@@ -22,6 +22,7 @@ import { resolveRange, useResultsFilter } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import NotSolved from './NotSolved'
 import CurtailmentByCause from './CurtailmentByCause'
+import { failedReadState } from '../../components/ResultState'
 
 // ── Curtailment result tab ──────────────────────────────────────────────────
 // Standalone view of renewable-curtailment data the LP rejected (cost-
@@ -41,7 +42,7 @@ export default function Curtailment() {
   const { win, winValid, fetchRange } = useResultsWindow(currentProject)
   // A5.2: curtailment and its plants' dispatch as one bound view (one solve, one
   // binding), so a chat navigation can prove the figures shown.
-  const { data: displayed, isError } = useQuery({
+  const { data: displayed, isError, error: readError } = useQuery({
     queryKey: nk(currentProject, 'results', 'displayed', 'curtailment', win.from, win.to),
     queryFn: () => displayedResultsApi.curtailment(fetchRange),
     enabled: winValid,
@@ -136,7 +137,7 @@ export default function Curtailment() {
   if (isError && !curtailTS) {
     return (
       <div className="p-6" data-testid="curtailment-error">
-        <ResultState state="unavailable" reason="The curtailment could not be read. Try again in a moment." />
+        <ResultState state={failedReadState(readError)} reason="The curtailment could not be read. Try again in a moment." />
       </div>
     )
   }

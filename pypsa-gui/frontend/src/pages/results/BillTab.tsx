@@ -78,12 +78,12 @@ export default function BillTab() {
   const project = useUIStore(s => s.currentProject)
   const currency = useProjectCurrency()
   const units = useTariffUnits()
-  const { data, isSuccess, isError } = useQuery({ queryKey: nk(project, 'results', 'billing'),
+  const { data, isSuccess, isError, error } = useQuery({ queryKey: nk(project, 'results', 'billing'),
                                                   queryFn: () => commercialApi.getBilling() })
   if (!isSuccess && !isError) return null
   return (
     <div data-testid="results-view-bill">
-      {isError ? <NoFigures failed what="bill" />
+      {isError ? <NoFigures failed error={error} what="bill" />
         : data ? <BillTable payload={data} currency={currency} units={units} /> : <NoFigures failed={false} what="bill" />}
     </div>
   )

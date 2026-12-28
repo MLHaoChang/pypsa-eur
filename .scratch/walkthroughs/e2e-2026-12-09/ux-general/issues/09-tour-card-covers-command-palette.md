@@ -1,6 +1,6 @@
 # Guided tour card renders on top of the open command palette
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present)
 Severity: minor
 Area: ux-general (walkthrough e2e-2026-12-09; found by the UX reviewer on PR #2451)
 

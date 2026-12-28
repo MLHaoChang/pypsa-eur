@@ -63,13 +63,15 @@ def keep(
     """Remember the study's solved network (a copy, so later stages cannot change it) with that
     solve's own state: its solver config and the side-results the solve published (`state`: the
     lost-load capture, adequacy report, solve settings, result snapshots). A reader of this solve
-    reads these, never the live `_state` (a different solve's)."""
+    reads these, never the live `_state` (a different solve's). The run id of the study record in
+    ``store`` is kept with it: only that record is served this solve (`_held_for`)."""
     if store is None:
         return
     from services.adequacy.redundancy import _detach_solver_model
 
     _detach_solver_model(network)
     store[KEY] = {
+        "run_id": run_id(store.get("eh_study")),
         "network": network.copy(),
         "objective": _objective(network),
         "cfg": cfg,
@@ -85,6 +87,27 @@ def _objective(network: Any) -> float | None:
     return v if math.isfinite(v) else None
 
 
+def _is_run_of(held: dict, record: dict | None) -> bool:
+    """Whether the held solve is the run ``record`` describes: both name the same run id. A missing id
+    matches nothing, not even another missing one."""
+    rid = run_id(record)
+    return rid is not None and held.get("run_id") == rid
+
+
+def _held_for(state: dict) -> tuple[dict, dict] | None:
+    """``(held solve, its study record)`` of a finished study, or None. The held solve must name the
+    record's own run: one kept by any other run is no solve
+    of this record."""
+    held, record = state.get(KEY), state.get("eh_study")
+    if (
+        not isinstance(held, dict)
+        or not isinstance(record, dict)
+        or record.get("status") != "done"
+    ):
+        return None
+    return (held, record) if _is_run_of(held, record) else None
+
+
 def withheld_state(ctx: Any = None) -> str | None:
     """Why a finished study's held solve is not read (template-e2e 58): "out_of_date" when the network
     was edited since the study, "unknown" when that cannot be told (no captured revision); None when
@@ -94,21 +117,17 @@ def withheld_state(ctx: Any = None) -> str | None:
 
     ctx = ctx or PyPSAService.get_active_context()
     state = getattr(ctx, "solver_state", None) or {}
-    record = state.get("eh_study")
-    if (
-        not isinstance(state.get(KEY), dict)
-        or not isinstance(record, dict)
-        or record.get("status") != "done"
-    ):
+    found = _held_for(state)
+    if found is None:
         return None
-    edited = study_state.edited_since(record)
+    edited = study_state.edited_since(found[1])
     if edited is True:
         return "out_of_date"
     return "unknown" if edited is None else None
 
 
 def fallback(ctx: Any = None) -> dict | None:
-    """`{"network", "objective", "cfg", "state"}` of the finished, unedited study's solve when the
+    """`{"run_id", "network", "objective", "cfg", "state"}` of the finished, unedited study's solve when the
     live network has no dispatch of its own; None otherwise."""
     from services import study_state
     from services.dispatch_status import dispatch_status
@@ -116,14 +135,10 @@ def fallback(ctx: Any = None) -> dict | None:
 
     ctx = ctx or PyPSAService.get_active_context()
     state = getattr(ctx, "solver_state", None) or {}
-    held = state.get(KEY)
-    record = state.get("eh_study")
-    if (
-        not isinstance(held, dict)
-        or not isinstance(record, dict)
-        or record.get("status") != "done"
-    ):
+    found = _held_for(state)
+    if found is None:
         return None
+    held, record = found
     if study_state.edited_since(record) is not False:
         return None
     try:
@@ -177,7 +192,7 @@ def write_file(project_dir, record: dict, held: dict, *, lock, io_lock) -> str:
     """Write the held solve as `study_solve.nc` and its stamp (`study_solve.json`: the run id and the
     file's sha256) in ``project_dir``, each atomically, under ``lock`` (the network's) and ``io_lock``
     (the netcdf one). Writes nothing and answers why when the project was edited since the study
-    started (`study_state.edited_since` is not False). Answers "written". Raises on an I/O failure;
+    started (`study_state.edited_since` is not False), or when ``held`` is another run's. Answers "written". Raises on an I/O failure;
     the caller records it (never silent)."""
     import json
     import pathlib
@@ -188,6 +203,8 @@ def write_file(project_dir, record: dict, held: dict, *, lock, io_lock) -> str:
     rid = run_id(record)
     if rid is None:
         return "no_run_id"
+    if not _is_run_of(held, record):
+        return "another_run"
     d = pathlib.Path(project_dir)
     with lock:
         # Read as the finished run it is about to be (`edited_since` answers None while running).

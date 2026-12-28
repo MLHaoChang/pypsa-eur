@@ -28,7 +28,7 @@ const period = (p: number) => ({ period: p, h2_produced_mwh: 1, capex_eur: 1, vo
 // A flat run sends `by_period: []` (services/results/lcoh.py), not an absent key.
 const lcoh = (kg: number, by_period: Lcoh['total'] extends infer T ? (T extends { by_period?: infer B } ? B : never) : never = []): Lcoh => ({
   rows: [], currency: 'EUR',
-  total: { h2_produced_mwh: 1, capex_eur_per_year: 1, vom_cost_eur: 1, electricity_cost_eur: 1, lcoh_eur_per_mwh_h2: 1,
+  total: { h2_produced_mwh: 1, capex_eur_per_year: 1, capex_eur: 1, vom_cost_eur: 1, electricity_cost_eur: 1, lcoh_eur_per_mwh_h2: 1,
     lcoh_eur_per_kg_h2: kg, by_period },
 })
 const H2_VIEW = view([product('H2 bus', 'H2', 240)], [unit('electrolyser', 'H2 bus', 6, 8)])
@@ -157,8 +157,8 @@ it('A5.2 S6b: an unreadable ammonia cost says it could not be read, never "no co
   mount()
   await vi.waitFor(() => expect(screen.getByTestId('products-NH3 bus-cost').textContent)
     .toContain('The cost of ammonia could not be read. Try again in a moment.'))
-  // UX (57): a cost that could not be read is "unavailable", never "Not modelled".
-  expect(screen.getByTestId('products-NH3 bus-cost').getAttribute('data-state')).toBe('unavailable')
+  // UX (57): a cost that could not be read is "Read failed", never "Not modelled".
+  expect(screen.getByTestId('products-NH3 bus-cost').getAttribute('data-state')).toBe('read_failed')
   expect(screen.queryByTestId('products-NH3 bus-no-cost')).toBeNull()
 })
 
@@ -238,14 +238,25 @@ it('a failed process view says "not available", never a blank or a zero', async 
   expect((await screen.findByTestId('products-unavailable')).textContent).toBe('The process view could not be read. Try again in a moment.')
 })
 
-it('a failed LCOH read shows the hydrogen cost as not available with the reason, never 0', async () => {
+it('a failed LCOH read shows the hydrogen cost as a failed read with the reason, never 0', async () => {
   vi.mocked(resultsApi.getProcessView).mockResolvedValue(H2_VIEW)
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('404'))
   mount()
   await vi.waitFor(() => expect(screen.getByTestId('products-H2 bus-cost').textContent).toContain('The hydrogen cost (LCOH) could not be read. Try again in a moment.'))
-  expect(screen.getByTestId('products-H2 bus-cost').getAttribute('data-state')).toBe('unavailable')
+  expect(screen.getByTestId('products-H2 bus-cost').getAttribute('data-state')).toBe('read_failed')
   expect(screen.getByTestId('products-H2 bus-cost').textContent).not.toMatch(/\b0(\.0+)?\s*€\/kg/)
   expect(screen.getByTestId('products-H2 bus-made').textContent).toContain('240')
+})
+
+it('names the electrolysers that never run under the hydrogen cost that includes them', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(H2_VIEW)
+  const runs = { name: 'runs', carrier: 'electrolysis', p_nom_opt_mw: 5, efficiency: 0.7, capex_eur_per_year: 1000, capex_eur: 1000,
+    vom_cost_eur: 0, electricity_cost_eur: 0, h2_produced_mwh: 100, lcoh_eur_per_mwh_h2: 10, lcoh_eur_per_kg_h2: 0.33 }
+  const idle = { ...runs, h2_produced_mwh: 0, lcoh_eur_per_mwh_h2: null, lcoh_eur_per_kg_h2: null }
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ ...lcoh(4.2561), rows: [runs, { ...idle, name: 'spare' }, { ...idle, name: 'free', capex_eur: 0 }] })
+  mount()
+  expect((await screen.findByTestId('products-lcoh-idle')).textContent)
+    .toBe('The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: spare.')
 })
 
 it('no hydrogen produced (lcoh total null) says so, never 0 €/kg', async () => {

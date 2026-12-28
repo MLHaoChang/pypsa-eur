@@ -208,6 +208,14 @@ def test_a_reader_refusal_is_its_own_words(client, fake, store):
     assert store() == before
 
 
+def test_a_refused_dgs_names_the_uploaded_file_and_no_server_folder(client, store):
+    r = _preview(client, ("grid.dgs", b"1;a data row before any class header\n"))
+    assert r.status_code == 422 and _kind(r) == "import_unreadable"
+    message = r.json()["detail"]["message"]
+    assert message.startswith("DGS grid.dgs, line 1: ")
+    assert "/" not in message and svc.staging_root().name not in message
+
+
 def test_a_reader_crash_is_a_plain_422_not_a_500(client, fake, store):
     before = store()
     r = _preview(client, ("m.fake", b"boom"))

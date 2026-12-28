@@ -50,7 +50,7 @@ def test_a_demo_spectrum_points_go_to_field_at_that_unit_as_the_harmonic_row_doe
     row = rows["current_distortion"]
     assert row["target"]["entity"] == "compressor" and row["target"]["field"] == "harmonic_spectrum"
     assert row["target"] == rows["harmonic_distortion"]["target"]
-    assert "Demo default spectrum for compressor (no vendor spectrum entered)." in row["note"]
+    assert "Demo default spectrum for Link compressor (no vendor spectrum entered)." in row["note"]
     vendor = _row(tmp_path, _harmonic_site(spectrum=SPECTRUM))
     assert vendor["target"]["entity"] is None and "Demo default" not in vendor["note"]
 
@@ -110,10 +110,9 @@ def test_no_standard_in_the_grid_code_is_unknown(tmp_path):
 
 def test_no_process_unit_is_unknown(tmp_path):
     n = _harmonic_site(spectrum=SPECTRUM)
-    n.links["eh_process"] = [False, False]
-    n.links["harmonic_source"] = ["", ""]
+    n.remove("Link", "compressor")
     row = _row(tmp_path, n)
-    assert row["verdict"] == "unknown" and row["note"].startswith("No process unit on this project")
+    assert row["verdict"] == "unknown" and row["note"].startswith("No load, generator, battery or process unit")
     assert row["target"]["field"] == "eh_process"
 
 
@@ -132,7 +131,7 @@ def test_a_unit_without_a_harmonic_source_blocks_a_pass(tmp_path):
 
 def test_a_malformed_spectrum_is_unknown_not_a_failed_scorecard(tmp_path):
     row = _row(tmp_path, _harmonic_site(spectrum="5:three"))
-    assert row["verdict"] == "unknown" and row["note"].startswith("compressor: ")
+    assert row["verdict"] == "unknown" and row["note"].startswith("Link compressor: ")
     assert row["target"]["entity"] == "compressor" and row["target"]["field"] == "harmonic_spectrum"
 
 

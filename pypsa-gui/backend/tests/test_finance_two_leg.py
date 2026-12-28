@@ -12,12 +12,14 @@ from price · qty > 0, so a financial PPA whose year-1 difference is negative st
 """
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 
 import pytest
 
 from models.finance import FinanceInputs, SolvePpa
 from services.finance.case import CONTRACT_CLASS, AssetFinance, FinanceCase, Template, TemplateLine
+from services.finance.added_energy import added_costs
 from services.finance.engine import run_case, solve_ppa
 from services.finance.tax import DepreciationClass, TaxLayer, sl_half_year
 
@@ -116,3 +118,61 @@ def test_a_financial_ppa_beside_another_owner_sold_ppa_is_ambiguous():
     out = solve_ppa(_case(_financial() + (second,),
                           solve=SolvePpa(target_irr=0.08, target_year=YEARS)), layers=LAYER)
     assert out["solve_ppa_status"] == "solve_ppa_ambiguous_contract"
+
+
+def _three_ways(price):
+    """The same sale and the same cash: physical delivery, one difference line, and the price
+    leg and the market leg as two lines. `sale` is what the adapter sets on the owner's sales."""
+    q = SHARE * GEN
+    ppa = dict(stream="ppa_settlement", indexation=INDEX, contract_id="c1", price=price, sale=True)
+    merchant = TemplateLine("export_price:export_price", "energy_export", REF * EXPORT, "export")
+    return {
+        "physical": (TemplateLine("contract:c1:ppa_energy", amount=price * q, esc_class=CONTRACT_CLASS, **ppa),
+                     dataclasses.replace(merchant, amount=REF * (EXPORT - q))),
+        "difference": (TemplateLine("contract:c1:ppa_energy", amount=(price - REF) * q,
+                                    esc_class=CONTRACT_CLASS, price_qty_mwh=q, **ppa), merchant),
+        "two lines": (TemplateLine("contract:c1:ppa_energy", amount=price * q, esc_class=CONTRACT_CLASS, **ppa),
+                      TemplateLine("contract:c1:market_leg", amount=-REF * q, esc_class="export", **ppa),
+                      merchant),
+    }
+
+
+@pytest.mark.parametrize("price", [0.5 * REF, 1.5 * REF])
+def test_one_cash_has_one_lcoe_however_the_ppa_is_written(price):
+    """E5-01: a sale's settlement is revenue, also in a year it loses, so the way it is written
+    never moves the LCOE."""
+    got = {k: run_case(_case(v), layers=LAYER).metrics for k, v in _three_ways(price).items()}
+    for k, m in got.items():
+        assert m["project_post_tax_npv"] == pytest.approx(got["physical"]["project_post_tax_npv"], abs=1e-6), k
+        assert m["project_post_tax_irr"] == pytest.approx(got["physical"]["project_post_tax_irr"], abs=1e-9), k
+        assert m["lcoe_nominal_per_mwh"] == pytest.approx(got["physical"]["lcoe_nominal_per_mwh"], rel=1e-12), k
+        assert m["lcoe_real_per_mwh"] == pytest.approx(got["physical"]["lcoe_real_per_mwh"], rel=1e-12), k
+
+
+def test_the_mark_moves_the_lcoe_only():
+    """NPV, IRR and the solved PPA price of a losing sale are the same with and without it."""
+    lines = _three_ways(0.5 * REF)["difference"]
+    unmarked = tuple(dataclasses.replace(ln, sale=False) for ln in lines)
+    target = SolvePpa(contract_id="c1", target_irr=0.08, target_year=YEARS)
+    a, b = (run_case(_case(v, solve=target), layers=LAYER).metrics for v in (lines, unmarked))
+    assert a["solve_ppa_status"] == "ok"
+    assert {k for k in a if a[k] != b[k]} == {"lcoe_nominal_per_mwh", "lcoe_real_per_mwh"}
+
+
+def test_a_losing_cfd_sale_is_no_cost_of_the_plant():
+    q = SHARE * GEN
+    merchant = TemplateLine("export_price:export_price", "energy_export", REF * EXPORT, "export")
+    cfd = TemplateLine("contract:d1:cfd_difference", "cfd_settlement", -0.5 * REF * q, CONTRACT_CLASS,
+                       indexation=0.0, contract_id="d1", price=0.5 * REF, price_qty_mwh=q, sale=True)
+    r = run_case(_case((merchant, cfd)), layers=LAYER)
+    assert r.op.lines[cfd.key].min() < 0
+    assert not added_costs(r.op, r.op_counterfactual).any()
+
+
+@pytest.mark.parametrize("stream", ["ppa_settlement", "cfd_settlement", "lease", "eaas_fee"])
+def test_a_contract_the_owner_buys_under_stays_a_cost(stream):
+    """The same streams bought (`sale` off): what the owner pays is a cost of the energy."""
+    merchant = TemplateLine("export_price:export_price", "energy_export", REF * EXPORT, "export")
+    paid = TemplateLine("contract:b1:x", stream, -1000.0, CONTRACT_CLASS, indexation=0.0, contract_id="b1")
+    r = run_case(_case((merchant, paid)), layers=LAYER)
+    assert added_costs(r.op, r.op_counterfactual).sum() == pytest.approx(1000.0 * YEARS)

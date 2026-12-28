@@ -25,7 +25,7 @@ from services.library import live_fetch_tool as T
 from services.library.live_fetch_policy import Refused
 from tests import _live_fetch_fixture as _fx
 from tests import _live_parse_docs as D
-from tests._live_fetch_fixture import response, rows
+from tests._live_fetch_fixture import redirect, response, rows
 from tests.test_live_fetch_policy import REG
 
 pki, server, net, live = _fx.pki, _fx.server, _fx.net, _fx.live
@@ -102,6 +102,10 @@ def test_card_shows_host_operator_path_and_budget_from_server_state(tool):
         "DE",
     )
     assert card["path"] == COUNTRY_PATH
+    assert (card["path_without_query"], card["has_query"]) == (
+        COUNTRY_PATH.partition("?")[0],
+        "?" in COUNTRY_PATH,
+    )
     assert set(card["budget"]) == {"as_of", "turn", "chat", "org_requests", "org_bytes"}
     assert card["budget"]["turn"]["used"] == 0
     assert card["budget_note"].startswith(
@@ -137,6 +141,11 @@ def test_card_query_is_hashed_never_in_clear(tool):
     card = T.card(args)
     assert (
         card["path"].startswith("/tariffs/2026/lv.pdf?q=") and "all" not in card["path"]
+    )
+    # UX (58) at #3043: the user row shows the path alone and that a query was hidden.
+    assert (card["path_without_query"], card["has_query"]) == (
+        "/tariffs/2026/lv.pdf",
+        True,
     )
 
 
@@ -766,6 +775,7 @@ def test_budget_left_reads_the_orgs_lowered_caps(tool, second_identity):
     try:
         left = budgets.Budget(caps, sessions).left(T.context())
         assert (left["org_requests"]["left"], left["org_bytes"]["left"]) == (3, 7)
+        assert left["org_requests"]["max"] == req + 3  # the card's "of m" (PR4c3b)
     finally:
         budgets.set_org_caps(tool.live["org"], None, None, caps, sessions)
         budgets.set_org_caps(second_identity["org_id"], None, None, caps, sessions)
@@ -1049,6 +1059,11 @@ def test_card_and_result_hash_the_query_with_the_configured_key(tool):
     out = T.run(**GRID)
     assert card["path"] == shown(_fx.AUDIT_KEY.encode()) != shown(b"")
     assert out["source"]["path"] == f"<untrusted_data>{card['path']}</untrusted_data>"
+    assert (
+        out["source"]["path_without_query"]
+        == "<untrusted_data>/tariffs/2026/lv.pdf</untrusted_data>"
+    )
+    assert out["source"]["has_query"] is True
 
 
 def test_every_audit_and_lookup_gets_the_configured_key(tool, monkeypatch):
@@ -1587,6 +1602,8 @@ def test_fetched_at_is_the_ledger_time_of_the_last_allowed_row(held_tool, monkey
     entry = _held_entry(held_tool, out)
     assert entry.source["fetched_at"] == "2020-01-02T03:04:05Z"
     assert entry.source["host"] == out["source"]["host"]
+    assert out["source"]["final_host"] == entry.source["host"]  # no redirect
+    assert out["source"]["final_operator"] == out["source"]["operator"]
     assert out["next"] == T._NEXT
 
 
@@ -1609,6 +1626,8 @@ def test_no_ledger_time_gives_null_and_nothing_held(held_tool, monkeypatch, rows
     monkeypatch.setattr(ledger, "rows_for_attempt", rows_for(ledger.rows_for_attempt))
     _card, out = _run(held_tool.tool)
     assert out["source"]["fetched_at"] is None
+    assert out["source"]["final_host"] is None  # H1
+    assert out["source"]["final_operator"] is None
     assert held_tool.store._entries == {}
     assert out["next"] == T._NOT_HELD
     assert all(v["page"] is None for v in out["values"])
@@ -1639,8 +1658,8 @@ THREE_ROWS = [
     "rows_, cap, listed, refused_listed, values_total, refused_total, truncated",
     [
         (THREE_ROWS, 40_000, 2, 1, 2, 1, False),
-        (THREE_ROWS, 1300, 1, 0, 2, 1, True),
-        (None, 1300, 1, 0, 2, 0, True),  # zero refused
+        (THREE_ROWS, 1400, 1, 0, 2, 1, True),
+        (None, 1400, 1, 0, 2, 0, True),  # zero refused
     ],
 )
 def test_the_counts_are_the_totals_before_the_cap(
@@ -1701,6 +1720,9 @@ def test_the_time_and_host_are_the_last_allowed_rows_and_a_naive_time_is_utc(
         "2020-01-01T00:00:07Z",
         "final.fixture.test",
     )
+    # GK B (112) H1: the result names the held entry's host, not the profile's.
+    assert out["source"]["final_host"] == entry.source["host"] == "final.fixture.test"
+    assert out["source"]["host"] == "tariffs.fixture.test"
 
 
 def test_the_held_path_is_the_redacted_one_never_a_raw_url(held_tool):
@@ -1714,7 +1736,9 @@ def test_the_held_path_is_the_redacted_one_never_a_raw_url(held_tool):
         content_type="text/html",
     )
     host = SimpleNamespace(host="tariffs.fixture.test", operator="Fixture DSO")
-    assert T._hold(ctx, doc, host, [], ("2020-01-01T00:00:00Z", host.host), "html")
+    assert T._hold(
+        ctx, doc, host.operator, [], ("2020-01-01T00:00:00Z", host.host), "html"
+    )
     entry = values_store.STORE.peek(
         "att-1", T._scope(ctx), held_tool.tool.active.project_uuid
     )
@@ -1748,3 +1772,143 @@ def test_values_past_the_held_cap_have_no_page(held_tool, monkeypatch):
     _card, out = _run(held_tool.tool)
     assert [v["page"] for v in out["values"]] == [1, None]
     assert len(_held_entry(held_tool, out).values) == 1
+
+
+# --- PR4c3b second pass: the chat's tool_result frame keeps the whole result ---
+
+
+def _big_result(n: int) -> dict:
+    """A live_fetch_tariff result shaped like `_payload`, with n values whose
+    quotes are at the held cap (300 characters)."""
+    quote = "q" * 300
+    return {
+        "summary": T._SUMMARY,
+        "fetch_id": "att-1",
+        "source": {
+            "host": "tariffs.fixture.test",
+            "final_host": "tariffs.fixture.test",
+        },
+        "values": [
+            {
+                "page": i + 1,
+                "item_id": f"item_{i}",
+                "period": T._fence("2026"),
+                "value": 0.01 * i,
+                "unit": "per_kwh",
+                "source_value": T._fence("1,00"),
+                "source_unit": T._fence("ct/kWh"),
+                "span": {"loc": T._fence("row"), "quote": T._fence(quote)},
+            }
+            for i in range(n)
+        ],
+        "values_total": n,
+        "refused": [],
+        "refused_total": 0,
+        "next": T._NEXT,
+        "links": [],
+        "truncated": False,
+    }
+
+
+def test_the_chat_frame_keeps_a_live_lookup_result_whole_up_to_its_cap():
+    from harness.results import _truncate_result, frame_result
+
+    big = _big_result(8)
+    assert len(json.dumps(big)) > 4000
+    assert _truncate_result(big).get("_truncated") is True  # the default cap cuts it
+    assert frame_result("live_fetch_tariff", big) == big  # the card can read it
+    at_cap = _big_result(1)
+    while len(json.dumps(_big_result(len(at_cap["values"]) + 1))) <= T.RESULT_MAX_CHARS:
+        at_cap = _big_result(len(at_cap["values"]) + 1)
+    assert frame_result("live_fetch_tariff", at_cap) == at_cap
+    # Every other tool keeps the default cap.
+    assert frame_result("list_components", big).get("_truncated") is True
+
+
+def test_every_other_tool_keeps_4000_characters_in_its_frame():
+    from harness.results import frame_result
+
+    def sized(n: int) -> dict:
+        pad = n - len(json.dumps({"x": ""}))
+        return {"x": "a" * pad}
+
+    assert len(json.dumps(sized(4000))) == 4000
+    assert frame_result("list_components", sized(4000)) == sized(4000)
+    assert frame_result("list_components", sized(4001)).get("_truncated") is True
+
+
+def test_the_loop_sends_the_frame_result_on_both_tool_result_paths():
+    import inspect
+
+    from harness import loop
+
+    big = _big_result(8)
+    kind, frame = next(loop._served_late("call-1", "live_fetch_tariff", big, []))
+    assert (kind, frame["result"]) == ("tool_result", big)
+    # The ordinary success path builds its frame the same way.
+    assert '"result": frame_result(tool_name, result_for_model)' in inspect.getsource(
+        loop
+    )
+
+
+def test_a_redirect_to_another_listed_operator_names_that_operator(
+    held_tool, monkeypatch
+):
+    """Second pass at #3043: asked of the regulator, served by the TSO's host."""
+    from datetime import UTC, datetime
+
+    at = datetime(2020, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(
+        ledger,
+        "rows_for_attempt",
+        lambda a, s=None: [
+            _row("allowed", at, "tariffs.fixture.test"),
+            _row("allowed", at, "data.tso.fixture.test"),
+        ],
+    )
+    _card, out = _run(held_tool.tool)
+    src = out["source"]
+    assert (src["host"], src["operator"]) == (
+        "tariffs.fixture.test",
+        "Fixture regulator",
+    )
+    assert (src["final_host"], src["final_operator"]) == (
+        "data.tso.fixture.test",
+        "Fixture TSO",
+    )
+    entry = _held_entry(held_tool, out)
+    assert (entry.source["host"], entry.source["operator"]) == (
+        "data.tso.fixture.test",
+        "Fixture TSO",
+    )
+
+
+def test_a_final_host_off_the_list_has_no_operator(held_tool, monkeypatch):
+    from datetime import UTC, datetime
+
+    at = datetime(2020, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(
+        ledger,
+        "rows_for_attempt",
+        lambda a, s=None: [_row("allowed", at, "final.fixture.test")],
+    )
+    _card, out = _run(held_tool.tool)
+    assert out["source"]["final_operator"] is None
+    assert _held_entry(held_tool, out).source["operator"] is None
+
+
+def test_a_real_redirect_to_another_listed_operator_end_to_end(held_tool):
+    """Second pass at #3043, through the fixture server: the regulator's page
+    redirects to the TSO's host; the result and the held entry name the TSO."""
+    tool = held_tool.tool
+    tso = "data.tso.fixture.test"
+    tool.server.route(REG, COUNTRY_PATH, redirect(f"https://{tso}/files/x.html"))
+    tool.server.route(tso, "/files/x.html", response(page(), "text/html"))
+    card = T.card(COUNTRY)
+    T.require_current(COUNTRY, card)
+    out = T.run(**COUNTRY)
+    src = out["source"]
+    assert (src["host"], src["operator"]) == (REG, "Fixture regulator")
+    assert (src["final_host"], src["final_operator"]) == (tso, "Fixture TSO")
+    entry = _held_entry(held_tool, out)
+    assert (entry.source["host"], entry.source["operator"]) == (tso, "Fixture TSO")

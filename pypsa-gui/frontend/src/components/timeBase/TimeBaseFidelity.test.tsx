@@ -115,6 +115,7 @@ describe('states', () => {
     get.mockRejectedValue(refusal(409, 'The year is not a whole calendar year: a month is missing days.'))
     renderIt('guided')
     expect(await screen.findByText(/a month is missing days/)).toBeTruthy()
+    expect(screen.getByText('Not available for this run')).toBeTruthy()
   })
 
   it('reads the busy notice object', async () => {
@@ -128,6 +129,7 @@ describe('states', () => {
     renderIt('expert')
     expect(await screen.findByText('The time base could not be read. Try again in a moment.')).toBeTruthy()
     expect(screen.queryByText(/Traceback/)).toBeNull()
+    expect(screen.getByText('Read failed')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 

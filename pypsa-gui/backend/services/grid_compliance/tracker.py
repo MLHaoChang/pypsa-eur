@@ -228,7 +228,7 @@ def _view(project, tracker, codes) -> list[dict]:
     statuses = _statuses(tracker)
     current = data_hash(project)
     wanted = [cat.BY_CODE[c] for c in codes]
-    source_state = {p: sources.read(project, p)[0] for d in wanted for p in d.packages}
+    loaded = {p: sources.load(project, p) for d in wanted for p in d.packages}
     rows = []
     for d in wanted:
         s = tracker.deliverables.get(d.code) or DeliverableState()
@@ -258,8 +258,9 @@ def _view(project, tracker, codes) -> list[dict]:
                     {
                         "package": p,
                         "label": cat.PACKAGE_LABELS[p],
-                        "available": source_state[p] == "present",
-                        "state": source_state[p],
+                        "available": loaded[p].state == "present",
+                        "state": loaded[p].state,
+                        "withheld": loaded[p].withheld,
                     }
                     for p in d.packages
                 ],
@@ -452,7 +453,7 @@ def _model_set(campus_bytes: bytes, network: str):
     # The UI shows this message under the Freeze button, so it is a plain
     # sentence with a next step; the parser or engine message goes to the log.
     try:
-        spec = yaml.safe_load(campus_bytes.decode("utf-8"))
+        spec = ce.load_yaml(campus_bytes.decode("utf-8"))
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         raise _refused(UNREADABLE, exc) from exc
     try:

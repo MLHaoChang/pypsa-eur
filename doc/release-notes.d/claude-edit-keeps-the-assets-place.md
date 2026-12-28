@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Editing an asset keeps its place in the project, so the results read current again after the next solve, or when you set the old value again. Before, the edited asset moved to the end of its list, and the project could read out of date until it was reopened.

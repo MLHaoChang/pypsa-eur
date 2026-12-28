@@ -10,7 +10,7 @@
 //   and the cuts, the island report and the campus state are read again when
 //   it ends;
 // - the trials and the applied cuts are listed; a cut can be taken back.
-// The limit is stated: bridge-energy failures get no cut.
+// What no cut can fix is stated (the backend's words).
 //
 // W10 R3: the cuts have two places. `mode="read"` is the Control › Island & ride-through tab
 // (the proposals, the trials and the applied cuts, read-only); `mode="actions"` is Grid study
@@ -36,7 +36,8 @@ const cost = (v: number | null) => (v === null ? '' : v.toLocaleString('en-US', 
 /** One line per refreshed rating or added unit (owner: each trial lists them). */
 const refreshedText = (r: RefreshedRating) =>
   'field' in r ? `${r.unit} ${r.field} ${num(r.from)} → ${num(r.to)}`
-    : r.added ? `${r.unit} added` : `${r.unit} not added: ${r.reason}`
+    : 'built' in r ? `“${r.unit}” is out of service in the study, because this solve does not build it`
+      : r.added ? `${r.unit} added` : `${r.unit} not added: ${r.reason}`
 /** Scenario ids in the user's words, as the island Scenarios checkboxes name them. */
 export const scenarioWords = islandScenarioLabel
 
@@ -110,17 +111,17 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {act && <h3 className="text-[13px] font-semibold mb-1">Frequency cuts</h3>}
       {cuts.isError && <p className="text-[12px] text-danger">{errorText(cuts.error)}</p>}
       {shown?.state === 'unreadable' && (
-        <div data-testid="cuts-unreadable"><ResultState state="unavailable" reason="The cuts could not be read. Try again in a moment." /></div>
+        <div data-testid="cuts-unreadable"><ResultState state="read_failed" reason="The cuts could not be read. Try again in a moment." /></div>
       )}
-      {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit.replace(/\bups_bridged\b/g, islandScenarioLabel('ups_bridged'))}</p>}
+      {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
       {data && read && (
         <>
           <ProposedTable rows={data.proposed} />
           <p className="text-[11px] text-muted italic mt-1" data-testid="cuts-estimate-note">
-            Each estimate is primal: the cheapest extendable unit that meets the cut, at its capital cost.
-            It is not a solve. Inertia and headroom cuts are heuristic: the units' response is held at
+            Each estimate takes the cheapest unit that can still grow, at its yearly cost (investment and
+            fixed O&M). It is not a solve. Inertia and headroom cuts are heuristic: the units' response is held at
             the current solution.
           </p>
         </>
@@ -167,7 +168,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
                   <td className={TD}>{t.added.map(c => `${kindWords(c.kind)} ${hourWords(c.period, c.hour)} ≥ ${num(c.required)}`).join('; ')}</td>
                   <td className={TD}>{cost(t.objective)}</td>
                   <td className={TD}>{(t.refreshed ?? []).map(refreshedText).join('; ') || 'none'}</td>
-                  <td className={TD}>{t.verdict}</td>
+                  <td className={`${TD} whitespace-normal min-w-[260px]`}>{t.verdict}</td>
                 </tr>
               ))}
             </tbody>
@@ -214,7 +215,7 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
         <thead className="sticky top-0 bg-bg-2 z-10">
           <tr>
             {['Hour', 'Scenario', 'Event', 'Cut', 'Now', 'Needed', 'Limit reached', 'Cheapest unit', 'Added (MW)',
-              'Estimated cost'].map(h => <th key={h} className={TH}>{h}</th>)}
+              'Cost (EUR/year)'].map(h => <th key={h} className={TH}>{h}</th>)}
             <th />
           </tr>
         </thead>
@@ -230,9 +231,12 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
               <td className={`${TD} max-w-[260px] truncate`} title={c.binding ?? ''}>{c.binding}</td>
               {c.applicable ? (
                 <>
-                  <td className={TD}>{c.candidate ?? '—'}</td>
+                  <td className={TD}>
+                    {c.candidate ?? '—'}
+                    {c.estimate_note && <div className="text-[10px] text-muted w-[230px] whitespace-normal leading-snug">{c.estimate_note}</div>}
+                  </td>
                   <td className={TD}>{num(c.added_mw)}</td>
-                  <td className={TD} title={c.label}>{cost(c.estimate)}</td>
+                  <td className={TD} title={c.label}>{c.candidate && c.estimate === null ? '—' : cost(c.estimate)}</td>
                 </>
               ) : (
                 <td className={`${TD} text-muted`} colSpan={3}>{c.reason}</td>

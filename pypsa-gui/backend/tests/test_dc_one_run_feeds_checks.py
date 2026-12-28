@@ -116,6 +116,12 @@ def _live_objective(client, session_ctx) -> float:
     return float(session_ctx(client).network.objective)
 
 
+def _case_provenance(client, session_ctx) -> dict:
+    """The provenance the stored investment case recorded."""
+    report = session_ctx(client).solver_state["investment_case_report"]
+    return report["sections"]["project"]["payload"]["provenance"]
+
+
 def _new(client, tid: str, name: str) -> None:
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": name})
     assert r.status_code == 200, r.text
@@ -141,6 +147,7 @@ def test_the_study_run_feeds_both_and_every_surface_names_it(client, session_ctx
     assert _workbook_source(client) == "study"
     case = _run_case(client)
     assert case["source"] == rid, case
+    assert _case_provenance(client, session_ctx)["figures_format"] == 1
     assert case["report"]["stale"] is False, case["report"]
     full = client.get(
         "/api/results/investment_case/report", params={"detail": "full"}
@@ -182,6 +189,7 @@ def test_the_study_run_feeds_both_and_every_surface_names_it(client, session_ctx
     _dispatch_solve(client, name)
     solves = _live_objective(client, session_ctx)
     assert _run_case(client)["source"] == "live"
+    assert _case_provenance(client, session_ctx)["figures_format"] == 1
     r = _draft(client, name)
     assert r.status_code == 200 and r.json()["source"] == "live", r.text
     assert _workbook_source(client) is None

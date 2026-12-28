@@ -14,6 +14,9 @@ from services.design_intent import backup_energy_mwh, grid_code_warnings
 
 #: Loop statuses that are never a pass, whatever the checks of their last round say.
 _NOT_PASS = ("not_converged", "unresolved", "failed", "aborted")
+#: The rule a row's cost follows: the transformer the loop fixed is in it (E8-01). A row without the key was made
+#: before, by a loop that left it out (`chosen_sheet.cost_left_out` reads that on a kept pick).
+COST_RULE = "transformer_included"
 
 
 def _unit(key: str) -> str:
@@ -49,8 +52,11 @@ def _outcome(result: dict) -> str:
     return "pass" if status == "converged" else "failed"
 
 
-def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile: dict | None) -> dict:
+def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile: dict | None,
+              link: str | None = None) -> dict:
+    """One intent's row. `link` is the grid link, whose name the loop files the transformer size under."""
     final = result.get("final") or {}
+    grid_code = grid_code_warnings(spec, profile)
     sizes = final.get("sizes") or {}
     assets = {k: {"value": float(v), "unit": _unit(k)} for k, v in sizes.items()}
     statcom = None
@@ -64,14 +70,22 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
         "verdict": result.get("verdict", ""),
         "cost_eur": None if cost is None else float(cost),
         "assets": assets,
-        "transformer_mva": (result.get("library") or {}).get("transformer"),
+        "transformer_mva": (result.get("library") or {}).get(link, result.get("fixed_transformer_mva")),
+        "cost_rule": COST_RULE,
+        # Why the cost is not that of the sizes shown (`sizing_loop._flag_cost`), or None.
+        "cost_note": final.get("cost_note"),
         "statcom_mvar": statcom,
         "checks": _check_rows(final),
         "failing": list(result.get("failing") or []),
         "unresolved": list(result.get("unresolved") or []),
         "not_run": list(result.get("not_run") or []),
         "basis_note": result.get("basis_note", ""),
-        "warnings": grid_code_warnings(spec, profile) + list(result.get("warnings") or []),
+        "warnings": grid_code + list(result.get("warnings") or []) + list(result.get("notes") or []),
+        # The three parts of `warnings`, so the table can show each as what it is: the loop's warnings ask the user
+        # to act, its notes state a fact (an existing transformer).
+        "grid_code_warnings": grid_code,
+        "loop_warnings": list(result.get("warnings") or []),
+        "loop_notes": list(result.get("notes") or []),
         "backup_autonomy_h": spec.backup_autonomy_h if spec.intent == "A" else None,
         "backup_energy_mwh": backup_energy_mwh(spec, critical_mw),
         # DC 10a: the AS-07 control-settings sheet of a converged run, kept for the user's pick
@@ -113,12 +127,14 @@ def compare_intents(prepare: Callable, specs: Sequence[DesignIntentSpec], *, cri
             note(spec.intent, "done", row)
             continue
         note(spec.intent, "running", None)
+        link = None
         try:
             network, config, inputs = prepare(spec)
+            link = getattr(inputs, "link", None)
             result = runner(network, config, inputs, stop_event=stop_event)
         except Exception as exc:                       # one intent's refusal must not hide the others
             result = {"status": "failed", "verdict": f"failed: {exc}", "final": None}
-        row = build_row(spec, result, critical_mw, profile)
+        row = build_row(spec, result, critical_mw, profile, link)
         rows.append(row)
         note(spec.intent, "done", row)
     return {"rows": rows}
