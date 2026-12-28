@@ -841,6 +841,9 @@ def add_rows(
     return added
 
 
+_BOTH_WAYS = ("p_max_pu", "p_min_pu")
+
+
 class _Module(NamedTuple):
     size: float
     most: float  # how many the plant can have
@@ -896,8 +899,11 @@ def _loss(n, comp, name, gvar, svar, lvar, sns, da, runs=None):
         m = var.model
         loss = m.add_variables(lower=0.0, coords=[sns], name=f"{_AUX_L}-{name}")
         if runs is not None:
-            size = _modules(n, comp)[name].size * _avail(n, comp, sns, [name])
-            full = da((gives * size).clip(lower=0.0), [name]).isel(name=0)
+            # The most it can give forward or, at bus0, run backwards.
+            size = _modules(n, comp)[name].size * _active(n, comp, sns, [name])
+            ends = [gives * _dense(n, comp, x, sns, [name]) for x in _BOTH_WAYS]
+            full = ends[0].where(ends[0] > ends[1], ends[1]).clip(lower=0.0)
+            full = da(full * size, [name]).isel(name=0)
             given = runs * full
         else:
             given = (var.sel(name=[name]) * da(gives, [name])).sum("name")

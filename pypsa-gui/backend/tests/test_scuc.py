@@ -1622,6 +1622,25 @@ def test_the_loss_of_a_plant_of_fuel_cells_is_one_of_them():
     assert (lost > 0).any() and (spare >= lost - 1e-6).all()
 
 
+@pytest.mark.parametrize("hourly", [False, True])
+def test_the_loss_of_reversible_fuel_cells_is_what_one_gives_run_backwards(hourly):
+    """GK A: the site stands at bus0, so a module gives the most at the least of its output."""
+    n = _fleet(load=30.0)
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Generator", "tank", bus="h2", p_nom=500.0, marginal_cost=1.0)
+    cells = {"p_nom": 30.0, "p_nom_mod": 10.0, "committable": True, "p_min_pu": -1.0}
+    n.add("Link", "cells", bus0="site", bus1="h2", **cells)
+    if hourly:
+        n.links_t.p_min_pu["cells"] = [-1.0, -0.5, -1.0, -0.5]
+    _solve(n, {**ON, "scuc_contingencies": ["cells"]})
+    gives = -n.links_t.p0["cells"]
+    one = pd.Series([10.0, 5.0, 10.0, 5.0] if hourly else 10.0, index=n.snapshots)
+    units = ["g1", "g2", "g3"]
+    on = (n.generators_t.status[units] * n.generators.p_nom[units]).sum(axis=1)
+    spare = on - n.generators_t.p[units].sum(axis=1)
+    assert gives.min() > 1.0 and (spare >= np.minimum(one, gives) - 1e-6).all()
+
+
 def test_plans_with_a_plant_of_modules_read_out_of_date():
     cover, reserve = SolverConfig(**ON), SolverConfig(reserve_share_load=0.1)
     for cfg in (cover, reserve):
