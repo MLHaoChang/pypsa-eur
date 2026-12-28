@@ -396,13 +396,18 @@ def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.
     """Whether the site holds when any one unit or branch is lost. A case that only cuts it off from the grid is the
     question of ``alone``, when that has an answer."""
     failed, open_, loading = [], [], []
-    if not planning or planning.get("error") or not planning.get("rows"):
+    rows = (planning or {}).get("rows") or []
+    if why := (planning or {}).get("not_judged_reason"):
+        # The study lists such cases without a result.
+        open_.append(f"No loss was judged: {why.rstrip('.')}")
+        rows = []
+    elif not planning or planning.get("error") or not rows:
         why = (planning or {}).get("error")
         open_.append(f"The study gave no result{f': {why}' if why else ''}")
     for x in _named(planning or {}, "not_converged"):
         open_.append(f"{x[:1].upper()}{x[1:]}: the load flow has no solution with everything in service")  # fmt: skip
-    if planning and planning.get("rows"):
-        for r in planning["rows"]:
+    if rows:
+        for r in rows:
             lost = _name(campus, r["contingency_id"])
             when = f"Loss of {lost} at hour {r['hour']}"
             if r["islanded"] and _only_the_grid(campus, r["contingency_id"]):

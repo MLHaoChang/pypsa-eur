@@ -339,6 +339,18 @@ def test_the_curve_of_the_inverters_is_a_check_of_its_own():
     assert curve("fail", code=None) is None
 
 
+def test_no_loss_is_judged_where_the_connection_is_normally_open():
+    """The study lists the cases then, without a result, or none at all."""
+    from gridspine.drivers.campus_study import OPEN_TIE_PLANNING
+
+    listed = {"contingency_id": "line:L1", "hour": 3, "verdict": "not_judged"}
+    for rows in ([listed], []):
+        found = {"rows": rows, "not_judged_reason": OPEN_TIE_PLANNING}
+        got = G._n_1(found, CAMPUS, None)
+        assert got.status == C.OPEN and got.detail.startswith("No loss was judged: ")
+        assert got.detail.count("normally open") == 1 and "gave no result" not in got.detail  # fmt: skip
+
+
 @pytest.mark.parametrize("alone", [True, False])
 def test_the_moment_the_grid_is_lost_is_named_as_not_covered(alone):
     """It never reads as judged where the project has no settings for running without the grid."""
