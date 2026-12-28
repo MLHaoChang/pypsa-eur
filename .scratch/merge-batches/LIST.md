@@ -31,14 +31,16 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
-## Built (branches claude/batch-1222-NN), in landing order
+## Built (branches claude/batch-1222-92 and claude/batch-1228-93 to 99), in landing order
+
+The older branches claude/batch-1222-93 to 99 are out of use: they hold #3475, which goes into the first batch after #3086. Batches 48 to 55 land as built, then #3086 alone. From then on nobody joins by hand in a batch: a PR with a conflict merges master itself.
 
 State of 28 December, 22:45Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
 | 48 | 92 | 694bf5aa | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 #3467 #3065 | **#3476, full test running**; GK merge rules, Security and second pass (19) on this exact head (#3065 is a gate file) |
-| 49 | 93 | b8e759c7 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | complete |
+| 49 | 93 | b8e759c7 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | complete; **#3477, full test running** ahead of batch 48\'s landing |
 | 50 | 94 | 546f78aa | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | complete |
 | 51 | 95 | 1db38461 | #3085 #3188 #3395 #3414 | complete |
 | 52 | 96 | 06c6370d | #3081 | complete |
