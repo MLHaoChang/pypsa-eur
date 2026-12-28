@@ -319,6 +319,15 @@ def pst_periods(n, link: str, snapshots=None) -> list:
     return [p for p in swings if stands(n, "Link", link, p)] or swings
 
 
+def pst_leaves_out_a_period(n) -> bool:
+    """Whether a flicker limit with a reactive swing holds in some of the plan's investment periods only."""
+    links = _tagged(n.links, LINK_COLUMNS)
+    if links is None:
+        return False
+    held = links[links["cut_pst_rhs_mva"].notna() & (links["pst_tan_phi_swing"].fillna(0.0) != 0)]
+    return any(len(pst_periods(n, link)) < len(n.investment_periods) for link in held.index)
+
+
 def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
     m = n.model
     rows = 0

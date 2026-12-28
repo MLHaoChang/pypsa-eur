@@ -1144,10 +1144,12 @@ def _smoothing(n, inp, sizes) -> dict:
 
 
 def _needs_note(needs: dict, inp) -> str:
-    said = ", ".join(f"{need['power_floor_mw']:.4g} MW in {period}" for period, need in needs.items())
+    said = [f"{need['power_floor_mw']:.4g} MW in {period}" for period, need in needs.items()]
+    more = f" and {len(said) - 5} more" if len(said) > 5 else ""
     counts = [str(period) for period, need in needs.items() if need["simulated"]]
-    return f"Each period is held to its own load phases: {said}." + (
-        f" The simulated requirement is for the largest phase, so it counts in {', '.join(counts)}."
+    return f"Each period needs the smoothing power of its own load phases: {', '.join(said[:5])}{more}." + (
+        f" The simulated requirement is for the largest phase, so it counts only in {', '.join(counts)}. "
+        "The other periods use the calculated one."
         if inp.simulated_floors is not None and len(counts) < len(needs) else "")
 
 

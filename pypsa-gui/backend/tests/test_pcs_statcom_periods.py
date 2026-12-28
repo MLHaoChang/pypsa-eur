@@ -18,6 +18,7 @@ import pytest
 from project_templates import eh_templates
 from services.adequacy import sizing_loop_runner as slr
 from services.solver import pcs_statcom as ps
+from services.solver import solve_rules
 from services.solver.pcs_statcom import PcsStatcomRefusal, solution, standing, tag_pcs
 from services.solver.sizing_cuts import tag_gfm
 from tests import test_pcs_statcom as flat
@@ -302,6 +303,20 @@ def test_flicker_counts_the_dynamic_power_that_stands_in_each_period_the_load_sw
     """The STATCOM grows with the load, so 2035 has more of it: 2030 still needs its own 4 Mvar, unless the IT
     load takes nothing then."""
     n = _flicker_site(it_load)
+    cfg = SimpleNamespace(envelope_floors={})
+    # A plan from before held 4 Mvar in 2030 too, so it is out of date where 2030 is left out now.
+    assert solve_rules._smoothing_per_period(n, cfg) is (early == 0.0)
+    n.links["pst_tan_phi_swing"] = (
+        0.0  # no reactive swing: no dynamic power in any period, then or now
+    )
+    assert solve_rules._smoothing_per_period(n, cfg) is False
+    n.links["pst_tan_phi_swing"] = 0.4
+    n.model.solver_model = None
+    late_link = n.copy()
+    late_link.links.loc["trafo", "build_year"] = LATE
+    assert solve_rules._smoothing_per_period(late_link, cfg) is True
+    late_link.links["cut_pst_rhs_mva"] = np.nan  # no flicker limit
+    assert solve_rules._smoothing_per_period(late_link, cfg) is False
     at = {p: standing(n, p)["q_dyn"] for p in (EARLY, LATE)}
     assert at == {EARLY: pytest.approx(early, abs=1e-6), LATE: pytest.approx(4.0)}
     _, free = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)

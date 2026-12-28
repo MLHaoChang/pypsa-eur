@@ -1294,9 +1294,12 @@ def test_the_smoothing_check_names_the_period_with_the_least_to_spare(
     out = SLR._smoothing(n, _two_swings(simulated=simulated), {"p_sm": 0.0, "e_sm": 0})
     assert (out["ok"], out["value"], out["limit"]) == (ok, value, limit)
     assert out["note"] == (
-        "Each period is held to its own load phases: 40 MW in 2027, 100 MW in 2035. "
-        "The simulated requirement is for the largest phase, so it counts in 2035."
+        "Each period needs the smoothing power of its own load phases: 40 MW in 2027, 100 MW in 2035. "
+        "The simulated requirement is for the largest phase, so it counts only in 2035. "
+        "The other periods use the calculated one."
     )
+    many = {y: {"power_floor_mw": 1.0, "simulated": False} for y in range(2030, 2037)}
+    assert SLR._needs_note(many, _two_swings()).endswith("1 MW in 2034 and 2 more.")
     assert (
         "simulated"
         not in SLR._smoothing(n, _two_swings(), {"p_sm": 0.0, "e_sm": 0})["note"]

@@ -465,7 +465,7 @@ def refusals(n: pypsa.Network, floors: dict[str, float]) -> list[str]:
     elif floors.get("backup_mwh", 0) > 0 and (bare := periods_without_backup(n)):
         out.append("The backup reserve has to be there in every period, but no battery that holds it is in service in "
                    f"{', '.join(map(str, bare))}. Plan one with a build year of {bare[0]} or earlier and a lifetime that "
-                   "covers these periods.")
+                   "covers these periods, or set the backup reserve to 0.")
     return out
 
 
