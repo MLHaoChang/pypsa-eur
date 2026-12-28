@@ -1325,6 +1325,8 @@ export type CutJobState = 'running' | 'done' | 'cancelled' | 'failed'
 
 export interface CutJobRecord {
   state: CutJobState
+  /** A new search is in its first round, which solves without the earlier cuts. */
+  without_cuts?: boolean
   started_at: number
   finished_at: number | null
   trials: number

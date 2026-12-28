@@ -39,12 +39,15 @@ def test_the_flow_carries_the_sentence_to_the_results_pages(client, site, sessio
     assert notes() == [SAID]
 
 
-@pytest.mark.parametrize("on, cuts, said", [(True, 1, [co.STUDIES]), (False, 1, []), (True, 0, [])])
-def test_studies_are_named_while_cuts_are_in_force(tmp_path, on, cuts, said):
+@pytest.mark.parametrize("on, cuts, solve, said", [
+    (True, 1, OLD, [SAID, co.STUDIES]), (False, 1, OLD, [SAID]), (True, 0, OLD, [SAID]),
+    (True, 1, {**OLD, "state": co.THIS_SITE}, [])])
+def test_studies_are_named_beside_it_while_the_cuts_are_in_force(tmp_path, on, cuts, solve, said):
     (tmp_path / isl.CUTS_FILE).write_text(
         '{"cuts": [%s]}' % ('{"period": 2030, "hour": 0, "kind": "inertia", "required": 9.0}' if cuts else ""))
     ctx = PyPSAService.build_context()
     ctx.network, ctx.storage_dir = pypsa.Network(), str(tmp_path)
+    ctx.network.meta[co.META_KEY] = solve
     ctx.solver_state["solver_config"] = SolverConfig(island_constraints=on)
     assert co.results_notes(ctx) == said
 
@@ -77,7 +80,7 @@ def test_the_results_workbook_says_it_on_its_first_sheet(note):
     blob = RW.build_results_workbook(RW.WorkbookInputs(
         network=n, cfg=SolverConfig(), lost_load=None, result_df=_rdf, views=[], project="Base",
         solved_settings=lambda: None, freshness={"results_current": True, "frequency_cuts_note": note}))
-    assert _about(blob).get("Frequency cuts") == note
+    assert _about(blob).get("Frequency cuts") == co.with_meaning(note)
 
 
 @pytest.mark.parametrize("note", [SAID, None])
@@ -85,7 +88,7 @@ def test_the_investment_case_workbook_says_it(note):
     from services.finance.export_xlsx import build_workbook
     from tests.test_finance_export_xlsx import _report
 
-    assert _about(build_workbook(_report(), project="p", cuts_note=note)).get("Frequency cuts") == note
+    assert _about(build_workbook(_report(), project="p", cuts_note=note)).get("Frequency cuts") == co.with_meaning(note)
 
 
 def test_the_report_discloses_it(solved):  # noqa: F811
@@ -94,11 +97,11 @@ def test_the_report_discloses_it(solved):  # noqa: F811
 
     solved.network.meta[co.META_KEY] = OLD
     network = N._read_sources(solved, solved.network, None)
-    assert SAID in E.collect_evidence(study_report=None, eh_report=None, worksheet=None, network=network).required_disclosures
+    assert co.with_meaning(SAID) in E.collect_evidence(study_report=None, eh_report=None, worksheet=None, network=network).required_disclosures
 
 
 @pytest.mark.parametrize("used, said", [
-    ({"given": 3, "not_applied": 1}, "2 frequency cuts of an earlier search were in force. If the site changed since"),
+    ({"given": 3, "not_applied": 1}, "2 frequency cuts of an earlier search were in force. If the site changed since then, they can be"),
     ({"given": 1, "not_applied": 1}, None), (None, None)])
 def test_a_solve_without_a_plan_names_the_cuts_as_a_possible_cause(used, said):
     n = pypsa.Network()
@@ -111,5 +114,5 @@ def test_a_solve_without_a_plan_names_the_cuts_as_a_possible_cause(used, said):
     if said is None:
         assert "earlier search" not in text and hints == []
     else:
-        assert said in text and "possible cause" in text
+        assert said in text and "clear the cuts in Grid study › Frequency cuts" in text
         assert len(hints) == 1 and hints[0].startswith(said)

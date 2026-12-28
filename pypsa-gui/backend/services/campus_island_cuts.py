@@ -636,9 +636,16 @@ def _rerun(project, settings) -> list[dict]:
 
 def _run_job(project, user_id, settings, record, project_id) -> None:
     stop = record["stop_event"]
+
+    def rerun(p):
+        refreshed = _rerun(p, settings)
+        with _LOCK:
+            record["without_cuts"] = False
+        return refreshed
+
     try:
         out = apply_loop(project, solve=lambda p: _queue_solve(p, user_id, stop),
-                         rerun=lambda p: _rerun(p, settings), stop_event=stop,
+                         rerun=rerun, stop_event=stop,
                          may_write=lambda: project_write_gate.check_requester(user_id, project_id))
         refused = out["stopped"] == project_write_gate.KIND
         with _LOCK:
@@ -700,7 +707,8 @@ def start_apply_job(project, user_id) -> dict:
             "message": f"The last campus study ran on {known.get(settings.get('profile'), settings.get('profile'))}, "
                        f"and the project's grid code is now {known.get(set_code, set_code)}. Run the campus "
                        "study again first: each trial reruns it."})
-    if not _of_another_site(_origin(project)):      # else the search makes its own campus run first
+    new_search = _of_another_site(_origin(project))
+    if not new_search:                              # else the search makes its own campus run first
         if ce._stale(project, ce.campus_dir(project)):
             raise HTTPException(status_code=422, detail={
                 "error_kind": "campus_cuts_out_of_date",
@@ -709,6 +717,7 @@ def start_apply_job(project, user_id) -> dict:
         _cuts_to_apply(project, _state(project)["cuts"])
     record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
               "trials": 0, "max_trials": MAX_TRIALS, "stopped": None, "error": None,
+              "without_cuts": new_search,           # True until the round without the earlier cuts is over
               "message": "applying the cuts", "thread": None, "stop_event": threading.Event()}
     with _LOCK:
         if _running(_JOBS.get(key)):

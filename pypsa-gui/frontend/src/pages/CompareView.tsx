@@ -6,6 +6,7 @@ import {
 } from 'recharts'
 import { ArrowRight, Loader, AlertTriangle, Layers } from 'lucide-react'
 import { projectsApi } from '../api/projects'
+import { CUTS_MEANING } from '../components/FrequencyCutsNote'
 import { useUIStore } from '../store/uiStore'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import type {
@@ -224,6 +225,7 @@ function FrequencyCutsBehind({ a, b }: { a: string; b: string }) {
       className="mb-3 rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
       {notes.map(([name, note]) => <p key={name}>“{name}”: {note}</p>)}
       <p>A difference in cost or size can come from those cuts.</p>
+      <p className="text-[11.5px] text-muted">{CUTS_MEANING}</p>
     </div>
   )
 }

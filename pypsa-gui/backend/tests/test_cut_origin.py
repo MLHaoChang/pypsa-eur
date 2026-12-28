@@ -20,7 +20,7 @@ from services import project_registry
 from services.pypsa_service import PyPSAService
 from services.solver import cut_origin as co
 from services.solver import island as isl
-from tests.test_campus_island_cuts import _propose, _row, saved, solved_as  # noqa: F401
+from tests.test_campus_island_cuts import _propose, _ready, _row, _wait_done, saved, solved_as  # noqa: F401
 from tests.test_campus_island_cuts_e2e import SETTINGS, _network, _sidecar, user_and_db  # noqa: F401
 from tests.test_campus_island_service import project  # noqa: F401
 
@@ -140,7 +140,7 @@ def test_a_smaller_load_says_the_cuts_are_old_and_a_new_search_gives_a_fresh_sta
     _solve(searched)
     rec = _of_solve(searched)
     assert (rec["state"], rec["changed"], rec["applied"]) == (co.EARLIER_SITE, ["project"], len(old))
-    assert "found for an earlier version of this project (changed since: project inputs)" in co.sentence(rec)
+    assert "found for an earlier version of this project. Changed since then: project inputs. " in co.sentence(rec)
     assert _file(searched)["cuts"] == old                       # nothing is taken back silently
     assert _battery(searched) == pytest.approx(oversized)
     assert cic.get_cuts(searched)["new_search"] is True
@@ -241,13 +241,16 @@ def test_cuts_without_a_full_record_are_of_unknown_origin(found):
     ({"project": "p", "time": "t"}, None),
     ({"state": co.THIS_SITE, "changed": [], "applied": 2, "not_applied": 0}, None),
     ({"state": co.THIS_SITE, "changed": [], "applied": 1, "not_applied": 1},
-     "1 frequency cut was not used in this solve. Search for new cuts in the campus study."),
+     "1 frequency cut was not used in this solve. In that hour the frequency may not hold. " + co.SEARCH),
+    ({"state": co.EARLIER_SITE, "changed": ["time"], "applied": 0, "not_applied": 2},
+     "2 frequency cuts were not used in this solve, because the time steps changed since they were found. In those hours "
+     "the frequency may not hold. " + co.SEARCH),
     ({"state": co.UNKNOWN, "changed": [], "applied": 1, "not_applied": 0},
-     "Solved with 1 frequency cut of unknown origin: it is not known which version of this project they were found for. "
-     "The design may be larger than needed. Search for new cuts in the campus study."),
-    ({"state": co.EARLIER_SITE, "changed": ["island", "rules"], "applied": 3, "not_applied": 0},
-     "Solved with 3 frequency cuts found for an earlier version of this project (changed since: island settings and "
-     "frequency check rules). The design may be larger than needed. Search for new cuts in the campus study."),
+     "This design was solved with 1 frequency cut, and it is not known for which version of this project it was found. "
+     "The design may be larger than needed. " + co.SEARCH),
+    ({"state": co.EARLIER_SITE, "changed": ["island", "rules", "project"], "applied": 3, "not_applied": 0},
+     "This design was solved with 3 frequency cuts found for an earlier version of this project. Changed since then: "
+     "project inputs, island settings and frequency check rules. The design may be larger than needed. " + co.SEARCH),
 ])
 def test_the_sentence(rec, text):
     assert co.sentence(rec) == text
@@ -386,3 +389,14 @@ def test_a_solve_from_before_the_record(tmp_path, on, solved, cuts, state):
         (tmp_path / cic.CUTS_FILE).write_text(json.dumps({"cuts": [{"hour": 0}]}))
     rec = co.of_solve(n, config=SimpleNamespace(island_constraints=on), project_dir=tmp_path)
     assert (rec and rec["state"]) == state
+
+
+def test_the_job_says_while_its_first_round_runs_without_the_old_cuts(old_cuts, monkeypatch):
+    """The page's words for that round (UX): it is none of the trials."""
+    _ready(old_cuts)
+    seen = []
+    monkeypatch.setattr(cic, "_queue_solve", lambda *a: seen.append(cic.apply_status(old_cuts)["without_cuts"]) or 1.0)
+    monkeypatch.setattr(cic, "_rerun", lambda *a: [])
+    assert cic.start_apply_job(old_cuts, user_id=None)["without_cuts"] is True
+    _wait_done(old_cuts)
+    assert seen[:2] == [True, False]

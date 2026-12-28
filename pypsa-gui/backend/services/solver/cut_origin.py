@@ -26,10 +26,14 @@ FOUND_FOR = "found_for"
 THIS_SITE, EARLIER_SITE, UNKNOWN = "this_site", "earlier_site", "unknown"
 #: The parts in the order they are named, in the user's words.
 PART_WORDS = {"time": "time steps", "project": "project inputs", "island": "island settings",
-              "campus": "campus file", "rules": "frequency check rules"}
+              "campus": "grid study inputs", "rules": "frequency check rules"}
 #: The unit fields `campus_island_cuts.refresh_ratings` writes.
 REFRESHED = ("p_mw", "s_mva", "e_mwh")
 MAY_BE_LARGER = "The design may be larger than needed."
+SEARCH = "Search for new cuts in Grid study › Frequency cuts."
+#: What a workbook or report adds to `sentence`; the pages say the same (`FrequencyCutsNote.tsx`).
+MEANING = ("Frequency cuts: extra reserve or inertia that the solve must keep in single hours, so that the frequency "
+           "holds when the site runs without the grid.")
 
 
 def _sha(value) -> str:
@@ -192,19 +196,27 @@ def sentence(rec) -> str | None:
     applied, left_out = rec.get("applied") or 0, rec.get("not_applied") or 0
     out = []
     if applied and rec["state"] == EARLIER_SITE:
-        what = " and ".join(PART_WORDS[p] for p in PART_WORDS if p in (rec.get("changed") or ())) or "project"
-        out.append(f"Solved with {_cuts(applied)} found for an earlier version of this project (changed since: {what}). "
-                   f"{MAY_BE_LARGER}")
+        what = [PART_WORDS[p] for p in PART_WORDS if p in (rec.get("changed") or ())]
+        listed = " and ".join([", ".join(what[:-1]), what[-1]] if len(what) > 1 else what) or "the project"
+        out.append(f"This design was solved with {_cuts(applied)} found for an earlier version of this project. "
+                   f"Changed since then: {listed}. {MAY_BE_LARGER}")
     elif applied and rec["state"] == UNKNOWN:
-        out.append(f"Solved with {_cuts(applied)} of unknown origin: it is not known which version of this project they "
-                   f"were found for. {MAY_BE_LARGER}")
+        out.append(f"This design was solved with {_cuts(applied)}, and it is not known for which version of this "
+                   f"project {'it was' if applied == 1 else 'they were'} found. {MAY_BE_LARGER}")
     if left_out:
-        out.append(f"{_cuts(left_out)} {'was' if left_out == 1 else 'were'} not used in this solve"
-                   + (", because the time steps changed since the cuts were found." if "time" in (rec.get("changed") or ())
-                      else "."))
+        one = left_out == 1
+        why = (f", because the time steps changed since {'it was' if one else 'they were'} found"
+               if "time" in (rec.get("changed") or ()) else "")
+        out.append(f"{_cuts(left_out)} {'was' if one else 'were'} not used in this solve{why}. In "
+                   f"{'that hour' if one else 'those hours'} the frequency may not hold.")
     if out:
-        out.append("Search for new cuts in the campus study.")
+        out.append(SEARCH)
     return " ".join(out) or None
+
+
+def with_meaning(note: str | None) -> str | None:
+    """``note`` for a reader who may not know the word: a workbook or a report."""
+    return f"{note} ({MEANING})" if note else None
 
 
 LABEL = "Frequency cuts"
@@ -218,8 +230,10 @@ def infeasible_line(network) -> str | None:
     count = used["given"] - used["not_applied"]
     if not count:
         return None
-    return (f"{_cuts(count)} of an earlier search {'was' if count == 1 else 'were'} in force. If the site changed since "
-            "that search, this is a possible cause. To check, take the cuts back in the campus study and solve again.")
+    one = count == 1
+    return (f"{_cuts(count)} of an earlier search {'was' if one else 'were'} in force. If the site changed since then, "
+            f"{'it' if one else 'they'} can be the reason that there is no plan. To check, clear the cuts in Grid study › "
+            "Frequency cuts and solve again.")
 
 
 def of_solve(network, *, config=None, project_dir=None) -> dict | None:
@@ -247,22 +261,23 @@ def note(ctx) -> str | None:
                              project_dir=getattr(ctx, "storage_dir", None)))
 
 
-STUDIES = ("Studies that change the site (sweeps, design options, reliability loops) also use this project's frequency "
-           "cuts, although those were not found for the changed site. A design in them may be larger than needed.")
+STUDIES = ("Studies that change the site (sweeps, design options, reliability loops) keep these cuts too, so a design in "
+           "them may also be larger than needed.")
 
 
 def results_notes(ctx) -> list[str]:
-    """What the results pages say above every figure: `note`, and that studies of a changed site keep the cuts in
-    force. Empty without cuts."""
+    """What the results pages say above every figure: `note`, and that studies of a changed site keep the cuts."""
     from services.solver.island import IslandRefusal
 
     solved = note(ctx)
+    if not solved:
+        return []
     cfg, project_dir = (ctx.solver_state or {}).get("solver_config"), getattr(ctx, "storage_dir", None)
     try:
         in_force = bool(getattr(cfg, "island_constraints", False) and project_dir and _read(project_dir).get("cuts"))
     except IslandRefusal:
         in_force = False                # a file no solve can read: the solve refuses it by name
-    return [x for x in (solved, STUDIES if in_force else None) if x]
+    return [solved, STUDIES] if in_force else [solved]
 
 
 def note_of_file(network, config, project_dir) -> str | None:

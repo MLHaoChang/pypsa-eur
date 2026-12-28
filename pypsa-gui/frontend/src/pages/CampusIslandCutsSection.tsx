@@ -55,8 +55,10 @@ const kindWords = (id: string) => KIND_WORDS[id] ?? id
 const TH = 'text-left font-medium px-2'
 const TD = 'px-2'
 
-export const NEW_SEARCH_CONFIRM = 'Search for new cuts? The site is first solved and checked without the cuts in force now. '
-  + 'Once that solve is saved, those cuts are gone, and the search adds the ones this site needs.'
+export const newSearchConfirm = (trials: number) =>
+  'Search for new cuts? The site is first solved and checked without the cuts in force now, then up to '
+  + `${trials} trials add the ones it needs. Each is a solve and a grid study, so this can take long. Once the first `
+  + 'solve is saved, the old cuts are gone. If you cancel after that, the frequency may not hold until you search again.'
 
 export type CutsMode = 'all' | 'read' | 'actions'
 
@@ -138,7 +140,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
             Review them in Results › Control › Island & ride-through.
           </p>}
           <div className="flex gap-2 items-center mt-2">
-            <Btn onClick={() => { if (!data.new_search || window.confirm(NEW_SEARCH_CONFIRM)) apply.mutate() }}
+            <Btn onClick={() => { if (!data.new_search || window.confirm(newSearchConfirm(data.max_trials))) apply.mutate() }}
                  disabled={(!applicable && !data.new_search) || isRunning || apply.isPending}>
               <Play size={13} /> {data.new_search ? 'Search for new cuts' : 'Apply cuts'} (up to {data.max_trials} trials)
             </Btn>
@@ -152,7 +154,9 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       )}
       {job.data && (
         <p className="text-[12px] mt-2" data-testid="cuts-job">
-          {isRunning
+          {isRunning && job.data.without_cuts
+            ? 'Solving without the earlier cuts…'
+            : isRunning
             ? `Applying: trial ${Math.max(job.data.trials, 1)} of ${job.data.max_trials} (re-solving the hub, then the campus study)…`
             : job.data.state === 'failed'
               ? `The loop failed: ${job.data.error ?? ''}`
