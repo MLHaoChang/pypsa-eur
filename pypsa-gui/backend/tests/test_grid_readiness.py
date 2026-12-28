@@ -833,6 +833,24 @@ def test_the_lole_row_names_stored_groups_the_study_did_not_model(tmp_path):
     assert row["verdict"] == "pass" and note in row["note"]
 
 
+def test_the_lole_row_says_how_the_batteries_count(tmp_path):
+    """BATTERY-RELIEF-2: the figure carries the study's own note."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _study(1.0, [0.0, 2.0])
+    study["report"]["sections"]["certification"]["payload"]["batteries"] = {"notes": ["“bess” is held."]}
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "pass" and "“bess” is held." in row["note"]
+
+
+@pytest.mark.parametrize("damaged", [3, "text", [3], *({"notes": x} for x in (3, [3], "text", {}, ["a", 1]))])
+def test_the_lole_row_leaves_out_damaged_battery_notes(tmp_path, damaged):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _study(1.0, [0.0, 2.0])
+    clean = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    study["report"]["sections"]["certification"]["payload"]["batteries"] = damaged
+    assert _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"] == clean
+
+
 def test_the_period_count_is_whole(tmp_path):
     # DC COH 03: a horizon summed from snapshot weights reads 4, never 4.000000000000004.
     d, n = _project(tmp_path, "eh_datacenter")

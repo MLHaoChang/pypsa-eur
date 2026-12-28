@@ -180,3 +180,17 @@ def outage_table(rows, due: dict) -> pd.DataFrame:
         table[c] = table[c].astype("Int64")
     middle = [c for c in table.columns if c not in (*LEAD_COLUMNS, *WORST_COLUMNS)]
     return table[[*LEAD_COLUMNS, *WORST_COLUMNS, *middle]]
+
+
+def not_judged_table(rows, due: dict, note: str) -> pd.DataFrame:
+    """One row per period and outage of ``rows``, none of them judged at any hour, for the reason ``note``."""
+    listed = dict.fromkeys(
+        (int(r["period"]), r["contingency_id"], r["kind"]) for r in rows
+    )
+    return pd.DataFrame(
+        [
+            (p, cid, kind, NOT_JUDGED, len(due[p]), 0, 0, "", pd.NA, note)
+            for p, cid, kind in sorted(listed, key=lambda k: k[0])
+        ],
+        columns=[*LEAD_COLUMNS, "note"],
+    )

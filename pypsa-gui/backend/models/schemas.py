@@ -7,6 +7,7 @@ from pydantic import BaseModel, BeforeValidator, WrapValidator, ConfigDict, Fiel
 from models.commercial import CommercialConfig
 from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
 from models.envelope_floors import EnvelopeFloors
+from models.process_unit import RELIEF_COLUMNS
 from services.adequacy import assumed_ranges as _ranges
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 from services.adequacy.occurrence import VALID_BASES
@@ -266,12 +267,13 @@ BUS_LAZY_COLUMNS = frozenset({"mwh_per_t", "product_value", "lost_production_val
 # The fuel curve (homer-parity 02a, `services.fuel_curve`) is written only when sent: a generator without one
 # keeps no column for it and its own marginal_cost.
 GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load",
-                                    "fuel_price", "om_cost_per_run_hour", "lifetime_run_hours",
+                                    "fuel_price", "om_cost_per_mwh", "om_cost_per_run_hour", "lifetime_run_hours",
                                     # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
                                     "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
-LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
-STORAGE_UNIT_LAZY_COLUMNS = LOAD_LAZY_COLUMNS
+LOAD_LAZY_COLUMNS = frozenset({"load_pf", "rated_mva", "harmonic_source", "harmonic_spectrum"})
+STORAGE_LAZY_COLUMNS = frozenset(RELIEF_COLUMNS)
+STORAGE_UNIT_LAZY_COLUMNS = (LOAD_LAZY_COLUMNS - {"load_pf"}) | STORAGE_LAZY_COLUMNS
 
 
 class LinkCreate(_AssumedRange):
@@ -465,11 +467,12 @@ class GeneratorCreate(_AssumedRange):
     min_up_time: int = 0
     min_down_time: int = 0
     # Fuel curve (homer-parity 02a): fuel = no_load × p_nom × on + slope × p. `services.fuel_curve` derives
-    # marginal_cost (slope × price) and stand_by_cost (no_load × p_nom × price) from them and refuses a curve it
-    # cannot price. None = not set; all three None = no curve.
+    # marginal_cost (slope × price, plus the O&M per MWh) and stand_by_cost (no_load × p_nom × price) from them and
+    # refuses a curve it cannot price. None = not set; all three None = no curve.
     fuel_curve_slope: Finite | None = None    # MWh fuel per MWh generated
     fuel_curve_no_load: Finite | None = None  # MWh fuel per h per MW rated
     fuel_price: Finite | None = None          # EUR per MWh fuel
+    om_cost_per_mwh: Finite | None = None     # EUR per MWh generated, beside a curve only
     # Run hours (homer-parity 02b): O&M per running hour adds to stand_by_cost; the lifetime in running hours
     # wears the finance case's parts at the solved rate. None = not set.
     om_cost_per_run_hour: Finite | None = None  # EUR per hour while committed
@@ -555,6 +558,13 @@ class StorageUnitCreate(_AssumedRange):
     rated_mva: StrictFinite | None = None
     harmonic_source: str | None = None
     harmonic_spectrum: str | None = None
+    # The stated automatic control at the grid connection (BATTERY-RELIEF-2), written only when sent
+    # (`STORAGE_LAZY_COLUMNS`) and checked by `models/process_unit.py` RELIEF_COLUMNS.
+    relief_control: str | None = None
+    relief_protects: list[str] | str | None = None
+    relief_response_s: float | None = None
+    relief_failure_on_demand: float | None = None
+    relief_source: str | None = None
 
 
 class StoreCreate(_AssumedRange):
@@ -595,6 +605,13 @@ class StoreCreate(_AssumedRange):
     standing_loss: Finite = 0.0
     build_year: int = 0
     lifetime: _NoneToPosInf = Field(default=float("inf"))
+    # The stated automatic control at the grid connection (BATTERY-RELIEF-2), written only when sent
+    # (`STORAGE_LAZY_COLUMNS`) and checked by `models/process_unit.py` RELIEF_COLUMNS.
+    relief_control: str | None = None
+    relief_protects: list[str] | str | None = None
+    relief_response_s: float | None = None
+    relief_failure_on_demand: float | None = None
+    relief_source: str | None = None
 
 
 class LoadCreate(BaseModel):
@@ -610,6 +627,7 @@ class LoadCreate(BaseModel):
     q_set: Finite = 0.0
     sign: Finite = -1.0
     # DGS-EXTRAS-1: the harmonic screen's inputs, written only when sent (`LOAD_LAZY_COLUMNS`).
+    load_pf: StrictFinite | None = None    # LOAD-PF-3: empty is empty, never the assumed value
     rated_mva: StrictFinite | None = None
     harmonic_source: str | None = None
     harmonic_spectrum: str | None = None
@@ -1286,6 +1304,8 @@ class CompareStudy(BaseModel):
     ens_cap_permyriad: float | None = None
     #: Expected loss of load, h per year (Monte Carlo).
     mc_lole_h: float | None = None
+    #: How that figure counts the batteries after a failure (BATTERY-RELIEF-2); empty without a battery.
+    battery_notes: list[str] = Field(default_factory=list)
     #: True on a pass verdict, False on any other, None when no goal was set.
     certified: bool | None = None
     #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
@@ -1349,6 +1369,8 @@ class CompareState(BaseModel):
     objective: float | None = None
     solve_time: float | None = None
     dispatch_status: str = "none"
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
     # Scenario-tree fields piped through unmodified for the compare view.
     parent_project: str | None = None
     scenario_description: str | None = None
@@ -1889,6 +1911,8 @@ class ResultsSummary(BaseModel):
     # The frontend uses this top-level flag to render a "scenario not
     # solved" badge instead of charts.
     has_solve: bool = False
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
     # True when the app now solves this project by a corrected rule that its
     # stored solve did not have (`services/solver/solve_rules.py`). Compare
     # says so above both sides: a plan from before a rule beside one from

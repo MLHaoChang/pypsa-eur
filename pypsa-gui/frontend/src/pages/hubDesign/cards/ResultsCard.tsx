@@ -11,6 +11,8 @@ import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
 import { averageLole, judgedLole } from '../../../utils/stageGoal'
 import { idleElectrolysersNote } from '../../../utils/idleElectrolysers'
+import { BatteryNote } from '../../results/BatteryNote'
+import { figureName } from '../../../utils/figureWords'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
@@ -27,7 +29,7 @@ import { SECTION_LABEL } from '../sectionLabels'
 import { costTileLabel, plainReason } from '../plainWords'
 import { SizedDesignTable } from '../../results/SizedDesignTable'
 import { useQuery } from '@tanstack/react-query'
-import { uncheckedKindsSentence, useUncheckedRunKinds } from '../../../hooks/useStaleRunKinds'
+import { uncheckedKindsSentence, useUncheckedReason, useUncheckedRunKinds } from '../../../hooks/useStaleRunKinds'
 import { networkApi } from '../../../api/network'
 import { simulationApi } from '../../../api/simulation'
 import { guidedCostWords } from '../../results/costBasis'
@@ -191,6 +193,7 @@ export function ResultsCard() {
   const noLoad = useNoLoadPlant()
   // Results that came with the project, never checked against its inputs (PG-12): never read as current.
   const uncheckedKinds = useUncheckedRunKinds()
+  const uncheckedReason = useUncheckedReason()
   // The four category tiles (UX S6, G4/G6), shown whether or not the study ran.
   const summary = review?.summary ?? {}
   const verdict = summary.verdict
@@ -269,7 +272,9 @@ export function ResultsCard() {
       {outOfDate && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {studyCorrected(study) ? forStudy(study, correctedBannerText(study?.edited_since_study)) : EDITED_TEXT}
+          {/* One cause: the correction first. A second app update also reads as edited, so it can't say "edited since". */}
+          {studyCorrected(study) ? forStudy(study, correctedBannerText(study?.out_of_date_note ? null : study?.edited_since_study))
+            : study?.out_of_date_note ? `Out of date: ${study.out_of_date_note}` : EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (
@@ -282,7 +287,7 @@ export function ResultsCard() {
         // One visible mark per card, the header tooltip's words (PG-04b).
         <p data-testid="hub-results-unchecked"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {uncheckedKindsSentence(uncheckedKinds)}
+          {uncheckedKindsSentence(uncheckedKinds, uncheckedReason)}
         </p>
       )}
       {earlierSolve && (
@@ -306,6 +311,7 @@ export function ResultsCard() {
             {review.status === 'ok' && <AssumedDataLines said={review.summary?.assumed_ranges}
               noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data} testId="hub-results-assumed-data" />}
             <WhyThisNumber figure="verdict" />
+            <BatteryNote batteries={summary.batteries} unit="h/yr" perYear stage={summary.worst_stage} figureName={figureName('expected_shortfall')} />
           </>)}
           <WhatWeAssumed testId="hub-results-what-we-assumed" />
           <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />

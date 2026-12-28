@@ -32,11 +32,12 @@
 import { allNotJudged, assetLabel, CAMPUS_COST_BOTH, CAMPUS_COST_INCOMPLETE, CAMPUS_NOT_JUDGED, CAMPUS_COST_PRELIMINARY } from './results/investment/financeModel'
 import {
   type BandDistance, type CampusMilp, type CampusState, type CostBasis, type CostRow, type HistoryRow, type HorizonScope, type HubCost,
-  type InvestmentRow, type InvestScope, type InvestStatus, type MilpHistoryRow, type MilpStop, type MilpSummary, type ParallelScope, type PccTapControl,
+  type InvestmentRow, type UnresolvedNeed, type InvestScope, type InvestStatus, type MilpHistoryRow, type MilpStop, type MilpSummary, type ParallelScope, type PccTapControl,
   type TapRow,
 } from '../api/campusElectrical'
 import type { ReactNode } from 'react'
 import { PageSection, Tag } from '../components/PageKit'
+import { sentence } from '../components/series/SeriesKit'
 
 const STATUS_TEXT: Record<InvestStatus, string> = {
   chosen: 'chosen', kept: 'kept', not_needed: 'not needed', unresolved: 'unresolved',
@@ -267,7 +268,7 @@ function BandDistanceLine({ scope }: { scope?: InvestScope | null }) {
 }
 
 const unmetOf = (milp?: CampusMilp | null) => (milp?.results?.investment ?? [])
-  .filter(x => x.status === 'unresolved').map(x => ({ need: x.need, reason: x.reason ?? '' }))
+  .filter(x => x.status === 'unresolved').map(x => ({ need: x.need, reason: x.reason ?? '', not_judged: x.not_judged }))
 
 /** The needs a choice leaves open, each with its reason. */
 function UnmetNeeds({ rows, testid }: { rows: { need: string; reason: string }[]; testid: string }) {
@@ -289,15 +290,45 @@ function UnmetNeeds({ rows, testid }: { rows: { need: string; reason: string }[]
 
 const mvarText = (v: number) => `${v.toFixed(2)} Mvar`
 
+/** The needs nothing is bought for because two links may be one connection, by their reason. */
+function NotJudgedNeeds({ rows, testid }: { rows: UnresolvedNeed[]; testid: string }) {
+  if (!rows.length) return null
+  return (
+    <div data-testid={testid} className="mt-3 rounded border border-border px-3 py-2 text-[12px]">
+      <div className="font-semibold">
+        {rows.length === 1 ? '1 need is' : `${rows.length} needs are`} not judged: nothing is bought and no price is given
+      </div>
+      <ul className="mt-1 space-y-1">
+        {[...new Set(rows.map(u => u.not_judged!))].map(why => (
+          <li key={why}><span className="font-medium">{rows.filter(u => u.not_judged === why).map(u => u.need).join(', ')}</span>: {sentence(why)}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** Nothing was found for the need, or it is not judged: no price, not a price of 0. */
+const unpriced = (x: InvestmentRow) => !!x.not_judged || (x.status === 'unresolved' && x.library_id == null)
+
 /** Owner decision 2026-10-13: the needs the run the case uses could not meet are passed to the
  *  investment case, which flags the case. Said only when there are any. */
-function IcUnresolvedLine({ count, notJudged }: { count: number; notJudged: boolean }) {
+function IcUnresolvedLine({ count, notJudged }: { count: number; notJudged: number }) {
   if (!(count > 0)) return null
+  if (notJudged > 0) {
+    const unresolved = count - notJudged
+    const parts = [
+      ...(unresolved > 0 ? [`${unresolved} unresolved need${unresolved === 1 ? '' : 's'}`] : []),
+      notJudged === 1 ? '1 need that is not judged' : `${notJudged} needs that are not judged`,
+    ]
+    return (
+      <p data-testid="invest-ic-unresolved" className="text-[12px] text-warn mb-2">
+        {parts.join(' and ')} {count === 1 ? 'is' : 'are'} passed to the investment case as a flag: without {count === 1 ? 'it' : 'them'} the case is not shown to be compliant.
+      </p>
+    )
+  }
   return (
     <p data-testid="invest-ic-unresolved" className="text-[12px] text-warn mb-2">
-      {notJudged
-        ? `${count === 1 ? '1 need' : `${count} needs`} that could not be judged ${count === 1 ? 'is' : 'are'} passed to the investment case as a flag: it is not shown that the case is compliant.`
-        : count === 1
+      {count === 1
         ? '1 unresolved need is passed to the investment case as a flag: the case is not compliant without it.'
         : `${count} unresolved needs are passed to the investment case as a flag: the case is not compliant without them.`}
     </p>
@@ -313,12 +344,19 @@ function hubFor(hub: HubCost | null, period: number, periods: number): number | 
 
 export default function CampusInvestmentSection({ state }: { state: CampusState }) {
   const r = state.results!
-  if (r.investment == null) return null
+  if (r.investment == null) {
+    return r.purchases?.error ? (
+      <PageSection title="Investment">
+        <p data-testid="campus-purchases-closed" className="text-[12px] text-muted">{r.purchases.error}</p>
+      </PageSection>
+    ) : null
+  }
   const cost = r.cost ?? []
-  const unresolved = r.unresolved ?? []
+  const unresolved = (r.unresolved ?? []).filter(u => !u.not_judged)
+  const open = (r.unresolved ?? []).filter(u => u.not_judged)
   const marks = (
     <CostMarks preliminary={state.owner_assets_preliminary !== false && (state.owner_assets_count ?? 0) > 0}
-               incomplete={unresolved.length > 0} milp={state.milp} />
+               incomplete={unresolved.length + open.length > 0} milp={state.milp} />
   )
   const history = r.history ?? []
   const hub = state.hub_cost
@@ -347,8 +385,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
           sources (source: literature) or assumed where none was found, not quotes.
         </p>
         <IcSourceLine state={state} />
-        <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0}
-                          notJudged={allNotJudged(state.owner_assets_method === 'milp' ? unmetOf(state.milp) : unresolved)} />
+        <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0} notJudged={state.owner_assets_not_judged ?? 0} />
         {marks}
         <BandDistanceLine scope={r.scope} />
         {r.cost_basis && <CostBasisLine basis={r.cost_basis} />}
@@ -359,6 +396,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         {r.scope?.horizon && <HorizonLine horizon={r.scope.horizon} />}
         <InvestmentTable rows={r.investment} />
         <UnmetNeeds rows={unresolved} testid="unresolved" />
+        <NotJudgedNeeds rows={open} testid="needs-not-judged" />
         {r.taps != null && (
           <TapsBlock taps={r.taps} positions={r.tap_positions ?? r.taps.length} moved={r.tap_hours_moved}
                      hours={r.scope?.hours_total ?? r.selection.length}
@@ -376,7 +414,8 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         <CostTable cost={cost} hub={hub} />
         <p className="text-[11px] text-muted mt-2">
           Reported alongside the hub's cost; the hub's optimisation is unchanged. What was tried for
-          an unresolved need is priced in the table above but not summed.
+          an unresolved need is priced in the table above but not summed.{open.length > 0 && ` Without ${open.length === 1 ? 'the need that is' : `the ${open.length} needs that are`} not judged.`}
+          {(r.investment ?? []).some(x => x.bays_as_drawn) && ' Switchgear bays are counted for the links as drawn.'}
         </p>
         {hub == null && (
           <p className="text-[11.5px] text-warn mt-1">
@@ -491,7 +530,8 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
           </table>
         </TableScroll>
         {m.investment && <InvestmentTable rows={m.investment} testid="milp-invest" />}
-        <UnmetNeeds rows={unmet} testid="milp-unresolved" />
+        <UnmetNeeds rows={unmet.filter(u => !u.not_judged)} testid="milp-unresolved" />
+        <NotJudgedNeeds rows={unmet.filter(u => u.not_judged)} testid="milp-needs-not-judged" />
         <MilpHistoryList rows={m.history ?? []} />
       </PageSection>
     </div>
@@ -547,9 +587,6 @@ function MilpHistoryList({ rows }: { rows: MilpHistoryRow[] }) {
   )
 }
 
-/** A need no item was tried for: what it takes is not known, so it has no units and no cost. */
-const unknown = (x: InvestmentRow) => x.status === 'unresolved' && x.library_id == null
-
 function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; testid?: string }) {
   return (
     <TableScroll>
@@ -569,12 +606,12 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
             <tr
               key={`${x.need}-${x.library_id ?? ''}-${x.action ?? ''}-${x.purchase ?? ''}-${i}`}
               data-testid={`${testid}-${x.need}`}
-              className={`border-t border-border ${x.status === 'unresolved' ? 'bg-danger/10 text-danger' : ''}`}
+              className={`border-t border-border ${x.status === 'unresolved' && !x.not_judged ? 'bg-danger/10 text-danger' : ''}`}
             >
               <td className="py-1 pr-3">
                 <div className="whitespace-nowrap">{x.need}</div>
                 {x.reason && x.status !== 'unresolved' && (
-                  <div data-testid="invest-reason" className="text-[11px] text-muted">{x.reason}</div>
+                  <div data-testid="invest-reason" className="text-[11px] text-muted">{x.bays_as_drawn ?? x.reason}</div>
                 )}
               </td>
               <td data-testid="invest-action" className="pr-3 whitespace-nowrap">{x.action || '—'}</td>
@@ -582,13 +619,13 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
                 {x.library_id ? <span title={x.library_id}>{assetLabel(x.library_id)}</span> : '—'}
                 {x.length_km != null && <span className="text-muted"> · {x.length_km} km</span>}
               </td>
-              <td className="pr-3 tabular-nums">{unknown(x) ? '—' : x.units}</td>
+              <td className="pr-3 tabular-nums">{unpriced(x) ? '—' : x.units}</td>
               <td data-testid="invest-bought" className="pr-3 tabular-nums whitespace-nowrap">{boughtText(x)}</td>
               <td className="pr-3 tabular-nums">{x.library_id == null ? '—' : (x.invest_period ?? '—')}</td>
-              <td className="pr-3 tabular-nums text-right">{unknown(x) ? '—' : formatEur(x.capex_eur)}</td>
-              <td className="pr-3 tabular-nums text-right">{unknown(x) ? '—' : formatEur(x.annualised_eur_per_a)}</td>
+              <td className="pr-3 tabular-nums text-right">{unpriced(x) ? '—' : formatEur(x.capex_eur)}</td>
+              <td className="pr-3 tabular-nums text-right">{unpriced(x) ? '—' : formatEur(x.annualised_eur_per_a)}</td>
               <td className="pr-3">{x.existing ? 'yes' : 'no'}</td>
-              <td><Tag tone={STATUS_TONE[x.status]}>{STATUS_TEXT[x.status] ?? x.status}</Tag></td>
+              <td>{x.not_judged ? <Tag tone="neutral">not judged</Tag> : <Tag tone={STATUS_TONE[x.status]}>{STATUS_TEXT[x.status] ?? x.status}</Tag>}</td>
             </tr>
           ))}
         </tbody>
@@ -608,7 +645,7 @@ function HistoryList({ rows }: { rows: HistoryRow[] }) {
           {rows.map(h => (
             <li key={`${h.iteration}-${h.need}`} className="tabular-nums">
               {h.iteration}. {h.need}: {h.from} → {h.to}
-              <span className="text-muted"> — {h.check}: {h.detail}</span>
+              <span className="text-muted"> — {h.check === 'cable_rule' ? '' : `${h.check}: `}{h.detail}</span>
             </li>
           ))}
         </ul>

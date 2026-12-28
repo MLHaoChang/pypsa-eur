@@ -27,6 +27,7 @@ def test_plant_on_evaporative_with_storage(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
     from services.dc_architecture import COOLING_PLANT_NOTE
+    from services.pypsa_service import PyPSAService
     from services.workflow_tools import _record_solve_inputs
 
     name = _make(client, tmp_path, monkeypatch, SINGLE, "dc13r_on", {"cooling": STORED})
@@ -45,7 +46,9 @@ def test_plant_on_evaporative_with_storage(
 
     status, _ = ctx.network.optimize(solver_name="highs", log_to_console=False)
     assert status == "ok"
-    _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
+    # As the app does: the fingerprint reads the project's island settings.
+    with PyPSAService.solving_context(ctx):
+        _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
     body = _get(client, name).json()
     assert body["basis"] == "solved" and body["run_state"] == "fresh"
 

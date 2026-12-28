@@ -12,26 +12,22 @@ from services import campus_electrical_service as ce
 from services import run_actions, run_gates
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 from tests.test_campus_scan_and_grid_code_since_run import _publish
-from tests.test_run_profile_datacenter_staged import T, _cases, _contingency, _settle
+from tests.test_eh_staged_hubs import _save_alone, _solve
+from tests.test_run_profile_datacenter_staged import _cases, _contingency, _settle
 
 
 # CT-5: what the shipped templates read, check by check, with the generic code published.
-# Judged in every hour, the staged one misses the campus band in 2035 with a site transformer out: 0.949 pu at the IT
-# bus against 0.95. None of those 48 hours was among the 26 chosen before, so it read "pass" then.
-@pytest.mark.parametrize(
-    ("tid", "voltage"), [("eh_datacenter", "pass"), ("eh_datacenter_staged", "fail")]
-)
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
 def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
-    hub, tid, voltage
+    hub, tid, monkeypatch, tmp_path
 ):
     from services import project_registry
 
-    n = T.BUILDERS[tid]()
-    n.optimize(
-        solver_name="highs",
-        **({"multi_investment_periods": True} if len(n.investment_periods) else {}),
-    )
-    n.export_to_netcdf(str(project_registry.ensure_project_dir(hub) / "network.nc"))
+    # Solved as the app does, with the template's own settings and island rows. A bare `n.optimize` leaves the UPS
+    # battery free to recharge at any hour of equal cost, and one such plan puts IT_BUS at 0.9492 pu with a
+    # transformer out, against 0.95 (.scratch/engine-prices/issues/03-equal-cost-battery-hours.md).
+    n, _cfg, _state = _solve(tid, monkeypatch, tmp_path)
+    _save_alone(n, project_registry.ensure_project_dir(hub))
     _publish(hub, "sagc_dc")
     ce.draft(hub)
     frozen = run_actions.freeze(hub)
@@ -42,10 +38,13 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
         c: (table.at[c, "status_with_measures"], table.at[c, "source"])
         for c in run_actions.CONTINGENCY_CHECKS
     }
-    assert read == {
-        **{c: ("pass", "assumed") for c in run_actions.CONTINGENCY_CHECKS},
-        "campus_voltage": (voltage, "assumed"),
-    }
+    assert read == {c: ("pass", "assumed") for c in run_actions.CONTINGENCY_CHECKS}
+    row = table.loc["campus_voltage"]
+    assert row["hours_judged_with_measures"] == len(n.snapshots)
+    assert row["hours_failing_with_measures"] == row["hours_unsolved_with_measures"] == 0
+    if tid == "eh_datacenter_staged":  # the lowest of all hours, with a transformer out
+        assert row["value_with_measures"] == pytest.approx(0.9528, abs=1e-4)
+        assert row["worst_case_with_measures"] == "N-1:SITE_TRANSFO"
     step = {
         "id": "solve.3",
         "tool": run_actions.CAMPUS,
@@ -55,30 +54,6 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
         "result": {"run_files": run_actions.run_files(run), "network_revision": 0},
     }
     result = _contingency(hub, step, revision=0)
-    if voltage == "fail":  # an assumed band never passes, but a miss counts at once
-        assert result["verdict"] == "fail"
-        (missed,) = result["facts"][0]["value"]
-        assert (missed["check"], missed["worst_case"], missed["worst_period"]) == (
-            "campus_voltage",
-            "N-1:SITE_TRANSFO",
-            2035,
-        )
-        assert missed["value"] == pytest.approx(0.94897, abs=2e-5)
-        assert missed["limit"] == 0.95
-        row = table.loc["campus_voltage"]
-        assert row["hours_judged_with_measures"] == len(n.snapshots) == 504
-        assert row["hours_failing_with_measures"] == 48
-        assert row["worst_hour_with_measures"] == 24
-        assert row["detail_with_measures"].startswith("worst at IT_BUS (")
-        # The bank is bought and stands at no step in that hour: set for a voltage it would help (0.953 pu with one
-        # step), so the reason doesn't say that it can't.
-        bought = pd.read_csv(run / ce.cs.INVESTMENT_CSV).set_index("need")
-        assert bought.at["reactive", "status"] == "unresolved"
-        assert (
-            "the study switches compensation on for the reactive power at the connection point only"
-            in bought.at["reactive", "reason"]
-        )
-        return
     assert (
         result["verdict"] == "not_evaluated"
     )  # CT-5c: the generic code's voltage bands are assumed (D3)

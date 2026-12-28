@@ -69,6 +69,7 @@ from routers.projects import (
     _replace_dir_keeping,
     _retire_closed_dir,
     _restore_results_state,
+    _saved_condition,
     _safe_project_dir,
     _solver_config_from_dict,
 )
@@ -971,7 +972,7 @@ def restore_snapshot(
     if has_dispatch:
         _sim_state_update(
             status="completed",
-            condition=proj_meta.get("condition") or "optimal",
+            condition=_saved_condition(proj_meta, n_loaded),
             objective=proj_meta.get("objective"),
             solve_time=proj_meta.get("solve_time"),
         )

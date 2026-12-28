@@ -574,3 +574,29 @@ def test_a_cancel_in_the_search_keeps_the_least_cost_choice(run):
         "least_cost",
     )
     assert (run / cs.INVESTMENT_CSV).is_file()
+
+
+def test_a_transformer_that_is_not_judged_stays_so_in_the_joint_choice(
+    run, monkeypatch
+):
+    """Nothing is bought for it, the reason stands once, and the assumptions of the cables reach every round."""
+    monkeypatch.setattr(cs, "run_unstated", lambda run_dir: {"TR1": ["a", "b"]})
+    monkeypatch.setattr(cs, "_reactive_not_judged", lambda run_dir, out: None)
+    monkeypatch.setattr(cs, "_compliance_not_judged", lambda run_dir, table: table)
+    seen, real = [], campus_joint.select_assets
+    monkeypatch.setattr(
+        campus_joint,
+        "select_assets",
+        lambda *a, **kw: seen.append(kw["cables"].derating) or real(*a, **kw),
+    )
+    out = _joint(run, cables=cs.CableAssumptions(derating=0.7))
+    assert out["fallback"] is None or "cheaper" in out["fallback"]
+    assert seen and set(seen) == {0.7}
+    (left,) = out["unresolved"]
+    assert left["need"] == "transformer TR1+TR2"
+    assert left["reason"].startswith(cs.UNJUDGED_NOTE)
+    row = out["investment"].set_index("need").loc["transformer TR1+TR2"]
+    assert (row["status"], row["capex_eur"]) == ("unresolved", 0.0)
+    assert _bought(out) == {"CAP_20_5M": 1}
+    # the cost is then not confirmed, though the search ended by itself
+    assert out["summary"]["finished"] is False

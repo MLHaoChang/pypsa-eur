@@ -40,6 +40,9 @@ CONTRACT_CLASS = "contract"
 # with the asset, −S·g not): part of the avoided-bill VALUE, never a cost of
 # the investment itself — the LCOE's asset costs skip it (WP4.6a review B1).
 DEGRADATION_SOURCE = "degradation"
+# The source of the line that takes the market revenue of a physical contract's energy off, while
+# the contract runs (E5-09): that energy earns the contract's price, not the market's as well.
+CONTRACT_MARKET_SOURCE = "contract_market"
 # The adapter's flag for an asset whose only cost is a `capital_cost`
 # back-calculation (IC S0b plan S1): its capex is not established, and the
 # engine gives this as the reason beside `overnight_cost_missing:<asset>`.
@@ -56,6 +59,22 @@ class FinanceRefused(ValueError):
 
 
 @dataclass(frozen=True)
+class BatteryPart:
+    """The part of a line that is there because of the storage `asset` (E5-23): the line with it less
+    the line without it, in the line's own terms. It follows the capacity the storage has left."""
+
+    asset: str
+    amount: float
+    price_qty_mwh: float | None = None
+    amount_by_year: tuple[tuple[int, float], ...] = ()
+
+    def scaled(self, f: float) -> BatteryPart:
+        return BatteryPart(self.asset, self.amount * f,
+                           None if self.price_qty_mwh is None else self.price_qty_mwh * f,
+                           tuple((y, v * f) for y, v in self.amount_by_year))
+
+
+@dataclass(frozen=True)
 class TemplateLine:
     """One operating-year cash line, in its template's money year, signed from
     the owner (+ = inflow). `amount` None = not established (plan C12).
@@ -68,9 +87,14 @@ class TemplateLine:
     amount: float | None
     esc_class: str                              # an escalation class or CONTRACT_CLASS
     indexation: float | None = None             # a contract's own rate per year (plan C4)
-    tenor_years: int | None = None              # operating years from COD (plan C14)
+    tenor_years: int | None = None              # operating years from `start_year` (plan C14)
+    #: The first year `tenor_years` counts (E5-20); None: the case's first operating year.
+    start_year: int | None = None
     contract_id: str | None = None
     degrades_with: str | None = None            # the asset whose degradation scales it (plan C5)
+    #: What each of the case's own batteries adds to `amount` (E5-23), included in it; `build_operating`
+    #: takes off what a worn battery no longer brings.
+    battery: tuple[BatteryPart, ...] = ()
     tariff_item: str | None = None
     counterparty: str = "external"
     source: str = "template"
@@ -108,6 +132,26 @@ class TemplateLine:
         """Its negative years lower the investment's value and are no cost of it: the C5 bill-effect
         pair and the settlement of a sale. The LCOE and the lifecycle cost both skip it."""
         return self.source == DEGRADATION_SOURCE or self.sale
+
+    # The line's amount in each operating year, `(year, amount)`, already grown and before
+    # degradation (E5-08): a market-plus-premium contract, whose floor and cap bind hour by
+    # hour, so no growth rate turns one year's sum into another's. Empty = `amount` grows.
+    amount_by_year: tuple[tuple[int, float], ...] = ()
+
+    def scaled(self, f: float | None) -> TemplateLine:
+        """The line × `f` in all its parts; None = not established."""
+        if f is None or self.amount is None:
+            return dataclasses.replace(self, amount=None, amount_by_year=(), price_qty_mwh=None, battery=())
+        return dataclasses.replace(
+            self, amount=self.amount * f,
+            price_qty_mwh=None if self.price_qty_mwh is None else self.price_qty_mwh * f,
+            amount_by_year=tuple((y, v * f) for y, v in self.amount_by_year),
+            battery=tuple(b.scaled(f) for b in self.battery))
+
+    @property
+    def inert(self) -> bool:
+        """A line of zero in all its parts."""
+        return self.amount == 0.0 and not self.price_leg and not self.amount_by_year and not self.battery
 
     @property
     def price_leg(self) -> float | None:
@@ -469,7 +513,8 @@ class ExtraOwnerAsset:
     until then). Refused as `extra_asset_invalid:<name>:renewals`,
     `:service_to` (not a finite number after `build_year`, or None beside
     renewals: a lineage without it would be no lineage and lose them) or
-    `:existing_renewal` (not a bool)."""
+    `:existing_renewal` (not a bool). `voltage_kv` is None or a number above 0
+    (`:voltage_kv`)."""
 
     name: str
     kind: str
@@ -482,12 +527,17 @@ class ExtraOwnerAsset:
     renewals: tuple[CampusRenewal, ...] = ()
     service_to: float | None = None
     existing_renewal: bool = False
+    voltage_kv: float | None = None         # a cable's rated voltage (its German useful life), else None
+    only_plant: bool = False                # it serves only a plant, so it takes no default useful life
     #: The network's elements it was drawn from (E6-13): one with a cost of its own is the same equipment twice.
     stands_for: tuple[str, ...] = ()
 
     def __post_init__(self):
         def bad(field_: str, detail: str):
             raise ValueError(f"extra_asset_invalid:{self.name}:{field_}: {detail}")
+
+        if self.voltage_kv is not None and not (_real(self.voltage_kv) or 0.0) > 0.0:
+            bad("voltage_kv", f"“{self.voltage_kv}” is not a voltage above 0")
 
         if not isinstance(self.name, str) or not self.name.strip():
             bad("name", "an extra asset needs a name")

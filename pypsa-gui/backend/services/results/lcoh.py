@@ -16,8 +16,10 @@ import re
 
 from services.period_utils import (
     active_period_years,
+    in_the_run,
     is_multi_period,
     snapshot_weights,
+    years_in_service,
 )
 from services.results.load_frames import corrected_marginal_prices
 
@@ -108,7 +110,12 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     import math
 
     import pandas as _pd
-    from services.compare.economics import hourly_marginal_cost, link_efficiency_t, link_output_t, vom_t
+    from services.compare.economics import (
+        hourly_marginal_cost,
+        link_efficiency_t,
+        link_output_t,
+        running_cost_t,
+    )
     from services.solver_service import fom_per_horizon
     from services.solver.periodized_costs import periodized_cost_view
 
@@ -240,6 +247,8 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     # Of those years each Link pays for the ones it is in service (E1-27), by its own
     # build year and lifetime. Not yet: stages of limits per period (E1-26).
     active_years = active_period_years(n, "Link")
+    charged = years_in_service(n, "Link")
+    switched_on = in_the_run(links_df).index
 
     for name in candidate_names:
         try:
@@ -260,12 +269,14 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             fom_rate = 0.0
         if not math.isfinite(fom_rate) or fom_rate < 0:
             fom_rate = 0.0
+        if name not in switched_on:
+            cc = fom_rate = 0.0
         # `capex_eur_per_year` is the asset's FIXED cost: annuitised investment
         # + FOM (the LP coefficient × p_nom_opt). The field name predates FOM
         # and is API; `fom_eur_per_year` is the FOM share of it.
         fom_eur_per_year = fom_rate * p_nom_opt
         capex_eur_per_year = (cc + fom_rate) * p_nom_opt
-        years_in_service = 1.0 if active_years is None else float(active_years.loc[name].sum())
+        years_charged = float(charged.at[name])
 
         try:
             eff = float(links_df.at[name, "efficiency"])
@@ -304,8 +315,10 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # convention).
         # Reports 12: an hourly VOM (`links_t.marginal_cost`) prices each hour as the LP does, the
         # static column otherwise; `vom_t` is the rule compare/economics.py applies too (a negative
-        # price is booked, a non-finite hour books nothing).
-        vom_series = vom_t(disp.abs(), hourly_marginal_cost(n, "links", name, sns), mc, weights)
+        # price is booked, a non-finite hour books nothing). `running_cost_t` adds a committed unit's
+        # stand-by, start and stop costs.
+        vom_series = running_cost_t(n, "links", name, disp.abs(), hourly_marginal_cost(n, "links", name, sns),
+                                    mc, weights)
         vom_cost = float(vom_series.sum())
 
         # Electricity input cost: bus0 marginal price × consume_t × weight.
@@ -321,7 +334,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # Horizon-total CAPEX for the LCOH numerator — annualised €/yr × the
         # years the Link is in service across all investment periods. Keeps the
         # ratio's units consistent (€ / MWh_H2) regardless of horizon length.
-        capex_total_eur = capex_eur_per_year * years_in_service
+        capex_total_eur = capex_eur_per_year * years_charged
 
         total_cost = capex_total_eur + vom_cost + elec_cost
         lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > float(idle_below.sum()) else None

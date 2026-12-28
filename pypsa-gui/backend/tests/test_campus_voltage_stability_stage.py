@@ -102,13 +102,13 @@ def test_a_run_from_before_the_stage_has_none(user_and_db):  # noqa: F811
 def test_a_campus_run_on_eh_datacenter_gives_both_rows(user_and_db, monkeypatch, tmp_path):  # noqa: F811
     """The shipped data-centre template, solved, then its campus run: both rows carry a margin, a limit and its
     source (the placeholders: no profile ships a margin, D3-KEEP)."""
-    from tests.test_eh_staged_hubs import T, _solve
+    from tests.test_eh_staged_hubs import T, _save_alone, _solve
 
     n, _cfg, _state = _solve("eh_datacenter", monkeypatch, tmp_path)
     db, user = user_and_db
     row = project_registry.create_root(db, user, "eh_datacenter")
     d = project_registry.ensure_project_dir(row)
-    n.export_to_netcdf(str(d / "network.nc"))
+    _save_alone(n, d)
     T.write_sidecars(d, "eh_datacenter")
     ce.draft(row)
     ce.run(row, SETTINGS)
