@@ -173,9 +173,11 @@ SINGLE_PERIOD = "all"
 CAPEX, LIFETIME_COST = "capex", "lifetime_cost"
 MINIMISE = (CAPEX, LIFETIME_COST)
 #: What a yearly cost contains: the investment in the row's units spread over their life, their fixed O&M, the running
-#: cost (fuel, energy bought, CO2) and the income from sales, which is negative.
+#: cost (fuel, energy bought, CO2), the wear of battery cells (no payment: the extra for replacing them before the end of
+#: their stated life) and the income from sales, which is negative.
 CAPITAL, FIXED_OM, OPERATION, SALES = ("capital", "fixed_om", "operation", "sales")
-COST_PARTS = (CAPITAL, FIXED_OM, OPERATION, SALES)
+CELL_WEAR = "cell_wear"
+COST_PARTS = (CAPITAL, FIXED_OM, OPERATION, CELL_WEAR, SALES)
 #: Whether a lifetime cost counts the cost of outages, such as the value of unserved energy.
 OUTAGES_COUNTED, OUTAGES_LEFT_OUT = "counted", "left_out"
 OUTAGE_COSTS = (OUTAGES_COUNTED, OUTAGES_LEFT_OUT)
@@ -1226,7 +1228,7 @@ class Evaluated:
             _one_of(part, COST_PARTS, "a part of a yearly cost")
             _finite(amount, f"the {part} part of a yearly cost")
             _need(
-                amount >= 0 or part in (OPERATION, SALES),
+                amount >= 0 or part in (OPERATION, CELL_WEAR, SALES),
                 f"the {part} part of a yearly cost is not negative",
             )
         _need(

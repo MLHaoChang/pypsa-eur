@@ -289,6 +289,62 @@ def test_the_money_of_a_set(tmp_path):
     assert r.baseline.result.annual_cost_eur == 0
 
 
+def with_battery():
+    """The grid is dear for half of the day, so a battery on offer runs every day and its cells wear."""
+    n = site()
+    n.add("Carrier", "battery")
+    n.snapshot_weightings["stores"] = 1.0  # one day, repeated: a full cycle each day
+    n.generators_t.marginal_cost["utility"] = [20.0] * 12 + [200.0] * 12
+    n.add(
+        "StorageUnit",
+        "store",
+        bus="main",
+        carrier="battery",
+        p_nom_extendable=True,
+        p_nom_max=2.0,
+        p_nom_mod=2.0,
+        max_hours=4.0,
+        cyclic_state_of_charge=True,
+        outage_rate_value=0.02,
+        mttr_hours=24.0,
+        outage_rate_basis="FOR",
+    )
+    prices = dict(inv_power_overnight=1e5, inv_power_lifetime=20.0)
+    prices |= dict(inv_energy_overnight=1.5e5, inv_energy_lifetime=15.0)
+    for column, x in prices.items():
+        n.storage_units.loc["store", column] = x
+    return n
+
+
+WORN = {"currency_year": 2030, "replacement_rule": "part_lifetimes"}
+
+
+def test_the_wear_of_battery_cells_is_a_part_of_its_own(tmp_path):
+    """The battery takes 8 MWh a day at 20 and gives them back at 200 EUR/MWh; the rest of the running cost is wear."""
+    cfg = SolverConfig(finance=WORN)
+    r = design(tmp_path, with_battery(), cfg=cfg).result
+    row = next(x for x in r.upgrade.simulated if x.units.counts == {"store": 1})
+    parts = row.annual_parts
+    assert parts[C.CELL_WEAR] > 1_000
+    assert parts[C.OPERATION] == pytest.approx(-8 * 180 * 365)
+    assert sum(parts.values()) == pytest.approx(row.annual_cost_eur)
+    assert r.baseline.result.annual_parts[C.CELL_WEAR] == 0
+    assert "cell_wear" not in {x.id for x in r.left_out}
+
+
+def test_wear_that_cannot_be_read_stays_in_the_running_cost_and_is_named(
+    tmp_path, monkeypatch
+):
+    from services.solver import battery_wear
+
+    monkeypatch.setattr(battery_wear, "unreadable", lambda n: True)
+    r = design(tmp_path, with_battery(), cfg=SolverConfig(finance=WORN)).result
+    row = next(x for x in r.upgrade.simulated if x.units.counts == {"store": 1})
+    assert row.annual_parts[C.CELL_WEAR] == 0
+    assert row.annual_parts[C.OPERATION] > -8 * 180 * 365 + 1_000
+    assert "cell_wear" in {x.id for x in r.left_out}
+
+
 def test_a_goal_on_the_share_of_the_demand(tmp_path):
     """438 of 87,600 MWh are half a percent."""
     n = site()

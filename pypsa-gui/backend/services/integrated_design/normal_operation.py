@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import logging
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -30,11 +31,13 @@ ISLAND = "without_grid"
 
 @dataclass(frozen=True)
 class Normal:
-    """``running_eur``: the running cost a year, None where there is no dispatch. ``solved``: the network with it."""
+    """``running_eur``: the running cost a year, None where there is no dispatch. ``wear_eur``: what of it is the wear of
+    battery cells, None where that cannot be read. ``solved``: the network with it."""
 
     state: str
     reason: str | None = None
     running_eur: float | None = None
+    wear_eur: float | None = 0.0
     solved: object = None
 
 
@@ -45,6 +48,7 @@ def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
     from services.adequacy.front import _objective_years
     from services.adequacy.sweep import _solve_once
     from services.pypsa_service import PyPSAService
+    from services.solver import battery_wear
 
     own = dataclasses.replace(
         cfg,
@@ -80,7 +84,11 @@ def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
         return Normal(
             C.NOT_SERVED, f"{shed:,.0f} MWh of load are not served when nothing fails."
         )
-    return Normal(C.SERVED, None, float(n.objective) / _objective_years(n), n)
+    years = _objective_years(n)
+    wear = None
+    if not battery_wear.unreadable(n):
+        wear = math.fsum(x["objective_eur"] for x in battery_wear.charged(n)) / years
+    return Normal(C.SERVED, None, float(n.objective) / years, wear, n)
 
 
 def island_of(island: Mapping, members: Mapping[str, tuple[str, ...]], units: C.UnitSet) -> dict:  # fmt: skip

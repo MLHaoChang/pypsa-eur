@@ -70,6 +70,11 @@ _NO_DIFFERENCE = C.LeftOut(
     "cost to compare with: {why}",
     C.EITHER,
 )
+_WEAR_UNREAD = C.LeftOut(
+    "cell_wear",
+    "The yearly running cost also holds the wear of battery cells. How much of it that is cannot be read",
+    C.EITHER,
+)
 _OTHERS_FIRST = C.LeftOut(
     "others_first",
     "The figure of the critical load takes every other load as switched off before it, and as not needed by it, such as "
@@ -139,6 +144,7 @@ class Judge:
         self.site, self.kind = site, kind
         self._fixed: dict[C.UnitSet, dict] = {}
         self._solved: normal_operation.Normal | None = None
+        self.wear_unread = False
 
     def look(self, units: C.UnitSet, looks: int) -> C.Evaluated:
         return self._row(units, self.site.fleet.look(units, looks))
@@ -197,9 +203,12 @@ class Judge:
         # The difference to the site without upgrades; where that one has no running cost, the cost of the site itself.
         yearly, before = None, self.baseline.running_eur
         if normal.running_eur is not None:
+            running = normal.running_eur - (before or 0.0)
+            wear = self._wear(normal)
             yearly = {
                 C.CAPITAL: math.fsum(k * (c.annual_cost_eur or 0.0) for c, k in chosen),
-                C.OPERATION: normal.running_eur - (before or 0.0),
+                C.OPERATION: running - wear,
+                C.CELL_WEAR: wear,
             }
         built = self._built(units)
         held_back = [
@@ -258,6 +267,15 @@ class Judge:
             ),
         )
         return self._fixed[units]
+
+    def _wear(self, normal: normal_operation.Normal) -> float:
+        """The wear of battery cells in the running cost, as a difference like that one. 0 where it cannot be read: it
+        stays in the running cost, and the result says so."""
+        parts = normal.wear_eur, self.baseline.wear_eur
+        if None in parts:
+            self.wear_unread = True
+            return 0.0
+        return math.fsum((parts[0], -parts[1]))
 
     def _use(self, battery: str, bridges: bool) -> C.BatteryUse:
         if bridges:
@@ -427,6 +445,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         left_out=(
             *site.left_out,
             *_no_difference(judge.baseline),
+            *([_WEAR_UNREAD] if judge.wear_unread else []),
             *not_covered,
         ),
         not_modelled=_not_modelled(site),
