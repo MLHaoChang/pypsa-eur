@@ -480,7 +480,7 @@ TOOLS: list[dict[str, Any]] = [
         "[{period, contract_id, payer, payee, value_stream, quantity_mwh, amount, "
         "flags}], flags}, gap: {periods, gates, ...}, provenance}; "
         "(cfe_score): {per_period: {'_'|period: {score, load_mwh, clean_mwh, "
-        "matched_mwh, ...}}, flags, notes}; "
+        "matched_mwh, converter_draw_mwh, ...}}, flags, notes, words (what the share counts)}; "
         "(renewable_fraction): {fraction (share of the electricity used on site, load "
         "plus what conversion units draw, from renewables, 0-1, null with reason when "
         "nothing served), renewable_mwh, nonrenewable_mwh, served_mwh, conversion_mwh, "
@@ -4128,9 +4128,10 @@ TOOLS: list[dict[str, Any]] = [
         "asset's provenance (a part priced only through an annual capital_cost is "
         "back-calculated and flagged); 'asset_schema': the field descriptors an asset card "
         "shows for component (grouped, in order); 'attribute_catalog': PyPSA's attribute "
-        "metadata for component. asset_schema and attribute_catalog need component. "
+        "metadata for component; 'assumed_ranges': each machine an asset's outage_range can name, "
+        "with its good and bad case and their sources. asset_schema and attribute_catalog need component. "
         "Safety: read.",
-        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog"]},
+        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges"]},
          "component": {"type": "string", "enum": COMPONENT_CLASS_ENUM}},
         ["view"],
     ),
@@ -4567,8 +4568,8 @@ TOOLS.extend([
        "project's own value (default 0.5, 1, 1.5). action='abort' stops it before its next solve. `project` is "
        "the study's base project. Returns {status, solves_estimated, architectures, axes} at once; poll "
        "get_system_type_map. Refusals: study_running, solver_in_flight, baseline_not_saved, unknown_variable, "
-       "axes_not_different, axis_values_invalid, variable_not_in_network (the project has no such asset or its "
-       "value is zero), campaign_budget_invalid (names the solve count), no_architectures, "
+       "axes_not_different, axis_values_invalid, variable_not_in_network (the message says why the "
+       "factor would change nothing), campaign_budget_invalid (names the solve count), no_architectures, "
        "unknown_architecture, system_type_map_never_run (abort). Safety: execution_long_running.",
        {"project": {"type": "string"},
         "study_id": {"type": "string"},
@@ -4798,7 +4799,8 @@ TOOL_ROUTES: dict[str, list] = {
     # network topology and sites (8) — LV08 B1, in process through `_route`.
     "get_asset_reference": [("GET", "/api/network/asset_costs"),
                             ("GET", "/api/network/asset_schema/{component}"),
-                            ("GET", "/api/network/catalog/{component}")],
+                            ("GET", "/api/network/catalog/{component}"),
+                            ("GET", "/api/network/assumed_ranges")],
     "geocode_place": [("GET", "/api/geocode")],
     "derive_lengths_from_geometry": [("POST", "/api/network/lengths/from_geometry")],
     "rescale_line_impedances": [("POST", "/api/network/lines/rescale_impedances")],

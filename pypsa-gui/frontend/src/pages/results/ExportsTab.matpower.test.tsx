@@ -46,6 +46,9 @@ describe('Exports › MATPOWER', () => {
     [{ period: 2040, highest: false }, 'The file holds one of 24 time steps: 2030-01-05 18:00 of period 2040, with a demand of 12.35 MW. Not in the file: 1 link.'],
     [{ snapshots: 1, loads_without_figure: 1 }, '1 load has no figure for that hour; what is missing counts as 0. Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1, loads_without_figure: 2 }, '2 loads have no figure for that hour; what is missing counts as 0. Not in the file: 1 link and 1 time series.'],
+    [{ snapshots: 1, assumed_ratings: 1, unrated: 1 }, '1 branch has only an assumed rating; the file gives it no limit. 1 line has a rating of 0, which in this format is no limit; the file names it. Not in the file: 1 link and 1 time series.'],
+    [{ snapshots: 1, assumed_ratings: 4, unrated: 5 }, '4 branches have only an assumed rating; the file gives them no limit. 5 lines have a rating of 0, which in this format is no limit; the file names them. Not in the file: 1 link and 1 time series.'],
+    [{ snapshots: 1, assumed_ratings: 0, unrated: 6 }, '6 lines have a rating of 0, which in this format is no limit; the file names the first five. Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1 }, 'Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1, assumed_output: 2, extendable: true }, 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result. Sizes are the entered ones, not those a solve chose. Not in the file: 1 link and 1 time series.'],
   ])('says which snapshot the file holds (%j)', async (more, said) => {

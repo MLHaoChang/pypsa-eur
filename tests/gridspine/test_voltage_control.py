@@ -854,6 +854,11 @@ def test_the_step_writes_the_chart_the_droop_on_both_grids_and_the_scorecard(tmp
     assert card.at["q_v_droop", "status_as_is"] in ("pass", "fail")
     assert card.at["voltage_control_modes", "status_as_is"] == "reported"
     assert "S_k''max" in card.at["q_v_droop", "detail"]
+    # the droop alone is judged in the load flow of the chosen hours, and says so (E9-01)
+    n = len(lf[["period", "hour"]].drop_duplicates())
+    words = f"Judged at the chosen hours only, {n} of {len(pd.read_csv(run / 'campus_pcc.csv'))}."
+    assert card.at["q_v_droop", "detail"].endswith(words)
+    assert not card.drop("q_v_droop")["detail"].str.contains("chosen hours").any()
     assert (
         "c_max on S_k''min / c_min on S_k''max (conservative bracket, not the IEC 60909 pairing)"
         in card.at["q_v_droop", "detail"]

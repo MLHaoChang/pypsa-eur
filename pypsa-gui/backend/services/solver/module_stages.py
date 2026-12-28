@@ -7,8 +7,9 @@ plans need no such search, so the solve goes in stages:
 2. The starts and stops of that plan are given to single modules: the one that ran longest stops, the one that stood
    longest starts. With these fixed, the solve plans the outputs again, now with the limits of each module. The modules
    can run this plan. If it costs no more than the bound and the allowed gap, it is as good as asked for, and done.
-3. Otherwise the solve is free to choose for each module. It runs until the allowed gap, the user's time limit or
-   `LONGEST`; the plan of stage 2 stays if it finds none that is cheaper.
+3. Otherwise the solve is free to choose for each module. It runs until the allowed gap, the user's time limit or the
+   end of the run (`run_deadline`), which all its windows and periods share. The plan of stage 2 stays if stage 3 finds
+   none that is cheaper. After the end of the run a window still gets stages 1 and 2.
 
 `install` does this in ``linopy.Model.solve``, which every solve of the backend calls, for the models that
 `committable_ramp` has given to `later`.
@@ -18,7 +19,6 @@ from __future__ import annotations
 
 import functools
 import logging
-import time
 import weakref
 from dataclasses import dataclass
 from typing import Any
@@ -28,12 +28,10 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from services.solver import module_units, window_state
+from services.solver import module_units, run_deadline, window_state
 
 logger = logging.getLogger(__name__)
 
-#: The seconds after which stage 3 stops without a time limit of the user.
-LONGEST = 24 * 3600.0
 #: Key of ``n.meta``: the plan of the last solve may cost more than the allowed gap above the best one.
 META_KEY = "module_plan_gap"
 #: Each solver's options for the relative gap and the time limit.
@@ -144,7 +142,8 @@ class _Stages:
         self.gap = float(options.get(self.gap_key, 1e-4) or 0.0)
         limit = options.get(self.time_key)
         self.asked = float(limit) if limit else None
-        self.ends = time.monotonic() + (self.asked or LONGEST)
+        longest = min(run_deadline.left(), self.asked or run_deadline.LONGEST_S)
+        self.ends = run_deadline._now() + longest
 
     def solve(self) -> tuple[str, str]:
         status = self._plan()
@@ -208,19 +207,11 @@ class _Stages:
         while True:
             self._write(counts)
             status = self.run(**self._options())
-            if kept is not None and self._cost(status) > kept[0]:
-                # Out of time with more modules: the plan with fewer.
-                for c, number in zip(counts, kept[1], strict=True):
-                    c["number"] = number
-                self._write(counts)
-                free = self._hold(self._given(kept[2]))
-                status = self.run(**self._untimed())
-                self._hold(free)
-                return status, False
             found, more = self._has_plan(status), False
-            if found:
+            if found and (kept is None or self._cost(status) <= kept[0]):
                 numbers = [c["number"] for c in counts]
                 kept = self._cost(status), numbers, self._whole_numbers()
+            tried = [c["number"] for c in counts]
             for x, c in zip(self.plants, counts, strict=True):
                 if not x.sized.any():
                     continue
@@ -233,8 +224,21 @@ class _Stages:
                 twice = np.minimum(2 * c["number"], x.limit)
                 c["number"] = c["number"].where(~full, twice).astype(int)
                 more |= bool(full.any())
-            if not more or self._left() < 1.0:
-                return status, status[1] == "optimal" and not more
+            if more and self._left() >= 1.0 and (found or kept is None):
+                continue
+            best = status[1] == "optimal" and not more
+            if kept is not None and self._cost(status) > kept[0]:
+                # The plan with fewer modules is the cheaper one: the time ended, or both are within the allowed gap.
+                for c, number in zip(counts, kept[1], strict=True):
+                    c["number"] = number
+                self._write(counts)
+                free = self._hold(self._given(kept[2]))
+                status = self.run(**self._untimed())
+                self._hold(free)
+            else:
+                for c, number in zip(counts, tried, strict=True):
+                    c["number"] = number
+            return status, best
 
     # ── the plan of stage 1 ───────────────────────────────────────────────────
 
@@ -347,7 +351,7 @@ class _Stages:
         return {k: v for k, v in self.options.items() if k != self.time_key}
 
     def _left(self) -> float:
-        return self.ends - time.monotonic()
+        return self.ends - run_deadline._now()
 
     def _read(self, variable: str) -> pd.Series:
         return self.m.variables[variable].solution.to_pandas()

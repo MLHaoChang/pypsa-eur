@@ -565,6 +565,18 @@ def test_a_pf_state_is_current_after_pf_and_to_an_lp_only_reader(
     assert _calc.solve_matches_inputs(ctx) is True
 
 
+def test_a_flow_out_of_date_for_its_loads_is_no_pf_evidence(fingerprints, monkeypatch):
+    """LOAD-PF-2: the LP solve stays current; the flow does not, and its reader says why."""
+    from services import load_reactive, run_grid_pf
+
+    ctx = _fresh_ctx(condition="lopf+ac_pf_ok")
+    fingerprints(ctx)
+    monkeypatch.setattr(load_reactive, "outdated", lambda ctx, state: "re-run it")
+    assert _calc.solve_matches_inputs(ctx, after_pf=True) is False
+    assert _calc.solve_matches_inputs(ctx) is True
+    assert run_grid_pf.read(ctx) == run_grid_pf.Missing("stale_ac_pf", "re-run it")
+
+
 @pytest.mark.parametrize(
     "over",
     [

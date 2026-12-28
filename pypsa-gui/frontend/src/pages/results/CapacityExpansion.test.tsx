@@ -9,6 +9,8 @@ import type { Line, StorageUnit } from '../../api/types'
 import CapacityExpansion from './CapacityExpansion'
 import { getKpiValueWithin } from '../../test/kpi'
 import * as shared from './shared'
+import { ALL_NETWORK_KEYS } from '../../utils/projectActions'
+import { invalidateAssetQueries } from '../../utils/assetWrite'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -127,6 +129,18 @@ function renderPage() {
     </QueryClientProvider>,
   )
 }
+
+it('says what the plan counts for lines it sized in a ring, and nothing without one', async () => {
+  const { unmount } = renderPage()
+  await screen.findByTestId('results-view-capex')
+  expect(screen.queryByTestId('ring-notes')).toBeNull()
+  unmount()
+  const cost = (await resultsApi.getCostBreakdown())!
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...cost, ring_notes: ['“ab” is in a ring.', '“cd” has no size today.'] })
+  renderPage()
+  expect((await screen.findByTestId('ring-notes')).textContent).toBe(
+    'Sizes in rings“ab” is in a ring.“cd” has no size today.')
+})
 
 it('renders a distinctive optimal line sizing value sourced from the mocked network API', async () => {
   renderPage()
@@ -606,6 +620,23 @@ it('a solve with no expansion keeps its zero state, not "could not be read" (UX 
   await waitFor(() => expect(container.querySelector('[data-result-tab="capex"]')).toBeTruthy())
   expect(screen.queryByTestId('capex-error')).toBeNull()
   expect(container.textContent).not.toMatch(/could not be read/)
+})
+
+it("asks for the open project's own unit costs after a project switch (same-named assets)", async () => {
+  vi.mocked(simulationApi.getAssetCosts).mockResolvedValue({})
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  render(<QueryClientProvider client={client}><CapacityExpansion /></QueryClientProvider>)
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(1))
+  act(() => { useUIStore.setState({ currentProject: 'Other' }) })
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(2))
+  // A load or restore, and every asset write (the card, the tables, the chat), drop it with the other reads.
+  expect(ALL_NETWORK_KEYS).toContain('asset_costs')
+  act(() => { invalidateAssetQueries(client, 'Other') })
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(3))
+  // Opened again (Solver Settings may have moved the discount rate): read again, inside any fresh window.
+  cleanup()
+  render(<QueryClientProvider client={client}><CapacityExpansion /></QueryClientProvider>)
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(4))
 })
 
 // Expert audit 12: unit costs belong to their project.

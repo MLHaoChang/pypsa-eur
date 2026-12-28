@@ -95,6 +95,8 @@ HORIZON_SETTINGS = (
     ("multi_investment_periods", "Plan over several investment periods", "", 1.0),
     ("investment_periods", "Investment periods (comma separated)", "year", 1.0),
     ("snapshot_kind", "Time column holds", "", 1.0),
+    ("f_hz", "Grid frequency", "Hz", 1.0),
+    ("f_hz_assumed", "Grid frequency is assumed", "", 1.0),
 )
 PERIOD_COLUMNS = (
     ("period", "Investment period", "year"),
@@ -134,6 +136,11 @@ SIZE_BUS = {
 }
 #: Classes whose size is a stock (energy), not a flow.
 STOCK_CLASSES = frozenset({"Store"})
+
+
+def is_input(status):
+    """Which attributes PyPSA marks as inputs, from its ``status`` column. A transformer's ``model`` has a space first."""
+    return status.astype(str).str.strip().str.startswith("Input")
 
 
 def size_unit(cls: str, bus_unit: str) -> str:

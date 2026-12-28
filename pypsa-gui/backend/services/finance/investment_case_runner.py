@@ -166,7 +166,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
                        owner_assets: str | None = None, extra_assets: str | None = None,
                        energization: str | None = None,
                        degradation: str | None = None,
-                       run_source: str | None = None) -> tuple[str, dict[str, Any]]:
+                       run_source: str | None = None,
+                       network_rules: dict[str, int] | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
     (so `GET /results/investment_case` can say WHICH input changed).
 
@@ -192,8 +193,10 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     A part only when the network carries one, so a key without it stays as
     it was.
 
-    `case_rules` is `case_rules(...)`, present only when one of the app's rules
-    reaches the case, so every other key is the key it was."""
+    `case_rules` joins `case_rules(...)`, the app's rules the case's settings bring
+    in, and `network_rules` (`finance_case.network_rules`), those its network
+    brings in, as {rule: version}; present only when there is one, so every other
+    key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -215,7 +218,11 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
-    if rules := case_rules(commercial, finance, extra_assets=extra_assets is not None):
+    rules = {
+        **case_rules(commercial, finance, extra_assets=extra_assets is not None),
+        **(network_rules or {}),
+    }
+    if rules:
         parts["case_rules"] = rules
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds
@@ -223,16 +230,6 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # can reach the case; a new curve marks such a report stale.
         parts["degradation"] = degradation
     return json_digest(parts), parts
-
-
-def _solve_rules_changed(ctx) -> bool:
-    from services.pypsa_service import PyPSAService
-    from services.solver import solve_rules
-
-    ctx = ctx or PyPSAService.get_active_context()
-    if not solve_rules.recorded(ctx.network) and not ctx.network.meta.get("assistant_solve_input_fingerprint"):
-        return False  # no solve recorded: nothing the case could have read
-    return bool(solve_rules.outdated_in(ctx))
 
 
 def after_stale_run(report: dict, ctx=None) -> dict:
@@ -247,7 +244,7 @@ def after_stale_run(report: dict, ctx=None) -> dict:
         return report
     if runs.kept_run_stale(ctx):
         part = "dispatch"
-    elif _solve_rules_changed(ctx):
+    elif runs.solve_rules_changed(ctx):
         part = "solve_rules"
     else:
         return report
@@ -487,7 +484,7 @@ def start_investment_case(
         stored = report.model_dump(mode="json")
         # Beside the inputs, not among them: no part of the staleness key.
         stored["sections"]["project"]["payload"].setdefault("provenance", {})["figures_format"] = FIGURES_FORMAT
-        state_update(**{"investment_case_report": stored})
+        state_update(**{"investment_case_report": {**stored, "created_at": time.time()}})
         return True
 
     def worker():
@@ -562,7 +559,10 @@ def start_investment_case(
                    completeness=dict(report.completeness))
         except Exception as exc:  # noqa: BLE001
             logger.exception("investment_case worker failed")
-            finish("failed", error=str(exc)[:500], error_code="internal_error")
+            if getattr(exc, "code", None) == "real_rate_unusable":      # `periodized_costs.UnusableRealRate`
+                finish("failed", error=str(exc)[:500], error_code="real_rate_unusable")
+            else:
+                finish("failed", error=str(exc)[:500], error_code="internal_error")
 
     _ctx = _contextvars.copy_context()
     t = _threading.Thread(target=lambda: _ctx.run(worker), daemon=True,

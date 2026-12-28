@@ -16,6 +16,7 @@ import re
 from harness import answer_numbers
 from harness import profile_common as common
 from services import figure_words as FW
+from services.finance.irr_note import note_of, stored_notes
 
 PROFILE = "investment-case/1"
 LCOE_PROFILE = "investment-lcoe/1"
@@ -181,6 +182,8 @@ def source(ctx, entity, state, profile=PROFILE):
             lcoe_not_established=payload.get("lcoe_not_established"),
             has_counterfactual=bool(payload.get("has_counterfactual")),
         )
+    elif notes := stored_notes(payload):
+        raw["irr_notes"] = notes
     return raw
 
 
@@ -348,4 +351,6 @@ def notes(raw, label):
         "The LCOE divides the cost the investment adds by the electricity it adds, against the comparison site."
     ] if raw["profile"] in LCOE_PROFILES and raw.get("has_counterfactual") else []) + ([] if raw["profile"] in LCOE_PROFILES else [
         "The LCOE is checked as a question of its own, from the series the report retains.",
-    ])
+    ]) + [f"{who} IRR: {text}"
+          for who, series in (("Equity", "equity_post_tax"), ("Project", "project_post_tax"))
+          if (text := note_of(raw, series)) and unique_irr(raw["cash"][series])[0] is not None]

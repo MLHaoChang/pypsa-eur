@@ -26,6 +26,7 @@ import threading
 import time
 
 import pandas as pd
+import pypsa
 import pytest
 import yaml
 from fastapi import HTTPException
@@ -292,6 +293,7 @@ def test_the_job_writes_into_run_milp_and_never_touches_the_least_cost_files(hub
     kw = engine.calls[0]
     assert kw["pf"] == 0.95 and kw["profile"] == "eu_rfg_dcc_ce" and kw["pcc_switchgear"] is True
     assert kw["pcc_tap_control"] == "campus"
+    assert kw["cables"].derating == 0.8
     assert kw["criteria"].margin == 0.2 and kw["criteria"].n_minus_1 is True
     assert engine.netcdf_free is True                         # the thread never holds the NetCDF lock
 
@@ -307,9 +309,10 @@ def test_the_operator_owned_pcc_switchgear_setting_reaches_the_milp(hub, monkeyp
 def test_who_moves_the_pcc_taps_reaches_the_milp(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, {**SETTINGS, "pcc_tap_control": "grid_operator"})
+    ce.start_milp_job(hub, {**SETTINGS, "pcc_tap_control": "grid_operator", "cable_derating": 0.7})
     finish(hub, engine)
     assert engine.calls[0]["pcc_tap_control"] == "grid_operator"
+    assert engine.calls[0]["cables"].derating == 0.7
 
 
 # ── cancel ──────────────────────────────────────────────────────────────────
@@ -525,3 +528,44 @@ def test_the_copilots_read_carries_the_status_the_summary_and_the_caveats(hub, m
     assert out["summary"]["iterations"] == 1 and out["stop"] == "converged" and out["fallback"] is None
     assert out["comparison"][0]["milp_choice"] == "1 x B" and out["stale"] is False
     assert any("inverter" in n for n in out["notes"]) and any("reference values, not quotes" in n for n in out["notes"])
+
+
+def _with_demand(project, q):
+    path = project_registry.project_dir(project) / ce.NETWORK_FILE
+    n = pypsa.Network(str(path))
+    (name,) = {u.get("pypsa_name") for u in yaml.safe_load(ce.draft(project, overwrite=True)["campus_yaml"])["campus"][
+        "units"].values() if u["kind"] == "load"} & set(n.loads.index)
+    n.loads.loc[name, "q_set"] = q
+    path.unlink()
+    n.export_to_netcdf(str(path))
+    ce.draft(project, overwrite=True)
+
+
+def test_a_leading_demand_is_not_judged_in_the_joint_optimisation_either(hub, monkeypatch):
+    """GK on #3281: the demand table was not copied into ``run_milp/``, and the joint result passed."""
+    _with_demand(hub, -2.0)
+    engine = FakeEngine()
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    ce.start_milp_job(hub, SETTINGS)
+    finish(hub, engine)
+    d = ce.campus_dir(hub)
+    for run in (d / "run", d / ce.MILP_SUBDIR):
+        rows = pd.read_csv(run / ce.cs.COMPLIANCE_INVESTED_CSV).set_index("check")
+        for column in ("status_as_is", "status_with_measures"):
+            assert set(rows.loc[["pcc_reactive", "campus_voltage"], column]) == {"unknown"}, (run.name, column)
+    assert ce.get_state(hub)["milp"]["stale"] is False
+
+
+@pytest.mark.parametrize("appears", [True, False])
+def test_a_demand_table_that_appears_or_goes_makes_the_joint_result_out_of_date(milp_done, appears):
+    d = ce.campus_dir(milp_done)
+    table = d / "run" / ce.cs.LOAD_DEMANDS_CSV
+    kept = table.read_bytes()
+    if appears:                                                # as a run from before the table
+        table.unlink()
+        ce._prepare_milp_dir(d, json.loads((d / ce.SETTINGS_FILE).read_text()))
+        assert ce._milp_stale(milp_done, d) is False
+        table.write_bytes(kept)
+    else:
+        table.unlink()
+    assert ce._milp_stale(milp_done, d) is True

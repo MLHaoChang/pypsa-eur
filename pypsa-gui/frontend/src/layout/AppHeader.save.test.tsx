@@ -50,7 +50,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   useUIStore.setState({ currentProject: 'demo', projectName: 'demo', uiMode: 'expert', projectMismatch: null })
   useUIStore.getState().setLockState(WRITABLE)
-  useSimulationStore.setState({ status: 'idle' })
+  useSimulationStore.setState({ status: 'idle', logLines: [] })
 })
 
 describe('header Save refusals', () => {

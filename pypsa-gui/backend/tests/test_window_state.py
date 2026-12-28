@@ -106,6 +106,56 @@ def test_a_status_just_below_1_is_on():
     assert n.generators_t.start_up["u0"].tolist()[2:] == [0.0, 0.0]
 
 
+def test_a_unit_that_the_plan_needs_no_more_stops_in_a_later_window():
+    """Nine hours in windows of three, a case of the gatekeeper: in hour 7 the always-on lines carry all of the load,
+    and the on/off line stands still. It pays each start once and keeps its two hours."""
+    import pypsa
+
+    load = [38.31284939745215, 40.89438003898863, 76.99580184159962]
+    load += [26.434115949456782, 62.00703681759578, 70.99923687682562]
+    load += [33.15307513566224, 23.860263913314775, 39.24785575342267]
+    n = pypsa.Network()
+    n.set_snapshots(range(9))
+    n.add("Bus", ["f", "b"], carrier="AC")
+    n.add("Generator", "src", bus="f", p_nom=1000.0)
+    n.add("Generator", "shed", bus="b", p_nom=1000.0, marginal_cost=500.0)
+    n.add("Load", "l", bus="b", p_set=load)
+    n.add("Link", ["on0", "on1", "on2", "uc"], bus0="f", bus1="b")
+    g = n.links
+    g["p_nom"] = [36.86796988341284, 32.683540198103834, 31.748744992400784] + [
+        43.26691827418068
+    ]
+    g["marginal_cost"] = [13.253424481793486, 39.8251419600764, 15.298891334605393] + [
+        22.49806303384559
+    ]
+    g["ramp_limit_up"] = [0.27305231632191485, 0.4869743809974707] + [
+        0.23838426622869324,
+        np.nan,
+    ]
+    g.loc["on2", "ramp_limit_down"] = 0.4564837638002317
+    g.loc["uc", ["committable", "p_min_pu", "start_up_cost", "min_up_time"]] = [
+        True,
+        0.3,
+        831.7952068561417,
+        2,
+    ]
+    g["committable"] = g["committable"].astype(bool)
+    options = {"output_flag": False, "presolve": "off", "mip_rel_gap": 1e-9}
+    n.optimize.optimize_with_rolling_horizon(
+        horizon=3,
+        solver_name="highs",
+        solver_options=options,
+        extra_functionality=R.wrap_lp(n, None),
+    )
+    on = n.links_t.status["uc"].round().astype(int).tolist()
+    assert on[7] == 0
+    starts = [int(a > b) for a, b in zip(on, [n.links.up_time_before["uc"] > 0, *on])]
+    assert n.links_t.start_up["uc"].round().astype(int).tolist() == starts
+    assert n.links_t.p0.sum(axis=1).add(n.generators_t.p["shed"]).tolist() == (
+        pytest.approx(load)
+    )
+
+
 @KINDS
 @pytest.mark.parametrize("state", [0.9999999999999992, 1.0000000000000002])
 @pytest.mark.parametrize(
@@ -360,4 +410,27 @@ def test_which_stored_plans_read_out_of_date(kind, unit, cfg, reached):
     )
     for key, value in unit.items():
         n.c[kind].static.loc["u0", key] = value
+    assert window_state.touches(n, cfg) is reached
+
+
+@pytest.mark.parametrize(
+    "process, periods, uc, reached",
+    [
+        (True, True, "auto", True),
+        (True, False, "auto", False),  # checked from the first hour on
+        (True, True, "binary", False),  # no relaxed plan, no check
+        (False, True, "auto", False),
+    ],
+)
+def test_which_stored_checks_of_process_units_read_out_of_date(
+    process, periods, uc, reached
+):
+    """The plan was solved in one piece; the check after it solves each period on its own."""
+    from services.solver_service import SolverConfig
+
+    n = _net([8.0] * 4, {}, kind="Link", modules=1, periods=periods)
+    n.links["eh_process"] = process
+    cfg = SolverConfig(multi_investment_periods=periods, process_uc=uc)
+    assert not window_state.touches(n, cfg)
+    n.links.loc["u0", "start_up_cost"] = 1.0
     assert window_state.touches(n, cfg) is reached

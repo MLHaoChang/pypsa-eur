@@ -21,7 +21,10 @@ from services.project_context import (
     study_write_refusal,
     swapped_solver_state,
 )
+from services.solver import inactive_parts
 from services.undo_service import _UndoState
+
+inactive_parts.install()
 
 logger = logging.getLogger(__name__)
 

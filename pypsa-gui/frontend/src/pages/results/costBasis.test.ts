@@ -63,6 +63,13 @@ describe('objectiveGapReasons', () => {
     }
   })
 
+  it('names the wear of the battery cells, which is no payment', () => {
+    const d = dec({ battery_wear_eur: 3e6, lp_total: 194.87e6 - 67.97e6 - 6.61e6 + 3e6 })
+    expect(words(d)).toContain('the wear of the battery cells adds €3.0 M')
+    expect(netRevenueBasis(dec({ battery_wear_eur: 3e6, nonextendable_fixed_cost_eur: 0, residual_gap_eur: 0,
+      n_objective: 1, n_objective_constant: 0, existing_asset_constant: 0 }))).toContain('the wear of the battery cells')
+  })
+
   it('says nothing when the two agree, or when there is no single LP total to compare', () => {
     expect(objectiveGapReasons(dec({ lp_total: 194.87e6 }), m)).toEqual([])
     expect(objectiveGapReasons(dec({ lp_total_scope: 'last_period' }), m)).toEqual([])

@@ -358,6 +358,8 @@ def test_the_case_is_the_first_snapshot_of_the_highest_demand(client):
         "snapshots": 4,
         "assumed_output": 2,
         "loads_without_figure": 0,
+        "assumed_ratings": 0,
+        "unrated": 0,
         "extendable": False,
     }
     assert "%% Snapshot: 2030-01-01 01:00:00. Demand, fixed generation" in got.text
@@ -536,7 +538,7 @@ def test_a_file_that_holds_everything_says_nothing(client):
 
 
 def test_a_case_file_with_transformers_and_shunts_reads_as_published():
-    """MATPOWER's own form of a branch: 0 is a line, any ratio a transformer; no rating is the case's base."""
+    """MATPOWER's own form of a branch: 0 is a line, any ratio a transformer. An impedance is on the case's base."""
     text = """mpc.baseMVA = 100;
 mpc.bus = [
  1 3 0 0 0 0 1 1 0 132 1 1.1 0.9;
@@ -550,9 +552,9 @@ mpc.branch = [
     io_router._parse_matpower(n, text)
     assert n.lines.empty
     a, b = n.transformers.loc["transformer_1"], n.transformers.loc["transformer_2"]
-    assert (a.s_nom, a.x, a.tap_ratio, a.phase_shift, a.active) == (
-        100,
-        0.2,
+    assert (a.s_nom, round(a.x, 9), a.tap_ratio, a.phase_shift, a.active) == (
+        1000,
+        2.0,
         0.978,
         0,
         True,

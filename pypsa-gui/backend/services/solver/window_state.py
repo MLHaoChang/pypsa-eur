@@ -26,14 +26,17 @@ RULE, VERSION = "state_over_windows", 1
 
 def touches(n, cfg=None) -> bool:
     """Whether a stored plan was solved in windows or period by period with an on/off unit whose starts, stops or
-    minimum times count, or which has a ramp limit: with whole units and in a relaxed plan."""
-    from services.solver import committable_ramp
+    minimum times count, or which has a ramp limit: with whole units and in a relaxed plan. Or whether the check of
+    its process units (`process_uc.binary_check`) solved later hours with such a unit."""
+    from services.solver import always_on, committable_ramp
     from services.solver.assumptions import dispatched_strategy
 
     if cfg is None:
         return False
     # A solve with outages asked for still runs in windows when the grid has no branch to take out.
-    if dispatched_strategy(cfg, sclopf=False) == "full":
+    if dispatched_strategy(
+        cfg, sclopf=False
+    ) == "full" and not always_on._checked_later(n, cfg):
         return False
     counts = ["start_up_cost", "shut_down_cost", "min_up_time", "min_down_time"]
     for comp in ("Generator", "Link"):

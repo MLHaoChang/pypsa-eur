@@ -135,3 +135,12 @@ describe('a refused project lookup', () => {
     expect(toastError).toHaveBeenCalledTimes(2)
   })
 })
+
+it.each([[true, true], [false, undefined]])(
+  'projectsApi.save with background %s sends that in the request config', async (background, sent) => {
+    const { projectsApi } = await import('./projects')
+    const post = vi.spyOn(client, 'post').mockResolvedValue({ data: {} })
+    await projectsApi.save('demo', false, true, undefined, false, background)
+    expect((post.mock.calls[0][2] as { background?: boolean }).background).toBe(sent)
+    post.mockRestore()
+  })

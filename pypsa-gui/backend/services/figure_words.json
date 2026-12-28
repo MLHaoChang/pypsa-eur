@@ -89,12 +89,12 @@
       "name": "System cost per MWh delivered (before financing and tax)",
       "unit": "{currency}/MWh",
       "tag": "LCOE / LCOS",
-      "basis": "Annualised capital and fixed O&M, plus fuel, variable O&M and storage charging energy at the bus price, over all energy the portfolio delivered. No financing or tax."
+      "basis": "Annualised capital and fixed O&M, plus fuel, variable O&M, storage charging energy at the bus price and the battery wear counted by sizing, over all energy the portfolio delivered. No financing or tax."
     },
     "cfe_score": {
       "name": "Carbon-free energy (CFE) score",
       "unit": "%",
-      "basis": "Share of the site's load, hour by hour, met by carbon-free supply in the same hour (24/7 matching); storage-shifted energy is not credited"
+      "basis": "Share of the electricity the site uses, hour by hour, met by carbon-free supply in the same hour (24/7 matching). An electrolyser or a heat pump counts by the electricity it draws. Storage-shifted energy is not credited"
     }
   }
 }

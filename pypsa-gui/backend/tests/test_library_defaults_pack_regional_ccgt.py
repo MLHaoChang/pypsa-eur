@@ -22,7 +22,7 @@ from services.library.defaults_pack import pricing
 NEW = "2026-12-20"
 OLD = "2026-10-26"
 EU_BASE = "2026-12-19"
-EU_LATEST = "2026-12-22"  # integrated design 27: the 110/33 kV campus transformers
+EU_LATEST = "2026-12-24"  # integrated design 06: 33/11 kV transformer prices
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 REGIONS = {"ca_federal": "CAD", "uk": "GBP", "us_federal": "USD"}
 COPIED_ROWS = {"uk": 9, "ca_federal": 9, "us_federal": 6}

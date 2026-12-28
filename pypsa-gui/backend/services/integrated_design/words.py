@@ -26,7 +26,7 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from services.integrated_design import contracts as C
 from services.integrated_design import inputs as I
@@ -213,10 +213,27 @@ def _number(value: float, digits: int) -> str:
     return f"{value:,.{digits}f}"
 
 
-def _plain(value: float) -> str:
-    """A number as it was typed, without an exponent."""
-    text = f"{value:.{6 if abs(value) < 1e5 else 12}g}"
+def _plain(value: float, digits: int = 6) -> str:
+    """A number as it was typed, without an exponent. Twelve ``digits`` hold every typed one, six are for a figure."""
+    text = f"{value:.{digits if abs(value) < 1e5 else 12}g}"
     return f"{Decimal(text):,f}"
+
+
+def _whole(amount: float) -> str:
+    """An amount worked out from the model: no more digits than it has a meaning in."""
+    return _plain(round(amount) if amount >= 1000 else amount, 4)
+
+
+def contract(p: C.Product) -> str:
+    """The amount promised in a year, or that of each period."""
+    unit = _UNITS.get(p.contract_unit, _clean(p.contract_unit, 20))
+    amounts = {k: _whole(x) for k, x in (p.contract_by_period or {}).items()}
+    if len(set(amounts.values())) < 2:
+        return f"{_whole(p.contract)} {unit}"
+    return _and(
+        f"{x}{'' if i else f' {unit}'} in {_clean(k, 20)}"
+        for i, (k, x) in enumerate(amounts.items())
+    )
 
 
 def _decimals(text: str) -> int:
@@ -235,10 +252,18 @@ def same_side(value: float, shown: float, limit: float) -> bool:
     return (value > limit, value < limit) == (shown > limit, shown < limit)
 
 
+class Draft(NamedTuple):
+    """A goal before any run, with what its sentence needs of the site."""
+
+    goal: C.Goal
+    period_names: tuple[str, ...] = ()
+    short_interruption: C.Boundary | None = None
+
+
 class _Of:
     """How the figures of a target, or of an index without a goal, are named and printed."""
 
-    def __init__(self, t: C.Target | C.Index, r: C.Result):
+    def __init__(self, t: C.Target | C.Index, r: C.Result | Draft):
         self.target = t
         self.at_most = C.INDICES[t.index].rule == C.AT_MOST
         share = t.share_of is not None
@@ -274,7 +299,7 @@ class _Of:
             self.short = self.long = _UNITS.get(t.unit, self.unit)
         if isinstance(t, C.Index):
             return
-        self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale)}"
+        self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale, 12)}"
         #: The target inside the sentence of the goal.
         self.sentence = (
             f"{self.limit} {self.long}{whose}"
@@ -868,7 +893,7 @@ def _goal_rows(t: _Told) -> dict:
     return _rows(rows)
 
 
-def goal_sentence(r: C.Result) -> str:
+def goal_sentence(r: C.Result | Draft) -> str:
     """The goal in one sentence, as the goal screen and the run say it."""
     least = (
         "Lowest investment" if r.goal.minimise == C.CAPEX else "Lowest lifetime cost"
@@ -882,8 +907,9 @@ def goal_sentence(r: C.Result) -> str:
         d = " or ".join(_plain(x) for x in days)
         word = "day" if days == [1] else "days"
         out += f" A missed delivery still counts when it is made up within {d} {word}."
-    if len(r.site.periods) > 1:
-        out += f" This holds in each of {_and(_clean(p.name) for p in r.site.periods)}."
+    names = r.period_names if isinstance(r, Draft) else [p.name for p in r.site.periods]
+    if len(names) > 1:
+        out += f" This holds in each of {_and(_clean(x) for x in names)}."
     return out
 
 
@@ -1070,7 +1096,7 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
             out[kind, name, value, source.kind, source.text] = {
                 "kind": kind,
                 "name": _clean(name, most),
-                "value": _clean(value),
+                "value": _clean(value, most),
                 "source": _source(source),
             }
 
@@ -1115,8 +1141,9 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
         add(
             "goal",
             f"{_clean(p.label, 60)}: contract",
-            f"{_plain(p.contract)} {p.contract_unit}",
+            contract(p),
             p.source,
+            2 * MOST_NAME,
         )
     if r.short_interruption is not None:
         b = r.short_interruption
