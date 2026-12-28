@@ -634,7 +634,16 @@ FOR_THE_LAST_SOLVES_S = 4 * 3600.0
 
 def forget(n) -> None:
     n._built_rings = {}
-    n.meta.pop(META_KEY, None)  # `earlier_results` puts them back after a run without a plan
+    n._built_rings_before = n.meta.pop(META_KEY, None), getattr(n, "_objective", None)
+
+
+def notes_stay(n) -> None:
+    """After a run without a plan: where the earlier results are still there, so are their notes."""
+    before, objective = getattr(n, "_built_rings_before", (None, None))
+    if before is None or getattr(n, "_built_rings", None):
+        return
+    if getattr(n, "_objective", None) == objective:
+        n.meta[META_KEY] = before
 
 
 @contextmanager

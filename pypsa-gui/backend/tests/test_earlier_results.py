@@ -27,7 +27,7 @@ from services.gridspine_service import _require_solved_network
 from services.provenance_graph import runs
 from services.solve_queue import solve_queue
 from services.solve_snapshot import TAG_KEY
-from services.solver import earlier_results, solve_rules, unsolved_hours
+from services.solver import built_rings, earlier_results, solve_rules, unsolved_hours
 from services.solver.operational_gap import GAP_KEY
 from services.solver_service import run_simulation
 
@@ -510,6 +510,43 @@ def test_a_queued_run_without_a_plan_leaves_the_earlier_results(
     before.pop(("record", TAG_KEY))
     _same(before, _shown(ctx.network))
     assert client.get("/api/results/lost_load").json() == lost
+
+
+@pytest.mark.parametrize("last", [1, 5], ids=["at once", "during the search"])
+@pytest.mark.parametrize("how,status", [("error", "error"), ("stop", "aborted")])
+def test_the_notes_about_built_lines_are_those_of_the_earlier_run(
+    monkeypatch, reset_backend, how, status, last
+):
+    """The search for the sizes of lines in a ring keeps its own record of the plan (E1-42)."""
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", ["a", "b", "c"], v_nom=110.0)
+    n.add("Load", "l", bus="b", p_set=[150.0, 90.0])
+    n.add("Generator", "g", bus="a", p_nom=300.0, marginal_cost=1.0)
+    n.add("Generator", "dear", bus="b", p_nom=1e4, marginal_cost=100.0)
+    size = {"s_nom_extendable": True, "s_nom_max": 300.0, "capital_cost": 20.0}
+    n.add("Line", "ab", bus0="a", bus1="b", x=10.0, s_nom=50.0, **size)
+    n.add("Line", ["ac", "cb"], bus0=["a", "c"], bus1=["c", "b"], x=10.0, s_nom=60.0)
+    assert _solve(n, "one go")[0][0] == "ok"
+    before = _shown(n)
+    assert before["record", built_rings.META_KEY]
+
+    stop, solve, parts = threading.Event(), linopy.Model.solve, []
+
+    def fails(self, *args, **kwargs):
+        parts.append(1)
+        if len(parts) < last:
+            return solve(self, *args, **kwargs)
+        if how == "stop":
+            stop.set()
+            raise KeyboardInterrupt
+        raise RuntimeError("the solver broke down")
+
+    n.loads_t.p_set["l"] = [120.0, 90.0]
+    monkeypatch.setattr(linopy.Model, "solve", fails)
+    assert _solve(n, "one go", stop)[0][0] == status
+    n.loads_t.p_set["l"] = [150.0, 90.0]
+    _same(before, _shown(n))
 
 
 @pytest.mark.parametrize("page", ["lost_load", "adequacy", "reserve_margin"])
