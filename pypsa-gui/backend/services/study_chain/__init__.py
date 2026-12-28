@@ -198,11 +198,34 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
     return context_probe(_resident(name, registry_key))
 
 
+def stored_probe(project_dir, name: str, registry_key: str) -> NetworkProbe:
+    """``network_probe`` when something stored is of a stage that reads the network. Else nothing is compared with it:
+    no fingerprint and no note, only what is cheap to say of the network (the Guided flow polls this on every solved
+    project, and the compare takes seconds on a large one)."""
+    stored, _problem = project_meta.read_key_checked(project_dir, META_KEY)
+    records, attempts, _problem = _parse(_without_design(stored))
+    if R.READS_NETWORK & {*records, *attempts}:
+        return network_probe(name, registry_key)
+    ctx = _resident(name, registry_key)
+    if ctx is None:
+        return NetworkProbe()
+    from services.solver.process_uc import counts_starts
+
+    return NetworkProbe(
+        None, None, **_shape(ctx.network), start_costs=counts_starts(ctx.network)
+    )
+
+
+def _shape(n) -> dict:
+    from services.adequacy.energization import has_flat_schedule
+    from services.period_utils import is_multi_period
+
+    return {"staged": is_multi_period(n), "scheduled": has_flat_schedule(n)}
+
+
 def context_probe(ctx) -> NetworkProbe:
     """``network_probe`` on a context already in hand (a study worker's
     pinned project); ``None`` reads as not open."""
-    from services.adequacy.energization import has_flat_schedule
-    from services.period_utils import is_multi_period
     from services.provenance_graph import runs
     from services.solver.process_uc import counts_starts
     from services.solver import solve_rules
@@ -210,10 +233,7 @@ def context_probe(ctx) -> NetworkProbe:
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
-    has = {
-        "staged": is_multi_period(ctx.network),
-        "scheduled": has_flat_schedule(ctx.network),
-    }
+    has = _shape(ctx.network)
     if not settled:
         return NetworkProbe(None, BUSY, **has)
     if not fp:
@@ -853,6 +873,7 @@ def record_stage(
     group: R.StageGroup = R.STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
+    all_rows: list | None = None,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -879,9 +900,14 @@ def record_stage(
     ``schedule_counted`` marks one that counted the connection schedule of a
     network with one period (``record.SCHEDULE_KEY``). A step of the
     integrated design (``group``) is written to its own part, with the
-    ``files`` and ``pins`` it read."""
+    ``files`` and ``pins`` it read. ``all_rows`` is the whole ledger as a run
+    read it at its start: every row is pinned from it and not from the ledger
+    as it is now, and a stored record that already says the same stays as it
+    is, its time included, so the stages after it stay current."""
     ledger_keys = list(ledger_keys)
-    ledger, ledger_problem = _ledger(project_dir)
+    ledger, ledger_problem = (
+        _ledger(project_dir) if all_rows is None else (all_rows, None)
+    )
     if ledger is None and ledger_keys:
         raise StudyChainStoreError(f"{ledger_problem}; nothing recorded")
     artefacts, assumptions, constraints_out, criteria = (
@@ -914,7 +940,7 @@ def record_stage(
                 raise StudyChainStoreError(f"{problem}; nothing recorded")
             if judged is not None:
                 _same_as_read(basis, judged)
-        records[stage] = R.build_record(
+        built = R.build_record(
             stage,
             status=status,
             ledger=ledger,
@@ -933,7 +959,11 @@ def record_stage(
             group=group,
             files=files,
             pins=pins,
+            all_rows=all_rows is not None,
         )
+        held = _valid_records(records, group).get(stage)
+        if all_rows is None or not R.same_content(held, built):
+            records[stage] = built
         attempts.pop(stage, None)
 
     return _write(project_dir, stage, change, also, group)["records"][stage]

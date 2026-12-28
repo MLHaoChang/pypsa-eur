@@ -657,3 +657,40 @@ def test_a_new_file_that_stays_behind_is_checked_against_the_solve_too():
     assert set(project_contents.NOT_CARRIED) == NOT_CARRIED_NOT_READ, (
         "decide: does a queued solve read it?"
     )
+
+
+# ── the study step that a finished optimisation marks ───────────────────────
+
+
+def _inputs(root):
+    from services import study_chain
+
+    return study_chain.chain_state(root)["stages"][0]
+
+
+def test_an_applied_run_marks_the_inputs_with_the_rows_it_read(eh, site, held_queue):
+    _, root = site
+    marker = pathlib.Path(root) / "eh_template.json"
+    held = (
+        json.loads(marker.read_text()) if marker.exists() else {"id": "eh_datacenter"}
+    )
+    row = {"item": "PUE", "value": 1.2, "source": "assumed"}
+    marker.write_text(json.dumps({**held, "ledger": [row]}))
+    job_id, _ = _enqueued(eh, site)
+    _solved(job_id, held_queue)
+    assert _inputs(root)["status"] == "done"
+    marker.write_text(json.dumps({**held, "ledger": [{**row, "value": 1.3}]}))
+    assert _inputs(root)["stale_because"] == ["ledger:item:PUE"]
+
+
+def test_a_run_whose_result_is_not_applied_marks_nothing(eh, site, held_queue):
+    from models.schemas import SolverConfigSchema
+    from routers.simulation import update_solver_config
+
+    _, root = site
+    job_id, _ = _enqueued(eh, site)
+    update_solver_config(
+        SolverConfigSchema.model_validate({"mip_gap": 0.02}), None, None
+    )
+    _solved(job_id, held_queue, applied=False)
+    assert _inputs(root)["status"] == "not_run"
