@@ -34,9 +34,11 @@ import json
 
 import pandas as pd
 import pytest
+from fastapi import HTTPException
 
-from gridspine.static.frequency import failed
+from gridspine.static.frequency import ENERGY_NOT_A_CUT, failed
 from services import campus_electrical_service as ce
+from services import campus_island_tuning as cit
 from services import project_registry
 from tests.test_campus_island_cuts_e2e import user_and_db  # noqa: F401
 from tests.test_eh_staged_hubs import H, T, _solve
@@ -155,3 +157,23 @@ def test_the_template_fails_the_island_frequency_check_only_where_issue_04_says(
     assert summary["hours_judged"] == summary["hours_total"] == len(n.snapshots)
     assert len(summary["tie_open_hours"]) == summary["hours_total"]
     assert summary["e1_bridge_note"] == "not evaluated (tie open in every hour)"
+    if tid == "eh_microgrid_staged":
+        told_that_it_lacks_stored_energy(row, run)
+
+
+def told_that_it_lacks_stored_energy(row, run):
+    """
+    No setting helps a battery that runs empty, so none is offered, and the answer names it (E3-02). The plan holds
+    the battery's rating for 20 s (E3-10), so it lasts that long; these events need longer. Asked of the run above:
+    the check on every hour takes about ten minutes, the recommendation half a minute.
+    """
+    cit.recommend(run, max_sims=cit.MAX_SIMS)
+    rec = cit.get_settings(row)["recommendation"]
+    assert rec["status"] == "not_achievable", rec["notes"]
+    short = [c for c in rec["capacity"] if ENERGY_NOT_A_CUT in c["note"]]
+    assert any("runs empty after 20 s" in c["note"] for c in short)
+    assert not any(" is empty" in c["note"] for c in short)
+    assert all(c["delta"] is None and not c["feasible"] for c in short)
+    with pytest.raises(HTTPException) as exc:
+        cit.apply_settings(row)
+    assert exc.value.status_code == 422
