@@ -1,0 +1,3 @@
+* Feat(gridspine): The campus PSS/E export can carry system-event cases (unit and battery trip, load step, load playback, bus fault, islanding), each run from its own dispatch hour of the study, at the weakest or strongest grid. Gensets that do not run in that hour are out of service, and the pack names what is not run and which gensets stand for several units. The campus study does not add cases yet.
+
+* Fix(gridspine): Reading a PSS/E or EMT pack back refuses a file that is not UTF-8, is nested too deep or has a value of the wrong type, by name, and refuses a PSS/E pack whose system cases were removed.

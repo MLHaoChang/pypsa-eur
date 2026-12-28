@@ -37,9 +37,19 @@ constant current, Q 100 % constant admittance, :data:`CONL_SPLIT`), so after
 sample sets PL to the step or the series value: a change of that many MW in
 constant MVA on top of the converted load (D3).
 
+**Grid.** Every script sets the source impedance of each in-service grid
+machine to its dispatch point's short-circuit data at the case's own
+``grid_corner`` (:data:`GRID_CORNERS`), with the battery's formula. Every kind
+runs at both corners, but an islanding that leaves nothing on the grid
+(:data:`ISLANDED`); a case without a twin at the other corner says why
+(``other_corner_not_run``).
+
 **Playback** is a zero-order hold: at each sample time ``T_EVENT + t`` the
 script sets PL to the sample's value, then runs to the next sample (the last
 holds to ``T_END``). Samples are relative to the dispatch point's load. The
+series is one window of a stored run, named by its :class:`PlaybackSource`: its
+load is the target, its hour the dispatch point's. The first sample's own jump
+against the dispatch point is a step of the case and is in the manifest. The
 script reads the series from its pack CSV (``open(..., 'r')`` on a declared
 input only, :func:`psspy_scripts.check_script`), checks the row count, and
 refuses to run (``SystemExit``) when two samples are closer than the run's time
@@ -59,6 +69,7 @@ or a closed bus-bus switch, is not in the RAW, so every case on it would start
 from other flows than the dispatch point's.
 """
 
+import itertools
 import math
 import os
 import re
@@ -80,11 +91,12 @@ from gridspine.handoff.psspy_scripts import (
 )
 from gridspine.handoff.raw_writer import ZX_PU, fault_bypasses, raw_elements
 from gridspine.handoff.test_battery import (
+    _HASH,
     Thevenin,
     thevenin_impedances_ohm,
     voltage_factor,
 )
-from gridspine.schema.contracts import ContractError
+from gridspine.schema.contracts import ContractError, quoted
 from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
 
@@ -185,9 +197,15 @@ CONL_SPLIT = (100.0, 0.0, 0.0, 100.0)
 MIN_PLAYBACK_DT_S = 0.001
 #: the most playback samples one case may carry (each is a run stop)
 MAX_PLAYBACK_SAMPLES = 20000
+#: one pack's caps, over all its cases (Security (15) S2)
+MAX_CASES = 24
+MAX_DISPATCH_POINTS = 6
+MAX_PACK_SAMPLES = 100_000
 #: the shortest fault accepted up front (s); the script also refuses one
 #: shorter than its time step DELT
 MIN_FAULT_S = 0.001
+#: the longest ``other_corner_not_run`` (characters)
+MAX_REASON = 200
 #: relative tolerance of a bus_fault's base_kv against the RAW's BASKV
 BASE_KV_RTOL = 1e-9
 #: a load may end this far below 0 MW: half the RAW's last PL digit
@@ -210,6 +228,117 @@ def _number(v) -> bool:
 
 def _fail(cid, msg):
     raise ContractError(f"system case {cid}: {msg}")
+
+
+def capped(items, cap, what) -> tuple:
+    """
+    ``items`` as a tuple, refused when it holds more than ``cap``; at most
+    ``cap + 1`` are read, so an endless iterator refuses at once.
+    """
+    out = tuple(itertools.islice(items, cap + 1))
+    if len(out) > cap:
+        raise ContractError(f"{what}: more than {cap}")
+    return out
+
+
+def check_caps(cases, points, what, caps=None) -> tuple:
+    """
+    ``cases`` as a tuple of :class:`SystemCase`, refused when they or the
+    dispatch ``points`` hold more than ``caps`` (cases, dispatch points,
+    playback samples; default one pack's), or when one is no system case.
+    """
+    n_cases, n_points, n_samples = caps or (
+        MAX_CASES,
+        MAX_DISPATCH_POINTS,
+        MAX_PACK_SAMPLES,
+    )
+    cases = capped(cases, n_cases, f"{what}: system cases")
+    for c in cases:
+        if not isinstance(c, SystemCase):
+            raise ContractError(f"{quoted(c)} is not a SystemCase")
+    if len(points) > n_points:
+        raise ContractError(
+            f"{what}: {len(points)} dispatch points, more than {n_points}"
+        )
+    total = sum(len(c.playback) for c in cases)
+    if total > n_samples:
+        raise ContractError(f"{what}: {total} playback samples, more than {n_samples}")
+    return cases
+
+
+#: A case's grid corner -> the ext_grid columns of its Sk'' and R/X, and the
+#: battery's Sk level and c for it (``default_battery``'s corners). c at the
+#: maximum corner is c_min, not IEC 60909's c_max for a maximum fault current: a
+#: time-domain run starts near 1.0 pu, not at c x Un, so with c = 1.0 (above
+#: 1 kV) the source gives the entered Sk''max current; c_max gives about 9 % less.
+GRID_CORNERS = {
+    "minimum": ("s_sc_min_mva", "rx_min", "skmin", "c_max"),
+    "maximum": ("s_sc_max_mva", "rx_max", "skmax", "c_min"),
+}
+#: Why an islanding runs at the minimum corner only. The grid machine is the
+#: power flow's swing and holds its own bus voltage, so both corners start from
+#: one campus state, and an opened connection leaves its impedance out. That holds
+#: only when no load and no machine stays on the grid's side: an opening that cuts
+#: off a part of the site, or nothing, runs at both (``psse_pack`` reads that from
+#: the dispatch point's network).
+ISLANDED = "the grid is disconnected, so its strength does not affect this case"
+#: What a playback series was read from (``PlaybackSource.kind``).
+SOURCE_KINDS = ("hires_window", "smoothing_run")
+
+
+def _check_hour(of, what, *hashes) -> None:
+    """Refuse ``of`` when a named hash, its period or its hour is malformed."""
+    for name in hashes:
+        v = getattr(of, name)
+        if not isinstance(v, str) or not _HASH.fullmatch(v):
+            raise ContractError(
+                f"{what}: {name}: {quoted(v)} is not 64 lower-case hex digits"
+            )
+    for name in ("period", "hour"):
+        v = getattr(of, name)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            raise ContractError(
+                f"{what}: {name}: {quoted(v)} is not a whole number of 0 or more"
+            )
+
+
+@dataclass(frozen=True)
+class PlaybackSource:
+    """
+    Where a load_playback series comes from: one window of a stored run. The
+    window is hour ``hour`` of ``period`` of the solve ``network_sha256``;
+    ``load`` is the campus load it belongs to, and each sample is that load's
+    MW minus ``dispatch_load_mw``, its MW at the dispatch point.
+    """
+
+    kind: str  # one of SOURCE_KINDS
+    digest: str  # the stored run's own digest
+    network_sha256: str  # the solve it was made from
+    period: int
+    hour: int
+    start_s: float  # of the window, in the hour
+    length_s: float
+    load: str  # the campus load's unit id
+    dispatch_load_mw: float
+
+    def __post_init__(self):
+        def no(name, why):
+            raise ContractError(
+                f"playback source: {name}: {quoted(getattr(self, name))} {why}"
+            )
+
+        if self.kind not in SOURCE_KINDS:
+            no("kind", f"is not one of {list(SOURCE_KINDS)}")
+        _check_hour(self, "playback source", "digest", "network_sha256")
+        for name in ("start_s", "length_s", "dispatch_load_mw"):
+            if not (_number(getattr(self, name)) and getattr(self, name) >= 0):
+                no(name, "is not a finite number of 0 or more")
+        if self.length_s <= 0:
+            no("length_s", "is not above 0")
+        if self.start_s + self.length_s > 3600 + _TIME_EPS:
+            no("length_s", f"runs past the end of the hour from start_s={self.start_s}")
+        if not isinstance(self.load, str) or not self.load:
+            no("load", "is not a load's unit id")
 
 
 @dataclass(frozen=True)
@@ -246,9 +375,13 @@ class SystemCase:
     t_end_s: float
     target: tuple
     channels: tuple
+    grid_corner: str  # a GRID_CORNERS key; required, so every case states its own
     params: Mapping = field(default_factory=dict)
     clear_branch: tuple | None = None
     playback: tuple = ()
+    source: PlaybackSource | None = None  # a load_playback case's, required
+    #: why the case is not run at the other grid corner; "" when a case is there
+    other_corner_not_run: str = ""
 
     def __post_init__(self):
         cid = self.case_id
@@ -263,6 +396,15 @@ class SystemCase:
                 cid, f"dispatch_point: {self.dispatch_point!r} is not a lower-case id"
             )
         _pack_local(f"system case {cid}: raw", self.raw)
+        if (
+            not isinstance(self.grid_corner, str)
+            or self.grid_corner not in GRID_CORNERS
+        ):
+            _fail(
+                cid,
+                f"grid_corner: unknown {self.grid_corner!r}; known {list(GRID_CORNERS)}",
+            )
+        self._check_corners()
         for name in ("t_event_s", "t_end_s"):
             v = getattr(self, name)
             if not _number(v):
@@ -315,6 +457,20 @@ class SystemCase:
             self, "params", MappingProxyType(dict(sorted(params.items())))
         )
 
+    def _check_corners(self):
+        cid, why = self.case_id, self.other_corner_not_run
+        if (
+            not isinstance(why, str)
+            or len(why) > MAX_REASON
+            or why != " ".join(why.split())
+            or not why.isprintable()
+        ):
+            _fail(
+                cid,
+                f"other_corner_not_run: {quoted(why)} is not one line of at most "
+                f"{MAX_REASON} characters",
+            )
+
     def _check_clear_branch(self):
         cid = self.case_id
         if self.clear_branch is None:
@@ -333,7 +489,11 @@ class SystemCase:
         if self.kind != "load_playback":
             if rows:
                 _fail(cid, f"playback: kind {self.kind} takes no playback series")
+            if self.source is not None:
+                _fail(cid, f"source: kind {self.kind} takes no playback series")
             return
+        if not isinstance(self.source, PlaybackSource):
+            _fail(cid, "source: a load_playback case needs its PlaybackSource")
         if not isinstance(rows, (tuple, list)) or not rows:
             _fail(cid, "playback: a load_playback case needs a non-empty series")
         if len(rows) > MAX_PLAYBACK_SAMPLES:
@@ -364,6 +524,12 @@ class SystemCase:
                 cid,
                 f"playback[{len(out) - 1}]: last sample at "
                 f"{self.t_event_s + out[-1][0]} s is not before t_end_s={self.t_end_s}",
+            )
+        if out[-1][0] >= self.source.length_s + _TIME_EPS:
+            _fail(
+                cid,
+                f"playback[{len(out) - 1}]: the last sample at {out[-1][0]} s is past "
+                f"the source's window of {self.source.length_s} s",
             )
         object.__setattr__(self, "playback", tuple(out))
 
@@ -425,10 +591,22 @@ def _element(cid, label, kind, value):
 
 
 @dataclass(frozen=True)
+class GridMachine:
+    """One in-service grid machine of a RAW, with its short-circuit data."""
+
+    where: str  # the dispatch point and grid source, for a refusal
+    bus: int
+    mid: str
+    mbase_mva: float
+    kv: float
+    data: Mapping  # each GRID_CORNERS column -> the network's value, unchecked
+
+
+@dataclass(frozen=True)
 class GridSource:
     """
-    One grid machine of a RAW and the source impedance each script sets on it:
-    the dispatch point's minimum short-circuit case (:func:`grid_source`).
+    One grid machine and the source impedance a script sets on it: its dispatch
+    point's short-circuit data at the case's corner (:func:`grid_source`).
     """
 
     bus: int
@@ -440,34 +618,63 @@ class GridSource:
     z1_pu: tuple  # (R, X) on ``mbase_mva``
 
 
-def grid_source(where, bus, mid, mbase, kv, sk_mva, r_over_x) -> GridSource:
+def grid_source(machine: GridMachine, corner: str) -> GridSource:
     """
-    The :class:`GridSource` at ``sk_mva`` and ``r_over_x`` with the battery's
-    c of its Sk-min corners and its Thevenin formula, or a ContractError.
+    ``machine`` at a :data:`GRID_CORNERS` corner, by the battery's Thevenin
+    formula, or a ContractError when that corner's Sk'' or R/X is missing, not
+    finite or not > 0.
     """
-    for name, v in (("s_sc_min_mva", sk_mva), ("rx_min", r_over_x)):
+    sk_col, rx_col, label, c_kind = GRID_CORNERS[corner]
+    sk_mva, r_over_x = (machine.data.get(col) for col in (sk_col, rx_col))
+    for name, v in ((sk_col, sk_mva), (rx_col, r_over_x)):
         if not (_number(v) and v > 0):
-            raise ContractError(f"{where}: {name} {v!r} is not a finite number > 0")
-    grid = Thevenin("skmin", float(sk_mva), 1.0 / float(r_over_x), c_kind="c_max")
+            raise ContractError(
+                f"{machine.where}: {name} {v!r} is not a finite number > 0"
+            )
+    grid = Thevenin(label, float(sk_mva), 1.0 / float(r_over_x), c_kind=c_kind)
+    kv, mbase = machine.kv, machine.mbase_mva
     z = thevenin_impedances_ohm(grid, kv)[0] * mbase / kv**2
-    c = voltage_factor(grid, kv)
+    if not (
+        math.isfinite(z.real) and math.isfinite(z.imag) and z.real > 0 and z.imag > 0
+    ):
+        raise ContractError(
+            f"{machine.where}: {sk_col} {sk_mva!r} and {rx_col} {r_over_x!r} give a source "
+            f"impedance of {z.real!r} + j{z.imag!r} pu, not two finite numbers > 0"
+        )
     return GridSource(
-        bus, mid, mbase, float(sk_mva), float(r_over_x), c, (z.real, z.imag)
+        machine.bus,
+        machine.mid,
+        mbase,
+        float(sk_mva),
+        float(r_over_x),
+        voltage_factor(grid, kv),
+        (z.real, z.imag),
     )
 
 
-def _grid_sources(net, label, raw) -> tuple:
+def case_grids(case: SystemCase, ids) -> tuple:
+    """The :class:`GridSource` of every grid machine ``case``'s script sets."""
+    try:
+        return tuple(grid_source(g, case.grid_corner) for g in ids.grids)
+    except ContractError as e:
+        _fail(case.case_id, f"grid_corner {case.grid_corner}: {e}")
+
+
+def _grid_machines(net, label, raw) -> tuple:
     """Every in-service grid source of a dispatch point, from its own network."""
     mbase = {(num, mid.strip()): mva for _, num, mid, mva, _ in machine_records(net)}
     swings = [k for k, m in raw.machines.items() if m.kind == "swing"]
     return tuple(
-        grid_source(
+        GridMachine(
             f"dispatch point {label}: grid source {e['name']!r}",
             *k,
             mbase[k],
             float(net.bus.at[e["bus"], "vn_kv"]),
-            e.get("s_sc_min_mva"),
-            e.get("rx_min"),
+            {
+                col: e.get(col)
+                for sk, rx, *_ in GRID_CORNERS.values()
+                for col in (sk, rx)
+            },
         )
         for k, (_, e) in zip(swings, net.ext_grid.iterrows(), strict=True)
         if raw.machines[k].on and raw.buses[k[0]][0]
@@ -490,7 +697,9 @@ class RawIds:
     off: frozenset  # (kind, element) out of service, by its STAT or its bus
     bus_kv: Mapping  # bus -> BASKV
     load_mw: Mapping  # (bus, id) -> PL, the dispatch point's load
-    grids: tuple  # the GridSource of every grid machine in service
+    grids: tuple  # the GridMachine of every grid machine in service
+    #: (bus, id) -> the campus load's unit id, for a playback's source
+    load_units: Mapping = field(default_factory=dict)
     #: the (I, J, CKT) bypass branches a fault closes (``raw_writer.fault_bypasses``)
     fault_bypasses: tuple = ()
 
@@ -520,7 +729,8 @@ def check_targets(case: SystemCase, ids: RawIds) -> None:
     """
     Refuse a case whose target or channel element is not of its type in ``ids``
     or is out of service there, a bus fault whose ``base_kv`` is not the RAW's
-    BASKV, and a load change that takes the load below 0 MW.
+    BASKV, a load change that takes the load below 0 MW, and a playback whose
+    source is another load's, or relative to another MW than the target's.
     """
     cid = case.case_id
     checks = [("target", _TARGET[case.kind], case.target)]
@@ -562,6 +772,21 @@ def check_targets(case: SystemCase, ids: RawIds) -> None:
                 cid,
                 f"{label}: {change} MW on the dispatch point's {load} MW takes load "
                 f"{case.target!r} below 0 MW; a load only draws",
+            )
+    if case.source is not None:
+        load, own = ids.load_mw[case.target], ids.load_units.get(case.target)
+        if case.source.load != own:
+            _fail(
+                cid,
+                f"source.load: the series is load {quoted(case.source.load)}'s, and the "
+                f"target {case.target!r} is {quoted(own)}",
+            )
+        if abs(case.source.dispatch_load_mw - load) > _LOAD_TOL_MW:
+            _fail(
+                cid,
+                f"source.dispatch_load_mw: the series is relative to "
+                f"{case.source.dispatch_load_mw} MW, and dispatch point "
+                f"{case.dispatch_point} has {load} MW there",
             )
 
 
@@ -615,8 +840,7 @@ def dispatch_ids(campus, label) -> RawIds:
     dispatch point's hour campus). Synchronous machines are its gensets and BESS
     its batteries; the grid equivalent and every other machine is neither.
     Refused: a switch state the RAW does not hold, a power or setpoint that is
-    not finite, an in-service bus with no in-service grid source, and a grid
-    source without its minimum short-circuit power and R/X.
+    not finite, and an in-service bus with no in-service grid source.
     """
     refuse_built(campus)
     from pandapower.topology import unsupplied_buses
@@ -667,9 +891,41 @@ def dispatch_ids(campus, label) -> RawIds:
         off=frozenset(off),
         bus_kv={num: kv for num, (_on, kv) in raw.buses.items()},
         load_mw={k: pl for k, (_on, pl) in raw.loads.items()},
-        grids=_grid_sources(net, label, raw),
+        load_units=dict(zip(raw.loads, net.load["name"].astype(str), strict=True)),
+        grids=_grid_machines(net, label, raw),
         fault_bypasses=tuple((i, j, ckt) for _, i, j, ckt in fault_bypasses(net)),
     )
+
+
+@dataclass(frozen=True)
+class Genset:
+    """
+    One genset of a dispatch point as its hour runs it (issue 89: the RAW
+    models every built unit as one machine).
+    """
+
+    unit: str
+    p_mw: float
+    running: int  # units that carry ``p_mw``, at the fewest
+    built: int
+    unit_mw: float
+
+
+@dataclass(frozen=True)
+class DispatchPoint:
+    """
+    One hour of a solve as a system case's starting point: ``campus`` is that
+    hour's RAW campus and ``network_sha256`` the solve's network file.
+    """
+
+    period: int
+    hour: int
+    network_sha256: str
+    campus: object
+    gensets: tuple  # a Genset per genset with a stated unit size
+
+    def __post_init__(self):
+        _check_hour(self, "dispatch point", "network_sha256")
 
 
 #: ``not_held`` handling: what PSS/E does with a value the RAW must fill
@@ -695,6 +951,22 @@ def _source_impedance(campus, name, mbase, xdpp) -> tuple:
         f"assumed 0; the pack's .seq has R = rx_sc X''d = {float(rx) * xdpp:g} pu for "
         "this machine",
     )
+
+
+def whole_gensets(point: DispatchPoint) -> list:
+    """:func:`not_held` rows of the running gensets that stand for several units."""
+    return [
+        {
+            "element": g.unit,
+            "field": "MBASE, H",
+            "handling": ASSUMED,
+            "reason": f"one machine stands for all {g.built} built units of {g.unit_mw:g} MW, "
+            f"and {g.running} of them carry this hour's {g.p_mw:g} MW: its rating and "
+            f"inertia are those of all {g.built}, and a unit_trip loses the whole genset",
+        }
+        for g in point.gensets
+        if g.running and g.built > 1
+    ]
 
 
 def not_held(campus, xdpp) -> list:
@@ -892,7 +1164,7 @@ def _script(case, files, csv, grids, bypasses=()):
     lines += [
         MAKEDIRS,
         f"T_EVENT, T_END = {case.t_event_s!r}, {case.t_end_s!r}",
-        "# bus, id, MBASE [MVA] and the minimum short-circuit Z1 (R, X) on it",
+        f"# bus, id, MBASE [MVA] and Z1 (R, X) on it at the {case.grid_corner} grid corner",
         f"GRIDS = {[(g.bus, g.mid, g.mbase_mva, g.z1_pu) for g in grids]!r}",
         f"CHANNELS = {names!r}",
         *([f"FAULT_BYPASSES = {list(bypasses)!r}"] if bypasses else []),
@@ -981,8 +1253,8 @@ def case_outputs(case) -> list:
 def check_cases(cases, *, dyr, ids) -> tuple:
     """
     ``cases`` as a tuple, or a ContractError: none given, a repeated id, a case
-    whose RAW has no :class:`RawIds` or fails :func:`check_targets`, and a RAW
-    or ``dyr`` with the name of a file the cases write (names compare without
+    whose RAW has no :class:`RawIds` or fails :func:`check_targets` or
+    :func:`case_grids`, and a RAW or ``dyr`` with the name of a file the cases write (names compare without
     case, as on Windows).
     """
     cases = tuple(cases)
@@ -1001,6 +1273,7 @@ def check_cases(cases, *, dyr, ids) -> tuple:
         if not isinstance(ids.get(c.raw), RawIds):
             raise ContractError(f"system case {c.case_id}: raw {c.raw!r} has no RawIds")
         check_targets(c, ids[c.raw])
+        case_grids(c, ids[c.raw])
     written = {name.casefold(): c.case_id for c in cases for name in _file_names(c)}
     for c in cases:
         for label, name in (("raw", c.raw), ("dyr", dyr)):
@@ -1029,7 +1302,7 @@ def write_system_scripts(cases, pack_dir, *, dyr, ids) -> dict:
         out, csv = case_outputs(c)
         files = {"RAW": c.raw, "DYR": dyr, "OUT": out}
         bypasses = ids[c.raw].fault_bypasses if c.kind == "bus_fault" else ()
-        text = _script(c, files, csv, ids[c.raw].grids, bypasses)
+        text = _script(c, files, csv, case_grids(c, ids[c.raw]), bypasses)
         inputs = {c.playback_file} if c.playback_file else set()
         check_script(
             text, {*files.values(), csv}, [ch.name for ch in c.channels], inputs

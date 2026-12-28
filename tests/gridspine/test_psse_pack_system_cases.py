@@ -25,8 +25,11 @@ from gridspine.handoff import campus_bundle as CB
 from gridspine.handoff import psse_pack as PP
 from gridspine.handoff import test_battery as TB
 from gridspine.handoff.psse_system_cases import (
+    DispatchPoint,
+    PlaybackSource,
     SysChannel,
     SystemCase,
+    case_grids,
     check_targets,
     dispatch_ids,
     not_held,
@@ -51,6 +54,51 @@ SPD = SysChannel("speed_pu", *GEN)
 BP = SysChannel("bess_p_pu", *BESS)
 SERIES = ((0.0, 1.5), (0.02, -2.0), (0.04, 3.0))
 CHAIN = "0123456789abcdef" * 4
+SOLVE = "ab" * 32  # the solve's network file
+RUN = "cd" * 32  # the smoothing run a series was read from
+HOURS = {"peak": (2030, 18), "night": (2030, 3)}
+ISLANDED = "the grid is disconnected, so its strength does not affect this case"
+PART = "opening (2, 3, '1') cuts off bus 3; bus 2 stays connected to the grid"
+PATH = "forms no island; the site stays connected through branch (1, 2, '2')"
+REAL = {"other_corner_not_run": ""}  # a real islanding needs no reason
+WHY = "one corner is enough for this test"
+
+
+def source(point="peak", **kw):
+    period, hour = HOURS[point]
+    load = {"peak": 25.0, "night": 12.0}[point]
+    args = {
+        "kind": "smoothing_run",
+        "digest": RUN,
+        "network_sha256": SOLVE,
+        "period": period,
+        "hour": hour,
+        "start_s": 600.0,
+        "length_s": 60.0,
+        "load": "DC_LOAD",
+        "dispatch_load_mw": load,
+    }
+    return PlaybackSource(**(args | kw))
+
+
+def hour_of(r=None, point="peak", unit_rows=None):
+    """The ``DispatchHour`` of ``point`` with the hourly rows ``r``."""
+    return CB.DispatchHour(*HOURS[point], SOLVE, rows() if r is None else r, unit_rows)
+
+
+def at(camp, point="peak"):
+    """A ready hour campus as the ``DispatchPoint`` of ``point``."""
+    return DispatchPoint(*HOURS[point], SOLVE, camp, ())
+
+
+def _points(points):
+    """``points`` with each bare hour campus as its label's ``DispatchPoint``."""
+    if not isinstance(points, dict):
+        return points
+    return {
+        k: at(v, k if k in HOURS else "peak") if hasattr(v, "net") else v
+        for k, v in points.items()
+    }
 
 
 def sys_case(kind="unit_trip", /, point="peak", **kw):
@@ -62,11 +110,17 @@ def sys_case(kind="unit_trip", /, point="peak", **kw):
         "t_event_s": 1.0,
         "t_end_s": 5.0,
         "channels": (FB,),
+        "grid_corner": "minimum",
+        "other_corner_not_run": WHY,
     } | {
         "unit_trip": {"target": GEN},
         "bess_trip": {"target": BESS},
         "load_step": {"target": LOAD, "params": {"step_mw": -2.5}},
-        "load_playback": {"target": LOAD, "playback": SERIES},
+        "load_playback": {
+            "target": LOAD,
+            "playback": SERIES,
+            "source": source(point if point in HOURS else "peak"),
+        },
         "islanding": {"target": TR1},
         "bus_fault": {
             "target": (3,),
@@ -92,7 +146,7 @@ def campus_at(r=None, s=None):
 CASES = (
     sys_case("unit_trip", channels=(SPD, BP, FB)),
     sys_case("bess_trip", point="night", channels=(BP,)),
-    sys_case("load_step"),
+    sys_case("load_step", grid_corner="maximum"),
     sys_case("load_playback", point="night"),
     sys_case("islanding"),
     sys_case("bus_fault"),
@@ -109,7 +163,7 @@ def exported(tmp_path_factory):
         "h18",
         plant=PLANT,
         system_cases=CASES,
-        dispatch_rows={"peak": rows(), "night": night_rows()},
+        dispatch_rows={"peak": hour_of(), "night": hour_of(night_rows(), "night")},
         chain_fingerprint=CHAIN,
         chain_stage="planning",
     )
@@ -135,7 +189,9 @@ def _refused(tmp_path, direct, match, cases=None, points=None, cases_=None, **kw
             lines,
             grid,
             system_cases=[sys_case()] if cases is None else cases,
-            dispatch_points={"peak": campus_at()} if points is None else points,
+            dispatch_points={"peak": at(campus_at())}
+            if points is None
+            else _points(points),
             cases=cases_,
             **kw,
         )
@@ -292,7 +348,7 @@ def test_a_load_off_on_a_live_bus_is_off_and_no_case_may_step_it(tmp_path, direc
     assert ids.off == {("load", LOAD)}
     why = r"sys_load_step: target: load \(3, '1'\) is out of service"
     _refused(
-        tmp_path, direct, why, cases=[sys_case("load_step")], points={"peak": camp}
+        tmp_path, direct, why, cases=[sys_case("load_step")], points={"peak": at(camp)}
     )
 
 
@@ -364,7 +420,7 @@ def test_each_dispatch_point_has_its_own_raw_of_its_own_hour(exported):
     for c in CASES:
         text = (pack / f"run_{c.case_id}.py").read_text()
         assert f"RAW = os.path.join(HERE, 'dp_{c.dispatch_point}.raw')" in text
-        assert f"DYR = os.path.join(HERE, '{b.path.name}.dyr')" in text
+        assert f"DYR = os.path.join(HERE, '{PP.SYSTEM_DYR}')" in text
 
 
 def test_the_manifest_binds_case_raw_and_playback(exported):
@@ -385,7 +441,23 @@ def test_the_manifest_binds_case_raw_and_playback(exported):
         "file": "sys_load_playback.playback.csv",
         "sha256": sha["sys_load_playback.playback.csv"],
         "samples": 3,
+        "first_step_mw": 1.5,  # the dispatch point's load to the first sample
+        "source": {
+            "kind": "smoothing_run",
+            "digest": RUN,
+            "network_sha256": SOLVE,
+            "period": 2030,
+            "hour": 3,
+            "start_s": 600.0,
+            "length_s": 60.0,
+            "load": "DC_LOAD",
+            "dispatch_load_mw": 12.0,
+        },
     }
+    assert [
+        (p["period"], p["hour"], p["network_sha256"])
+        for p in m["dispatch_points"].values()
+    ] == [(2030, 18, SOLVE), (2030, 3, SOLVE)]
     assert row["conl_split_pct"] == {"PI": 100.0, "PY": 0.0, "QI": 0.0, "QY": 100.0}
     assert "zero-order hold" in row["load_change"]
     assert "zero-order" not in m["system_cases"]["sys_load_step"]["load_change"]
@@ -421,7 +493,7 @@ def test_an_angle_channel_has_no_base_to_verify(tmp_path, direct):
         lines,
         grid,
         system_cases=[sys_case(channels=(ang,))],
-        dispatch_points={"peak": campus_at()},
+        dispatch_points={"peak": at(campus_at())},
     )
     assert m["system_cases"]["sys_unit_trip"]["channels"] == [
         {"name": "angle_deg__3_1", "unit": "deg"}
@@ -434,17 +506,37 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     text = (pack / "README.md").read_text()
     assert f"- record: the planning stage's\n- fingerprint: `{CHAIN}`" in text
     for c in CASES:
-        assert f"| `run_{c.case_id}.py` | {c.kind} | `{c.raw}` |" in text
-    assert "| `dp_peak.raw` | (3, '1') | none |" in text  # unit_trip: no parameters
-    assert "| bus_fault | `dp_peak.raw` | 3 | " in text  # one bus, not a tuple
+        name = "branch opening" if c.kind == "islanding" else c.kind  # TR2 stays
+        assert f"| `run_{c.case_id}.py` | {name} | `{c.raw}` |" in text
+    assert (
+        "| `dp_peak.raw` | minimum | (3, '1') | none |" in text
+    )  # unit_trip: no parameters
+    assert (
+        "| bus_fault | `dp_peak.raw` | minimum | 3 | " in text
+    )  # one bus, not a tuple
     assert "PI 100 %, PY 0 %, QI 0 %, QY 100 %" in text
     assert "zero-order hold" in text and "clears by tripping (2, 3, '1')" in text
     assert m["system_cases"]["sys_load_playback"]["playback"]["sha256"] in text
     assert "base unverified" in text
-    assert "minimum short-circuit power Sk'' only" in text
+    assert "each event at both corners unless the table says why one is not run" in text
+    assert f"**sys_islanding**: opening (1, 2, '1') {PATH}" in text  # TR2 stays
+    not_run = "| not run | unit_trip | `dp_peak.raw` | maximum | (3, '1') |"
+    assert f"{not_run} {WHY} | | |" in text
+    row = "| not run | branch opening | `dp_peak.raw` | maximum | (1, 2, '1') |"
+    assert f"{row} {WHY} | | |" in text
+    assert (
+        "load DC_LOAD, period 2030 hour 3, 60 s from 600 s of the smoothing_run" in text
+    )
+    assert "first sample +1.5 MW" in text
     assert "replaces the RAW's own grid impedance (0.15 pu)" in text
     z1 = "Sk'' 2000 MVA, R/X 0.12, c 1.1: Z1 = 0.00655299 + j0.0546082 pu on 100 MVA"
-    assert text.count(z1) == 2  # one line per dispatch point
+    assert text.count(z1) == 2  # one line per dispatch point and corner
+    line = "- `dp_peak.raw`, maximum corner, bus 1, id '1': Sk'' 3000 MVA, R/X 0.1, c 1: Z1 ="
+    assert text.count(line) == text.count("maximum corner, bus") == 1
+    assert (
+        "| `run_sys_islanding.py` | branch opening | `dp_peak.raw` | minimum |" in text
+    )
+    assert "| `run_sys_load_step.py` | load_step | `dp_peak.raw` | maximum |" in text
     top = (exported[0].path / "README.md").read_text()
     assert "an infinite bus, until the islanding trip; it sits behind the RAW's" in top
     q = "assumed 0 Mvar: the dispatch point does not hold Q; the cases run without its"
@@ -465,7 +557,7 @@ def test_a_readme_without_a_playback_does_not_describe_one(tmp_path, direct):
         lines,
         grid,
         system_cases=[sys_case("load_step")],
-        dispatch_points={"peak": campus_at()},
+        dispatch_points={"peak": at(campus_at())},
     )
     text = (tmp_path / "README.md").read_text()
     assert "### Loads" in text and "zero-order" not in text
@@ -590,7 +682,7 @@ def test_a_switch_the_raw_does_not_hold_refuses_the_dispatch_point(
     camp = _switched(et, closed, element, bus)
     # the case targets none of the switch's elements: the whole point refuses
     out = _refused(
-        tmp_path, direct, f"dispatch point peak: {why}", points={"peak": camp}
+        tmp_path, direct, f"dispatch point peak: {why}", points={"peak": at(camp)}
     )
     assert not out.exists()
 
@@ -617,10 +709,12 @@ def test_a_bus_without_a_grid_source_refuses_the_dispatch_point(tmp_path, direct
     camp = campus_at()
     camp.net.ext_grid.loc[:, "in_service"] = False
     why = r"dispatch point peak: no in-service grid source supplies bus\(es\) \['MV1', 'MV2', 'PCC'\]"
-    _refused(tmp_path, direct, why, points={"peak": camp})
+    _refused(tmp_path, direct, why, points={"peak": at(camp)})
     camp = campus_at()
     camp.net.line.loc[:, "in_service"] = False
-    _refused(tmp_path, direct, r"supplies bus\(es\) \['MV2'\]", points={"peak": camp})
+    _refused(
+        tmp_path, direct, r"supplies bus\(es\) \['MV2'\]", points={"peak": at(camp)}
+    )
 
 
 def test_a_unit_on_at_one_dispatch_point_and_off_at_the_other(tmp_path, direct):
@@ -628,7 +722,13 @@ def test_a_unit_on_at_one_dispatch_point_and_off_at_the_other(tmp_path, direct):
     hc, case, lines, grid = direct
     ok = [sys_case(case_id="a"), sys_case("load_step", case_id="b", point="night")]
     m = PP.write_psse_pack(
-        tmp_path / "ok", hc, case, lines, grid, system_cases=ok, dispatch_points=points
+        tmp_path / "ok",
+        hc,
+        case,
+        lines,
+        grid,
+        system_cases=ok,
+        dispatch_points=_points(points),
     )
     assert set(m["system_cases"]) == {"a", "b"}
     bad = [sys_case(case_id="a"), sys_case(case_id="b", point="night")]
@@ -685,7 +785,10 @@ def test_a_dispatch_point_at_another_frequency_is_refused(tmp_path, direct):
     camp = campus_at()
     camp.net.f_hz = 60.0
     _refused(
-        tmp_path, direct, "peak: its frequency records differ", points={"peak": camp}
+        tmp_path,
+        direct,
+        "peak: its frequency records differ",
+        points={"peak": at(camp)},
     )
 
 
@@ -756,7 +859,7 @@ def test_a_dispatch_point_no_case_uses_is_refused(tmp_path, direct):
 @pytest.mark.parametrize("given", ["system_cases", "dispatch_points"])
 def test_cases_and_dispatch_points_come_together(tmp_path, direct, given):
     hc, case, lines, grid = direct
-    kw = {"system_cases": [sys_case()], "dispatch_points": {"peak": campus_at()}}
+    kw = {"system_cases": [sys_case()], "dispatch_points": {"peak": at(campus_at())}}
     with pytest.raises(ContractError, match="together, or neither"):
         PP.write_psse_pack(tmp_path / "p", hc, case, lines, grid, **{given: kw[given]})
     assert not (tmp_path / "p").exists()
@@ -788,7 +891,7 @@ def test_a_battery_case_id_is_refused(tmp_path, direct):
         lines,
         grid,
         system_cases=[c],
-        dispatch_points={"peak": campus_at()},
+        dispatch_points={"peak": at(campus_at())},
     )
     assert list(m["system_cases"]) == [own[0].case_id] and m["outputs"] == {}
 
@@ -804,7 +907,7 @@ def test_a_name_the_pack_already_has_is_refused(tmp_path, direct):
             lines,
             grid,
             system_cases=[sys_case()],
-            dispatch_points={"peak": campus_at()},
+            dispatch_points={"peak": at(campus_at())},
         )
     assert not (tmp_path / "pack").exists()
 
@@ -812,9 +915,13 @@ def test_a_name_the_pack_already_has_is_refused(tmp_path, direct):
 @pytest.mark.parametrize(
     "dispatch_rows, why",
     [
-        ([1], "dispatch_rows must map each dispatch point to its rows, got list"),
         (
-            {"peak": rows().iloc[1:]},
+            [1],
+            "dispatch_rows must map each dispatch point to its DispatchHour, got list",
+        ),
+        ({"peak": rows()}, "dispatch point peak: DataFrame is not a DispatchHour"),
+        (
+            {"peak": hour_of(rows().iloc[1:])},
             "dispatch point peak: the hour has no row .*DC_LOAD",
         ),
     ],
@@ -853,7 +960,7 @@ def test_a_refused_system_case_leaves_no_bundle(tmp_path, kw, why):
     kw = dict(kw)
     camp = build_campus(kw.pop("s", None) or _gfl_bess())
     if "cases" in kw:
-        kw |= {"system_cases": kw.pop("cases"), "dispatch_rows": {"peak": rows()}}
+        kw |= {"system_cases": kw.pop("cases"), "dispatch_rows": {"peak": hour_of()}}
     with pytest.raises(ContractError, match=why):
         CB.export_campus_bundle(tmp_path / "b", camp, rows(), "h18", plant=PLANT, **kw)
     assert not (tmp_path / "b").exists()
@@ -869,18 +976,19 @@ def test_what_the_raw_writer_refuses_is_refused_before_the_first_file(tmp_path, 
     camp = campus_at()
     camp.net.trafo.loc[0, "pfe_kw"] = float("nan")
     out = _refused(
-        tmp_path, direct, "dispatch point peak: .*pfe", points={"peak": camp}
+        tmp_path, direct, "dispatch point peak: .*pfe", points={"peak": at(camp)}
     )
     assert not out.exists()
 
 
-def _grid_campus(sk):
+def _grid_campus(sk, sk_max):
     camp = campus_at()
-    camp.net.ext_grid["s_sc_min_mva"] = sk
+    grid = {"s_sc_min_mva": sk, "rx_min": 0.12, "s_sc_max_mva": sk_max, "rx_max": 0.08}
+    camp.net.ext_grid[list(grid)] = list(grid.values())
     return camp
 
 
-def test_each_case_runs_on_its_own_dispatch_points_minimum_grid(
+def test_each_case_runs_on_its_own_dispatch_points_grid_at_its_own_corner(
     tmp_path, direct, monkeypatch
 ):
     hc, case, lines, grid = direct
@@ -890,15 +998,24 @@ def test_each_case_runs_on_its_own_dispatch_points_minimum_grid(
         case,
         lines,
         grid,
-        system_cases=[sys_case(case_id="a"), sys_case(case_id="b", point="night")],
-        dispatch_points={"peak": _grid_campus(2000.0), "night": _grid_campus(800.0)},
+        system_cases=[
+            sys_case(case_id="a", other_corner_not_run=""),
+            sys_case(case_id="b", point="night"),
+            sys_case(case_id="c", grid_corner="maximum", other_corner_not_run=""),
+        ],
+        dispatch_points={
+            "peak": at(_grid_campus(2000.0, 5000.0)),
+            "night": at(_grid_campus(800.0, 900.0), "night"),
+        },
     )
-    # |Z| = 1.1 * 100 MVA / Sk''; X = |Z| / sqrt(1 + 0.12^2), R = 0.12 X, by hand
+    # |Z| = c * 100 MVA / Sk''; X = |Z| / sqrt(1 + (R/X)^2), by hand
     want = {
-        "a": (2000.0, (0.00655298713401, 0.05460822611678)),
-        "b": (800.0, (0.01638246783503, 0.13652056529195)),
+        "a": ("minimum", 2000.0, 0.12, 1.1, (0.00655298713401, 0.05460822611678)),
+        "b": ("minimum", 800.0, 0.12, 1.1, (0.01638246783503, 0.13652056529195)),
+        "c": ("maximum", 5000.0, 0.08, 1.0, (0.00159490444566, 0.01993630557072)),
     }
-    for cid, (sk, z) in want.items():
+    for cid, (corner, sk, rx, c, z) in want.items():
+        assert m["system_cases"][cid]["grid_corner"] == corner
         (row,) = m["system_cases"][cid]["grid"]
         assert row.pop("z1_pu") == pytest.approx(z, rel=1e-11)
         assert row == {
@@ -906,17 +1023,27 @@ def test_each_case_runs_on_its_own_dispatch_points_minimum_grid(
             "mid": "1",
             "mbase_mva": 100.0,
             "sk_mva": sk,
-            "r_over_x": 0.12,
-            "c": 1.1,
+            "r_over_x": rx,
+            "c": c,
         }
         log = run_script(tmp_path / "p", cid, monkeypatch, macdat=(0, 100.0)).log
         (call,) = [e for e in log if e[0] == "machine_chng_2"]
         assert call[2:4] == (1, "1") and call[5][7:9] == pytest.approx(z, rel=1e-11)
 
 
-@pytest.mark.parametrize("col", ["s_sc_min_mva", "rx_min"])
+@pytest.mark.parametrize(
+    ("corner", "col"),
+    [
+        ("minimum", "s_sc_min_mva"),
+        ("minimum", "rx_min"),
+        ("maximum", "s_sc_max_mva"),
+        ("maximum", "rx_max"),
+    ],
+)
 @pytest.mark.parametrize("bad", [float("nan"), 0.0, None])
-def test_a_grid_without_its_minimum_case_refuses_the_point(tmp_path, direct, col, bad):
+def test_a_grid_without_the_corners_data_refuses_the_case(
+    tmp_path, direct, corner, col, bad
+):
     camp = campus_at()
     if bad is None:
         camp.net.ext_grid = camp.net.ext_grid.drop(columns=col)
@@ -925,7 +1052,9 @@ def test_a_grid_without_its_minimum_case_refuses_the_point(tmp_path, direct, col
     why = (
         f"dispatch point peak: grid source 'GRID': {col} .* is not a finite number > 0"
     )
-    assert not _refused(tmp_path, direct, why, points={"peak": camp}).exists()
+    cases = [sys_case(grid_corner=corner)]
+    out = _refused(tmp_path, direct, why, cases=cases, points={"peak": at(camp)})
+    assert not out.exists()
 
 
 def test_every_grid_source_in_service_is_set_and_no_other():
@@ -934,14 +1063,17 @@ def test_every_grid_source_in_service_is_set_and_no_other():
         pp.create_ext_grid(camp.net, bus, name=name, s_sc_min_mva=500.0, rx_min=0.3)
     camp.net.ext_grid.loc[2, "in_service"] = False
     raw = raw_elements(camp.net).machines
-    got = {raw[g.bus, g.mid].name: g.sk_mva for g in dispatch_ids(camp, "x").grids}
+    grids = case_grids(sys_case(), dispatch_ids(camp, "x"))
+    got = {raw[g.bus, g.mid].name: g.sk_mva for g in grids}
     assert got == {"GRID": 2000.0, "G2": 500.0}
 
 
 def test_the_dispatch_points_leave_the_callers_campus_alone(tmp_path):
     camp = build_campus(_gfl_bess())
     before = camp.net.sgen.copy()
-    CB._dispatch_campuses(camp, {"peak": rows(), "night": night_rows()})
+    CB._dispatch_points(
+        camp, {"peak": hour_of(), "night": hour_of(night_rows(), "night")}
+    )
     assert camp.net.sgen.equals(before)
 
 
@@ -963,7 +1095,7 @@ def test_a_dispatch_that_is_not_finite_is_refused(
 ):
     camp = _with(table, column, value)()
     why = f"dispatch point peak: {table} '{unit}': {column} {value} is not a finite"
-    assert not _refused(tmp_path, direct, why, points={"peak": camp}).exists()
+    assert not _refused(tmp_path, direct, why, points={"peak": at(camp)}).exists()
 
 
 def test_a_generator_setpoint_that_is_not_finite_is_refused():
@@ -985,7 +1117,7 @@ def _bundle_cases(tmp_path, s, cases, **kw):
         rows(),
         "h18",
         system_cases=cases,
-        dispatch_rows={"peak": rows()},
+        dispatch_rows={"peak": hour_of()},
         **kw,
     )
     pack = b.path / PP.SUBDIR
@@ -1027,7 +1159,10 @@ def test_a_dispatch_points_unequal_plant_dispatch_is_listed_on_that_point(tmp_pa
             sys_case("load_step"),
             sys_case("islanding", point="cloudy"),
         ],
-        dispatch_rows={"peak": DP._rows(), "cloudy": DP._rows((10.0, 20.0, 40.0))},
+        dispatch_rows={
+            "peak": hour_of(DP._rows()),
+            "cloudy": hour_of(DP._rows((10.0, 20.0, 40.0))),
+        },
     )
     pack = b.path / PP.SUBDIR
     m = json.loads((pack / "manifest.json").read_text())
@@ -1051,7 +1186,7 @@ def test_a_dispatch_raw_states_the_networks_own_frequency(tmp_path, direct):
         lines,
         grid,
         system_cases=[sys_case()],
-        dispatch_points={"peak": point},
+        dispatch_points={"peak": at(point)},
     )
     for raw in ("dp_peak.raw", f"{case}.raw"):  # IC, SBASE, REV, XFRRAT, NXFRAT, BASFRQ
         head = (tmp_path / "p" / raw).read_text().splitlines()[0]
@@ -1084,6 +1219,7 @@ def test_a_fault_closes_the_bypasses_of_its_own_dispatch_point(tmp_path):
 def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, direct):
     hc, case, lines, grid = direct
     flipped = sys_case("islanding", case_id="flipped", target=(2, 1, "1"))
+    plain = sys_case("islanding")
     cable = sys_case("islanding", case_id="cable", target=CABLE)
     one = campus_at()
     one.net.trafo.loc[1, "in_service"] = False  # TR2 out: TR1 is the only path
@@ -1096,22 +1232,116 @@ def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, d
             lines,
             grid,
             system_cases=cases,
-            dispatch_points={"peak": point},
+            dispatch_points={"peak": at(point)},
         )
-        return {cid: c["notes"] for cid, c in m["system_cases"].items()}
+        return {
+            cid: (c["notes"], c["other_corner"]) for cid, c in m["system_cases"].items()
+        }
 
-    got = notes(campus_at(), sys_case("islanding"), flipped, cable)
-    assert "forms no island" in got["sys_islanding"][0]
-    assert "forms no island" in got["flipped"][0]
-    assert got["cable"] == []
-    assert (
-        "**sys_islanding**: opening branch (1, 2, '1') forms no island"
-        in (tmp_path / "p" / "README.md").read_text()
-    )
-    assert notes(one, sys_case("islanding"), flipped) == {
-        "sys_islanding": [],
-        "flipped": [],
+    left_out = {"grid_corner": "maximum", "not_run": WHY}
+    island = {"grid_corner": "maximum", "not_run": ISLANDED}
+    assert notes(campus_at(), plain, flipped, cable) == {
+        "sys_islanding": ([f"opening (1, 2, '1') {PATH}"], left_out),
+        "flipped": ([f"opening (2, 1, '1') {PATH}"], left_out),
+        "cable": ([PART], left_out),
     }
+    text = (tmp_path / "p" / "README.md").read_text()
+    assert f"**sys_islanding**: opening (1, 2, '1') {PATH}" in text
+    assert "| `run_sys_islanding.py` | branch opening |" in text
+    assert "| `run_cable.py` | islanding |" in text
+    real = [dataclasses.replace(c, **REAL) for c in (plain, flipped)]
+    assert notes(one, *real) == {"sys_islanding": ([], island), "flipped": ([], island)}
+
+
+def test_an_opening_that_forms_no_island_runs_at_both_corners(tmp_path, direct):
+    hc, case, lines, grid = direct
+    both = [
+        sys_case("islanding", case_id=c, grid_corner=c, **REAL)
+        for c in ("minimum", "maximum")
+    ]
+
+    def write(point, cases):
+        return PP.write_psse_pack(
+            tmp_path / "p",
+            hc,
+            case,
+            lines,
+            grid,
+            system_cases=cases,
+            dispatch_points={"peak": at(point)},
+        )["system_cases"]
+
+    rows_ = write(campus_at(), both)
+    assert [c["other_corner"] for c in rows_.values()] == [None, None]
+    z = [c["grid"][0]["z1_pu"] for c in rows_.values()]
+    assert z[0] != z[1]
+    assert ISLANDED not in (tmp_path / "p" / "README.md").read_text()
+    with pytest.raises(ContractError, match="minimum: other_corner_not_run: no case"):
+        write(campus_at(), both[:1])
+    # the other transformer is open already: a real islanding, one corner
+    one = campus_at()
+    one.net.trafo.loc[1, "in_service"] = False
+    (row,) = write(one, both[:1]).values()
+    assert row["other_corner"] == {"grid_corner": "maximum", "not_run": ISLANDED}
+    with pytest.raises(ContractError, match="maximum: grid_corner: an islanding runs"):
+        write(one, both)
+    said = [dataclasses.replace(both[0], other_corner_not_run=WHY)]
+    with pytest.raises(ContractError, match="minimum: other_corner_not_run: an island"):
+        write(one, said)
+
+
+def test_an_opening_that_cuts_off_a_part_runs_at_both_corners(tmp_path, direct):
+    """BESS1 and PV1 stay on the grid at bus 2, so the grid's strength still matters."""
+    hc, case, lines, grid = direct
+    both = [
+        sys_case("islanding", case_id=c, grid_corner=c, target=CABLE, **REAL)
+        for c in ("minimum", "maximum")
+    ]
+
+    def write(point, cases):
+        return PP.write_psse_pack(
+            tmp_path / "p",
+            hc,
+            case,
+            lines,
+            grid,
+            system_cases=cases,
+            dispatch_points={"peak": at(point)},
+        )["system_cases"]
+
+    rows_ = write(campus_at(), both).values()
+    assert [(c["notes"], c["other_corner"]) for c in rows_] == [([PART], None)] * 2
+    text = (tmp_path / "p" / "README.md").read_text()
+    assert "| `run_maximum.py` | islanding |" in text and ISLANDED not in text
+    with pytest.raises(ContractError, match="minimum: other_corner_not_run: no case"):
+        write(campus_at(), both[:1])
+    # each of what can stay on the grid's side is enough for both corners
+    bare = campus_at()
+    bare.net.sgen.loc[bare.net.sgen["name"].isin(["BESS1", "PV1"]), "in_service"] = (
+        False
+    )
+    (row,) = write(bare, both[:1]).values()
+    assert row["other_corner"] == {"grid_corner": "maximum", "not_run": ISLANDED}
+    assert row["notes"] == []
+    pp.create_load(bare.net, bare.net.load["bus"].iloc[0], 0.0, name="OTHER")
+    (row,) = write(bare, both[:1]).values()  # a load on the side that is cut off
+    assert row["other_corner"]["not_run"] == ISLANDED
+    mv1 = bare.net.trafo["lv_bus"].iloc[0]
+    held = pp.create_load(bare.net, mv1, 1.0, name="HELD")
+    assert [c["other_corner"] for c in write(bare, both).values()] == [None, None]
+    bare.net.load.loc[held, "in_service"] = False
+    with pytest.raises(ContractError, match="maximum: grid_corner: an islanding"):
+        write(bare, both)
+
+
+def test_an_opening_of_an_idle_site_with_another_path_is_no_islanding():
+    """Nothing runs, so nothing is held; the site is on the grid all the same."""
+    idle = campus_at()
+    for table in (idle.net.load, idle.net.sgen, idle.net.gen):
+        table["in_service"] = False
+    c = sys_case("islanding")
+    assert PP._opened(idle.net, c.target) == ([], [], [(1, 2, "2")])
+    assert not PP._off_the_grid(c, idle.net)
 
 
 def test_a_cases_notes_are_read_from_its_own_dispatch_point(tmp_path, direct):
@@ -1126,22 +1356,22 @@ def test_a_cases_notes_are_read_from_its_own_dispatch_point(tmp_path, direct):
         grid,
         system_cases=[
             sys_case("islanding", case_id="two_paths"),
-            sys_case("islanding", point="night", case_id="one_path"),
+            sys_case("islanding", point="night", case_id="one_path", **REAL),
         ],
-        dispatch_points={"peak": campus_at(), "night": one},
+        dispatch_points={"peak": at(campus_at()), "night": at(one, "night")},
     )
-    notes = {cid: len(c["notes"]) for cid, c in m["system_cases"].items()}
-    assert notes == {"two_paths": 1, "one_path": 0}
+    notes = {cid: c["notes"] for cid, c in m["system_cases"].items()}
+    assert notes == {"two_paths": [f"opening (1, 2, '1') {PATH}"], "one_path": []}
 
 
 def test_a_grid_source_out_of_service_supplies_no_bus():
     camp = campus_at()
-    assert PP._still_supplied(camp.net, TR1)
+    assert PP._opened(camp.net, TR1) == ([], [2, 3], [(1, 2, "2")])
     camp.net.trafo.loc[1, "in_service"] = False
     second = pp.create_ext_grid(camp.net, 1, name="GRID2")  # on MV1, behind TR1
-    assert PP._still_supplied(camp.net, TR1)
+    assert PP._opened(camp.net, TR1) == ([], [2, 3], [])  # a grid source on each side
     camp.net.ext_grid.loc[second, "in_service"] = False
-    assert not PP._still_supplied(camp.net, TR1)
+    assert PP._opened(camp.net, TR1)[:2] == ([2, 3], [])
 
 
 def _combined_cycle(**island):
@@ -1182,7 +1412,7 @@ def test_a_dispatch_point_with_its_own_dyr_record_is_refused(tmp_path):
             rows(),
             "h18",
             system_cases=[sys_case("load_step")],
-            dispatch_rows={"peak": r},
+            dispatch_rows={"peak": hour_of(r)},
         )
 
     export("same", rows())
@@ -1258,10 +1488,12 @@ def fresh(exported, tmp_path):
 @pytest.mark.parametrize(
     "data, why",
     [
-        (b"[]", "is not a JSON object"),
-        (b"null", "is not a JSON object"),
-        (b"{", "is not JSON"),
-        (b"\xff", "is not JSON"),
+        (b"[]", "is not an object"),
+        (b"null", "is not an object"),
+        (b"{", "does not parse"),
+        (b"\xff", "is not UTF-8"),
+        (b"[" * 200_000, "does not parse: it is nested too deep"),
+        (b'{"a": ' + b"9" * 5000 + b"}", "does not parse: Exceeds the limit"),
     ],
 )
 def test_a_malformed_system_file_is_refused_by_name(fresh, data, why):

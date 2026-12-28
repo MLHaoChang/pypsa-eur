@@ -20,7 +20,8 @@ Confidentiality: SAGC-1. Public grid codes and generic engineering only.
 4. **A pack written without a plant cannot be read back**: its manifest has no `contract_version`, so `read_manifest`
    refuses it, system cases included.
 
-Read-back gaps to close before any route accepts a pack from a user (Security (6)):
+Read-back gaps to close before any route accepts a pack from a user (Security (6)). 5 to 8 are done in issue 47 PR 3;
+8 has a limit, in `_refuse_stripped`: a pack stripped of its system files too reads as one that never had any.
 
 5. `system_cases.json` or `manifest.json` nested very deep stops the read with a plain `RecursionError`; catch it
    beside `ValueError`.
@@ -31,7 +32,7 @@ Read-back gaps to close before any route accepts a pack from a user (Security (6
 8. Removing `system_cases`, `dispatch_points` and the `system_cases.json` entry from the manifest together is still
    accepted.
 
-Grid source, from the second pass and Security (7) on #3062:
+Grid source, from the second pass and Security (7) on #3062. 9 and 10 are done in issue 47 PR 3:
 
 9. `grid_source` gives a NaN impedance for an extremely small short-circuit power (1e-320 MVA). Refuse an impedance
    that is not finite.
