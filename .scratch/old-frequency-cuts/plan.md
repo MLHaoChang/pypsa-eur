@@ -3,7 +3,7 @@
 
 # Frequency cuts found for an earlier site are marked as old (E8-35)
 
-Status: plan, for the GridSpine gatekeeper
+Status: GO with the conditions at the end (GridSpine gatekeeper, 28 December, on bf4d0002ce)
 
 A frequency cut is a minimum of inertia, headroom or droop gain that the campus run asks of the site's solve at one hour. Applied cuts are fixed numbers. When the site changes, they stay in force and nothing says so. Measured: load from 20 to 16 MW, battery stays at 382.9 MW and 47,642 EUR; a fresh start gives 262.5 MW and 35,602 EUR.
 
@@ -53,8 +53,16 @@ The December plan (`campus-joint-choice/plan-frequency-cuts.md`) left old cuts o
 - First round fails to solve: cuts file as before. First round solves and the campus run fails: file without cuts, and the message.
 - Each place of point 4 shows the sentence, and none does without cuts.
 
-## Questions for the gatekeeper
+## The gatekeeper's answers and conditions (28 December)
 
-1. Old cuts stay in force with a label, by the coordinator's rule. Is that acceptable in place of your condition "a difference means not used"?
-2. Is one state for all differences right, so that a changed price also reads "found for an earlier version of this project"? The cuts depend on the dispatch, which depends on prices.
-3. Is the list in point 1 complete for the three kinds of cut?
+Old cuts in force with a label: accepted, except for condition 1. One state for all differences: accepted, and the sentence names which part changed (project inputs, island settings, campus file, frequency rule).
+
+1. **Time axis.** A cut names its hour by position. Record the snapshots and periods as a part of their own. If they differ, the cut stays in the file but the solve does not apply it; it goes through `not_applied` with its reason, and every result says how many were not applied. Tests: 1 h to 3 h; an axis shorter than the cut's hour.
+2. **The fingerprint must not contain the cuts.** #3153 adds `solver.island.fingerprint_part` with the applied cuts and `island_config.json`. Take the digest without the island part, whichever lands first. Test: apply, solve, still "this site". The fingerprint of #3153 must follow the cuts that were used.
+3. **Units the loop adds.** `refresh_ratings` adds units to the campus file; a trial that builds one must still read "this site". Leave the three sizes out only for units the refresh writes (those with a `pypsa_name`).
+4. **Rule:** every rule the frequency summary records, not `RUNNING_RULE` alone (#3261 adds `EVENT_RULE`).
+5. **When recorded:** from the inputs of the campus run that proposed the cuts. One `found_for` per file only while all parts are the same; the loop checks that before it adds cuts.
+6. **No cause claimed.** An infeasible solve with old cuts in force names them as a possible cause.
+7. **Sweeps and variants.** The PR lists every run that solves with the project's cuts for a changed site, and what each shows. A comparison of a case with cuts for this site and one with old cuts says so.
+8. **New search.** Put the file back only if it is still the loop's own text, also after a cancel, a time limit or a crash. A first round that passes ends with its own campus run's verdict. The button's sentence says that the site is solved again.
+9. **The label** says "may be larger than needed", never that the design is wrong. Count and state come from the solve's own record. "Origin unknown" is never shown as "this site".
