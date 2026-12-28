@@ -27,6 +27,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 44 | #3451 | 2de419dd | #3270 #3377 | **live since 18:56Z, 28 December**, master 786edd91; removals checked |
 | 45 | #3452 | 244e7240 | #3077 #3323 #3354 #3366 | **live since 19:42Z, 28 December**, master b34de5c0; removals checked. One rerun: a stopwatch test |
 | 46 | #3462 | af763a03 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **live since 22:19Z, 28 December**, master 723f3e58; removals checked |
+| 47 | #3465 | a88e1834 | #3219 #3261 #3357 #3386 | **live since 22:25Z, 28 December**, master 1f6b93c5; removals checked |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -36,7 +37,6 @@ State of 28 December, 22:20Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 47 | 91 | a88e1834 | #3219 #3261 #3357 #3386 | **#3465, full test running**; complete |
 | 48 | 92 | 4c0b6c00 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 #3467 #3065 | #3065 is a gate file: GK merge rules, Security and second pass (19) on the exact batch head; the log must say "each in one shard" |
 | 49 | 93 | 46abb0b3 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | complete |
 | 50 | 94 | de8953f6 | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | complete |
