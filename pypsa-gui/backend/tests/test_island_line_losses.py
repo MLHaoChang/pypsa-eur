@@ -92,7 +92,8 @@ def test_a_study_from_before_the_losses_reads_as_not_checked(project):
         return study["variants"]["seamless"], study["cost_of_seamless"]
 
     variant, cost = seen()
-    assert variant["status"] == "ok" and cost == pytest.approx(1000.0, abs=1e-4)
+    # 10 MW at 100 per MW, and 0.1 MW for the 1 % of the load the island itself loses (#3261).
+    assert variant["status"] == "ok" and cost == pytest.approx(1010.0, abs=1e-4)
     _settings(project, transmission_losses=True)
     variant, cost = seen()
     assert variant["status"] == "not_checked" and cost is None
