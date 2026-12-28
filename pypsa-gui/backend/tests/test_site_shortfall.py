@@ -1,0 +1,363 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-13: the Reliability tab, both sizing loops and the energy hub study count the same outages of a site."""
+
+from __future__ import annotations
+
+import dataclasses
+import pathlib
+import time
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from services.adequacy import enough_draws, site_shortfall
+from services.adequacy.link_supply import sampled_fleet
+from services.adequacy.mc import mc_adequacy
+from tests.test_adequacy_copt_site import DIESELS, LOAD, _site
+from tests.test_adequacy_maintenance_store import _save as _save_windows, _w
+from tests.test_adequacy_mc_endpoint import _poll, _set_goal
+from tests.test_adequacy_ram_inputs import _g, _save
+from tests.test_energy_hub_critical_feeder import (
+    _hub_with_one_critical_feeder,
+    _pack,
+    _run,
+    _staged,
+)
+
+GRID = [(30.0, 0.04), (25.0, 0.1)]
+LOOPS = ["coupling_loop", "margin_loop"]
+
+
+def _tab(client, install_network, n, goal=3.0, draws=200, **body):
+    if n is not None:
+        install_network(n)
+        _set_goal(target_lole_h=goal)
+    r = client.post(
+        "/api/results/mc", json={"draws": draws, "seed": 0, "cov_target": 1.0, **body}
+    )
+    assert r.status_code == 200, r.text
+    out = _poll(client)
+    assert out["status"] == "done", out
+    return out["result"]
+
+
+def _loop(client, loop, **body):
+    r = client.post(f"/api/results/{loop}", json={"draws": 200, "seed": 1, **body})
+    assert r.status_code == 200, r.text
+    deadline = time.monotonic() + 120.0
+    while (out := client.get(f"/api/results/{loop}").json())["status"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    return out
+
+
+def _hub(rate=0.01, mttr=8.0):
+    """One feeder to a load that must stay on: 1 % of the year is 87.6 h."""
+    n = _hub_with_one_critical_feeder(feeder_rate=rate)
+    n.links.at["crit_feeder", "mttr_hours"] = mttr
+    n.links["p_max_pu"] = [0.0 if x == "import_poc" else 1.0 for x in n.links.index]
+    return n
+
+
+def _grid_site():
+    n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=GRID, grid_load=35.0)
+    n.generators["mttr_hours"] = 4.0
+    n.links["mttr_hours"] = 4.0
+    return n
+
+
+def _site_of(n):
+    return site_shortfall.ready(*site_shortfall.read_loop(n, None, None))
+
+
+def _refusal(n, goal_h):
+    return site_shortfall.out_of_reach(
+        n, site_shortfall.read_loop(n, None, None)[0], goal_h
+    )
+
+
+# ── One figure ──────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("staged", [False, True])
+@pytest.mark.parametrize(
+    "rate, verdicts", [(0.01, ("fail", "miss")), (1e-9, ("pass", "pass"))]
+)
+def test_the_tab_and_the_study_give_one_figure(
+    client, install_network, rate, verdicts, staged
+):
+    n = _hub(rate)
+    if verdicts[0] == "fail":  # with outages to draw, so that both are sampled figures
+        n.generators["outage_rate_value"] = 0.05
+        n.generators["mttr_hours"] = 4.0
+    if staged:
+        _staged(n)
+    study = _run(n, _pack()).sections["certification"].payload
+    res = _tab(client, install_network, n, draws=study["draws"], seed=study["seed"],
+               cov_target=study["cov_target"])  # fmt: skip
+    m = res["metrics"]
+    if verdicts[0] == "fail":
+        assert m["lole_hours"] > 0.95 * 87.6 * study["horizon_years"]
+    assert (m["n_samples"], m["lole_hours"], m["lole_ci"]) == (
+        study["n_samples"],
+        study["lole_h_per_horizon"],
+        study["lole_ci"],
+    )
+    assert (m["eue_mwh"], m["eue_ci"]) == (study["eue_mwh"], study["eue_ci"])
+    assert [v["lole_hours"] for v in m["by_period"].values()] == [
+        v["lole_hours"] for v in study["by_period"].values()
+    ]
+    assert (study["verdict"], res["goal"]["verdict"]) == verdicts
+    assert (
+        " Outages of “crit_feeder” are counted: loads that must stay on hang on it."
+        in res["warning"]
+    )
+
+
+def _table_hours(n):
+    from services.adequacy import copt_endpoint
+    from services.pypsa_service import PyPSAService
+
+    return copt_endpoint.build_copt_payload(n, None, get_lock=PyPSAService.get_lock)[
+        "metrics"
+    ]["lole_hours"]
+
+
+def _around(metrics):
+    """Three standard errors on each side, so the range may miss once in 400 runs."""
+    mean, low = metrics["lole_hours"], metrics["lole_ci"][0]
+    return mean - 1.5 * (mean - low), mean + 1.5 * (mean - low)
+
+
+def test_the_tab_draws_the_grids_own_units(client, install_network):
+    """The exact figure is the outage table's, which already knew them."""
+    n = _grid_site()
+    want = _table_hours(n)
+    res = _tab(client, install_network, n, draws=2000, seed=3)
+    lo, hi = _around(res["metrics"])
+    assert lo <= want <= hi
+    assert "The grid behind the import link is counted with its own outages." in res["warning"]  # fmt: skip
+    alone = mc_adequacy(sampled_fleet(n), draws=2000, seed=3)
+    assert _around(alone)[1] < want
+
+
+def test_the_capacity_credits_say_that_they_leave_it_out(client, install_network):
+    res = _tab(client, install_network, _hub(), goal=200.0,
+               elcc_assets=[{"kind": "generator", "name": "gen_a"}])  # fmt: skip
+    assert res["warning"].endswith("The capacity credits do not count this.")
+    assert res["elcc"][0]["name"] == "gen_a"
+
+
+@pytest.mark.parametrize("groups, windows", [(True, False), (False, True)])
+def test_the_grid_counts_beside_the_projects_groups_and_windows(
+    client, install_network, session_ctx, groups, windows
+):
+    n = _site([(20.0, 0.05), (15.0, 0.05)], link=(12.0, 1.0, 0.02), supply=GRID, grid_load=5.0)  # fmt: skip
+    n.set_snapshots(pd.date_range("2030-01-01", periods=len(n.snapshots), freq="h"))
+    n.loads_t.p_set["site"] = LOAD
+    install_network(n)
+    r = client.post(
+        "/api/projects/site-outages", params={"force": True, "rebind": True}
+    )
+    assert r.status_code == 200, r.text
+    folder = pathlib.Path(session_ctx(client).storage_dir)
+    if groups:
+        _save(folder, [_g(members=["engine_0", "engine_1"], beta=0.3)])
+    if windows:
+        _save_windows(folder, [_w("engine_0", 0, 5)])
+    state = session_ctx(client).solver_state
+    state["solver_config"] = dataclasses.replace(
+        state["solver_config"], target_lole_h=8760.0
+    )
+    res = _tab(client, install_network, None)
+    assert (res["common_cause"]["applied"] == ["gas"]) == groups
+    assert ("maintenance" in res) == windows
+    assert res["goal"]["verdict"] == "pass"
+    assert "counted with its own outages" in res["warning"]
+
+
+# ── A site without any of it ────────────────────────────────────────────────
+
+
+def test_a_site_without_feeders_or_a_failing_grid_is_drawn_as_before():
+    n = _site(DIESELS)
+    site = _site_of(n)
+    fleet = sampled_fleet(n, keep_zero_capacity=True)
+    before = enough_draws.draw_plan(
+        lambda hub, _areas, **kw: mc_adequacy(hub, **kw), fleet, 50.0, first=200, seed=1
+    )
+    after = site_shortfall.withheld(
+        site, site_shortfall.draw(site, 50.0, first=200, seed=1), 50.0
+    )
+    assert after == before and before["lole_hours"] > 0.0
+    assert site_shortfall.counted_text(site) == ""
+    assert _refusal(n, 1e-6) is None
+    assert site_shortfall.loop_note(site, "unreachable", 1.0) == ""
+
+
+# ── The loops ───────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("loop", LOOPS)
+def test_a_loops_plan_holds_the_feeders_hours(client, install_network, loop):
+    n = install_network(_hub())
+    _set_goal(voll=1000.0)
+    out = _loop(client, loop, target_lole_h=100.0, max_solves=3)
+    mc = (out["final"] or out["nearest"])["mc"]
+    # The plants never fail here, so the feeder's 1 % of the year is all there is.
+    assert mc["lole_hours"] == pytest.approx(87.6, rel=1e-6)
+    assert "Outages of “crit_feeder” are counted" in out["warning"]
+    assert out["status"] == "met", out["verdict"]
+    assert n.links.at["crit_feeder", "p_nom"] > 0
+
+
+@pytest.mark.parametrize("loop", LOOPS)
+def test_no_search_for_a_goal_the_feeder_keeps_out_of_reach(
+    client, install_network, loop
+):
+    n = install_network(_hub())
+    _set_goal(voll=1000.0)
+    sizes = n.generators.p_nom.to_dict()
+    r = client.post(f"/api/results/{loop}", json={"target_lole_h": 1.0, "draws": 2000})
+    assert r.status_code == 422
+    # 1 h over the week's 8,760 weighted hours is 1 h/yr; two feeders fail together in 1 % of 87.6 h.
+    assert r.json()["detail"] == {
+        "error_kind": "goal_out_of_reach",
+        "message": (
+            "The search did not start: outages of “crit_feeder” (87.6 h/yr) cut off loads that must stay on, so no "
+            "plan can reach the goal of 1 h/yr. Add a second supply path or supply on the load's own side, use "
+            "equipment with fewer outages, or allow more hours in the goal. With a second feeder of the same kind, "
+            "it would take 0.88 h/yr, assuming that the two never fail together."
+        ),
+    }
+    assert client.get(f"/api/results/{loop}").status_code == 204
+    assert n.generators.p_nom.to_dict() == sizes
+
+
+def test_which_goals_a_feeder_keeps_out_of_reach():
+    n = _hub()
+    assert _refusal(n, 87.6 * (1 - 1e-9)) and not _refusal(n, 87.6 * (1 + 1e-9))
+    # A solve may build something behind it: then the search has to find out.
+    for more in (
+        ("Generator", dict(bus="crit", p_nom_extendable=True)),
+        ("StorageUnit", dict(bus="crit", p_nom_extendable=True)),
+        ("Link", dict(bus0="island", bus1="crit", p_nom_extendable=True, carrier="AC")),
+        ("Line", dict(bus0="island", bus1="crit", s_nom_extendable=True, x=0.1)),
+    ):
+        n = _hub()
+        n.add(more[0], "own", outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=8.0, **more[1])  # fmt: skip
+        assert _refusal(n, 1.0) is None, more
+    # Not what it may build elsewhere, nor a feeder that is there already and may only grow.
+    n = _hub()
+    n.generators["p_nom_extendable"] = True
+    n.links.at["crit_feeder", "p_nom_extendable"] = True
+    assert _refusal(n, 1.0)
+
+
+def test_a_feeder_whose_hours_are_only_a_bound_keeps_a_goal_open():
+    n = _hub()
+    n.add("Bus", "mid", carrier="AC")
+    n.links.at["crit_feeder", "bus1"] = "mid"
+    n.add("Link", "f2", bus0="mid", bus1="crit", p_nom=20.0, carrier="AC",
+          outage_rate_value=1e-6, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    refused = _refusal(n, 50.0)
+    assert refused["error_kind"] == "goal_out_of_reach"
+    assert refused["message"].startswith("The search did not start: ")
+    assert "f2 feeds a must-stay-on bus through another bus" in refused["message"]
+    site = _site_of(n)
+    res = site_shortfall.draw(site, 50.0, first=200, seed=1)
+    assert res["goal"]["verdict"] == "pass"
+    goal = site_shortfall.withheld(site, res, 50.0)["goal"]
+    assert (goal["verdict"], goal["confident"]) == ("not_confident", False)
+    assert goal["feeder_text"] in refused["message"]
+
+
+def test_a_bound_is_held_against_every_stage_on_its_own():
+    n = _hub(1e-9)
+    _staged(n)
+    site = _site_of(n)
+    res = site_shortfall.draw(site, 6.0, first=200, seed=1, every_stage=True)
+    assert [s["verdict"] for s in res["goal"]["stages"]] == ["pass"] * 2
+    (pocket,) = site.critical_pockets
+    # At most 20 h more a year, with load behind it in the second stage only.
+    load = np.array(pocket.load)
+    _label, start, end = site.mc_inputs.periods[0]
+    load[start:end] = 0.0
+    bound = dataclasses.replace(pocket, bound=True, u=20.0 / 8760, load=load, q={}, feeder_mw={})  # fmt: skip
+    held = dataclasses.replace(site, critical_pockets=[bound])
+    goal = site_shortfall.withheld(held, res, 6.0)["goal"]
+    assert [s["verdict"] for s in goal["stages"]] == ["pass", "not_confident"]
+    assert goal["verdict"] == "not_confident"
+    assert goal["worst_stage"]["period"] == goal["stages"][1]["period"]
+
+
+def test_a_connection_without_a_size_yet_still_belongs_to_its_grid():
+    """The loops keep it as a unit of 0 MW, on the grid it will draw from."""
+    n = _grid_site()
+    sized = _site_of(n)
+    name = n.links.index[0]
+    n.links.loc[name, ["p_nom", "p_nom_opt", "p_nom_extendable"]] = 0.0, 0.0, True
+    bare = _site_of(n)
+    assert [u.name for u in bare.mc_inputs.units] == [
+        u.name for u in sized.mc_inputs.units
+    ]
+    (area,), (want,) = bare.zonal_inputs.areas, sized.zonal_inputs.areas
+    assert (area.import_idx, area.grid.units) == (want.import_idx, want.grid.units)
+    lole = [
+        site_shortfall.draw(s, None, first=200, seed=0)["lole_hours"]
+        for s in (bare, sized)
+    ]
+    assert lole[0] > lole[1]
+
+
+def test_what_a_loops_verdict_adds():
+    note, site = site_shortfall.loop_note, _site_of(_hub())
+    said = (
+        " Of the 90 h/yr that the goal allows, outages of “crit_feeder” (87.6 h/yr) take 87.6 h/yr. They cut off "
+        "loads that must stay on, and more capacity on the grid side does not help against them."
+    )
+    assert note(site, "unreachable", 90.0) == note(site, "not_confident", 90.0) == said
+    assert note(site, "met", 90.0) == note(site, "unreachable", 1000.0) == ""
+    assert note(None, "failed", 90.0) == ""
+
+
+def test_the_fingerprint_reads_all_that_a_plan_changes():
+    def of(n):
+        return site_shortfall.fingerprint(_site_of(n))
+
+    link = dict(link=(12.0, 1.0, 0.02), grid_load=5.0)
+    base = of(_site(DIESELS, supply=GRID, **link))
+    assert base == of(_site(DIESELS, supply=GRID, **link))
+    for other in (
+        _site(DIESELS, supply=[(31.0, 0.04), (25.0, 0.1)], **link),
+        _site(DIESELS[:2], supply=GRID, **link),
+        _site(DIESELS, supply=GRID, **{**link, "grid_load": 6.0}),
+    ):
+        assert of(other) != base
+    assert of(_hub()) == of(_hub())
+    assert of(_hub()) != of(_hub(rate=0.02))
+    shifted = _hub()
+    shifted.loads["p_set"] = [51.0, 9.0]  # the same total, split otherwise
+    assert of(shifted) != of(_hub())
+
+
+def test_several_feeders_in_one_sentence():
+    n = _hub()
+    for k in (2, 3, 4):
+        n.add("Bus", f"crit{k}", carrier="AC", eh_critical=True)
+        n.add("Load", f"ward{k}", bus=f"crit{k}", p_set=1.0)
+        n.add("Link", f"feeder{k}", bus0="island", bus1=f"crit{k}", p_nom=2.0, carrier="AC",
+              outage_rate_value=0.01 * k, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    message = _refusal(n, 1.0)["message"]
+    assert (
+        "outages of “feeder4” (350 h/yr), “feeder3” (263 h/yr), “feeder2” (175 h/yr) and 1 more cut off"
+        in message
+    )
+    twice = 87.6 * (0.01 + 4 * 0.01 + 9 * 0.01 + 16 * 0.01)
+    assert (
+        f"With a second one of the same kind beside each, they would take {twice:.2g} h/yr"
+        in message
+    )

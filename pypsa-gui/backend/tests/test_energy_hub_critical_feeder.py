@@ -653,7 +653,7 @@ def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed(
         87.6, rel=0.01
     )
     # GK R6: the two-area treatment is named as a way to clear it.
-    assert "issue 09" in note and "crit as its own area" in note
+    assert "crit as its own area" in note
 
 
 def _sun_never_fails(n):

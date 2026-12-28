@@ -1540,7 +1540,7 @@ def test_stop_reaches_the_extra_runs_for_rare_outages(
 ):
     """The draws and the extra runs that `draw_plan` adds both get the flag, so
     Stop does not wait for all of them (Security (15))."""
-    from services.adequacy import coupling_loop_runner as runner
+    from services.adequacy import enough_draws as runner
 
     given = []
     real = runner.draw_plan

@@ -688,6 +688,8 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 name=f"link:{lk}", capacity_mw=0.0, q=float(occ["rate"]),
                 basis=str(occ["basis"] or "FOR"), mttr_hours=mttr0,
                 source=src))
+            link_grid[str(lk)] = {"comp": comp[g], "delivered": delivered,
+                                  "sending": sending}
             models.append(ImportLinkModel(
                 name=str(lk), model="sampled_unit", cap_mw_max=0.0,
                 q=float(occ["rate"]), mttr_hours=mttr0,
@@ -1440,19 +1442,19 @@ def something_fails(zonal) -> bool:
 
 
 def scope_fleet(network, scope: FleetScope, *, cfg=None,
-               import_model: str = "auto", island=None):
+               import_model: str = "auto", island=None, **fleet):
     """
     The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
     residual, and the two-area inputs when the grid behind a Link can be
     sampled (else ``None``). The one way the screening reads a network,
-    behind both ``freeze_fixed_plan`` and ``/results/copt``. Call under the
-    PyPSAService lock.
+    behind both ``read_plan`` and ``/results/copt``. ``fleet``: further
+    options of ``assemble_fleet``. Call under the PyPSAService lock.
     """
     from services.adequacy.link_supply import assemble_fleet
 
     # Adequacy loops 01 (Q1 = a): the loops' own assembly of units, residual
     # and notes, on the caller's scope.
-    inputs = assemble_fleet(network, scope, cfg=cfg, island=island)
+    inputs = assemble_fleet(network, scope, cfg=cfg, island=island, **fleet)
     zonal, why = None, None
     if scope.mode == "hub_side":
         if import_model == "auto":
@@ -1480,6 +1482,37 @@ def exact_headline(metrics: dict, exact: dict) -> dict:
             **{k: exact[k] for k in keys},
             "ranking_totals": {k: metrics[k] for k in keys},
             "import_exact": exact}
+
+
+def read_plan(network, scope: FleetScope, *, cfg=None, import_model: str = "auto",
+              island: dict | None = None, snap: FixedPlanSnapshot | None = None,
+              **fleet):
+    """
+    What every simulation of the site reads of ``network`` (E4-13): the hub's
+    fleet, the grid behind its import Links, and the feeders of the buses that
+    must stay on. ``(snap, hub)``; ``add_parts`` takes ``hub`` once the lock is
+    free. ``fleet``: further options of ``assemble_fleet``. Call under the lock.
+    """
+    from services.adequacy import critical_feeders as cf
+
+    snap = snap or FixedPlanSnapshot()
+    scope.loop_note = None  # the feeders are counted here
+    inputs, snap.zonal_inputs = scope_fleet(
+        network, scope, cfg=cfg, import_model=import_model, island=island, **fleet)
+    snap.mc_inputs = inputs
+    snap.critical_pockets = _critical_pockets(network, scope, inputs, cfg=cfg)
+    snap.mc_pockets = cf.mc_pocket_specs(
+        network, scope.critical_feeders, snap.critical_pockets, inputs)
+    return snap, _hub_read(network, scope, inputs, cfg=cfg, zonal=snap.zonal_inputs)
+
+
+def add_parts(snap: FixedPlanSnapshot, hub, scope: FleetScope) -> FixedPlanSnapshot:
+    """``snap`` with the parts of the hub that can be short (E4-29). It can take
+    a minute, so call it without the lock."""
+    snap.critical_pockets += _hub_parts(
+        hub, scope, snap.critical_pockets, snap.mc_inputs)
+    snap.scope = scope.as_payload()
+    return snap
 
 
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
@@ -1522,16 +1555,13 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                      if overlay is not None
                      else FleetScope(mode="whole_network",
                                      note="no import overlay given"))
-            inputs, snap.zonal_inputs = scope_fleet(
-                network, scope, cfg=cfg, import_model=import_model, island=island)
-            snap.critical_pockets = _critical_pockets(network, scope, inputs,
-                                                      cfg=cfg)
             from services.adequacy import critical_feeders as cf
-            snap.mc_pockets = cf.mc_pocket_specs(
-                network, scope.critical_feeders, snap.critical_pockets, inputs)
-            hub = _hub_read(network, scope, inputs, cfg=cfg,
-                            zonal=snap.zonal_inputs)
+            _snap, hub = read_plan(network, scope, cfg=cfg, snap=snap,
+                                   import_model=import_model, island=island)
+            # Kept back until nothing refuses the plan.
+            inputs, snap.mc_inputs = snap.mc_inputs, None
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
+            snap.mc_inputs = None
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
             return snap

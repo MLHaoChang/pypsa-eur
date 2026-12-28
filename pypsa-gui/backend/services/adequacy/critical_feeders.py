@@ -1422,7 +1422,7 @@ def bounded_verdict(
         clears = ([f"outage data for {', '.join(unread)}"] if unread else []) + [
             "a second feeder",
             "a lower outage rate on the feeder",
-            f"simulating {buses} as its own area (the two-area treatment, issue 09)",
+            f"simulating {buses} as its own area",
         ]
         settle = ", ".join(clears[:-1]) + f" or {clears[-1]}"
         parts[-1] += (
@@ -1435,8 +1435,8 @@ def bounded_verdict(
     if chained:
         parts.append(
             f"{', '.join(chained)} feeds a must-stay-on bus through another "
-            "bus with no supply of its own, which this certification cannot "
-            "bound. A feeder straight from a bus with supply would settle it"
+            "bus with no supply of its own, so its hours are not known "
+            "here. A feeder straight from a bus with supply would settle it"
         )
     if not parts and not unbounded:
         return verdict, note, None

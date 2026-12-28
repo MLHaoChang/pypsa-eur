@@ -62,6 +62,7 @@ from services.adequacy.mc import (
     _follow_step,
     _fullest_first,
     _fullest_first_split,
+    _mixed_blocks,
     _no_failure_capacity,
     _PocketRun,
     _relief,
@@ -217,6 +218,17 @@ def _step_kw(inputs) -> dict:
     }
 
 
+def _shared_kw(hub) -> dict:
+    """The same with the common-cause groups and maintenance windows of the
+    hub's fleet. The hub's sampler call and each area's for its Links have the
+    same number of units, so both draw a group's outages from the same stream."""
+    return {
+        **_step_kw(hub),
+        **({"common_cause": hub.common_cause} if hub.common_cause else {}),
+        **({"planned_out": hub.planned_out} if hub.planned_out else {}),
+    }
+
+
 def _same_steps(a, b) -> bool:
     if a is None or b is None:
         return a is b
@@ -237,7 +249,7 @@ class _AreaState:
         link_only = tuple(u if i in imp else _placeholder(u)
                           for i, u in enumerate(units))
         shared = {"exclude": frozenset(range(len(units))) - imp,
-                  "periods": hub.periods, **_step_kw(hub)}
+                  "periods": hub.periods, **_shared_kw(hub)}
         self.link_parts: dict = {}
         if relief:
             idx = sorted(imp)
@@ -331,10 +343,11 @@ class _AreaState:
             self.surplus_g = self.surplus_g * self.cm_up[h]
         return offered, np.minimum(offered, self.surplus_g * self.ratio[h])
 
-    def no_failure(self, units, H) -> np.ndarray:  # noqa: N803
+    def no_failure(self, units, H, planned_out=()) -> np.ndarray:  # noqa: N803
         """``(H,)`` MW the area sends to the hub with nothing failed in it or on
         its Links (BATTERY-RELIEF-2, B4)."""
-        links = _no_failure_capacity(units, H, only=self.area.import_idx) + self.firm
+        links = self.firm + _no_failure_capacity(
+            units, H, only=self.area.import_idx, planned_out=planned_out)
         g = self.area.grid
         if g is None:
             return links
@@ -473,14 +486,21 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
           "grid_storage_enabled": grid_storage_enabled,
           "battery_help": battery_help}
     plan = run_up_plan(z, from_level=initial_soc_frac, stop_event=stop_event, **kw)
-    if plan is not None:
-        z = ZonalInputs(
-            hub=run_up.extend(z.hub, plan.repeats),
-            areas=tuple(run_up.extend_area(a, z.hub, plan.repeats) for a in z.areas))
-    return _run_zonal(
-        z, draws=draws, seed=seed, trace=trace, pocket_drawn=pocket_drawn,
-        relief_seen=relief_seen, stop_event=stop_event, start=None if plan is None else plan.start,
-        initial_soc_frac=1.0 if initial_soc_frac is None else initial_soc_frac, **kw)
+    repeats = 0 if plan is None else plan.repeats
+    areas = z.areas if plan is None else tuple(
+        run_up.extend_area(a, z.hub, repeats) for a in z.areas)
+    kw |= {"draws": draws, "relief_seen": relief_seen, "stop_event": stop_event,
+           "start": None if plan is None else plan.start, "trace": trace,
+           "initial_soc_frac": 1.0 if initial_soc_frac is None else initial_soc_frac}
+
+    def once(hub, **more):
+        return _run_zonal(ZonalInputs(hub=hub, areas=areas), **more)
+
+    runs = run_up.copies(z.hub, repeats)
+    if not z.hub.planned_states:
+        return once(runs[0][1], seed=seed, pocket_drawn=pocket_drawn, **kw)
+    # E4-10: as ``mc._simulate_blocks``.
+    return _mixed_blocks(runs, once=once, seed=seed, pocket_drawn=pocket_drawn, **kw)
 
 
 def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True,
@@ -520,13 +540,11 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
 
     is_counted = counted(z.hub)
     hub = z.hub
-    if hub.common_cause or any(
-            getattr(getattr(a, "grid", None), "common_cause", ())
-            for a in z.areas):
-        # Issue 15: the zonal samplers do not run shared events yet; a
-        # silently independent fleet would be optimistic.
-        raise ValueError("zonal adequacy does not model common-cause groups "
-                         "yet; run the single-area MC for a fleet with groups")
+    if any(a.grid is not None and (a.grid.common_cause or a.grid.planned_out
+                                   or a.grid.planned_states) for a in z.areas):
+        # Issue 15: a silently independent fleet would be optimistic.
+        raise ValueError("zonal adequacy does not model common-cause groups or "
+                         "maintenance windows on the grid's own units")
     residual = hub.residual
     weights = hub.weights
     H = residual.size
@@ -543,7 +561,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     if not pockets:
         hub_t = np.ascontiguousarray(sample_capacity(
             hub_units, H, draws, _fresh(ss), exclude=all_imp,
-            periods=hub.periods, **_step_kw(hub)).T)
+            periods=hub.periods, **_shared_kw(hub)).T)
         run = None
     else:
         # DC COH 28: the same hub paths, plus each must-stay-on pocket's own
@@ -551,7 +569,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
         hub_t, run = _PocketRun.sample(pockets, hub_units, H, draws,
                                        _fresh(ss), exclude=all_imp,
                                        periods=hub.periods,
-                                       **_step_kw(hub))
+                                       **_shared_kw(hub))
         run.count_drawn(pocket_drawn, is_counted)  # DC COH 29b, as ``_simulate_blocks``
     all_stores = _active_storage(hub, storage_enabled, ())
     relief = _relief(hub, all_stores, battery_help, seed=ss, draws=draws)
@@ -573,7 +591,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
         full = _no_failure_capacity(units, H, exclude=all_imp,
                                     planned_out=hub.planned_out)
         for k in add_order:
-            full = full + areas[k].no_failure(units, H)
+            full = full + areas[k].no_failure(units, H, hub.planned_out)
 
     any_series = any(getattr(s, "capacity_series", None) is not None
                      for s in all_stores)

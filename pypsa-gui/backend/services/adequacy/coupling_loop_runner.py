@@ -21,8 +21,9 @@ from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
 from services.adequacy.joint_ends import at_bad_ends, worse_end
-from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import _is_infeasible, snapshot_hash as _snapshot_hash
+from services.adequacy import site_shortfall
+from services.adequacy.link_supply import nothing_to_sample
+from services.adequacy.coupling import _is_infeasible
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import (
     LOOP_JUDGES_THE_AVERAGE,
@@ -30,7 +31,7 @@ from services.adequacy.lole_verdict import (
     met_range_text,
     not_confident_copy,
 )
-from services.adequacy.enough_draws import MAX_LOOP_DRAWS, draw_plan
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS
 from services.adequacy.range_text import (
     met_condition,
     missing_note,
@@ -210,7 +211,6 @@ def start_coupling_loop(
         MC_WARNING_V1,
         clock_field,
         fleet_disclosures,
-        mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
@@ -329,15 +329,21 @@ def start_coupling_loop(
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
             island = project_island(active_project_dir())
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg, island=island)
+            read = site_shortfall.read_loop(n, cfg, island)
+            inputs = read[0].mc_inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
-        sized_on = sizing_note(n, inputs)
+        sized_on = sizing_note(n, read[0]) + site_shortfall.counted_text(read[0])
         no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
+    if _refusal is not None:
+        raise HTTPException(422, _refusal)
+    # E4-13: and no search for a goal that the feeders alone keep out of reach.
+    with PyPSAService.get_lock():
+        _refusal = site_shortfall.out_of_reach(n, read[0], target)
     if _refusal is not None:
         raise HTTPException(422, _refusal)
 
@@ -381,15 +387,16 @@ def start_coupling_loop(
 
     # ── the bindings (spec §3) ────────────────────────────────────────────
 
-    def _fleet():
+    def _read() -> tuple:
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(
-                n, keep_zero_capacity=True, cfg=base_cfg, island=island
-            )
+            return site_shortfall.read_loop(n, base_cfg, island)
 
-    def _hash(mc_inputs) -> str:
+    def _ready():
+        return site_shortfall.ready(*_read())
+
+    def _hash(site) -> str:
         """sha256 over exactly what the MC reads — the sorted
         ``(name, capacity_mw)`` unit vector, the sorted
         ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual bytes.
@@ -402,7 +409,7 @@ def start_coupling_loop(
         """
         # Phase 12d: one implementation for both loops, testable
         # (`tests/test_adequacy_activity.py` E8).
-        return _snapshot_hash(mc_inputs)
+        return site_shortfall.fingerprint(site)
 
     _margin_bound_flag = [False]
 
@@ -411,7 +418,7 @@ def start_coupling_loop(
     plan_no_data: dict[float, dict | None] = {}
 
     def _note_missing(x: float) -> None:
-        storage = _fleet().storage
+        storage = _read()[0].mc_inputs.storage
         with lock:
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
@@ -479,30 +486,36 @@ def start_coupling_loop(
     # than the up-front estimate, which is for the most draws (E4-27).
     eval_state: dict = {"floor": floor_h}
 
+    # The plan judged last, for what its feeders take.
+    last_site: list = [read[0]]
+
     def evaluate():
-        fleet = _fleet()
-        # The ends follow from the fleet, so its hash stands for both.
-        mc_inputs = at_bad_ends(fleet)
+        site = _ready()
+        # The ends follow from the site, so its hash stands for both.
+        bad = at_bad_ends(site)
+
+        def judged(case):
+            metrics = site_shortfall.draw(
+                case, target, first=draws, seed=seed, stop_event=stop_event,
+                progress=on_drawing)  # fmt: skip
+            return site_shortfall.withheld(case, metrics, target)
+
         # E4-27: every plan is drawn until it is decided, on the same random
         # numbers, so two plans share their draws up to the smaller count. A
         # stop raises: no plan is judged by the draws it left.
-        _, metrics = worse_end(
-            mc_inputs,
-            lambda fleet: draw_plan(
-                lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling),
-                fleet, target, first=draws, seed=seed, stop_event=stop_event,
-                progress=on_drawing))  # fmt: skip
+        _, metrics = worse_end(bad, judged)
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        return _hash(fleet), metrics
+        last_site[0] = site
+        return _hash(site), metrics
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the
         snapshot alone, so the controller can skip an MC on a plateau instead
         of running one and throwing the result away."""
-        return _hash(_fleet())
+        return _hash(_ready())
 
     evaluate.plan_hash = _plan_hash
 
@@ -867,6 +880,7 @@ def start_coupling_loop(
                     base_restored=bool(base_restored),
                 )
                 + met_range_text((res or {}).get("final"), nyears)
+                + site_shortfall.loop_note(last_site[0], status, target)
                 + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram")),
                 no_failure_data=missing,

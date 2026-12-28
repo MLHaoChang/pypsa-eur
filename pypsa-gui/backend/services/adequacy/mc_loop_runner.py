@@ -185,9 +185,12 @@ def start_mc(
         # (`link_supply`): split at a trusted import Link, the hub side is
         # the fleet and the demand, the Link a sampled unit; the grid side
         # drops out instead of being netted as must-take on a copper plate.
+        # E4-13: and with it the grid behind that Link and the feeders of loads
+        # that must stay on, as the energy hub study reads them.
+        from services.adequacy import site_shortfall
+        from services.adequacy.eh_stages import read_plan
         from services.adequacy.island_config import project_island
         from services.adequacy.link_supply import (
-            assemble_fleet,
             fleet_side,
             grid_side_assets,
             grid_side_refusal,
@@ -218,16 +221,17 @@ def start_mc(
                         and series_is_informative(pmp[nm])):
                     vre_names.append(nm)
         try:
-            inputs = assemble_fleet(
+            solver_config = solver_state.get("solver_config")
+            island = project_island(project_dir)
+            site, hub = read_plan(
                 n, scope, side=side, vre_assets=vre_names,
-                cfg=solver_state.get("solver_config"),
-                island=project_island(project_dir))
+                cfg=solver_config, island=island)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+        inputs = site.mc_inputs
         # DC chain 72: the project's common-cause groups, applied to the
         # fleet before anything else reads it; the bytes read are the run's
         # RAM-input basis, so an edit after this reads the run stale.
-        fleet = inputs
         inputs, common_cause_block, ram_inputs_basis = _common_cause(
             n, inputs, project_dir)
         # DC chain 72 PR 2a: and its maintenance windows, from the same hold
@@ -236,14 +240,17 @@ def start_mc(
         inputs, maintenance_block, ram_inputs_basis = _maintenance(
             n, inputs, project_dir, ram_inputs_basis,
             capacity_credit=bool(assets) or want_portfolio)
-        # Units on an assumed range: the same two steps on the fleet at other
-        # ends, with the files of this hold.
+        site = site_shortfall.with_fleet(site, inputs)
+        # What is on an assumed range is read again at its other ends, from a
+        # copy of this network, with the files of this hold.
         from services.adequacy import range_certificate
+        from services.adequacy.joint_ends import frozen_with, sides
         from services.adequacy.range_text import without_data
 
-        ranged, alike = range_certificate.fleet_ranges(n, inputs)
+        ranged, alike = range_certificate.site_ranges(n, site)
         no_data = without_data(side, storage=inputs.storage)
-        several = any(u.joint for u in inputs.units)
+        several = any(u.joint for x in sides(site) for u in x.units)
+        copied = n.copy() if ranged or several else None
         fleet_with = _ram_steps(n, project_dir) if ranged or several else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
@@ -280,9 +287,9 @@ def start_mc(
     # §2.2's inconsistent-pair rejection, pulled forward: it is a property of
     # the (q, MTTR) pair alone, so there is no reason to discover it a batch
     # into a background run and report it as a failed study.
-    for u in inputs.units:
+    for name, q, mttr in site_shortfall.sampled_rates(site):
         try:
-            transition_probs(u.q, u.mttr_hours, name=u.name)
+            transition_probs(q, mttr, name=name)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
@@ -328,18 +335,19 @@ def start_mc(
         try:
             # E4-32: drawn until the goal is decided, by the rule of the energy
             # hub study and the sizing loops; a stop keeps the last look.
-            from services.adequacy.enough_draws import draw_plan, study_seed
+            from services.adequacy.enough_draws import study_seed
 
             def decided(case):
-                return draw_plan(
-                    lambda hub, _areas, *, stop_event, **kw: mc_adequacy(hub, stop_event=stop_event, **kw),
+                res = site_shortfall.draw(
                     case, target_horizon, first=draws, seed=seed, seeded=study_seed, stop_event=stop_event,
                     keep_stopped=True, cov_target=cov_target, progress=on_drawing,
                     # E4-11 and B5: every stage, and both results where the app
                     # cannot tell which connection limits.
                     every_stage=True, either=True)
+                return site_shortfall.withheld(case, res, target_horizon)
 
-            metrics = decided(inputs)
+            whole = site_shortfall.ready(site, hub, scope)
+            metrics = decided(whole)
             # Phase 12c: ELCC compares runs of the same draws, so its rows keep
             # a baseline of their own, at most MAX_DRAWS draws; injected with a
             # content key the callee recomputes (the N+1 baseline, closed with
@@ -395,10 +403,16 @@ def start_mc(
 
             goal, assumed = goal_of(metrics), None
             if ranged or several:
-                cases, same = range_certificate.with_plants(ranged, alike, inputs)
+                cases, same = range_certificate.with_plants(ranged, alike, whole)
 
                 def at(ends):
-                    return decided(fleet_with(range_certificate.fleet_at(fleet, ends)))
+                    net = range_certificate.network_at(copied, ends)
+                    there = loop_scope(net)
+                    case = site_shortfall.ready(
+                        *read_plan(net, there, cfg=solver_config, island=island), there)
+                    case = frozen_with(case, ends)
+                    return decided(site_shortfall.with_fleet(
+                        case, fleet_with(case.mc_inputs)))
 
                 # The run above has the average joint failures of a plant's
                 # units, which the capacity credits start from; its hours are
@@ -409,7 +423,7 @@ def start_mc(
                         metrics = at({k: r.bad or r.good for k, (r, _key) in cases.items()})
                     metrics, goal, assumed = range_certificate.check(
                         metrics, at, cases, alike=same, goal_of=goal_of,
-                        inputs=inputs, stop_event=stop_event, shown=shown)
+                        frozen=whole, stop_event=stop_event, shown=shown)
                 except BatchStopped:
                     metrics, goal = range_certificate.stopped_short(metrics, shown, goal_of)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
@@ -442,7 +456,9 @@ def start_mc(
                     "elcc_installed": installed,
                     # Phase 12c: a SIBLING of `elcc`, never a row in it.
                     "elcc_portfolio": portfolio,
-                    "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
+                    "warning": with_loads_off(
+                        MC_WARNING_V1 + site_shortfall.counted_text(
+                            whole, credits=baseline is not None), inputs.loads_off),
                     # Phase 12c-pre: the units whose outages were sampled ON
                     # their availability series rather than at nameplate.
                     #

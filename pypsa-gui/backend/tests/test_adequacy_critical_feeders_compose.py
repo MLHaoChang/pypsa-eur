@@ -150,8 +150,8 @@ def test_the_bound_plus_the_ci_upper_bound_decides_a_pass(hi, u, want):
                 "own_units": False,
             }
         ]
-        # R6: the two-area treatment (issue 09) is one way to clear it.
-        assert "issue 09" in note and "its own area" in note
+        # R6: the two-area treatment is one way to clear it.
+        assert "its own area" in note
 
 
 def test_a_bound_never_turns_a_verdict_into_a_pass_or_a_fail():
@@ -330,7 +330,7 @@ def test_a_chained_pocket_alone_withholds_the_pass_and_names_the_feeder():
     # template-e2e 42 (GK A TE42-3): the whole sentence, pinned byte for byte.
     assert note == (
         "g feeds a must-stay-on bus through another bus with no supply of its "
-        "own, which this certification cannot bound. A feeder straight from a "
+        "own, so its hours are not known here. A feeder straight from a "
         "bus with supply would settle it."
     )
 

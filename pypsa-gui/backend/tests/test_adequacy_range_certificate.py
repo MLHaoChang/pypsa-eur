@@ -12,6 +12,7 @@ import pytest
 from services.adequacy import assumed_ranges as A
 from services.adequacy import eh_study as S
 from services.adequacy import range_certificate as R
+from services.adequacy.eh_stages import FixedPlanSnapshot
 from tests.test_energy_hub_mc_certify import _cert, _cert_network, _pack, _run
 
 GOOD = A.End(0.01, 10.0)
@@ -476,7 +477,7 @@ def test_the_check_turns_every_unit_alone_with_unlike_batteries(mwh, runs):
         units,
         alike={u: u for u in units},
         goal_of=lambda m: {"verdict": "pass"},
-        inputs=inputs,
+        frozen=FixedPlanSnapshot(inputs),
         stop_event=threading.Event(),
     )
     assert len(calls) == runs
@@ -494,7 +495,9 @@ def test_a_miss_shows_the_goal_block_of_the_good_case():
         units,
         alike={u: u for u in units},
         goal_of=lambda m: {"verdict": "miss", "of": m["lole_hours"]},
-        inputs=SimpleNamespace(storage=(), nyears=1.0, common_cause=()),
+        frozen=FixedPlanSnapshot(
+            SimpleNamespace(storage=(), nyears=1.0, common_cause=())
+        ),
         stop_event=threading.Event(),
     )
     assert goal == {"verdict": "miss", "of": 40.0}
