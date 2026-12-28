@@ -385,7 +385,7 @@ def _island(study: pathlib.Path, campus: Mapping) -> C.Check:
         ISLAND,
         ALONE,
         status,
-        f"{text[:1].upper()}{text[1:].rstrip('.')}. {CHOSEN_HOURS}",
+        f"{text[:1].upper()}{text[1:].rstrip('.')}",
         NAME,
         _SOURCE,
         assumed=_assumed(campus, _ALONE),

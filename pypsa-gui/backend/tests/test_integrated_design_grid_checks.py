@@ -351,6 +351,16 @@ def test_no_loss_is_judged_where_the_connection_is_normally_open():
         assert got.detail.count("normally open") == 1 and "gave no result" not in got.detail  # fmt: skip
 
 
+def test_running_without_the_grid_is_judged_in_every_hour(monkeypatch, tmp_path):
+    """The verdict itself says when some hour was left out, so the check adds nothing about hours."""
+    from services import campus_island_verdict as V
+
+    found = V.Judgement(set(), [], [], [], [], 3, [])
+    monkeypatch.setattr(V, "judge", lambda _: found)
+    got = G._island(tmp_path, CAMPUS)
+    assert (got.status, got.detail) == (C.PASS, "Pass")
+
+
 @pytest.mark.parametrize("alone", [True, False])
 def test_the_moment_the_grid_is_lost_is_named_as_not_covered(alone):
     """It never reads as judged where the project has no settings for running without the grid."""
