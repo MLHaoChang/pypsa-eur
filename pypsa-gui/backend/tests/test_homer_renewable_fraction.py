@@ -3739,6 +3739,46 @@ def test_a_stored_plan_with_gas_on_a_bus_of_unknown_carrier_reads_out_of_date():
     assert reads_other_buses(n)  # now the plant itself counts
 
 
+def test_a_stored_plan_with_a_gas_link_to_a_bus_joined_only_by_a_line_reads_out_of_date():
+    from services.solver.renewable_fraction import classify, reads_other_buses
+
+    n = pypsa.Network()
+    n.add("Bus", ["hub", "plant", "fuel"], carrier=["AC", "33 kV", "gas"])
+    n.add("Load", "load", bus="hub", p_set=50.0)
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=99.0)
+    n.add("Link", "genset", bus0="fuel", bus1="plant", p_nom=99.0, efficiency=0.5)
+    n.add("Line", "tie", bus0="plant", bus1="hub", s_nom=99.0, x=0.1)
+    assert classify(n)["source_links"] == ["genset"]
+    assert reads_other_buses(n)
+
+
+def test_a_line_makes_no_bus_electric_that_says_it_is_not():
+    from services.solver.renewable_fraction import _served_buses
+
+    n = pypsa.Network()
+    n.add("Bus", ["hub", "pipe", "hall"], carrier=["AC", "gas", "33 kV"])
+    for bus in ("pipe", "hall"):
+        n.add("Line", f"to {bus}", bus0="hub", bus1=bus, s_nom=9.0, x=0.1)
+    assert _served_buses(n) == {"hub", "hall"}
+
+
+def test_a_heat_cluster_joined_to_a_served_bus_of_unknown_carrier_stays_open():
+    from services.solver.renewable_fraction import classify
+
+    n = pypsa.Network()
+    n.add("Bus", ["hub", "hall", "warm"], carrier=["AC", "33 kV", "heat"])
+    n.add("Load", ["load", "machines", "heating"], bus=["hub", "hall", "warm"])
+    n.add("Link", "pump", bus0="hub", bus1="warm", p_nom=9.0, efficiency=3.0)
+    n.add("Link", "engine", bus0="warm", bus1="hall", p_nom=9.0, efficiency=0.1)
+    (cluster,) = classify(n)["open_clusters"]
+    assert cluster["why"] == (
+        "a link joins it to a bus whose carrier the app doesn't know"
+    )
+    assert classify(n)["net_clusters"] == []
+    n.buses.loc["hall", "carrier"] = "AC"
+    assert len(classify(n)["net_clusters"]) == 1
+
+
 def test_gas_on_a_bus_of_unknown_carrier_joined_by_a_line_to_the_load_counts():
     n = pypsa.Network()
     n.set_snapshots(range(2))
