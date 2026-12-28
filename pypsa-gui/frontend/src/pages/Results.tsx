@@ -854,7 +854,7 @@ export default function Results() {
         </div>
       )}
       {uiMode !== 'guided' && (
-        <div className="mx-4 mt-2"><StudyChainWorkspace /></div>
+        <div className="mx-4 mt-2 max-h-[33vh] shrink-0 overflow-y-auto" data-testid="results-study-chain"><StudyChainWorkspace /></div>
       )}
       {discussedRun && (
         <div
