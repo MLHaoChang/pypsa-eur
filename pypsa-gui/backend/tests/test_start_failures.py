@@ -448,7 +448,7 @@ def test_only_ranges_that_meet_are_called_chance(low, says):
     site = sampled_fleet(_net())
 
     def run(hours, ci):
-        block = {"lole_hours": hours, "lole_ci": ci, "eue_ci": ci}
+        block = {"lole_hours": hours, "lole_ci": ci, "eue_mwh": hours, "eue_ci": ci}
         return {
             **block,
             "by_period": {lab: dict(block) for lab, _s, _e in site.periods},
@@ -456,6 +456,24 @@ def test_only_ranges_that_meet_are_called_chance(low, says):
 
     out = start_range.raised_by(run(3.5, [low, 4.0]), run(2.8, [2.6, 3.0]), site)
     assert says in out["worst_starts"]["text"]
+
+
+def test_more_hours_with_less_energy_by_chance_keep_each_range_the_right_way_round():
+    """The upper end of each figure comes from its own comparison, not from the hours'."""
+    site = sampled_fleet(_net())
+
+    def run(hours, mwh):
+        block = {
+            "lole_hours": hours, "lole_ci": [hours - 1.0, hours + 1.0],
+            "eue_mwh": mwh, "eue_ci": [mwh - 5.0, mwh + 5.0],
+        }  # fmt: skip
+        periods = {lab: dict(block) for lab, _s, _e in site.periods}
+        return {**block, "by_period": periods}
+
+    out = start_range.raised_by(run(20.0, 60.0), run(20.5, 40.0), site)
+    for block in (out, *out["by_period"].values()):
+        assert block["lole_ci"] == [19.0, 21.5]
+        assert block["eue_ci"] == [55.0, 65.0]
 
 
 def test_the_standing_note_does_not_call_shared_failures_independent():
@@ -557,7 +575,11 @@ def test_what_a_goal_names_is_among_the_lines_of_its_result(worst):
     lines = [{"name": "cable", "upper_h": 0.6}]
     for x, rare in ((usual, lines), (high, None)):
         block = {"lole_hours": x["lole_hours"], "lole_ci": x["goal"]["range_h"]}
-        block |= {"eue_ci": [0.0, 9.0], **({"rare_outages": rare} if rare else {})}
+        block |= {
+            "eue_mwh": 4.0,
+            "eue_ci": [0.0, 9.0],
+            **({"rare_outages": rare} if rare else {}),
+        }
         x |= {
             **block,
             "by_period": {lab: dict(block) for lab, _s, _e in fleet.periods},
