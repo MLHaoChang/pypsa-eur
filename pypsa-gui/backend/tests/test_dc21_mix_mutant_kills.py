@@ -421,7 +421,7 @@ def test_a_store_with_an_unknown_role_is_refused_by_name():
 def test_an_availability_that_raises_is_a_reason_not_a_failed_stage(monkeypatch):
     from services.adequacy import rbd
 
-    def boom(_n):
+    def boom(_n, **_kw):
         raise RuntimeError("diagram broke")
 
     monkeypatch.setattr(rbd, "template_rbd", boom)

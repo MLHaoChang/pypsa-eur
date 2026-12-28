@@ -51,6 +51,11 @@ def is_product_bus(n, bus: str) -> bool:
     return unit == "t" or "unit" in CARRIER_CATALOG.get(carrier, {})
 
 
+def tonne_buses(n) -> set[str]:
+    """The buses that count tonnes: their flows are t/h, never MW."""
+    return {str(b) for b in n.buses.index if bus_unit(n, str(b)) == "t"}
+
+
 def product_buses(n) -> list[str]:
     return [str(b) for b in n.buses.index if is_product_bus(n, b)]
 

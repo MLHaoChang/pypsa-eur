@@ -1966,6 +1966,7 @@ def ac_pf_refusal(n, config) -> tuple[str, str] | None:
 _AC_PF_KIND_DETAIL = {
     "ac_pf_already_run": {"error_kind": "ac_pf_already_run"},
     "stage2_multi_period": {"error_kind": "stage2_multi_period"},
+    "stage2_slack_bus_no_generator": {"error_kind": "stage2_slack_bus_no_generator"},
     "stage2_zero_impedance": {"error_kind": "stage2_zero_impedance"},
 }
 
@@ -2044,7 +2045,10 @@ def run_ac_pf():
             import traceback as _tb
             for _line in _tb.format_exc().rstrip().split("\n"):
                 log_queue.put(f"TRACEBACK: {_line}")
-            _state_update(status="failed", condition=str(exc))
+            # The solve this flow started from stays as it was (E7-01): its
+            # status, condition and results are not the flow's to fail.
+            from services.run_grid_pf import flow_error
+            _state_update(status="completed", condition=_solved_as, ac_pf_error=flow_error(exc))
 
     # Carry the request's context into the worker. Step 0b resolves the active
     # project into a ContextVar, and a bare `threading.Thread` does NOT inherit
@@ -2077,6 +2081,7 @@ def run_ac_pf():
             if _detail is not None:
                 raise HTTPException(400, {**_detail, "message": _refusal[1]})
             raise HTTPException(400, _refusal[1])
+        _solved_as = _state.get("condition")
         # Atomic claim — lifecycle reset + thread handle in one apply, so no
         # window where status="running" but thread is unset.
         _state_update(
@@ -2091,10 +2096,14 @@ def run_ac_pf():
             ac_pf_slack_bus_used=None,
             ac_pf_stripped_voll_slacks=None,
             ac_pf_seeded_by=None,
+            ac_pf_notes=None,
+            ac_pf_error=None,
             ac_pf_converged_count=None,
             ac_pf_total_snapshots=None,
             ac_pf_unknown_count=None,
             ac_pf_network_revision=None,
+            ac_pf_load_mvar=None,
+            ac_pf_campus_pf=None,
             thread=t,
             kind="ac_pf",   # see the `kind` note on the LP claim above
         )
@@ -2231,9 +2240,11 @@ async def log_stream(
         return time.monotonic() - dead_since > 2.0
 
     def done() -> str | None:
+        from services.solve_queue import solve_queue
+
         s = run_state()
-        if s is None:
-            return None  # the other run's outcome is not this one's
+        if s is None or solve_queue.solve_awaits_context(ctx.registry_key, q):
+            return None  # another run follows; the browser reconnects to it
         payload = json.dumps({
             "status": s["status"],
             "objective": s["objective"],

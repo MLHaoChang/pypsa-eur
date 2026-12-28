@@ -68,8 +68,8 @@ describe('when the server closes the log stream', () => {
     act(() => { (calls[0][3] as () => void)() })
 
     expect(useSimulationStore.getState().status).toBe('idle')
-    expect(useSimulationStore.getState().logLines.at(-1)).toBe(
-      'The live log has ended. Reload the page to continue.')
+    expect(useSimulationStore.getState().logLines.at(-1)).toMatch(
+      /^\[\d\d:\d\d:\d\d\] WARN The live log stopped here\. The run itself may still be going on\. Reload the page to see where it stands\.$/)
     expect(createLogStream).toHaveBeenCalledTimes(1)
     expect(failed).not.toHaveBeenCalled()
     expect(finished).not.toHaveBeenCalled()

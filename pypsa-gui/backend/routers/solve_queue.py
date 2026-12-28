@@ -40,7 +40,7 @@ from deps import optional_user, resolve_request_session
 from services import project_acl, project_write_gate, stream_access
 from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
-from services.solve_queue import _TERMINAL, CHAINED_KINDS, KIND_SOLVE, _row_epoch, solve_queue
+from services.solve_queue import _TERMINAL, CHAINED_KINDS, KIND_CHAIN_FEEDBACK, KIND_SOLVE, _row_epoch, solve_queue
 
 router = APIRouter()
 
@@ -379,6 +379,25 @@ def _job_view_only(db: DBSession, user: User, job: dict) -> bool:
 def _require_job_writable(db: DBSession, user: User, job: dict) -> None:
     if _job_view_only(db, user, job):
         raise project_write_gate.refusal()
+
+
+def job_projects(db: DBSession, user: User, job_id: str | None) -> list:
+    """The project of job `job_id`; without an id, each project with a waiting
+    job that `cancel_queued` would cancel for this caller. By id, sorted."""
+    from db.models import Project
+
+    if job_id is None:
+        jobs = [
+            job for job in solve_queue.list_jobs()
+            if job.get("status") == "queued" and not _job_view_only(db, user, job)
+        ]
+    else:
+        parsed = _parse_job_id(job_id)
+        job = parsed and (solve_queue.get_job(parsed) or _persisted_public_or_none(parsed))
+        jobs = [job] if job else []
+    prefix = _org_prefix(db, user)
+    ids = {_project_uuid(job, prefix) for job in jobs} - {None}
+    return [p for i in sorted(ids) if (p := db.get(Project, i)) is not None]
 
 
 def _parse_job_id(job_id: str) -> uuid.UUID | None:
@@ -968,6 +987,14 @@ def requeue_job(
             f"Job {job_id} is {old['status']}, not finished. Only a finished job "
             "can be requeued; abort it first if you want to start over.",
         )
+    if old.get("kind") == KIND_CHAIN_FEEDBACK:
+        # Its settings are the loop's own request, never a solver config: a copy
+        # of the job would run a plain solve and save over the project.
+        raise HTTPException(409, {
+            "error_kind": "chain_feedback_requeue",
+            "message": "The chain feedback loop is not run again from the queue. "
+                       "Start it again from the study chain.",
+        })
 
     parsed = _parse_job_id(job_id)
     with solve_queue._lock:

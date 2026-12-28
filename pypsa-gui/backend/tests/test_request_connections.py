@@ -10,6 +10,8 @@ close it before the route starts. Everything here goes through `main.app`.
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import pytest
 
@@ -59,8 +61,12 @@ def test_nothing_is_held_when_the_binding_raises(
         raise RuntimeError("cannot resolve")
 
     monkeypatch.setattr(active_project, "resolve_for_session", broken)
-    assert client.get(STATUS).status_code == 200, "the binding never raises"
-    assert at_route_start and set(at_route_start) == {0}
+    refused = client.get(STATUS)
+    assert (refused.status_code, refused.json()["code"]) == (
+        503,
+        deps.PROJECT_LOOKUP_UNAVAILABLE,
+    )
+    assert at_route_start == [], "the route never runs"
     assert connections.held == 0
 
 
@@ -152,12 +158,22 @@ def test_a_project_loaded_from_disk_during_the_binding(
         assert type(getattr(ctx, name)) is str, name
 
 
-def test_the_binding_never_raises_when_the_database_is_gone(monkeypatch, caplog):
+@pytest.mark.parametrize("signed_in", [False, True])
+def test_only_a_signed_in_request_is_refused_when_the_database_is_gone(
+    monkeypatch, caplog, signed_in
+):
     from db import session as db_session_module
 
     def gone():
         raise RuntimeError("no database")
 
     monkeypatch.setattr(db_session_module, "SessionLocal", gone)
-    assert asyncio.run(deps.bind_active_project(None)) is None
+    request = SimpleNamespace(
+        method="GET",
+        url=SimpleNamespace(path=STATUS),
+        state=SimpleNamespace(auth_user=object() if signed_in else None),
+    )
+    refused = pytest.raises(deps.ProjectLookupUnavailable)
+    with refused if signed_in else nullcontext():
+        asyncio.run(deps.bind_active_project(request))
     assert "could not bind" in caplog.text

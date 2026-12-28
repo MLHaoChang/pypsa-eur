@@ -1,0 +1,16 @@
+from models.flex_archetypes import DataCentreLoadSpec
+"ac": "AC (LV UPS)",
+"mv_ups": "MV UPS",
+"the UPS output would put the distribution stages inside IT"
+"ac": "the LV UPS rectifiers are unidirectional power-factor-corrected front ends",
+"mv_ups": "a bidirectional MV inverter with its own UPS storage",
+def dc_bus_storage(spec: DataCentreLoadSpec) -> bool:
+def ledger_rows(spec: DataCentreLoadSpec) -> list[tuple[str, str, str]]:
+"cooling plant on: IT and PUE come from the plant (IT heat less the UPS "
+def pue_series(spec: DataCentreLoadSpec, snapshots, timezone: str | None) -> np.ndarray:
+spec: DataCentreLoadSpec,
+for name in ("it_load", "cooling"):
+(n.loads_t.p_set["it_load"] + n.loads_t.p_set["cooling"])
+it_heat = n.loads_t.p_set["it_load"].reindex(snaps).to_numpy(dtype=float)
+it_true = it_heat / (1.0 + spec.ups_distribution_loss_share)
+p["it_load"] = critical * facility

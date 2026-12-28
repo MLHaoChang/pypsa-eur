@@ -23,6 +23,7 @@ from db.models import Session as SessionRow
 from routers import simulation as sim
 from services import gridspine_service as gs
 from services.solve_queue import SolveJob, solve_queue
+from services.stream_access import DRAFT
 from tests import test_gridspine_router as gridspine
 from tests import test_report_routes as reports
 from tests import test_serve_spa as spa
@@ -329,8 +330,11 @@ def test_the_progress_stream(
     connections.most = connections.held = 0
 
     def more(n):
-        owned.append_detached_progress({"tool_use_id": "tu", "line": f"live {n}"})
-        owned.append_detached_progress({"frame": "job_terminal", "job_id": f"j{n}"})
+        for item in (
+            {"tool_use_id": "tu", "line": f"live {n}"},
+            {"frame": "job_terminal", "job_id": f"j{n}"},
+        ):
+            owned.append_detached_progress({**item, "project_uuid": DRAFT})
 
     more(0)
     answer = read_slowly(

@@ -120,6 +120,15 @@ def test_the_export_step_at_0_plus_adds_every_transferring_ups():
     assert _hrow(hourly, "seamless")["dp_down_mw"].tolist() == pytest.approx([-4.0, 9.0])
 
 
+def test_the_steps_take_the_load_the_solve_served():
+    """Load growth raises the solved load, 6 to 7.5 MW, beside the import that serves it:
+    ΔP⁻ = −10 + 7.5 and 3 + 7.5 (E1-08)."""
+    n = _solved()
+    n.loads_t.p = pd.DataFrame({"crit": [8.0, 6.0], "it": 7.5}, index=n.snapshots)
+    _, hourly = island_hourly(n, _sidecar())
+    assert _hrow(hourly, "seamless")["dp_down_mw"].tolist() == pytest.approx([-2.5, 10.5])
+
+
 def test_a_walk_in_exactly_at_the_join_counts_as_late():
     """walk_in 15 s = start 10 + sync 5: late, so the relief stands."""
     island = _sidecar()
@@ -161,6 +170,16 @@ def test_ups_bridged_inertia_is_every_genset_started_at_n_plus_1():
     """1.875·(6 + 10) − 1.875·10 = 11.25 MW·s, whatever the gensets ran."""
     _, hourly = island_hourly(_solved(), _sidecar())
     assert _hrow(hourly, "ups_bridged")["inertia_mws"].tolist() == pytest.approx([11.25] * 2)
+
+
+def test_a_plan_solved_without_commitment_does_not_mark_its_gensets_running():
+    """``linearised_uc`` is set, but the solve left the island rows off and
+    stored no status: nothing says that a genset runs beside its output."""
+    n = _solved()
+    n.generators_t.status = pd.DataFrame(index=n.snapshots)
+    unit, _ = island_hourly(n, _sidecar())
+    gensets = unit[unit["unit_id"].isin(["g1", "g2"])]
+    assert len(gensets) and (gensets["online"] == 0.0).all()
 
 
 def test_without_uc_the_spinning_flag_sets_who_is_online():

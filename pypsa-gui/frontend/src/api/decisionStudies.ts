@@ -376,6 +376,8 @@ export interface Findings {
     ledger_hash: string | null; base_network_hash: string | null; option_network_hashes: Record<string, string>; intake_hash: string | null
     // U2 WP8 (plan §2 C10): the engine inputs the run gave each option fork.
     compiled_hash?: string | null; option_compiled_hashes?: Record<string, string>
+    /** The versions of the solve rules that can reach a study when the run was solved. */
+    solve_rules?: Record<string, number>
   }
   baseline: { project_ref: string | null; solve_status: SolveStatus; bill: number | null; case_ref: string | null; unavailable: Record<string, string> }
   verdict: Verdict
