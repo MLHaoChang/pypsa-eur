@@ -199,6 +199,42 @@ def _units(models: Mapping) -> dict[str, tuple[float, float]]:
     }
 
 
+def _assumed_data(n, models: Mapping) -> list[dict]:
+    """One assumption for each machine in the diagrams whose failure data are an assumed range: the floor counts one
+    end of it, the bad one where the range has one (``occurrence.resolve_outage_params``)."""
+    from services.adequacy import assumed_ranges, rbd
+
+    counted = {
+        c.name: c.q
+        for m in models.values()
+        if m is not None
+        for c in rbd.components(m.root)
+        if c.source == assumed_ranges.SOURCE
+    }
+    if not counted:
+        return []
+    tables = [getattr(n, t) for t, _c, _s in _SIZED]
+    asked = {
+        name: assumed_ranges.range_of(df.loc[name])
+        for df in tables
+        if assumed_ranges.CLASS_COL in df.columns
+        for name in df.index.intersection(list(counted))
+    }
+    out = []
+    for name, q in sorted(counted.items()):
+        known = (ends := asked.get(name)) is None or ends.bad is not None
+        case = "bad case" if known else "good case (no bad case is known)"
+        out.append(
+            {
+                "item": f"Failure data of “{name}” are assumed: the firm floor counts the {case}, "
+                f"out {100 * q:.3g} % of the time",
+                "provenance": "assumed",
+                "moves_result": True,
+            }
+        )
+    return out
+
+
 def differences(models: Mapping, studied) -> str | None:
     """How the network the study worked with (``studied``, after the site type's settings and its own optimisation)
     differs from the project's in what the diagram reads, as one sentence; None without a difference."""
@@ -410,7 +446,8 @@ class StudyRecord:
                     "moves_result": True,
                 }
                 for name in failed
-            ],
+            ]
+            + _assumed_data(self._network, ex.models),
             study=study,
             verdict=verdict,
             **ex.record,

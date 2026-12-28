@@ -435,6 +435,56 @@ def test_a_unit_without_failure_data_is_named_beside_the_floor(case, study):
 
 
 @CENTRE
+@pytest.mark.parametrize("bad", [True, False], ids=["both ends", "no bad end"])
+def test_a_machine_on_assumed_failure_data_is_named_with_the_end_the_floor_counts(
+    case, study, bad
+):
+    from services.adequacy import rbd
+    from services.study_chain import data_gaps
+
+    n = case.ctx().network
+    n.generators.loc["genset_1", "outage_rate_value"] = float("nan")
+    n.generators["outage_range"] = ""
+    # 10 failures a year of 100 h: out 1000 / (8760 + 1000) of the time; the good end 2 of 50 h
+    ends = {
+        "outage_range": "own",
+        "failures_per_year_good": 2.0,
+        "repair_hours_good": 50.0,
+        "failures_per_year_bad": 10.0 if bad else float("nan"),
+        "repair_hours_bad": 100.0 if bad else float("nan"),
+    }
+    for col, v in ends.items():
+        n.generators.loc["genset_1", col] = v
+    case.ctx().network_revision += 1
+    _solve_again(case)
+    study()
+    record = _row(case)["record"]
+    said = [a for a in record["assumptions"] if a["item"].startswith("Failure data of")]
+    (q,) = {
+        c.q
+        for c in rbd.components(rbd.template_rbd(case.ctx().network).root)
+        if c.name == "genset_1"
+    }
+    end = "bad case" if bad else "good case (no bad case is known)"
+    assert said == [
+        {
+            "item": f"Failure data of “genset_1” are assumed: the firm floor counts the {end}, "
+            f"out {100 * q:.3g} % of the time",
+            "provenance": "assumed",
+            "moves_result": True,
+        }
+    ]
+    gaps = data_gaps._record_rows({"stages": [_row(case)]})
+    assert any("“genset_1” are assumed" in str(g) for g in gaps)
+
+
+@CENTRE
+def test_entered_failure_data_are_no_assumption(case, study):
+    study()
+    assert "Failure data of" not in str(_row(case)["record"]["assumptions"])
+
+
+@CENTRE
 def test_a_site_whose_diagram_cannot_be_drawn_stores_nothing(case, study, monkeypatch):
     def refuse(*a, **kw):
         raise ram_stage.NothingHeld(ram_stage.NO_DIAGRAM, None, False)
