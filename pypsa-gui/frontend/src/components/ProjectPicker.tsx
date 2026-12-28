@@ -4,6 +4,7 @@ import { FolderOpen, TriangleAlert } from 'lucide-react'
 import { projectsApi } from '../api/projects'
 import type { ProjectInfo } from '../api/types'
 import { STUDY_FORK_LABELS } from '../utils/decisionVocabulary'
+import { detailsText } from '../utils/projectDetails'
 
 /**
  * Filterable list of the projects saved on the backend.
@@ -122,8 +123,7 @@ export default function ProjectPicker({
                       <p className="text-[10px] text-muted truncate">
                         {missing
                           ? 'Files missing from disk'
-                          : p.details_unreadable ? 'Its details cannot be read'
-                          : `${p.bus_count} buses · ${p.snapshot_count} snapshots · ${fmtDate(p.created_at)}`}
+                          : detailsText(p, `${p.bus_count} buses · ${p.snapshot_count} snapshots · ${fmtDate(p.created_at)}`)}
                       </p>
                     </div>
                   </button>
