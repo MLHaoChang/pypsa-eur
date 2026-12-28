@@ -793,6 +793,7 @@ const STALE_PART_LABELS: Record<string, string> = {
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
   owner_assets: "the owner assets' investment columns",
+  money_years: "costs recorded in another year's money",
   // The app's own rules, not an input (`services/solver/solve_rules.py`).
   solve_rules: 'how the app solves this project',
   // The app's own rules, not an input (`case_rules` in investment_case_runner.py).
@@ -1318,6 +1319,48 @@ function quantityText(q: unknown, basis: unknown): string {
   return many ? `${n} ${n === 1 ? one : many}` : String(n)
 }
 
+/** One cost the case converted to its own money year. */
+export interface MoneyCost {
+  id: string; name: string; item: string; amount: string; year: string; yearAssumed: boolean; converted: string
+}
+
+export interface MoneyConversionView {
+  title: string
+  /** What the case did with them; null when it converted none. */
+  lead: string | null
+  leadDefaultRate: string | null
+  /** The costs priced in another currency than the case, counted without conversion. */
+  warning: string | null
+  to: string; converted: MoneyCost[]; kept: string[]
+}
+
+/** A converted cost on the page: no cents, which an assumed rate cannot promise; below 100 they stay (UX). */
+const wholeAmount = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: Math.abs(v) < 100 ? 2 : 0 })
+
+/** The costs recorded in another money year or currency than the case's (MONEY-YEAR-2, -3), in the
+ *  report's own sentences (`services/finance/money_text.py`, which the files use too); null when the
+ *  report has none, or is older than the conversion. */
+export function costConversion(report: InvestmentCaseReportPayload | null | undefined): MoneyConversionView | null {
+  const b = payloadOf(report, 'project').money_conversion
+  if (!isObj(b)) return null
+  const rows = (v: unknown) => (Array.isArray(v) ? (v as unknown[]).filter(isObj) : [])
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
+  const converted = rows(b.converted).map((c, i) => {
+    const unit = `${String(c.currency)}${c.item === 'fixed_om' ? ' per year' : ''}`
+    const said = (v: unknown) => { const x = established(v); return x === null ? NOT_ESTABLISHED : `${wholeAmount(x)} ${unit}` }
+    return {
+      id: `${String(c.asset)}:${String(c.item)}:${i}`,
+      name: assetLabel(String(c.asset ?? NOT_ESTABLISHED)), item: text(c.item_text) ?? '',
+      amount: said(c.amount), converted: said(c.converted), year: String(c.money_year),
+      yearAssumed: c.year_from_investment === true,
+    }
+  })
+  const kept = rows(b.kept).map(c => text(c.text)).filter(t => t !== null)
+  if (!converted.length && !kept.length) return null
+  return { title: text(b.title) ?? '', lead: text(b.lead), leadDefaultRate: text(b.lead_default_rate), warning: text(b.warning),
+           to: [b.to_year, b.currency].filter(x => x != null).join(' '), converted, kept }
+}
+
 /** The report's campus equipment and its study's summary; null when the case
  *  took no campus asset and the study left no need unmet. */
 export function campusEquipment(report: InvestmentCaseReportPayload | null | undefined): CampusEquipment | null {
@@ -1374,7 +1417,7 @@ export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
     text: 'Fix the money:',
     links: [{ lead: "the asset library's costs in", label: 'Grid connection ›', section: 'connection',
               panel: 'campusElectrical' },
-            { lead: "or the case's money year in", label: 'Commercial & finance ›', section: 'commercial',
+            { lead: "or the case's currency in", label: 'Commercial & finance ›', section: 'commercial',
               panel: 'economics' }],
   },
 }
