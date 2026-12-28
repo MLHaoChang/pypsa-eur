@@ -1731,3 +1731,14 @@ def test_a_held_loop_writes_its_ledger_row_only_when_the_final_solve_ran(
     }
     assert run_loops.engine_applied("task.json", ctx, step, loop) is True
     assert len(updates) == rows
+
+
+def test_a_loop_is_judged_by_its_own_project_not_the_open_one():
+    from harness import run_loops
+
+    staged = SimpleNamespace(meta={"vintage_bounds": {"Link": {"x": {}}}})
+    step = {"tool": "run_margin_loop", "job": {"revision": 5}}
+    loop = {"status": "met", "restore": "base", "network_revision": 5}
+    for network, applied in ((staged, False), (SimpleNamespace(meta={}), True)):
+        ctx = SimpleNamespace(network_revision=5, network=network)
+        assert run_loops.engine_applied("task.json", ctx, step, loop) is applied
