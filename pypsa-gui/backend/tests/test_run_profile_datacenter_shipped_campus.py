@@ -29,7 +29,8 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
     n, _cfg, _state = _solve(tid, monkeypatch, tmp_path)
     project_dir = project_registry.ensure_project_dir(hub)
     n.export_to_netcdf(str(project_dir / "network.nc"))
-    T.write_sidecars(project_dir, tid)  # the settings it was solved with, as the app saves them
+    # The settings it was solved with, as the app saves them.
+    T.write_sidecars(project_dir, tid)
     _publish(hub, "sagc_dc")
     ce.draft(hub)
     frozen = run_actions.freeze(hub)
