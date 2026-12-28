@@ -839,6 +839,7 @@ def start_coupling_loop(
             )
             if staged:
                 warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MULTI_PERIOD_WARNING_V1
+            share = site_shortfall.feeders_share_text(last_site[0], status, target)
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -878,9 +879,10 @@ def start_coupling_loop(
                     base_restored=bool(base_restored),
                 )
                 + met_range_text((res or {}).get("final"), nyears)
-                + site_shortfall.feeders_share_text(last_site[0], status, target)
+                + share
                 + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram")),
+                feeders_share=share.strip() or None,
                 no_failure_data=missing,
                 warning=warning,
                 judges_the_average=staged,

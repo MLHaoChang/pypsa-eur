@@ -899,6 +899,36 @@ def test_a_withheld_pass_says_what_is_not_simulated(monkeypatch):
     assert ";" not in got.reason
 
 
+@pytest.mark.parametrize(
+    "loop, said",
+    [
+        (
+            {"status": "unreachable", "feeders_share": "Outages of “f” take 2 h/yr. Add a second supply path."},
+            "No plan that the search tried meets the goal. Outages of “f” take 2 h/yr. Add a second supply path.",
+        ),
+        (
+            {"status": "budget_exhausted", "feeders_share": None},
+            "The search used up its solves before a plan met the goal. More firm capacity would lower the shortfall: a "
+            "planning reserve margin or a spare unit.",
+        ),
+        ({"status": "unreachable", "error": "The search did not start: why."}, "The search did not start: why."),
+        ({"status": "met"}, None),
+    ],
+)  # fmt: skip
+def test_a_missed_goal_names_the_way_on(monkeypatch, loop, said):
+    monkeypatch.setitem(
+        run_gates.FACTS,
+        run_gates.LOOP_FACT,
+        dataclasses.replace(
+            run_gates.FACTS[run_gates.LOOP_FACT],
+            read=lambda env, rule: run_gates.Looped(loop["status"] == "met", loop),
+        ),
+    )
+    [got] = run_gates.evaluate([engine_rule()], None)
+    assert got["verdict"] == ("fail" if said else "pass")
+    assert got.get("reason") == said
+
+
 # ── Condition 6: the catch is the 422 set only (#1020) ──────────────────────
 
 

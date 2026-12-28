@@ -724,7 +724,15 @@ def seeded(request):
 
 
 @pytest.fixture
-def baseline(client, session_ctx, install_network, tmp_path, ties, template, seeded):
+def goal_h(request):
+    """The goal in h/yr these tests set. The templates propose 3, and a run asks for it."""
+    return getattr(request, "param", 2.0)
+
+
+@pytest.fixture
+def baseline(
+    client, session_ctx, install_network, tmp_path, ties, template, seeded, goal_h
+):
     """The shipped template's network as the run's project (eh_microgrid
     unless parametrized), its battery candidate capped at `seeded` MW (5 MW
     by default: the seeded undersized battery; None ships it as built), with
@@ -745,7 +753,7 @@ def baseline(client, session_ctx, install_network, tmp_path, ties, template, see
     assert response.status_code == 200, response.text
     ctx = session_ctx(client)
     ctx.solver_state["solver_config"] = SolverConfig(
-        **{**T.solver_config(template), "target_lole_h": 2.0}
+        **{**T.solver_config(template), "target_lole_h": goal_h}
     )
     binding = PyPSAService.bind_request_context(ctx)
     cell = PyPSAService.bind_turn_cell()
@@ -1761,26 +1769,30 @@ def goal_granted(session, site, detached):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("seeded", [None], indirect=True)
-@pytest.mark.parametrize("template", list(REFS), indirect=True)
+@pytest.mark.parametrize(
+    "template, goal_h",
+    [("eh_microgrid", 3.0), ("eh_microgrid", 2.0), ("eh_microgrid_staged", 2.0)],
+    indirect=True,
+)
 def test_the_hand_off_run_on_each_template(
-    goal_granted, rated, fake_report, template, seeded
+    goal_granted, rated, fake_report, template, goal_h, seeded
 ):
     """The shipped profile on its shipped template (no seeded battery), the
     EH study with its off-grid stress, the island check and the LOLE coupling
-    loop all real, to the run's terminal state. The staged template ends as
-    handoff/completed, every stage passed but explore (skipped). The one-year
-    template stops at the result gate: the feeder of its hospital alone takes
-    1.95 of the 2 h/yr that its goal allows, so the plan misses it (E4-13).
-    Both:
+    loop all real, to the run's terminal state: handoff/completed, every
+    stage passed but explore (skipped), with the 3 h/yr the templates propose and,
+    staged, with this test's own 2 h/yr. The one-year template misses 2 h/yr,
+    of which its hospital's feeder alone takes 1.95, so that run stops at the
+    result gate (E4-13). All three:
     - the EH
       study is carded (the envelope lists no run_eh_study: one `unlisted_tool`
       refusal, then the click), so the only click is solve.2;
     - the EH study charges 2 of its 2 + K = 3 reserved solves: ens_solve 1,
       dtc_stress 1 (K = 1, the subsea tie), frontier skipped;
     - the island check survives on its one solve, no L2 round, an empty ledger;
-    - the coupling loop judges 2 h/yr on the network's horizon (1 year, h/yr;
-      the staged 18 years, 36 h per horizon): met on the first solve there,
-      missed after two here, of 4 reserved;
+    - the coupling loop judges the goal on the network's horizon (1 year, h/yr;
+      the staged 18 years, 36 h per horizon): met on the first solve, or
+      missed after two, of 4 reserved;
     - mg.island.frequency (not_run, 12c runs no campus study),
       mg.fuel.autonomy (not_modelled) and both mg.ic.* rules (not_run, no
       investment case) are warns that read not_evaluated with their own value
@@ -1802,7 +1814,7 @@ def test_the_hand_off_run_on_each_template(
     clicks = Clicks(refs={"solve.2"})
     record = go(run_runner(clicks), path, task)
     run = record["run"]
-    met = template != "eh_microgrid"
+    met = goal_h == 3.0 or template != "eh_microgrid"
     assert (run["stage"], run["status"]) == (
         ("handoff", "completed") if met else ("result_gate", "needs_user")
     ), run.get("reason")
@@ -1868,13 +1880,21 @@ def test_the_hand_off_run_on_each_template(
         "block",
         met,
     )
+    assert lole.get("reason") == (
+        None
+        if met
+        else "No plan that the search tried meets the goal. The goal allows 2 h/yr, and outages of “hospital_feeder” "
+        "alone take 1.95 h/yr. They cut off loads that must stay on. More capacity on the grid side can only lower "
+        "the other hours. Against these outages, add a second supply path or supply on the load's own side, or use "
+        "equipment with fewer outages."
+    )
     loop = lole["facts"][0]["loop"]
     years = float(horizon_years(_live().network))
     assert years == pytest.approx(1.0 if template == "eh_microgrid" else 18.0)
     assert (loop["status"], loop["error"], loop["solves_used"]) == (
         ("met", None, 1) if met else ("unreachable", None, 2)
     )
-    assert loop["target_lole_h"] == pytest.approx(2.0 * years)
+    assert loop["target_lole_h"] == pytest.approx(goal_h * years)
     assert loop["basis"] == (
         "hours_per_year" if template == "eh_microgrid" else "hours_per_horizon"
     )

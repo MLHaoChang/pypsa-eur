@@ -182,6 +182,21 @@ describe('RunMonitor', () => {
       'Every process unit restarts in time after a grid trip · not evaluated'])
   })
 
+  it('a missed reliability goal names the way on; an internal reason stays out (E4-13)', async () => {
+    const why = 'No plan that the search tried meets the goal. Add a second supply path.', name = 'The plan meets the reliability goal'
+    const view = structuredClone(STATES.gate_fail), rule = { rule: 'eh.adequacy.lole', fact: 'adequacy.loop.converged' }
+    view.run.stages.find(s => s.status === 'failed')!.gate = [
+      { ...rule, verdict: 'fail', value: false, reason: why },
+      { ...rule, verdict: 'not_evaluated', value: 'feeder_hours_unknown', reason: 'Enter the outage data.' },
+      { ...rule, verdict: 'not_evaluated', value: 'not_started', reason: 'the engine loop has not run' },
+    ]
+    vi.mocked(api.getRun).mockResolvedValue(view)
+    render(<AssistantResultCard result={START} disabled={false} onRequest={vi.fn()} />)
+    await screen.findByTestId('run-current-stage')
+    expect(screen.getAllByTestId('run-gate-rule').map(r => r.textContent)).toEqual([
+      `${name} · fail. ${why}`, `${name} · not evaluated. Enter the outage data.`, `${name} · not evaluated`])
+  })
+
   it('a failing counted rule says its count in singular or plural; a passing one only its name', async () => {
     show('gate_fail')
     await screen.findByTestId('run-current-stage')

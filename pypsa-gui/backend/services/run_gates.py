@@ -262,7 +262,7 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason", "range_h", "feeder_text",
+               "event_h", "settle_draws", "settle_reason", "range_h", "feeder_text", "feeders_share",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
@@ -300,6 +300,16 @@ def _loop_note(loop):
 # Read as not evaluated with words, like the budget cut: never met, never a
 # pass.
 LOOP_NOT_CONFIDENT = "not_confident"
+
+
+def _missed_words(loop):
+    """Why the run stops at a loop that met no goal, and the way on, for the run's page (E4-13)."""
+    if loop.get("error"):
+        return str(loop["error"])
+    why = ("The search used up its solves before a plan met the goal." if loop.get("status") == "budget_exhausted"
+           else "No plan that the search tried meets the goal.")
+    return f"{why} " + (loop.get("feeders_share") or "More firm capacity would lower the shortfall: a planning reserve "
+                        "margin or a spare unit.")
 
 
 def _not_confident_words(loop):
@@ -1869,6 +1879,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
                 result["verdict"] = "pass" if _holds(rule["op"], value, rule.get("value")) else "fail"
             except (TypeError, ValueError) as exc:
                 problem = f"the fact cannot be compared: {exc}"
+        if looped is not None and result.get("verdict") == "fail":
+            result["reason"] = _missed_words(looped.record)
         if problem is None and scored is not None:
             problem = _scored_problem(rule, result, scored)
         if measured is not None:

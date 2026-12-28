@@ -236,7 +236,7 @@ def test_no_search_for_a_goal_the_feeder_keeps_out_of_reach(
             "The search did not start: outages of “crit_feeder” (87.6 h/yr) cut off loads that must stay on, so no "
             "plan can reach the goal of 1 h/yr. Add a second supply path or supply on the load's own side, use "
             "equipment with fewer outages, or allow more hours in the goal. With a second feeder of the same kind, "
-            "it would take 0.88 h/yr, assuming that the two never fail together."
+            "outages of both at once would take 0.88 h/yr, assuming that the two fail independently."
         ),
     }
     assert client.get(f"/api/results/{loop}").status_code == 204
@@ -379,7 +379,11 @@ def test_a_search_asks_for_the_outage_data_of_a_feeder_first():
     n.links.at["crit_feeder", "outage_rate_value"] = float("nan")
     refused = _refusal(n, 1.0)
     assert refused["error_kind"] == "feeder_hours_unknown"
-    assert "Outage data for crit_feeder, a second feeder" in refused["message"]
+    assert refused["message"] == (
+        "The search did not start: “crit_feeder” has no outage data, and “crit”, which must stay on, depends on it. "
+        "So it can't be shown that any plan meets the goal of 1 h/yr. Enter the outage data of “crit_feeder”, then "
+        "run the search again."
+    )
     site = _site_of(n)
     assert site_shortfall.counted_text(site) == ""
     res = site_shortfall.draw(site, 1.0, first=200, seed=1)
@@ -399,7 +403,7 @@ def test_a_feeder_whose_hours_are_only_a_bound_keeps_a_goal_open():
     refused = _refusal(n, 50.0)
     assert refused["error_kind"] == "feeder_hours_unknown"
     assert refused["message"].startswith("The search did not start: ")
-    assert "f2 feeds a must-stay-on bus through another bus" in refused["message"]
+    assert "“f2” feeds a must-stay-on bus through another bus" in refused["message"]
     site = _site_of(n)
     res = site_shortfall.draw(site, 50.0, first=200, seed=1)
     assert res["goal"]["verdict"] == "pass"
@@ -453,8 +457,9 @@ def test_a_connection_without_a_size_yet_still_belongs_to_its_grid():
 def test_what_a_loops_verdict_adds():
     note, site = site_shortfall.feeders_share_text, _site_of(_hub())
     said = (
-        " Of the 90 h/yr that the goal allows, outages of “crit_feeder” take 87.6 h/yr. They cut off "
-        "loads that must stay on, and more capacity on the grid side does not help against them."
+        " The goal allows 90 h/yr, and outages of “crit_feeder” alone take 87.6 h/yr. They cut off loads that must "
+        "stay on. More capacity on the grid side can only lower the other hours. Against these outages, add a second "
+        "supply path or supply on the load's own side, or use equipment with fewer outages."
     )
     assert note(site, "unreachable", 90.0) == note(site, "not_confident", 90.0) == said
     assert note(site, "met", 90.0) == note(site, "unreachable", 1000.0) == ""
@@ -527,7 +532,7 @@ def test_several_feeders_in_one_sentence():
     )
     twice = 87.6 * (0.01 + 4 * 0.01 + 9 * 0.01 + 16 * 0.01)
     assert (
-        f"With a second one of the same kind beside each, they would take {twice:.2g} h/yr"
+        f"With a second one of the same kind beside each, outages of both at once would take {twice:.2g} h/yr"
         in message
     )
 

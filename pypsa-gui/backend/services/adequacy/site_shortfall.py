@@ -182,7 +182,7 @@ def _bytes(x) -> bytes:
 # ── against the goal ────────────────────────────────────────────────────────
 
 
-def _bounded(frozen, hi: float, goal_h: float, weights, years: float) -> tuple:
+def _bounded(frozen, hi: float, goal_h: float, weights, years: float, *, search=False) -> tuple:  # fmt: skip
     """``(text, why)`` where feeders that can't be simulated keep a goal from being met, else ``(None, None)``: the
     rule of the energy hub study (``critical_feeders.bounded_verdict``)."""
     scope = frozen.scope or {}
@@ -197,6 +197,7 @@ def _bounded(frozen, hi: float, goal_h: float, weights, years: float) -> tuple:
         target_h=goal_h,
         years=years,
         short=cf.parts_in(scope.get("critical_parts"), pockets, weights, years),
+        search=search,
     )
     return text, why
 
@@ -339,7 +340,7 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
         only = dataclasses.replace(
             frozen, critical_pockets=fixed, scope={"critical_feeders": rows}
         )
-        text, _why = _bounded(only, hours, goal_h, weights, years)
+        text, _why = _bounded(only, hours, goal_h, weights, years, search=True)
         kind = FEEDER_UNKNOWN
     if not text:
         return None
@@ -406,10 +407,10 @@ def feeders_bar_text(pockets, weights, goal_h: float, years: float) -> str:
     if len(alone) != len(found):
         return text
     twice = sum(h * float(p.u) for h, p in found)
-    one = len(found) == 1
     return (
-        f"{text} With a second {'feeder of the same kind' if one else 'one of the same kind beside each'}, "
-        f"{'it' if one else 'they'} would take {twice:.2g} h/yr, assuming that the two never fail together."
+        f"{text} With a second {'feeder of the same kind' if len(found) == 1 else 'one of the same kind beside each'}, "
+        f"outages of both at once would take {f'{twice:.2g}' if twice >= 0.01 else 'less than 0.01'} h/yr, assuming "
+        "that the two fail independently."
     )
 
 
@@ -447,11 +448,12 @@ def feeders_share_text(frozen, status: str, goal_h: float) -> str:
         from services.adequacy.scope_statements import quoted
 
         # One group's hours are the sum that follows.
-        which = quoted(found[0][1].feeders) if len(found) == 1 else _with_hours(found)
-        said += (
-            f" Of the {goal_h / years:g} h/yr that the goal allows, outages of {which} take "
-            f"{hours:.3g} h/yr."
+        which = (
+            f"{quoted(found[0][1].feeders)} alone"
+            if len(found) == 1
+            else f"{_with_hours(found)} together"
         )
+        said += f" The goal allows {goal_h / years:g} h/yr, and outages of {which} take {hours:.3g} h/yr."
     if sum(h for h, _p in bridged) >= least:
         said += (
             f" The estimate {'also ' if said else ''}counts outages of {_with_hours(bridged)}, less what supply "
@@ -459,4 +461,8 @@ def feeders_share_text(frozen, status: str, goal_h: float) -> str:
         )
     if not said:
         return ""
-    return f"{said} They cut off loads that must stay on, and more capacity on the grid side does not help against them."
+    return (
+        f"{said} They cut off loads that must stay on. More capacity on the grid side can only lower the other hours. "
+        "Against these outages, add a second supply path or supply on the load's own side, or use equipment with fewer "
+        "outages."
+    )

@@ -1264,6 +1264,19 @@ def _why_bound(p: Pocket) -> str:
     return "upper bound: " + "; ".join(why)
 
 
+def _no_data_text(pockets: list[Pocket], goal: str, search: bool) -> str:
+    """Why feeders without outage data keep a goal from being shown."""
+    names = _quoted(sorted({f for p in pockets for f in p.no_data}))
+    buses = list(dict.fromkeys(b for p in pockets for b in p.buses))
+    one = len({f for p in pockets for f in p.no_data}) == 1
+    return (
+        f"{names} {'has' if one else 'have'} no outage data, and {_quoted(buses)}, which must stay on, "
+        f"{'depends' if len(buses) == 1 else 'depend'} on {'it' if one else 'them'}. So it can't be shown that "
+        f"{'any' if search else 'this'} plan meets {goal}. Enter the outage data of {names}, "
+        f"then run {'the search ' if search else ''}again"
+    )
+
+
 def _part_short(buses, links, hours: float, no_data=()) -> str:
     """The sentence on a part of the hub (``hub_parts``) that can be short."""
     from services.adequacy.eh_review import _fmt
@@ -1315,6 +1328,7 @@ def bounded_verdict(
     target_h: float | None,
     years: float,
     short: dict | None = None,
+    search: bool = False,
 ) -> tuple[str | None, str | None, dict | None]:
     """GK A F6': a ``pass`` stands only if the pockets this certification
     cannot simulate cannot break it. A bounded pocket's figure (its units
@@ -1322,13 +1336,14 @@ def bounded_verdict(
     stay at or under the target; a chained pocket has no bound. Otherwise
     ``inconclusive`` — never ``fail`` — naming the pocket, its bound and what
     clears it. The third item, set only when it withholds the pass, says why
-    in fields the review and the Guided headline read (``feeder_bound``)."""
+    in fields the review and the Guided headline read (``feeder_bound``).
+    ``search``: said of a search for a plan that did not start, not of one plan."""
     if verdict != "pass" or target_h is None:
         return verdict, note, None
     chained = sorted({str(r["name"]) for r in rows if r.get("chained")})
     bounded = [p for p in pockets if p.bound]
     per_year = years if years > 0 else 1.0
-    parts = []
+    parts, no_data = [], []
     # E4-06: what else has no bound, one sentence each.
     together = sorted({tuple(r["fails_with"]) for r in rows if r.get("fails_with")})
     many = sorted({tuple(r["buses"]) for r in rows if r.get("too_many")})
@@ -1401,9 +1416,9 @@ def bounded_verdict(
     if unbounded:
         held["unbounded"] = unbounded
     if over and bounded:
+        goal = f"the goal of {target_h / per_year:g} h/yr"
         for p in bounded:
             b_h, _ = pocket_terms([p], np.asarray(weights, dtype=float))
-            bus = ", ".join(p.buses)
             held["pockets"].append(
                 {
                     "buses": list(p.buses),
@@ -1413,35 +1428,29 @@ def bounded_verdict(
                     "own_units": bool(p.own_units),
                 }
             )
-            parts.append(
-                f"{bus} behind {', '.join(p.feeders)} could be short up to "
-                f"{b_h / per_year:.3g} h/yr ({_why_bound(p)})"
+            if not p.no_data:
+                parts.append(
+                    f"{_quoted(p.buses)} behind {_quoted(p.feeders)} could be short up to "
+                    f"{b_h / per_year:.3g} h/yr ({_why_bound(p)})"
+                )
+        if parts:
+            parts[-1] += (
+                f", which with the rest of the hub exceeds {goal}. A second feeder "
+                "or a lower outage rate on the feeder would settle it"
             )
-        unread = sorted({f for p in bounded for f in p.no_data})
-        buses = ", ".join(b for p in bounded for b in p.buses)
-        clears = ([f"outage data for {', '.join(unread)}"] if unread else []) + [
-            "a second feeder",
-            "a lower outage rate on the feeder",
-            f"simulating {buses} as its own area",
-        ]
-        settle = ", ".join(clears[:-1]) + f" or {clears[-1]}"
-        parts[-1] += (
-            f", which with the rest of the hub exceeds the goal of "
-            f"{target_h / per_year:g} h/yr. "
-            + settle[0].upper()
-            + settle[1:]
-            + " would settle it"
-        )
+        # Its hours are then every hour of the year: no finding, only the missing data (UX (68)).
+        if bare := [p for p in bounded if p.no_data]:
+            no_data = [_no_data_text(bare, goal, search)]
     if chained:
         parts.append(
-            f"{', '.join(chained)} feeds a must-stay-on bus through another "
+            f"{_quoted(chained)} {'feeds' if len(chained) == 1 else 'feed'} a must-stay-on bus through another "
             "bus with no supply of its own, so its hours are not known "
             "here. A feeder straight from a bus with supply would settle it"
         )
-    if not parts and not unbounded:
+    if not (parts or no_data or unbounded):
         return verdict, note, None
     held["target_h_per_year"] = target_h / per_year
-    said = (["; ".join(parts)] if parts else []) + unbounded
+    said = no_data + (["; ".join(parts)] if parts else []) + unbounded
     return "inconclusive", ". ".join(said) + ".", held
 
 
