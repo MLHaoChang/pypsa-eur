@@ -85,8 +85,8 @@ _AUTH_VALUES = frozenset(["bearer", "none"])
 _CREDENTIAL_QUERY_KEYS = frozenset(["key", "token", "api_key"])
 
 
-#: Stored as the active profile when the chosen one was deleted: no profile can
-#: have this id, so none is chosen until somebody chooses one.
+#: Stored as the active profile, or as the one of a role, when the chosen one was
+#: deleted: no profile can have this id, so none is chosen until somebody chooses.
 NONE_CHOSEN = ""
 
 
@@ -842,10 +842,9 @@ def save_profiles(
     ):
         raise ProfileValidationError(f"active_profile_id {active_id!r} is not a known profile")
 
-    # Profile roles (assistant-memory 04b) are kept across every save; a role
-    # whose profile is gone is dropped, so it falls back to the active one.
-    # A role on an entry this build cannot load but keeps on disk (C-14) is
-    # kept too; `resolve_role` falls back while that entry does not load.
+    # Profile roles (assistant-memory 04b) are kept across every save, also one
+    # on an entry this build cannot load but keeps on disk (C-14). A role whose
+    # profile is gone has none chosen (MEMORY-MODEL-1).
     if roles is not None:
         for role, pid in roles.items():
             if role not in PROFILE_ROLES:
@@ -858,9 +857,8 @@ def save_profiles(
         if isinstance(e, dict) and isinstance(e.get("id"), str)
     }
     roles = {
-        role: pid for role, pid in roles.items()
-        if role in PROFILE_ROLES
-        and (pid in seen_ids or pid in _BUILTIN_IDS or pid in kept_ids)
+        role: pid if pid in seen_ids | _BUILTIN_IDS | kept_ids else NONE_CHOSEN
+        for role, pid in roles.items() if role in PROFILE_ROLES
     }
 
     # C-14 — re-emit the entries this build cannot load, so a write does not
@@ -1070,9 +1068,9 @@ def set_role(role: str, profile_id: str | None) -> dict[str, str]:
 
 def resolve_role(role: str) -> LLMProfile:
     """The profile marked for `role`, or the active profile when none is
-    marked or the marked one was deleted. A marked profile still on disk
-    that does not load raises `ProfileNotConfiguredError`: the task fails
-    by name rather than silently running on another provider (GK B T7)."""
+    marked. A marked profile that was deleted (MEMORY-MODEL-1) or does not
+    load raises `ProfileNotConfiguredError`: the task fails by name rather
+    than silently running on another provider (GK B T7)."""
     by_id = {p.id: p for p in load_profiles()[0]}
     data = _read_file() or {}
     if "roles" in data and not isinstance(data["roles"], dict):
@@ -1085,12 +1083,7 @@ def resolve_role(role: str) -> LLMProfile:
         return resolve_active()
     if pid in by_id:
         return by_id[pid]
-    on_disk = data.get("profiles")
-    if isinstance(on_disk, list) and any(
-        isinstance(e, dict) and e.get("id") == pid for e in on_disk
-    ):
-        raise ProfileNotConfiguredError(f"the profile marked for {role} does not load: {pid}")
-    return resolve_active()
+    raise ProfileNotConfiguredError(f"the profile marked for {role} was deleted or does not load: {pid!r}")
 
 
 def load_presets() -> list[dict]:

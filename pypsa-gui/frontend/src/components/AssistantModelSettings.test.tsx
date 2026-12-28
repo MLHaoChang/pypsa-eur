@@ -556,6 +556,32 @@ describe('A8 — unredactable key disclosure', () => {
     fireEvent.change(select, { target: { value: '' } })
     await waitFor(() => expect(postLLMRole).toHaveBeenLastCalledWith('memory_analyzer', null))
   })
+
+  it('says that no past chats are reviewed after their model was deleted, and lets the user choose', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ roles: { memory_analyzer: '' } }))
+    vi.mocked(postLLMRole).mockResolvedValue({ roles: {} })
+    renderSection()
+    expect((await screen.findByTestId('assistant-model-memory-none')).textContent).toContain('No past chats are reviewed until you choose one below.')
+    const select = screen.getByLabelText<HTMLSelectElement>('Model for memory reviews')
+    expect(select.selectedOptions[0].textContent).toBe('None chosen')
+    fireEvent.change(select, { target: { value: '' } }) // the active model is a choice too
+    await waitFor(() => expect(postLLMRole).toHaveBeenCalledWith('memory_analyzer', null))
+  })
+
+  it('says before deleting the model for memory reviews that they stop', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ roles: { memory_analyzer: 'ollama-local' } }))
+    renderSection()
+    const user = userEvent.setup()
+    const says = 'No past chats are reviewed until you choose another model for them.'
+    await user.click(await screen.findByTestId('assistant-model-delete-ollama-local'))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain(says)
+    expect(dialog.textContent).not.toContain('It is the model for all chats.')
+    expect(screen.queryByTestId('assistant-model-memory-none')).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: /cancel/i }))
+    await user.click(screen.getByTestId('assistant-model-delete-anthropic-sonnet'))
+    expect((await screen.findByRole('dialog')).textContent).not.toContain(says)
+  })
 })
 
 // Issue 49: the shared key and model settings are only asked for by a super-admin.

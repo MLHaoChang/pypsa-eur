@@ -464,6 +464,8 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
   )
 }
 
+const NO_MODEL = '?' // no profile has this id
+
 export default function AssistantModelSettings() {
   const { data, isLoading, isError, refetch } = useLLMSettings()
   const invalidateLLM = useInvalidateLLMSettings()
@@ -643,6 +645,8 @@ export default function AssistantModelSettings() {
   if (data == null) return null
 
   const { profiles, active_profile_id, active_profile_problem, presets, roles } = data
+  const reviewer = roles?.memory_analyzer
+  const reviewsStopped = reviewer !== undefined && !profiles.some(p => p.id === reviewer)
   const takenIds = new Set(profiles.map(p => p.id))
 
   return (
@@ -680,16 +684,22 @@ export default function AssistantModelSettings() {
         ))}
       </ul>
 
+      {reviewsStopped && (
+        <p className="text-xs text-warn" role="status" data-testid="assistant-model-memory-none">
+          The model for memory reviews can&apos;t be used or was deleted. No past chats are reviewed until you choose one below.
+        </p>
+      )}
       <label className="flex items-center gap-2 text-xs text-muted">
         Memory reviews use
         <select
           aria-label="Model for memory reviews"
           data-testid="assistant-model-memory-analyzer"
-          value={roles?.memory_analyzer ?? ''}
+          value={reviewsStopped ? NO_MODEL : reviewer ?? ''}
           disabled={roleMutation.isPending}
           onChange={e => roleMutation.mutate(e.target.value || null)}
           className="h-[22px] text-[10.5px] bg-bg border border-border rounded px-1 text-text"
         >
+          {reviewsStopped && <option value={NO_MODEL} disabled>None chosen</option>}
           <option value="">{`The active model (${profiles.find(p => p.id === active_profile_id)?.label ?? 'none chosen'})`}</option>
           {profiles.map(p => <option key={p.id} value={p.id}>{`${p.label} · ${p.model}`}</option>)}
         </select>
@@ -719,6 +729,8 @@ export default function AssistantModelSettings() {
         title="Delete model"
         message={deleteTarget ? `Delete the profile “${deleteTarget.label}”? ${deleteTarget.id === active_profile_id
           ? 'It is the model for all chats. Chats without their own model get no answer until you choose another one. '
+          : ''}${deleteTarget.id === reviewer
+          ? 'Memory reviews use it. No past chats are reviewed until you choose another model for them. '
           : ''}This cannot be undone.` : ''}
         confirmLabel="Delete"
         danger
