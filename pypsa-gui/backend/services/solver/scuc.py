@@ -82,6 +82,7 @@ from services.solver.operating_reserve import (
     grid_imports,
     in_service,
     most,
+    nothing_holds,
     products_of,
     shares_of,
 )
@@ -353,6 +354,8 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
                 f"Response time: enter a positive number of minutes ({now}).",
             )
         )
+    if assets(n)["loads"] and (why := nothing_holds(n)):
+        out.append(("error", "scuc_nothing_covers_a_loss", "", f"{LABEL}: {why}"))
     gone = _removed(n)
     for name in _get(cfg, "scuc_contingencies", None) or []:
         hits = [c for c, attr in _COMPONENTS if str(name) in getattr(n, attr).index]

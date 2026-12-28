@@ -3035,6 +3035,10 @@ def validate_for_run(n, solver_config) -> list[Issue]:
 
     issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
                for sev, code, name, msg in _scuc.issues(n, solver_config)]
+    from services.solver import operating_reserve as _reserve
+
+    issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
+               for sev, code, name, msg in _reserve.issues(n, solver_config)]
 
     mode = solver_config.mode
     if mode == "pf":

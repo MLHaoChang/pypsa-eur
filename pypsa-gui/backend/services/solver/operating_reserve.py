@@ -82,6 +82,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 
+from services.carrier_kind import unknown_bus_carriers
 from services.results.carrier_kpis import _without_hydrogen_words
 from services.solver.renewable_fraction import (
     _electrical_buses,
@@ -315,7 +316,7 @@ def behind_imports(n) -> set[str]:
 
     always, ever = joined(True), joined(False)
     out: set[str] = set()
-    for x in in_service(n, "Link").index.intersection(imports):
+    for x in imports:  # one that is switched off joins the grid's plants to the site no more than one that is lost
         start, site = str(links.at[x, "bus0"]), str(links.at[x, "bus1"])
         out |= {b for b in reached(ever, start) if site not in reached(always, b)}
     return out
@@ -351,9 +352,9 @@ def _counted(n, behind: set[str]) -> dict[str, list[str]]:
         g
         for g in cls["nonren_generators"] + cls["renewable_generators"]
         if float(sign[g]) > 0
+        and str(gens.at[g, "bus"]) in elec
         and g not in withdraw
         and not _has(_carrier(n, g), _VRE_KW)
-        and str(gens.at[g, "bus"]) not in behind
     ]
     vre = [
         g
@@ -382,6 +383,48 @@ def _counted(n, behind: set[str]) -> dict[str, list[str]]:
         ),
         "loads": [l for l in cls["loads"] if str(n.loads.at[l, "bus"]) not in behind],
     }
+
+
+_HOLDERS = ("Generator", "StorageUnit", "Load")
+
+
+def nothing_holds(n) -> str | None:
+    """Why nothing on the site can hold a reserve or answer a loss, with what to do; None where something can."""
+    sel = assets(n)
+    if sel["dispatchable"] or sel["storage_units"]:
+        return None
+    stands = {str(b) for c in _HOLDERS for b in n.c[c].static["bus"]}
+    unknown = [
+        f"“{b}” (carrier “{carrier}”)"
+        for carrier, buses in unknown_bus_carriers(n).items()
+        for b in buses
+        if b in stands
+    ]
+    if not unknown:
+        return (
+            "no unit that can be controlled and no battery stands on the site's own electric buses. "
+            "Add one, or switch this setting off."
+        )
+    more = f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
+    return (
+        f"the app doesn't know whether {', '.join(unknown[:3])}{more} is electric, so the units there don't count. "
+        "Set the carrier of the bus to AC."
+    )
+
+
+def issues(n, cfg) -> list[tuple[str, str, str, str]]:
+    """``(severity, code, name, message)`` for the preflight."""
+    shares = shares_of(cfg)
+    if shares is None:
+        return []
+    sel = assets(n)
+    asks = zip(shares, ("loads", "pv", "wind"), strict=True)
+    if not any(share and sel[part] for share, part in asks):
+        return []
+    why = nothing_holds(n)
+    if why is None:
+        return []
+    return [("error", "reserve_nothing_holds_it", "", f"{LABEL}: {why}")]
 
 
 def _feeds_elec(n, bus: str, elec: set[str]) -> bool:
