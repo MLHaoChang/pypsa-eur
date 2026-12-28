@@ -122,6 +122,16 @@ describe('a save refused because it would remove stored results', () => {
     expect(save.mock.calls[1]).toEqual(['New', false, false, undefined])
   })
 
+  it('closing a tab: once saved under another name, nothing is saved as the old one', async () => {
+    const closing = saveBeforeLeaving('A')
+    fireEvent.click(await screen.findByRole('button', { name: 'Save under another name…' }))
+    save.mockResolvedValue({ ts_columns_saved: 0 })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const left = await closing
+    expect(await switchToProject('B', qc, { leaveUnsaved: left })).toEqual({ status: 'switched' })
+    expect(save.mock.calls.map(c => c[0])).toEqual(['A', 'A_copy'])
+  })
+
   it('a failed save under another name asks again and does not leave', async () => {
     const switched = switchToProject('B', qc)
     fireEvent.click(await screen.findByRole('button', { name: 'Save under another name…' }))

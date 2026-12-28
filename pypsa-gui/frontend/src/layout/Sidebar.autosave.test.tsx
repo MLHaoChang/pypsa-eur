@@ -104,11 +104,14 @@ describe('autosave while the tab and the backend disagree', () => {
   })
 
   it('a save refused for stored results shows on the card until one goes through', async () => {
+    await import('../pages/TopologyCanvas') // loaded on demand after a save; slow on a busy machine
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.mocked(projectsApi.save).mockRejectedValueOnce(reject409({
       error_kind: 'stored_results_replaced', message: 'Project “demo” has stored results.', results: ['lost load'] }))
     renderSidebar()
     await waitFor(() => expect(networkApi.getMeta).toHaveBeenCalled())
+    // The answer, not only the call: it restarts the autosave interval.
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
     const words = 'Not saved: saving would remove stored results. Choose Save to decide.'
     expect(screen.queryByText(words)).toBeNull()
     await tickAutosave()

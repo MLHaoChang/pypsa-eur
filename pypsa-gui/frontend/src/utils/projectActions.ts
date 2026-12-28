@@ -592,7 +592,7 @@ async function studyFor(ref: string | null, qc: QueryClient): Promise<ProjectInf
  * the network + store core they all share.
  */
 export async function switchToProject(
-  target: string, qc: QueryClient, opts: { leaveUnsaved?: boolean } = {},
+  target: string, qc: QueryClient, opts: { leaveUnsaved?: Left } = {},
 ): Promise<SwitchResult> {
   if (target === useUIStore.getState().currentProject) return { status: 'noop' }
   useUIStore.getState().setOpeningProject(target)
@@ -632,7 +632,7 @@ async function studyBlockingSwitch(currentProject: string | null): Promise<Switc
   }
 }
 
-async function switchToProjectInner(target: string, qc: QueryClient, leaveUnsaved: boolean): Promise<SwitchResult> {
+async function switchToProjectInner(target: string, qc: QueryClient, leaveUnsaved: Left): Promise<SwitchResult> {
   const ui = useUIStore.getState()
   const currentProject = ui.currentProject
   if (target === currentProject) return { status: 'noop' }
@@ -790,13 +790,19 @@ export async function saveProjectQuietly(name: string, clearUndo = false): Promi
   return (await trySave(name, clearUndo)) === true
 }
 
+/** How a flow left the open network: false, it did not (or has not asked). */
+export type Left = boolean | 'saved-as'
+
 /**
  * `saveProjectQuietly` for a flow that then replaces or leaves the open network.
  * A save refused because it would remove stored results leaves that network
  * nowhere but in memory, so the user is asked, unless `leaveUnsaved` says they
- * already agreed. False: stay, change nothing.
+ * already agreed. False: stay, change nothing. 'saved-as': the open network now
+ * belongs to another project, so a later step of the same flow, given this
+ * answer as `leaveUnsaved`, does not save it as `name` again.
  */
-export async function saveBeforeLeaving(name: string, leaveUnsaved = false): Promise<boolean> {
+export async function saveBeforeLeaving(name: string, leaveUnsaved: Left = false): Promise<Left> {
+  if (leaveUnsaved === 'saved-as') return leaveUnsaved
   const saved = await trySave(name, false)
   if (leaveUnsaved || typeof saved === 'boolean') return true
   for (;;) {
@@ -804,7 +810,7 @@ export async function saveBeforeLeaving(name: string, leaveUnsaved = false): Pro
     if (typeof answer === 'string') return answer === 'leave'
     if (await trySave(answer.saveAs, false, name) === true) {
       toast.success(`Saved as project “${answer.saveAs}”`)
-      return true
+      return 'saved-as'
     }
     toast.error(`Could not save as ‘${answer.saveAs}’.`)
   }

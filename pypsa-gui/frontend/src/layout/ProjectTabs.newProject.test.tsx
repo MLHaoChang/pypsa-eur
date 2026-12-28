@@ -87,14 +87,14 @@ describe('a refused save the user does not want to lose', () => {
     expect(useUIStore.getState().currentProject).toBe('alpha')
   })
 
-  it.each([[false, ['alpha', 'beta']], [true, ['beta']]])('closing the open tab, going on = %s', async (goOn, left) => {
+  it.each([[false, ['alpha', 'beta']], [true, ['beta']], ['saved-as' as const, ['beta']]])('closing the open tab, going on = %s', async (goOn, left) => {
     useUIStore.setState({ openTabs: [{ name: 'alpha', lastInteractedAt: 1 }, { name: 'beta', lastInteractedAt: 2 }] })
     vi.mocked(saveBeforeLeaving).mockResolvedValueOnce(goOn)
     renderTabs()
     await userEvent.click(screen.getByRole('button', { name: 'Close alpha' }))
     await waitFor(() => expect(saveBeforeLeaving).toHaveBeenCalledWith('alpha'))
     await waitFor(() => expect(useUIStore.getState().openTabs.map(t => t.name)).toEqual(left))
-    if (goOn) await waitFor(() => expect(switchToProject).toHaveBeenCalledWith('beta', expect.anything(), { leaveUnsaved: true }))
+    if (goOn) await waitFor(() => expect(switchToProject).toHaveBeenCalledWith('beta', expect.anything(), { leaveUnsaved: goOn }))
     else expect(switchToProject).not.toHaveBeenCalled()
   })
 })
