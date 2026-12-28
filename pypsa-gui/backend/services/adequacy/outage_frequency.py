@@ -61,9 +61,10 @@ FEEDERS_NOT_GIVEN = (
 )
 FEEDERS_LEFT_OUT = "The interruptions of {names} by its feeders are not in the count."
 NOT_EVERY_SET = (
-    "This site has more than five units whose output changes by the hour or that have "
-    "planned maintenance. For the rare outages in the upper end, each of them was "
-    "taken out alone and all together, not every combination."
+    "The units of this site whose output changes by the hour or that have planned "
+    "maintenance can fail in too many combinations to try each. For the rare outages in "
+    "the upper end, each of them was taken out alone, in part and as a whole, and all "
+    "of them together."
 )
 NO_CRITICAL = "No load is named critical."
 ORDER_DECIDES = "It depends on whether the critical load is cut last."
@@ -329,6 +330,7 @@ def interruptions(
         NOT_IN_IT,
         *([FEEDERS_NOT_GIVEN] if feeders is None else []),
         *(FEEDERS_LEFT_OUT.format(names=x) for x in left_out),
+        *([NOT_EVERY_SET] if too_many_sets(inputs, areas) else []),
     ]
     out: dict = {}
     for label, a, b in inputs.periods:
@@ -386,7 +388,6 @@ def interruptions(
             *lacks,
             *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
             *([AS_THE_YEAR_BEFORE] if carried else []),
-            *([NOT_EVERY_SET] if too_many_sets(inputs, areas) else []),
         ],
         "run": run,
     }

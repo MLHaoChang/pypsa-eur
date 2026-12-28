@@ -16,20 +16,25 @@ of several, any can be the first to run empty. Behind a Link or a feeder a batte
 its power, so there every level up to it counts.
 
 What else changes by the hour is no constant level, so every way it can stand is looked
-at: wind, sun and units of changing size with any of them gone (of more than
-``MAX_CHANGING`` all there, all gone, and each one or each shared event's gone alone,
-which the result says); each with its planned maintenance or without; each grid area
+at: wind, sun and units of changing size with any of them gone, a plant of several
+units with any number of them (where that is more than ``MAX_WAYS`` ways: all there, all
+gone, and each state of each one or each shared event's gone alone, which the result
+says); each with its planned maintenance or without; each grid area
 at its limit, short of supply or gone; and each pocket cut off or not.
 """
 
 from __future__ import annotations
 
-from itertools import combinations, product
+from functools import partial
+from hashlib import blake2b
+from itertools import chain, combinations, product
+from math import prod
 
 import numpy as np
 
 from services.adequacy.mc import SHORTFALL_TOL
 from services.adequacy.outage_frequency import ALL_LOAD, CUT_FIRST, CUT_LAST
+from services.adequacy.plant_chain import shares_at
 from services.adequacy.run_up import stretches_in
 
 __all__ = ["most_by_one_outage", "too_many_sets"]
@@ -37,8 +42,9 @@ __all__ = ["most_by_one_outage", "too_many_sets"]
 #: With more batteries than this each may run empty at any level they reach together.
 MAX_BATTERIES = 3
 
-#: With more changing units than this at one place not every set of them is looked at.
-MAX_CHANGING = 5
+#: With more ways than this for the changing units at one place to stand, not every one
+#: is looked at: seven units that are there or gone, or three plants of four units.
+MAX_WAYS = 128
 
 
 def _most(x, w, starts, batteries=(), limited=False) -> float:
@@ -116,32 +122,73 @@ def _changing(inputs, names=None) -> list[dict[int, np.ndarray]]:
     return out
 
 
-def _there(each: dict[int, np.ndarray], hours: int, events=()) -> list[np.ndarray]:
+def _parts_out(u, periods, hours: int) -> list[np.ndarray]:
+    """The part of ``u`` that can be out, by the hour, for every state but all in
+    service: the whole of it, and for a plant of several units each number of them."""
+    if not u.shares:
+        return [np.ones(1)]
+    each = []
+    for _label, a, b in periods:
+        out = {0.0}
+        for x in shares_at(u, a):
+            out |= {round(y + x, 9) for y in out}
+        each.append((a, b, sorted(y for y in out if y > 0.0) or [1.0]))
+    states = []
+    for k in range(max(len(out) for *_, out in each)):
+        part = np.zeros(hours)
+        for a, b, out in each:  # each period is looked at on its own
+            part[a:b] = out[min(k, len(out) - 1)]
+        states.append(part)
+    return states
+
+
+def _gone(each: dict[int, np.ndarray], inputs) -> dict[int, list[np.ndarray]]:
+    """MW that each changing unit can lack, by position."""
+    hours = inputs.residual.size
+    return {
+        i: [mw * x for x in _parts_out(inputs.units[i], inputs.periods, hours)]
+        for i, mw in each.items()
+    }
+
+
+def _ways(gone: dict[int, list]) -> int:
+    return prod(len(x) + 1 for x in gone.values())
+
+
+def _there(each: dict[int, np.ndarray], inputs) -> list[np.ndarray]:
     """MW of the changing units together, in every way they can stand."""
-    mw = sum(each.values(), np.zeros(hours))
-    if len(each) <= MAX_CHANGING:
-        gone = [s for n in range(len(each) + 1) for s in combinations(each, n)]
+    nothing = np.zeros(inputs.residual.size)
+    mw = sum(each.values(), nothing)
+    gone = _gone(each, inputs)
+    if _ways(gone) <= MAX_WAYS:
+        out = [nothing]
+        for lacks in gone.values():
+            out += [x + y for x, y in product(out, lacks)]
     else:
-        gone = [(), tuple(each), *((i,) for i in each)]
-        gone += [[int(i) for i in e.members if int(i) in each] for e in events]
-    return [mw - sum((each[i] for i in out), np.zeros(hours)) for out in gone]
+        out = [nothing, mw, *(x for lacks in gone.values() for x in lacks)]
+        for e in inputs.common_cause:
+            out.append(
+                sum((each[int(i)] for i in e.members if int(i) in each), nothing)
+            )
+    return [mw - x for x in out]
 
 
 def too_many_sets(inputs, areas=()) -> bool:
-    """Whether a place has so many changing units that not every set was looked at."""
+    """Whether the changing units of a place can stand in so many ways that not every
+    one was looked at."""
     grids = [a.grid for a in areas if a.grid is not None]
-    return any(len(x) > MAX_CHANGING for g in (inputs, *grids) for x in _changing(g))
+    return any(
+        len(x) > 1 and _ways(_gone(x, g)) > MAX_WAYS
+        for g in (inputs, *grids)
+        for x in _changing(g)
+    )
 
 
 def _loads(inputs) -> list[np.ndarray]:
     """The load the units of constant size have to carry, in every way the others can
     stand."""
     residual = np.asarray(inputs.residual, dtype=float)
-    return [
-        residual - x
-        for each in _changing(inputs)
-        for x in _there(each, residual.size, inputs.common_cause)
-    ]
+    return [residual - x for each in _changing(inputs) for x in _there(each, inputs)]
 
 
 def _areas(areas, hours: int) -> list[np.ndarray]:
@@ -165,7 +212,7 @@ def _pocket_loads(p, inputs) -> tuple[list, list]:
     load = np.asarray(p.load, dtype=float)
     states = _changing(inputs, p.units)
     hours = load.size
-    inside = [load - x for each in states for x in _there(each, hours)]
+    inside = [load - x for each in states for x in _there(each, inputs)]
     hub = [np.zeros(hours)]
     hub += [sum(each.values(), np.zeros(hours)) - load for each in states]
     if p.feeder_mw:
@@ -186,27 +233,34 @@ def most_by_one_outage(inputs, areas=(), critical=None) -> dict:
     if inputs.step_h is not None:
         w = w / np.asarray(inputs.step_h, dtype=float)
     nothing = np.zeros(hours)
-    hub = [x + y for x, y in product(_loads(inputs), _areas(areas, hours))]
+    ways = [_loads(inputs), _areas(areas, hours)]
     inside = {}
     for p in inputs.pockets:
         inside[p.name], changes = _pocket_loads(p, inputs)
-        hub = [x + y for x, y in product(hub, changes)]
-    #: Per subject and part of the site the loads a level of supply is held against,
-    #: and when the subject has any load there.
+        ways.append(changes)
+
+    def hub(cut=nothing):
+        # One at a time: there can be thousands.
+        return (sum(way, -cut) for way in product(*ways))
+
+    #: Per subject and part of the site the lists of loads a level of supply is held
+    #: against, each made when it is read, and when the subject has any load there.
     always = np.ones(hours, dtype=bool)
-    parts = {ALL_LOAD: [(x, always) for x in (hub, *inside.values())]}
+    parts = {ALL_LOAD: [([hub], always)]}
+    parts[ALL_LOAD] += [([partial(iter, x)], always) for x in inside.values()]
     if critical is not None:
         c = critical
         mine = c.hub + sum(c.pockets.values(), nothing)
         others = [nothing, c.hub_other]
         others.append(c.hub_other + sum(c.pockets_other.values(), nothing))
-        parts[CUT_FIRST] = [(hub, mine > 0.0)]
+        parts[CUT_FIRST] = [([hub], mine > 0.0)]
         # Between those where a feeder limits what cutting other load frees.
-        parts[CUT_LAST] = [([x - y for x in hub for y in others], mine > 0.0)]
+        parts[CUT_LAST] = [([partial(hub, y) for y in others], mine > 0.0)]
         for k, loads in inside.items():
             on = c.pockets[k] > 0.0
-            parts[CUT_FIRST].append((loads, on))
-            parts[CUT_LAST].append(([x - c.pockets_other[k] for x in loads], on))
+            parts[CUT_FIRST].append(([partial(iter, loads)], on))
+            own = [x - c.pockets_other[k] for x in loads]
+            parts[CUT_LAST].append(([partial(iter, own)], on))
     behind = [s.p_nom_mw for a in areas if a.grid is not None for s in a.grid.storage]
     stores = [*(s.p_nom_mw for s in inputs.storage), *behind]
     limited = bool(behind) or any(p.stores for p in inputs.pockets)
@@ -216,11 +270,15 @@ def most_by_one_outage(inputs, areas=(), critical=None) -> dict:
         out[label] = {}
         for s, of_subject in parts.items():
             most = 0.0
-            for loads, on in of_subject:
+            for lists, on in of_subject:
                 # Many ways to stand give the same load.
-                each = {
-                    (y := np.where(on, x, 0.0)[a:b]).tobytes(): y for x in loads
-                }.values()
-                most += max(_most(y, w[a:b], starts, stores, limited) for y in each)
+                seen, here = set(), 0.0
+                for x in chain.from_iterable(each() for each in lists):
+                    y = np.where(on, x, 0.0)[a:b]
+                    key = blake2b(y.tobytes(), digest_size=16).digest()
+                    if key not in seen:
+                        seen.add(key)
+                        here = max(here, _most(y, w[a:b], starts, stores, limited))
+                most += here
             out[label][s] = max(most, float(w[a:b].max()))
     return out

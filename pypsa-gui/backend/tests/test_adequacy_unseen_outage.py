@@ -123,6 +123,98 @@ def test_one_changing_unit_gone_while_the_others_stay():
     assert _one(hub, areas=areas) >= 365
 
 
+def _plant(x, name, left):
+    """``x`` with the part ``left`` of the unit ``name`` in service throughout."""
+    units = tuple(
+        replace(
+            u,
+            capacity_mw=u.capacity_mw * left,
+            capacity_series=None
+            if u.capacity_series is None
+            else u.capacity_series * left,
+            shares=(),
+        )
+        if u.name == name
+        else u
+        for u in x.units
+    )
+    got = of.interruptions(replace(x, units=units), draws=1)["by_period"]
+    return {label: p[of.ALL_LOAD]["per_year"] for label, p in got.items()}
+
+
+#: MW through the day, 6 h each. All or none of 4 MW x WIND leaves one peak a day to the
+#: others, half of it two: 5.5 + [1, 0, 1, 0] MW.
+WIND = np.array([0.0, 1.0, 1.0, 0.0])[HOUR // 6]
+CALLED = np.array([6.0, 7.0, 8.0, 5.0])[HOUR // 6]
+
+
+@pytest.mark.parametrize("size", [None, "series"])
+def test_a_plant_of_two_units_with_one_gone(size):
+    """E4-56: one of two alike units out leaves half of what changes by the hour."""
+    kw = {} if size is None else {"capacity_series": np.full(8760, 4.0)}
+    wind = _unit("wind", 4.0, profile=WIND, shares=(0.5, 0.5), **kw)
+    x = _inputs([_unit("base", 5.5), wind], load=CALLED, **YEAR)
+    assert _plant(x, "wind", 1.0) == _plant(x, "wind", 0.0) == {"ALL": 365}
+    assert _plant(x, "wind", 0.5) == {"ALL": 730}
+    assert _one(x) >= 730
+    whole = replace(x, units=(x.units[0], replace(wind, shares=())))
+    assert _one(whole) < 730
+    # Behind a grid area and at a bus with feeders of its own the same.
+    hub, areas = _behind_a_grid(list(x.units), **{**YEAR, "load": CALLED})
+    assert _one(hub, areas=areas) >= 730
+
+
+def test_a_plant_of_two_units_on_a_flat_load():
+    """The second pass's case: two units of 10 MW, at 60 % from 12 to 18 h, for 8 MW."""
+    dip = np.where((HOUR >= 12) & (HOUR < 18), 0.6, 1.0)
+    x = _inputs(
+        [_unit("plant", 20.0, profile=dip, shares=(0.5, 0.5))], load=8.0, **YEAR
+    )
+    assert _plant(x, "plant", 1.0) == {"ALL": 0}
+    assert _plant(x, "plant", 0.5) == {"ALL": 365}
+    assert _one(x) >= 365
+    pocket = PocketSpec(
+        "it", (("feeder", 0.0, 50.0),), np.full(8760, 8.0), units=("plant",)
+    )
+    assert _one(replace(x, residual=np.zeros(8760), pockets=(pocket,))) >= 365
+    # Planned maintenance of another unit, all the time, changes nothing in it.
+    also = replace(x, units=(*x.units, _unit("other", 1.0)))
+    planned = (("night", ((1, HOUR < 6),)),)
+    assert _one(replace(also, planned_states=planned)) >= 365
+
+
+def test_a_plant_that_is_built_up_has_its_own_units_in_each_period():
+    """One unit in the first period, two in the second: only there one can be left."""
+    built = np.repeat([2.0, 4.0], 4380)
+    wind = _unit(
+        "wind",
+        4.0,
+        profile=WIND,
+        capacity_series=built,
+        shares=(0.5, 0.5),
+        builds_up=True,
+    )
+    periods = (("a", 0, 4380), ("b", 4380, 8760))
+    x = _inputs(
+        [_unit("base", 5.5), wind], load=CALLED, periods=periods, hours=8760, weight=2.0
+    )
+    a, b = (_one(x, label=k) for k in "ab")
+    # In the first period all that stands is 2 MW, and with it the two peaks are seen.
+    assert a >= 730 and b >= 730
+    alone = replace(x, units=(x.units[0], replace(wind, shares=(), builds_up=False)))
+    assert _one(alone, label="b") < 730
+
+
+def test_a_large_plant_beside_another_changing_unit_is_not_tried_in_every_way():
+    def site(n):
+        wind = _unit("wind", 4.0, profile=WIND, shares=(1 / n,) * n)
+        sun = _unit("sun", 1.0, profile=1.0 * (HOUR == 12))
+        return _inputs([_unit("base", 5.5), wind, sun], load=CALLED, **YEAR)
+
+    assert not too_many_sets(site(63)) and too_many_sets(site(64))
+    assert _one(site(64)) >= 730  # half of the plant is tried all the same
+
+
 def _shifts(n):
     """``n`` supplies, one after the other through the day."""
     turn = HOUR * n // 24
@@ -149,19 +241,23 @@ def test_two_of_three_changing_units_gone():
 
 
 def test_with_many_changing_units_the_result_says_not_every_set_was_tried():
-    five, six = (_inputs(_shifts(n), load=0.0, **YEAR) for n in (5, 6))
-    assert of.NOT_EVERY_SET not in of.interruptions(five, draws=1)["notes"]
-    assert of.NOT_EVERY_SET in of.interruptions(six, draws=1)["notes"]
-    assert too_many_sets(*_behind_a_grid(_shifts(6), **YEAR))
-    assert not too_many_sets(*_behind_a_grid(_shifts(5), **YEAR))
-    # Of five every set: two that don't follow each other gone.
-    assert _one(_inputs(_shifts(5), **YEAR)) >= 730
+    seven, eight = (
+        of.interruptions(_inputs(_shifts(n), load=0.0, **YEAR), draws=1) for n in (7, 8)
+    )
+    assert of.NOT_EVERY_SET not in seven["notes"]
+    assert of.NOT_EVERY_SET in eight["notes"]
+    # So no goal is taken as reached there.
+    assert of.NOT_EVERY_SET in eight["by_period"]["ALL"]["upper_end_lacks"]
+    assert too_many_sets(*_behind_a_grid(_shifts(8), **YEAR))
+    assert not too_many_sets(*_behind_a_grid(_shifts(7), **YEAR))
+    # Of seven every set: two that don't follow each other gone.
+    assert _one(_inputs(_shifts(7), **YEAR)) >= 730
 
 
 def test_changing_units_a_shared_event_takes_down_together():
-    """Six supplies of four hours each: with the first and the third gone a flat load is
-    short twice a day, with one or all of them gone once at most."""
-    units = _shifts(6)
+    """Eight supplies, too many to try every set: with the first and the third gone a flat
+    load is short twice a day, with one or all of them gone once at most."""
+    units = _shifts(8)
     event = SimpleNamespace(name="both", q=0.001, mttr_hours=50.0, members=(0, 2))
     x = _inputs(units, **YEAR)
     assert _simulated(x, {"u0", "u2"}) == 730
