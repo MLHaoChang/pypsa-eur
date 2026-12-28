@@ -171,11 +171,14 @@ def test_each_asset_left_out_says_why():
     got = notes(m)
     assert got["spare"] == got["ups_battery"] == got["second_feeder"] == "switched off"
     assert got[IMPORT] == "open: its availability is 0 in every hour"
-    assert got["grid_supply"] == "its connection grid_import is left out"
+    assert got["grid_supply"] == "its connection “grid_import” is left out"
     assert not {"spare", "second_feeder", IMPORT, "grid_supply"} & names(m)
     limit(n, 0.0)
     m = rbd.template_rbd(n, period="ALL")
-    assert notes(m)[IMPORT] == "its availability is 0 in some hours: no firm credit"
+    assert (
+        notes(m)[IMPORT]
+        == "its availability is 0 in some hours, so it doesn't count here"
+    )
     off(n, "links", IMPORT)
     assert notes(rbd.template_rbd(n, period="ALL"))[IMPORT] == "switched off"
 
@@ -386,14 +389,14 @@ def test_a_unit_behind_a_limited_step_up():
     )
     closed = rbd.template_rbd(build(0.0), period="ALL")
     assert "unit" not in names(closed)
-    assert notes(closed)["unit"] == "its connection step_up is left out"
+    assert notes(closed)["unit"] == "its connection “step_up” is left out"
     assert notes(closed)["step_up"].startswith("its availability is 0 in some hours")
     gone = build(1.0)
     off(gone, "transformers", "step_up")
     got = notes(rbd.template_rbd(gone, period="ALL"))
     assert (got["step_up"], got["unit"]) == (
         "switched off",
-        "its connection step_up is left out",
+        "its connection “step_up” is left out",
     )
     gone = build(1.0)
     off(gone, "generators", "unit")
@@ -570,7 +573,7 @@ def test_a_step_up_that_is_off_is_listed_whichever_way_it_was_drawn(ends):
     got = notes(rbd.template_rbd(n, period="ALL"))
     assert (got["cable"], got["unit"]) == (
         "switched off",
-        "its connection cable is left out",
+        "its connection “cable” is left out",
     )
     assert "out" not in got
 
@@ -593,7 +596,7 @@ def test_a_step_up_without_a_size_has_no_rating_open_or_not():
         "Line", "cable", bus0="unit_bus", bus1="dc_mv", s_nom=0.0, x=0.1, s_max_pu=0.0
     )
     got = notes(rbd.template_rbd(n, period="ALL"))
-    assert got["unit"].startswith("its step-up branch cable has no rating")
+    assert got["unit"].startswith("its step-up branch “cable” has no rating")
     assert "cable" not in got
 
 
@@ -630,3 +633,12 @@ def test_the_failure_table_refuses_a_site_with_nothing_in_service():
     with pytest.raises(F.FmecaRefusal) as exc:
         table(n)
     assert "Left out: “genset_1”" in exc.value.plain
+
+
+def test_a_limit_shows_four_digits_as_the_capacity_column_does():
+    n = site()
+    n.links.loc[IMPORT, "p_nom"] = n.links.loc[IMPORT, "p_nom_opt"] = 33.3333 / 0.995
+    limit(n, 0.5)
+    m = rbd.template_rbd(n, period="ALL")
+    (link,) = [c for c in rbd.components(m.root) if c.name == IMPORT]
+    assert link.note == "limited to 16.67 MW in some hours: counted at that"

@@ -10,6 +10,7 @@ import pathlib
 import threading
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 from services import project_meta, study_chain
@@ -486,6 +487,26 @@ def test_a_ram_record_counts_a_limited_import(made, monkeypatch, target):
     assert (got["state"], got["rows"]) == (R.STALE, [])
     assert got["because"] == [R.LIMITS_CODE]
     assert study_chain.chain_state(made.dirs[0], probe)["network"]["limited"] is True
+
+
+@pytest.mark.parametrize("low, said", [((0.5, 1.0), True), ((0.5, 0.5), False)])
+def test_the_floors_note_names_the_highest_hour_where_it_differs(
+    made, monkeypatch, low, said
+):
+    """A limit that is the same in every hour counts alike in both."""
+    n = flat()
+    series = [low[0]] + [low[1]] * (len(n.snapshots) - 1)
+    n.links_t.p_max_pu["grid_import"] = pd.Series(series, n.snapshots)
+    study_chain.record_stage(made.dirs[0], "inputs")
+    run_ram(made, monkeypatch, n, 0.5)
+    note = json.loads((made.dirs[0] / BC.RAM_FILE).read_text())["basis_note"]
+    assert (
+        note.endswith(
+            "A connection that is limited in some hours counts here at its highest hour, "
+            "because its loss must be covered then too."
+        )
+        == said
+    )
 
 
 def test_a_network_without_a_limit_keeps_its_record(made, monkeypatch):

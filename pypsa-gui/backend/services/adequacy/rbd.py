@@ -670,7 +670,7 @@ class _Limits:
             return None
         if self._range(comp, name)[1] <= 0.0:
             return "open: its availability is 0 in every hour"
-        return "its availability is 0 in some hours: no firm credit"
+        return "its availability is 0 in some hours, so it doesn't count here"
 
     def note(self, comp: str, name, cap: float) -> str:
         """The words beside a branch counted at ``cap`` MW, below its rating."""
@@ -678,7 +678,8 @@ class _Limits:
             return ""
         low, high = self._range(comp, name)
         when = " in some hours" if low != high else ""
-        return f"limited to {cap:g} MW{when}: counted at that"
+        # Four digits, as the page's Capacity column has.
+        return f"limited to {float(f'{cap:.4g}'):g} MW{when}: counted at that"
 
 
 def _component(
@@ -723,7 +724,7 @@ def _with_outage_data(name: str, params: pd.DataFrame, cap: float) -> Component:
 
 def _left_out(branch) -> str:
     """Why a unit is not credited: its only way in is switched off or open."""
-    return f"its connection {branch} is left out"
+    return f"its connection “{branch}” is left out"
 
 
 def _step_up_branches(
@@ -784,10 +785,10 @@ def _step_up_branches(
             comp, name, way, full = branches[0]
             cap = full * limits.pu(comp, name)
             if way == "reversed":
-                refused[b] = f"its link {name} runs out of the source bus (reversed)"
+                refused[b] = f"its link “{name}” runs out of the source bus (reversed)"
             elif way != "into":
                 refused[b] = (
-                    f"its branch {name} does not reach the source bus "
+                    f"its branch “{name}” does not reach the source bus "
                     "(a chain of branches)"
                 )
             elif not cap > 0.0:
@@ -795,7 +796,7 @@ def _step_up_branches(
                     limits.open_step_ups.append((comp, name, full, why))
                     refused[b] = _left_out(name)
                 else:
-                    refused[b] = f"its step-up branch {name} has no rating"
+                    refused[b] = f"its step-up branch “{name}” has no rating"
             else:
                 out[b] = (comp, name, cap)
     return out, refused

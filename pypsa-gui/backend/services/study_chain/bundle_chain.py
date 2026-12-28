@@ -347,7 +347,7 @@ def _run_ram(r: StageRun) -> None:
                 **({"by_period": by_period} if by_period is not None else {}),
                 **({R.SCHEDULE_KEY: True} if counted else {}),
                 **({R.LIMITS_KEY: True} if limited else {}),
-                "basis_note": X.BASIS_NOTE,
+                "basis_note": X.basis_note(models.values()),
                 **note_field(cc_note),
                 **mw_note_field(mw_note),
             },

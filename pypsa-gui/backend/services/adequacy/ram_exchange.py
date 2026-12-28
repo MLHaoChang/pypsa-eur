@@ -66,6 +66,19 @@ BASIS_NOTE = (
     "which planning does not apply yet."
 )
 
+#: Added to it where the floor and the diagram count a connection differently.
+HIGHEST_HOUR_NOTE = (
+    "A connection that is limited in some hours counts here at its highest "
+    "hour, because its loss must be covered then too."
+)
+
+
+def basis_note(models: Iterable) -> str:
+    """The floor's basis note over the periods' diagrams ``models``."""
+    if any(getattr(m, "rated", None) for m in models):
+        return f"{BASIS_NOTE} {HIGHEST_HOUR_NOTE}"
+    return BASIS_NOTE
+
 FLEET_ALL_OUT = (
     "every unit in the diagram would have to be assumed out to meet the "
     "target, so no firm floor follows from it"
