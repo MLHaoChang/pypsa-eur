@@ -260,24 +260,26 @@ def _periods(n):
     return [None]
 
 
-def apply_co2_cap(n, cap_t_per_yr: float | None) -> list[str]:
+def apply_co2_cap(n, cap_t_per_yr: float | None, cfg) -> list[str]:
     """Replace every CO2 cap on ``n`` (a working copy) with the study's.
 
     ``None`` leaves no CO2 cap. Otherwise one ``primary_energy`` constraint
-    per investment period, constant = cap × the period's modelled years (the
-    same weighting PyPSA's constraint sums emissions with)."""
-    from services.adequacy.metrics import horizon_years
+    per investment period, constant = cap × the years PyPSA's constraint counts
+    the period's emissions for: the period's own, or once when ``cfg`` solves
+    without multi-investment."""
     from services.fuel_curve import co2_caps
+    from services.solver.co2_cap import row_scale, year_fraction
 
     for name in co2_caps(n):
         n.remove("GlobalConstraint", name)
     if cap_t_per_yr is None:
         return []
+    scale = row_scale if cfg.multi_investment_periods else year_fraction
     names = []
     for p in _periods(n):
+        years = scale(n, p)
         if p is None:
             name = CO2_CAP_NAME
-            years = horizon_years(n)
             n.add(
                 "GlobalConstraint",
                 name,
@@ -288,9 +290,6 @@ def apply_co2_cap(n, cap_t_per_yr: float | None) -> list[str]:
             )
         else:
             name = f"{CO2_CAP_NAME}_{p}"
-            years = horizon_years(
-                n, sns=n.snapshots[n.snapshots.get_level_values(0) == p]
-            )
             n.add(
                 "GlobalConstraint",
                 name,
@@ -581,7 +580,7 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
     from services.adequacy.sweep import _solve_once
 
     work = base.copy()
-    names = apply_co2_cap(work, cap)
+    names = apply_co2_cap(work, cap, cfg)
     sink: dict = {}
     _solve_once(_cfg_for(cfg, lever, level), work, lock, log_queue, sink)
     status = sink.get("_status")

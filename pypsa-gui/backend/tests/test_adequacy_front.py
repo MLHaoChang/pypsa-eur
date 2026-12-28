@@ -272,13 +272,17 @@ def test_apply_co2_cap_names_one_constraint_per_period_on_its_years():
     n.set_snapshots(snaps)
     n.investment_periods = [2030, 2040]
     n.investment_period_weightings.loc[:, "years"] = [10.0, 10.0]
-    names = fr.apply_co2_cap(n, 8760.0)
+    multi = _cfg(multi_investment_periods=True)
+    names = fr.apply_co2_cap(n, 8760.0, multi)
     assert names == ["co2_cap_2030", "co2_cap_2040"]
     gc = n.global_constraints
     # 2 hours × 10 years each = 20/8760 yr; 8760 t/yr over that = 20 t.
     assert gc.loc["co2_cap_2030", "constant"] == pytest.approx(20.0)
     assert gc.loc["co2_cap_2040", "investment_period"] == 2040
-    assert fr.apply_co2_cap(n, None) == []
+    # Multi-investment off: each period counts once, 2/8760 yr.
+    fr.apply_co2_cap(n, 8760.0, _cfg(multi_investment_periods=False))
+    assert list(n.global_constraints["constant"]) == pytest.approx([2.0, 2.0])
+    assert fr.apply_co2_cap(n, None, multi) == []
     assert n.global_constraints.empty
 
 
@@ -1017,20 +1021,22 @@ def test_auto_discount_leaves_the_shadow_and_the_annual_cost_of_the_hand_point()
     )
 
 
-def test_a_solve_without_multi_investment_prices_the_cap_once():
+def test_a_solve_without_multi_investment_keeps_the_yearly_cap():
     """The hand point with multi-investment off: PyPSA counts a period's cost and its tonnes
-    once, whatever its years, so the price is still 80 EUR/t. The cap is a tenth of the hand
-    case's, since the row still allows it ten times (issue 02 in `.scratch/study-cost-lcoe`).
-    Bite: years ÷ 1 gives 800."""
+    once, whatever its years, so the row holds one year of the cap. The site then emits the
+    219,000 t a year of the cap in each period, at the same 80 EUR/t.
+    Bite: cap x the ten years never binds, and each period emits what it likes; years / 1 as
+    the price's factor gives 800."""
     res = _run(
         _two_periods_with_clean([1.0, 1.0]),
         lever="ens_cap",
         levels=[100.0],
-        co2_caps_t=[21_900.0],
+        co2_caps_t=[219_000.0],
         cfg=_cfg(multi_investment_periods=False),
     )
     pt = res["points"][0]["point"]
     assert pt["co2_binding"] is True
+    assert pt["co2_t_per_yr"] == pytest.approx(219_000.0, rel=1e-6)
     assert pt["co2_shadow_eur_per_t"] == pytest.approx(80.0, rel=1e-6)
 
 
@@ -1495,7 +1501,7 @@ def test_with_no_solved_point_the_basis_is_lp_ens(monkeypatch):
 def _capped_two_periods():
     n = _two_periods()
     n.investment_period_weightings.loc[:, "objective"] = [10.0, 10.0]  # factor 1
-    names = fr.apply_co2_cap(n, 219_000.0)
+    names = fr.apply_co2_cap(n, 219_000.0, _cfg(multi_investment_periods=True))
     return n, names
 
 
@@ -1588,7 +1594,7 @@ def test_an_unreadable_argument_is_refused_by_name(monkeypatch):
 def test_each_period_cap_takes_its_own_years():
     n = _two_periods()
     n.investment_period_weightings.loc[:, "years"] = [10.0, 5.0]
-    fr.apply_co2_cap(n, 1000.0)
+    fr.apply_co2_cap(n, 1000.0, _cfg(multi_investment_periods=True))
     c = n.global_constraints["constant"]
     assert c["co2_cap_2030"] == pytest.approx(2 * c["co2_cap_2040"])
 
@@ -1645,7 +1651,7 @@ def test_annual_costs_read_none_on_every_unreadable_input(monkeypatch):
 
 def test_a_period_shadow_factor_with_no_objective_weight_is_one():
     n = _two_periods()
-    fr.apply_co2_cap(n, 1000.0)
+    fr.apply_co2_cap(n, 1000.0, _cfg(multi_investment_periods=True))
     gc = n.global_constraints
     n.meta["pypsa_gui_solve_discount"] = None  # stamped: no auto-discount
     n.meta["pypsa_gui_solve_multi_investment"] = True
