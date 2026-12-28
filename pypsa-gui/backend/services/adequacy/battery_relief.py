@@ -151,7 +151,7 @@ class Relief:
         for name, control in self.controls.items():
             fails = self.rng[name].random(self.draws) < control.failure_on_demand
             self.failed[name] = np.where(starts, fails, self.failed[name])
-        if not over.any():
+        if not self.rows or not over.any():  # no rows: a stage before the first battery is built
             return None
         if not self.matters:
             able = ((soc > 0.0) & (np.reshape(p_nom, (len(self.rows), -1)) > 0.0)).any(
