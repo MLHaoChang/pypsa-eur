@@ -181,6 +181,13 @@ def _shut_branch_opens_its_ring(n, cfg) -> bool:
     return bool(in_a_ring(n, n.snapshots))
 
 
+def _electric_rings_split_by_reactance(n, cfg) -> bool:
+    """E1-53: in a ring on buses not called "AC", power split by resistance, not only for direct current."""
+    from services.solver.open_branches import renamed_rings
+
+    return renamed_rings(n, n.snapshots)
+
+
 def _sized_line_gets_its_impedance(n, cfg) -> bool:
     """E1-42: a line that the solve sized kept the impedance of the size it had before."""
     from services.solver.built_rings import changes_a_plan
@@ -250,6 +257,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
+    "electric_rings_split_by_reactance": (1, _electric_rings_split_by_reactance),
     "sized_line_gets_its_impedance": (1, _sized_line_gets_its_impedance),
     "line_losses_leave_the_rating": (1, _line_losses_leave_the_rating),
     "margin_counts_reach": (1, _margin_counts_reach),
