@@ -701,12 +701,15 @@ def planning_not_judged(run: Path, meta: dict) -> str | None:
 
 def _planning_results(run: Path) -> dict | None:
     """The outage check for ``get_state`` (``_gc03_results``); one that is no result (``planning_not_judged``)
-    reads "unknown" with the reason, without its figures."""
+    reads "unknown" with the reason, without its figures. ``out_of_date``: an older screen looked at two hours per
+    period."""
     out = _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV})
     if out is None or out["verdict"] == "error":
         return out
     why = planning_not_judged(run, out)
-    return {"verdict": "unknown", "not_judged_reason": why, "rows": []} if why else out
+    if why:
+        return {"verdict": "unknown", "not_judged_reason": why, "rows": []}
+    return {**out, "out_of_date": hours_out_of_date(out)}
 
 
 def _strength(run: Path, profile: str, profile_dirs) -> None:
@@ -770,12 +773,6 @@ def _gc03_results(run: Path, meta_file: str, error_file: str, tables: dict) -> d
     if not meta.is_file():
         return None
     return {**json.loads(meta.read_text()), **{k: _read_csv(run / f) or [] for k, f in tables.items()}}
-
-
-def _planning_results(run: Path) -> dict | None:
-    """The outage (N-1) screen of ``run``. ``out_of_date``: an older screen looked at two hours per period."""
-    got = _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV})
-    return got if got is None or got.get("verdict") == "error" else {**got, "out_of_date": hours_out_of_date(got)}
 
 
 _DIPS_INPUTS_CACHE: dict = {}
