@@ -115,14 +115,16 @@ def test_copies_of_the_year_with_windows_are_mixed_by_share():
     )
 
 
-@pytest.mark.parametrize("what", ["planned_out", "planned_states"])
-def test_windows_on_the_grids_own_units_are_refused(what):
+@pytest.mark.parametrize("what", ["planned_out", "planned_states", "common_cause"])
+def test_windows_and_groups_on_the_grids_own_units_are_refused(what):
     out = ((0, np.zeros(HOURS, dtype=bool)),)
-    grid = _fleet(
-        [_unit("far")], 0, **{what: out if what == "planned_out" else ((1.0, out),)}
-    )
+    group = SharedEvent(name="far", members=(0,), q=0.05, mttr_hours=20.0)
+    values = {"planned_out": out, "planned_states": ((1.0, out),)}
+    grid = _fleet([_unit("far")], 0, **{what: values.get(what, (group,))})
     z = mc_zonal.ZonalInputs(
-        hub=_fleet([_unit("machine"), _unit("link:grid")], 10), areas=(_area(grid),)
+        hub=_fleet([_unit("machine"), _unit("link:grid")], 10),
+        # An area without outages of its own is no reason.
+        areas=(_area(None, at=(), links=("other",)), _area(grid)),
     )
     with pytest.raises(ValueError, match="maintenance windows on the grid's own"):
         mc_zonal.simulate_zonal_blocks(z, draws=2, seed=0)
