@@ -11,10 +11,12 @@ import json
 import queue
 import shutil
 import threading
+from types import SimpleNamespace
 
 import pandas as pd
 import pypsa
 import pytest
+from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
@@ -22,6 +24,7 @@ from services import project_registry
 from services.pypsa_service import PyPSAService
 from services.solver import cut_origin as co
 from services.solver import island as isl
+from services.solver_service import SolverConfig
 from tests.test_campus_island_cuts import (
     _propose,
     _ready,
@@ -33,6 +36,9 @@ from tests.test_campus_island_cuts import (
 )
 from tests.test_campus_island_cuts_e2e import SETTINGS, _network, _sidecar, user_and_db
 from tests.test_campus_island_service import project
+
+
+ON = SolverConfig(island_constraints=True)
 
 
 def _dir(row):
@@ -378,6 +384,16 @@ def test_cuts_without_a_full_record_are_of_unknown_origin(found):
         (None, None),
         ({"project": "p", "time": "t"}, None),
         ({"applied": 2, "not_applied": 0}, None),
+        (
+            {"state": co.UNKNOWN, "changed": [], "applied": 0, "not_applied": 1},
+            "1 frequency cut was not used in this solve. In that hour the frequency may not hold. "
+            + co.SEARCH,
+        ),
+        (
+            {"state": co.EARLIER_SITE, "changed": [], "applied": 1, "not_applied": 0},
+            "This design was solved with 1 frequency cut found for an earlier version of this project. Changed since "
+            "then: the project. The design may be larger than needed. " + co.SEARCH,
+        ),
         ({"state": co.THIS_SITE, "changed": [], "applied": 2, "not_applied": 0}, None),
         (
             {"state": co.THIS_SITE, "changed": [], "applied": 1, "not_applied": 1},
@@ -529,8 +545,10 @@ def test_a_new_search_starts_without_the_old_cuts(old_cuts):
 
 
 def test_a_first_round_that_passes_ends_with_its_own_verdict(old_cuts):
-    out = _run(old_cuts, lambda p: 1.0, lambda p: _propose(p, []))
+    refreshed = [{"unit": "bess"}]
+    out = _run(old_cuts, lambda p: 1.0, lambda p: _propose(p, []) or refreshed)
     assert (out["stopped"], out["applied"], len(out["trials"])) == ("all pass", [], 1)
+    assert out["trials"][0]["refreshed"] == refreshed
     assert out["trials"][0]["verdict"] == "pass" and _file(old_cuts)["cuts"] == []
 
 
@@ -621,6 +639,26 @@ def test_cuts_of_a_changed_site_are_not_added_to_those_in_force(saved):
     ] == [25.0]
 
 
+def test_a_first_round_whose_campus_run_needs_a_right_the_user_lost(old_cuts):
+    from services import project_write_gate
+
+    def rerun(p):
+        raise project_write_gate.RequesterViewOnly()
+
+    out = _run(old_cuts, lambda p: 1.0, rerun)
+    assert out["stopped"] == project_write_gate.KIND
+    assert out["refused"] == {"trial": 1, "before": "rerun"}
+    assert [t["verdict"] for t in out["trials"] or _file(old_cuts)["trials"]] == [
+        cic.UNFINISHED
+    ]
+
+
+def test_a_refresh_writes_no_origin_for_cuts_that_have_none(old_cuts):
+    before = _file(old_cuts)
+    cic._restamp_campus(old_cuts, "x")
+    assert _file(old_cuts) == before
+
+
 def _saved_cut(row):
     """One cut in force, found for the project as it is."""
     found = {**co.found_for(_dir(row), cic._inputs(row)), "rules": co.engine_rules()}
@@ -658,6 +696,20 @@ def test_an_edit_during_the_campus_run_is_not_taken_for_what_the_run_read(
     assert out["stopped"] == cic.SITE_CHANGED and _file(old_cuts)["cuts"] == []
 
 
+def test_cuts_of_an_out_of_date_campus_run_are_not_applied(saved, monkeypatch):
+    _ready(saved)
+    _propose(saved, [_row(required=125.0)])
+    _saved_cut(saved)
+    monkeypatch.setattr(ce, "_stale", lambda *a: True)
+    monkeypatch.setattr(cic, "_run_job", lambda *a: pytest.fail("the loop started"))
+    with pytest.raises(HTTPException) as exc:
+        cic.start_apply_job(saved, "u-1")
+    assert exc.value.detail["error_kind"] == "campus_cuts_out_of_date"
+    assert (
+        "the project changed after the last campus run" in exc.value.detail["message"]
+    )
+
+
 @pytest.mark.parametrize("user_edits", [False, True])
 def test_a_refresh_does_not_outdate_the_cuts_even_when_it_adds_a_unit(
     ext_hub, user_edits
@@ -692,8 +744,6 @@ def test_a_refresh_does_not_outdate_the_cuts_even_when_it_adds_a_unit(
     ],
 )
 def test_a_solve_from_before_the_record(tmp_path, on, solved, cuts, state):
-    from types import SimpleNamespace
-
     n = pypsa.Network()
     n.meta = {"assistant_solve_input_fingerprint": "x"} if solved else {}
     if cuts:
@@ -716,8 +766,6 @@ def test_a_solve_that_used_no_cuts_never_reads_as_one_from_before_the_record(
     tmp_path, on, used
 ):
     """The rows were off, or nothing could be sized; switching them on later changes nothing about that solve."""
-    from types import SimpleNamespace
-
     (tmp_path / cic.CUTS_FILE).write_text(json.dumps({"cuts": [{"hour": 0}]}))
     n = pypsa.Network()
     n.meta = {"assistant_solve_input_fingerprint": "x"}
@@ -733,6 +781,37 @@ def test_a_solve_that_used_no_cuts_never_reads_as_one_from_before_the_record(
         )
         is None
     )
+
+
+@pytest.mark.parametrize("folder", ["none", "empty", "unreadable"])
+def test_a_solve_without_cuts_has_no_record_where_the_project_has_none(
+    tmp_path, folder
+):
+    if folder == "unreadable":
+        (tmp_path / cic.CUTS_FILE).write_text("[")
+    where, config = None if folder == "none" else tmp_path, SolverConfig()
+    n = pypsa.Network()
+    n.meta = {"assistant_solve_input_fingerprint": "x"}
+    co.record(n, config, SimpleNamespace(storage_dir=where))
+    assert co.META_KEY not in n.meta
+    assert co.of_solve(n, config=ON, project_dir=where) is None
+
+
+def test_a_solve_without_rows_or_a_project_folder_has_no_note(tmp_path):
+    assert co.infeasible_line(pypsa.Network(), ON) is None
+    ctx = PyPSAService.build_context()
+    ctx.network, ctx.storage_dir = pypsa.Network(), None
+    ctx.solver_state["solver_config"] = ON
+    ctx.network.meta = {
+        co.META_KEY: {
+            "version": co.VERSION,
+            "state": co.UNKNOWN,
+            "changed": [],
+            "applied": 1,
+            "not_applied": 0,
+        }
+    }
+    assert len(co.results_notes(ctx)) == 1  # no folder, so no cuts a study would keep
 
 
 @pytest.mark.parametrize(
@@ -789,8 +868,6 @@ def test_the_job_says_while_its_first_round_runs_without_the_old_cuts(
 
 
 def test_a_re_run_of_fixed_sizes_keeps_the_record_of_the_run_that_chose_them(tmp_path):
-    from types import SimpleNamespace
-
     n = pypsa.Network()
     chosen = {
         "version": co.VERSION,
