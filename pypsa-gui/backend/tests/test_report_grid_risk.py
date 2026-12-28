@@ -318,9 +318,39 @@ def test_the_n_1_rows_say_what_stands_beside_their_tonnes(monkeypatch):
     notes = rows["– site_trafo out of service"][4].replace("\u00a0", " ")
     assert notes.startswith(
         "all output lost: 1.25 kt/yr · if every repair took exactly the average time: 0 t/yr; "
+        "counted until the units run again: if the plant has no spare capacity to refill its tank afterwards, up to "
+        "1.25 kt/yr are missing; "
     )
     assert notes.endswith("taken to repeat, so the figure can be too high or too low")
     assert "output lost" not in rows["– site_trafo_b out of service"][4]
+
+
+@pytest.mark.parametrize("gross,said", [(120.0, True), (75.9, False), (None, False)])
+def test_the_report_says_that_a_delivery_missed_after_the_repair_is_not_counted(
+    monkeypatch, gross, said
+):
+    """E4-16b: beside the row and in the disclosures, where the tank covered some of the output lost."""
+    from tests.test_grid_risk_production import _fake_loss, _prod
+
+    prod = {**_prod(75.9, 200.0), "gross_t_per_year": gross}
+    _fake_loss(monkeypatch, {"site_trafo": {"_": ([prod], None)}})
+    ev = _collect(grid_risk=_section(_network()))
+    table, _ = _rows(ev)
+    [row] = [r for r in table.rows if r[0] == "– site_trafo out of service"]
+    assert ("no spare capacity to refill its tank" in row[4]) is said
+    out = [
+        x.replace("\u00a0", " ")
+        for x in C.grid_risk_disclosures(ev.sections[C.GRID_RISK].payload)
+        if "refill its tank" in x
+    ]
+    assert out == (
+        [
+            f"Grid risk to production: {G.LABELS['n_1']}. Counted until the units run again: if the plant has no spare "
+            "capacity to refill its tank afterwards, up to 120 t/yr are missing. The total holds the lower figure."
+        ]
+        if said
+        else []
+    )
 
 
 def test_a_lower_bound_from_unknown_units_still_says_so():

@@ -3,7 +3,7 @@
 
 # E4-16b — Lost production does not count what the units catch up after the outage
 
-Status: needs-triage
+Status: needs-triage (the simplification is named beside the figure since #3430)
 Rank: C
 Area: E4
 

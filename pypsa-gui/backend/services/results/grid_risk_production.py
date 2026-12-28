@@ -622,8 +622,7 @@ def _n_1(n, lost_load, periods) -> dict:
         cells = [r["by_period"].get(k) or {} for r in rows]
         # One fold over every product of every row, in row order: never the sum of the row sums (float order).
         products = [p for c in cells for p in c.get("products", [])]
-        at_mean = _beside(products)["t_per_year_at_mean_length"]
-        by_period[k] = {**_cell(*_fold(products)), "t_per_year_at_mean_length": at_mean}
+        by_period[k] = {**_cell(*_fold(products)), **_beside(products)}
     return _line(
         "n_1",
         source_files=src,

@@ -223,6 +223,20 @@ describe('Grid risk to production (G2P-13)', () => {
     render(<GridRiskBody data={data([line('n_1')])} mode={mode} />)
     expect(screen.queryByTestId('grid-risk-n_1-at-mean')).toBeNull()
   })
+  it.each(['guided', 'expert'] as const)('the N-1 tile says that a delivery missed after the repair is not counted (%s)', mode => {
+    const shown = (gross: number | null) => {
+      const by_period = { _: { ...cell(75.9, 7000), gross_t_per_year: gross } }
+      const { unmount } = render(<GridRiskBody data={data([line('n_1', { by_period })])} mode={mode} />)
+      const said = screen.queryByTestId('grid-risk-n_1-after-repair')?.textContent?.replace(/\u00a0/g, ' ')
+      unmount()
+      return said
+    }
+    expect(shown(120)).toBe('Counted until the units run again: if the plant has no spare capacity to refill its tank '
+      + 'afterwards, up to 120 t/yr are missing. The total holds the lower figure.')
+    // The tank covered nothing, or the output lost is not known.
+    expect(shown(75.9)).toBeUndefined()
+    expect(shown(null)).toBeUndefined()
+  })
   it('a sub-row says all output lost and the average outage before its flags (E4-16)', () => {
     const n1 = line('n_1', {
       rows: [{ key: 'trafo_a', label: 'trafo_a out of service', flags: [],
@@ -231,6 +245,7 @@ describe('Grid risk to production (G2P-13)', () => {
     render(<GridRiskBody data={data([n1])} mode="expert" />)
     expect(screen.getByTestId('grid-risk-row-n_1-trafo_a').children[5].textContent?.replace(/\u00a0/g, ' '))
       .toBe('all output lost: 1.25 kt/yr · if every repair took exactly the average time: 0 t/yr; '
+        + 'counted until the units run again: if the plant has no spare capacity to refill its tank afterwards, up to 1.25 kt/yr are missing; '
         + 'a tank ends the period at another level than it starts from, though the period is taken to repeat, so the figure can be too high or too low')
     expect(besideWords(cell(70, 7000) as unknown as Record<string, unknown>)).toBe('')
   })

@@ -736,8 +736,20 @@ GRID_RISK_BESIDE_WORDS = {"gross_t_per_year": "all output lost",
 
 
 def grid_risk_beside(cell: dict | None) -> str:
-    return " · ".join(f"{words}: {fmt_tonnes_year(cell[k])}" for k, words in GRID_RISK_BESIDE_WORDS.items()
+    said = " · ".join(f"{words}: {fmt_tonnes_year(cell[k])}" for k, words in GRID_RISK_BESIDE_WORDS.items()
                       if (cell or {}).get(k) is not None)
+    after = grid_risk_after_repair(cell)
+    return f"{said}; {after[0].lower()}{after[1:]}" if after else said
+
+
+def grid_risk_after_repair(cell: dict | None) -> str:
+    """What an N-1 figure leaves out (E4-16b), in the tab's words (`afterRepairWords`): nothing where the tank covered
+    none of the output lost."""
+    lost, every = (cell or {}).get("t_per_year"), (cell or {}).get("gross_t_per_year")
+    if lost is None or every is None or every - lost <= 1e-6 * every:
+        return ""
+    return ("Counted until the units run again: if the plant has no spare capacity to refill its tank afterwards, "
+            f"up to {fmt_tonnes_year(every)} are missing")
 
 
 #: The lines whose rows the table lists under them (the island's two, one per N-1 site transformer).
@@ -760,7 +772,7 @@ def grid_risk_payload(source: dict | None) -> dict | None:
             "missing": list(ln.get("missing") or []), "flags": list(ln.get("flags") or []),
             "basis": ln.get("basis") or "", "source_files": list(ln.get("source_files") or []),
             "stamp": dict(ln.get("stamp") or {}),
-            "by_period": {k: _grid_risk_cell(c) for k, c in (ln.get("by_period") or {}).items()},
+            "by_period": {k: _grid_risk_row_cell(c) for k, c in (ln.get("by_period") or {}).items()},
             "rows": [{"key": r.get("key"), "label": r.get("label"), "flags": list(r.get("flags") or []),
                       "by_period": {k: _grid_risk_row_cell(c) for k, c in (r.get("by_period") or {}).items()}}
                      for r in ln.get("rows") or []],
@@ -862,6 +874,11 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
         out.append(f"{head}: lower bound for {' · '.join(partial)}.")
     out += [f"{head}: {ln['label']} assumes that the outages' lengths are spread around the repair time, with the same "
             "chance of a repair in every hour, so most outages are shorter than the average and a few much longer." for ln in lines if ln.get("key") == "n_1" and ln["status"] != "missing"]
+    for ln in lines:
+        for p, c in ln["by_period"].items():
+            if after := grid_risk_after_repair(c):
+                period = f" in {p}" if _period_word(p) else ""
+                out.append(f"{head}: {ln['label']}{period}. {after}. The total holds the lower figure.")
     stale = [ln["label"] for ln in lines if ln["stale"]]
     if stale:
         out.append(f"{head}: out of date for {' · '.join(stale)} (the inputs changed since the run).")

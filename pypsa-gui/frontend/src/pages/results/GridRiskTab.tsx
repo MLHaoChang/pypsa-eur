@@ -136,6 +136,7 @@ function LineTile({ line, period, eurTarget, mode }: {
 }) {
   const cell = line.by_period[period]
   const id = `grid-risk-${line.key}`
+  const after = line.status === 'missing' ? '' : afterRepairWords(cell as unknown as Record<string, unknown> | undefined)
   return (
     <div data-testid={id} className="flex flex-col gap-1 rounded-[8px] border border-border bg-bg px-3 py-2 min-w-[11rem]">
       <div className="flex items-center justify-between gap-2">
@@ -171,6 +172,7 @@ function LineTile({ line, period, eurTarget, mode }: {
           If every repair took exactly the average time: {fmtTonnesYear(cell.t_per_year_at_mean_length)}.
         </span>
       )}
+      {after && <span data-testid={`${id}-after-repair`} className="text-[11px] text-muted">{after}. The total holds the lower figure.</span>}
       {isDemo(line) && <span data-testid={`${id}-demo`}><Tag tone="warn">demo</Tag></span>}
       {/* One link per destination: a missing line's "Missing: campus study run ›" already goes there. */}
       {(line.key === 'ride_through' || line.key === 'island') && line.status !== 'missing' && (
@@ -229,9 +231,20 @@ function stampWords(stamp: Record<string, string>): string {
 
 /** What stands beside an N-1 row's tonnes, in the report's words (`chapters.GRID_RISK_BESIDE_WORDS`). */
 export function besideWords(cell: Record<string, unknown> | undefined): string {
-  return ([['gross_t_per_year', 'all output lost'],
+  const after = afterRepairWords(cell)
+  const said = ([['gross_t_per_year', 'all output lost'],
     ['t_per_year_at_mean_length', 'if every repair took exactly the average time']] as const)
     .flatMap(([k, words]) => typeof cell?.[k] === 'number' ? [`${words}: ${fmtTonnesYear(cell[k])}`] : []).join(' · ')
+  return after ? `${said}; ${after[0].toLowerCase()}${after.slice(1)}` : said
+}
+
+/** What an N-1 figure leaves out (E4-16b), in the report's words (`chapters.grid_risk_after_repair`): nothing where the
+ *  tank covered none of the output lost. */
+export function afterRepairWords(cell: Record<string, unknown> | undefined): string {
+  const [lost, every] = [cell?.t_per_year, cell?.gross_t_per_year]
+  if (typeof lost !== 'number' || typeof every !== 'number' || every - lost <= 1e-6 * every) return ''
+  return 'Counted until the units run again: if the plant has no spare capacity to refill its tank afterwards, '
+    + `up to ${fmtTonnesYear(every)} are missing`
 }
 
 function ExpertTable({ lines, period }: { lines: GridRiskLine[]; period: string }) {

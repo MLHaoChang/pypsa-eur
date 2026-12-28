@@ -1628,6 +1628,8 @@ export interface GridRiskCell {
   t_per_year: number | null; eur_per_year: number | null; eur_flag: string | null
   /** N-1 only: the tonnes if every outage lasted the repair time exactly. */
   t_per_year_at_mean_length?: number | null
+  /** N-1 only: all the output lost, delivered from the tank or not. */
+  gross_t_per_year?: number | null
 }
 export interface GridRiskRow {
   key: string; label: string; units?: string[]; flags: string[]; by_period: Record<string, Partial<GridRiskCell> & Record<string, unknown>>
