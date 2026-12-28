@@ -184,6 +184,18 @@ def test_the_verdict_reads_fresh_and_carries_its_value(study):
     assert _step(out, S.LOLE_CI)
 
 
+def test_an_older_cost_the_page_withholds_is_not_explained_either(study):
+    """E1-28: it took too much off for unserved energy over several periods."""
+    from services.provenance_graph.eh_study import Unrecorded, normalise
+
+    report = {"cost_at_target_eur": 5.0, "achieved_ens_permyriad": 3.0}
+    report["period_basis"] = "npv_multi_period"
+    old = {"status": "done", "report": report}
+    assert isinstance(normalise(old).figures["design_cost"], Unrecorded)
+    new = {"status": "done", "report": report | {"tea": {"electricity_only": True}}}
+    assert normalise(new).figures["design_cost"] == 5.0
+
+
 def test_design_cost_never_reads_fresh_on_the_revision_alone(study):
     """W1: finance/currency and the pack's prices sit outside the revision counter; neither is recorded."""
     out = explain_study_figure("design_cost")
@@ -347,7 +359,9 @@ def test_the_goal_compares_exactly_never_after_rounding(study, recorded, current
 
 def test_changed_draws_read_stale(study):
     _goal(study, mc_draws=1000)
-    assert _broken_labels(explain_study_figure("expected_shortfall")) == {"MC draws"}
+    assert _broken_labels(explain_study_figure("expected_shortfall")) == {
+        "Draws at the first look"
+    }
 
 
 def test_a_changed_horizon_reads_stale_exactly(study):
@@ -423,7 +437,7 @@ def test_a_request_mc_override_equal_to_the_record_reads_current(
 
 @pytest.mark.parametrize(
     "mc, label",
-    [({"draws": 800}, "MC draws"), ({"seed": 3}, "MC seed")],
+    [({"draws": 800}, "Draws at the first look"), ({"seed": 3}, "MC seed")],
     ids=["draws", "seed"],
 )
 def test_a_request_mc_override_other_than_the_record_reads_stale(
@@ -457,7 +471,7 @@ def test_with_neither_request_mc_nor_goal_draws_and_seed_read_as_the_pack(
     assert explain_study_figure("expected_shortfall")["outcome"]["state"] == "fresh"
     _payload(study).update(draws=500, seed=0)
     assert _broken_labels(explain_study_figure("expected_shortfall")) == {
-        "MC draws",
+        "Draws at the first look",
         "MC seed",
     }
 
@@ -1041,6 +1055,32 @@ def _row_steps(out) -> dict[str, str]:
         for s in out["steps"]
         if s["node"].startswith(S.input_id("assumption/"))
     }
+
+
+def test_what_the_study_leaves_out_is_no_input_of_it(assumed):
+    """The row for the shared fuel supply names no field: the study stays comparable."""
+    from services.adequacy.run_assumptions import fuel_supply_rows
+
+    before = explain_study_figure("expected_shortfall")
+    rows = assumed.solver_state["eh_study"]["assumptions"]
+    left_out = fuel_supply_rows(assumed.network)
+    assert len(left_out) == 2  # the store and the gas line
+    rows[:0] = left_out
+    after = explain_study_figure("expected_shortfall")
+    assert after["outcome"]["state"] == "fresh"
+    assert _row_steps(after) == _row_steps(before)
+
+
+def test_what_the_study_read_from_the_connections_is_no_input_of_it(assumed):
+    """E4-38: a supply without an open connection is worked out from the network, so the study stays comparable."""
+    from services.adequacy.run_assumptions import supply_reach_rows
+
+    before = explain_study_figure("expected_shortfall")
+    rows = assumed.solver_state["eh_study"]["assumptions"]
+    rows += supply_reach_rows([("left_out", "Supply “wind” is not counted.")])
+    after = explain_study_figure("expected_shortfall")
+    assert after["outcome"]["state"] == "fresh"
+    assert _row_steps(after) == _row_steps(before)
 
 
 def test_real_run_assumptions_rows_read_fresh_when_unchanged(assumed):

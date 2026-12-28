@@ -383,7 +383,7 @@ def extend(inputs, repeats: int, *, earlier=None):
                 )
                 # The mark is no field, so ``replace`` leaves it behind.
                 certain = getattr(u, "certain_outage", False)
-                u = with_certain_outage(longer) if certain else longer
+                u = with_certain_outage(longer, certain) if certain else longer
             out.append(u)
         return tuple(out)
 
@@ -442,6 +442,7 @@ def extend(inputs, repeats: int, *, earlier=None):
             )
             for p in inputs.pockets
         ),
+        import_firm=tuple((x, _series(mw, index)) for x, mw in inputs.import_firm),
         planned_out=tuple(sorted(masks.items())),
         planned_states=(),
         run_up=before,

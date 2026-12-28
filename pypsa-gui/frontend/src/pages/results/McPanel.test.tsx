@@ -18,7 +18,7 @@ import { resultsApi } from '../../api/simulation'
 import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
   McPanel, blockerMessage, ciRange, loleStatement, elccShare, capMessage,
-  elccSize, elccShareBase, mcGoalText,
+  elccSize, elccShareBase, mcGoalText, drawsNote,
 } from './McPanel'
 import type {
   McMetrics, McStatus, ElccRow, ElccCandidatesPayload,
@@ -462,7 +462,7 @@ describe('McPanel', () => {
     const user = await openPanel()
     expect(screen.queryByLabelText(/draws/i)).toBeNull()
     await waitFor(() => expect(screen.getByTestId('mc-goal-values').textContent).toBe(
-      'allowed shortfall not set · MC draws 250 first, then more until the estimate\'s spread is under 5 %, up to 2,000'))
+      'allowed shortfall not set · first look at 500 draws, then more until it is clear whether the goal is met (without a goal: until the estimate\'s spread is under 5 %), up to 256,000'))
     expect(screen.getByTestId('mc-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
     await user.click(screen.getByRole('button', { name: /run study/i }))
     await waitFor(() => expect(resultsApi.startMc).toHaveBeenCalledWith({}))
@@ -554,17 +554,44 @@ describe('McPanel ELCC table', () => {
 describe('mcGoalText', () => {
   const g = { target_lole_h: 3, target_source: 'stored' as const, confident: true,
     settle_draws: null, settle_reason: null }
+  it('says that only one of the two battery results meets the goal, never "at or under"', () => {
+    const settle_reason = "the goal is met by only one of the two results, with and without the batteries' help"
+    expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason, undecided_by_battery: true }))
+      .toBe(`Not decided: ${settle_reason}.`)
+  })
   it('names the verdict against the goal in the loops\' words', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'miss', store_order: 'with the fullest battery used first; another order can give fewer hours short' }))
       .toBe('Goal missed: above the 3 h/yr goal, with the fullest battery used first; another order can give fewer hours short')
+    const late = { period: '2035', years: 5, lole_h_per_year: 4, lole_ci_h_per_year: [3.5, null] as [number, null], verdict: 'miss' as const }
+    expect(mcGoalText({ ...g, verdict: 'miss', stages: [late], worst_stage: late, store_order: 'with the fullest battery used first' }))
+      .toBe('Goal missed in 2035: 4 h/yr, with the fullest battery used first. The goal is 3 h/yr in every period.')
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_draws: 4200 }))
       .toBe('Not decided: at or under the 3 h/yr goal, but not by enough to call it a pass; '
         + 'about 4,200 draws would settle it')
     // A goal nobody set: the same words; the panel marks it with the chip.
     expect(mcGoalText({ ...g, verdict: 'miss', target_source: 'default' }))
       .toBe('Goal missed: above the 3 h/yr goal')
+  })
+})
+
+describe('drawsNote', () => {
+  const m = { n_samples: 4000, converged: false } as never as McMetrics
+  const g = { target_lole_h: 3, target_source: 'stored' as const, verdict: 'miss' as const, confident: false,
+    settle_draws: null, settle_reason: null, range_h: [5, null] as [number, null] }
+  it('says what ended the drawing, once', () => {
+    expect(drawsNote({ ...m, converged: true, precise: true })).toBeNull()
+    expect(drawsNote({ ...m, precise: false })).toBe('Not more precise after 4,000 draws, the most there are')
+    expect(drawsNote({ ...m, precise: false, stopped: true })).toBe('Stopped after 4,000 draws')
+    expect(drawsNote(m, { ...g, stopped: true })).toBe('Stopped after 4,000 draws')
+    // The goal's own words say it already.
+    expect(drawsNote(m, { ...g, verdict: 'not_confident', undecided: 'Not decided: stopped', stopped: true })).toBeNull()
+    expect(drawsNote(m, g)).toBeNull()
+  })
+  it('keeps the old words for a run from before', () => {
+    expect(drawsNote(m)).toContain('draw cap reached')
+    expect(drawsNote(m, { ...g, range_h: undefined })).toContain('draw cap reached')
   })
 })
 
@@ -610,6 +637,42 @@ describe('McPanel goal verdict', () => {
     expect(screen.getByTestId('elcc-size-Wind-North').textContent).toMatch(/6 MW installed · .* MW peak/)
   })
 
+  it('assumed failure data: the server\'s sentence with the goal, the figure and what is left out', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
+          settle_draws: null, settle_reason: 'it depends on assumed failure data' },
+        assumed_ranges: { text: 'Not decided. It depends on “Mill 1”.', figure: '1 h a year in the good case, 9 in the bad case',
+          notes: ['A note.'] },
+        no_failure_data: { names: ['Solar'], text: '“Solar” has no failure data.' },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent)
+      .toBe('Not decided. It depends on “Mill 1”. Goal: 3 h a year.')
+    expect(screen.getByTestId('mc-assumed-figure').textContent)
+      .toBe('Shortfall: 1 h a year in the good case, 9 in the bad case.')
+    expect(screen.getByTestId('mc-assumed-data').textContent).toBe('“Solar” has no failure data.A note.')
+  })
+
+  it('supply without failure data holds the goal back: said once, as the verdict', async () => {
+    const text = 'Not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
+          settle_draws: null, settle_reason: 'some supply has no failure data' },
+        no_failure_data: { names: ['Solar'], text, holds: true },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent).toBe(`${text} Goal: 3 h a year.`)
+    expect(screen.queryByTestId('mc-assumed-data')).toBeNull()
+  })
+
   it('a finished run states its own draws, not the defaults (GK B3 (3) 3)', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue({
       ...DONE,
@@ -618,6 +681,22 @@ describe('McPanel goal verdict', () => {
     await openPanel()
     await waitFor(() => expect(screen.getByTestId('mc-goal-values').textContent).toBe(
       'allowed shortfall not set · MC draws 400 first, then more until the estimate\'s spread is under 2.5 %, up to 1,600'))
+  })
+
+  it('an undecided run says why in the study\'s words, a missed one has no upper end (E4-32)', async () => {
+    const goal = { target_lole_h: 3, target_source: 'stored' as const, confident: false, settle_draws: null, settle_reason: null }
+    expect(mcGoalText({ ...goal, verdict: 'not_confident', undecided: 'Not decided: too few draws.' })).toBe('Not decided: too few draws.')
+    expect(ciRange([12, null], 'h/yr')).toBe('above 12 h/yr')
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!, elcc_draws: 2000 } })
+    await openPanel()
+    expect((await screen.findByTestId('elcc-own-run')).textContent).toMatch(/a simulation of its own, with 2,000 draws/)
+  })
+
+  it('shows where the drawing stands while it runs', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ status: 'running', result: null, error: null,
+      drawing: { draws: 4000, expected_draws: 16000, limit_draws: 256000, seconds_left: 40, seconds_left_at_most: 700 } })
+    await openPanel()
+    expect((await screen.findByTestId('mc-drawing')).textContent).toMatch(/4,000 draws so far.*decided at 16,000/)
   })
 
   it('shows no verdict when no goal applies', async () => {
@@ -659,6 +738,34 @@ describe('EngineComparison', () => {
     const mc = screen.getByTestId('cmp-value-mc').textContent ?? ''
     expect(mc).toMatch(/412\.55/)
     expect(mc).toMatch(/388\.12–436\.98/)   // the +CI column requirement
+  })
+
+  it('reads a plan over several years per year in the COPT row and the simulated one', async () => {
+    const over = (r: object, lole: number, extra = {}) => ({ ...r, metrics: { ...(r as { metrics: object }).metrics,
+      time_basis: 'hours_per_horizon', horizon_years: 4, eue_mwh: 1200, lole_hours: lole, ...extra } })
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(over(COPT, 50) as never)
+    const mc = (lole: number, extra: object) => ({ ...DONE, result: over(DONE.result!, lole, extra) }) as never
+    vi.mocked(resultsApi.getMc).mockResolvedValue(mc(40, { eue_ci: [1000, 1400], lole_ci: [36, 44] }))
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-copt').textContent).toBe('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
+      + ' · LOLE 12.5 h/yr on average (50 h over 4 years), storage not counted')
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
+      + ', 95% CI 250–350 MWh/yr · LOLE 10 h/yr on average (40 h over 4 years), 95% CI 9–11 h/yr')
+    cleanup()
+    // With a goal the hours carry the range that decided it; a missed goal's is open at the top.
+    const goal = { ...DONE.result!.goal, target_lole_h: 3, verdict: 'miss', range_h: [36, null] }
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...over(DONE.result!, 40, { lole_ci: [36, null] }), goal } } as never)
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('(40 h over 4 years), range above 9 h/yr')
+    expect(screen.getByTestId('mc-lole-ci').textContent).toContain('Range above 36 h')
+    cleanup()
+    // No hour short in any draw: below what the draws can resolve, never 0.
+    vi.mocked(resultsApi.getMc).mockResolvedValue(mc(0, { resolution_floor_h: 2, eue_ci: null, lole_ci: null }))
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('LOLE < 0.5 h/yr on average (< 2 h over 4 years)')
   })
 
   // ★ Bite: the header tooltip is emptied (title dropped), so the table reads
@@ -910,6 +1017,14 @@ describe('McPanel — aborting a run', () => {
     await waitFor(() => expect(resultsApi.abortMc).toHaveBeenCalledTimes(1))
   })
 
+  it('says why a finished study states no hours, and not as an error', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: null, not_decided: 'Not decided: a reason.' })
+    await openPanel()
+    const note = await screen.findByTestId('mc-not-decided')
+    expect(note.textContent).toBe('Not decided: a reason.')
+    expect(screen.queryByTestId('mc-error')).toBeNull()
+  })
+
   // ★ Bite: render nothing for `status: "aborted"`. A stopped study then looks
   // exactly like a finished one — same metrics, same table — and the ELCC rows
   // that never ran read as absent-because-nothing-to-say rather than
@@ -981,5 +1096,22 @@ describe('McPanel — edited since the study (LC-41)', () => {
     } else {
       expect(screen.queryByTestId('mc-edited')).toBeNull()
     }
+  })
+})
+
+
+describe('McPanel: a site side that was assumed (E4-14)', () => {
+  it('stands beside the goal verdict and under the figure', async () => {
+    const row = {
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
+      text: 'This figure takes “hub” as the site.',
+    }
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, result: { ...DONE.result, metrics: { ...METRICS, site_assumed: [row] },
+        goal: { target_lole_h: 3, verdict: 'miss', settle_draws: null, target_source: 'stored' } } } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent)
+      .toBe('Goal missed: above the 3 h/yr goal, with “hub” taken as the site')
+    expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
   })
 })

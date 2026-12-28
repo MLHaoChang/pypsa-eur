@@ -177,9 +177,9 @@ def _provider_for_profile(
         byte-identical zero-config behaviour, including `missing_api_key`
         and `sdk_not_installed`.
       * anthropic wire + any OTHER key slot (a custom profile whose preset
-        is not the built-in Anthropic one) → `anthropic.Anthropic(api_key=
-        <slot value>)`. A custom slot has no SDK-known name, so passing it
-        is the only way to honour it.
+        is not the built-in Anthropic one) → `build_profile_client(<slot
+        value or None>, base_url=<the profile's address>)`, which contacts
+        that address only and sends no other credential.
       * openai wire → `OpenAICompatProvider(<resolved base_url>, api_key=
         <slot value or None>)`. `llm_config` documents `base_url=None` on a
         profile as "use the preset's own endpoint" and "always fine, always

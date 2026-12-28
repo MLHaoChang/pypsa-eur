@@ -40,7 +40,7 @@ function mount(reliability: ChapterInputs['reliability'] = RELIABILITY) {
 const kpi = (id: string) => screen.getByTestId(`hub-chapter-${id}-kpi`)
 
 beforeEach(() => {
-  useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', resultsTabRequest: null })
+  useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', resultsTabRequest: null, resultsSectionRequest: null })
   useHubDesignStore.setState({ ...HUB_DESIGN_INITIAL, project: 'Demo', ready: true, step: 'results' })
   vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ status: 'done' } as never)
   vi.mocked(financeApi.getReport).mockResolvedValue({ npv_at_wacc: null,
@@ -72,6 +72,7 @@ describe('ChaptersSection', () => {
     await user.click(await screen.findByTestId('hub-chapter-investment-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().resultsTabRequest).toBe('investment')
+    expect(useUIStore.getState().resultsSectionRequest).toBe('case')
     await user.click(screen.getByTestId('hub-chapter-grid_plan-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('campusStudy')
   })
@@ -117,6 +118,17 @@ describe('ChaptersSection', () => {
     await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('read_failed'))
     expect(screen.getByTestId('hub-run-grid-checks-button')).toBeTruthy()
   })
+
+  it.each([['is still on its way', () => new Promise(() => {}), 'running'],
+    ['failed', () => Promise.reject(new Error('boom')), 'read_failed'],
+    ['was refused', () => Promise.reject({ response: { status: 409 } }), 'unavailable']])(
+    'grid checks whose read %s are not called "have not run"', async (_, read, state) => {
+      vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
+      vi.mocked(campusApi.gridReadiness).mockImplementation(read as never)
+      mount()
+      await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe(state))
+      expect(kpi('grid_plan').textContent).not.toContain('not run')
+    })
 
   it('the grid tile says what its count leaves out on a line of its own, not beside the figure', async () => {
     vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance: [{}] }, stale: false } as never)

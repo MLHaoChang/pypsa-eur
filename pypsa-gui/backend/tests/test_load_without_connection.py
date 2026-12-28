@@ -25,9 +25,10 @@ ONE = (
 
 
 HALL = (
-    "Load “hall” on bus “hall” is on a part of the site that no connection joins to the rest. The study can only "
-    "certify one connected site. Connect the parts, or study them as two projects."
+    "Load “hall” on bus “hall” is on a part of the site that no connection joins to the rest. Connect the parts, "
+    "or study them as two projects."
 )
+LAST = " The study can only certify one connected site."
 
 
 MARK = " If a load named here is a customer of the grid, tick “Grid point of connection (PoC)” on the grid's bus."
@@ -133,7 +134,7 @@ def test_a_part_with_an_import_of_its_own_is_refused_and_named(grid, way):
     """It was taken for the grid side, and its load dropped out (GK A2's review of E4-52)."""
     n = _with_hall(grid, **way)
     one_way = way in (dict(), dict(reverse=True, p_min_pu=-1.0, p_max_pu=0.0))
-    words = HALL if one_way else HALL + MARK
+    words = (HALL if one_way else HALL + MARK) + LAST
     assert A.unconnected_refusal(n) == words
     with pytest.raises(A.HubBoundaryError, match="part of the site"):
         A.hub_boundary_copy(n, _pack())
@@ -185,7 +186,7 @@ def test_a_town_behind_the_hubs_grid_is_the_grids_customer():
 def test_the_mark_settles_a_town_that_may_be_a_part_of_the_site(way, marked):
     n = _with_upstream(**way)
     n.buses.loc["grid", "eh_poc"] = True  # says nothing about the other end
-    assert A.unconnected_refusal(n).endswith(MARK)
+    assert A.unconnected_refusal(n).endswith(MARK + LAST)
     n.buses["eh_poc"] = n.buses.index.isin(marked)
     assert A.unconnected_refusal(n) is None
     assert _cert(_run(n, _pack())).status == "ok"
@@ -202,11 +203,11 @@ def test_the_pack_leaves_no_trace_when_it_is_undone():
 
 def test_the_mark_of_the_grid_settles_a_connection_that_works_both_ways():
     n = _with_village(p_min_pu=-1.0)
-    assert A.unconnected_refusal(n).endswith(MARK)
+    assert A.unconnected_refusal(n).endswith(MARK + LAST)
     n.buses.loc["grid 2", "eh_poc"] = True
     assert A.unconnected_refusal(n) is None
     n.loads.loc["hall", "p_set"] = 5.0
-    assert A.unconnected_refusal(n) == HALL
+    assert A.unconnected_refusal(n) == HALL + LAST
 
 
 @pytest.mark.parametrize("p_max_pu", [1.0, 0.0], ids=["open", "shut"])
@@ -221,7 +222,7 @@ def test_both_kinds_are_named_together():
     n = _with_hall()
     n.add("Bus", "camp", carrier="AC")
     n.add("Load", "camp", bus="camp", p_set=5.0)
-    assert A.unconnected_refusal(n) == f"{ONE} {HALL}"
+    assert A.unconnected_refusal(n) == f"{ONE} {HALL}{LAST}"
 
 
 def test_under_the_other_rule_such_a_part_is_counted_as_before():
@@ -310,7 +311,7 @@ def test_without_a_certification_there_is_nothing_to_refuse():
     assert "no connection" not in str(report)
 
 
-@pytest.mark.parametrize("site, words", [(_with_camp, ONE), (_with_hall, HALL)])
+@pytest.mark.parametrize("site, words", [(_with_camp, ONE), (_with_hall, HALL + LAST)])
 @pytest.mark.parametrize(
     "stages", [None, ["apply_pack", "ens_solve", "mc_certify", "assemble"]]
 )

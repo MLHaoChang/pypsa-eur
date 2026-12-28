@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 import Economics from './Economics'
+import { ResultsFilterProvider } from './filterContext'
 
 // A5.2 S6b: the tab reads one bound view; it is built from the per-route mocks below.
 vi.mock('../../api/displayedResults', async (orig) =>
@@ -65,11 +66,13 @@ beforeEach(() => {
   vi.mocked(resultsApi.getLcoh).mockReset().mockResolvedValue({ rows: [], total: null, currency: 'EUR' })
 })
 
-function renderPage() {
+function renderPage(selectedPeriod: number | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <Economics />
+      <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod }}>
+        <Economics />
+      </ResultsFilterProvider>
     </QueryClientProvider>,
   )
 }
@@ -283,6 +286,48 @@ it('shows the fixed cost of hydrogen over the years in service, so that the part
   const section = (await screen.findByText(/Levelised Cost of Hydrogen/)).closest('section')!
   expect(section.textContent!.split('€5.0').length - 1).toBe(2)
   expect(section.textContent).not.toContain('€1.0')
+})
+
+it('names the electrolysers that are built but never run, whose fixed cost the fleet LCOH includes', async () => {
+  const row = { h2_produced_mwh: 100, capex_eur_per_year: 1000, capex_eur: 1000, vom_cost_eur: 0, electricity_cost_eur: 0,
+    lcoh_eur_per_mwh_h2: 10, lcoh_eur_per_kg_h2: 0.33, carrier: 'electrolysis', p_nom_opt_mw: 5, efficiency: 0.7 }
+  const idle = { ...row, h2_produced_mwh: 0, lcoh_eur_per_mwh_h2: null, lcoh_eur_per_kg_h2: null }
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR', total: row,
+    rows: [{ ...row, name: 'runs' }, { ...idle, name: 'spare' }, { ...idle, name: 'free', capex_eur: 0 }] })
+  renderPage()
+  expect((await screen.findByTestId('economics-lcoh-idle')).textContent)
+    .toBe('The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: spare.')
+})
+
+it('names for a chosen period the electrolysers that stand in it and make nothing', async () => {
+  const own = (period: number, h2: number, capex: number) => ({ period, h2_produced_mwh: h2, capex_eur: capex, vom_cost_eur: 0,
+    electricity_cost_eur: 0, lcoh_eur_per_mwh_h2: h2 ? 10 : null, lcoh_eur_per_kg_h2: h2 ? 0.33 : null })
+  const row = { ...own(0, 100, 1000), capex_eur_per_year: 1000, carrier: 'electrolysis', p_nom_opt_mw: 5, efficiency: 0.7 }
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR',
+    total: { ...row, lcoh_eur_per_mwh_h2: 10, lcoh_eur_per_kg_h2: 0.33, by_period: [own(2030, 100, 1000), own(2040, 100, 1500)] },
+    rows: [{ ...row, name: 'stops', by_period: [own(2030, 100, 1000), own(2040, 0, 500)] },
+      { ...row, name: 'later', h2_produced_mwh: 0, lcoh_eur_per_mwh_h2: null, by_period: [own(2030, 0, 0), own(2040, 0, 500)] }] })
+  renderPage(2040)
+  expect((await screen.findByTestId('economics-lcoh-idle')).textContent)
+    .toBe("The cost of hydrogen in 2040 includes the fixed cost of electrolysers that don't run in that period: stops, later.")
+  cleanup()
+  renderPage(2030)
+  await screen.findByText('Fleet LCOH')
+  expect(screen.queryByTestId('economics-lcoh-idle')).toBeNull()
+})
+
+it('names the links whose buses do not say whether they make hydrogen, with and without a figure', async () => {
+  const note = "Left out of the cost of hydrogen, because the carriers of the buses don't say whether it makes hydrogen from electricity (set them, for example AC and H2): stack."
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR', total: null, rows: [], unsure_links: ['stack'] })
+  renderPage()
+  expect((await screen.findByTestId('economics-lcoh-unsure')).textContent).toBe(note)
+  cleanup()
+  const row = { h2_produced_mwh: 100, capex_eur_per_year: 1000, capex_eur: 1000, vom_cost_eur: 0, electricity_cost_eur: 0,
+    lcoh_eur_per_mwh_h2: 10, lcoh_eur_per_kg_h2: 0.33, carrier: 'electrolysis', p_nom_opt_mw: 5, efficiency: 0.7 }
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR', total: row, rows: [{ ...row, name: 'runs' }], unsure_links: ['stack'] })
+  renderPage()
+  await screen.findByText('Fleet LCOH')
+  expect(screen.getByTestId('economics-lcoh-unsure').textContent).toBe(note)
 })
 
 it('A5.2 S6b: an unreadable LCOH says so under the table, never hides as "no electrolysers"', async () => {

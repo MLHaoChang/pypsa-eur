@@ -1,0 +1,1 @@
+return {} if gl is None else {"it": gl.IT_LOAD_PF, "other": gl.LOAD_PF}

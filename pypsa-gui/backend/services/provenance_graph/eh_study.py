@@ -38,6 +38,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from services.adequacy.eh_report import mark_legacy_report
 from services.provenance_graph import pins, runs
 from services.provenance_graph.explain import TargetUnknown
 from services.provenance_graph.queries import Builder, staleness
@@ -202,10 +203,15 @@ def _shared_text(row: dict | None) -> str:
     return "no such generators" if row is None else f"{row['entity']}: {row['shown']}"
 
 
-def _shared_now(n, key: str) -> str:
+def _shared_now(ctx, key: str) -> str:
+    from services.adequacy.island_config import project_island
     from services.adequacy.run_assumptions import start_rows
 
-    return _shared_text(next((r for r in start_rows(n) if r["key"] == key), None))
+    cfg = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
+    rows = start_rows(
+        ctx.network, cfg, project_island(getattr(ctx, "storage_dir", None))
+    )
+    return _shared_text(next((r for r in rows if r["key"] == key), None))
 
 
 def _row_units(row: dict) -> list[str]:
@@ -275,7 +281,8 @@ def normalise(raw: Any) -> Record:
             unreadable=f"the study record's version {version} is not one this reads",
         )
     report = raw.get("report")
-    report = report if isinstance(report, dict) else {}
+    # Without the costs an older rule worked out, as the page shows the report.
+    report = mark_legacy_report(report) if isinstance(report, dict) else {}
     sections = report.get("sections")
     cert = sections.get("certification") if isinstance(sections, dict) else None
     payload = cert.get("payload") if isinstance(cert, dict) else None
@@ -306,7 +313,12 @@ def normalise(raw: Any) -> Record:
         list(ci)
         if isinstance(ci, list)
         and len(ci) == 2
-        and all(not isinstance(_number({"v": x}, "v"), Unrecorded) for x in ci)
+        and all(
+            not isinstance(_number({"v": x}, "v"), Unrecorded)
+            # E4-32: a missed goal's range is open at the top.
+            or (x is None and k == 1 and payload.get("goal"))
+            for k, x in enumerate(ci)
+        )
         else Unrecorded("lole_ci: not a pair of numbers")
     )
     verdict = (
@@ -322,7 +334,9 @@ def normalise(raw: Any) -> Record:
         fields=fields,
         figures={
             "expected_shortfall": _number(report, "mc_lole_h"),
-            "design_cost": _number(report, "cost_at_target_eur"),
+            "design_cost": Unrecorded(report["cost_note"])
+            if report.get("cost_note")
+            else _number(report, "cost_at_target_eur"),
             "verdict": verdict,
         },
         lole_ci=lole_ci,
@@ -520,7 +534,7 @@ def _current(ctx, state: dict, record: Record) -> tuple[dict[str, Any], tuple]:
     return current, tuple(
         ()
         if _row_problem(r) is not None
-        else (_try(lambda r=r: _shared_now(ctx.network, r["key"])),)
+        else (_try(lambda r=r: _shared_now(ctx, r["key"])),)
         if _is_shared_row(r)
         else (current[GOAL_ROWS[r["field"]]],)
         if _is_goal_row(r)
@@ -573,7 +587,7 @@ _LABELS = {
     "goal/basis": "goal basis",
     "goal/unit": "goal unit",
     "site_archetype": "site type",
-    "mc/draws": "MC draws",
+    "mc/draws": "Draws at the first look",
     "mc/horizon_years": "horizon years",
     "mc/seed": "MC seed",
     "mc/cov_target": "MC convergence target",
@@ -698,6 +712,10 @@ def study_graph(r: StudyRead) -> StudyGraph:
         rec.assumptions if isinstance(rec.assumptions, tuple) else ()
     ):
         ok = isinstance(row, dict)
+        if ok and row.get("source") == "not_modelled":
+            continue  # what the run leaves out is no input of it
+        if ok and row.get("source") == "derived" and not row.get("field"):
+            continue  # read from the network, whose own fields are the inputs
         name = str(row.get("key")) if ok and row.get("key") is not None else f"#{i}"
         key = f"assumption/{name}" if name not in seen else f"assumption/{name}#{i}"
         seen.add(name)

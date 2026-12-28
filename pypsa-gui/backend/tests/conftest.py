@@ -100,6 +100,7 @@ from services.project_context import STUDY_KEYS
 from services.pypsa_service import PyPSAService
 from services.solve_queue import solve_queue
 from services.solver_service import SolverConfig
+from tests import netcdf_guard
 
 
 _RESULTS_DIR = _BACKEND / "test-results"  # uploaded as the shard artifact in CI
@@ -228,6 +229,10 @@ def _reset_solve_queue_or_exit() -> None:
 
 def _reset_backend_state() -> None:
     """Fresh singleton network (unbound) + cleared lifecycle/result state."""
+    # First, so that nothing below can leave it behind: the mark that lets a
+    # session take this context over is for one test only.
+    if PyPSAService._active is not None:
+        PyPSAService._active.adoptable = False
     # `allow_during_study=True` is exactly the internal caller the opt-out
     # exists for (Phase 11 review, finding 9): a test that leaves a live
     # study thread in the process foreground would otherwise raise 409 OUT
@@ -293,6 +298,16 @@ def _drop_undeclared_state_keys() -> list[str]:
             stray.add(str(key))
             del ctx.solver_state[key]
     return sorted(stray)
+
+
+netcdf_guard.install()
+
+
+@pytest.fixture(autouse=True)
+def netcdf_under_the_lock():
+    """Fail the test whose app code used a netCDF file without the lock."""
+    yield
+    netcdf_guard.check()
 
 
 @pytest.fixture(autouse=True)
@@ -955,6 +970,9 @@ def install_network_into_backend(n: pypsa.Network, name: str | None = None) -> p
     if name is not None:
         n.name = name
         PyPSAService.set_loaded_project(name)
+    # A server hands its process foreground to nobody. This network is meant for
+    # the session under test, so mark it.
+    PyPSAService.get_active_context().adoptable = True
     # Step 0b: drop every resident SCRATCH context so the next request
     # re-adopts what was just installed.
     #

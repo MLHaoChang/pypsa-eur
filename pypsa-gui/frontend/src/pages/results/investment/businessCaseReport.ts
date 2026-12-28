@@ -179,6 +179,8 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   not_established: () => 'an input',
   not_finite: a => `the ${rowLabel(a[0] ?? '')} figure in range`,
   operating_not_established: () => 'the operating section',
+  year_not_priced: a => `the ${a[a.length - 1] ?? ''} amount of ${a[0] === 'contract' && a.length > 3
+    ? `contract “${a.slice(1, -2).join(':')}”` : `the line “${a.slice(0, -1).join(':')}”`}`,
   overnight_cost_missing: a => `an overnight cost${forThe(a)}`,
   pack_rule: () => 'a pack rule',
   part_lifetime_missing: a => `a part lifetime${forThe(a)}`,
@@ -495,7 +497,12 @@ export function staleText(s: BusinessCaseStudy | null): string | null {
   if (!s?.report || !st) return null
   if (st.stale === null) return `Unconfirmed: ${reasonWords(st.reason ?? null)}.`
   if (!st.stale) return null
-  const parts = (st.changed ?? []).map(c => STALE_PART[c] ?? words(c).toLowerCase())
+  const changed = (st.changed ?? []).filter(c => c !== 'app_update')
+  if (!changed.length && st.changed?.length) {
+    return 'Out of date: an app update now counts links built in stages from their own build year, and a line'
+      + ' of this case uses the size of such a link. Run the business case again for current figures.'
+  }
+  const parts = changed.map(c => STALE_PART[c] ?? words(c).toLowerCase())
   return `Out of date: ${parts.length ? `${parts.join(' and ')} changed` : reasonWords(st.reason ?? null)}`
     + ' since this report was computed. Run the business case again for current figures.'
 }

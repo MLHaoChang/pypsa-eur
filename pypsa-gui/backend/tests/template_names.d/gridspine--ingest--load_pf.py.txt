@@ -1,0 +1,3 @@
+from gridspine.ingest.campus import IT_LOAD
+IT_LOAD_PF = 0.98
+return IT_LOAD_PF if kind == IT_LOAD else LOAD_PF

@@ -16,9 +16,10 @@ import pytest
 from services.adequacy import rare_outages as ro
 from services.adequacy import start_failures as sf
 from services.adequacy import start_range, starts
+from services.adequacy.enough_draws import draw_plan
 from services.adequacy.joint_unit_failures import joint_shares
 from services.adequacy.link_supply import sampled_fleet
-from services.adequacy.mc import mc_adequacy, simulate
+from services.adequacy.mc import BatchStopped, mc_adequacy, simulate
 from services.adequacy.run_assumptions import start_rows
 from tests.test_mc_set_starts import YEAR, _evening, _set, _site
 
@@ -105,15 +106,101 @@ def test_sets_of_one_fuel_share_causes_and_others_do_not():
 
 
 def test_the_users_own_group_replaces_the_assumed_one():
-    model = sampled_fleet(_net(("a", "b", "c", "d"))).starts
-    three = sf.without_groups_of(model, {1})
+    fleet = sampled_fleet(_net(("a", "b", "c", "d")))
+    three = sf.without_groups_of(fleet, {1}).starts
     [group] = three.groups
     assert group.members == (0, 2, 3)
     assert group.starts == joint_shares(3, "start").of_one()
     assert three.high.groups[0].starts == joint_shares(3, "start", high=True).of_one()
-    assert sf.without_groups_of(model, {0, 1, 2}).groups == ()
-    assert sf.without_groups_of(model, set()) == model
-    assert sf.without_groups_of(None, {1}) is None
+    assert sf.without_groups_of(fleet, {0, 1, 2}).starts.groups == ()
+    assert sf.without_groups_of(fleet, set()).starts == fleet.starts
+    off = sampled_fleet(_net(carrier="solar"))
+    assert sf.without_groups_of(off, {1}) is off
+
+
+# ── plants of several units (E4-56) ─────────────────────────────────────────
+
+
+def _plants(sizes, **kw):
+    """``sizes``: MW of one unit per generator, each of 12 MW in all; 0 for one unit."""
+    n = _net(tuple(sizes), mw=12.0, **kw)
+    n.generators["p_nom_mod"] = pd.Series(sizes).reindex(n.generators.index).fillna(0.0)
+    return n
+
+
+def test_each_unit_of_a_plant_has_to_start_by_itself():
+    fleet = sampled_fleet(_plants({"plant": 4.0}))
+    assert [i for i, _p in fleet.starts.sets] == [0, 0, 0]
+    assert fleet.starts.unit == fleet.starts.high.unit == (0, 1, 2)
+    [group] = fleet.starts.groups
+    # Its failures while running take several units already (E4-56): once, not twice.
+    assert group.starts == joint_shares(3, "start").of_one() and group.running == ()
+    assert fleet.units[0].joint == "mean"
+
+
+def test_a_plant_beside_another_generator_shares_its_causes_with_it():
+    fleet = sampled_fleet(_plants({"plant": 6.0, "one": 0.0}))
+    assert [i for i, _p in fleet.starts.sets] == [0, 0, 1]
+    [group] = fleet.starts.groups
+    assert group.running == joint_shares(3, "run").of_one()
+    assert fleet.units[0].joint == ""
+    # A group of the user for the plant's row leaves its own units theirs.
+    own = sf.without_groups_of(fleet, {0})
+    [group] = own.starts.groups
+    assert group.members == (0, 1) and group.running == ()
+    assert own.units[0].joint == "mean"
+
+
+@pytest.mark.parametrize("load", [3.0, 11.0])
+def test_a_plant_is_as_good_as_the_same_units_in_rows_of_their_own(load):
+    """The same three machines, entered as one generator or as three."""
+    n = _plants({"plant": 4.0}, load=load, rate=0.1)
+    rows = _net(("a", "b", "c"), mw=4.0, load=load, rate=0.1)
+    hours = []
+    for net in (n, rows):
+        fleet = start_range.worst(sampled_fleet(net))
+        if net is n:
+            # The rows' group is at its high shares here, so the plant's own chain too.
+            fleet = replace(fleet, units=(replace(fleet.units[0], joint="high"), *fleet.units[1:]))  # fmt: skip
+        lole, _ = simulate(fleet, draws=40_000, seed=3)
+        hours.append((lole.mean(), lole.std() / 200.0))
+    (a, da), (b, db) = hours
+    assert abs(a - b) < 4 * (da**2 + db**2) ** 0.5, hours
+
+
+def test_a_plants_units_keep_the_stated_rate_with_their_failed_starts():
+    n = _plants({"plant": 4.0}, load=11.0, rate=0.1)
+    fleet = start_range.worst(sampled_fleet(n))
+    seen: dict = {}
+    from services.adequacy import mc
+
+    mc._run_blocks(
+        starts.settled(fleet), draws=20_000, seed=5, starts_seen=seen
+    )  # fmt: skip
+    assert (seen["down"] / seen["hours"]).mean() == pytest.approx(0.1, abs=0.004)
+    assert (seen["blocked"] > 0.0).all()
+
+
+def test_a_unit_of_a_plant_that_stands_still_can_fail_to_start():
+    """Three units, one of which carries the night and all three the evening."""
+    n = _plants({"plant": 4.0}, rate=0.02, start_failure_rate={"plant": 0.2})
+    evening = (np.arange(HOURS) % 24 >= 18) & (np.arange(HOURS) % 24 < 21)
+    n.loads_t.p_set["load"] = np.where(evening, 11.0, 3.0)
+    n.generators.loc["sun", "p_nom"] = 0.0
+    called = simulate(sampled_fleet(n), draws=4000, seed=1)[0].mean()
+    n.generators["start_failure_rate"] = 0.0
+    assert called > simulate(sampled_fleet(n), draws=4000, seed=1)[0].mean() > 0.0
+
+
+def test_the_assumptions_count_a_plants_units():
+    [chance, shared] = start_rows(_plants({"plant": 4.0}))
+    ends = [
+        100 * sum(x for _k, x in joint_shares(3, "start", high=high).of_one())
+        for high in (False, True)
+    ]
+    assert f"{ends[0]:.2f} %" in shared["shown"] and "its 3 units" in shared["shown"]
+    assert f"{ends[1]:.2f} %" in shared["shown"] and "running" not in shared["shown"]
+    assert [r["key"] for r in start_rows(_plants({"plant": 0.0}))] == [chance["key"]]
 
 
 def test_a_group_of_the_user_reaches_the_study():
@@ -176,6 +263,13 @@ def _run(hub, areas, draws, seed=1):
     return mc_adequacy(hub, draws=draws, max_draws=draws, seed=seed)
 
 
+def _both(site, target=None, *, first=500, seed=1, simulate=None, **kw):
+    """The study's own way: the figures at the assumed chance, judged at both."""
+    return draw_plan(
+        simulate or (lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling)),
+        site, target, first=first, seed=seed, both_starts=True, **kw)  # fmt: skip
+
+
 def _with_line(site, draws, seed=1):
     return ro.with_rare_outages(
         _run(site, (), draws, seed), site, lambda a, b, d: _run(a, b, d, seed)
@@ -206,28 +300,48 @@ def test_the_upper_end_covers_what_many_more_draws_find():
 def test_a_result_at_the_worst_values_raises_only_the_upper_end():
     n = _net(load=16.0)
     fleet = sampled_fleet(n)
-    own = _run(fleet, (), 2000)
-    out = ro.with_rare_outages(own, fleet, _run)
-    there = _run(start_range.worst(fleet), (), 2000)
+    usual = replace(fleet, starts=replace(fleet.starts, high=None))
+    out, own, there = (_both(x) for x in (fleet, usual, start_range.worst(fleet)))
     assert (
         out["lole_hours"] == own["lole_hours"]
         and out["lole_ci"][0] == own["lole_ci"][0]
     )
+    assert "worst_starts" not in own
     assert out["worst_starts"]["lole_hours"] == there["lole_hours"]
     assert out["lole_ci"][1] >= there["lole_ci"][1]
     assert "1.88 % of the starts" in out["worst_starts"]["text"]
 
 
-def test_a_stop_leaves_the_whole_range_open():
-    from services.adequacy.mc import BatchStopped
+def test_a_stop_before_the_worst_values_were_simulated_gives_no_verdict():
+    from services.adequacy.lole_verdict import STARTS_MISSING, undecided_text
+
+    fleet = sampled_fleet(_net(load=16.0))
+
+    def judge(hub, _areas, **kw):
+        if hub.starts == fleet.starts.high:
+            raise BatchStopped
+        return mc_adequacy(hub, **kw)
+
+    out = _both(fleet, 40.0, simulate=judge)
+    assert out["goal"]["verdict"] == "not_confident" and out["goal"]["stopped"]
+    assert undecided_text(out, 40.0, 1.0) == (
+        f"Not decided: {STARTS_MISSING}. Run the study again to the end."
+    )
+    out = _both(fleet, simulate=judge)
+    assert out["stopped"] is True and out["precise"] is False
+    # Missed already at the assumed chance: the worst one can't change that.
+    assert _both(fleet, 0.01, simulate=judge)["goal"]["verdict"] == "miss"
+
+
+def test_a_measurement_that_is_stopped_leaves_the_whole_range_open():
+    import threading
 
     fleet = sampled_fleet(_net())
     own = _run(fleet, (), 200)
-
-    def stopped(*_a):
-        raise BatchStopped
-
-    out = ro.with_rare_outages(own, fleet, stopped)
+    stop = threading.Event()
+    stop.set()
+    fresh = replace(fleet, starts=replace(fleet.starts, measured={}))
+    out = ro.with_rare_outages(own, fresh, _run, stop_event=stop)
     assert out["lole_ci"][1] >= HOURS
 
 
@@ -303,20 +417,6 @@ def test_sampled_weeks_beside_a_grid_measure_the_sets_like_a_site_without():
     assert np.array_equal(one, blocks["ALL"][0])
 
 
-def test_the_way_on_names_only_what_can_decide_the_goal():
-    below = start_range.unsure(500, 2000)
-    assert "Raise the simulation runs per check, or enter the chance" in below
-    at = start_range.unsure(2000, 2000)
-    assert "2,000 runs, the most a study can make. Enter the chance" in at
-    assert "Raise" not in at
-    open_ = {"draws": 2000, "most": 2000}
-    said = start_range.undecided_text(3.15, 1.95, 6.93, 3.0, **open_)
-    assert "the goal of 3 h/yr lies between the lower and the upper end" in said
-    assert "1.95 to 6.93 h/yr" in said and said.endswith("Plan more supply.")
-    more = start_range.undecided_text(3.15, 1.95, 6.93, 3.0, draws=500, most=2000)
-    assert more.endswith("Raise the simulation runs per check.")
-
-
 def test_fewer_hours_at_the_worst_values_are_called_chance():
     assert "19 h/yr are expected" in start_range.worst_text(19.0, 3.0)
     said = start_range.worst_text(2.8, 3.1)
@@ -355,7 +455,8 @@ def test_the_standing_note_does_not_call_shared_failures_independent():
 def test_without_sets_nothing_changes_with_or_without_the_module():
     fleet = sampled_fleet(_net(carrier="solar"))
     own = _run(fleet, (), 300, 7)
-    assert "worst_starts" not in ro.with_rare_outages(own, fleet, _run)
+    assert "worst_starts" not in _both(fleet)
+    assert start_range.worst(fleet) is None and "fleet_notes" not in own
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
@@ -367,38 +468,96 @@ def test_the_microgrids_upper_end_holds_against_a_long_run(seed):
     fleet = sampled_fleet(e2e.build_for_solve(eh_templates, "eh_microgrid"))
     assert len(fleet.starts.sets) == 3
 
-    def run(hub, areas, draws):
-        return _run(hub, areas, draws, seed)
-
-    res = ro.with_rare_outages(run(fleet, (), 500), fleet, run)
-    long, _ = simulate(start_range.worst(fleet), draws=15000, seed=99)
-    assert res["lole_ci"][1] > long.mean() + 2 * long.std() / 15000**0.5
+    res = _both(fleet, seed=seed, limit=8000, cov_target=0.0)
+    # The draws settle what they hold, so the range ends near the true value: the
+    # long run has to be long enough to tell it (10.20 h in 192,000 draws).
+    long, _ = simulate(start_range.worst(fleet), draws=60000, seed=99)
+    assert res["lole_ci"][1] > long.mean()
     assert res["lole_ci"][1] < 5 * long.mean()
 
 
-def test_a_pass_needs_the_goal_at_the_worst_values_too():
-    from services.adequacy.lole_verdict import lole_verdict
+def _goal(verdict, hours, ci, **more):
+    base = {
+        "verdict": verdict, "confident": verdict == "pass", "range_h": ci, "event_h": 0.1,
+        "settle_draws": 900 if verdict == "not_confident" else None, "settle_reason": None, "limit_draws": 9000,
+    }  # fmt: skip
+    return {"lole_hours": hours, "n_samples": 500, "goal": base | more}
 
-    def ends(**worst):
-        # The range is above the goal of 2 h; one more bad draw is not.
-        return lole_verdict(
-            0.5, (0.2, 2.5), 2.0, 0.1, 1000, 64000, worst_starts=worst or None
-        )
 
-    assert ends()["verdict"] == "pass"
-    assert ends(lole_hours=1.0, event_h=0.1)["verdict"] == "pass"
-    held = ends(lole_hours=2.2, event_h=0.1)
-    assert held["verdict"] == "not_confident" and held["held_starts"] is True
-    assert held["settle_draws"] is None and held["settle_reason"] == start_range.HELD
-    # There a single draw weighs more, or nothing is known of it.
-    assert ends(lole_hours=1.9, event_h=0.1)["verdict"] == "pass"
-    assert ends(lole_hours=1.5, event_h=0.6)["verdict"] == "not_confident"
-    assert ends(lole_hours=1.0, event_h=None)["verdict"] == "not_confident"
+@pytest.mark.parametrize(
+    "usual, worst, verdict, held",
+    [
+        (("pass", 1.0, [0.8, 1.2]), ("pass", 1.4, [1.1, 1.9]), "pass", False),
+        (("pass", 1.0, [0.8, 1.2]), ("miss", 2.6, [2.2, None]), "not_confident", True),
+        (("pass", 1.0, [0.8, 1.2]), ("not_confident", 1.9, [1.5, 2.3]), "not_confident", True),
+        (("not_confident", 1.9, [1.5, 2.3]), ("pass", 1.8, [1.5, 1.9]), "not_confident", False),
+        (("miss", 2.6, [2.2, None]), ("miss", 3.6, [3.2, None]), "miss", False),
+    ],
+)  # fmt: skip
+def test_a_pass_needs_the_goal_at_the_worst_values_too(usual, worst, verdict, held):
+    from services.adequacy.enough_draws import _of_both_starts
+    from services.adequacy.lole_verdict import undecided_text
+
+    a, b = _goal(*usual), _goal(*worst)
+    goal = _of_both_starts(a["goal"], b, 1.0)
+    assert goal["verdict"] == verdict and goal["confident"] is (verdict == "pass")
+    assert goal["range_h"][0] == min(usual[2][0], worst[2][0])
+    tops = [usual[2][1], worst[2][1]]
+    assert goal["range_h"][1] == (None if None in tops else max(tops))
+    assert ("held_starts" in goal) is held
+    if held:
+        said = undecided_text({**a, "goal": goal}, 2.0, 1.0)
+        assert f"{worst[1]:g} h/yr without electricity are expected" in said
+        assert "the goal is 2 h/yr" in said and said.endswith("or plan more supply.")
+        assert ("isn't certain" in said) is (worst[0] == "not_confident")
+        assert goal["settle_draws"] == (None if worst[0] == "miss" else 900)
+
+
+def test_each_stage_needs_the_goal_at_the_worst_values_too():
+    from services.adequacy.enough_draws import _of_both_starts
+    from services.adequacy.lole_verdict import undecided_text, worst_stage
+
+    def of(rows, verdict, hours, ci):
+        stages = [
+            {"period": p, "years": 1.0, "lole_h_per_year": h, "lole_ci_h_per_year": c, "verdict": v}
+            for p, v, h, c in rows
+        ]  # fmt: skip
+        return _goal(verdict, hours, ci, stages=stages, worst_stage=worst_stage(stages))
+
+    usual = of(
+        [("2030", "pass", 0.5, [0.3, 0.7]), ("2040", "pass", 1.0, [0.8, 1.2])],
+        "pass", 1.5, [1.1, 1.9])  # fmt: skip
+    high = of(
+        [("2030", "miss", 2.6, [2.1, None]), ("2040", "pass", 1.4, [1.2, 1.6])],
+        "miss", 4.0, [3.4, None])  # fmt: skip
+    goal = _of_both_starts(usual["goal"], high, 2.0)
+    assert [s["verdict"] for s in goal["stages"]] == ["not_confident", "pass"]
+    assert goal["worst_stage"]["period"] == "2030"
+    assert goal["stages"][0]["lole_h_per_year"] == 0.5
+    assert goal["stages"][1]["lole_ci_h_per_year"] == [0.8, 1.6]
+    said = undecided_text({**usual, "goal": goal}, 4.0, 2.0)
+    assert said.startswith("Not decided: in the 2030 period, with generators that fail")
+    assert "2.6 h/yr without electricity" in said and "goal is 2 h/yr" in said
+
+
+def test_a_pass_that_the_usual_values_give_is_withheld_in_the_study_itself():
+    fleet = sampled_fleet(_net(load=6.0, rate=0.02))
+    usual, worst = (
+        simulate(x, draws=60_000, seed=9)[0].mean()
+        for x in (fleet, start_range.worst(fleet))
+    )
+    assert usual < 0.8 * worst
+    out = _both(fleet, (usual + worst) / 2)
+    assert out["goal"]["verdict"] == "not_confident"
+    assert out["goal"]["settle_reason"] == start_range.HELD
+    assert out["lole_ci"][1] is None  # missed at the worst values
+    assert _both(fleet, 1.5 * worst)["goal"]["verdict"] == "pass"
+    assert _both(fleet, 0.5 * usual)["goal"]["verdict"] == "miss"
 
 
 def test_a_loop_judges_its_plans_at_the_worst_values():
     """Or it would stop at a plan that the study then can't pass."""
-    from services.adequacy.enough_draws import draw_plan, loop_seed
+    from services.adequacy.enough_draws import loop_seed
 
     fleet = sampled_fleet(_net(load=16.0))
 
@@ -422,7 +581,7 @@ def test_a_loop_judges_its_plans_at_the_worst_values():
 def test_what_the_draws_hold_no_longer_counts_as_too_rare(battery):
     """Five sets share causes that 2,000 draws hardly hold. The allowance for them stayed that high after 256,000
     draws, so that no loop could settle a plan at half its goal."""
-    from services.adequacy.enough_draws import PlanDraws, draw_plan
+    from services.adequacy.enough_draws import PlanDraws
 
     net = _net(tuple("abcde"), load=12.0, mw=5.0, rate=0.03)
     net.snapshot_weightings.loc[:] = YEAR / HOURS
@@ -466,7 +625,7 @@ def test_a_plan_exactly_at_the_goal_is_rarely_called_either_way():
         plan = PlanDraws(worst, pool.mean(), limit=32_000)
         lole = np.random.default_rng(seed).choice(pool, plan.limit)
         allowed.append(plan.line_h)
-        next((k for k in plan.counts if plan(lole[:k])), None)
+        next((k for k in plan.counts if plan([lole[:k]])), None)
         verdicts[plan.verdict] += 1
         allowed[-1] -= plan.line_h
     assert max(allowed) > 0.0  # it did shrink

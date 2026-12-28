@@ -272,18 +272,19 @@ def _priority_caveats(n, cfg, *, exclude: set[str],
     named (the islanded contingencies excepted), and LP line losses make
     the claim inexact outright.
     """
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import demand_buses
 
     threshold = 1.0 / (1.0 + eps) - 1e-9
     lossy: list[str] = []
     links = getattr(n, "links", None)
     if links is not None and not links.empty:
+        elec = demand_buses(n)
         eff_t = getattr(getattr(n, "links_t", None), "efficiency", None)
         for lid in links.index:
             if str(lid) in exclude:
                 continue
             ends = [str(links.at[lid, "bus0"]), str(links.at[lid, "bus1"])]
-            if len(electrical_columns(n, ends)) < 2:
+            if not elec.issuperset(ends):
                 continue
             eff = float(links.at[lid, "efficiency"]) \
                 if "efficiency" in links.columns else 1.0
