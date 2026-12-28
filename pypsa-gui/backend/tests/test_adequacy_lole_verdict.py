@@ -333,6 +333,25 @@ def test_an_undecided_study_says_why_and_what_to_do(goal, said):
     assert _undecided(draws=goal.pop("draws", 256000), **goal) == said
 
 
+def test_feeders_that_are_only_bounded_are_the_reason_given():
+    """E4-13: more draws settle nothing there, so neither a study nor a loop offers them."""
+    from services.adequacy import lole_verdict as lv
+
+    why = "feeder “a” has no outage data. Its data would settle it."
+    assert _undecided(feeder_text=why) == f"Not decided: {why}"
+    goal = {
+        "verdict": "not_confident",
+        "range_h": [5.0, 6.4],
+        "settle_draws": 9000,
+        "feeder_text": why,
+    }
+    text = lv.not_confident_copy(
+        {"n_samples": 4000, "lole_hours": 5.6, "goal": goal}, 6.0, "a margin of 5%"
+    )
+    assert f"Not decided for the plan at a margin of 5%: {why} " in text
+    assert "9,000" not in text
+
+
 def test_an_undecided_study_names_what_else_kept_it_open():
     from services.adequacy import lole_verdict as lv
 
