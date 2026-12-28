@@ -1478,6 +1478,27 @@ def test_the_overlap_counts_from_all_merge_bases(repos, template_script, templat
     assert overlap_of(out).splitlines() == [f"  code       {f}" for f in files]
 
 
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_merge_bases_that_conflict_with_each_other_still_count(
+    repos, template_script, template
+):
+    remote, clone = repos
+    for name in "ab":
+        batch_of(remote, f"claude/batch-{name}", {"d.py": f"{name}\n"})
+    for branch in ("pr", "master"):  # each merges both, and settles them the same way
+        git(remote, "checkout", "-q", branch)
+        git(remote, "merge", "-q", "--no-ff", "-m", branch, "claude/batch-a")
+        ours = ("-s", "ours", "--no-ff", "-m", "b")
+        git(remote, "merge", "-q", *ours, "claude/batch-b")
+    commit(remote, {"c.txt": "c\n"}, "master moves on")
+    head = publish_pr(remote, {"e.py": "e\n"})
+    assert len(git(remote, "merge-base", "--all", "master", head).split()) == 2
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    status, out = gate(clone, head, **(kw if template else {}))
+    assert status == (0 if template else READY), out
+    assert overlap_of(out) == "  identical  d.py"
+
+
 def test_with_several_merge_bases_what_master_has_is_not_the_pr_s_change(repos):
     remote, clone = repos
     head = with_two_merge_bases(remote)
