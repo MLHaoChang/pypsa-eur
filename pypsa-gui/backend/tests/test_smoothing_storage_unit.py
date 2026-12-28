@@ -1096,6 +1096,8 @@ def test_a_reserve_that_is_there_all_along_leaves_older_plans_alone():
     from services.solver import solve_rules
 
     n = _reserve_plan()
+    none = SimpleNamespace(envelope_floors={"backup_mwh": 0.0})
+    assert solve_rules._smoothing_per_period(n, none) is False  # nothing to hold
     n.links.loc[["R charger", "R discharger"], "lifetime"] = 30.0
     n.stores.at["R", "lifetime"] = 30.0
     EF.tag_store(n, "S", smoothing_tier=False, backup_reserve=False)
