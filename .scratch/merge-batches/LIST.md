@@ -24,6 +24,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 41 | #3440 | 71cf98c7 | #3177 #3227 #3294 #3310 | **live since 08:17Z**, master 4b5717fd; removals checked |
 | 42 | #3441 | 072a6b75 | #3080 #3099 #3131 #3133 #3159 #3436 | **live since 11:27Z**, master a8b91306; removals checked |
 | 43 | #3442 | d8830586 | #3115 #3128 #3158 #3239 #3371 | **live since 11:30Z**, master 4c565684; removals checked |
+| 44 | #3451 | 2de419dd | #3270 #3377 | **live since 18:56Z, 28 December**, master 786edd91; removals checked |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -33,9 +34,8 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 44 | 88 | 2de419dd | #3270 #3377 | **#3451, full test running**; complete |
-| 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 | **#3452, full test running**; GK app: three small test commits (94dc60a6, 41898ec4, 4d3fccc4) |
-| 46 | 90 | 98ebe508 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | second pass (18): #3459 and the join |
+| 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 | **#3452, rerun of one part (a stopwatch test)**; GK app: three small test commits (94dc60a6, 41898ec4, 4d3fccc4) |
+| 46 | 90 | 98ebe508 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running**; second pass (18): #3459 and the join |
 | 47 | 91 | b1819239 | #3219 #3261 #3357 #3386 | complete |
 | 48 | 92 | 8f2056de | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
 | 49 | 93 | c439ecd6 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | GK app: five small commits |
@@ -46,7 +46,7 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 
 ## Next steps, in order
 
-1. **Landing goes on (since 28 December, 17:05Z).** Batches 1 to 43 are live, and the full test of master 4c565684 is green.
+1. **Landing goes on (since 28 December, 17:05Z).** Batches 1 to 44 are live; the full test of master 786edd91 is running.
 2. Batches 44 and 45 are being tested, two at once; the next PR opens when one of them has landed.
 
 A landing may stop the run on master that is still going; the newest one counts (MASTER-RUN-1). Look at its jobs before each landing.
