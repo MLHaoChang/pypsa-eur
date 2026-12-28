@@ -16,7 +16,7 @@ Gatekeeper app (GK app; app backend, chat and harness, projects, Results pages):
 
 Gatekeeper GridSpine (GK GridSpine; grid studies, load flow, short circuit, imports and exports): `session_01G7qCujzn3gxLA6b6KvCYQb`
 
-Gatekeeper merge rules (every file in `GATE` of `scripts/coord/carries.py`): `session_01G7qCuiPdRtbxXd9HdkofsM`
+Gatekeeper merge rules (every gate file; owner decisions GATE-FILES-1 and GATE-FILES-2): `session_01G7qCuiPdRtbxXd9HdkofsM`
 
 UX reviewer: `session_01G7qCujqkKtcD8jjoJiBoJm`
 
