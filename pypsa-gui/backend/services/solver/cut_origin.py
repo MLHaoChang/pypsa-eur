@@ -22,31 +22,43 @@ import pathlib
 
 META_KEY = "assistant_solve_frequency_cuts"
 FOUND_FOR = "found_for"
-VERSION = 1       # of the record
+VERSION = 1  # of the record
 #: The states, for a file that holds cuts.
 THIS_SITE, EARLIER_SITE, UNKNOWN = "this_site", "earlier_site", "unknown"
 #: The parts in the order they are named, in the user's words.
-PART_WORDS = {"time": "time steps", "project": "project inputs", "island": "island settings",
-              "campus": "grid study inputs", "rules": "frequency check rules"}
+PART_WORDS = {
+    "time": "time steps",
+    "project": "project inputs",
+    "island": "island settings",
+    "campus": "grid study inputs",
+    "rules": "frequency check rules",
+}
 #: The unit fields `campus_island_cuts.refresh_ratings` writes.
 REFRESHED = ("p_mw", "s_mva", "e_mwh")
 MAY_BE_LARGER = "The design may be larger than needed."
 SEARCH = "Search for new cuts in Grid study › Frequency cuts."
 #: What a workbook or report adds to `sentence`; the pages say the same (`FrequencyCutsNote.tsx`).
-MEANING = ("Frequency cuts: extra reserve or inertia that the solve must keep in single hours, so that the frequency "
-           "holds when the site runs without the grid.")
+MEANING = (
+    "Frequency cuts: extra reserve or inertia that the solve must keep in single hours, so that the frequency "
+    "holds when the site runs without the grid."
+)
 
 
 def _sha(value) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, default=str).encode()
+    ).hexdigest()
 
 
 def time_digest(snapshots) -> str:
     """The time axis: each snapshot with its period, in order."""
+
     def text(x):
         return x.isoformat() if hasattr(x, "isoformat") else str(x)
 
-    return _sha([[text(x) for x in s] if isinstance(s, tuple) else text(s) for s in snapshots])
+    return _sha(
+        [[text(x) for x in s] if isinstance(s, tuple) else text(s) for s in snapshots]
+    )
 
 
 def _island_digest(project_dir) -> str:
@@ -84,8 +96,13 @@ def engine_rules() -> dict | None:
         from gridspine.static import frequency as F
     except ImportError:
         return None
-    return {name.lower(): value for name, value in vars(F).items()
-            if name.endswith("_RULE") and not name.startswith("_") and isinstance(value, str)}
+    return {
+        name.lower(): value
+        for name, value in vars(F).items()
+        if name.endswith("_RULE")
+        and not name.startswith("_")
+        and isinstance(value, str)
+    }
 
 
 def _run_rules(project_dir) -> dict | None:
@@ -105,12 +122,20 @@ def inputs_of(ctx) -> dict:
     from services.workflow_tools import input_digest_set
 
     digest, known = input_digest_set(ctx)
-    return {"project": digest, "time": time_digest(ctx.network.snapshots), "known": known}
+    return {
+        "project": digest,
+        "time": time_digest(ctx.network.snapshots),
+        "known": known,
+    }
 
 
 def _site(project_dir, inputs: dict) -> dict:
-    return {"project": inputs["project"], "time": inputs["time"], "island": _island_digest(project_dir),
-            "campus": campus_digest(project_dir)}
+    return {
+        "project": inputs["project"],
+        "time": inputs["time"],
+        "island": _island_digest(project_dir),
+        "campus": campus_digest(project_dir),
+    }
 
 
 def found_for(project_dir, inputs: dict) -> dict:
@@ -132,7 +157,9 @@ def compare(found, now: dict, *, project_known=()) -> tuple[str, list[str]]:
         elif was != is_now and not (part == "project" and was in project_known):
             changed.append(part)
     if "time" in changed and "project" in changed:
-        changed.remove("project")       # it holds the time axis too, so it says nothing of its own here
+        changed.remove(
+            "project"
+        )  # it holds the time axis too, so it says nothing of its own here
     return (EARLIER_SITE if changed else UNKNOWN if untold else THIS_SITE), changed
 
 
@@ -143,8 +170,11 @@ def _read(project_dir) -> dict:
 
 
 def _against(project_dir, found, inputs: dict) -> dict:
-    state, changed = compare(found, {**_site(project_dir, inputs), "rules": engine_rules()},
-                             project_known=inputs["known"])
+    state, changed = compare(
+        found,
+        {**_site(project_dir, inputs), "rules": engine_rules()},
+        project_known=inputs["known"],
+    )
     return {"state": state, "changed": changed}
 
 
@@ -155,7 +185,11 @@ def of_project(project_dir, inputs) -> dict | None:
     cuts = data.get("cuts") or []
     if not cuts:
         return None
-    return {**_against(project_dir, data.get(FOUND_FOR), inputs()), "applied": len(cuts), "not_applied": 0}
+    return {
+        **_against(project_dir, data.get(FOUND_FOR), inputs()),
+        "applied": len(cuts),
+        "not_applied": 0,
+    }
 
 
 def record(network, config, ctx, digest: str, known) -> None:
@@ -165,23 +199,39 @@ def record(network, config, ctx, digest: str, known) -> None:
     from services.solver.island import CUTS_USED_ATTR, OPERATIONAL_ATTR
 
     if getattr(network, OPERATIONAL_ATTR, False):
-        return                          # it sizes nothing: the record is that of the run that chose the sizes
+        return  # it sizes nothing: the record is that of the run that chose the sizes
     network.meta.pop(META_KEY, None)
     used = getattr(network, CUTS_USED_ATTR, None)
     storage = getattr(ctx, "storage_dir", None)
-    if not _rows_on(config) or used is None or not used["given"]:       # the rows were off, or they sized nothing
+    if (
+        not _rows_on(config) or used is None or not used["given"]
+    ):  # the rows were off, or they sized nothing
         if storage and _has_cuts(storage):
-            network.meta[META_KEY] = {"version": VERSION, "applied": 0, "not_applied": 0}
+            network.meta[META_KEY] = {
+                "version": VERSION,
+                "applied": 0,
+                "not_applied": 0,
+            }
         return
     inputs = {"project": digest, "time": time_digest(network.snapshots), "known": known}
     found = used[FOUND_FOR]
     network.meta[META_KEY] = {
-        "version": VERSION, "applied": used["given"] - used["not_applied"], "not_applied": used["not_applied"],
-        **(_against(storage, found, inputs) if storage else {"state": UNKNOWN, "changed": []})}
+        "version": VERSION,
+        "applied": used["given"] - used["not_applied"],
+        "not_applied": used["not_applied"],
+        **(
+            _against(storage, found, inputs)
+            if storage
+            else {"state": UNKNOWN, "changed": []}
+        ),
+    }
 
 
 def _rows_on(config) -> bool:
-    return bool(getattr(config, "island_constraints", False)) and getattr(config, "mode", "lopf") == "lopf"
+    return (
+        bool(getattr(config, "island_constraints", False))
+        and getattr(config, "mode", "lopf") == "lopf"
+    )
 
 
 def _has_cuts(project_dir) -> bool:
@@ -190,7 +240,7 @@ def _has_cuts(project_dir) -> bool:
     try:
         return bool(_read(project_dir).get("cuts"))
     except IslandRefusal:
-        return False                    # a file no solve can read: the solve refuses it by name
+        return False  # a file no solve can read: the solve refuses it by name
 
 
 def _recorded(meta) -> dict | None:
@@ -198,12 +248,22 @@ def _recorded(meta) -> dict | None:
     rec = (meta or {}).get(META_KEY)
     if not isinstance(rec, dict) or rec.get("version") != VERSION:
         return None
-    if not all(isinstance(rec.get(k), int) and rec[k] >= 0 for k in ("applied", "not_applied")):
+    if not all(
+        isinstance(rec.get(k), int) and rec[k] >= 0 for k in ("applied", "not_applied")
+    ):
         return None
     changed = rec.get("changed", [])
-    if rec.get("state") not in (None, THIS_SITE, EARLIER_SITE, UNKNOWN) or not isinstance(changed, list):
+    if rec.get("state") not in (
+        None,
+        THIS_SITE,
+        EARLIER_SITE,
+        UNKNOWN,
+    ) or not isinstance(changed, list):
         return None
-    return {**rec, "changed": [p for p in changed if isinstance(p, str) and p in PART_WORDS]}
+    return {
+        **rec,
+        "changed": [p for p in changed if isinstance(p, str) and p in PART_WORDS],
+    }
 
 
 def _cuts(count: int) -> str:
@@ -213,24 +273,40 @@ def _cuts(count: int) -> str:
 def sentence(rec) -> str | None:
     """What a result says about the cuts it rests on; None when they were found for this site and all were used, or
     when there were none."""
-    if not isinstance(rec, dict) or rec.get("state") not in (THIS_SITE, EARLIER_SITE, UNKNOWN):
+    if not isinstance(rec, dict) or rec.get("state") not in (
+        THIS_SITE,
+        EARLIER_SITE,
+        UNKNOWN,
+    ):
         return None
     applied, left_out = rec.get("applied") or 0, rec.get("not_applied") or 0
     out = []
     if applied and rec["state"] == EARLIER_SITE:
         what = [PART_WORDS[p] for p in PART_WORDS if p in (rec.get("changed") or ())]
-        listed = " and ".join([", ".join(what[:-1]), what[-1]] if len(what) > 1 else what) or "the project"
-        out.append(f"This design was solved with {_cuts(applied)} found for an earlier version of this project. "
-                   f"Changed since then: {listed}. {MAY_BE_LARGER}")
+        listed = (
+            " and ".join([", ".join(what[:-1]), what[-1]] if len(what) > 1 else what)
+            or "the project"
+        )
+        out.append(
+            f"This design was solved with {_cuts(applied)} found for an earlier version of this project. "
+            f"Changed since then: {listed}. {MAY_BE_LARGER}"
+        )
     elif applied and rec["state"] == UNKNOWN:
-        out.append(f"This design was solved with {_cuts(applied)}, and it is not known for which version of this "
-                   f"project {'it was' if applied == 1 else 'they were'} found. {MAY_BE_LARGER}")
+        out.append(
+            f"This design was solved with {_cuts(applied)}, and it is not known for which version of this "
+            f"project {'it was' if applied == 1 else 'they were'} found. {MAY_BE_LARGER}"
+        )
     if left_out:
         one = left_out == 1
-        why = (f", because the time steps changed since {'it was' if one else 'they were'} found"
-               if "time" in (rec.get("changed") or ()) else "")
-        out.append(f"{_cuts(left_out)} {'was' if one else 'were'} not used in this solve{why}. In "
-                   f"{'that hour' if one else 'those hours'} the frequency may not hold.")
+        why = (
+            f", because the time steps changed since {'it was' if one else 'they were'} found"
+            if "time" in (rec.get("changed") or ())
+            else ""
+        )
+        out.append(
+            f"{_cuts(left_out)} {'was' if one else 'were'} not used in this solve{why}. In "
+            f"{'that hour' if one else 'those hours'} the frequency may not hold."
+        )
     if out:
         out.append(SEARCH)
     return " ".join(out) or None
@@ -249,15 +325,17 @@ def infeasible_line(network, config) -> str | None:
     from services.solver.island import CUTS_USED_ATTR
 
     if not _rows_on(config):
-        return None                     # what the network remembers is of an earlier solve
+        return None  # what the network remembers is of an earlier solve
     used = getattr(network, CUTS_USED_ATTR, None) or {"given": 0, "not_applied": 0}
     count = used["given"] - used["not_applied"]
     if not count:
         return None
     one = count == 1
-    return (f"{_cuts(count)} of an earlier search {'was' if one else 'were'} in force. If the site changed since then, "
-            f"{'it' if one else 'they'} can be the reason that there is no plan. To check, clear the cuts in Grid study › "
-            "Frequency cuts and solve again.")
+    return (
+        f"{_cuts(count)} of an earlier search {'was' if one else 'were'} in force. If the site changed since then, "
+        f"{'it' if one else 'they'} can be the reason that there is no plan. To check, clear the cuts in Grid study › "
+        "Frequency cuts and solve again."
+    )
 
 
 def of_solve(network, *, config=None, project_dir=None) -> dict | None:
@@ -269,18 +347,37 @@ def of_solve(network, *, config=None, project_dir=None) -> dict | None:
     rec = _recorded(meta)
     if rec is not None:
         return rec if rec.get("state") else None
-    if not meta.get(_SOLVED) or not project_dir or not _rows_on(config) or not _has_cuts(project_dir):
+    if (
+        not meta.get(_SOLVED)
+        or not project_dir
+        or not _rows_on(config)
+        or not _has_cuts(project_dir)
+    ):
         return None
-    return {"state": UNKNOWN, "changed": [], "applied": len(_read(project_dir)["cuts"]), "not_applied": 0}
+    return {
+        "state": UNKNOWN,
+        "changed": [],
+        "applied": len(_read(project_dir)["cuts"]),
+        "not_applied": 0,
+    }
 
 
 def _of_study(ctx, network) -> dict | None:
     """The record of a Guided study's solve, which stands for the project while nothing was edited since. The study
     solves a copy with settings of its own, so the cuts are held against the project, not against that copy."""
     rec = _recorded(network.meta)
-    if rec is None or not (rec["applied"] or rec["not_applied"]) or not getattr(ctx, "storage_dir", None):
+    if (
+        rec is None
+        or not (rec["applied"] or rec["not_applied"])
+        or not getattr(ctx, "storage_dir", None)
+    ):
         return rec if rec and rec.get("state") else None
-    return {**rec, **_against(ctx.storage_dir, _read(ctx.storage_dir).get(FOUND_FOR), inputs_of(ctx))}
+    return {
+        **rec,
+        **_against(
+            ctx.storage_dir, _read(ctx.storage_dir).get(FOUND_FOR), inputs_of(ctx)
+        ),
+    }
 
 
 def note(ctx) -> str | None:
@@ -290,7 +387,11 @@ def note(ctx) -> str | None:
     held = study_solve.fallback(ctx)
     if held is not None:
         return sentence(_of_study(ctx, held["network"]))
-    return note_of(ctx.network, (ctx.solver_state or {}).get("solver_config"), getattr(ctx, "storage_dir", None))
+    return note_of(
+        ctx.network,
+        (ctx.solver_state or {}).get("solver_config"),
+        getattr(ctx, "storage_dir", None),
+    )
 
 
 def note_of(network, config, project_dir) -> str | None:
@@ -298,8 +399,10 @@ def note_of(network, config, project_dir) -> str | None:
     return sentence(of_solve(network, config=config, project_dir=project_dir))
 
 
-STUDIES = ("Studies that change the site (sweeps, design options, reliability loops) keep these cuts too, so a design in "
-           "them may also be larger than needed.")
+STUDIES = (
+    "Studies that change the site (sweeps, design options, reliability loops) keep these cuts too, so a design in "
+    "them may also be larger than needed."
+)
 
 
 def results_notes(ctx) -> list[str]:
@@ -308,5 +411,9 @@ def results_notes(ctx) -> list[str]:
     if not solved:
         return []
     storage = getattr(ctx, "storage_dir", None)
-    in_force = _rows_on((ctx.solver_state or {}).get("solver_config")) and storage and _has_cuts(storage)
+    in_force = (
+        _rows_on((ctx.solver_state or {}).get("solver_config"))
+        and storage
+        and _has_cuts(storage)
+    )
     return [solved, STUDIES] if in_force else [solved]

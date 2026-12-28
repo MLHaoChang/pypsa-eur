@@ -314,6 +314,10 @@ default an extra asset behaves as before, and the case keeps its hash.
 known) and `new_capacity_share: dict[str, float] = {}` (the share of a unit the comparison site lacks). Empty reads as
 before and is left out of the case hash.
 
+**Addition (2026-12-28, E8-35, `.scratch/old-frequency-cuts/plan.md`):** `finance.export_xlsx.build_workbook` gains the
+trailing keyword `cuts_note: str | None = None`: what the solve behind the case says about its frequency cuts
+(`solver.cut_origin`), as one row of the About sheet. Left out, the workbook is as before.
+
 ## 7. Coordination protocol
 
 - Each session reads this file from `origin/claude/determined-tesla-np09ww` (later from master) and

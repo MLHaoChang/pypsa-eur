@@ -29,7 +29,8 @@ and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
 `monetary_refusal` and `SemanticsRefused`; and REAL-RATE-1 of 2026-12-22: the `inflation`
 keyword of `materialise_poc_prices`; and E6-13 of 2026-12-22:
 `ExtraOwnerAsset.stands_for`; and E5-02 of 2026-12-22:
-`FinanceCase.product_equipment`, `unknown_output` and `new_capacity_share`).
+`FinanceCase.product_equipment`, `unknown_output` and `new_capacity_share`; and
+E8-35 of 2026-12-28: the `cuts_note` keyword of `export_xlsx.build_workbook`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -125,7 +126,7 @@ SIGNATURES: dict[str, str] = {
         "provenance: 'dict[str, Any] | None' = None, "
         "network_fingerprint: 'str | None' = None) -> 'InvestmentCaseReport'",
     "services.finance.export_xlsx.build_workbook":
-        "(report: 'InvestmentCaseReport', *, project: 'str | None' = None) -> 'bytes'",
+        "(report: 'InvestmentCaseReport', *, project: 'str | None' = None, cuts_note: 'str | None' = None) -> 'bytes'",
     "services.finance.packs.base.load_pack":
         "(jurisdiction: 'str', *, as_of: 'date') -> 'JurisdictionPack'",
     "services.library.items.resolve":

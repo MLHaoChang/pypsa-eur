@@ -26,7 +26,13 @@ from tests.test_project_flow import _flow, site  # noqa: F401
 from tests.test_solve_rules_stored_results import solved  # noqa: F401
 from tests.test_template_marker import baseline, eh_base  # noqa: F401
 
-OLD = {"version": co.VERSION, "state": co.EARLIER_SITE, "changed": ["project"], "applied": 3, "not_applied": 0}
+OLD = {
+    "version": co.VERSION,
+    "state": co.EARLIER_SITE,
+    "changed": ["project"],
+    "applied": 3,
+    "not_applied": 0,
+}
 SAID = co.sentence(OLD)
 
 
@@ -34,7 +40,9 @@ def test_the_flow_carries_the_sentence_to_the_results_pages(client, site, sessio
     project = _solved_site(client, site, "cuts_flow")
 
     def notes():
-        row = next(s for s in _flow(client, project)["sections"] if s["section"] == "results")
+        row = next(
+            s for s in _flow(client, project)["sections"] if s["section"] == "results"
+        )
         return row.get("frequency_cuts_notes")
 
     assert notes() is None
@@ -42,12 +50,26 @@ def test_the_flow_carries_the_sentence_to_the_results_pages(client, site, sessio
     assert notes() == [SAID]
 
 
-@pytest.mark.parametrize("on, cuts, solve, said", [
-    (True, 1, OLD, [SAID, co.STUDIES]), (False, 1, OLD, [SAID]), (True, 0, OLD, [SAID]),
-    (True, 1, {**OLD, "state": co.THIS_SITE}, [])])
-def test_studies_are_named_beside_it_while_the_cuts_are_in_force(tmp_path, on, cuts, solve, said):
+@pytest.mark.parametrize(
+    "on, cuts, solve, said",
+    [
+        (True, 1, OLD, [SAID, co.STUDIES]),
+        (False, 1, OLD, [SAID]),
+        (True, 0, OLD, [SAID]),
+        (True, 1, {**OLD, "state": co.THIS_SITE}, []),
+    ],
+)
+def test_studies_are_named_beside_it_while_the_cuts_are_in_force(
+    tmp_path, on, cuts, solve, said
+):
     (tmp_path / isl.CUTS_FILE).write_text(
-        '{"cuts": [%s]}' % ('{"period": 2030, "hour": 0, "kind": "inertia", "required": 9.0}' if cuts else ""))
+        '{"cuts": [%s]}'
+        % (
+            '{"period": 2030, "hour": 0, "kind": "inertia", "required": 9.0}'
+            if cuts
+            else ""
+        )
+    )
     ctx = PyPSAService.build_context()
     ctx.network, ctx.storage_dir = pypsa.Network(), str(tmp_path)
     ctx.network.meta[co.META_KEY] = solve
@@ -56,7 +78,9 @@ def test_studies_are_named_beside_it_while_the_cuts_are_in_force(tmp_path, on, c
 
 
 def test_compare_carries_it_for_the_side_it_is_about(client, solved, monkeypatch):  # noqa: F811
-    monkeypatch.setattr("services.dispatch_status.dispatch_status", lambda *a, **k: "fresh")
+    monkeypatch.setattr(
+        "services.dispatch_status.dispatch_status", lambda *a, **k: "fresh"
+    )
     assert client.post("/api/projects/Tool Baseline").status_code == 200
     _child(client)
     solved.network.meta[co.META_KEY] = OLD
@@ -71,7 +95,13 @@ def test_compare_carries_it_for_the_side_it_is_about(client, solved, monkeypatch
 
 
 def _about(blob, sheet="About"):
-    return {r[0]: r[1] for r in openpyxl.load_workbook(io.BytesIO(blob))[sheet].iter_rows(values_only=True) if r[0]}
+    return {
+        r[0]: r[1]
+        for r in openpyxl.load_workbook(io.BytesIO(blob))[sheet].iter_rows(
+            values_only=True
+        )
+        if r[0]
+    }
 
 
 @pytest.mark.parametrize("note", [SAID, None])
@@ -80,9 +110,18 @@ def test_the_results_workbook_says_it_on_its_first_sheet(note):
     from tests.test_results_workbook_views_grid import _rdf
 
     n = pypsa.Network()
-    blob = RW.build_results_workbook(RW.WorkbookInputs(
-        network=n, cfg=SolverConfig(), lost_load=None, result_df=_rdf, views=[], project="Base",
-        solved_settings=lambda: None, freshness={"results_current": True, "frequency_cuts_note": note}))
+    blob = RW.build_results_workbook(
+        RW.WorkbookInputs(
+            network=n,
+            cfg=SolverConfig(),
+            lost_load=None,
+            result_df=_rdf,
+            views=[],
+            project="Base",
+            solved_settings=lambda: None,
+            freshness={"results_current": True, "frequency_cuts_note": note},
+        )
+    )
     assert _about(blob).get("Frequency cuts") == co.with_meaning(note)
 
 
@@ -91,7 +130,9 @@ def test_the_investment_case_workbook_says_it(note):
     from services.finance.export_xlsx import build_workbook
     from tests.test_finance_export_xlsx import _report
 
-    assert _about(build_workbook(_report(), project="p", cuts_note=note)).get("Frequency cuts") == co.with_meaning(note)
+    assert _about(build_workbook(_report(), project="p", cuts_note=note)).get(
+        "Frequency cuts"
+    ) == co.with_meaning(note)
 
 
 def test_the_report_discloses_it(solved):  # noqa: F811
@@ -100,12 +141,25 @@ def test_the_report_discloses_it(solved):  # noqa: F811
 
     solved.network.meta[co.META_KEY] = OLD
     network = N._read_sources(solved, solved.network, None)
-    assert co.with_meaning(SAID) in E.collect_evidence(study_report=None, eh_report=None, worksheet=None, network=network).required_disclosures
+    assert (
+        co.with_meaning(SAID)
+        in E.collect_evidence(
+            study_report=None, eh_report=None, worksheet=None, network=network
+        ).required_disclosures
+    )
 
 
-@pytest.mark.parametrize("used, said", [
-    ({"given": 3, "not_applied": 1}, "2 frequency cuts of an earlier search were in force. If the site changed since then, they can be"),
-    ({"given": 1, "not_applied": 1}, None), (None, None)])
+@pytest.mark.parametrize(
+    "used, said",
+    [
+        (
+            {"given": 3, "not_applied": 1},
+            "2 frequency cuts of an earlier search were in force. If the site changed since then, they can be",
+        ),
+        ({"given": 1, "not_applied": 1}, None),
+        (None, None),
+    ],
+)
 def test_a_solve_without_a_plan_names_the_cuts_as_a_possible_cause(used, said):
     n = pypsa.Network()
     setattr(n, isl.CUTS_USED_ATTR, used)
@@ -127,8 +181,12 @@ def test_cuts_of_an_earlier_solve_are_no_cause_once_the_rows_are_off():
     assert co.infeasible_line(n, SolverConfig(island_constraints=False)) is None
 
 
-@pytest.mark.parametrize("now, said", [("same", None), ("other", "Changed since then: project inputs")])
-def test_a_guided_studys_solve_is_held_against_the_project(tmp_path, monkeypatch, now, said):
+@pytest.mark.parametrize(
+    "now, said", [("same", None), ("other", "Changed since then: project inputs")]
+)
+def test_a_guided_studys_solve_is_held_against_the_project(
+    tmp_path, monkeypatch, now, said
+):
     """The study solves a copy with its own settings: only the project's change makes the cuts old."""
     from services import study_solve
 
@@ -137,8 +195,22 @@ def test_a_guided_studys_solve_is_held_against_the_project(tmp_path, monkeypatch
     found = {**co.found_for(tmp_path, co.inputs_of(ctx)), "rules": co.engine_rules()}
     if now == "other":
         found["project"] = "before"
-    (tmp_path / isl.CUTS_FILE).write_text(json.dumps({"found_for": found, "cuts": [
-        {"period": 2030, "hour": 0, "scenario": "seamless", "kind": "inertia", "required": 9.0}]}))
+    (tmp_path / isl.CUTS_FILE).write_text(
+        json.dumps(
+            {
+                "found_for": found,
+                "cuts": [
+                    {
+                        "period": 2030,
+                        "hour": 0,
+                        "scenario": "seamless",
+                        "kind": "inertia",
+                        "required": 9.0,
+                    }
+                ],
+            }
+        )
+    )
     study = pypsa.Network()
     study.meta = {co.META_KEY: {**OLD, "applied": 1}}
     monkeypatch.setattr(study_solve, "fallback", lambda _ctx=None: {"network": study})
@@ -147,6 +219,9 @@ def test_a_guided_studys_solve_is_held_against_the_project(tmp_path, monkeypatch
 
 
 def test_the_page_and_the_workbook_explain_a_cut_alike():
-    page = (pathlib.Path(__file__).parents[2] / "frontend/src/components/FrequencyCutsNote.tsx").read_text()
+    page = (
+        pathlib.Path(__file__).parents[2]
+        / "frontend/src/components/FrequencyCutsNote.tsx"
+    ).read_text()
     text = re.search(r"CUTS_MEANING = (.*?)\n\n", page, re.S).group(1)
     assert "".join(re.findall(r"'([^']*)'", text)) == co.MEANING
