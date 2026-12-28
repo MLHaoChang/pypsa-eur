@@ -53,6 +53,10 @@ _HELD = (
     "reaches to what it could do at the best"
 )
 NO_DATA = "“{name}” has no failure data and is taken as never failing. Enter its failure rate and repair time"
+#: Machines that fail together are out at the same time more often, so a site that needs all of them is short less often.
+#: The good end of a range is taken this many times for each group of machines of one kind: the largest effect that the
+#: published shares of joint failures have, rounded down.
+TOGETHER = 0.92
 _FULL_STORES = C.LeftOut(
     "full_stores",
     "Every modelled period starts with full batteries, so their help at its start is too good",
@@ -226,7 +230,10 @@ class Judge:
             text = f"The faults of the switchboards could not be sized: {exc}"
             held_back.append(C.LeftOut(C.SWITCHGEAR, text, C.WORSE))
         if groups := _alike(built, s):
-            text = f"Machines of one kind can fail together, which is not counted yet: {'; '.join(groups)}"
+            text = (
+                f"Machines of one kind can fail together, which is not counted yet: {'; '.join(groups)}. Mostly that adds "
+                "hours; where all of them are needed it takes some away, and the good end of the range allows for it"
+            )
             held_back.append(C.LeftOut("alike", text, C.WORSE))
         if starts := self._must_start(built, normal):
             text = f"{reliability.named(starts)}: taken as starting whenever needed. A failure to start is not counted yet"
@@ -251,6 +258,7 @@ class Judge:
         batteries |= {c.id: False for c, _ in chosen if c.kind == "storage"}
         self._fixed[units] = dict(
             sized=sized,
+            alike=len(groups),
             held_back=tuple(held_back),
             assumed=tuple(f"failure data of {x}" for x in assumed),
             row=dict(
@@ -347,7 +355,7 @@ class Judge:
         off_grid = s.facts.grid == C.GRID_ABSENT
         own, worst = (x.helped if off_grid else x.held for x in (figure, whole))
         matters = figure.matters or whole.matters
-        good = own.low if off_grid else figure.low
+        good = (own.low if off_grid else figure.low) * TOGETHER ** fixed["alike"]
         most = {"h/yr": C.HOURS_A_YEAR, C.SHARE: 1.0}.get(unit, math.inf)
         value = min(own.value * part, most)
         high = worst.high * part + math.fsum(x.adds for x in sized)
@@ -539,10 +547,10 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         raise job.Refused(str(exc)) from exc
 
     held_back, stored = [], (
-        ("common_causes", ram_inputs.not_modelled_note(folder), "Common causes that the project states are not counted yet"),
-        ("maintenance", ram_inputs.maintenance_note(folder), "Planned maintenance that the project states is not counted yet"),
+        ("common_causes", ram_inputs.not_modelled_note(folder), "Common causes that the project states are not counted yet", C.EITHER),
+        ("maintenance", ram_inputs.maintenance_note(folder), "Planned maintenance that the project states is not counted yet", C.WORSE),
     )  # fmt: skip
-    held_back += [C.LeftOut(k, text, C.WORSE) for k, there, text in stored if there]
+    held_back += [C.LeftOut(k, text, way) for k, there, text, way in stored if there]
     held_back += _several_in_one(n, island, outside, offered)
     if fleet.undrawn:
         text = (

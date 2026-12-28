@@ -390,6 +390,55 @@ def test_failure_data_that_nobody_entered_is_told_as_assumed(tmp_path):
     assert "of “old” are assumed" in kept.text and kept.effect == C.EITHER
 
 
+def test_a_goal_that_a_battery_could_reach_is_not_missed(tmp_path):
+    """Half the load comes from an engine that is out a fifth of the time, and a battery of the site could cover it."""
+    n = site(q=0.001)
+    n.links.loc["tie", "p_nom"] = 5.0
+    own = dict(bus="main", p_nom=5.0, outage_rate_basis="FOR")
+    n.add("Generator", "engine", carrier="old", outage_rate_value=0.2, mttr_hours=6.0, **own)  # fmt: skip
+    n.add("Carrier", "battery")
+    n.add("StorageUnit", "store", carrier="battery", max_hours=100.0, outage_rate_value=0.0, mttr_hours=24.0, **own)  # fmt: skip
+    row = design(tmp_path, n, hours(1_000.0)).result.baseline.result
+    i = figure(row)
+    (helped,) = i.beside
+    assert i.value > 1_500 and helped.value < 10
+    assert i.low <= helped.value
+    assert row.goal_state == C.NOT_DECIDED
+
+
+def both_needed():
+    """The grid brings half of the load, and two equal machines a quarter each."""
+    n = site(q=0.0)
+    n.links.loc["tie", "p_nom"] = 5.0
+    for x in ("one", "two"):
+        n.add("Generator", x, bus="main", carrier="pair", p_nom=2.5, outage_rate_value=0.01, mttr_hours=24.0, outage_rate_basis="FOR")  # fmt: skip
+    return n
+
+
+def test_machines_that_fail_together_can_also_lower_the_hours(tmp_path, monkeypatch):
+    def base(limit):
+        return design(tmp_path, both_needed(), hours(limit)).result.baseline.result
+
+    row = base(100.0)
+    i = figure(row)
+    assert i.value == pytest.approx((1 - 0.99**2) * 8760, rel=0.1)
+    assert row.goal_state == C.NOT_REACHED  # joint failures never take away that much
+    raw = i.low / engine.TOGETHER
+    assert base(raw * 0.96).goal_state == C.NOT_DECIDED
+    monkeypatch.setattr(engine, "_alike", lambda *_: [])
+    alone = base(raw * 0.96)
+    assert figure(alone).low == pytest.approx(raw)
+    assert alone.goal_state == C.NOT_REACHED
+
+
+def test_common_causes_that_the_project_states_leave_a_miss_open(tmp_path, monkeypatch):
+    from services.adequacy import ram_inputs
+
+    monkeypatch.setattr(ram_inputs, "not_modelled_note", lambda _: "stated")
+    row = design(tmp_path, both_needed(), hours(100.0)).result.baseline.result
+    assert row.goal_state == C.NOT_DECIDED
+
+
 @pytest.mark.parametrize("cost,idle", [(200.0, True), (1.0, False)])
 def test_a_generator_that_stands_still_can_fail_to_start(tmp_path, cost, idle):
     """One that runs in every hour is not started, so only the other keeps the goal open for it."""

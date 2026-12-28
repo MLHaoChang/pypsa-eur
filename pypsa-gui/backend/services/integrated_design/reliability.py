@@ -152,11 +152,15 @@ class Fleet:
         others: Mapping[str, np.ndarray] | None = None,
         critical_mwh: float = 0.0,
         undrawn: tuple[str, ...] = (),
+        full_help: bool = True,
     ):
         """``behind``: the must-stay-on bus (the name of its pocket) that each park behind a feeder stands at.
         ``others``: MW of the loads that are not critical, per hour, in each pocket by its name and in the whole site
         ("") where the critical load (``critical_mwh`` a year) needs figures of its own. ``undrawn``: the loads that
-        can stand behind a link whose outages are not drawn."""
+        can stand behind a link whose outages are not drawn. ``full_help``: the figure with the batteries is the best
+        case, in which each helps whenever load is short. False where it is the one that counts: a battery that would
+        need a control then does not help a grid connection in service."""
+        self._help = True if full_help else None
         self.others, self.critical_mwh = others, critical_mwh
         self.undrawn = undrawn
         self.behind = dict(behind or {})
@@ -262,6 +266,7 @@ class Fleet:
             seed=np.random.SeedSequence(seed, spawn_key=key),
             exclude=frozenset(self._unit[x] for x in out if x in self._unit),
             exclude_storage=out & self._stores,
+            battery_help=self._help,
         )
 
     def _without(
@@ -338,6 +343,7 @@ def fleet_of(
         behind=behind,
         others=others,
         undrawn=undrawn,
+        full_help=not batteries_fail,
         **options,
     )
     feeders = {f[0] for p in inputs.pockets for f in p.feeders}
