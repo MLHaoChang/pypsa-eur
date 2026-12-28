@@ -1022,11 +1022,12 @@ def test_a_part_over_several_years_gives_its_hours_per_year():
 
 
 def test_a_part_needs_what_its_load_grows_to(monkeypatch):
-    """12 MW on the way carry the 10 MW of 2030, not the 15 MW of 2035, which is
-    10 of the 15 years."""
+    """10 MW on the way carry the 10 MW of 2030, not the 15 MW of 2035, which is
+    10 of the 15 years. No MW more: a surplus there that can't reach the town
+    leaves 2030 undecided as well (E4-38)."""
     from tests import test_energy_hub_critical_feeder as hub
 
-    n = _staged(_on_the_way(12.0))
+    n = _staged(_on_the_way(10.0))
     n.links["p_nom"] = 60.0
     for x in n.loads.index:
         n.loads_t.p_set[x] = n.get_switchable_as_dense("Load", "p_set")[x]
