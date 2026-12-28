@@ -95,6 +95,12 @@ describe('what the case compares (F3)', () => {
 })
 
 describe('the needs (F1)', () => {
+  it('says why a solved project needs a new solve', () => {
+    const why = 'A new solve. The last one charged contract “ppa1” on the plant\'s whole output, though it covers only a part'
+    expect(blockerOf(null, { status: 'refused', error_code: 'ppa_recipe_changed',
+                             message: `ppa_recipe_changed: ${why}` } as never))
+      .toEqual({ kind: 'needs', needs: ['solve'], detail: why })
+  })
   it('maps a code family; an unknown or missing code has no need', () => {
     expect(needOf('not_solved')).toBe('solve')
     expect(needOf('stream_unmapped:ppa')).toBe('connection')
@@ -126,6 +132,15 @@ describe('the needs (F1)', () => {
     // A code with no plain fix, or not a string, adds no line; the refusal's own code always does.
     expect(blockerOf(http(422, { code: 'finance_inputs_missing', needs: ['template_missing', 7] }), null))
       .toEqual({ kind: 'needs', needs: ['finance'] })
+  })
+  it('a money-year refusal says which field to set and what to enter, with the same link (MONEY-YEAR-2)', () => {
+    const said = 'Price basis: choose nominal, or enter the costs in 2030 money.'
+    const refused = (error_code: string, detail = said) =>
+      blockerOf(null, { status: 'refused', error_code, error: `${error_code}: ${detail}` } as never)
+    for (const code of ['escalation_missing:capex', 'money_year_real_basis', 'money_year_after_base_year:2031:2030'])
+      expect(refused(code)).toEqual({ kind: 'needs', needs: ['finance'], detail: said })
+    // Another finance refusal keeps the general words: its text is not written for the page.
+    expect(refused('tax_pack_not_found')).toEqual({ kind: 'needs', needs: ['finance'] })
   })
   it('a missing or unknown code falls to "could not finish"', () => {
     expect(blockerOf(http(500, 'boom'), null)).toEqual({ kind: 'unknown', detail: null })

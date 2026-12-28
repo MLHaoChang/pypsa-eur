@@ -705,15 +705,17 @@ def test_the_handler_returns_immediately_rather_than_blocking_the_ui_thread():
     A UI thread blocked past ~5 s is ghosted as *Not Responding* on Windows,
     and `abort_and_wait` alone budgets 30 s. The handler must answer, not work.
     """
-    release = threading.Event()
-    handler = _handler(run=lambda: (release.wait(20), shutdown_service.ShutdownReport(quit=True))[1])
+    release, gave_up = threading.Event(), threading.Event()
 
-    started = time.monotonic()
+    def run():
+        if not release.wait(60):
+            gave_up.set()
+        return shutdown_service.ShutdownReport(quit=True)
+
+    handler = _handler(run=run)
     handler.on_closing()
-    elapsed = time.monotonic() - started
+    assert not gave_up.is_set(), "the close handler blocked the UI thread"
     release.set()
-
-    assert elapsed < 2, f"the close handler blocked the UI thread for {elapsed:.1f}s"
 
 
 def test_a_second_close_while_running_vetoes_without_starting_another_sequence():
@@ -911,18 +913,18 @@ def test_the_executor_shutdown_does_not_WAIT_for_running_work():
     """
     import concurrent.futures
 
+    release, running = threading.Event(), threading.Event()
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    executor.submit(time.sleep, 30)
-    time.sleep(0.1)                      # let it actually start
-    started = time.monotonic()
+    work = executor.submit(lambda: (running.set(), release.wait(60)))
+    assert running.wait(60)
 
     shutdown_service.stop_tool_executor(executor)
-    elapsed = time.monotonic() - started
 
-    assert elapsed < 2, (
-        f"waited {elapsed:.1f}s for a running tool call — the quit would hang "
-        "for as long as the model takes"
+    assert not work.done(), (
+        "waited for a running tool call — the quit would hang for as long as "
+        "the model takes"
     )
+    release.set()
 
 
 def test_a_failing_executor_shutdown_is_swallowed():

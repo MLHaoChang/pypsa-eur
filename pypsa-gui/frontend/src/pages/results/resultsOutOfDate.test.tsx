@@ -197,3 +197,48 @@ describe('CSV exports of out-of-date figures (UX 42)', () => {
     for (const m of [create, revoke, click]) m.mockRestore()
   })
 })
+
+describe('downloaded chart pictures of out-of-date figures (E8-43)', () => {
+  const chart = (inner = '') => {
+    const host = document.createElement('div')
+    host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"${inner}><g/></svg>`
+    const svg = host.querySelector('svg')!
+    svg.getBoundingClientRect = () => ({ width: 400, height: 200 }) as DOMRect
+    return host
+  }
+  const saved = async (host: HTMLElement) => {
+    const { downloadSVG } = await import('./shared')
+    let blob: Blob | null = null, name = ''
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((b: Blob | MediaSource) => { blob = b as Blob; return 'blob:x' })
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { name = this.download })
+    expect(downloadSVG(host, 'gen.svg')).toBe(true)
+    const text = await blob!.text()
+    for (const m of [create, revoke, click]) m.mockRestore()
+    return { name, svg: new DOMParser().parseFromString(text, 'image/svg+xml').documentElement }
+  }
+
+  it('say so under the chart and in the name, and nothing while current', async () => {
+    const { csvExportMark, OUT_OF_DATE_EXPORT_LINE: line, RULES_CHANGED_EXPORT_LINE } = await import('../../store/resultsOutOfDate')
+    try {
+      csvExportMark.outOfDate = false
+      const current = await saved(chart())
+      expect(current.name).toBe('gen.svg')
+      expect(current.svg.getAttribute('height')).toBe('200')
+      expect(current.svg.textContent).toBe('')
+
+      csvExportMark.outOfDate = true
+      const host = chart(' viewBox="0 0 800 400"')
+      const old = await saved(host)
+      expect(old.name).toBe('gen_out_of_date.svg')
+      expect(old.svg.textContent).toBe(line.slice(2))
+      // The chart keeps its scale: 20 px more picture, 40 more units at two units a pixel.
+      expect(old.svg.getAttribute('height')).toBe('220')
+      expect(old.svg.getAttribute('viewBox')).toBe('0 0 800 440')
+      expect(host.textContent).toBe('') // the chart on the page is not touched
+
+      csvExportMark.rulesOnly = true
+      expect((await saved(chart())).svg.textContent).toBe(RULES_CHANGED_EXPORT_LINE.slice(2))
+    } finally { csvExportMark.outOfDate = csvExportMark.rulesOnly = false }
+  })
+})

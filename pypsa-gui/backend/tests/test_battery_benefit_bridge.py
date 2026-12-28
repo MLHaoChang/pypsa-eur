@@ -79,13 +79,13 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
     revenue = sum(a[k] - b.get(k, 0.0) for k in trade)
     upkeep = -a["asset:fom:StorageUnit:bess"]
     stated = cells * annuity(REAL, wear["stated_years"])
-    benefit = (
-        revenue
-        - upkeep
-        - power * annuity(REAL, battery.parts[0].lifetime_years)
-        - stated
-        - wear["eur_per_year"]
+    # The library's prices are in 2025 money: the sizing reads them as they are, the case in 2030 money (MONEY-YEAR-2).
+    dearer = (1 + PRICES) ** 5
+    worn = wear["eur_per_year"] * dearer
+    yearly = (
+        upkeep + power * annuity(REAL, battery.parts[0].lifetime_years) + stated + worn
     )
+    benefit = revenue - yearly / dearer
     # The sizing side first: its objective contains exactly these terms.
     assert obj_none - obj == pytest.approx(benefit, abs=5.0)
 
@@ -99,6 +99,9 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
     )
     at_full_depth = cells * annuity(REAL, wear["life_years"])
     price = power + cells
+    # What the whole price is worth when paid in 2028 or 2029, each in that year's money (E5-24).
+    paid_2028 = price / (1 + PRICES) ** 2
+    paid_2029 = price / (1 + PRICES) / (1 + NOMINAL)
     ends = {t.part: t for t in free.op.terminal_terms if t.asset == "bess"}
 
     def left(rate, cost):
@@ -118,9 +121,8 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
     )
     items = {
         "the sizing's own benefit": benefit * all_years,
-        "straight lines instead of the curve": (
-            stated + wear["eur_per_year"] - at_full_depth
-        )
+        "the costs in 2030 money": -yearly * (1 - 1 / dearer) * all_years,
+        "straight lines instead of the curve": (stated + worn - at_full_depth)
         * all_years,
         "full depth instead of counted cycles": (
             at_full_depth - cells * annuity(REAL, counted)
@@ -129,13 +131,10 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
         "whole years of cell life": cells
         * (annuity(REAL, counted) - annuity(REAL, record.life_years))
         * all_years,
-        # Open: the money year of the first purchase.
-        "first purchase in 2030 money, paid in 2029": -(price - price / (1 + PRICES))
-        / (1 + NOMINAL),
         # Open (issue 08): construction timing and contingency are not in the sizing.
-        "40 % paid a year earlier": -0.4 * price * (1 - 1 / (1 + NOMINAL)),
-        "contingency": -0.05 * price * (0.4 + 0.6 / (1 + NOMINAL)),
-        # Open: the battery's sales fade as wind and PV do.
+        "40 % paid a year earlier": -0.4 * (paid_2028 - paid_2029),
+        "contingency": -0.05 * (0.4 * paid_2028 + 0.6 * paid_2029),
+        # The battery's cash follows its remaining capacity (E5-23); the sizing doesn't count that.
         "sales fade": pv(
             sum(free.op.lines[k] - none.op.lines.get(k, 0.0) for k in trade)
             - [

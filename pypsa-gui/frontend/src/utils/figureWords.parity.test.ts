@@ -100,8 +100,8 @@ describe('Guided and Expert name a figure alike', () => {
 
   it("LCOE: the card's own basis line, with its money year", () => {
     const card = { id: 'lcoe', value: 77.5, unit: 'USD/MWh', state: 'ready', reason: null, formula_id: null,
-      detail: null, basis: 'investment case · real basis, 2024 USD' } as HeadlineCard
-    expect(headlineFigure(card).basis).toBe('investment case · real basis, 2024 USD')
+      detail: null, basis: 'investment case · per MWh generated, after tax · real basis, 2024 USD' } as HeadlineCard
+    expect(headlineFigure(card).basis).toBe('investment case · per MWh generated, after tax · real basis, 2024 USD')
     expect(headlineFigure({ ...card, basis: undefined }).basis).toBe('investment case')
   })
 

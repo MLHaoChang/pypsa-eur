@@ -89,6 +89,7 @@ import pandas as pd
 from services import flow_scope as S
 from services import flow_sections as F
 from services import site_location
+from services.finance.money_text import CURRENCY_YEAR
 from services.issue_titles import ISSUE_TITLES
 from services.validation_service import STAGE2_CODES
 from services.adequacy.run_assumptions import run_assumptions
@@ -111,7 +112,7 @@ _PIPELINE_ORDER = ("apply_pack", "ens_solve", *_OPTIONAL_STAGES, "assemble")
 _LEDGER_SECTIONS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("discount", "money year", "finance", "tariff", "escalation", "price",
       "investment case", "depreciation", "product value", "bidding zone", "charges",
-      "tax", "degradation"), "commercial"),
+      "tax", "degradation", "running cost"), "commercial"),
     # Island controls and their limits are asset behaviour (design §1.4 J16).
     (("island", "rocof", "frequency", "ride-through"), "assets"),
     (("poc", "connection", "fault level", "energization", "grid", "feeder",
@@ -1063,7 +1064,7 @@ def _readiness_items(r: dict | Exception, *, voll_noted: bool,
                          scr.get("note") or "The grid strength (SCR) at the point of "
                          "connection could not be established.", "eh_readiness",
                          "connection", component="Bus", fld="eh_sk_mva"))
-    if not r.get("critical_buses"):
+    if not r.get("critical_buses") and not (r.get("dtc") or {}).get("critical_loads"):
         out.append(_item("eh_no_critical_load", "warning",
                          "No load is marked must-stay-on: tag the critical bus "
                          "(eh_critical).", "eh_readiness", "loads", component="Bus",
@@ -1298,13 +1299,15 @@ def study_chain_items(project_dir, *, name: str | None = None,
     all is that warning alone. The rows read ``study_chain.chain_state``
     with the probe the Expert route uses, so Guided and Expert show the same
     status and freshness. A project with nothing stored, or a store that
-    cannot be read, is never probed (the flow is polled). They never block."""
+    cannot be read, is never probed, nor is one whose stored stages read no
+    network (the flow is polled). They never block."""
     from services import study_chain
+    from services.study_chain import marking
 
     stored = study_chain.stored_state(project_dir)
     if stored == "none":
         return []
-    probe = (study_chain.network_probe(name, cache_key)
+    probe = (study_chain.stored_probe(project_dir, name, cache_key)
              if stored == "readable" and name and cache_key
              else study_chain.NetworkProbe())
     state = study_chain.chain_state(project_dir, probe)
@@ -1318,11 +1321,15 @@ def study_chain_items(project_dir, *, name: str | None = None,
                          "study_chain", "readiness", value="|".join(state["problems"])))
     if not state["readable"]:
         return out
-    for i, row in enumerate(state["stages"], start=1):
+    for i, row in enumerate(marking.shown(project_dir, state["stages"]), start=1):
         status = row["status"]
         severity, words = _STAGE_WORDS[status]
         reason = ((row["attempt"] or {}).get("reason")
                   or (row["record"] or {}).get("reason") or "")
+        if row["state"]:  # a step the app does not track is not one the user forgot
+            words = f"{row['state'][0].lower()}{row['state'][1:]}."
+        elif marking.needs_optimisation(row):
+            words = words.replace("Run it again.", marking.RUN_AGAIN)
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
         if row["freshness"] == "unknown":
             if probe.note:
@@ -1500,8 +1507,9 @@ def _money_year_items(facts: _Facts) -> list[dict]:
     hand = (f" {typed} cost{'s' if typed != 1 else ''} typed by hand: money year not "
             "recorded." if typed else "")
     return [_item("asset_cost_money_years_mixed", "warning",
-                  f"Asset costs use different money years ({listed}), not adjusted for "
-                  f"inflation.{hand}", "flow", "assets", component=klass, entity=asset,
+                  f"Asset costs use different money years ({listed}). The sizing does not adjust "
+                  f"them for inflation. The investment case converts them if its {CURRENCY_YEAR} is "
+                  f"set.{hand}", "flow", "assets", component=klass, entity=asset,
                   fld=cost_field, value=years)]
 
 
@@ -1984,6 +1992,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
     by_id["results"].update(freshness_by_kind=by_kind, **rules_only)
+    if by_kind["optimisation"] == "uncompared":
+        from services.provenance_graph import runs
+
+        if runs.read(cached=True).island_unrecorded:
+            by_id["results"]["unchecked_reason"] = runs.ISLAND_UNRECORDED
 
     # Flow order: the rows are already in it. Islanded connection items are
     # still listed on their row but do not become notes.

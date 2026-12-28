@@ -75,6 +75,7 @@ ISSUE_TITLES: dict[str, str] = {
     "generator_fuel_no_efficiency": "Fuel unit without an efficiency",
     "carrier_co2_nan": "Carrier CO₂ emissions missing under a CO₂ limit",
     "co2_price_no_fossil": "CO₂ price set, but no carrier emits CO₂",
+    "co2_removal_not_paid": "Removed CO₂ earns nothing at this CO₂ price",
 
     # Investment and horizon
     "real_rate_unusable": "Discount rate and inflation leave no usable rate",
@@ -181,7 +182,8 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.meter_bypass": "Power can bypass the commercial meter",
     "commercial.ppa_basis_risk": "PPA settles against a different price than export",
     "commercial.ppa_dispatch_not_contract_optimal": "PPA keeps paying when the plant curtails",
-    "commercial.ppa_export_double_count": "PPA output may be sold twice",
+    "commercial.ppa_export_double_count": "PPA output also earns the export price",
+    "commercial.ppa_uncontracted_output_free": "Part of the plant's output has no price",
     "commercial.preflight_incomplete": "Some commercial checks could not run",
     "commercial.sleeved_commodity_double_count": "Sleeved PPA energy may be charged twice",
     "commercial.tariff_out_of_validity": "Run falls outside the tariff's valid dates",

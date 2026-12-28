@@ -23,6 +23,39 @@ export interface ContingencyEvent {
   covered: boolean | null
   served_share: number | null
   expected_shortfall_mwh_per_yr: number | null
+  /** DC 27 PR1: the event's corrective dispatch, or null with the reason in `dispatch_message`. */
+  dispatch: ContingencyDispatch | null
+  /** Null only when hours are served: not recorded for this run, unreadable, or too large to keep. */
+  dispatch_message: string | null
+}
+
+export type DispatchKind = 'generator' | 'storage' | 'import' | 'shed'
+
+/** One stacked series: a kind and a carrier, one MW value per snapshot (null: not established, never 0).
+ * Sign per kind: the engine stores every value at or above 0 (generator output, storage discharge, import
+ * delivered at the site, shed); stage 2 has no charging. A negative value (storage charging) is passed as is. */
+export interface DispatchSeries {
+  kind: DispatchKind
+  carrier: string
+  mw: (number | null)[]
+}
+
+/** A window of the event's dispatch, capped per event (the worst-shed run inside one period when cut). */
+export interface ContingencyDispatch {
+  snapshots: string[]
+  /** The investment period of a cut window on a multi-period run, else null. */
+  period: string | null
+  note: string | null
+  series: DispatchSeries[]
+  /** The run's snapshot count; null when the record does not hold it. */
+  total: number | null
+  shown: number
+  truncated: boolean
+  series_total: number
+  series_dropped: number
+  null_values: number
+  /** True only for an uncut window with no dropped series and no null value. */
+  complete: boolean
 }
 
 export interface CommonCauseSource {
