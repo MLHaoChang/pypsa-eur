@@ -343,10 +343,13 @@ def test_feeders_that_are_only_bounded_are_the_reason_given():
         "verdict": "not_confident",
         "range_h": [5.0, 6.4],
         "settle_draws": 9000,
+        "limit_draws": 256000,
         "feeder_text": why,
     }
     text = lv.not_confident_copy(
-        {"n_samples": 4000, "lole_hours": 5.6, "goal": goal}, 6.0, "a margin of 5%"
+        {"n_samples": 4000, "lole_hours": 5.6, "lole_ci": [5.0, 6.4], "goal": goal},
+        6.0,
+        "a margin of 5%",
     )
     assert f"Not decided for the plan at a margin of 5%: {why} " in text
     assert "9,000" not in text
