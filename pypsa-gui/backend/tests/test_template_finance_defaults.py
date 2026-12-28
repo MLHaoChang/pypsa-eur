@@ -479,16 +479,20 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
     the case completes with every section established."""
     case, res = _case("eh_datacenter")
     assert res.reasons == {}
+    # Moved from -17,784,674.57 by the gas engine's price (E5-31): 36.667 MW at 633,170.70 EUR/MW (was 581,394.90)
+    # and 1.3186 % a year (was 1.7795 %). Worked out apart from the app: capex, upkeep + 2 % a year, straight line
+    # over 19 years, trade tax 14 %, corporate tax with the solidarity surcharge 12.66 / 11.605 / 10.55 %, resale
+    # 60.27 % of the capex in 2044, 7 %: -18,544,561.
     assert res.metrics["project_post_tax_npv"] == pytest.approx(
-        -17_784_674.57, rel=1e-6
+        -18_544_559.80, rel=1e-6
     )
     # Hand check: the one capex the owner pays is the genset candidate at its
     # overnight cost (the existing campus is sunk at 0; no contingency; the
     # first stage's capex is not escalated, `cashflow` C6), written off
     # straight line over the AfA table's 19 years from the 2030 COD:
-    #   21 317 813 EUR / 19 = 1 121 990.16 EUR a year, 2030-2043 (14 years);
+    #   23 216 259 EUR / 19 = 1 221 908.37 EUR a year, 2030-2043 (14 years);
     #   2044, the last case year, also writes off the 4 years left:
-    #   5 × 1 121 990.16 = 5 609 950.79; Σ = 19 × 1 121 990.16 = 21 317 813.
+    #   5 × 1 221 908.37 = 6 109 541.84; Σ = 19 × 1 221 908.37 = 23 216 259.
     genset = next(a for a in case.assets if a.name == "genset_new")
     assert sum(a.overnight_cost or 0.0 for a in case.assets) == genset.overnight_cost
     basis = genset.overnight_cost

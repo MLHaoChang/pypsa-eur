@@ -448,7 +448,7 @@ def island_project(user_and_db):
 def test_the_island_study_resizes_on_its_own_solve_current_behaviour(island_project,
                                                                      monkeypatch):
     """#448 §3.1: the island study re-optimises the extendable BESS on its own
-    HiGHS solve (10 MW at 100/MW for seamless) instead of reading the capacity
+    HiGHS solve (10 MW and 1 % of losses at 100/MW for seamless) instead of reading the capacity
     plan's sizes, and reads neither the project's solver config nor the open
     network's lock."""
     from services import campus_electrical_service as ce
@@ -458,7 +458,7 @@ def test_the_island_study_resizes_on_its_own_solve_current_behaviour(island_proj
     monkeypatch.setattr(PyPSAService, "get_solver_state", staticmethod(_no_network_lock))
     monkeypatch.setattr(PyPSAService, "get_network", staticmethod(_no_network_lock))
     out = ce.run_island_study(island_project)
-    assert out["cost_of_seamless"] == pytest.approx(1000.0, abs=1e-4)
+    assert out["cost_of_seamless"] == pytest.approx(1010.0, abs=1e-4)
 
 
 def test_connection_capacity_belongs_to_another_project_kind(hub):
