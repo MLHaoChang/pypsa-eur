@@ -46,7 +46,7 @@ State of 28 December, 22:45Z. The version is the branch's head; every branch pas
 | 52 | 96 | 06c6370d | #3081 | complete |
 | 53 | 97 | 9eb4b4b1 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
 | 54 | 98 | c80f52fd | #3396 #3428 #3453 #3456 #3060 #3463 | full (about 5,400 lines); #3463's base to master before landing |
-| 55 | 99 | a4689fbe | #3427 #3334 | nearly full (4,700 lines); the owner has accepted the figures of #3427. Next in this or the following batch once complete: #3431, #3443, #3439, #3445, #3447, #3399, #3411 |
+| 55 | 99 | 191293b8 | #3427 #3334 #3474 #3478 | full (about 5,300 lines); the owner has accepted the figures of #3427; #3474: Security says whether it needs a look, and its base goes to master before landing |
 
 ## Next steps, in order
 
