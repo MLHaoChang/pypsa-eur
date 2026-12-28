@@ -3359,7 +3359,7 @@ def _refuse_dropping_stored_results(ctx, name: str, dest: pathlib.Path) -> None:
         "error_kind": "stored_results_replaced",
         "message": f"Project “{name}” has stored results that the open network does not have: "
                    f"{', '.join(words)}. Saving under this name removes them. "
-                   "A new solve or study run is needed to get them back.",
+                   "To keep them, save under another name.",
         "results": words,
     })
 
