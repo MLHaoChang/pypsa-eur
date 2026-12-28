@@ -213,6 +213,24 @@ def by_id(n, template=None):
     return got, {c.id: c for c in got.candidates}
 
 
+def test_every_unit_is_annualised_at_the_rate_of_the_project():
+    """By hand: capex × annuity over the life of the transformer, plus its upkeep."""
+    from gridspine.templates.campus_assets import load_asset_library, value
+
+    n = T.BUILDERS[DC]()
+    entries = {x["id"]: x for x in load_asset_library()["transformers"]}
+    for inflation, rate in ((0.0, 0.08), (0.03, 1.08 / 1.03 - 1)):
+        cfg = SolverConfig(
+            discount_rate=0.08, inflation_rate=inflation, annuity_rate_basis="real"
+        )
+        c = next(x for x in offer(n, cfg, island(DC)).candidates if x.id == TR2)
+        pick = next(x for x in entries if x in c.sources["annual_cost_eur"].text)
+        life, upkeep = (value(entries[pick][k]) for k in ("lifetime_a", "opex_frac"))
+        share = rate / (1 - (1 + rate) ** -life) + upkeep
+        assert c.annual_cost_eur == pytest.approx(c.capex_eur * share)
+        assert f"at the project's rate of {rate:.3g}" in c.sources["annual_cost_eur"].text  # fmt: skip
+
+
 def test_the_yearly_cost_is_the_same_on_a_site_with_several_stages(dc):
     one = next(c for c in dc.candidates if c.id == "genset_new")
     _, staged = by_id(T.BUILDERS["eh_datacenter_staged"]())
@@ -410,7 +428,7 @@ def test_links_and_stores_stay_at_their_minimum_and_are_named():
     (x,) = [x for x in got.left_out if x.id == "not_offered:fuel_cell"]
     assert "minimum of 10 MW" in x.text and x.effect == C.BETTER
     got, _ = by_id(T.BUILDERS["eh_ammonia_staged"]())
-    assert got.network.stores.at["nh3_tank", "e_nom"] == 0.0
+    assert "nh3_tank" not in got.network.stores.index
     assert any("nh3_tank" in x.id and "0 MWh" in x.text for x in got.left_out)
 
 

@@ -112,6 +112,7 @@ def claim_push_slot(window_s: float = COALESCE_WINDOW_S) -> bool:
 def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = None,
          profile_cutouts: dict | None = None,
          candidate_config: dict | None = None,
+         unit_sizes: dict | None = None,
          taken: dict | None = None) -> tuple:
     """
     Serialize network + time-series state and push onto the active stack.
@@ -122,6 +123,8 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
     ``candidate_config``: the solver config's finance fields
     (``dc_candidates.config_dict``), which a gas or fuel-cell candidate edit
     changes (DC COH 12b).
+    ``unit_sizes``: the unit sizes entered on the plants' forms, which the
+    solver settings hold by name (E4-56).
     ``taken``: what an integrated design put into the settings beside the
     network (``integrated_design.take.Undoing``).
 
@@ -135,6 +138,7 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
                             "template_meta": template_meta,
                             "profile_cutouts": profile_cutouts,
                             "candidate_config": candidate_config,
+                            "unit_sizes": unit_sizes,
                             "taken": taken})
     size = len(payload)
     u = _active()
@@ -206,6 +210,7 @@ def pop_entry() -> dict | None:
     data.setdefault("template_meta", None)
     data.setdefault("profile_cutouts", None)
     data.setdefault("candidate_config", None)
+    data.setdefault("unit_sizes", None)
     data.setdefault("taken", None)
     return data
 
@@ -235,6 +240,7 @@ def peek_entry() -> tuple[str, int, dict] | None:
     entry.setdefault("template_meta", None)
     entry.setdefault("profile_cutouts", None)
     entry.setdefault("candidate_config", None)
+    entry.setdefault("unit_sizes", None)
     entry.setdefault("taken", None)
     return hashlib.sha256(payload).hexdigest(), pops, entry
 

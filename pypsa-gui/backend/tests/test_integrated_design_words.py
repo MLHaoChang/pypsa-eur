@@ -557,7 +557,14 @@ def test_what_changed_is_in_words_and_names_no_file():
 
 
 def test_every_pin_of_a_run_has_a_word():
-    pins = {I.OUTAGE_INPUTS, I.SOLVED_SIZES, I.SETTINGS, I.GRID_CODE, I.RULES}
+    pins = {
+        I.OUTAGE_INPUTS,
+        I.SOLVED_SIZES,
+        I.SETTINGS,
+        I.GRID_CODE,
+        I.RULES,
+        I.SOLVE_RULES,
+    }
     assert set(W.CHANGED_PINS) == pins
 
 

@@ -51,6 +51,13 @@ The comparison starts from the site as it is today, and the search starts from n
 - the yearly cost of a set is that of running the whole site plus the investment in its upgrades. Only the difference to today is "not known";
 - the note names the sizes with the lowest yearly cost that would serve the load, as a comparison and not as a part of the design.
 
+The yearly cost names the wear of battery cells as a part of its own: no payment, but the extra for replacing them sooner. Every unit is annualised at the project's rate after inflation, a second transformer too.
+
+## The ends of the range
+
+- **Good end:** every battery helps whenever load is short, also while the grid connection is in service. Off the grid, where that figure counts, a battery helps as the rule of the simulation says. Each group of machines of one kind takes 8 % off, because failures that come together can also lower the hours where all of them are needed.
+- **Bad end:** the faults of known size. A source or a feeder spares a breaker only where it carries the load in every hour and is switched on.
+
 ## The critical load
 
 It has figures of its own when the goal is about it. Value and lower end: every other load is switched off first, on the same outages. Upper end: that of the whole site, as nobody has said that the site switches the others off, or that the critical load can do without them (its cooling, for example). So a goal is reached only when the whole site keeps it, and missed only when the critical load alone does not.
@@ -63,6 +70,7 @@ The campus study runs once, on the chosen set, on a private copy (`grid_checks.p
 - Also counted, where the grid code asks for it: the reactive power of each inverter against the curve of the grid code.
 - A question that the grid code does not ask is named in the reason and counts neither way.
 - The loss of the only grid connection is answered by the check of running without the grid. Without such an answer it is "not decided".
+- Without settings for running without the grid, that check was not made and the result says so. On a site without a grid it is "not decided", so the grid checks do not pass.
 - A loss that splits the site without cutting off a load is "not decided": whether the part that is cut off can run alone is not judged yet.
 - Frequency limits that a user applied to the site of today (`island_cuts.json`) are not used for the design.
 - **Not counted, each named with what it found** under what the result leaves out: voltage stability, torsional interaction, system strength, harmonics, dips, restart, and the moment in which the grid is lost.

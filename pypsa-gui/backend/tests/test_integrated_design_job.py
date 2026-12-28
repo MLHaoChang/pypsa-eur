@@ -95,7 +95,7 @@ def test_a_run_stores_its_result_and_tells_where_it_is(proj, taken):
     [
         (job.Stopped(), job.ABORTED, job.STOPPED),
         (job.Refused("No load."), job.FAILED, "No load."),
-        (inputs.NotReadable("busy"), job.FAILED, "busy"),
+        (inputs.NotReadable("busy"), job.FAILED, "Busy. Start the run again."),
         (RuntimeError("secret path"), job.FAILED, job.CRASHED),
     ],
 )

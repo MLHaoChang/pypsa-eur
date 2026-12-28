@@ -228,12 +228,11 @@ def _parse(stored: Any) -> tuple[dict, dict, str | None]:
         return {}, {}, None
     if not isinstance(stored, Mapping):
         return {}, {}, "the stored study chain is not an object"
-    if stored.get("schema_version") != R.SCHEMA_VERSION:
-        return (
-            {},
-            {},
-            f"the stored study chain has schema version {stored.get('schema_version')}",
-        )
+    if (own := stored.get("schema_version")) != R.SCHEMA_VERSION or own is True:
+        # The text goes to the page: a number as it is, and nothing else of the file.
+        known = type(own) is int and abs(own) < 10**6
+        said = f"schema version {own}" if known else "no schema version it knows"
+        return {}, {}, f"the stored study chain has {said}"
     records, attempts = stored.get("records", {}), stored.get("attempts", {})
     if not isinstance(records, Mapping) or not isinstance(attempts, Mapping):
         return {}, {}, "the stored study chain's records or attempts are not objects"

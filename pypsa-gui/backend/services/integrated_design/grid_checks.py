@@ -158,6 +158,8 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         if island is not None:
             alone = _island(own / ce.SUBDIR / "run", campus)
             checks.append(alone)
+        elif code is None:
+            checks.append(_made(C.OPEN, id=ISLAND, label=ALONE, detail=NOT_ALONE, engine=NAME, source=_SOURCE, assumed=None))  # fmt: skip
         if (curve := _unit_q(study, campus, code)) is not None:
             checks.append(curve)
         checks = _other_power_factors(checks, study.get("load_pf"))
@@ -179,7 +181,7 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         grid_code,
         strategy,
         reason=". ".join(told),
-    ), not_covered(screens)
+    ), not_covered(screens, alone is not None)
 
 
 @dataclass(frozen=True)
@@ -367,6 +369,11 @@ def _check(row: Mapping, study: Mapping, campus: Mapping, code: Mapping | None) 
     )
 
 
+ALONE = "Frequency and voltage without the grid"
+NO_SETTINGS = "the project has no settings for running without the grid. Enter them, then start the run again"
+NOT_ALONE = f"Not checked: {NO_SETTINGS}"
+
+
 def _island(study: pathlib.Path, campus: Mapping) -> C.Check:
     """Whether frequency and voltage hold when the site runs without the grid."""
     from services import campus_island_verdict
@@ -376,7 +383,7 @@ def _island(study: pathlib.Path, campus: Mapping) -> C.Check:
     text = found.verdict
     return C.Check(
         ISLAND,
-        "Frequency and voltage without the grid",
+        ALONE,
         status,
         f"{text[:1].upper()}{text[1:].rstrip('.')}. {CHOSEN_HOURS}",
         NAME,
@@ -389,13 +396,18 @@ def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.
     """Whether the site holds when any one unit or branch is lost. A case that only cuts it off from the grid is the
     question of ``alone``, when that has an answer."""
     failed, open_, loading = [], [], []
-    if not planning or planning.get("error") or not planning.get("rows"):
+    rows = (planning or {}).get("rows") or []
+    if why := (planning or {}).get("not_judged_reason"):
+        # The study lists such cases without a result.
+        open_.append(f"No loss was judged: {why.rstrip('.')}")
+        rows = []
+    elif not planning or planning.get("error") or not rows:
         why = (planning or {}).get("error")
         open_.append(f"The study gave no result{f': {why}' if why else ''}")
     for x in _named(planning or {}, "not_converged"):
         open_.append(f"{x[:1].upper()}{x[1:]}: the load flow has no solution with everything in service")  # fmt: skip
-    if planning and planning.get("rows"):
-        for r in planning["rows"]:
+    if rows:
+        for r in rows:
             lost = _name(campus, r["contingency_id"])
             when = f"Loss of {lost} at hour {r['hour']}"
             if r["islanded"] and _only_the_grid(campus, r["contingency_id"]):
@@ -626,8 +638,9 @@ def _screens(study: Mapping) -> dict[str, tuple[bool | None, str]]:
     return out
 
 
-def not_covered(screens: Mapping[str, tuple[bool | None, str]]) -> tuple[C.LeftOut, ...]:  # fmt: skip
-    """What the grid checks do not decide, each screen with its own result."""
+def not_covered(screens: Mapping[str, tuple[bool | None, str]], alone: bool) -> tuple[C.LeftOut, ...]:  # fmt: skip
+    """What the grid checks do not decide, each screen with its own result. ``alone``: whether running without the grid
+    was checked."""
     out = [
         C.LeftOut(
             f"screen:{k}",
@@ -636,7 +649,11 @@ def not_covered(screens: Mapping[str, tuple[bool | None, str]]) -> tuple[C.LeftO
         )
         for k, (name, (_, told)) in enumerate(screens.items())
     ]
-    text = "The moment in which the grid is lost is judged by a frequency model of the whole site only, without voltages"
+    text = (
+        "The moment in which the grid is lost is judged by a frequency model of the whole site only, without voltages"
+        if alone
+        else f"Frequency and voltage without the grid are not judged: {NO_SETTINGS}"
+    )
     return (*out, C.LeftOut("grid_loss", text, C.WORSE))
 
 
