@@ -232,6 +232,7 @@ def test_the_key_holds_the_rules_of_the_settings_and_of_the_network():
         "finance": {
             "tax_pack_id": "eu_de",
             "depreciation_class_by_asset": {"g": "db_wind"},
+            "escalation": {"capex": 0.0},  # keeps E5-24's rule out
         },
         "commercial": {"contracts": [{"type": "ppa"}]},
         "dispatch": "d0",
