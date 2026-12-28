@@ -28,6 +28,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 45 | #3452 | 244e7240 | #3077 #3323 #3354 #3366 | **live since 19:42Z, 28 December**, master b34de5c0; removals checked. One rerun: a stopwatch test |
 | 46 | #3462 | af763a03 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **live since 22:19Z, 28 December**, master 723f3e58; removals checked |
 | 47 | #3465 | a88e1834 | #3219 #3261 #3357 #3386 | **live since 22:25Z, 28 December**, master 1f6b93c5; removals checked |
+| 48 | #3476 | 694bf5aa | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 #3467 #3065 | **live since 23:58Z, 28 December**, master 5a0e1ec4; removals checked |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -35,13 +36,12 @@ A batch lands when its full test is green on exactly the content that goes live:
 
 The older branches claude/batch-1222-93 to 99 are out of use: they hold #3475. The first batch after #3086 takes #3475, #3479, #3480 (tests, GK app open) and #3471 (merges master itself first). Batches 48 to 55 land as built, then #3086 alone. From then on nobody joins by hand in a batch: a PR with a conflict merges master itself.
 
-State of 28 December, 22:45Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
+State of 29 December, 00:01Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 48 | 92 | 694bf5aa | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 #3467 #3065 | **#3476, full test running**; GK merge rules, Security and second pass (19) on this exact head (#3065 is a gate file) |
 | 49 | 93 | b8e759c7 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | complete; **#3477, full test running** ahead of batch 48\'s landing |
-| 50 | 94 | 546f78aa | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | complete |
+| 50 | 94 | 546f78aa | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | complete; **#3481, full test running** ahead of batch 49 |
 | 51 | 95 | 1db38461 | #3085 #3188 #3395 #3414 | complete |
 | 52 | 96 | 06c6370d | #3081 | complete |
 | 53 | 97 | 9eb4b4b1 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
