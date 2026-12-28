@@ -333,6 +333,18 @@ def to_case_money(
                      tuple(_upkeep_lines(t, plan) for t in counterfactual), tuple(records))  # fmt: skip
 
 
+def cost_in_case_money(n, a: AssetFinance, fin, base_year: int) -> float | None:
+    """The purchase cost of an asset that nobody in the case buys, as `to_case_money` would convert it; None
+    where that would refuse the case, since a cost outside the case is no reason to give no figure."""
+    due: list[tuple[str, int]] = []
+    new, _records = _converted_asset(n, a, fin, due)
+    try:
+        _refuse(due, fin, base_year)
+    except FinanceRefused:
+        return None
+    return new.overnight_cost
+
+
 def extras_to_case_money(extras, fin, base_year: int
                          ) -> tuple[tuple[ExtraOwnerAsset, ...], tuple[MoneyConversion, ...]]:  # fmt: skip
     """The same for equipment outside the network, in the case's currency (the route checks it): its unit
@@ -393,11 +405,13 @@ def worth_naming(records) -> tuple[MoneyConversion, ...]:
 
 
 def money_years_digest(n, commercial, fin) -> str | None:
-    """The `money_years` part of a stored case's staleness key: every owned cost a conversion is due for,
+    """The `money_years` part of a stored case's staleness key: every cost a conversion is due for, owned or
+    named as built without an owner,
     with the money it was recorded in, and `METHOD`; None (no part, the key from before) when none is. A case that is
     now refused has it too, since it gave a figure before. `value_flows.asset_owners` is read as
     `finance_case.owner_assets_digest` reads it: every owner, never raising; the caller holds the lock."""
     from services.finance.investment_case_runner import json_digest
+    from services.results.finance_case import _unowned_entries
 
     if fin is None or fin.currency_year is None:
         return None
@@ -405,7 +419,8 @@ def money_years_digest(n, commercial, fin) -> str | None:
         vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
         due = []
-        for o in entries if isinstance(entries, list) else ():
+        entries = entries if isinstance(entries, list) else []
+        for o in (*entries, *_unowned_entries(n, commercial)):
             comp, name = (
                 (o.get("component"), o.get("asset_id"))
                 if isinstance(o, dict)

@@ -63,3 +63,17 @@ def test_the_typed_part_of_the_battery_stays_and_the_pack_part_moves(ipp, stamps
     # The battery's upkeep is a share of the power part only, so it stays with it.
     fom = "fom:StorageUnit:bess"
     assert _fom(case)[fom] == pytest.approx(_fom(before)[fom])
+
+
+def test_each_part_takes_the_year_of_its_own_column(ipp, stamps):  # noqa: F811
+    n, cfg = ipp
+    was = _costs(_case(n, cfg, _fin(cfg, currency_year=2025))[0])
+    stamps["StorageUnit"]["bess"]["inv_power_overnight"]["currency_year"] = 2028
+    got = _records(_case(n, cfg)[0])
+    assert (got["bess", "power"].money_year, got["bess", "energy"].money_year) == (
+        2028,
+        2025,
+    )
+    assert got["bess", "power"].converted == pytest.approx(
+        was["bess", "power"] * 1.02**2
+    )

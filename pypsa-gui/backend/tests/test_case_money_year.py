@@ -734,6 +734,105 @@ def test_the_money_part_leaves_out_a_part_that_costs_nothing(ipp, monkeypatch):
     assert [c[2] for c in costs] == ["fixed_om"]
 
 
+def test_the_money_part_holds_the_year_and_the_currency_of_each_cost(ipp, monkeypatch):
+    from services.results import case_money
+
+    n = ipp[0]
+    fin = SimpleNamespace(**{**vars(_FIN), "escalation": {"capex": 0.02}})
+    owners = [{"component": "Generator", "asset_id": "wind_farm"}]
+    commercial = {"value_flows": {"asset_owners": owners}}
+    monkeypatch.setattr(
+        "services.finance.investment_case_runner.json_digest", lambda d: d
+    )
+    costs = case_money.money_years_digest(n, commercial, fin)["costs"]
+    wind = ["Generator", "wind_farm"]
+    assert [c for c in costs if c[:2] == wind] == [
+        [*wind, "fixed_om", 2025, "EUR"],
+        [*wind, "investment", 2025, "EUR"],
+    ]
+
+
+def _unowned(cfg):
+    """The case with nobody named as the wind farm's owner."""
+    commercial = copy.deepcopy(cfg.commercial)
+    vf = commercial["value_flows"]
+    vf["asset_owners"] = [o for o in vf["asset_owners"] if o["asset_id"] != "wind_farm"]
+    return dataclasses.replace(cfg, commercial=commercial)
+
+
+def _said(case):
+    """The purchase cost named for the wind farm without an owner; None when not established."""
+    flag = next(
+        f
+        for f in case.flags
+        if f.startswith("built_without_owner") and ":wind_farm:" in f
+    )
+    cost = flag.rsplit(":", 1)[1]
+    return float(cost) if cost else None
+
+
+def test_the_cost_named_for_a_plant_without_an_owner_is_in_the_cases_money(ipp, stamps):
+    """GK finance on #3433: the sentence said 83.0 m, and the case would buy the plant for 91.6 m."""
+    n, cfg = ipp
+    bought = _costs(_case(n, cfg)[0])["wind_farm", "investment"]
+    recorded = _costs(_case(n, cfg, _fin(cfg, currency_year=2025))[0])
+    assert bought == pytest.approx(recorded["wind_farm", "investment"] * F5)
+    case, _ = _case(n, _unowned(cfg))
+    assert _said(case) == pytest.approx(bought, abs=1.0)
+    # It is no cost of this case, so the list of converted costs does not hold it.
+    assert not any(c.asset == "wind_farm" for c in case.money_conversions)
+    # A stored case that named the recorded cost goes out of date, also when no owned cost converts.
+    del stamps["Generator"]["pv_plant"]
+    del stamps["StorageUnit"]
+    parts = _key(n, _unowned(cfg))
+    assert parts["money_years"]
+    del stamps["Generator"]["wind_farm"]
+    assert _key(n, _unowned(cfg)).get("money_years") != parts["money_years"]
+
+
+@pytest.mark.parametrize("why", ["no rate", "real prices"])
+def test_a_plant_without_an_owner_never_refuses_the_case(ipp, stamps, why):
+    """Nobody buys it: its cost in the case's money is then not established."""
+    n, cfg = ipp
+    for of in stamps.values():
+        for name in [x for x in of if x != "wind_farm"]:
+            del of[name]
+    rates = cfg.finance["escalation"]
+    over = (
+        {"escalation": {k: v for k, v in rates.items() if k != "capex"}}
+        if why == "no rate"
+        else {"price_basis": "real"}
+    )
+    case, _ = _case(n, _unowned(cfg), _fin(cfg, **over))
+    assert _said(case) is None
+
+
+def test_the_comparison_site_pays_the_converted_upkeep(ipp, monkeypatch):
+    from services.results import finance_case
+
+    n, cfg = ipp
+    real = finance_case.to_case_money
+
+    def with_a_kept_asset(n_, owned, assets, templates, _none, fin, base_year):
+        return real(n_, owned, assets, templates, templates, fin, base_year)
+
+    monkeypatch.setattr(finance_case, "to_case_money", with_a_kept_asset)
+    case, _ = _case(n, cfg)
+    assert _fom(case)["fom:Generator:wind_farm"]
+    assert _fom(case, "counterfactual") == _fom(case)
+
+
+def test_a_cost_that_is_only_named_leaves_the_case_hash(ipp, stamps):
+    from services.results.finance_case import finance_case_hash
+
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    stamps["Generator"]["wind_farm"]["overnight_cost"]["currency"] = "GBP"
+    after, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    assert after.money_conversions and not before.money_conversions
+    assert finance_case_hash(after) == finance_case_hash(before)
+
+
 def test_two_unreadable_records_do_not_read_as_the_same_case(ipp, monkeypatch):
     from services.results import case_money
 
