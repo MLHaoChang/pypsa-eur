@@ -18,26 +18,40 @@ E9-01 (the sizing judges every hour) changed five of them on purpose: the
 per-hour PCC, bus and reactive tables hold more hours, and both compliance
 tables count them. The sizes, the purchases and
 their cost are still the ones of a812e21e.
+
+Issue 24 gave the switchgear row a sentence in place of a Python list. The
+hash is taken with that one sentence put back, so everything else in the
+compliance files is still held to master's pins. The same holds for the
+reason of a cable need that no library cable meets, which now names the
+equipment schedule's checks (engine check E2-10).
+
+Changed since: ``campus_short_circuit.csv`` (E2-08) has the minimum at the end
+temperature (``ikss_min_end_ka``), and the cable's own minimum is a little lower.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
 import pytest
 import yaml
 
+_CABLE_CHECKS = ", at 80% of its rated current as laid, within the voltage drop and the short-circuit withstand"
+
 #: Files a run gains with the ratings work and with the sizing of every hour; everything else is pinned.
 NEW_FILES = {
     "campus_lf_line.csv",
     "campus_hours.json",
+    "campus_load_demands.csv",
+    "campus_reactive_dispatch.json",
     "campus_study_hours.csv",
     "campus_workers.json",
 }
-_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256")}
+_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands")}
 
 
 def _canon(x):
@@ -50,9 +64,22 @@ def _canon(x):
     return x
 
 
+def _before_issue_24(x):
+    """``no rating for ['A', 'B']``, as master wrote ``No rating for buses “A” and “B”``."""
+    if not isinstance(x, str) or not re.match("No rating for bus(es)? “", x):
+        return x
+    return f"no rating for {re.findall('“(.*?)”', x)}"
+
+
 def content_hash(path: Path) -> str:
     if path.suffix == ".csv":
         df = pd.read_csv(path)
+        if path.name.startswith("campus_compliance"):
+            df = df.map(_before_issue_24)
+        if path.name == "campus_investment.csv":
+            df = df.map(
+                lambda x: x.replace(_CABLE_CHECKS, "") if isinstance(x, str) else x
+            )
         text = df.to_csv(index=False, float_format="%.6g")
     elif path.suffix in (".json", ".yaml"):
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(
@@ -70,6 +97,17 @@ def _v(x):
     return {"value": x, "source": "assumed"}
 
 
+def _as_assumed(x):
+    """The marks a draft gave when the hashes were made (E7-07): the pin shows that nothing else in it changed."""
+    if isinstance(x, dict):
+        return (
+            _v(x["value"])
+            if set(x) == {"value", "source"}
+            else {k: _as_assumed(v) for k, v in x.items()}
+        )
+    return x
+
+
 def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     from gridspine.drivers.campus_study import (
         draft_from_project,
@@ -82,7 +120,9 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
 
     nc = tmp / "n.nc"
     solved_hub(periods=[2030, 2040]).export_to_netcdf(str(nc))
-    spec = draft_from_project(nc).spec
+    spec = _as_assumed(draft_from_project(nc).spec)
+    # The draft's load power factor when the hashes were made. The pin is of the study, not of that default.
+    spec["campus"]["units"]["DC_LOAD"]["pf"] = _v(0.98)
     if cabled:
         c = spec["campus"]
         c["buses"]["MV2"] = {"vn_kv": 20.0}
@@ -130,7 +170,7 @@ MASTER = {
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",
-        "campus_short_circuit.csv": "aeeadb05e159dd55",
+        "campus_short_circuit.csv": "5931dc8a828d648f",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "bf0e05bf9c738699",
     },
@@ -156,7 +196,7 @@ MASTER = {
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",
-        "campus_short_circuit.csv": "0c2700246a188390",
+        "campus_short_circuit.csv": "fcd82e78b1a7438f",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "2fca442a6fa7d81a",
     },

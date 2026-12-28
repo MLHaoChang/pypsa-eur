@@ -33,11 +33,12 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "adequacy/ram.py": (2, "docstrings: planned downtime (Ac − Ao)·8760 and Ao with PM/8760, "
                            "hours per year — a unit"),
     "adequacy/ram_inputs.py": (2, "DC 72: YEAR_H = 8760, the maintenance-window year (hours "
-                                  "per year, a unit); hour_of_year's 1 h step REFUSES a "
-                                  "non-hourly horizon (mw_horizon_not_hourly), never reads one"),
+                                  "per year, a unit); _step_starts reads each step's length from "
+                                  "the time index and compares it with its weight"),
     "study_chain/availability.py": (1, "docstring: LOLE = (1 − A)·8760 h/yr — a unit"),
-    "adequacy/eh_study.py": (1, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
-                                "weights in hours) — a unit"),
+    "adequacy/eh_study.py": (2, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
+                                "weights in hours); a repair of up to 8760 h fits in a full year "
+                                "(repair_note), in hours — units"),
     "adequacy/sizing_loop_runner.py": (1, "AS-06: a RangeIndex has no step, so the tsam view reads it as hourly "
                                           "(documented in _PeriodView); a timestamped index keeps its own step"),
     "adequacy/levers.py": (2, "annualise to MWh/yr: Σ w·p × 8760 / Σ w and p_nom × 8760 — "
@@ -49,6 +50,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                           "contingency (docstring, HOURS_PER_YEAR), the time-base "
                                           "disclosure (docstring, result scope) and the common-cause "
                                           "frequency f = λ_cc·8760 (docstring) — 8760 h/yr, a unit"),
+    "solver/battery_wear.py": (1, "issue 05: the wear charge is per year; 8760 h turns a period's "
+                                  "represented hours into years — units"),
     "solver/co2_cap.py": (3, "DC review 02 CO2 limit goal: the cap's constant is "
                              "limit t/yr × years × Σ w / 8760 per period (docstring, "
                              "HOURS_PER_YEAR, year_fraction) — 8760 h/yr, a unit"),
@@ -57,6 +60,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "asset_results/compute.py": (2, "prose explaining why Σweights/8760 is avoided"),
     "asset_schema/fields.py": (1, "MTTR help text restating the occurrence.py formula "
                                   "(8760 × rate / MTTR events/yr) — prose, a unit (S1a)"),
+    "integrated_design/contracts.py": (1, "HOURS_A_YEAR: the most h/yr a yearly figure can count, and whether a "
+                                          "run's hours cover a year; the records hold hours, never steps — a unit"),
     "harness/loop.py": (1, "prompt text about CSV row counts"),
     "harness/pending_readback.py": (1, "AA 42: a generated profile covers at least one weather year, so "
                                        "its artifact has at least 8760 rows at any resolution of hourly "
@@ -224,7 +229,10 @@ def test_the_inventory_is_pinned():
     # DC 72 2a: adequacy/ram_inputs.py (2), the window year and the hourly-horizon refusal.
     # DC chain 26: solver/contingency_dispatch.py (4), π = f·D/8760 and the time-base disclosure.
     # DC chain 26 PR2: +1 there, the common-cause frequency f = λ_cc·8760 (docstring).
+    # Issue 05: solver/battery_wear.py (1), years from hours.
     # REAL-RATE-1: results/finance_case.py +1, cycles a year for the note on short-lived cells.
-    assert sum(c for c, _ in ALLOWED.values()) == 123
-    assert len(ALLOWED) == 64
+    # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
+    # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
+    assert sum(c for c, _ in ALLOWED.values()) == 126
+    assert len(ALLOWED) == 66
     assert all(reason for _, reason in ALLOWED.values())

@@ -304,6 +304,13 @@ def _refuse(
             )
 
 
+def no_model(path, project_dir, row: dict, boot: str, kind: str) -> None:
+    """The run's model can't be used (`run_model`): no draft, nothing sent."""
+    from services.reports import revisions
+
+    _refuse(path, project_dir, row, boot, kind, revisions.DRAFT_NO_MODEL)
+
+
 def _fence(tag: str, value: Any) -> str:
     """`value` as JSON inside `<untrusted_tag>`: `<` and `>` are escaped, so
     the content cannot close the fence."""

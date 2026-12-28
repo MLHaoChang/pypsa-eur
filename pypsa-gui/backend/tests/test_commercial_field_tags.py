@@ -315,6 +315,8 @@ NOT_LP_READERS: dict[str, str] = {
     "services/adequacy/sizing_loop_runner.py": "refuses the loop on commercial keys it does not "
     "reproduce (pinned below)",
     "services/adequacy/eh_study.py": "checks the PoC Link a study closes; binds nothing",
+    "services/solver/solve_rules.py": "whether a capacity fee reaches the sized connection, to tell which plans a "
+    "corrected rule touches; binds nothing",
 }
 SOLVE_PATH_DIRS = ("services/solver", "services/adequacy")
 SOLVE_PATH_FILES = ("services/solver_service.py",)
@@ -356,8 +358,6 @@ LOOP_REFUSES_THOUGH_NOT_LP: dict[str, str] = {
     "grid_cfe_share_ref": "post-solve CFE score input",
     "power_factor": "per-kVA-year bill items only",
     "provenance": "document-value metadata",
-    "reference_purchases": "the investment case's counterfactual",
-    "co2_price": "the valuation path (K0 derives the dispatch price from it)",
 }
 
 

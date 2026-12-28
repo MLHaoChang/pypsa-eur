@@ -11,10 +11,10 @@ islanding fail without one. ``judge`` reads the tables the run wrote
 sensitivity: named, never a failure.
 
 E4 writes a row for each pickup block it reached and stops at one that does
-not settle, so its rows are counted against the blocks of the run's campus
-file; ``pickup_complete`` says whether the last one settled. A run made under
-another rule (``frequency.out_of_date``) is not judged, and one that did not judge every
-hour of the plan does not pass.
+not settle, so its rows are counted against the ``blocks`` its hour's load takes
+(the campus file's list where the row does not say); ``pickup_complete`` says whether
+the last one settled. A run made under another rule (``frequency.out_of_date``) is not
+judged, and one that did not judge every hour of the plan does not pass.
 """
 
 from __future__ import annotations
@@ -28,10 +28,11 @@ import yaml
 try:
     from gridspine.drivers import campus_study as cs
     from gridspine.schema.island import SCENARIOS
+    from gridspine.schema.refusal import load_yaml
     from gridspine.static import frequency as F
     from gridspine.static.every_hour import judged_every_hour
 except ImportError:  # a build without gridspine: ``judge`` answers 503
-    cs = F = judged_every_hour = None
+    cs = F = judged_every_hour = load_yaml = None
     SCENARIOS = ()
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
@@ -217,16 +218,24 @@ def _table(run, name, title, columns, gaps) -> list[dict]:
         return []
 
 
+def _two_values(row) -> str:
+    """Why gridspine left the row open: the island settings and the campus file differ; ``""`` elsewhere."""
+    text = str(row.get("binding"))
+    return (
+        text.replace(f"{F.NOT_JUDGED}: ", "") if text.startswith(F.NOT_JUDGED) else ""
+    )
+
+
 def _pickup_blocks(run, gaps) -> int | None:
     """How many blocks E4 picks up, from the campus file the run used; None,
     a gap, when it does not say."""
     try:
-        spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+        spec = load_yaml((run / cs.CAMPUS_YAML).read_bytes())
         blocks = [float(b) for b in spec["campus"]["island"]["pickup_blocks"]["value"]]
         if not blocks:
             raise ValueError(cs.CAMPUS_YAML)
         return len(blocks)
-    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, yaml.YAMLError):
         gaps.append(
             "the list of pickup blocks in the run's campus file is missing or cannot be read"
         )
@@ -234,23 +243,38 @@ def _pickup_blocks(run, gaps) -> int | None:
 
 
 def _stopped_early(events, blocks) -> dict:
-    """``{hour: words}`` where E4 did not reach its last block, or never settled after it."""
-    reached: dict = {}
+    """``{hour: words}`` where E4 did not reach the last block of the hour's load (``blocks`` in all
+    where the run does not say), never settled after it, or lacks the power or energy for the load."""
+    reached, asked, lacking = {}, {}, set()
     unsettled = set()
     for row in events:
-        if row["event"] == "E4":
+        if row["event"] == "E4" and not _two_values(row):
+            if row["binding"] == F.NO_CRITICAL_LOAD:
+                continue
             reached.setdefault(_hour(row), set()).add(row["block"])
+            asked[_hour(row)] = (
+                blocks
+                if row["blocks"] != row["blocks"] or row["blocks"] is None
+                else int(row["blocks"])
+            )
             if F.failed(row["pickup_complete"]):
                 unsettled.add(_hour(row))
+            if F.NOT_CARRIED in str(row["binding"]):
+                lacking.add(_hour(row))
     words = {
         hour: f"{EVENT_WORDS['E4']} did not settle after its last block"
         for hour in unsettled
     }
-    return words | {
-        hour: f"{EVENT_WORDS['E4']} stopped after block {len(done)} of {blocks}"
-        for hour, done in reached.items()
-        if len(done) < blocks
-    }
+    short = {hour: f"{EVENT_WORDS['E4']}, {F.NOT_CARRIED}" for hour in lacking}
+    return (
+        words
+        | {
+            hour: f"{EVENT_WORDS['E4']} stopped after block {len(done)} of {asked[hour]}"
+            for hour, done in reached.items()
+            if len(done) < asked[hour]
+        }
+        | short
+    )
 
 
 def _not_covered(scenarios, hours, events, planned, losses) -> list[str]:
@@ -400,7 +424,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
     no_result: dict = {}
     as_island: dict = {}
 
-    def read(hour, ok, words, cut=False, under=no_cut):
+    def read(hour, ok, words, cut=False, under=no_cut, why=""):
         """One result: a failure (kept in ``under`` unless a cut can fix it), a pass or not judged."""
         nonlocal results
         if F.failed(ok):
@@ -408,7 +432,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
             if not cut:
                 _add(under, words, hour)
         elif not F.passed(ok):
-            _add(unjudged, (words, ""), hour)
+            _add(unjudged, (words, why), hour)
             return
         results += 1
 
@@ -433,12 +457,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
     for row in events:
         hour, event = _hour(row), row["event"]
         words = EVENT_WORDS.get(event, event)
-        if isinstance(row["note"], str) and row["note"] and F.passed(row["ok"]):
-            _add(
-                beyond if F.leaves_open(row["note"]) else beside,
-                (words, row["note"]),
-                hour,
-            )
+        note = F.told_beside(row["note"]) if isinstance(row["note"], str) else ""
+        if note and F.passed(row["ok"]):
+            _add(beyond if F.leaves_open(note) else beside, (words, note), hour)
         limit = row.get("i_max_pu")
         if limit is not None and limit == limit:  # a Q8 rerun
             if F.failed(row["ok"]):
@@ -446,13 +467,19 @@ def judge(run, proposed=(), new=()) -> Judgement:
             elif not F.passed(row["ok"]):
                 _add(
                     unjudged,
-                    (f"{words} with a converter current limit of {limit:g} p.u.", ""),
+                    (
+                        f"{words} with a converter current limit of {limit:g} p.u.",
+                        _two_values(row),
+                    ),
                     hour,
                 )
         elif row["binding"] == F.TIE_OPEN_NA and not F.failed(row["ok"]):
             tie_open.add(hour)
+        elif row["binding"] == F.NO_CRITICAL_LOAD:
+            continue
         elif str(row["binding"]).startswith(F.NOT_CHECKED):
             why = str(row["binding"]).removeprefix(f"{F.NOT_CHECKED}: ")
+            why = why.replace(f"{F.NOT_JUDGED}: ", "")
             _add(unjudged, (words, why), hour)
         else:
             key = (*hour, row["scenario"])
@@ -463,6 +490,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 row["ok"],
                 words,
                 cut=key in can_fix and (*key, event) not in infeasible,
+                why=_two_values(row),
             )
 
     def too_small(row):
@@ -471,6 +499,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
             return None
         return f"is rated {row['rating_mw']:.4g} MW, below its IT load of {row['it_mw']:.4g} MW"
 
+    # Why gridspine left the stored energy of a pickup open, or what a UPS did: the size of the step has two
+    # values. A limit with two values leaves only the event open; the UPS did the same under both.
+    two_valued = {
+        (*_hour(r), r["scenario"], r["event"]): _two_values(r) for r in events
+    }
     for row in bridge:
         hour, words = _hour(row), f"stored energy of “{row['unit']}”"
         if small := too_small(row):
@@ -488,7 +521,14 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 why = "the simulated time ends before the gensets have joined"
                 _add(unjudged, (words, why), hour)
         else:
-            read(hour, row["ok"], words)
+            if isinstance(row["needed_for"], str) and F.failed(row["ok"]):
+                words = f"{words}, for {row['needed_for']}"
+            read(
+                hour,
+                row["ok"],
+                words,
+                why=two_valued.get((*hour, row["scenario"], "E4"), ""),
+            )
     for row in ups:
         hour, event = _hour(row), row["event"]
         key = (*hour, row["scenario"], event)
@@ -500,7 +540,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
             continue  # the event says why itself, or failed for another reason that the UPS follows from
         if energy > 0 and (small := too_small(row)):
             read(hour, False, f"{name} {small}, {during}")
-        if F.passed(row["autonomy_ok"]):
+        why = two_valued.get(key)
+        left_open = not (F.passed(row["autonomy_ok"]) or F.failed(row["autonomy_ok"]))
+        if left_open and why:
+            _add(unjudged, (f"{name} {during}", why), hour)
+        elif F.passed(row["autonomy_ok"]):
             results += 1
         elif energy != energy or stored != stored:
             _add(unjudged, (f"{name} {during}", "its stored energy is not known"), hour)
@@ -550,8 +594,14 @@ def judge(run, proposed=(), new=()) -> Judgement:
         gaps += _not_covered(
             scenarios, {_hour(r) for r in pcc}, events, planned, losses
         )
+        # A requirement with two values is said by the results held to it, and
+        # matters to no other; a scenario only one of the two files has, by none.
+        differ = [_two_values({"binding": t}) for t in summary.get("not_judged") or ()]
+        one_sided = [why for why in differ if why.startswith(F.ONE_SIDED)]
+        gaps += one_sided
         if not results:
-            gaps = [NO_EVENT]
+            said = "; ".join(_two_values(r) for r in events)
+            gaps = [NO_EVENT, *(why for why in differ if why in said), *one_sided]
         # the check counted losses, or a time a battery must last, the plan never held
         gaps += [f"the plan reserves too little: {text}" for text in short]
 

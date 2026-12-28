@@ -511,3 +511,73 @@ def test_a_frequency_watt_pv_on_the_campus_has_no_headroom_above_its_dispatch():
     assert (pv.model, pv.p0, pv.p_min, pv.p_max) == ("gfl_fw", 10.0, 0.0, 10.0)
     assert pv.fw == {"k_mw_per_hz": 10.0, "deadband_hz": 0.2, "delay_s": 0.2, "ramp_mw_per_s": 20.0,
                      "p_limit_mw": 6.0}
+
+
+# ── the integration step, against the model written out ─────────────────────
+
+
+def _textbook_rk4(island, x, t, dt, dp_event, damping):
+    """One RK4 step with ``_Island.balance`` and ``_genset_bounds``, state by state."""
+    def deriv(state, tt):
+        rocof, _, _ = island.balance(state, tt, dp_event, damping)
+        if rocof is None:
+            return None
+        d = {"df": rocof}
+        for u, name, ikey, k, t_g, join, _ in island.gensets:
+            if tt < join:
+                d[name] = 0.0
+                continue
+            lo, hi, rate_lo, rate_hi = F._genset_bounds(u, tt)
+            p = state[name]
+            dp_dt = (-k * (state["df"] + (state[ikey] / F.ISO_TI_S if ikey else 0.0)) - p) / t_g
+            if p >= hi - 1e-12:
+                dp_dt = min(dp_dt, rate_hi)
+            if p <= lo + 1e-12:
+                dp_dt = max(dp_dt, rate_lo)
+            d[name] = dp_dt
+            if ikey:
+                d[ikey] = F._hold_integral(u, p, state["df"], tt)
+        return d
+
+    ks = [deriv(x, t)]
+    for h in (dt / 2, dt / 2, dt):
+        if ks[-1] is None:
+            return False
+        ks.append(deriv({k: v + h * ks[-1].get(k, 0.0) for k, v in x.items()}, t + h))
+    if ks[-1] is None:
+        return False
+    for k in ks[0]:
+        x[k] += dt / 6.0 * sum(w * d.get(k, 0.0) for w, d in zip((1, 2, 2, 1), ks))
+    return True
+
+
+@pytest.mark.parametrize("units", [
+    [gen(step_mw=1.0, ramp_mw_per_s=0.2), bess(p_max=1.0)],
+    [gen(isochronous=True), gen(name="G2", p0=9.0), F.Unit("M", "inertia", 0.0, 0.0, 5.0, h=2.0)],
+    [bess("gfm_vsm"), bess(name="B2", p_min=-0.5, p_max=0.5), gen(isochronous=True, join_s=0.05)],
+    [gen(p0=1.0, step_mw=0.5, ramp_mw_per_s=0.0), F.Unit("U", "ups", 0.0, 1.0)],
+])
+@pytest.mark.parametrize("dp", [6.0, -6.0])
+def test_the_integration_step_is_the_models_rk4(units, dp):
+    damping, dt, step = 0.5, 2e-3, F.step(dp)
+    island = F._Island(units, 50.0)
+    fast = island.stepper(step, damping)
+    x = {"df": 0.0}
+    for u in units:
+        x.update({u.name: 0.3 if u.model == "ups" else 0.0} if u.model in ("genset", "ups") else {})
+        x.update({f"{u.name}~i": 0.0} if u.isochronous else {})
+    y = dict(x)
+    for i in range(500):
+        t = i * dt
+        assert fast(x, t, dt, None) is _textbook_rk4(island, y, t, dt, step, damping) is True
+        assert x == pytest.approx(y, rel=1e-9, abs=1e-12)
+        island.clamp(x, t + dt)
+        island.clamp(y, t + dt)
+    assert abs(x["df"]) > 1e-3
+
+
+def test_a_step_that_loses_the_island_says_so():
+    # the only former reaches its limit: nothing turns, so there is no frequency to integrate
+    island = F._Island([bess(p_max=1.0)], 50.0)
+    x = {"df": 0.0}
+    assert island.stepper(F.step(4.0), 0.0)(x, 0.0, 1e-3, None) is False and x == {"df": 0.0}

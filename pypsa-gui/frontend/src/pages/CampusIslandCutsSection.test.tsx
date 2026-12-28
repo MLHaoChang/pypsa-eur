@@ -38,7 +38,9 @@ const CUTS: IslandCuts = {
   applied: [{ period: 2030, hour: 1, scenario: 'seamless', kind: 'headroom_up', required: 12 }],
   trials: [{ trial: 1, added: [{ period: 2030, hour: 1, scenario: 'seamless', kind: 'headroom_up', required: 12 }],
              objective: 2000, verdict: 'fails in 1 hour',
-             refreshed: [{ unit: 'BESS', field: 'p_mw', from: 10, to: 20 }, { unit: 'PV2', added: true }] }],
+             refreshed: [{ unit: 'BESS', field: 'p_mw', from: 10, to: 20 }, { unit: 'PV2', added: true },
+                         { unit: 'PV3', added: false, reason: 'its bus is gone' },
+                         { unit: 'GEN', built: false, reason: 'this solve does not build genset' }] }],
 }
 const running: CutJobRecord = { state: 'running', started_at: 1, finished_at: null, trials: 1, max_trials: 3,
                                 stopped: null, error: null, message: 'applying the cuts' }
@@ -103,6 +105,16 @@ describe('frequency cuts: the preview', () => {
     expect(screen.getByTestId('cuts-estimate-note').textContent).toMatch(/estimate/i)
   })
 
+  it('says beside the unit what its estimated cost alone does not', async () => {
+    const note = 'No cost is entered for “G1”, so the solve counts it as free.'
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [cut({ candidate: 'G1', added_mw: 4, estimate: null, estimate_note: note })] })
+    renderSection()
+    const table = await screen.findByTestId('cuts-proposed')
+    expect(table.textContent).toContain(note)
+    expect(table.textContent).toContain('Cost (EUR/year)')
+    expect(within(table).getAllByRole('cell').at(-2)!.textContent).toBe('—')     // not a cost of 0
+  })
+
   it('cannot apply when no proposed cut is applicable', async () => {
     api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [CUTS.proposed[1]] })
     renderSection()
@@ -161,6 +173,8 @@ describe('frequency cuts: the record', () => {
     // what the trial brought up to the re-solved hub in the campus file
     expect(row.textContent).toMatch(/BESS p_mw 10 → 20/)
     expect(row.textContent).toMatch(/PV2 added/)
+    expect(row.textContent).toContain('PV3 not added: its bus is gone')
+    expect(row.textContent).toContain('“GEN” is out of service in the study, because this solve does not build it')
   })
 
   it('shows the first cuts of a long plan and says how many there are', async () => {

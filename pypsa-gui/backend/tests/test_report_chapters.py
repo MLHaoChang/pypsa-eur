@@ -105,8 +105,9 @@ def test_the_investment_chapter_carries_the_headline_figures_and_the_basis():
 def test_a_stale_investment_case_says_so():
     ev = _collect(ic_report=_ic_report(), ic_stale=True)
     s = ev.sections[chapters.INVESTMENT]
-    assert s.status == "ok" and "inputs changed" in (s.note or "")
-    assert any("Investment case" in d and "inputs changed" in d for d in ev.required_disclosures)
+    assert s.status == "ok" and "its inputs or the app's calculation changed" in (s.note or "")
+    assert any("Investment case" in d and "its inputs or the app's calculation changed" in d
+               for d in ev.required_disclosures)
 
 
 # ── the island (control) chapter ────────────────────────────────────────────

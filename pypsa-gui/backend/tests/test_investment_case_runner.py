@@ -25,6 +25,7 @@ from services.finance.investment_case_runner import (
     finance_digest,
     finance_inputs_or_422,
     finance_needs,
+    json_digest,
     public_record,
     staleness,
     start_investment_case,
@@ -268,7 +269,7 @@ def test_assumptions_digest_moves_with_each_part():
     h0, parts = assumptions_digest(**base)
     # IC G3 (R-4, F-2): `owner_assets` and `extra_assets` are always present (None unstated).
     assert set(parts) == {"finance", "value_flows", "commercial", "solver_config",
-                          "dispatch", "packs", "owner_assets", "extra_assets"}
+                          "dispatch", "packs", "owner_assets", "extra_assets", "case_rules"}
     assert parts["owner_assets"] is None and parts["extra_assets"] is None
     assert assumptions_digest(**base)[0] == h0                       # deterministic
     for key, val in (("finance", {"a": 2}), ("dispatch", "d1"), ("packs", {"us_federal": "h2"}),
@@ -303,6 +304,21 @@ def test_a_case_on_another_study_run_is_another_key():
     stored = refused_finance_report("x", assumptions_hash=h_a).model_dump(mode="json")
     stored["sections"]["project"]["payload"] = {"provenance": {"inputs": p_a}}
     assert staleness(stored, (h_b, p_b))["changed"] == ["run_source"]
+
+
+@pytest.mark.parametrize("stored_rules", [{}, {"case_rules": {"lcoe": 1}}], ids=["none", "E5-01"])
+@pytest.mark.parametrize("contracts", [[], [{"type": "lease"}], [{"type": "ppa"}], [{"id": "old", "strike": 50.0}]])
+def test_a_case_stored_under_an_older_lcoe_rule_is_out_of_date(contracts, stored_rules):
+    """E5-01 and E5-02 changed the LCOE's rule. A report stored before either reads out of date and
+    names the rules, with and without a contract."""
+    h, parts = assumptions_digest(finance={"a": 1}, dispatch="d0", packs={}, commercial={"contracts": contracts})
+    before = {k: v for k, v in parts.items() if k != "case_rules"} | stored_rules
+    stored = refused_finance_report("x", assumptions_hash=json_digest(before)).model_dump(mode="json")
+    stored["sections"]["project"]["payload"] = {"provenance": {"inputs": before}}
+    s = staleness(stored, (h, parts))
+    assert s["stale"] is True and s["changed"] == ["case_rules"]
+    for none in (None, {}):         # no commercial config: neither rule reaches the case
+        assert "case_rules" not in assumptions_digest(finance={"a": 1}, dispatch="d0", packs={}, commercial=none)[1]
 
 
 def test_staleness_is_never_silently_current():
@@ -531,6 +547,8 @@ def test_the_tax_note_names_each_missing_input_in_words():
     assert tax_note(["input_missing:tax_losses", "tax_pack_missing"]) == (
         "tax losses are not set: choose how they are used in Finance inputs › Tax losses; "
         "no tax pack is set: choose one in Finance inputs › Tax pack")
+    assert tax_note(["tax_input_missing:depreciation_class:pv:no rule for 2019"]) == (
+        "the tax pack needs a depreciation class for “pv” (no rule for 2019): set it in Finance inputs")
     assert tax_note(["tax_input_missing:hebesatz_pct"]) == (
         "the tax pack needs hebesatz pct: set it in Finance inputs")
     assert tax_note([]) == "not established"

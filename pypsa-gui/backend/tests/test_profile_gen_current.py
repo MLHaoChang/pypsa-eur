@@ -110,6 +110,31 @@ def test_an_upload_reads_as_measured():
     assert meta["provenance"] == "measured" and meta["source"] == "current"
 
 
+def test_a_refinement_keeps_what_the_generator_recorded():
+    _net(tz="Europe/Berlin")
+    _first_apply()
+    _series, meta = series_from_current(_ctx(), *KEY)
+    assert meta["family"] == "load"
+    assert meta["provenance"] == _user_ts_meta[KEY]["provenance"] != "measured"
+
+
+def test_the_networks_own_series_is_refined_before_a_save_stores_it():
+    n = _net()
+    n.loads_t.p_set["plant"] = 5.0
+    assert KEY not in _user_ts
+    _round_trip()
+    assert _user_ts[KEY].eq(5.0).all()
+    # An edit in between is still noticed.
+    _user_ts.clear()
+    _user_ts_meta.clear()
+    n.loads_t.p_set["plant"] = 6.0
+    series, meta = series_from_current(_ctx(), *KEY)
+    n.loads_t.p_set["plant"] = 7.0
+    with pytest.raises(CurrentChangedError):
+        assign_profile(_ctx(), "plant", series, meta, component_type="loads",
+                       attribute="p_set", now=NOW)
+
+
 def test_a_load_series_states_its_peak_and_the_bus_unit():
     n = _net()
     n.buses.at["site", "unit"] = "t"

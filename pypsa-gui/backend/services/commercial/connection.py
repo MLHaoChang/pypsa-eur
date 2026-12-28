@@ -556,10 +556,9 @@ def capacity_fee_coefficient(n, link: str, fee_eur_per_mw_year: float) -> tuple[
 
 def _site_load(n, solver_cfg=None) -> np.ndarray:
     """Total load per snapshot (MW) as the LP solves it: static p_set,
-    overridden by any profile, with the profiles scaled by the config's
-    ``load_scalers`` (``demand.lp_demand_frame``, the LP's own rule; a static
-    p_set is never scaled, by the LP or here). ``solver_cfg`` None: the raw
-    profiles."""
+    overridden by any profile, both scaled by the config's ``load_scalers``
+    (``demand.lp_demand_frame``, the LP's own rule). ``solver_cfg`` None: the
+    raw loads."""
     from services.adequacy.demand import lp_demand_frame
 
     total = np.zeros(len(n.snapshots))

@@ -64,7 +64,10 @@ def test_rbd_without_groups_is_masters_output():
 
 def test_mc_without_groups_is_masters_output():
     units = _units()
-    assert _sha(mc.sample_capacity(units, 300, 8, 11)) == "45df83929214f086"
+    # E4-02: float64 sums; whole-MW sizes, so master's values and its digest.
+    cap = mc.sample_capacity(units, 300, 8, 11)
+    assert cap.dtype == np.float64 and np.array_equal(cap, cap.astype(np.float32))
+    assert _sha(cap.astype(np.float32)) == "45df83929214f086"
     assert _sha(mc.sample_unit_states(units, 300, 8, 11)) == "26179e8c988d024b"
     lole, eue = mc.simulate(_fleet(H=2000), draws=20, seed=5)
     assert (float(lole.sum()), float(eue.sum())) == (43.0, 430.0)
@@ -250,9 +253,10 @@ def test_mc_refuses_bad_member_indices():
         mc.sample_capacity(
             units, 10, 2, 0, common_cause=(cc.SharedEvent("g", 0.1, 5, (0, 7)),)
         )
-    two = (cc.SharedEvent("g", 0.1, 5, (0, 1)), cc.SharedEvent("h", 0.1, 5, (1,)))
-    with pytest.raises(ValueError, match="unit B is in more than one"):
-        mc.sample_unit_states(units, 10, 2, 0, common_cause=two)
+    twice = (cc.SharedEvent("g", 0.1, 5, (0, 1, 1)),)
+    for sample in (mc.sample_unit_states, mc.sample_capacity):
+        with pytest.raises(ValueError, match="event g: unit B is a member twice"):
+            sample(units, 10, 2, 0, common_cause=twice)
 
 
 def test_rbd_paths_refuse_unknown_shock_members():

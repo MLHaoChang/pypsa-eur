@@ -1,4 +1,5 @@
-// Test helper (A5.2 S6a, S6b, S6c): the Summary, Lost load, FMEA, Economics, Products, Island and Grid-forming tabs
+// Test helper (A5.2 S6a–S6d): the Summary, Lost load, FMEA, Economics, Products, Island, Grid-forming and Electrical
+// design tabs
 // read one bound view each
 // (`displayedResultsApi`). Tests written against the per-route reads keep mocking
 // `resultsApi.*`; this builds each bound view from those mocks, as the server's view reads
@@ -39,6 +40,13 @@ async function campusPart(read: () => Promise<unknown>, shown: (p: never) => boo
   const [value, state] = await part(read)
   return [value, state === 'shown' && !shown(value as never) ? 'not_run' : state]
 }
+
+/** The equipment schedule's own answer when no DC Grid study has run (`results_displayed._SCHEDULE_NOT_RUN`):
+ *  that part's "not run" (S6d). Pinned to `backend/tests/fixtures/aa06_equipment_schedule_cases.json`. */
+export const SCHEDULE_NOT_RUN = {
+  rows: [], assumptions: [], missing: ['no DC Grid study has run: run it in Campus electrical'], stale: false,
+}
+export const scheduleShown = (p: unknown) => JSON.stringify(p) !== JSON.stringify(SCHEDULE_NOT_RUN)
 
 /** A project that is not a hub (409): the server refuses the whole view exactly as the route does; any other
  *  failure is that part's "unreadable". */
@@ -127,6 +135,16 @@ export function displayedFromRoutes(actual: typeof Displayed): typeof Displayed 
         const [cs, csState] = await campusPart(() => campusApi.controlStrategy(name), ran)
         return { status: 'ok', data: { gfm, control_strategy: cs }, binding: binding('grid_forming', {
           gfm_state: gfmState, control_strategy_state: csState,
+        }) } as never
+      },
+      electricalDesign: async () => {
+        const name = useUIStore.getState().currentProject ?? ''
+        await refusedAsTheRoute(() => campusApi.state(name))
+        const [state, stateState] = await campusPart(() => campusApi.state(name), (p: { results?: unknown }) => !!p.results)
+        const [schedule, scheduleState] = await campusPart(() => campusApi.equipmentSchedule(name), scheduleShown)
+        if (stateState === 'not_run') return null
+        return { status: 'ok', data: { state, equipment_schedule: schedule }, binding: binding('electrical_design', {
+          state_state: stateState, equipment_schedule_state: scheduleState,
         }) } as never
       },
     },

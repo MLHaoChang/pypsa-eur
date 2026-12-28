@@ -34,8 +34,16 @@ export function notSetWords(field: string, scenarios: readonly string[]): string
 /** A backup number's source in words (the card and the read-only lines). Typed on the API's source union,
  *  so a new source without words fails to compile. */
 export const ISLAND_SOURCE_WORDS: Record<IslandSource, string> = {
-  measured: 'Measured', datasheet: 'Datasheet', assumed: 'Assumed',
+  measured: 'Measured', datasheet: 'Datasheet', assumed: 'Assumed', user: 'Entered by hand',
 }
+
+/** The sources of a value in the campus file. `ONLY_THE_APP` can say the last three, so nobody picks them. */
+export const CAMPUS_SOURCE_WORDS: Record<IslandSource, string> = { ...ISLAND_SOURCE_WORDS, user: 'Entered in the campus file' }
+export const ONLY_THE_APP: Record<string, string> = {
+  result: 'Size chosen by the solve', project: 'From the project (entered or imported)', calculated: 'Calculated from assumed values',
+}
+/** What a draft wrote: a number typed over one of these is the user's own. */
+export const WRITTEN_BY_DRAFT = new Set(['assumed', ...Object.keys(ONLY_THE_APP)])
 
 export type IslandRequirementNumber = keyof typeof ISLAND_REQUIREMENT_LABELS
 
