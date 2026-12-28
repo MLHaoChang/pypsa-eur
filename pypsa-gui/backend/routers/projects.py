@@ -11,6 +11,7 @@ import re
 import shutil
 import stat
 import sys
+import threading
 import time
 import uuid
 import zipfile
@@ -3522,6 +3523,23 @@ def _meta_locked_or_409(project_dir, message: str | None = None):
         raise HTTPException(409, project_meta.busy_detail(message)) from exc
 
 
+_SAVE_LOCKS: dict[str, threading.RLock] = {}
+
+
+@contextlib.contextmanager
+def _one_save_at_a_time(dest: pathlib.Path, *, timeout: float = 60):
+    """One writer of ``dest``'s network and results files in this process. Take it
+    after `ctx.mutation_lock`. Still busy after ``timeout`` → 409, nothing written."""
+    lock = _SAVE_LOCKS.setdefault(str(dest.resolve()), threading.RLock())
+    if not lock.acquire(timeout=timeout):
+        raise HTTPException(409, project_meta.busy_detail(
+            "Another save of this project is still running; nothing was saved. Retry in a moment."))
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 def _save_context(ctx, name: str, *args, **kwargs):
     """
     `_write_context` (the save itself; its docstring is the contract), with
@@ -3666,7 +3684,9 @@ def _write_context(
     # client/tab. The netcdf I/O lock nests INSIDE (pypsa_lock OUTER,
     # netcdf_io_lock INNER — the documented order) to keep the HDF5 write
     # serialised against concurrent compare-state / results-summary reads.
-    with ctx.mutation_lock:
+    # `_one_save_at_a_time`: another context can save the same project. Its network
+    # and results files must not mix with these, nor come between the guard and them.
+    with ctx.mutation_lock, _one_save_at_a_time(dest):
         # Fix review, F2: re-checked INSIDE the lock the export holds. The
         # gate above is the cheap early refusal; `_publish_study` takes this
         # same lock to publish, so a study that was not live here cannot
@@ -3719,6 +3739,37 @@ def _write_context(
             _atomic_write_with(
                 nc_path,
                 lambda p: PyPSAService.export_network_to_netcdf(n, p))
+
+        # Persist solve-time _state fields that n.export_to_netcdf doesn't
+        # capture. Without these, after reload:
+        #   • `?source=lopf` falls back to the live network — which is the
+        #     AC-PF state when both stages ran (Stage 2 mutates lines_t.p0
+        #     / buses_t.v_mag_pu in-place), corrupting the LP/PF toggle.
+        #   • `last_lost_load` (VOLL slack dispatch, captured before the
+        #     slack generators are removed) is gone forever — the Lost Load
+        #     panel reports "no data" even though the original solve shed load.
+        #   • AC PF convergence list, slack-bus pick, and stripped-VOLL list
+        #     reset — the LoadFlow tab's per-snapshot badges go blank.
+        # Pickle is lossless for pandas DataFrames (preserves MultiIndex,
+        # dtypes, _t-schema). The DataFrame dicts here are bounded by the
+        # number of snapshots × component count, same order of magnitude as
+        # the .nc itself, so disk overhead is acceptable.
+        import pickle
+        results_state = _results_to_save(ctx)
+        results_path = dest / "results_state.pkl"
+        if any(v is not None for v in results_state.values()):
+            # Versioned envelope so a future shape change can be detected on load
+            # (see `_unwrap_results_state`). Legacy bare-dict bundles still load.
+            payload = {"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state}
+            _atomic_write_with(results_path, lambda p: p.write_bytes(pickle.dumps(payload)))
+        elif results_path.exists():
+            # A run that produced no result-side data (e.g. a fresh import
+            # before any solve, or a save after Reset) shouldn't leave a stale
+            # pickle around to confuse the next load.
+            try:
+                results_path.unlink()
+            except OSError:
+                pass
 
         # Bind/claim — atomic with the export, keyed off the binding read at the
         # top of THIS lock block (it can't have changed; we hold the lock
@@ -3788,39 +3839,6 @@ def _write_context(
             else getattr(ctx, "org_id", None),
             dest,
         )
-
-    # Persist solve-time _state fields that n.export_to_netcdf doesn't
-    # capture. Without these, after reload:
-    #   • `?source=lopf` falls back to the live network — which is the
-    #     AC-PF state when both stages ran (Stage 2 mutates lines_t.p0
-    #     / buses_t.v_mag_pu in-place), corrupting the LP/PF toggle.
-    #   • `last_lost_load` (VOLL slack dispatch, captured before the
-    #     slack generators are removed) is gone forever — the Lost Load
-    #     panel reports "no data" even though the original solve shed load.
-    #   • AC PF convergence list, slack-bus pick, and stripped-VOLL list
-    #     reset — the LoadFlow tab's per-snapshot badges go blank.
-    # Pickle is lossless for pandas DataFrames (preserves MultiIndex,
-    # dtypes, _t-schema). The DataFrame dicts here are bounded by the
-    # number of snapshots × component count, same order of magnitude as
-    # the .nc itself, so disk overhead is acceptable.
-    import pickle
-    results_state = _results_to_save(ctx)
-    results_path = dest / "results_state.pkl"
-    if any(v is not None for v in results_state.values()):
-        # Versioned envelope so a future shape change can be detected on load
-        # (see `_unwrap_results_state`). Legacy bare-dict bundles still load.
-        payload = {"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state}
-        _atomic_write_with(results_path, lambda p: p.write_bytes(pickle.dumps(payload)))
-    elif results_path.exists() and (force or replace_results or loaded == name):
-        # Another project's file only goes with a yes: one that appeared after
-        # the guard above, which ran under the lock, stays.
-        # A run that produced no result-side data (e.g. a fresh import
-        # before any solve, or a save after Reset) shouldn't leave a stale
-        # pickle around to confuse the next load.
-        try:
-            results_path.unlink()
-        except OSError:
-            pass
 
     # The network the last solve solved, so the run still serves its own figures after an edit
     # (provenance-graph 14); no copy held removes an earlier save's file.

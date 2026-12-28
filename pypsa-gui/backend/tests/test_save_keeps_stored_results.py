@@ -96,25 +96,67 @@ def test_a_file_that_cannot_be_read_is_not_dropped_either(client, folder):
     assert "does not have. Saving" in detail["message"]
 
 
-def test_results_stored_after_the_question_was_settled_stay(
+def test_no_other_save_comes_between_the_question_and_the_files(
     client, folder, monkeypatch
 ):
-    """Another tab stores results between the check and the write: they are not removed."""
+    """The question, the network and the results are one step: another tab's save of
+    this project waits, so neither its results are removed nor two saves mixed."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi import HTTPException
+
     from routers import projects
 
-    path = folder / "results_state.pkl"
-    stored = path.read_bytes()
-    path.unlink()
-    real = projects._check_save_allowed
+    seen = {}
 
-    def check(*a, **kw):
-        n = real(*a, **kw)
-        path.write_bytes(stored)
-        return n
+    def other_tab(step):
+        def save():
+            try:
+                with projects._one_save_at_a_time(folder, timeout=0.05):
+                    return "ran"
+            except HTTPException as exc:
+                return exc.detail["error_kind"]
 
-    monkeypatch.setattr(projects, "_check_save_allowed", check)
+        with ThreadPoolExecutor(1) as pool:
+            seen[step] = pool.submit(save).result()
+
+    check, write = projects._check_save_allowed, projects._atomic_write_with
+
+    def _check(*a, **kw):
+        other_tab("question")
+        return check(*a, **kw)
+
+    def _write(path, *a):
+        other_tab(path.name)
+        return write(path, *a)
+
+    monkeypatch.setattr(projects, "_check_save_allowed", _check)
+    monkeypatch.setattr(projects, "_atomic_write_with", _write)
+    r = client.post(f"/api/projects/{NAME}", params={"replace_results": True})
+    assert r.status_code == 200
+    busy = "project_metadata_busy"
+    assert seen["question"] == seen["network.nc"] == busy
+    other_tab("after")
+    assert seen["after"] == "ran"
+
+
+def test_the_results_file_is_written_in_the_same_step(
+    client, folder, session_state, monkeypatch
+):
+    from routers import projects
+
+    session_state(client).update(last_solve_settings={"voll_eur_per_mwh": 1.0})
+    held = []
+    write = projects._atomic_write_with
+
+    def _write(path, *a):
+        lock = projects._SAVE_LOCKS[str(folder.resolve())]
+        held.append((path.name, lock._is_owned()))
+        return write(path, *a)
+
+    monkeypatch.setattr(projects, "_atomic_write_with", _write)
     assert client.post(f"/api/projects/{NAME}").status_code == 200
-    assert path.read_bytes() == stored
+    assert ("results_state.pkl", True) in held
 
 
 def test_someone_without_access_learns_nothing(client, folder, other_org_client):
