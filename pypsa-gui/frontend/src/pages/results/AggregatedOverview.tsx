@@ -603,7 +603,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
               value={fmtCurrency(cost.opex + curtailmentCost)}
               hint={`Dispatch OPEX (${fmtCurrency(cost.opex, 1)}) + curtailment penalty (${fmtCurrency(curtailmentCost, 1)}). Matches the OPEX-side total the LP minimised, including the custom curtailment_cost term injected via extra_functionality.`} />
             <KPI label="Dispatch OPEX" value={fmtCurrency(cost.opex)}
-              hint="Σ marginal_cost × dispatch over horizon (PyPSA n.statistics() 'Operational Expenditure')" />
+              hint="Σ marginal_cost × dispatch over horizon (PyPSA n.statistics() 'Operational Expenditure'), plus the cost of a CO₂ price" />
             <KPI label="Curtailment penalty"
               {...(!hasCurtailmentCost
                 ? { value: fmtCurrency(0), state: 'not_modelled' as const,
