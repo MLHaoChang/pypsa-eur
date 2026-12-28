@@ -301,6 +301,7 @@ def fleet_of(
     batteries_fail: bool,
     loads: Mapping[str, np.ndarray] | None = None,
     critical: frozenset[str] = frozenset(),
+    island: Mapping | None = None,
     **options,
 ) -> Fleet:
     """``n`` with every offered unit in it (``members``: the component names per candidate, in the order they are
@@ -308,18 +309,21 @@ def fleet_of(
     smaller by the share of the time it is out and never takes it away. That is no best case, so where the help of the
     batteries only stands beside the figure they do not fail. ``loads``: MW per hour of each electrical load of the
     site, whose feeders are drawn like those of a must-stay-on bus. ``critical``: those that need figures of their own,
-    none when no goal asks for them. Raises ``NotSupported`` for what this engine cannot
+    none when no goal asks for them. ``island``: the settings for running without the grid, which can
+    say how large one machine of a row is. Raises ``NotSupported`` for what this engine cannot
     judge."""
     from services.adequacy.copt import must_take_generators
 
     if len(getattr(n, "investment_periods", [])):
         raise NotSupported("The design cannot be worked out for a site in stages yet.")
     loads = loads or {}
-    n, scope, undrawn = _fed(n, cfg, loads)
+    n, scope, undrawn = _fed(n, cfg, loads, island)
     side = fleet_side(n, scope)
     offered = {x for names in members.values() for x in names}
     parks = must_take_generators(side)
-    inputs = assemble_fleet(n, scope, side=side, vre_assets=parks, cfg=cfg)
+    inputs = assemble_fleet(
+        n, scope, side=side, vre_assets=parks, cfg=cfg, island=island
+    )
     if not inputs.nyears > 0:
         raise NotSupported("The modelled hours have no length, so there is no year.")
     if not batteries_fail:
@@ -356,7 +360,7 @@ def fleet_of(
     return fleet
 
 
-def _fed(n, cfg, loads: Iterable[str]):
+def _fed(n, cfg, loads: Iterable[str], island=None):
     """``n`` with every bus of a load marked as one that must stay on, so that the outages of its feeders are drawn;
     what the simulation takes in; and the loads whose feeders cannot be drawn, when the project's own marks stand."""
     from services.adequacy.copt import must_take_generators
@@ -375,7 +379,12 @@ def _fed(n, cfg, loads: Iterable[str]):
     if set(wider.excluded_buses) == set(scope.excluded_buses):
         side = fleet_side(every, wider)
         drawn = assemble_fleet(
-            every, wider, side=side, vre_assets=must_take_generators(side), cfg=cfg
+            every,
+            wider,
+            side=side,
+            vre_assets=must_take_generators(side),
+            cfg=cfg,
+            island=island,
         )
         try:
             _pockets(every, wider, drawn, cfg)

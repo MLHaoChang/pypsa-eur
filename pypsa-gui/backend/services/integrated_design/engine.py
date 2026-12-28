@@ -24,6 +24,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from services.adequacy import one_unit
 from services.adequacy.board_faults import LayoutError
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
@@ -273,7 +274,8 @@ class Judge:
         batteries |= {c.id: False for c, _ in chosen if c.kind == "storage"}
         self._fixed[units] = dict(
             sized=sized,
-            alike=len(groups),
+            # A row of several machines is such a group of its own.
+            alike=len(groups) + sum(1 for u in s.fleet.inputs.units if u.shares),
             held_back=tuple(held_back),
             assumed=tuple(f"failure data of {x}" for x in assumed),
             row=dict(
@@ -517,6 +519,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         load_island_config,
     )
     from services.adequacy.link_supply import loop_scope
+    from services.adequacy.occurrence import OutageRateError
 
     n, cfg, folder = taken.network, taken.solver_config, pathlib.Path(folder)
     try:
@@ -565,8 +568,9 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
             loads={x: hourly[x].to_numpy(float) for x in loads},
             critical=critical,
             critical_mwh=critical_mwh,
+            island=island,
         )
-    except reliability.NotSupported as exc:
+    except (reliability.NotSupported, OutageRateError) as exc:
         raise job.Refused(str(exc)) from exc
 
     held_back, stored = [], (
@@ -574,7 +578,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         ("maintenance", ram_inputs.maintenance_note(folder), "Planned maintenance that the project states is not counted yet", C.WORSE),
     )  # fmt: skip
     held_back += [C.LeftOut(k, text, way) for k, there, text, way in stored if there]
-    held_back += _several_in_one(n, island, outside, offered)
+    held_back += _several_in_one(fleet)
     if fleet.undrawn:
         text = (
             f"An outage of a cable or transformer that feeds {reliability.named(fleet.undrawn)} is not counted, because the "
@@ -670,17 +674,15 @@ def _batteries(n, offered, outside) -> dict[str, bool]:
     return out
 
 
-def _several_in_one(n, island, outside, offered) -> list[C.LeftOut]:
-    """A row that stands for several machines is drawn as one: they fail together, and none stays when it does."""
-    sizes = {x: (u.get("unit_mw") or {}) for x, u in ((island or {}).get("units") or {}).items()}  # fmt: skip
+def _several_in_one(fleet: reliability.Fleet) -> list[C.LeftOut]:
+    """A row that stands for several machines is drawn machine by machine, with their joint failures at the average."""
     out = []
-    for name, row in _own(n, offered, outside, "generators").iterrows():
-        own = sizes.get(str(name), {})
-        one = (own.get("value") if isinstance(own, Mapping) else own) or row.get("p_nom_mod")  # fmt: skip
-        if one and 0 < float(one) < float(row["p_nom"]) * (1 - 1e-6):
+    for u in fleet.inputs.units:
+        if u.shares:
+            name = u.name.removeprefix("link:")
             text = (
-                f"{name} stands for several machines of {float(one):g} MW and is simulated as one. Enter each machine "
-                "on its own to have it judged"
+                f"{name} stands for {len(u.shares)} machines. How often several of them fail together is counted at its "
+                "average. The good end of the range allows for fewer hours by that, and the bad end does not hold the worst case"
             )
             out.append(C.LeftOut(f"several:{name}", text, C.EITHER))
     return out
@@ -745,6 +747,10 @@ def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
     ]  # fmt: skip
     if fleet.inputs.storage:
         out += [_FULL_STORES, _SMALLER_BATTERY] if off_grid else [_FULL_STORES]
+    new = {x for names in offered.members.values() for x in names}
+    own = [u for u in fleet.inputs.units if u.name.removeprefix("link:") not in new]
+    if text := one_unit.assumed_text(one_unit.assumed_rows(own)):
+        out.append(C.LeftOut("unit_sizes", f"The result holds{text.removeprefix(',')}", C.EITHER))  # fmt: skip
     notes = [x for x in fleet.inputs.fleet_notes if x != scope.loop_note]
     out += [C.LeftOut(f"note:{k}", x, C.EITHER) for k, x in enumerate(notes)]
     return tuple(out)

@@ -556,14 +556,47 @@ def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
     assert r.upgrade.outcome == C.PROVEN
 
 
-def test_a_row_that_stands_for_several_machines_is_not_judged(tmp_path):
+def test_a_row_that_stands_for_several_machines_is_not_decided(tmp_path):
     n = site()
     own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
     n.add("Generator", "three", bus="main", p_nom=3.0, p_nom_mod=1.0, carrier="e", **own)  # fmt: skip
     r = design(tmp_path, n).result
     assert "several:three" in ids(r.upgrade.row)
-    assert "several machines of 1 MW" in figure(r.upgrade.row).held_back[0].text
+    assert "three stands for 3 machines" in figure(r.upgrade.row).held_back[0].text
     assert r.upgrade.outcome != C.PROVEN
+
+
+def test_the_machines_of_a_row_are_drawn_one_by_one(tmp_path, monkeypatch):
+    """The size of one is in the settings for running without the grid."""
+    n = site()
+    own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    n.add("Generator", "three", bus="main", p_nom=15.0, carrier="e", **own)
+    (tmp_path / "alone").mkdir()
+    whole = design(tmp_path / "alone", n).result.baseline.result
+    assert not any(x.startswith("several") for x in ids(whole))
+    (said,) = [x.text for x in design(tmp_path / "alone", n).result.left_out if x.id == "unit_sizes"]  # fmt: skip
+    assert said.startswith("The result holds if ") and "“three” are one unit" in said
+    raw = json.loads((Path(T.__file__).parent / "eh_datacenter" / SIDECAR_NAME).read_text())  # fmt: skip
+    unit = next(x for x in raw["units"].values() if x.get("kind") == "genset")
+    unit = {**unit, "unit_mw": {"value": 5.0, "source": "user"}}
+    del raw["requirements"]["ride_through_storage"]
+    raw["requirements"]["genset_redundancy_n"]["value"] = 0
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps({**raw, "units": {"three": unit}}))
+    split = design(tmp_path, n).result.baseline.result
+    assert "several:three" in ids(split)
+    assert figure(whole).value == pytest.approx(0.1 * 0.05 * 8760, rel=0.15)
+    assert figure(split).value < 0.4 * figure(whole).value
+    monkeypatch.setattr(engine, "TOGETHER", 1.0)
+    raw = figure(design(tmp_path, n).result.baseline.result).low
+    assert figure(split).low == pytest.approx(raw * 0.92)
+
+
+def test_a_size_that_cannot_be_used_is_refused_in_its_own_words(tmp_path):
+    n = site()
+    own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    n.add("Generator", "many", bus="main", p_nom=3.0, p_nom_mod=1e-4, carrier="e", **own)  # fmt: skip
+    with pytest.raises(job.Refused, match="Check the unit size"):
+        design(tmp_path, n)
 
 
 @pytest.mark.parametrize(
