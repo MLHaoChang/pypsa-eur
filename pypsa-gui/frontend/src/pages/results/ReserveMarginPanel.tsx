@@ -8,6 +8,7 @@ import type {
 import { useSettingsNotKept } from '../../hooks/useSettingsNotKept'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import { BatteryLine, BatteryNote } from './BatteryNote'
 import { RESERVE_MARGIN_CAVEAT } from './adequacy'
 
 // ── The firm-capacity (planning reserve margin) readout — Phase 8 §6 ────────
@@ -200,13 +201,6 @@ export function decidingHourText(
     const hours = d.hours_short < n ? `${d.hours_short} of the ${n} peak hours`
       : n === 1 ? 'the peak hour' : `all ${n} peak hours`
     out.push(`There is too little in ${hours}.`)
-  }
-  const resized = d.resized ?? []
-  if (resized.length > 0) {
-    const one = resized.length === 1
-    out.push(`${quoted(resized)} ${one ? 'was' : 'were'} built at another size than ${one ? 'it has' : 'they have'} `
-      + 'today. That changes how power splits, and the solve did not count this, so the margin is missed although '
-      + 'the solve met it. A higher margin or more supply near the load can close the gap; run again to see.')
   }
   // Where the load of that hour is the peak, what arrives is the firm capacity already.
   if (d.arrives_mw != null && row.peak_mw != null && d.load_mw > 0 && Math.abs(d.load_mw - row.peak_mw) > 0.05) {
@@ -477,7 +471,7 @@ function DeratingTable({ assets, peakHours }: {
                 </td>
                 <td className="py-1 pr-3 font-mono">{mw(a.firm_mw)}</td>
                 <td className="py-1 pr-3">
-                  {(a.energy_limited || !reach) && (
+                  {(a.energy_limited || !(reach || a.battery_reason)) && (
                     <div
                       className={a.energy_limited ? 'text-warn' : 'text-muted'}
                       data-testid={`rm-asset-energy-limited-${id}`}
@@ -489,6 +483,9 @@ function DeratingTable({ assets, peakHours }: {
                     </div>
                   )}
                   {reach && <div className="text-warn" data-testid={`rm-asset-reach-${id}`}>{reach}</div>}
+                  {a.battery_reason && (
+                    <div className={a.derate > 0 ? 'text-muted' : 'text-warn'} data-testid={`rm-asset-battery-${id}`}>{a.battery_reason}</div>
+                  )}
                 </td>
               </tr>
             )
@@ -553,13 +550,6 @@ export function ReserveMarginPanel() {
             <p className="text-[10px] text-muted" data-testid="reserve-margin-scope">
               {scopeSentence(payload.horizon_wide)}
             </p>
-
-            {payload.warning && (
-              <p className="inline-flex items-start gap-1 text-[11px] text-warn" data-testid="rm-warning">
-                <AlertTriangle size={12} className="mt-[1px] shrink-0" />
-                <span>{payload.warning}</span>
-              </p>
-            )}
 
             {payload.judged_by_average && (
               <p className="inline-flex items-start gap-1 text-[11px] text-warn" data-testid="rm-judged-by-average">
@@ -668,6 +658,15 @@ export function ReserveMarginPanel() {
                   </span>
                 ))}
               </div>
+              <BatteryLine text={payload.battery_note} />
+              <BatteryNote batteries={payload.batteries} unit="MW" />
+              {payload.store_batteries && payload.store_batteries.length > 0 && (
+                <p className="text-[10px] text-muted" data-testid="rm-store-batteries">
+                  {quoted(payload.store_batteries)} {payload.store_batteries.length === 1 ? 'is a battery' : 'are batteries'} drawn
+                  as a store with its own charger and discharger, so the reserve margin counts {payload.store_batteries.length === 1 ? 'it' : 'them'} as
+                  0 MW, also with an automatic control. The margin reads only batteries drawn as a storage unit.
+                </p>
+              )}
               {forNote && (
                 <p
                   className="inline-flex items-start gap-1 text-[10px] text-warn"

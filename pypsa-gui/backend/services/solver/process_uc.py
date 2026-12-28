@@ -54,7 +54,7 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
-from services.solver import committable_ramp, inactive_parts, open_branches
+from services.solver import built_rings, committable_ramp, inactive_parts, open_branches
 from services.solver.candidate_start import not_running
 
 inactive_parts.install()
@@ -449,11 +449,82 @@ def priced_start_cost(n, comp: str, name: str, attr: str, var: pd.Series | None)
     return float(v.sum() * cost)
 
 
+def commitment_cost_t(n, comp: str, name: str) -> pd.Series | None:
+    """What a committable unit pays in each snapshot beside output × marginal cost, in EUR: its stand-by cost
+    while it is on (a fuel curve's no-load fuel and O&M per running hour are one) and its starts and stops.
+
+    A reader multiplies it by the objective weight, as it does output × marginal cost, and gets what the solve
+    paid (`priced_start_cost`): a start the solve does not weight is divided by the snapshot weight here. None
+    for a unit that is not committed or has no such cost."""
+    df = {"Generator": n.generators, "Link": n.links}.get(comp)
+    if df is None or name not in df.index or not bool(committable_mask(df.loc[[name]]).iloc[0]):
+        return None
+    dyn = n.c[comp].dynamic
+
+    def price(attr: str) -> float:
+        v = pd.to_numeric(df.at[name, attr], errors="coerce") if attr in df.columns else 0.0
+        return 0.0 if pd.isna(v) else float(v)
+
+    out = None
+    hourly = dyn["stand_by_cost"] if "stand_by_cost" in dyn else pd.DataFrame()
+    rate = hourly[name].fillna(0.0) if name in hourly.columns else price("stand_by_cost")
+    on = dyn["status"]
+    if name in on.columns and np.any(rate):
+        out = on[name].fillna(0.0).astype(float) * rate
+    w = n.snapshot_weightings["objective"].astype(float)
+    for attr, var in UNWEIGHTED_COSTS.items():
+        cost = price(attr)
+        if not cost or name not in dyn[var].columns:
+            continue
+        term = dyn[var][name].fillna(0.0).astype(float) * cost
+        if not _term_covers(n, comp, name):
+            term = term / w.where(w > 0)
+        out = term if out is None else out + term
+    return None if out is None else out.fillna(0.0)
+
+
+#: Marks a start-up or shut-down frame `weight_starts` has weighted, so a view of a view keeps one weight.
+_WEIGHTED = "eh_starts_weighted"
+
+
+#: What a stored figure notes when it counted starts as `weight_starts` does (`counts_starts`).
+STARTS_WEIGHTED = "weighted"
+
+
+def counts_starts(n) -> bool:
+    """Whether a figure stored from ``n`` before `weight_starts` left out part of its start-up or shut-down
+    costs, so a reader asks the stored figure for `STARTS_WEIGHTED`."""
+    return bool(start_cost_term_units(n))
+
+
+def weight_starts(view) -> None:
+    """Make ``view.statistics`` price a start-up or shut-down as the objective did: PyPSA's ``opex`` adds
+    ``var × cost`` without a weight. The frames are replaced by ``var × snapshot weight`` for the units the term
+    covers; the period's weight stays the reader's, as for every other cost. ``view`` is a private copy
+    (`periodized_costs.statistics_view`) whose time series are shared, so a frame is replaced, never written."""
+    w = view.snapshot_weightings["objective"].to_numpy(float)
+    if np.allclose(w, 1.0):
+        return
+    for comp, df in (("Generator", view.generators), ("Link", view.links)):
+        units = [g for g in df.index[committable_mask(df)] if _term_covers(view, comp, g)]
+        dyn = view.c[comp].dynamic
+        for var in UNWEIGHTED_COSTS.values():
+            frame = dyn[var]
+            cols = [g for g in units if g in frame.columns]
+            if not cols or frame.attrs.get(_WEIGHTED):
+                continue
+            frame = frame.copy()
+            frame[cols] = frame[cols].mul(w, axis=0)
+            frame.attrs[_WEIGHTED] = True
+            dyn[var] = frame
+
+
 # ── the binary operational check ───────────────────────────────────────────
 
 
 def _fix_capacities(m) -> None:
     """Every extendable capacity fixed at the plan's optimum."""
+    built_rings.fix(m, built_rings.solved_sizes(m))
     for attr, nom in (("generators", "p_nom"), ("links", "p_nom"), ("storage_units", "p_nom"),
                       ("stores", "e_nom"), ("lines", "s_nom"), ("transformers", "s_nom")):
         df = getattr(m, attr)
@@ -512,9 +583,13 @@ def _tonnes(m, bus, value):
 def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, float]:
     # `include_objective_constant=False`: with every capacity fixed the objective is the
     # operating cost of the window (capex is a constant, not a decision).
-    # The ramp rows are the unit's own, so the check has them as the plan does (E1-32).
+    # The ramp rows are the unit's own, so the check has them as the plan does (E1-32). A link the plan sized holds
+    # its connection schedule by a row, not in p_max_pu (E8-12): it needs it here too.
+    from services.adequacy.energization import wrap_lp
+
     common = dict(snapshots=sns, solver_name=cfg.solver_name, solver_options=solver_options,
-                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, None), **kw)
+                  transmission_losses=bool(getattr(cfg, "transmission_losses", False)),
+                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, wrap_lp(m, None)), **kw)
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".

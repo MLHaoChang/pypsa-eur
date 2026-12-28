@@ -849,3 +849,28 @@ def test_only_a_plan_sized_without_the_wear_it_would_now_count_reads_out_of_date
         n.storage_units[column] = value
         assert W.batteries(n, cfg()) == {}
         assert solve_rules.outdated(n, cfg()) == (), column
+
+
+def test_the_value_flow_names_the_wear_beside_the_ledger_per_year():
+    """The wear is in what the solve minimised and is no payment: said beside the ledger, on the cost total's
+    basis, as the CO2 price is."""
+    from services.results.objective_decomposition import compute_objective_decomposition
+    from services.results.value_flows import _disclosures
+
+    c = cfg(multi_investment_periods=True, solve_strategy="myopic")
+    n = run(two_periods(), c)
+    got = _disclosures(n, c, None)
+    ((_, mine),) = W.by_asset(n).items()
+    for p in (2030, 2035):
+        assert got[str(p)]["battery_wear"] > 0
+        assert got[str(p)]["battery_wear"] * 5.0 == pytest.approx(mine[p])
+    out = compute_objective_decomposition(n, {}, c)
+    assert out["battery_wear_total_eur"] == pytest.approx(sum(mine.values()))
+
+    plain = solve(net(), cfg("fixed"))
+    assert "battery_wear" not in _disclosures(plain, cfg("fixed"), None)["_"]
+    assert "battery_wear_total_eur" not in compute_objective_decomposition(
+        plain, {}, cfg("fixed")
+    )
+    plain.meta[W.META_KEY] = "damaged"
+    assert _disclosures(plain, cfg("fixed"), None)["_"]["battery_wear"] is None

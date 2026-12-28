@@ -16,7 +16,7 @@ import math
 from typing import Any
 
 from services.finance.investment_case_runner import changed_words
-from services.finance.tax_layers import write_off_words
+from services.finance.tax_layers import write_off_notes
 from services.finance.without_owner import without_owner_words
 from services.results_workbook.cells import heading, put, width
 from services.run_actions import _display_name
@@ -108,6 +108,12 @@ def business_case_text(report: dict | None, state: dict | None) -> str:
         return "None stored. Run the business case on the Results page, Investment tab."
     st = state or {}
     if st.get("stale") is not False:
+        if st.get("changed") == ["app_update"]:
+            return (
+                "Out of date: an app update now counts links built in stages from their own build "
+                "year, and a line of this case uses the size of such a link. The figures describe "
+                "an earlier run and are not shown. Run the business case again."
+            )
         changed = (
             ", ".join(map(changed_words, st.get("changed") or []))
             or st.get("reason")
@@ -184,9 +190,7 @@ def write_business_case_sheet(wb, report: dict | None, state: dict | None) -> st
     if left_out := without_owner_words(report.get("flags") or []):
         rows.append(("Caveat", left_out))
     # The page shows the same notes on a write-off that is not open to a line's purchase (E5-07).
-    rows += [
-        ("Caveat", w) for w in map(write_off_words, report.get("flags") or []) if w
-    ]
+    rows += [("Caveat", w) for w in write_off_notes(report.get("flags") or [])]
     r = 3
     for k, v in rows:
         _put(ws, r, 1, k)

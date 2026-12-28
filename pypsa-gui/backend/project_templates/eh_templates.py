@@ -899,6 +899,10 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.storage_units["eh_bess_role"] = ""
     n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = "load_side"
     n.storage_units.at["bess_new", "eh_bess_role"] = "generation_side"
+    # The battery the sizing counts against the load swing and flicker (E6-18). Never the UPS: it is load side too,
+    # but its energy is for ride-through.
+    n.storage_units["smoothing_tier"] = 0.0
+    n.storage_units.at["bess_smoothing_new", "smoothing_tier"] = 1.0
     n.buses.at["grid", "eh_poc"] = True
     # SCR gate input at the PoC: a 250 MVA fault level. The inverter-based
     # capacity is not stated: the SCR gate derives it from the converter-coupled
@@ -909,6 +913,9 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.buses.at["grid", "eh_sk_mva"] = 250.0
     n.buses.at["dc_mv", "eh_sk_mva"] = 220.0
     n.buses.at["it_bus", "eh_critical"] = True
+    # The servers stop within minutes without their cooling, so it must stay on too. Its
+    # bus also feeds the offices, which need not.
+    n.loads["eh_critical"] = n.loads.index == "cooling"
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The import is firm only with its own outage data (decision 6 / Q7).
     _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
@@ -2290,11 +2297,12 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "study tie-connected operation.",
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
-            "As shipped, this example currently fails its island frequency check in 2 of 10 island "
-            "hours: the largest load step and the loss of the largest battery at hours 45 and 69. "
-            "The island rows are off, so the plan is not sized for these events, and no diesel runs in "
-            "these hours. Keeping DIESEL_1 running at 0.9 MW makes both pass. Other hours without a "
-            "diesel cost the same, so a change of costs can move these hours.",
+            "As shipped, this example currently fails its island frequency check in 70 of its 168 "
+            "hours: the loss of a battery in 53 of them, the largest load step in 33 and the loss of the PV in 31 "
+            "(34 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
+            "A battery counts only with the energy it has stored, and in 64 of these hours a battery is empty, "
+            "or full and unable to take up a surplus. Keeping DIESEL_1 running at 0.9 MW makes 20 of them pass; in the others no single diesel is enough. "
+            "Other hours without a diesel cost the same, so a change of costs can move these hours.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "
@@ -2407,7 +2415,7 @@ TEMPLATE_META: dict[str, dict] = {
         "stages": None,
         "dtc_attribution": "per_load",
         "study_notes": [
-            "IT load is critical (it_bus); cooling and offices are not.",
+            "The IT load and the cooling it needs are critical; the offices are not.",
             "The grid import carries its own outage data, so the MC can "
             "credit it as a firm unit (decision 6).",
             "Try the energy import budget (Pack settings → Import energy) "
@@ -3067,6 +3075,13 @@ _RAMP_ONLY_SITE = {
 }
 
 
+#: Said of the data centre's fault level (E6-18): it decides the flicker result.
+_FAULT_LEVEL_NOTE = dict.fromkeys(("eh_datacenter", "eh_datacenter_staged"), (
+    ". Very weak for 132 kV, and below the 3,000 MVA the app assumes at this voltage when no value is given. "
+    "The flicker result rests on it, and a low value is the safe side only there: for the switchgear a high one is. "
+    "Ask the grid operator for the minimum and the maximum fault level"))
+
+
 def grid_readiness_ledger(template_id: str) -> list[dict]:
     """The template's grid-readiness ledger rows (only the ramp row for a ``_RAMP_ONLY_SITE`` template)."""
     if template_id in _RAMP_ONLY_SITE:
@@ -3087,7 +3102,8 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
     if sk is not None:
         rows.append(_gr_row("fault_level", "Fault level at the connection point", sk, "MVA",
                             f"assumed: short-circuit power at the PoC ({bus}); the SCR and "
-                            "rapid-voltage-change screenings read it", "connection", "Bus", bus,
+                            "rapid-voltage-change screenings read it" + _FAULT_LEVEL_NOTE.get(template_id, ""),
+                            "connection", "Bus", bus,
                             "eh_sk_mva"))
     if lole is not None:
         rows.append(lole_goal_row(lole))

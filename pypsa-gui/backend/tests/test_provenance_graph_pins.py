@@ -372,7 +372,7 @@ def test_the_milp_is_stale_when_its_basis_settings_or_copied_inputs_differ(
 @pytest.mark.parametrize(
     "fn",
     [
-        ce._stale,
+        ce._inputs_changed,
         ce._library_stale,
         ce._milp_stale,
         ce._grid_code_changed,

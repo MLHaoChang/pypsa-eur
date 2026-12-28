@@ -64,6 +64,13 @@ describe('headline (§5.5)', () => {
       'Not decided: the shortfall estimate (1.6–4.2 h/yr) straddles the 3 h/yr goal: more simulation runs would settle it.')
   })
 
+  it('converts the finding\'s horizon interval by its own years when no report is loaded', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 3.1, target_lole_h: 3 }, [{
+      id: 'certification_inconclusive', severity: 'medium', title: 't', recommendation: 'r', actions: [],
+      evidence: { lole_ci_per_horizon: [62.25, 108.2], horizon_years: 18 } }])
+    expect(headline(rv, report())).toContain('(3.5–6.0 h/yr)')
+  })
+
   // template-e2e 21: a goal under the resolution floor is not a straddle; the
   // sentence names the floor and the fewest runs that resolve the goal.
   it('inconclusive below the resolution floor: names the floor and the minimum runs', () => {
@@ -234,6 +241,30 @@ describe('headline (§5.5)', () => {
     expect(headline(both, report())).toMatch(/would settle it\. fa and fb can fail together\.$/)
   })
 
+  it('names a plant that counts as one unit because no unit size was entered', () => {
+    const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
+    expect(headline(review({ verdict: 'pass', mc_lole_h_per_year: 0.44, target_lole_h: 3, one_unit }), report()))
+      .toBe(`Certified${one_unit}: about 0.4 h/yr of shortfall, under the 3 h/yr goal.`)
+    expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 5, target_lole_h: 3, one_unit }), report()))
+      .toContain(`Not certified${one_unit}: about 5.0 h/yr`)
+    const assumed_ranges = { text: 'Reached even in the bad case.', figure: '1 h a year in the bad case', notes: [] }
+    expect(headline(review({ verdict: 'pass', target_lole_h: 3, one_unit, assumed_ranges }), report()))
+      .toBe(`Reached even in the bad case. Shortfall: 1 h a year in the bad case, for a goal of 3 h a year${one_unit}.`)
+  })
+
+  it('names the assumed unit size in an undecided verdict too, whatever leaves it open', () => {
+    const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
+    const undecided = { verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3, one_unit }
+    const start = `Not decided${one_unit}`
+    expect(headline(review({ ...undecided, rare_outages_held: { text: 'one outage is too rare.', names: [], draws_needed: null } }), report()))
+      .toBe(`${start}: one outage is too rare.`)
+    expect(headline(review({ ...undecided, feeder_bound: { pockets: [], chained: ['fa'], unbounded: ['fa can fail'] } }), report()))
+      .toContain(`${start}: about 1.0 h/yr`)
+    const no_failure_data = 'Not decided. The goal is reached if “grid” never fails.'
+    expect(headline(review({ ...undecided, no_failure_data, no_failure_data_holds: true }), report()))
+      .toBe(`${start}. The goal is reached if “grid” never fails.`)
+  })
+
   it('pass: one decimal, under the goal', () => {
     expect(headline(review({ verdict: 'pass', mc_lole_h_per_year: 0.44, target_lole_h: 3 }), report()))
       .toBe('Certified: about 0.4 h/yr of shortfall, under the 3 h/yr goal.')
@@ -275,6 +306,21 @@ describe('headline (§5.5)', () => {
   it('reads the report when the review summary lacks the shortfall (mc_lole_h)', () => {
     expect(headline(review({ verdict: 'pass', target_lole_h: 3 }), report({ mc_lole_h: 1.04 })))
       .toBe('Certified: about 1.0 h/yr of shortfall, under the 3 h/yr goal.')
+  })
+})
+
+describe('headline: only one of the two battery results meets the goal', () => {
+  const over = { verdict: 'inconclusive', mc_lole_h_per_year: 475.7, target_lole_h: 350, undecided_by_battery: true }
+  it('names both results and never offers more runs', () => {
+    const said = headline(review({ ...over, batteries: { uses: [], notes: [], beside: { id: 'battery_help', lole_hours: 9, lole_h_per_year: 249 } } }), report())
+    expect(said).toBe("Not decided: only one of the two results, with and without the batteries' help, meets your 350 h/yr goal (about 249.0 and 475.7 h/yr of shortfall). More simulation runs would not settle it.")
+    expect(headline(review(over), report())).toMatch(/meets your 350 h\/yr goal\. More simulation runs would not settle it\.$/)
+  })
+  it('gives both figures of the period a staged plan is judged on', () => {
+    const worst_stage = { period: '2035', years: 10, lole_h_per_year: 400, lole_ci_h_per_year: [380, 420] as [number, number], verdict: 'inconclusive' }
+    const beside = { id: 'battery_help' as const, lole_hours: 3000, lole_h_per_year: 200, by_period: { 2035: { lole_hours: 3000 } } }
+    expect(headline(review({ ...over, worst_stage, batteries: { uses: [], notes: [], beside } }), report()))
+      .toContain('meets your 350 h/yr goal in the 2035 period (about 300.0 and 400.0 h/yr of shortfall)')
   })
 })
 

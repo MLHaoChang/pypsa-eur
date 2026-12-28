@@ -271,9 +271,9 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
                                     # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
                                     "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
-LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
+LOAD_LAZY_COLUMNS = frozenset({"load_pf", "rated_mva", "harmonic_source", "harmonic_spectrum"})
 STORAGE_LAZY_COLUMNS = frozenset(RELIEF_COLUMNS)
-STORAGE_UNIT_LAZY_COLUMNS = LOAD_LAZY_COLUMNS | STORAGE_LAZY_COLUMNS
+STORAGE_UNIT_LAZY_COLUMNS = (LOAD_LAZY_COLUMNS - {"load_pf"}) | STORAGE_LAZY_COLUMNS
 
 
 class LinkCreate(_AssumedRange):
@@ -627,6 +627,7 @@ class LoadCreate(BaseModel):
     q_set: Finite = 0.0
     sign: Finite = -1.0
     # DGS-EXTRAS-1: the harmonic screen's inputs, written only when sent (`LOAD_LAZY_COLUMNS`).
+    load_pf: StrictFinite | None = None    # LOAD-PF-3: empty is empty, never the assumed value
     rated_mva: StrictFinite | None = None
     harmonic_source: str | None = None
     harmonic_spectrum: str | None = None
@@ -810,6 +811,9 @@ class SolverConfigSchema(BaseModel):
     # time-varying `generators_t.marginal_cost`. Ignored on single-period
     # networks (warning emitted to the solver log).
     co2_price_per_period: dict[str, float] = {}
+    # Pay the CO2 price for removed CO2 too: a generator on a carrier with
+    # negative co2_emissions, or with an hourly figure below 0, earns it. Off: its removal earns nothing.
+    co2_price_pays_removal: bool = False
     voll: float = 0.0
     # Reliability target (adequacy spec §5.1): unserved electrical energy cap
     # in parts per ten thousand (‱) of period electrical demand; None = off.
@@ -1295,6 +1299,8 @@ class CompareStudy(BaseModel):
     #: EUR, excluding the cost of shed load; ``period_basis`` says per year
     #: (``single_period``) or a multi-period NPV.
     cost_at_target_eur: float | None = None
+    #: Why the study has no cost, in words; None when it has one.
+    cost_reason: str | None = None
     #: The cost is withheld: an older rule worked it out.
     cost_out_of_date: bool = False
     period_basis: str | None = None
@@ -1368,6 +1374,8 @@ class CompareState(BaseModel):
     objective: float | None = None
     solve_time: float | None = None
     dispatch_status: str = "none"
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
     # Scenario-tree fields piped through unmodified for the compare view.
     parent_project: str | None = None
     scenario_description: str | None = None
@@ -1908,6 +1916,8 @@ class ResultsSummary(BaseModel):
     # The frontend uses this top-level flag to render a "scenario not
     # solved" badge instead of charts.
     has_solve: bool = False
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
     # True when the app now solves this project by a corrected rule that its
     # stored solve did not have (`services/solver/solve_rules.py`). Compare
     # says so above both sides: a plan from before a rule beside one from

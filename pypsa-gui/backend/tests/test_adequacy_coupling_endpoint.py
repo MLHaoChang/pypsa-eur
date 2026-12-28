@@ -826,12 +826,14 @@ def test_the_completed_payload_carries_the_studys_own_shape(
         "solve_status",
         "condition",
         "cost_eur",
+        "cost_reason",
         "ens_mwh",
         "cap_mwh",
         "binding",
         "plateau",
         "mc",
     }
+    assert row["cost_reason"] is None
     assert row["mc"]["engine"] == "mc"
     assert row["mc"]["fidelity"] == "sequential_mc"
     assert set(row["mc"]["by_period"]) == {"ALL"}
@@ -1336,7 +1338,8 @@ class _NoCostStubs(_Stubs):
     def solve_once(self, cfg, n, lock, log_queue, sink):
         super().solve_once(cfg, n, lock, log_queue, sink)
         sink["adequacy_report"]["cost"].update(
-            total_system_cost_eur=None, total_system_cost_reason="objective_not_finite"
+            total_system_cost_eur=None,
+            total_system_cost_reason="objective_covers_last_period_only",
         )
 
 
@@ -1359,6 +1362,7 @@ def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
     assert len(rows) == 2, body
     assert all(row["solve_status"] == "ok" for row in rows), rows
     assert all(row["cost_eur"] is None for row in rows), rows
+    assert all("solved one period at a time" in row["cost_reason"] for row in rows)
     assert body["final"] is None, body
 
 
@@ -1667,3 +1671,24 @@ def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
     assert body["no_failure_data"]["names"] == ["new"]
     assert "This holds only if “new” never fails" in body["verdict"]
     assert "“new” has no failure data" in body["warning"]
+
+
+def test_a_cap_search_stops_with_the_reason_the_hours_cannot_be_told(
+    client, install_network, monkeypatch
+):
+    import services.adequacy.mc as mc_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
+
+    _install_stubs(monkeypatch, _Stubs(lole_seq=[9.0]))
+
+    def refuses(*_a, **_k):
+        raise BatteryOrderUnknown(["bess"])
+
+    monkeypatch.setattr(mc_mod, "mc_adequacy", refuses)
+    _setup(client, install_network)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "not_confident" and body["solves_used"] == 1, body
+    assert body["verdict"] == body["not_decided"] == str(BatteryOrderUnknown(["bess"]))
+    assert body["nearest"] is None and body["error"] is None

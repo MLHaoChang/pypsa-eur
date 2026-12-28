@@ -836,14 +836,20 @@ import json, sys
 from tests.test_dc_fuel_cell_candidate import T, _h, _heads
 from services import excel_workbook as X
 from services.asset_schema.fields import schema_payload
-from tests.test_energy_hub_template_staged import _without_technology
-# DC 21 M1: without the `eh_technology` label, master's export.
+from tests.test_energy_hub_template_staged import _without_technology, before_the_smoothing_mark
+# DC 21 M1: without the `eh_technology` label, master's export. E6-18: nor the smoothing mark.
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
 def before(data):
     heads = _heads(data)
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
+    heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: a field added since
     return heads
-print(json.dumps([_h(before(X.template_bytes())),
+before_the_smoothing_mark(n)
+blank = before(X.template_bytes())
+for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), ("Storage", "Smoothing tier")):
+    blank[sheet].remove(mark)
+blank["Loads"].remove("Eh critical")  # E4-54: without the critical-load mark, master's sheet
+print(json.dumps([_h(blank),
                   _h(before(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
 """
@@ -869,10 +875,11 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
         # moved by #3198 (E6-03: the storage units' three harmonic columns, beside those of #3185 and #3211) and by #3126
-        # (the five relief columns of a storage unit and of a store). Moved again by claude/turbine-upkeep, the
+        # (the five relief columns of a storage unit and of a store), and by #3376, which gives those five
+        # a name and a form field, so that an export carries them too. Moved again by claude/turbine-upkeep, the
         # O&M per MWh beside a fuel curve: without its column, and its words in two help texts, all three are the ones before.
-        "8b3cf1807a6258a5",
-        "dd9b0ead9e53582f",
+        "dd8bd5344b02e5e8",
+        "df79a918bd88bfc1",
         "dc044008f9472c95",
     ]
 
