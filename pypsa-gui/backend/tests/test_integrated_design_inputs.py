@@ -96,7 +96,6 @@ CHANGES_NO_FIGURE = {
     "routers.results": {"_results_run": _OWN_STUDY},
     "services": {
         "atomic_io": "writes a file",
-        "campus_island_tuning": _OWN_STUDY,
         "emt_playback": _OWN_STUDY,
         "grid_code_setting": "reads the grid code, which is pinned",
         "project_registry": _FOLDER,
@@ -105,10 +104,6 @@ CHANGES_NO_FIGURE = {
     },
     "services.adequacy.grid_readiness": {"SCENARIO_WORDS": "the words for a case"},
     "services.atomic_io": {"atomic_write_text": "writes a file"},
-    "services.campus_grid_code_service": {"_write_atomic": "writes a file"},
-    "services.campus_island_tuning": {"write_island_files": _OWN_STUDY},
-    "services.compare": {"chosen_sheet": _OWN_STUDY},
-    "services.compare.chosen_sheet": {"LINK_COLUMNS": _OWN_STUDY},
     "services.dc_load_profile": {"META_KEY": "the name of an entry of the network"},
     "services.dispatch_status": {"dispatch_status": "whether a stored solve is there"},
     "services.equipment_schedule": {"RATINGS_LIBRARY_FILE": _OWN_STUDY},
@@ -438,7 +433,8 @@ def test_an_input_that_cannot_be_read_is_unknown_and_starts_no_run(
                 with pytest.raises(inputs.NotReadable, match=name) as told:
                     inputs.take(ctx, ctx.storage_dir, tmp_path / name / error.__name__)
                 # The user reads no internal name.
-                assert name not in told.value.told and "read in the project" in told.value.told  # fmt: skip
+                assert "_" not in told.value.told
+                assert "read in the project" in told.value.told
     for error in READ_ERRORS:
         with monkeypatch.context() as m:
             m.setattr(grid_code_setting, "resolve_dir", _raising(error))
@@ -502,11 +498,9 @@ def test_the_rules_are_those_of_the_reliability_engine(monkeypatch):
 
 #: Modules of the design that its steps import and no digest holds, with why an edit there leaves a result current.
 NOT_RULES = {
-    "contracts": "the record: a stored one with another shape is refused by its version",
     "job": "starts, stops and stores a run",
     "store": "reads and writes the result",
     "inputs": "names what a run reads; the digests are made here",
-    "input_values": "lists the inputs for the page",
 }
 
 
@@ -582,12 +576,50 @@ def test_a_build_without_the_campus_study_has_rules_too(monkeypatch):
     assert inputs.rules.__wrapped__() != inputs.rules()
 
 
+#: The campus service is one module for the pages, the queue, the exports and the study. A design calls these of it.
+STUDY = "services.campus_electrical_service"
+OF_THE_STUDY = ("campus_dir", "draft", "grid_codes_dir", "run", "save_campus")
+
+
+def _used(tree, start):
+    """The nodes of the functions ``start`` and of all in the module that they reach, with the module's own top, and
+    every name that they use."""
+    bodies = {
+        x.name: x
+        for x in tree.body
+        if isinstance(x, (ast.FunctionDef, ast.ClassDef, ast.AsyncFunctionDef))
+    }
+    assert set(start) <= set(bodies)
+    # A table at the top of the module can hold functions too.
+    tables = {
+        t.id: x
+        for x in tree.body
+        if isinstance(x, (ast.Assign, ast.AnnAssign))
+        for t in (x.targets if isinstance(x, ast.Assign) else [x.target])
+        if isinstance(t, ast.Name)
+    }
+    left, seen, nodes, names = list(start), set(), list(tree.body), set()
+    while left:
+        name = left.pop()
+        body = bodies.get(name) or tables.get(name)
+        if name in seen or body is None:
+            continue
+        seen.add(name)
+        found = list(ast.walk(body))
+        nodes += found
+        here = {x.id for x in found if isinstance(x, ast.Name)}
+        names |= here
+        left += here
+    return nodes, names
+
+
 def _imports(name):
     """What the module ``name`` imports from the app, also inside its functions: ``(module, name in it or None)``."""
     spec = importlib.util.find_spec(name)
     with open(spec.origin, encoding="utf-8") as f:
         tree = ast.parse(f.read())
-    for node in ast.walk(tree):
+    used = _used(tree, OF_THE_STUDY) if name == STUDY else None
+    for node in ast.walk(tree) if used is None else used[0]:
         if isinstance(node, ast.Import):
             found = [(a.name, None) for a in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -595,6 +627,11 @@ def _imports(name):
             found = [(node.module, a.name) for a in node.names]
         else:
             continue
+        if used is not None:
+            # What stands at the top of the module counts only where such a function uses it.
+            top = node in tree.body
+            local = [a.asname or a.name for a in node.names]
+            found = [x for x, own in zip(found, local) if not top or own in used[1]]
         for module, what in found:
             if module.split(".")[0] in ("services", "models", "routers", "harness"):
                 yield module, what
