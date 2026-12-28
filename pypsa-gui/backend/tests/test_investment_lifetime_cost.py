@@ -179,7 +179,9 @@ def test_a_solved_plan_reads_out_of_date_when_the_years_between_purchases_change
 
 
 # With 7 % and 2 % inflation the real rate is 4.902 %, and a purchase every 10 years costs 0.128889 a year per EUR.
-INFLATED = SolverConfig(discount_rate=RATE, inflation_rate=0.02, annuity_rate_basis="real")
+INFLATED = SolverConfig(
+    discount_rate=RATE, inflation_rate=0.02, annuity_rate_basis="real"
+)
 
 
 def _yearly(nominal, years):
@@ -198,7 +200,9 @@ def test_an_asset_with_its_own_rate_is_priced_at_that_rate_made_real(hours):
     n = _plant(hours=hours, discount_rate=0.10)
     before = n.generators.copy()
     fact = periodized_capital_costs(n, INFLATED)["generators"]["g"]
-    assert fact["capital_cost"] == pytest.approx(1000.0 * _yearly(0.10, 10) * hours / 8760.0)
+    assert fact["capital_cost"] == pytest.approx(
+        1000.0 * _yearly(0.10, 10) * hours / 8760.0
+    )
     assert fact["overnight_cost"] == pytest.approx(1000.0)
     pd.testing.assert_frame_equal(n.generators, before)
 
