@@ -154,10 +154,10 @@ def test_the_capacity_credits_say_that_they_leave_it_out(client, install_network
     assert res["elcc"][0]["name"] == "gen_a"
 
 
-def _stored_site(client, install_network, session_ctx, **grid):
+def _stored_site(client, install_network, session_ctx, step="h", **grid):
     """A dated site in a project folder, which the groups and windows go into."""
     n = _site([(30.0, 0.05), (25.0, 0.05)], **grid)
-    n.set_snapshots(pd.date_range("2030-01-01", periods=len(n.snapshots), freq="h"))
+    n.set_snapshots(pd.date_range("2030-01-01", periods=len(n.snapshots), freq=step))
     n.loads_t.p_set["site"] = LOAD
     install_network(n)
     r = client.post(
@@ -253,6 +253,17 @@ def test_every_case_of_a_plant_has_the_groups_from_its_reading_on(
         _loop(client, study)
         assert {x.units[0].joint for x in drawn} <= {"low", "high"}
     assert read and drawn and all(x.common_cause for x in read + drawn)
+
+
+@pytest.mark.parametrize("loop", LOOPS)
+def test_a_loop_names_a_groups_repair_that_is_shorter_than_a_step(
+    client, install_network, session_ctx, loop
+):
+    folder = _stored_site(client, install_network, session_ctx, step="12h")
+    _goal(session_ctx, client, 8760.0)
+    _save(folder, [_g(members=["engine_0", "engine_1"], beta=0.3)])
+    [note] = [x for x in _loop(client, loop)["clock"]["notes"] if "Repairs of" in x]
+    assert "“engine_0”, “engine_1” and “gas”" in note
 
 
 @pytest.mark.parametrize("loop", LOOPS)
