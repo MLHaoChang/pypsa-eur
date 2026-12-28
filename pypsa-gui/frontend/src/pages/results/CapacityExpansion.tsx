@@ -1186,7 +1186,10 @@ export default function CapacityExpansion() {
             )}{horizonPenaltyEur > 0 && (
               <> The penalty for unserved energy of <span className="font-medium text-text">{fmtCurrency(horizonPenaltyEur)}</span>{' '}
               is not part of Total.</>
-            )}{penaltyUnknown && <> The penalty for unserved energy, not recorded by this solve, is not part of Total.</>}
+            )}{penaltyUnknown && <> The penalty for unserved energy, not recorded by this solve, is not part of Total.</>}{(decomposition?.battery_wear_total_eur ?? 0) > 0 && (
+              <> The wear of battery cells the solve charged, <span className="font-medium text-text">{fmtCurrency(decomposition?.battery_wear_total_eur)}</span>,{' '}
+              is no payment and is not part of Total.</>
+            )}
           </p>
           <div ref={waterfallChartRef}>
             <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
