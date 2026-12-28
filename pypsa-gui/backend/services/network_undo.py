@@ -15,9 +15,12 @@ unchanged. Never imports ``routers.*``.
 """
 from __future__ import annotations
 
+import dataclasses
+
 from fastapi import HTTPException
 
 from services import change_log_service, growth_placeholders
+from services.adequacy import unit_size_entry
 from services.pypsa_service import PyPSAService
 from services.user_timeseries import (
     _backup_network_ts_to_user_ts,
@@ -74,8 +77,11 @@ def push_undo_snapshot(taken: dict | None = None):
 
             candidate_config = dc_candidates.snapshot_config(
                 PyPSAService.get_active_context())
+            with PyPSAService.get_solver_state_lock():
+                unit_sizes = unit_size_entry.stored(
+                    PyPSAService.get_solver_state().get("solver_config"))
         return undo_service.push(netcdf_bytes, user_ts_payload, template_meta,
-                                 profile_cutouts, candidate_config, taken)
+                                 profile_cutouts, candidate_config, unit_sizes, taken)
     except Exception as exc:
         # Log instead of swallowing silently so future regressions are visible.
         _logging.getLogger(__name__).warning("undo snapshot skipped: %s", exc)
@@ -136,7 +142,8 @@ def apply_undo():
 
     def keep_the_step():
         undo_service.push(netcdf_bytes, user_ts_data, result["template_meta"],
-                          result["profile_cutouts"], result["candidate_config"], result["taken"])
+                          result["profile_cutouts"], result["candidate_config"],
+                          result["unit_sizes"], result["taken"])
 
     try:
         candidate_plan = dc_candidates.undo_plan(result)
@@ -190,6 +197,7 @@ def apply_undo():
                 if prev_state.get(k) is not None
                 and not record_is_running(prev_state.get(k))
             }
+            had = unit_size_entry.names(PyPSAService.get_network())
             PyPSAService.reset_network(carry="same")  # same project, in place
             n = PyPSAService.get_network()
             with PyPSAService.get_netcdf_io_lock():
@@ -234,6 +242,14 @@ def apply_undo():
         from services.solver.load_growth import follow_network
 
         follow_network(PyPSAService.get_active_context())
+        # So do the unit sizes the solver config holds by name (E4-56).
+        state = PyPSAService.get_solver_state()
+        with PyPSAService.get_solver_state_lock():
+            cfg = state.get("solver_config")
+            sizes = unit_size_entry.undone(n, had, cfg, result["unit_sizes"])
+            if sizes is not None:
+                state["solver_config"] = dataclasses.replace(
+                    cfg, **{unit_size_entry.FIELD: sizes})
         # The candidates' finance entries go back with their marker rows (DC COH 12b).
         if candidate_plan is not None:
             candidate_plan.finish(PyPSAService.get_active_context())

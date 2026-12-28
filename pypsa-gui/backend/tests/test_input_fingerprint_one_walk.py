@@ -26,6 +26,7 @@ from services.solver_service import SolverConfig
 from tests.test_energization_per_period import MASTER_FP_EH_DATACENTER, _fp_ctx
 from tests.test_energy_hub_template_staged import (
     at_the_nominal_rate,
+    before_the_smoothing_mark,
     config_at_the_nominal_rate,
 )
 
@@ -400,7 +401,9 @@ def test_one_walk_gives_masters_digests(pinned, tmp_path, walks):
         "edge": lambda: (edge_network(tmp_path), MASTER_FP_EDGE),
         "full_year": lambda: (full_year_ctx(), MASTER_FP_FULL_YEAR),
         "eh_datacenter": lambda: (
-            _fp_ctx(at_the_nominal_rate(T.build_eh_datacenter())),
+            _fp_ctx(
+                before_the_smoothing_mark(at_the_nominal_rate(T.build_eh_datacenter()))
+            ),
             MASTER_FP_EH_DATACENTER,
         ),
     }[pinned]()

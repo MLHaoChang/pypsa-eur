@@ -37,7 +37,7 @@ def behind(*feeders, load=4.0, **own):
     return mc.PocketSpec("crit", tuple(feeders), np.full(HOURS, load), **own)
 
 
-def fleet(units=(G1,), load=10.0, pockets=(), stores=(), parks=None, members=None, **kw):  # fmt: skip
+def fleet(units=(G1,), load=10.0, pockets=(), stores=(), parks=None, members=None, imports=(), **kw):  # fmt: skip
     """One bus, a week, each hour standing for 52 of a year."""
     inputs = mc.MCInputs(
         units=tuple(units),
@@ -48,6 +48,7 @@ def fleet(units=(G1,), load=10.0, pockets=(), stores=(), parks=None, members=Non
         nyears=1.0,
         pockets=tuple(pockets),
         vre_profiles=parks or {},
+        import_idx=tuple(imports),
     )
     return R.Fleet(inputs, members or {}, demand_mwh=load * 8760, **kw)
 
@@ -171,6 +172,24 @@ def test_a_battery_is_held_and_its_help_stands_beside():
     assert with_it.matters and not without.matters
     assert with_it.helped.value < 0.9 * without.held.value
     assert with_it.low == with_it.helped.low < with_it.held.low
+
+
+@pytest.mark.parametrize("best", [True, False])
+def test_the_full_help_of_a_battery_does_not_wait_for_a_control(best):
+    """5 MW of grid and a 5 MW engine serve 10 MW. With a battery that helps whenever load is short, the site is short
+    only when both are out: 0.001 × 0.2 of the year. Without a control it helps no grid connection in service."""
+    f = fleet(
+        [unit("grid", 0.001, mw=5.0), unit("engine", 0.2, mw=5.0, mttr=6.0)],
+        stores=[battery(mw=5.0, mwh=500.0)],
+        imports=(0,),
+        full_help=best,
+    )
+    got = f.look(NONE, 1).hours
+    assert got.held.value == pytest.approx((1 - 0.999 * 0.8) * 8760, rel=0.05)
+    if best:
+        assert 0.5 < got.helped.value < 5
+    else:
+        assert got.helped.value > 1_500
 
 
 def test_the_help_of_a_battery_behind_a_feeder_against_the_chain():

@@ -40,7 +40,9 @@ from deps import optional_user, resolve_request_session
 from services import project_acl, project_write_gate, stream_access
 from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
-from services.solve_queue import _TERMINAL, CHAINED_KINDS, KIND_CHAIN_FEEDBACK, KIND_SOLVE, _row_epoch, solve_queue
+from services.solve_queue import (
+    _TERMINAL, CHAINED_KINDS, KIND_CHAIN_FEEDBACK, KIND_INTEGRATED_DESIGN, KIND_SOLVE, _row_epoch, solve_queue,
+)
 
 router = APIRouter()
 
@@ -1070,7 +1072,10 @@ def requeue_job(
         # job would run without one.
         raise HTTPException(409, {
             "error_kind": "requeue_not_supported",
-            "message": "This run belongs to a comparison or sensitivity study. "
+            "message": "An integrated design is not started from this list. "
+                       "Start it again in the integrated design."
+            if kind == KIND_INTEGRATED_DESIGN else
+                       "This run belongs to a comparison or sensitivity study. "
                        "Start it again from that study.",
         })
     if kind == KIND_SOLVE:

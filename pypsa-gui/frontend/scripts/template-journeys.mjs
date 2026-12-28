@@ -549,7 +549,9 @@ async function journey(t) {
       const verdict = await verdictOf(page).innerText()
       // The H2 hub template has no goal yet (gap 06): its verdict then says so instead of giving hours per year.
       // The microgrids' solar and wind have no failure data: the verdict names them instead of deciding (#3264).
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type|^Not decided\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
+      // The data centres' figure rests on a range (how often several gensets fail together), so its sentence gives "h a year";
+      // what the study assumes about a unit's size stands right after the verdict (#3377).
+      assert.match(verdict, /\d+(\.\d+)? h\/yr|Shortfall: \d+(\.\d+)? h a year|No reliability goal is set|No reliability verdict for this site type|^Not decided(, if .+ \(assumed\))?\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)
@@ -605,7 +607,8 @@ async function journey(t) {
         const xml = (await Promise.all(['xl/sharedStrings.xml', 'xl/worksheets/sheet1.xml']
           .map(name => zip.file(name)?.async('string') ?? ''))).join('')
         const strings = [...xml.matchAll(/<t[^>]*>([^<]*)<\/t>/g)]
-          .map(m => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
+          .map(m => m[1].replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
         assert.ok(strings.includes('Verdict'), 'About has no Verdict row')
         const lead = strings.find(t => t.length > 8 && ctx.guidedVerdict.startsWith(t))
         assert.ok(lead, `no About string opens the Guided verdict ${JSON.stringify(ctx.guidedVerdict.slice(0, 80))}`)
