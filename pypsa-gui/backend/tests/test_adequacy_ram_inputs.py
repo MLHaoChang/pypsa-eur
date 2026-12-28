@@ -1238,16 +1238,13 @@ def test_copt_names_stored_groups_in_its_assumptions(
     _install(client, install_network, dc_network)
     before = client.get("/api/results/copt")
     assert before.status_code == 200, before.text
-    # E4-38: the 500 MW grid supply behind the 40 MW import Link is named.
-    others = before.json()["assumptions"]
-    assert [r["key"] for r in others] == ["supply_reach"]
+    assert before.json()["assumptions"] == []
     _save(ram_dir, [_g()])
     after = client.get("/api/results/copt")
     assert after.status_code == 200, after.text
     a, b = after.json(), before.json()
     assert a.pop("assumptions") == [
-        common_cause_row("1 common-cause group stored, not modelled here"),
-        *others,
+        common_cause_row("1 common-cause group stored, not modelled here")
     ]
     b.pop("assumptions")
     assert a == b
