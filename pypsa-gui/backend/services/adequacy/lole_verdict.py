@@ -642,10 +642,15 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
             f"Not decided: {ONE_OF_TWO}. The shortfall is {where}/yr, and the goal is {target_h / years:.3g} h/yr."
         )  # fmt: skip
     drawn = f"{int(res['n_samples']):,} simulated draws"
+    why = (
+        "the result lies too close to the goal"
+        if (goal.get("settle_draws") or 0) > MOST_NAMED_DRAWS
+        else "too few draws"
+    )
     head = (
         f"Not decided: stopped after {drawn}. "
         if goal.get("stopped")
-        else f"Not decided: too few draws. {drawn[0].upper()}{drawn[1:]} are the most there are. "
+        else f"Not decided: {why}. {drawn[0].upper()}{drawn[1:]} are the most there are. "
     ) + (
         f"The estimate is {float(res['lole_hours']) / years:.3g} h/yr without supply, {where}/yr, "
         f"and the goal is {target_h / years:.3g} h/yr. "

@@ -316,7 +316,7 @@ _CHECK = "Check their outage data, or plan supply for such an outage."
     "goal, said",
     [
         ({"settle_draws": 900000}, _AT_THE_END + "About 900,000 draws would decide it. Plan a little more supply, or allow more shortfall."),
-        ({"settle_draws": 3_750_418_554}, _AT_THE_END + "Even 100,000,000 draws would not decide it. Plan a little more supply, or allow more shortfall."),
+        ({"settle_draws": 3_750_418_554}, _AT_THE_END.replace("too few draws", "the result lies too close to the goal") + "Even 100,000,000 draws would not decide it. Plan a little more supply, or allow more shortfall."),
         ({"settle_draws": 9000, "stopped": True, "draws": 4000}, _STOPPED + "About 9,000 draws would decide it. Run the study again to the end."),
         ({}, _AT_THE_END + "The estimate lies on the goal itself, so more draws would not decide it. Plan a little more supply, or allow more shortfall."),
         ({"held_by": ["grid"]}, _AT_THE_END + _RARE + _CHECK),
