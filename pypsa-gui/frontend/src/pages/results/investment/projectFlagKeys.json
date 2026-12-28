@@ -4,6 +4,8 @@
     "annualise_monthly_item_not_established",
     "asset_lifetime_unknown",
     "baseline_removed",
+    "battery_wear_not_a_cash_flow",
+    "battery_wear_not_established",
     "bought_energy_not_aged",
     "campus_life_ends_unreplaced",
     "campus_renewal_after_horizon",
