@@ -25,6 +25,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy.battery_relief import BatteryOrderUnknown
 from services.adequacy import front as fr
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig
@@ -1218,7 +1219,8 @@ def test_the_mc_without_a_pack_uses_the_single_area_engine(monkeypatch):
     hub = _mc_inputs()
 
     def freeze(work, cfg, lock, **kw):
-        assert kw == {}
+        # E7-02: the site's own side of a marked grid link, no carrier guess.
+        assert set(kw) == {"overlay"} and kw["overlay"].import_carriers == []
         return types.SimpleNamespace(mc_inputs=hub, zonal_inputs=None, mc_error=None)
 
     monkeypatch.setattr(eh_stages, "freeze_fixed_plan", freeze)
@@ -1974,3 +1976,20 @@ def test_the_front_names_no_machine_of_the_grid_side(monkeypatch):
     assert err is None and rec["no_failure_data"] == ["Solar 1"]
     rec, _err = fr._mc_point(n, _cfg(), None, None, 40, 3)
     assert rec["no_failure_data"] == ["Solar 1", "Far plant"]
+
+
+def test_a_point_the_app_cannot_judge_says_why_and_the_front_repeats_it(monkeypatch):
+    """E4-60: no hours, no error; the front falls back to the dispatch model's shortfall and names the reason."""
+    from services.adequacy import mc
+
+    def refuses(*_a, **_k):
+        raise BatteryOrderUnknown(["bess"])
+
+    monkeypatch.setattr(mc, "mc_adequacy", refuses)
+    res = _run(_hand(), lever="ens_cap", levels=[100.0], co2_caps_t=[None])
+    (point,) = res["points"]
+    assert (
+        point["mc"] is None and point["mc_error"] == BatteryOrderUnknown(["bess"]).short
+    )
+    assert res["reliability_basis"] == "lp_ens"
+    assert res["reliability_basis_note"].endswith(BatteryOrderUnknown(["bess"]).short)

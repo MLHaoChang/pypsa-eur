@@ -215,7 +215,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
                     if any(x == f or x.startswith(f + ":") for x in flags)]
           + [["Caveat", words] for words in map(write_off_words, sorted(flags)) if words]
           + [["Caveat", f"{irr_note.NAMES[series]}: {text}"]
-             for series, text in (project_payload.get("irr_notes") or {}).items()],
+             for series, text in irr_note.stored_notes(project_payload).items()],
           summary.max_row + 1)
     # What the incremental figures are compared with, and the baseline's notes
     # (owner decision 2026-10-15), next to the figures.

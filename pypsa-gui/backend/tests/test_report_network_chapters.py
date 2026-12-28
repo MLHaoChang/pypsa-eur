@@ -501,6 +501,10 @@ def test_an_unreadable_reader_leaves_its_chapter_not_established_with_a_hint(
     )
 
 
+# What every load flow records (LOAD-PF-2: the power factor of its loads).
+_FLOW = {"ac_pf_results": {}, "ac_pf_load_mvar": {"rows": [], "error": None}}
+
+
 @pytest.mark.parametrize(
     "state, revision, flow_answers, tokens",
     [
@@ -509,24 +513,24 @@ def test_an_unreadable_reader_leaves_its_chapter_not_established_with_a_hint(
         (None, 3, True, [{}]),
         ({"ac_pf_network_revision": 3}, 3, True, [{}]),  # no flow record
         (
-            {"ac_pf_results": {}, "ac_pf_network_revision": 3},
+            {**_FLOW, "ac_pf_network_revision": 3},
             3,
             True,
             [{"solver_kind": "ac_pf"}],
         ),
         (
-            {"ac_pf_results": {}, "ac_pf_network_revision": 0},
+            {**_FLOW, "ac_pf_network_revision": 0},
             None,
             True,
             [{"solver_kind": "ac_pf"}],
         ),
         # A flow with no recorded edit counter is not current, even at counter 0 (GK B 65).
-        ({"ac_pf_results": {}, "ac_pf_network_revision": None}, 0, True, [{}]),
-        ({"ac_pf_results": {}, "ac_pf_network_revision": None}, None, True, [{}]),
+        ({**_FLOW, "ac_pf_network_revision": None}, 0, True, [{}]),
+        ({**_FLOW, "ac_pf_network_revision": None}, None, True, [{}]),
         # A flow on another edit counter, or one whose read does not answer: the LP's proxy.
-        ({"ac_pf_results": {}, "ac_pf_network_revision": 2}, 3, True, [{}]),
+        ({**_FLOW, "ac_pf_network_revision": 2}, 3, True, [{}]),
         (
-            {"ac_pf_results": {}, "ac_pf_network_revision": 3},
+            {**_FLOW, "ac_pf_network_revision": 3},
             3,
             False,
             [{"solver_kind": "ac_pf"}, {}],
@@ -584,6 +588,23 @@ def test_the_load_flow_chapter_reads_the_flow_of_the_current_inputs(
     assert (payload["source"], proxy) == (
         ("ac_pf", False) if tokens == [{"solver_kind": "ac_pf"}] else ("lopf", True)
     )
+
+
+def test_a_flow_on_assumed_power_factors_says_so_in_the_report():
+    """LOAD-PF-2: the short line of the load flow page goes with its figures into the report."""
+    line = "Assumes a power factor for 3 of 5 loads."
+    read = {
+        **_sources()["reads"]["loadflow"],
+        "source": "ac_pf",
+        "ac_pf": {"load_power_factor": line},
+    }
+    chapter = NC._load_flow(read)
+    assert chapter["load_power_factor"] == line
+    assert NC.disclosures({NC.LOAD_FLOW: chapter}) == [
+        "Load flow: assumes a power factor for 3 of 5 loads."
+    ]
+    stated = NC._load_flow({**read, "ac_pf": {}})
+    assert NC.disclosures({NC.LOAD_FLOW: stated}) == []
 
 
 def _two_period_network(scale: float):

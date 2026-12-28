@@ -48,6 +48,21 @@ function fmt(v: number): string {
 }
 
 
+/** The column that marks a rating the importer assumed, because the file states no limit. */
+const RATING_SOURCE: Record<string, string> = { s_nom: 's_nom_source', p_nom: 'p_nom_source' }
+
+const isAssumedRating = (f: AssetFieldSpec, asset: Record<string, unknown>) => asset[RATING_SOURCE[f.key]] === 'assumed'
+
+/** The mark under a rating's input, while it holds the assumed number: one the user types is their own. */
+function AssumedRating({ spec, current, typed }: { spec: AssetFieldSpec; current: Record<string, unknown>; typed: string }) {
+  if (!isAssumedRating(spec, current) || !typed.trim() || Number(typed) !== displayValue(spec, current[spec.key])) return null
+  return (
+    <div className="col-span-2 -mt-0.5 text-[9px]">
+      <AssumedChip source="the imported file states no limit" testId={`asset-rating-assumed-${spec.key}`} />
+    </div>
+  )
+}
+
 /**
  * The collapsed card's read-out: every established value, in display units,
  * except identity. A stamped field's row carries its provenance chip (U3);
@@ -76,8 +91,8 @@ export function assetReadoutItems(schema: AssetSchema | undefined, asset: Record
     const stamp = stamps?.[f.key]
     const badge = stamp && isAssumed(stamp)
       ? <span title={provenanceTitle(stamp)} data-testid={`asset-prov-${f.key}`} data-status="default"><AssumedChip bare /></span>
-      : chipOf(stamps, f.key)
-    const note = staleNote(stamps?.[f.key], 'readout')
+      : isAssumedRating(f, asset) ? <AssumedChip bare testId={`asset-rating-assumed-${f.key}`} /> : chipOf(stamps, f.key)
+    const note = isAssumedRating(f, asset) ? 'The imported file states no limit.' : staleNote(stamps?.[f.key], 'readout')
     const withField = { ...item, field: f.key }
     out.push(badge ? { ...withField, badge, ...(note ? { note } : {}) } : withField)
   }
@@ -291,6 +306,8 @@ type FieldProps = {
    * the constant that editor starts from (UX review, checklist §6.2).
    */
   series?: Record<string, SeriesField>
+  /** Texts to offer while typing in a text field, by field. */
+  suggest?: Record<string, readonly string[]>
   /** A fix link's field: scrolled to, focused and highlighted once the form is shown. */
   focusField?: string | null
   /**
@@ -308,7 +325,7 @@ type FieldProps = {
  * arrives the schema's own groups show, every field open.
  */
 export function AssetFieldsEdit(props: FieldProps) {
-  const { schema, fs, set, current, carriers, buses, onCheck, after, provenance, series, focusField, suggestions } = props
+  const { schema, fs, set, current, carriers, buses, onCheck, after, provenance, series, suggest, focusField, suggestions } = props
   useEffect(() => { if (focusField) focusFieldControl(focusField) }, [focusField])
   const catalogue = useCatalogue()
   const specs = schemaFields(schema)
@@ -353,7 +370,7 @@ export function AssetFieldsEdit(props: FieldProps) {
         </>
       ) : (
         <CatalogueField spec={f} entry={byKey.get(f.key)} fs={fs} set={set} current={current} carriers={carriers}
-          buses={buses} provenance={provenance} series={series} onCheck={onCheck?.[f.key]} depth={depth}
+          buses={buses} provenance={provenance} series={series} onCheck={onCheck?.[f.key]} depth={depth} suggest={suggest?.[f.key]}
           typeName={typeName} derivedValue={f.derived ? derivedStored(f.key, current) : undefined} />
       )}
       {f.key === 'overnight_cost' && referenceClass && assetName ? (
@@ -374,6 +391,7 @@ export function AssetFieldsEdit(props: FieldProps) {
           {fuelSlopeHint(fs.fuel_curve_slope)}</div>
       )}
       {f.key === 'i_start_pu' && <StartMultipleDefault fs={fs} />}
+      <AssumedRating spec={f} current={current} typed={fs[f.key] ?? ''} />
       {f.key === 'outage_range' && <AssumedRangeNote fs={fs} />}
       {LIMIT_KEYS.has(f.key) && (fs[f.key] ?? '').trim() === '' && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`asset-no-limit-${f.key}`}>No limit</div>

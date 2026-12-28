@@ -123,3 +123,26 @@ it.each([
   expect(thermal.textContent).toContain(WITHHELD)
   expect(thermal.textContent).not.toMatch(/812|€0(?![.\d])|NaN/)
 })
+
+it('shows the wear sizing charged in its own column, in the net profit and in the cost per MWh', async () => {
+  const base = mipPayload()
+  const bat = {
+    ...base.storage_units[0], discharge_revenue_eur: 1000, charge_cost_eur: 200, vom_cost_eur: 0, wear_cost_eur: 250,
+    fixed_cost_eur: 300, net_profit_eur: 250, lcos_eur_per_mwh: 15, spread_eur_per_mwh: 1,
+  }
+  vi.mocked(resultsApi.getAssetEconomics).mockResolvedValue(
+    { ...base, price_limit: undefined, generators: [], storage_units: [bat] } as never)
+  renderPage()
+  await screen.findByText('Cell wear')
+  expect(kpi('Net profit').textContent).toContain('cell wear')
+  const total = screen.getByText('Storage').closest('tr')!
+  // (300 fixed + 250 wear + 200 charge) / 50 MWh
+  expect(total.textContent).toContain('15.00 €/MWh')
+  expect(total.textContent).toContain('250')
+})
+
+it('has no wear column where no wear was charged', async () => {
+  renderPage()
+  await screen.findAllByText('Total revenue')
+  expect(screen.queryByText('Cell wear')).toBeNull()
+})

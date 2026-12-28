@@ -849,6 +849,15 @@ describe('adequacy loops 04: a not-confident finish', () => {
     verdict: 'Not confident: no plan was confirmed to meet 2 h.',
   }
 
+  it('says "Not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
+    const reason = 'Not decided: a reason.'
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...NOT_CONFIDENT, verdict: reason, not_decided: reason })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-status')).textContent).toBe('Not decided')
+    expect((await screen.findByTestId('margin-loop-verdict')).textContent).toBe(reason)
+    expect(screen.queryByTestId('margin-loop-not-confident-key')).toBeNull()
+  })
+
   it('says "Not confident" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(NOT_CONFIDENT)
     await openPanel()
@@ -869,5 +878,19 @@ describe('adequacy loops 04: a not-confident finish', () => {
     expect(chip.textContent).toBe('Target met, failure data missing')
     expect(chip.className).toMatch(/text-warn/)
     expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
+  })
+})
+
+
+describe('MarginLoopPanel: a site side that was assumed (E4-14)', () => {
+  it('stands beside the verdict and under the figures', async () => {
+    const row = {
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
+      text: 'This figure takes “hub” as the site.',
+    }
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, site_assumed: [row] } as never)
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-status')).textContent).toMatch(/, with “hub” taken as the site$/)
+    expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
   })
 })

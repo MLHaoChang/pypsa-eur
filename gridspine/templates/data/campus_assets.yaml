@@ -129,6 +129,12 @@
 # 20, 25 and 31.5 MVA miss it, and 16 and 20 MVA miss Tier 1 too, so an EU
 # project buys units with lower losses there than these.
 #
+# The 33/11 kV units of 16 to 40 MVA (2026-12-24, integrated design 06) cost what
+# [EI-NVL] asks for the next voltage class, 52/12-24 kV. They are tagged `assumed`
+# although the figures are published: the class is not the unit's own. Ei's own
+# 24-36/12 kV rows ask more for the same unit at 16, 20 and 25 MVA, and end there.
+# The reference-cost document above still shows the earlier prices of these five.
+#
 # The discount rate is unchanged (0.07, assumed): no source here justifies
 # another, and the project's own rate replaces it when the study runs.
 #
@@ -433,7 +439,7 @@ transformers:
     vkr_percent: {value: 0.6, source: assumed}
     pfe_kw: {value: 16.0, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 857200, source: literature, note: "[EI-NVL] R-NR-T-1-4, 24-36/12 kV 16 MVA, 8260262 SEK (2022) -> EUR 2025"}
+    capex_eur: {value: 592200, source: assumed, note: "[EI-NVL] R-NR-T-2-4, 52/12-24 kV 16 MVA, 5706087 SEK (2022) -> EUR 2025. Assumed: the next voltage class, because Ei asks more for the same unit at the lower voltage (24-36/12 kV, R-NR-T-1-4, 8260262 SEK = 857200 EUR)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_33_11_20
@@ -444,7 +450,7 @@ transformers:
     vkr_percent: {value: 0.6, source: assumed}
     pfe_kw: {value: 20.0, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 782500, source: literature, note: "[EI-NVL] R-NR-T-1-5, 24-36/12 kV 20 MVA, 7540068 SEK (2022) -> EUR 2025"}
+    capex_eur: {value: 773800, source: assumed, note: "[EI-NVL] R-NR-T-2-5, 52/12-24 kV 20 MVA, 7455782 SEK (2022) -> EUR 2025. Assumed: the next voltage class, because Ei asks more for the same unit at the lower voltage (24-36/12 kV, R-NR-T-1-5, 7540068 SEK = 782500 EUR)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_33_11_25
@@ -455,7 +461,7 @@ transformers:
     vkr_percent: {value: 0.6, source: assumed}
     pfe_kw: {value: 25.0, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 1135400, source: literature, note: "[EI-NVL] R-NR-T-1-6, 24-36/12 kV 25 MVA, 10940180 SEK (2022) -> EUR 2025"}
+    capex_eur: {value: 850000, source: assumed, note: "[EI-NVL] R-NR-T-2-6, 52/12-24 kV 25 MVA, 8190743 SEK (2022) -> EUR 2025. Assumed: the next voltage class, because Ei asks more for the same unit at the lower voltage (24-36/12 kV, R-NR-T-1-6, 10940180 SEK = 1135400 EUR)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_33_11_31p5
@@ -466,7 +472,7 @@ transformers:
     vkr_percent: {value: 0.5, source: assumed}
     pfe_kw: {value: 31.5, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 1173600, source: assumed, note: "outside the source's range (Ei 24-36/12 kV: 4-25 MVA): power law fitted to its six rows, 1334738 x S^0.619 SEK (2022), extrapolated, -> EUR 2025"}
+    capex_eur: {value: 936200, source: assumed, note: "[EI-NVL] 52/12-24 kV, log-log interpolation between R-NR-T-2-6 (25 MVA, 8190743 SEK) and R-NR-T-2-7 (40 MVA, 9967730 SEK), exponent 0.418, 2022 -> EUR 2025. Assumed: Ei's list ends at 25 MVA for 24-36/12 kV, so the next voltage class stands in"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_33_11_40
@@ -477,7 +483,7 @@ transformers:
     vkr_percent: {value: 0.5, source: assumed}
     pfe_kw: {value: 40.0, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 1360800, source: assumed, note: "outside the source's range (Ei 24-36/12 kV: 4-25 MVA): power law fitted to its six rows, 1334738 x S^0.619 SEK (2022), extrapolated, -> EUR 2025"}
+    capex_eur: {value: 1034500, source: assumed, note: "[EI-NVL] R-NR-T-2-7, 52/12-24 kV 40 MVA, 9967730 SEK (2022) -> EUR 2025. Assumed: Ei's list ends at 25 MVA for 24-36/12 kV, so the next voltage class stands in"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_20_0p4_0p4
