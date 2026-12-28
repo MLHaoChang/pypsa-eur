@@ -736,8 +736,13 @@ def _with_beside(simulate, once, with_pockets) -> dict:
     # The ranges of the horizon come with the goal; EUE and the periods span both results here.
     spanned = gc.span_both({**both, "lole_ci": [0.0, 0.0], "batteries": {
         **both["batteries"], "beside": {**figures, "lole_ci": [0.0, 0.0]}}})  # fmt: skip
-    return {**both, "eue_ci": spanned["eue_ci"], "by_period": spanned["by_period"],
-            "lole_ci": goal["range_h"], "goal": goal}  # fmt: skip
+    both |= {"eue_ci": spanned["eue_ci"], "by_period": spanned["by_period"]}
+    # ``res``'s own lines, unless the goal has its reasons from ``other``.
+    return {
+        **_lines_behind(goal, both, other, res),
+        "lole_ci": goal["range_h"],
+        "goal": goal,
+    }
 
 
 def _figures_of(other: dict, beside: dict) -> dict:
@@ -807,6 +812,8 @@ class _Level(NamedTuple):
     #: Where in the goal's block it says that this run alone holds the goal back, and with which words.
     held: str = ""
     why: str = ""
+    #: The words where the run before is still open too.
+    why_open: str = ""
     #: ``settle_reason`` where a stop kept it from being ready.
     missing: str = ""
 
@@ -832,12 +839,13 @@ def _levels(inputs, closed) -> list[_Level]:
         out.append(_Level(
             assumed(most), True,
             lambda one, two: lossy_run.raised_by(one, two, inputs, inside),
-            "held_ways", lossy_run.worst_ways_said(inputs, 0.0, 0.0, inside)["held"], lv.WAYS_MISSING))  # fmt: skip
+            "held_ways", lossy_run.worst_ways_said(inputs, 0.0, 0.0, inside)["held"], lossy_run.HELD_OPEN,
+            lv.WAYS_MISSING))  # fmt: skip
     at_worst = start_range.worst(most or inputs)
     if at_worst is not None:
         out.append(_Level(at_worst, most is not None,
                           lambda one, two: start_range.raised_by(one, two, inputs),
-                          "held_starts", start_range.HELD, lv.STARTS_MISSING))  # fmt: skip
+                          "held_starts", start_range.HELD, start_range.HELD_OPEN, lv.STARTS_MISSING))  # fmt: skip
     return out
 
 
@@ -868,10 +876,52 @@ def _with_worst(once, levels) -> dict:
             one = {**res, "precise": one["precise"] and two["precise"]}
             continue
         goal = _of_both_starts(
-            one["goal"], two, years, float(one["lole_hours"]), level.held, level.why
+            one["goal"],
+            two,
+            years,
+            float(one["lole_hours"]),
+            level.held,
+            level.why,
+            level.why_open,
         )
-        one = {**res, "lole_ci": goal["range_h"], "goal": goal}
+        one = {
+            **_lines_behind(goal, res, one, two),
+            "lole_ci": goal["range_h"],
+            "goal": goal,
+        }
     return one
+
+
+def _lines_behind(goal: dict, res: dict, one: dict, two: dict) -> dict:
+    """``res`` with the lines (``rare_outages``) of the result that ``goal`` has its reasons from, ``one`` or ``two``,
+    so that what it names is among them. ``res`` has those of ``two``."""
+
+    def held(x):
+        return [x.get(k) for k in _HELD_BY]
+
+    if held(goal) == held(two["goal"]) or not any(held(goal)):
+        return res
+
+    def of(mine, there):
+        rest = {k: v for k, v in mine.items() if k != "rare_outages"}
+        lines = there.get("rare_outages")
+        return {**rest, "rare_outages": lines} if lines else rest
+
+    out = of(res, one)
+    if "by_period" in res:
+        theirs = one["by_period"]
+        out["by_period"] = {k: of(v, theirs[k]) for k, v in res["by_period"].items()}
+    return out
+
+
+def _missed_where_open(a: dict, b: dict) -> bool:
+    """Whether ``b``, which misses the goal, does so in the stage that the joined verdict of a staged plan is about:
+    the open one with the most hours in ``a``."""
+    if "stages" not in a or "stages" not in b:
+        return True
+    pairs = list(zip(a["stages"], b["stages"]))
+    still = [(x, y) for x, y in pairs if {x["verdict"], y["verdict"]} != {"pass"}]
+    return max(still, key=lambda p: p[0]["lole_h_per_year"])[1]["verdict"] == "miss"
 
 
 def _of_both_starts(
@@ -881,9 +931,10 @@ def _of_both_starts(
     hours: float,
     key="held_starts",
     why=start_range.HELD,
+    why_open=start_range.HELD_OPEN,
 ) -> dict:
     """The ``goal`` block of a plan whose own is ``a``, with ``hours`` short, and the one of the result ``worst``.
-    ``key``, ``why``: ``_Level``'s ``held`` and ``why``; the same holds for the most that can be lost.
+    ``key``, ``why``, ``why_open``: ``_Level``'s ``held``, ``why``, ``why_open``; the same holds for the most that can be lost.
 
     More failed starts never help. So a miss at the assumed chance is one at the worst as well, and else the result at
     the worst decides: the plan has no more hours at the assumed one, whatever its own draws leave open. Only where
@@ -904,13 +955,14 @@ def _of_both_starts(
     said, spread = joined(
         (a["verdict"], a["range_h"]), (b["verdict"], b["range_h"]), hours, at_worst
     )
-    if a["verdict"] == "miss" or (
-        a["verdict"] != "pass" and (b["verdict"] == "miss" or said != b["verdict"])
-    ):
-        out = a
-    elif b["verdict"] == "miss":
+    if a["verdict"] != "miss" and b["verdict"] == "miss" and _missed_where_open(a, b):
         out = {k: v for k, v in a.items() if k not in _HELD_BY}
-        out |= {"settle_draws": None, "settle_reason": why}
+        out |= {
+            "settle_draws": None,
+            "settle_reason": why if a["verdict"] == "pass" else why_open,
+        }
+    elif a["verdict"] == "miss" or (a["verdict"] != "pass" and said != b["verdict"]):
+        out = a
     else:
         out = b
     if "stages" in a:
@@ -937,16 +989,22 @@ def _of_both_starts(
             # The reasons are those of another period.
             out = {k: v for k, v in out.items() if k not in _HELD_BY}
             out["settle_draws"] = None
-    if a["verdict"] == "pass" and out["verdict"] == "not_confident":
-        out[key] = {"h_per_year": held}
-        if key == "held_ways":
-            out[key] |= {"why": why, "missed": out["settle_reason"] == why}
-    elif out["verdict"] == "not_confident" and a.get("held_ways"):
+    missed = out["settle_reason"] in (why, why_open)
+    if out["verdict"] != "not_confident":
+        return out
+    if a.get("held_ways"):
         # What can be lost already held it back.
         if a.get("worst_stage", {}).get("period") == out.get("worst_stage", {}).get(
             "period"
         ):
             out |= {k: a[k] for k in ("held_ways", "settle_draws", "settle_reason")}
+    elif a["verdict"] == "pass" or missed:
+        out[key] = {"h_per_year": held}
+        if key == "held_ways":
+            out[key] |= {
+                "why": out["settle_reason"] if missed else why,
+                "missed": missed,
+            }
     return out
 
 

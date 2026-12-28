@@ -854,17 +854,15 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
 
 @pytest.mark.live_solve
 def test_island_microgrid_is_not_decided_where_its_generators_may_not_start():
-    """E4-40: as shipped, 2.66 h a year over 32,000 draws and 2.79 at the worst starts, whose range reaches 3.06."""
+    """E4-40: 2.73 h a year at the assumed chance of a failed start, over 256,000 draws, and 3.33 at the worst one."""
     from project_templates.eh_templates import build_eh_microgrid
 
     sec = _run(build_eh_microgrid(), _pack()).sections["certification"]
     pay = sec.payload
     assert pay["verdict"] == "inconclusive", sec.note
-    assert pay["lole_ci"][0] < 3.0 * pay["horizon_years"] < pay["lole_ci"][1]
-    assert "straddles" not in sec.note and "the goal of 3 h/yr lies between" in sec.note
-    most = pay["n_samples"] == 2000
-    assert pay["undecided"].endswith("Plan more supply.") == most
-    assert ("Raise the simulation runs" in pay["undecided"]) != most
+    assert pay["lole_ci"][0] < 3.0 * pay["horizon_years"] and pay["lole_ci"][1] is None
+    assert "h/yr without electricity are expected, and the goal is 3 h/yr" in sec.note
+    assert pay["undecided"].endswith("or plan more supply.")
 
 
 @pytest.mark.live_solve
@@ -949,10 +947,10 @@ def test_a_reliable_sampled_pocket_under_the_floor_is_never_a_pass(monkeypatch):
     assert pay["n_samples"] == 32_000
     assert pay["verdict"] == "inconclusive"
     assert pay["undecided"].startswith(
-        "Not decided: too few draws. 32,000 simulated draws are the most there are. "
+        "Not decided: after 32,000 simulated draws, the most there are, it is not clear whether the goal is met. "
     )
     assert "the goal is 0.001 h/yr" in pay["undecided"]
-    assert "draws would decide it" in pay["undecided"]
+    assert "More draws than the app can make would be needed." in pay["undecided"]
 
 
 def test_composed_and_sampled_pockets_are_each_counted_once():

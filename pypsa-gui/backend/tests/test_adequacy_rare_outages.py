@@ -526,17 +526,17 @@ def _line(name="grid_import", drawn=0.558, need=3585, hours=18.404):
 
 def test_the_reason_says_what_settles_it():
     assert R.rare_text([_line()], 200, 2000) == (
-        "An outage of “grid_import” is so rare that, on average, fewer than one of the 200 runs holds one. The "
-        "upper end of the range therefore counts what it may add: up to 18.4 h/yr. More runs can't settle it: it "
+        "An outage of “grid_import” is so rare that, on average, fewer than one of the 200 draws holds one. The "
+        "upper end of the range therefore counts what it may add: up to 18.4 h/yr. More draws can't settle it: it "
         "would take 3,585, and the limit is 2,000. Check the outage data of “grid_import”, or plan enough supply "
         "on the site for such an outage."
     )
     text = R.rare_text([_line(drawn=5.58, need=2000)], 2000, 2000)
-    assert "so rare that only about 6 of the 2,000 runs hold one." in text
+    assert "so rare that only about 6 of the 2,000 draws hold one." in text
     assert text.endswith(
-        "Run the study again to the end: at least 2,000 runs can settle it."
+        "Run the study again to the end: at least 2,000 draws can settle it."
     )
-    assert "about 1 of the 200 runs holds one" in R.rare_text(
+    assert "about 1 of the 200 draws holds one" in R.rare_text(
         [_line(drawn=1.0)], 200, 2000
     )
 
@@ -544,7 +544,7 @@ def test_the_reason_says_what_settles_it():
 def test_the_reason_names_at_most_five_outages():
     two = R.rare_text([_line("a"), _line("b")], 200, 2000)
     assert two.startswith(
-        "Outages of “a” and “b” are so rare that the 200 runs hold too few of them. The upper end of the range "
+        "Outages of “a” and “b” are so rare that the 200 draws hold too few of them. The upper end of the range "
         "therefore counts what they may add: up to 36.8 h/yr."
     )
     assert R.quoted("abc") == "“a”, “b” and “c”"

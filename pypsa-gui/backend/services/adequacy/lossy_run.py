@@ -197,6 +197,11 @@ HELD_BOTH = (
 )
 
 
+#: ... where the result for the expected losses is still open too.
+HELD_OPEN = (
+    "So the goal can't be called met, whatever the result for the expected losses turns out to be. Plan more supply, or "
+    "reduce the losses inside the site."
+)
 #: ... and where they may hold it with the most as well.
 UNSURE = (
     "The goal holds for the expected losses, but it isn't certain with the most that can be lost. Plan more supply, or "

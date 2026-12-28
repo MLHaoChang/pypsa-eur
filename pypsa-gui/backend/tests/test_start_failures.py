@@ -511,7 +511,8 @@ def _goal(verdict, hours, ci, **more):
         # ... else no more hours are possible at the assumed chance than at the worst.
         (("not_confident", 1.5, [1.4, 2.3]), ("pass", 1.7, [1.6, 1.9]), "pass", False),
         (("not_confident", 1.5, [1.4, 3.3]), ("not_confident", 1.9, [1.8, 2.1]), "not_confident", False),
-        (("not_confident", 1.9, [1.5, 2.3]), ("miss", 2.6, [2.2, None]), "not_confident", False),
+        # The worst rules a pass out, so the reason isn't what the usual result still lacks.
+        (("not_confident", 1.9, [1.5, 2.3]), ("miss", 2.6, [2.2, None]), "not_confident", True),
         (("miss", 2.6, [2.2, None]), ("miss", 3.6, [3.2, None]), "miss", False),
     ],
 )  # fmt: skip
@@ -535,6 +536,34 @@ def test_a_pass_needs_the_goal_at_the_worst_values_too(usual, worst, verdict, he
         assert "the goal is 2 h/yr" in said and said.endswith("or plan more supply.")
         assert ("isn't certain" in said) is (worst[0] == "not_confident")
         assert goal["settle_draws"] == (None if worst[0] == "miss" else 900)
+        assert ("holds with the assumed chance" in said) is (usual[0] == "pass")
+
+
+@pytest.mark.parametrize("worst", [("miss", 2.6, [2.2, None]), ("pass", 1.8, [1.5, 1.9])])  # fmt: skip
+def test_what_a_goal_names_is_among_the_lines_of_its_result(worst):
+    """The usual draws lack a rare outage and the worst ones don't: the study of a microgrid broke off."""
+    from services.adequacy.enough_draws import _levels, _with_worst
+
+    fleet = sampled_fleet(_net())
+    held = {"settle_draws": None, "held_by": ["cable"], "held_by_also": ["joint"]}
+    usual, high = _goal("not_confident", 1.9, [1.5, 2.3], **held), _goal(*worst)
+    lines = [{"name": "cable", "upper_h": 0.6}]
+    for x, rare in ((usual, lines), (high, None)):
+        block = {"lole_hours": x["lole_hours"], "lole_ci": x["goal"]["range_h"]}
+        block |= {"eue_ci": [0.0, 9.0], **({"rare_outages": rare} if rare else {})}
+        x |= {
+            **block,
+            "by_period": {lab: dict(block) for lab, _s, _e in fleet.periods},
+        }
+
+    levels = _levels(fleet, ())
+    assert [x.held for x in levels] == ["", "held_starts"]
+    out = _with_worst(lambda x: usual if x is levels[0] else high, levels)
+    if worst[0] == "miss":
+        assert "held_by" not in out["goal"] and "held_starts" in out["goal"]
+    else:
+        assert out["goal"]["held_by"] == ["cable"] and out["rare_outages"] == lines
+        assert all(x["rare_outages"] == lines for x in out["by_period"].values())
 
 
 def test_each_stage_needs_the_goal_at_the_worst_values_too():

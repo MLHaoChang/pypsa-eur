@@ -302,6 +302,22 @@ def test_the_losses_stay_the_reason_when_failed_starts_come_on_top():
         assert got["held_ways"] == first["held_ways"] and "held_starts" not in got
 
 
+def test_losses_that_rule_a_pass_out_are_the_reason_though_the_usual_result_is_open():
+    from services.adequacy.enough_draws import _of_both_starts
+    from services.adequacy.lossy_run import HELD_OPEN, held_text
+
+    def block(word, low, high):
+        return {"verdict": word, "confident": False, "range_h": [low, high], "settle_draws": None,
+                "settle_reason": None}  # fmt: skip
+
+    usual = block("not_confident", 0.5, 3.5) | {"held_by": ["cable"]}
+    most = {"goal": block("miss", 4.0, None), "lole_hours": 5.0}
+    got = _of_both_starts(usual, most, 1.0, 1.0, "held_ways", "WHY", HELD_OPEN)
+    assert got["held_ways"] == {"h_per_year": 5.0, "why": HELD_OPEN, "missed": True}
+    assert "held_by" not in got and got["settle_reason"] == HELD_OPEN
+    assert held_text(got, 3.0).endswith(HELD_OPEN)
+
+
 def test_a_stop_before_the_poorer_way_is_known_leaves_the_goal_open():
     from services.adequacy.lole_verdict import WAYS_MISSING, undecided_text
     from services.adequacy.mc import BatchStopped, mc_adequacy

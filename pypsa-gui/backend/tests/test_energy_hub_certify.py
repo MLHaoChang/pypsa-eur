@@ -93,13 +93,13 @@ def test_the_studys_verdict_is_the_drawing_rules(verdict, expected):
     assert S.study_verdict(_drawn(verdict), 6.0, years=2.0, ens_met=False) == (expected[0], None)
 
 
-HEAD = ("Not decided: too few draws. 256,000 simulated draws are the most there are. The estimate is 2.5 h/yr "
+HEAD = ("Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met. The estimate is 2.5 h/yr "
         "without supply, almost surely between 2 and 4.5 h/yr, and the goal is 3 h/yr. ")
 
 
 @pytest.mark.parametrize("goal,note", [
     ({"settle_draws": 400_000},
-     HEAD + "About 400,000 draws would decide it. Plan a little more supply, or allow more shortfall."),
+     HEAD + "More draws than the app can make would be needed. Plan a little more supply, or allow more shortfall."),
     ({}, HEAD + "The estimate lies on the goal itself, so more draws would not decide it. Plan a little more "
      "supply, or allow more shortfall."),
     ({"held_by": ["a", "b"]}, HEAD + "Outages of “a” and “b” are too rare to draw often enough. Check their "
@@ -109,8 +109,8 @@ HEAD = ("Not decided: too few draws. 256,000 simulated draws are the most there 
     ({"held_by": [], "held_by_also": ["joint"]}, HEAD + "Units that rarely fail at the same time may cost more "
      "than the draws show. Check their outage data, or plan supply for such an outage."),
     ({"settle_draws": 400_000, "stopped": True},
-     HEAD.replace("too few draws. 256,000 simulated draws are the most there are", "stopped after 256,000 simulated "
-     "draws") + "About 400,000 draws would decide it. Run the study again to the end."),
+     HEAD.replace("after 256,000 simulated draws, the most there are, it is not clear whether the goal is met", "stopped after 256,000 simulated "
+     "draws") + "Run the study again to the end."),
 ])
 def test_an_undecided_study_says_why_and_what_to_do(goal, note):
     assert S.study_verdict(_drawn("not_confident", **goal), 6.0, years=2.0) == ("inconclusive", note)
@@ -118,7 +118,7 @@ def test_an_undecided_study_says_why_and_what_to_do(goal, note):
 
 @pytest.mark.parametrize("said,tail", [
     ({"precise": True}, ""),
-    ({"precise": False}, "; not more precise after 1,000 simulated draws, the most there are"),
+    ({"precise": False}, "; the figure is less precise than asked, since 1,000 simulated draws are the most there are"),
     ({"precise": False, "stopped": True}, "; stopped after 1,000 simulated draws"),
 ])
 def test_without_a_goal_there_is_no_verdict(said, tail):
@@ -309,7 +309,7 @@ def _goal_pack(target, draws=500):
 # up to the limit resolves: 256,000 since the study draws on by itself (E4-32).
 CAP_REFUSAL = ("Reliability goal: the 0.0001 h/yr goal cannot be decided. "
                "A check that finds no shortfall cannot show it is met. With "
-               "256,000 runs, the most there are, one full time step without "
+               "256,000 draws, the most there are, one full time step without "
                "supply still counts as 0.000204 h/yr. Allow more shortfall in the goal.")
 
 
