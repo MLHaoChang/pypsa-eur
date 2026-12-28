@@ -42,7 +42,7 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 | 50 | 94 | a774c20d | #3180 #3344 #3353 #3359 #3413 | GK app: four small commits |
 | 51 | 95 | 3aa6da85 | #3085 #3188 #3395 #3414 | GK app: dd2e6c07 |
 | 52 | 96 | 966713cb | #3081 | GK app: dd6a251d and the join; second pass has read both |
-| 53 | 97 | ca008b1d | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge comes in after the finance OK; GK app: 11848b58 |
+| 53 | 97 | 59f92cec | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge is in (finance and UX OK); GK app: 11848b58 |
 
 ## Next steps, in order
 
