@@ -56,7 +56,7 @@ The yearly cost names the wear of battery cells as a part of its own: no payment
 ## The ends of the range
 
 - **Good end:** every battery helps whenever load is short, also while the grid connection is in service. Off the grid, where that figure counts, a battery helps as the rule of the simulation says. Each group of machines of one kind takes 8 % off, because failures that come together can also lower the hours where all of them are needed.
-- **Bad end:** the faults of known size. A source or a feeder spares a breaker only where it carries the load in every hour and is switched on.
+- **Bad end:** the faults of known size. What is left spares a breaker only where it carries all loads at once in every hour, or brings them as much as before from the same sources. A link counts by what it can bring in that direction, so one that only sells to the grid is no supply.
 
 ## The critical load
 
