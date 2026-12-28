@@ -48,9 +48,11 @@ export const getEhStudyWhy = (figure: EhStudyWhyFigure): Promise<EhStudyWhy> =>
   client.get(`/results/eh_study/why/${figure}`, { skipErrorToast: true })
     .then(r => r.data as EhStudyWhy)
 
+export interface OutOfRange { what: 'lifetime' | 'discount rate'; rule: string }
+
 /** `GET /results/objective_decomposition`: why the LP objective and the reported total system cost differ
  *  (template-e2e 18). `lp_total = cost_breakdown_total − nonextendable_fixed_cost_eur +
- *  period_weighting_adjustment_eur − reserve_revenue_eur + residual_gap_eur`; the bridge fields are null under
+ *  period_weighting_adjustment_eur − reserve_revenue_eur + battery_wear_eur + residual_gap_eur`; the bridge fields are null under
  *  myopic foresight and rolling horizon (no single LP total), and every field may be null. */
 export interface ObjectiveDecomposition {
   n_objective: number | null
@@ -65,6 +67,15 @@ export interface ObjectiveDecomposition {
   nonextendable_fixed_cost_eur: number | null
   period_weighting_adjustment_eur: number | null
   reserve_revenue_eur?: number
+  /** The sizing's charge for cells that wear out before their stated life; no payment. Only where charged. */
+  battery_wear_eur?: number
+  battery_wear?: BatteryWear[]
+  /** Batteries whose cells have no price and life of their own: the sizing cannot count their wear. */
+  battery_wear_not_charged?: string[]
+  /** Of those, the ones with a lifetime or discount rate outside the limits: which one, and the limits in words. */
+  battery_wear_out_of_range?: Record<string, OutOfRange>
+  /** The stored record of the wear is damaged: the results leave the wear out. */
+  battery_wear_unreadable?: boolean
   residual_gap_eur: number | null
   /** The auto period discount the solve applied (its stamp); null when it applied none, "unknown" for a
    *  result solved before the stamp. */
@@ -77,6 +88,24 @@ export interface ObjectiveDecomposition {
   /** Which solve answered (template-e2e 58): 'study' when the backend served the Guided study's own solve
    *  (`X-Results-Source: study`), 'live' for the project's own solve. Set by the client, not the payload. */
   served_from?: 'study' | 'live'
+}
+
+/** What the sizing charged one battery for the wear of its cells, per period and purchase stage. */
+export interface BatteryWear {
+  asset: string
+  stage: string | null
+  period: number | null
+  mwh: number
+  eur_per_year: number
+  /** Null for a battery of size 0. */
+  life_years: number | null
+  stated_years: number
+  /** The battery's own running cost (€/MWh), which counts on top. */
+  own_cost: number
+  /** The cycles are shallow: the charge is well above the real wear. */
+  may_be_too_small: boolean
+  /** The size in the stored result from before the sizing counted wear; null when there was none. */
+  before_mw: number | null
 }
 
 export const RESULTS_SOURCE_HEADER = 'x-results-source'

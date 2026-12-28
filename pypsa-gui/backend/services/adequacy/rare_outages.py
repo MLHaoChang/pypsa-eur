@@ -203,6 +203,19 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
     return out
 
 
+def _stage_line(r: RareOutage, k: int, row: dict, res: dict) -> dict:
+    """``r``'s line in period ``k`` alone, in the shape of ``raise_upper_end``'s."""
+    years = float(row.get("years") or 0.0) or 1.0
+    return {
+        "name": r.name.removeprefix("link:"),
+        "kind": r.kind,
+        "expected_draws": r.chance[k] * int(res["n_samples"]),
+        "draws_needed": math.ceil(MIN_DRAWN / r.chance[k]),
+        "upper_h_per_year": r.hours[k] / years,
+        "upper_h": r.hours[k],
+    }
+
+
 def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
     """``res`` (an MC result) with every line of ``rare`` on the upper end of ``lole_ci`` and ``eue_ci``, per period
     and in total, capped at the period; ``res`` itself when there is none. The lines go out as ``rare_outages``."""
@@ -234,6 +247,20 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
         simple = max(hi, min(hi + sum(lines), float(cap.sum())))
         out[ci] = [lo, min(simple, max(hi, total)) if paired else simple]
     if paired:
+        # E4-11: a stage is judged on its own, so it carries its own lines, and
+        # the range its draws gave without them.
+        for k, (lab, _sl) in enumerate(blocks):
+            own = [
+                _stage_line(r, k, by_period[lab], res)
+                for r in rare
+                if r.chance[k] > 0.0
+            ]
+            if own:
+                by_period[lab] = {
+                    **by_period[lab],
+                    "rare_outages": own,
+                    "drawn_lole_ci": list(res["by_period"][lab]["lole_ci"]),
+                }
         out["by_period"] = by_period
     years = float(inputs.nyears) or 1.0
     out["rare_outages"] = [
@@ -278,6 +305,7 @@ def with_rare_outages(
 
     1. With several of them, once with an outage of every one in every draw. Where one more outage never shortens a
        shortfall (``_stores_alike``), the chance x its upper end bounds each line, whichever others are out as well.
+       Not where the battery rule applies: an outage of the grid connection lets the batteries help.
     2. With each one alone, largest line first. That run hardly holds the others, so the lines of those still to come
        go on its upper end; a draw with two of them counts in the line of the first.
 
@@ -285,7 +313,7 @@ def with_rare_outages(
 
     ``stop_event``: set, no further run starts. A run that raises ``BatchStopped`` or comes back with fewer draws is
     thrown away. The lines it would have lowered stay as they are."""
-    from services.adequacy.mc import BatchStopped
+    from services.adequacy.mc import BatchStopped, rule_applies
 
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
@@ -306,7 +334,8 @@ def with_rare_outages(
         return again if int(again["n_samples"]) >= n else None
 
     runs_left = MAX_EXTRA_RUNS
-    if len(rare) > 1 and _stores_alike(_stores(inputs, areas)) and not settled(rare):
+    alike = _stores_alike(_stores(inputs, areas)) and not rule_applies(inputs)
+    if len(rare) > 1 and alike and not settled(rare):
         hub, sides = inputs, areas
         for line in rare:
             hub, sides = _with_certain(hub, sides, line.place)
@@ -335,7 +364,7 @@ def against_goal(
     project's own goal are judged on. ``target_h`` per horizon, None without a goal. ``skip_miss``: a plan whose
     expected hours miss the goal stays as it is, since no upper end changes that and a loop passes through many such
     plans; False where the range itself is shown."""
-    from services.adequacy.lole_verdict import lole_verdict
+    from services.adequacy.lole_verdict import plan_verdict
     from services.adequacy.mc import MAX_DRAWS, mc_adequacy
 
     if (
@@ -346,15 +375,8 @@ def against_goal(
         return metrics
 
     def passes(m):
-        goal = lole_verdict(
-            m["lole_hours"],
-            m["lole_ci"],
-            target_h,
-            m.get("event_h"),
-            m["n_samples"],
-            MAX_DRAWS,
-            m.get("rare_outages"),
-        )
+        # Every stage must pass (E4-11), or its lines are not sharpened yet.
+        goal = plan_verdict(m, target_h, MAX_DRAWS)
         return goal["verdict"] == "pass"
 
     def run(hub, _areas, draws):

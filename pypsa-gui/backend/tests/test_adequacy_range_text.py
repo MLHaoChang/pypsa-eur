@@ -1,0 +1,296 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The sentences on assumed and missing failure data (ASSUMED-RANGE-1), as UX (68) set them."""
+
+import pypsa
+import pytest
+
+from services.adequacy import range_text as T
+from services.adequacy.eh_review import review_report
+
+
+def _said(
+    *names, cause=None, deciding=(), good=3.0, bad=41.2, every_mix=True, cls="battery"
+):
+    return {
+        "units": [{"name": x, "class": cls} for x in names],
+        "good_case": {"lole_h_per_year": good},
+        "bad_case": {"lole_h_per_year": bad},
+        "cause": cause,
+        "deciding": [list(g) for g in deciding],
+        "every_mix": every_mix,
+    }
+
+
+@pytest.mark.parametrize(
+    "verdict, said, text",
+    [
+        (
+            "pass",
+            _said("Mill 1", "Crusher"),
+            "Reached even in the bad case. This rests on assumed failure data for “Mill 1” and “Crusher”.",
+        ),
+        (
+            "fail",
+            _said("Mill 1"),
+            "Not reached, even in the good case of the assumed failure data.",
+        ),
+        (
+            "inconclusive",
+            _said("Mill 1", "Crusher", cause="units", deciding=[("Mill 1",)]),
+            "Not decided. It depends on “Mill 1”: in the good case the goal is reached, in the bad case it is missed. "
+            "Enter its failure rate and repair time to settle it.",
+        ),
+        (
+            "inconclusive",
+            _said("Mill 1", "Mill 2", cause="units", deciding=[("Mill 1", "Mill 2")]),
+            "Not decided. It depends on “Mill 1” and “Mill 2”: in the good case the goal is reached, in the bad case "
+            "it is missed. Enter their failure rates and repair times to settle it.",
+        ),
+        (
+            "inconclusive",
+            _said("Mill 1", "Crusher", cause="several"),
+            "Not decided. It depends on the assumed failure data of “Mill 1” and “Crusher” together. Enter the failure "
+            "rates and repair times you know.",
+        ),
+        (
+            "inconclusive",
+            _said("Battery", cause="no_bad_end", deciding=[("Battery",)]),
+            "Not decided. For “Battery” no failures in operation are published, so there is no bad case. Enter its "
+            "failure rate and repair time.",
+        ),
+        (
+            "inconclusive",
+            _said("Mill 1", cause="no_bad_end", deciding=[("Mill 1",)], cls="own"),
+            "Not decided. For “Mill 1” you entered no bad case. Enter one.",
+        ),
+        (
+            "inconclusive",
+            _said("Mill 1", cause="not_looked"),
+            "Not decided. The app could not tell which machine decides. Enter the failure rates and repair times you "
+            "know.",
+        ),
+        ("inconclusive", _said("Mill 1", cause="draws"), None),
+        (None, _said("Mill 1"), None),
+    ],
+)
+def test_each_verdict_in_words(verdict, said, text):
+    assert T.verdict_text(verdict, said) == text
+
+
+def test_at_most_five_names_are_written_out():
+    text = T.verdict_text("pass", _said(*"abcdefg"))
+    assert text.endswith("“a”, “b”, “c”, “d”, “e” and 2 more.")
+
+
+@pytest.mark.parametrize(
+    "verdict, said, figure",
+    [
+        ("pass", _said("m", bad=8.04), "8 h a year in the bad case"),
+        ("fail", _said("m", good=1234.5), "1,234 h a year even in the good case"),
+        (
+            "inconclusive",
+            _said("m", good=0.01),
+            "less than 0.1 h a year in the good case, 41.2 in the bad case",
+        ),
+        ("inconclusive", _said("m", cause="no_bad_end"), "3 h a year in the good case"),
+    ],
+)
+def test_the_figure_is_the_one_of_the_case_that_decides(verdict, said, figure):
+    assert T.figure(verdict, said) == figure
+
+
+def test_the_notes_say_what_is_left_out():
+    pair = _said("a", "b", every_mix=False)
+    assert [x[:12] for x in T.notes("pass", pair, shared=False)] == [
+        "Other figure",
+        "Failures tha",
+        "With several",
+    ]
+    assert len(T.notes("fail", pair, shared=True)) == 1
+    assert len(T.notes("pass", _said("a"), shared=False)) == 1
+    alone = T.notes("inconclusive", _said("a", cause="no_bad_end"), shared=False)
+    assert alone == [
+        "Other figures of this study, such as the unserved energy, are those of the good case."
+    ]
+    assert T.notes(None, _said("a"), shared=False)[1:] == [
+        "This rests on assumed failure data for “a”."
+    ]
+
+
+def test_supply_without_failure_data_is_named():
+    n = pypsa.Network()
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=1.0)
+    for name, more in (
+        ("Solar 1", {"carrier": "my source"}),
+        (
+            "Known",
+            {
+                "carrier": "my source",
+                "outage_rate_value": 0.0,
+                "outage_rate_basis": "FOR",
+                "mttr_hours": 1.0,
+            },
+        ),
+        ("Shed", {"carrier": "slack"}),
+        ("Unbuilt", {"carrier": "my source", "p_nom": 0.0}),
+    ):
+        n.add("Generator", name, bus="b", **{"p_nom": 1.0, **more})
+    found = T.without_data(n)
+    assert found["names"] == ["Solar 1"]
+    assert found["text"] == (
+        "“Solar 1” has no failure data and is counted as never failing, so the real shortfall can be higher."
+    )
+    assert T.without_data(n, buses={"elsewhere"}) is None
+
+
+def _report(**cert):
+    payload = {
+        "verdict": "inconclusive",
+        "mc_lole_h": 41.0,
+        "target_lole_h": 20.0,
+        "draws": 500,
+        **cert,
+    }
+    return {
+        "archetype": "x",
+        "sections": {"certification": {"status": "ok", "payload": payload}},
+    }
+
+
+def test_the_review_gives_the_sentence_instead_of_more_runs():
+    said = {
+        "text": "Not decided. It depends on “Mill 1”.",
+        "figure": "3 h a year",
+        "notes": ["A note."],
+    }
+    cases = {
+        "good_case": {"lole_h_per_year": 3.0},
+        "bad_case": {"lole_h_per_year": 41.0},
+    }
+    review = review_report(
+        _report(
+            assumed_ranges={**said, **cases},
+            no_failure_data={"names": ["s"], "text": "No data."},
+        )
+    )
+    found = {f["id"]: f for f in review["findings"]}
+    assert found["certification_inconclusive"]["recommendation"] == (
+        "Not decided. It depends on “Mill 1”. Shortfall: 3 h a year. A note."
+    )
+    assert found["certification_inconclusive"]["actions"] == []
+    assert found["certification_no_failure_data"]["recommendation"] == "No data."
+    assert review["summary"]["assumed_ranges"] == {
+        **said,
+        "good_h_per_year": 3.0,
+        "bad_h_per_year": 41.0,
+    }
+    assert review["summary"]["no_failure_data"] == "No data."
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "x",
+        {"text": 3, "figure": [], "notes": "x"},
+        {"notes": [1, None], "good_case": 3, "bad_case": {}},
+    ],
+)
+def test_an_unreadable_stored_sentence_does_not_stop_the_review(bad):
+    review = review_report(_report(assumed_ranges=bad, no_failure_data=bad))
+    assert review["summary"]["verdict"] == "inconclusive"
+
+
+def test_a_sizing_loop_says_it_uses_the_bad_case():
+    from services.adequacy.link_supply import sampled_fleet
+
+    n = pypsa.Network()
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=1.0)
+    n.add(
+        "Generator",
+        "Mill 1",
+        bus="b",
+        carrier="my source",
+        p_nom=1.0,
+        outage_rate_value=0.1,
+        mttr_hours=5.0,
+    )
+    n.generators["outage_range"] = ""
+    assert T.sizing_note(n, sampled_fleet(n)) == ""
+    n.generators.loc["Mill 1", "outage_rate_value"] = float("nan")
+    n.generators.loc["Mill 1", "outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 1.0),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 4.0),
+        ("repair_hours_bad", 9.0),
+    ):
+        n.generators[col] = v
+    assert T.sizing_note(n, sampled_fleet(n)) == (
+        " The bad case of the assumed failure data of “Mill 1” is used throughout, so the plan can be larger than it "
+        "has to be."
+    )
+    n.generators[["failures_per_year_bad", "repair_hours_bad"]] = float("nan")
+    note = T.sizing_note(n, sampled_fleet(n))
+    assert note.endswith("Where no bad case is published, the good case is used.")
+
+
+def test_supply_without_failure_data_holds_the_verdict_back_in_words():
+    assert T.hold_text(["Solar 1"]) == (
+        "Not decided. The goal is reached if “Solar 1” never fails, but it has no failure data. Enter its failure rate "
+        "and repair time, or choose assumed failure data for it."
+    )
+    assert T.hold_text(["a", "b"]).endswith(
+        "never fail, but they have no failure data. Enter their failure rates and repair times, or choose assumed "
+        "failure data for them."
+    )
+    held = {"names": ["s"], "text": "Not decided. No data.", "holds": True}
+    review = review_report(_report(no_failure_data=held))
+    found = {f["id"]: f for f in review["findings"]}
+    assert (
+        found["certification_inconclusive"]["recommendation"] == "Not decided. No data."
+    )
+    assert found["certification_inconclusive"]["actions"] == []
+    assert "certification_no_failure_data" not in found
+    assert review["summary"]["no_failure_data_holds"] is True
+
+
+def test_the_comparison_names_several_machines_without_data_in_the_plural():
+    assert T.front_note_without_data(["a", "b"]) == (
+        "Every design counts “a” and “b” as never failing, because they have no failure data. The real shortfall can "
+        "be higher."
+    )
+
+
+def test_a_met_verdict_of_a_sizing_loop_says_what_it_rests_on():
+    one, two = {"names": ["Solar 1"], "text": ""}, {"names": ["a", "b"], "text": ""}
+    assert T.met_condition("met", one) == (
+        " This holds only if “Solar 1” never fails: it has no failure data, so a reliability study of this plan stays "
+        "not decided."
+    )
+    assert "“a” and “b” never fail: they have" in T.met_condition("met", two)
+    assert T.met_condition("unreachable", one) == T.met_condition("met", None) == ""
+
+
+def test_a_sizing_loop_names_the_supply_without_failure_data():
+    from services.adequacy.link_supply import sampled_fleet
+
+    n = pypsa.Network()
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=1.0)
+    n.add("Generator", "Solar 1", bus="b", carrier="my source", p_nom=1.0)
+    missing = T.without_data(n, storage=sampled_fleet(n).storage)
+    assert T.missing_note(missing).startswith(" “Solar 1” has no failure data")
+    assert T.missing_note(None) == ""
+
+
+def test_the_comparison_of_designs_says_which_case_of_which_machine():
+    assert T.front_note({}) == ""
+    assert T.front_note({"a": True, "b": False}) == (
+        "Every design is shown for the bad case of the assumed failure data of “a”, and for the good case of “b”, which "
+        "has no bad case. The real shortfall can be lower or higher."
+    )
+    many = T.front_note(dict.fromkeys("abcdefg", True))
+    assert "“e” and 2 more" in many and "“f”" not in many

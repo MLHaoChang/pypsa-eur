@@ -151,6 +151,19 @@ def test_a_proposed_cut_carries_its_primal_estimate(saved):
     assert cut["label"].startswith("estimate")
 
 
+def test_a_purchase_cost_is_spread_with_the_projects_own_rate_and_life(saved):
+    nc = ce._network(saved)
+    n = ce.cs.load_solved_network(nc)
+    n.storage_units.loc["bess", ["capital_cost", "overnight_cost"]] = [0.0, 1000.0]
+    n.export_to_netcdf(nc)
+    (project_registry.project_dir(saved) / ce.SOLVER_CONFIG_FILE).write_text(
+        json.dumps({"discount_rate": 0.0, "default_lifetime": 10}))
+    _propose(saved, [_row()])
+    (cut,) = cic.get_cuts(saved)["proposed"]
+    assert (cut["candidate"], cut["estimate_note"]) == ("bess", "")
+    assert cut["estimate"] == pytest.approx(10.0 * 1000.0 / 10)
+
+
 def test_a_cut_that_cannot_be_applied_is_shown_without_an_estimate(saved):
     _propose(saved, [_row(feasible=False, note="collapse: no grid-forming unit"),
                      _row(scenario="planned", hour=1)])
@@ -1490,6 +1503,23 @@ def test_a_unit_the_solve_newly_builds_is_added(ext_hub):
     pv2 = _campus(ext_hub)["units"]["PV2"]
     assert pv2["pypsa_name"] == "pv2" and pv2["p_mw"]["value"] == pytest.approx(5.0)
     assert {"unit": "PV2", "added": True} in [{k: r[k] for k in ("unit", "added")} for r in refreshed]
+
+
+@pytest.mark.parametrize("mw", [0.0, 1.4e-14])
+def test_a_unit_the_new_solve_does_not_build_is_named_and_kept(ext_hub, mw):
+    """E6-09: its data stays for a later solve; the study counts it out of service (``campus_hourly``)."""
+    before = _campus(ext_hub)["units"]["BESS"]
+    _resolve(ext_hub, bess=mw)
+    refreshed = cic.refresh_ratings(ext_hub)
+    assert refreshed == [{"unit": "BESS", "built": False,
+                          "reason": "this solve does not build bess, so the study counts it out of service"}]
+    assert _campus(ext_hub)["units"]["BESS"] == before
+
+
+def test_a_remainder_of_the_solver_adds_no_unit(ext_hub):
+    _resolve(ext_hub, pv2=1.4e-14)
+    assert cic.refresh_ratings(ext_hub) == []
+    assert "PV2" not in _campus(ext_hub)["units"]
 
 
 def test_the_users_own_edits_survive_a_refresh(ext_hub):

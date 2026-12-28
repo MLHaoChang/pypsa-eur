@@ -66,7 +66,7 @@ def generate(source: Path) -> str:
         if chain_stage is not None:
             rules = [r["id"] for r in run_profiles.DC_CHAIN_GATES[chain_stage]]
             step["done_when"] = (
-                f"{step['done_when']} Gate rules ({CHAIN_PROFILE} chain {chain_stage}): "
+                f"{step['done_when']} Gate rules (chain {chain_stage}): "
                 + ", ".join(rules)
                 + "."
             )

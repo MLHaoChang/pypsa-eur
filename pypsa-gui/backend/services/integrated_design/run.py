@@ -52,10 +52,8 @@ _locks: dict[str, threading.Lock] = {}
 _progress: dict[str, job.Progress] = {}
 
 
-SETTINGS_DAMAGED = "The project's saved settings (solver_config.json) cannot be read."
-NETWORK_DAMAGED = (
-    "The project's saved network (network.nc), or a file saved with it, cannot be read."
-)
+SETTINGS_DAMAGED = "The project's saved settings cannot be read. Restore the project from a copy, then start the run."
+NETWORK_DAMAGED = "The project's saved network cannot be read. Restore the project from a copy, then start the run."
 
 
 class StartError(Exception):
@@ -121,7 +119,9 @@ def start(row, *, project_dir, project_key: str, user_id=None) -> dict:
     from services import solve_queue as sq
 
     if ENGINE is None:
-        raise StartError(REFUSED, "This version of the app cannot run a design yet.")
+        raise StartError(
+            REFUSED, "This version of the app cannot run a design yet. Update the app."
+        )
     with _starting(project_key):
         if job.attempts(project_dir) is None:
             raise StartError(REFUSED, job.DAMAGED)
@@ -277,4 +277,6 @@ def run_queued(
 
 
 def _none_yet(taken, folder, goal, run):
-    raise job.Refused("This version of the app cannot run a design yet.")
+    raise job.Refused(
+        "This version of the app cannot run a design yet. Update the app."
+    )

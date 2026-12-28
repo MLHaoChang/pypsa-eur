@@ -70,17 +70,29 @@ OPEN, CLOSED = "open", "closed"
 
 #: The keys of a campus file that this module reads.
 BLOCKS = ("switches", "interlocks")
-#: The modules that read a campus with switches correctly. ``refuse_switches``
-#: refuses such a campus for every other reader. A module is added here by the
-#: change that teaches it switches, with a test of an open and a closed one.
-SWITCH_READERS = frozenset({"gridspine.static.switches"})
+#: The modules, and the single studies of ``campus_study``, that read a campus
+#: with switches correctly. ``refuse_switches`` refuses such a campus for every
+#: other reader. One is added here by the change that teaches it switches, with a test of an open and a closed one.
+SWITCH_READERS = frozenset(
+    {
+        "gridspine.ranking.campus",
+        "gridspine.static.switches",
+        "gridspine.drivers.campus_study.rank_campus",
+        "gridspine.drivers.campus_study.size_campus",
+        "gridspine.drivers.campus_study.rate_campus",
+        # these two read the ids, buses and project names only
+        "gridspine.drivers.campus_study.run_unstated",
+        "gridspine.drivers.campus_study.counted_unbuilt",
+    }
+)
 
 #: Counts a file may reach. Checked before anything is read by name.
 MAX_SWITCHES, MAX_INTERLOCKS, MAX_MEMBERS = 64, 32, 32
 #: ``allowed_positions`` answers in full up to these, and refuses above.
 MAX_POSITIONS, MAX_TRIED = 1024, 100_000
-#: The steps ``unfed_buses`` takes before it refuses.
-MAX_STEPS = 10_000
+#: The steps ``unfed_buses`` takes before it refuses: every way it takes up,
+#: compares or puts in its queue is one, so the limit holds time and memory.
+MAX_STEPS = 300_000
 
 HOURS_PER_YEAR = 8760.0
 #: The chance per demand that a changeover fails, detection, control and every
@@ -215,7 +227,8 @@ def refuse_built(campus) -> None:
 def refuse_switches(spec, reader) -> None:
     """
     The one gate: a campus description ``spec`` with switches or interlocks is
-    refused by name unless ``reader``, a module name, is in ``SWITCH_READERS``.
+    refused by name unless ``reader``, the name of a module or of a study, is in
+    ``SWITCH_READERS``.
     An empty block counts as none. A block beside ``campus``, where nothing
     reads it, is refused for every reader.
     """
@@ -583,15 +596,18 @@ def unfed_buses(switching, start, edges, buses) -> list:
     todo, steps = deque([(part[start], 0)]), 0
     while todo and not all(seen.values()):
         bus, used = todo.popleft()
-        if any(used & s == s for s in seen[bus]):
-            continue  # a way that closes no more is known
-        seen[bus].append(used)
-        steps += 1
+        steps += 1 + len(seen[bus])
+        known = any(used & s == s for s in seen[bus])  # a way that closes no more
+        if not known:
+            steps += len(adjacent[bus])
         if steps > MAX_STEPS:
             raise ContractError(
                 f"campus.interlocks: too many ways through the switches of {switching.name} to tell "
                 "whether every bus can be fed; use fewer transfer switches or interlocks"
             )
+        if known:
+            continue
+        seen[bus].append(used)
         for other, one in adjacent[bus]:
             now = used | (one & counted)
             if now == used:

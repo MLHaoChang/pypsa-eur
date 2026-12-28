@@ -201,6 +201,13 @@ describe('island section: the report', () => {
     expect(screen.getAllByTestId('island-cable-r-basis')).toHaveLength(1)
   })
 
+  it('says above the verdicts that only chosen hours were judged', async () => {
+    const id = REPORT.tables.find(t => t.group === 'static')!.id
+    renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === id ? { ...t, hours_note: 'Judged at the chosen hours only, 5 of 168.' } : t) })
+    const notes = await screen.findAllByTestId('island-hours-note')
+    expect(notes.map(n => n.textContent)).toEqual(['Judged at the chosen hours only, 5 of 168.'])
+  })
+
   it("shows a table's note, and only where it has one", async () => {
     const note = 'Shown for comparison with the unit trip. It does not change the verdict.'
     renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === 'static_flow' ? { ...t, note } : t) })
