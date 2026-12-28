@@ -63,9 +63,9 @@ from services.adequacy import sizing_loop as sl
 from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
-from services.solver.envelope_floors import (BUILD_ONE_EARLIER, _flagged, floors_from_envelope, has_smoothing_battery,
+from services.solver.envelope_floors import (BUILD_ONE_EARLIER, BY_PERIOD, _flagged, floors_from_envelope, has_smoothing_battery,
                                              least_smoothing, marked_out_of_service, smoothing_held, periods_without_smoothing,
-                                             smoothing_reaches, swing_note)
+                                             phases_by_period, smoothing_reaches, swing_note)
 from services.solver import built_rings, inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import (
@@ -532,14 +532,50 @@ def reduce_year(n, config) -> tuple[object, dict]:
 # ── one solve ───────────────────────────────────────────────────────────────
 
 
-def _config_with_floors(config, cuts: dict):
+#: The smoothing floors and the cuts that raise them.
+_FLOOR_CUTS = {"power_floor_mw": "p_floor_mw", "energy_floor_mwh": "e_floor_mwh"}
+
+
+def _config_with_floors(config, cuts: dict, needs: dict | None = None):
+    """``config`` with the floors of ``cuts``. ``needs`` (`_phase_needs`): a period whose load phases need less holds only that,
+    but never less than what the user typed for the whole plan. A cut above every phase's need is of unknown origin
+    and holds in every period."""
     cfg = copy.deepcopy(config)
-    floors = dict(getattr(cfg, "envelope_floors", None) or {})
-    for key, cut in (("power_floor_mw", "p_floor_mw"), ("energy_floor_mwh", "e_floor_mwh")):
+    typed = dict(getattr(cfg, "envelope_floors", None) or {})
+    floors, single = dict(typed), {}
+    for key, cut in _FLOOR_CUTS.items():
         if cut in cuts:
-            floors[key] = max(float(floors.get(key) or 0.0), cuts[cut])
+            floors[key] = max(float(typed.get(key) or 0.0), cuts[cut])
+            if needs and cuts[cut] <= _largest(needs, key) * (1 + 1e-9):
+                for period, need in needs.items():
+                    single.setdefault(period, {})[key] = max(float(typed.get(key) or 0.0), need[key])
+    if single:
+        floors[BY_PERIOD] = single
     cfg.envelope_floors = floors or None
     return cfg
+
+
+def _largest(needs: dict, key: str) -> float:
+    return max(need[key] for need in needs.values())
+
+
+def _phase_needs(n, inp) -> dict:
+    """GK A2: ``{period: {power_floor_mw, energy_floor_mwh, swing_mw, simulated}}``, each investment period with the load
+    phases that run in it (`phases_by_period`); {} where every period needs the same. A simulated requirement counts
+    where the phase it was simulated for, the largest, runs (``simulated``)."""
+    phases, periods = inp.envelope.get("phases") or [], periods_of(n.snapshots)
+    if len(phases) < 2 or len(periods) < 2:
+        return {}
+    swing = {id(ph): float(ph["swing_mw"]) + float((ph.get("oscillation") or {}).get("amplitude_mw") or 0.0)
+             for ph in phases}
+    out = {}
+    for period, running in phases_by_period(phases, periods).items():
+        largest = max(swing[id(ph)] for ph in running)
+        simulated = largest >= max(swing.values()) * (1 - 1e-9)
+        closed = floors_from_envelope({"phases": running}, inp.ramp_mw_per_min)
+        out[period] = {**floors_with_smoothing(closed, inp.simulated_floors if simulated else None),
+                       "swing_mw": largest, "simulated": simulated}
+    return {} if all(need == next(iter(out.values())) for need in out.values()) else out
 
 
 def _size_limits(n, link: str) -> tuple[float, float]:
@@ -796,10 +832,11 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     mx = _envelope_max(inp.envelope)
     lp = {k: v for k, v in cuts.items() if k in sc.CUT_COLUMNS}
     sc.tag_cuts(n, inp.link, lp, swing_mw=float(mx["swing_mw"]) + float(mx["oscillation_amplitude_mw"]),
-                tan_phi_swing=_tan_phi(inp), xr=inp.xr)
+                tan_phi_swing=_tan_phi(inp), xr=inp.xr,
+                swing_by_period={period: need["swing_mw"] for period, need in _phase_needs(n, inp).items()})
     if inp.link in frozen:
         _freeze(n, inp.link, frozen[inp.link])
-    cfg = _config_with_floors(config, cuts)
+    cfg = _config_with_floors(config, cuts, _phase_needs(n, inp))
     watcher = _AbortWatcher(stop_event, threading.get_ident())
     watcher.start()
     own = undo is None
@@ -1058,25 +1095,22 @@ def _none_in_service(n) -> str | None:
             + f"{BUILD_ONE_EARLIER.format(period=bare[0])} {swing_note(n)}".rstrip())
 
 
-def _least_reach(n, k: int) -> tuple[float, str]:
-    """The least that the batteries reach in any period (``k``: 0 power, 1 energy), and " in …" where periods differ."""
-    reaches = {period: reach[k] for period, reach in smoothing_reaches(n).items()}
-    period = min(reaches, key=reaches.get)
-    return reaches[period], f" in {period}" if len(set(reaches.values())) > 1 else ""
-
-
-def _out_of_reach(n, need_mw: float, need_mwh: float = 0.0) -> str | None:
+def _out_of_reach(n, need_mw: float, need_mwh: float = 0.0, needs: dict | None = None) -> str | None:
     """Why no size of the marked smoothing batteries meets the need, or None: a cut for it would only leave the
-    next round without a plan (E6-18)."""
+    next round without a plan (E6-18). ``needs`` (`_phase_needs`): what single periods need instead."""
     if not has_smoothing_battery(n):
         return _no_smoothing_battery(n)
     if max(need_mw, need_mwh) > 1e-6 and (none := _none_in_service(n)):
         return none
     short = []
-    for k, (need, unit) in enumerate(((need_mw, "MW"), (need_mwh, "MWh"))):
-        have, when = _least_reach(n, k)
-        if need > have * (1 + 1e-9) + 1e-6:
-            asked, most = _apart(need, have)
+    for k, (need, key, unit) in enumerate(((need_mw, "power_floor_mw", "MW"), (need_mwh, "energy_floor_mwh", "MWh"))):
+        each = {period: ((needs or {}).get(period, {}).get(key, need), reach[k])
+                for period, reach in smoothing_reaches(n).items()}
+        period = max(each, key=lambda p: each[p][0] - each[p][1])
+        asked, have = each[period]
+        if asked > have * (1 + 1e-9) + 1e-6:
+            asked, most = _apart(asked, have)
+            when = f" in {period}" if len(set(each.values())) > 1 else ""
             short.append(f"{asked} {unit} is needed, but the smoothing batteries reach {most} {unit} at most{when}.")
     return " ".join([*short, "Raise their largest size, or lower the load swing.", swing_note(n)]).strip() if short else None
 
@@ -1087,49 +1121,60 @@ def _smoothing(n, inp, sizes) -> dict:
     # DC07-FLOORS-1: the floor is the larger of the two, and both are shown. Without a run nothing is added.
     shown = {} if inp.simulated_floors is None else {
         "floors": {"closed_form": {k: closed[k] for k in floors}, "simulated": dict(inp.simulated_floors)}}
-    ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
-    held = _held_to_the_largest_phase(n, inp)
+    needs = _phase_needs(n, inp)
+    if not needs:
+        value, limit, note = sizes["p_sm"], p_floor, ""
+        ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
+    else:
+        mw = smoothing_held(n, _slices(n, "EnvelopeFloor-p_smooth"))
+        mwh = smoothing_held(n, _slices(n, "EnvelopeFloor-e_smooth"))
+        needs = {period: needs[period] for period in mw}           # those in which the load swings
+        ok = all(mw[p] >= need["power_floor_mw"] - 1e-6 and mwh[p] >= need["energy_floor_mwh"] - 1e-6
+                 for p, need in needs.items())
+        worst = max(needs, key=lambda p: needs[p]["power_floor_mw"] - mw[p])
+        value, limit, note = mw[worst], needs[worst]["power_floor_mw"], _needs_note(needs, inp)
     if ok:
-        return _check("smoothing", True, value=sizes["p_sm"], limit=p_floor, note=held, **shown)
-    why = _out_of_reach(n, p_floor, e_floor)
+        return _check("smoothing", True, value=value, limit=limit, note=note, **shown)
+    why = _out_of_reach(n, p_floor, e_floor, needs)
     if why is not None:
-        return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor,
-                      note=" ".join(filter(None, (why, held))), **shown)
-    return _check("smoothing", False, cut={"p_floor_mw": p_floor, "e_floor_mwh": e_floor}, value=sizes["p_sm"],
-                  limit=p_floor, note=held, **shown)
+        return _check("smoothing", False, lever="none", value=value, limit=limit,
+                      note=" ".join(filter(None, (why, note))), **shown)
+    return _check("smoothing", False, cut={"p_floor_mw": p_floor, "e_floor_mwh": e_floor}, value=value, limit=limit,
+                  note=note, **shown)
 
 
-def _held_to_the_largest_phase(n, inp) -> str:
-    """GK A2: one requirement for the whole plan, said where the load's phases swing by different amounts."""
-    swings = {float(ph["swing_mw"]) + float((ph.get("oscillation") or {}).get("amplitude_mw") or 0.0)
-              for ph in inp.envelope.get("phases") or [] if ph.get("swing_mw") is not None}
-    if len(periods_of(n.snapshots)) < 2 or len(swings) < 2:
-        return ""
-    return ("Every period is held to the load phase with the largest swing, so periods before it may get more smoothing "
-            "than they need.")
+def _needs_note(needs: dict, inp) -> str:
+    said = ", ".join(f"{need['power_floor_mw']:.4g} MW in {period}" for period, need in needs.items())
+    counts = [str(period) for period, need in needs.items() if need["simulated"]]
+    return f"Each period is held to its own load phases: {said}." + (
+        f" The simulated requirement is for the largest phase, so it counts in {', '.join(counts)}."
+        if inp.simulated_floors is not None and len(counts) < len(needs) else "")
 
 
 def _pst_pairs(n, inp, sizes, q_dyn_free: dict) -> list[tuple]:
-    """``(period, smoothing MW, free dynamic Mvar, dynamic Mvar)`` of each period with a flicker limit, as the row pairs
-    them: what one period lacks is never added to what another lacks."""
+    """``(period, smoothing MW, free dynamic Mvar, dynamic Mvar, load swing MW)`` of each period with a flicker limit, as
+    the row pairs them: what one period lacks is never added to what another lacks."""
+    mx, needs = _envelope_max(inp.envelope), _phase_needs(n, inp)
+    swing = float(mx["swing_mw"]) + float(mx["oscillation_amplitude_mw"])
     periods = sc.pst_periods(n, inp.link)
     if len(periods) == 1 and len(periods_of(n.snapshots)) == 1:
-        return [(None, sizes["p_sm"], q_dyn_free[periods[0]], sizes["q_dyn"])]
+        return [(None, sizes["p_sm"], q_dyn_free[periods[0]], sizes["q_dyn"], swing)]
     held = smoothing_held(n, _slices(n, "EnvelopeFloor-p_smooth"))
-    return [(p, held.get(p, 0.0), q_dyn_free.get(p, 0.0), standing(n, p)["q_dyn"]) for p in periods]
+    return [(p, held.get(p, 0.0), q_dyn_free.get(p, 0.0), standing(n, p)["q_dyn"], needs.get(p, {}).get("swing_mw", swing))
+            for p in periods]
 
 
 def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
     _, fl, sc_seq, _ = _gridspine()
     c_factor = sc_seq.c_factor
     mx = _envelope_max(inp.envelope)
-    swing = float(mx["swing_mw"]) + float(mx["oscillation_amplitude_mw"])
     tan_phi = _tan_phi(inp)
     r = fl.changes_per_min(60.0 / float(mx["oscillation_period_s"]))
     sk_min = inp.sk_mva / c_factor(None, "max")
     # the period with the largest step decides
-    step, _, p_sm, q_dyn = max(((sc.pst_step_mva(swing, p_sm, free, tan_phi, inp.xr), -i, p_sm, q_dyn) for i, (_, p_sm, free, q_dyn)
-                                in enumerate(_pst_pairs(n, inp, sizes, q_dyn_free))), key=lambda x: x[:2])
+    pairs = _pst_pairs(n, inp, sizes, q_dyn_free)
+    step, _, p_sm, q_dyn, swing = max(((sc.pst_step_mva(mw, p_sm, free, tan_phi, inp.xr), -i, p_sm, q_dyn, mw)
+                                       for i, (_, p_sm, free, q_dyn, mw) in enumerate(pairs)), key=lambda x: x[:2])
     d_pct = step / sk_min * 100.0
     pst = fl.pst(d_pct, r)
     if pst <= inp.pst_limit * (1 + 1e-6):
@@ -1139,15 +1184,20 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
     # The least step any plan can reach: every marked battery at its largest size, and dynamic reactive power, which
     # the plan may buy without limit, for the whole reactive swing. Above the limit no cut can help (E6-18). The row
     # holds Q_res >= 0, so a STATCOM swinging against the active power is not counted; the note says so.
-    reach, when = _least_reach(n, 0) if has_smoothing_battery(n) else (0.0, "")
-    least = sc.pst_step_mva(swing, reach, math.inf, tan_phi, inp.xr)
+    reaches = {p: mw for p, (mw, _) in smoothing_reaches(n).items()} if has_smoothing_battery(n) else {}
+    lowest = min(reaches.values(), default=0.0)
+    left_over = {p: (sc.pst_step_mva(mw, reaches.get(p, lowest), math.inf, tan_phi, inp.xr), mw, reaches.get(p, lowest))
+                 for p, _, _, _, mw in pairs}
+    where = max(left_over, key=lambda p: left_over[p][0])
+    least, most, reach = left_over[where]
     if least > rhs0 * (1 + 1e-6):
         left, allowed = _apart(least, rhs0)
+        when = f" in {where}" if len(set(left_over.values())) > 1 else ""
         batteries = _none_in_service(n) or (
             f"The smoothing batteries reach {reach:.4g} MW at most{when}. Raise their largest size, lower the load "
             "swing, or plan a stronger grid connection." if has_smoothing_battery(n) else _no_smoothing_battery(n))
         return _check("pst", False, lever="none", value=pst, limit=inp.pst_limit,
-                      note=f"The load's swing of {swing:.4g} MW leaves a step of at least {left} MVA, and the limit "
+                      note=f"The load's swing of {most:.4g} MW leaves a step of at least {left} MVA, and the limit "
                            f"allows {allowed} MVA. {batteries} Not counted: reactive power that swings against the "
                            "load and cancels the voltage step.")
     step_lp = sc.pst_step_mva(swing, p_sm, q_dyn, tan_phi, inp.xr)      # as that period's row reads it
@@ -1201,20 +1251,24 @@ def _torsional(n, inp, sizes) -> dict | None:
     assumed = f"assumed {', '.join(names)}" if names else ""
     shaped = by["pass_shaped"]
     need = float(t["power_floor_mw"]) if shaped else 0.0
-    if shaped and sizes["p_sm"] < need - 1e-6:
-        why = _out_of_reach(n, need)
+    # the run is that of the largest load phase, so it counts in the periods in which this phase runs
+    needs = {p: {"power_floor_mw": need if row["simulated"] else 0.0} for p, row in _phase_needs(n, inp).items()}
+    held = sizes["p_sm"] if not needs else min((mw for p, mw in smoothing_held(
+        n, _slices(n, "EnvelopeFloor-p_smooth")).items() if needs[p]["power_floor_mw"] > 0), default=need)
+    if shaped and held < need - 1e-6:
+        why = _out_of_reach(n, need, needs=needs)
         if why is not None:
-            return _check("torsional", False, lever="none", verdict="fail", value=sizes["p_sm"], limit=need, note=why,
+            return _check("torsional", False, lever="none", verdict="fail", value=held, limit=need, note=why,
                           **shown)
         source = (f"{TORSIONAL_SOURCE}, band(s) " + ", ".join(_band_name(r) for r in shaped)
                   + (f"; {assumed}" if assumed else ""))
-        return _check("torsional", False, cut={"p_floor_mw": need}, value=sizes["p_sm"], limit=need,
+        return _check("torsional", False, cut={"p_floor_mw": need}, value=held, limit=need,
                       verdict="fail", source=source, **shown)
     if by["not_evaluated"]:
         return _check("torsional", True, skipped=True, verdict="not_evaluated", **shown,
                       note="not evaluated: " + "; ".join(f"{_band_name(r)}: {r['reason']}"
                                                          for r in by["not_evaluated"]))
-    return _check("torsional", True, value=sizes["p_sm"], limit=need, **shown,
+    return _check("torsional", True, value=held, limit=need, **shown,
                   verdict=f"pass ({assumed})" if assumed else "pass")
 
 

@@ -70,6 +70,35 @@ class EnvelopeFloorsError(ValueError):
     """The flagged assets cannot carry the envelope rows; raised before the solve."""
 
 
+#: `SolverConfig.envelope_floors`' floors of single investment periods, `{period: {power_floor_mw, energy_floor_mwh}}`:
+#: only the sizing loop sets it. A period that is not in it has the site-wide floor.
+BY_PERIOD = "by_period"
+
+
+def phases_by_period(phases, periods) -> dict:
+    """The load phases that run in each investment period: the last one that started before it (a phase replaces the one
+    before) and those that start in it, before the next period. All of them where none has started by then or a start
+    isn't known, so that no swing is left out."""
+    years = [_year(ph.get("cod")) for ph in phases]
+    out = {}
+    for i, period in enumerate(periods):
+        end = periods[i + 1] if i + 1 < len(periods) else math.inf
+        before = [k for k, y in enumerate(years) if y is not None and y < period]
+        during = [k for k, y in enumerate(years) if y is not None and period <= y < end]
+        # a phase that starts with the period leaves nothing of the one before it
+        first = min((str(phases[k]["cod"]) for k in during), default="")
+        running = ([] if first == f"{period}-01-01" else before[-1:]) + during
+        out[period] = list(phases) if None in years or not running else [phases[k] for k in running]
+    return out
+
+
+def _year(cod) -> int | None:
+    try:
+        return int(str(cod)[:4])
+    except ValueError:
+        return None
+
+
 def floors_from_envelope(envelope: dict, ramp_mw_per_min: float) -> dict:
     """`{power_floor_mw, energy_floor_mwh}` from a `dynamic_envelope` result, the max over its phases."""
     if not (math.isfinite(ramp_mw_per_min) and ramp_mw_per_min > 0):
@@ -203,11 +232,11 @@ def periods_without_backup(n: pypsa.Network) -> list:
 
 
 def _sets_in_service(n: pypsa.Network, snapshots) -> dict:
-    """`smoothing_by_period`, with one period for each set of batteries that differs."""
-    seen: dict[tuple, object] = {}
+    """`smoothing_by_period` turned round: the periods of each set of batteries that differs."""
+    seen: dict[tuple, list] = {}
     for period, names in smoothing_by_period(n, snapshots).items():
-        seen.setdefault(tuple(names), period)
-    return {period: list(names) for names, period in seen.items()}
+        seen.setdefault(tuple(names), []).append(period)
+    return seen
 
 
 def smoothing_held(n: pypsa.Network, slices) -> dict:
@@ -220,15 +249,15 @@ def least_smoothing(n: pypsa.Network, slices) -> float:
     return min(smoothing_held(n, slices).values(), default=0.0)
 
 
-def smoothing_rows(n: pypsa.Network, m, snapshots, var: str) -> list[tuple[str, object, object]]:
-    """``(name suffix, period, sum of the slices ``var``)`` for each period whose batteries differ; no suffix where they
-    are the same all along. The sum is 0 in a period without a battery."""
+def smoothing_rows(n: pypsa.Network, m, snapshots, var: str) -> list[tuple[str, list, object]]:
+    """``(name suffix, periods, sum of the slices ``var``)`` for each set of batteries; no suffix where they are the same
+    all along. The sum is 0 in a period without a battery."""
     sets = _sets_in_service(n, snapshots)
     held = m.variables[var] if var in m.variables else None
     out = []
-    for period, names in sets.items():
+    for names, periods in sets.items():
         names = [] if held is None else [b for b in names if b in held.indexes["name"]]
-        out.append(("" if len(sets) == 1 else f"-{period}", period, held.sel(name=names).sum() if names else 0))
+        out.append(("" if len(sets) == 1 else f"-{periods[0]}", periods, held.sel(name=names).sum() if names else 0))
     return out
 
 
@@ -398,6 +427,11 @@ def _floors(cfg) -> dict[str, float]:
     return out
 
 
+def _floors_by_period(cfg) -> dict:
+    raw = getattr(cfg, "envelope_floors", None) or {}
+    return dict(raw.get(BY_PERIOD) or {}) if isinstance(raw, dict) else {}
+
+
 def _link(n, store: str, col: str) -> str | None:
     if col not in n.stores.columns:
         return None
@@ -450,10 +484,12 @@ def _wrap_with_envelope_floors(network: pypsa.Network, user_fn, cfg, log_queue=N
     def emit(msg: str) -> None:
         _safe_log(log_queue, f"[ENVELOPE] {msg}")
 
+    by_period = _floors_by_period(cfg)
+
     def envelope_floors_fn(n, snapshots):
         if user_fn is not None:
             user_fn(n, snapshots)
-        _add_rows(n, snapshots, floors, emit)
+        _add_rows(n, snapshots, floors, emit, by_period)
 
     return envelope_floors_fn
 
@@ -480,24 +516,27 @@ def _in_service(n, component: str, name: str, var):
 def _power_floor(m, ctx) -> int:
     if ctx["floors"].get("power_floor_mw") is None:
         return 0
-    return _floor(m, ctx, "EnvelopeFloor-p_smooth", "envelope_floors_power", ctx["floors"]["power_floor_mw"])
+    return _floor(m, ctx, "EnvelopeFloor-p_smooth", "envelope_floors_power", "power_floor_mw")
 
 
-def _floor(m, ctx, var: str, name: str, need: float) -> int:
-    """The floor in each period, with the batteries in service then."""
+def _floor(m, ctx, var: str, name: str, key: str) -> int:
+    """The floor in each period, with the batteries in service then; the same batteries hold the largest of their
+    periods'."""
     rows = smoothing_rows(ctx["n"], m, ctx["snapshots"], var)
-    for tag, period, total in rows:
+    for tag, periods, total in rows:
+        need = max(ctx["by_period"].get(period, {}).get(key, ctx["floors"][key]) for period in periods)
         if not isinstance(total, (int, float)):
             m.add_constraints(total >= need, name=f"{name}{tag}")
         elif need > 0:
-            raise EnvelopeFloorsError(f"a power or energy floor is set, but no smoothing battery is in service in {period}")
+            raise EnvelopeFloorsError("a power or energy floor is set, but no smoothing battery is in service in "
+                                      f"{periods[0]}")
     return len(rows)
 
 
 def _energy_floor(m, ctx) -> int:
     if ctx["floors"].get("energy_floor_mwh") is None:
         return 0
-    return _floor(m, ctx, "EnvelopeFloor-e_smooth", "envelope_floors_energy", ctx["floors"]["energy_floor_mwh"])
+    return _floor(m, ctx, "EnvelopeFloor-e_smooth", "envelope_floors_energy", "energy_floor_mwh")
 
 
 def _headroom(m, ctx) -> int:
@@ -589,7 +628,7 @@ ROWS = {"power_floor": _power_floor, "energy_floor": _energy_floor, "headroom": 
         "soc_band": _soc_band, "backup": _backup, "run_hours": _run_hours}
 
 
-def _add_rows(n, snapshots, floors: dict[str, float], emit) -> None:
+def _add_rows(n, snapshots, floors: dict[str, float], emit, by_period: dict | None = None) -> None:
     m = n.model
     tier: dict[str, dict] = {}
     for k in _tier_stores(n):
@@ -605,7 +644,7 @@ def _add_rows(n, snapshots, floors: dict[str, float], emit) -> None:
             emit(f"{k}: not active in any period; no smoothing rows")
             continue
         tier[k] = {"P": P, "E": float(n.storage_units.at[k, "max_hours"]) * P, "unit": True}
-    ctx = {"n": n, "snapshots": snapshots, "floors": floors, "tier": tier,
+    ctx = {"n": n, "snapshots": snapshots, "floors": floors, "by_period": by_period or {}, "tier": tier,
            "backup": [b for b in _flagged(n.stores, "backup_reserve") if b in m["Store-e"].indexes["name"]],
            "E": lambda s: _nominal(n, "Store", "e_nom", s) or 0.0}
     if tier:

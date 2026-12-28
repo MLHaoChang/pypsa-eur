@@ -52,7 +52,7 @@ import pandas as pd
 from services.adequacy.flicker_inputs import residual_swing, voltage_form_mva
 from services.solver.envelope_floors import smoothing_by_period
 from services.solver.pcs_statcom import LINK_COLUMNS as PQ_LINK_COLUMNS
-from services.solver.pcs_statcom import _p_nom, periods_of, stands
+from services.solver.pcs_statcom import _at, _p_nom, periods_of, stands
 from services.solver.pcs_statcom import _tagged as _pq_tagged
 from services.solver.runtime import _safe_log
 
@@ -60,6 +60,8 @@ if TYPE_CHECKING:
     import pypsa
 
 #: Custom `Link` columns: the cuts and the Pst row's inputs.
+#: `Network.meta`: the load swing of single investment periods (`tag_cuts`).
+SWING_BY_PERIOD = "pst_swing_by_period"
 LINK_COLUMNS = ("cut_import_cap_mw", "cut_gfm_mva_min", "cut_pst_rhs_mva", "pst_swing_mw", "pst_tan_phi_swing",
                 "pst_xr")
 #: Custom `Store` column: a grid-forming split storage.
@@ -126,8 +128,10 @@ def _set(frame: pd.DataFrame, name: str, values: dict) -> None:
 
 
 def tag_cuts(n: "pypsa.Network", link: str, cuts: dict, *, swing_mw: float | None = None,
-             tan_phi_swing: float | None = None, xr: float | None = None) -> None:
-    """Write the cuts table's LP keys (`CUT_COLUMNS`) and the Pst row's inputs onto `link`."""
+             tan_phi_swing: float | None = None, xr: float | None = None, swing_by_period: dict | None = None) -> None:
+    """Write the cuts table's LP keys (`CUT_COLUMNS`) and the Pst row's inputs onto `link`. ``swing_by_period``: the
+    swing of single investment periods, where it differs from `swing_mw`; kept on the network, which here is the sizing
+    loop's own copy."""
     unknown = sorted(set(cuts) - set(CUT_COLUMNS))
     if unknown:
         raise ValueError(f"unknown LP cut(s) {', '.join(unknown)}; the floors go in SolverConfig.envelope_floors")
@@ -136,6 +140,12 @@ def tag_cuts(n: "pypsa.Network", link: str, cuts: dict, *, swing_mw: float | Non
         if v is not None:
             values[col] = v
     _set(n.links, link, values)
+    n.meta[SWING_BY_PERIOD] = {str(period): float(mw) for period, mw in (swing_by_period or {}).items()}
+
+
+def pst_swing(n: "pypsa.Network", period, swing_mw: float) -> float:
+    """The swing that the Pst row of ``period`` takes: its own where it has one, else `swing_mw`."""
+    return (n.meta.get(SWING_BY_PERIOD) or {}).get(str(period), swing_mw)
 
 
 def tag_gfm(n: "pypsa.Network", store: str, on: bool = True) -> None:
@@ -331,22 +341,21 @@ def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
             m.add_constraints(lhs >= tags["cut_gfm_mva_min"], name="Sizing-gfm_floor")
             rows += 1
     if "pst" in ROWS and "cut_pst_rhs_mva" in tags:
-        swing, tan_phi = tags["pst_swing_mw"], tags.get("pst_tan_phi_swing", 0.0)
+        tan_phi = tags.get("pst_tan_phi_swing", 0.0)
         psi = math.atan(tags["pst_xr"])
-        q_dyn = m.variables["Statcom-q_dyn"] if "Statcom-q_dyn" in m.variables else 0
         held = m.variables["EnvelopeFloor-p_smooth"] if "EnvelopeFloor-p_smooth" in m.variables else None
         by_period = smoothing_by_period(n)
         periods = pst_periods(n, link, snapshots)
         # Each period has its own residual pair: what its batteries leave of the active swing and its STATCOM of the
         # reactive one. The active part of one period never adds to the reactive part of another.
         for period in periods:
-            tag = "" if len(periods) == 1 else f"-{period}"
+            tag, swing = "" if len(periods) == 1 else f"-{period}", pst_swing(n, period, tags["pst_swing_mw"])
             p_res = m.add_variables(lower=0, name=f"Sizing-p_res{tag}")
             q_res = m.add_variables(lower=0, name=f"Sizing-q_res{tag}")
             names = [] if held is None else [b for b in by_period.get("ALL" if period is None else period, [])
                                              if b in held.indexes["name"]]
             p_sm = held.sel(name=names).sum() if names else 0
-            q = q_dyn.sel({q_dyn.dims[0]: period}) if "Statcom-q_dyn" in m.variables and q_dyn.ndim else q_dyn
+            q = _at(m.variables["Statcom-q_dyn"], period) if "Statcom-q_dyn" in m.variables else 0
             m.add_constraints(p_res + p_sm >= swing, name=f"Sizing-pst_p_res{tag}")
             m.add_constraints(q_res + q >= tan_phi * swing, name=f"Sizing-pst_q_res{tag}")
             m.add_constraints(math.cos(psi) * p_res + math.sin(psi) * q_res <= tags["cut_pst_rhs_mva"],
