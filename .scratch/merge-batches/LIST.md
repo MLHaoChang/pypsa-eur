@@ -33,16 +33,16 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 44 | 88 | 2de419dd | #3270 #3377 | **#3451, full test running**; #3377 @8f7fd290 needs the GK's renewal and the second pass |
+| 44 | 88 | 2de419dd | #3270 #3377 | **#3451, full test running**; #3377 @8f7fd290 needs only the second pass |
 | 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 | **#3452, full test running**; a look at four small commits (ed699e4e, 94dc60a6, 41898ec4, 4d3fccc4) |
 | 46 | 90 | 14d895a5 | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
 | 47 | 91 | 1a40b9bc | #3219 #3261 #3357 #3386 | complete |
 | 48 | 92 | e5206e6a | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
 | 49 | 93 | ec6dec90 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 |  |
-| 50 | 94 | 9b6e810d | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | 068589b1 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
-| 52 | 96 | bab094b4 | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
-| 53 | 97 | d0fad332 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | tests run; the join of #3218 is to be read, and whether the cost build-up names the battery wear (#3213) |
+| 50 | 94 | b9a9a984 | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | 07e406e0 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
+| 52 | 96 | ee001df1 | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
+| 53 | 97 | 231e55ed | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | tests run; the join of #3218 is to be read, and whether the cost build-up names the battery wear (#3213) |
 
 ## Next steps, in order
 
@@ -57,11 +57,11 @@ Heads as of 28 December. "GK", "2nd", "SEC", "UX", "FIN" name the verdict that i
 
 - After #3351 @925b8765 (2nd): #3365 #3384 #3397
 - One verdict short: #3399 @cb3a53e6 (2nd), #3401 @e4abb0bc (2nd; after #3374), #3411 @55eee25e (2nd), #3431 @cd698e35 (2nd), #3428 @df9a6c6e (2nd), then #3445 @dd2b5675 (2nd), #3443 @235e55cd (2nd), #3334 @4fbdf537 (2nd), #3396 @c5a5dfbf (2nd), then #3408 (new head)
-- Two short: #3374 @a9c617b7 (SEC renewal, 2nd), #3444 @c6ba894e (SEC, 2nd), #3448 @bb2b00ff (SEC, 2nd), #3060 @e5e21c8b (GK and 2nd renewal), #3186 @7ecf71cf (GK, 2nd; set its base to master), #3418 @aab5be19 (2nd; after #3411), #3404 @49dbf753 (2nd; after #3277)
+- Two short: #3374 @a9c617b7 (SEC renewal, 2nd), #3444 @c6ba894e (SEC, 2nd), #3448 @bb2b00ff (SEC, 2nd), #3186 @7ecf71cf (GK, 2nd; set its base to master), #3418 @aab5be19 (2nd; after #3411), #3404 @49dbf753 (2nd; after #3277)
 - The campus files, one after the other: #3291 (joins batch 52 now), #3383, #3448, #3224, #3238; then #3256 #3272 and #3216
 - New heads to come: #3447 (on batch 52), #3420 (after #3374), #3419, #3416 (joins #3396's clock), #3392, #3092, #3422 (after #3320)
-- New: #3430 @66d39ead (after #3377), #3433 @936e3943 (after #3409 and #3357), #3437 @9a00e7ea (after #3390), #3439, #3446 @8baa1e07, #3449
-- After #3277 @da6d4af5 (the engine gatekeeper asks the owner): #3299 @70be0cfe with #3230 @1f9a73e8 and #3450 @6e106b5a (E4-32) in one batch · #3368 #3378 #3385 #3404 · #3324 · #3314 #3328 #3331 #3343 · #3295 #3317 #3390 #3391. #3312 waits the same way, then #3320.
+- #3060 joins batch 53 before its reviews. New: #3430 @66d39ead (after #3377), #3433 @936e3943 (after #3409 and #3357), #3437 @9a00e7ea (after #3390), #3439 (GridSpine GK: one ask), #3446 @8baa1e07, #3449
+- After #3277 @da6d4af5 (the engine gatekeeper asks the owner): #3299 @70be0cfe with #3230 @fd7d0634 and #3450 (UX: five texts) (E4-32) in one batch · #3368 #3378 #3385 #3404 · #3324 · #3314 #3328 #3331 #3343 · #3295 #3317 #3390 #3391. #3312 waits the same way, then #3320.
 - Approved, waiting for another PR or number: #3276 (after #3243), #3304, #3301, #3290 with #3352, #3296, #3231 with #3357, #3315 and #3327 (2nd renewal)
 - #3427 (after #3195): not before the owner has seen its table of figures
 - #3067, #3082, #3065, #3086 (new head first)
@@ -74,6 +74,6 @@ Heads as of 28 December. "GK", "2nd", "SEC", "UX", "FIN" name the verdict that i
 
 Every PR that lands in a batch carries the label `lands-in-batch` and gets its full test only there. #3367 and #3369 land in the same batch. The first group of 28 December follows FINISH-FIRST-1: approved changes first.
 
-To settle: my small commits in batches 45 to 52 are with the app and engine gatekeepers (batch 49: 512af31c, e096e4a1, 97c073ea, eba5e626, c6b1d5d1; batch 50: a6b55f7c, 70c7ade9, c3ae96d0; batch 51: dd2e6c07; batch 52: 6aba3fef). Batch 50 lacks the guide page load.critical_load.md; its builder writes it.
+To settle: my small commits in batches 45 to 52 are with the app and engine gatekeepers (batch 49: 512af31c, e096e4a1, 97c073ea, eba5e626, c6b1d5d1; batch 50: a6b55f7c, 70c7ade9, c3ae96d0; batch 51: dd2e6c07; batch 52: 6aba3fef). The guide page load.critical_load.md is in batch 50 now (UX OK).
 
 Batches 42 and 43 were tested twice with the same content: #3436 had brought master at batch 37 in, so premerge found two merge bases. Before opening a batch PR, check that `git merge-base --all origin/master <head>` prints one commit; with more, compare the deletions against each.
