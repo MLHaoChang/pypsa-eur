@@ -317,7 +317,9 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     # baseline or the solver changes, never loosen the tolerance.
     # REAL-RATE-1: sized at 4.9 % real; on the nominal basis 7 823 212 comes back exactly, and below 11 440 773.
     # Cell wear in the sizing: 6 485 704 before it.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(7_990_327.0, rel=0.01)
+    # HiGHS 1.16.1: 7 990 327 and below 11 667 705 with 1.14.0. Same cost and same sizes; another split between
+    # wind and solar that costs the same, which the case reads.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(8_010_253.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -332,7 +334,7 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(11_667_705.0, rel=0.01)
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(11_808_932.0, rel=0.01)
 
 
 @pytest.mark.live_solve
