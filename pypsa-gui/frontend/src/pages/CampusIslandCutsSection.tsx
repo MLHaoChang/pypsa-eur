@@ -121,7 +121,8 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
-      {data?.origin?.note && <p className="text-[12px] text-warn mb-2" data-testid="cuts-origin">{data.origin.note}</p>}
+      {/* Results, which shows these cuts read-only, says it above every tab for the solve itself. */}
+      {act && data?.origin?.note && <p className="text-[12px] text-warn mb-2" data-testid="cuts-origin">{data.origin.note}</p>}
 
       {data && read && (
         <>
@@ -188,7 +189,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
 
       {data && data.applied.length > 0 && (
         <div className="mt-3" data-testid="cuts-applied">
-          <h4 className="text-[12.5px] font-semibold">Applied cuts (the hub solve reads these)</h4>
+          <h4 className="text-[12.5px] font-semibold">Applied cuts ({data.origin?.changed.includes('time') ? 'a solve no longer uses these' : 'the hub solve reads these'})</h4>
           <table className="text-[12px] whitespace-nowrap">
             <tbody>
               {data.applied.map(c => (

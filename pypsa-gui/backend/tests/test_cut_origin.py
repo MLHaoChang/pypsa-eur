@@ -247,6 +247,7 @@ def test_cuts_of_another_time_axis_are_not_used_and_the_result_says_so(
             if axis == "3 h"
             else hours[:4]
         )
+    assert "found for other time steps" in cic.get_cuts(row)["origin"]["note"]
     _solve(row)
     rec = _of_solve(row)
     assert (rec["applied"], rec["not_applied"], rec["changed"]) == (0, 2, ["time"])
@@ -288,6 +289,7 @@ FOUND = {
             (),
             (co.EARLIER_SITE, ["time"]),
         ),  # the inputs hold the axis: only it is named
+        ({"time": "u"}, (), (co.EARLIER_SITE, ["time"])),
         ({"island": "j", "campus": "d"}, (), (co.EARLIER_SITE, ["island", "campus"])),
         (
             {"rules": {"running_rule": "1", "event_rule": "1"}},
@@ -352,6 +354,38 @@ def test_cuts_without_a_full_record_are_of_unknown_origin(found):
 )
 def test_the_sentence(rec, text):
     assert co.sentence(rec) == text
+
+
+@pytest.mark.parametrize(
+    "state, changed, applied, text",
+    [
+        (co.THIS_SITE, [], 3, None),
+        (
+            co.EARLIER_SITE,
+            ["time", "campus"],
+            3,
+            "The 3 frequency cuts below were found for other time steps, so a solve no longer uses them. In those hours "
+            "the frequency may not hold. Search for new cuts below.",
+        ),
+        (
+            co.EARLIER_SITE,
+            ["project"],
+            3,
+            "The 3 frequency cuts below were found for an earlier version of this project. Changed since then: project "
+            "inputs. The design may be larger than needed. Search for new cuts below.",
+        ),
+        (
+            co.UNKNOWN,
+            [],
+            1,
+            "It is not known for which version of this project the frequency cut below was found. The design may be "
+            "larger than needed. Search for new cuts below.",
+        ),
+    ],
+)
+def test_the_page_that_lists_the_cuts_speaks_of_the_cuts(state, changed, applied, text):
+    rec = {"state": state, "changed": changed, "applied": applied, "not_applied": 0}
+    assert co.in_force_sentence(rec) == text
 
 
 def test_only_the_sizes_a_refresh_writes_are_left_out_of_the_campus_file(tmp_path):
@@ -501,7 +535,7 @@ def test_a_campus_run_that_fails_after_the_first_solve_is_told_with_what_holds_n
 
     with pytest.raises(
         RuntimeError,
-        match="solved without the earlier frequency cuts, and they were taken back.*no such bus",
+        match="solved without the earlier frequency cuts, and those cuts are gone.*no such bus. Run the campus study",
     ):
         _run(old_cuts, lambda p: 1.0, rerun)
     assert _file(old_cuts)["cuts"] == []

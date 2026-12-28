@@ -187,7 +187,7 @@ def get_cuts(project) -> dict:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     origin = _origin(project)
     if origin is not None:
-        origin["note"] = cut_origin.sentence(origin)
+        origin["note"] = cut_origin.in_force_sentence(origin)
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"], "origin": origin,
            "new_search": _of_another_site(origin)}
@@ -392,8 +392,8 @@ def _restore(snapshot: dict) -> None:
             atomic_write_bytes(path, data)
 
 
-CUTS_CHANGED = ("The frequency cuts were changed while the search ran, so it stopped. The cuts are as they were changed "
-                "to.")
+CUTS_CHANGED = ("The frequency cuts were changed while the search ran, so it stopped. Those changes are kept. "
+                "Search again if you still need new cuts.")
 SITE_CHANGED = ("The project was changed while the search ran, so the next cuts would not fit the ones in force. Run the "
                 "campus study, then search again.")
 
@@ -428,8 +428,9 @@ def _search_without(project, state, *, solve, rerun, may_write) -> dict:
     except project_write_gate.RequesterViewOnly:
         raise
     except Exception as exc:  # noqa: BLE001 - said with what the project holds now
-        raise RuntimeError("The site was solved without the earlier frequency cuts, and they were taken back. The campus "
-                           f"study after it failed: {getattr(exc, 'detail', None) or exc}") from exc
+        raise RuntimeError("The site was solved without the earlier frequency cuts, and those cuts are gone. The campus "
+                           f"study after it failed: {getattr(exc, 'detail', None) or exc}. Run the campus study, then "
+                           "search again.") from exc
     return trial
 
 

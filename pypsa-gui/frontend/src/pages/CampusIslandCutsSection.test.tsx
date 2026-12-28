@@ -257,6 +257,13 @@ describe('cuts found for an earlier version of the site (E8-35)', () => {
     confirm.mockRestore()
   })
 
+  it('does not say that a solve reads cuts of other time steps, and leaves the note to Results where it only lists them', async () => {
+    api.islandCuts.mockResolvedValue({ ...OLD, origin: { ...OLD.origin!, changed: ['time'] } })
+    renderSection('read')
+    expect((await screen.findByTestId('cuts-applied')).textContent).toContain('Applied cuts (a solve no longer uses these)')
+    expect(screen.queryByTestId('cuts-origin')).toBeNull()
+  })
+
   it('asks nothing and says nothing for this site’s cuts', async () => {
     api.islandCuts.mockResolvedValue({ ...CUTS, new_search: false, origin: { state: 'this_site', changed: [], note: null } })
     api.applyIslandCuts.mockResolvedValue(running)

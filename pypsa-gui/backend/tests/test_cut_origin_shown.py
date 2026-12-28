@@ -225,3 +225,21 @@ def test_the_page_and_the_workbook_explain_a_cut_alike():
     ).read_text()
     text = re.search(r"CUTS_MEANING = (.*?)\n\n", page, re.S).group(1)
     assert "".join(re.findall(r"'([^']*)'", text)) == co.MEANING
+
+
+@pytest.mark.parametrize(
+    "meta, storage",
+    [
+        ({}, True),
+        ({"version": co.VERSION, "applied": 0, "not_applied": 0}, True),
+        (OLD, False),
+    ],
+)
+def test_a_study_without_cuts_or_a_folder_is_not_held_against_the_project(
+    tmp_path, meta, storage
+):
+    ctx = PyPSAService.build_context()
+    ctx.network, ctx.storage_dir = pypsa.Network(), str(tmp_path) if storage else None
+    study = pypsa.Network()
+    study.meta = {co.META_KEY: meta} if meta else {}
+    assert co._of_study(ctx, study) == (OLD if meta == OLD else None)

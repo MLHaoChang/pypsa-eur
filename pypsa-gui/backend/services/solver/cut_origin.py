@@ -282,14 +282,9 @@ def sentence(rec) -> str | None:
     applied, left_out = rec.get("applied") or 0, rec.get("not_applied") or 0
     out = []
     if applied and rec["state"] == EARLIER_SITE:
-        what = [PART_WORDS[p] for p in PART_WORDS if p in (rec.get("changed") or ())]
-        listed = (
-            " and ".join([", ".join(what[:-1]), what[-1]] if len(what) > 1 else what)
-            or "the project"
-        )
         out.append(
             f"This design was solved with {_cuts(applied)} found for an earlier version of this project. "
-            f"Changed since then: {listed}. {MAY_BE_LARGER}"
+            f"Changed since then: {_changed(rec)}. {MAY_BE_LARGER}"
         )
     elif applied and rec["state"] == UNKNOWN:
         out.append(
@@ -310,6 +305,36 @@ def sentence(rec) -> str | None:
     if out:
         out.append(SEARCH)
     return " ".join(out) or None
+
+
+def _changed(rec) -> str:
+    what = [PART_WORDS[p] for p in PART_WORDS if p in (rec.get("changed") or ())]
+    return (
+        " and ".join([", ".join(what[:-1]), what[-1]] if len(what) > 1 else what)
+        or "the project"
+    )
+
+
+def in_force_sentence(rec) -> str | None:
+    """What the page that lists the project's cuts says about them (`of_project`): the cuts, not a solve."""
+    if not rec or rec["state"] == THIS_SITE:
+        return None
+    one = rec["applied"] == 1
+    cuts = "frequency cut below" if one else f"{rec['applied']} frequency cuts below"
+    was = "was" if one else "were"
+    if "time" in rec["changed"]:
+        said = (
+            f"The {cuts} {was} found for other time steps, so a solve no longer uses {'it' if one else 'them'}. "
+            f"In {'that hour' if one else 'those hours'} the frequency may not hold."
+        )
+    elif rec["state"] == EARLIER_SITE:
+        said = (
+            f"The {cuts} {was} found for an earlier version of this project. "
+            f"Changed since then: {_changed(rec)}. {MAY_BE_LARGER}"
+        )
+    else:
+        said = f"It is not known for which version of this project the {cuts} {was} found. {MAY_BE_LARGER}"
+    return f"{said} Search for new cuts below."
 
 
 def with_meaning(note: str | None) -> str | None:
