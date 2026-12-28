@@ -12,6 +12,7 @@ import types
 
 import pytest
 
+from tests.test_chat_tools_b3_solver_timeseries import colleague  # noqa: F401
 from tests.test_results_after_a_swap import _get, _import, _solved, _solved_project
 
 NAME = "kept"
@@ -50,6 +51,7 @@ def test_the_save_is_refused_and_writes_nothing(client, folder, params):
     assert {"lost load", "adequacy", "reserve margin", "solve settings"} <= set(
         detail["results"]
     )
+    assert "other result tables" not in detail["results"]
     assert all(word in detail["message"] for word in detail["results"])
     assert _files(folder) == before
     assert client.get(f"/api/projects/{NAME}").status_code == 200
@@ -305,6 +307,41 @@ def test_the_card_tells_a_stranger_nothing(
         card, _ = _card({"name": NAME, "replace_results": True}, monkeypatch)
     finally:
         chat_tools._ACTING_USER_ID.reset(token)
+    assert "results_dropped" not in card
+
+
+def test_the_card_tells_a_colleague_without_access_nothing(
+    folder, acting_user, colleague, _auth_db, monkeypatch
+):
+    from db.models import OrgMembership
+    from services import chat_tools
+
+    with _auth_db[1]() as db:
+        db.query(OrgMembership).filter_by(user_id=colleague).update({"role": "member"})
+        db.commit()
+    token = chat_tools._ACTING_USER_ID.set(str(colleague))
+    try:
+        card, _ = _card({"name": NAME, "replace_results": True}, monkeypatch)
+    finally:
+        chat_tools._ACTING_USER_ID.reset(token)
+    assert "results_dropped" not in card
+
+
+def test_the_card_of_the_open_projects_own_save_names_nothing(
+    client,
+    install_network,
+    session_state,
+    tmp_projects_dir,
+    request,
+    monkeypatch,
+):
+    from services.project_context import cleared_result_state
+
+    _solved_project(client, install_network, session_state, NAME)
+    assert client.post(f"/api/projects/{NAME}").status_code == 200
+    session_state(client).update(cleared_result_state())
+    request.getfixturevalue("acting_user")  # binds the network open now
+    card, _ = _card({"name": NAME, "replace_results": True}, monkeypatch)
     assert "results_dropped" not in card
 
 
