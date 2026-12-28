@@ -40,6 +40,9 @@ CONTRACT_CLASS = "contract"
 # with the asset, −S·g not): part of the avoided-bill VALUE, never a cost of
 # the investment itself — the LCOE's asset costs skip it (WP4.6a review B1).
 DEGRADATION_SOURCE = "degradation"
+# The source of the line that takes the market revenue of a physical contract's energy off, while
+# the contract runs (E5-09): that energy earns the contract's price, not the market's as well.
+CONTRACT_MARKET_SOURCE = "contract_market"
 # The adapter's flag for an asset whose only cost is a `capital_cost`
 # back-calculation (IC S0b plan S1): its capex is not established, and the
 # engine gives this as the reason beside `overnight_cost_missing:<asset>`.
@@ -56,6 +59,22 @@ class FinanceRefused(ValueError):
 
 
 @dataclass(frozen=True)
+class BatteryPart:
+    """The part of a line that is there because of the storage `asset` (E5-23): the line with it less
+    the line without it, in the line's own terms. It follows the capacity the storage has left."""
+
+    asset: str
+    amount: float
+    price_qty_mwh: float | None = None
+    amount_by_year: tuple[tuple[int, float], ...] = ()
+
+    def scaled(self, f: float) -> BatteryPart:
+        return BatteryPart(self.asset, self.amount * f,
+                           None if self.price_qty_mwh is None else self.price_qty_mwh * f,
+                           tuple((y, v * f) for y, v in self.amount_by_year))
+
+
+@dataclass(frozen=True)
 class TemplateLine:
     """One operating-year cash line, in its template's money year, signed from
     the owner (+ = inflow). `amount` None = not established (plan C12).
@@ -68,9 +87,14 @@ class TemplateLine:
     amount: float | None
     esc_class: str                              # an escalation class or CONTRACT_CLASS
     indexation: float | None = None             # a contract's own rate per year (plan C4)
-    tenor_years: int | None = None              # operating years from COD (plan C14)
+    tenor_years: int | None = None              # operating years from `start_year` (plan C14)
+    #: The first year `tenor_years` counts (E5-20); None: the case's first operating year.
+    start_year: int | None = None
     contract_id: str | None = None
     degrades_with: str | None = None            # the asset whose degradation scales it (plan C5)
+    #: What each of the case's own batteries adds to `amount` (E5-23), included in it; `build_operating`
+    #: takes off what a worn battery no longer brings.
+    battery: tuple[BatteryPart, ...] = ()
     tariff_item: str | None = None
     counterparty: str = "external"
     source: str = "template"
@@ -91,6 +115,12 @@ class TemplateLine:
     # generator of), set by the adapter from the contract's parties: revenue in every year, also
     # one it loses, so never an asset cost in the LCOE (E5-01). A bought PPA has the same stream.
     sale: bool = False
+    # A product the site buys (an ammonia buy-in, the comparison site's hydrogen): a saving of it
+    # is value, while a saving of the units' own fuel lowers the cost of the electricity (E5-02).
+    product: bool = False
+    # The O&M or fuel of an owner's unit that makes no electricity (a boiler, an electrolyser):
+    # its saving is value and no lower cost of the electricity (E5-02).
+    other_output: bool = False
     # The line's own money year (None = its template's): P2 indexes contract
     # prices to the period year but not tariffs, connection fees, export
     # prices or costs, so a multi-period adapter states those in the base year
@@ -102,6 +132,26 @@ class TemplateLine:
         """Its negative years lower the investment's value and are no cost of it: the C5 bill-effect
         pair and the settlement of a sale. The LCOE and the lifecycle cost both skip it."""
         return self.source == DEGRADATION_SOURCE or self.sale
+
+    # The line's amount in each operating year, `(year, amount)`, already grown and before
+    # degradation (E5-08): a market-plus-premium contract, whose floor and cap bind hour by
+    # hour, so no growth rate turns one year's sum into another's. Empty = `amount` grows.
+    amount_by_year: tuple[tuple[int, float], ...] = ()
+
+    def scaled(self, f: float | None) -> TemplateLine:
+        """The line × `f` in all its parts; None = not established."""
+        if f is None or self.amount is None:
+            return dataclasses.replace(self, amount=None, amount_by_year=(), price_qty_mwh=None, battery=())
+        return dataclasses.replace(
+            self, amount=self.amount * f,
+            price_qty_mwh=None if self.price_qty_mwh is None else self.price_qty_mwh * f,
+            amount_by_year=tuple((y, v * f) for y, v in self.amount_by_year),
+            battery=tuple(b.scaled(f) for b in self.battery))
+
+    @property
+    def inert(self) -> bool:
+        """A line of zero in all its parts."""
+        return self.amount == 0.0 and not self.price_leg and not self.amount_by_year and not self.battery
 
     @property
     def price_leg(self) -> float | None:
@@ -157,6 +207,10 @@ class Template:
     # Generation per asset in this operating year (MWh), before degradation:
     # PTC and LCOE read it.
     energy_mwh: dict[str, float] = field(default_factory=dict)
+    # The owner's ELECTRICITY per unit in this year (MWh, before degradation), Links that make it
+    # included; a unit's None = not known. The LCOE reads it (E5-02), the PTC `energy_mwh`.
+    # None: a hand case, whose `energy_mwh` is electricity.
+    electricity_mwh: dict[str, float | None] | None = field(default=None, kw_only=True)
     # The money year of the lines (None = the case's base year). Keyword-only,
     # so a positional `energy_mwh` never binds here (WP4.1 review round 2 #2).
     money_year: int | None = field(default=None, kw_only=True)
@@ -459,7 +513,8 @@ class ExtraOwnerAsset:
     until then). Refused as `extra_asset_invalid:<name>:renewals`,
     `:service_to` (not a finite number after `build_year`, or None beside
     renewals: a lineage without it would be no lineage and lose them) or
-    `:existing_renewal` (not a bool)."""
+    `:existing_renewal` (not a bool). `voltage_kv` is None or a number above 0
+    (`:voltage_kv`)."""
 
     name: str
     kind: str
@@ -472,10 +527,17 @@ class ExtraOwnerAsset:
     renewals: tuple[CampusRenewal, ...] = ()
     service_to: float | None = None
     existing_renewal: bool = False
+    voltage_kv: float | None = None         # a cable's rated voltage (its German useful life), else None
+    only_plant: bool = False                # it serves only a plant, so it takes no default useful life
+    #: The network's elements it was drawn from (E6-13): one with a cost of its own is the same equipment twice.
+    stands_for: tuple[str, ...] = ()
 
     def __post_init__(self):
         def bad(field_: str, detail: str):
             raise ValueError(f"extra_asset_invalid:{self.name}:{field_}: {detail}")
+
+        if self.voltage_kv is not None and not (_real(self.voltage_kv) or 0.0) > 0.0:
+            bad("voltage_kv", f"“{self.voltage_kv}” is not a voltage above 0")
 
         if not isinstance(self.name, str) or not self.name.strip():
             bad("name", "an extra asset needs a name")
@@ -523,6 +585,8 @@ class ExtraOwnerAsset:
                 bad("fom_share", f"part {p.name!r}: {p.fom_share!r} is not a share in [0, 1]")
         if not isinstance(self.existing_renewal, bool):
             bad("existing_renewal", f"{self.existing_renewal!r} is not a bool")
+        if not isinstance(self.stands_for, tuple) or not all(isinstance(x, str) and x for x in self.stands_for):
+            bad("stands_for", "must be a tuple of network element names")
         if self.service_to is not None:
             to = _real(self.service_to)
             if to is None or to <= self.build_year:
@@ -658,6 +722,16 @@ class FinanceCase:
     # Empty for a single party, and then left out of the case hash; read by
     # the report.
     party_scope: tuple[tuple[str, str | None], ...] = ()
+    # The owner's equipment that makes another product (an electrolyser, a tank), bought in this
+    # case or using more energy than on the comparison site, if there is one: no LCOE then
+    # (E5-02, BC-LCOE-2). Not equipment that only stores electricity.
+    product_equipment: tuple[str, ...] = field(default=(), kw_only=True)
+    # Why the electricity of a unit is None in the templates (`added_energy.OUTPUT_KIND_UNKNOWN` or
+    # `FUEL_MIXED`); a unit not named has no solved output.
+    unknown_output: dict[str, str] = field(default_factory=dict, kw_only=True)
+    # The share of each generating unit's capacity the comparison site lacks (E5-02: 1 a new
+    # unit, 0 one it has). A unit not named is new: the analytic comparison site has none.
+    new_capacity_share: dict[str, float] = field(default_factory=dict, kw_only=True)
 
 
 def cod_year_of(case: FinanceCase, name: str, cod_year: int) -> int:

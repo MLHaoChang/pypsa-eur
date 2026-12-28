@@ -259,3 +259,12 @@ def test_goal_fields_prefer_the_nearest_iterate():
         "settle_draws": None,
         "settle_reason": None,
     }
+
+
+def test_a_rare_outage_and_a_second_result_both_hold_a_pass_back():
+    """The rare outage's line decides while both results meet the goal; else the disagreement does."""
+    line = [{"name": "grid", "upper_h": 4.0, "draws_needed": 3000}]
+    agree = lole_verdict(0.0, (0.0, 4.5), 1.0, 0.1, 500, 5000, line, other_h=0.2)
+    assert agree["verdict"] == "not_confident" and agree["held_by"] == ["grid"]
+    differ = lole_verdict(0.0, (0.0, 4.5), 1.0, 0.1, 500, 5000, line, other_h=2.0)
+    assert "only one of the two results" in differ["settle_reason"]

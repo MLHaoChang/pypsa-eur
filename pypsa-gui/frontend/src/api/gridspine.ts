@@ -84,6 +84,11 @@ export interface StageStatus {
   /** Hours of the study without a load-flow solution; absent from an older backend. */
   hours_without_solution?: number[]
   bundles: Record<string, string>
+  // What the run's dispatch leaves out of, or changes from, its source, one
+  // sentence each. Absent on a status written before the field.
+  source_notes?: string[]
+  // What could not be checked about that dispatch; each starts "Not checked: ".
+  source_unchecked?: string[]
   // `elapsed_s`: seconds since the running stage began, on the running stage
   // only, and only when the run recorded its start (pio/08).
   stages: Record<StageName, { state: StageState; done: number; total: number; elapsed_s?: number }>

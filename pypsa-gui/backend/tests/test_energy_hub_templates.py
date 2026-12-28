@@ -65,9 +65,17 @@ def test_template_is_feasible_tagged_and_mttr_safe(tid):
     # A generation-only site (the IPP) has no load, so no critical bus (its meta says so).
     assert n.buses["eh_critical"].any() or tid not in STUDY_IDS
     assert (n.links["eh_role"] == "grid_import").sum() >= 1
+    # A repair fits the modelled week, but for the data centres' transformer
+    # (OUTAGE-DATA-1), named with its one value: its drawn hours are checked
+    # against the closed form in test_energy_hub_critical_feeder.py, and what
+    # the full batteries at a week's start do is in its ledger row.
+    longer = {("site_transformer", 1178.5)} if tid.startswith("eh_datacenter") else set()
+    over = set()
     for df in (n.generators, n.links):
         if "mttr_hours" in df.columns:
-            assert float(df["mttr_hours"].max(skipna=True)) <= T.HOURS
+            mttr = df["mttr_hours"].dropna()
+            over |= set(mttr[mttr > T.HOURS].items())
+    assert over == longer
 
 
 @pytest.mark.parametrize("tid", STUDY_IDS)

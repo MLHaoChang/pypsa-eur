@@ -537,6 +537,45 @@ def test_the_workbook_names_the_open_project(client, install_network, monkeypatc
     assert 'filename="investment_case_walk-ic.xlsx"' in x.headers["content-disposition"]
 
 
+def _exported_results_line(client) -> str:
+    """What the exported case workbook's About sheet says of its freshness (microgrid walkthrough issue 14)."""
+    import io
+
+    import openpyxl
+
+    x = client.get("/api/results/investment_case/export.xlsx")
+    about = openpyxl.load_workbook(io.BytesIO(x.content))["About"]
+    return next(r[1].value for r in about.iter_rows() if r[0].value == "Results")
+
+
+def test_the_workbook_names_what_changed_in_the_pages_words():
+    import re
+    from pathlib import Path
+
+    from services.finance.export_xlsx import STALE_PART_WORDS, _freshness
+
+    src = (Path(__file__).parents[2] / "frontend/src/pages/results/investment/financeModel.ts").read_text()
+    block = src.split("const STALE_PART_LABELS: Record<string, string> = {", 1)[1].split("\n}", 1)[0]
+    page = {k: a or b for k, a, b in re.findall(r"^  (\w+): (?:'([^']*)'|\"([^\"]*)\"),$", block, re.M)}
+    assert page and page == {k: STALE_PART_WORDS[k] for k in page}
+    assert set(STALE_PART_WORDS) - set(page) <= {"case_rules"}  # worded there by the change that adds the part
+
+    def said(**state):
+        return _freshness({"stale": True, "current_hash": "x", "changed": [], **state})
+
+    tail = " The figures in this file are the earlier run's. Run the investment case again."
+    assert said(changed=["case_rules"]) == (
+        "Out of date: how the app works out this case changed after this case ran." + tail)
+    assert said(changed=["dispatch", "finance", "packs"]) == (
+        "Out of date: the dispatch, the finance inputs and the tax pack changed after this case ran." + tail)
+    assert said(changed=["solve_rules"]) == (
+        "Out of date: how the app solves this project changed after this case ran. The figures in this file "
+        "are the earlier run's. Run the solve again, then the investment case.")
+    assert said(reason="hash_differs") == "Out of date: the case no longer fits the project." + tail
+    assert said(current_hash=None, reason="current_assumptions_not_established") == (
+        "It could not be checked whether this case still fits the project. Run the investment case again.")
+
+
 def test_staleness_follows_each_input(client, install_network, session_ctx, monkeypatch):
     import dataclasses
 
@@ -551,8 +590,12 @@ def test_staleness_follows_each_input(client, install_network, session_ctx, monk
     assert _put_fin(client, {**fin, "analysis_years": 20}).status_code == 200
     rep = client.get(STUDY_URL).json()["report"]
     assert rep["stale"] is True and rep["changed"] == ["finance"]
+    assert _exported_results_line(client) == (
+        "Out of date: the finance inputs changed after this case ran. The figures in this file are the "
+        "earlier run's. Run the investment case again.")
     assert _put_fin(client, fin).status_code == 200
     assert client.get(STUDY_URL).json()["report"]["stale"] is False
+    assert _exported_results_line(client) == "Up to date with the project's inputs when exported"
 
     # 2. the value flows (and 3. the rest of the commercial config)
     st = session_ctx(client).solver_state
@@ -629,7 +672,9 @@ def test_g3_an_owner_asset_investment_column_marks_the_report_stale(client, inst
         old = df.at[name, col]
         df.at[name, col] = val
         rep = client.get(STUDY_URL).json()["report"]
-        assert rep["stale"] is True and rep["changed"] == ["owner_assets"], (col, rep)
+        # The battery starts in the year of the close; in another year E5-12's rule does not reach the case.
+        want = ["case_rules", "owner_assets"] if col == "build_year" else ["owner_assets"]
+        assert rep["stale"] is True and rep["changed"] == want, (col, rep)
         df.at[name, col] = old
         assert client.get(STUDY_URL).json()["report"]["stale"] is False, col
     # A non-owner asset's investment columns are not the case's.
@@ -724,3 +769,45 @@ def test_abort_mid_run_stores_nothing_and_holds_the_mesh_meanwhile(client, insta
     r = client.post(ABORT_URL)
     assert r.status_code == 200 and r.json()["aborting"] is False
 
+
+def test_the_report_keeps_its_own_time_through_a_stopped_and_a_failed_run(
+        client, install_network, session_state, monkeypatch):
+    """Good, aborted, failed, good (GK I6): the run record is the LAST run's, so only the
+    report's own `created_at` says when the figures shown were made."""
+    _solved(install_network)
+    assert _put_fin(client, _s2_inputs()).status_code == 200
+
+    def run(**fake):
+        _fake_build(monkeypatch, **fake)
+        assert client.post(STUDY_URL, json={}).status_code == 200
+        if fake.get("hold"):
+            _poll(client, until=lambda b: b.get("stage") == "build_case")
+            assert client.post(ABORT_URL).status_code == 200
+            fake["hold"].set()
+        return _poll(client)
+
+    def created():
+        return client.get(REPORT_URL, params={"detail": "full"}).json()["created_at"]
+
+    good = run()
+    first = created()
+    assert good["status"] == "done"
+    assert good["started_at"] <= first <= good["finished_at"]
+
+    stopped = run(hold=threading.Event())
+    assert stopped["status"] == "aborted" and stopped["finished_at"] > first
+    assert created() == first
+
+    def boom():
+        raise RuntimeError("boom")
+
+    failed = run(case_fn=boom)
+    assert failed["status"] == "failed" and failed["error"] == "boom"
+    assert created() == first
+
+    assert run()["status"] == "done"
+    assert created() > first
+
+    # A report stored before the field existed reads without it, never with a made-up time.
+    session_state(client)["investment_case_report"].pop("created_at")
+    assert "created_at" not in client.get(REPORT_URL, params={"detail": "full"}).json()

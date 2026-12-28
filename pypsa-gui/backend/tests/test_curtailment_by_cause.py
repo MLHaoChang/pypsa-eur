@@ -163,3 +163,13 @@ def test_an_energization_step_caps_the_export_as_the_solve_does():
     pv = curtailment_by_cause(n, COMMERCIAL)["plants"]["pv"]
     assert pv["by_cause_mwh"]["export_limit"] == pytest.approx(2.0 + 6.0)
     assert pv["by_cause_mwh"]["other"] == 0.0
+
+
+@pytest.mark.parametrize("periods", [None, (2030, 2035)])
+def test_a_plant_of_unlimited_size_has_no_figure(periods):
+    n = _network(periods=periods)
+    n.generators.loc["pv", ["p_nom", "p_nom_opt"]] = float("inf")
+    _record(n, COMMERCIAL)
+    plant = curtailment_by_cause(n, COMMERCIAL)["plants"]["pv"]
+    assert (plant["total_mwh"], plant["available_mwh"]) == (None, None)
+    assert set(plant["by_cause_mwh"].values()) == {None}

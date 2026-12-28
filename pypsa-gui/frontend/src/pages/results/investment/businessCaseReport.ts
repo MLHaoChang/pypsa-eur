@@ -9,6 +9,7 @@ import type {
 } from '../../../api/businessCase'
 import { displayName } from '../../../utils/displayName'
 import { parseField, refusalWords } from './businessCaseModel'
+import { assetLabel } from './financeModel'
 import { fmtAmount } from './valueFlows'
 
 const words = (id: string) => id.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -179,6 +180,8 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   not_established: () => 'an input',
   not_finite: a => `the ${rowLabel(a[0] ?? '')} figure in range`,
   operating_not_established: () => 'the operating section',
+  year_not_priced: a => `the ${a[a.length - 1] ?? ''} amount of ${a[0] === 'contract' && a.length > 3
+    ? `contract “${a.slice(1, -2).join(':')}”` : `the line “${a.slice(0, -1).join(':')}”`}`,
   overnight_cost_missing: a => `an overnight cost${forThe(a)}`,
   pack_rule: () => 'a pack rule',
   part_lifetime_missing: a => `a part lifetime${forThe(a)}`,
@@ -189,7 +192,14 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   rate_list_length: () => 'one debt rate per tenor year',
   replacement_outside_axis: () => 'replacements inside the analysis period',
   tax_basis_invalid: () => 'a valid tax basis',
-  tax_input_missing: a => plain(a[0]) || 'a tax input',
+  // A write-off names its asset, and why its class cannot be applied (`tax_layers._class_at`).
+  // ": " ends the name: a name ("campus:CB_33#1") and a reason may each hold a ":".
+  tax_input_missing: a => {
+    if (a[0] !== 'depreciation_class' || !a[1]) return plain(a[0]) || 'a tax input'
+    const [name, ...why] = a.slice(1).join(':').split(': ')
+    return `a depreciation class for “${name.startsWith('campus:') ? assetLabel(name) : displayName(name)}”`
+      + (why.length ? ` (${why.join(': ')})` : '')
+  },
   tax_layers_missing: () => 'the tax layers',
   tax_not_established: () => 'the tax section',
   tax_pack_missing: () => 'a tax pack',
@@ -376,7 +386,7 @@ export const KPI_ORDER: { key: string; label: string; fmt: 'pct' | 'amount' | 'y
   { key: 'project_irr', label: 'Project IRR', fmt: 'pct' },
   { key: 'equity_npv', label: 'Equity NPV', fmt: 'amount' },
   { key: 'equity_irr', label: 'Equity IRR', fmt: 'pct' },
-  { key: 'payback_years', label: 'Payback', fmt: 'years' },
+  { key: 'payback_years', label: 'Payback from financial close', fmt: 'years' },
   { key: 'min_dscr', label: 'Minimum DSCR', fmt: 'ratio' },
   { key: 'avg_dscr', label: 'Average DSCR', fmt: 'ratio' },
   { key: 'ebitda_margin_gross', label: 'EBITDA margin (gross)', fmt: 'pct' },
@@ -492,7 +502,12 @@ export function staleText(s: BusinessCaseStudy | null): string | null {
   if (!s?.report || !st) return null
   if (st.stale === null) return `Unconfirmed: ${reasonWords(st.reason ?? null)}.`
   if (!st.stale) return null
-  const parts = (st.changed ?? []).map(c => STALE_PART[c] ?? words(c).toLowerCase())
+  const changed = (st.changed ?? []).filter(c => c !== 'app_update')
+  if (!changed.length && st.changed?.length) {
+    return 'Out of date: an app update now counts links built in stages from their own build year, and a line'
+      + ' of this case uses the size of such a link. Run the business case again for current figures.'
+  }
+  const parts = changed.map(c => STALE_PART[c] ?? words(c).toLowerCase())
   return `Out of date: ${parts.length ? `${parts.join(' and ')} changed` : reasonWords(st.reason ?? null)}`
     + ' since this report was computed. Run the business case again for current figures.'
 }

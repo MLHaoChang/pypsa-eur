@@ -72,7 +72,7 @@ import { networkApi } from './api/network'
 import { projectsApi } from './api/projects'
 import { useProjectDeepLink } from './hooks/useProjectDeepLink'
 import ProjectOpeningBanner from './components/ProjectOpeningBanner'
-import { simulationApi, createLogStream } from './api/simulation'
+import { simulationApi, createLogStream, LIVE_LOG_ENDED } from './api/simulation'
 import { acquireProjectLock, invalidateNetworkQueries, stopLockHeartbeat, switchToProject } from './utils/projectActions'
 import { nk } from './utils/queryKeys'
 import { appLog, useSimulationStore } from './store/simulationStore'
@@ -468,10 +468,15 @@ export default function App() {
             qc.invalidateQueries({ queryKey: nk(proj, 'results') })
             qc.invalidateQueries({ queryKey: nk(proj, 'simulationStatus') })
             qc.invalidateQueries({ queryKey: nk(proj, 'flow') })
+            qc.invalidateQueries({ queryKey: nk(proj, 'study-chain') })
           },
           (reason) => {
             useSimulationStore.getState().setStatus('failed')
             appLog('ERROR', `Reconnect: ${reason}`)
+          },
+          () => {
+            appLog('WARN', LIVE_LOG_ENDED)
+            useSimulationStore.getState().setStatus('idle')
           },
         )
       } catch {

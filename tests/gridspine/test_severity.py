@@ -231,7 +231,7 @@ def test_dc_severity_tracks_ac_severity_with_a_measured_rank_correlation(fixture
     assert dc.nunique() > 5 and ac.nunique() > 5, "a rank correlation over near-constants is meaningless"
     rho = dc.rank().corr(ac.rank(), method="pearson")   # Spearman
     worst = int((dc.rank() - ac.rank()).abs().max())
-    assert rho > 0.49, (rho, worst)
+    assert rho >= 0.5 - 1e-9, (rho, worst)
     # DC may misplace an hour, so a study picks its hours by the AC severity: the worst AC hour is always among them
     metrics = pd.DataFrame({c: 0.0 for c in RANKED_COLUMNS}, index=ac.index)
     metrics["n1_severity_ac"], metrics["n1_severity_dc"] = ac, dc

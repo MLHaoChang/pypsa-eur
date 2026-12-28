@@ -15,9 +15,10 @@ TOOLS = [
     _t(
         "campus_get_study",
         "The campus electrical study of a capacity-expansion (hub) project: the "
-        "solved hub taken to its electrical design by AC load flow at its "
-        "critical hours. Returns {campus_yaml (the campus description, every "
-        "value tagged measured|datasheet|assumed, or null before a draft), "
+        "solved hub taken to its electrical design by AC load flow at every "
+        "hour. Returns {campus_yaml (the campus description, every "
+        "value tagged result (size chosen by the solve)|project|calculated "
+        "(from assumed values)|assumed|user|measured|datasheet, or null before a draft), "
         "skipped (what the draft left out), profiles (grid codes a study can use), "
         "settings, results, stale}. results is null before a run, else "
         "{selection (critical hours per investment period with their reasons), "
@@ -26,7 +27,11 @@ TOOLS = [
         "(capacitive and inductive Mvar after the inverters' own headroom), "
         "short_circuit (IEC 60909 per bus and period against the switchgear "
         "rating), compliance (per check: status_as_is, status_with_measures, "
-        "value, limit, worst hour and its case, clause and its code|assumed tag), "
+        "value, limit, worst hour and its case, clause and its code|assumed tag, "
+        "hours_judged, hours_failing and hours_unsolved: say in how many hours a "
+        "check fails), hours (how many hours the sizing judged; the investment "
+        "re-check, the N-1 screen and the island checks judge chosen hours, as "
+        "their own details say), "
         "requirement (the PCC reactive band applied and where P_ref came from), "
         "and after an investing run taps (the on-load tap positions per hour and "
         "case) and tap_hours_moved (how many critical hours moved a tap)}. "
@@ -37,7 +42,8 @@ TOOLS = [
         "owner_assets_unresolved is how many needs that same run could not meet; "
         "when it is above 0 they are passed to the investment case as a flag "
         "(the case is not compliant without them): say so. "
-        "When stale is true the campus or the project changed since the run: say "
+        "When stale is true the campus or the project changed since the run, or "
+        "(chosen_hours_only) the run judged the chosen hours only: say "
         "so before quoting numbers. It is a steady-state study, not a compliance "
         "certificate. 409 for a project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
@@ -60,7 +66,7 @@ TOOLS = [
         "campus_run_study",
         "Run the campus electrical study of a capacity-expansion (hub) project: "
         "hourly results per investment period, the critical hours (k per "
-        "criterion), AC load flow intact and transformer N-1, transformer and "
+        "criterion), AC load flow at every hour, intact and transformer N-1, transformer and "
         "compensation sizing with the design margin, IEC 60909 short circuit, "
         "and the PCC compliance report against the grid-code profile. pf is "
         "the connection agreement's power factor; omit it to use the code's "
@@ -70,13 +76,15 @@ TOOLS = [
         "stage) and tell the user to wait; abort it with the solve_queue_* "
         "tools. One job per project at a time (409 otherwise). invest (default true) also buys the "
         "electrical assets from the project's asset library at least cost, "
-        "re-checked by AC load flow at every critical hour: read the purchase "
+        "re-checked by AC load flow at the critical and the worst hours: read the purchase "
         "with campus_get_investment. pcc_switchgear_by_operator (default "
         "false) says the grid operator owns the PCC switchgear, so it is "
         "neither bought nor costed: ask the user who owns it before assuming. "
         "pcc_tap_control (campus|grid_operator, default campus) says who moves "
         "the on-load taps of the transformers at the PCC; with grid_operator "
         "they stay at the campus file's position. "
+        "cable_derating (default 0.8, assumed) is the share of its rated current "
+        "a library cable may carry as laid. "
         "422 without a campus file or a saved network, or for a bad "
         "setting. Safety: execution_long_running.",
         {
@@ -89,6 +97,7 @@ TOOLS = [
             "invest": {"type": "boolean"},
             "pcc_switchgear_by_operator": {"type": "boolean"},
             "pcc_tap_control": {"type": "string", "enum": ["campus", "grid_operator"]},
+            "cable_derating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
         },
         ["project_id"],
     ),
@@ -119,11 +128,14 @@ TOOLS = [
         "genset and UPS data; requirements with the ride-through, bridge, fuel, "
         "N+k, scenarios ups_bridged|seamless|planned, frequency limits and "
         "linearised_uc; every number {value, source} with source "
-        "measured|datasheet|assumed; null when the project has none), study "
+        "measured|datasheet|assumed|user; null when the project has none), study "
         "(null until campus_run_island_study has run with this config: "
         "variants with each objective, cost_of_island_capability per scenario, "
         "cost_of_seamless, the binding island rows with their hours and duals, "
-        "and the model)}. Every result is a screening on the hub LP, not a "
+        "and the model; a variant with status not_checked says in reason why "
+        "the study checked nothing: that is never a pass and has no cost), "
+        "study_refusal (why the study does not run on this project: it is "
+        "staged; else null)}. Every result is a screening on the hub LP, not a "
         "certificate; say so, and say which values are assumed. 409 for a "
         "project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
@@ -142,7 +154,8 @@ TOOLS = [
         "rapid voltage change from the AI-training envelope (before UPS/BESS "
         "smoothing), reactive range, frequency support and the profile's "
         "dynamic requirements (always unknown: an EMT study is needed), grid "
-        "former, island ride-through per scenario, LOLE against the goal. "
+        "former, island ride-through per scenario, fuel on site when the island "
+        "requirements ask for hours of fuel, LOLE against the goal. "
         "With an AI-training load and a committed battery/UPS, the ramp, "
         "oscillation and voltage-change rows also carry after_battery {value, "
         "verdict, units, note}: the value after the battery/UPS smooths, judged "
@@ -165,12 +178,13 @@ TOOLS = [
         "number or ups_bridged without pickup_blocks is refused (422, naming "
         "the field; 413 over 256 kB) and nothing is saved. Start from "
         "campus_island_config, change only what the user asked, and keep every "
-        "source tag honest: a value from a datasheet is datasheet, a guess "
+        "source tag honest: a value from a datasheet is datasheet, a number "
+        "the user gives without saying where it is from is user, a guess "
         "stays assumed. You must ask before replacing a config the user "
         "already saved. The last island study is dropped, since it was made "
         "with the old config. To change a few fields, pass patch instead of "
         "config: {requirements: {field: value}, units: {unit: {field: value}}} "
-        "with plain values (a changed tagged number becomes datasheet), plus "
+        "with plain values (a changed tagged number becomes user), plus "
         "base, the revision campus_island_config returned; a stale base is "
         "refused (409 island_config_changed: read it again). Pass exactly one "
         "of config or patch. Safety: write.",
@@ -194,8 +208,11 @@ TOOLS = [
         "against the baseline), cost_of_seamless (seamless minus ups_bridged, "
         "or null), binding rows with hours and duals, model} and stores it for "
         "campus_island_config. scenarios may name one the config does not "
-        "ship, to compare it. 422 when the project has no island config or a "
-        "scenario is refused. Safety: write.",
+        "ship, to compare it. A variant with status not_checked was not checked "
+        "against the island limits: give its reason, never call it a pass or "
+        "a zero cost. 422 when the project has no island config, a scenario is "
+        "refused, or the project is staged "
+        "(island_study_multi_period_unsupported). Safety: write.",
         {
             "project_id": {"type": "string"},
             "scenarios": {
@@ -213,7 +230,9 @@ TOOLS = [
     _t(
         "campus_island_cuts",
         "The frequency cuts of a hub project's island study (I7) and the apply "
-        "job: {limit, max_trials, proposed, applied, trials, job}. proposed: "
+        "job: {limit, max_trials, proposed, proposed_total, applied, applied_total, "
+        "trials, job}. Each list holds the first 3 cuts; its total says how many "
+        "there are, so name the total (the 3 are the earliest, not the worst). proposed: "
         "the cuts the last campus run's island frequency check needs at each "
         "failing hour, each with its kind (inertia MW·s, headroom_up / "
         "headroom_down MW, droop_gain MW/Hz), required against current, the "
@@ -252,7 +271,12 @@ TOOLS = [
         "not_run (none for the last campus run), ready, or stale (the campus "
         "run changed since: recommend again). recommendation (gridspine's "
         "heuristic screening, never a certificate): status (recommended, "
-        "unchanged, not_achievable, incomplete), settings per GFM unit "
+        "unchanged, not_achievable, incomplete, nothing_checked: the run has no "
+        "event these settings can change, which is no pass), hours_limit (when "
+        "there, the settings pass only at the hours it names: say so with the "
+        "status, never that they pass at every hour), left_out (when there, "
+        "events that fail and that the search does not cover: say so with every "
+        "status), settings per GFM unit "
         "(current -> recommended droop_pct, tau_f_s or H_v_s, i_max_pu, "
         "H_equivalent_s), the cases before and after with their binding check, "
         "capacity (when not_achievable: the inertia, headroom or droop gain the "
@@ -275,12 +299,13 @@ TOOLS = [
         "campus_recommend_gfm_settings",
         "Recommend grid-forming settings for a hub project's island from its "
         "last campus run: one droop and one inertia (tau_f or H_v) per GFM "
-        "converter that make the island-hour events E1, E2, E3 and E5 pass with "
-        "margin, or the capacity needed when none within the bounds does (E4, "
+        "converter that make E1, E2, E3 and E5 pass with margin at every hour the "
+        "campus run could check (the result's hours_limit says when that is not "
+        "every hour of the plan), or the capacity needed when none within the bounds does (E4, "
         "the UPS-bridged genset start, has no GFM in it and is not a case). "
         "i_max stays at its value (hardware) unless allow_i_max (default "
         "false) lets it rise to 1.5 pu. It runs as a solve-queue job of kind "
-        "campus (seconds to a minute; the search caps its simulations): "
+        "campus (minutes, longer for a long plan; the search caps its checks): "
         "returns the queue job {id, kind, status, position}; follow it with "
         "wait_for_job, then read the result with campus_island_gfm_settings. "
         "422 when the last campus run has no island frequency check (run the "
@@ -301,7 +326,8 @@ TOOLS = [
         "hub_resolve_needed}. Show the user the settings "
         "(campus_island_gfm_settings) before you call it. 409 when there is no "
         "recommendation for the last campus run (or it is stale); 422 when it "
-        "is not_achievable, unchanged or incomplete, or a value is refused. "
+        "is not_achievable, unchanged, incomplete or nothing_checked, or a value "
+        "is refused. "
         "Safety: write.",
         {"project_id": {"type": "string"}},
         ["project_id"],

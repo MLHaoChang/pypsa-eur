@@ -1,11 +1,13 @@
 // Study harness issue 08: the plan card for a harness run (UX conditions
 // 1, 4, 6, 7, 8 and the issue's acceptance criteria).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AssistantResultCard from '../AssistantResultCard'
 import { useChatStore } from '../../store/chatStore'
 import { useUIStore } from '../../store/uiStore'
 import * as api from '../../api/runMonitor'
+import { getChatProfiles } from '../../api/llmSettings'
 import { STATES, TASK_ID } from './runFixtures'
 import { STAGE_WORDS } from './runWords'
 import { runUnderReview } from './planReview'
@@ -14,12 +16,15 @@ vi.mock('../../api/runMonitor', () => ({
   getRun: vi.fn(), presentRun: vi.fn(), pauseRun: vi.fn(), resumeRun: vi.fn(), stopRun: vi.fn(), decideResearch: vi.fn(),
 }))
 
+vi.mock('../../api/llmSettings', () => ({ getChatProfiles: vi.fn() }))
+
 const START = { task_id: TASK_ID, title: 'Own site study', status: 'ready', run: { stage: 'inputs' } }
 
 function show(state: keyof typeof STATES, mode: 'guided' | 'expert' = 'guided', onRequest = vi.fn()) {
   useUIStore.setState({ uiMode: mode })
   vi.mocked(api.getRun).mockResolvedValue(STATES[state])
-  return render(<AssistantResultCard result={START} disabled={false} onRequest={onRequest} />)
+  return render(<QueryClientProvider client={new QueryClient()}>
+    <AssistantResultCard result={START} disabled={false} onRequest={onRequest} /></QueryClientProvider>)
 }
 
 /** No internal task, run or stage status, reason or id in the card's text. */
@@ -31,6 +36,7 @@ beforeEach(() => {
   cleanup()
   vi.clearAllMocks()
   vi.mocked(api.presentRun).mockResolvedValue()
+  vi.mocked(getChatProfiles).mockResolvedValue({ profiles: [], active_profile_id: '' })
   useChatStore.setState({ pending: null, streaming: false, requestQueue: [], lastRequest: null, sessionId: 's1' })
   useUIStore.setState({ activeSlidePanel: null, flowReturn: null, fieldDrawer: null })
 })
@@ -399,6 +405,54 @@ describe('RunMonitor', () => {
     expect(screen.getByTestId('run-budgets').textContent).not.toMatch(/Expires/)
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
     await waitFor(() => expect(api.resumeRun).toHaveBeenCalledWith(TASK_ID, 's1'))
+  })
+
+  it('a run whose model can\u2019t be used says why and names the model it resumes with', async () => {
+    vi.mocked(api.resumeRun).mockResolvedValue(STATES.gate_pass)
+    vi.mocked(getChatProfiles).mockResolvedValue({
+      profiles: [{ id: 'other', label: 'Model B', wire: 'openai', run_ready: true }], active_profile_id: 'gone',
+    } as never)
+    useChatStore.setState({ profileId: 'gone' })
+    try {
+      show('model_gone')
+      expect((await screen.findByTestId('run-model-problem')).textContent).toBe(
+        '\u201cMy server\u201d: It was deleted. No other model was asked. '
+        + 'Choose a model in the chat\u2019s model menu, then resume the run.')
+      await waitFor(() => expect(getChatProfiles).toHaveBeenCalled())
+      expect(screen.queryByRole('button', { name: /^Resume/ })).toBeNull()
+      act(() => useChatStore.setState({ profileId: 'other' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Resume with Model B' }))
+      await waitFor(() => expect(api.resumeRun).toHaveBeenCalledWith(TASK_ID, 's1', 'other'))
+    } finally {
+      useChatStore.setState({ profileId: null })
+    }
+  })
+
+  it.each([
+    ['The app has no price for \u201cModel B\u201d, so it can\u2019t keep the run\u2019s cost limit', 'Choose another model in'],
+    ['\u201cModel B\u201d: It has no key', 'Add its key in Settings or choose another model in'],
+  ])('offers no Resume with a model that would stop the run again: %s', async (model_problem, how) => {
+    const stopped = structuredClone(STATES.model_gone)
+    stopped.run.model_problem = model_problem
+    const listed = (run_ready: boolean) => ({
+      profiles: [{ id: 'b', label: 'Model B', wire: 'openai' as const, chat_ready: true, run_ready }], active_profile_id: 'b' })
+    vi.mocked(api.getRun).mockResolvedValue(stopped)
+    vi.mocked(getChatProfiles).mockResolvedValue(listed(false))
+    const qc = new QueryClient()
+    render(<QueryClientProvider client={qc}>
+      <AssistantResultCard result={START} disabled={false} onRequest={vi.fn()} /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getByTestId('run-model-problem').textContent).toBe(
+      `${model_problem}. No other model was asked. ${how} the chat\u2019s model menu, then resume the run.`))
+    expect(screen.queryByRole('button', { name: /^Resume/ })).toBeNull()
+    vi.mocked(getChatProfiles).mockResolvedValue(listed(true))
+    await act(() => qc.invalidateQueries())
+    expect(await screen.findByRole('button', { name: 'Resume with Model B' })).toBeTruthy()
+  })
+
+  it('keeps naming what a model without web search left out after its stage', async () => {
+    show('no_web_search')
+    expect((await screen.findByTestId('run-research-step')).textContent)
+      .toBe('This model has no web search: Import tariff stays as the template has it.')
   })
 
   it('Stop is an inline second step: Keep running calls nothing', async () => {

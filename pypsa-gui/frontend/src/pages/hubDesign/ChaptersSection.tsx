@@ -1,10 +1,12 @@
 // The Guided report entry (UX overhaul S6, G4/G6): the four category tiles
 // under the Results card, at Guided density, each opening its own detail.
 // Reads share the Expert views' query keys, so one cache serves both.
+import { failedReadState } from '../../components/ResultState'
 import { OpenScorecardLink } from '../../components/gridReadiness/GridConnectionCard'
 import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Kpi from '../../components/Kpi'
+import { useOutOfDateReasons } from '../../components/ResultsOutOfDate'
 import { campusApi, isActiveRun } from '../../api/campusElectrical'
 import { financeApi } from '../../api/finance'
 import { resultsApi, simulationApi } from '../../api/simulation'
@@ -37,6 +39,7 @@ function is409(e: unknown): boolean {
 /** The four tiles and the reads behind them. The Results headline calls it too: the
  *  query keys are shared, so both read one cache and never disagree (guided-results 01). */
 export function useChapterTiles(reliability: ChapterInputs['reliability']) {
+  const staleReason = useOutOfDateReasons().figures
   const project = useUIStore(s => s.currentProject)
   const icStudy = useQuery({
     queryKey: nk(project, 'results', 'investment_case'),
@@ -94,10 +97,11 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
   const solving = useProjectRun()?.name === RUN_NAME.solve
   const tiles = chapterTiles({
     investment: { study: icStudy.data ?? null, report: icRunning ? null : icReport.data ?? null },
-    grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null },
+    grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null,
+      countRead: readiness.isLoading ? 'reading' : readiness.isError ? failedReadState(readiness.error) : undefined },
     reliability: { ...reliability, solved: status.isSuccess ? dispatchSolved(status.data) : undefined },
     operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad, solving,
-      current: dispatchRun?.solved ? dispatchRun.current : undefined },
+      current: dispatchRun?.solved ? dispatchRun.current : undefined, staleReason },
   })
   // The stored report as the run panel reads it: null before a run (or while
   // one runs), undefined while it is not read yet (issue 22, S2b).
@@ -126,7 +130,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
     if ('step' in o) { setStep(o.step, { user: true }); return }
     const ui = useUIStore.getState()
     ui.setSlidePanel(o.panel)
-    if (o.panel === 'results') ui.requestResultsTab(o.tab)
+    if (o.panel === 'results') ui.requestResultsTab(o.tab, o.section)
   }
 
   return (
@@ -141,7 +145,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
                 {t.label}: in the headline above.
               </p>
             ) : (
-              <Kpi lead={t.lead} label={t.label} value={t.value} unit={t.unit} basis={t.basis}
+              <Kpi lead={t.lead} label={t.label} value={t.value} unit={t.unit} basis={t.basis} caveat={t.caveat}
                 state={t.state} fromStudy={t.fromStudy}
                 // The run panel states "not run yet" and a refusal's needs itself.
                 reason={t.id === 'investment' && (t.state === 'not_run' || icRun.blocker) ? undefined : t.reason}

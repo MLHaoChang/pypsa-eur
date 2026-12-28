@@ -133,7 +133,7 @@ LAYER = (TaxLayer(name="corp", rate=0.25,
 def _case(*, lines=None, cf=(), debt=(), solve=None, fin_over=None, lp=None, years=10):
     kw = dict(currency="USD", financial_close=date(2030, 1, 1), cod_by_asset={"pv": date(2031, 1, 1)},
               capex_phasing=[1.0], contingency_share=0.0, analysis_years=years,
-              escalation={"opex": 0.0, "tariff": 0.0, "export": 0.0}, degradation_by_asset={"pv": 0.0},
+              escalation={"opex": 0.0, "tariff": 0.0, "export": 0.0, "capex": 0.0}, degradation_by_asset={"pv": 0.0},
               tax_losses="offset_other_income", financing_fee_tax="not_deducted",
               wacc_nominal=0.07, cost_of_equity=0.09, inflation=0.02, debt=list(debt),
               solve_ppa=solve)
@@ -349,11 +349,11 @@ def test_an_impossible_basis_is_a_reason_never_an_exception():
 def test_lcoe_counts_every_owner_cost_and_a_cost_never_lowers_it(stream, cls):
     """WP4.5 review r2: without a counterfactual LCOE = (PV revenue − PV
     equity) / PV energy (SAM) whatever the cost line's stream."""
-    base = (TemplateLine("ppa", "ppa_settlement", 240.0, CONTRACT_CLASS, indexation=0.0),)
+    base = (TemplateLine("ppa", "ppa_settlement", 240.0, CONTRACT_CLASS, indexation=0.0, sale=True),)
     cost = TemplateLine("c", stream, -30.0, cls, indexation=0.0 if cls == CONTRACT_CLASS else None)
     a = run_case(_case(lines=base), layers=LAYER)
     b = run_case(_case(lines=base + (cost,), fin_over={"escalation": {
-        "opex": 0.0, "tariff": 0.0, "export": 0.0, "ppa": 0.0}}), layers=LAYER)
+        "opex": 0.0, "tariff": 0.0, "export": 0.0, "ppa": 0.0, "capex": 0.0}}), layers=LAYER)
     k = np.arange(b.tl.n)
     d = 1.09 ** k
     sam = (np.sum(b.op.revenue / d) - np.sum(b.cash["equity_post_tax"] / d)) / np.sum(
@@ -368,7 +368,7 @@ def test_the_c5_degradation_pair_is_value_never_the_investments_own_cost():
     the avoided-bill value, not a cost of the investment: LCOE ignores it (with
     no degradation it nets 0 and the LCOE is unchanged); a line keyed like a
     counterfactual line stays netted too."""
-    from services.finance.engine import _asset_costs
+    from services.finance.added_energy import added_costs
 
     ppa = TemplateLine("ppa", "ppa_settlement", 200.0, CONTRACT_CLASS, indexation=0.0)
     bill = TemplateLine("bill", "energy_import", -60.0, "tariff")
@@ -380,6 +380,6 @@ def test_the_c5_degradation_pair_is_value_never_the_investments_own_cost():
                                                         "tariff"),)),)
     a = run_case(_case(lines=(ppa, bill), cf=cf), layers=LAYER)
     b = run_case(_case(lines=(ppa, bill) + pair, cf=cf), layers=LAYER)
-    assert np.allclose(_asset_costs(b.op, b.case), 0.0)
+    assert np.allclose(added_costs(b.op, b.op_counterfactual), 0.0)
     assert b.metrics["lcoe_nominal_per_mwh"] == pytest.approx(a.metrics["lcoe_nominal_per_mwh"],
                                                              rel=1e-12)

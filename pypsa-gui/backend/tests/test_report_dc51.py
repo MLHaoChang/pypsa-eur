@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from models.report import Callout, Section
+from services.llm_fake import FakeProvider
 from services.reports import (
     assemble,
     chapters as C,
@@ -14,6 +15,9 @@ from services.reports import (
     evidence as E,
     number_audit,
 )
+from services.reports.assemble import EXECUTIVE_SUMMARY_ID
+from services.reports.report_job import run_report_job
+from tests.test_report_job import _draft, _job
 from tests.test_report_ram import CURRENT as RAM_CURRENT
 from tests.test_report_study_chapters import _chain
 from tests.test_report_study_inputs_load import VIEW
@@ -206,13 +210,18 @@ def test_the_cost_notes_of_a_study_are_words_and_pass(monkeypatch):
 
     monkeypatch.setattr(eh_report, "has_electrolyser_links", lambda n: True)
     total = {"lcoh_eur_per_kg_h2": 4.0}
+    row = {
+        "name": "spare",
+        "lcoh_eur_per_mwh_h2": None,
+        "capex_eur": 5.0,
+    }  # never run: the note names it
     monkeypatch.setattr(
-        lcoh, "compute_lcoh", lambda *a, **k: {"total": total, "rows": [{}]}
+        lcoh, "compute_lcoh", lambda *a, **k: {"total": total, "rows": [row]}
     )
     tea = _tea(_hb_network())
     assert (tea.lcoh_status, tea.lcoa_status) == ("ok", "ok")
     assert [n.split(":")[0] for n in tea.notes.split("; ")][:3] == [
-        "LCOE",
+        "Cost per MWh served",
         "LCOH",
         "Cost of ammonia",
     ]
@@ -585,6 +594,18 @@ def test_a_figure_in_a_recommendation_stays_only_when_another_chapter_carries_it
     )
     no_source = _ev(study_chain=_failed_chain("stopped at 12.5 MW"))
     assert no_source.sections[C.STUDY_RECOMMENDATIONS].payload["left_out"] >= 1
+
+
+def test_a_generated_report_finishes_when_the_audit_left_lines_out(tmp_path):
+    """The findings chapter's ``left_out`` is a count, not the "Left out" line of another chapter."""
+    ev = _ev(study_chain=_failed_chain("stopped at 12.5 MW"))
+    assert ev.sections[C.STUDY_RECOMMENDATIONS].payload["left_out"] >= 1
+    sections = [EXECUTIVE_SUMMARY_ID, C.STUDY_RECOMMENDATIONS]
+    provider = FakeProvider([_draft(sid, "Plain words.") for sid in sections])
+    job = _job(tmp_path, ev, provider, sections=sections)
+    doc = run_report_job(job)
+    assert job.record["status"] == "done"
+    assert _sec(doc, C.STUDY_RECOMMENDATIONS).source == "llm"
 
 
 def test_the_audit_rounds_to_the_printed_digits_and_refuses_a_unit_mismatch():

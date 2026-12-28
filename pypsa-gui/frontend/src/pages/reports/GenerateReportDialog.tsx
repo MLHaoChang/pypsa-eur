@@ -194,8 +194,11 @@ export function GenerateReportDialog({
     setError(null); setErrorSource(null)
     try {
       const out = await onGenerate(opts)
-      if ((out as { mode?: string } | null)?.mode === 'plain') {
-        toast.success('Plain report built from the stored results: no LLM key needed.')
+      const plain = out as { mode?: string; model_problem?: string } | null
+      if (plain?.mode === 'plain') {
+        toast.success(plain.model_problem
+          ? 'Plain report built from the stored results, without a written summary.'
+          : 'Plain report built from the stored results: no LLM key needed.')
       } else {
         toast.success('Report generation started')
       }

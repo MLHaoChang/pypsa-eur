@@ -18,6 +18,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { useResultsFilter } from './filterContext'
 import { COST_UNAVAILABLE, FIGURE_NOT_COMPUTED, fmtCurrency, fmtEnergy } from './shared'
+import { inPeriod, judgedLole } from '../../utils/stageGoal'
 import { joinFigure, kpiFigure, splitValueUnit } from '../../utils/format'
 import {
   capacityRows, costView, hasGridSupply, emissionsView, reserveMarginVerdict,
@@ -33,7 +34,7 @@ import ContingencyResult from './ContingencyResult'
 import FirmPowerResult from './FirmPowerResult'
 import { solveWords } from './solveWords'
 import HeadlineStrip, { useHeadlineKpis } from './HeadlineStrip'
-import { COST_WORDS, totalCostWords } from './headlineWords'
+import { CO2_REMOVAL_CREDIT, COST_WORDS, UNSERVED_PENALTY, co2UnreadWords, totalCostWords } from './headlineWords'
 import {
   currencyInScaleOf, gridSupplyWords, objectiveBasis, objectiveConstant, objectiveGapReasons, objectiveName,
   totalCostBasis,
@@ -47,6 +48,7 @@ import { ScopeGate } from '../../components/flowScope/ScopeGate'
 import { CONNECTION_WORDS } from '../../components/gridReadiness/gridConnectionWords'
 import { useGridReadiness } from '../../components/gridReadiness/GridReadinessScorecard'
 import { useFlowScope } from '../../components/flowScope/useFlowScope'
+import { useNoLoadPlant } from '../../hooks/useVerdictStudyEntry'
 import { inScope, type ScopeCardId } from '../../api/flow'
 import type { SimulationStatus } from '../../api/types'
 import SourceRunLine from '../../components/SourceRunLine'
@@ -61,7 +63,7 @@ import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../h
 import { verdictWord } from '../hubDesign/verdictWords'
 import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
-import { CORRECTED_REASON, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { CORRECTED_REASON, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
 /** The Results tabs a card links to. */
@@ -125,7 +127,7 @@ function Line({ label, value, tone }: { label: string; value: ReactNode; tone?: 
   return (
     <div className="flex items-baseline justify-between gap-2 text-[11px]">
       <span className="text-muted">{label}</span>
-      <span className={`font-mono tabular-nums ${color}`}>{value}</span>
+      <span className={`font-mono tabular-nums whitespace-nowrap ${color}`}>{value}</span>
     </div>
   )
 }
@@ -191,6 +193,15 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
 
   const c = costView(cost, selectedPeriod)
   const multiPeriod = (cost?.by_period?.length ?? 0) >= 2
+  const periods = useQuery({
+    queryKey: nk(project, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
+    enabled: !!project && !!cost?.by_period?.length,
+  })
+  // One period's capital is its sum over its years: a yearly figure only when that is one year.
+  const onePeriod = c?.period ?? (cost?.by_period?.length === 1 ? cost.by_period[0].period : null)
+  const periodYears = Number(periods.data?.weightings.find(w => Number(w.period) === Number(onePeriod))?.years)
+  const capitalLabel = !cost?.by_period?.length || periodYears === 1 ? COST_WORDS.capital
+    : onePeriod == null ? 'Capital cost, all periods' : 'Capital cost, whole period'
   // Why the LP objective is not the total (template-e2e 18); only an LP objective has a gap to explain.
   // Read whenever there is a status: it also says which solve the figures came from (template-e2e 58).
   const { data: decompositionRead, isError: decompositionReadFailed, isPending: decompositionPending } = useQuery({
@@ -209,6 +220,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const lineMoney = currencyInScaleOf(status?.objective)
   const gapReasons = objectiveGapReasons(decomposition, lineMoney)
   const lpConstant = objectiveConstant(decomposition)
+  // A plant with no load: Guided shows this same figure, its net revenue (template-e2e 27).
+  const noLoad = useNoLoadPlant()
   // The clauses after the figure, each a plain statement joined by "·" (UX 34): its basis, then why it is
   // not the total (the first reason says from which figure), or the constant Guided's figure leaves out.
   const objectiveWords: string[] = decompositionFailed
@@ -217,7 +230,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       ? [`from the total system cost ${lineMoney(decomposition?.cost_breakdown_total)}, ${gapReasons[0].words}`,
         ...gapReasons.slice(1).map(r => r.words)]
       : [objectiveBasis(status),
-        ...(lpConstant != null ? [`includes existing assets' fixed cost (${lineMoney(lpConstant)}), which Guided's yearly cost leaves out`] : [])]
+        ...(lpConstant != null ? [`includes existing assets' fixed cost (${lineMoney(lpConstant)})${noLoad ? '' : ", which Guided's yearly cost leaves out"}`] : [])]
   // Shown beside the strip only when it says something the strip does not (K1: never the same figure twice).
   const objectiveExplains = decompositionFailed || gapReasons.length > 0 || lpConstant != null
     || status?.objective_basis === 'unknown'
@@ -225,7 +238,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const carrierLabels = processCarrierLabels(processView)
   const run = useDispatchRun()
   const { study } = useHubStudy()
-  const { review } = useHubReview(studyHasResults(study))
+  const { review, reading: reviewReading, failed: reviewFailed } = useHubReview(studyHasResults(study))
   const report = useHubReport(study, false)
   const studyPeriods = useQuery({
     queryKey: nk(project, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
@@ -247,9 +260,12 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const target = (adequacy ?? null) as AdequacyReportPayload | null
   // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
   const earlierSolve = studyFromEarlierSolve(review, study)
-  const studyLole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
+  const studyWorst = review?.status === 'ok' ? review.summary?.worst_stage : null
+  const studyLole = review?.status === 'ok' ? judgedLole(studyWorst, review.summary?.mc_lole_h_per_year) : null
+  const studyAssumed = review?.status === 'ok' ? review.summary?.assumed_ranges : null
   const studyFigure = studyLole == null ? null
-    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
+    : studyAssumed ? `${figureName('expected_shortfall')}: ${studyAssumed.figure}, on assumed failure data`
+    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr${inPeriod(studyWorst)}`
   const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
     + (review?.stale === true || studyOutOfDate(study) ? ' (out of date)' : '')
   // A study that certified (or refused to) leads the reliability row: the solve's unserved energy never hides it.
@@ -287,7 +303,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
             outOfDate={(review.stale === true && !earlierSolve) || studyOutOfDate(study)}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
           {studyCorrected(study) && (
-            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{CORRECTED_REASON}</p>
+            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{forStudy(study, CORRECTED_REASON)}</p>
           )}
           {noLocation.message && solveBusy == null && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
@@ -313,6 +329,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // Any "—" below for a value this solve did not record (A1.6 / A1.7).
   const notRecorded = (ll != null && (ll.total_mwh == null || ll.total_cost_eur == null))
     || (e != null && e.caps.some(cap => cap.binding == null || (cap.binding && cap.shadow_price_eur_per_tCO2 == null)))
+  // A penalty the solve did not record is there too, as "—" (A1.7).
+  const unservedPenalty = (ll?.total_cost_eur ?? 0) > 0 || (ll?.total_cost_eur == null && (ll?.total_mwh ?? 0) > 0)
   const shedHours = ll?.shed_hours == null ? null
     : selectedPeriod != null ? ll.shed_hours.by_period[String(selectedPeriod)] ?? null : ll.shed_hours.total
 
@@ -345,6 +363,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               <span className="font-mono text-text">{fmtCurrency(studyCost)}</span>
             </span>
           )}
+          {fromStudy && decompositionRead?.cost_before_shortfall_out_of_date && (
+            <span data-testid="summary-study-cost-old">
+              Cost before shortfall: not shown. This solve is from an older version of the app. Run the study again.
+            </span>
+          )}
           {!fromStudy && status.objective != null && (!inStrip('system_cost') || objectiveExplains) && (
             <span data-testid="summary-objective"
               title="The solve's own figure, as in the solve message and the status bar. The total system cost is every asset's annualised fixed cost plus operating cost, summed over the periods' years and not discounted; shed load is in neither.">
@@ -358,7 +381,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       <CardRows
         status={status} onOpenTab={onOpenTab} onOpenGroup={onOpenGroup}
         isIn={card => !scopeRead || inScope(flowScope, card)}
-        studyCorrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null))}
+        corrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null))
+          ? forStudy(study, CORRECTED_REASON) : null}
         headline={{
           // The strip above already carries the total cost and the unserved energy.
           capacity: !c ? null
@@ -366,7 +390,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               : [totalCostWords(c.total).value, totalCostBasis(multiPeriod && c.period == null), totalCostWords(c.total).note].filter(Boolean).join(' '),
               ll?.total_mwh != null && ll.total_mwh > 0 && !inStrip('unserved_energy') ? `${fmtEnergy(ll.total_mwh)} unserved` : null,
             ].filter(Boolean).join(' · '),
-          reliability: reliabilityLine,
+          // A study whose verdict is not in hand is said so: the solve's line alone reads as a pass.
+          reliability: studyHasResults(study) && (reviewReading || reviewFailed)
+            ? [reviewFailed ? 'The study\'s verdict could not be read' : 'Reading the study\'s verdict…',
+              solveReliability && `${solveName}${solveReliability}`].filter(Boolean).join(' · ')
+            : reliabilityLine,
           // The scorecard's own count (its one home is Readiness › Grid readiness).
           grid: readiness && readiness.rows.length > 0 ? readiness.count.text.headline
             : null,
@@ -376,13 +404,13 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       />
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]">
         <Card title="Cost" testId="summary-cost" link="capex" linkLabel="Capacity expansion" onOpen={onOpenTab}
-          hint="From /results/cost_breakdown (n.statistics(): annualised capital cost with fixed O&M, plus operating cost). Shed load is not included; see Adequacy.">
+          hint="From /results/cost_breakdown (n.statistics(): annualised capital cost with fixed O&M, plus operating cost with the cost of a CO₂ price). The penalty for unserved energy is not included: see Lost load.">
           {c ? (
             <>
               {!inStrip('system_cost') && <Headline value={totalCostWords(c.total).value}
                 sub={[`total system cost ${totalCostBasis(multiPeriod && c.period == null)}`, totalCostWords(c.total).note].filter(Boolean).join(' ')} />}
-              <Line label={COST_WORDS.capital} value={fmtCurrency(c.capital)} />
-              <Line label="Operating cost" value={fmtCurrency(c.operating)} />
+              {/* With investment periods this is a sum over their years, never a yearly figure. */}
+              <Line label={capitalLabel} value={fmtCurrency(c.capital)} />
               {/* Horizon only (new build is not split per period). A null on
                   the horizon is a failed expansion compute: it reads as
                   unavailable, never a missing line (ui-modern 06). */}
@@ -394,6 +422,17 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
                   )}
                 </span>
               )}
+              <Line label="Operating cost" value={fmtCurrency(c.operating)} />
+              {c.co2 === null ? <Absent>{co2UnreadWords(c.co2Removal)}</Absent>
+                : c.co2 !== 0 && <Line label="of which CO₂ price" value={fmtCurrency(c.co2)} />}
+              {c.co2Removal !== null && c.co2Removal < 0 && <Line label={`of which ${CO2_REMOVAL_CREDIT}`} value={fmtCurrency(c.co2Removal)} />}
+              {c.period == null ? unservedPenalty && (
+                <Line label={`${UNSERVED_PENALTY}, not in the total`}
+                  value={ll!.total_cost_eur == null ? <NotRecordedDash /> : fmtCurrency(ll!.total_cost_eur)} />
+              ) : unservedPenalty && (
+                <button type="button" onClick={() => onOpenTab('lostload')}
+                  className="self-start text-[10.5px] text-link underline underline-offset-2 hover:text-accent">{UNSERVED_PENALTY}, not in the total: see Lost load</button>
+              )}
             </>
           ) : <Absent>{unreadable('cost_breakdown') ? unreadableText('The cost breakdown')
             : resultsOutOfDate ? OUT_OF_DATE_TEXT : 'No cost breakdown for this solve.'}</Absent>}
@@ -404,6 +443,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
           {e ? (
             <>
               <Headline value={`${e.total_tCO2} tCO₂`} sub={totalCostBasis(multiPeriod)} />
+              {emissions?.efficiency_note && (
+                <p role="note" className="text-[11px] text-warn">{emissions.efficiency_note}</p>
+              )}
               {e.caps.length ? e.caps.map(cap => (
                 <Line key={cap.name} label={`Cap ${cap.name}${cap.cap_tCO2 != null ? ` (${fmtTonnes(cap.cap_tCO2)})` : ''}`}
                   tone={cap.binding == null ? undefined : cap.binding ? 'warn' : 'ok'}
@@ -517,14 +559,14 @@ const ROW_HINT: Partial<Record<CardGroupId, string>> = {
   handoff: 'Reports and exports.',
 }
 
-function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, studyCorrected, openReports, openScorecard }: {
+function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, corrected, openReports, openScorecard }: {
   status: SimulationStatus | undefined
   onOpenTab: (t: SummaryLink) => void
   onOpenGroup?: (g: CardGroupId) => void
   isIn: (card: ScopeCardId) => boolean
   headline: Partial<Record<CardGroupId, string | null>>
   /** The reliability row shows a figure of a study that an app update corrected since. */
-  studyCorrected: boolean
+  corrected: string | null
   openReports: () => void
   openScorecard: () => void
 }) {
@@ -549,8 +591,8 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, studyCorrect
                   <>{' '}<button type="button" data-testid="summary-grid-scorecard" onClick={openScorecard}
                     className="text-link underline underline-offset-2 hover:text-accent">{CONNECTION_WORDS.openScorecard}</button></>
                 )}
-                {g.id === 'reliability' && studyCorrected && (
-                  <span className="block text-warn" data-testid="summary-row-corrected">{CORRECTED_REASON}</span>
+                {g.id === 'reliability' && corrected && (
+                  <span className="block text-warn" data-testid="summary-row-corrected">{corrected}</span>
                 )}
               </span>
               {hasResults && fresh !== 'fresh' && <StatePill state={fresh} />}
