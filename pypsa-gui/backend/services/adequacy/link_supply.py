@@ -367,7 +367,7 @@ def _with_connections(n, scope, side, inputs):
     """``inputs`` with the site's grid connections, what hides one from the app
     and each battery's stated control (BATTERY-RELIEF-2); unchanged without a
     battery."""
-    from services.adequacy.grid_connection import battery_uses, unknown_causes
+    from services.adequacy.grid_connection import battery_uses, not_fed, unknown_causes
     from services.adequacy.mc import connection_names
 
     names = {u.name for u in scope.import_units}
@@ -392,7 +392,13 @@ def _with_connections(n, scope, side, inputs):
         if size > 0.0
     ]
     storage, uses = battery_uses(
-        n, side, inputs.storage, in_use, [str(x) for x in scope.import_links], unknown
+        n,
+        side,
+        inputs.storage,
+        in_use,
+        [str(x) for x in scope.import_links],
+        unknown,
+        not_fed(scope),
     )
     return dataclasses.replace(inputs, storage=storage, battery_uses=uses)
 

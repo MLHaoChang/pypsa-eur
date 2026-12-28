@@ -475,6 +475,22 @@ def test_a_connection_without_capacity_is_named():
     )
 
 
+@pytest.mark.parametrize("other", [60.0, 0.0])
+def test_a_connection_that_nothing_can_feed_is_named(other):
+    """A capacity is there; what lacks is the supply behind it."""
+    n = _site(links=(("a", 60.0), ("b", other)))
+    n.remove("Generator", "supply")
+    inp = _fleet(n)
+    assert _uses(inp) == [("bess", "off_grid", "connection_not_fed")]
+    (note,) = battery_field(inp)["batteries"]["notes"]
+    why = "brings nothing: no supply on the grid side has an open connection to “grid”."
+    second = f"“b” {why}" if other else "“b” has no capacity in any hour."
+    assert note == (
+        f"“a” {why} {second} The site is treated as off the grid, so “bess” counts in full. If the grid does supply "
+        "this site, add its supply or open the connection on its way."
+    )
+
+
 def _hidden(lole, ci, other, other_ci):
     row = lambda h, c: {"lole_hours": h, "lole_ci": c, "eue_mwh": h, "eue_ci": c}  # noqa: E731
     beside = {

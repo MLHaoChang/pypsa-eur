@@ -212,6 +212,11 @@ def test_before_the_connection_the_site_is_off_the_grid():
     assert (_derate(n, P=2030), _derate(n, P=2040)) == (1.0, 0.0)
 
 
+def _no_credit_for_the_grid(n):
+    """The grid can feed the connection, with a plant the plan still has to size."""
+    n.generators.loc["grid", ["p_nom", "p_nom_extendable"]] = [0.0, True]
+
+
 @pytest.mark.parametrize("biggest, credit", [(100.0, 0.0), (0.0, 1.0)])
 def test_a_connection_to_be_sized_is_in_use_when_it_can_be_built(biggest, credit):
     n = _hub()
@@ -220,7 +225,7 @@ def test_a_connection_to_be_sized_is_in_use_when_it_can_be_built(biggest, credit
         True,
         biggest,
     ]
-    n.remove("Generator", "grid")
+    _no_credit_for_the_grid(n)
     assert _derate(n) == credit
 
 
@@ -228,7 +233,7 @@ def test_an_old_result_does_not_decide_whether_the_connection_is_in_use():
     n = _hub()
     n.links.loc["poc", ["p_nom", "p_nom_extendable"]] = [0.0, True]
     n.links.at["poc", "p_nom_opt"] = 0.0
-    n.remove("Generator", "grid")
+    _no_credit_for_the_grid(n)
     assert _derate(n) == 0.0
 
 
@@ -241,7 +246,7 @@ def test_stages_of_a_connection_and_a_battery_count_as_their_original(control):
     n.links.at["poc", "p_nom_extendable"] = True
     n.links.at["poc", "p_nom"] = 0.0
     n.storage_units.at["bat", "p_nom_extendable"] = True
-    n.remove("Generator", "grid")
+    _no_credit_for_the_grid(n)
     n.meta["vintage_bounds"] = {
         "Link": {"poc": {"2040": {"p_nom_max": 50.0}}},
         "StorageUnit": {
@@ -257,6 +262,20 @@ def test_stages_of_a_connection_and_a_battery_count_as_their_original(control):
     assert _derate(n, "bat@2040", 2040) == pytest.approx(later)
     uses = reserve_margin_facts(n, _cfg())["stash"]["batteries"]["uses"]
     assert [u["battery"] for u in uses] == ["bat"]
+
+
+def test_a_connection_that_nothing_can_feed_leaves_the_site_off_the_grid():
+    n = _hub()
+    n.remove("Generator", "grid")
+    facts = reserve_margin_facts(n, _cfg())
+    assert _derate(n) == 1.0
+    assert _per(facts)["firm_fixed_mw"] == 25.0  # the battery; none from the connection
+    (note,) = facts["stash"]["batteries"]["notes"]
+    assert note == (
+        "“poc” brings nothing: no supply on the grid side has an open connection to “grid”. The site is treated as "
+        "off the grid, so “bat” counts in full. If the grid does supply this site, add its supply or open the "
+        "connection on its way."
+    )
 
 
 def test_the_network_is_only_read():
