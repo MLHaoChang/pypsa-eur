@@ -538,7 +538,7 @@ describe('mcGoalText', () => {
   it('says that only one of the two battery results meets the goal, never "at or under"', () => {
     const settle_reason = "the goal is met by only one of the two results, with and without the batteries' help"
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason, undecided_by_battery: true }))
-      .toBe(`Not confident: ${settle_reason}.`)
+      .toBe(`Not decided: ${settle_reason}.`)
   })
   it('names the verdict against the goal in the loops\' words', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
@@ -948,6 +948,14 @@ describe('McPanel — aborting a run', () => {
     const user = await openPanel()
     await user.click(await screen.findByTestId('mc-abort'))
     await waitFor(() => expect(resultsApi.abortMc).toHaveBeenCalledTimes(1))
+  })
+
+  it('says why a finished study states no hours, and not as an error', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: null, not_decided: 'Not decided: a reason.' })
+    await openPanel()
+    const note = await screen.findByTestId('mc-not-decided')
+    expect(note.textContent).toBe('Not decided: a reason.')
+    expect(screen.queryByTestId('mc-error')).toBeNull()
   })
 
   // ★ Bite: render nothing for `status: "aborted"`. A stopped study then looks

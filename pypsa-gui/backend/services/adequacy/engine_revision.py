@@ -52,9 +52,13 @@ unit size below its own. Its outage table also takes no plant at its average
 output any more: a study with more than eight plants with an hourly
 availability is marked too.
 
+Revision 9 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
+limited too, and Links inside the hub that carry too little take a "pass" away.
+The same studies are marked as for revisions 3 and 4.
+
 Revision 26 (E4-17): the ranking of link outages has a row for a Link that the
 solve sized. An older study with a ranking is marked when its network has such a
-Link with outage data and no size typed in; its hours stand. (9 to 25 belong to
+Link with outage data and no size typed in; its hours stand. (10 to 25 belong to
 changes that land separately.)
 """
 
@@ -126,21 +130,18 @@ def _made_with(record: dict) -> int:
 
 
 def _calculation_corrected(record: dict, n, ctx=None) -> bool:
-    if _made_with(record) >= ENGINE_REVISION:
+    made = _made_with(record)
+    if made >= ENGINE_REVISION:
         return False
     if _ranking_left_a_link_out(record, n):
         return True
-    made = _made_with(record)
     if made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n)):
         return True
     if made < 5 and n is not None and _loads_read_differently(n):
         return True
-    # A single period's "pass" stands since revision 5, that of several since 6.
-    if _may_have_passed(record["report"]) and (
-        made < 5 or (made < 6 and _stage_count(record["report"]) != 1)
+    if made < 9 and (
+        _may_have_passed(record["report"]) or _has_critical_feeders(record["report"])
     ):
-        return True
-    if made < 4 and _has_critical_feeders(record["report"]):
         return True
     if made < 5 and _firm_grid_may_bind(record["report"], n):
         return True

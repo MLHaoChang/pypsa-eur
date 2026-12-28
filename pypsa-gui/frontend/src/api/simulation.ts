@@ -479,6 +479,8 @@ export interface McStatus {
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'
   result: McResult | null
+  /** Why a finished study states no hours; `result` is then null. */
+  not_decided?: string | null
   error: string | null
   started_at?: number
   finished_at?: number
@@ -609,6 +611,8 @@ export interface CouplingLoopPayload {
   final: CouplingIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: CouplingIteration | null
+  /** Why no plan can be judged at all: the study then has no nearest one. */
+  not_decided?: string | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
@@ -748,6 +752,8 @@ export interface MarginLoopPayload {
   final: MarginIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: MarginIteration | null
+  /** Why no plan can be judged at all: the study then has no nearest one. */
+  not_decided?: string | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
@@ -1584,6 +1590,8 @@ export interface ReserveMarginAsset {
   derate_net?: number | null
   /** In how many of the period's peak hours it reaches the site (E1-31). Absent on an older result. */
   peak_hours_reached?: number | null
+  /** Why a battery counts for less than in full: how the margin treats it after a failure. */
+  battery_reason?: string
 }
 
 /** Phase 12b — the net-load window for one period. ALWAYS present on a
@@ -1681,7 +1689,9 @@ export interface ReserveMarginPayload {
   assets: ReserveMarginAsset[]
   /** basis → how many credited assets carried it. */
   derating_bases: Record<string, number>
-  /** How the margin counts the batteries, where that differs from the reliability simulation. */
+  /** How the margin counts each battery. Absent without one, and on a result from before the rule. */
+  batteries?: BatteryResult
+  /** On such an older result: that it still counted the batteries in full. */
   battery_note?: string
   /** Grid imports without outage data, counted as always available. Absent on an older result. */
   imports_without_data?: string[]

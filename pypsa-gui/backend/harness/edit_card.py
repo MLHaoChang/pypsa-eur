@@ -1952,7 +1952,7 @@ def _stored_project_settings(args: dict) -> dict:
         project_dir = project_registry.project_dir(project)
     try:
         meta = json.loads((project_dir / "metadata.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         _refuse("project_unsaved", f"Save '{project.name}' before changing its settings.", 409)
     table = meta.get(project_settings.SETTINGS_KEY) if isinstance(meta, dict) else None
     return table if isinstance(table, dict) else {}

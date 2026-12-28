@@ -63,6 +63,7 @@ RULE_MODULES = {
     "services.adequacy.joint_ends",
     "services.adequacy.unit_sizes",
     "services.adequacy.one_unit",
+    "services.adequacy.hub_parts",
     "services.adequacy.assumed_ranges",
     "services.adequacy.range_certificate",
     "services.adequacy.range_text",

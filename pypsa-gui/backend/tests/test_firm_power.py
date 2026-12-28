@@ -15,6 +15,7 @@ import pypsa
 import pytest
 
 from services.solver import adequacy as A
+from tests.test_margin_batteries import stated
 
 
 # ── the shared fixture: one of each member kind the walk classifies ───────────────────────────────────
@@ -286,7 +287,7 @@ PRM_PIN = {
 
 def test_the_reserve_margin_coefficients_are_pinned_across_the_shared_walk():
     cfg = types.SimpleNamespace(reserve_margin=0.15, prm_storage_duration_h=4.0)
-    assert _prm_pin(A.reserve_margin_facts(_fixture(), cfg)) == PRM_PIN
+    assert _prm_pin(A.reserve_margin_facts(stated(_fixture()), cfg)) == PRM_PIN
 
 
 # ── the firm-power rule ───────────────────────────────────────────────────────────────────────────
@@ -1201,7 +1202,7 @@ def test_the_margin_is_off_without_a_margin_or_a_loads_frame():
 
 @pytest.mark.parametrize("bad", [0.0, -1.0, float("inf"), float("nan")])
 def test_a_nonsense_storage_duration_falls_back_to_four_hours(bad):
-    n = _fixture()
+    n = stated(_fixture())
     n.storage_units.at["bess_new", "max_hours"] = 2.0  # 2 h / 4 h = 0.5
     assert _prm_terms(_prm(n, prm_storage_duration_h=bad))["bess_new"][
         1
@@ -1216,7 +1217,7 @@ def test_the_peak_hours_override_is_a_whole_number_of_at_least_one(given, kept):
 
 @pytest.mark.parametrize("q, priced", [(0.0, True), (1.0, False), (1.5, False)])
 def test_an_outage_rate_outside_zero_to_one_is_unpriceable(q, priced):
-    n = _fixture()
+    n = stated(_fixture())
     n.generators.at["ccgt_new", "outage_rate_value"] = q
     n.storage_units["outage_rate_value"] = float("nan")
     n.storage_units.at["bess_new", "outage_rate_value"] = q
