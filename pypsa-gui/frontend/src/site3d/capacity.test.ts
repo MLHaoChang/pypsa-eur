@@ -55,10 +55,10 @@ describe('load peak (as the solver scales demand: demand.py load_scale_factors)'
     expect(loadPeak({ name: 'L', carrier: 'AC' }, { has_profile: true, peak: 20 } as never, { ...cfg, load_scalers: { 2030: 0.8 }, load_scalers_by_carrier: {} } as never, P)).toBe(20)
     expect(loadPeak({ name: 'L', carrier: 'AC' }, { has_profile: true, peak: 20 } as never, { ...cfg, load_scalers: { 2026: 0.8, 2030: 0.9 }, load_scalers_by_carrier: {} } as never, P)).toBeCloseTo(18)
   })
-  it('no scaling unless multi-period, and never for a static p_set (the solver scales only the time series)', () => {
+  it('no scaling unless multi-period; a static p_set scales by the same factor (E1-08)', () => {
     expect(loadPeak({ name: 'L', carrier: 'AC' }, { has_profile: true, peak: 20 } as never, { ...cfg, multi_investment_periods: false } as never, P)).toBe(20)
-    expect(loadPeak({ name: 'L', carrier: 'AC', p_set: -3 }, { has_profile: false } as never, cfg as never, P)).toBe(3)
-    expect(loadPeak({ name: 'L', carrier: 'AC', p_set: -3 }, undefined, cfg as never, P)).toBe(3)
+    expect(loadPeak({ name: 'L', carrier: 'AC', p_set: -3 }, { has_profile: false } as never, cfg as never, P)).toBeCloseTo(3.75)
+    expect(loadPeak({ name: 'L', carrier: 'AC', p_set: -3 }, undefined, { ...cfg, multi_investment_periods: false } as never, P)).toBe(3)
     expect(loadPeak({ name: 'L', carrier: 'AC', p_set: 0 }, undefined, undefined, P)).toBeNull()
   })
 })

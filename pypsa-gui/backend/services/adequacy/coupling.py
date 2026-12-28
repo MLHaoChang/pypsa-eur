@@ -94,6 +94,7 @@ from __future__ import annotations
 import logging
 import math
 
+from services.adequacy.battery_relief import BatteryOrderUnknown
 from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.mc import MAX_DRAWS, BatchStopped
 
@@ -200,6 +201,8 @@ def _mc_block(metrics: dict) -> dict:
                     else float(metrics["event_h"])),
         "by_period": dict(metrics.get("by_period") or {}),
         **({"rare_outages": metrics["rare_outages"]} if metrics.get("rare_outages") else {}),
+        # BATTERY-RELIEF-2: a plan can hold other batteries than the one before.
+        **({"batteries": metrics["batteries"]} if metrics.get("batteries") else {}),
     }
 
 
@@ -390,6 +393,10 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                            cost, ens, cap, binding, False, None)
                 _emit(row)
                 return row, "aborted", None
+            except BatteryOrderUnknown as exc:
+                row = _row(e, status, str(exc), cost, ens, cap, binding, False, None)
+                _emit(row)
+                return row, "undecided", None
             except Exception as exc:                          # noqa: BLE001
                 logger.exception("coupling loop: evaluate raised at eps=%r", e)
                 row = _row(e, status, f"evaluate failed: {exc}",
@@ -441,6 +448,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
 
     # ── tightening ────────────────────────────────────────────────────────
     verdict: str | None = None
+    not_decided: str | None = None  # why no plan can be judged (E4-60)
     met_eps: float | None = None
     met_hash = None
     miss_eps: float | None = None
@@ -455,6 +463,9 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
 
         if kind in ("error", "aborted"):
             verdict = "failed" if kind == "error" else kind
+            break
+        if kind == "undecided":
+            verdict, not_decided = "not_confident", row["condition"]
             break
         if kind == "infeasible":
             # Nested feasibility: every tighter ε is infeasible too. No met
@@ -532,7 +543,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if kind in ("error", "aborted"):
             verdict = "failed" if kind == "error" else kind
             break
-        if kind in ("infeasible", "failed"):
+        if kind in ("infeasible", "failed", "undecided"):
             # Neither half of the bracket is now trustworthy and the answer in
             # hand is already valid; stop rather than guess a direction.
             break
@@ -573,13 +584,14 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         near or unsure,
         key=lambda r: (r["cost_eur"] if r["cost_eur"] is not None
                        else math.inf, -r["eps_permyriad"]),
-    ) if verdict == "not_confident" else None
+    ) if verdict == "not_confident" and not not_decided else None
 
     return {
         "status": verdict,
         "iterations": iterations,
         "final": final,
         "nearest": nearest,
+        "not_decided": not_decided,
         # Reported, never iterated for: the interval's width is a DRAWS
         # decision, and tightening the cap to buy confidence spends solves on
         # a question more draws answer (plan §1, the stopping band).
@@ -603,6 +615,9 @@ def snapshot_hash(mc_inputs) -> str:
     finding 5; 12d plan §2.6)."""
     import hashlib
     import numpy as _np
+
+    from services.adequacy.mc import relief_key
+    from services.adequacy.plant_chain import plant_key
     h = hashlib.sha256()
     for name, cap, q, prof in sorted(
             (str(u.name), float(u.capacity_mw),
@@ -625,7 +640,9 @@ def snapshot_hash(mc_inputs) -> str:
              # The sampler draws how many of a park's k machines are out; the
              # capacity series above decides k where the park grows.
              + (b"" if getattr(u, "machines", 1) <= 1
-                else f"\x1emachines={u.machines}".encode()))
+                else f"\x1emachines={u.machines}".encode())
+             # E4-56: …and the units it stands for.
+             + plant_key(u))
             for u in mc_inputs.units):
         h.update(f"{name}\x1f{cap!r}\x1f{q!r}\x1e".encode() + prof + b"\x1e")
     h.update(b"\x1d")
@@ -633,11 +650,15 @@ def snapshot_hash(mc_inputs) -> str:
             ((str(s.name), float(s.p_nom_mw), float(s.e_nom_mwh),
               float(getattr(s, "q", 0.0))),
              b"" if getattr(s, "capacity_series", None) is None
-             else _np.asarray(s.capacity_series, dtype=_np.float64).tobytes())
+             else _np.asarray(s.capacity_series, dtype=_np.float64).tobytes()
+             # …and its energy series, where a split storage has one.
+             + (b"" if getattr(s, "energy_series", None) is None
+                else b"\x1f" + _np.asarray(s.energy_series, dtype=_np.float64).tobytes()))
             for s in mc_inputs.storage):
         h.update(("\x1f".join(repr(v) for v in row) + "\x1e").encode() + cs + b"\x1e")
     h.update(b"\x1d")
     h.update(mc_inputs.residual.tobytes())
+    h.update(relief_key(mc_inputs))
     return h.hexdigest()
 
 

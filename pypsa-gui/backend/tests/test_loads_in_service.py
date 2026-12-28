@@ -94,9 +94,12 @@ def _setup_peaks(n):
 
 
 def _served(n):
-    from services.adequacy.eh_report import served_energy_mwh_from_network
+    from services.adequacy.eh_report import served_electricity_mwh
+    from services.solver_service import SolverConfig
 
-    return served_energy_mwh_from_network(n)
+    mwh, reason = served_electricity_mwh(n, SolverConfig())
+    assert reason is None and mwh > 0  # two missing figures would read as equal
+    return mwh
 
 
 def _annual(n):
@@ -399,6 +402,33 @@ def test_a_bus_with_one_load_off_stays_critical_and_only_that_load_is_named():
         ValueError, match="every load on the critical bus site is switched off"
     ):
         template_rbd(n)
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_the_diagram_of_each_period_names_the_loads_that_are_off(staged):
+    """The diagram a figure is read from sees one period's own network."""
+    from services.adequacy.demand import NoLoadInService
+    from services.adequacy.rbd import PeriodDiagramError, period_rbds
+
+    def fed(n):
+        n.add("Generator", "grid", bus="grid", carrier="gas", p_nom=99.0)
+        n.generators["outage_rate"], n.generators["mttr_hours"] = 0.05, 50.0
+        if staged:
+            n.set_investment_periods([2030, 2040])
+        return n
+
+    models = period_rbds(fed(off("hourly")), balance_of_plant=False)
+    assert set(models) == ({2030, 2040} if staged else {"ALL"})
+    for model in models.values():
+        assert model.assumptions["loads_off"] == ["hourly"]
+        assert model.assumptions["critical_peak_mw"] == 10.0
+    n = off("hourly")
+    n.loads.loc["static", "active"] = False
+    with pytest.raises(
+        PeriodDiagramError if staged else NoLoadInService,
+        match="every load on the critical bus site is switched off",
+    ):
+        period_rbds(fed(n), balance_of_plant=False)
 
 
 def test_a_pocket_with_every_load_off_has_no_figure_and_says_why():
@@ -710,19 +740,13 @@ def test_a_long_list_of_names_is_cut_after_five():
     assert off_words("abcdefg") == "“a”, “b”, “c”, “d”, “e” and 2 more"
 
 
-def test_the_served_energy_of_constant_loads_and_of_a_table_without_p_set():
+def test_the_served_energy_of_constant_loads():
     def constant(n):
         n.remove("Load", "hourly")
         return n
 
     assert _served(constant(network())) == 15.0 * HOURS
     assert _served(constant(off("static"))) == 5.0 * HOURS
-    solved = constant(off("static"))
-    index = pd.Index(["static", "far"], name="name")
-    solved.loads_t.p = pd.DataFrame(9.0, solved.snapshots, index)
-    solved.loads_t.p["far"] = 2.0
-    solved.loads = solved.loads.drop(columns="p_set")
-    assert _served(solved) == 2.0 * HOURS
 
 
 def test_the_solve_says_nothing_of_loads_when_none_is_off():

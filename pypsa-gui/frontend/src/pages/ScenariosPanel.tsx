@@ -1426,8 +1426,11 @@ function CreateScenarioDialog({ base, baseId, baseIsActive, onClose, onCreated }
     },
     onSuccess: onCreated,
     onError: (err) => {
-      const e = err as { response?: { data?: { detail?: unknown } } }
-      toast.error(`Create failed: ${formatApiDetail(e.response?.data?.detail, (err as Error).message)}`)
+      const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail
+      const text = formatApiDetail(detail, (err as Error).message)
+      // This refusal says itself that nothing was created.
+      const whole = (detail as { error_kind?: string } | undefined)?.error_kind === 'grid_study_not_copied'
+      toast.error(whole ? text : `Create failed: ${text}`)
     },
   })
 

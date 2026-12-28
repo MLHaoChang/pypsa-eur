@@ -453,6 +453,10 @@ _RUN_CHANGED = {
         "error_kind": "grid_forming_run_changed",
         "message": "The campus study or its grid-forming settings changed while Grid-forming was read. Read it again.",
     },
+    "electrical_design": {
+        "error_kind": "electrical_design_run_changed",
+        "message": "The campus study changed while Electrical design was read. Read it again.",
+    },
 }
 
 
@@ -639,7 +643,9 @@ def _parts_bound(
 
     `digest` names the run the parts are read from (default: the results run);
     `extra(parts)` adds binding values read inside the same guard; `gate=False`
-    serves the states even when every part is not run (S6c Grid-forming)."""
+    serves the states even when every part is not run (S6c Grid-forming); a
+    tuple of part names answers 204 when those parts are all not run, whatever
+    the others are (S6d Electrical design: nothing renders without them)."""
     from harness.durable import network_guard
 
     digest = digest or _run_digest
@@ -653,7 +659,8 @@ def _parts_bound(
             states_of(parts, states)
         bound_extra = extra(parts) if extra is not None else {}
         _same_run(tab, before, digest())
-        if gate and all(state == "not_run" for state in states.values()):
+        gated = states if gate is True else {k: states[k] for k in gate or ()}
+        if gated and all(state == "not_run" for state in gated.values()):
             # A part whose route answers 204 gives the 204 its results state;
             # a view whose parts answer "not run" in their payload has none.
             if answers:
@@ -761,7 +768,7 @@ def _campus_freshness(project) -> str:
 
 
 def _campus_files(project) -> list:
-    """The files the island and grid-forming parts read (GK B (111) ask 1):
+    """The files the campus parts read (GK B (111) ask 1, (112) E2):
 
     - the island study (`ce.get_island`): the island sidecar and the last
       study's JSON;
@@ -773,25 +780,95 @@ def _campus_files(project) -> list:
       and frequency events, the last apply's record and the solver settings;
     - the control strategy (`cst.proposal`): the run's grid-strength table
       and manifest, the project's grid-code setting and its published
-      grid-code profiles (GK B (112) ask 2).
+      grid-code profiles (GK B (112) ask 2);
+    - the campus state (`ce.get_state`, S6d): the campus folder's own files
+      (campus file, draft notes, settings, grid-code setting, the project's
+      library), every run output, the least-cost (MILP) run's outputs, the
+      background harmonics and contingency-list folders, the network and
+      study solve the freshness pins hash, the template marker files (and
+      the base's marker a sensitivity case reads), the
+      grid-readiness limits, the shipped library when the project keeps none,
+      the shipped grid codes and the network the run's manifest names;
+    - the equipment schedule (`equipment_schedule.for_project`, S6d): run
+      outputs, the library and the freshness inputs above.
 
-    Every run output is a file directly under the campus run folder, and every
-    profile one under the grid-codes folder, so both folders are listed rather
-    than each part's file names."""
+    Every run output is a file directly under its run folder, and every
+    profile one under the grid-codes folder, so those folders are listed
+    rather than each part's file names."""
     from services import campus_electrical_service as ce
     from services import campus_island_cuts as cic
     from services import campus_island_tuning as cit
-    from services import grid_code_setting, project_registry
+    from services import grid_code_setting, project_registry, study_solve
+    from services import template_marker
 
+    folder = project_registry.project_dir(project)
+    campus = ce.campus_dir(project)
     return [
         *ce._island_paths(project),
         cic._cuts_path(project),
         cit._applied_path(project),
-        project_registry.project_dir(project) / "solver_config.json",
+        folder / "solver_config.json",
         grid_code_setting._dir(project) / grid_code_setting.GRID_CODE_FILE,
-        *_listed(ce.campus_dir(project) / "run"),
+        folder / ce.NETWORK_FILE,
+        folder / study_solve.FILE,
+        folder / study_solve.STAMP_FILE,
+        template_marker.own_path(folder),
+        *_marker_source(folder),
+        folder / template_marker.CASE_FILE,
+        folder / "metadata.json",
+        folder / "grid_readiness_limits.json",
+        ce.effective_library(campus),
+        *_shipped_grid_codes(),
+        *(
+            _manifest_network(campus / "run" / ce.cs.CAMPUS_MANIFEST)
+            if ce.cs is not None
+            else []
+        ),
+        *_listed(campus),
+        *_listed(campus / "run"),
+        *_listed(campus / "run_milp"),
+        *_listed(campus / "background"),
+        *_listed(campus / "contingency_list"),
         *_listed(ce.grid_codes_dir(project)),
     ]
+
+
+def _shipped_grid_codes() -> list:
+    """The shipped grid-code profiles the campus state reads; none where the
+    campus engine is not installed (the frozen app ships without it, and the
+    campus parts then refuse on their own)."""
+    try:
+        from gridspine.templates import grid_codes
+    except ImportError:
+        return []
+    return [grid_codes._DEFAULT]
+
+
+def _marker_source(folder) -> list:
+    """The template marker the project reads (its base's for a sensitivity
+    case: `_stale`'s layout pin reads it): none when there is none or it
+    cannot be resolved, which the marker files bound beside it then show."""
+    from services import template_marker
+
+    try:
+        source = template_marker.source_path(folder)
+    except Exception:  # noqa: BLE001 — the project's own marker files are bound
+        logger.exception("template marker source could not be resolved")
+        return []
+    return [source] if source is not None else []
+
+
+def _manifest_network(manifest) -> list:
+    """The network the campus run's manifest names (the freshness hashes it):
+    none when the manifest is absent or names none; the manifest's own bytes
+    are bound too, so a manifest that cannot be read names nothing here."""
+    from pathlib import Path
+
+    try:
+        named = json.loads(manifest.read_text()).get("network_path")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [Path(named)] if isinstance(named, str) and named else []
 
 
 def _listed(folder) -> list:
@@ -919,6 +996,50 @@ def grid_forming_view() -> dict:
     )
 
 
+# ── Electrical design (A5.2 S6d) ────────────────────────────────────────────
+# The Grid study's Electrical design tab renders the campus state
+# (`/campus-electrical/{name}`: investment, transformers, compensation, short
+# circuit, critical hours and its banners) and, under the short circuit, the
+# switchgear rows of the equipment schedule (`/equipment-schedule`). Both are
+# the open hub project's campus files, so the view guards with the campus
+# digest, as Island does.
+
+# `equipment_schedule.for_project`'s own answer when no DC Grid study has run,
+# exactly (the case table is tests/fixtures/aa06_equipment_schedule_cases.json).
+_SCHEDULE_NOT_RUN = {
+    "rows": [],
+    "assumptions": [],
+    "missing": ["no DC Grid study has run: run it in Campus electrical"],
+    "stale": False,
+}
+_ELECTRICAL_DESIGN_SHOWN = {
+    "state": lambda p: bool(p.get("results")),
+    "equipment_schedule": lambda p: p != _SCHEDULE_NOT_RUN,
+}
+
+
+def electrical_design_view() -> dict:
+    """Electrical design renders the campus state and the equipment
+    schedule's switchgear rows. Each part's state is bound. 204 only when the
+    campus state is not run (the tab then shows its gate, under which the
+    schedule is not rendered), whatever the schedule says; a state that
+    cannot be read is served with its states, never 204."""
+    from services import campus_electrical_service as ce
+    from services import equipment_schedule
+
+    project = _campus_project()
+    return _parts_bound(
+        "electrical_design",
+        {
+            "state": lambda: ce.get_state(project),
+            "equipment_schedule": lambda: equipment_schedule.for_project(project),
+        },
+        states_of=_payload_states(_ELECTRICAL_DESIGN_SHOWN),
+        digest=lambda: _campus_digest(project),
+        gate=("state",),
+    )
+
+
 VIEWS = {
     "summary": summary_view,
     "lostload": lostload_view,
@@ -927,6 +1048,7 @@ VIEWS = {
     "products": products_view,
     "island": island_view,
     "grid_forming": grid_forming_view,
+    "electrical_design": electrical_design_view,
     "dispatch": dispatch_view,
     "overview": overview_view,
     "prices": prices_view,
@@ -1190,3 +1312,13 @@ def get_displayed_grid_forming(
     """The Grid-forming tab's settings and control strategy, each with its state, and their one binding."""
     _no_source(source)
     return _serve(grid_forming_view, actor)
+
+
+@router.get("/electrical_design")
+def get_displayed_electrical_design(
+    source: str | None = _SOURCE,
+    actor: User = Depends(require_user),
+):
+    """The Electrical design tab's campus state and equipment schedule, each with its state, and their one binding."""
+    _no_source(source)
+    return _serve(electrical_design_view, actor)

@@ -252,12 +252,9 @@ def test_H2a_the_margin_derate_reads_080_with_the_flag_and_076_without():
 def test_H2b_a_rate_zero_profiled_unit_gets_its_own_bucket():
     """★ H2b. `split_fleet` gated on `profile is None` alone, so a flagged
     unit carrying a varying series stayed in the `2^k` mixture: it burned a
-    `K_EXACT` slot for a unit with ONE state and displaced a real unit into
-    the netted approximation. The bucket is exact — equal to raising
-    `k_exact` so the rate-zero unit is mixed at q = 0 — and costs no slot.
-
-    Bite (verified): drop the bucket. On this fixture the answer moves from
-    25.862 h to 30.748 h, and `g8` is netted where nothing should be.
+    `K_EXACT` slot for a unit with ONE state and displaced a real unit out
+    of the mixture. The bucket is exact — equal to mixing the rate-zero unit
+    at q = 0 — and costs no slot.
     """
     n = nine_unit_network()
     units, out = _screen(n)
@@ -265,7 +262,6 @@ def test_H2b_a_rate_zero_profiled_unit_gets_its_own_bucket():
 
     assert [u.name for u in split.deterministic] == ["g0"]
     assert len(split.mixed) == 8
-    assert split.netted == ()
 
     assert out["metrics"]["lole_hours"] == pytest.approx(25.862224776, abs=1e-6)
     assert out["metrics"]["eue_mwh"] == pytest.approx(2093.304391, abs=1e-4)

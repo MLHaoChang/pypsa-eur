@@ -158,7 +158,7 @@ const UNREACHABLE: MarginLoopPayload = {
     'No reserve margin this search could reach produced a plan that met '
     + "0.0575342 h on the MC's own LOLE. The search is bounded above by "
     + '220.0% — the largest margin your candidate set can reach — and beyond '
-    + 'it no plan exists at all. (a) the added firm capacity is DERATED by '
+    + 'it no plan exists with the supply and connections you allow. (a) the added firm capacity is DERATED by '
     + 'the same outage data the MC samples; (b) the standard is enforced at '
     + 'the PEAK; (c) energy-limited resources take a duration haircut.',
 }
@@ -480,7 +480,7 @@ describe('MarginLoopPanel verdict', () => {
     expect(v).toMatch(/\(c\) energy-limited resources take a duration haircut/)
     const chip = await screen.findByTestId('margin-loop-status')
     // UX (20): plain words on the chip; the engine id stays a data attribute.
-    expect(chip.textContent).toBe('Could not be reached')
+    expect(chip.textContent).toBe('Not reached by this search')
     expect(chip.getAttribute('data-status')).toBe('unreachable')
   })
 
@@ -700,7 +700,7 @@ describe('MarginLoopPanel run controls', () => {
     await waitFor(() => expect(screen.getByTestId('margin-loop-target-echo').textContent)
       .toBe('3 h/yr = 0.058 h / 168 h horizon'))
     expect(screen.getByTestId('margin-loop-goal-values').textContent)
-      .toBe('allowed shortfall 3 h/yr · MC draws 500 Assumed')
+      .toBe('allowed shortfall 3 h/yr · first look at 500 draws Assumed')
     expect(screen.getByTestId('margin-loop-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
     await user.click(screen.getByRole('button', { name: /run loop/i }))
     await waitFor(() => expect(resultsApi.startMarginLoop).toHaveBeenCalled())
@@ -881,6 +881,15 @@ describe('adequacy loops 04: a not-confident finish', () => {
     verdict: 'Not decided: no plan was confirmed to meet 2 h.',
   }
 
+  it('says "Not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
+    const reason = 'Not decided: a reason.'
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...NOT_CONFIDENT, verdict: reason, not_decided: reason })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-status')).textContent).toBe('Not decided')
+    expect((await screen.findByTestId('margin-loop-verdict')).textContent).toBe(reason)
+    expect(screen.queryByTestId('margin-loop-not-confident-key')).toBeNull()
+  })
+
   it('says "Not decided" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(NOT_CONFIDENT)
     await openPanel()
@@ -901,5 +910,19 @@ describe('adequacy loops 04: a not-confident finish', () => {
     expect(chip.textContent).toBe('Target met, failure data missing')
     expect(chip.className).toMatch(/text-warn/)
     expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
+  })
+})
+
+
+describe('MarginLoopPanel: a site side that was assumed (E4-14)', () => {
+  it('stands beside the verdict and under the figures', async () => {
+    const row = {
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
+      text: 'This figure takes “hub” as the site.',
+    }
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, site_assumed: [row] } as never)
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-status')).textContent).toMatch(/, with “hub” taken as the site$/)
+    expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
   })
 })

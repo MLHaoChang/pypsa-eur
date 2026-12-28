@@ -384,6 +384,8 @@ _ISLAND_WORDS = {
     "bridge_s": ("UPS bridge", "s"),
     "fuel_autonomy_h": ("Fuel autonomy", "h"),
     "genset_redundancy_n": ("Genset redundancy (N+k)", ""),
+    "island_loss_mw": ("Losses of the island", "MW"),
+    "battery_reserve_s": ("Battery must last after an outage", "s"),
     "gfm_margin": ("Grid-forming margin", ""),
     "i_max_sensitivity_pu": ("Current limits tried", "pu"),
     "relay_sensitivity": ("Relay sensitivity", ""),
@@ -593,8 +595,7 @@ def _stored_library(project):
 
     own = ce.project_registry.project_dir(project) / ce.SUBDIR / ce.LIBRARY_FILE
     shipped = not own.is_file()
-    text = pathlib.Path(ce.cs.ASSET_LIBRARY_PATH).read_text() if shipped else own.read_text()
-    return yaml.safe_load(text), shipped
+    return ce.load_yaml((pathlib.Path(ce.cs.ASSET_LIBRARY_PATH) if shipped else own).read_bytes()), shipped
 
 
 def _library_preview(args: dict) -> list[dict]:
@@ -662,7 +663,7 @@ def _stored_campus(project):
 
     path = ce.project_registry.project_dir(project) / ce.SUBDIR / ce.CAMPUS_FILE
     try:
-        return yaml.safe_load(path.read_text()) if path.is_file() else None
+        return ce.load_yaml(path.read_bytes()) if path.is_file() else None
     except (OSError, yaml.YAMLError):
         return None
 

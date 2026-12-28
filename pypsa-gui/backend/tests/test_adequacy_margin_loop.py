@@ -20,7 +20,6 @@ with.
 from __future__ import annotations
 
 import json
-import math
 import random
 import shutil
 import subprocess
@@ -1074,6 +1073,27 @@ def test_the_payload_names_steps_that_are_not_one_hour(
         assert (clock or {}).get("step_hours") == (None if hours == 1.0 else [3.0])
 
 
+@pytest.mark.parametrize("periods", [("2030",), ("2030", "2035")])
+def test_a_staged_plan_s_loop_is_marked_as_judged_on_the_average(
+    client, install_network, monkeypatch, periods
+):
+    """E4-11: a run gate's note rests on the mark."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
+
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    row = {"lole_hours": 0.1, "eue_mwh": 1.0, "lole_ci": [0.1, 0.1], "years": 0.5}
+    stubs.by_period = {p: dict(row) for p in periods}
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    body = _poll(client)
+    staged = len(periods) > 1
+    assert (body["judges_the_average"], LOOP_JUDGES_THE_AVERAGE in body["warning"]) == (
+        staged,
+        staged,
+    )
+
+
 def test_no_payload_field_anywhere_carries_an_x_value(
         client, install_network, monkeypatch):
     """★ Bite (spec §2.6): store the controller's rows unchanged.
@@ -1135,7 +1155,7 @@ def test_no_payload_field_anywhere_carries_an_x_value(
     assert (kw["draws"], kw["max_draws"]) == (MIN_LOOK, MAX_LOOP_DRAWS)
     assert (kw["seed"].entropy, kw["seed"].spawn_key) == (SEED, (LOOP_STREAM,))
     assert kw["until"] is not None and not kw["stop_event"].is_set()
-    assert set(kw) == {"draws", "max_draws", "seed", "until", "stop_event"}
+    assert set(kw) == {"draws", "max_draws", "seed", "until", "batch", "stop_event"}
 
 
 # ── ★ restore ─────────────────────────────────────────────────────────────
@@ -1729,3 +1749,23 @@ def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
     assert body["no_failure_data"]["names"] == ["new"]
     assert "This holds only if “new” never fails" in body["verdict"]
     assert "“new” has no failure data" in body["warning"]
+
+
+def test_a_margin_search_stops_with_the_reason_the_hours_cannot_be_told(
+        client, install_network, monkeypatch):
+    import services.adequacy.mc as mc_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
+
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0)
+    _install_stubs(monkeypatch, stubs)
+
+    def refuses(*_a, **_k):
+        raise BatteryOrderUnknown(["bess"])
+
+    monkeypatch.setattr(mc_mod, "mc_adequacy", refuses)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=6)
+    body = _poll(client)
+    assert body["status"] == "not_confident" and body["solves_used"] == 1, body
+    assert body["verdict"] == body["not_decided"] == str(BatteryOrderUnknown(["bess"]))
+    assert body["nearest"] is None and body["lever_star"] is None and body["error"] is None

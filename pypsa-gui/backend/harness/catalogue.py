@@ -480,7 +480,7 @@ TOOLS: list[dict[str, Any]] = [
         "[{period, contract_id, payer, payee, value_stream, quantity_mwh, amount, "
         "flags}], flags}, gap: {periods, gates, ...}, provenance}; "
         "(cfe_score): {per_period: {'_'|period: {score, load_mwh, clean_mwh, "
-        "matched_mwh, ...}}, flags, notes}; "
+        "matched_mwh, converter_draw_mwh, ...}}, flags, notes, words (what the share counts)}; "
         "(renewable_fraction): {fraction (share of the electricity used on site, load "
         "plus what conversion units draw, from renewables, 0-1, null with reason when "
         "nothing served), renewable_mwh, nonrenewable_mwh, served_mwh, conversion_mwh, "
@@ -1060,7 +1060,7 @@ TOOLS: list[dict[str, Any]] = [
         "'eh_reference_design' (assembled Energy Hub ReferenceDesignReport "
         "from the last EH study: headline ENS / MC LOLE / cost, a "
         "`certification` verdict, frontier points, fmea_top ranking, TEA "
-        "with LCOE + LCOH flag, and a completeness map — a section that is "
+        "with cost per MWh served + LCOH flag, and a completeness map — a section that is "
         "`not_established` or `skipped` carries its reason in `note`). Returns "
         "{status:'no_data', kind, message} when nothing has been computed — "
         "read `message` for the missing precondition, do NOT report zero "
@@ -2047,14 +2047,28 @@ TOOLS: list[dict[str, Any]] = [
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
     ),
-    _empty(
+    _t(
         "export_matpower",
-        "Export the active network in MATPOWER case format and return the new "
-        "file's metadata {file_id, filename, size}. "
+        "Export the active network in MATPOWER case format, at one snapshot, and return the new "
+        "file's metadata {file_id, filename, size, exported_snapshot}. Without `snapshot` it is the one "
+        "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
+        "that so many generators without a fixed output are set to half of what they can deliver, which is "
+        "not a result; if `loads_without_figure` is not 0, that so many loads have a gap in that hour, "
+        "where the missing MW or Mvar count as 0; if `extendable`, that sizes are the entered ones, not those a solve chose. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
+        {
+            "snapshot": {
+                "type": "string",
+                "description": "Another snapshot, by its ISO time as in the network.",
+            },
+            "period": {
+                "type": "integer",
+                "description": "Its investment period, where the network has several.",
+            },
+        },
     ),
 
     # ── Audit / Undo (4) ───────────────────────────────────────────────────
@@ -4554,8 +4568,8 @@ TOOLS.extend([
        "project's own value (default 0.5, 1, 1.5). action='abort' stops it before its next solve. `project` is "
        "the study's base project. Returns {status, solves_estimated, architectures, axes} at once; poll "
        "get_system_type_map. Refusals: study_running, solver_in_flight, baseline_not_saved, unknown_variable, "
-       "axes_not_different, axis_values_invalid, variable_not_in_network (the project has no such asset or its "
-       "value is zero), campaign_budget_invalid (names the solve count), no_architectures, "
+       "axes_not_different, axis_values_invalid, variable_not_in_network (the message says why the "
+       "factor would change nothing), campaign_budget_invalid (names the solve count), no_architectures, "
        "unknown_architecture, system_type_map_never_run (abort). Safety: execution_long_running.",
        {"project": {"type": "string"},
         "study_id": {"type": "string"},

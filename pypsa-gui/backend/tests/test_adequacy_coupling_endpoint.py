@@ -862,7 +862,7 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     assert (kw["draws"], kw["max_draws"]) == (MIN_LOOK, MAX_LOOP_DRAWS)
     assert (kw["seed"].entropy, kw["seed"].spawn_key) == (SEED, (LOOP_STREAM,))
     assert kw["until"] is not None and not kw["stop_event"].is_set()
-    assert set(kw) == {"draws", "max_draws", "seed", "until", "stop_event"}
+    assert set(kw) == {"draws", "max_draws", "seed", "until", "batch", "stop_event"}
 
 
 def test_the_payload_names_steps_that_are_not_one_hour(
@@ -891,8 +891,18 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     ``by_period`` is the only diagnostic. Say so where the number is read."""
     stubs = _Stubs(lole_seq=[0.5])
     stubs.by_period = {
-        "2030": {"lole_hours": 0.2, "eue_mwh": 2.0},
-        "2040": {"lole_hours": 0.3, "eue_mwh": 3.0},
+        "2030": {
+            "lole_hours": 0.2,
+            "eue_mwh": 2.0,
+            "lole_ci": [0.2, 0.2],
+            "years": 0.5,
+        },
+        "2040": {
+            "lole_hours": 0.3,
+            "eue_mwh": 3.0,
+            "lole_ci": [0.3, 0.3],
+            "years": 0.5,
+        },
     }
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
@@ -900,6 +910,12 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS})
     body = _poll(client)
     assert "per period" in body["warning"]
+    # E4-11: the loop's word can differ from the study's, which judges every period.
+    assert (
+        "judges the goal on average over the plan, so the goal can still be missed in one period. "
+        "Run the Monte Carlo study afterwards: it judges every period."
+    ) in body["warning"]
+    assert body["judges_the_average"] is True  # what a run gate's note rests on
     assert set(body["iterations"][0]["mc"]["by_period"]) == {"2030", "2040"}
 
 
@@ -907,11 +923,19 @@ def test_an_unreachable_verdict_names_all_three_mechanisms(
     client, install_network, monkeypatch
 ):
     """[N6]: the user's NEXT ACTION differs by mechanism, so a bare
-    "unreachable" is unactionable. All three are named."""
+    "unreachable" is unactionable. All three are named, once a limit took
+    effect and the plan still missed (E4-47: without one none of them applies)."""
     stubs = _Stubs(lole_seq=[9.0])
-    stubs.solve_once = lambda cfg, n, lock, lq, sink: sink.update(
-        {"_status": "warning", "_condition": "infeasible", "adequacy_report": None}
-    )
+    bound = stubs.solve_once
+
+    def _bound_then_infeasible(cfg, n, lock, lq, sink):
+        if not stubs.solve_eps:
+            return bound(cfg, n, lock, lq, sink)
+        sink.update(
+            {"_status": "warning", "_condition": "infeasible", "adequacy_report": None}
+        )
+
+    stubs.solve_once = _bound_then_infeasible
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
@@ -922,6 +946,7 @@ def test_an_unreachable_verdict_names_all_three_mechanisms(
     assert "foresight" in verdict
     assert "demand response" in verdict or "dsr" in verdict
     assert "storage" in verdict
+    assert "one of these limits has no solution" in verdict
     assert body["final"] is None and body["eps_star"] is None
 
 
@@ -965,7 +990,7 @@ def test_an_unreachable_verdict_says_so_when_the_cap_never_bound(
     body = _poll(client)
     assert body["status"] == "unreachable", body
     verdict = body["verdict"].lower()
-    assert "never bound" in verdict or "never binds" in verdict, body["verdict"]
+    assert "never took effect" in verdict, body["verdict"]
     assert "outage" in verdict, body["verdict"]
     # And it must NOT send the user after the three mechanisms that are not
     # happening here.
@@ -1019,7 +1044,7 @@ def test_never_bound_does_not_recommend_a_margin_the_user_already_set(
     body = _poll(client)
     assert body["status"] == "unreachable", body
     verdict = body["verdict"].lower()
-    assert "never bound" in verdict, body["verdict"]
+    assert "never took effect" in verdict, body["verdict"]
     # It must ACKNOWLEDGE the margin rather than PRESCRIBE it. Asserting on
     # the word "already" alone was vacuous — the base copy contains "already
     # covers demand" — so pin the prescription's absence and the
@@ -1088,7 +1113,7 @@ def test_never_bound_names_the_study_that_can_move_the_number(
     body = _poll(client)
     assert body["status"] == "unreachable", body
     verdict = body["verdict"]
-    assert "never bound" in verdict.lower(), verdict
+    assert "never took effect" in verdict.lower(), verdict
     assert MARGIN_LOOP_PANEL_LABEL.lower() in verdict.lower(), (
         "the verdict diagnoses a dead end the margin loop exists to answer "
         f"and never names it: {verdict!r}"
@@ -1110,6 +1135,50 @@ def test_the_unreachable_copy_does_NOT_point_at_the_margin_loop():
     from routers.results import MARGIN_LOOP_PANEL_LABEL, UNREACHABLE_COPY_V1
 
     assert MARGIN_LOOP_PANEL_LABEL.lower() not in UNREACHABLE_COPY_V1.lower()
+
+
+def test_a_limit_without_a_solution_is_not_called_outages(client, install_network):
+    """0.2 MW is short with every machine working: the loop keeps to 0.8 MWh under the first limit of 2.0 MWh,
+    and the next limit has no solution. The text about outages would be wrong in each claim."""
+    n = _network()
+    n.generators.loc["peak", "p_nom_max"] = 39.8
+    _setup(client, install_network, n)
+    r = client.post(
+        LOOP_URL, json={"target_lole_h": 0.5, "draws": 64, "eps0": 50.0, "seed": 5}
+    )
+    assert r.status_code == 200, r.text
+    body = _poll(client, timeout=600.0)
+    assert body["status"] == "unreachable", body
+    first, last = body["iterations"][0], body["iterations"][-1]
+    assert (
+        first["ens_mwh"] == pytest.approx(0.8, abs=1e-3)
+        and first["binding"] != "system_cap"
+    )
+    assert "infeasible" in str(last["condition"]).lower()
+    assert "one of these limits has no solution" in body["verdict"]
+    assert "Allow more supply" in body["verdict"]
+    assert body["verdict"].startswith(
+        "This search did not reach the target; a larger plan may."
+    )
+    assert (
+        "outages" not in body["verdict"] and "serves all demand" not in body["verdict"]
+    )
+
+
+def test_no_ending_says_that_no_plan_can_reach_the_goal():
+    """A site that needs one more engine read "could not be reached" (E4-47): the search never tried one."""
+    from routers import results
+
+    for copy in (
+        results.NEVER_BOUND_COPY_V1,
+        results.NEVER_BOUND_WITH_MARGIN_COPY_V1,
+        results.UNREACHABLE_COPY_V1,
+    ):
+        assert copy.startswith(
+            "This search did not reach the target; a larger plan may."
+        )
+        assert "does not try spare units or a second transformer" in copy
+        assert "no cap can" not in copy
 
 
 # ── the real thing ────────────────────────────────────────────────────────
@@ -1613,3 +1682,24 @@ def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
     assert body["no_failure_data"]["names"] == ["new"]
     assert "This holds only if “new” never fails" in body["verdict"]
     assert "“new” has no failure data" in body["warning"]
+
+
+def test_a_cap_search_stops_with_the_reason_the_hours_cannot_be_told(
+    client, install_network, monkeypatch
+):
+    import services.adequacy.mc as mc_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
+
+    _install_stubs(monkeypatch, _Stubs(lole_seq=[9.0]))
+
+    def refuses(*_a, **_k):
+        raise BatteryOrderUnknown(["bess"])
+
+    monkeypatch.setattr(mc_mod, "mc_adequacy", refuses)
+    _setup(client, install_network)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "not_confident" and body["solves_used"] == 1, body
+    assert body["verdict"] == body["not_decided"] == str(BatteryOrderUnknown(["bess"]))
+    assert body["nearest"] is None and body["error"] is None

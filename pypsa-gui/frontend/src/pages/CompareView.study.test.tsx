@@ -102,6 +102,22 @@ describe('Compare: Guided study headline', () => {
     expect(screen.queryByText(/^\+€/)).toBeNull()
   })
 
+  it('names the worst period of a staged plan beside its hours, and gives no verdict on unreadable periods (E4-11)', async () => {
+    renderWith(study({ mc_lole_h: 4.38, worst_period: '2035', certified: false }),
+      study({ mc_lole_h: null, certified: null, periods_unreadable: true }))
+    expect(await screen.findByText('2035, the worst period')).toBeTruthy()
+    expect(screen.getByText('Fail')).toBeTruthy()
+    expect(screen.getByText("The study's periods cannot be read. Run the reliability study again.")).toBeTruthy()
+    expect(screen.queryByText('No goal set')).toBeNull()
+  })
+
+  it('says that a cost from an older rule is out of date, and names the project', async () => {
+    renderWith(study(), study({ cost_at_target_eur: null, cost_out_of_date: true }))
+    expect(await screen.findByText('out of date')).toBeTruthy()
+    expect(screen.getAllByTestId('compare-study-cost-old').map(p => p.textContent))
+      .toEqual(['“What if”: the cost comes from an older rule. Run the study again.'])
+  })
+
   it('names the one side that has results', async () => {
     renderWith(null, study())
     expect(await screen.findByText('Study: only What if has results')).toBeTruthy()

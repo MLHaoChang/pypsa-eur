@@ -26,6 +26,7 @@ import math
 from collections.abc import Callable, Hashable, Mapping
 from dataclasses import dataclass
 
+from services.adequacy.lole_verdict import span
 from services.adequacy.metrics import HOURS_PER_YEAR
 
 #: ``source`` of a resolved outage row that takes its values from a range (``occurrence.resolve_outage_params``).
@@ -460,9 +461,10 @@ class Bracket:
     """``result``: the run at the bad ends, its ranges widened over all runs. ``cause`` of an
     "inconclusive": ``units`` (``deciding`` names them, alike units together), ``several``,
     ``draws`` (a run is not decided by itself), ``not_looked`` (turns missing or not
-    decided) or ``no_bad_end`` (``deciding`` names the units). For ``units``, ``settles``: the goal is
-    reached with those at their good end and every other at its bad one, so their own data can
-    settle it; if not, ``matter_too`` names the others whose data it also takes (none: time ran out)."""
+    decided), ``no_bad_end`` (``deciding`` names the units) or ``fault`` (more outages gave fewer hours short).
+    For ``units``, ``settles``: the goal is reached with those at their good end and every other at its bad one, so
+    their own data can settle it; if not, ``matter_too`` names the others whose data it also takes (none: time ran
+    out)."""
 
     result: dict
     good: dict
@@ -566,7 +568,7 @@ def bracket(
     for key in ranges:
         found = [r[key] for r in runs if r.get(key)]
         if found:
-            result[key] = [min(x[0] for x in found), max(x[1] for x in found)]
+            result[key] = span(*found)
 
     def done(verdict, cause=None, named=()):
         return Bracket(
@@ -585,6 +587,11 @@ def bracket(
     no_end = [(u,) for u, r in units.items() if r.bad is None and not failing_helps[u]]
     if turn_all and not looked:
         return done(INCONCLUSIVE, "not_looked")
+    # With unlike stores a mix can truly be better, so only a true bracket shows a fault (GK A2 (14)).
+    ends_at = bad.get(ranges[0]), good.get(ranges[0])
+    if not turn_all and all(ends_at) and ends_at[0][1] is not None:
+        if ends_at[1][0] > ends_at[0][1]:
+            return done(INCONCLUSIVE, "fault")
     if no_end and FAIL not in (at_bad, at_good):
         return done(INCONCLUSIVE, "no_bad_end", no_end)
     if agree and set(said) == {at_bad} and at_bad != INCONCLUSIVE:

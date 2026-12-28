@@ -7,6 +7,7 @@
 // (`/results/headline_kpis`), so a figure reads the same in Guided and Expert.
 // Each figure keeps its own source and state; when some are current and others
 // out of date, one line says which (GK B G1).
+import { StageGoalList } from '../../../components/StageGoalList'
 import { decidingCase, type AssumedCases } from '../../results/assumedData'
 import Kpi from '../../../components/Kpi'
 import { useUIStore } from '../../../store/uiStore'
@@ -24,7 +25,7 @@ import { useChapterTiles } from '../ChaptersSection'
 import { TABS } from '../../Results'
 import { useHubDesignStore } from '../hubDesignStore'
 import { useResultsOutOfDate } from '../../../hooks/useResultsOutOfDate'
-import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+import { useOutOfDateReasons } from '../../../components/ResultsOutOfDate'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { failedReadState } from '../../../components/ResultState'
@@ -71,7 +72,7 @@ const tabLabel = (tab: string): string | null => TABS.find(t => t.id === tab)?.l
 function openTile(open: ChapterOpen, setStep: ReturnType<typeof useHubDesignStore.getState>['setStep']) {
   if ('step' in open) { setStep(open.step, { user: true }); return }
   if (open.panel === 'results') {
-    showResultsTab(open.tab, { from: 'Results' })
+    showResultsTab(open.tab, { section: open.section, from: 'Results' })
     if (open.report) useUIStore.getState().requestEhReport()
   }
 }
@@ -117,7 +118,6 @@ export const LCOE_NOT_APPLICABLE = 'Not applicable for this project type.'
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
 /** The step in plain words, no second link (the NPV figure already opens the Investment case; UX 23, 3). */
 export const LCOE_NO_SOLVE = `To get it, solve the project in ${READINESS}, then run its investment case.`
-export const LCOE_OUT_OF_DATE = OUT_OF_DATE_REASON
 /** The strip's own words when the read fails. */
 export const LCOE_UNREAD = 'The headline figures could not be read.'
 
@@ -126,9 +126,10 @@ function LcoeFigure({ read }: { read: { kind: 'card'; card: HeadlineCard | null 
   const words = HEADLINE_WORDS.lcoe
   // A 204 after an edit that follows a run is "out of date", not "never solved" (UX ruling (ag)).
   const outOfDate = useResultsOutOfDate()
+  const why = useOutOfDateReasons()
   if (read.kind !== 'card' || !read.card) {
     const [state, reason]: [ResultStateKind, string] = read.kind === 'failed' ? [failedReadState(read.error), LCOE_UNREAD]
-      : read.kind === 'none' ? (outOfDate ? ['stale', LCOE_OUT_OF_DATE] : ['not_run', LCOE_NO_SOLVE]) : ['not_applicable', LCOE_NOT_APPLICABLE]
+      : read.kind === 'none' ? (outOfDate ? ['stale', why.reason] : ['not_run', LCOE_NO_SOLVE]) : ['not_applicable', LCOE_NOT_APPLICABLE]
     return <Kpi headline testId="hub-results-lcoe" label={words.label} value="" state={state} reason={reason} />
   }
   const card = read.card
@@ -140,7 +141,7 @@ function LcoeFigure({ read }: { read: { kind: 'card'; card: HeadlineCard | null 
   return (
     <Kpi headline testId="hub-results-lcoe" label={words.label} value={value} basis={basis}
       caveat={card.caveat} state={shownStale ? 'stale' : cardState(card)}
-      reason={shownStale ? OUT_OF_DATE_FIGURES_REASON : card.reason ?? undefined} />
+      reason={shownStale ? why.figures : card.reason ?? undefined} />
   )
 }
 
@@ -177,19 +178,21 @@ export const BELOW_FLOOR_PILL = 'Too few runs to tell'
 export const ASSUMED_HELD_PILL = 'Verdict not decided'
 
 /** Shortfall against the goal: one bar, the goal as a marker, the study's interval when it gave one. */
-export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, freshnessUnknown = false, feederBound = false, belowFloor = false, noFailureData = false, assumed = null }: {
-  lole: number; target: number | null; ci: [number, number] | null; stale: boolean; freshnessUnknown?: boolean
-  /** The verdict is held back by a feeder bound (GK A F6'): under the goal is not a pass. */
+export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, freshnessUnknown = false, feederBound = false, belowFloor = false, noFailureData = false, assumed = null, period = null }: {
+  /** The period of a staged plan the hours are for (E4-11). */
+  period?: string | null
+  lole: number; target: number | null; ci: [number, number | null] | null; stale: boolean; freshnessUnknown?: boolean
+  /** The verdict is not decided, by a feeder bound (GK A F6') or by the draws (E4-32): under the goal is not a pass. */
   feederBound?: boolean
   belowFloor?: boolean
   /** The figure counts supply without failure data as never failing, so under the goal is not a pass. */
   noFailureData?: boolean
-  /** Both cases of assumed failure data: the bar is the case that decides, or the good one when none does; the line runs
-   *  from the good to the bad one. */
+  /** Both cases of assumed failure data: the bar is the average where there is one, else the case that decides, or the
+   *  good one when none does; the line runs from the good to the bad one. */
   assumed?: AssumedCases | null
 }) {
-  const lole = assumed ? decidingCase(assumed) ?? assumed.good : figure
-  const range: [number, number] | null = !assumed ? runs : assumed.bad == null ? null : [assumed.good, assumed.bad]
+  const lole = assumed ? assumed.average ?? decidingCase(assumed) ?? assumed.good : figure
+  const range: [number, number | null] | null = !assumed ? runs : assumed.bad == null || assumed.missedIn ? null : [assumed.good, assumed.bad]
   const undecided = noFailureData || (assumed != null && decidingCase(assumed) == null)
   const top = Math.max(lole, target ?? 0, range?.[1] ?? 0) * 1.2 || 1
   const x = (v: number) => `${Math.min(100, (v / top) * 100)}%`
@@ -201,11 +204,16 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   // A goal near the axis start: its tick takes the unit, the 0 tick steps aside.
   const goalNearZero = target != null && target / top < 0.2
   // A range that rounds to one value says nothing: it is left out, line and words.
-  const ci = range && words(range[0]) !== words(range[1]) ? range : null
-  const shown = undecided && ci ? `${words(ci[0])} to ${words(ci[1])}` : words(lole)
-  const title = target != null
-    ? `Expected shortfall ${shown}, goal ${goalWords(target)}`
-    : `Expected shortfall ${shown}, no goal set`
+  const ci = range && (range[1] === null || words(range[0]) !== words(range[1])) ? range : null
+  // A missed goal's range has no upper end (E4-32): the line runs to the edge of the chart.
+  const ciEnd = ci ? ci[1] ?? top : 0
+  const ciWords = ci && (ci[1] === null ? `above ${words(ci[0])}` : `${words(ci[0])} to ${words(ci[1])}`)
+  const shown = undecided && ciWords && assumed?.average == null ? ciWords : words(lole)
+  const title = assumed?.missedIn && assumed.bad != null
+    ? `Goal missed in both cases, in different periods: ${words(assumed.good)} in ${assumed.missedIn[0]} in the good case, ${words(assumed.bad)} in ${assumed.missedIn[1]} in the bad case`
+    : target != null
+    ? `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, goal ${goalWords(target)}`
+    : `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, no goal set`
   // The band is not the only cue: the result is also said in words (UX 23, 7).
   // Under the goal but held back by a feeder bound: neutral, never the pass green (UX 2, #1729).
   const held = undecided || (pass && (feederBound || belowFloor))
@@ -219,7 +227,8 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
             className={`text-[11.5px] font-semibold ${held ? 'text-muted' : pass ? 'text-success' : 'text-danger'}`}>{against}</span>
         )}>
         <div role="img"
-          aria-label={[title, against, ci && (assumed ? `from ${words(ci[0])} in the good case to ${words(ci[1])} in the bad case` : `likely between ${words(ci[0])} and ${words(ci[1])}`), 'lower is better']
+          aria-label={[title, against, ci && (ci[1] === null ? `likely above ${words(ci[0])}`
+            : assumed ? `from ${words(ci[0])} in the good case to ${words(ci[1])} in the bad case` : `likely between ${words(ci[0])} and ${words(ci[1])}`), 'lower is better']
             .filter(Boolean).join(', ')}
           className="relative h-7">
           <div className="absolute inset-y-2 left-0 right-0 rounded-sm bg-bg-2" />
@@ -234,8 +243,8 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
           {ci && (
             // The likely range: a line with end caps over the bar, named under the axis.
             <div data-testid="hub-results-reliability-ci"
-              className="absolute top-1/2 h-2.5 -translate-y-1/2 border-x border-text"
-              style={{ left: x(ci[0]), width: `calc(${x(ci[1])} - ${x(ci[0])})` }}>
+              className={`absolute top-1/2 h-2.5 -translate-y-1/2 border-text ${ci[1] === null ? 'border-l' : 'border-x'}`}
+              style={{ left: x(ci[0]), width: `calc(${x(ciEnd)} - ${x(ci[0])})` }}>
               <div className="absolute top-1/2 h-px w-full bg-text" />
             </div>
           )}
@@ -258,8 +267,10 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
         </div>
         {ci && (
           <p data-testid="hub-results-reliability-ci-words" className="mt-1 text-[10.5px] text-muted">
-            {assumed ? `The line runs from the good case (${words(ci[0])}) to the bad case (${words(ci[1])}) of the assumed failure data.`
-              : `The line marks the likely range: ${words(ci[0])} to ${words(ci[1])}.`}
+            {assumed && ci[1] !== null ? `${assumed.average == null ? '' : 'The bar is the average. '}The line runs from the good case (${words(ci[0])}) to the bad case (${words(ci[1])}) of ${
+              [(assumed.average == null || assumed.failureData) && 'the assumed failure data',
+                assumed.average != null && 'how often several units fail at the same time'].filter(Boolean).join(' and of ')}.`
+              : `The line marks the likely range: ${ciWords}.`}
           </p>
         )}
         {noFailureData && (
@@ -269,7 +280,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
         )}
         {undecided && assumed != null && assumed.bad == null && (
           <p data-testid="hub-results-reliability-good-only" className="mt-1 text-[10.5px] text-muted">
-            This is the good case. There is no bad case.
+            {assumed.average == null ? 'This is the good case. There is no bad case.' : 'There is no bad case.'}
           </p>
         )}
         <p className="mt-1 text-[10.5px] text-muted" aria-hidden="true">Expected shortfall (h/yr) · lower is better</p>
@@ -286,7 +297,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
   cost: React.ReactNode
   /** The study's design cost, for its "Why this number". */
   costEur?: number | null
-  ci: [number, number] | null
+  ci: [number, number | null] | null
 }) {
   const { tiles, icReport } = useChapterTiles(reliability)
   // Guided runs the investment case from its figure (issue 22, S2b), with the
@@ -340,8 +351,9 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
       {reliability.lole != null && (
         <ReliabilityBullet lole={reliability.lole} target={reliability.target} ci={ci}
           stale={reliability.stale === true} freshnessUnknown={freshnessUnknown}
-          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} noFailureData={reliability.noFailureData === true} assumed={reliability.assumed} />
+          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} noFailureData={reliability.noFailureData === true} assumed={reliability.assumed} period={reliability.period} />
       )}
+      <StageGoalList stages={reliability.stages} worst={reliability.worstStage} goal={reliability.target != null} note={reliability.stagesNote} />
     </section>
   )
 }

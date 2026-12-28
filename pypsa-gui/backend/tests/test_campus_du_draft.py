@@ -37,15 +37,37 @@ def _sha(spec):
     return hashlib.sha256(yaml.safe_dump(spec, sort_keys=False).encode()).hexdigest()
 
 
+def _all_assumed(x):
+    if isinstance(x, dict):
+        return (
+            {**x, "source": "assumed"}
+            if set(x) == {"value", "source"}
+            else {k: _all_assumed(v) for k, v in x.items()}
+        )
+    return x
+
+
+def _at_the_old_pf(spec):
+    """The two changes since the hashes were taken: every load had 0.98 then (LOAD-PF-1), and every value was marked
+    "assumed" (E7-07)."""
+    spec = _all_assumed(spec)
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":
+            assert unit["pf"] == {"value": 0.95, "source": "assumed"}
+            unit["pf"]["value"] = 0.98
+    return spec
+
+
 @pytest.mark.parametrize("tid", sorted(MASTER_SHA))
 def test_a_no_layout_campus_is_byte_identical_to_master(tid):
     n = T.BUILDERS[tid]()
-    assert _sha(draft_campus(n).spec) == MASTER_SHA[tid]
+    assert _sha(_at_the_old_pf(draft_campus(n).spec)) == MASTER_SHA[tid]
     block = T.dc_load_meta(tid, T.dc_load_spec(tid, {}))
     assert L.draft_layout(block) is None
     null = T.dc_load_meta(tid, T.dc_load_spec(tid, {"layout": None}))
     assert L.draft_layout(null) is None
-    assert _sha(draft_campus(n, layout=L.draft_layout(null)).spec) == MASTER_SHA[tid]
+    again = draft_campus(n, layout=L.draft_layout(null)).spec
+    assert _sha(_at_the_old_pf(again)) == MASTER_SHA[tid]
 
 
 def test_draft_layout_carries_the_resolved_counts_and_the_split_fractions():
@@ -227,6 +249,7 @@ def test_the_island_tables_give_each_split_unit_its_share_of_the_element(
         du_project, tmp_path, spec, nc, ce._island_settings(du_project)
     )
     table = pd.read_csv(tmp_path / ISLAND_UNIT_HOURLY_CSV)
+    assert not (tmp_path / "island_reserve.json").exists()  # this plan held none
     island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
     island["f_hz"] = 50.0
     net = ce.cs.load_solved_network(nc)
@@ -256,6 +279,33 @@ def test_the_island_tables_give_each_split_unit_its_share_of_the_element(
                 want[col].to_numpy() * share, rel=1e-6, abs=1e-9
             )
     assert np.ptp(want["soc_start_mwh"].to_numpy()) > 0
+
+
+def test_what_the_plan_held_goes_with_the_island_tables_and_leaves_with_them(
+    du_project, tmp_path
+):
+    """E3-10: from the saved network to the run; a later plan without it leaves no old file."""
+    from services.solver.island import RESERVE_META
+
+    held = {"seconds": 60.0, "needed_s": 20.0, "for": "the event settles"}
+    held |= {"loss_mw": {"None": 0.025}, "loss_assumed": True}
+    n = _solved_template()
+    n.meta[RESERVE_META] = held
+    spec = _with_island(du_project, n)
+    nc = project_registry.project_dir(du_project) / "network.nc"
+    ce._write_island_tables(
+        du_project, tmp_path, spec, nc, ce._island_settings(du_project)
+    )
+    path = tmp_path / "island_reserve.json"
+    assert json.loads(path.read_text()) == held
+    assert ce.cs._plan_reserve(tmp_path, [2030]) == held
+    n = ce.cs.load_solved_network(nc)
+    del n.meta[RESERVE_META]
+    n.export_to_netcdf(str(nc))
+    ce._write_island_tables(
+        du_project, tmp_path, spec, nc, ce._island_settings(du_project)
+    )
+    assert not path.exists()
 
 
 def _units_of(project, name):

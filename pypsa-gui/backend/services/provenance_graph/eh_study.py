@@ -38,6 +38,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from services.adequacy.eh_report import mark_legacy_report
 from services.provenance_graph import pins, runs
 from services.provenance_graph.explain import TargetUnknown
 from services.provenance_graph.queries import Builder, staleness
@@ -246,7 +247,8 @@ def normalise(raw: Any) -> Record:
             unreadable=f"the study record's version {version} is not one this reads",
         )
     report = raw.get("report")
-    report = report if isinstance(report, dict) else {}
+    # Without the costs an older rule worked out, as the page shows the report.
+    report = mark_legacy_report(report) if isinstance(report, dict) else {}
     sections = report.get("sections")
     cert = sections.get("certification") if isinstance(sections, dict) else None
     payload = cert.get("payload") if isinstance(cert, dict) else None
@@ -277,7 +279,12 @@ def normalise(raw: Any) -> Record:
         list(ci)
         if isinstance(ci, list)
         and len(ci) == 2
-        and all(not isinstance(_number({"v": x}, "v"), Unrecorded) for x in ci)
+        and all(
+            not isinstance(_number({"v": x}, "v"), Unrecorded)
+            # E4-32: a missed goal's range is open at the top.
+            or (x is None and k == 1 and payload.get("goal"))
+            for k, x in enumerate(ci)
+        )
         else Unrecorded("lole_ci: not a pair of numbers")
     )
     verdict = (
@@ -293,7 +300,9 @@ def normalise(raw: Any) -> Record:
         fields=fields,
         figures={
             "expected_shortfall": _number(report, "mc_lole_h"),
-            "design_cost": _number(report, "cost_at_target_eur"),
+            "design_cost": Unrecorded(report["cost_note"])
+            if report.get("cost_note")
+            else _number(report, "cost_at_target_eur"),
             "verdict": verdict,
         },
         lole_ci=lole_ci,
@@ -542,7 +551,7 @@ _LABELS = {
     "goal/basis": "goal basis",
     "goal/unit": "goal unit",
     "site_archetype": "site type",
-    "mc/draws": "MC draws",
+    "mc/draws": "Draws at the first look",
     "mc/horizon_years": "horizon years",
     "mc/seed": "MC seed",
     "mc/cov_target": "MC convergence target",
@@ -667,6 +676,8 @@ def study_graph(r: StudyRead) -> StudyGraph:
         rec.assumptions if isinstance(rec.assumptions, tuple) else ()
     ):
         ok = isinstance(row, dict)
+        if ok and row.get("source") == "not_modelled":
+            continue  # what the run leaves out is no input of it
         name = str(row.get("key")) if ok and row.get("key") is not None else f"#{i}"
         key = f"assumption/{name}" if name not in seen else f"assumption/{name}#{i}"
         seen.add(name)

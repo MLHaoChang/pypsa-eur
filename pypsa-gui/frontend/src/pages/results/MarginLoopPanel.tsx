@@ -12,6 +12,8 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { BatteryNote } from './BatteryNote'
+import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
 import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
@@ -242,7 +244,9 @@ export function MarginLoopPanel() {
         <Gauge size={11} /> Reliability-targeted reserve margin loop{' '}
         {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="margin-loop-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note}
+        marksChanged={!!payload?.sites_marked?.length}
+        testId="margin-loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -252,7 +256,7 @@ export function MarginLoopPanel() {
             solve produced, raise the margin and re-solve — until the plan
             meets your target on the <strong>MC's own LOLE</strong>. Outages
             are drawn until the plan is clearly below or above the target,
-            starting with the goal's MC draws. Your ENS
+            starting with the goal's draws at the first look. Your ENS
             cap, if you set one, is left in force for every iterate and is
             never rewritten. One probing solve measures where the search should
             start; it is reported separately from the solve budget.
@@ -357,7 +361,7 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status, !!payload.no_failure_data)}
+                  {payload.not_decided ? 'Not decided' : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -381,7 +385,7 @@ export function MarginLoopPanel() {
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
                   data-testid="margin-loop-ceiling"
-                  title="The largest margin this candidate set can reach — above it no plan exists at all, and the margin is refused by the same preflight the solver runs. The search stops at the smaller of that and the configuration schema's own cap, which is the second number when the two differ."
+                  title="The largest margin this candidate set can reach — above it no plan exists with the supply and connections you allow, and the margin is refused by the same preflight the solver runs. The search stops at the smaller of that and the configuration schema's own cap, which is the second number when the two differ."
                 >
                   {ceilingLabel(payload.margin_ceiling,
                                 payload.search_ceiling ?? null, leverUnit)}
@@ -417,7 +421,9 @@ export function MarginLoopPanel() {
                     : notHeldWord(payload)}
                 </span>}
               </div>
-              {payload.status === 'not_confident' && !undecided && (
+              <BatteryNote batteries={payload.batteries} unit="h" />
+              <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
+              {payload.status === 'not_confident' && !undecided && !payload.not_decided && (
                 <p className="text-[10px] text-warn" data-testid="margin-loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>

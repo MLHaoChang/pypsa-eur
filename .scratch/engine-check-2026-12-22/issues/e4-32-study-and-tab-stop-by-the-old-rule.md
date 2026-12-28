@@ -1,6 +1,6 @@
 # E4-32: the hub study and the Reliability tab don't draw until a goal is decided
 
-Status: ready-for-agent
+Status: done (#3450)
 Rank: A
 
 The hub study's certificate and the Monte Carlo run on the Reliability tab stop once the mean is steady to 5 %, or at

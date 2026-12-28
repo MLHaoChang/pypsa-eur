@@ -340,3 +340,92 @@ def test_the_row_of_the_capacity_table_says_how_it_counts_a_park():
         out = screening_analysis(units, residual, weights=w, voll=1.0)
         row = next(r for r in out["rows"] if r["name"] == "park")
         assert row["note"] == note
+
+
+# ── parks beside plants, the run-up and outages that come together ──────────
+
+
+def test_the_run_up_of_a_park_leaves_its_counted_hours_and_follows_them():
+    """The run-up is drawn back from the counted hours (E4-35): they stay bit for bit, and what is before them has the
+    same share out and the same memory."""
+    q, mttr, draws = 0.2, 6.0, 6000
+    park = CoptUnit("p", 20.0, q, mttr_hours=mttr, machines=20)
+    plain = mc.sample_capacity((park,), 10, draws, 7)
+    got = mc.sample_capacity((park,), 30, draws, 7, run_up=((0, 20),))
+    assert np.array_equal(got[:, 20:], plain)
+    assert got.mean(axis=0) == pytest.approx(
+        np.full(30, 16.0), abs=5 * math.sqrt(3.2 / draws)
+    )
+    t = mc.transition_probs(q, mttr)
+    for h in (5, 19):
+        assert np.corrcoef(got[:, h], got[:, h + 1])[0, 1] == pytest.approx(
+            1 - t.p_fail - t.p_repair, abs=0.05
+        )
+
+
+def test_a_growing_park_keeps_its_machines_in_the_run_up():
+    from services.adequacy import run_up
+
+    n = _net(41.6)
+    n.set_investment_periods([2030, 2040])
+    n.generators.loc["park", ["build_year", "lifetime"]] = [2040, 100]
+    n.snapshot_weightings.loc[:, :] = 8760 / H
+    inputs = sampled_fleet(n)
+    longer = run_up.extend(inputs, 2)
+    late = next(u for u in longer.units if u.name == "park")
+    assert [R.machines_in(late, a, b) for _p, a, b in longer.periods] == [1, 8]
+    assert len(late.machines_by_step) == len(longer.residual)
+
+
+def test_a_unit_size_somebody_entered_comes_before_the_class():
+    """52 MW: ten machines of 5.2 MW by the class, or four units of 13 MW where that was entered. Never both, and the
+    class's own size is no missing entry."""
+    n = _net(52.0)
+    by_class = _park(n)
+    assert (by_class.machines, by_class.shares, by_class.size_assumed) == (10, (), False)
+    n.generators.loc["park", "p_nom_mod"] = 13.0
+    entered = _park(n)
+    assert (entered.machines, len(entered.shares)) == (1, 4)
+    assert entered.machines_by_step is None
+
+
+def test_no_result_asks_for_the_size_of_a_machine_the_class_gives():
+    from services.adequacy.one_unit import assumed_rows
+    from services.adequacy.run_assumptions import unit_size_rows
+
+    n = _net(52.0)
+    assert [r["name"] for r in assumed_rows(sampled_fleet(n).units)] == ["gas", "late"]
+    said = [r["key"] for r in unit_size_rows(n, None, None)]
+    assert said == ["unit_size:Generator:gas", "unit_size:Generator:late"]
+
+
+@pytest.mark.parametrize("machines", [3, 60])
+def test_outages_that_come_together_count_the_machines_of_a_park(machines):
+    """Without storage the figure is the true one, so it is never below the binomial chance of too few machines; as one
+    block it would be: the park is short once more than a tenth of its machines are out."""
+    from services.adequacy import joint_outages as J
+    from services.adequacy.mc import MCInputs
+
+    q, hours = 0.05, 24
+    need = 0.9 * machines
+    park = CoptUnit("park", float(machines), q, mttr_hours=50.0, machines=machines)
+    site = MCInputs(
+        units=(park,),
+        residual=np.full(hours, need),
+        weights=np.ones(hours),
+        periods=(("ALL", 0, hours),),
+    )
+    true = sum(
+        math.comb(machines, d) * q**d * (1 - q) ** (machines - d)
+        for d in range(machines + 1)
+        if machines - d < need - 1e-6
+    )
+    roughly: set = set()
+    [(short, _mwh)] = J.figures(site, roughly=roughly)
+    if machines == 3:
+        assert short / hours == pytest.approx(true)
+        assert true > q  # one block would be out with the chance q
+        assert not roughly
+    else:
+        assert true <= short / hours <= 0.2 + true
+        assert roughly == {"park"}

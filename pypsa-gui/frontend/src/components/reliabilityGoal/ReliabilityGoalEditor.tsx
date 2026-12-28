@@ -10,7 +10,7 @@ import { useId, type ReactNode } from 'react'
 import type { ReliabilityGoal } from '../../api/flow'
 import {
   assumedLole, CFE_TARGET, CO2_LIMIT, CO2_LIMIT_UNIT, GOAL_DEFAULT_KEY, goalIsDefault, goalPatchFromEdits, goalText, goalWords,
-  GOAL_UNSET, MAX_GOAL_DRAWS,
+  GOAL_UNSET, MAX_GOAL_DRAWS, MAX_STUDY_DRAWS, MIN_FIRST_LOOK,
   type GoalEdits, type GoalNumberField,
 } from '../../hooks/useReliabilityGoal'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
@@ -72,11 +72,11 @@ export function ReliabilityGoalEditor({
   const label: Record<GoalNumberField, ReactNode> = guided ? {
     target_lole_h: <Term k="shortfall_hours">{SHORTFALL_LABEL}</Term>,
     ens_cap_permyriad: <><Term k="energy_strictness">Energy strictness</Term> ({ENS_UNIT})</>,
-    mc_draws: <InfoTip text={fieldTip('mc_draws')}>Simulation runs per check</InfoTip>,
+    mc_draws: <InfoTip text={fieldTip('mc_draws')}>Simulation runs at the first look</InfoTip>,
   } : {
     target_lole_h: <InfoTip text={fieldTip('target_lole_h')}>{SHORTFALL_LABEL}</InfoTip>,
     ens_cap_permyriad: <InfoTip text={fieldTip('ens_cap_permyriad')}>{`ENS target (${ENS_UNIT})`}</InfoTip>,
-    mc_draws: <InfoTip text={fieldTip('mc_draws')}>MC draws</InfoTip>,
+    mc_draws: <InfoTip text={fieldTip('mc_draws')}>Draws at the first look</InfoTip>,
   }
   // An empty field reads what the goal says, the same in both modes and in
   // the Results summary: `not set`, `off`, or the default draws.
@@ -125,7 +125,8 @@ export function ReliabilityGoalEditor({
 
 const HINT: Partial<Record<GoalNumberField, string>> = {
   ens_cap_permyriad: ENS_HINT,
-  mc_draws: `Samples of the sequential Monte Carlo every reliability study runs (1–${MAX_GOAL_DRAWS}).`,
+  mc_draws: `Simulated years before a study first checks the goal (1–${MAX_GOAL_DRAWS}; fewer than ${MIN_FIRST_LOOK} count as ${MIN_FIRST_LOOK}). `
+    + `It then goes on, up to ${MAX_STUDY_DRAWS.toLocaleString('en-GB')}, until it is clear whether the goal is met. The trade-off curve uses this number as it is.`,
 }
 
 /** Where the allowed shortfall's value comes from, for its chip: typed (or

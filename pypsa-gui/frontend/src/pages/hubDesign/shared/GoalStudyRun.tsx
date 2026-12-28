@@ -20,6 +20,7 @@ import { STEPS_MAX, STEPS_MIN } from '../studySteps'
 import { useUIStore } from '../../../store/uiStore'
 import { useSimulationStore } from '../../../store/simulationStore'
 import { useHubDesignStore } from '../hubDesignStore'
+import { LoopDrawing } from '../../results/LoopDrawing'
 
 export const RELIABILITY_OUT_OF_SCOPE =
   'Outside scope: add Reliability goal & study (below) to run the study.'
@@ -105,6 +106,7 @@ export function GoalStudyRun() {
               className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] text-muted hover:border-danger hover:text-danger">
               <Square size={10} /> {aborting ? 'Aborting…' : 'Abort'}
             </button>
+            {!aborting && <LoopDrawing drawing={study?.drawing} testId="hub-run-drawing" />}
           </>
         )}
       </div>

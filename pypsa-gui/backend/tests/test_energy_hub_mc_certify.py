@@ -24,6 +24,7 @@ from models.energy_hub import (
 )
 from services.adequacy import archetypes as A
 from services.adequacy import eh_study as S
+from services.adequacy import enough_draws
 from services.adequacy import mc as MC
 from services.solver_service import SolverConfig
 
@@ -109,9 +110,15 @@ def test_off_grid_certifies_on_the_hub_side_only():
     manual.remove("Bus", ["grid"])
     inputs = MC.snapshot_inputs(manual)
     assert "remote" not in {u.name for u in inputs.units}
-    ref = MC.mc_adequacy(inputs, draws=S.DEFAULT_MC_DRAWS,
-                         seed=S.DEFAULT_MC_SEED,
-                         cov_target=S.DEFAULT_MC_COV_TARGET)
+    # Drawn as the study draws, until its goal is decided (E4-32).
+    from services.adequacy.enough_draws import draw_plan, study_seed
+
+    ref = draw_plan(lambda inputs, _areas, **kw: MC.mc_adequacy(inputs, **kw),
+                    inputs,
+                    sec.payload["target_lole_h"] * sec.payload["horizon_years"],
+                    first=S.DEFAULT_MC_DRAWS, seed=S.DEFAULT_MC_SEED,
+                    seeded=study_seed)
+    assert ref["n_samples"] == sec.payload["n_samples"]
     assert sec.payload["lole_h_per_horizon"] == pytest.approx(ref["lole_hours"])
 
 
@@ -213,7 +220,8 @@ def test_a_target_below_the_resolution_floor_is_inconclusive():
     report = _run(_cert_network(units=8), _pack(target=1e-9))
     sec = _cert(report)
     assert sec.payload["verdict"] == "inconclusive"
-    assert "resolution floor" in (sec.note or "")
+    # No longer called too small a goal: the draws that would decide it (E4-32).
+    assert "too few draws" in (sec.note or "")
     assert report.certified is False
 
 
@@ -254,41 +262,33 @@ def test_a_repair_longer_than_the_modelled_week_is_noted_not_refused():
     sec = _cert(_run(n, _pack()))
     assert sec.status == "ok"
     assert "1,000 h) is longer than the 168 h modelled" in sec.payload["repair_note"]
-    assert "repair_low" not in sec.payload
     from services.reports.evidence import _t_certification
     assert "1,000 h" in str(_t_certification(sec.payload))
 
 
-def test_a_long_repair_beside_a_battery_is_marked_as_reading_low():
+def test_a_long_repair_beside_a_battery_is_right_on_average_too():
+    """E4-35: the battery enters the week as the week before left it."""
     n = _cert_network()
     n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
     n.generators["mttr_hours"] = 1000.0
     n.generators["outage_rate_value"] = 0.05
     n.add("StorageUnit", "bat", bus=n.generators.bus.iloc[0], p_nom=1.0, max_hours=2.0)
     payload = _cert(_run(n, _pack())).payload
-    assert payload["repair_low"] is True and "too low" in payload["repair_note"]
+    assert payload["repair_note"].endswith("The yearly hours stay right on average.")
+    assert payload["run_up"]["repeats"] >= 5 * 1000 / 168
 
 
-def test_the_repair_note_says_what_a_store_changes():
+def test_the_repair_note_goes_by_the_hours_modelled_at_a_time():
     from types import SimpleNamespace
     inputs = SimpleNamespace(residual=np.zeros(336), step_h=None, periods=(("a", 0, 168), ("b", 168, 336)))
-    assert S.repair_note(inputs, 168.0, False) is None
-    assert "right on average" in S.repair_note(inputs, 169.0, False)  # one period, not both
-    assert "too low; a full year avoids this" in S.repair_note(inputs, 169.0, True)
-    assert "full year" in S.repair_note(inputs, 8760.0, True)
-    assert "full year" not in S.repair_note(inputs, 8761.0, True)
+    assert S.repair_note(inputs, 168.0) is None
+    assert "right on average" in S.repair_note(inputs, 169.0)  # one period, not both
     inputs.step_h = np.full(336, 3.0)
-    assert S.repair_note(inputs, 504.0, False) is None and S.repair_note(inputs, 505.0, False)
+    assert S.repair_note(inputs, 504.0) is None and S.repair_note(inputs, 505.0)
     inputs.periods, inputs.step_h = (), None  # one block over the whole horizon, as the simulation reads it
-    assert S.repair_note(inputs, 336.0, False) is None and S.repair_note(inputs, 337.0, False)
-
-
-@pytest.mark.parametrize("hub, grids, holds", [
-    ((), None, False), (("b",), None, True), ((), [None, ()], False), ((), [None, ("b",)], True)])
-def test_a_store_in_the_hub_or_in_a_grid_area_counts(hub, grids, holds):
-    from types import SimpleNamespace as N
-    zonal = None if grids is None else N(areas=[N(grid=None if g is None else N(storage=g)) for g in grids])
-    assert S._holds_stores(N(storage=hub), zonal) is holds
+    assert S.repair_note(inputs, 336.0) is None and S.repair_note(inputs, 337.0)
+    inputs.residual = np.zeros(8760)  # a year starts with full batteries
+    assert "on average" not in S.repair_note(inputs, 9000.0)
 
 
 @pytest.mark.live_solve
@@ -475,15 +475,19 @@ def test_wrong_side_poc_never_certifies_end_to_end():
 
 
 @pytest.mark.live_solve
-def test_a_ci_straddling_the_target_is_inconclusive():
+def test_a_ci_straddling_the_target_is_inconclusive(monkeypatch):
+    # One look of 500 draws, so both runs hold the same ones.
+    monkeypatch.setattr(enough_draws, "MAX_LOOP_DRAWS", 500)
     first = _cert(_run(_cert_network(units=4), _pack(target=3.0))).payload
-    # Target exactly at the mean: the CI (non-degenerate here) straddles it.
-    assert first["lole_ci"][0] < first["lole_h_per_horizon"] < first["lole_ci"][1]
+    assert first["lole_ci"][0] < first["lole_h_per_horizon"]
+    # Target exactly at the mean: the range (non-degenerate here) straddles it.
     report = _run(_cert_network(units=4),
                   _pack(target=first["lole_h_per_year"]))
     sec = _cert(report)
+    lo, hi = sec.payload["lole_ci"]
+    assert lo < sec.payload["lole_h_per_horizon"] == first["lole_h_per_horizon"] < hi
     assert sec.payload["verdict"] == "inconclusive"
-    assert "straddles" in (sec.note or "")
+    assert "Not decided: too few draws. 500 simulated draws" in (sec.note or "")
     assert report.certified is False
 
 
@@ -529,20 +533,24 @@ def test_an_unexpected_mc_error_degrades_to_not_established(monkeypatch):
 
 @pytest.mark.live_solve
 def test_a_stop_during_the_extra_runs_for_rare_outages_leaves_no_verdict(monkeypatch):
-    """The first simulation is whole by then; its range without those runs is not the study's answer."""
-    from services.adequacy import rare_outages
-
+    """The first simulation is whole by then; its range without those runs is not the study's answer (E4-32): the last
+    look's figures stay, not decided and marked as stopped."""
     stop = threading.Event()
+    look = enough_draws.PlanDraws.__call__
 
-    def stopped(res, *_a, **_kw):
+    def stopped(self, hours):
+        look(self, hours)
         stop.set()
-        return res
+        self.verdict = None
+        return False
 
-    monkeypatch.setattr(rare_outages, "with_rare_outages", stopped)
+    monkeypatch.setattr(enough_draws.PlanDraws, "__call__", stopped)
     report = _run(_cert_network(), _pack("off_grid"), stop_event=stop)
     assert report.pipeline.aborted is True
-    assert _cert(report).status == "not_established"
-    assert report.certified is None and report.mc_lole_h is None
+    p = _cert(report).payload
+    assert (p["verdict"], p["stopped"], p["n_samples"]) == ("inconclusive", True, 500)
+    assert "stopped after 500 simulated draws" in p["undecided"]
+    assert report.certified is False
 
 
 @pytest.mark.live_solve
@@ -564,10 +572,11 @@ def test_abort_before_mc_certify_leaves_a_reason_on_the_section():
     assert "abort" in (sec.note or "")
 
 
-# ── template-e2e 21: the floor and the fewest draws (GK A V1) ───────────────
+# ── template-e2e 21: what one draw can show (GK A V1) ───────────────────────
 # `_cert_network` is 168 hourly snapshots (weight 1 h): the horizon is
-# 168/8760 yr, a 3 h/yr goal is 0.05753 h on it, and one draw resolves 1 h,
-# so 1/18 = 0.0556 ≤ 0.0575 < 1/17 = 0.0588: 18 draws, as on a 168 h template.
+# 168/8760 yr, a 3 h/yr goal is 0.05753 h on it, and one draw resolves 1 h. The
+# study draws on by itself (E4-32), so the first look no longer has to be 18
+# draws or more: only a goal that 256,000 draws cannot show is refused.
 
 
 @pytest.mark.live_solve
@@ -581,59 +590,52 @@ def test_pre_run_weights_match_the_runs_floor():
     p = _cert(report).payload
     assert float(w[w > 0].min()) == 1.0
     assert p["resolution_floor_h"] * p["n_samples"] == pytest.approx(1.0)
-    # Owner decision on #1927: 1 draw below the floor still runs (above);
-    # only a goal 2000 draws cannot resolve is refused: 1 h / 2000 on the
-    # 168 h horizon is 0.0261 h/yr.
+    # Owner decision on #1927: only a goal that the most draws cannot resolve is
+    # refused: 1 h / 256,000 on the 168 h horizon is 0.000204 h/yr.
     assert S.draws_short_of_target(n, _pack(target=3.0), 1) is None
-    assert S.draws_short_of_target(n, _pack(target=0.01), 1) == (
-        "Simulation runs per check: the 0.01 h/yr goal cannot be decided. A "
-        "check that finds no shortfall cannot show it is met. With 2000 runs "
-        "(the most allowed), one full time step without supply still counts "
-        "as 0.0261 h/yr. Allow more shortfall in the goal.")
+    assert S.draws_short_of_target(n, _pack(target=0.0001), 1) == (
+        "Reliability goal: the 0.0001 h/yr goal cannot be decided. A "
+        "check that finds no shortfall cannot show it is met. With 256,000 runs, "
+        "the most there are, one full time step without supply still counts "
+        "as 0.000204 h/yr. Allow more shortfall in the goal.")
     assert S.draws_short_of_target(n, _pack(target=0.03), 1) is None
 
 
 @pytest.mark.live_solve
-@pytest.mark.parametrize("draws,below,min_draws", [(17, True, 18), (18, False, None)])
-def test_the_minimum_draws_put_the_floor_at_the_target(draws, below, min_draws):
-    report = _run(_cert_network(units=8), _pack(target=3.0), mc_draws=draws)
-    p = _cert(report).payload
-    assert p["n_samples"] == draws          # an all-zero first batch converges
-    assert (p["resolution_floor_h"] > p["target_lole_h_per_horizon"]) is below
-    assert p["below_floor"] is below
-    assert p["min_draws"] == min_draws
-    if below:
-        assert p["verdict"] == "inconclusive"
-        assert _cert(report).note == (
-            "target 3 h/yr is below the MC resolution floor 3.06723 h/yr at "
-            "17 draws: at least 18 draws resolve it")
+@pytest.mark.parametrize("draws", [17, 18])
+def test_the_first_look_does_not_decide_how_far_a_study_draws(draws):
+    """17 draws once left a 3 h/yr goal undecided, because one of them counts as 3.07 h/yr."""
+    p = _cert(_run(_cert_network(units=8), _pack(target=3.0), mc_draws=draws)).payload
+    assert (p["draws"], p["n_samples"], p["limit_draws"]) == (draws, 256_000, 256_000)
+    assert p["resolution_floor_h"] == pytest.approx(1.0 / 256_000)
+    assert p["resolution_floor_h"] < p["target_lole_h_per_horizon"]
+    assert (p["verdict"], p["stopped"]) == ("pass", False)
 
 
 # GK A ask 1 and the owner decision on #1927: the start refuses only past
-# the 2000-draw cap, and then names no draw count. A weight of 20 h on one
-# year resolves 0.01 h/yr at exactly 2000 draws; 20.01 h needs 2001.
-@pytest.mark.parametrize("w_min,refused", [(20.0, False), (20.01, True),
-                                           (168.0, True)])
+# the limit of 256,000 draws. A weight of 2,560 h on one year resolves
+# 0.01 h/yr at exactly that many; 2,560.1 h needs more.
+@pytest.mark.parametrize("w_min,refused", [(20.0, False), (2560.0, False),
+                                           (2560.1, True)])
 @pytest.mark.parametrize("draws", [1, 2000])
 def test_the_start_refuses_only_a_goal_past_the_draw_cap(w_min, refused, draws):
     msg = S.draws_short_for((w_min, 1.0), _pack(target=0.01), draws)
     if not refused:
         assert msg is None
         return
-    assert msg.startswith("Simulation runs per check: the 0.01 h/yr goal "
+    assert msg.startswith("Reliability goal: the 0.01 h/yr goal "
                           "cannot be decided. A check that finds no shortfall "
-                          "cannot show it is met. With 2000 runs (the most "
-                          "allowed), one full time step without supply still "
+                          "cannot show it is met. With 256,000 runs, the most "
+                          "there are, one full time step without supply still "
                           "counts as ")
     assert msg.endswith(" h/yr. Allow more shortfall in the goal.")
-    assert "16800" not in msg and "set at least" not in msg
+    assert "set at least" not in msg
 
 
-# GK A R3 (owner decision on #1927): a study requested below the floor is not
-# refused at the start; it runs, and the verdict, payload and Improve name the
-# floor and the fewest draws.
+# GK A R3 (owner decision on #1927): a study requested with few draws is not
+# refused at the start; it runs, and draws on until the goal is decided.
 @pytest.mark.live_solve
-def test_a_study_started_below_the_floor_runs_and_ends_with_the_floor_note(
+def test_a_study_started_with_few_draws_draws_on_until_it_is_decided(
         client, install_network):
     import time
     install_network(_cert_network(units=8))
@@ -650,28 +652,19 @@ def test_a_study_started_below_the_floor_runs_and_ends_with_the_floor_note(
         time.sleep(0.05)
     assert body["status"] == "done", body.get("error")
     p = body["report"]["sections"]["certification"]["payload"]
-    assert (p["n_samples"], p["verdict"]) == (17, "inconclusive")
-    assert (p["below_floor"], p["min_draws"]) == (True, 18)
+    assert (p["draws"], p["n_samples"], p["verdict"]) == (17, 256_000, "pass")
     review = client.get("/api/results/eh_review").json()
-    f = next(f for f in review["findings"] if f["id"] == "certification_inconclusive")
-    assert "at least 18 draws" in f["recommendation"]
-    assert f["actions"][0]["args"]["mc"] == {"draws": 34}
+    ids = [f["id"] for f in review["findings"]]
+    assert "certification_pass" in ids and "certification_inconclusive" not in ids
 
 
-# GK A ask 3: a target equal to the floor is resolved; its verdict follows
-# the interval (here a straddle), not the below-floor branch.
-def test_a_target_at_the_floor_is_a_straddle_not_below_the_floor():
-    assert S.below_floor(0.05, 0.05) is False
-    assert S.below_floor(0.05, 0.0500001) is True
-    assert S.below_floor(None, 0.05) is False
-    assert S.below_floor(0.05, None) is False
-    assert S.certification_verdict(
-        lole_ci=(0.0, 0.1), target_h=0.05, resolution_floor_h=0.05,
-        n_samples=20) == ("inconclusive", "the LOLE 95% CI straddles the target")
-    verdict, note = S.certification_verdict(
-        lole_ci=(0.0, 0.1), target_h=0.05, resolution_floor_h=0.0500001,
-        n_samples=20)
-    assert verdict == "inconclusive" and "below the MC resolution floor" in note
+# GK A ask 3: a target equal to what one more draw could add is resolved; a
+# hair under it is not.
+def test_a_target_at_the_weight_of_one_draw_is_resolved():
+    from services.adequacy.lole_verdict import decided
+
+    assert decided(0.0, 0.0, 0.05, 0.05, 2.81, 0.0, True) == "pass"
+    assert decided(0.0, 0.0, 0.0500001, 0.05, 2.81, 0.0, True) is None
 
 
 @pytest.mark.parametrize("target", [0.0, None])
