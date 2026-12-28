@@ -181,7 +181,9 @@ def test_the_state_names_what_the_project_states_as_infinite(hub):  # noqa: F811
 
     def endless(n):
         n.generators.loc["pv", "p_nom"] = math.inf
-        n.generators.loc["grid_supply", "p_nom"] = math.inf  # the grid, no element of the file
+        n.generators.loc["grid_supply", "p_nom"] = (
+            math.inf
+        )  # the grid, no element of the file
         n.storage_units.loc["bess", "max_hours"] = math.inf
         n.buses.loc["grid", "eh_sk_mva"] = math.inf
 
