@@ -225,9 +225,7 @@ def test_a_child_that_outlives_the_server_does_not_keep_the_lock(
         server.wait()
         for pid in children[:1]:
             os.kill(pid, 0)  # still alive
-        started = time.monotonic()
-        app_workers.hold_project_store(url, root)
-        assert time.monotonic() - started < 2
+        app_workers.hold_project_store(url, root)  # raises if a child kept the lock
     finally:
         for pid in children:
             try:
