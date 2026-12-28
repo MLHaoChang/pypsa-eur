@@ -64,7 +64,7 @@ from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import (BUILD_ONE_EARLIER, _flagged, floors_from_envelope, has_smoothing_battery,
-                                             least_smoothing, marked_out_of_service, periods_without_smoothing,
+                                             least_smoothing, marked_out_of_service, smoothing_held, periods_without_smoothing,
                                              smoothing_reaches, swing_note)
 from services.solver import built_rings, inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
@@ -660,8 +660,13 @@ def _nominal(frame, attr, name) -> float:
 
 def _smoothed(n, var) -> float:
     """What the smoothing batteries hold back together, in the period with the least (E6-25)."""
+    return least_smoothing(n, _slices(n, var))
+
+
+def _slices(n, var) -> dict:
+    """Each smoothing battery's own slice."""
     m = n.model
-    return least_smoothing(n, m.variables[var].solution.to_series().to_dict()) if var in m.variables else 0.0
+    return m.variables[var].solution.to_series().to_dict() if var in m.variables else {}
 
 
 def _sizes(n, link: str) -> dict:
@@ -949,18 +954,16 @@ def _worst(rows: list[dict], key) -> tuple[dict, dict]:
     return max(rows, key=key), shown
 
 
-def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
+def _pq(n, inp, state, flow, s_n) -> tuple[dict, dict]:
     """The reactive need at the connection against the converters' and the STATCOM's Mvar, in every period; the
-    period with the largest shortfall decides. Also the dynamic Mvar left free, the least of the periods in which the
-    load swings."""
+    period with the largest shortfall decides. Also the dynamic Mvar left free in each period."""
     rows = [_pq_in(n, inp, flow, s_n, p) for p in _link_periods(n, inp.link)]
-    swings = sc.pst_periods(n, inp.link)
-    q_dyn_free = min(r["q_dyn_free"] for r in [r for r in rows if r["period"] in swings] or rows)
     r, shown = _worst(rows, lambda r: (r["short"], r["limit"] - r["value"]))
     # An existing transformer's own rating sets its losses; a sized one's are those of its library size.
     note = _assumed(inp).strip() if state["frozen"].get(inp.link) is None and _built_rating(n, inp) is not None else ""
     cut = {} if r["ok"] else {"pq_margin_mvar": state["cuts"].get("pq_margin_mvar", 0.0) + r["short"]}
-    return _check("pq", r["ok"], cut=cut, value=r["value"], limit=r["limit"], note=note, **shown), q_dyn_free
+    return _check("pq", r["ok"], cut=cut, value=r["value"], limit=r["limit"], note=note, **shown), {
+        r["period"]: r["q_dyn_free"] for r in rows}
 
 
 def _pq_in(n, inp, flow, s_n, period) -> dict:
@@ -1094,6 +1097,16 @@ def _smoothing(n, inp, sizes) -> dict:
                   limit=p_floor, **shown)
 
 
+def _pst_pairs(n, inp, sizes, q_dyn_free: dict) -> list[tuple]:
+    """``(period, smoothing MW, free dynamic Mvar, dynamic Mvar)`` of each period with a flicker limit, as the row pairs
+    them: what one period lacks is never added to what another lacks."""
+    periods = sc.pst_periods(n, inp.link)
+    if len(periods) == 1 and len(periods_of(n.snapshots)) == 1:
+        return [(None, sizes["p_sm"], q_dyn_free[periods[0]], sizes["q_dyn"])]
+    held = smoothing_held(n, _slices(n, "EnvelopeFloor-p_smooth"))
+    return [(p, held.get(p, 0.0), q_dyn_free.get(p, 0.0), standing(n, p)["q_dyn"]) for p in periods]
+
+
 def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
     _, fl, sc_seq, _ = _gridspine()
     c_factor = sc_seq.c_factor
@@ -1102,7 +1115,9 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
     tan_phi = _tan_phi(inp)
     r = fl.changes_per_min(60.0 / float(mx["oscillation_period_s"]))
     sk_min = inp.sk_mva / c_factor(None, "max")
-    step = sc.pst_step_mva(swing, sizes["p_sm"], q_dyn_free, tan_phi, inp.xr)
+    # the period with the largest step decides
+    step, _, p_sm, q_dyn = max(((sc.pst_step_mva(swing, p_sm, free, tan_phi, inp.xr), -i, p_sm, q_dyn) for i, (_, p_sm, free, q_dyn)
+                                in enumerate(_pst_pairs(n, inp, sizes, q_dyn_free))), key=lambda x: x[:2])
     d_pct = step / sk_min * 100.0
     pst = fl.pst(d_pct, r)
     if pst <= inp.pst_limit * (1 + 1e-6):
@@ -1123,10 +1138,7 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
                       note=f"The load's swing of {swing:.4g} MW leaves a step of at least {left} MVA, and the limit "
                            f"allows {allowed} MVA. {batteries} Not counted: reactive power that swings against the "
                            "load and cancels the voltage step.")
-    # As the row reads it: with the period that has the least dynamic reactive power.
-    q_dyn = (min(standing(n, p)["q_dyn"] for p in sc.pst_periods(n, inp.link)) if len(periods_of(n.snapshots)) > 1
-             else sizes["q_dyn"])
-    step_lp = sc.pst_step_mva(swing, sizes["p_sm"], q_dyn, tan_phi, inp.xr)
+    step_lp = sc.pst_step_mva(swing, p_sm, q_dyn, tan_phi, inp.xr)      # as that period's row reads it
     rhs = sc.tightened_pst_rhs(state["cuts"].get("pst_rhs_mva", rhs0), step_lp_mva=step_lp, d_pct=d_pct,
                                d_lim_pct=d_lim_pct, sk_min_mva=sk_min)
     return _check("pst", False, cut={"pst_rhs_mva": max(rhs, least)}, value=pst, limit=inp.pst_limit,

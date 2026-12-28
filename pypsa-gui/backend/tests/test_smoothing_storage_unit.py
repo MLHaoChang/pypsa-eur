@@ -475,7 +475,8 @@ def test_a_plan_from_before_reads_out_of_date_where_the_batteries_differ_by_peri
         # The same battery in both years that swing, another one in the year without the load.
         ({"always": (2027, 30.0), "between": (2031, 4.0)}, (2027, 2035), True),
         ({"always": (2027, 30.0)}, (2027, 2035), False),
-        ({"always": (2027, 30.0), "late": (2035, 30.0)}, (2035,), False),
+        # Second pass: before, "late" had to hold its slice in 2027 and 2031 too, where its series may leave it no room.
+        ({"always": (2027, 30.0), "late": (2035, 30.0)}, (2035,), True),
     ],
 )
 def test_a_plan_from_before_is_out_of_date_where_a_period_has_fewer_batteries_than_the_plan(
@@ -783,7 +784,7 @@ def test_a_flicker_cut_never_asks_for_less_than_the_batteries_can_leave():
 
     n, _, inp = _template(p_nom_max=20.5)
     sizes = {"p_sm": 0.0, "q_dyn": 0.0}
-    out = SLR._pst(n, inp, {"cuts": {"pst_rhs_mva": 0.5}}, sizes, 0.0)
+    out = SLR._pst(n, inp, {"cuts": {"pst_rhs_mva": 0.5}}, sizes, {None: 0.0})
     assert out["cut"]["pst_rhs_mva"] == pytest.approx(6.5 * COS_PSI)
 
 
@@ -1026,3 +1027,78 @@ def test_a_floor_never_drops_out_of_the_model_without_a_word(monkeypatch, floor)
             _solve_staged(n, power_floor_mw=floor)
     else:
         _solve_staged(n, power_floor_mw=floor)
+
+
+@LAYOUTS
+def test_an_older_plan_whose_battery_was_held_back_in_years_without_it_is_out_of_date(
+    split,
+):
+    """Second pass: half the power entered for 2030, built in 2040, the IT load only in 2040. 60 MW before, 30 now."""
+    from services.solver import solve_rules
+
+    n = _staged(2030, 2040)
+    _hall(n, 2040)
+    _candidate(n, "new", split, 2040)
+    late = pd.Series(1.0, index=n.snapshots)
+    late.loc[2030] = 0.5
+    if split:
+        for way in ("new charger", "new discharger"):
+            n.links_t.p_max_pu[way] = late
+    else:
+        n.storage_units_t.p_max_pu["new"] = late
+        n.storage_units_t.p_min_pu["new"] = -late
+    cfg = SimpleNamespace(envelope_floors={"power_floor_mw": 30.0})
+    assert solve_rules._smoothing_per_period(n, cfg) is True
+    _solve_staged(n, power_floor_mw=30.0)
+    assert _bought(n, "new", split) == pytest.approx(30.0)
+
+
+def _reserve_plan():
+    """20 MWh of reserve: R until 2040, S from 2040, which also smooths; S has a lowest charge of a tenth."""
+    n = _staged(2030, 2040)
+    _candidate(n, "R", True, 2030, lifetime=10.0)
+    _candidate(n, "S", True, 2040)
+    EF.tag_store(n, "R", smoothing_tier=False, backup_reserve=True)
+    EF.tag_store(n, "S", backup_reserve=True)
+    n.stores["e_min_pu"] = 0.1
+    n.stores.loc[["R", "S"], ["capital_cost", "e_nom_max"]] = [1.0, 500.0]
+    n.links.loc[["R discharger", "S discharger"], "efficiency"] = 1.0
+    return n
+
+
+def test_a_battery_out_of_service_takes_nothing_from_the_backup_reserve():
+    """0.9 of R's size is usable, so 20 MWh of reserve need 22.2 MWh; what S keeps for itself from 2040 is no loss in
+    2030."""
+    from services.solver import solve_rules
+
+    n = _reserve_plan()
+    n.links.loc[["R charger", "S charger"], "p_nom_max"] = 100.0
+    floors = {"backup_mwh": 20.0}
+    assert solve_rules._smoothing_per_period(n, SimpleNamespace(envelope_floors=floors))
+    _solve_staged(n, **floors)
+    assert n.stores.at["R", "e_nom_opt"] == pytest.approx(20.0 / 0.9)
+    assert n.stores.at["S", "e_nom_opt"] == pytest.approx(20.0 / 0.9)
+
+
+@pytest.mark.parametrize("part", ["store", "discharger"])
+def test_a_period_without_a_battery_for_the_reserve_is_named(part):
+    n = _reserve_plan()
+    if part == "store":
+        n.stores.at["R", "active"] = False
+    else:
+        n.links.at["R discharger", "active"] = False
+    (why,) = EF.refusals(n, {"backup_mwh": 20.0})
+    assert why.startswith("The backup reserve has to be there in every period")
+    assert "in service in 2030. Plan one with a build year of 2030 or earlier" in why
+
+
+def test_a_reserve_that_is_there_all_along_leaves_older_plans_alone():
+    from services.solver import solve_rules
+
+    n = _reserve_plan()
+    n.links.loc[["R charger", "R discharger"], "lifetime"] = 30.0
+    n.stores.at["R", "lifetime"] = 30.0
+    EF.tag_store(n, "S", smoothing_tier=False, backup_reserve=False)
+    cfg = SimpleNamespace(envelope_floors={"backup_mwh": 20.0})
+    assert solve_rules._smoothing_per_period(n, cfg) is False
+    assert EF.refusals(n, {"backup_mwh": 20.0}) == []
