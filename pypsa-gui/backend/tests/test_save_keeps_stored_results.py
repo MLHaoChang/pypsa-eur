@@ -216,6 +216,27 @@ def test_a_request_waits_only_briefly_for_another_save(client, folder, monkeypat
     assert waits == [5]
 
 
+def test_an_eviction_waits_for_the_other_save(
+    client, install_network, session_state, tmp_projects_dir, session_ctx, monkeypatch
+):
+    """Its context is already detached: giving up would lose the network."""
+    from routers import projects
+    from services.pypsa_service import PyPSAService
+
+    _solved_project(client, install_network, session_state, NAME)
+    assert client.post(f"/api/projects/{NAME}").status_code == 200
+    waits = []
+    real = projects._one_save_at_a_time
+
+    def _seen(dest, *, timeout):
+        waits.append(timeout)
+        return real(dest, timeout=timeout)
+
+    monkeypatch.setattr(projects, "_one_save_at_a_time", _seen)
+    assert PyPSAService._save_evicted_ctx("victim", session_ctx(client))
+    assert waits == [-1]
+
+
 def test_someone_without_access_learns_nothing(client, folder, other_org_client):
     r = other_org_client.post(f"/api/projects/{NAME}", params={"expect": NAME})
     assert "stored" not in r.text

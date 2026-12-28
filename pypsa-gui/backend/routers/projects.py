@@ -2961,7 +2961,7 @@ def save_project(
         expect=expect,
         rebind=rebind,
         replace_results=replace_results,
-        save_wait=5,  # a request holds a worker thread; the end of a solve may wait longer
+        save_wait=5,  # a request holds a worker thread and can be repeated
         parent_project_override=parent_project_override,
         scenario_description_override=scenario_description_override,
         apply_overrides=apply_overrides,
@@ -3533,7 +3533,8 @@ _SAVE_LOCKS_GUARD = threading.Lock()
 def _one_save_at_a_time(dest: pathlib.Path, *, timeout: float):
     """One writer of ``dest``'s network and results files in this process. Take it
     after `ctx.mutation_lock`; nothing takes that lock while holding this one. An
-    entry goes with its last holder. Still busy after ``timeout`` → 409, nothing written."""
+    entry goes with its last holder. Still busy after ``timeout`` → 409, nothing written;
+    -1 waits until it is free: an evicted network or a finished solve has no second try."""
     with _SAVE_LOCKS_GUARD:
         lock = _SAVE_LOCKS.setdefault(str(dest.resolve()), threading.RLock())
     if not lock.acquire(timeout=timeout):
@@ -3591,7 +3592,7 @@ def _write_context(
     user: User | None = None,
     project_row=None,
     solver_config_override=None,
-    save_wait: float = 60,
+    save_wait: float = -1,
 ):
     """
     Persist `ctx`'s in-memory network to ``projects/<name>/``.
