@@ -152,11 +152,15 @@ class Fleet:
         others: Mapping[str, np.ndarray] | None = None,
         critical_mwh: float = 0.0,
         undrawn: tuple[str, ...] = (),
+        full_help: bool = True,
     ):
         """``behind``: the must-stay-on bus (the name of its pocket) that each park behind a feeder stands at.
         ``others``: MW of the loads that are not critical, per hour, in each pocket by its name and in the whole site
         ("") where the critical load (``critical_mwh`` a year) needs figures of its own. ``undrawn``: the loads that
-        can stand behind a link whose outages are not drawn."""
+        can stand behind a link whose outages are not drawn. ``full_help``: the figure with the batteries is the best
+        case, in which each helps whenever load is short. False where it is the one that counts: a battery that would
+        need a control then does not help a grid connection in service."""
+        self._help = True if full_help else None
         self.others, self.critical_mwh = others, critical_mwh
         self.undrawn = undrawn
         self.behind = dict(behind or {})
@@ -262,6 +266,7 @@ class Fleet:
             seed=np.random.SeedSequence(seed, spawn_key=key),
             exclude=frozenset(self._unit[x] for x in out if x in self._unit),
             exclude_storage=out & self._stores,
+            battery_help=self._help,
         )
 
     def _without(
@@ -278,12 +283,13 @@ class Fleet:
         load = np.sum([p.load, *parks], axis=0)
         if critical:
             load = np.maximum(load - self.others.get(p.name, 0.0), 0.0)
-        return dataclasses.replace(
-            p,
-            load=load,
-            feeders=tuple(p.feeders[k] for k in there),
-            feeder_mw=tuple(p.feeder_mw[k] for k in there) if p.feeder_mw else (),
-        )
+        # Every list with one entry for each feeder.
+        lists = {
+            x: tuple(found[k] for k in there)
+            for x in ("feeders", "feeder_mw", "back_mw", "back_eff")
+            if (found := getattr(p, x, ()))
+        }
+        return dataclasses.replace(p, load=load, **lists)
 
 
 def fleet_of(
@@ -295,6 +301,7 @@ def fleet_of(
     batteries_fail: bool,
     loads: Mapping[str, np.ndarray] | None = None,
     critical: frozenset[str] = frozenset(),
+    island: Mapping | None = None,
     **options,
 ) -> Fleet:
     """``n`` with every offered unit in it (``members``: the component names per candidate, in the order they are
@@ -302,18 +309,21 @@ def fleet_of(
     smaller by the share of the time it is out and never takes it away. That is no best case, so where the help of the
     batteries only stands beside the figure they do not fail. ``loads``: MW per hour of each electrical load of the
     site, whose feeders are drawn like those of a must-stay-on bus. ``critical``: those that need figures of their own,
-    none when no goal asks for them. Raises ``NotSupported`` for what this engine cannot
+    none when no goal asks for them. ``island``: the settings for running without the grid, which can
+    say how large one machine of a row is. Raises ``NotSupported`` for what this engine cannot
     judge."""
     from services.adequacy.copt import must_take_generators
 
     if len(getattr(n, "investment_periods", [])):
         raise NotSupported("The design cannot be worked out for a site in stages yet.")
     loads = loads or {}
-    n, scope, undrawn = _fed(n, cfg, loads)
+    n, scope, undrawn = _fed(n, cfg, loads, island)
     side = fleet_side(n, scope)
     offered = {x for names in members.values() for x in names}
     parks = must_take_generators(side)
-    inputs = assemble_fleet(n, scope, side=side, vre_assets=parks, cfg=cfg)
+    inputs = assemble_fleet(
+        n, scope, side=side, vre_assets=parks, cfg=cfg, island=island
+    )
     if not inputs.nyears > 0:
         raise NotSupported("The modelled hours have no length, so there is no year.")
     if not batteries_fail:
@@ -338,6 +348,7 @@ def fleet_of(
         behind=behind,
         others=others,
         undrawn=undrawn,
+        full_help=not batteries_fail,
         **options,
     )
     feeders = {f[0] for p in inputs.pockets for f in p.feeders}
@@ -349,7 +360,7 @@ def fleet_of(
     return fleet
 
 
-def _fed(n, cfg, loads: Iterable[str]):
+def _fed(n, cfg, loads: Iterable[str], island=None):
     """``n`` with every bus of a load marked as one that must stay on, so that the outages of its feeders are drawn;
     what the simulation takes in; and the loads whose feeders cannot be drawn, when the project's own marks stand."""
     from services.adequacy.copt import must_take_generators
@@ -368,7 +379,12 @@ def _fed(n, cfg, loads: Iterable[str]):
     if set(wider.excluded_buses) == set(scope.excluded_buses):
         side = fleet_side(every, wider)
         drawn = assemble_fleet(
-            every, wider, side=side, vre_assets=must_take_generators(side), cfg=cfg
+            every,
+            wider,
+            side=side,
+            vre_assets=must_take_generators(side),
+            cfg=cfg,
+            island=island,
         )
         try:
             _pockets(every, wider, drawn, cfg)

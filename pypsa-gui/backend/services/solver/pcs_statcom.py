@@ -11,8 +11,8 @@ Tags (custom columns, so the rows survive the project's .nc round-trip and enter
   * `Store`: `pcs_r_max` (r, NaN = no oversize) and `pcs_capital_cost` (per MVA of S_x per year), on a split
     storage only. P is its charger p_nom, the AC-side MW (AS-02).
   * one grid-connection `Link` (bus0 grid, bus1 campus): `pq_x_pu`, `pq_pf`, `pq_s_n_mva`, `pq_p_cap_mw`,
-    `pq_pf_req` and `statcom_capital_cost` (per Mvar per year). Q_load(t) is the native `q_set` of the Loads on
-    bus1.
+    `pq_pf_req` and `statcom_capital_cost` (per Mvar per year). Q_load(t) is the reactive
+    demand of the Loads that bus1 feeds, itself included (`load_reactive.behind`: stated, or by a power factor, LOAD-PF-2).
   * optional on that Link: `pq_q_margin_mvar`, the sizing loop's PQ cut (AS-06), added to Q_load(t).
 
 `_wrap_with_pcs_statcom` adds:
@@ -57,6 +57,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from services import load_reactive
 from services.period_utils import period_years_map, years_for_period
 from services.solver.periodized_costs import fom_horizon_factor
 from services.solver.runtime import _safe_log
@@ -324,8 +325,11 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
     k_loss = t["pq_x_pu"] * t["pq_p_cap_mw"] / (t["pq_pf"] ** 2 * t["pq_s_n_mva"])
     tan_req = math.tan(math.acos(t["pq_pf_req"]))
     link_on = [p for p in periods if stands(n, "Link", link, p)]
-    q_set = n.get_switchable_as_dense("Load", "q_set").loc[snapshots]
-    q_load = q_set[_loads_behind(n, link)].sum(axis=1)
+    q_all, loads, unread = load_reactive.behind(n, link)
+    n._pcs_statcom_loads = load_reactive.sizing_note(n, link, loads, unread)      # `persist_solution` keeps it
+    if n._pcs_statcom_loads:
+        emit(f"PCS/STATCOM: {n._pcs_statcom_loads}.")
+    q_load = q_all.loc[snapshots]
     margin = float(t.get("pq_q_margin_mvar", np.nan))
     if np.isfinite(margin) and margin > 0:
         q_load = q_load + margin
@@ -452,6 +456,8 @@ LAST_SOLVE_BASIS = "last_solve"
 LPS_KEY = "pcs_statcom_lps"
 SKIPPED_KEY = "pcs_statcom_skipped_lps"
 PERIODS_KEY = "pcs_statcom_periods"
+#: `n.meta` key: what the sizes assumed of the loads' reactive demand (`load_reactive.sizing_note`), absent for nothing.
+LOADS_KEY = "pcs_statcom_loads"
 #: `n.meta` key: what stands in each investment period, after one solve over all of them or one per period,
 #: {"statcom": [[period, Mvar], ...], "stores": {name: [[period, MVA], ...]}}. A record without it (no periods,
 #: or older) is read as before.
@@ -467,7 +473,7 @@ def clear_solution(n: "pypsa.Network") -> None:
         for col in columns:
             if col in frame.columns:
                 frame[col] = np.nan
-    for key in (BASIS_KEY, LPS_KEY, SKIPPED_KEY, PERIODS_KEY, STANDING_KEY):
+    for key in (BASIS_KEY, LPS_KEY, SKIPPED_KEY, PERIODS_KEY, STANDING_KEY, LOADS_KEY):
         n.meta.pop(key, None)
 
 
@@ -549,6 +555,8 @@ def persist_solution(n: "pypsa.Network", basis: str = HORIZON_BASIS) -> list[str
         _set(n.stores, store, {"pcs_s_x_opt": s_x}, RESULT_STORE_COLUMNS)
     n.meta[BASIS_KEY] = basis
     n.meta[LPS_KEY] = len(readings)
+    if said := getattr(n, "_pcs_statcom_loads", None):
+        n.meta[LOADS_KEY] = said
     if skipped:
         n.meta[SKIPPED_KEY] = skipped
     if basis != MAX_BASIS and isinstance(n.snapshots, pd.MultiIndex):
@@ -613,6 +621,8 @@ def cost_notes(n: "pypsa.Network") -> list[str]:
         sized = frame.reindex(columns=list(cols)).loc[tagged.index].notna().all(axis=1)
         notes += [f"{what} {name}: tagged for PCS/STATCOM but no solved size; its cost is not counted"
                   for name in sized.index[~sized]]
+    if said := n.meta.get(LOADS_KEY):
+        notes.append(f"PCS/STATCOM sizes: {said}")
     if (_standing_read(n) or {}).get("unreadable"):
         notes.append("the record of the PCS/STATCOM sizes per period cannot be read; their cost is not counted. "
                      "Run again")

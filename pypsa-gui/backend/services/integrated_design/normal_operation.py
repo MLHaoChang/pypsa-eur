@@ -14,6 +14,9 @@ from __future__ import annotations
 import copy
 import dataclasses
 import logging
+import math
+import queue
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -30,12 +33,16 @@ ISLAND = "without_grid"
 
 @dataclass(frozen=True)
 class Normal:
-    """``running_eur``: the running cost a year, None where there is no dispatch. ``solved``: the network with it."""
+    """``running_eur``: the running cost a year, None where there is no dispatch. ``wear_eur``: what of it is the wear of
+    battery cells, None where that cannot be read. ``solved``: the network with it."""
 
     state: str
     reason: str | None = None
     running_eur: float | None = None
+    wear_eur: float | None = 0.0
     solved: object = None
+    #: What the check before the solve refused, in its words.
+    refused: str | None = None
 
 
 def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
@@ -45,6 +52,7 @@ def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
     from services.adequacy.front import _objective_years
     from services.adequacy.sweep import _solve_once
     from services.pypsa_service import PyPSAService
+    from services.solver import battery_wear
 
     own = dataclasses.replace(
         cfg,
@@ -56,9 +64,10 @@ def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
     ctx.storage_dir, ctx.network = str(folder), n
     ctx.solver_state["solver_config"] = own
     told: dict = {}
+    log: queue.SimpleQueue = queue.SimpleQueue()
     try:
         with PyPSAService.solving_context(ctx):
-            _solve_once(own, n, ctx.mutation_lock, None, told, stop)
+            _solve_once(own, n, ctx.mutation_lock, log, told, stop)
     except Exception:  # noqa: BLE001 - one set that cannot be solved must not lose the others
         if stop is not None and stop.is_set():
             raise Stopped from None
@@ -70,6 +79,9 @@ def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
     if word in INFEASIBLE:
         why = "The site cannot run with these units when nothing fails: some load is not served, or a rule of the project is broken."
         return Normal(C.NOT_SERVED, why)
+    if word == "validation_failed":
+        why = _first_refusal(log)
+        return Normal(C.NOT_SOLVED, f"The site was not calculated. {why}", refused=why)
     if not word.startswith("optimal"):
         return Normal(
             C.NOT_SOLVED, f"The optimisation ended without an answer: {word}."
@@ -80,7 +92,22 @@ def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
         return Normal(
             C.NOT_SERVED, f"{shed:,.0f} MWh of load are not served when nothing fails."
         )
-    return Normal(C.SERVED, None, float(n.objective) / _objective_years(n), n)
+    years = _objective_years(n)
+    wear = None
+    if not battery_wear.unreadable(n):
+        wear = math.fsum(x["objective_eur"] for x in battery_wear.charged(n)) / years
+    return Normal(C.SERVED, None, float(n.objective) / years, wear, n)
+
+
+def _first_refusal(log) -> str:
+    """The first thing the check before a solve found wrong."""
+    while not log.empty():
+        found = re.fullmatch(
+            r"\[VALIDATION\] ERROR: (.*) \[\w+\]", str(log.get()), re.S
+        )
+        if found:
+            return f"{found[1].rstrip('.')}."
+    return "It gave no reason."
 
 
 def island_of(island: Mapping, members: Mapping[str, tuple[str, ...]], units: C.UnitSet) -> dict:  # fmt: skip

@@ -935,12 +935,17 @@ def _walk_digests(ctx, forms, recipes=None, topology=None):
         both("split-storage/1")
         frame(tags)
     # AS-03: the envelope-floor flags and run-hour caps, likewise only when present.
-    from services.solver.envelope_floors import GENERATOR_COLUMNS, STORE_COLUMNS
+    from services.solver.envelope_floors import GENERATOR_COLUMNS, STORE_COLUMNS, UNIT_COLUMNS, smoothing_units
     for table, cols in ((n.stores, STORE_COLUMNS), (n.generators, GENERATOR_COLUMNS)):
         present = [c for c in cols if c in table.columns]
         if present:
             both("envelope-floors/1")
             frame(table[present])
+    # E6-18: the same flag on a StorageUnit, only when one is marked.
+    marked = smoothing_units(n)
+    if marked:
+        both("envelope-floors-units/1")
+        frame(n.storage_units.loc[marked, list(UNIT_COLUMNS)])
     # AS-02, template-e2e 02b: the energization schedule in MW, which a solve turns into p_max_pu
     # (`energization.apply_energization`). Not a PyPSA input, so the loop above skips it: a schedule edited or
     # uploaded left the fingerprint as it was. Appended only when the column holds a value.
@@ -975,6 +980,19 @@ def _walk_digests(ctx, forms, recipes=None, topology=None):
         if tags is not None:
             both(label)
             frame(tags)
+        if tags is not None and label.startswith("pcs-statcom-links"):
+            # LOAD-PF-2: the power factors its rows take from the campus file or a default. Only when one is taken.
+            from services import load_reactive
+            home = getattr(ctx, "storage_dir", None)
+            found = [load_reactive.solve_tags(n, k, Path(home) if home else None)
+                     for k in tags.index]
+            if any(found):
+                both("load-pf/1")
+                both(json.dumps(found))
+            # The Mvar a load states grow with its MW (GK #3323); before, a solve left them. Only where both are there.
+            if grown := load_reactive.grown_tags(n, ctx.solver_state.get("solver_config")):
+                both("load-growth-mvar/1")
+                both(json.dumps(grown))
     # AS-06: the sizing loop's cut tags, likewise only when a Store or Link carries one.
     from services.solver.sizing_cuts import sizing_cuts_tags
     for label, tags in zip(("sizing-cuts-stores/1", "sizing-cuts-links/1"), sizing_cuts_tags(n)):

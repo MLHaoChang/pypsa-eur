@@ -232,7 +232,16 @@ def test_a_note_that_fails_to_read_never_fails_the_capture(
     # Any other failure (here a project folder that is not a path) says the
     # inputs could not be checked, never "none stored" (GK A (59) K3), is
     # logged with its traceback and never fails the capture.
-    monkeypatch.setattr(classical, "storage_dir", 1)
+    # The figures need the folder too, for the unit sizes (E4-56), so it goes
+    # bad once they are there.
+    source = copt_calculations.source
+
+    def then_the_folder_goes(*args):
+        raw = source(*args)
+        monkeypatch.setattr(classical, "storage_dir", 1)
+        return raw
+
+    monkeypatch.setattr(copt_calculations, "source", then_the_folder_goes)
     with caplog.at_level(logging.WARNING):
         record = records.capture_scoped(owner, dict(scope))
     assert record["facts"] and record[KEY] == [

@@ -127,3 +127,73 @@ def notes(value) -> dict | None:
         return None
     out["single_buses"] = [text(b) for b in single]
     return None if None in out["single_buses"] else out
+
+
+#: Where a load's Mvar came from (`gridspine.ingest.load_pf`), and whether its row then has a power factor for certain.
+_SOURCES = {"project": False, "load": True, "campus file": True, "assumed": True}
+
+
+def _optional(value, read, may_be_none=True):
+    """``value`` read, None only where None is stored; else a ValueError."""
+    out = read(value)
+    if out is None and not (may_be_none and value is None):
+        raise ValueError
+    return out
+
+
+def _pf(value) -> float | None:
+    out = number(value)
+    return out if out is not None and 0 < abs(out) <= 1 else None
+
+
+def _load_row(r) -> dict:
+    source = _optional(r["source"], text, False)
+    out = {
+        "load": _optional(r["load"], text, False),
+        "source": source,
+        "pf": _optional(r["pf"], _pf, not _SOURCES[source]),
+        "pf_campus_file": _optional(r["pf_campus_file"], _pf),
+        "kind": reason(_optional(r["kind"], text)),
+    }
+    if "pf_load" in r:  # both came later
+        out["pf_load"] = _optional(r["pf_load"], _pf)
+    if "file_zero" in r:
+        out["file_zero"] = _optional(r["file_zero"], _ok, False)
+    return out
+
+
+def load_table(value) -> dict | None:
+    """What the flow recorded of its loads' reactive demand (`load_reactive.applied`), whole or not at all."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        rows, links = value["rows"], value["links"]
+        if not isinstance(rows, list) or not isinstance(links, list):
+            return None
+        return {
+            "rows": [_load_row(r) for r in rows],
+            "error": reason(_optional(value["error"], text)),
+            "campus_file": _optional(value["campus_file"], _ok, False),
+            "links": [_optional(x, text, False) for x in links],
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def campus_pf(value) -> dict | None:
+    """The power factors the flow would have taken without the campus file, whole or not at all."""
+    if not isinstance(value, dict) or not isinstance(value.get("without"), dict):
+        return None
+    without = {k: _pf(v) for k, v in value["without"].items() if text(k) is not None}
+    if (
+        _ok(value.get("readable")) is None
+        or len(without) != len(value["without"])
+        or None in without.values()
+    ):
+        return None
+    return {"readable": value["readable"], "without": without}
+
+
+def names(value: list[str]) -> list[str]:
+    """Names from a stored table as an answer holds them, each cut to `MAX_REASON`."""
+    return [x[:MAX_REASON] for x in value]
