@@ -129,7 +129,12 @@ import pandas as pd
 
 from services.adequacy.archetypes import min_p_min_pu
 from services.adequacy.slack import LOST_SLACK_PREFIX, slack_generator_mask
-from services.carrier_kind import demand_buses, electric_buses, electric_loads
+from services.carrier_kind import (
+    demand_buses,
+    electric_buses,
+    electric_loads,
+    power_buses,
+)
 from services.profile_shapes import _ELEC_CARRIERS
 from services.results.carrier_kpis import _is_renewable_carrier
 from services.results.load_shape import BATTERY
@@ -207,7 +212,12 @@ def reads_other_buses(n) -> bool:
     carriers = n.buses["carrier"] if "carrier" in n.buses.columns else None
     was = {str(b) for b in n.buses.index if carriers is None or before(carriers[b])}
     loads = {str(l) for l, b in n.loads["bus"].items() if str(b) in was}
-    return was != electric_buses(n) or loads != set(electric_loads(n))
+    if was != electric_buses(n) or loads != set(electric_loads(n)):
+        return True
+    cls = classify(n)
+    fuel = set(n.generators.loc[cls["nonren_generators"], "bus"].astype(str))
+    fuel |= set(n.links.loc[cls["source_links"], "bus1"].astype(str))
+    return not fuel <= was
 
 
 def classify(n) -> dict[str, list[str]]:
@@ -215,10 +225,10 @@ def classify(n) -> dict[str, list[str]]:
     the generator, source Links (from a supply bus), slack Generators and
     Loads, all on electrical buses. Pure; see the module docstring.
 
-    A bus whose carrier the app doesn't know, with a load that counts, is served too: what is not renewable counts
-    there. Solar and wind on it, and what a converter draws from it, do not, so it makes no target easier."""
+    A bus whose carrier the app doesn't know makes no target easier: what is not renewable counts there, with or
+    without a load on it (``power``), but solar and wind on it, and what a converter draws from it, do not."""
     known, loads = _electrical_buses(n), set(electric_loads(n))
-    elec = demand_buses(n)
+    elec, power = demand_buses(n), power_buses(n)
     gens = n.generators
     slack = slack_generator_mask(gens) if len(gens) else pd.Series(dtype=bool)
     slack = slack.reindex(gens.index, fill_value=False)
@@ -248,7 +258,7 @@ def classify(n) -> dict[str, list[str]]:
         if len(links)
         and (
             (links["bus0"].astype(str) == b)
-            & links["bus1"].astype(str).isin(elec - {b})
+            & links["bus1"].astype(str).isin(power - {b})
         ).any()
     }
     src_links = (
@@ -256,7 +266,7 @@ def classify(n) -> dict[str, list[str]]:
             l
             for l in links.index
             if str(links.at[l, "bus0"]) in supply
-            and str(links.at[l, "bus1"]) in elec
+            and str(links.at[l, "bus1"]) in power
             and str(links.at[l, "bus1"]) not in supply
         ]
         if len(links)
@@ -266,7 +276,7 @@ def classify(n) -> dict[str, list[str]]:
         "nonren_generators": [
             g
             for g in nonren
-            if gbus[g] in elec and gbus[g] not in supply and g not in withdraw
+            if gbus[g] in power and gbus[g] not in supply and g not in withdraw
         ],
         "source_links": src_links,
         "slack_generators": [g for g in gens.index if slack[g] and gbus[g] in elec],
@@ -286,16 +296,16 @@ def classify(n) -> dict[str, list[str]]:
             [
                 g
                 for g in nonren
-                if g not in withdraw and (gbus[g] not in elec or gbus[g] in supply)
+                if g not in withdraw and (gbus[g] not in power or gbus[g] in supply)
             ],
             gbus,
-            elec,
+            power,
             set(src_links),
         ),
         "injecting_generators": [
             g
             for g in _two_way_withdrawers(n, withdraw)
-            if g in nonren and gbus[g] in elec
+            if g in nonren and gbus[g] in power
         ],
         "unattributed_links": _fuel_store_links(n, elec, gbus),
         "unattributed_stores": _fuel_stocks_on_elec(n, elec)
