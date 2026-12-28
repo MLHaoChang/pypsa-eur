@@ -356,16 +356,35 @@ def test_the_flicker_row_pairs_what_each_period_has():
             coords=[pd.Index(["b"], name="name")],
             name="EnvelopeFloor-p_smooth",
         )
-        SC._add_rows(n, sns, *SC._check(n), lambda said: None)
+        SC._add_rows(n, sns, *SC._check(n), log.append)
         m.add_constraints(held.sum() == 0, name="Test-no_battery")
 
+    log = []
     _solve(n, rows)
+    assert log == ["6 sizing-cut rows on link trafo"]
     # without a battery 70.7 MVA of the 80 are the active swing: each period needs 50 - 9.3 * sqrt(2) = 36.9 Mvar itself
     need = 50.0 - (80.0 - 100.0 / math.sqrt(2)) * math.sqrt(2)
     for p in (EARLY, LATE):
         assert standing(n, p)["q_dyn"] == pytest.approx(need)
     names = [c for c in n.model.constraints if c.startswith("Sizing-pst")]
     assert len(names) == 6 and "Sizing-pst" not in names
+
+
+@pytest.mark.parametrize(
+    "since, until, periods",
+    [
+        (EARLY, 99, [EARLY, LATE]),
+        (LATE, 99, [LATE]),
+        (EARLY, LATE - EARLY, [EARLY]),
+        (LATE + 50, 99, [EARLY, LATE]),  # in no period: none is left out
+    ],
+)
+def test_flicker_is_limited_where_the_grid_link_stands(since, until, periods):
+    from services.solver import sizing_cuts as SC
+
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    n.links.loc["trafo", ["build_year", "lifetime"]] = [since, until]
+    assert SC.pst_periods(n, "trafo") == periods
 
 
 def test_the_period_with_the_least_dynamic_power_sets_the_step_the_next_cut_starts_from():

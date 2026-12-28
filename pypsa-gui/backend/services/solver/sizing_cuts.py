@@ -305,7 +305,7 @@ def pst_periods(n, link: str, snapshots=None) -> list:
     periods = periods_of(n.snapshots if snapshots is None else snapshots)
     if len(periods) == 1:
         return periods
-    swings = [p for p in periods if p in smoothing_by_period(n)] or periods
+    swings = [p for p in periods if p in smoothing_by_period(n)]
     return [p for p in swings if stands(n, "Link", link, p)] or swings
 
 
