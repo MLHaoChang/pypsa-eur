@@ -964,7 +964,9 @@ export const CAMPUS_COST_INCOMPLETE = 'The cost of the campus equipment is incom
 export const CAMPUS_COST_BOTH = `${CAMPUS_COST_INCOMPLETE} It is also preliminary: no finished joint optimisation confirms it.`
 /** A need whose limit could not be judged, not one that is not met (`gridspine.static.campus_compliance`). */
 export const CAMPUS_NOT_JUDGED = 'reactive limit, not judged'
-export const allNotJudged = (needs: { need: string }[]) => needs.length > 0 && needs.every(u => u.need === CAMPUS_NOT_JUDGED)
+/** The same, or a need that is open because two links may be one connection (`campus_electrical_service.get_state`). */
+export const notJudged = (u: { need: string; reason: string }) => u.need === CAMPUS_NOT_JUDGED || u.reason.startsWith('Not judged: ')
+export const allNotJudged = (needs: { need: string; reason: string }[]) => needs.length > 0 && needs.every(notJudged)
 
 /** "2039", "2039 and 2051"; at most five years, then "and N more". */
 function yearsWords(when: string): string {

@@ -29,7 +29,7 @@
 // One line under Investment says which of the two feeds the investment case
 // (owner decision 2026-10-12: the joint optimisation when it is fresh and found
 // its own choice, else the least-cost one), so the switch is never silent.
-import { allNotJudged, assetLabel, CAMPUS_COST_BOTH, CAMPUS_COST_INCOMPLETE, CAMPUS_NOT_JUDGED, CAMPUS_COST_PRELIMINARY } from './results/investment/financeModel'
+import { allNotJudged, assetLabel, CAMPUS_COST_BOTH, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY, notJudged } from './results/investment/financeModel'
 import {
   type BandDistance, type CampusMilp, type CampusState, type CostBasis, type CostRow, type HistoryRow, type HorizonScope, type HubCost,
   type InvestmentRow, type UnresolvedNeed, type InvestScope, type InvestStatus, type MilpHistoryRow, type MilpStop, type MilpSummary, type ParallelScope, type PccTapControl,
@@ -277,7 +277,7 @@ function UnmetNeeds({ rows, testid }: { rows: { need: string; reason: string }[]
     <div data-testid={testid} role="alert" className="mt-3 rounded border border-danger/50 bg-danger/5 px-3 py-2">
       <div className="text-[12px] font-semibold text-danger">
         {rows.length === 1 ? '1 need' : `${rows.length} needs`} the study could not {allNotJudged(rows) ? 'judge'
-          : rows.some(u => u.need === CAMPUS_NOT_JUDGED) ? 'meet or judge' : 'meet'}
+          : rows.some(notJudged) ? 'meet or judge' : 'meet'}
       </div>
       <ul className="text-[12px] mt-1 space-y-1">
         {rows.map((u, i) => (

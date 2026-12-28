@@ -687,9 +687,12 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
   it.each([
     [['reactive limit, not judged'], /^The grid study could not judge 1 need, so by this screening it is not shown that the design meets the grid-code profile:/],
     [['reactive limit, not judged', 'reactive'], /^The grid study could not meet or judge 2 needs, so by this screening the design does not meet the grid-code profile:/],
-  ])('does not call a limit that was not judged a miss: %j', async (names, text) => {
+    [['transformer T1'], /^The grid study could not judge 1 need, so by this screening it is not shown that the design meets the grid-code profile:/, 'Not judged: two links may be one connection.'],
+    [['transformer T1', 'reactive limit, not judged'], /^The grid study could not judge 2 needs, so by this screening it is not shown that/, 'Not judged: two links may be one connection.'],
+    [['reactive'], /^The grid study found no equipment for 1 need, so by this screening the design does not meet the grid-code profile:/],
+  ])('does not call a limit that was not judged a miss: %j', async (names, text, reason = 'why') => {
     await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',
-                                                          unresolved: names.map(need => ({ need, reason: 'why' })) } })
+                                                          unresolved: names.map(need => ({ need, reason })) } })
     expect(screen.getByTestId('ic-campus-unresolved').textContent).toMatch(text)
   })
 

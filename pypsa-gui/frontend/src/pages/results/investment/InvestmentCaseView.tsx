@@ -16,7 +16,7 @@ import { nk } from '../../../utils/queryKeys'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
-  AVOIDED_PREFIX, allNotJudged, basisStatement, CAMPUS_NOT_JUDGED, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
+  AVOIDED_PREFIX, allNotJudged, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, notJudged, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
   uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
@@ -320,7 +320,7 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
       )}
       {n > 0 && (
         <div role="note" className="text-warn" data-testid="ic-campus-unresolved">
-          <p>The grid study {needs.some(u => u.need === CAMPUS_NOT_JUDGED) ? (allNotJudged(needs)
+          <p>The grid study {needs.some(notJudged) ? (allNotJudged(needs)
             ? 'could not judge' : 'could not meet or judge') : 'found no equipment for'} {n === 1 ? '1 need' : `${n} needs`},
             {' '}so by this screening {allNotJudged(needs) ? 'it is not shown that the design meets'
               : 'the design does not meet'} the grid-code profile:</p>
