@@ -246,6 +246,21 @@ def test_an_income_keeps_its_minus():
     assert said["Lifetime cost"] == "−€ 30 m, range −€ 40 m to € 1 m"
 
 
+@pytest.mark.parametrize(
+    "wear, said",
+    [(0.0, None), (0.4, None), (3e4, "€ 30 k of it"), (-3e4, "−€ 30 k of it")],
+)
+def test_the_wear_of_battery_cells_is_named_beside_the_yearly_cost(wear, said):
+    t = X.W._Told(M.result())
+    parts = {C.OPERATION: 5e5, C.CELL_WEAR: wear}
+    life = dict(lifetime_cost_eur=5e6, outage_cost=C.OUTAGES_LEFT_OUT)
+    t.answer = R(t.answer, annual_cost_eur=5e5 + wear, annual_parts=parts, **life)
+    rows = {x["name"]: x["note"] for x in B._costs(t)}
+    note = rows["Yearly cost of the site"]
+    assert said in note if said else "wear" not in note
+    assert "wear" not in rows["Lifetime cost"]
+
+
 def test_the_first_dimensioning_cancels_out_in_a_difference():
     first = (C.Dimensioned("Switchboard", 1.0, "pc", None, M.CALC),)
     kw = dict(sizes=C.sizes_id(first), annual_of=C.OF_DIFFERENCE)

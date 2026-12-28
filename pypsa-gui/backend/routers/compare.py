@@ -32,7 +32,7 @@ from db.session import get_db
 from db.models import Project as ProjectRow
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from models.design_intent import DesignIntentSpec
-from services import period_utils
+from services import load_reactive, period_utils
 from models.schemas import (
     CompareState,
     CompareStudy,
@@ -807,6 +807,7 @@ def project_sizing_inputs(row, project, network, config, req: dict, grid_code: s
 
     resolved, sources = _intent_inputs(row, project, network, config, req, grid_code=grid_code)
     sizing = intent_inputs.apply_pq(network, resolved)
+    load_reactive.mark_imported(network, project.directory)   # its solves see no metadata.json
     # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
     # intent's run take the same inputs.
     inputs = project_inputs(sizing, project.directory)

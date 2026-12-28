@@ -585,7 +585,8 @@ def _batteries(n, cfg, steps, index, electric, params, notes: list) -> tuple[lis
     from services.solver.storage_inventory import SPLIT, list_storages
 
     entries = {e.name: e for e in list_storages(n)}
-    inputs = snapshot_inputs(n, cfg=cfg)
+    # Only its storage is read, so no unit size of a plant (the island settings) matters.
+    inputs = snapshot_inputs(n, cfg=cfg, island=None)
     # A split store of a product is read as a product store with its two links.
     rows, of_product = set(), []
     for e in entries.values():
