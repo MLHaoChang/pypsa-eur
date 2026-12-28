@@ -387,16 +387,25 @@ def test_link_membership_is_stable_across_iterates_that_build_differently():
 # ── The shared refusal (AL-7, #1318 F1) ───────────────────────────────────
 
 
-def test_every_loop_site_imports_the_one_predicate():
+def test_every_loop_site_imports_the_one_predicate(monkeypatch):
+    import inspect
+    import types
+
     from services.adequacy import (
         coupling_loop_runner,
         eh_stages,
         margin_loop_runner,
         mc_loop_runner,
+        site_shortfall,
     )
 
-    for mod in (coupling_loop_runner, margin_loop_runner, mc_loop_runner, eh_stages):
-        assert mod.nothing_to_sample is link_supply.nothing_to_sample
+    assert eh_stages.nothing_to_sample is link_supply.nothing_to_sample
+    # E4-13: these three ask it unless the grid behind the import Link can fail.
+    for mod in (coupling_loop_runner, margin_loop_runner, mc_loop_runner):
+        assert "site_shortfall.nothing_fails(" in inspect.getsource(mod)
+    monkeypatch.setattr(link_supply, "nothing_to_sample", lambda inputs: inputs)
+    site = types.SimpleNamespace(zonal_inputs=None, mc_inputs="fleet")
+    assert site_shortfall.nothing_fails(site) == "fleet"
     assert coupling.NOTHING_TO_SAMPLE == (
         "nothing to sample: no electrical generator carries resolvable occurrence data"
     )
