@@ -278,6 +278,15 @@ def test_a_connection_that_nothing_can_feed_leaves_the_site_off_the_grid():
     )
 
 
+def test_a_grid_supply_that_starts_later_feeds_the_connection_from_then_on():
+    n = _years(_hub())
+    n.generators.at["grid", "build_year"] = 2040
+    facts = reserve_margin_facts(n, _cfg())
+    # The battery alone in 2030, the connection alone in 2040.
+    assert [_derate(n, P=P) for P in (2030, 2040)] == [1.0, 0.0]
+    assert [_per(facts, P)["firm_fixed_mw"] for P in (2030, 2040)] == [25.0, 60.0]
+
+
 def test_the_network_is_only_read():
     n = _hub()
     before = n.links.copy(), dict(n.meta)
