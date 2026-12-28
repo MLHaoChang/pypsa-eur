@@ -73,7 +73,8 @@ NEEDS_NO_MARK = (R.DONE, R.NOT_APPLICABLE)
 #: What is said of a stage that the site may not need, by the row's ``applies``.
 APPLIES = {
     R.ABSENT: "The project has no data-centre load.",
-    R.UNDECIDED: "The app can't tell whether this project has a data-centre load.",
+    R.UNDECIDED: "The app can't tell whether this project has a data-centre load, so this step stays open. If it has "
+    "none, there is nothing to do here.",
     R.UNREAD: "The app can't check now whether this project has a data-centre load.",
 }
 

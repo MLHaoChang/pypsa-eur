@@ -496,7 +496,8 @@ def test_a_project_that_is_solved_and_nothing_else_reads_as_no_fault(case):
     assert {i["severity"] for i in items.values()} == {"info"}
     load = items.pop("study_chain_load")["message"]
     assert load.endswith(
-        ": not tracked yet. The app can't tell whether this project has a data-centre load."
+        ": not tracked yet. The app can't tell whether this project has a data-centre load, so this step stays open. "
+        "If it has none, there is nothing to do here."
     )
     for stage in R.STAGES[2:]:
         assert items[f"study_chain_{stage}"]["message"].endswith(": not tracked yet.")

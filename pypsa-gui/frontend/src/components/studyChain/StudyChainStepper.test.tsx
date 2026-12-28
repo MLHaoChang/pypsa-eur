@@ -126,10 +126,10 @@ describe('StudyChainStepper', () => {
 
   it('says that it cannot tell whether a step applies', async () => {
     const data = first()
-    data.stages[1] = { ...data.stages[1], covers: "The app can't tell whether this project has a data-centre load." }
+    data.stages[1] = { ...data.stages[1], covers: "The app can't tell whether this project has a data-centre load, so this step stays open. If it has none, there is nothing to do here." }
     mount(data)
     expect((await screen.findByTestId('stage-load-why')).textContent)
-      .toBe("The app can't tell whether this project has a data-centre load.")
+      .toBe("The app can't tell whether this project has a data-centre load, so this step stays open. If it has none, there is nothing to do here.")
     expect(screen.getByTestId('stage-load').textContent).toContain('Not tracked yet')
   })
 
