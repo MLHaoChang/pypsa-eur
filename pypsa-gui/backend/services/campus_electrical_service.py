@@ -3828,7 +3828,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
             if s["invest"]:
                 stage("invest")
             if s["invest"] and switches:   # the run ends normally, without purchases and with the reason
-                (published / PURCHASES_ERROR).write_text(json.dumps({"error": NOT_CALCULATED}))
+                (work / PURCHASES_ERROR).write_text(json.dumps({"error": NOT_CALCULATED}))
             elif s["invest"]:
                 # The library is read once and kept: the engine buys from this
                 # copy, and a later change to the library is then a different

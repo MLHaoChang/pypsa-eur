@@ -39,7 +39,7 @@ from gridspine.static.frequency import failed
 from services import campus_electrical_service as ce
 from services import project_registry
 from tests.test_campus_island_cuts_e2e import user_and_db  # noqa: F401
-from tests.test_eh_staged_hubs import H, T, _solve
+from tests.test_eh_staged_hubs import H, T, _save_alone, _solve
 from tests.test_microgrid_gfm_demo import _frequency_check
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
@@ -135,7 +135,7 @@ def test_the_template_fails_the_island_frequency_check_only_where_issue_04_says(
     db, user = user_and_db
     row = project_registry.create_root(db, user, f"SH 40 {tid}")
     d = project_registry.ensure_project_dir(row)
-    n.export_to_netcdf(str(d / "network.nc"))
+    _save_alone(n, d)
     T.write_sidecars(d, tid)
     ce.draft(row)
     run = _frequency_check(row)
