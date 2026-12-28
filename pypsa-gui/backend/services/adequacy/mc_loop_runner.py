@@ -584,15 +584,12 @@ def project_outages(n, inputs, project_dir) -> tuple:
 
     grouped, groups, basis = _common_cause(n, inputs, project_dir)
     _, windows, basis = _maintenance(n, grouped, project_dir, basis)
-    said = " and ".join(b["summary"] for b in (groups, windows) if b["summary"])
-    text = f" Also drawn, from the project's own inputs: {said}." if said else ""
-    left = [
-        f"{what} {quoted(b['not_in_fleet'])}"
-        for what, b in (("the common-cause groups", groups), ("the maintenance windows of", windows))
-        if b["not_in_fleet"]
-    ]
-    if left:
-        text += f" Not drawn: {' and '.join(left)}, which are on equipment outside the simulated units."
+    said = ". ".join(b["summary"] for b in (groups, windows) if b["summary"])
+    text = f" From the project's own inputs: {said}." if said else ""
+    if groups["not_in_fleet"]:
+        text += f" Not modelled: groups with a member that the MC does not sample as a unit, {quoted(groups['not_in_fleet'])}."
+    if windows["not_in_fleet"]:
+        text += f" Windows not modelled: those of {quoted(windows['not_in_fleet'])}."
     # Read after ``basis``, so an edit in between makes the record out of date.
     return _ram_steps(n, project_dir), basis, text
 

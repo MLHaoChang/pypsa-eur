@@ -210,9 +210,7 @@ def test_a_loop_draws_the_projects_groups_and_windows_as_the_tab_does(
     assert out_of_date() is True
     res = _loop(client, loop)
     said = "1 of 1 " + ("common-cause groups" if groups else "maintenance windows")
-    assert (
-        f"Also drawn, from the project's own inputs: {said} modelled." in res["warning"]
-    )
+    assert f"From the project's own inputs: {said} modelled." in res["warning"]
     assert not {"common_cause_note", "maintenance_note"} & set(res)
     assert out_of_date() is False
     hours, before = (x["final"]["mc"]["lole_hours"] for x in (res, plain))
@@ -250,6 +248,7 @@ def test_every_case_of_a_plant_has_the_groups_from_its_reading_on(
     if study == "mc":
         _tab(client, install_network, None)
         assert {"low", "high"} <= {x.units[0].joint for x in drawn}
+        assert len(read) == len(drawn)
     else:
         _loop(client, study)
         assert {x.units[0].joint for x in drawn} <= {"low", "high"}
@@ -277,6 +276,34 @@ def test_a_loop_refuses_a_group_that_names_nothing(
     r = client.post(f"/api/results/{loop}", json={"draws": 200, "seed": 1})
     assert r.status_code == 422
     assert r.json()["detail"]["error_kind"] == "cc_member_not_in_diagram"
+
+
+def test_a_loop_names_the_groups_and_windows_it_can_not_draw(tmp_path, monkeypatch):
+    from services.adequacy import mc_loop_runner
+
+    monkeypatch.setattr(mc_loop_runner, "_diagram_names", lambda n: {"board"})
+    n = _site([(30.0, 0.05), (25.0, 0.05)])
+    n.set_snapshots(pd.date_range("2030-01-01", periods=len(n.snapshots), freq="h"))
+    fleet = sampled_fleet(n)
+    say = lambda: mc_loop_runner.project_outages(n, fleet, tmp_path)[2]  # noqa: E731
+    assert say() == ""
+    _save(
+        tmp_path,
+        [
+            _g(members=["engine_0", "board"]),
+            _g("oil", members=["engine_0", "engine_1"]),
+        ],
+    )
+    assert say() == (
+        " From the project's own inputs: 1 of 2 common-cause groups modelled. Not modelled: groups with a member that "
+        "the MC does not sample as a unit, “gas”."
+    )
+    _save_windows(tmp_path, [_w("board", 0, 5)])
+    assert (
+        "groups modelled. 0 of 1 maintenance windows modelled. Windows on elements"
+        in say()
+    )
+    assert say().endswith(" Windows not modelled: those of “board”.")
 
 
 @pytest.mark.parametrize("groups, windows", [(True, False), (False, True)])
