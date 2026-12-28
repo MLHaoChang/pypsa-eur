@@ -404,6 +404,11 @@ def test_a_battery_that_also_bridges_an_outage_says_what_is_not_checked(
     assert (L.BRIDGES in said["line"]) is bridges
 
 
+def test_without_island_data_no_battery_bridges(ran):
+    (ran.folder / "island_config.json").unlink()
+    assert L.BRIDGES not in ran.load()["verdict"]["line"]
+
+
 def test_the_templates_ups_battery_does_not_stop_at_large_enough(ran):
     assert ran.unit == "ups_battery"
     assert L.BRIDGES in ran.load()["covers"]
