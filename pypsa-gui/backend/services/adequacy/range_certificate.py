@@ -339,7 +339,14 @@ def check(
 
 def _open(goal: dict, why: str) -> dict:
     """``goal`` when ``why`` keeps it from being decided, not its draws."""
-    gone = ("held_by", "held_by_also", "held_apart", "held_starts", "undecided", "store_order")
+    gone = (
+        "held_by",
+        "held_by_also",
+        "held_apart",
+        "held_starts",
+        "undecided",
+        "store_order",
+    )
     return {
         **{k: v for k, v in goal.items() if k not in gone},
         "verdict": "not_confident",

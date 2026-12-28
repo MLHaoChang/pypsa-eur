@@ -1212,7 +1212,10 @@ def test_the_generic_site_is_not_certified_where_its_generators_may_not_start(
     assert pay["verdict"] == "inconclusive"
     assert pay["worst_starts"]["lole_h_per_year"] < 2.0
     assert any(x["kind"] == "failed starts" for x in pay["rare_outages"])
-    assert "failures that hit several generators at once" in pay["rare_outages_held"]["text"]
+    assert (
+        "failures that hit several generators at once"
+        in pay["rare_outages_held"]["text"]
+    )
 
 
 def test_the_worst_starts_hold_the_hours_of_the_feeders_too():

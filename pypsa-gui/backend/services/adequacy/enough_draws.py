@@ -778,11 +778,7 @@ def _of_both(one: dict, two: dict) -> dict:
     elif "not_confident" in words:
         out = (a if a["verdict"] == "not_confident" else b) | span
     else:
-        out = {
-            k: v
-            for k, v in a.items()
-            if k not in _HELD_BY
-        } | span
+        out = {k: v for k, v in a.items() if k not in _HELD_BY} | span
         out |= {"verdict": "not_confident", "confident": False, "settle_draws": None,
                 "settle_reason": lv.ONE_OF_TWO}  # fmt: skip
     if a.get("stopped") or b.get("stopped"):
@@ -822,45 +818,69 @@ def _with_worst_starts(once, inputs, at_worst) -> dict:
     res = start_range.raised_by(one, two, inputs)
     if "goal" not in one:
         return {**res, "precise": one["precise"] and two["precise"]}
-    goal = _of_both_starts(one["goal"], two, float(inputs.nyears) or 1.0)
+    goal = _of_both_starts(
+        one["goal"], two, float(inputs.nyears) or 1.0, float(one["lole_hours"])
+    )
     return {**res, "lole_ci": goal["range_h"], "goal": goal}
 
 
-def _of_both_starts(a: dict, worst: dict, years: float) -> dict:
-    """The ``goal`` block ``a`` of a plan, reached only where the result ``worst`` reaches it too. More failed starts
-    never help, so a miss at the assumed chance is one at the worst as well."""
+def _of_both_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
+    """The ``goal`` block of a plan whose own is ``a``, with ``hours`` short, and the one of the result ``worst``.
+
+    More failed starts never help. So a miss at the assumed chance is one at the worst as well, and else the result at
+    the worst decides: the plan has no more hours at the assumed one, whatever its own draws leave open. Only where
+    chance gives the worst fewer hours do both have to reach the goal."""
     b = worst["goal"]
 
-    def word(x, y):
-        return x if x != "pass" or y == "pass" else "not_confident"
+    def joined(x, y, own: float, there: float) -> tuple:
+        """``(verdict, range)`` of one stage, or of the horizon."""
+        (word, ours), (other, theirs) = x, y
+        said = (
+            "miss" if word == "miss" else "pass" if other == "pass" else "not_confident"
+        )
+        if there >= own:
+            return said, [min(ours[0], theirs[0]), theirs[1]]
+        return said if word == "pass" else word, lv.span(ours, theirs)
 
-    out = a
-    if a["verdict"] != "miss" and b["verdict"] == "not_confident":
-        out = b  # its hours are at least as many: what holds it back does so here too
-    elif word(a["verdict"], b["verdict"]) != a["verdict"]:
-        out = {**a, "settle_draws": None, "settle_reason": start_range.HELD}
-    out = {**out, "verdict": word(a["verdict"], b["verdict"]), "range_h": lv.span(a["range_h"], b["range_h"])}  # fmt: skip
-    out["confident"] = out["verdict"] == "pass"
-    hours = float(worst["lole_hours"]) / years
+    at_worst = float(worst["lole_hours"])
+    said, spread = joined(
+        (a["verdict"], a["range_h"]), (b["verdict"], b["range_h"]), hours, at_worst
+    )
+    if a["verdict"] == "miss" or (
+        a["verdict"] != "pass" and (b["verdict"] == "miss" or said != b["verdict"])
+    ):
+        out = a
+    elif b["verdict"] == "miss":
+        out = {k: v for k, v in a.items() if k not in _HELD_BY}
+        out |= {"settle_draws": None, "settle_reason": start_range.HELD}
+    else:
+        out = b
+    if "stages" in a:
+        out = {**out, "stages": a["stages"], "worst_stage": a["worst_stage"]}
+    out = {**out, "verdict": said, "range_h": spread, "confident": said == "pass"}
+    held = at_worst / years
     if "stages" in a and "stages" in b:
-        out["stages"] = [
-            {
-                **x,
-                "lole_ci_h_per_year": lv.span(x["lole_ci_h_per_year"], y["lole_ci_h_per_year"]),
-                "verdict": word(x["verdict"], y["verdict"]),
-            }
-            for x, y in zip(a["stages"], b["stages"])
-        ]  # fmt: skip
-        about = (out.get("worst_stage") or {}).get("period")
-        out["worst_stage"] = lv.worst_stage(out["stages"])
+        rows = []
+        for x, y in zip(a["stages"], b["stages"]):
+            word, ci = joined(*((s["verdict"], s["lole_ci_h_per_year"]) for s in (x, y)),
+                              *(s["lole_h_per_year"] for s in (x, y)))  # fmt: skip
+            rows.append({**x, "verdict": word, "lole_ci_h_per_year": ci})
+        # The block of a staged plan says why its worst stage is held: that of the result it is from.
+        about = (
+            (b if out["settle_reason"] == b["settle_reason"] else a)["worst_stage"]
+        )["period"]
+        out["stages"], out["worst_stage"] = rows, lv.worst_stage(rows)
         at = out["worst_stage"]["period"]
-        hours = next(y["lole_h_per_year"] for y in b["stages"] if y["period"] == at)
+        words = [r["verdict"] for r in rows]
+        out["verdict"] = "miss" if "miss" in words else "pass" if set(words) == {"pass"} else "not_confident"  # fmt: skip
+        out["confident"] = out["verdict"] == "pass"
+        held = next(y["lole_h_per_year"] for y in b["stages"] if y["period"] == at)
         if at != about:
             # The reasons are those of another period.
             out = {k: v for k, v in out.items() if k not in _HELD_BY}
             out["settle_draws"] = None
-    if a["verdict"] == "pass" and out["verdict"] != "pass":
-        out["held_starts"] = {"h_per_year": hours}
+    if a["verdict"] == "pass" and out["verdict"] == "not_confident":
+        out["held_starts"] = {"h_per_year": held}
     return out
 
 
@@ -880,7 +900,7 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     Generators that have to start (E4-40) can fail to at an assumed chance, or at the worst one measured. A loop judges
     the plan, and gives its hours, at the worst: it must not stop at a plan that the study then can't pass
     (``usual_starts``: the hours at the assumed one). With ``both_starts`` the hours are those at the assumed chance,
-    the range covers both, and the goal is reached only with both (``_of_both_starts``).
+    and the upper end and a pass are those at the worst (``_of_both_starts``).
 
     A stop raises ``mc.BatchStopped``: a loop never judges a plan by the draws that a stop left it. With
     ``keep_stopped`` the result of the last look stays, undecided and marked ``stopped``; before the first look a

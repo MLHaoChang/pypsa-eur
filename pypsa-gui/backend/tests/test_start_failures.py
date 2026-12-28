@@ -506,7 +506,12 @@ def _goal(verdict, hours, ci, **more):
         (("pass", 1.0, [0.8, 1.2]), ("pass", 1.4, [1.1, 1.9]), "pass", False),
         (("pass", 1.0, [0.8, 1.2]), ("miss", 2.6, [2.2, None]), "not_confident", True),
         (("pass", 1.0, [0.8, 1.2]), ("not_confident", 1.9, [1.5, 2.3]), "not_confident", True),
+        # Fewer hours at the worst values are chance, so the usual draws count as well ...
         (("not_confident", 1.9, [1.5, 2.3]), ("pass", 1.8, [1.5, 1.9]), "not_confident", False),
+        # ... else no more hours are possible at the assumed chance than at the worst.
+        (("not_confident", 1.5, [1.4, 2.3]), ("pass", 1.7, [1.6, 1.9]), "pass", False),
+        (("not_confident", 1.5, [1.4, 3.3]), ("not_confident", 1.9, [1.8, 2.1]), "not_confident", False),
+        (("not_confident", 1.9, [1.5, 2.3]), ("miss", 2.6, [2.2, None]), "not_confident", False),
         (("miss", 2.6, [2.2, None]), ("miss", 3.6, [3.2, None]), "miss", False),
     ],
 )  # fmt: skip
@@ -515,11 +520,14 @@ def test_a_pass_needs_the_goal_at_the_worst_values_too(usual, worst, verdict, he
     from services.adequacy.lole_verdict import undecided_text
 
     a, b = _goal(*usual), _goal(*worst)
-    goal = _of_both_starts(a["goal"], b, 1.0)
+    goal = _of_both_starts(a["goal"], b, 1.0, usual[1])
     assert goal["verdict"] == verdict and goal["confident"] is (verdict == "pass")
     assert goal["range_h"][0] == min(usual[2][0], worst[2][0])
     tops = [usual[2][1], worst[2][1]]
-    assert goal["range_h"][1] == (None if None in tops else max(tops))
+    if worst[1] >= usual[1]:
+        assert goal["range_h"][1] == tops[1]
+    else:
+        assert goal["range_h"][1] == max(tops)
     assert ("held_starts" in goal) is held
     if held:
         said = undecided_text({**a, "goal": goal}, 2.0, 1.0)
@@ -546,7 +554,7 @@ def test_each_stage_needs_the_goal_at_the_worst_values_too():
     high = of(
         [("2030", "miss", 2.6, [2.1, None]), ("2040", "pass", 1.4, [1.2, 1.6])],
         "miss", 4.0, [3.4, None])  # fmt: skip
-    goal = _of_both_starts(usual["goal"], high, 2.0)
+    goal = _of_both_starts(usual["goal"], high, 2.0, usual["lole_hours"])
     assert [s["verdict"] for s in goal["stages"]] == ["not_confident", "pass"]
     assert goal["worst_stage"]["period"] == "2030"
     assert goal["stages"][0]["lole_h_per_year"] == 0.5

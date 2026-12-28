@@ -346,17 +346,23 @@ def unknown(inputs):
 
 
 def raised_by(res: dict, other: dict, inputs) -> dict:
-    """``res`` with its upper ends at least those of ``other``, the same study at the worst values, whose hours go out
-    as ``worst_starts`` and whose lines say what is on that end."""
+    """``res`` with the upper ends of ``other``, the same study at the worst values, whose hours go out as
+    ``worst_starts`` and whose lines say what is on that end: more failed starts never help. Where chance gives
+    ``other`` fewer hours, the higher end of the two."""
     from services.adequacy.lole_verdict import span
 
     out = dict(res)
     theirs = other.get("by_period") or {}
     periods = {k: dict(v) for k, v in (res.get("by_period") or {}).items()}
-    for mine, there in [(out, other), *((x, theirs[lab]) for lab, x in periods.items())]:
+    for mine, there in [
+        (out, other),
+        *((x, theirs[lab]) for lab, x in periods.items()),
+    ]:
         for ci in ("lole_ci", "eue_ci"):
             if mine.get(ci) is not None and there.get(ci) is not None:
-                mine[ci] = [mine[ci][0], span(mine[ci], there[ci])[1]]
+                bounds = float(there["lole_hours"]) >= float(mine["lole_hours"])
+                high = (there[ci] if bounds else span(mine[ci], there[ci]))[1]
+                mine[ci] = [mine[ci][0], high]
         if there.get("rare_outages"):
             mine["rare_outages"] = there["rare_outages"]
         else:
