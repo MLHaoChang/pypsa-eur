@@ -917,14 +917,16 @@ _HELD = {"run_margin_loop": ("reserve_margin", "lever_star"), "run_coupling_loop
 def engine_applied(path, ctx, step, loop):
     """H3 (under the project's mutation lock, at settle): False when an edit
     crossed the loop (the edit counter moved past the revision its record
-    captured or re-captured at its hold): its result is not the project's,
-    nothing joins the chain. True otherwise; a `restore="final"` hold then
+    captured or re-captured at its hold), a settings file it read was saved
+    since, or it ran before a rule that changes its figures (all of them
+    `study_state.edited_since`, on the loop's whole record): its result is not
+    the project's, nothing joins the chain. True otherwise; a `restore="final"` hold then
     becomes the chain's next link and a ledger row naming the engine rule
     (H6), since the held setting is in the inputs the chain fingerprints."""
     from harness import runner
     from services import dirty_state, run_envelope, study_state
     now = dirty_state.revision(ctx)
-    if study_state.edited_since(loop, revision=now) is not False:
+    if study_state.edited_since(loop, revision=now, ctx=ctx) is not False:
         return False
     tool = step["tool"]
     attr, star = _HELD[tool]
