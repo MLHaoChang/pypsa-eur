@@ -29,12 +29,12 @@ A batch lands when its full test is green on exactly the content that goes live:
 
 ## Built (branches claude/batch-1222-NN), in landing order
 
-State of 25 December, 03:25Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
+State of 28 December, 17:25Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 44 | 88 | 2de419dd | #3270 #3377 | #3377 @8f7fd290: four renewals (what changed since 293986ae: the workbook's verdict sentence, the page journeys' words, a declaration) |
-| 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 |  |
+| 44 | 88 | 2de419dd | #3270 #3377 | **#3451, full test running**; #3377 @8f7fd290 needs the GK's renewal and the second pass |
+| 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 | **#3452, full test running**; a look at four small commits (ed699e4e, 94dc60a6, 41898ec4, 4d3fccc4) |
 | 46 | 90 | 14d895a5 | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
 | 47 | 91 | 1a40b9bc | #3219 #3261 #3357 #3386 | complete |
 | 48 | 92 | e5206e6a | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
@@ -42,33 +42,38 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 | 50 | 94 | 9b6e810d | #3180 #3344 #3353 #3359 #3413 |  |
 | 51 | 95 | 068589b1 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
 | 52 | 96 | bab094b4 | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
+| 53 | 97 | d0fad332 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | tests run; the join of #3218 is to be read, and whether the cost build-up names the battery wear (#3213) |
 
 ## Next steps, in order
 
-1. **Landing has stopped after batch 43, as agreed.** Batches 1 to 43 are live, and the full test of master 4c565684 is green.
-2. Next is batch 44 (branch 88). Batch 44 needs four renewals on #3377, batch 50 a second pass on #3413; both wait for the coordinator or for 28 December, 17:00Z.
+1. **Landing goes on (since 28 December, 17:05Z).** Batches 1 to 43 are live, and the full test of master 4c565684 is green.
+2. Batches 44 and 45 are being tested, two at once; the next PR opens when one of them has landed.
 
 A landing may stop the run on master that is still going; the newest one counts (MASTER-RUN-1). Look at its jobs before each landing.
 
 ## Not in a batch yet
 
-- Ready for the next batch: #3365 #3384 #3397 (after #3351)
-- One verdict short: #3399, #3401 (after #3374), #3404 (after #3277 and others), #3411, #3291, #3418 (after #3411), #3060, #3186 (set its base to master)
-- New: #3431, #3429, #3426, #3428, #3445 (after #3428), #3443, #3444 (needs Security too), #3277 and #3299 (new heads), #3447 (after batch 52), #3448 (order with #3383), #3450 (E4-32; with #3299 and #3230 in one batch, after #3277)
-- Heads coming: #3092 · #3238 (joins the cable rule; not in 94) · #3374 at a9c617b7 (holds batch 52; lands after numbers 10 to 23, or those get numbers above its 24) · #3389 #3396 #3408 · #3392 · #3416 (joins #3396's clock) · #3419 · #3420 (after #3374) · #3422 (after #3320) · #3383 (after #3291)
-- After #3277: #3299 with #3230 and E4-32 · #3368 #3378 #3385 #3404 · #3324 · #3314 #3328 #3331 #3343 · #3295 #3317 #3390 #3391. #3277 and #3312 wait for the engine gatekeeper.
-- Approved, waiting for another PR: #3276 (after #3243), #3304, #3301 #3334, #3320, #3218 #3247 #3382, #3290 with #3352, #3267 #3296, #3224 #3256 #3272
+Heads as of 28 December. "GK", "2nd", "SEC", "UX", "FIN" name the verdict that is still missing on that head.
+
+- After #3351 @925b8765 (2nd): #3365 #3384 #3397
+- One verdict short: #3399 @cb3a53e6 (2nd), #3401 @e4abb0bc (2nd; after #3374), #3411 @55eee25e (2nd), #3431 @cd698e35 (2nd), #3428 @df9a6c6e (2nd), then #3445 @dd2b5675 (2nd), #3443 @235e55cd (2nd), #3334 @4fbdf537 (2nd), #3396 @c5a5dfbf (2nd), then #3408 (new head)
+- Two short: #3374 @a9c617b7 (SEC renewal, 2nd), #3444 @c6ba894e (SEC, 2nd), #3448 @bb2b00ff (SEC, 2nd), #3060 @e5e21c8b (GK and 2nd renewal), #3186 @7ecf71cf (GK, 2nd; set its base to master), #3418 @aab5be19 (2nd; after #3411), #3404 @49dbf753 (2nd; after #3277)
+- The campus files, one after the other: #3291 (joins batch 52 now), #3383, #3448, #3224, #3238; then #3256 #3272 and #3216
+- New heads to come: #3447 (on batch 52), #3420 (after #3374), #3419, #3416 (joins #3396's clock), #3392, #3092, #3422 (after #3320)
+- New: #3430 @66d39ead (after #3377), #3433 @936e3943 (after #3409 and #3357), #3437 @9a00e7ea (after #3390), #3439, #3446 @8baa1e07, #3449
+- After #3277 @da6d4af5 (the engine gatekeeper asks the owner): #3299 @70be0cfe with #3230 @1f9a73e8 and #3450 @6e106b5a (E4-32) in one batch · #3368 #3378 #3385 #3404 · #3324 · #3314 #3328 #3331 #3343 · #3295 #3317 #3390 #3391. #3312 waits the same way, then #3320.
+- Approved, waiting for another PR or number: #3276 (after #3243), #3304, #3301, #3290 with #3352, #3296, #3231 with #3357, #3315 and #3327 (2nd renewal)
 - #3427 (after #3195): not before the owner has seen its table of figures
-- #3067, #3082, #3065, #3086
+- #3067, #3082, #3065, #3086 (new head first)
 
 ## Engine revision numbers
 
-4 = master · 5 = #3264 #3326 #3337 · 6 = #3164 · 7 = #3126 · 8 = #3377 · 9 = #3270 · 10 = #3277 · 11 = #3299 · 12 = E4-32 · 13 = #3368 · 14 = #3304 · 15 = #3390 · 16 = #3301 · 17 = E4-34/36 · 18 = #3378 · 19 = #3385 · 20 = #3243 · 21 = E4-43 part 2 · 22 = DC-GAS-SOURCE-2 · 23 = #3391 · 24 = #3374 · 25 = #3404 · 26 = E4-17 and E4-16 · 27 = the full rule for several batteries · 28 = claude/cable-length (on #3390) · next free: 29
+4 = master · 5 = #3264 #3326 #3337 · 6 = #3164 · 7 = #3126 · 8 = #3377 · 9 = #3270 · 10 = #3277 · 11 = #3299 · 12 = #3450 (E4-32) · 13 = #3368 · 14 = #3304 · 15 = #3390 · 16 = #3301 · 17 = E4-34/36 · 18 = #3378 · 19 = #3385 · 20 = #3243 · 21 = E4-43 part 2 · 22 = DC-GAS-SOURCE-2 · 23 = #3391 · 24 = #3374 · 25 = #3404 · 26 = #3430 · 27 = the full rule for several batteries · 28 = #3437 (cable length, on #3390) · next free: 29. The numbers rise in landing order: #3374 (24) lands after 10 to 23, or whatever lands later takes a number above the live one
 
 ## Without a run of their own
 
 Every PR that lands in a batch carries the label `lands-in-batch` and gets its full test only there. #3367 and #3369 land in the same batch. The first group of 28 December follows FINISH-FIRST-1: approved changes first.
 
-To settle before batches 49 and 50: a reviewer reads 512af31c and e096e4a1 (batch 49: three test files record their solve inside the project, needed since #3153; tests only). Batch 50 lacks the guide page load.critical_load.md, so tests/test_catalogue_guide.py fails there.
+To settle: my small commits in batches 45 to 52 are with the app and engine gatekeepers (batch 49: 512af31c, e096e4a1, 97c073ea, eba5e626, c6b1d5d1; batch 50: a6b55f7c, 70c7ade9, c3ae96d0; batch 51: dd2e6c07; batch 52: 6aba3fef). Batch 50 lacks the guide page load.critical_load.md; its builder writes it.
 
 Batches 42 and 43 were tested twice with the same content: #3436 had brought master at batch 37 in, so premerge found two merge bases. Before opening a batch PR, check that `git merge-base --all origin/master <head>` prints one commit; with more, compare the deletions against each.
