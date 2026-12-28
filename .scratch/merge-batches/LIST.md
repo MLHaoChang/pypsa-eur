@@ -35,15 +35,15 @@ State of 28 December, 17:25Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 46 | 90 | af763a03 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running** (again, since master was merged in with the same content); second pass (18): the join |
+| 46 | 90 | af763a03 | #3142 #3197 #3199 #3204 #3212 #3215 #3459 | **#3462, full test running** (again, since master was merged in with the same content); complete |
 | 47 | 91 | a88e1834 | #3219 #3261 #3357 #3386 | **#3465, full test running**; complete |
-| 48 | 92 | 4061dedc | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
-| 49 | 93 | cf5f54de | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | GK app: five small commits |
-| 50 | 94 | e2507a0e | #3180 #3344 #3353 #3359 #3413 | GK app: four small commits |
-| 51 | 95 | a05f4895 | #3085 #3188 #3395 #3414 | GK app: dd2e6c07 |
-| 52 | 96 | 74c844bd | #3081 | GK app: dd6a251d, the join, and two test commits; second pass has read the first two |
-| 53 | 97 | 86f4b44c | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge is in (finance and UX OK); GK app: two test commits (11848b58, 57c3b7fe) |
-| 54 | 98 | 9b28c49a | #3396 #3428 | being filled: #3427 (the owner has accepted its figures), #3446, #3431, #3443, #3334, #3445, #3447, #3399, #3411, #3060 come in after their second pass |
+| 48 | 92 | 8f7b7875 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 | complete |
+| 49 | 93 | df654f26 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | GK app: five small commits |
+| 50 | 94 | a5b46be1 | #3180 #3344 #3353 #3359 #3413 | GK app: four small commits |
+| 51 | 95 | d807234c | #3085 #3188 #3395 #3414 | GK app: dd2e6c07 |
+| 52 | 96 | ff1ccaaf | #3081 | GK app: dd6a251d, the join, and two test commits; second pass has read the first two |
+| 53 | 97 | e0a7a15d | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | joins read; page tests green; claude/wear-in-cost-bridge is in (finance and UX OK); GK app: two test commits (11848b58, 57c3b7fe) |
+| 54 | 98 | 4dc49cf3 | #3396 #3428 | being filled: #3427 (the owner has accepted its figures), #3431, #3443, #3334, #3445, #3447, #3399, #3411, #3060 with #3463 come in after their second pass |
 
 ## Next steps, in order
 
