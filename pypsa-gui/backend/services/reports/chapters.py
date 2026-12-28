@@ -25,7 +25,7 @@ from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.irr_note import note_of, stored_notes
 from services.reports import formatting as F
 from services.study_chain import marking
-from services.study_chain.record import NEW_ROW
+from services.study_chain.record import NEW_ROW, waits_on
 
 INVESTMENT = "investment_case"
 ISLAND = "island"
@@ -910,6 +910,10 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "load_run":
+        return "the load, its settings, the ramp limit or the battery has changed"
+    if code == "load_run_gone":
+        return "the load profile is not in this copy of the project"
     if code == "sizes":
         return "the unit sizes differ from the ones the study used"
     if code.startswith("study_settings"):
@@ -924,6 +928,8 @@ def _because_words(code: str, label: dict[str, str]) -> str:
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
+        if m.group(2) == "not_applicable":
+            return f"it ran before the app could tell that “{name}” does not apply here"
         return f"{name} ran again" if m.group(2) == "changed" else f"{name} is not up to date"
     return "an input it read has changed"
 
@@ -947,10 +953,9 @@ def _stage_note(row: dict, label: dict[str, str]) -> str:
     if status == "out_of_date":
         added = [c.removeprefix(NEW_ROW) for c in row.get("stale_because") or [] if c.startswith(NEW_ROW)]
         causes = list(dict.fromkeys(_because_words(c, label) for c in row.get("stale_because") or []
-                                    if not (c.startswith("upstream:") and not c.endswith(":changed"))
+                                    if not waits_on(c)
                                     and not c.startswith(NEW_ROW))) + _added_words(added)
-        waiting = list(dict.fromkeys(label.get(c.split(":")[1], c.split(":")[1]) for c in row.get("stale_because") or []
-                                     if c.startswith("upstream:") and not c.endswith(":changed")))
+        waiting = list(dict.fromkeys(label.get(s, s) for s in map(waits_on, row.get("stale_because") or []) if s))
         text = f"Out of date: {causes[0]}." if causes else "Out of date."
         text += "".join(f" {c[0].upper()}{c[1:]}." for c in causes[1:])
         text += f" Waiting on: {', '.join(waiting)}." if waiting else ""

@@ -3745,8 +3745,13 @@ def connection_ramp(project) -> float | None:
     except (OSError, ValueError, KeyError) as exc:
         logger.warning("connection_ramp: project inputs unreadable: %s", exc, exc_info=True)
         raise RampUnreadable(RAMP_UNREADABLE.format("the project's network cannot be read")) from exc
-    prof, error = _load_profile(profile, (codes,))
-    inp = _Inputs(d, n, prof, error, None, None)
+    return ramp_in(d, n, *_load_profile(profile, (codes,)))
+
+
+def ramp_in(project_dir, n, profile=None, profile_error=None) -> float | None:
+    """``connection_ramp`` for a caller that holds the project's folder and network: the limit is the study basis's and
+    reads nothing of the grid code's profile."""
+    inp = _Inputs(project_dir, n, profile, profile_error, None, None)
     if grid_case(inp) == "islanded":
         return None
     row = _ramp_row(inp)

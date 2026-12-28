@@ -69,6 +69,18 @@ def test_a_chain_without_the_load_is_whole():
     assert {(r["status"], r["freshness"]) for r in rows.values()} == {("done", "fresh")}
 
 
+def test_a_record_from_before_the_app_could_tell_says_so(tmp_path):
+    """It reads out of date as it did, and waits for no step that the site does not have."""
+    rows = _rows(_all(), {"load": R.ABSENT})
+    assert "upstream:load:not_run" in rows["planning"]["stale_because"]
+    row = {r["stage"]: r for r in marking.shown(tmp_path, list(rows.values()))}["planning"]  # fmt: skip
+    assert row["status"] == R.OUT_OF_DATE
+    assert "upstream:load:not_applicable" in row["stale_because"]
+    assert "load" not in map(R.waits_on, row["stale_because"])
+    words = chapters._because_words("upstream:load:not_applicable", R.STAGE_LABELS)
+    assert words.endswith("“Load and load-side BESS” does not apply here")
+
+
 def test_a_load_added_later_opens_the_step_and_dates_the_ones_after_it():
     rows = _rows(_all(["load"]), {})
     assert rows["load"]["status"] == R.NOT_RUN and "applies" not in rows["load"]

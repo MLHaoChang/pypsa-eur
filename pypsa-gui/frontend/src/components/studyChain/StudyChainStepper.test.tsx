@@ -173,6 +173,37 @@ describe('StudyChainStepper', () => {
     expect(nav.showResultsTab).toHaveBeenCalledWith('adequacy', { from: 'Results' })
   })
 
+  const load = (over: Partial<StageRow>, mode: 'guided' | 'expert' = 'guided', solved = true) => {
+    const data = first()
+    data.stages[1] = { ...data.stages[1], state: null, marking: { where: 'here', by: ['load_profile'], line: null },
+      next_run: { runs: ['load_profile'], text: null }, ...over }
+    data.stages[0] = { ...data.stages[0], status: 'done', next_run: null }
+    mount(data, mode, solved)
+  }
+
+  it('sends a site without its load profile to it, as the next step', async () => {
+    load({})
+    const go = await screen.findByTestId('stage-load-profile')
+    expect(go.textContent).toBe('Next: Load profile ›')
+    fireEvent.click(go)
+    expect(nav.openPowerQuality).toHaveBeenCalled()
+  })
+
+  it('opens the profile from a done load step, also without a solve, and says when the battery is too small', async () => {
+    const verdict = { state: 'missed' as const, line: 'The battery “b” is too small' }
+    load({ status: 'done', marking: null, next_run: null, state: 'Done, goal missed', covers: `${verdict.line}.`, record: {}, verdict }, 'guided', false)
+    expect((await screen.findByText('Done, goal missed')).className).toContain('text-warn')
+    expect(screen.getByTestId('stage-load-profile').textContent).toBe('Load profile ›')
+    expect(screen.queryByTestId('stage-load-link')).toBeNull()
+    expect(screen.queryByTestId('stage-load-no-result')).toBeNull()
+    expect(screen.getByTestId('stage-load-why').textContent).toBe('The battery “b” is too small.')
+  })
+
+  it('says why the load step is out of date', () => {
+    expect(becauseWords('load_run', s => s)).toBe('the load, its settings, the ramp limit or the battery has changed')
+    expect(becauseWords('load_run_gone', s => s)).toBe('the load profile is not in this copy of the project')
+  })
+
   it('says beside "Done" when the study missed the goal or did not decide it', async () => {
     const verdict = { state: 'missed' as const, line: 'Not certified: about 9.0 h/yr' }
     ram({ status: 'done', marking: null, next_run: null, state: 'Done, goal missed', covers: `${verdict.line}. The firm floor fits.`,

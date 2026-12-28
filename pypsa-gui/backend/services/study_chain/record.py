@@ -209,6 +209,24 @@ VERDICTS = ("reached", "missed", "not_decided")
 SAME_SIZE_SHARE = SAME_SIZE_MW = 1e-6
 
 
+#: ``inputs`` key of the load profile's run (``load_record``), in place of the network, and its ``stale_because`` codes:
+#: something the run read has changed, or the project does not hold the run.
+LOAD_PINS, LOAD_CODE, LOAD_GONE_CODE = "load_run", "load_run", "load_run_gone"
+
+
+def waits_on(code: str) -> str | None:
+    """The stage before it that a ``stale_because`` code names as open: not one that ran again or does not apply."""
+    kind, _, rest = code.partition(":")
+    stage, _, status = rest.partition(":")
+    return stage if kind == "upstream" and status not in ("changed", NOT_APPLICABLE) else None
+
+
+def pins_network(record: Any) -> bool:
+    """Whether a stored record is compared with the network's own fingerprint."""
+    inputs = record.get("inputs") if isinstance(record, Mapping) else None
+    return not (isinstance(inputs, Mapping) and inputs.get(LOAD_PINS) is not None)
+
+
 def from_own_study(record: Mapping) -> bool:
     """Whether the project's own reliability study wrote this record, and not a "Three futures" copy's run."""
     return STUDY_PINS in record["inputs"]
@@ -528,7 +546,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
     inputs = raw.get("inputs")
     _need(isinstance(inputs, Mapping), "inputs must be an object")
     network = inputs.get("network")
-    if stage in group.reads_network and status == DONE:
+    if stage in group.reads_network and status == DONE and pins_network(raw):
         _text(network, f"the {stage} stage's network fingerprint")
     elif network is not None:
         _text(network, "the network fingerprint")
@@ -554,6 +572,10 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
     if inputs.get(STUDY_PINS) is not None:
         _need(stage == "ram", f"the {stage} stage pins no reliability study")
         more[STUDY_PINS] = _study_pins(inputs[STUDY_PINS])
+    if (run := inputs.get(LOAD_PINS)) is not None:
+        _need(stage == "load", f"the {stage} stage pins no load profile")
+        _need(isinstance(run, Mapping), f"inputs.{LOAD_PINS} must be an object")
+        more[LOAD_PINS] = {"digest": _text(run.get("digest"), "the run's digest")}
     if inputs.get(ALL_ROWS) is not None:
         _need(inputs[ALL_ROWS] is True, f"inputs.{ALL_ROWS} must be true or left out")
         more[ALL_ROWS] = True
@@ -662,6 +684,7 @@ def build_record(
     all_rows: bool = False,
     study: Mapping | None = None,
     verdict: Mapping | None = None,
+    load: Mapping | None = None,
     absent: Iterable[str] = (),
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
@@ -672,8 +695,8 @@ def build_record(
     step of the integrated design also pins the ``files`` it read and its other
     inputs (``pins``). ``all_rows``: the stage read the whole ``ledger``, so every
     row is pinned and a row added later marks it out of date too. ``study``
-    (``STUDY_PINS``) and ``verdict`` come from the project's own reliability study.
-    An upstream stage in ``absent`` does not apply to the site and is pinned as that, whatever is stored of it."""
+    (``STUDY_PINS``) and ``verdict`` come from the project's own reliability study,
+    ``load`` (``LOAD_PINS``) from its load profile. An upstream stage in ``absent`` does not apply to the site and is pinned as that, whatever is stored of it."""
     _in_group(stage, group)
     absent = set(absent)
     _need(
@@ -712,6 +735,7 @@ def build_record(
                 "pins": pins,
                 **({ALL_ROWS: True} if all_rows else {}),
                 STUDY_PINS: study,
+                LOAD_PINS: load,
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
@@ -803,6 +827,7 @@ def evaluate(
     files: Mapping[str, str | None] | None = None,
     pins: Mapping[str, str | None] | None = None,
     study: Callable[[Mapping], tuple[list[str], bool]] | None = None,
+    load: Callable[[Mapping], tuple[list[str], bool]] | None = None,
     lost: Mapping[str, str] | None = None,
     applies: Mapping[str, str] | None = None,
 ) -> list[dict]:
@@ -819,7 +844,7 @@ def evaluate(
     ``pin:<name>``, and one that is None or not given reads ``unknown``.
 
     ``study(pinned)`` compares what the project's own reliability study read (``STUDY_PINS``): the codes of what
-    changed, and whether something could not be compared. ``lost`` names, by stage, why the table that a record
+    changed, and whether something could not be compared. ``load(pinned)`` does the same for ``LOAD_PINS``. ``lost`` names, by stage, why the table that a record
     cites cannot stand behind it: the stage is then ``unreadable``.
 
     ``applies`` holds ``ABSENT``, ``UNDECIDED`` or ``UNREAD`` for a stage that is not known to apply; its row says so.
@@ -952,13 +977,12 @@ def evaluate(
             if not rec.get(SCHEDULE_KEY):
                 because.append(SCHEDULE_CODE)
         studied = rec["inputs"].get(STUDY_PINS)
-        if studied is not None:
-            if study is None:
-                unknown = True
-            else:
-                moved, unread = study(studied)
-                because += moved
-                unknown = unknown or unread
+        for held, compare in ((studied, study), (rec["inputs"].get(LOAD_PINS), load)):
+            if held is None:
+                continue
+            moved, unread = compare(held) if compare else ([], True)
+            because += moved
+            unknown = unknown or unread
         if (stage in SOLVES or studied is not None) and rec["status"] == DONE:
             held = rec["inputs"].get("solve_rules", {})
             reached = {

@@ -23,7 +23,7 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 def test_the_stages_that_have_a_writer_and_the_ones_that_have_none():
     assert {s: marking.writers(s) for s in R.STAGES} == {
         "inputs": ["optimisation", "scenario_copy"],
-        "load": [],
+        "load": ["load_profile"],
         "time_base": [],
         "ram": ["reliability_study", "scenario_copy"],
         "planning": ["feedback_run", "scenario_copy"],
@@ -35,7 +35,7 @@ def test_the_stages_that_have_a_writer_and_the_ones_that_have_none():
 
 def test_the_fact_follows_the_runners(monkeypatch):
     monkeypatch.setitem(bundle_chain.STAGE_RUNNERS, "load", lambda r: None)
-    assert marking.writers("load") == ["scenario_copy"]
+    assert marking.writers("load") == ["load_profile", "scenario_copy"]
     monkeypatch.delitem(bundle_chain.STAGE_RUNNERS, "ram")
     assert marking.writers("ram") == ["reliability_study"]
 
@@ -65,6 +65,7 @@ def test_no_other_module_records_a_study_stage():
             "services/integrated_design/store.py",  # the design's own steps, another group of stages
             "services/study_chain/bundle_chain.py",
             "services/study_chain/feedback_store.py",
+            "services/study_chain/load_record.py",
             "services/study_chain/run_record.py",
             "services/study_chain/study_record.py",
         }
@@ -74,7 +75,7 @@ def test_no_other_module_records_a_study_stage():
 @pytest.mark.parametrize(
     "stage, where, words",
     [
-        ("load", "not_yet", "yet. This is"),
+        ("time_base", "not_yet", "yet. This is"),
         ("planning", "elsewhere", "yet, only in the copies that “Three futures” makes"),
         (
             "planning",
@@ -150,7 +151,11 @@ def test_the_users_own_optimisation_marks_its_stages_on_every_project(tmp_path):
 def test_the_line_on_the_page_says_only_what_the_state_does_not(tmp_path):
     line = lambda stage, *drawn: marking.of(tmp_path, stage, *drawn)["line"]  # noqa: E731
     (tmp_path / "eh_template.json").write_text('{"id": "eh_datacenter"}')
-    assert line("load") is None
+    assert line("time_base") is None
+    assert line("load") == (
+        "The app can't track this step yet: the load profile is made from the data-centre load's set-up, and this "
+        "project has none."
+    )
     assert line("ram") is None
     assert line("planning").startswith(
         "The app tracks this step only in the copies that"

@@ -465,11 +465,11 @@ def test_a_machine_on_assumed_failure_data_is_named_with_the_end_the_floor_count
         for c in rbd.components(rbd.template_rbd(case.ctx().network).root)
         if c.name == "genset_1"
     }
-    end = "bad case" if bad else "good case (no bad case is known)"
+    end, note = ("bad", "") if bad else ("good", SR.NO_BAD_CASE)
     assert said == [
         {
-            "item": f"Failure data of “genset_1” are assumed: the firm floor counts the {end}, "
-            f"out {100 * q:.3g} % of the time",
+            "item": f"Failure data of “genset_1” are assumed: the firm floor counts the {end} case, "
+            f"out {100 * q:.3g} % of the time{note}",
             "provenance": "assumed",
             "moves_result": True,
         }

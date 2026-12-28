@@ -1504,6 +1504,8 @@ def run_dc_hires(
     from services.solver import load_smoothing_run as R
     from services.solver import load_smoothing_store as S
     from services.solver import load_smoothing_view as v
+    from services import study_chain
+    from services.study_chain import load_record
 
     _check_lock(proj, db, user)
     PyPSAService.refuse_if_study_running("generate the load profile")
@@ -1528,16 +1530,23 @@ def run_dc_hires(
     try:
         with R.single_flight(proj.directory):
             try:
-                load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
+                limits = study_chain.stage_limits(proj.directory, load_record.STAGE)
+            except Exception:  # noqa: BLE001 - said by `load_record.write`; the run needs the ramp alone
+                limits = None
+            try:
+                load, smoothing, assumed = dc_hires_settings.for_run(proj.directory)
             except dc_hires_settings.StoredSettingsInvalid as err:
                 _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": f"The stored load profile settings are no longer valid ({err}). Change them in Expert, then generate again.", "field": err.field})
             try:
                 digest = R.generate_and_store(proj.directory, spec, load, smoothing,
                                               ramp_mw_per_min=ramp, timezone=timezone, unit=params)
             except R.Unbuildable:
+                load_record.failed(proj.directory, load_record.NOT_BUILT)
                 _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": "The load profile cannot be made from these settings. Change them in Expert, then generate again."})
             except OSError:
+                load_record.failed(proj.directory, load_record.NOT_STORED)
                 _hires_refuse(500, {"error_kind": "load_profile_store_failed", "message": "The load profile could not be saved. Try again."})
+            load_record.write(proj.directory, digest, limits, defaults=assumed)
     except R.RunInProgress:
         _hires_refuse(409, {"error_kind": "load_profile_run_in_progress", "message": "The load profile is already being generated. Wait for it to finish."})
     # The run is stored: a read that cannot be made now (a write in flight, the project closed, a newer run)

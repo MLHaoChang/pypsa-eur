@@ -293,6 +293,33 @@ def _schedule_series(n, manifest: dict) -> pd.Series:
     return out
 
 
+#: A size this close to a requirement meets it (MW, MWh): what an optimisation may leave of a floor it was given.
+SIZE_TOLERANCE = 1e-6
+
+
+def below(has: float, needs: float) -> bool:
+    return has < needs - SIZE_TOLERANCE
+
+
+def shortfall(p_nom: float, max_hours: float, power_mw: float, nameplate_mwh: float):
+    """What a battery lacks for the run's requirements: ``"power"``, ``"energy"`` or None."""
+    if below(p_nom, power_mw):
+        return "power"
+    return "energy" if below(p_nom * max_hours, nameplate_mwh) else None
+
+
+def windows_there(project_dir, hires: dict) -> bool:
+    """Whether the files of the 06 windows that the manifest names are in the project; not read here."""
+    root = pathlib.Path(project_dir) / HIRES_DIR
+    rows = hires.get("windows")
+    return isinstance(rows, list) and all(
+        isinstance(r, dict)
+        and isinstance(r.get("file"), str)
+        and (root / r["file"]).is_file()
+        for r in rows
+    )
+
+
 def apply_schedule(n, unit: str, manifest: dict) -> pd.Series:
     """Write the schedule onto ``unit`` (L5); returns the series written. Refuses by name, writing nothing."""
     _unit_params(n, unit)
@@ -306,11 +333,12 @@ def apply_schedule(n, unit: str, manifest: dict) -> pd.Series:
     if not bool(su.get("p_nom_extendable", False)):
         p_nom = float(su["p_nom"])
         e_nom = p_nom * float(su["max_hours"])
-        if p_nom < power - 1e-9:
+        short = shortfall(p_nom, float(su["max_hours"]), power, energy)
+        if short == "power":
             raise LoadSmoothingError(
                 f"unit '{unit}': p_nom {p_nom:g} MW is below the required {power:.4g} MW"
             )
-        if e_nom < energy - 1e-9:
+        if short == "energy":
             raise LoadSmoothingError(
                 f"unit '{unit}': energy {e_nom:g} MWh (p_nom x max_hours) is below the required {energy:.4g} MWh"
             )

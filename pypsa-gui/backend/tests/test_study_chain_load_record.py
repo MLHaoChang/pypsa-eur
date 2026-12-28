@@ -1,0 +1,516 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+Generating the load profile marks the stage "Load and load-side BESS" (issue 78, PR 3b): the real route on the
+data-centre template, and the battery's and the torsional limits' answer, worked out on every read.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import shutil
+
+import pytest
+
+from services import project_meta, study_chain
+from services.reports import chapters
+from services.solver import load_smoothing_run as RUN
+from services.solver import load_smoothing_store as S
+from services.study_chain import bundle as B
+from services.study_chain import load_record as L
+from services.study_chain import marking
+from services.study_chain import record as R
+
+DC = {
+    "phases": [{"cod": "2030-01-01", "it_mw": 40.0}],
+    "utilisation": "ai_training",
+    "pue_at_design": 1.25,
+    "pue_temperature_slope_per_k": 0.03,
+    "pue_design_temp_c": 12.0,
+    "redundancy": "N+1",
+    "critical_share": 0.8,
+    "curtailable_share": 0.1,
+    "ai_workload": {},
+}
+URL = "/api/campus-electrical/dc/dc-load"
+
+
+class Made:
+    def __init__(self, client, ctx) -> None:
+        self.client, self.ctx = client, ctx
+        self.folder = pathlib.Path(ctx.storage_dir)
+
+    @property
+    def n(self):
+        return self.ctx.network
+
+    @property
+    def unit(self) -> str:
+        from services.solver.load_smoothing_view import run_unit
+
+        return run_unit(self.n)
+
+    def generate(self, status=200):
+        r = self.client.post(f"{URL}/hires-run")
+        assert r.status_code == status, r.text
+        return r.json()
+
+    def said(self) -> dict:
+        r = self.client.get("/api/projects/dc/study-chain")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def load(self) -> dict:
+        return next(s for s in self.said()["stages"] if s["stage"] == "load")
+
+    def manifest(self, change=None) -> dict:
+        path = self.folder / "dc_hires" / "smoothing" / "manifest.json"
+        held = json.loads(path.read_text())
+        if change:
+            change(held)
+            path.write_text(json.dumps(held))
+        return held
+
+    def in_horizon(self, held: dict) -> None:
+        """The template's week does not hold the year's worst hours, so the schedule is moved into it."""
+        held["schedule"] = [[self.n.snapshots[0].isoformat(), 1.0]]
+
+    def size(self, **values) -> None:
+        for column, value in values.items():
+            self.n.storage_units.loc[self.unit, column] = value
+
+
+@pytest.fixture
+def dc(client, session_ctx):
+    r = client.post(
+        "/api/projects/from_template/eh_datacenter",
+        params={"name": "dc"},
+        json={"dc_load": DC},
+    )
+    assert r.status_code == 200, r.text
+    made = Made(client, session_ctx(client))
+    study_chain.record_stage(made.folder, "inputs")
+    return made
+
+
+@pytest.fixture
+def ran(dc):
+    dc.generate()
+    return dc
+
+
+# ── the record ──────────────────────────────────────────────────────────────
+
+
+def test_generating_the_profile_marks_the_stage(dc):
+    before = dc.load()
+    assert before["status"] == "not_run"
+    assert before["marking"]["where"] == marking.HERE
+    assert before["next_run"] == {"runs": ["load_profile"], "text": None}
+    run = dc.generate()
+    row = dc.load()
+    assert (row["status"], row["freshness"]) == ("done", "fresh")
+    inputs = row["record"]["inputs"]
+    assert inputs[R.LOAD_PINS] == {"digest": run["digest"]}
+    assert inputs["network"] is None and set(inputs["basis"]) == {"poc_ramp"}
+    assert [a["provenance"] for a in row["record"]["assumptions"]] == ["assumed"] * 2
+
+
+def test_entered_settings_are_no_assumption(dc):
+    held = dc.client.get(f"{URL}/hires-settings").json()
+    smoothing = {**held["smoothing"], "soc_min_pu": 0.2, "soc_max_pu": 0.8}
+    r = dc.client.put(f"{URL}/hires-settings", json={"base": held["revision"], "load": held["load"], "smoothing": smoothing})  # fmt: skip
+    assert r.status_code == 200, r.text
+    dc.generate()
+    row = dc.load()
+    assert row["status"] == "done" and row["record"]["assumptions"] == []
+    assert "assumed" not in row["verdict"]["line"]
+
+
+def test_what_the_run_did_not_read_leaves_it_done(ran):
+    n = ran.n
+    n.generators["marginal_cost"] = 99.0
+    n.storage_units.loc[ran.unit, "capital_cost"] = 1.0
+    S.apply_schedule(n, ran.unit, ran.manifest(ran.in_horizon))
+    assert (ran.load()["status"], ran.load()["freshness"]) == ("done", "fresh")
+
+
+def _ramp(dc):
+    study_chain.override_criterion(dc.folder, "poc_ramp", 2.0, "from the operator")
+
+
+def _settings(dc):
+    held = dc.client.get(f"{URL}/hires-settings").json()
+    body = {"base": held["revision"], "load": {**held["load"], "seed": 7}, "smoothing": held["smoothing"]}  # fmt: skip
+    assert dc.client.put(f"{URL}/hires-settings", json=body).status_code == 200
+
+
+def _efficiency(dc):
+    dc.size(efficiency_store=0.5)
+
+
+def _load(dc):
+    r = dc.client.put(URL, json={"pue_at_design": 1.4})
+    assert r.status_code == 200, r.text
+
+
+def _no_battery(dc):
+    dc.n.remove("StorageUnit", dc.unit)
+
+
+@pytest.mark.parametrize("change", [_ramp, _settings, _efficiency, _load, _no_battery])
+def test_what_the_run_read_marks_it_out_of_date(ran, change):
+    change(ran)
+    row = ran.load()
+    assert row["status"] == "out_of_date" and R.LOAD_CODE in row["stale_because"]
+    assert row["verdict"] is None and row["next_run"]["runs"][-1] == "load_profile"
+    ran.said()
+
+
+def test_an_older_record_does_not_speak_for_a_newer_run(ran, monkeypatch):
+    """The run was stored again with other settings and its record was not."""
+    _settings(ran)
+    monkeypatch.setattr(L, "write", lambda *a, **k: None)
+    ran.generate()
+    row = ran.load()
+    assert row["status"] == "out_of_date" and row["stale_because"] == [R.LOAD_CODE]
+
+
+def test_a_copy_without_the_run_asks_for_it(ran):
+    shutil.rmtree(ran.folder / "dc_hires")
+    row = ran.load()
+    assert row["status"] == "out_of_date"
+    assert row["stale_because"] == [R.LOAD_GONE_CODE]
+    assert row["next_run"] == {"runs": ["load_profile"], "text": marking.PROFILE_AGAIN}
+    ran.generate()
+    assert ran.load()["status"] == "done"
+
+
+def test_a_missing_window_file_asks_for_the_run(ran):
+    next((ran.folder / "dc_hires").glob("*.npz")).unlink()
+    assert ran.load()["stale_because"] == [R.LOAD_GONE_CODE]
+
+
+def test_a_saved_copy_asks_for_the_run(ran):
+    """Save As leaves the run's files behind."""
+    assert ran.client.post("/api/projects/dc", params={"force": True}).status_code == 200  # fmt: skip
+    assert ran.load()["status"] == "done"
+    r = ran.client.post("/api/projects/copy", params={"force": True, "rebind": True})
+    assert r.status_code == 200, r.text
+    said = ran.client.get("/api/projects/copy/study-chain").json()
+    row = next(s for s in said["stages"] if s["stage"] == "load")
+    assert (row["status"], row["stale_because"]) == ("out_of_date", [R.LOAD_GONE_CODE])
+    assert row["verdict"] is None and row["next_run"]["text"] == marking.PROFILE_AGAIN
+
+
+def test_a_busy_network_leaves_the_stage_done_but_not_decided(ran):
+    state = study_chain.chain_state(ran.folder, study_chain.NetworkProbe())
+    row = next(s for s in state["stages"] if s["stage"] == "load")
+    assert (row["status"], row["freshness"]) == ("done", "unknown")
+    assert row["verdict"] == {"state": "not_decided", "line": L.CANT_COMPARE}
+
+
+def test_a_stage_before_it_that_is_open_asks_for_both():
+    rows = {
+        "stage": "load",
+        "status": "out_of_date",
+        "stale_because": ["upstream:inputs:out_of_date"],
+    }
+    mark = {"where": marking.HERE, "by": [marking.LOAD_PROFILE]}
+    assert marking.next_run(rows, mark) == {
+        "runs": ["optimisation", "load_profile"],
+        "text": marking.SOLVE_THEN_PROFILE,
+    }
+
+
+# ── what goes wrong ─────────────────────────────────────────────────────────
+
+
+def _raise(error):
+    def fail(*a, **k):
+        raise error
+
+    return fail
+
+
+@pytest.mark.parametrize(
+    "error, status, reason",
+    [
+        (RUN.Unbuildable("x"), 422, L.NOT_BUILT),
+        (OSError("x"), 500, L.NOT_STORED),
+    ],
+)
+def test_a_run_that_failed_is_said(ran, monkeypatch, error, status, reason):
+    monkeypatch.setattr(RUN, "generate_and_store", _raise(error))
+    ran.generate(status)
+    row = ran.load()
+    assert row["status"] == "failed" and row["attempt"]["reason"] == reason
+    assert row["state"] is None and row["next_run"]["runs"] == ["load_profile"]
+
+
+def test_a_record_that_cannot_be_written_does_not_fail_the_run(ran, monkeypatch):
+    monkeypatch.setattr(study_chain, "record_stage", _raise(OSError("full")))
+    assert ran.generate()["digest"]
+    row = ran.load()
+    assert (row["status"], row["state"]) == ("failed", "Not finished")
+    assert row["covers"] == L.NOT_RECORDED
+
+
+def test_neither_written_the_run_still_answers(ran, monkeypatch):
+    monkeypatch.setattr(study_chain, "record_stage", _raise(OSError("full")))
+    monkeypatch.setattr(study_chain, "mark_attempt", _raise(OSError("full")))
+    assert ran.generate()["digest"]
+
+
+def test_limits_that_cannot_be_read_leave_no_record(ran, monkeypatch):
+    monkeypatch.setattr(study_chain, "stage_limits", _raise(ValueError("x")))
+    ran.generate()
+    assert ran.load()["covers"] == L.NOT_RECORDED
+
+
+def test_a_scenario_copy_keeps_its_own_stages(dc):
+    project_meta.update_key(dc.folder, B.OVERRIDES_KEY, lambda _: {"a": 1})
+    dc.generate()
+    L.failed(dc.folder, L.NOT_BUILT)
+    assert "load" not in study_chain.stored_records(dc.folder)
+    assert dc.load()["attempt"] is None
+
+
+def test_a_deleted_project_is_not_brought_back(ran):
+    digest = ran.manifest()["digest"]
+    limits = study_chain.stage_limits(ran.folder, "load")
+    meta = project_meta.meta_path(ran.folder)
+    meta.unlink()
+    L.write(ran.folder, digest, limits, defaults=True)
+    assert not meta.exists()
+
+
+def test_a_project_without_the_set_up_says_why(client, session_ctx):
+    r = client.post("/api/projects/from_template/eh_datacenter", params={"name": "dc"})
+    assert r.status_code == 200, r.text
+    row = Made(client, session_ctx(client)).load()
+    assert row["marking"]["where"] == marking.NOT_YET
+    assert "this project has none" in row["marking"]["line"]
+    assert row["next_run"] is None
+
+
+# ── the battery ─────────────────────────────────────────────────────────────
+
+
+def _needs(usable=8.0, nameplate=10.0, power=5.0, source="assumed default") -> dict:
+    rows = {"power_mw": power, "energy_mwh": usable, "nameplate_mwh": nameplate}
+    return {
+        "requirements": [{"id": k, "value": v} for k, v in rows.items()],
+        "soc_band": [0.1, 0.9],
+        "soc_source": source,
+    }
+
+
+@pytest.mark.parametrize(
+    "energy, source, state, says",
+    [
+        (7, "assumed default", "missed", "needs 10 MWh"),
+        (7, "settings", "missed", "needs 10 MWh"),
+        (9, "assumed default", "not_decided", "from 10 % to 90 %, it needs 10 MWh"),
+        (9, "settings", "missed", "needs 10 MWh"),
+        (10, "assumed default", "reached", "used from 10 % to 90 % (assumed)"),
+        (10, "settings", "reached", "is large enough"),
+        (10 - 1e-7, "settings", "reached", "is large enough"),
+    ],
+)
+def test_the_batterys_energy(energy, source, state, says):
+    found, line = L.battery(_needs(source=source), "b1", 10.0, energy / 10.0)
+    assert found == state and says in line and "“b1”" in line
+    assert ("assumed" in line) is (source != "settings" and state != "missed")
+
+
+@pytest.mark.parametrize("source", ["assumed default", "settings"])
+def test_too_little_power_is_missed_whatever_the_band(source):
+    found, line = L.battery(_needs(source=source), "b1", 4.0, 10.0)
+    assert found == "missed" and "needs 5 MW" in line
+
+
+def test_the_schedule_and_the_verdict_agree_on_the_size(ran):
+    """One comparison: what the app refuses to apply is never "large enough"."""
+    m = ran.manifest(ran.in_horizon)
+    need = {r["id"]: r["value"] for r in m["requirements"]}
+    hours = need["nameplate_mwh"] / need["power_mw"]
+    for share, enough in ((1.0, True), (1 - 1e-12, True), (0.99, False)):
+        ran.size(p_nom_extendable=False, p_nom=need["power_mw"] * share, max_hours=hours)  # fmt: skip
+        assert (ran.load()["verdict"]["state"] == "reached") is enough
+        if enough:
+            S.apply_schedule(ran.n, ran.unit, m)
+        else:
+            with pytest.raises(S.LoadSmoothingError):
+                S.apply_schedule(ran.n, ran.unit, m)
+
+
+def test_a_size_from_the_optimisation_counts_only_while_it_is_current(ran, monkeypatch):
+    from services import workflow_tools
+
+    ran.size(p_nom_extendable=True, p_nom=500.0, p_nom_opt=40.0, max_hours=1.0)
+    row = ran.load()
+    assert row["verdict"]["state"] == "not_decided"
+    assert row["verdict"]["line"] == L.NO_SIZE.format(ran.unit)
+    assert row["state"] == "Done, goal not decided"
+    current = {"results_current": True}
+    monkeypatch.setattr(workflow_tools, "solve_freshness", lambda ctx: current)
+    assert "has 40 MW" in ran.load()["verdict"]["line"]
+    assert ran.load()["verdict"]["state"] == "reached"
+    ran.size(p_nom_opt=1.0)
+    assert ran.load()["verdict"]["state"] == "missed"
+    assert ran.load()["state"] == "Done, goal missed"
+
+
+# ── the torsional limits ────────────────────────────────────────────────────
+
+
+def _row(state, **over) -> dict:
+    return {
+        "state": state,
+        "machine": "gt1",
+        "mode_hz": 20.0,
+        "f_lo_hz": 19.0,
+        "f_hi_hz": 21.0,
+        "limit_mw": 1.0,
+        "assumed": [],
+        "reason": "because of this.",
+        **over,
+    }
+
+
+def _bands(*rows, floor=6.0) -> dict:
+    return {"state": "current", "digest": "d", "rows": list(rows), "power_floor_mw": floor}  # fmt: skip
+
+
+def _worst(found) -> str | None:
+    states = [s for s, _ in found]
+    return next((s for s in L._WORST_FIRST if s in states), None)
+
+
+@pytest.mark.parametrize(
+    "found, power, state, says",
+    [
+        (None, 9.0, None, ""),
+        (
+            {"state": "not_evaluated", "reason": "no run"},
+            9.0,
+            "not_decided",
+            "not checked: no run",
+        ),
+        (_bands(_row("pass")), 9.0, "reached", "gt1 at 20 Hz (19 to 21 Hz)"),
+        (_bands(_row("pass", limit_mw=None)), 9.0, "reached", "because of this"),
+        (_bands(_row("pass_shaped")), 9.0, "reached", "at least 6 MW"),
+        (_bands(_row("pass_shaped")), 5.0, "missed", "at least 6 MW"),
+        (_bands(_row("pass_shaped")), None, "not_decided", "at least 6 MW"),
+        (_bands(_row("emt")), 9.0, "not_decided", "EMT study"),
+        (_bands(_row("not_evaluated")), 9.0, "not_decided", "because of this"),
+        (_bands(_row("something new")), 9.0, "not_decided", "because of this"),
+        (_bands(_row("fail"), _row("emt", machine="gt2")), 9.0, "missed", "gt2"),
+        (_bands(_row("pass", assumed=["eps"])), 9.0, "reached", "assumed values: eps"),
+    ],
+)
+def test_the_torsional_limits(found, power, state, says):
+    answer = L.torsional(found, power)
+    assert _worst(answer) == state
+    assert says in " ".join(line for _, line in answer)
+
+
+def test_a_band_with_no_limit_is_not_called_within_it():
+    text = str(L.torsional(_bands(_row("pass", limit_mw=None)), 9.0))
+    assert "ithin the torsional limit" not in text
+
+
+@pytest.mark.parametrize("gap", [{"machine": ""}, {"mode_hz": 0}, {"mode_hz": None}])
+def test_a_band_without_a_name_is_named_by_its_range(gap):
+    text = str(L.torsional(_bands(_row("emt", **gap)), 9.0))
+    assert "19 to 21 Hz" in text and "None" not in text
+
+
+def test_bands_that_came_after_the_run_ask_for_it_again(ran, monkeypatch):
+    from services.solver import torsional_bands
+
+    monkeypatch.setattr(
+        torsional_bands, "read_bands", lambda d: ([], "they cannot be read")
+    )
+    row = ran.load()
+    assert row["verdict"]["state"] == "not_decided"
+    assert "they cannot be read" in row["verdict"]["line"]
+
+
+# ── stored values the app cannot read, and every reader ─────────────────────
+
+ODD = [None, "x", True, -1, float("nan"), float("inf"), 10**400, [], {}, [[1]]]
+
+
+@pytest.mark.parametrize("odd", ODD, ids=[f"odd{i}" for i in range(len(ODD))])
+@pytest.mark.parametrize(
+    "key", ["requirements", "soc_band", "soc_source", "bands", "torsional", "value"]
+)
+def test_a_stored_value_it_cannot_read_is_never_a_reached_goal(ran, key, odd):
+    def change(held):
+        if key == "value":
+            for row in held["requirements"]:
+                row["value"] = odd
+        else:
+            held[key] = odd
+
+    if (key, odd) in (("soc_source", "x"), ("bands", None), ("torsional", None)):
+        return
+    ran.manifest(change)
+    row = ran.load()
+    if key in ("bands", "torsional"):  # the project has no bands: not read
+        return
+    assert (row["verdict"] or {}).get("state") != "reached"
+
+
+@pytest.mark.parametrize("odd", ODD, ids=[f"odd{i}" for i in range(len(ODD))])
+def test_a_record_it_cannot_read_opens_the_page(ran, odd):
+    path = project_meta.meta_path(ran.folder)
+    held = json.loads(path.read_text())
+    held[study_chain.META_KEY]["records"]["load"]["inputs"][R.LOAD_PINS] = odd
+    path.write_text(json.dumps(held))
+    row = ran.load()
+    assert row["status"] != "done"
+
+
+def test_every_reader_says_the_same(ran):
+    said = ran.said()
+    row = next(s for s in said["stages"] if s["stage"] == "load")
+    assert row["covers"].startswith(row["verdict"]["line"])
+    noted = chapters.study_stages_payload(said)["stages"][1]
+    assert noted["note"] == " ".join(row["covers"].splitlines())
+    ran.size(p_nom_extendable=True)
+    flow = ran.client.get("/api/projects/dc/flow").json()
+    said = ran.load()
+    items = {i["code"]: i for s in flow["sections"] for i in s["items"]}
+    assert said["state"] == "Done, goal not decided"
+    assert "done, goal not decided" in items["study_chain_load"]["message"]
+
+
+def test_the_words_of_an_out_of_date_run_are_the_reports(ran):
+    shutil.rmtree(ran.folder / "dc_hires")
+    noted = chapters.study_stages_payload(ran.said())["stages"][1]["note"]
+    assert "not in this copy of the project" in noted
+    assert noted.endswith(marking.PROFILE_AGAIN)
+
+
+def test_the_poll_does_not_hash_the_network_for_this_stage(ran, monkeypatch):
+    from services.provenance_graph import runs
+
+    monkeypatch.setattr(runs, "settled_digest_set", _raise(AssertionError("hashed")))
+    row = ran.load()
+    assert (row["status"], row["freshness"]) == ("done", "fresh")
+
+
+def test_only_the_load_stage_names_a_run():
+    inputs = {"network": "f", "upstream": {}, "ledger": {}, R.LOAD_PINS: {"digest": "d"}}  # fmt: skip
+    raw = {"stage": "ram", "status": "done", "ran_at": "2026-01-01T00:00:00+00:00", "inputs": inputs}  # fmt: skip
+    with pytest.raises(R.StageRecordError):
+        R.validate(raw)
+    raw["stage"], inputs["network"] = "load", None
+    assert R.validate(raw)["inputs"][R.LOAD_PINS] == {"digest": "d"}
+    del inputs[R.LOAD_PINS]
+    with pytest.raises(R.StageRecordError):
+        R.validate(raw)
