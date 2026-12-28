@@ -1019,13 +1019,17 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
         }
     lined = ro.raise_upper_end(res, plan.lines, inputs)
     if bound is not None:
-        # ``bound`` has the feeders on the periods' ranges already, which stay the usual 95 % ones.
-        lined = {
-            **lined,
-            "by_period": ro.raise_upper_end(bound(res), plan.rare, inputs).get(
-                "by_period"
-            ),
+        # ``bound`` has the feeders on the periods' ranges already, which stay the usual 95 % ones. The lines are all
+        # there, as the goal can name any of them.
+        usual = ro.raise_upper_end(bound(res), plan.rare, inputs).get("by_period")
+        lines = {
+            lab: row["rare_outages"]
+            for lab, row in (lined.get("by_period") or {}).items()
+            if "rare_outages" in row
         }
+        lined = {**lined, "by_period": usual and {
+            lab: row | ({"drawn_lole_ci": row["lole_ci"], **row, "rare_outages": lines[lab]} if lab in lines else {})
+            for lab, row in usual.items()}}  # fmt: skip
     res = lined
     res = ro.with_joint_line(res, inputs, areas, error=plan.joint_error)
     goal = plan.goal(res)

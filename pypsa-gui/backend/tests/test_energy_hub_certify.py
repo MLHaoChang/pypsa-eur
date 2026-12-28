@@ -14,7 +14,9 @@ from __future__ import annotations
 import math
 import queue
 import threading
+from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -114,6 +116,17 @@ HEAD = ("Not decided: after 256,000 simulated draws, the most there are, it is n
 ])
 def test_an_undecided_study_says_why_and_what_to_do(goal, note):
     assert S.study_verdict(_drawn("not_confident", **goal), 6.0, years=2.0) == ("inconclusive", note)
+
+
+def test_a_goal_held_by_an_outage_without_a_line_gives_its_reason():
+    """The period judged may have none of the lines that the goal names: the goal's own words stand then."""
+    st = SimpleNamespace(ens_met=True)
+    frozen = SimpleNamespace(critical_pockets=[], scope={})
+    res = _drawn("not_confident", held_by=["a"]) | {"lole_ci": [4.0, 9.0]}
+    for lines in ({}, {"rare_outages": []}):
+        out = S._judged_block(st, res | lines, 6.0, 2.0, np.ones(4), frozen, [])  # fmt: skip
+        assert (out["verdict"], out["rare_held"]) == ("inconclusive", None)
+        assert "Outages of “a” are too rare to draw often enough." in out["note"]
 
 
 @pytest.mark.parametrize("said,tail", [

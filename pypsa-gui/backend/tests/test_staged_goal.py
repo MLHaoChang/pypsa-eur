@@ -13,6 +13,7 @@ import pytest
 from services.adequacy import mc as MC
 from services.adequacy.lole_verdict import stage_verdicts
 from tests.test_energy_hub_critical_feeder import (
+    _with_backup,
     _hub_with_one_critical_feeder,
     _mixed_paths,
     _pack,
@@ -190,6 +191,38 @@ def test_what_the_start_of_the_storage_can_change_counts_in_its_stage(monkeypatc
     assert sec.payload["verdict"] == "inconclusive"
     assert sec.note.startswith("Not decided: in the 2035 period, ")
     assert sec.payload["undecided"] == sec.note
+
+
+PAIR = "crit_feeder and crit_feeder_2"
+
+
+@pytest.mark.parametrize("rare_unit", [False, True])
+def test_feeders_that_rarely_fail_together_hold_a_stage(monkeypatch, rare_unit):
+    """Second pass on E4-32: the goal named the pair of feeders, but the period that decides had no line of it. The
+    study ended with an error, and with another rare unit in the hub the note blamed that one."""
+    from services.adequacy import enough_draws
+
+    monkeypatch.setattr(enough_draws, "MAX_LOOP_DRAWS", 16_000)
+    n = _with_backup(_hub_with_one_critical_feeder(feeder_rate=0.002))
+    n.add("Link", "crit_feeder_2", **n.links.loc["crit_feeder"].dropna().to_dict())
+    data = ["outage_rate_value", "mttr_hours"]
+    n.generators.loc[["gen_a", "gen_b"], data] = 0.02, 8.0
+    for name in ("gen_c", "gen_d", "gen_e"):
+        n.add("Generator", name, **n.generators.loc["gen_a"].dropna().to_dict())
+    if rare_unit:
+        n.generators.loc["gen_e", "outage_rate_value"] = 1e-5
+    sec = _run(_staged(n), _pack(0.32)).sections["certification"]
+    p = sec.payload
+    assert (p["verdict"], p["goal"]["held_by"]) == ("inconclusive", [PAIR])
+    assert p["rare_outages_held"]["names"] == [PAIR]
+    assert sec.note.startswith(f"In the 2035 period: An outage of “{PAIR}” is so rare")
+    late = p["by_period"][2035]
+    [line] = [x for x in late["rare_outages"] if x["name"] == PAIR]
+    # By hand: both are out 0.002² of 87,600 h.
+    assert line["upper_h"] == pytest.approx(0.002**2 * 87_600)
+    # Those hours are on the period's range already, and not twice: a line may add no more than its own rare unit.
+    beside = sum(x["upper_h"] for x in late["rare_outages"] if x is not line)
+    assert late["lole_ci"][1] - late["drawn_lole_ci"][1] <= beside + 1e-9
 
 
 def test_a_plan_with_one_stage_reads_as_before():
