@@ -66,7 +66,7 @@ case. Issue: `.scratch/integrated-design/issues/29-money-year.md` on `claude/rel
 3. Tests still to write:
    - the report block and workbook rows (`report._money_conversion_block`, `export_xlsx._money_conversion_rows`),
      the price-basis suffix, `upfront_per_unit_as_passed` of a converted extra;
-   - the frontend `moneyConversion` and `MoneyConversionBlock`, and `chapters.test.ts:150`,
+   - the frontend `costConversion` and `CostConversionBlock`, and `chapters.test.ts:150`,
      `InvestmentCaseView.test.tsx:562`, which pin the old refusal;
    - stored results: in `test_ipp_finance_staleness_e2e.py`, run the case, the business case and the sensitivities
      with `case_money.money_years_digest` patched to None (a key from before), undo the patch, then all three read out

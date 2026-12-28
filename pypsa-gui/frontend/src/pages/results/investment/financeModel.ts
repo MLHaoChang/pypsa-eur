@@ -1343,7 +1343,7 @@ const wholeAmount = (v: number) => v.toLocaleString(undefined, { maximumFraction
 /** The costs recorded in another money year or currency than the case's (MONEY-YEAR-2, -3), in the
  *  report's own sentences (`services/finance/money_text.py`, which the files use too); null when the
  *  report has none, or is older than the conversion. */
-export function moneyConversion(report: InvestmentCaseReportPayload | null | undefined): MoneyConversionView | null {
+export function costConversion(report: InvestmentCaseReportPayload | null | undefined): MoneyConversionView | null {
   const b = payloadOf(report, 'project').money_conversion
   if (!isObj(b)) return null
   const rows = (v: unknown) => (Array.isArray(v) ? (v as unknown[]).filter(isObj) : [])
