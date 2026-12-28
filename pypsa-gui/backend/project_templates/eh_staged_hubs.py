@@ -395,7 +395,7 @@ MG_TRANSITION_ROCOF = 2.0
 #: 2 % droop and τ_f 0.3 s (equivalent H about 7 s), retuned from 4 % and 0.1 s so
 #: both microgrid templates passed the island frequency check (E2, E3, E5) at their
 #: own island hours, with standing diesels counted. Without them (OFFGRID-DIESEL-1)
-#: four results fail: ``.scratch/offgrid-running-diesels/issues/04-*``. The GFM settings recommender asked for 4 % / 0.53 s on the
+#: some hours fail: ``.scratch/offgrid-running-diesels/issues/04-*``. The GFM settings recommender asked for 4 % / 0.53 s on the
 #: single-year island and 1.8 % / 0.045 s on the staged one; this one setting
 #: passed both then, with the stiffer droop and the higher inertia. With the stored
 #: energy counted (E3-02) both fail again; no setting mends an empty battery.
@@ -794,11 +794,12 @@ def _mg_meta(T, planning=None) -> dict:
              "value": "on, seamless: the islanding step and the island's own events (the largest "
                       "load step, any one unit's trip, the PV lost)",
              "source": "assumed",
-             "note": _measured("measured 2026-12-22 on this plan, sized at the real rate: battery 6 (existing) + "
-                     "6.39 / 6.39 / 2.65 MW built in 2027 / 2030 / 2035, demo pre-tax NPV "
-                     "+37.6 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
+             "note": _measured("measured 2026-12-24 on this plan, sized at the real rate and with battery wear: battery 6 (existing) + "
+                     "6.00 / 4.96 / 2.17 MW built in 2027 / 2030 / 2035, demo pre-tax NPV "
+                     "+40.2 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
                      "3.27 MW) with the retuned grid-forming settings: no "
-                     "island-hour event (E1, E2, E3, E5) fails the frequency check; its bridge "
+                     "island-hour event (E1, E2, E3, E5) failed the frequency check then (since "
+                     "2026-12-23, with every hour judged, 36 hours fail); its bridge "
                      "check still fails at 24 hours, where an empty battery is asked for its "
                      "share of the islanding step", plan)},
             {"item": "existing island", "value": ", ".join(a for a in MG_EXISTING)
@@ -811,12 +812,12 @@ def _mg_meta(T, planning=None) -> dict:
             "The island rows hold the steady island: grid-forming battery and diesel droop. They "
             "also keep the headroom the frequency check asks for: the largest load step, any one "
             "unit's trip and the PV lost.",
-            "As shipped, this example currently fails its island frequency check in 28 of the 34 "
-            "island hours it looks at: the largest load step, the loss of a unit or the loss of the "
-            "PV. A battery counts only with the energy it has stored, and in most of these hours at "
-            "least one battery is empty. The plan keeps enough power for each event, but not enough "
-            "stored energy. Keeping DIESEL_1 running at 0.9 MW makes hour 89 of 2027 and hour 78 of "
-            "2030 pass; in the others no single diesel is enough.",
+            "As shipped, this example currently fails its island frequency check in 36 of its 504 "
+            "hours: the loss of the PV in 28 of them, the largest load step in 6 and the loss of a unit in 4 "
+            "(2 hours fail two). In most of them the frequency settles more than 1 Hz off, which the plan "
+            "does not limit for these events; in 15 a battery runs empty during the event, "
+            "or full and unable to take up a surplus. Keeping "
+            "DIESEL_1 running at 0.9 MW makes 25 of them pass; in the others no single diesel is enough.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "

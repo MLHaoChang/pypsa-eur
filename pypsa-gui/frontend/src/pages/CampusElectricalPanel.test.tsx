@@ -1090,13 +1090,13 @@ describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
   })
 
   it('says it is running, at which stage, asks the user to wait, and aborts through the queue', async () => {
-    api.state.mockResolvedValue({ ...sized(), run_job: job({}) })
+    api.state.mockResolvedValue({ ...sized(), run_job: job({ hours_done: 120, hours_total: 504 }) })
     queue.abort.mockResolvedValue({})
     renderPanel()
     const status = await screen.findByTestId('campus-run-status')
-    expect(status.textContent).toMatch(/island checks: the frequency sweep at the island hours/)
-    expect(status.textContent).toMatch(/step 3 of 5\)/)
-    expect(status.textContent).toMatch(/please wait/i)
+    expect(status.textContent).toMatch(/island checks: the frequency check at every hour/)
+    expect(status.textContent).toMatch(/step 3 of 5, 120 of 504 hours judged \(equal hours count once\)/)
+    expect(status.textContent).toMatch(/a few hours for a plan of a whole year/)
     expect(status.textContent).toMatch(/1:1[45]/)
     const runBtn = screen.getByRole('button', { name: /Running…/ }) as HTMLButtonElement
     expect(runBtn.disabled).toBe(true)

@@ -1312,14 +1312,21 @@ def _close(a, b, path="") -> list[str]:
 
 
 @pytest.mark.live_solve
-def test_a_no_curve_dc_backup_assessment_matches_master():
+def test_a_no_curve_dc_backup_assessment_matches_master(monkeypatch):
     """GK B (55): the no-curve `assess` cost block, notes and verdict equal master's (a52e33ef9), captured by running
     master's dc_backup on this network into the fixture. Captured from master a52e33ef9; 7 cost leaves re-pinned at
     .scratch/finance-engine/03 (CPU-independent powers), so the fixture no longer equals master byte for byte."""
     import json
     import pathlib
 
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch)  # E5-31 moved the gas gensets alone
     out, _ = _dc_assess(_dc_network())
+    # The one note since: E5-31 says what the cost has always left out.
+    said = "the gensets' variable upkeep per MWh is not charged"
+    assert out["cost"]["notes"].count(said) == 1
+    out["cost"]["notes"].remove(said)
     got = json.loads(
         json.dumps(
             {"cost": out["cost"], "notes": out["notes"], "verdict": out["verdict"]},

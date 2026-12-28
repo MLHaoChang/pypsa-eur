@@ -254,6 +254,13 @@ export interface PsseBundle {
   /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
    *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
   shunts?: 'written' | 'left_out' | 'none' | 'unknown'
+  /** PSS/E cases only: whether the case is its hour before or after the study's reactive correction, and why, in the
+   *  README's words; null for a case written before this was recorded, which is the hour before it. `why`: whole
+   *  sentences, before the correction only. `not_installed_mvar`: what the installed equipment is short of the
+   *  required range (+ capacitive, - inductive), after it only. `filters`: the harmonic filter branches in the
+   *  file, which the reactive check does not count. */
+  reactive?: { state: 'before' | 'after'; text: string; why?: string | null; not_installed_mvar?: number | null
+    filters?: { name: string; bus: string; q_mvar: number }[] | null } | null
 }
 
 /** Why a PSS/E pack gives no frequency result: gensets written without a governor, and without any dynamic model. */
@@ -267,6 +274,8 @@ export interface PsseBundles {
   bundles: PsseBundle[]
   skipped: string | null
   error: string | null
+  /** How many failing hours have no case (cases exist at the critical hours only); null when none. */
+  hours_note?: string | null
   /** The control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a). */
   control_settings: ControlSettingsSheet
 }
@@ -945,7 +954,7 @@ export interface CampusRunJob {
   stage?: CampusRunStage | null
   stage_done?: number | null
   stage_total?: number | null
-  /** The hours done and to do of a stage that runs hour by hour. */
+  /** The hours done and to do of a stage that runs hour by hour; in the cuts and the settings search, the events. */
   hours_done?: number | null
   hours_total?: number | null
 }
@@ -1213,6 +1222,8 @@ export interface GfmRecommendation {
   label: string
   ledger: string[]
   status: GfmStatus
+  /** Where a pass holds when not every hour could be checked, in words that follow "pass with margin"; '' or absent: every hour. */
+  hours_limit?: string
   achievable: boolean | null
   changed: boolean
   settings: Record<string, { model: string; current: GfmUnitSettings; recommended?: GfmUnitSettings }>

@@ -532,19 +532,22 @@ def test_results_turn_stale_when_the_campus_changes(hub):
 
 
 def _summary(text):
-    """A run's summary with ``text``'s rule and the others as they are now; any other ``text`` as it stands."""
+    """A run's summary with ``text``'s rules and the others as they are now; any other ``text`` as it stands."""
+    from gridspine.static.every_hour import HOURS_RULE
     from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
     from gridspine.static.island_sc import FAULT_RULE
 
-    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE, "event_rule": EVENT_RULE}
+    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}
     if "_rule" not in text:
         return text
     return json.dumps({**now, **{k: now[k] if v == "%s" else v for k, v in json.loads(text).items()}})
 
 
-@pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
-@pytest.mark.parametrize("text, stale", [
-    ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+@pytest.mark.parametrize("name, text, stale", [
+    (ce.cs.FREQ_SUMMARY_JSON, '{"hours_rule": null}', True),          # judged at the critical hours only
+    (ce.cs.ISLAND_STATIC_SUMMARY_JSON, '{"hours_rule": null}', False),  # its own hours, its own mark
+    *((name, text, stale) for name in (ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON) for text, stale in (
+        ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)))])
 def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
     ce.draft(hub)
     ce.run(hub, {"k": 1})
