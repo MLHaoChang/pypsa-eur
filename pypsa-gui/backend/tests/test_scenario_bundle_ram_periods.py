@@ -6,6 +6,7 @@ before that reads."""
 from __future__ import annotations
 
 import json
+import pathlib
 import threading
 from types import SimpleNamespace
 
@@ -601,3 +602,12 @@ def test_an_old_mix_figure_with_a_limit_is_not_shown(monkeypatch):
     assert shown(was, limited=True) == {"value": None, "reason": M.LIMITS_FIGURE}
     assert shown(now, limited=True)["value"] == now["value"]
     assert shown(was)["value"] == 0.99
+
+
+@pytest.mark.parametrize("code", [R.LIMITS_CODE, R.SCHEDULE_CODE, R.ALL_PERIODS_CODE])
+def test_the_page_and_the_report_say_the_same(code):
+    page = (
+        pathlib.Path(__file__).parents[2]
+        / "frontend/src/components/studyChain/stageChain.tsx"
+    ).read_text(encoding="utf-8")
+    assert f"if (code === '{code}') return '{C._because_words(code, {})}'" in page

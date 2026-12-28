@@ -8,6 +8,7 @@ supply, added up here without the engine's own k-of-n."""
 import itertools
 import math
 
+import pandas as pd
 import pytest
 from project_templates import eh_templates as T
 
@@ -196,18 +197,14 @@ def test_a_limited_import_says_how_much_counts():
     assert link.capacity_mw == pytest.approx(19.9)
 
 
-def test_a_limit_beside_missing_outage_data_keeps_both_notes():
+def test_a_branch_without_outage_data_only_says_that():
     n = site()
     limit(n, 0.5)
     n.links.loc[IMPORT, ["outage_rate_value", "mttr_hours"]] = float("nan")
     n.links.loc[IMPORT, "carrier"] = "no_such_carrier"
-    (link,) = [
-        c
-        for c in rbd.components(rbd.template_rbd(n, period="ALL").root)
-        if c.name == IMPORT
-    ]
-    assert link.note.startswith("assumed failed")
-    assert link.note.endswith("limited to 19.9 MW in some hours: counted at that")
+    m = rbd.template_rbd(n, period="ALL")
+    (link,) = [c for c in rbd.components(m.root) if c.name == IMPORT]
+    assert link.note == "assumed failed: no outage data (fails closed)"
 
 
 def test_nothing_left_to_supply_the_site_names_what_to_check():
@@ -389,10 +386,18 @@ def test_a_unit_behind_a_limited_step_up():
     )
     closed = rbd.template_rbd(build(0.0), period="ALL")
     assert "unit" not in names(closed)
-    assert notes(closed)["unit"] == (
-        "its step-up branch step_up is left out (its availability is 0 in some hours: "
-        "no firm credit): not in this diagram (conservative)"
+    assert notes(closed)["unit"] == "its connection step_up is left out"
+    assert notes(closed)["step_up"].startswith("its availability is 0 in some hours")
+    gone = build(1.0)
+    off(gone, "transformers", "step_up")
+    got = notes(rbd.template_rbd(gone, period="ALL"))
+    assert (got["step_up"], got["unit"]) == (
+        "switched off",
+        "its connection step_up is left out",
     )
+    gone = build(1.0)
+    off(gone, "generators", "unit")
+    assert notes(rbd.template_rbd(gone, period="ALL"))["unit"] == "switched off"
     for low in (0.6, 0.0):
         sizes = {
             u["name"]: u["capacity_mw"] for u in exchange(build(low))["floor"]["units"]
@@ -418,3 +423,136 @@ def test_a_second_way_in_that_is_open_in_some_hours_still_refuses():
         rbd.template_rbd(n, period="ALL")
     n.links_t.p_max_pu["other_way"] = 0.0
     assert notes(rbd.template_rbd(n, period="ALL"))["other_way"].startswith("open:")
+
+
+# ── what the review found ─────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("closed", ["off", "open"])
+@pytest.mark.parametrize("to", ["it_bus", "dc_mv"])
+def test_a_second_way_in_that_is_closed_does_not_stop_the_failure_table(to, closed):
+    n = site()
+    n.add(
+        "Link",
+        "second",
+        bus0="grid",
+        bus1=to,
+        p_nom=50.0,
+        eh_role="grid_import",
+        outage_rate_value=0.01,
+        mttr_hours=10.0,
+    )
+    n.links.loc["second", "active" if closed == "off" else "p_max_pu"] = 0
+    n.links["active"] = n.links.active.astype(bool)
+    got = table(n)
+    assert (1 - got["system_availability"]) * 8760 == pytest.approx(
+        by_every_state(), rel=1e-9
+    )
+    assert "second" not in {r["name"] for r in got["rows"]}
+    # Its supply is counted behind the way that is there, and listed nowhere else.
+    assert "grid_supply" not in {r["name"] for r in got["not_credited"]}
+
+
+@pytest.mark.parametrize(
+    ("pu", "energized", "mw"),
+    [
+        (0.5, 20.0, 20.0),
+        (0.4, 20.0, 16.0),
+        (0.5, 0.0, 0.0),
+        (1.0, 20.0, 20.0),
+        (1.0, 60.0, 40.0),
+    ],
+)
+def test_a_schedule_and_a_limit_are_not_multiplied(pu, energized, mw):
+    """The solve lets min(rating x limit, energized MW) through."""
+    n = site()
+    n.links.loc[IMPORT, ["p_nom", "p_max_pu"]] = (40.0, pu)
+    n.links_t["eh_energization_mw"] = pd.DataFrame(
+        {IMPORT: energized}, index=n.snapshots
+    )
+    m = rbd.template_rbd(n, period="ALL")
+    if not mw:
+        assert IMPORT not in names(m)
+        return
+    (link,) = [c for c in rbd.components(m.root) if c.name == IMPORT]
+    assert link.capacity_mw == pytest.approx(mw * n.links.at[IMPORT, "efficiency"])
+    assert bool(link.note) is (mw == 16.0)
+    assert rbd.has_limited_branch(n) is (mw == 16.0)
+
+
+def test_an_asset_that_is_off_in_another_period_only_is_not_listed():
+    n = T.build_eh_datacenter_staged()
+    for name, year, life in (
+        ("later", 2035, 30),
+        ("gone", 2010, 18),
+        ("now", 2027, 30),
+    ):
+        n.add(
+            "Generator",
+            name,
+            bus="dc_mv",
+            p_nom=5.0,
+            active=False,
+            build_year=year,
+            lifetime=life,
+        )
+    listed = {
+        p: {"later", "gone", "now"} & set(notes(m))
+        for p, m in rbd.period_rbds(n).items()
+    }
+    assert listed == {2027: {"gone", "now"}, 2030: {"now"}, 2035: {"later", "now"}}
+
+
+def test_no_value_is_no_limit():
+    blank = float("nan")
+    want = hours(rbd.template_rbd(site(), period="ALL"))
+    for change in (
+        lambda n: n.links.loc.__setitem__((IMPORT, "p_max_pu"), blank),
+        lambda n: limit(n, blank, first=blank),
+    ):
+        n = site()
+        change(n)
+        assert hours(rbd.template_rbd(n, period="ALL")) == want
+        assert rbd.has_limited_branch(n) is False
+
+
+def test_what_counts_as_a_limit():
+    n = site()
+    assert rbd.has_limited_branch(n) is False
+    n.links.loc[IMPORT, "p_max_pu"] = 1.2  # more than its rating is another size too
+    assert rbd.has_limited_branch(n) is True
+    off(n, "links", IMPORT)
+    assert rbd.has_limited_branch(n) is False
+    n = site()
+    n.add("Bus", "yard", v_nom=0.9)
+    n.add("Line", "spur", bus0="dc_mv", bus1="yard", s_nom=5.0, x=0.1, s_max_pu=0.7)
+    assert rbd.has_limited_branch(n) is False
+    n.add("Generator", "yard_unit", bus="yard", p_nom=1.0)
+    assert rbd.has_limited_branch(n) is True
+
+
+def test_a_network_that_cannot_be_read_is_no_limit():
+    n = site()
+    n.links["p_max_pu"] = n.links.p_max_pu.astype(object)
+    n.links.loc[IMPORT, "p_max_pu"] = "half"
+    assert rbd.has_limited_branch(n) is False
+    del n.links["p_max_pu"]
+    assert rbd.has_limited_branch(n) is False
+
+
+def test_a_group_is_checked_on_what_is_in_service_where_the_whole_table_has_no_diagram():
+    from services.adequacy.common_cause import CommonCauseError, CommonCauseGroup
+
+    n = site()
+    n.add("Link", "second", bus0="grid", bus1="it_bus", p_nom=50.0, active=False)
+    good = CommonCauseGroup("engines", "gas_supply", GENSETS[:2], 0.1)
+    assert table(n, (good,))["system_availability"] != table(n)["system_availability"]
+    bad = CommonCauseGroup("ways", "gas_supply", (GENSETS[0], "second"), 0.1)
+    with pytest.raises(CommonCauseError, match="switched off"):
+        table(n, (bad,))
+
+
+def test_a_staged_table_without_a_whole_diagram_reads_its_periods():
+    n = T.build_eh_datacenter_staged()
+    n.add("Link", "second", bus0="grid", bus1="it_bus", p_nom=50.0, active=False)
+    assert len(table(n)["stages"]) == 3

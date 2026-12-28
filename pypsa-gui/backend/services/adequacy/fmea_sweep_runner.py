@@ -278,17 +278,16 @@ def build_fmeca_payload(
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
     from services.adequacy import common_cause, fmeca, rbd
+    from services.adequacy.eh_study import critical_buses
     from services.adequacy.run_assumptions import loads_off_rows, voll_is_set, voll_missing_row
 
-    try:
-        model = rbd.template_rbd(n)
-    except ValueError as exc:
-        raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
+    model = _members_model(n, checked=bool(groups or windows))
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
     # Validated once, on the model (not its root), so a not-credited member is
     # refused by name before any row is built (GK A (54) 2).
-    common_cause.availability(model, groups)
+    if model is not None:
+        common_cause.availability(model, groups)
     if windows:
         _refuse_unknown_windows(model, windows)
     sweep_state, swept = _sweep_reference(sweep_record)
@@ -339,7 +338,7 @@ def build_fmeca_payload(
             raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
     return {
         **lead,
-        "critical_bus": model.assumptions.get("critical_bus"),
+        "critical_bus": critical_buses(n)[0],
         "voll_eur_per_mwh": voll,
         "criticality_basis": fmeca.CRITICALITY_BASIS,
         "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
@@ -411,6 +410,29 @@ def _groups_there(groups, there: set[str]) -> tuple:
         for g in groups
     )
     return tuple(g for g in kept if len(g.members) > 1)
+
+
+def _members_model(n, *, checked: bool):
+    """The diagram the saved groups and windows (``checked``: there are some) are checked
+    against: the whole table's, so one that names an asset out of service still holds. On
+    a flat network the one of what is in service where the whole table has none, as with a
+    second feeder that is switched off (E4-07); on a plan built in stages each stage then
+    speaks for itself, and None is returned."""
+    from services.adequacy import rbd
+    from services.adequacy.activity import period_blocks
+
+    staged = [b[0] for b in period_blocks(n.snapshots)] != ["ALL"]
+    try:
+        return rbd.template_rbd(n)
+    except ValueError as whole:
+        try:
+            if not staged:
+                return rbd.template_rbd(n, period="ALL")
+            if not checked and any(rbd.period_rbds(n).values()):
+                return None
+        except ValueError:
+            pass
+        raise FmecaRefusal(str(whole), rbd.plain_refusal(whole)) from whole
 
 
 def _by_stage(n, figures) -> dict:

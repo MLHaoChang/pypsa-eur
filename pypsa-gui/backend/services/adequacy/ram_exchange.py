@@ -280,7 +280,9 @@ def constraints_out(
 
     ``rows`` are ``constraints_out`` rows the stage record accepts, each
     citing ``run_id``. A refused floor adds no floor row; its cause is in
-    ``floor["refused"]``. A staged network's all-periods diagram is refused:
+    ``floor["refused"]``. The floor and the derates read the site at its highest
+    hour (``RBDModel.rated``), the check at its lowest. A staged network's
+    all-periods diagram is refused:
     ``constraints_out_by_period`` reads its periods."""
     try:
         rbd.refuse_all_periods(model)
