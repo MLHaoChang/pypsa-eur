@@ -136,10 +136,13 @@ def test_five_options_five_forks_five_solves_charged_on_the_base_context(
     # LC-40: the study reads the base project's edit counter before it starts,
     # so the entry carries it (the snapshot was taken while the study ran, so
     # its freshness reads None).
+    from services.adequacy import study_rules
+
     revision = dirty_state.revision(_base_ctx(registry_key_for, "run-five"))
     assert rec["campaign"]["entries"] == [
         {"study": "decision_study", "solves_charged": 5, "at": rec["campaign"]["entries"][0]["at"],
-         "network_revision": revision, "edited_since_study": None}]
+         "network_revision": revision, "edited_since_study": None,
+         **study_rules.mark()}]                 # the rules the study ran under
     assert rec["campaign"]["active"] is False
     fg = session_ctx(client)
     assert fg is not _base_ctx(registry_key_for, "run-five")

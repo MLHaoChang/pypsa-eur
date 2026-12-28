@@ -315,6 +315,8 @@ NOT_LP_READERS: dict[str, str] = {
     "services/adequacy/sizing_loop_runner.py": "refuses the loop on commercial keys it does not "
     "reproduce (pinned below)",
     "services/adequacy/eh_study.py": "checks the PoC Link a study closes; binds nothing",
+    "services/solver/solve_rules.py": "whether a capacity fee reaches the sized connection, to tell which plans a "
+    "corrected rule touches; binds nothing",
 }
 SOLVE_PATH_DIRS = ("services/solver", "services/adequacy")
 SOLVE_PATH_FILES = ("services/solver_service.py",)

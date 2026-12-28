@@ -198,7 +198,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                "connection-point assessment of a planning-to-dynamics study", "results",
                (_rp("campus_get_study", "results"), _rp("gridspine_get_capacity", "rows"),
                 _rp("gridspine_get_connection_assessments", probed=False)),
-               claim_limits="A steady-state screen at the selected hours, not a compliance "
+               claim_limits="A steady-state screen of every hour, and with the assets at the chosen hours, not a compliance "
                             "certificate. Campus rows exist only after a campus study run. A "
                             "planning-to-dynamics project's tables come from gridspine_get_capacity "
                             "and gridspine_get_connection_assessments (study projects only).",
@@ -209,7 +209,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                "the campus investment", "results",
                (_rp("campus_get_study", "results"), _rp("campus_get_investment", probed=False),
                 _rp("campus_get_milp", probed=False)),
-               claim_limits="Proposals from the campus study at its critical hours; nothing is "
+               claim_limits="Proposals from the campus study of every hour; nothing is "
                             "adopted into the model until the user applies it.",
                units="MVA, Mvar, kA, EUR",
                card="grid", sub_option="grid_code", card_tab="electrical_design",

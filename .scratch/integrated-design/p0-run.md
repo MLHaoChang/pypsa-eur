@@ -39,8 +39,17 @@ All three answer the same body.
 - `started_at`: when the run under way left the queue; null while it waits.
 
 The design has a lane of its own in the queue (DESIGN-QUEUE-1): one design at a time, and every other run goes on beside it, also one of the same project. `position` in the queue counts designs only. A stop is refused with `integrated_design_not_running` once the result is being stored.
+- A stop also ends a solve under way. A run that takes longer than 10 hours is ended the same way and reads `failed`, because one lane serves all projects.
+- `failed` with `ended_in` null: what the project stores about its design is damaged. The start is then refused with the same sentence.
 - A stopped or failed run leaves the last result as it was. There is no resume: a new run starts from the beginning.
 - The read writes nothing and does not open the project, so it can be asked every second or two.
+
+## The site as it is today
+
+The comparison starts from the site as it is today, and the search starts from no upgrade at all (BASELINE-1). Where that site does not serve its load even when nothing fails, the result says so, and:
+
+- the yearly cost of a set is that of running the whole site plus the investment in its upgrades. Only the difference to today is "not known";
+- the note names the sizes with the lowest yearly cost that would serve the load, as a comparison and not as a part of the design.
 
 ## The critical load
 
@@ -54,8 +63,11 @@ The campus study runs once, on the chosen set, on a private copy (`grid_checks.p
 - Also counted, where the grid code asks for it: the reactive power of each inverter against the curve of the grid code.
 - A question that the grid code does not ask is named in the reason and counts neither way.
 - The loss of the only grid connection is answered by the check of running without the grid. Without such an answer it is "not decided".
+- A loss that splits the site without cutting off a load is "not decided": whether the part that is cut off can run alone is not judged yet.
+- Frequency limits that a user applied to the site of today (`island_cuts.json`) are not used for the design.
 - **Not counted, each named with what it found** under what the result leaves out: voltage stability, torsional interaction, system strength, harmonics, dips, restart, and the moment in which the grid is lost.
 - The study also tries other power factors of the loads. A check that passes only with the assumed one says so in its own words, and still passes.
+- The code of every step of the design and of the whole campus study is among the rules of a result, so a changed check puts an old result out of date.
 - A study that refuses or breaks off gives "not decided" with its reason.
 
 ## What is still missing
