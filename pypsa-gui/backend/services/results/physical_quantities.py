@@ -46,7 +46,7 @@ import numpy as np
 import pandas as pd
 
 from services.period_utils import (
-    active_period_years,
+    years_in_service,
     is_multi_period,
     period_years_map,
     snapshot_weights,
@@ -166,7 +166,7 @@ def physical_quantities(n, cfg, *, result_df: Callable[..., Any]) -> dict[str, A
             fixed_rate[:] = np.nan
             fom_rate[:] = np.nan
         try:
-            active = active_period_years(n, _COMPONENT[frame_attr])
+            active = years_in_service(n, _COMPONENT[frame_attr])
         except Exception:
             logger.exception("activity lookup failed for %s in physical_quantities; charging "
                              "fixed cost for the whole horizon", frame_attr)
@@ -174,7 +174,7 @@ def physical_quantities(n, cfg, *, result_df: Callable[..., Any]) -> dict[str, A
         if active is None:
             years = pd.Series(total_years_factor, index=out.index)
         else:
-            years = active.sum(axis=1)
+            years = active
             years.index = years.index.astype(str)
             years = years.reindex(out.index).fillna(total_years_factor)
         out["fixed_cost_eur"] = (fixed_rate * out["p_nom_opt"] * years).values

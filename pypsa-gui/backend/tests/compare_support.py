@@ -55,6 +55,7 @@ KIND: dict[str, str] = {
     "CarrierEconomics.lost_load_cost_meur": EXTENSIVE,
     "CarrierEconomics.lost_production_meur": EXTENSIVE,
     "CarrierEconomics.capex_meur": EXTENSIVE,
+    "CarrierEconomics.wear_cost_meur": EXTENSIVE,
     "CarrierEconomics.dispatch_gwh": EXTENSIVE,
     "CarrierEconomics.lcoe_eur_per_mwh": INTENSIVE,
     "AssetLCOHEntry.capex_meur": EXTENSIVE,

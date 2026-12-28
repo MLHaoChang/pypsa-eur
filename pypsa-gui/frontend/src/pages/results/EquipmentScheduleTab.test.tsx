@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import type { EquipmentFlag, EquipmentSchedule, EquipmentScheduleRow } from '../../api/campusElectrical'
 import EquipmentScheduleTab from './EquipmentScheduleTab'
-import { FLAG_WORDS, FlagCell, OTHER_FLAG } from './equipmentSchedule'
+import { FLAG_WORDS, FlagCell, OTHER_FLAG, ratingText } from './equipmentSchedule'
 
 const api = vi.hoisted(() => ({ equipmentSchedule: vi.fn(), equipmentScheduleXlsx: vi.fn() }))
 vi.mock('../../api/campusElectrical', async (importOriginal) => {
@@ -39,6 +39,7 @@ const SCHEDULE: EquipmentSchedule = {
   assumptions: [
     { applies_to: 'switchgear', name: 'mu', label: 'Breaking-current factor', value: 1, unit: '', source: 'assumed' },
     { applies_to: 'switchgear', name: 'tk_s', label: 'Fault duration', value: 1, unit: 's', source: 'assumed' },
+    { applies_to: 'cables', name: 'derating', label: 'Usable cable current', value: 70, unit: '% of rated', source: 'declared' },
   ],
   missing: [],
   stale: false,
@@ -73,8 +74,39 @@ describe('Hand-off › Equipment schedule', () => {
     const assumed = screen.getByTestId('schedule-assumptions').textContent!
     expect(assumed).toContain('Breaking-current factor: 1')
     expect(assumed).toContain('Fault duration: 1 s')
+    expect(assumed).toMatch(/Study setting.*Usable cable current: 70 % of rated/)
+    expect(assumed.match(/Assumed/g)).toHaveLength(2)
     expect(assumed).not.toMatch(/\bmu\b/)
     expect(screen.queryByTestId('schedule-stale')).toBeNull()
+  })
+
+  it('a possible half of one connection reads as an open question, and the total says what it leaves out', async () => {
+    useUIStore.setState({ currentProject: 'dc-a' })
+    const [priced] = SCHEDULE.rows
+    const open = row({ rating: null, capex_eur: null, library_id: null, flag: 'not_judged', governing: 'Not judged: the project does not say …' })
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [priced, open] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-row-1')).textContent).toContain('One connection or two: not stated')
+    expect(screen.getByTestId('schedule-row-1').textContent).toContain('Not judged: the project does not say')
+    expect(screen.getByTestId('schedule-total').textContent).toMatch(/^Capex total of the 1 priced row: €.* · Without 1 item that has no price$/)
+    cleanup()
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [priced, priced, open, open,
+      row({ kind: 'compensation', rating: 0, quantity: 0, capex_eur: null, library_id: null })] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-total')).textContent).toMatch(/ 2 priced rows: €.* · Without 2 items that have no price$/)
+    cleanup()
+    const why = 'the project does not say.'
+    const short = { governing: `Not judged: ${why}`, links_note: 'Not judged: two links may be one connection.', links_reason: why }
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [{ ...open, ...short, quantity: null }, { ...open, ...short }] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-row-0')).textContent).toMatch(/Not evaluatedNot judged: two links may be one connection\./)
+    expect(screen.getByTestId('schedule-row-0').textContent).not.toContain(why)
+    expect(screen.getAllByTestId('schedule-links-reason').map(e => e.textContent)).toEqual(['The project does not say.'])
+    cleanup()
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [{ ...priced, bays_as_drawn: true }] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-total')).textContent)
+      .toMatch(/ 1 priced row: €.* · Switchgear bays are counted for the links as drawn$/)
   })
 
   it('says in words when the schedule is out of date', async () => {
@@ -82,7 +114,7 @@ describe('Hand-off › Equipment schedule', () => {
     api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, stale: true })
     renderTab()
     const stale = (await screen.findByTestId('schedule-stale')).textContent
-    expect(stale).toContain('These ratings are out of date:')
+    expect(stale).toContain("These ratings are out of date: the campus file, the network, the ratings library or the app's own checks changed after this study ran.")
     expect(stale).toContain('Run the DC Grid study again')
   })
 
@@ -129,7 +161,7 @@ describe('Hand-off › Equipment schedule', () => {
 
 describe('the flag word map', () => {
   const FLAGS: EquipmentFlag[] = ['declared_below_chosen', 'beyond_ladder', 'not_evaluated', 'not_rated',
-    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated']
+    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated', 'not_judged']
   it('covers every flag the backend sends, each in words', () => {
     expect(Object.keys(FLAG_WORDS).sort()).toEqual([...FLAGS].sort())
     for (const f of FLAGS) {
@@ -139,6 +171,10 @@ describe('the flag word map', () => {
     }
     expect(FLAG_WORDS.declared_below_chosen.words(row({ declared_rating: 25, declared_unit: 'kA' })))
       .toBe('Declared 25 kA is below the chosen 31.5 kA')
+  })
+
+  it('a possible half of one connection has no rating, and says so', () => {
+    expect(ratingText(row({ rating: null, flag: 'not_judged', source: 'not sized' }))).toBe('Not judged')
   })
 
   it('several flags joined by "; " show one chip each, most severe first', () => {

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The grid-compliance pack gives the real reason when a campus run is out of date only because the app checks more than it did: the run is from before every hour was judged, from before the check whether two links are one connection, or it counts a unit that the solve did not build. It said that the campus file, the network or another input had changed.

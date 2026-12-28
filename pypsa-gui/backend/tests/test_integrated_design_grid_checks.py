@@ -16,6 +16,7 @@ from services.integrated_design import candidates, normal_operation
 from services.integrated_design import contracts as C
 from services.integrated_design import grid_checks as G
 from services.integrated_design import inputs as I
+from services.integrated_design import search
 from services.solver_service import SolverConfig
 
 DESIGN = C.design_version(
@@ -99,7 +100,14 @@ def test_a_rating_that_no_bus_lacks_keeps_the_words_of_the_study():
 
 def test_switchgear_without_a_rating_is_named():
     got = check(row("switchgear", "not_rated", limit=None), bare=("main", "hall"))
-    assert got.status == C.OPEN and got.detail.endswith("the switchgear at main, hall")
+    assert got.status == C.OPEN and got.detail.endswith(
+        "the switchgear at “main” and “hall”"
+    )
+
+
+def test_a_loss_that_splits_the_site_is_not_judged_though_no_load_is_cut_off():
+    got = n_1(case("MAIN-HALL-2", islanded=True))
+    assert got.status == C.OPEN and "can run alone is not judged" in got.detail
 
 
 def test_an_answer_that_its_own_limits_contradict_is_not_a_pass():
@@ -433,10 +441,10 @@ def built(offered, units):
     return n
 
 
-def run(project, units, code, stopped=lambda: False):
+def run(project, units, code, stop=None):
     offered, cfg, island, folder = project
     own = normal_operation.island_of(island, offered.members, units)
-    return G.run(built(offered, units), cfg, own, folder, code, "pin", DESIGN, stopped=stopped)  # fmt: skip
+    return G.run(built(offered, units), cfg, own, folder, code, "pin", DESIGN, stop=stop or threading.Event())  # fmt: skip
 
 
 FOUR = C.UnitSet({"genset_new": 4, "site_transformer (2)": 1})
@@ -485,11 +493,42 @@ def test_a_set_without_a_dispatch_is_not_decided(project, monkeypatch):
     assert got.status == C.OPEN and "Some load is not served" in got.reason
 
 
-def test_a_stopped_run_ends_between_two_parts_of_the_study(project):
+def test_a_stopped_run_ends_between_two_parts_of_the_study(project, monkeypatch):
+    stop, study = threading.Event(), ce.run
+
+    def stopped_there(*a, **kw):
+        stop.set()
+        return study(*a, **kw)
+
+    monkeypatch.setattr(ce, "run", stopped_there)
+    with pytest.raises(ce.CampusRunAborted):
+        run(project, FOUR, None, stop=stop)
+
+
+def test_a_stop_during_the_dispatch_ends_the_run_there(project):
     stop = threading.Event()
     stop.set()
-    with pytest.raises(ce.CampusRunAborted):
-        run(project, FOUR, None, stopped=stop.is_set)
+    with pytest.raises(search.Stopped):
+        run(project, FOUR, None, stop=stop)
+
+
+def test_what_was_found_for_the_site_before_is_not_applied_to_the_design(project, monkeypatch):  # fmt: skip
+    """The frequency limits that a user applied belong to the units of that time."""
+    from services.solver.island import CUTS_FILE
+
+    folder, seen = project[3], []
+    (folder / CUTS_FILE).write_text(json.dumps([{"unit": "old"}]))
+
+    def dispatch(n, cfg, own, **kw):
+        seen.append((own / CUTS_FILE).exists())
+        return normal_operation.Normal(C.NOT_SERVED, "x")
+
+    monkeypatch.setattr(normal_operation, "dispatch", dispatch)
+    try:
+        run(project, FOUR, None)
+        assert seen == [False] and (folder / CUTS_FILE).exists()
+    finally:
+        (folder / CUTS_FILE).unlink()
 
 
 def test_the_grid_code_of_the_project_is_the_one_read_for_the_run(project, monkeypatch):
