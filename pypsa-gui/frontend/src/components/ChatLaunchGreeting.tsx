@@ -186,12 +186,14 @@ export default function ChatLaunchGreeting() {
   // Results card). `null` (Unavailable) never selects a sentence.
   const editedSince = (hubStudy as { edited_since_study?: boolean | null } | null | undefined)
     ?.edited_since_study === true
+  // An app update, not an edit, made the study out of date: a correction of the Monte Carlo, or the server's own reason.
+  const corrected = studyCorrected(hubStudy as EhStudyPayload | null | undefined)
+    || !!(hubStudy as EhStudyPayload | null | undefined)?.out_of_date_note
   // Re-read the record and the review when the polled edit counter moves, so
   // the sentence follows an edit without a reload. Guided only.
   useNetworkRevisionInvalidation(guided && !!currentProject)
-  const solve = solveLine(status, guided, hubStatus, reviewStale, editedSince,
-    studyCorrected(hubStudy as EhStudyPayload | null | undefined)
-      ? forStudy(hubStudy as EhStudyPayload | null | undefined, CORRECTED_GREETING) : null)
+  const solve = solveLine(status, guided, hubStatus, reviewStale, editedSince, corrected
+    ? forStudy(hubStudy as EhStudyPayload | null | undefined, CORRECTED_GREETING) : null)
   const needsKey = keySettings?.configured === false && !effectiveReady
 
   return (

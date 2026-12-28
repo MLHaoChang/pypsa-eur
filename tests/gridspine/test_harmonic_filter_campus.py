@@ -25,10 +25,95 @@ from gridspine.drivers.campus_study import (
 from gridspine.schema.contracts import ContractError
 from gridspine.static import harmonic_filter as hf
 from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
-from tests.gridspine.test_harmonics_campus import _hub, _run
+from tests.gridspine.test_harmonics_campus import _hub
+from tests.gridspine.test_harmonics_campus import _run as _run_as_drafted
 
 #: ``reactive_need(...).q0_mvar`` of the fixture's first hour on master (before ``fixed_shunts``).
 PLAIN_Q0 = 15.273229190991174
+
+
+def _run(tmp_path, n, edit=None):
+    """A run whose campus file states its highest and its lowest fault level (the same)."""
+
+    def stated(spec):
+        for end in ("sk_max_mva", "sk_min_mva"):
+            spec["campus"]["pcc"][end]["source"] = "datasheet"
+        if edit:
+            edit(spec)
+
+    return _run_as_drafted(tmp_path, n, stated)
+
+
+def test_the_projects_one_fault_level_is_the_highest_and_the_lowest_is_asked_for(
+    tmp_path,
+):
+    # the draft takes the project's one level as the highest and assumes the same for the lowest
+    run, _ = _run_as_drafted(tmp_path / "a", _hub(rated=(6.0, 2.0)))
+    d = harmonic_filter_campus(run)
+    assert d.chosen is None and not {"chosen", "pass"} & set(d.rows["verdict"])
+    # a fail at the level that is known stays one
+    assert "reject" in set(d.rows["verdict"])
+    assert set(d.rows["sk_max_mva"]) == {2000.0}
+    assert d.rows["note"].str.contains(hf.NO_SK_MIN, regex=False).all()
+    assert not d.rows["note"].str.contains(hf.NO_SK_MAX, regex=False).any()
+    # the same number stated by someone is a lowest level: told by its source, not by being equal
+    run, _ = _run(tmp_path / "b", _hub(rated=(6.0, 2.0)))
+    d = harmonic_filter_campus(run)
+    assert d.chosen is not None and set(d.rows["sk_min_mva"]) == {2000.0}
+
+
+@pytest.mark.parametrize(
+    "highest, lowest, asked",
+    [
+        ("project", "assumed", [hf.NO_SK_MIN]),
+        # a file drafted before the source marks
+        ("assumed", "assumed", [hf.NO_SK_BOTH]),
+        ("calculated", "user", [hf.NO_SK_MAX]),
+        ("assumed", "datasheet", [hf.NO_SK_MAX]),
+        ("measured", "calculated", [hf.NO_SK_MIN]),
+        ("user", "user", []),  # a number typed into the campus file
+        ("project", "measured", []),
+        ("measured", "datasheet", []),
+        ("datasheet", "project", []),
+    ],
+)
+def test_each_end_nobody_stated_is_asked_for_by_name(tmp_path, highest, lowest, asked):
+    def edit(spec):
+        for end, source in (("sk_max_mva", highest), ("sk_min_mva", lowest)):
+            spec["campus"]["pcc"][end]["source"] = source
+
+    run, _ = _run_as_drafted(tmp_path, _hub(sk=1e5, rated=(1.0, 1.0)), edit)
+    row = harmonic_filter_campus(run).rows.iloc[0]
+    texts = (hf.NO_SK_MAX, hf.NO_SK_MIN, hf.NO_SK_BOTH)
+    assert [t for t in texts if t in row["note"]] == asked
+    assert row["verdict"] == (hf.NOT_EVALUATED if asked else hf.NO_FILTER_NEEDED), row[
+        "note"
+    ]
+
+
+def test_a_typical_minimum_clears_nothing_until_someone_states_it(tmp_path):
+    def stated(also_minimum):
+        def edit(spec):
+            pcc = spec["campus"]["pcc"]
+            pcc["sk_max_mva"] = {"value": 90000.0, "source": "datasheet"}
+            if also_minimum:
+                pcc["sk_min_mva"]["source"] = "measured"
+
+        return edit
+
+    def row(name, also_minimum):
+        n = _hub(rated=(0.01, 0.01))
+        n.buses = n.buses.drop(columns="eh_sk_mva")
+        run, _ = _run_as_drafted(tmp_path / name, n, stated(also_minimum))
+        return harmonic_filter_campus(run).rows.iloc[0]
+
+    typical = row("a", False)
+    assert typical["verdict"] == hf.NOT_EVALUATED
+    assert hf.NO_SK_MIN in typical["note"]
+    # the same number, stated: the text above can be acted on
+    known = row("b", True)
+    assert hf.NO_SK_MIN not in known["note"]
+    assert known["verdict"] == hf.NO_FILTER_NEEDED, known["note"]
 
 
 def test_the_run_writes_the_design_and_chooses_a_bank(tmp_path):
@@ -193,6 +278,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
     from gridspine.drivers import campus_study as cs
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static import harmonics as hm
 
     spec_ = importlib.util.spec_from_file_location(
         "thf", Path(__file__).with_name("test_harmonic_filter.py")
@@ -235,6 +321,9 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         ({"buses": [*site.buses, ("MV", 1, 11.0, (0.1, 1.0))]}, "buses"),
         ({"spec": {"campus": {"pcc": {"bus": "PoC", "vn_kv": 20.0}}}}, "campus_spec"),
         ({"generation": ({"component": "Generator", "unit": "g"},)}, "generation"),
+        ({"sk_max_mva": 900.0}, "sk_max_mva"),
+        ({"sk_min_stated": False}, "sk_min_stated"),
+        ({"limits": hm.Limits(thd_pct=50.0, orders_pct={5: 2.0})}, "limits"),
         ({"q_band": {**band, "q_max_mvar": 6.0}}, "q_band"),
     ):
         assert changed(**over) == {key}, key
@@ -259,6 +348,9 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
     assert set(base) == {
         "poc",
         "sk_mva",
+        "sk_max_mva",
+        "sk_min_stated",
+        "limits",
         "i_l_mva",
         "vn_kv",
         "standard",

@@ -500,7 +500,7 @@ def test_the_purchases_do_not_read_a_missing_size_as_zero(monkeypatch):
 
 
 def test_nothing_is_bought_when_no_hour_has_a_solution():
-    with pytest.raises(ContractError, match="no selected hour has a load-flow"):
+    with pytest.raises(ContractError, match="no hour has a load-flow"):
         purchases(lopsided(63.0), {"DC_LOAD": 5000.0})
 
 
@@ -516,7 +516,9 @@ def test_an_overload_by_the_design_margin_only_is_repaired_too():
         criteria = F.SizingCriteria(margin=margin)
         got.sizing = F.size_transformers(got.flows, got.campus, criteria)
         needs = transformer_needs(spec, got, margin)
-        fails = I._failures(got, rows.reset_index(), needs, REQ, criteria)
+        fails = I._failures(
+            got, rows.reset_index(), needs, REQ, criteria, set(), {}, None
+        )
         assert [f[1] for f in fails] == want
 
 

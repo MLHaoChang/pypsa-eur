@@ -83,14 +83,14 @@ def campus_changed(ctx, state: dict) -> list[str]:
     # a load that ``without`` does not name reads as changed
     without = recorded["without"]
 
-    def pf(r):
+    def taken_now(r):
         given_none = gl.LOAD_PF if _is_link(r) else without.get(r["load"])
         return now.get(r["load"], given_none)
 
     return [
         r["load"]
         for r in rows
-        if (at := pf(r)) is None or abs(at - r["pf"]) > gl.PF_SAME
+        if (at := taken_now(r)) is None or abs(at - r["pf"]) > gl.PF_SAME
     ]
 
 
@@ -240,7 +240,7 @@ def _imported(folder: Path | None) -> list[str]:
             "import"
         ]["names"]
         return [str(x["name"]) for x in names if x.get("component") == "Load"]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, RecursionError, KeyError, TypeError, AttributeError):
         return []
 
 

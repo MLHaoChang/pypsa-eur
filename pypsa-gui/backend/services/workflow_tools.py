@@ -935,12 +935,17 @@ def _walk_digests(ctx, forms, recipes=None, topology=None):
         both("split-storage/1")
         frame(tags)
     # AS-03: the envelope-floor flags and run-hour caps, likewise only when present.
-    from services.solver.envelope_floors import GENERATOR_COLUMNS, STORE_COLUMNS
+    from services.solver.envelope_floors import GENERATOR_COLUMNS, STORE_COLUMNS, UNIT_COLUMNS, smoothing_units
     for table, cols in ((n.stores, STORE_COLUMNS), (n.generators, GENERATOR_COLUMNS)):
         present = [c for c in cols if c in table.columns]
         if present:
             both("envelope-floors/1")
             frame(table[present])
+    # E6-18: the same flag on a StorageUnit, only when one is marked.
+    marked = smoothing_units(n)
+    if marked:
+        both("envelope-floors-units/1")
+        frame(n.storage_units.loc[marked, list(UNIT_COLUMNS)])
     # AS-02, template-e2e 02b: the energization schedule in MW, which a solve turns into p_max_pu
     # (`energization.apply_energization`). Not a PyPSA input, so the loop above skips it: a schedule edited or
     # uploaded left the fingerprint as it was. Appended only when the column holds a value.
@@ -1006,6 +1011,11 @@ def _walk_digests(ctx, forms, recipes=None, topology=None):
     for label, tags in _bess_role_tags(n):
         both(label)
         frame(tags, iso=label.startswith("bess-schedule"))
+    # BATTERY-RELIEF-2: a battery's stated control at the grid connection, appended only when one is entered.
+    from services.adequacy.grid_connection import control_tags
+    for label, tags in control_tags(n):
+        both(label)
+        frame(tags)
     # DC 07 S2: the curtailable load's price, share and duration come from the saved DC
     # spec, outside the network and the config; appended only when curtailment is on.
     from services.solver import dc_curtailment as _dcc
@@ -1075,13 +1085,18 @@ def cost_the_parts_own_problem(n, change) -> str | None:
     """Why a change sets a cost a target's investment parts own (the single edit's rule and words,
     `network_crud.check_parts_own_costs`), naming the target; None when it does not. The sweep (TCU 09) and the
     experiment preflight copy (TCU 11) share it, each refusing with its own kind."""
-    from services.asset_schema.derive import split_parts
+    from services.asset_schema.derive import number, split_parts
     from services.asset_schema.schema import CLASS_ATTR, COMPOSITE
     from services.network_crud import check_parts_own_costs
 
+    frame = getattr(n, CLASS_ATTR[change.component_class])
+    if change.attribute == "capital_cost" and "overnight_cost" in frame.columns:
+        for name in change.names:
+            if name in frame.index and number(frame.at[name, "overnight_cost"]) is not None:
+                return (f"{change.component_class} {name}: its yearly cost comes from its upfront cost, so this change "
+                        "would have no effect. Change the upfront cost instead.")
     if change.component_class not in COMPOSITE:
         return None
-    frame = getattr(n, CLASS_ATTR[change.component_class])
     for name in change.names:
         if name not in frame.index:
             continue  # the caller's own write refuses an unknown name
@@ -1113,7 +1128,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
         # LC-17: a case without a name takes the one its card showed.
         from harness import sweep_card
         with chat_tools._acting() as (db, user):
-            base = project_registry.resolve_project(db, user, baseline_project_id)
+            base = chat_tools._project_for_edit(db, user, baseline_project_id)
             cases = sweep_card.named(cases, _load_context(base).network)
     from harness.experiment_execution import assert_sweep_admission
     from harness.experiment_reconciliation import checkpoint
@@ -1130,7 +1145,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
     outcomes = []
     try:
         with chat_tools._acting() as (db, user):
-            base = project_registry.resolve_project(db, user, baseline_project_id)
+            base = chat_tools._project_for_edit(db, user, baseline_project_id)
             if gs.kind_of(base) != gs.CAPACITY_EXPANSION:
                 _refuse("unsupported_sensitivity_project", "This sweep supports network component parameters; use GridSpine config tools for study refinement.", 409)
             resident = PyPSAService.get_context(project_registry.registry_key(base))

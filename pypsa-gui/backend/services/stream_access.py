@@ -28,6 +28,10 @@ from services.auth_service import session_is_live
 
 logger = logging.getLogger(__name__)
 
+#: The `project_uuid` of a progress item that comes from an unsaved draft. An
+#: item with neither a project nor this mark is not sent.
+DRAFT = "draft"
+
 CHECK_SECONDS = 2.0
 RETRY_SECONDS = 1.0
 #: A check that takes longer than this counts as failed.
@@ -86,6 +90,50 @@ def access_holds(reader: Reader, may_read: Callable[..., bool]) -> bool:
         return may_read(db, user)
 
 
+class TurnAccess:
+    """
+    Whether the person a chat turn runs for may still use it.
+
+    The turn runs in a thread of its own, so this blocks: `ended()` reads the
+    database now, and once more after `RETRY_SECONDS` if that fails. A turn
+    whose access could not be read, or has ended, stays ended.
+    """
+
+    def __init__(self, reader: Reader) -> None:
+        self._reader = reader
+        self._ended = False
+        self._checked: tuple[object, float] | None = None
+
+    @classmethod
+    def without_sign_in(cls, user_id: str | uuid.UUID) -> TurnAccess:
+        """For a turn no browser session stands behind, such as a run's own
+        steps: the account and the project are still read."""
+        return cls(Reader(uuid.UUID(str(user_id)), None, local=True))
+
+    def ended(self, project_uuid: str | None, max_age: float = 0.0) -> bool:
+        """Read now, or within the last `max_age` seconds for that project."""
+        if self._ended:
+            return True
+        if self._checked is not None:
+            project, at = self._checked
+            if project == project_uuid and time.monotonic() - at < max_age:
+                return False
+        for attempt in range(2):
+            if attempt:
+                time.sleep(RETRY_SECONDS)
+            try:
+                holds = access_holds(self._reader, may_read_project(project_uuid))
+            except Exception:  # noqa: BLE001 - a check that cannot answer is not a yes
+                logger.warning("a chat turn's access check failed", exc_info=True)
+                continue
+            if holds:
+                self._checked = (project_uuid, time.monotonic())
+                return False
+            break
+        self._ended = True
+        return True
+
+
 class AccessGate:
     """
     Await `holds()` before every frame of a stream.
@@ -102,10 +150,13 @@ class AccessGate:
         self._checked: dict[object, float] = {}
         self._failed = False
 
-    async def holds(self, may_read: Callable[..., bool], key: object = None) -> bool:
+    async def holds(
+        self, may_read: Callable[..., bool], key: object = None, *, now: bool = False
+    ) -> bool:
+        """`now` reads again also when the last answer is recent."""
         if self._failed:
             return False
-        checked = self._checked.get(key)
+        checked = None if now else self._checked.get(key)
         if checked is not None and time.monotonic() - checked < CHECK_SECONDS:
             return True
         for attempt in range(2):

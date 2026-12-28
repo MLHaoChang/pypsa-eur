@@ -468,10 +468,13 @@ def test_the_real_template_fix_targets_resolve():
         static = n.components[f["component"]].static
         assert f["entity"] in static.index, (r["key"], f["entity"])
         # The first write adds the outage rate's column, on every component a row can name
-        # (test_template_outage_data.py writes it through the route and reads it back).
-        assert f["field"] in static.columns or f["field"] == "outage_rate_value", r[
-            "key"
-        ]
+        # (test_template_outage_data.py writes it through the route and reads it back). The
+        # unit size has a field on the form and no column: the solver settings keep it
+        # (test_unit_size_entry.py).
+        assert f["field"] in static.columns or f["field"] in (
+            "outage_rate_value",
+            "unit_size_mw",
+        ), r["key"]
     by = {r["key"]: r for r in out}
     lole = by["ledger:field://target_lole_h"]
     assert (

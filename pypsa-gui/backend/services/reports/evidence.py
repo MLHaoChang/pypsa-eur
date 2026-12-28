@@ -46,6 +46,7 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.adequacy.grid_connection import stored_notes as battery_notes
 from services.adequacy.eh_review import _stored_text
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, finite, read_stages
 from services.finance.irr_note import stored_notes
@@ -544,6 +545,23 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
         source_path="/sections")
 
 
+def _battery_rows(payload: dict) -> list[tuple[str, str]]:
+    """BATTERY-RELIEF-2: how the study counts the batteries, and the figure the
+    other way where it differs; no row without a battery."""
+    batteries = payload.get("batteries")
+    notes = battery_notes(batteries)
+    if not notes:
+        return []
+    rows = [("Batteries after a failure", F.fmt_text(" ".join(notes)))]
+    beside = batteries.get("beside")
+    names = {"battery_help": "with the batteries' help", "without_control": "without the control"}
+    which = beside.get("id") if isinstance(beside, dict) else None
+    if isinstance(which, str) and which in names:
+        rows.append((f"{FW.name('expected_shortfall')}, {names[which]}",
+                     F.fmt_number(beside.get("lole_h_per_year"), unit=FW.unit("expected_shortfall"), digits=2)))
+    return rows
+
+
 #: A period's stored word in the words of the results page (UX (68)).
 _GOAL_WORDS = {"pass": "goal reached", "fail": "goal missed", "inconclusive": "not decided"}
 
@@ -605,6 +623,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
         notes = notes if isinstance(notes, list) else []
         rows.append(("Time steps", F.fmt_text(
             " ".join(x for x in notes if isinstance(x, str)))))
+    rows += _battery_rows(payload)
     if payload.get("repair_note"):
         rows.append(("Longest repair", F.fmt_text(payload["repair_note"])))
     return _kv("certification", rows,
