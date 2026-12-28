@@ -316,6 +316,11 @@ def test_the_cover_keeps_an_import_that_is_there_in_some_hours(low):
     assert ex["check"]["availability"] < exchange(site())["check"]["availability"]
 
 
+def import_mw(model):
+    (link,) = [c for c in rbd.components(model.root) if c.name == IMPORT]
+    return link.capacity_mw
+
+
 def schedule(n, first, rest=None):
     """Energized MW: ``first`` for half the hours, ``rest`` after."""
     half = len(n.snapshots) // 2
@@ -335,6 +340,7 @@ NO_VALUE = float("nan")
         ((10.0, 10.0), 10.0),
         # An hour without a value is not capped.
         ((10.0, NO_VALUE), 39.8),
+        ((NO_VALUE, NO_VALUE), 39.8),
         # More than the import's own size holds nothing.
         ((10.0, 90.0), 39.8),
     ],
@@ -365,11 +371,21 @@ def test_the_cover_reads_schedule_and_limit_hour_by_hour():
     schedule(n, 12.0, 40.0)
     m = rbd.template_rbd(n, period="ALL")
 
-    def mw(model):
-        (link,) = [c for c in rbd.components(model.root) if c.name == IMPORT]
-        return link.capacity_mw / 0.995
+    assert import_mw(m) == pytest.approx(12.0 * 0.995)
+    assert import_mw(m.rated) == pytest.approx(15.0 * 0.995)
 
-    assert (mw(m), mw(m.rated)) == (pytest.approx(12.0), pytest.approx(15.0))
+
+def test_a_period_without_a_schedule_value_is_not_capped_in_it():
+    n = T.build_eh_datacenter_staged()
+    year = n.snapshots.get_level_values(0)
+    n.links_t["eh_energization_mw"] = pd.DataFrame(
+        {IMPORT: [5.0 if y == 2030 else NO_VALUE for y in year]}, index=n.snapshots
+    )
+    got = {p: import_mw(m) for p, m in rbd.period_rbds(n).items()}
+    assert got[2030] == pytest.approx(5.0 * n.links.at[IMPORT, "efficiency"])
+    n.links_t["eh_energization_mw"] = n.links_t["eh_energization_mw"].iloc[:, :0]
+    free = {p: import_mw(m) for p, m in rbd.period_rbds(n).items()}
+    assert (got[2027], got[2035]) == (free[2027], free[2035])
 
 
 def test_a_steady_schedule_needs_no_second_diagram():
