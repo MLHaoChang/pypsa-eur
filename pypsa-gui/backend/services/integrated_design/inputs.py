@@ -11,7 +11,7 @@ repair times, the tags of a site, and the sizes the last solve gave. So a step p
 * ``outage_inputs``: the columns of ``OUTAGE_COLUMNS`` and the site tags, for every component.
 * ``solved_sizes``: the sizes a solve gave, which the reliability engine takes for what the solve could size.
 * ``settings``: the solver settings that are not the default, of an open project.
-* ``grid_code``: the project's grid code, as its id and the content of its profile.
+* ``grid_code``: the project's grid code, as its id and its profile: the bytes of a profile of the project's own, else its content.
 * ``rules``: the code of the reliability engine, which has no version of its own.
 
 ``take`` reads all of it once, under the project's lock, for a run; ``now`` reads it for a reader and never waits.
@@ -233,8 +233,23 @@ def settings(config) -> dict:
     return {k: v for k, v in own.items() if v != default[k]}
 
 
+def _or_none(read):
+    """``read``, with None where its input cannot be read or holds what no digest can."""
+
+    @functools.wraps(read)
+    def tried(*args):
+        try:
+            return read(*args)
+        except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+            return None
+
+    return tried
+
+
+@_or_none
 def grid_code(project_dir) -> dict | None:
-    """The project's grid code: its ``id`` and its ``profile``. None when it cannot be read."""
+    """The project's grid code: its ``id``, its ``profile`` and, for a profile of the project's own, the sha256 of its
+    ``file``. None when it cannot be read."""
     from services import campus_electrical_service, grid_code_setting
     from services.study_chain import basis
 
@@ -243,21 +258,33 @@ def grid_code(project_dir) -> dict | None:
     code = grid_code_setting.resolve_dir(project_dir)
     if code["missing"]:
         return None
-    try:
-        profile = basis.load_project_profile(
-            code["id"], grid_code_setting.profile_dirs(project_dir)
-        )
-    except (OSError, ValueError, TypeError, RecursionError):
+    dirs = grid_code_setting.profile_dirs(project_dir)
+    before = _own_profile(code["id"], dirs)
+    profile = basis.load_project_profile(code["id"], dirs)
+    if _own_profile(code["id"], dirs) != before:
+        raise OSError("the grid code changed while it was read")
+    return {"id": code["id"], "profile": profile, "file": before}
+
+
+def _own_profile(name: str, dirs) -> str | None:
+    """The digest of the bytes of the project's own profile ``name``, None for a shipped one."""
+    found = [data for d in dirs if (data := _bytes(d, f"{name}.yaml")) is not None]
+    return hashlib.sha256(b"".join(found)).hexdigest() if found else None
+
+
+def _code_pin(code: Mapping | None) -> str | None:
+    """The project's own profile counts by its bytes, a shipped one by its content: an app update may change the shipped
+    file without changing this profile."""
+    if code is None:
         return None
-    return {"id": code["id"], "profile": profile}
+    by = "file" if code["file"] else "profile"
+    return _digest({"id": code["id"], by: code[by]})
 
 
+@_or_none
 def _digest(value: Any) -> str | None:
     """The digest of ``value``, None when it is None or holds what has no digest (an infinite number)."""
-    try:
-        return None if value is None else fingerprint(value)
-    except (ValueError, TypeError, RecursionError):
-        return None
+    return None if value is None else fingerprint(value)
 
 
 def _of_constant(x: Any) -> Any:
@@ -299,9 +326,9 @@ def rules() -> str:
 
 def _of_context(ctx) -> dict[str, str | None]:
     return {
-        OUTAGE_INPUTS: _digest(outage_inputs(ctx.network)),
-        SOLVED_SIZES: _digest(solved_sizes(ctx.network)),
-        SETTINGS: _digest(settings(ctx.solver_state["solver_config"])),
+        OUTAGE_INPUTS: _digest(_or_none(outage_inputs)(ctx.network)),
+        SOLVED_SIZES: _digest(_or_none(solved_sizes)(ctx.network)),
+        SETTINGS: _digest(_or_none(settings)(ctx.solver_state["solver_config"])),
     }
 
 
@@ -335,9 +362,12 @@ def take(ctx, project_dir, into) -> Taken:
     if not ctx.mutation_lock.acquire(timeout=LOCK_TIMEOUT_SECONDS):
         raise NotReadable("the project is busy with another change")
     try:
+        own = ctx.storage_dir and pathlib.Path(ctx.storage_dir).resolve()
+        if own != pathlib.Path(project_dir).resolve():
+            raise NotReadable("the open project is in another folder than the run's")
         found = files(project_dir, into)
         code, config = grid_code(project_dir), ctx.solver_state["solver_config"]
-        pins = {**_of_context(ctx), GRID_CODE: _digest(code), RULES: rules()}
+        pins = {**_of_context(ctx), GRID_CODE: _code_pin(code), RULES: rules()}
         net = runs.input_fingerprint(ctx, exact=False)
         missing = [k for k, v in {**found, **pins, "network": net}.items() if v is None]
         if missing:
@@ -364,5 +394,5 @@ def now(project_dir, ctx=None) -> Now:
     return Now(
         network=study_chain.context_probe(ctx),
         files=files(project_dir),
-        pins={**pins, GRID_CODE: _digest(grid_code(project_dir)), RULES: rules()},
+        pins={**pins, GRID_CODE: _code_pin(grid_code(project_dir)), RULES: rules()},
     )

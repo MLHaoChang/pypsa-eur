@@ -10,6 +10,7 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -310,6 +311,87 @@ def test_the_grid_code_is_pinned_with_its_content(ctx, monkeypatch):
     assert inputs.grid_code(d) is None
 
 
+def test_a_profile_of_the_project_is_pinned_by_the_bytes_of_its_file(ctx, monkeypatch):
+    from services import campus_electrical_service as ce
+    from services.study_chain import basis
+
+    d = folder(ctx)
+    shipped = inputs.grid_code(d)
+    assert shipped["file"] is None
+    from gridspine.templates import grid_codes
+
+    own = grid_code_setting.profile_dirs(d)[0] / "our_code.yaml"
+    own.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(grid_codes.load_grid_code("eu_rfg_dcc_ce", raw=True))
+    own.write_text(text)
+    (d / ce.SUBDIR / grid_code_setting.GRID_CODE_FILE).write_text(
+        json.dumps({"profile": "our_code"})
+    )
+    first = inputs.now(d, ctx).pins["grid_code"]
+    code = inputs.grid_code(d)
+    assert code["file"] == hashlib.sha256(text.encode()).hexdigest()
+    # The same content in other bytes is another file.
+    own.write_text(text + "\n")
+    assert inputs.grid_code(d)["profile"] == code["profile"]
+    second = inputs.now(d, ctx).pins["grid_code"]
+    assert None not in (first, second) and first != second
+    # The same bytes under another name are another code.
+    assert inputs._code_pin(code) != inputs._code_pin({**code, "id": "other"})
+    load = basis.load_project_profile
+
+    def swapped(*a):
+        found = load(*a)
+        own.write_text(text)
+        return found
+
+    monkeypatch.setattr(basis, "load_project_profile", swapped)
+    assert inputs.grid_code(d) is None
+    assert inputs.grid_code(d) is not None
+
+
+READ_ERRORS = (OSError, ValueError, TypeError, RecursionError, OverflowError)
+
+
+def _raising(error):
+    def broken(_x):
+        raise error("no")
+
+    return broken
+
+
+def test_an_input_that_cannot_be_read_is_unknown_and_starts_no_run(
+    ctx, tmp_path, monkeypatch
+):
+    for name in ("outage_inputs", "solved_sizes", "settings"):
+        for error in READ_ERRORS:
+            with monkeypatch.context() as m:
+                m.setattr(inputs, name, _raising(error))
+                got = inputs.now(ctx.storage_dir, ctx).pins
+                assert got[name] is None
+                assert sum(v is None for v in got.values()) == 1
+                with pytest.raises(inputs.NotReadable, match=name):
+                    inputs.take(ctx, ctx.storage_dir, tmp_path / name / error.__name__)
+    for error in READ_ERRORS:
+        with monkeypatch.context() as m:
+            m.setattr(grid_code_setting, "resolve_dir", _raising(error))
+            assert inputs.grid_code(ctx.storage_dir) is None
+
+
+@pytest.mark.parametrize("bound_to", [None, "another"])
+def test_a_run_reads_one_project(ctx, tmp_path, bound_to):
+    """A rename or a Save As between the request and the lock: the network is of one project, the files of another."""
+    d = ctx.storage_dir
+    ctx.storage_dir = bound_to and str(tmp_path / bound_to)
+    with pytest.raises(inputs.NotReadable, match="another folder"):
+        inputs.take(ctx, d, tmp_path / "run")
+    assert not (tmp_path / "run").exists()
+    assert ctx.mutation_lock.acquire(blocking=False)
+    ctx.mutation_lock.release()
+    # The same folder in another spelling is the same project.
+    ctx.storage_dir = os.path.join(d, "..", os.path.basename(d))
+    assert inputs.take(ctx, d, tmp_path / "run")
+
+
 def _code(source):
     return inputs._of_code(compile(source, "x.py", "exec"))
 
@@ -541,8 +623,8 @@ def test_a_run_has_the_settings_and_the_grid_code_that_are_pinned(ctx, tmp_path)
     assert taken.solver_config.mc_draws == 55
     assert taken.pins["settings"] == inputs._digest({"mc_draws": 55})
     assert taken.grid_code == inputs.grid_code(ctx.storage_dir)
-    assert set(taken.grid_code) == {"id", "profile"}
-    assert taken.pins["grid_code"] == inputs._digest(taken.grid_code)
+    assert set(taken.grid_code) == {"id", "profile", "file"}
+    assert taken.pins["grid_code"] == inputs._code_pin(taken.grid_code)
 
 
 @pytest.mark.parametrize(
