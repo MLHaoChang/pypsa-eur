@@ -78,6 +78,7 @@ CHANGED_PINS = {
     I.SETTINGS: "the solver settings",
     I.GRID_CODE: "the grid code",
     I.RULES: "the app’s own calculation",
+    I.SOLVE_RULES: "the app’s own calculation",
 }
 CHANGED = {
     "network": "the network",

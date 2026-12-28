@@ -24,6 +24,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from services.adequacy import one_unit
 from services.adequacy.board_faults import LayoutError
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
@@ -48,11 +49,21 @@ MOST_SETS = 5_000
 _FIGURES = {"lole": "hours", "eens": "energy", "eens_share": "energy"}
 
 _CALCULATED = C.Source(C.CALCULATED, "simulation of random outages")
-_HELD = (
-    "The project does not say that it starts by itself when something fails, so its help is not counted. The range "
-    "reaches to what it could do at the best"
-)
+_HELD = "The project does not say that it starts by itself when something fails, so its help is not counted"
+#: By what the project states about the control of a battery.
+_STATED = {
+    "none": ("no_control", "It has no automatic control, so its help is not counted"),
+    "automatic": (
+        "control_not_counted",
+        "The project says that it starts by itself when something fails. This version does not count that yet",
+    ),
+}
+_AT_BEST = "The range reaches to what it could do at the best"
 NO_DATA = "“{name}” has no failure data and is taken as never failing. Enter its failure rate and repair time"
+#: Machines that fail together are out at the same time more often, so a site that needs all of them is short less often.
+#: The good end of a range is taken this many times for each group of machines of one kind: the largest effect that the
+#: published shares of joint failures have, rounded down.
+TOGETHER = 0.92
 _FULL_STORES = C.LeftOut(
     "full_stores",
     "Every modelled period starts with full batteries, so their help at its start is too good",
@@ -68,6 +79,11 @@ _NO_DIFFERENCE = C.LeftOut(
     "The yearly cost is that of running the whole site plus the investment in the upgrades, without the equipment that "
     "is there already. What the upgrades add or save a year is not known, because the site as it is today has no yearly "
     "cost to compare with: {why}",
+    C.EITHER,
+)
+_WEAR_UNREAD = C.LeftOut(
+    "cell_wear",
+    "The yearly running cost also holds the wear of battery cells. How much of it that is cannot be read",
     C.EITHER,
 )
 _OTHERS_FIRST = C.LeftOut(
@@ -95,6 +111,8 @@ class _Site:
     version: C.SiteVersion
     facts: C.Site
     loads_mwh: Mapping[str, float]
+    #: The most each of them takes in an hour, MW.
+    peaks_mw: Mapping[str, float]
     outside: frozenset[str]
     island: (
         Mapping | None
@@ -139,6 +157,7 @@ class Judge:
         self.site, self.kind = site, kind
         self._fixed: dict[C.UnitSet, dict] = {}
         self._solved: normal_operation.Normal | None = None
+        self.wear_unread = False
 
     def look(self, units: C.UnitSet, looks: int) -> C.Evaluated:
         return self._row(units, self.site.fleet.look(units, looks))
@@ -151,6 +170,11 @@ class Judge:
         """The site without upgrades, when nothing fails."""
         if self._solved is None:
             self._solved = self._dispatch(C.UnitSet())
+            if self._solved.refused:
+                raise job.Refused(
+                    f"The project does not pass the check before a calculation. {self._solved.refused} Correct that, "
+                    "and start again."
+                )
         return self._solved
 
     def _built(self, units: C.UnitSet):
@@ -197,9 +221,12 @@ class Judge:
         # The difference to the site without upgrades; where that one has no running cost, the cost of the site itself.
         yearly, before = None, self.baseline.running_eur
         if normal.running_eur is not None:
+            running = normal.running_eur - (before or 0.0)
+            wear = self._wear(normal)
             yearly = {
                 C.CAPITAL: math.fsum(k * (c.annual_cost_eur or 0.0) for c, k in chosen),
-                C.OPERATION: normal.running_eur - (before or 0.0),
+                C.OPERATION: running - wear,
+                C.CELL_WEAR: wear,
             }
         built = self._built(units)
         held_back = [
@@ -211,13 +238,18 @@ class Judge:
             ),
         ]
         try:
-            sized = known_effects.of(built, outside=s.outside, loads_mwh=s.loads_mwh)
+            sized = known_effects.of(
+                built, outside=s.outside, loads_mwh=s.loads_mwh, peaks_mw=s.peaks_mw
+            )
         except LayoutError as exc:
             sized = {}
             text = f"The faults of the switchboards could not be sized: {exc}"
             held_back.append(C.LeftOut(C.SWITCHGEAR, text, C.WORSE))
         if groups := _alike(built, s):
-            text = f"Machines of one kind can fail together, which is not counted yet: {'; '.join(groups)}"
+            text = (
+                f"Machines of one kind can fail together, which is not counted yet: {'; '.join(groups)}. Mostly that adds "
+                "hours; where all of them are needed it takes some away, and the good end of the range allows for it"
+            )
             held_back.append(C.LeftOut("alike", text, C.WORSE))
         if starts := self._must_start(built, normal):
             text = f"{reliability.named(starts)}: taken as starting whenever needed. A failure to start is not counted yet"
@@ -242,6 +274,8 @@ class Judge:
         batteries |= {c.id: False for c, _ in chosen if c.kind == "storage"}
         self._fixed[units] = dict(
             sized=sized,
+            # A row of several machines is such a group of its own.
+            alike=len(groups) + sum(1 for u in s.fleet.inputs.units if u.shares),
             held_back=tuple(held_back),
             assumed=tuple(f"failure data of {x}" for x in assumed),
             row=dict(
@@ -259,13 +293,28 @@ class Judge:
         )
         return self._fixed[units]
 
+    def _wear(self, normal: normal_operation.Normal) -> float:
+        """The wear of battery cells in the running cost, as a difference like that one. 0 where it cannot be read: it
+        stays in the running cost, and the result says so."""
+        parts = normal.wear_eur, self.baseline.wear_eur
+        if None in parts:
+            self.wear_unread = True
+            return 0.0
+        return math.fsum((parts[0], -parts[1]))
+
     def _use(self, battery: str, bridges: bool) -> C.BatteryUse:
+        from services.adequacy.grid_connection import _text
+
         if bridges:
             (why,) = C.BATTERY_CODES[C.BATTERY_NOT_COUNTED]
             return C.BatteryUse(battery, C.BATTERY_NOT_COUNTED, why, _BRIDGES)
         if self.site.facts.grid == C.GRID_ABSENT:
             return C.BatteryUse(battery, C.BATTERY_OFF_GRID)
-        return C.BatteryUse(battery, C.BATTERY_HELD, "no_control_stated", _HELD)
+        n = self.site.offered.network
+        rows, name = n.storage_units, self.site.offered.members.get(battery, (battery,))
+        said = _text(rows, name[0], "relief_control") if name[0] in rows.index else ""
+        code, why = _STATED.get(said, ("no_control_stated", _HELD))
+        return C.BatteryUse(battery, C.BATTERY_HELD, code, f"{why}. {_AT_BEST}")
 
     def _row(self, units: C.UnitSet, drawn: reliability.Yearly) -> C.Evaluated:
         s, fixed = self.site, self._of_set(units)
@@ -329,8 +378,8 @@ class Judge:
         off_grid = s.facts.grid == C.GRID_ABSENT
         own, worst = (x.helped if off_grid else x.held for x in (figure, whole))
         matters = figure.matters or whole.matters
-        good = own.low if off_grid else figure.low
-        most = {"h/yr": C.HOURS_A_YEAR, C.SHARE: 1.0}.get(unit, math.inf)
+        good = (own.low if off_grid else figure.low) * TOGETHER ** fixed["alike"]
+        most = {"h/yr": C.HOURS_A_YEAR, C.SHARE: 1.0}.get(unit, demand)
         value = min(own.value * part, most)
         high = worst.high * part + math.fsum(x.adds for x in sized)
         batteries = fixed["row"]["batteries"]
@@ -360,6 +409,7 @@ class Judge:
             else fixed["held_back"],
             assumed=fixed["assumed"],
             reference=C.Amount(demand, "MWh/yr") if share == C.OF_DEMAND else None,
+            worst=demand if index == "eens" else None,
             beside=beside,
             battery_matters=(matters and not off_grid) if batteries else None,
             sized=sized,
@@ -390,6 +440,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
     site = read_site(taken, folder, goal, run)
     judge = Judge(site)
     run.check()
+    judge.baseline  # noqa: B018 - refuses a project that no solve takes, before the first draw
     first = judge.look(C.UnitSet(), 1)
     needed = _least_cost(site, judge)
     seconds = {C.BASELINE: time.monotonic() - began}
@@ -427,6 +478,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         left_out=(
             *site.left_out,
             *_no_difference(judge.baseline),
+            *([_WEAR_UNREAD] if judge.wear_unread else []),
             *not_covered,
         ),
         not_modelled=_not_modelled(site),
@@ -467,6 +519,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         load_island_config,
     )
     from services.adequacy.link_supply import loop_scope
+    from services.adequacy.occurrence import OutageRateError
 
     n, cfg, folder = taken.network, taken.solver_config, pathlib.Path(folder)
     try:
@@ -515,16 +568,17 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
             loads={x: hourly[x].to_numpy(float) for x in loads},
             critical=critical,
             critical_mwh=critical_mwh,
+            island=island,
         )
-    except reliability.NotSupported as exc:
+    except (reliability.NotSupported, OutageRateError) as exc:
         raise job.Refused(str(exc)) from exc
 
     held_back, stored = [], (
-        ("common_causes", ram_inputs.not_modelled_note(folder), "Common causes that the project states are not counted yet"),
-        ("maintenance", ram_inputs.maintenance_note(folder), "Planned maintenance that the project states is not counted yet"),
+        ("common_causes", ram_inputs.not_modelled_note(folder), "Common causes that the project states are not counted yet", C.EITHER),
+        ("maintenance", ram_inputs.maintenance_note(folder), "Planned maintenance that the project states is not counted yet", C.WORSE),
     )  # fmt: skip
-    held_back += [C.LeftOut(k, text, C.WORSE) for k, there, text in stored if there]
-    held_back += _several_in_one(n, island, outside, offered)
+    held_back += [C.LeftOut(k, text, way) for k, there, text, way in stored if there]
+    held_back += _several_in_one(fleet)
     if fleet.undrawn:
         text = (
             f"An outage of a cable or transformer that feeds {reliability.named(fleet.undrawn)} is not counted, because the "
@@ -547,6 +601,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         version=C.site_version(_versions(taken, goal, island, facts)),
         facts=facts,
         loads_mwh=loads,
+        peaks_mw=offers._demand(n, cfg)[list(loads)].max().to_dict(),
         outside=outside,
         island=island if cfg.island_constraints else None,
         settings_without_grid=None
@@ -619,17 +674,15 @@ def _batteries(n, offered, outside) -> dict[str, bool]:
     return out
 
 
-def _several_in_one(n, island, outside, offered) -> list[C.LeftOut]:
-    """A row that stands for several machines is drawn as one: they fail together, and none stays when it does."""
-    sizes = {x: (u.get("unit_mw") or {}) for x, u in ((island or {}).get("units") or {}).items()}  # fmt: skip
+def _several_in_one(fleet: reliability.Fleet) -> list[C.LeftOut]:
+    """A row that stands for several machines is drawn machine by machine, with their joint failures at the average."""
     out = []
-    for name, row in _own(n, offered, outside, "generators").iterrows():
-        own = sizes.get(str(name), {})
-        one = (own.get("value") if isinstance(own, Mapping) else own) or row.get("p_nom_mod")  # fmt: skip
-        if one and 0 < float(one) < float(row["p_nom"]) * (1 - 1e-6):
+    for u in fleet.inputs.units:
+        if u.shares:
+            name = u.name.removeprefix("link:")
             text = (
-                f"{name} stands for several machines of {float(one):g} MW and is simulated as one. Enter each machine "
-                "on its own to have it judged"
+                f"{name} stands for {len(u.shares)} machines. How often several of them fail together is counted at its "
+                "average. The good end of the range allows for fewer hours by that, and the bad end does not hold the worst case"
             )
             out.append(C.LeftOut(f"several:{name}", text, C.EITHER))
     return out
@@ -694,6 +747,10 @@ def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
     ]  # fmt: skip
     if fleet.inputs.storage:
         out += [_FULL_STORES, _SMALLER_BATTERY] if off_grid else [_FULL_STORES]
+    new = {x for names in offered.members.values() for x in names}
+    own = [u for u in fleet.inputs.units if u.name.removeprefix("link:") not in new]
+    if text := one_unit.assumed_text(one_unit.assumed_rows(own)):
+        out.append(C.LeftOut("unit_sizes", f"The result holds{text.removeprefix(',')}", C.EITHER))  # fmt: skip
     notes = [x for x in fleet.inputs.fleet_notes if x != scope.loop_note]
     out += [C.LeftOut(f"note:{k}", x, C.EITHER) for k, x in enumerate(notes)]
     return tuple(out)

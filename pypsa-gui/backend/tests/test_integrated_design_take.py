@@ -90,7 +90,9 @@ def use(client, name, seen):
 def everything(ctx) -> dict:
     """The project as it is: every table, series and setting, and each file of its folder."""
     n = ctx.network
-    out = {"meta": json.dumps(n.meta, sort_keys=True, default=str)}
+    # Reading the bounds per year makes an empty entry for them (``vintage_service``).
+    meta = {k: v for k, v in n.meta.items() if k != "vintage_bounds" or v}
+    out = {"meta": json.dumps(meta, sort_keys=True, default=str)}
     for c in n.components.values():
         out[c.name] = c.static.sort_index(axis=1)
         for attr, frame in c.dynamic.items():
@@ -254,7 +256,7 @@ def test_the_list_says_what_comes_and_what_leaves(client, opened):
     ] == [
         ("genset_new", 2, "10 MW", "20 MW", "€ 12 m"),
         ("bess_new", 1, "5 MW", "5 MW", "€ 4.9 m"),
-        ("Second transformer beside site_transformer", 1, "80 MW", "80 MW", "€ 2.7 m (assumed)"),
+        ("Second transformer beside site_transformer", 1, "80 MW", "80 MW", "€ 2.1 m (assumed)"),
     ]  # fmt: skip
     assert told["holds"]["rows"] == [
         "genset_new: the 2 units above take its place.",
@@ -741,7 +743,8 @@ def test_the_investment_case_buys_what_the_list_says(client, opened):
 @pytest.mark.parametrize("counts", [TEMPLATES["eh_datacenter"], {"site_transformer (2)": 1}])  # fmt: skip
 def test_the_investment_case_runs_with_a_second_transformer(client, opened, counts):
     """It starts when the other new units do, or, if it is the only one, when those on offer would have."""
-    name, ctx, _ = opened("eh_datacenter", counts)
+    name, ctx, found = opened("eh_datacenter", counts)
+    (price,) = [c.capex_eur for c in found.candidates if c.id == "site_transformer (2)"]
     day = ctx.solver_state["solver_config"].finance["cod_by_asset"]["genset_new"]
     told = listed(client, name)
     assert not any("start date" in x for x in told["notes"])
@@ -749,7 +752,20 @@ def test_the_investment_case_runs_with_a_second_transformer(client, opened, coun
     cfg = project(name).solver_state["solver_config"]
     assert cfg.finance["cod_by_asset"]["site_transformer (2)"] == day
     assert cfg.finance_assumed["cod_by_asset"]["value"]["site_transformer (2)"] == day
-    assert invested(project(name))["site_transformer (2)"] == (pytest.approx(2_721_600, abs=0.01), int(day[:4]))  # fmt: skip
+    assert invested(project(name))["site_transformer (2)"] == (pytest.approx(price, abs=0.01), int(day[:4]))  # fmt: skip
+
+
+def test_an_entered_unit_size_goes_with_the_units_and_undo_brings_it_back(client, opened):  # fmt: skip
+    """Two parts of the undo step hold it: the sizes of the plants' forms and the settings the design changed."""
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 2})
+    cfg = ctx.solver_state["solver_config"]
+    own = {"genset_new": 2.5, "site_transformer": 40.0}
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, firm_power_unit_mw=own)
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    after = project(name).solver_state["solver_config"].firm_power_unit_mw
+    assert after == {"genset_new (unit 1)": 2.5, "genset_new (unit 2)": 2.5, "site_transformer": 40.0}  # fmt: skip
+    assert client.post("/api/network/undo").status_code == 200
+    assert project(name).solver_state["solver_config"].firm_power_unit_mw == own
 
 
 def test_new_units_that_start_on_different_days_leave_it_to_the_user(client, opened):
@@ -876,6 +892,7 @@ NEW, GONE = {"a": ("a1", "a2")}, frozenset({"a", "b"})
         ({"x_by_asset": {"value": {"b": 1}}}, {"x_by_asset": {"value": {}}}),
         ({"o": [{"asset_id": "a", "owner": "me"}, {"asset_id": "b"}]}, {"o": [{"asset_id": "a1", "owner": "me"}, {"asset_id": "a2", "owner": "me"}]}),
         ({"c": [{"id": "k", "asset_ids": ["c", "a"]}]}, {"c": [{"id": "k", "asset_ids": ["c", "a1", "a2"]}]}),
+        ({"firm_power_unit_mw": {"a": 2.5, "c": 1.0}}, {"firm_power_unit_mw": {"a1": 2.5, "a2": 2.5, "c": 1.0}}),
         ({"units": {"a": {"kind": "genset"}}, "n": 1}, {"units": {"a1": {"kind": "genset"}, "a2": {"kind": "genset"}}, "n": 1}),
     ],
 )  # fmt: skip

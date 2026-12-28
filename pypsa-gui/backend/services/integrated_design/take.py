@@ -31,6 +31,7 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from harness.guards import fingerprint
+from services.adequacy import unit_size_entry
 from services.asset_schema.schema import CLASS_ATTR
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
@@ -102,7 +103,9 @@ def _entry_of_each(path: tuple[str, ...]) -> bool:
         path[-1:] == ("value",)
     ):  # a figure as the template set it, beside the project's own (``finance_assumed``)
         path = path[:-1]
-    return bool(path) and (path[-1] == "units" or path[-1].endswith("_by_asset"))
+    return bool(path) and (
+        path[-1] in ("units", unit_size_entry.FIELD) or path[-1].endswith("_by_asset")
+    )
 
 
 _ISLAND = "the settings for running without the grid"

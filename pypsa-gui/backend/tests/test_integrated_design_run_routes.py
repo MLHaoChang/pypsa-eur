@@ -399,6 +399,7 @@ def test_it_is_not_run_again_from_the_queue(client, api_project, paused):
     client.post(url(name, "/abort"))
     r = client.post(f"/api/simulation/queue/{at}/requeue")
     assert refusal(r) == (409, "requeue_not_supported")
+    assert "integrated design" in r.json()["detail"]["message"]
 
 
 def test_a_run_changes_only_the_metadata_and_leaves_the_open_project_alone(

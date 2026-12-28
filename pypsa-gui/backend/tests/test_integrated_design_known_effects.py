@@ -5,6 +5,7 @@
 import pypsa
 import pytest
 
+from services.adequacy import board_faults as B
 from services.adequacy.board_faults import LayoutError
 from services.integrated_design import contracts as C
 from services.integrated_design import known_effects as E
@@ -28,8 +29,11 @@ def site(engines=1):
     return n
 
 
-def effects(n, loads=LOADS):
-    found = E.of(n, outside={"far"}, loads_mwh=loads)
+PEAKS = {"plant": 1.0, "lab": 0.1}
+
+
+def effects(n, loads=LOADS, peaks=PEAKS):
+    found = E.of(n, outside={"far"}, loads_mwh=loads, peaks_mw=peaks)
     return {i: {x.id: x.adds for x in lines} for i, lines in found.items()}, found
 
 
@@ -62,6 +66,73 @@ def test_one_more_unit_is_one_more_breaker():
     assert two[E.NOT_CLEARED] - one[E.NOT_CLEARED] == pytest.approx(0.02 * 0.06 * 4)
 
 
+@pytest.mark.parametrize(
+    "own, kept",
+    [
+        (dict(p_nom=0.001, p_max_pu=[0.0, 1.0]), False),  # a roof of 1 kW
+        (dict(p_nom=5.0, p_max_pu=[0.0, 1.0]), False),  # a large one, dark at night
+        (dict(p_nom=0.05), False),
+        (dict(p_nom=0.1), True),
+    ],
+)
+def test_a_source_counts_for_a_load_only_where_it_carries_it_in_every_hour(own, kept):
+    """Its own breaker on the back board comes on top. Only an engine as large as the lab spares the breakers of the
+    lab's feeder; the lab's own breaker and the plant's always count."""
+    n = site()
+    n.set_snapshots([0, 1])
+    n.add("Generator", "at the lab", bus="back", **own)
+    hours = effects(n)[0]["lole"][C.SWITCHGEAR]
+    assert hours == pytest.approx(7 * EACH + (2 if kept else 4) * 0.8)
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_what_is_switched_off_has_a_breaker_and_carries_nothing(on):
+    n = site()
+    n.add("Link", "step2", bus0="main", bus1="back", p_nom=2.0, active=on)
+    n.add("Generator", "old", bus="back", p_nom=5.0, active=on)
+    hours = effects(n)[0]["lole"]
+    assert hours[C.SWITCHGEAR] == pytest.approx(9 * EACH + (2 if on else 4) * 0.8)
+
+
+def test_a_load_that_nothing_carries_whole_needs_only_what_reaches_it():
+    """The tie brings half of what the plant takes. A battery on the board is not among what reaches it."""
+    n = site(engines=0)
+    n.links.loc["tie", "p_nom"] = 0.5
+    n.add("StorageUnit", "pack", bus="main", p_nom=1.0)
+    hours = effects(n)[0]["lole"][C.SWITCHGEAR]
+    assert hours == pytest.approx(6 * EACH + 5 * 0.8)
+
+
+def test_no_path_leads_through_what_is_switched_off():
+    n = site()
+    n.add("Link", "step2", bus0="main", bus1="back", p_nom=2.0, active=False)
+    layout = B.layout_of(n, outside={"far"}, loads=LOADS)
+    step = next(c for c in layout.connections if c.element == "links/step")
+    assert layout.served(opened=step) == {"loads/plant"}
+
+
+def test_two_feeders_that_each_carry_half_are_both_needed():
+    n = site()
+    n.links.loc["step", "p_nom"] = 0.05
+    n.add("Link", "step2", bus0="main", bus1="back", p_nom=0.05)
+    hours = effects(n)[0]["lole"][C.SWITCHGEAR]
+    assert hours == pytest.approx(8 * EACH + (2 + 4) * 0.8)
+
+
+def test_the_rest_of_the_load_is_not_short_only_when_it_is_known_to_be_carried():
+    """The plant takes 3 MW, which the tie and the engine carry together. With an engine of 0.5 MW nothing does."""
+    peaks, energy = {"plant": 3.0, "lab": 0.1}, []
+    for mw in (1.0, 0.5):
+        n = site()
+        n.generators.loc["engine0", "p_nom"] = mw
+        energy.append(effects(n, peaks=peaks)[0]["eens"][C.SWITCHGEAR])
+    # A fault of the back board (2 breakers), and the three breakers before the lab: the lab's 0.1 MW, or all 1.1.
+    # The plant needs the tie and the engine either way, and without one of them the lab is still carried.
+    own = 4 * EACH * 1.1 + 0.8 * 1.0
+    assert energy[1] == pytest.approx(own + (2 * EACH + 3 * 0.8) * 1.1 + 2 * 0.8 * 1.0)
+    assert energy[0] == pytest.approx(own + (2 * EACH + 3 * 0.8) * 0.1 + 2 * 0.8 * 1.0)
+
+
 def test_a_load_that_no_source_feeds_is_no_layout():
     n = site(0)
     n.links.loc["tie", "p_nom"] = 0.0
@@ -78,6 +149,8 @@ def test_the_data_centre_with_two_more_generators_as_worked_out_before():
     _twin(n, "links", "site_transformer", "second")
     for k in (5, 6):
         _twin(n, "generators", "genset_1", f"genset_{k}")
-    found = E.of(n, outside={"grid"}, loads_mwh=dict.fromkeys(n.loads.index, 1.0))
+    ones = dict.fromkeys(n.loads.index, 1.0)
+    peaks = n.loads_t.p_set.max().reindex(n.loads.index).fillna(n.loads.p_set).to_dict()
+    found = E.of(n, outside={"grid"}, loads_mwh=ones, peaks_mw=peaks)
     hours = sum(x.adds for x in found["lole"])
     assert hours == pytest.approx(5.48 - 0.30, abs=0.03)
