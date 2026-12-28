@@ -629,7 +629,7 @@ it('names the battery wear the solve charged, outside the Total it stacks to', a
   renderPage()
   await waterfallRows()
   await waitFor(() => expect(document.body.textContent).toContain(
-    'The wear of battery cells the solve charged, €250.00 k, is no payment and is not part of Total.'))
+    'The solve also charged €250.00 k for the wear of battery cells. That is not a payment and is not part of Total.'))
 })
 
 it('keeps the tile of a penalty the solve did not record', async () => {
