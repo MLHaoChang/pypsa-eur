@@ -36,7 +36,7 @@ import {
 import { StageGoalList } from '../../components/StageGoalList'
 import { averageLole, readStages, STAGES_UNREADABLE } from '../../utils/stageGoal'
 import { useUIStore } from '../../store/uiStore'
-import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
+import { MAX_STUDY_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
 import { AssumedChip, AssumedOnlyKey } from '../../components/AssumedChip'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
@@ -307,12 +307,12 @@ export const CERTIFICATION_NEXT = {
   noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
-  feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more simulation draws would not settle this verdict.',
+  feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more draws would not settle this verdict.',
   // GK R2: a feeder without outage data is taken as always out; its data
   // comes first.
-  feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
+  feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more draws would not settle this verdict.",
   // E4-06: the bus has several feeders already; the note says what each needs.
-  feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more simulation draws would not settle this verdict.",
+  feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more draws would not settle this verdict.",
 } as const
 
 function feederNext(fb: unknown): string {
@@ -326,11 +326,11 @@ function feederNext(fb: unknown): string {
  *  show, so only the stated draw count (or a goal above zero) settles it; a
  *  tighter plan does not. */
 export function belowFloorNext(minDraws: unknown, partSteps = false): string {
-  if (typeof minDraws === 'number' && minDraws > MAX_GOAL_DRAWS && Number.isFinite(minDraws))
-    return `Next: allow more shortfall in the reliability goal. Even ${MAX_GOAL_DRAWS} simulation runs (the most allowed) could not show that this goal is met.`
+  if (typeof minDraws === 'number' && minDraws > MAX_STUDY_DRAWS && Number.isFinite(minDraws))
+    return `Next: allow more shortfall in the reliability goal. Even ${MAX_STUDY_DRAWS.toLocaleString('en-GB')} draws (the most there are) could not show that this goal is met.`
   return typeof minDraws === 'number' && Number.isFinite(minDraws)
-    ? `Next: raise the simulation runs per check to at least ${minDraws}. With fewer, ${partSteps ? 'one full time step without supply is already' : 'the smallest shortfall it can show is'} above your goal, so a tighter plan cannot settle it.`
-    : 'Next: allow some shortfall in the reliability goal. No number of simulation runs can show that a 0 h/yr goal is met.'
+    ? `Next: run the study again: it now draws outages until the goal is decided. With fewer than ${minDraws} draws, ${partSteps ? 'one full time step without supply is already' : 'the smallest shortfall it can show is'} above your goal, so a tighter plan cannot settle it.`
+    : 'Next: allow some shortfall in the reliability goal. No number of draws can show that a 0 h/yr goal is met.'
 }
 
 /** MC certification headline from the `certification` section, if it ran. */

@@ -223,7 +223,7 @@ def test_a_target_below_the_resolution_floor_is_inconclusive():
     sec = _cert(report)
     assert sec.payload["verdict"] == "inconclusive"
     # No longer called too small a goal: the draws that would decide it (E4-32).
-    assert "too few draws" in (sec.note or "")
+    assert "the most there are, it is not clear whether the goal is met" in (sec.note or "")
     assert report.certified is False
 
 
@@ -489,7 +489,7 @@ def test_a_ci_straddling_the_target_is_inconclusive(monkeypatch):
     lo, hi = sec.payload["lole_ci"]
     assert lo < sec.payload["lole_h_per_horizon"] == first["lole_h_per_horizon"] < hi
     assert sec.payload["verdict"] == "inconclusive"
-    assert "Not decided: too few draws. 500 simulated draws" in (sec.note or "")
+    assert "Not decided: after 500 simulated draws, the most there are," in (sec.note or "")
     assert report.certified is False
 
 
@@ -597,7 +597,7 @@ def test_pre_run_weights_match_the_runs_floor():
     assert S.draws_short_of_target(n, _pack(target=3.0), 1) is None
     assert S.draws_short_of_target(n, _pack(target=0.0001), 1) == (
         "Reliability goal: the 0.0001 h/yr goal cannot be decided. A "
-        "check that finds no shortfall cannot show it is met. With 256,000 runs, "
+        "check that finds no shortfall cannot show it is met. With 256,000 draws, "
         "the most there are, one full time step without supply still counts "
         "as 0.000204 h/yr. Allow more shortfall in the goal.")
     assert S.draws_short_of_target(n, _pack(target=0.03), 1) is None
@@ -627,7 +627,7 @@ def test_the_start_refuses_only_a_goal_past_the_draw_cap(w_min, refused, draws):
         return
     assert msg.startswith("Reliability goal: the 0.01 h/yr goal "
                           "cannot be decided. A check that finds no shortfall "
-                          "cannot show it is met. With 256,000 runs, the most "
+                          "cannot show it is met. With 256,000 draws, the most "
                           "there are, one full time step without supply still "
                           "counts as ")
     assert msg.endswith(" h/yr. Allow more shortfall in the goal.")

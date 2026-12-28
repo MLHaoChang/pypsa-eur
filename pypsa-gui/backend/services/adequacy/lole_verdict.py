@@ -94,6 +94,11 @@ STARTS_MISSING = "the run was stopped before the result with the worst chance of
 
 STAGE_MISSING = "the simulation did not report every period"
 
+#: What to do about a fault in the simulation.
+FAULT_NEXT = (
+    "Run the study again. If this stays, tell the person who looks after the app."
+)
+
 
 def event_hours(weights, n_samples, draws) -> float | None:
     """One more sampled draw as heavy as the heaviest seen, never less than
@@ -533,17 +538,6 @@ def not_confident_copy(
     )
 
 
-#: More draws than this are no way out for anyone.
-MOST_NAMED_DRAWS = 100_000_000
-
-
-def _would_decide(draws) -> str:
-    """How many draws would decide a goal that lies next to the estimate, or to the hours at the worst values."""
-    if int(draws) > MOST_NAMED_DRAWS:
-        return f"Even {MOST_NAMED_DRAWS:,} draws would not decide it. "
-    return f"About {int(draws):,} draws would decide it. "
-
-
 def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: float) -> str:  # fmt: skip
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
     from services.adequacy.rare_outages import failures_of
@@ -555,10 +549,7 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
         f"{range_text(goal, 1.0)}. "
     )
     if goal.get("settle_draws") is not None:
-        return head + (
-            _would_decide(goal["settle_draws"])
-            + "Plan a little more supply, or allow more shortfall. "
-        )
+        return f"{head}{_draws_wanted(goal)}Plan a little more supply, or allow more shortfall. "
     if goal.get("held_by_also"):
         return head + _held_by_also(goal)
     if not goal.get("held_by"):
@@ -579,6 +570,15 @@ def _apart_text(goal: dict) -> str:
         f"no open connection {' or '.join(goal['held_apart'])}, so a surplus in one part may hide a shortfall in "
         "another"
     )
+
+
+def _draws_wanted(goal: dict) -> str:
+    """How many draws would decide a plan; no count above the most that the app makes."""
+    if int(goal["settle_draws"]) <= int(goal.get("limit_draws") or goal["settle_draws"]):  # fmt: skip
+        return f"About {int(goal['settle_draws']):,} draws would decide it. "
+    if goal.get("stopped"):
+        return ""
+    return "More draws than the app can make would be needed. "
 
 
 def _held_by_also(goal: dict) -> str:
@@ -627,7 +627,7 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
             undecided_text(figures, target_h / years, 1.0), worst["period"]
         )
     if goal.get("settle_reason") == STAGE_MISSING:
-        return f"Not decided: {STAGE_MISSING}, so the goal could not be checked in each one."
+        return f"Not decided: {STAGE_MISSING}, so the goal could not be checked in each one. {FAULT_NEXT}"
     if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING, STARTS_MISSING):
         return f"Not decided: {goal['settle_reason']}. Run the study again to the end."
     if goal.get("held_starts"):
@@ -639,24 +639,20 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
     )
     if goal.get("settle_reason") == ONE_OF_TWO:
         return (
-            f"Not decided: {ONE_OF_TWO}. The shortfall is {where}/yr, and the goal is {target_h / years:.3g} h/yr."
+            f"Not decided: {ONE_OF_TWO}. The shortfall is {where}/yr, and the goal is {target_h / years:.3g} h/yr. "
+            "State which connection limits the site, or plan a little more supply."
         )  # fmt: skip
     drawn = f"{int(res['n_samples']):,} simulated draws"
-    why = (
-        "the result lies too close to the goal"
-        if (goal.get("settle_draws") or 0) > MOST_NAMED_DRAWS
-        else "too few draws"
-    )
     head = (
         f"Not decided: stopped after {drawn}. "
         if goal.get("stopped")
-        else f"Not decided: {why}. {drawn[0].upper()}{drawn[1:]} are the most there are. "
+        else f"Not decided: after {drawn}, the most there are, it is not clear whether the goal is met. "
     ) + (
         f"The estimate is {float(res['lole_hours']) / years:.3g} h/yr without supply, {where}/yr, "
         f"and the goal is {target_h / years:.3g} h/yr. "
     )
     if goal.get("settle_draws") is not None:
-        head += _would_decide(goal["settle_draws"])
+        head += _draws_wanted(goal)
         return head + (
             "Run the study again to the end."
             if goal.get("stopped")
