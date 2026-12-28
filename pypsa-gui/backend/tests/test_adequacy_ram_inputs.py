@@ -1348,17 +1348,17 @@ VERDICT_MAKERS = {
     # The adequacy MC applies both: "k of g groups modelled", "k of w
     # maintenance windows modelled".
     ("services/adequacy/mc_loop_runner.py", "site_shortfall.draw"): "models them",
-    # Coupling and margin loop iterates: the record's common_cause_note and
-    # maintenance_note (private_study.mark_basis).
-    ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
+    # Coupling and margin loop iterates apply both too (E4-22): the warning
+    # says how many.
+    ("services/adequacy/coupling.py", "lole_verdict"): "models them",
     (
         "services/adequacy/coupling_loop_runner.py",
         "site_shortfall.draw",
-    ): "loop record note",
+    ): "models them",
     (
         "services/adequacy/margin_loop_runner.py",
         "site_shortfall.draw",
-    ): "loop record note",
+    ): "models them",
     # EH certification: the payload's notes and the report notes.
     ("services/adequacy/eh_study.py", "site_shortfall.draw"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",

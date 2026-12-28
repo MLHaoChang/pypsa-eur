@@ -178,12 +178,13 @@ def write_if_current(ctx, key: str, record: dict, update=None, **fields) -> bool
         return True
 
 
-def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
+def mark_basis(record: dict, ctx, private: PrivateStudy, key: str, *, ram_basis: dict | None = None) -> None:  # fmt: skip
     """Put the study's freshness basis on ``record`` (while it is still the
     slot ``key``'s): the project dir, the snapshot's `study_basis` (read once)
     and the marker `edited_since` reads; ``common_cause_note`` when the
     project stores common-cause groups, ``maintenance_note`` when it stores
-    maintenance windows."""
+    maintenance windows. A study that counts both (E4-22) gives the
+    ``ram_basis`` it read instead: an edit of them makes it out of date."""
     from services.adequacy import study_rules
     from services.adequacy.ram_inputs import mw_note_field, note_field
 
@@ -198,9 +199,12 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
         **study_rules.mark(),
         # Stored common-cause groups this study's engines do not model (DC
         # chain 72 1b); no key at all without groups, so records stay as were.
-        **note_field(private.common_cause_note),
         # Nor do they model the stored maintenance windows (DC chain 72 2b).
-        **mw_note_field(private.maintenance_note),
+        **(
+            {**note_field(private.common_cause_note), **mw_note_field(private.maintenance_note)}
+            if ram_basis is None
+            else {"ram_inputs_basis": ram_basis}
+        ),
     )
 
 

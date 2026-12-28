@@ -154,11 +154,9 @@ def test_the_capacity_credits_say_that_they_leave_it_out(client, install_network
     assert res["elcc"][0]["name"] == "gen_a"
 
 
-@pytest.mark.parametrize("groups, windows", [(True, False), (False, True)])
-def test_the_grid_counts_beside_the_projects_groups_and_windows(
-    client, install_network, session_ctx, groups, windows
-):
-    n = _site([(20.0, 0.05), (15.0, 0.05)], link=(12.0, 1.0, 0.02), supply=GRID, grid_load=5.0)  # fmt: skip
+def _stored_site(client, install_network, session_ctx, **grid):
+    """A dated site in a project folder, which the groups and windows go into."""
+    n = _site([(30.0, 0.05), (25.0, 0.05)], **grid)
     n.set_snapshots(pd.date_range("2030-01-01", periods=len(n.snapshots), freq="h"))
     n.loads_t.p_set["site"] = LOAD
     install_network(n)
@@ -166,16 +164,106 @@ def test_the_grid_counts_beside_the_projects_groups_and_windows(
         "/api/projects/site-outages", params={"force": True, "rebind": True}
     )
     assert r.status_code == 200, r.text
-    folder = pathlib.Path(session_ctx(client).storage_dir)
+    return pathlib.Path(session_ctx(client).storage_dir)
+
+
+def _goal(session_ctx, client, goal):
+    state = session_ctx(client).solver_state
+    state["solver_config"] = dataclasses.replace(
+        state["solver_config"], target_lole_h=goal, voll=10000.0
+    )
+
+
+BEHIND_A_LINK = {"link": (12.0, 1.0, 0.02), "supply": GRID, "grid_load": 5.0}
+
+
+@pytest.mark.parametrize("grid", [{}, BEHIND_A_LINK])
+@pytest.mark.parametrize("loop", LOOPS)
+@pytest.mark.parametrize("groups, windows", [(True, False), (False, True)])
+def test_a_loop_draws_the_projects_groups_and_windows_as_the_tab_does(
+    client, install_network, session_ctx, monkeypatch, loop, groups, windows, grid
+):
+    from services import dirty_state
+    from services.study_state import edited_since
+
+    def out_of_date():
+        ctx = session_ctx(client)
+        now = dirty_state.revision(ctx)
+        return edited_since(ctx.solver_state[loop], revision=now, ctx=ctx)
+
+    seen, draw = [], site_shortfall.draw
+
+    def watched(case, *args, **kw):
+        seen.append(case.mc_inputs)
+        return draw(case, *args, **kw)
+
+    monkeypatch.setattr(site_shortfall, "draw", watched)
+    folder = _stored_site(client, install_network, session_ctx, **grid)
+    _goal(session_ctx, client, 8760.0)
+    plain = _loop(client, loop)
+    assert "project's own inputs" not in plain["warning"]
+    assert out_of_date() is False
+    if groups:
+        _save(folder, [_g(members=["engine_0", "engine_1"], beta=0.3)])
+    if windows:
+        _save_windows(folder, [_w("engine_0", 0, 5)])
+    assert out_of_date() is True
+    res = _loop(client, loop)
+    said = "1 of 1 " + ("common-cause groups" if groups else "maintenance windows")
+    assert (
+        f"Also drawn, from the project's own inputs: {said} modelled." in res["warning"]
+    )
+    assert not {"common_cause_note", "maintenance_note"} & set(res)
+    assert out_of_date() is False
+    hours, before = (x["final"]["mc"]["lole_hours"] for x in (res, plain))
+    assert hours > before if windows else hours != before
+    mine = seen[-1]
+    tab = _tab(client, install_network, None, seed=1)["metrics"]
+    low, high = res["final"]["mc"]["lole_ci"]
+    assert low <= tab["lole_hours"] <= high
+    # The two draw other numbers, for the very same site.
+    theirs = seen[-1]
+    assert mine.units == theirs.units
+    for part in ("common_cause", "planned_out", "planned_states"):
+        assert repr(getattr(mine, part)) == repr(getattr(theirs, part))
+    assert bool(mine.common_cause) == groups
+    assert bool(len(mine.planned_out)) == windows
+
+
+@pytest.mark.parametrize("loop", LOOPS)
+def test_a_window_can_break_the_goal_of_a_loop(
+    client, install_network, session_ctx, loop
+):
+    folder = _stored_site(client, install_network, session_ctx)
+    _goal(session_ctx, client, 2000.0)
+    assert _loop(client, loop)["status"] == "met"
+    _save_windows(folder, [_w("engine_0", 0, 200), _w("engine_1", 0, 200)])
+    assert _loop(client, loop, max_solves=1)["status"] == "budget_exhausted"
+
+
+@pytest.mark.parametrize("loop", LOOPS)
+def test_a_loop_refuses_a_group_that_names_nothing(
+    client, install_network, session_ctx, loop
+):
+    folder = _stored_site(client, install_network, session_ctx)
+    _goal(session_ctx, client, 2000.0)
+    _save(folder, [_g(members=["engine_0", "gone"], beta=0.3)])
+    r = client.post(f"/api/results/{loop}", json={"draws": 200, "seed": 1})
+    assert r.status_code == 422
+    assert r.json()["detail"]["error_kind"] == "cc_member_not_in_diagram"
+
+
+@pytest.mark.parametrize("groups, windows", [(True, False), (False, True)])
+def test_the_grid_counts_beside_the_projects_groups_and_windows(
+    client, install_network, session_ctx, groups, windows
+):
+    folder = _stored_site(client, install_network, session_ctx, **BEHIND_A_LINK)
     plain = _tab(client, install_network, None)["metrics"]["lole_hours"]
     if groups:
         _save(folder, [_g(members=["engine_0", "engine_1"], beta=0.3)])
     if windows:
         _save_windows(folder, [_w("engine_0", 0, 5)])
-    state = session_ctx(client).solver_state
-    state["solver_config"] = dataclasses.replace(
-        state["solver_config"], target_lole_h=8760.0
-    )
+    _goal(session_ctx, client, 8760.0)
     res = _tab(client, install_network, None)
     assert (res["common_cause"]["applied"] == ["gas"]) == groups
     assert ("maintenance" in res) == windows

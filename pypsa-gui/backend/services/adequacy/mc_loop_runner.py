@@ -575,6 +575,27 @@ def _ram_steps(n, project_dir):
     return steps
 
 
+def project_outages(n, inputs, project_dir) -> tuple:
+    """``(steps, basis, text)`` for a sizing loop on ``inputs`` (E4-22): ``_ram_steps`` for the fleet of every plan it
+    tries, the RAM-input basis of its record, and what its warning says of it, with a leading space. The refusals are
+    the run's own. Call under the PyPSAService lock."""
+    from services.adequacy.scope_statements import quoted
+
+    grouped, groups, basis = _common_cause(n, inputs, project_dir)
+    _, windows, basis = _maintenance(n, grouped, project_dir, basis)
+    said = " and ".join(b["summary"] for b in (groups, windows) if b["summary"])
+    text = f" Also drawn, from the project's own inputs: {said}." if said else ""
+    left = [
+        f"{what} {quoted(b['not_in_fleet'])}"
+        for what, b in (("the common-cause groups", groups), ("the maintenance windows of", windows))
+        if b["not_in_fleet"]
+    ]
+    if left:
+        text += f" Not drawn: {' and '.join(left)}, which are on equipment outside the simulated units."
+    # Read after ``basis``, so an edit in between makes the record out of date.
+    return _ram_steps(n, project_dir), basis, text
+
+
 def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tuple:
     """``(inputs, block, basis)``: the fleet with the project's maintenance
     windows as planned outages (``ram_inputs.apply_windows_to_fleet``), the

@@ -98,15 +98,18 @@ def draw(frozen, goal_h: float | None, *, rows=None, **sampling) -> dict:
 # ── reading a site ──────────────────────────────────────────────────────────
 
 
-def read_loop(n, cfg, island) -> tuple:
+def read_loop(n, cfg, island, outages=None) -> tuple:
     """What a sizing loop simulates, for ``ready``. Units without capacity are kept, so every plan of a search has the
-    same units and draws. Call under the PyPSAService lock."""
+    same units and draws. ``outages``: ``fleet -> fleet`` with the project's common-cause groups and maintenance
+    windows (E4-22). Call under the PyPSAService lock."""
     from services.adequacy.eh_stages import read_plan
     from services.adequacy.link_supply import loop_scope
 
     scope = loop_scope(n, keep_zero_capacity=True)
     frozen, hub = read_plan(n, scope, cfg=cfg, island=island, keep_zero_capacity=True)
     frozen.scope = scope.as_payload()
+    if outages is not None:
+        frozen = with_fleet(frozen, outages(frozen.mc_inputs))
     return frozen, hub, scope
 
 
