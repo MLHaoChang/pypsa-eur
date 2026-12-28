@@ -606,7 +606,7 @@ def _unwrap_results_state(raw: object) -> dict | None:
     if "__schema__" in raw:
         try:
             ver = int(raw["__schema__"])
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         if ver != _RESULTS_STATE_SCHEMA:
             return None  # unknown / newer version — skip, don't guess
