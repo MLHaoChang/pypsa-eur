@@ -729,10 +729,14 @@ def saved_run_state(project_dir, name: str) -> SavedRun:
     A save landing meanwhile raises `ic_sensitivity.StepStale`."""
     from services import ic_sensitivity as ics
     from services.dispatch_status import edit_kept
+    from services.project_meta import read_key_checked
     from services.user_timeseries import _reapply_user_ts_to_network
 
     before = ics._saved_stamp(project_dir)
     sha = file_sha256(f"{project_dir}/network.nc")
+    # Every other reader takes a damaged metadata.json as empty; here nothing would vouch for the dispatch.
+    if read_key_checked(project_dir, "solver_state")[1]:
+        return SavedRun("out_of_date", UNREADABLE, sha)
     ctx = ics._load_saved(str(project_dir), name)
     if ics._saved_stamp(project_dir) != before:
         raise ics.StepStale(
