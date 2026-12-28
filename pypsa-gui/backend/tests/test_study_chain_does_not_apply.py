@@ -144,6 +144,26 @@ def test_it_is_never_stored():
         _record("load", status=R.NOT_APPLICABLE)
 
 
+def test_only_an_open_stage_waits_for_the_check():
+    """A stage that is done, or open for another reason, is not open because the app can't check now."""
+    for status in R.STATUSES:
+        for fact in (None, R.ABSENT, R.UNDECIDED, R.UNREAD):
+            row = {"status": status} | ({"applies": fact} if fact else {})
+            assert R.unread(row) is (status == R.NOT_RUN and fact == R.UNREAD)
+    # recorded while the app could tell: the record speaks, not the doubt
+    row = _rows(_all(load=True), {"load": R.UNDECIDED})["load"]
+    assert row["status"] == R.DONE
+    assert marking.covers(row) not in marking.APPLIES.values()
+
+
+def test_a_step_that_could_not_be_compared_stays_so():
+    """The load is known to be absent, but the ledger or the network cannot be read."""
+    records, applies = _all(["load"]), {"load": R.ABSENT}
+    rows = {r["stage"]: r for r in R.evaluate(records, LEDGER, applies=applies)}
+    for stage in R.READS_NETWORK - {"load"}:
+        assert (rows[stage]["status"], rows[stage]["freshness"]) == ("done", "unknown")
+
+
 def test_a_damaged_store_says_so_and_not_that_it_does_not_apply():
     rows = _rows({}, {"load": R.ABSENT}, store_problem="broken")
     assert {r["status"] for r in rows.values()} == {R.UNREADABLE}
@@ -164,9 +184,11 @@ def test_every_reader_says_the_same_of_the_load(site):  # noqa: F811
     assert err is None
     gate = _answer(gate)
     r = site["client"].get(f"/api/projects/{site['name']}/flow").json()
-    item = next(
-        i for s in r["sections"] for i in s["items"] if i["code"] == "study_chain_load"
-    )
+    items = {i["code"]: i for s in r["sections"] for i in s["items"]}
+    item = items["study_chain_load"]
+    # what a done stage covers stays on its own page, not in the list of open items
+    inputs = next(s for s in said["stages"] if s["stage"] == "inputs")
+    assert inputs["covers"] not in items["study_chain_inputs"]["message"]
     payload = chapters.study_stages_payload(said)
     noted = payload["stages"][1]
     limits = chapters.study_limitations_payload(payload)
@@ -247,6 +269,10 @@ def test_the_gate_finds_no_evidence_unread(site, monkeypatch):  # noqa: F811
         _, _, gate = _call(site, "study_chain_gate", {"stage": stage})
         rules = {r["rule"]: r for r in _answer(gate)["rules"]}
         assert rules[f"dc.chain.{stage}.{rule}"]["verdict"] == "not_evaluated"
+    # a step that is open for a reason of its own is a failure, whatever cannot be read
+    _, _, gate = _call(site, "study_chain_gate", {"stage": "planning"})
+    rules = {r["rule"]: r for r in _answer(gate)["rules"]}
+    assert rules["dc.chain.planning.upstream"]["verdict"] == "fail"
 
 
 @OTHER
@@ -284,6 +310,12 @@ def test_the_playback_cites_a_plan_made_without_the_load(site):  # noqa: F811
         study_chain.record_stage(site["folder"], stage, network=ctx.network, **reads)
     said = emt_playback._chain_record(site["folder"], ctx)
     assert said["stage"] == "planning" and "later" not in said
+    meta = site["folder"] / "metadata.json"
+    stored = json.loads(meta.read_text())
+    del stored[study_chain.META_KEY]["records"]["inputs"]
+    meta.write_text(json.dumps(stored))
+    said = emt_playback._chain_record(site["folder"], ctx)
+    assert said.get("stage") != "planning" and "planning" in said["later"]
 
 
 def test_the_report_asks_for_nothing_while_it_cannot_be_checked():
