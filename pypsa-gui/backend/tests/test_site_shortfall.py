@@ -321,6 +321,30 @@ def test_a_search_may_build_supply_on_the_way_to_a_load(solved):
     assert _refusal(n, 1.0) is None
 
 
+def test_supply_beyond_the_nearest_supply_saves_no_feeder():
+    """The hub has units already, so a unit further out changes nothing for the load behind its feeders."""
+    n = _hub()
+    for name in ("mid", "far"):
+        n.add("Bus", name, carrier="AC")
+    n.links.at["crit_feeder", "bus1"] = "mid"
+    n.add("Link", "f2", bus0="mid", bus1="crit", p_nom=20.0, carrier="AC",
+          outage_rate_value=1e-6, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    n.add("Link", "out", bus0="far", bus1="island", p_nom=20.0, carrier="AC")
+    n.add("Generator", "own", bus="far", p_nom_extendable=True, carrier="gas")
+    assert _refusal(n, 1.0)["error_kind"] == "feeder_hours_unknown"
+
+
+def test_a_feeder_with_supply_behind_it_is_drawn_and_not_refused():
+    """What the supply bridges is not known before the draws, and more of it may be built elsewhere."""
+    n = _hub()
+    assert _refusal(n, 1.0)["error_kind"] == "goal_out_of_reach"
+    n.add("Generator", "ups", bus="crit", p_nom=20.0, carrier="gas",
+          outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    (pocket,) = _site_of(n).critical_pockets
+    assert pocket.sampled
+    assert _refusal(n, 1.0) is None
+
+
 def test_a_solve_that_built_nothing_behind_a_feeder_may_still_do_so():
     n = _hub()
     n.add("Generator", "own", bus="crit", p_nom_extendable=True, carrier="gas")
@@ -401,6 +425,10 @@ def test_a_bound_is_held_against_every_stage_on_its_own():
     assert [s["verdict"] for s in goal["stages"]] == ["pass", "not_confident"]
     assert goal["verdict"] == "not_confident"
     assert goal["worst_stage"]["period"] == goal["stages"][1]["period"]
+    # 30 h a year allow it, in the 5 years and in the 10.
+    res = site_shortfall.draw(site, 450.0, first=200, seed=1, every_stage=True)
+    goal = site_shortfall.withheld(held, res, 450.0)["goal"]
+    assert [s["verdict"] for s in goal["stages"]] == ["pass"] * 2
 
 
 def test_a_connection_without_a_size_yet_still_belongs_to_its_grid():
@@ -442,6 +470,10 @@ def test_a_verdict_names_feeders_that_supply_behind_them_can_bridge():
         " The estimate counts outages of “ups_feeder” (87.6 h/yr), less what supply behind them bridges. They cut off "
     )
     assert note(alone, "unreachable", 1000.0) == ""
+    # A bound is no share, and what the hub itself lacks is no feeder's.
+    for no_share in ({"bound": True}, {"unmet": np.ones(len(pocket.load))}):
+        other = dataclasses.replace(pocket, **no_share)
+        assert note(dataclasses.replace(site, critical_pockets=[other]), "unreachable", 90.0) == ""  # fmt: skip
     both = dataclasses.replace(site, critical_pockets=[pocket, bridged])
     said = note(both, "not_confident", 90.0)
     assert (
