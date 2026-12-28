@@ -583,3 +583,15 @@ def test_a_feeder_that_is_off_is_listed_whichever_way_it_was_drawn():
     got = notes(rbd.template_rbd(n, period="ALL"))
     assert got["one"] == got["two"] == "switched off"
     assert "away" not in got
+
+
+def test_a_step_up_without_a_size_has_no_rating_open_or_not():
+    n = site()
+    n.add("Bus", "unit_bus", v_nom=0.4)
+    n.add("Generator", "unit", bus="unit_bus", carrier="gas", p_nom=8.0)
+    n.add(
+        "Line", "cable", bus0="unit_bus", bus1="dc_mv", s_nom=0.0, x=0.1, s_max_pu=0.0
+    )
+    got = notes(rbd.template_rbd(n, period="ALL"))
+    assert got["unit"].startswith("its step-up branch cable has no rating")
+    assert "cable" not in got
