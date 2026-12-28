@@ -1767,16 +1767,20 @@ def test_the_hand_off_run_on_each_template(
 ):
     """The shipped profile on its shipped template (no seeded battery), the
     EH study with its off-grid stress, the island check and the LOLE coupling
-    loop all real, to the run's terminal state. Both templates end the same:
-    - handoff/completed, every stage passed but explore (skipped); the EH
+    loop all real, to the run's terminal state. The staged template ends as
+    handoff/completed, every stage passed but explore (skipped). The one-year
+    template stops at the result gate: the feeder of its hospital alone takes
+    1.95 of the 2 h/yr that its goal allows, so the plan misses it (E4-13).
+    Both:
+    - the EH
       study is carded (the envelope lists no run_eh_study: one `unlisted_tool`
       refusal, then the click), so the only click is solve.2;
     - the EH study charges 2 of its 2 + K = 3 reserved solves: ens_solve 1,
       dtc_stress 1 (K = 1, the subsea tie), frontier skipped;
     - the island check survives on its one solve, no L2 round, an empty ledger;
-    - the coupling loop meets the goal on its first solve: 2 h/yr on the
-      network's horizon (1 year, h/yr; the staged 18 years, 36 h per horizon),
-      and its closing re-solve restores the base: 2 solves of 4 reserved;
+    - the coupling loop judges 2 h/yr on the network's horizon (1 year, h/yr;
+      the staged 18 years, 36 h per horizon): met on the first solve there,
+      missed after two here, of 4 reserved;
     - mg.island.frequency (not_run, 12c runs no campus study),
       mg.fuel.autonomy (not_modelled) and both mg.ic.* rules (not_run, no
       investment case) are warns that read not_evaluated with their own value
@@ -1798,10 +1802,18 @@ def test_the_hand_off_run_on_each_template(
     clicks = Clicks(refs={"solve.2"})
     record = go(run_runner(clicks), path, task)
     run = record["run"]
-    assert (run["stage"], run["status"]) == ("handoff", "completed"), run.get("reason")
+    met = template != "eh_microgrid"
+    assert (run["stage"], run["status"]) == (
+        ("handoff", "completed") if met else ("result_gate", "needs_user")
+    ), run.get("reason")
     assert {name: st["status"] for name, st in run["stages"].items()} == {
         **{name: "passed" for name in run_profiles.STAGES},
         "explore": "skipped",
+        **(
+            {}
+            if met
+            else {"result_gate": "failed", "report": "pending", "handoff": "pending"}
+        ),
     }
     assert clicks.used == ["solve.2"]
     assert [(s["tool"], s["status"]) for s in record["steps"] if s.get("error")] == []
@@ -1823,7 +1835,7 @@ def test_the_hand_off_run_on_each_template(
 
     # The result gate, rule by rule.
     verdicts = {r["rule"]: r for r in run["stages"]["result_gate"]["gate"]["rules"]}
-    assert run["stages"]["result_gate"]["gate"]["passed"] is True
+    assert run["stages"]["result_gate"]["gate"]["passed"] is met
     assert {
         rule: (r["verdict"], r["severity"], r["facts"][0]["value"])
         for rule, r in verdicts.items()
@@ -1852,45 +1864,50 @@ def test_the_hand_off_run_on_each_template(
     }
     lole = verdicts["eh.adequacy.lole"]
     assert (lole["verdict"], lole["severity"], lole["facts"][0]["value"]) == (
-        "pass",
+        "pass" if met else "fail",
         "block",
-        True,
+        met,
     )
     loop = lole["facts"][0]["loop"]
     years = float(horizon_years(_live().network))
     assert years == pytest.approx(1.0 if template == "eh_microgrid" else 18.0)
-    assert (loop["status"], loop["error"], loop["solves_used"]) == ("met", None, 1)
+    assert (loop["status"], loop["error"], loop["solves_used"]) == (
+        ("met", None, 1) if met else ("unreachable", None, 2)
+    )
     assert loop["target_lole_h"] == pytest.approx(2.0 * years)
     assert loop["basis"] == (
         "hours_per_year" if template == "eh_microgrid" else "hours_per_horizon"
     )
     assert (loop["restore"], loop["base_restored"]) == ("base", True)
 
-    # The hand-off: its own gate; its targets row reads only the result gate's
-    # pass, so its status is left to G8 (A2), which adds the not-evaluated count.
-    assert [
-        (r["rule"], r["verdict"]) for r in run["stages"]["handoff"]["gate"]["rules"]
-    ] == [("ho.kpis_read", "pass")]
-    [targets] = [p for p in run["handoff"]["coverage"] if p["part"] == "Stated targets"]
-    assert (targets["status"], targets["basis"]) == (
-        "partly",
-        "the result gate passed; 4 checks not evaluated (see the gates table)",
-    )
-    unevaluated = {
-        "mg.island.frequency",
-        "mg.fuel.autonomy",
-        "mg.ic.counterfactual",
-        "mg.ic.baseline_keeps",
-    }
-    checks = run["handoff"]["checks"]
-    assert {c["rule"] for c in checks["not_evaluated"]} == unevaluated
-    assert {c["severity"] for c in checks["not_evaluated"]} == {"warn"}
-    rules = run["stages"]["result_gate"]["gate"]["rules"]
-    assert checks["counts"] == {
-        "pass": len(rules) - len(unevaluated),
-        "fail": 0,
-        "not_evaluated": len(unevaluated),
-    }
+    if met:
+        # The hand-off: its own gate; its targets row reads only the result gate's
+        # pass, so its status is left to G8 (A2), which adds the not-evaluated count.
+        assert [
+            (r["rule"], r["verdict"]) for r in run["stages"]["handoff"]["gate"]["rules"]
+        ] == [("ho.kpis_read", "pass")]
+        [targets] = [
+            p for p in run["handoff"]["coverage"] if p["part"] == "Stated targets"
+        ]
+        assert (targets["status"], targets["basis"]) == (
+            "partly",
+            "the result gate passed; 4 checks not evaluated (see the gates table)",
+        )
+        unevaluated = {
+            "mg.island.frequency",
+            "mg.fuel.autonomy",
+            "mg.ic.counterfactual",
+            "mg.ic.baseline_keeps",
+        }
+        checks = run["handoff"]["checks"]
+        assert {c["rule"] for c in checks["not_evaluated"]} == unevaluated
+        assert {c["severity"] for c in checks["not_evaluated"]} == {"warn"}
+        rules = run["stages"]["result_gate"]["gate"]["rules"]
+        assert checks["counts"] == {
+            "pass": len(rules) - len(unevaluated),
+            "fail": 0,
+            "not_evaluated": len(unevaluated),
+        }
 
     # G2: the envelope audit against mg_pass_solves / mg_budget.
     envelope = envelope_of(path)
@@ -1923,7 +1940,8 @@ def test_the_hand_off_run_on_each_template(
     assert len(queued) == 1
     passed = 1 + rows["eh_study"][1] + rows["mg_island"][1]
     assert passed <= run_profiles.mg_pass_solves(k) == 5
-    assert run_envelope.solves_used(envelope) == passed + looped == 5 + closing
+    assert run_envelope.solves_used(envelope) == passed + looped
+    assert looped == (1 if met else 2) + closing
     assert envelope["budget"]["solves"] == run_profiles.mg_budget(k) == 19
 
 
