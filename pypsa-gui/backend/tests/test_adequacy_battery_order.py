@@ -187,9 +187,10 @@ def test_losses_empty_it_earlier(out, step, hours, mwh):
 @pytest.mark.parametrize("step", [8.0, 24.0])
 def test_two_that_trade_places_reach_the_end_of_a_long_step(out, step):
     """``held`` gives 1 of the planned 5 MW, the two equal ones share the other 4, and the fuller one takes the 3 MW:
-    they trade places without end. Together they give 7 MW, so 120 MWh last 17.14 h."""
+    they trade places without end. Together they give 7 MW, so 120 MWh last 17.14 h. With one
+    fixed share for the whole step ``x`` would be empty after 14 h, and ``y`` can't give 7 MW."""
     site = _site(_bat("held", 200.0, mw=1.0), _bat("x", 60.0, _control(), mw=12.0),
-                 _bat("y", 60.0, _control(), mw=10.0), step=step)  # fmt: skip
+                 _bat("y", 60.0, _control(), mw=5.0), step=step)  # fmt: skip
     assert _short(site) == pytest.approx((24.0 - 120.0 / 7.0, 48.0), abs=0.3)
 
 
