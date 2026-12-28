@@ -22,7 +22,7 @@ import numpy as np
 from dataclasses import replace
 from tests.test_adequacy_outage_frequency import _unit, _inputs, _battery
 from services.adequacy import mc, outage_frequency as of
-from services.adequacy.unseen_outage import most_by_one_outage
+from services.adequacy.unseen_outage import most_by_one_outage, too_many_sets
 from services.adequacy.battery_relief import ReliefControl
 from services.adequacy.mc import StorageSpec
 
@@ -146,11 +146,11 @@ def site(r):
 
 r = np.random.default_rng(seed)
 t = time.time()
-n = partly = 0
+n = partly = said = 0
 best, above = 0.0, []
 while time.time() - t < secs:
     step, x = site(r)
-    one = bound(x)
+    one, told = bound(x), too_many_sets(x)
     for q in range(1, len(x.units) + 1):
         for g in combinations(range(len(x.units)), q):
             for left in product(*(left_over(x.units[i]) for i in g)):
@@ -158,7 +158,9 @@ while time.time() - t < secs:
                 n += 1
                 partly += any(left)
                 best = max(best, got / one)
-                if got > one * (1 + 1e-9):
+                if got > one * (1 + 1e-9) and told:
+                    said += 1
+                elif got > one * (1 + 1e-9):
                     units = [
                         (u.name, u.capacity_mw, u.profile is not None, len(u.shares))
                         for u in x.units
@@ -171,7 +173,7 @@ print(
     n,
     "outages,",
     partly,
-    "partly, above:",
+    "partly, above but the result says it can be:", said, "else above:",
     len(above),
     "closest",
     round(best, 3),
