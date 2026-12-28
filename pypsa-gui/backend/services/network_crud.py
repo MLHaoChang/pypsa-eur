@@ -75,11 +75,13 @@ def _serialize_component(
     # spells it — NaN before a save, "" after a netCDF round trip of a mixed
     # column (whole-branch review, M13) — so a row read here can be sent
     # back unchanged.
-    if "outage_rate_basis" in df.columns:
+    for col in ("outage_rate_basis", "outage_range"):
+        if col not in df.columns:
+            continue
         for row in rows:
-            v = row.get("outage_rate_basis")
+            v = row.get(col)
             if isinstance(v, str) and v.strip() in _BLANK_SPELLINGS:
-                row["outage_rate_basis"] = None
+                row[col] = None
     if attr == "loads":
         _add_load_peak(n, rows)
     return rows
@@ -594,6 +596,18 @@ def _refuse_reversed_grid_strength(component_class: str, row: dict, submitted=No
         raise HTTPException(422, str(exc)) from exc
 
 
+def _refuse_unknown_connection(n, edit: dict) -> None:
+    """422 when an edit names a connection for a battery's control that is no grid connection of the site."""
+    if not edit.get("relief_protects"):
+        return
+    from services.adequacy.grid_connection import check_protected
+
+    try:
+        check_protected(n, edit["relief_protects"])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 def _create_component(component_class: str, attr: str, name: str, kwargs: dict,
                       cost_basis: str | None = None) -> dict:
     _refuse_edit_during_live_study()
@@ -615,6 +629,7 @@ def _create_component(component_class: str, attr: str, name: str, kwargs: dict,
     kwargs = _drop_unknown_extras(component_class, attr, kwargs)
     _check_investment_parts(component_class, parts, row=kwargs, name=name)
     _refuse_reversed_grid_strength(component_class, kwargs)
+    _refuse_unknown_connection(n, kwargs)
     asset_ranges.check(component_class, kwargs)
     notice = check_fuel_curve(component_class, kwargs)
     with PyPSAService.get_lock():
@@ -894,6 +909,9 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         parts = {**current_parts, **submitted_parts}
         _check_investment_parts(component_class, parts, row=merged, name=name)
         _refuse_reversed_grid_strength(component_class, merged, submitted=kwargs)
+        if "relief_protects" not in df.columns or kwargs.get("relief_protects") != df.at[name, "relief_protects"]:
+            # The card sends its whole form: a name that has gone since does not block another edit.
+            _refuse_unknown_connection(n, kwargs)
         stored = df.loc[name].to_dict()
         asset_ranges.check(component_class, kwargs, stored=stored)
         check_parts_own_costs(component_class, parts, before=stored, submitted=kwargs)
@@ -959,6 +977,10 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
             vintage_service.rename_asset(n, component_class, name, new_name)
             asset_provenance.rename(n, component_class, name, new_name)
             component_identity.rename(n, component_class, name, new_name)
+            if component_class == "Link":
+                from services.adequacy.grid_connection import rename_protected
+
+                rename_protected(n, name, new_name)
             # Same fix for the time-series store — _user_ts keys carry the
             # column name, and without this the profile would be silently
             # lost on the next save+reload (re-apply skips entries whose

@@ -19,6 +19,7 @@ import dataclasses
 import json
 import math
 import pathlib
+import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -51,7 +52,7 @@ _HELD = (
     "The project does not say that it starts by itself when something fails, so its help is not counted. The range "
     "reaches to what it could do at the best"
 )
-NO_DATA = "{name} has no failure data and is taken as never failing. Enter its failure rate and repair time"
+NO_DATA = "“{name}” has no failure data and is taken as never failing. Enter its failure rate and repair time"
 _FULL_STORES = C.LeftOut(
     "full_stores",
     "Every modelled period starts with full batteries, so their help at its start is too good",
@@ -62,10 +63,11 @@ _SMALLER_BATTERY = C.LeftOut(
     "A battery that can fail is simulated as a smaller one that never fails",
     C.EITHER,
 )
-_NO_RUNNING_COST = C.LeftOut(
+_NO_DIFFERENCE = C.LeftOut(
     "running_cost",
-    "The yearly cost is not known, because the site without upgrades does not serve its load and there is nothing to "
-    "compare with",
+    "The yearly cost is that of running the whole site plus the investment in the upgrades, without the equipment that "
+    "is there already. What the upgrades add or save a year is not known, because the site as it is today has no yearly "
+    "cost to compare with: {why}",
     C.EITHER,
 )
 _OTHERS_FIRST = C.LeftOut(
@@ -110,6 +112,7 @@ class _Site:
     idle: tuple[str, ...]
     counted: tuple[str, ...]
     critical_mwh: float  # a year, 0 where no goal is about the critical load
+    stop: threading.Event  # the run's
 
     @property
     def demand_mwh(self) -> float:
@@ -132,7 +135,7 @@ class _Site:
 class Judge:
     """``search.Judge`` on a site: what does not depend on the draws is worked out once for each set."""
 
-    def __init__(self, site: _Site, kind: str = C.FIRST_DIMENSIONED):
+    def __init__(self, site: _Site, kind: str = C.AS_IS):
         self.site, self.kind = site, kind
         self._fixed: dict[C.UnitSet, dict] = {}
         self._solved: normal_operation.Normal | None = None
@@ -161,7 +164,9 @@ class Judge:
 
     def _dispatch(self, units: C.UnitSet) -> normal_operation.Normal:
         s = self.site
-        return normal_operation.dispatch(self._built(units), s.config, s.folder)
+        return normal_operation.dispatch(
+            self._built(units), s.config, s.folder, stop=s.stop
+        )
 
     def _must_start(self, built, normal: normal_operation.Normal) -> list[str]:
         """The generators with failure data that stand still in some hour when nothing fails, so that a failure can need
@@ -189,12 +194,12 @@ class Judge:
             limits = (normal_operation.holds_island(normal, island),)
         offered = {c.id: c for c in s.offered.candidates}
         chosen = [(offered[c], k) for c, k in units.counts.items()]
-        # Without a dispatch of the set and of the site without upgrades there is no difference to tell.
-        yearly = None
-        if None not in (normal.running_eur, self.baseline.running_eur):
+        # The difference to the site without upgrades; where that one has no running cost, the cost of the site itself.
+        yearly, before = None, self.baseline.running_eur
+        if normal.running_eur is not None:
             yearly = {
                 C.CAPITAL: math.fsum(k * (c.annual_cost_eur or 0.0) for c, k in chosen),
-                C.OPERATION: normal.running_eur - self.baseline.running_eur,
+                C.OPERATION: normal.running_eur - (before or 0.0),
             }
         built = self._built(units)
         held_back = [
@@ -215,7 +220,7 @@ class Judge:
             text = f"Machines of one kind can fail together, which is not counted yet: {'; '.join(groups)}"
             held_back.append(C.LeftOut("alike", text, C.WORSE))
         if starts := self._must_start(built, normal):
-            text = f"{', '.join(starts)}: taken as starting whenever needed. A failure to start is not counted yet"
+            text = f"{reliability.named(starts)}: taken as starting whenever needed. A failure to start is not counted yet"
             held_back.append(C.LeftOut("starts", text, C.WORSE))
         assumed = [
             *s.assumed,
@@ -229,7 +234,7 @@ class Judge:
         ]
         if assumed:
             text = (
-                f"The failure data of {', '.join(assumed)} are assumed, and which range they can have is not counted "
+                f"The failure data of {reliability.named(assumed)} are assumed, and which range they can have is not counted "
                 "yet. Enter their failure rate and repair time"
             )
             held_back.append(C.LeftOut("assumed_data", text, C.EITHER))
@@ -242,7 +247,7 @@ class Judge:
             row=dict(
                 capex_eur=math.fsum(k * (c.capex_eur or 0.0) for c, k in chosen),
                 annual_parts=yearly,
-                annual_of=C.OF_DIFFERENCE,
+                annual_of=C.OF_SITE if before is None else C.OF_DIFFERENCE,
                 dispatch=normal.state,
                 dispatch_reason=normal.reason,
                 limits=limits,
@@ -386,6 +391,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
     judge = Judge(site)
     run.check()
     first = judge.look(C.UnitSet(), 1)
+    needed = _least_cost(site, judge)
     seconds = {C.BASELINE: time.monotonic() - began}
 
     run.begin(C.UPGRADE)
@@ -410,7 +416,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         site=site.facts,
         goal=goal,
         candidates=site.offered.candidates,
-        baseline=_baseline(site, judge, first),
+        baseline=_baseline(site, first, needed),
         upgrade=up,
         compliance=compliance,
         steps=_steps(up, compliance, seconds),
@@ -420,7 +426,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         ),
         left_out=(
             *site.left_out,
-            *([] if judge.baseline.solved else [_NO_RUNNING_COST]),
+            *_no_difference(judge.baseline),
             *not_covered,
         ),
         not_modelled=_not_modelled(site),
@@ -467,7 +473,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         island = load_island_config(folder / SIDECAR_NAME)
     except ContractError as exc:
         raise job.Refused(
-            f"The settings for running without the grid cannot be read: {exc}"
+            f"The settings for running without the grid cannot be read: {exc}. Correct them, and start again."
         ) from exc
     marker = flow_service.read_template(folder)
     facts = site_facts.site(marker, n)
@@ -486,7 +492,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
     loads = _demand(n, cfg, outside)
     if not loads:
         raise job.Refused(
-            "The site has no electrical load, so no interruption can be counted."
+            "The site has no electrical load, so no interruption can be counted. Add its load, and start again."
         )
     critical, critical_mwh = frozenset(), 0.0
     if any(t.subject == C.CRITICAL_LOAD for t in goal.targets):
@@ -494,7 +500,8 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         critical_mwh = math.fsum(loads.get(x, 0.0) for x in facts.critical_loads)
         if not critical_mwh:
             raise job.Refused(
-                "The goal is about the critical load, and no load that takes power stands at a bus marked as critical."
+                "The goal is about the critical load, and no load that takes power stands at a bus marked as critical. Mark that "
+                "bus, or take this goal out, and start again."
             )
     hourly = offers._demand(n, cfg)
     try:
@@ -520,7 +527,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
     held_back += _several_in_one(n, island, outside, offered)
     if fleet.undrawn:
         text = (
-            f"An outage of a cable or transformer that feeds {', '.join(fleet.undrawn)} is not counted, because the "
+            f"An outage of a cable or transformer that feeds {reliability.named(fleet.undrawn)} is not counted, because the "
             "simulation cannot draw it"
         )
         held_back.append(C.LeftOut("feeders", text, C.WORSE))
@@ -554,6 +561,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
             *([_OTHERS_FIRST] if critical and set(loads) - critical else []),
         ),
         critical_mwh=critical_mwh,
+        stop=run.stop,
         idle=tuple(str(m.name) for m in scope.link_models if m.model == "islanded"),
         counted=tuple(counted),
     )
@@ -674,11 +682,7 @@ def _alike(built, site: _Site) -> list[str]:
             if offers._outage(built, df, name)[1] is not None:
                 key = tuple(sorted(str(row[x]) for x in by))
                 groups.setdefault((df, key), []).append(str(name))
-    return [
-        ", ".join(x) if len(x) < 4 else f"{x[0]}, {x[1]} and {len(x) - 2} more"
-        for x in groups.values()
-        if len(x) > 1
-    ]
+    return [reliability.named(x) for x in groups.values() if len(x) > 1]
 
 
 def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
@@ -715,17 +719,65 @@ def _limit(site: _Site, judge: Judge) -> C.SearchLimit | None:
     )
 
 
-def _baseline(site: _Site, judge: Judge, first: C.Evaluated) -> C.Baseline:
-    served = first.dispatch == C.SERVED
-    note = (
-        "The site as it is serves every load when nothing fails, so nothing has to be added before the upgrades"
-        if served
-        else "The site as it is does not serve every load when nothing fails. The upgrades have to add that too"
+def _no_difference(baseline: normal_operation.Normal) -> tuple[C.LeftOut, ...]:
+    if baseline.running_eur is not None:
+        return ()
+    why = (
+        "it does not serve its load"
+        if baseline.state == C.NOT_SERVED
+        else "its optimisation gave no answer"
     )
+    return (
+        dataclasses.replace(_NO_DIFFERENCE, text=_NO_DIFFERENCE.text.format(why=why)),
+    )
+
+
+def _least_cost(site: _Site, judge: Judge) -> str | None:
+    """What the project's own optimisation would build so that the site serves its load, in words. A comparison only:
+    the search starts from the site as it is. None for a site that needs nothing."""
+    if judge.baseline.state != C.NOT_SERVED:
+        return None
+    n = site.network.copy()
+    found = normal_operation.dispatch(n, site.config, site.folder, stop=site.stop)
+    if found.state == C.NOT_SERVED:
+        return "Also with every size free, the project's own optimisation does not serve every load"
+    if found.solved is None:
+        return (
+            "Which sizes would serve the load at the least cost could not be worked out"
+        )
+    built = []
+    for df in ("generators", "storage_units", "links", "lines", "transformers"):
+        rows = getattr(found.solved, df)
+        size = "p_nom" if "p_nom" in rows else "s_nom"
+        unit = "MW" if size == "p_nom" else "MVA"
+        for name, row in rows[rows[f"{size}_extendable"].astype(bool)].iterrows():
+            if row[f"{size}_opt"] > max(row[f"{size}_min"], 0.0) + _STILL_MW:
+                built.append((row[f"{size}_opt"], (name, unit)))
+    if not built:
+        return None
+    built.sort(key=lambda x: -x[0])
+    most = reliability.MOST_NAMED
+    names = [f"“{name}” ({size:,.4g} {unit})" for size, (name, unit) in built[:most]]
+    more = len(built) - len(names)
+    return (
+        "For comparison, and not part of this design: the sizes with the lowest yearly cost that serve the load when "
+        f"nothing fails are {', '.join(names)}{f' and {more} more' if more > 0 else ''}"
+    )
+
+
+def _baseline(site: _Site, first: C.Evaluated, needed: str | None) -> C.Baseline:
+    # Whether it serves its load stands beside the note, with the reason (`Evaluated.dispatch`).
+    note = {
+        C.SERVED: "The site as it is today serves every load when nothing fails",
+        C.NOT_SERVED: "This is the site as it is today. The upgrades also have to add what serves the load when "
+        "nothing fails",
+    }.get(first.dispatch, "This is the site as it is today")
+    if needed:
+        note += f". {needed}"
     if site.idle:
-        note += f". Not in use in this run: {', '.join(site.idle)}"
+        note += f". Not counted as supply: {reliability.named(site.idle)}, because no hour gives it any capacity"
     return C.Baseline(
-        kind=C.FIRST_DIMENSIONED,
+        kind=C.AS_IS,
         note=note,
         result=first,
         batteries=tuple(site.batteries),
@@ -753,7 +805,7 @@ def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -
             code,
             taken.pins[inputs.GRID_CODE],
             design,
-            stopped=run.stopped,
+            stop=run.stop,
         )
     except ce.CampusRunAborted as exc:
         raise S.Stopped from exc

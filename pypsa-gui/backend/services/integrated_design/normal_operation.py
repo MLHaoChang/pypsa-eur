@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from services.integrated_design import contracts as C
+from services.integrated_design.search import Stopped
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +38,10 @@ class Normal:
     solved: object = None
 
 
-def dispatch(n, cfg, folder, *, island: bool = False) -> Normal:
+def dispatch(n, cfg, folder, *, island: bool = False, stop=None) -> Normal:
     """The dispatch of ``n``, whose sizes are all fixed. ``n`` is changed. ``island``: held to the project's rule for
-    running without the grid, when it has one; its settings are in ``folder``."""
+    running without the grid, when it has one; its settings are in ``folder``. ``stop``: the event that ends the solve
+    under way, which then raises ``search.Stopped``."""
     from services.adequacy.front import _objective_years
     from services.adequacy.sweep import _solve_once
     from services.pypsa_service import PyPSAService
@@ -56,10 +58,14 @@ def dispatch(n, cfg, folder, *, island: bool = False) -> Normal:
     told: dict = {}
     try:
         with PyPSAService.solving_context(ctx):
-            _solve_once(own, n, ctx.mutation_lock, None, told)
+            _solve_once(own, n, ctx.mutation_lock, None, told, stop)
     except Exception:  # noqa: BLE001 - one set that cannot be solved must not lose the others
+        if stop is not None and stop.is_set():
+            raise Stopped from None
         logger.exception("integrated design: a dispatch raised")
         return Normal(C.NOT_SOLVED, "The optimisation stopped on an internal error.")
+    if stop is not None and stop.is_set():
+        raise Stopped
     word = str(told.get("_condition") or told.get("_status") or "failed")
     if word in INFEASIBLE:
         why = "The site cannot run with these units when nothing fails: some load is not served, or a rule of the project is broken."

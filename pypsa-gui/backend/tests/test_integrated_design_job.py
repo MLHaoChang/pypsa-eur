@@ -6,6 +6,7 @@ import dataclasses
 import json
 import shutil
 import threading
+import time
 import types
 
 import pytest
@@ -240,3 +241,120 @@ def test_the_run_has_the_campus_file_of_the_project_as_it_was_at_the_start(proj)
 
     execute(proj, engine)
     assert seen == ["campus: 1"]
+
+
+class Endless:
+    """A solve that ends only when it is interrupted, as the solver's own thread does."""
+
+    def __init__(self):
+        self.there, self.given_up = threading.Event(), False
+
+    def __call__(self, *a, **kw):
+        self.there.set()
+        until = time.monotonic() + 30
+        while time.monotonic() < until:
+            time.sleep(0.02)
+        self.given_up = True
+
+
+@pytest.fixture
+def endless(monkeypatch):
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    solve = Endless()
+    monkeypatch.setattr(OptimizationAccessor, "__call__", lambda _self, *a, **kw: solve(*a, **kw))  # fmt: skip
+    return solve
+
+
+def solving(taken, folder, goal, run):
+    """An engine whose first step is one real solve."""
+    import pypsa
+
+    from services.integrated_design import normal_operation
+    from services.solver_service import SolverConfig
+
+    run.begin("baseline")
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=1.0)
+    n.add("Generator", "g", bus="b", p_nom=2.0)
+    normal_operation.dispatch(n, SolverConfig(), folder, stop=run.stop)
+    raise AssertionError("the solve gave an answer")
+
+
+def test_a_stop_ends_the_solve_under_way(proj, endless):
+    _run(proj)
+    stop = threading.Event()
+    threading.Thread(target=lambda: endless.there.wait(60) and stop.set()).start()
+    assert execute(proj, solving, stop) == job.ABORTED
+    assert endless.there.is_set() and not endless.given_up
+    assert reasons(proj) == {"baseline": job.STOPPED}
+    assert store.read(proj, NOW).result == RESULT
+
+
+def test_a_run_ends_after_its_longest_time_also_in_a_solve(proj, endless, monkeypatch):
+    _run(proj)
+    monkeypatch.setattr(job, "LONGEST_S", 3.6)
+    assert execute(proj, solving) == job.FAILED
+    assert endless.there.is_set() and not endless.given_up
+    assert reasons(proj) == {"baseline": job.TOO_LONG.format(hours=0.001)}
+    assert store.read(proj, NOW).result == RESULT
+
+
+def test_the_time_limit_lets_go_of_a_run_that_ended(proj, monkeypatch):
+    monkeypatch.setattr(job, "LONGEST_S", 0.3)
+    monkeypatch.setattr(job, "_keep", lambda *a: None)
+    stop = threading.Event()
+    assert execute(proj, engine(proj), stop) == job.COMPLETED
+    assert not stop.wait(0.6)
+
+
+def test_a_stop_of_the_user_is_no_time_limit(proj):
+    run = job.Run(proj, threading.Event(), lambda _p: None)
+    run.stop.set()
+    run.end()
+    assert not run.too_long
+
+
+LONG = "a very long reason " * 300_000
+HALF = "half a \ud800 character"
+
+
+@pytest.mark.parametrize("reason, told", [
+    (LONG, lambda x: x.startswith("a very long reason") and x.endswith("…")),
+    (HALF, lambda x: x == job.NO_REASON),
+    ("line\none   and two", lambda x: x == "line one and two"),
+])  # fmt: skip
+def test_what_a_run_says_is_short_and_can_be_sent(proj, reason, told):
+    def refused(*_a):
+        raise job.Refused(reason)
+
+    assert execute(proj, refused) == job.FAILED
+    (said,) = {a["reason"] for a in job.attempts(proj).values()}
+    assert told(said) and len(said) <= job.MOST_REASON
+    said.encode()
+    assert (proj / "metadata.json").stat().st_size < 10_000
+
+
+@pytest.mark.parametrize("reason", [LONG, HALF])
+def test_what_a_project_from_elsewhere_holds_is_cleaned_when_it_is_read(proj, reason):
+    store.mark_attempt(proj, "upgrade", R.FAILED, reason="x")
+    path = proj / "metadata.json"
+    meta = json.loads(path.read_text())
+    meta["study_chain"]["design"]["attempts"]["upgrade"] = {
+        "status": "failed", "reason": reason, "at": "2026-12-24\ud80010:00:00+00:00",
+    }  # fmt: skip
+    path.write_text(json.dumps(meta))
+    (found,) = job.attempts(proj).values()
+    assert found["at"] == "2026-12-24T10:00:00+00:00"
+    assert len(json.dumps(found, ensure_ascii=False).encode()) < 1_000
+
+
+def test_a_step_cut_off_is_settled_however_its_time_is_written(proj):
+    store.mark_attempt(proj, "upgrade", R.RUNNING)
+    path = proj / "metadata.json"
+    meta = json.loads(path.read_text())
+    meta["study_chain"]["design"]["attempts"]["upgrade"]["at"] = "2026-12-24 10:00:00"
+    path.write_text(json.dumps(meta))
+    assert job.settle(proj, lambda: False) is False
+    assert reasons(proj) == {"upgrade": job.CUT_OFF}
