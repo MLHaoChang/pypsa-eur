@@ -628,10 +628,10 @@ def get_objective_decomposition():
     """
     run = _results_run()
     n = PyPSAService.get_network() if run is None else run.network
-    if run is None and getattr(n, "objective", None) is not None:
-        # A solve whose figures every other reader withholds (its last run ended without a plan, E8-43):
-        # its cost is withheld with them, and the header says why.
-        return _not_solved()
+    if run is None and "X-Results-State" in (withheld := _not_solved()).headers:
+        # The cost of a run every other reader withholds as out of date (its last run ended without a
+        # plan, E8-43). With nothing to withhold this route still answers.
+        return withheld
     # The breakdown of the SAME run (one `_results_run` per response); nothing solved → no breakdown.
     # A raising cost breakdown still yields a partial payload rather than a 500.
     try:
