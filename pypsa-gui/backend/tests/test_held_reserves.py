@@ -264,6 +264,13 @@ def test_both_words_of_a_solver_for_no_plan_lead_to_the_solve_without(monkeypatc
     assert not ends and n.meta[H.META_KEY]["why"] == H.NO_PLAN
 
 
+def test_applied_cuts_are_named_where_no_plan_keeps_everything(monkeypatch):
+    n, ends = site(), [("warning", "infeasible"), ("ok", "optimal")]
+    monkeypatch.setattr(rows, "load_project_island", lambda: {**_island(), "cuts": [{}]})  # fmt: skip
+    H.solve(n, ON, lambda: ends.pop(0), lambda _: None)
+    assert H.said(n.meta).endswith("among them, and can be the cause.")
+
+
 def test_a_time_limit_starts_no_second_solve_and_says_where_to_switch_them_off(
     monkeypatch,
 ):

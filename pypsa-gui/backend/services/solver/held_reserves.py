@@ -36,6 +36,7 @@ INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
 SHED_MWH = 1e-3
 
 NO_PLAN = "no way to run serves every load and keeps them"
+CUTS_TOO = ". The frequency cuts that were applied are among them, and can be the cause"
 LESS_SHED = "with them, more load is not served"
 
 
@@ -72,7 +73,9 @@ def solve(
     except rows.CannotHold as exc:
         return _without(n, attempt, say, rows.refused_row(str(exc)), exc.rows)
     except _NotKept:
-        return _without(n, attempt, say, NO_PLAN)
+        return _without(
+            n, attempt, say, NO_PLAN + (CUTS_TOO if settings.get("cuts") else "")
+        )
     if not _ok(ended):
         if "limit" in str(ended[1]):
             say(f"This solve kept the reserves for running without the grid, which takes longer. {SWITCH} switches them off.")  # fmt: skip
