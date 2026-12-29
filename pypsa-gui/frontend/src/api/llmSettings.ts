@@ -106,7 +106,8 @@ export interface LLMSettingsPayload {
    *  `active_profile_id` is then null. */
   active_profile_problem?: string | null
   /** Optional roles (`memory_analyzer`): the profile a task runs on instead of
-   * the active one. Absent or unset means the active profile. */
+   * the active one. Unset means the active profile; an id that is none of
+   * `profiles` (empty after a deletion) means that none is chosen. */
   roles?: Partial<Record<ProfileRole, string>>
   presets: PresetOut[]
 }
