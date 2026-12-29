@@ -1523,7 +1523,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
     from services.adequacy.supply_reach import reach_through
     from services.solver import margin_flow
-    from services.solver.margin_batteries import factor, margin_batteries, not_counted_text
+    from services.solver.margin_batteries import drawn_as_stores, factor, margin_batteries, not_counted_text
 
     margin = _prm_margin(cfg)
     if margin is None:
@@ -1783,6 +1783,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     batteries = margin_batteries(n, [m["name"] for m in members if m["kind"] == "storage"], periods)
     if batteries is not None and (block := batteries.field())["uses"]:
         stash["batteries"] = block
+    if stores := drawn_as_stores(n, periods):
+        stash["store_batteries"] = stores
     terms: dict[str, list] = {}
     carrier_default: list[str] = []
 

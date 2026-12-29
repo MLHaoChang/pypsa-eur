@@ -248,7 +248,10 @@ def context_probe(ctx) -> NetworkProbe:
         None,
         digests,
         network=ctx.network,
-        solve_rules=solve_rules.touching_in(ctx),
+        solve_rules={
+            **solve_rules.touching_in(ctx),
+            **solve_rules.cost_touching_in(ctx),
+        },
         floor_rules=functools.cache(
             functools.partial(solve_rules.touching_with_a_margin, ctx)
         ),

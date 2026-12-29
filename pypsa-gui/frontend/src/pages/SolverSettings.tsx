@@ -1492,6 +1492,21 @@ export function EconomicAssumptions({
         />
       </div>
 
+      <div className="px-3 pb-3">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={draft.co2_price_pays_removal === true}
+            onChange={e => patch({ co2_price_pays_removal: e.target.checked })}
+            className="accent-accent"
+          />
+          <span className="text-xs text-text">Pay for removed CO₂ at this price</span>
+        </label>
+        <p className="text-[10px] text-muted mt-1">
+          A plant that removes CO₂ (a carrier with negative CO₂ emissions, or an hourly CO₂ figure below 0) earns the CO₂ price for each tonne. Off: it earns nothing for it. Without a CO₂ price it has no effect. A period with its own price pays that price.
+        </p>
+      </div>
+
       {/* ── Per-period CO₂ price (multi-period only) ─────────────────── */}
       <Co2PricePerPeriod draft={draft} patch={patch} />
 

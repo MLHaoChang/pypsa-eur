@@ -320,3 +320,15 @@ def test_a_lookup_outside_the_listing_is_404(island_run, tmp_path):
     assert "linked_p0_h0" not in {
         b["name"] for b in ce.powerfactory_bundles(project)["bundles"]
     }
+
+
+def test_a_bundle_of_an_older_run_says_so_in_the_zip(island_run, monkeypatch):
+    from services import out_of_date
+
+    project, _run = island_run
+    name = ce.powerfactory_bundles(project)["bundles"][0]["name"]
+    monkeypatch.setattr(ce, "_stale", lambda *a, **k: True)
+    data, stale = ce.powerfactory_bundle_zip(project, name)
+    assert stale is True
+    said = zipfile.ZipFile(io.BytesIO(data)).read(f"{name}/{out_of_date.NOTE_FILE}")
+    assert said.decode() == out_of_date.note("DC Grid study")

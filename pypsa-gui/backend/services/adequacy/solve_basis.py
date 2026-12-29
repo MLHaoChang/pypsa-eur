@@ -1,0 +1,259 @@
+"""The period weights a run's solve charged, and the study cost on them.
+
+One basis for the study's cost, the front's yearly cost and CO2 price and the frontier's
+knee (`.scratch/study-cost-lcoe/definition.md`; the electricity the cost is divided by is
+`eh_report.served_electricity_mwh`): each snapshot counts its own weighting × the weight ``F`` the LP gave its period. ``F`` is read from the
+solve's stamp (``assumptions.solve_discount``): present value × years when
+auto-discount ran, the network's ``investment_period_weightings.objective``
+when the stamp records that it did not, 1 on a single period and when the
+stamp records a solve without multi-investment (PyPSA then ignores the weights). The solve
+restores the network's own weights afterwards, so without a stamp ``F`` is not
+known and nothing here guesses it: the figure is not established, with a reason.
+
+Never read from today's solver config: the rate may have changed since.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import pandas as pd
+
+OBJECTIVE_NOT_FINITE = "objective_not_finite"
+WEIGHTS_UNKNOWN = "solve_weights_unknown"
+MYOPIC = "objective_covers_last_period_only"
+ROLLING = "objective_covers_last_window_only"
+#: A figure saved before its definition was corrected (`old_study_costs`).
+OLD_BASIS = "saved_before_the_correction"
+
+#: Why a study cost (or the cost per MWh over it) has no value, in the words
+#: every reader shows.
+REASON_TEXT = {
+    OBJECTIVE_NOT_FINITE: "the solve did not return a usable cost",
+    WEIGHTS_UNKNOWN: (
+        "this result does not record how the solve discounted its periods. "
+        "Run it again to get the figure"
+    ),
+    MYOPIC: (
+        "the plan was solved one period at a time, so the solve's cost covers only the "
+        "last period"
+    ),
+    ROLLING: (
+        "the plan was solved in rolling windows, so the solve's cost covers only the "
+        "last window"
+    ),
+    OLD_BASIS: (
+        "this result was saved before a correction to how the figure is worked out. "
+        "Run the study again to get it"
+    ),
+}
+
+
+def reason_text(code: str | None) -> str | None:
+    """``code`` in words; an unknown code reads as itself, None as None."""
+    return None if code is None else REASON_TEXT.get(code, str(code))
+
+
+def period_weights(n) -> dict[int, float] | None:
+    """``{period: F}``; ``{}`` on a single period (F = 1), None when not known."""
+    if not isinstance(n.snapshots, pd.MultiIndex):
+        return {}
+    from services.solver.assumptions import (
+        UNKNOWN,
+        solve_discount,
+        solve_multi_investment,
+    )
+
+    stamp = solve_discount(n)
+    if stamp == UNKNOWN:
+        return None
+    periods = [int(p) for p in n.snapshots.get_level_values(0).unique()]
+    if stamp is None:
+        multi = solve_multi_investment(n)
+        if multi is None:
+            return None
+        if not multi:
+            return {p: 1.0 for p in periods}
+        own = n.investment_period_weightings["objective"]
+        got = {int(p): float(w) for p, w in own.items()}
+    else:
+        got = stamp["factors"]
+    if any(not math.isfinite(got.get(p, math.nan)) for p in periods):
+        return None
+    return {p: got[p] for p in periods}
+
+
+def snapshot_weights(n, column: str) -> pd.Series | None:
+    """``snapshot_weightings[column]`` × F per snapshot; None when F is not known."""
+    f = period_weights(n)
+    if f is None:
+        return None
+    w = n.snapshot_weightings[column].astype(float)
+    if not f:
+        return w
+    return w * [f[int(p)] for p in w.index.get_level_values(0)]
+
+
+def _shed(n, captured: dict | None) -> pd.DataFrame | None:
+    """The solve's shed per Load (snapshot × Load, MW), negative dust clipped."""
+    frame = (captured or {}).get("lost_load_t")
+    if frame is None or getattr(frame, "empty", True):
+        return None
+    return frame.clip(lower=0.0).reindex(n.snapshots).fillna(0.0)
+
+
+def study_cost(n, captured: dict | None) -> tuple[float | None, str | None]:
+    """``(cost, reason)``: the LP objective less the shed cost, the shed at the
+    weights the LP charged it. Exactly one of the two is None."""
+    from services.adequacy.report import old_shortfall_capture
+    from services.solver.assumptions import solve_strategy
+
+    strategy = solve_strategy(n)
+    if strategy in ("myopic", "rolling"):
+        return None, MYOPIC if strategy == "myopic" else ROLLING
+    try:
+        objective = float(n.objective)
+    except (TypeError, ValueError, AttributeError):
+        return None, OBJECTIVE_NOT_FINITE
+    if not math.isfinite(objective):
+        return None, OBJECTIVE_NOT_FINITE
+    if old_shortfall_capture(n, captured):
+        return None, OLD_BASIS
+    captured = captured or {}
+    # As the objective holds it (E1-28); a single-period capture may name it by the years only.
+    shed_cost = captured.get(
+        "lost_load_objective_eur", captured.get("lost_load_cost_eur")
+    )
+    return objective - float(shed_cost or 0.0), None
+
+
+def _is_on(n, load: str) -> bool:
+    """False for a switched-off Load: the LP leaves its demand out, though a solved
+    ``loads_t.p`` still shows it."""
+    return "active" not in n.loads.columns or bool(n.loads.at[load, "active"])
+
+
+def product_loads(n) -> list[str]:
+    """The Loads that take something other than electricity (hydrogen, ammonia,
+    tonnes, heat) and ask for any of it, told by the bus as `served_electricity_mwh` does.
+    A switched-off Load asks for nothing."""
+    from services.adequacy.site_peak import electric_bus
+
+    products = [
+        x
+        for x in n.loads.index
+        if _is_on(n, x) and not electric_bus(n, n.loads.at[x, "bus"])
+    ]
+    if not products:
+        return []
+    demand = n.get_switchable_as_dense("Load", "p_set")[products]
+    return [x for x in products if float(demand[x].sum()) > 0]
+
+
+def _demand(n, cols: list[str]) -> pd.DataFrame:
+    """Demand per Load of ``cols`` (bus units per hour). A solved network's own ``loads_t.p``:
+    the demand the LP was built on, load growth included. A switched-off Load asks
+    for nothing. Unsolved, or a Load without a column there (a save drops an all-zero one):
+    its ``p_set``, fixed Loads included."""
+    demand = n.get_switchable_as_dense("Load", "p_set")[cols].astype(float)
+    p = getattr(n.loads_t, "p", None)
+    if getattr(n, "is_solved", False) and p is not None:
+        have = [c for c in cols if c in p.columns]
+        demand[have] = p[have]
+    demand[[c for c in cols if not _is_on(n, c)]] = 0.0
+    return demand
+
+
+def shed_electricity_mwh(n, captured: dict | None) -> float | None:
+    """Electrical shed on the weights the solve charged; None when not known. The
+    shed of a switched-off Load counts: it can only have covered the other Loads."""
+    from services.adequacy.metrics import electrical_columns
+
+    w = snapshot_weights(n, "generators")
+    if w is None:
+        return None
+    shed = _shed(n, captured)
+    if shed is None:
+        return 0.0
+    cols = electrical_columns(n, list(shed.columns))
+    return float(shed[cols].mul(w, axis=0).to_numpy().sum())
+
+
+def objective_years(n) -> float | None:
+    """The years the LP objective counts: each period's share of a year × F."""
+    from services.adequacy.metrics import HOURS_PER_YEAR
+
+    w = snapshot_weights(n, "objective")
+    return None if w is None else float(w.sum()) / HOURS_PER_YEAR
+
+
+def _product_name(n, carrier: str) -> str:
+    """The product in words: the network's own name for the carrier, else the
+    catalogue's ("H2" is Hydrogen), else the carrier as written."""
+    from services.carrier_catalog import CARRIER_CATALOG
+
+    own = n.carriers["nice_name"].get(carrier) if "nice_name" in n.carriers else None
+    if isinstance(own, str) and own.strip():
+        return own.strip()
+    return CARRIER_CATALOG.get(carrier, {}).get("nice_name") or carrier
+
+
+def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
+    """Every product (non-electrical) delivery the solved plan left short, over
+    the horizon and undiscounted: the shed of its Load, plus what every
+    shortfall source on its bus stood in for (`process_products.shortfalls`: a
+    generator, or the solve's own slack). ``unmet`` is None when the solve's
+    slack was not recorded: not known, never 0."""
+    from services import process_products as PP
+    from services.flow_service import _size_unit
+    from services.period_utils import snapshot_weights as years_weights
+
+    products = product_loads(n)
+    if not products:
+        return []
+    w = years_weights(n, "generators")
+    demand = _demand(n, products)
+    shed = _shed(n, captured)
+    sources = PP.shortfalls(n, captured)
+    out: list[dict[str, Any]] = []
+    for bus, loads in n.loads.loc[products].groupby("bus"):
+        want = float(demand[list(loads.index)].mul(w, axis=0).sum().sum())
+        short = 0.0
+        if shed is not None:
+            # A switched-off Load's shed covered the others on its bus.
+            off = [x for x in n.loads.index[n.loads["bus"] == bus] if not _is_on(n, x)]
+            cols = [c for c in [*loads.index, *off] if c in shed.columns]
+            short += float(shed[cols].mul(w, axis=0).sum().sum())
+        known = True
+        for s in sources:
+            if s.bus != bus:
+                continue
+            if s.p is None and s.source == "generator" and n.is_solved:
+                continue  # a save drops an all-zero dispatch
+            if s.p is None or s.flag == "lost_production_capture_stale":
+                known = False
+            else:
+                short += float((s.p.fillna(0.0).clip(lower=0.0) * w).sum())
+        if want > 0 and (
+            not known or short > 1e-6 * want
+        ):  # solver dust is not a shortfall
+            carriers = [str(c) for c in loads["carrier"] if str(c)]
+            product = carriers[0] if carriers else str(n.buses.at[bus, "carrier"])
+            out.append(
+                {
+                    "product": product,
+                    "bus": str(bus),
+                    "name": _product_name(n, product),
+                    "loads": [str(x) for x in loads.index],
+                    "unmet": short if known else None,
+                    "demand": want,
+                    "share": short / want if known else None,
+                    "unit": _size_unit(n, bus, stock=True),
+                }
+            )
+    names = [u["name"] for u in out]
+    for u in out:
+        if names.count(u["name"]) > 1:  # the same product short in two places
+            u["name"] = f"{u['name']} at {u['bus']}"
+    return out
