@@ -51,7 +51,8 @@ def _network():
     n.add("Generator", "pv", bus="mv", carrier="solar", p_nom=8.0)
     n.add("Generator", "g", bus="mv", carrier="diesel", p_nom=15.0, marginal_cost=1000.0)
     n.add("StorageUnit", "bess", bus="mv", carrier="battery", p_nom_extendable=True, p_nom_min=10.0,
-          capital_cost=100.0, max_hours=2.0, cyclic_state_of_charge=True)
+          capital_cost=100.0, max_hours=4.0, cyclic_state_of_charge=True,
+          state_of_charge_set=pd.Series(30.0, n.snapshots))  # charged: no cut helps an empty one
     n.buses["eh_poc"] = [True, False]
     n.buses["eh_sk_mva"] = [2000.0, float("nan")]
     n.optimize(solver_name="highs")
