@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# E1-64 In a solve in one piece, a unit built in a later period counts as running before it is built
+# E1-65 In a solve in one piece, a unit built in a later period counts as running before it is built
 
 Status: needs-triage
 Rank: B (proposed)
