@@ -957,6 +957,17 @@ def test_a_failed_solve_that_wrote_nothing_leaves_the_whole_run_as_it_was(
     assert not changed - MAY_DIFFER, sorted(changed)
 
 
+@pytest.mark.parametrize("gap", ["text", {}, {"windows": None}])
+def test_a_stored_comparison_of_another_form_does_not_mark_the_results(gap):
+    """A file edited outside the app, and a run stopped before it wrote anything."""
+    n = hub_network(solved=False)
+    n.meta["operational_gap"] = gap
+    with partial_dispatch.Watch(n):
+        pass
+    assert not partial_dispatch.is_partial(n)
+    assert n.meta["operational_gap"] == gap
+
+
 def test_what_the_failed_solve_added_is_dropped():
     n = hub_network(solved=False)
     n.add("Generator", "late", bus="mv")

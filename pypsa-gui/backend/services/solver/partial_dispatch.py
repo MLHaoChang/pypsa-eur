@@ -207,7 +207,7 @@ class Watch:
         n.meta.clear()
         n.meta.update(self._meta)
         # Which window failed stays, but not in place of the comparison that belongs to the earlier results.
-        if gap and gap["windows"]["failed"]:
+        if operational_gap.well_formed(gap) and gap["windows"]["failed"]:
             n.meta.setdefault(operational_gap.GAP_KEY, gap)
         self._back = True
 
