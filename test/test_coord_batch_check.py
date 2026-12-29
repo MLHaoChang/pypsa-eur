@@ -5,6 +5,7 @@
 """``premerge.sh`` with ``batch_check.py`` on a batch PR, against real git repositories."""
 
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -1321,3 +1322,181 @@ SAME = [
 @pytest.mark.parametrize("name", SAME)
 def test_the_template_copies_are_the_same_scripts(name):
     assert rendered(name) == (ROOT / "scripts/coord" / name).read_text()
+
+
+# Two batches side by side (SAME-TREE-1): batch B is built on batch A's head and
+# tested while A is. Once A is on master, B need not hold master's merge of A.
+
+SIDE = "but its content is the same and was tested"
+NOT_HELD = "BLOCKS: it does not hold current master "
+
+
+def land(hub, sha):
+    git(hub.remote, "checkout", "-q", "master")
+    git(hub.remote, "merge", "-q", "--no-ff", "-m", "land", sha)
+
+
+def side_by_side(hub, files=None, start=None):
+    """``(A's head, B's head)``: B merges member 2 on top of A."""
+    a = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}), branch="claude/batch-a")
+    two = hub.member(2, files or {"gridspine/y.py": "y\n"})
+    return a, hub.batch(two, start=start or a)
+
+
+def test_a_batch_built_on_a_landed_batch_may_land_without_master(either_hub):
+    hub = either_hub
+    a, b = side_by_side(hub)
+    land(hub, a)
+    hub.api["pulls/1"]["state"] = "closed"
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert SIDE in res.stdout
+    assert git(hub.remote, "rev-parse", "master") in res.stdout and b in res.stdout
+
+
+def test_a_third_batch_may_land_after_the_two_below_it(either_hub):
+    hub = either_hub
+    a, b = side_by_side(hub)
+    c = hub.batch(hub.member(3, {"gridspine/z.py": "z\n"}), start=b)
+    land(hub, a)
+    land(hub, b)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert SIDE in res.stdout and c in res.stdout
+
+
+def test_a_batch_may_take_the_first_one_in_by_a_merge(either_hub):
+    hub = either_hub
+    a = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}), branch="claude/batch-a")
+    two = hub.member(2, {"gridspine/y.py": "y\n"})
+    hub.batch(two, a)
+    land(hub, a)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert SIDE in res.stdout
+
+
+def test_two_merge_bases_block(either_hub):
+    hub = either_hub  # empty commits: every tree is equal, only the bases differ
+    x, y = (hub.batch(start="master", branch=f"claude/{n}") for n in "xy")
+    for name in "xy":
+        git(hub.remote, "checkout", "-q", f"claude/{name}")
+        hub.commit({}, name)
+    x, y = (git(hub.remote, "rev-parse", f"claude/{n}") for n in "xy")
+    two = hub.member(2, {"gridspine/y.py": "y\n"})  # from before the two merges
+    for branch, first, second in (("claude/batch-x", y, x), ("master", x, y)):
+        git(hub.remote, "checkout", "-q", "-B", branch, first)
+        git(hub.remote, "merge", "-q", "--no-ff", "-m", "both", second)
+    git(hub.remote, "checkout", "-q", "master")
+    hub.batch(two, start="claude/batch-x")
+    hub.blocked(NOT_HELD + "(a) 2 merge bases")
+
+
+def test_master_holding_the_batch_s_change_by_another_way_blocks(either_hub):
+    hub = either_hub
+    a, _ = side_by_side(hub)
+    land(hub, a)
+    hub.commit({"gridspine/y.py": "y\n"})
+    hub.blocked(NOT_HELD + "(b)")
+
+
+@pytest.mark.parametrize("path", ["docs/n.md", "gridspine/y.py"])
+def test_a_commit_on_master_and_its_revert_block(either_hub, path):
+    """The batch's run may have been merged with it; ``y.py`` even conflicts."""
+    hub = either_hub
+    a, _ = side_by_side(hub)
+    land(hub, a)
+    between = hub.commit({path: "other\n"})
+    git(hub.remote, "revert", "--no-edit", between)
+    hub.blocked(NOT_HELD + "(c)")
+
+
+@pytest.mark.parametrize(
+    "case", ["before it", "after it", "squashed", "at another head"]
+)
+def test_master_with_more_than_the_first_batch_blocks(either_hub, case):
+    hub = either_hub
+    a, _ = side_by_side(hub)
+    if case == "before it":
+        hub.commit({"gridspine/other.py": "o\n"})
+        land(hub, a)
+    elif case == "after it":
+        land(hub, a)
+        hub.commit({"gridspine/other.py": "o\n"})
+    elif case == "squashed":
+        git(hub.remote, "merge", "-q", "--squash", a)
+        git(hub.remote, "commit", "-q", "-m", "squash")
+    else:
+        git(hub.remote, "checkout", "-q", "claude/batch-a")
+        land(hub, hub.commit({"gridspine/late.py": "l\n"}))
+    hub.blocked(NOT_HELD + "(b)")
+
+
+def test_a_commit_on_the_first_batch_after_it_landed_needs_a_member(either_hub):
+    hub = either_hub
+    a = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}), branch="claude/batch-a")
+    git(hub.remote, "checkout", "-q", "claude/batch-a")
+    late = hub.commit({"gridspine/late.py": "l\n"})
+    hub.batch(hub.member(2, {"gridspine/y.py": "y\n"}), start=late)
+    land(hub, a)
+    hub.blocked("is a direct commit, not a merge of a member")
+
+
+def test_a_shallow_clone_blocks_a_batch_without_master(either_hub):
+    hub = either_hub
+    a, _ = side_by_side(hub)
+    land(hub, a)
+    root = git(hub.clone, "rev-list", "--max-parents=0", "HEAD")
+    (hub.clone / ".git/shallow").write_text(f"{root}\n")
+    hub.blocked(NOT_HELD + "(a) a shallow clone")
+
+
+def test_a_git_error_in_the_rule_stops_the_check(hub, monkeypatch):
+    monkeypatch.chdir(hub.clone)
+    spec = importlib.util.spec_from_file_location(
+        "batch_check", ROOT / "scripts/coord/batch_check.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with pytest.raises(SystemExit):
+        module.not_tested_as_landed("0" * 40, "0" * 40)
+
+
+@pytest.mark.parametrize("files", ["gridspine/y.py", "scripts/coord/y.py"])
+def test_a_member_of_the_second_batch_is_still_reviewed(either_hub, files):
+    hub = either_hub
+    a, _ = side_by_side(hub, {files: "y\n"})
+    land(hub, a)
+    sha = hub.api["pulls/2"]["head"]["sha"]
+    hub.comments(2, f"GK OK @{sha}: checked", f"SECOND PASS OK @{sha}: checked")
+    if files == "gridspine/y.py":
+        hub.comments(2)
+    hub.blocked("BLOCKS: #2 is not fully reviewed")
+
+
+def test_a_gate_file_both_batches_changed_blocks(either_hub):
+    hub = either_hub
+    body = [f"line {i}\n" for i in range(30)]
+    hub.commit({"scripts/coord/y.py": "".join(body)})
+    one = hub.member(1, {"scripts/coord/y.py": "".join(["top\n", *body])})
+    two = hub.member(2, {"scripts/coord/y.py": "".join([*body, "end\n"])})
+    a = hub.batch(one, branch="claude/batch-a")
+    hub.batch(two, start=a)
+    land(hub, a)
+    hub.blocked("scripts/coord/y.py would land in a version nobody reviewed")
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        {"jobs": dict.fromkeys(SUITE, "failure")},
+        {"status": "in_progress", "conclusion": None},
+    ],
+)
+def test_the_second_batch_needs_its_own_full_run(either_hub, run):
+    hub = either_hub
+    a, b = side_by_side(hub)
+    land(hub, a)
+    hub.replace_run(b, **run)
+    res = hub.premerge()
+    assert res.returncode == 1 and SIDE in res.stdout, res.stdout + res.stderr
