@@ -313,18 +313,14 @@ def readable_report(report) -> bool:
         for key in ("sections", "pipeline", "completeness")
     ):
         return False
-    sections = (report.get("sections") or {}).values()
-    if not all(
-        none_or_object(s) and none_or_object((s or {}).get("payload")) for s in sections
-    ):
+    result = (report.get("sections") or {}).get("certification")
+    if not (none_or_object(result) and none_or_object((result or {}).get("payload"))):
         return False
 
     def none_or_number(x) -> bool:
         return x is None or finite(x) is not None
 
-    cert = ((report.get("sections") or {}).get("certification") or {}).get(
-        "payload"
-    ) or {}
+    cert = (result or {}).get("payload") or {}
     ci, word = cert.get("lole_ci") or (), cert.get("verdict")
     return (
         (word is None or word in ("pass", "inconclusive", "fail"))

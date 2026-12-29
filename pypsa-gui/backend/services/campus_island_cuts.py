@@ -64,7 +64,7 @@ def _state(project) -> dict:
     except IslandRefusal as exc:
         raise HTTPException(422, {"error_kind": "island_cuts_unreadable", "message": str(exc)}) from None
     trials = json.loads(path.read_text(encoding="utf-8")).get("trials")
-    return {"cuts": cuts, "trials": trials if isinstance(trials, list) else []}
+    return {"cuts": sendable(cuts), "trials": sendable(trials) if isinstance(trials, list) else []}
 
 
 def _write(project, state) -> None:
@@ -181,7 +181,7 @@ def get_cuts(project) -> dict:
         if isinstance(trial, dict) and "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
-           "applied": state["cuts"], "trials": sendable(state["trials"]), "not_calculated": _closed(project)}
+           "applied": state["cuts"], "trials": state["trials"], "not_calculated": _closed(project)}
     from services.campus_island_report import _finite
 
     return _finite(json.loads(json.dumps(out, default=ce._jsonable)))
