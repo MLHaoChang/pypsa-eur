@@ -1143,6 +1143,14 @@ def watched_queue_jobs(session) -> list[str]:
         return [job_id for (s, job_id) in _QUEUE_WATCHES if s == sid]
 
 
+def _project_of(job) -> str | None:
+    """The project of a queue job, from its `<org>:<project>` key."""
+    try:
+        return str(uuid.UUID((getattr(job, 'project_key', None) or '').partition(':')[2]))
+    except ValueError:
+        return None
+
+
 def _on_queue_job(event: str, job) -> None:
     """The solve queue's listener: bind a handed job, log one end per watcher."""
     job_id = str(getattr(job, 'id', ''))
@@ -1165,12 +1173,14 @@ def _on_queue_job(event: str, job) -> None:
                 entry['ended'] = True  # one end per watcher: a re-mirror logs nothing
                 ends.append(sid)
     from harness.session import get_session
+    project_uuid = _project_of(job)
     for sid in ends:
         session = get_session(sid)
         if session is not None:
             # No tool_use_id: a queue job outlives the tool call that queued it.
             session.append_detached_progress(
-                {'frame': 'job_terminal', 'job_id': job_id, 'tool_use_id': None})
+                {'frame': 'job_terminal', 'job_id': job_id, 'tool_use_id': None,
+                 'project_uuid': project_uuid})
 
 
 def served_cursor(session, job_id: str) -> tuple[int, int] | None:

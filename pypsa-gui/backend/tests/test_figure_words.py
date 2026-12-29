@@ -51,7 +51,7 @@ def test_units_and_bases_take_the_report_currency_and_never_a_silent_euro():
     assert FW.unit("lcoe_real") == "report currency/MWh"
     assert (
         FW.basis("lcoe_real", "USD", "2024 USD")
-        == "investment case · real basis, 2024 USD"
+        == "investment case · per MWh generated, after tax · real basis, 2024 USD"
     )
     assert "None" not in FW.basis(
         "lcoe_real", "USD"

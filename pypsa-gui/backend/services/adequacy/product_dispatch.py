@@ -1,0 +1,626 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+How a system keeps delivering its products and its electricity while machines are out (issue 16, part 1).
+
+``Dispatch.run`` follows one period of a system (``product_system.read_system``) hour by hour through outages
+that its caller gives it.
+
+* **No foresight of outages.** A linear plan over ``WINDOW`` hours is made again every ``STEP`` hours and at every
+  outage change. It takes the present outages as lasting; weather and demand inside the window are taken as known.
+* **Order of serving**, decided in steps (``_in_steps``): each keeps what the one before has reached, so no price has to
+  weigh one against the other. First the losses: an hour before every later one, and in an hour the loads by rank, so
+  no loss is placed while a store could still serve. Then as little as possible from the product stores; then the
+  amounts at their deadline; then the other missed amounts, in the order of serving and early; then full stores.
+* **Late delivery.** A missed amount can come in up to ``make_up_hours`` later, from production only: product stores
+  give no more than the losses ask for. The deadlines inside the window are rows of the plan.
+* **A reserve is kept for the whole window.** A store that leaks therefore stops a little above its lowest level.
+* **Prices play no part.** Stores fill whenever they can, as in ``mc.py``. A plant run for cost can hold less.
+* **One plan for one state.** Every plan starts cold, so it depends on its inputs alone, never on the draws
+  before it. That is what lets a plan be used again.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from services.adequacy.product_system import (
+    WINDOW,
+    ProductTerms,
+    ProductSystem,
+    SystemRefusal,
+    Store,
+)
+
+# Every module that solves loads it: it sets HiGHS for whole-number decisions (E1-39). The plan here has none.
+from services.solver import whole_numbers  # noqa: F401
+
+__all__ = [
+    "STEP",
+    "Account",
+    "Dispatch",
+]
+
+#: Hours after which a plan is made again at the latest.
+STEP = 24
+
+# The prices of the first and the last step, per unit of value. The first one's plan is final when nothing is missed
+# and nothing is open; else the steps decide, and these prices only fill the stores.
+_LOSS, _GONE, _MAKE_UP, _DRAW, _KEEP = 100.0, 2.0, 1.0, 3.0, 0.2
+#: How much more the first hour of the window counts than the one after its last.
+_EARLY, _EARLY_MAKE_UP = 0.1, 0.5
+#: The smallest load is one unit of value, unless the largest is more than this many times as large.
+_SPREAD = 1e4
+#: The solver's error per row and bound, and the slack an hour's result has while later hours are served. The slack is
+#: far above the error: the errors of a whole window add up, and with no room for them the plan has no solution.
+#: A step can pass the slack of the ones before it on to later hours: seen on random sites up to 0.5 % of a day's loss.
+#: The ranks are kept exactly for loads up to 1e5 times apart; a load 1e7 times smaller can take some of the slack.
+_EXACT, _HELD = 1e-9, 5e-7
+#: Decimals of a level or an open amount that one plan hands to the next, in the plan's own units.
+_DECIMALS = 6
+#: HiGHS' simplex strategies, and what is tried in turn when it finds no plan: option, value, usual value.
+_DUAL, _PRIMAL = 1, 4
+_OTHER_WAYS = (
+    ("presolve", "off", "choose"),
+    ("simplex_strategy", _PRIMAL, _DUAL),
+    ("solver", "ipm", "choose"),
+)
+_TOL = 1e-6
+#: Memory for plans kept for use again, in bytes; past it the store of plans starts afresh. Every core has its own.
+PLAN_MEMORY = 100_000_000
+#: What a plan's key and its place take, besides the plan itself.
+_KEY_BYTES = 2_500
+
+
+@dataclass
+class Account:
+    """What one run delivered, per hour of the run. ``short``: not served in its hour, per load bus. ``made_up``: the
+    part of that hour's shortage that came in later and in time. ``late``: the amount delivered late in the hour."""
+
+    short: dict
+    made_up: dict
+    late: dict
+    levels: np.ndarray = field(repr=False)
+
+
+# ── the plan ──────────────────────────────────────────────────────────────
+
+
+def _best_yield(system: ProductSystem, worth: np.ndarray) -> np.ndarray:
+    """What one unit at each bus is worth at most, given ``worth`` where it is delivered: the best way through the
+    links, their other inputs taken as free."""
+    out = worth.copy()
+    for _ in range(len(system.buses)):
+        before = out.copy()
+        for f in system.flows:
+            gives = [(b, float(k.max())) for b, k in f.ports if k.max() > 0.0]
+            for b, k in f.ports:
+                takes = float((-k).max())
+                if takes > 0.0:
+                    got = sum(before[g] * x for g, x in gives if g != b)
+                    out[b] = max(out[b], got / takes)
+        if np.allclose(out, before, rtol=1e-12):
+            break
+    return out
+
+
+def _unit_values(system: ProductSystem) -> np.ndarray:
+    """What a unit at each bus can give the load of the lowest rank that it reaches, whose largest hour counts 1."""
+    value = np.zeros(len(system.buses))
+    for group in reversed(system.ranks):
+        worth = np.zeros(value.size)
+        for b in group:
+            worth[b] = 1.0 / float(system.demand[b].max())
+        value = np.where(value > 0.0, value, _best_yield(system, worth))
+    value[value <= 0.0] = 1.0
+    sizes = [float(mw.max()) * value[b] for b, mw in system.demand.items()]
+    return value / min(1.0, max(min(sizes), max(sizes) / _SPREAD))
+
+
+class _Model:
+    """The plan over ``hours`` hours: one linear program whose bounds change from use to use."""
+
+    def __init__(self, d: Dispatch, hours: int):
+        import highspy
+        import scipy.sparse as sp
+
+        self.hours, nc = hours, d.columns
+        rows, cols, vals, low, high = [], [], [], [], []
+
+        def row(lo, hi, entries):
+            for t, c, v in entries:
+                rows.append(len(low))
+                cols.append(t * nc + c)
+                vals.append(v)
+            low.append(lo)
+            high.append(hi)
+            return len(low) - 1
+
+        self.balance = np.empty((hours, len(d.system.buses)), dtype=np.int32)
+        self.level = np.empty(len(d.stores), dtype=np.int32)
+        self.open = np.empty(len(d.products), dtype=np.int32)
+        self.due = np.empty((len(d.products), hours), dtype=np.int32)
+        self.limit = np.empty((len(d.products), hours), dtype=np.int32)
+        for t in range(hours):
+            for b in range(len(d.system.buses)):
+                self.balance[t, b] = row(0.0, 0.0, [(t, c, k) for c, k in d.at_bus[b]])
+            for i, s in enumerate(d.stores):
+                gained = [
+                    (t, s.level, 1.0),
+                    (t, s.charge, -s.of.eff_in),
+                    (t, s.draw, 1.0 / s.of.eff_out),
+                ]
+                if t:
+                    row(0.0, 0.0, [*gained, (t - 1, s.level, -s.of.keeps)])
+                else:
+                    self.level[i] = row(0.0, 0.0, gained)
+            for i, p in enumerate(d.products):
+                left = [
+                    (t, p.open, 1.0),
+                    (t, p.short, -1.0),
+                    (t, p.late, 1.0),
+                    (t, p.gone, 1.0),
+                ]
+                if t:
+                    row(0.0, 0.0, [*left, (t - 1, p.open, -1.0)])
+                else:
+                    self.open[i] = row(0.0, 0.0, left)
+                self.due[i, t] = row(
+                    0.0,
+                    math.inf,
+                    [(q, c, 1.0) for q in range(t + 1) for c in (p.late, p.gone)],
+                )
+                self.limit[i, t] = row(
+                    -math.inf, math.inf, [(t, p.late, 1.0), (t, p.short, -1.0)]
+                )
+        # What a step has reached, so that the next ones keep it: free until then.
+        draws = [s.draw for s in d.stores if not s.of.battery]
+        self.drawn = row(
+            -math.inf, math.inf, [(t, c, 1.0) for t in range(hours) for c in draws]
+        )
+        self.gone = [
+            row(-math.inf, math.inf, [(t, p.gone, 1.0) for t in range(hours)])
+            for p in d.products
+        ]
+        early = 1.0 + _EARLY_MAKE_UP * (1.0 - np.arange(hours) / hours)
+        self.late = [
+            row(-math.inf, math.inf, [(t, p.late, early[t]) for t in range(hours)])
+            for p in d.products
+        ]
+        shape = (len(low), hours * nc)
+        matrix = sp.csc_matrix((vals, (rows, cols)), shape=shape)
+        lp = highspy.HighsLp()
+        lp.num_col_, lp.num_row_ = shape[1], shape[0]
+        self.costs = d.cost(hours)
+        lp.col_cost_ = self.costs.ravel().copy()
+        lp.col_lower_, lp.col_upper_ = np.zeros(shape[1]), np.zeros(shape[1])
+        lp.row_lower_, lp.row_upper_ = np.array(low), np.array(high)
+        lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+        lp.a_matrix_.start_, lp.a_matrix_.index_ = matrix.indptr, matrix.indices
+        lp.a_matrix_.value_ = matrix.data
+        self.solver = highspy.Highs()
+        for key, value in (
+            ("output_flag", False),
+            ("threads", 1),
+            ("random_seed", 0),
+            ("primal_feasibility_tolerance", _EXACT),
+            ("dual_feasibility_tolerance", _EXACT),
+        ):
+            self.solver.setOptionValue(key, value)
+        self.solver.passModel(lp)
+        self.optimal = highspy.HighsModelStatus.kOptimal
+        self.all_columns = np.arange(shape[1], dtype=np.int32)
+        self.all_rows = np.arange(shape[0], dtype=np.int32)
+        self.low, self.high = np.array(low), np.array(high)
+
+    def solve(self, costs: np.ndarray, *, cold: bool = False) -> np.ndarray:
+        """The best plan for ``costs``. After the first one (``cold``) the last plan still keeps to all limits, so the
+        solver goes on from it."""
+        self.solver.changeColsCost(
+            self.all_columns.size, self.all_columns, costs.ravel()
+        )
+        self.solver.setOptionValue("simplex_strategy", _DUAL if cold else _PRIMAL)
+        self.solver.run()
+        for key, value, usual in _OTHER_WAYS:
+            if self.solver.getModelStatus() == self.optimal:
+                break
+            # HiGHS can give up on a plan that exists. Then it starts afresh in another way.
+            self.solver.clearSolver()
+            self.solver.setOptionValue(key, value)
+            self.solver.run()
+            self.solver.setOptionValue(key, usual)
+        if (status := self.solver.getModelStatus()) != self.optimal:
+            raise RuntimeError(
+                f"The product simulation found no plan for the next {self.hours} h ({status}). This is a fault in "
+                "the program, not in the project."
+            )
+        return np.asarray(self.solver.getSolution().col_value).reshape(self.hours, -1)
+
+    def keep(self, row: int, terms: np.ndarray, plan: np.ndarray, most: bool) -> None:
+        """Later steps keep the sum over ``terms`` that ``plan`` has in ``row``, at ``most`` or at least."""
+        reached = float((terms * plan).sum())
+        slack = _HELD + _EXACT * abs(reached)
+        low, high = (
+            (-math.inf, reached + slack) if most else (reached - slack, math.inf)
+        )
+        self.solver.changeRowBounds(row, low, high)
+
+
+@dataclass(frozen=True)
+class _StoreColumns:
+    of: Store
+    charge: int
+    draw: int
+    level: int
+
+
+@dataclass(frozen=True)
+class _ProductColumns:
+    name: str
+    bus: int
+    terms: ProductTerms
+    short: int
+    late: int
+    open: int
+    gone: int
+
+
+class Dispatch:
+    """``system`` planned over ``window`` hours, again every ``step`` hours and at every outage change."""
+
+    def __init__(
+        self,
+        system: ProductSystem,
+        *,
+        window: int = WINDOW,
+        step: int = STEP,
+        early: float = _EARLY,
+    ):
+        if not 0 < step <= window:
+            raise ValueError("a plan has to be made again within its own window")
+        self.system, self.window, self.step, self.early = (
+            system,
+            int(window),
+            int(step),
+            float(early),
+        )
+        self.value = _unit_values(system)
+        hours = system.year.max() + 1
+        self.highs: list[np.ndarray] = []
+        self.lows: list[np.ndarray] = []
+        self.unit: list[float] = []  # value of one unit of the column
+        self.at_bus: list[list] = [[] for _ in system.buses]
+        self.cut: dict[str, list[int]] = {}  # columns a machine's outage holds at 0
+
+        def column(bus, high, ports=(), low=0.0, machine=None) -> int:
+            c, unit = len(self.highs), float(self.value[bus])
+            self.highs.append(
+                np.broadcast_to(np.asarray(high, dtype=float), hours) * unit
+            )
+            self.lows.append(
+                np.broadcast_to(np.asarray(low, dtype=float), hours) * unit
+            )
+            self.unit.append(unit)
+            for b, k in ports:
+                k = (
+                    np.broadcast_to(np.asarray(k, dtype=float), hours)
+                    * float(self.value[b])
+                    / unit
+                )
+                if np.ptp(k) > 0.0:
+                    raise SystemRefusal(
+                        f"The efficiency of “{machine.removeprefix('link:')}” changes over time, which the "
+                        "product simulation cannot follow yet."
+                    )
+                self.at_bus[b].append((c, float(k[0])))
+            if machine is not None:
+                self.cut.setdefault(machine, []).append(c)
+            return c
+
+        for f in system.flows:
+            column(f.ports[0][0], f.high, f.ports, f.low, f.machine)
+        self.stores = [
+            _StoreColumns(
+                s,
+                column(s.bus, s.power_in, [(s.bus, -1.0)], machine=s.machine),
+                column(s.bus, s.power_out, [(s.bus, 1.0)], machine=s.machine),
+                column(s.bus, s.size, low=s.floor),
+            )
+            for s in system.stores
+        ]
+        self.short = {
+            b: column(b, system.demand[b], [(b, 1.0)])
+            for group in system.ranks
+            for b in group
+        }
+        self.products = [
+            _ProductColumns(
+                name,
+                b,
+                t,
+                self.short[b],
+                column(b, math.inf if t.make_up_hours else 0.0, [(b, -1.0)]),
+                column(b, math.inf),
+                column(b, math.inf),
+            )
+            for name, (b, t) in system.products.items()
+        ]
+        for b in range(len(system.buses)):
+            column(b, math.inf, [(b, -1.0)])  # surplus goes unused
+        self.columns = len(self.highs)
+        self.upper, self.lower = np.array(self.highs), np.array(self.lows)
+        self.demand = np.zeros((len(system.buses), hours))
+        for b, mw in system.demand.items():
+            self.demand[b] = mw * self.value[b]
+        self.models: dict[int, _Model] = {}
+        self.plans: dict = {}
+        self.solves = 0
+        self.most_plans = PLAN_MEMORY // (8 * self.step * self.columns + _KEY_BYTES)
+
+    def cost(self, hours: int) -> np.ndarray:
+        """What each column costs per unit of value in the first and the last step, hour by hour of the window."""
+        cost = np.zeros((hours, self.columns))
+        sooner = 1.0 - np.arange(hours) / hours
+        for c in self.short.values():
+            cost[:, c] = _LOSS * (1.0 + self.early * sooner)
+        for p in self.products:
+            cost[:, p.late] = -_MAKE_UP * (1.0 + _EARLY_MAKE_UP * sooner)
+            cost[:, p.gone] = _GONE
+        for s in self.stores:
+            cost[:, s.level] = -_KEEP / hours
+            if not s.of.battery:
+                cost[:, s.draw] = _DRAW
+        return cost
+
+    def _plan(
+        self, idx, down: tuple, levels: tuple, still: tuple, due: tuple
+    ) -> np.ndarray:
+        """The next hours (up to ``step``) from this state, in units of value."""
+        key = (idx.tobytes(), down, levels, still, due)
+        if (known := self.plans.get(key)) is not None:
+            return known
+        if idx.size not in self.models:
+            self.models[idx.size] = _Model(self, idx.size)
+        m = self.models[idx.size]
+        m.solver.clearSolver()
+        high, low = self.upper[:, idx].T.copy(), self.lower[:, idx].T.copy()
+        for name in down:
+            high[:, self.cut[name]] = low[:, self.cut[name]] = 0.0
+        for s, level in zip(self.stores, levels):
+            low[:, s.level], high[:, s.level] = _reachable(
+                level,
+                s.of.keeps,
+                high[:, s.draw] / s.of.eff_out,
+                low[:, s.level],
+                high[:, s.level],
+            )
+        m.solver.changeColsBounds(
+            m.all_columns.size, m.all_columns, low.ravel(), high.ravel()
+        )
+        at, to = m.low.copy(), m.high.copy()
+        at[m.balance] = to[m.balance] = self.demand[:, idx].T
+        for i, s in enumerate(self.stores):
+            at[m.level[i]] = to[m.level[i]] = levels[i] * s.of.keeps
+        for i, p in enumerate(self.products):
+            at[m.open[i]] = to[m.open[i]] = still[i]
+            if due[i]:
+                at[m.due[i]] = due[i]
+            if p.terms.delivery_limit is not None:
+                to[m.limit[i]] = (
+                    p.terms.delivery_limit * self.value[p.bus] - self.demand[p.bus, idx]
+                )
+        m.solver.changeRowsBounds(m.all_rows.size, m.all_rows, at, to)
+        plan = self._in_steps(m, any(still))[: self.step].copy()
+        self.solves += 1
+        if len(self.plans) >= self.most_plans:
+            self.plans.clear()
+        self.plans[key] = plan
+        return plan
+
+    def _in_steps(self, m: _Model, is_open: bool) -> np.ndarray:
+        """The plan that serves in the order of the module's text. ``is_open``: a missed amount can still come in."""
+        plan = m.solve(m.costs, cold=True)
+        shorts = np.array(list(self.short.values()), dtype=np.int32)
+        misses = plan[:, shorts].max() > _TOL
+        if not misses and not is_open:
+            return plan  # nothing to weigh up
+
+        # What the steps so far have reached has a price in the later ones: they are not to use up its slack.
+        kept = np.zeros_like(m.costs)
+
+        def terms(columns, hours=slice(None), factor=1.0) -> np.ndarray:
+            x = np.zeros_like(m.costs)
+            x[hours, columns] = factor
+            return x
+
+        def hold(t, columns) -> None:
+            """Later steps miss no more than this plan does in the hours ``t``."""
+            t = np.atleast_1d(t)
+            at = (t[:, None] * self.columns + columns).ravel().astype(np.int32)
+            reached = np.maximum(plan[t][:, columns], 0.0).ravel()
+            most = reached + _HELD + _EXACT * reached
+            m.solver.changeColsBounds(at.size, at, np.zeros(at.size), most)
+            kept[t[:, None], columns] = _LOSS
+
+        if misses:
+            loss = np.zeros_like(m.costs)
+            loss[:, shorts] = m.costs[:, shorts] / _LOSS
+            plan = m.solve(loss)
+            for t in range(min(self.step, m.hours)):
+                for group in self.system.ranks:
+                    columns = np.array([self.short[b] for b in group], dtype=np.int32)
+                    if plan[t, columns].max() > _TOL:
+                        plan = m.solve(terms(columns, t) + kept)
+                    hold(t, columns)
+            if m.hours > self.step:
+                loss[: self.step] = 0.0
+                plan = m.solve(loss + kept)
+                hold(np.arange(self.step, m.hours), shorts)
+        else:
+            hold(np.arange(m.hours), shorts)
+        late = [p for p in self.products if p.terms.make_up_hours]
+        if late:
+            draws = [s.draw for s in self.stores if not s.of.battery]
+            if draws:
+                x = terms(draws)
+                m.keep(m.drawn, x, m.solve(x + kept), most=True)
+                kept += _DRAW * x
+            for p in late:
+                x = terms(p.gone)
+                m.keep(m.gone[self.products.index(p)], x, m.solve(x + kept), most=True)
+                kept += _DRAW * x
+            sooner = 1.0 - np.arange(m.hours) / m.hours
+            for p in late:
+                x = terms(p.late, factor=1.0 + _EARLY_MAKE_UP * sooner)
+                m.keep(m.late[self.products.index(p)], x, m.solve(kept - x), most=False)
+                kept -= _DRAW * x
+        return m.solve(m.costs + kept)
+
+    def run(
+        self,
+        down: Mapping[str, np.ndarray],
+        hours: np.ndarray,
+        *,
+        full: float = 1.0,
+        owed: Mapping[str, np.ndarray] | None = None,
+    ) -> Account:
+        """Follow ``hours`` (indices of modelled hours, in order). ``down``: ``{machine: (len(hours),) bool}``, True
+        while it is out. ``full``: how full the stores start. ``owed``: per product what was missed in each hour
+        just before the first one and is still open; what of it comes in counts in ``late``, not in ``made_up``."""
+        n_h, w = hours.size, self.window
+        out = {m: np.asarray(x, dtype=bool) for m, x in down.items()}
+        for name, x in out.items():
+            if x.shape != (n_h,):
+                raise ValueError(
+                    f"the outages of {name} have {x.size} hours, expected {n_h}"
+                )
+        # Past the end follow the hours of one year before, so the last plan is a whole one.
+        ahead = np.concatenate([hours, np.resize(hours[-self.system.year.size :], w)])
+        changes = {0, n_h, *range(0, n_h, self.step)}
+        for x in out.values():
+            changes |= set((np.flatnonzero(x[1:] != x[:-1]) + 1).tolist())
+        cuts = sorted(changes)
+
+        short = {b: np.zeros(n_h) for b in self.short}
+        late = [np.zeros(n_h) for _ in self.products]
+        made_up = [np.zeros(n_h) for _ in self.products]
+        queues: list[deque] = [
+            deque() for _ in self.products
+        ]  # [hour missed, amount still open]
+        for p, q in zip(self.products, queues):
+            before = np.asarray((owed or {}).get(p.name, ()), dtype=float)
+            before = before[max(0, before.size - int(p.terms.make_up_hours)) :]
+            for k, amount in enumerate(before * self.value[p.bus], -before.size):
+                if amount > _TOL:
+                    q.append([k, float(amount)])
+        track = np.zeros((n_h, len(self.stores)))
+        levels = tuple(
+            _down(float(self.upper[s.level, hours[0]]) * full) for s in self.stores
+        )
+        for t, z in zip(cuts, cuts[1:]):
+            still = tuple(round(sum(a for _, a in q), _DECIMALS) for q in queues)
+            due = tuple(
+                self._due(p, q, t, s) for p, q, s in zip(self.products, queues, still)
+            )
+            failed = tuple(m for m, x in out.items() if x[t])
+            plan = self._plan(ahead[t : t + w], failed, levels, still, due)[: z - t]
+            for b, c in self.short.items():
+                short[b][t:z] = plan[:, c]
+            for p, q, came, made in zip(self.products, queues, late, made_up):
+                came[t:z] = self._settle(p, q, plan, t, made)
+            track[t:z] = plan[:, [s.level for s in self.stores]]
+            levels = tuple(
+                _down(
+                    min(
+                        max(float(plan[-1, s.level]), 0.0),
+                        float(self.upper[s.level].max()),
+                    )
+                )
+                for s in self.stores
+            )
+        names = {b: self.system.buses[b] for b in self.short}
+        unit = {p.name: self.value[p.bus] for p in self.products}
+        kept = {
+            names[b]: np.where(x > _TOL, x, 0.0) / self.value[b]
+            for b, x in short.items()
+        }
+        return Account(
+            kept,
+            {p.name: x / unit[p.name] for p, x in zip(self.products, made_up)},
+            {p.name: x / unit[p.name] for p, x in zip(self.products, late)},
+            track / np.array([self.unit[s.level] for s in self.stores])
+            if self.stores
+            else track,
+        )
+
+    def _due(self, p, queue: deque, t: int, still: float) -> tuple:
+        """Per hour of the window, how much of the open amount has met its deadline by its end; () when none does."""
+        last = t + self.window
+        if not queue or queue[0][0] + p.terms.make_up_hours >= last:
+            return ()
+        by = np.zeros(self.window)
+        for missed, amount in queue:
+            if (end := missed + p.terms.make_up_hours) >= last:
+                break
+            by[max(0, end - t) :] += amount
+        return tuple(
+            np.minimum(np.floor(by * 10**_DECIMALS) / 10**_DECIMALS, still).tolist()
+        )
+
+    def _settle(
+        self, p, queue: deque, plan: np.ndarray, t: int, made_up: np.ndarray
+    ) -> np.ndarray:
+        """Book the plan's late deliveries on the oldest open amounts, hour by hour; what each hour really took."""
+        came = np.zeros(len(plan))
+        for k, (missed, late) in enumerate(plan[:, [p.short, p.late]]):
+            if missed > _TOL:
+                queue.append([t + k, float(missed)])
+            left = float(late)
+            while left > 0.0 and queue:
+                hour, amount = queue[0]
+                part = min(amount, left)
+                if hour >= 0:
+                    made_up[hour] += part
+                came[k] += part
+                left -= part
+                if amount - part <= _TOL:
+                    queue.popleft()
+                else:
+                    queue[0][1] = amount - part
+            while queue and queue[0][0] + p.terms.make_up_hours <= t + k:
+                queue.popleft()
+        return came
+
+
+def _reachable(level: float, keeps: float, out, low, high) -> tuple:
+    """``(low, high)``, the hourly limits of a store's content, widened as far as needed for a store at ``level`` that
+    gets nothing in and gives at most ``out``. One above its size as that falls, failed or slow, empties as fast as it
+    can. One below its floor may climb back. Where not both can be met, the size counts before the floor."""
+    stays = level * keeps ** np.arange(1, low.size + 1)
+    if np.all(stays <= high):
+        return np.minimum(low, stays), high
+    high = high.copy()
+    at = level
+    for t in range(high.size):
+        at = max(0.0, at * keeps - out[t])
+        high[t] = max(high[t], at)
+    # From the last hour back: how much may be in the store if it is to meet every later size.
+    most = high.copy()
+    for t in range(high.size - 2, -1, -1):
+        if keeps > 0.0:
+            most[t] = min(most[t], (most[t + 1] + out[t + 1]) / keeps)
+    at, floor = level, low.copy()
+    for t in range(high.size):
+        at = min(at * keeps, most[t])
+        floor[t] = min(floor[t], at)
+    return floor, high
+
+
+def _down(x: float) -> float:
+    """Never up: a level above its store's size leaves the next plan without a solution."""
+    return math.floor(x * 10**_DECIMALS) / 10**_DECIMALS

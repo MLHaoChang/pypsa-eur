@@ -167,6 +167,8 @@ def test_a_ppa_the_site_sells_while_earning_export_revenue_is_a_double_count_war
     sold = {**PPA, "seller": "site", "buyer": "Offtaker"}
     code = ("warning", "commercial.ppa_export_double_count")
     assert code in _codes(n, _selling(sold))
+    (text,) = [t for *c, _comp, _name, t in commercial_findings(n, _selling(sold)) if tuple(c) == code]
+    assert text.startswith("“site” sells the output of “pv” under PPA “ppa1”, and what is exported also earns")
     assert code in _codes(n, _selling({**sold, "seller": " Site "}))      # trimmed, any case
     assert code not in _codes(n, _selling(PPA))                           # the buyer case
     assert code not in _codes(n, _selling({**sold, "changes_dispatch": True}))

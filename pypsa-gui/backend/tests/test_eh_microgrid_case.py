@@ -124,6 +124,10 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
                               baseline=base)
     Bl.clear_cache()
     assert "counterfactual_basis:site_today" in case.flags
+    # E5-23: the connection cannot replace the new battery, so its wear is not counted; the
+    # island's own battery is on both sides of the comparison.
+    assert [f.rsplit(":", 1)[0] for f in case.flags if f.startswith("battery_fade_site")] == [
+        "battery_fade_site_needs_it:bess_new"]
     assert not any(f.startswith("counterfactual_not_established") for f in case.flags)
     keys = {ln.key for t in case.counterfactual for ln in t.lines}
     assert "counterfactual:shed_at_voll" not in keys
@@ -147,5 +151,6 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
     # degradation; 4,588,396 before it, measured 2026-10-19; 3,034,836 until the
     # sizing paid for cell wear, 2026-12-22): re-derive it if the plan or the solver
     # changes, never loosen the tolerance.
-    # END-VALUE-1, 2026-12-23 (the end value at the real rate): 3,880,952 before it.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(3_997_181.0, rel=0.01)
+    # 3,880,952 before E5-24 and END-VALUE-1: the battery of 7,318,984 is paid in 2029 money, a 1.02nd less
+    # (143,509), and the end value at the real rate in last-year prices adds 116,229.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(4_140_690.0, rel=0.01)

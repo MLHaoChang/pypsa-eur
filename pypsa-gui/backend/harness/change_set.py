@@ -339,6 +339,10 @@ def offer(
     )
     if not items:
         return
+    from harness.loop import _access_ended
+
+    if _access_ended(session):  # no card; the dispatch that follows ends the turn
+        return
     revision = confirm.confirmation_revision()
     ids = [i["tool_use_id"] for i in items]
     pc = session.issue_confirmation(

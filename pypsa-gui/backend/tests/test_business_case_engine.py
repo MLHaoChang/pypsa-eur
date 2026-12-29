@@ -489,7 +489,9 @@ def test_a_capex_line_is_an_owner_asset_on_its_own_depreciation_class():
     assert cls["plant"] == "slm_10" and cls["kit"] == "db_0.25_8"
     assert cls["pv"] == "slm_20"
     assert r.sections["tax"] == "ok"
-    assert float(r.op.capex.sum()) == pytest.approx(1000 + 400 + 600 + 600)
+    assert float(r.op.capex.sum()) == pytest.approx(
+        (1000 + 400 + 600 + 600) / 1.02
+    )  # paid a year before the case's year (E5-24)
 
 
 @pytest.mark.parametrize("money_year", [2028, 2034])
@@ -2371,3 +2373,48 @@ def test_the_npv_without_end_value_stands_beside_the_npv():
         none["project_npv"].value
     )
     assert k["project_npv"].value > k["project_npv_without_end_value"].value
+
+
+# ── a contract line with its own yearly amounts (market plus premium, E5-08) ──
+
+
+def _premium(**kw):
+    return TemplateLine(
+        "ppa",
+        **{
+            "stream": "ppa_settlement",
+            "amount": 100.0,
+            "esc_class": "contract",
+            "indexation": 0.0,
+            "amount_by_year": tuple((2031 + i, 100.0 + i) for i in range(30)),
+            **kw,
+        },
+    )
+
+
+def test_a_dropped_share_takes_its_part_of_every_yearly_amount():
+    left = bcm._dropped(_premium(), 0.25)
+    assert left.amount == 75.0
+    assert dict(left.amount_by_year)[2040] == pytest.approx(0.75 * 109.0)
+
+
+def test_a_yearly_amount_that_overflows_is_not_established():
+    out = bcm._scaled_line(_premium(amount_by_year=((2031, 1e308),)), 10.0)
+    assert out.amount is None and out.amount_by_year == ()
+
+
+def test_a_line_that_nets_to_zero_in_the_modelled_year_is_not_a_zero_row():
+    line = _premium(amount=0.0)
+    with pytest.raises(VolumeFactorUnclassified):
+        bcm._ic_scaled(line, 0.6)
+    nothing = _premium(amount=0.0, amount_by_year=())
+    assert bcm._ic_scaled(nothing, 0.6) is nothing
+
+
+def test_a_premium_line_prices_its_volume_even_when_it_nets_to_zero(monkeypatch):
+    seen = []
+    monkeypatch.setattr(bcm, "ledger_clash", lambda _id, valued: seen.append(valued))
+    line = _line(name="linked", quantity=None, quantity_source="linked:served@main")
+    ic = _ic(lines=(_premium(amount=0.0),))
+    bcm._refuse_clashes(ic, _inputs(line), {"linked": 1.0})
+    assert seen == [{"ppa_settlement"}]

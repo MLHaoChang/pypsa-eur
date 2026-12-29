@@ -479,20 +479,22 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
     the case completes with every section established."""
     case, res = _case("eh_datacenter")
     assert res.reasons == {}
-    # END-VALUE-1, 2026-12-23 (the end value at the real rate): -17 784 674.57 before it.
+    # Worked out apart from the app: the gas engine at 633,170.70 EUR/MW (E5-31), paid in 2029 money (E5-24), gives
+    # -18,227,160.02 with the end value at the nominal rate. END-VALUE-1: 23,216,259 x 1.02^14 (the prices of 2044),
+    # an annuity over 25 years and 10 years left at 4.902 % real, less 24.55 % tax, 15 years at 7 %: 814,967 more.
     assert res.metrics["project_post_tax_npv"] == pytest.approx(
-        -17_105_242.01, rel=1e-6
+        -17_412_192.87, rel=1e-6
     )
     # Hand check: the one capex the owner pays is the genset candidate at its
-    # overnight cost (the existing campus is sunk at 0; no contingency; the
-    # first stage's capex is not escalated, `cashflow` C6), written off
+    # overnight cost of 23 216 259 (the existing campus is sunk at 0; no
+    # contingency), paid in 2029, so / 1.02 = 22 761 038 (E5-24), written off
     # straight line over the AfA table's 19 years from the 2030 COD:
-    #   21 317 813 EUR / 19 = 1 121 990.16 EUR a year, 2030-2043 (14 years);
+    #   22 761 038 EUR / 19 = 1 197 949.38 EUR a year, 2030-2043 (14 years);
     #   2044, the last case year, also writes off the 4 years left:
-    #   5 × 1 121 990.16 = 5 609 950.79; Σ = 19 × 1 121 990.16 = 21 317 813.
+    #   5 × 1 197 949.38 = 5 989 746.90; Σ = 19 × 1 197 949.38 = 22 761 038.
     genset = next(a for a in case.assets if a.name == "genset_new")
     assert sum(a.overnight_cost or 0.0 for a in case.assets) == genset.overnight_cost
-    basis = genset.overnight_cost
+    basis = genset.overnight_cost / 1.02
     assert float(res.op.capex.sum()) == pytest.approx(basis, rel=1e-9)
     dep = res.tax.depreciation["kst"]
     cod = res.tl.index(2030)
@@ -507,13 +509,13 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 @pytest.mark.parametrize(
     "tid,basis,npv",
     [
-        # END-VALUE-1, 2026-12-23 (the end value at the real rate): -2 076 498.01,
-        # -1 839 806.44 and 2 333 495.63 before it.
-        ("eh_h2_hub", "real", 1_238_830.09),
+        # END-VALUE-1 (the end value at the real rate, in last-year prices) and E5-24 (the first investment paid a year
+        # earlier): -2 076 498.01, -1 839 806.44 and 2 333 495.63 before them.
+        ("eh_h2_hub", "real", 2_541_969.18),
         # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
         # plan, taxed a little differently (then -1 837 032.50 without it).
-        ("eh_h2_hub", "nominal", 1_394_609.90),
-        ("eh_microgrid", "real", 2_421_190.05),
+        ("eh_h2_hub", "nominal", 2_624_640.89),
+        ("eh_microgrid", "real", 2_539_539.12),
     ],
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(
@@ -525,7 +527,8 @@ def test_the_single_year_hub_and_island_cases_establish_tax(
     (owner decision DC45-DEGR-ON-1): the island's new battery cycles to end of
     life. Since the sizing pays for cell wear (issue 05) it is cycled less and its
     cells last the study (was 1 653 691.12, re-bought in 2043; the hub was
-    -3 409 119.11 with a battery that wore out early)."""
+    -3 409 119.11 with a battery that wore out early). E5-23 moves neither: the hub buys no
+    new battery, and the island's connection cannot replace the new one, so its wear is not counted."""
     shipped = T.solver_config
     monkeypatch.setattr(
         T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}
