@@ -109,7 +109,10 @@ def test_switchgear_without_a_rating_is_named():
 
 def test_a_loss_that_splits_the_site_is_not_judged_though_no_load_is_cut_off():
     got = n_1(case("MAIN-HALL-2", islanded=True, converged=False))
-    assert got.status == C.OPEN and "can run alone is not judged" in got.detail
+    assert got.status == C.OPEN
+    assert got.detail.endswith(
+        "cuts off a part without load, and the load flow of the rest of the site is not calculated"
+    )
 
 
 def test_an_answer_that_its_own_limits_contradict_is_not_a_pass():
@@ -406,9 +409,11 @@ def test_a_check_that_turns_with_the_power_factor_of_the_loads_says_so():
     load_pf = {"rows": [other("fail"), other("unknown", "transformer_loading", "unity"), other("fail", "pcc_q_band")]}  # fmt: skip
     first, second = G._other_power_factors(checks, load_pf)
     assert (first.status, second.status) == (C.PASS, C.PASS)
-    assert first.detail == "Fails with a lower power factor of the loads than assumed: 0.88 pu. as told"  # fmt: skip
+    assert first.detail == "Fails with a lower power factor of the loads than assumed: 0.88 pu, judged in chosen hours only. as told"  # fmt: skip
     assert second.detail.startswith("Not decided with a power factor of 1 at the loads")
     told = G._with_other_loads(checks, load_pf)
+    assert second.detail.endswith("judged in chosen hours only. as told")
+    assert "judged in chosen hours only" in told
     assert "these fail: Voltages inside the site and these are not decided: Transformer loading" in told  # fmt: skip
 
 
@@ -416,7 +421,9 @@ def test_other_power_factors_that_change_nothing():
     checks = [check(row("campus_voltage")), check(row("transformer_loading", status="fail", value=3.0))]  # fmt: skip
     fine = {"rows": [other("pass"), other("fail", "transformer_loading")]}
     assert G._other_power_factors(checks, fine) == checks
-    assert G._with_other_loads(checks, fine).startswith("No check that passes fails")
+    told = G._with_other_loads(checks, fine)
+    assert told.startswith("No check that passes fails")
+    assert told.endswith("judged in chosen hours only")
     assert G._with_other_loads(checks, {"rows": []}) is None
     for none in (None, {"error": "x"}):
         assert "was not judged" in G._with_other_loads(checks, none)

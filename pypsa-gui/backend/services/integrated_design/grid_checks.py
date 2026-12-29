@@ -440,7 +440,7 @@ def _of_one_loss(r: Mapping, campus: Mapping) -> tuple[list[tuple[str, str]], li
     if cut > LOAD_LOST_TOL_MW:
         failed.append((at("hour"), f"{cut:.1f} MW of load are cut off"))
     elif r["islanded"]:
-        open_.append(("", "whether the part that is cut off can run alone is not judged"))  # fmt: skip
+        open_.append(("", "it cuts off a part without load, and the load flow of the rest of the site is not calculated"))  # fmt: skip
     elif r["worst_unsolved_cause"] not in (None, "", INTACT_UNSOLVED):
         open_.append((at("worst_unsolved_hour"), "the load flow has no solution"))
     pct = _number(r["worst_loading_pct"])
@@ -542,6 +542,10 @@ _CASES = {
 }
 
 
+#: The study runs these cases over the hours of its selection, not over every hour.
+_CHOSEN = "judged in chosen hours only"
+
+
 def _turned(load_pf: Mapping | None) -> dict[str, list[tuple[str, Mapping]]]:
     """By check, each case of another power factor of the loads in which it does not pass."""
     out: dict[str, list[tuple[str, Mapping]]] = {}
@@ -557,7 +561,7 @@ def _other_power_factors(checks: list[C.Check], load_pf: Mapping | None) -> list
     out = []
     for x in checks:
         told = [
-            f"{'Fails' if r['status'] == 'fail' else 'Not decided'} {when}" + (f": {_number(r['value']):.4g} {r['unit'] or ''}".rstrip() if _number(r["value"]) is not None else "")
+            f"{'Fails' if r['status'] == 'fail' else 'Not decided'} {when}" + (f": {_number(r['value']):.4g} {r['unit'] or ''}".rstrip() if _number(r["value"]) is not None else "") + f", {_CHOSEN}"
             for when, r in turned.get(x.id, ())
         ]  # fmt: skip
         if told and x.status == C.PASS:
@@ -576,9 +580,9 @@ def _with_other_loads(checks: list[C.Check], load_pf: Mapping | None) -> str | N
     fail = [x.label for x in passed if any(r["status"] == "fail" for _, r in turned.get(x.id, ()))]  # fmt: skip
     open_ = [x.label for x in passed if x.id in turned and x.label not in fail]
     if not fail and not open_:
-        return "No check that passes fails with another power factor of the loads"
+        return f"No check that passes fails with another power factor of the loads, {_CHOSEN}"
     words = (("fail", fail), ("are not decided", open_))
-    return "With another power factor of the loads, of the checks that pass, " + " and ".join(f"these {w}: {', '.join(names)}" for w, names in words if names)  # fmt: skip
+    return f"With another power factor of the loads, {_CHOSEN}, of the checks that pass, " + " and ".join(f"these {w}: {', '.join(names)}" for w, names in words if names)  # fmt: skip
 
 
 SHOWN = 4
