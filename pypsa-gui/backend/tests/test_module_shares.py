@@ -247,23 +247,23 @@ def test_the_first_plan_asks_for_no_more_than_the_modules_hold(monkeypatch):
 
 @pytest.mark.parametrize("modules", [1, 5, 40, 200])
 def test_the_loss_is_the_even_share_of_any_number_of_modules(modules):
-    """By hand: ``modules`` run at 0.6 MW each and could add 0.1 MW in time."""
+    """By hand: ``modules`` of 2 MW run at 1.2 MW each and could add 0.2 MW in time."""
     n = pypsa.Network()
     n.add("Bus", "site", carrier="AC")
-    n.add("Load", "load", bus="site", p_set=0.6 * modules)
-    plant = {"p_nom": float(modules), "p_nom_mod": 1.0, "marginal_cost": 1.0}
+    n.add("Load", "load", bus="site", p_set=1.2 * modules)
+    plant = {"p_nom": 2.0 * modules, "p_nom_mod": 2.0, "marginal_cost": 1.0}
     n.add("Generator", "m", bus="site", committable=True, **plant)
     n.optimize.create_model()
     m = n.model
     m.add_constraints(m["Generator-status"].sel(name="m") == modules, name="all")
     held = m.add_variables(lower=0.0, coords=[n.snapshots], name="held")
-    m.add_constraints(1 * held == 0.1 * modules, name="add")
+    m.add_constraints(1 * held == 0.2 * modules, name="add")
     loss = m.add_variables(lower=0.0, coords=[n.snapshots], name="loss")
-    x = module_shares.plant(n, "Generator", "m", modules, 1.0, n.snapshots)
-    module_shares.lose_one(m, "one", x, loss, 1.0, held, cap=0.1)
+    x = module_shares.plant(n, "Generator", "m", modules, 2.0, n.snapshots)
+    module_shares.lose_one(m, "one", x, loss, 1.0, held, cap=0.2)
     m.objective = loss.sum()
     m.solve(solver_name="highs", output_flag=False)
-    assert float(loss.solution.item()) == pytest.approx(0.7, abs=1e-5)
+    assert float(loss.solution.item()) == pytest.approx(1.4, abs=1e-5)
 
 
 def test_a_plant_in_the_second_period_only():
