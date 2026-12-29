@@ -55,7 +55,12 @@ from services.dc_hires_load import HIRES_DIR, MANIFEST, inputs_digest
 from services.dc_cooling_plant import CoolingPlantUnreadable
 from services.solver import bess_roles
 from services.solver.envelope_floors import sizing_floor
-from services.solver.torsional_bands import ASSUMED_INPUTS, _number, read_bands
+from services.solver.torsional_bands import (
+    ASSUMED_INPUTS,
+    _number,
+    read_bands,
+    read_judged,
+)
 from services.solver.load_smoothing import (
     LoadSmoothingError,
     SmoothingRun,
@@ -417,6 +422,9 @@ def apply_schedule_gated(
     return {"unit": unit, "network_revision": rev, "hours": len(manifest["schedule"])}
 
 
+FIGURES_UNREADABLE = (
+    "the load profile's figures cannot be read. Generate the load profile again"
+)
 #: The row states `load_smoothing.torsional_rows` writes, and the keys the sizing loop's check reads.
 TORSIONAL_STATES = ("emt", "not_evaluated", "pass", "pass_shaped", "fail")
 _ROW_KEYS = (
@@ -457,7 +465,7 @@ def project_smoothing(
     from services.solver.load_smoothing_view import current_manifest
 
     # The bands first: bands replaced after this read make the run stale, never current beside other bands.
-    bands = read_bands(project_dir)
+    bands = read_judged(project_dir)
     run = current_manifest(project_dir, n, ramp_mw_per_min, timezone=timezone)
     state, manifest, _ = run
     floors = smoothing_floors(manifest) if state == "current" else None
@@ -466,7 +474,7 @@ def project_smoothing(
 
 def _torsional(read, run) -> dict | None:
     """DC study-chain 08: the input of the sizing loop's ``torsional`` check. None when the grid study gives no
-    torsional bands (``read``, the `read_bands` answer). Else ``{"state": "current", "digest", "rows",
+    torsional bands (``read``, the `read_judged` answer). Else ``{"state": "current", "digest", "rows",
     "power_floor_mw"}`` from ``run``, the `current_manifest` answer whose digest binds the bands, or ``{"state": "not_evaluated", "reason"}`` when
     the bands cannot be read or no current run was made on them. A read."""
     bands, reason = read
@@ -478,20 +486,20 @@ def _torsional(read, run) -> dict | None:
     if state != "current" or not isinstance(manifest.get("torsional"), list):
         return {
             "state": "not_evaluated",
-            "reason": "no current smoothing run on the campus's torsional bands: generate the load profile"
-            + (f" ({why})" if why else ""),
+            "reason": "no load profile matches the machines' shaft-oscillation bands"
+            + (f" ({why})" if why else "")
+            + ". Generate the load profile",
         }
     floors = smoothing_floors(manifest)
     if not _rows_readable(manifest["torsional"]):
         return {
             "state": "not_evaluated",
-            "reason": "the smoothing run's torsional rows cannot be read: "
-            "generate the load profile",
+            "reason": FIGURES_UNREADABLE,
         }
     if floors is None:
         return {
             "state": "not_evaluated",
-            "reason": "the smoothing run's power requirement cannot be read",
+            "reason": FIGURES_UNREADABLE,
         }
     return {
         "state": "current",

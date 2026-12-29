@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """
 Generating the load profile marks the stage "Load and load-side BESS" (issue 78, PR 3b): the real route on the
-data-centre template, and the battery's and the torsional limits' answer, worked out on every read.
+data-centre template, and the battery's and the shaft-oscillation limits' answer, worked out on every read.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import json
 import pathlib
 import shutil
 
+import pandas as pd
 import pytest
 
 from services import project_meta, study_chain
@@ -356,33 +357,131 @@ def _needs(usable=8.0, nameplate=10.0, power=5.0, source="assumed default") -> d
     }
 
 
+def _size(power, hours) -> L.Size:
+    return L.Size(power, hours, power)
+
+
 @pytest.mark.parametrize(
     "energy, source, state, says",
     [
-        (7, "assumed default", "missed", "needs 10 MWh"),
-        (7, "settings", "missed", "needs 10 MWh"),
+        (7, "assumed default", "missed", "needs 5 MW and 10 MWh"),
+        (7, "settings", "missed", "needs 5 MW and 10 MWh"),
         (9, "assumed default", "not_decided", "from 10 % to 90 %, it needs 10 MWh"),
-        (9, "settings", "missed", "needs 10 MWh"),
+        (9, "settings", "missed", "needs 5 MW and 10 MWh"),
         (10, "assumed default", "reached", "used from 10 % to 90 % (assumed)"),
         (10, "settings", "reached", "is large enough"),
         (10 - 1e-7, "settings", "reached", "is large enough"),
     ],
 )
 def test_the_batterys_energy(energy, source, state, says):
-    found, line = L.battery(_needs(source=source), "b1", 10.0, energy / 10.0)
+    found, line = L.battery(_needs(source=source), "b1", _size(10.0, energy / 10.0))
     assert found == state and says in line and "“b1”" in line
-    assert ("assumed" in line) is (source != "settings" and state != "missed")
+    assert ("assumed" in line) is (source != "settings")
 
 
 @pytest.mark.parametrize("source", ["assumed default", "settings"])
 def test_too_little_power_is_missed_whatever_the_band(source):
-    found, line = L.battery(_needs(source=source), "b1", 4.0, 10.0)
-    assert found == "missed" and "needs 5 MW" in line
+    found, line = L.battery(_needs(source=source), "b1", _size(4.0, 10.0))
+    assert found == "missed" and "needs 5 MW and 10 MWh" in line
+
+
+def test_a_battery_that_is_too_small_says_what_to_do(ran):
+    entered = L.battery(_needs(), "b1", _size(1.0, 1.0))[1]
+    assert L.ENLARGE in entered and L.SMOOTH_LESS in entered
+    ran.size(p_nom_extendable=False, p_nom=0.5)
+    assert L.ENLARGE in ran.load()["verdict"]["line"]
+    chosen = L.battery(_needs(), "b1", _size(1.0, 1.0), optimised=True)[1]
+    assert chosen.endswith(L.RAISE) and L.ENLARGE not in chosen
 
 
 def test_zero_is_a_size_and_a_need():
-    assert L.battery(_needs(), "b1", 0.0, 4.0)[0] == "missed"
-    assert L.battery(_needs(0.0, 0.0, 0.0), "b1", 1.0, 1.0)[0] == "reached"
+    assert L.battery(_needs(), "b1", _size(0.0, 4.0))[0] == "missed"
+    assert L.battery(_needs(0.0, 0.0, 0.0), "b1", _size(1.0, 1.0))[0] == "reached"
+
+
+def test_a_battery_that_is_switched_off_does_not_count(ran):
+    unit = ran.unit
+    ran.size(active=False)
+    assert ran.load()["status"] == "out_of_date" and "verdict" not in ran.load()
+    assert ran.unit not in (unit, None)  # the template's next smoothing battery
+    ran.n.storage_units["active"] = False
+    assert ran.unit is None and ran.load()["status"] == "out_of_date"
+
+
+@pytest.mark.parametrize("limit", [{"p_max_pu": 0.05}, {"p_min_pu": 0.0}])
+@pytest.mark.parametrize("in_one_hour", [False, True])
+def test_only_the_power_it_can_use_in_every_hour_counts(ran, limit, in_one_hour):
+    n, unit = ran.n, ran.unit
+    ran.size(p_nom_extendable=False)
+    assert ran.load()["verdict"]["state"] == "reached"
+    ((attr, value),) = limit.items()
+    if in_one_hour:
+        series = pd.Series(float(n.storage_units.at[unit, attr]), index=n.snapshots)
+        series.iloc[5] = value
+        n.storage_units_t[attr][unit] = series
+    else:
+        ran.size(**limit)
+    said = ran.load()["verdict"]
+    assert said["state"] == "missed" and L.LET_IT_WORK in said["line"]
+    assert f"only {40 * value:g} MW of it can be used in every hour" in said["line"]
+
+
+def test_too_little_usable_power_is_missed_whatever_the_band():
+    size = L.Size(10.0, 0.9, 4.0)
+    assert L.battery(_needs(), "b1", size._replace(usable=10.0))[0] == "not_decided"
+    assert L.battery(_needs(), "b1", size)[0] == "missed"
+
+
+def test_a_gap_in_what_it_may_use_is_not_large_enough(ran):
+    n = ran.n
+    series = pd.Series(1.0, index=n.snapshots)
+    series.iloc[3] = NAN
+    n.storage_units_t["p_max_pu"][ran.unit] = series
+    ran.size(p_nom_extendable=False)
+    assert ran.load()["verdict"]["state"] == "not_decided"
+
+
+def _in_steps(ran, first, second, **unit) -> list:
+    """The battery with ``first`` and then ``second`` times 40 MW more, in 2030 and 2035."""
+    n = ran.n
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots[:24]], names=["period", "timestep"]))  # fmt: skip
+    ran.size(p_nom_extendable=True, p_nom_opt=40.0 * (first + second), **unit)
+    steps = [{"build_year": 2030 + 5 * i, "p_nom_opt": 40.0 * s, "lifetime": 100.0} for i, s in enumerate((first, second))]  # fmt: skip
+    n.meta["vintage_results"] = {"StorageUnit": {ran.unit: {"capacity_field": "p_nom", "initial_capacity": 0.0, "periods": steps}}}  # fmt: skip
+    return L._sizes(n, ran.unit, "p_nom_opt")
+
+
+@pytest.mark.parametrize(
+    "steps, state",
+    [((0.25, 0.8), "not_decided"), ((1.0, 0.1), "reached"), ((0.1, 0.1), "missed")],
+)
+def test_a_battery_built_in_steps_is_judged_in_every_period(ran, steps, state):
+    sizes = _in_steps(ran, *steps)
+    assert [s.period for s in sizes] == [2030, 2035]
+    assert sizes[0].power == pytest.approx(40 * steps[0])
+    assert sizes[1].power == pytest.approx(40 * sum(steps))
+    found, line = L.in_every_period(ran.manifest(), "b1", sizes)
+    assert found == state
+    if state == "not_decided":
+        assert (
+            "In 2030: " in line and "has 10 MW" in line and "the load of 2030" in line
+        )
+
+
+def test_a_battery_that_is_built_later_has_nothing_before(ran):
+    n = ran.n
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots[:24]], names=["period", "timestep"]))  # fmt: skip
+    ran.size(build_year=2035, lifetime=20.0)
+    sizes = L._sizes(n, ran.unit, "p_nom")
+    assert [s.power for s in sizes] == [0.0, 40.0]
+    found, line = L.in_every_period(ran.manifest(), "b1", sizes)
+    assert found == "not_decided" and "In 2030: " in line and "has 0 MW" in line
+
+
+def test_a_shaft_oscillation_limit_kept_in_a_part_of_the_plan_is_open():
+    found = L.torsional(_bands(_row("pass_shaped")), 9.0, least=5.0)
+    assert _worst(found) == "not_decided" and "a part of the plan: 5 MW" in str(found)
+    assert _worst(L.torsional(_bands(_row("pass_shaped")), 9.0, least=7.0)) == "reached"
 
 
 def test_the_schedule_and_the_verdict_agree_on_the_size(ran):
@@ -550,6 +649,22 @@ def test_the_torsional_limits(found, power, state, says):
     assert says in " ".join(line for _, line in answer)
 
 
+def test_a_missed_shaft_oscillation_limit_says_what_to_do():
+    from services.solver.load_smoothing import NOT_SHAPED, STILL_ABOVE
+
+    def line(row, **more) -> str:
+        return " ".join(text for _, text in L.torsional(_bands(row), 5.0, **more))
+
+    assert "Add battery power or smooth" in line(_row("fail", reason=STILL_ABOVE))
+    unshaped = line(_row("fail", reason=NOT_SHAPED))
+    assert L.SHAPE in unshaped and "Add battery power" not in unshaped
+    card = REPO / "frontend/src/pages/hubDesign/loadSmoothingWords.ts"
+    assert L.SHAPE.split("“")[1].split("”")[0] in card.read_text()
+    short = line(_row("pass_shaped"))
+    assert "the battery has 5 MW" in short and short.endswith(L.ENLARGE)
+    assert line(_row("pass_shaped"), optimised=True).endswith(L.RAISE)
+
+
 def test_the_assumed_inputs_are_named_as_on_the_card():
     from services.solver.torsional_bands import ASSUMED_INPUTS
 
@@ -572,7 +687,7 @@ def test_the_page_and_the_report_give_the_same_causes():
 def test_bands_the_run_holds_no_figure_for_are_not_checked(ran, monkeypatch):
     from services.solver import torsional_bands
 
-    monkeypatch.setattr(torsional_bands, "read_bands", lambda d: ([{}], None))
+    monkeypatch.setattr(torsional_bands, "read_judged", lambda d: ([{}], None))
     monkeypatch.setattr(S, "current_run", lambda *a, manifests, **k: manifests[0])
     ran.manifest(lambda held: held.update(torsional=[]))
     said = ran.load()["verdict"]
@@ -582,7 +697,7 @@ def test_bands_the_run_holds_no_figure_for_are_not_checked(ran, monkeypatch):
 def test_bands_the_run_judged_are_answered(ran, monkeypatch):
     from services.solver import torsional_bands
 
-    monkeypatch.setattr(torsional_bands, "read_bands", lambda d: ([{}], None))
+    monkeypatch.setattr(torsional_bands, "read_judged", lambda d: ([{}], None))
     monkeypatch.setattr(S, "current_run", lambda *a, manifests, **k: manifests[0])
     monkeypatch.setattr(S, "_rows_readable", lambda rows: True)
     ran.manifest(lambda held: held.update(torsional=[_row("pass")]))
@@ -592,7 +707,7 @@ def test_bands_the_run_judged_are_answered(ran, monkeypatch):
 
 def test_a_band_with_no_limit_is_not_called_within_it():
     text = str(L.torsional(_bands(_row("pass", limit_mw=None)), 9.0))
-    assert "ithin the torsional limit" not in text
+    assert "ithin the shaft-oscillation limit" not in text
 
 
 @pytest.mark.parametrize("gap", [{"machine": ""}, {"mode_hz": 0}, {"mode_hz": None}])
@@ -601,11 +716,27 @@ def test_a_band_without_a_name_is_named_by_its_range(gap):
     assert "19 to 21 Hz" in text and "None" not in text and " at " not in text
 
 
+@pytest.mark.parametrize("p_nom, state", [(40.0, "not_decided"), (0.5, "missed")])
+def test_a_grid_study_whose_screen_failed_is_not_one_without_limits(ran, p_nom, state):
+    from services import campus_electrical_service as ce
+    from services.solver import torsional_bands as TB
+
+    ran.size(p_nom_extendable=False, p_nom=p_nom)
+    folder = TB.meta_path(ran.folder).parent
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ce.SSTI_SCREENS_ERROR).write_text('{"error": "x"}')
+    said = ran.load()["verdict"]
+    assert (
+        said["state"] == state
+        and "could not be worked out in the grid study" in said["line"]
+    )
+
+
 def test_bands_that_came_after_the_run_ask_for_it_again(ran, monkeypatch):
     from services.solver import torsional_bands
 
     monkeypatch.setattr(
-        torsional_bands, "read_bands", lambda d: ([], "they cannot be read")
+        torsional_bands, "read_judged", lambda d: ([], "they cannot be read")
     )
     row = ran.load()
     assert row["verdict"]["state"] == "not_decided"

@@ -16,6 +16,9 @@ from __future__ import annotations
 
 import logging
 import pathlib
+from typing import NamedTuple
+
+import numpy as np
 
 from services import project_meta, study_chain
 from services.study_chain import bundle as B
@@ -44,7 +47,16 @@ NO_SIZE = (
 NO_FIGURE = (
     "the load profile does not hold a figure for each of them. Generate it again"
 )
-#: The inputs of a torsional limit that the grid study may assume, as the load profile's card names them.
+#: What to do about a battery that is too small: one whose size is entered, and one that the optimisation sizes.
+ENLARGE, RAISE = (
+    "Make it larger",
+    "Raise its minimum size and run the optimisation again",
+)
+LET_IT_WORK = "Raise the share of its power that it may use to charge and discharge (p_min_pu and p_max_pu)"
+SMOOTH_LESS = "smooth the load less, then generate the load profile again if you changed its settings"
+#: What to do where the load is not shaped at all: more battery power would change nothing.
+SHAPE = "Switch on “Shape the load around shaft-oscillation bands” in the load profile's settings"
+#: The inputs of a shaft-oscillation limit that the grid study may assume, as the load profile's card names them.
 _ASSUMED_WORDS = {"eps": "oscillation tolerance", "clearance": "frequency clearance"}
 
 #: A battery that also carries the load through an outage may be emptied by the smoothing first.
@@ -81,10 +93,56 @@ def _band(manifest) -> tuple[str, bool]:
     ).startswith("assumed")
 
 
-def battery(manifest: dict, name: str, power: float, hours: float) -> tuple[str, str]:
-    """``(state, sentence)`` of the battery ``name`` of ``power`` MW and ``hours`` h against what the profile asks for. Below the
+class Size(NamedTuple):
+    """The battery in one investment period (None: the plan has none). ``usable``: the MW it can both take and give in
+    every hour of it."""
+
+    power: float
+    hours: float
+    usable: float
+    period: int | None = None
+
+    def has(self) -> str:
+        part = (
+            f" (only {self.usable:.4g} MW of it can be used in every hour)"
+            if self.usable < self.power
+            else ""
+        )
+        return f"has {self.power:.4g} MW{part} and {self.power * self.hours:.4g} MWh"
+
+
+def _sizes(n, name: str, column: str) -> list[Size]:
+    """The battery ``name`` in each investment period: nothing where it is not built yet or at its end of life."""
+    from services.adequacy.activity import active_mask, period_capacities
+    from services.adequacy.stress_bundle import periods_of
+
+    unit = n.storage_units.loc[name]
+    give = n.get_switchable_as_dense("StorageUnit", "p_max_pu")[name]
+    take = -n.get_switchable_as_dense("StorageUnit", "p_min_pu")[name]
+    share = (
+        np.clip(np.minimum(give.to_numpy(float), take.to_numpy(float)), 0.0, 1.0) + 0.0
+    )
+    out = []
+    for period in periods_of(n):
+        power, hours = float(unit[column]), slice(None)
+        if period is not None:
+            hours = n.snapshots.get_level_values(0) == period
+            steps = period_capacities(
+                n, "storage_units", "StorageUnit", "p_nom", int(period)
+            )
+            on = bool(active_mask(n, "storage_units", int(period))[name])
+            power = float(steps.get(name, power if on else 0.0))
+        usable = power * float(share[hours].min())  # a gap stays a gap
+        out.append(Size(power, float(unit["max_hours"]), usable, period))
+    return out
+
+
+def battery(
+    manifest: dict, name: str, size: Size, *, optimised: bool = False
+) -> tuple[str, str]:
+    """``(state, sentence)`` of the battery ``name`` of ``size`` against what the profile asks for. Below the
     energy it has to move it is too small whatever part of it may be used. Between that and the nameplate energy the
-    usable part decides, so an assumed one leaves the goal open."""
+    usable part decides, so an assumed one leaves the goal open. ``optimised``: the optimisation chose the size."""
     from services.solver.load_smoothing import value
     from services.solver.load_smoothing_store import below, shortfall
 
@@ -94,34 +152,44 @@ def battery(manifest: dict, name: str, power: float, hours: float) -> tuple[str,
     ]
     if not all(R._plain_number(v) and v >= 0 for v in needs):
         raise ValueError("a requirement is not a number of 0 or more")
-    if not all(R._plain_number(v) and v >= 0 for v in (power, hours)):
+    if not all(R._plain_number(v) and v >= 0 for v in size[:3]):
         return (
             NOT_DECIDED,
             f"The size of the battery “{name}” is not a number. Check it in the battery's settings",
         )
     need_mw, moves, need_mwh = needs
-    energy = power * hours
+    energy, has = size.power * size.hours, size.has()
     band, assumed = _band(manifest)
-    has = f"has {power:.4g} MW and {energy:.4g} MWh"
-    short = shortfall(power, hours, need_mw, need_mwh)
-    if short == "power":
-        return (
-            MISSED,
-            f"The battery “{name}” is too small: it {has}, and the load needs {need_mw:.4g} MW",
-        )
-    if short == "energy" and assumed and not below(energy, moves):
+    short = shortfall(size.power, size.hours, need_mw, need_mwh)
+    weak = below(size.usable, need_mw)
+    if short == "energy" and assumed and not weak and not below(energy, moves):
         return NOT_DECIDED, (
             f"The battery “{name}” {has}. That is enough for the {moves:.4g} MWh it has to move, but if it may only be used "
             f"{band}, it needs {need_mwh:.4g} MWh. That range is assumed: enter it in the load profile's settings"
         )
-    if short == "energy":
-        return (
-            MISSED,
-            f"The battery “{name}” is too small: it {has}, and the load needs {need_mwh:.4g} MWh",
-        )
-    return REACHED, (
-        f"The battery “{name}” is large enough: it {has}, and the load needs {need_mw:.4g} MW and {need_mwh:.4g} MWh"
-        + (f", if the battery may be used {band} (assumed)" if assumed else "")
+    both = f"it {has}, and the load needs {need_mw:.4g} MW and {need_mwh:.4g} MWh" + (
+        f", if the battery may be used {band} (assumed)" if assumed else ""
+    )
+    if not (short or weak):
+        return REACHED, f"The battery “{name}” is large enough: {both}"
+    step = RAISE if optimised else f"{ENLARGE}, or {SMOOTH_LESS}"
+    if not short:
+        step = LET_IT_WORK
+    return MISSED, f"The battery “{name}” is too small: {both}. {step}"
+
+
+def in_every_period(
+    manifest: dict, name: str, sizes: list[Size], *, optimised: bool = False
+) -> tuple[str, str]:
+    """``battery`` over the plan's periods. The profile is made for one load, and that of an earlier period is not known:
+    a battery that falls short in only some of them leaves the goal open."""
+    found = [(s, battery(manifest, name, s, optimised=optimised)) for s in sizes]
+    if len({state for _, (state, _) in found}) == 1:
+        return min(found, key=lambda f: f[0].usable)[1]
+    size, (_, line) = next(f for f in found if f[1][0] != REACHED)
+    return NOT_DECIDED, (
+        f"The battery “{name}” is not large enough in every period. In {size.period}: {line}. The load profile is made for "
+        f"one load, and the app can't tell whether the load of {size.period} needs as much"
     )
 
 
@@ -136,9 +204,18 @@ def _named(rows: list[dict]) -> str:
     return ". ".join(f"{_name(r)}: {r['reason'].rstrip('.')}" for r in rows)
 
 
-def torsional(found: dict | None, power: float | None) -> list[tuple[str, str]]:
-    """``(state, sentence)`` for the machines' torsional limits, ``found`` being ``load_smoothing_store``'s answer: None
-    where the grid study gives none, and then nothing is said. ``power``: the battery's, None when it is not known."""
+def torsional(
+    found: dict | None,
+    power: float | None,
+    *,
+    least: float | None = None,
+    optimised: bool = False,
+) -> list[tuple[str, str]]:
+    """``(state, sentence)`` for the machines' shaft-oscillation limits, ``found`` being ``load_smoothing_store``'s answer: None
+    where the grid study gives none, and then nothing is said. ``power``: the battery's, None when it is not known.
+    ``least``: what it has in the plan's period with the least, when that is less.
+    ``optimised``: as in ``battery``."""
+    from services.solver.load_smoothing import NOT_SHAPED
     from services.solver.load_smoothing_store import below
     from services.solver.torsional_bands import ASSUMED_INPUTS
 
@@ -148,7 +225,7 @@ def torsional(found: dict | None, power: float | None) -> list[tuple[str, str]]:
         return [
             (
                 NOT_DECIDED,
-                f"The torsional limits are not checked: {found['reason'].rstrip('.')}",
+                f"The shaft-oscillation limits are not checked: {found['reason'].rstrip('.')}",
             )
         ]
     by: dict[str, list] = {}
@@ -156,37 +233,52 @@ def torsional(found: dict | None, power: float | None) -> list[tuple[str, str]]:
         by.setdefault(row["state"], []).append(row)
     out = []
     if rows := by.pop("fail", None):
-        out.append((MISSED, f"The torsional limit is not kept. {_named(rows)}"))
+        off = any(r["reason"] == NOT_SHAPED for r in rows)
+        step = SHAPE if off else "Add battery power or smooth the load profile further"
+        out.append(
+            (
+                MISSED,
+                f"The shaft-oscillation limit is not kept. {_named(rows)}. {step}, "
+                "then generate the load profile again",
+            )
+        )
     if rows := by.pop("emt", None):
         out.append(
             (
                 NOT_DECIDED,
-                "The torsional limits need an EMT study, which this step does not replace: "
+                "The shaft-oscillation limits need an EMT study, which this step does not replace: "
                 + ", ".join(map(_name, rows)),
             )
         )
     shaped, passed = by.pop("pass_shaped", []), by.pop("pass", [])
     if rows := [r for rs in by.values() for r in rs]:
         out.append(
-            (NOT_DECIDED, f"Some torsional limits are not checked. {_named(rows)}")
+            (
+                NOT_DECIDED,
+                f"Some shaft-oscillation limits are not checked. {_named(rows)}",
+            )
         )
     if shaped:
         need = found["power_floor_mw"]
         short = power is not None and below(power, need)
         state = MISSED if short else NOT_DECIDED if power is None else REACHED
-        out.append(
-            (
-                state,
-                "The torsional limits are kept only with at least "
-                f"{need:.4g} MW of battery power for smoothing: {', '.join(map(_name, shaped))}",
-            )
+        line = (
+            f"The shaft-oscillation limits are kept only with at least {need:.4g} MW of battery power for smoothing: "
+            f"{', '.join(map(_name, shaped))}"
         )
+        if state == REACHED and least is not None and below(least, need):
+            state = NOT_DECIDED
+            line = f"{line}. The battery has less in a part of the plan: {least:.4g} MW"
+        if short:
+            step = RAISE if optimised else ENLARGE
+            line = f"{line}, and the battery has {power:.4g} MW. {step}"
+        out.append((state, line))
     judged = [r for r in passed if r["limit_mw"] is not None]
     if judged:
         out.append(
             (
                 REACHED,
-                f"Within the torsional limit: {', '.join(map(_name, judged))}",
+                f"Within the shaft-oscillation limit: {', '.join(map(_name, judged))}",
             )
         )
     if free := [r for r in passed if r["limit_mw"] is None]:
@@ -194,7 +286,9 @@ def torsional(found: dict | None, power: float | None) -> list[tuple[str, str]]:
     names = {a for r in shaped + judged for a in r["assumed"]}
     if names:
         listed = ", ".join(_ASSUMED_WORDS[a] for a in ASSUMED_INPUTS if a in names)
-        out.append((REACHED, f"The torsional limits rest on assumed values: {listed}"))
+        out.append(
+            (REACHED, f"The shaft-oscillation limits rest on assumed values: {listed}")
+        )
     return out
 
 
@@ -269,26 +363,28 @@ class Now:
     def _found(self) -> list[tuple[str, str]]:
         from services.solver import load_smoothing_store as S
         from services.solver import load_smoothing_view as V
-        from services.solver.torsional_bands import read_bands
+        from services.solver.torsional_bands import read_judged
 
         run = ("current", self._manifest, None)
-        read = read_bands(self._dir)
+        read = read_judged(self._dir)
         bands = S._torsional(read, run)
         if bands and bands["state"] == "current" and len(bands["rows"]) != len(read[0]):
             bands = {"state": "not_evaluated", "reason": NO_FIGURE}
         n = self._probe.still
         name = V.run_unit(n)
         unit = n.storage_units.loc[name]
-        size = "p_nom"
-        if bool(unit.get("p_nom_extendable", False)):
+        size, chosen = "p_nom", bool(unit.get("p_nom_extendable", False))
+        if chosen:
             size = "p_nom_opt" if self._probe.optimised() else None
         if size is None:
             return [(NOT_DECIDED, NO_SIZE.format(name)), *torsional(bands, None)]
-        power = float(unit[size])
-        state, line = battery(self._manifest, name, power, float(unit["max_hours"]))
+        sizes = _sizes(n, name, size)
+        state, line = in_every_period(self._manifest, name, sizes, optimised=chosen)
         if state == REACHED and _bridges(self._dir, name):
             line = f"{line}. {BRIDGES}"
-        return [(state, line), *torsional(bands, power)]
+        usable = [s.usable for s in sizes]
+        limits = torsional(bands, max(usable), least=min(usable), optimised=chosen)
+        return [(state, line), *limits]
 
 
 def _assumed(manifest: dict, defaults: bool) -> list[dict]:

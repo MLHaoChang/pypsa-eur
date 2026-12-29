@@ -457,7 +457,7 @@ def test_project_torsional_states(tmp_path, monkeypatch):
     got = _torsional(tmp_path, None, RAMP, timezone=None)
     assert (
         got["state"] == "not_evaluated"
-        and "generate the load profile (inputs changed)" in got["reason"]
+        and "bands (inputs changed). Generate the load profile" in got["reason"]
     )
     row = _row("pass", reason="")
     manifest = {
@@ -504,13 +504,13 @@ def test_project_torsional_states(tmp_path, monkeypatch):
     manifest["torsional"] = {"0": row}
     got = _torsional(tmp_path, None, RAMP, timezone=None)
     assert (
-        got["state"] == "not_evaluated" and "generate the load profile" in got["reason"]
+        got["state"] == "not_evaluated" and "Generate the load profile" in got["reason"]
     )
     manifest["torsional"] = [row]
     monkeypatch.setattr(S, "smoothing_floors", lambda m: None)
     assert _torsional(tmp_path, None, RAMP, timezone=None) == {
         "state": "not_evaluated",
-        "reason": "the smoothing run's power requirement cannot be read",
+        "reason": S.FIGURES_UNREADABLE,
     }
     _meta(tmp_path, raw="[1, 2]")  # a meta that is not an object
     assert _torsional(tmp_path, None, RAMP, timezone=None) == {
@@ -957,6 +957,21 @@ def test_the_floors_and_the_torsional_rows_come_from_one_read_of_the_run(
     assert (torsional["digest"], torsional["power_floor_mw"]) == ("run 1", 1.0)
 
 
+def test_a_screen_that_failed_is_not_a_grid_study_without_bands(tmp_path):
+    """The sizing loop's check reads "not evaluated"; the run's fingerprint keeps to `read_bands`."""
+    from services import campus_electrical_service as ce
+
+    assert TB.read_judged(tmp_path) == ([], None)
+    TB.meta_path(tmp_path).parent.mkdir(parents=True)
+    TB.meta_path(tmp_path).with_name(ce.SSTI_SCREENS_ERROR).write_text("{}")
+    assert TB.read_judged(tmp_path) == (None, TB.SCREEN_FAILED)
+    assert TB.read_bands(tmp_path) == ([], None)
+    assert _torsional(tmp_path, None, RAMP, timezone=None) == {
+        "state": "not_evaluated",
+        "reason": TB.SCREEN_FAILED,
+    }
+
+
 def test_the_bands_are_read_before_the_run_is_judged(tmp_path, monkeypatch):
     """Bands replaced between the two reads: the run is judged against the later ones, so it reads stale. The
     other order would show the old run's rows as current beside bands they were not made on."""
@@ -964,7 +979,7 @@ def test_the_bands_are_read_before_the_run_is_judged(tmp_path, monkeypatch):
 
     order = []
     monkeypatch.setattr(
-        S, "read_bands", lambda d: order.append("bands") or ([BAND], None)
+        S, "read_judged", lambda d: order.append("bands") or ([BAND], None)
     )
     monkeypatch.setattr(
         V,
