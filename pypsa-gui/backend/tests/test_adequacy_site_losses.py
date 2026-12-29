@@ -788,3 +788,49 @@ def test_a_small_way_beside_the_feeder_of_a_section_with_the_most_supply():
     got = _certified(n)
     assert got["verdict"] != "pass" and got["lole_ci"][1] is None
     assert got["worst_ways"]["lole_h_per_year"] == pytest.approx(8760.0)
+
+
+def _damaged(table, name, column, value):
+    """A site of 6 MW behind a lossy Link, with a town of 1 MW behind a cable and a transformer."""
+    n = _site(0.98)
+    n.loads.at["it", "p_set"] = 6.0
+    n.add("Bus", "town", carrier="AC", v_nom=10.0)
+    n.add("Load", "town", bus="town", p_set=1.0)
+    n.add("Line", "cable", bus0="mv", bus1="town", s_nom=5.0, x=0.1, r=0.1)
+    n.add("Transformer", "trafo", bus0="mv", bus1="town", s_nom=5.0, x=0.1, r=0.01)
+    df = getattr(n, table)
+    if column == "name":
+        df.rename(index={name: value}, inplace=True)
+        n.loads["bus"] = n.loads["bus"].replace(name, value)
+        for branches in (n.lines, n.transformers):
+            branches["bus1"] = branches["bus1"].replace(name, value)
+        return n
+    df[column] = df[column].astype(object)
+    df.at[name, column] = value
+    return n
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        *(("lines", "cable", c, 10**400) for c in ("r", "num_parallel")),
+        *(
+            ("transformers", "trafo", c, 10**400)
+            for c in ("r", "num_parallel", "tap_ratio")
+        ),
+        ("buses", "mv", "v_nom", 10**400),
+        *(("lines", "cable", "r", v) for v in ("ten", None, [1, 2], -5.0)),
+        *(("lines", "cable", "type", v) for v in ("no such type", 5, "\ud800")),
+        ("buses", "town", "name", "a\ud800b"),
+        ("buses", "town", "name", "x" * 200_000),
+    ],
+    ids=lambda d: f"{d[2]} {str(d[3])[:12]!a}",
+)
+def test_a_value_from_a_damaged_file_ends_no_study(client, install_network, damage):
+    from tests.test_adequacy_mc_endpoint import _poll
+
+    install_network(_damaged(*damage))
+    r = client.post("/api/results/mc", json={"draws": 500, "seed": 1})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert (body["status"], body["error"]) == ("done", None)

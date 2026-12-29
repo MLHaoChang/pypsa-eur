@@ -1294,7 +1294,9 @@ SAID_FROM_H = 0.005
 
 def _quoted(names) -> str:
     """“a”, “b” and “c”; at most five names, then "and N more"."""
-    q = [f"“{x}”" for x in names]
+    from services.adequacy.scope_statements import shown_name
+
+    q = [f"“{shown_name(x)}”" for x in names]
     if len(q) > 5:
         return f"{', '.join(q[:5])} and {len(q) - 5} more"
     return " and ".join([", ".join(q[:-1]), q[-1]] if len(q) > 1 else q)

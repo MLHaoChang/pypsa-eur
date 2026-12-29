@@ -89,7 +89,8 @@ class LossyPart:
 
     def key(self) -> bytes:
         """What a study's fingerprint reads of it."""
-        names = "\x1f".join((self.name, *self.units, "\x1e", *self.stores)).encode()
+        names = "\x1f".join((self.name, *self.units, "\x1e", *self.stores))
+        names = names.encode(errors="surrogatepass")
         series = (self.load, self.into, self.back, *(self.worst or ()))
         return (
             names

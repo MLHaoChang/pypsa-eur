@@ -45,6 +45,8 @@ def _number(row, col) -> float:
         v = float(row[col])
     except (KeyError, TypeError, ValueError):
         return 0.0
+    except OverflowError:  # a whole number too large for a float
+        return math.inf if row[col] > 0 else -math.inf
     return 0.0 if math.isnan(v) else v
 
 
