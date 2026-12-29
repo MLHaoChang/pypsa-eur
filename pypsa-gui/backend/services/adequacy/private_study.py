@@ -201,7 +201,10 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str, *, ram_basis:
         # chain 72 1b); no key at all without groups, so records stay as were.
         # Nor do they model the stored maintenance windows (DC chain 72 2b).
         **(
-            {**note_field(private.common_cause_note), **mw_note_field(private.maintenance_note)}
+            {
+                **note_field(private.common_cause_note),
+                **mw_note_field(private.maintenance_note),
+            }
             if ram_basis is None
             else {"ram_inputs_basis": ram_basis}
         ),

@@ -259,7 +259,14 @@ def test_a_plants_end_and_its_shared_outage_do_not_depend_on_their_order():
     other = dataclasses.replace(base.units[0], name="other", shares=(), joint="")
     base = dataclasses.replace(base, units=(*base.units, other))
     group = parse_groups(
-        [{"name": "gas", "kind": "gas_supply", "members": ["plant", "other"], "beta": 0.3}]
+        [
+            {
+                "name": "gas",
+                "kind": "gas_supply",
+                "members": ["plant", "other"],
+                "beta": 0.3,
+            }
+        ]
     )
     ends = {(joint_ends.PLANTS, "plant"): "high"}
     first = joint_ends.fleet_with(mc_inputs(base, group), ends)

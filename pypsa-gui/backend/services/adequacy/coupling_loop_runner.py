@@ -332,13 +332,22 @@ def start_coupling_loop(
             island = project_island(project_dir)
             read = site_shortfall.read_loop(n, cfg, island)
             # E4-22: with the project's common-cause groups and maintenance windows, as the tab's run has them.
-            outages, ram_basis, outages_text = project_outages(n, read[0].mc_inputs, project_dir)
-            read = (site_shortfall.with_fleet(read[0], outages(read[0].mc_inputs)), *read[1:])
+            outages, ram_basis, outages_text = project_outages(
+                n, read[0].mc_inputs, project_dir
+            )
+            read = (
+                site_shortfall.with_fleet(read[0], outages(read[0].mc_inputs)),
+                *read[1:],
+            )
             inputs = read[0].mc_inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
-        sized_on = sizing_note(n, read[0]) + site_shortfall.counted_text(read[0]) + outages_text
+        sized_on = (
+            sizing_note(n, read[0])
+            + site_shortfall.counted_text(read[0])
+            + outages_text
+        )
         no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
