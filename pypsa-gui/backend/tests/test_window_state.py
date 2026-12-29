@@ -248,6 +248,12 @@ _LIMITS = {"ramp_limit_start_up": 0.6, "ramp_limit_shut_down": 0.6}
         # PyPSA's rows for a part that starts or stops have no first hour in a window.
         ({**_LIMITS}, [5, 5, 10, 10, 2, 8, 0, 10]),
         ({**_LIMITS, "ramp_limit_up": 0.6, "ramp_limit_down": 0.6}, [10, 9, 8, 7] * 2),
+        # Only a part of the size is there at the border.
+        ({**_LIMITS, "power": 0.7}, [5, 5, 14, 14, 2, 8, 0, 10]),
+        (
+            {**_LIMITS, "power": [1, 1, 1, 0.8, 0.7, 1, 1, 1]},
+            [5, 5, 16, 16, 2, 8, 0, 9],
+        ),
     ]
     + [(seed, None) for seed in range(12)],
 )
@@ -268,7 +274,8 @@ def test_a_relaxed_window_costs_what_one_solve_does(kind, unit, load):
             **r.choice([{}, _LIMITS]),
         }
     unit = {"start_up_cost": 5.0, "shut_down_cost": 5.0, "p_min_pu": 0.3, **unit}
-    cut, whole = (_net(load, unit, kind=kind, modules=2) for _ in range(2))
+    power = unit.pop("power", None)
+    cut, whole = (_net(load, unit, kind=kind, modules=2, power=power) for _ in range(2))
     first, later = cut.snapshots[:4], cut.snapshots[4:]
     assert _relaxed(cut, first) == "optimal"
     d = _of(cut)
