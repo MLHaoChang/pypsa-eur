@@ -151,6 +151,61 @@ def test_a_large_batch_skips_no_look(monkeypatch):
     assert looked == [500, 1000, 2000, 4000, 8000]
 
 
+def test_a_batch_counts_the_steps_of_the_run_up(monkeypatch):
+    """A week that stands for the year is drawn again and again before the counted hours: with a long repair that is
+    most of what is held in memory."""
+    week = _plan()
+    hours = len(week.weights)
+    unit, year = 250 * 8760, 8760
+    ends = (("a", 0, hours - 24), ("b", hours - 24, hours))
+    two = dataclasses.replace(
+        week, periods=ends, weights=np.r_[np.full(hours - 24, 2.0), np.ones(24)]
+    )
+
+    def after(repeats, inputs=week):
+        monkeypatch.setattr(
+            E, "plan_of", lambda *a, **k: types.SimpleNamespace(repeats=repeats)
+        )
+        monkeypatch.setattr(
+            E, "repeated", lambda x: tuple(lab != "b" for lab, _s, _e in x.periods)
+        )
+        return E._batch(inputs)
+
+    assert after(0) == unit // hours
+    assert after(9) == unit // (10 * hours)
+    # Only the period that is repeated counts again.
+    assert after(9, two) == unit // (hours + 9 * (hours - 24))
+    # 250 at a time, as long as ten years of steps hold them; then fewer, at last one by one.
+    assert after(5 * year // hours) == 250
+    assert after(20 * year // hours) == 10 * unit // ((1 + 20 * year // hours) * hours)
+    assert after(10**8) == 1
+    monkeypatch.setattr(E, "plan_of", lambda *a, **k: None)
+    assert E._batch(week) == unit // hours
+
+
+def test_every_run_of_a_plan_keeps_to_the_batch(monkeypatch):
+    """The runs with a rare outage in every draw too, which take 250 at a time at most."""
+    seen = []
+
+    def simulate(inputs, areas, *, batch, draws, **k):
+        seen.append((draws, batch))
+        return mc.mc_adequacy(inputs, batch=batch, draws=draws, **k)
+
+    for size in (100, 9000):
+        seen.clear()
+        monkeypatch.setattr(E, "_batch", lambda *a, size=size, **k: size)
+        monkeypatch.setattr(
+            E.PlanDraws, "_sharpen", lambda self: self._run(self.inputs, self.areas, 40)
+        )
+        monkeypatch.setattr(
+            E.PlanDraws, "_decide", lambda self, h: None if h else "pass"
+        )
+        monkeypatch.setattr(E.PlanDraws, "line_h", 1.0)
+        monkeypatch.setattr(E.PlanDraws, "_with_joint", lambda self, hours, v: "pass")
+        E.draw_plan(simulate, _plan(), EXACT, limit=500)
+        assert seen == [(500, size), (40, min(size, 250))]
+
+
 @pytest.mark.parametrize(
     "at, line_h, need, want",
     [

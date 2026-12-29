@@ -51,7 +51,7 @@ from services.adequacy import rare_outages as ro
 from services.adequacy.joint_outages import ERROR as JOINT_ERROR
 from services.adequacy.mc import SHORTFALL_TOL
 from services.adequacy.metrics import HOURS_PER_YEAR
-from services.adequacy.run_up import plan_of
+from services.adequacy.run_up import plan_of, repeated
 
 __all__ = [
     "LOOP_STREAM",
@@ -72,6 +72,10 @@ RARE_RUN_DRAWS = 2_000
 #: Draws times hours simulated at once: what 250 draws of a year take. A shorter time series takes more draws at
 #: once, which is much faster, in the same memory.
 BATCH_CELLS = 250 * 8760
+
+#: The most of them at once. 250 draws at a time are quicker than fewer, but with a long horizon or run-up they would
+#: take gigabytes.
+MOST_CELLS = 10 * BATCH_CELLS
 
 #: The loops' own random numbers: the study or run that confirms a plan must not repeat the draws that picked it.
 #: Batches spawn ``0, 1, ...`` from a seed, so a key this large is no batch of another run with the same seed.
@@ -587,8 +591,13 @@ class StageDraws:
         }
 
 
-def _batch(inputs) -> int:
-    return max(BATCH_CELLS // max(len(inputs.weights), 1), 250)
+def _batch(inputs, areas=(), *, stop_event=None) -> int:
+    """Draws simulated at once, by the steps that each draw has: its run-up (``run_up``) included."""
+    steps = max(len(inputs.weights), 1)
+    if plan := plan_of(inputs, areas, stop_event=stop_event):
+        again = zip(inputs.periods, repeated(inputs))
+        steps += plan.repeats * sum(end - start for (_lab, start, end), x in again if x)
+    return max(BATCH_CELLS // steps, min(MOST_CELLS // steps, 250), 1)
 
 
 def study_seed(seed: int) -> np.random.SeedSequence:
@@ -755,12 +764,15 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     def missed(res):
         return res if bound is None else bound(res)
 
+    batch = _batch(inputs, areas, stop_event=stop_event)
+
     def run(hub, sides, draws):
         again = simulate(
             hub,
             sides,
             draws=draws,
             max_draws=draws,
+            batch=min(batch, 250),
             seed=seeded(seed),
             stop_event=stop_event,
         )
@@ -777,7 +789,7 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     if every_stage and target_h is not None and len(years) > 1 and min(years) > 0.0:
         plan = StageDraws(plan, float(target_h) / sum(years), years)
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
-                   until=plan, batch=_batch(inputs), stop_event=stop_event)  # fmt: skip
+                   until=plan, batch=batch, stop_event=stop_event)  # fmt: skip
     # A period that is settled as a miss settles the plan; a stop then leaves the other periods open.
     stopped = plan.open and stop_event is not None and stop_event.is_set()
     if stopped:
