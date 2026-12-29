@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pandas as pd
 
-from services.solver import open_branches
+from services.solver import built_rings, open_branches
 from services.solver.deliverable import Arc, Group, Supply, firm_capacity
 
 VARIABLE = {
@@ -133,6 +133,10 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
     per["transformers"][none["transformers"]] = sized.transformers.loc[
         none["transformers"], "s_nom"
     ] = 1.0
+    # The impedance of one with a type is that of its type's rating, whatever size was entered.
+    for name in n.transformers.index:
+        if rating := built_rings.type_rating(n, name):
+            per["transformers"][name] = rating * n.transformers.at[name, "num_parallel"]
     for net in (now, sized):
         try:
             net.calculate_dependent_values()

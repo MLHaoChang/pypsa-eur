@@ -197,6 +197,14 @@ def _sized_line_gets_its_impedance(n, cfg) -> bool:
     return changes_a_plan(n, cfg)
 
 
+def _typed_transformer_impedance(n, cfg) -> bool:
+    """E1-64: a sized transformer with a type had the impedance of its entered size, and held at its size it carried
+    its type's rating."""
+    from services.solver.built_rings import typed_transformer_changes_a_plan
+
+    return typed_transformer_changes_a_plan(n, cfg)
+
+
 def _line_losses_leave_the_rating(n, cfg) -> bool:
     """E1-50: with line losses a line stopped at about 95 % of its rating."""
     from services.solver.line_losses import touches
@@ -278,6 +286,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "electric_rings_split_by_reactance": (1, _electric_rings_split_by_reactance),
     "sized_line_gets_its_impedance": (1, _sized_line_gets_its_impedance),
+    "typed_transformer_impedance": (1, _typed_transformer_impedance),
     "line_losses_leave_the_rating": (1, _line_losses_leave_the_rating),
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
