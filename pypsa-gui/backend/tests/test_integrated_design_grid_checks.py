@@ -621,7 +621,8 @@ def test_the_whole_study_on_exactly_the_units_of_the_design(project, monkeypatch
     # says about the rate of change is told beside.
     alone = found[G.ISLAND]
     assert alone.status == C.OPEN and "for another frequency" in alone.detail
-    assert "is not kept: RoCoF" in alone.detail
+    assert "the frequency changes too fast" in alone.detail
+    assert "RoCoF" not in alone.detail and "N+k" not in alone.detail
     named = [x for x in found[G.ISLAND].assumed if "genset_new" in x]
     assert len(named) == 4
     # An engine that trips leaves more to the import than its transformer carries, in some hour.
@@ -674,9 +675,9 @@ def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypat
 
 @pytest.mark.parametrize("on,normal,was,status,says", [
     (True, {}, C.PASS, C.PASS, ""),
-    (True, {"without_rule": "WHY", "impossible": True}, C.PASS, C.FAIL, "is not kept: WHY"),
-    (True, {"without_rule": "WHY"}, C.PASS, C.OPEN, "is not kept: WHY"),
-    (True, {"without_rule": "WHY"}, C.FAIL, C.FAIL, "is not kept: WHY"),
+    (True, {"without_rule": "WHY", "impossible": True}, C.PASS, C.FAIL, "WHY. So the project's rule"),
+    (True, {"without_rule": "WHY"}, C.PASS, C.OPEN, "WHY. So the project's rule"),
+    (True, {"without_rule": "WHY"}, C.FAIL, C.FAIL, "WHY. So the project's rule"),
     (False, {}, C.PASS, C.PASS, "does not ask its optimisation"),
     (False, {}, C.FAIL, C.FAIL, "does not ask its optimisation"),
 ])  # fmt: skip

@@ -399,7 +399,9 @@ def _check(x: C.Check) -> dict:
         "value": "" if x.value is None else f"{_measured(x)} {unit}".strip(),
         "limit": limit,
         # Also of a pass: it can hold only on a value that is assumed.
-        "detail": W._sentence(W._capital(W._clean(x.detail, 300))) if x.detail else "",
+        "detail": W._sentence(W._capital(W._clean(x.detail, W.MOST_TEXT)))
+        if x.detail
+        else "",
         "remedy": W._sentence(W._capital(W._clean(x.remedy, 300))) if x.remedy else "",
         "assumed": W._rows(map(W._clean, x.assumed or ()), MOST_ASSUMED),
         "engine": W._clean(x.engine),

@@ -981,7 +981,7 @@ def _missing(t: _Told) -> list[dict]:
         what = "was not made" if x.status == C.NOT_RUN else "is not decided"
         out.append(
             _line(
-                f"A grid check {what}{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 150))}"
+                f"A grid check {what}{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 250))}"
             )
         )
     if r.time.scaled_to_year and not r.time.same_all_year:

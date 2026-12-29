@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import shutil
 import threading
 import types
@@ -999,14 +1000,14 @@ def test_the_dispatch_of_a_set_keeps_the_projects_rule_for_running_without_the_g
 
 @pytest.mark.parametrize(
     "template,k,why",
-    [("eh_datacenter", 3, "inertia"), ("eh_microgrid", 0, "no way to run serves every load")],
+    [("eh_datacenter", 3, "inertia"), ("eh_microgrid", 0, "No way to run these units serves every load")],
 )  # fmt: skip
 def test_a_set_that_cannot_keep_the_rule_still_serves_its_load_and_says_why(tmp_path, template, k, why):  # fmt: skip
     n, own, folder = _rule_site(tmp_path, k, template)
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
     assert got.state == C.SERVED and got.running_eur > 0
     assert got.impossible and why in got.without_rule
-    assert "size" not in got.without_rule
+    assert "size" not in got.without_rule and "RoCoF" not in got.without_rule
 
 
 def test_the_rule_is_that_of_the_frequency_of_the_site(tmp_path):
@@ -1052,6 +1053,42 @@ def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp
 
     monkeypatch.setattr(rows, "campus_f_hz", unreadable)
     limit = normal_operation.holds_island(got, own, folder)
-    assert (limit.state, limit.reason) == (C.NOT_JUDGED, "campus.yaml is not valid YAML")  # fmt: skip
+    cannot = "Island requirements: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
+    assert (limit.state, limit.reason) == (C.NOT_JUDGED, cannot)
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
-    assert (got.impossible, got.without_rule) == (False, "campus.yaml is not valid YAML")  # fmt: skip
+    assert (got.impossible, got.without_rule) == (False, cannot)
+
+
+def _short(row: str, much: str) -> str:
+    return f"{row}: short by {much} with nothing this solve can size"
+
+
+@pytest.mark.parametrize("told,says", [
+    # The row counts twice the inertia: 25 there are 12.5 MWs on the site.
+    (_short("RoCoF on the largest pickup block: the gensets' inertia at N+k is too small", "25"), "too little inertia (12.5 MWs short). Add a generator, or"),
+    (_short("genset pickup blocks: the gensets' load step at N+k is below the largest pickup block", "3"), "(3 MW short)"),
+    ("grid-forming MVA in the steady island (GFM storage and gensets) below (1 + gfm_margin) × the critical load and the site's losses: short by 4.2 MVA. Without the site's losses (1 MW) it would hold. Nothing this solve can size adds to it", "(4.2 MVA short)"),
+    (_short("Island-n1-up-bess_new", "1.234e+01"), "the others have too little power in reserve (12.3 MW short)"),
+    (_short("Island-ups-bridge-ups_battery-2030", "2"), "(2 MWh short)"),
+    (_short("Island-something-new-2030", "2"), "do not meet a limit for running without the grid"),
+    ("island_config.json is not a valid island config: units: gfm", "Fix them in the Island block of Grid study (Expert)"),
+    ("island constraints need evenly spaced snapshots; found steps of [1, 2] h", "Change the Snapshot window in Model Horizon"),
+])  # fmt: skip
+def test_why_the_rule_is_not_kept_is_told_in_plain_words(told, says):
+    got = normal_operation.plain_reason(told)
+    assert says in got and not got.endswith(".")
+    for own in ("Island-", "RoCoF", "N+k", "gfm", "GFM", ".json", "_"):
+        assert own not in got
+
+
+def test_every_limit_that_can_refuse_fixed_units_has_words_of_its_own():
+    """The names are read from the rows of ``solver.island`` itself, so a new or renamed one is noticed here."""
+    from services.solver import island as rows
+
+    source = Path(rows.__file__).read_text()
+    own = re.findall(r'refuse=f?"([^"]+)"', source)
+    assert len(own) == 6
+    for text in own:
+        assert any(text.startswith(start) for start, *_ in normal_operation._LIMITS), (
+            text
+        )

@@ -82,24 +82,59 @@ def dispatch(n, cfg, folder, *, island: Mapping | None = None, stop=None) -> Nor
 
 #: How the solve's word starts when the rows of the rule could not be built.
 _REFUSED = "island_refused: "
-_SIZED = re.compile(
-    r"(, and this study can| with nothing this solve can|\.? Nothing this solve can) size.*$",
-    re.S,
-)
+#: A limit that these units fall short of, as the rows of the rule say it: which, and by how much.
+_SHORT = re.compile(r"^(.+?): short by ([0-9.e+-]+)", re.S)
+_MORE_OR_SMALLER = "Add a generator, or switch the load on in smaller blocks"
+_ANOTHER = "Add a generator or a battery"
+#: The start of a row, what one of its shortfall is, the unit, what happens on the site, and what helps. The row of the
+#: rate of change counts twice the inertia.
+_LIMITS = (
+    ("RoCoF on the largest pickup block", 0.5, "MWs", "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia", _MORE_OR_SMALLER),
+    ("genset pickup blocks", 1, "MW", "The generators cannot take on the largest block of load at once", _MORE_OR_SMALLER),
+    ("quasi-steady-state frequency", 1, "MW", "After the largest block of load is switched on, the generators cannot hold the frequency", _MORE_OR_SMALLER),
+    ("grid-forming MVA in the steady island", 1, "MVA", "Without the grid, the units that can hold the voltage are too small for the critical load", _ANOTHER),
+    ("seamless islanding needs grid-forming MVA", 1, "MVA", "At the moment the grid is lost, the running units that can hold the voltage are too small for the critical load", _ANOTHER),
+    ("battery ", 1, "MWh", "The energy stored in a battery at the start leaves too little reserve", "Change its energy at the start, or add a battery"),
+    ("Island-n1-up", 1, "MW", "When one unit fails, the others have too little power in reserve", _ANOTHER),
+    ("Island-n1-down", 1, "MW", "When one unit fails, the others cannot reduce their power enough", "Add a battery"),
+    ("Island-e2-up", 1, "MW", "When the largest load is switched on, too little power is in reserve", _ANOTHER),
+    ("Island-e5-up", 1, "MW", "When the solar output is lost, too little power is in reserve", _ANOTHER),
+    ("Island-headroom-up", 1, "MW", "When the grid is lost, too little power is in reserve", _ANOTHER),
+    ("Island-headroom-down", 1, "MW", "When the grid is lost, the units cannot reduce their power enough", "Add a battery"),
+    ("Island-ups-bridge", 1, "MWh", "A UPS battery stores too little to carry its load until the generators run", "Give it more energy"),
+    ("Island-gfm-bridge", 1, "MWh", "The batteries store too little to carry the load until the generators run", "Add a battery"),
+    ("Island-energy", 1, "MWh", "The batteries store too little to carry the load for as long as asked", _ANOTHER),
+    ("Island-soc-room", 1, "MWh", "When the grid is lost, the batteries have too little room for the surplus", "Add a battery"),
+)  # fmt: skip
+
+
+def plain_reason(told: str) -> str:
+    """Why the rule cannot be kept, or not be read, in the user's words. ``told``: the reason of ``solver.island``, with
+    its own names, which only go to the log."""
+    from services.adequacy.front import guided_refusal, refusal_line
+
+    if short := _SHORT.match(told):
+        row, much = short[1], float(short[2])
+        for start, one, unit, what, helps in _LIMITS:
+            if row.startswith(start):
+                return f"{what} ({much * one:.3g} {unit} short). {helps}"
+        logger.info("integrated design: a limit without words of its own: %s", told)
+        return (
+            f"These units do not meet a limit for running without the grid. {_ANOTHER}"
+        )
+    logger.info("integrated design: the rule for running without the grid: %s", told)
+    lead, link = guided_refusal(refusal_line(f"{_REFUSED}{told}"))
+    return f"{lead} {link['label']}" if link else lead.rstrip(".")
 
 
 def _not_kept(found: Normal) -> tuple[str, bool]:
     """Why the dispatch with the rule gave no answer, and whether that shows that these units cannot keep it."""
-    from services.solver.island import refusal_words
-
     if found.state == C.NOT_SERVED:
-        return "with these units no way to run serves every load and keeps it", True
+        return "No way to run these units serves every load and keeps the reserve for running without the grid", True  # fmt: skip
     if not found.ended.startswith(_REFUSED):
-        return "the optimisation with it ended without an answer", False
+        return "The optimisation that keeps a reserve for running without the grid ended without an answer", False  # fmt: skip
     told = found.ended.removeprefix(_REFUSED)
-    # That nothing can be sized holds for every set here, so it says nothing.
-    why = _SIZED.sub("", refusal_words(told))
-    return why.rstrip(". "), ": short by " in told
+    return plain_reason(told), _SHORT.match(told) is not None
 
 
 def _dispatch(n, cfg, folder, rule: bool, stop) -> Normal:
@@ -201,7 +236,9 @@ def other_frequency(island: Mapping, f_hz: float) -> str | None:
 
 
 #: What the running cost of a set that does not keep the rule leaves out.
-NO_RESERVE = "Its running cost leaves this reserve out"
+NO_RESERVE = (
+    "The running cost of this set leaves the reserve for running without the grid out"
+)
 
 
 def holds_island(normal: Normal, island: Mapping, folder) -> C.LimitCheck:
@@ -217,7 +254,7 @@ def holds_island(normal: Normal, island: Mapping, folder) -> C.LimitCheck:
     try:
         island = {**island, "f_hz": campus_f_hz(folder)}
     except IslandRefusal as exc:
-        return C.LimitCheck(ISLAND, C.NOT_JUDGED, str(exc))
+        return C.LimitCheck(ISLAND, C.NOT_JUDGED, plain_reason(str(exc)))
     kept = f". {NO_RESERVE}" if normal.without_rule else ""
     if why := other_frequency(island, island["f_hz"]):
         return C.LimitCheck(ISLAND, C.NOT_JUDGED, f"{why}{kept}")
