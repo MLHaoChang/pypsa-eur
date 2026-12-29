@@ -278,6 +278,68 @@ def test_loads_that_are_short_together_need_all_that_they_had(cables, supplies, 
     assert not layout.harmless(opened=opened)
 
 
+def two_feeders(grid_mw, beside=0.0, **extra):
+    """Two feeders of 60 MW to loads of 40 and 30 MW, and ``beside`` MW of load on the first board."""
+    n = pypsa.Network()
+    for bus in ("far", "main", "back", "stub"):
+        n.add("Bus", bus, carrier="AC")
+    n.add("Link", "tie", bus0="far", bus1="main", p_nom=grid_mw)
+    for k in (1, 2):
+        n.add("Link", f"feeder{k}", bus0="main", bus1="back", p_nom=60.0)
+    loads = {"one": 40.0, "two": 30.0} | ({"beside": beside} if beside else {})
+    for x, mw in loads.items():
+        n.add("Load", x, bus="main" if x == "beside" else "back", p_set=mw)
+    n.add("StorageUnit", "battery", bus="back", p_nom=50.0)
+    n.add("Generator", "off", bus="back", p_nom=50.0, active=False)
+    n.add("Line", "to_nothing", bus0="back", bus1="stub", s_nom=50.0, x=0.1)
+    return B.layout_of(n, outside={"far"}, loads=loads, peaks_mw=loads)
+
+
+def counted_breakers(layout):
+    return {p.where for p in B.board_faults(layout) if p.kind == B.LOAD_BREAKER}
+
+
+@pytest.mark.parametrize("grid_mw, beside", [(90.0, 0.0), (40.0, 0.0), (90.0, 30.0)])
+def test_a_site_that_is_short_anyway_does_not_spare_a_breaker(grid_mw, beside):
+    """One feeder of 60 MW does not carry 70 MW. A grid that gives 40 MW in its worst hour hides that there, and can
+    give 70 MW in another. The same with a third load that takes what the feeder leaves behind."""
+    assert {
+        "links/tie at main",
+        *(f"links/feeder{k} at {bus}" for k in (1, 2) for bus in ("main", "back")),
+        "loads/one at back",
+        "loads/two at back",
+        *(["loads/beside at main"] if beside else []),
+    } == counted_breakers(two_feeders(grid_mw, beside))
+
+
+@pytest.mark.parametrize("grid_mw", [90.0, 40.0])
+def test_what_feeds_no_load_costs_nothing_in_a_site_that_is_short_too(grid_mw):
+    layout = two_feeders(grid_mw)
+    idle = {"storage_units/battery", "generators/off", "lines/to_nothing"}
+    there = [c for c in layout.connections if c.element in idle]
+    assert len(there) == 4 and all(layout.harmless(opened=c) for c in there)
+    assert layout.harmless(("stub",)) and not layout.harmless(("back",))
+    # Between the grid and the loads a board is on the way, whatever else is on it.
+    assert not layout.harmless(("main",))
+
+
+def test_a_board_on_the_way_of_a_part_of_the_supply_counts():
+    """Three supplies, one of them over a board that has nothing else. All loads keep a path, and less power."""
+    n = pypsa.Network()
+    for bus in ("far", "main", "transit"):
+        n.add("Bus", bus, carrier="AC")
+    n.add("Link", "tie", bus0="far", bus1="main", p_nom=5.0)
+    n.add("Link", "second", bus0="far", bus1="transit", p_nom=5.0)
+    n.add("Link", "cable", bus0="transit", bus1="main", p_nom=5.0)
+    n.add("Load", "plant", bus="main", p_set=8.0)
+    layout = B.layout_of(n, outside={"far"}, loads=["plant"], peaks_mw={"plant": 8.0})
+    assert layout.served(("transit",)) == layout.loads
+    assert not layout.harmless(("transit",))
+    n.loads["p_set"] = 4.0
+    layout = B.layout_of(n, outside={"far"}, loads=["plant"], peaks_mw={"plant": 4.0})
+    assert layout.harmless(("transit",))
+
+
 def test_the_losses_of_a_link_and_a_third_port_count():
     """The third port gives half of what the link takes in; two ports that both take pass nothing on."""
     n = site(engines=0)

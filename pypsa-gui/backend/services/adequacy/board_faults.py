@@ -133,14 +133,59 @@ class Layout:
         self, lost: Collection[str] = (), opened: Connection | None = None
     ) -> bool:
         """Whether this state costs the loads together nothing: what is left carries them all at once in every hour, or
-        brings them as much as before, from the same sources."""
-        if self.kept(lost, opened) != self.loads:
+        what it takes away lies on no path from a source to a load. As much as before in the worst hour is not enough:
+        a site that is short then may need it in a better one."""
+        if self.served(lost, opened) != self.loads:
             return False
-        if not self.needs or self.carries(self.loads, lost, opened):
-            return True
-        same = all(self._feeding(x, lost, opened) == self._feeding(x) for x in self.loads)  # fmt: skip
-        before = self._flow(self.loads)
-        return same and self._flow(self.loads, lost, opened) >= before - _MW
+        return self.carries(self.loads, lost, opened) or not self._on_a_path(lost, opened)  # fmt: skip
+
+    def _on_a_path(self, lost: Collection[str], opened: Connection | None) -> bool:
+        """Whether power can come from a source to a load through what this state takes away. Where that is hard to
+        tell, yes."""
+        import networkx as nx
+
+        #: Element, from, to. The sources stand between "in" and their section, the loads between theirs and "out".
+        ways: list[tuple[str, str, str]] = []
+        ends: dict[str, list[str]] = {}
+        for c in self.connections:
+            ends.setdefault(c.element, []).append(c.section)
+        for x, on in ends.items():
+            if x in self.off:
+                continue
+            if x in self.sources:
+                ways += [(x, "in", s) for s in on]
+            elif x in self.loads:
+                ways += [(x, s, "out") for s in on]
+            elif len(on) == 2:
+                ways.append((x, on[0], on[1]))
+                if x in self.both_ways:
+                    ways.append((x, on[1], on[0]))
+        for board, pair in self.boards.items():
+            if len(pair) == 2:
+                ways += [(f"coupler {board}", *pair), (f"coupler {board}", *pair[::-1])]
+
+        def ends_of(left) -> tuple[set[str], set[str]]:
+            """Where power from a source can be, and from where it can go on to a load, over ``left``."""
+            g = nx.DiGraph([(a, b) for _, a, b in left])
+            g.add_nodes_from(("in", "out"))
+            return nx.descendants(g, "in") | {"in"}, nx.ancestors(g, "out") | {"out"}
+
+        if opened is not None:
+            # Nothing goes twice over one element.
+            supplied, useful = ends_of([w for w in ways if w[0] != opened.element])
+            if any(
+                x == opened.element and opened.section in (a, b)
+                and a in supplied and b in useful
+                for x, a, b in ways
+            ):  # fmt: skip
+                return True
+        if not lost:
+            return False
+        dead = set(lost)
+        supplied, useful = ends_of([w for w in ways if not dead & {w[1], w[2]}])
+        into = {x for x, a, b in ways if b in dead and a in supplied}
+        onward = {x for x, a, b in ways if a in dead and b in useful}
+        return any(x != y for x in into for y in onward)
 
     def carries(
         self,
