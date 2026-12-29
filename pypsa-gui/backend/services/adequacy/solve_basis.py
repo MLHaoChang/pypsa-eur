@@ -50,9 +50,14 @@ REASON_TEXT = {
 }
 
 
-def reason_text(code: str | None) -> str | None:
-    """``code`` in words; an unknown code reads as itself, None as None."""
-    return None if code is None else REASON_TEXT.get(code, str(code))
+def reason_text(code: Any) -> str | None:
+    """``code`` in words; another text reads as itself, cleaned and at most 300 characters. None for
+    anything else: a saved study can come from a file, so its reason can have any type."""
+    from services.adequacy.eh_review import _stored_text
+
+    if not isinstance(code, str):
+        return None
+    return REASON_TEXT.get(code) or _stored_text(code, 300) or None
 
 
 def period_weights(n) -> dict[int, float] | None:

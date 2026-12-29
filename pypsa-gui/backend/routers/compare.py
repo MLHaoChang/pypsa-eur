@@ -383,11 +383,13 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
     period = report.get("period_basis")
     old_cost = old_shortfall_cost(report)
     cost = None if old_cost else _safe_float(report.get("cost_at_target_eur"), None)
-    cost_section = (report.get("sections") or {}).get("cost") or {}
+    why = report
+    for key in ("sections", "cost", "payload", "reason"):
+        why = why.get(key) if isinstance(why, dict) else None
     return CompareStudy(
         state="current" if edited is False else "out_of_date",
         cost_at_target_eur=cost,
-        cost_reason=reason_text((cost_section.get("payload") or {}).get("reason")) if cost is None else None,
+        cost_reason=reason_text(why) if cost is None else None,
         cost_out_of_date=old_cost,
         period_basis=period if isinstance(period, str) else None,
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),

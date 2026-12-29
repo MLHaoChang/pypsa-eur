@@ -632,8 +632,8 @@ def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
     if len(solved) < 2:
         return "not_established", "fewer than two comparable solved lever options"
     costs = _distinct_costs(solved)
-    if not costs and solved[0].get("cost_reason"):
-        return "not_established", f"Cost not established: {solved[0]['cost_reason']}"
+    if not costs and (why := reason_text(solved[0].get("cost_reason"))):
+        return "not_established", f"Cost not established: {why}"
     if len(costs) < 2:
         return (
             "not_established",
