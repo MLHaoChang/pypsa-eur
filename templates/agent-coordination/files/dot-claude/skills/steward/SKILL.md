@@ -26,6 +26,7 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
    - the PR number;
    - the full 40-character head SHA, copied from premerge.sh's `head:` line;
    - the premerge.sh output.
+- **A change at a trust boundary needs a SECURITY verdict** (owner decision SECURITY-ASK-1): premerge and `gates.py` block without one and name the file and the reason; `scripts/coord/boundary.py` has the paths and words (dependency lists and lock files among them). Ask Security. When nothing needs review, Security posts `SECURITY OK @<sha>: no review needed`; only Security writes it, never the builder, and it carries like any OK. The rule finds places, not the way data flows: ask Security too when it names nothing but you changed what crosses a boundary, or a user's number now sets the length of a loop or array.
 
    Done when the message is sent and premerge.sh exited 0, or the message names what blocks it.
 6. **When only CI is left**, end your turn or go on with the package's next PR: the PR's events wake you.
@@ -53,7 +54,7 @@ The coordinator merges a PR when `scripts/coord/premerge.sh <pr>` exits 0 and Gi
 - reviews are read before anything of the PR runs: until they are complete, the tests below show as not run. The tests run in a repository and a home folder of their own, without your environment (set `trial_env` for a variable they need);
 - a PR that touches a path in its `semantic_re` passes its `semantic_cmd` on a trial merge with current `{{BASE_BRANCH}}`.
 
-The latest `GK NOT OK` or `UX NOT OK` verdict comment on the PR must not be newer than that reviewer's last OK; missing and stale OKs are printed, not blocking. With `batches_only=1` they block when the PR's files need that review (`scripts/coord/gate_files.py`): the gatekeeper and a second pass for every file, except that a test file or `pixi.lock` needs only the gatekeeper and a note under `docs/`, `doc/` or `.scratch/` none.
+The latest `GK NOT OK` or `UX NOT OK` verdict comment on the PR must not be newer than that reviewer's last OK; missing and stale OKs are printed, not blocking. With `batches_only=1` they block when the PR's files need that review (`scripts/coord/gate_files.py`): the gatekeeper and a second pass for every file, except that a test file or `pixi.lock` needs only the gatekeeper (a lock file also SECURITY, step 5) and a note under `docs/`, `doc/` or `.scratch/` none.
 
 A PR that touches {{GATED_AREAS}} also needs the gatekeeper's OK on its head (step 5 says when an older one carries), posted as a PR comment, `GK OK @<full sha>: <what was checked>` (or `GK NOT OK @<sha>: …`). Where the project has a UX reviewer (`docs/agents/roles.md`), a PR that changes UI also needs its OK on that SHA, checked against the project's approved workflow design.
 

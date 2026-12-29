@@ -115,7 +115,7 @@ class Hub:
             {"user": {"login": login}, "body": b} for b in bodies
         ]
 
-    def member(self, number, files, ok=("GK", "SECOND PASS"), **kwargs):
+    def member(self, number, files, ok=("GK", "SECOND PASS", "SECURITY"), **kwargs):
         """A member PR from master, with an OK on its head from each of ``ok``."""
         git(self.remote, "checkout", "-q", "-B", f"claude/pr-{number}", "master")
         sha = self.commit(files)
@@ -1076,7 +1076,7 @@ def test_the_template_checks_a_batch_and_its_members(template):
     hub.blocked("BLOCKS: #1 is not fully reviewed")
     waive = "#1 GK: owner said so; #1 SECOND PASS: too"
     assert hub.premerge(PREMERGE_WAIVE=waive).returncode == 0
-    two = hub.member(2, {"scripts/coord/whois.py": "x\n"})
+    two = hub.member(2, {"scripts/coord/whois.py": "x\n"}, ok=("GK", "SECOND PASS"))
     hub.batch(two)
     hub.blocked("SECURITY required (e.g. scripts/coord/whois.py): no current")
     whos = ("GK", "SECOND PASS", "SECURITY")
@@ -1308,7 +1308,14 @@ def test_every_call_of_a_script_of_the_check_is_isolated(which):
     assert len(runs) == (1 if which == "template" else 0)
 
 
-SAME = ["batch_check.py", "carries.py", "gate_files.py", "gates.py", "verdicts.py"]
+SAME = [
+    "batch_check.py",
+    "boundary.py",
+    "carries.py",
+    "gate_files.py",
+    "gates.py",
+    "verdicts.py",
+]
 
 
 @pytest.mark.parametrize("name", SAME)
