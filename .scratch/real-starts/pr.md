@@ -64,7 +64,7 @@ Measured on four cores. On the concentrator a target of 0.01 % took its whole ho
 - Pictures from the real app on the ammonia template: `.scratch/real-starts/shots/`. The study report is drawn from the answer of a real study (9 solves, 17 min 34 s on a busy machine); its redundancy table and the supply systems card are examples.
 - **Before:** the ammonia plan runs its synthesis below the minimum load in some hours and costs 124.5 million EUR.
   **After:** it runs at or above its minimum load or not at all, and costs 126.6 million EUR. `test_a_unit_below_its_minimum_stays_off_and_the_relaxed_method_is_a_setting` shows both on a small site.
-- Pre-push check passes on eefa9fc5 (two long backend steps were cut at 10 minutes without a failure; CI runs them).
+- Pre-push check passes on eefa9fc5 (two long backend steps were cut at 10 minutes without a failure). This PR lands in a batch, so its own full CI is skipped; the wide runs below stand in until the batch's test.
 - Wide backend run on this branch with master 8f0f1df47: 7,904 passed, 2 failed. Both were lists that name every solve function and every solve rule; the new names are on them now.
 - All frontend tests with the same master: 14,429 passed.
 - Browser journeys of ammonia (119 s) and the concentrator (167 s) pass **with the switch off**: with real starts a study does not fit their 300 s. `test_energy_hub_templates_e2e.py` asks for the old method on these two sites for the same reason. The default is covered by `test_real_starts_plan.py`, the ammonia template test and the runs above.
