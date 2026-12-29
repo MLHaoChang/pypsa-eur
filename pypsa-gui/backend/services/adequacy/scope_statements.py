@@ -204,6 +204,18 @@ def _listed(parts: list[str]) -> str:
     return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
 
 
+#: Longest name a sentence shows. An uploaded file can hold one of any length.
+_NAME_LENGTH = 80
+
+
+def shown_name(name) -> str:
+    """``name`` as a sentence can hold it: shortened, and without the characters
+    that no answer can carry (half a surrogate pair) or that would break a line."""
+    text = str(name)[: _NAME_LENGTH + 1]
+    text = "".join(c if c.isprintable() else "?" for c in text)
+    return text if len(text) <= _NAME_LENGTH else text[: _NAME_LENGTH - 1] + "…"
+
+
 def quoted(names) -> str:
     """“a”, “b” and “c”; past ``_LINKS_NAMED`` names, how many more there are."""
     parts = [f"“{x}”" for x in names[:_LINKS_NAMED]]

@@ -116,8 +116,9 @@ def reach_matters(n) -> bool:
     loads lie apart, on either side of its import Links (E4-38): only then do a
     study's figures from before that rule differ. Read without a copy of the
     network, since the screens ask again and again."""
-    from services.adequacy.connected import electrical_demand, reach_of
+    from services.adequacy.connected import _targets, electrical_demand, opened_ways
     from services.adequacy.copt import must_take_generators, occurrence_units
+    from services.adequacy.supply_reach import reach_through
     from services.carrier_kind import electric_buses
     from services.solver.storage_inventory import list_storages
 
@@ -156,17 +157,18 @@ def reach_matters(n) -> bool:
         (ports, supplies & set(map(str, scope.grid_components[c])))
         for c, ports in areas.items()
     ]
+    opened = opened_ways(n, without)
     for wants, here in sides:
         if not wants:
             continue
-        reached = reach_of(n, wants, without)[0]
+        reached = reach_through(n, opened, _targets(wants))
         if not all(b in reached and reached[b].all() for b in here):
             return True
         stores = {str(e.bus) for e in list_storages(n)} & here
-        places = [w[1] for w in wants] + sorted(stores)
         every = all(
-            reach_of(n, [("", b, always)], without)[0][x].all()
-            for b in places
+            when[x].all()
+            for b in sorted({w[1] for w in wants} | stores)
+            for when in [reach_through(n, opened, [b])]
             for x in here
         )
         if every and not stores:
