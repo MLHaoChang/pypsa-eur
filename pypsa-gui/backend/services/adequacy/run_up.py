@@ -403,7 +403,11 @@ def extend(inputs, repeats: int, *, earlier=None):
         storage=tuple(
             s
             if s.capacity_series is None
-            else replace(s, capacity_series=_series(s.capacity_series, index))
+            else replace(
+                s,
+                capacity_series=_series(s.capacity_series, index),
+                energy_series=_series(s.energy_series, index),
+            )
             for s in inputs.storage
         ),
         pockets=tuple(
