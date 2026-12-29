@@ -210,6 +210,17 @@ def test_a_first_run_without_a_plan_leaves_no_results(
     assert _attributes(n) == before[1]
 
 
+def test_what_a_failed_run_added_goes():
+    """A shadow price and a table over time that the network did not have before: the solve options decide on them."""
+    n = _net("one go")
+    earlier, before = earlier_results.Earlier(n), _shown(n)
+    n.generators["mu_ext_p_nom_upper"] = 1.0
+    n.generators_t["mu_own"] = pd.DataFrame({"x": 1.0}, index=n.snapshots)
+    assert set(_shown(n)) != set(before)
+    earlier.put_back(n)
+    _same(before, _shown(n))
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_run_with_a_plan_replaces_the_earlier_results(reset_backend, kind):
     n = _net(kind)
