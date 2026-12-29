@@ -2055,7 +2055,7 @@ TOOLS: list[dict[str, Any]] = [
         "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
         "that so many generators without a fixed output are set to half of what they can deliver, which is "
         "not a result; if `loads_without_figure` is not 0, that so many loads have a gap in that hour, "
-        "where the missing MW or Mvar count as 0; if `extendable`, that sizes are the entered ones, not those a solve chose. "
+        "where the missing MW or Mvar count as 0; if `extendable`, whose sizes it has: with `solved_sizes` those the last run chose, and `not_built` parts it did not build are switched off; else the entered ones, because there is no up-to-date run. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
