@@ -53,6 +53,15 @@ The 7 % is an assumption for the test, not data of the template.
 
 Ammonia has two stores in a row too (`h2_storage`, `nh3_tank`). There the rule changes little: 12 years of 2035 give 98.099 % in time today and 98.089 % with it; with late delivery 99.594 % and 99.591 %. Single years move by up to 0.05 points, both ways (Measured). The hydrogen hub has one product store, so the rule can't touch it.
 
+**The figures also depend on the version of the solver.** Two versions fill the two stores in a different order, and today's plan allows both. The ammonia template, 2035, two draws of two years each (Measured):
+
+| | HiGHS 1.14.0 | HiGHS 1.16.1 |
+|---|---|---|
+| Missed in time, today | 34,581 MWh | 34,433 MWh |
+| Missed in time, with the rule | 34,562 MWh | 34,562 MWh |
+
+Today 886 plans start from the same state in both versions, and all of them have the same losses, trips and running hours; the states drift apart because of the stores. With the rule all 1,163 plans agree.
+
 ## The change
 
 **A store's content moves on to a later store** when that later store
@@ -79,7 +88,7 @@ In `product_dispatch.py`:
 - Hours 10 and 11: 100 t/h. The shed holds 1,700 t when the mill fails.
 - The second shipment asks for 2,000 t: **300 t are missed**, and made up once the mill is back.
 
-With the patch the simulation gives 300 t. Today it gives 550 t (Measured).
+With the patch the simulation gives 300 t. Today it gives 550 t with HiGHS 1.14.0 (Measured).
 
 ## Tests to write
 
