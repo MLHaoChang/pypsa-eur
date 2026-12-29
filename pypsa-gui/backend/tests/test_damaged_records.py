@@ -181,6 +181,26 @@ def test_a_stored_background_with_an_odd_value_is_refused(tmp_path, odd):
         str(refused.value).encode()
 
 
+@pytest.mark.parametrize(
+    ("orders", "why"),
+    [
+        ({}, "no order"),
+        ({"5": 2.0, "05": 1.0}, "an order given twice"),
+        ({"0": 1.0}, "an order outside 2..50"),
+        ({"51": 1.0}, "an order outside 2..50"),
+    ],
+)
+def test_a_stored_background_holds_what_an_import_takes(tmp_path, orders, why):
+    stored = parse_background(
+        "order,u_h_pct_p95\n5,1\n", poc="P", source="meter", measured_on="2026-01-01"
+    )
+    (tmp_path / BACKGROUND_JSON).write_text(
+        json.dumps({**stored, "orders_pct": orders})
+    )
+    with pytest.raises(ContractError, match=why):
+        load_background(tmp_path)
+
+
 def test_a_background_nested_too_deep_is_refused(tmp_path):
     (tmp_path / BACKGROUND_JSON).write_text(DEEP)
     with pytest.raises(ContractError, match="import the background again"):

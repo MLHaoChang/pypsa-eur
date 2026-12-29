@@ -175,7 +175,14 @@ def load_background(run_dir) -> dict | None:
                 f"{stale} (version {rec.get('version') if isinstance(rec, dict) else None!r}, "
                 f"expected {VERSION}); import the background again"
             )
-        rec["orders_pct"] = {int(h): float(v) for h, v in rec["orders_pct"].items()}
+        stored = rec["orders_pct"]
+        rec["orders_pct"] = {int(h): float(v) for h, v in stored.items()}
+        if not stored:
+            raise ValueError("no order")
+        if len(rec["orders_pct"]) < len(stored):
+            raise ValueError("an order given twice")
+        if not all(H_MIN <= h <= H_MAX for h in rec["orders_pct"]):
+            raise ValueError(f"an order outside {H_MIN}..{H_MAX}")
         if not all(0 <= v <= MAX_PCT for v in rec["orders_pct"].values()):
             raise ValueError(f"a value outside 0..{MAX_PCT} %")
         cited = ("poc", "source", "measured_on", "statistic")
