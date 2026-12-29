@@ -386,6 +386,7 @@ RAW = {
     # the name of a result table; and a draft made now, which writes no switches
     "pypsa-gui/backend/services/campus_electrical_service.py": {
         "_links_reason",  # rows of a result table
+        "_loses_power",  # the lines and transformers of the project's PyPSA network
         "_read_site_values",
         "_run_results",
         "start_milp_job",  # "cables" is the name of an argument: the usable current

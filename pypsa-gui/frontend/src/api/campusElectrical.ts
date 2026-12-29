@@ -448,6 +448,9 @@ export interface CostBasis {
   price_year_from: 'project finance inputs' | 'asset library'
   library_price_year: number
   price_year_mismatch: boolean
+  /** The investment case can convert them: a nominal case with a capex escalation (MONEY-YEAR-2).
+   *  Absent from a study stored before it. */
+  case_converts?: boolean
   currency: string
 }
 
@@ -1284,7 +1287,7 @@ export interface GfmUnitSettings {
   H_v_s?: number | null
 }
 
-export type GfmStatus = 'unchanged' | 'recommended' | 'not_achievable' | 'incomplete'
+export type GfmStatus = 'unchanged' | 'recommended' | 'not_achievable' | 'incomplete' | 'nothing_checked'
 
 /** gridspine's `campus_gfm_settings.json` (GFM-b), as written, plus `applied` once applied. */
 export interface GfmRecommendation {
@@ -1293,6 +1296,8 @@ export interface GfmRecommendation {
   status: GfmStatus
   /** Where a pass holds when not every hour could be checked, in words that follow "pass with margin"; '' or absent: every hour. */
   hours_limit?: string
+  /** Events that fail and that the search does not cover, as a sentence; absent: none. */
+  left_out?: string
   achievable: boolean | null
   changed: boolean
   settings: Record<string, { model: string; current: GfmUnitSettings; recommended?: GfmUnitSettings }>

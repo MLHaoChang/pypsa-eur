@@ -43,6 +43,7 @@ from fastapi import HTTPException
 
 from db.models import Project
 from services.atomic_io import atomic_write_bytes
+from services import out_of_date
 from services import project_acl
 from services import project_registry
 from services import saved_solve
@@ -881,6 +882,8 @@ def export_handoff_bundle(project, hour: int) -> Path:
         for path in sorted(bundle.rglob("*")):
             if path.is_file():
                 zf.write(path, arcname=str(Path(bundle.name) / path.relative_to(bundle)))
+        if stage_status_for_dir(gridspine_dir(project)).get("freshness") == "stale":
+            zf.writestr(f"{bundle.name}/{out_of_date.NOTE_FILE}", out_of_date.note(out_of_date.STUDY))
     return target
 
 
