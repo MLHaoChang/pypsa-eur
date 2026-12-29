@@ -140,8 +140,8 @@ class Layout:
         return self.carries(self.loads, lost, opened) or not self._on_a_path(lost, opened)  # fmt: skip
 
     def _on_a_path(self, lost: Collection[str], opened: Connection | None) -> bool:
-        """Whether power can come from a source to a load through what this state takes away. Where that is hard to
-        tell, yes."""
+        """Whether power can come from a source to a load through what this state takes away. A ring of lines beside
+        that way counts as on it, so this errs on the high side only."""
         import networkx as nx
 
         #: Element, from, to. The sources stand between "in" and their section, the loads between theirs and "out".
