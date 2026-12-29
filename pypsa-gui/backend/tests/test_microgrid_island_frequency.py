@@ -32,13 +32,15 @@ import json
 
 import pandas as pd
 import pytest
+from fastapi import HTTPException
 
-from gridspine.static.frequency import failed
+from gridspine.static.frequency import ENERGY_NOT_A_CUT, failed
 from services import campus_electrical_service as ce
+from services import campus_island_tuning as cit
 from services import project_registry
 from tests.test_campus_island_cuts_e2e import user_and_db  # noqa: F401
 from tests.test_eh_staged_hubs import H, T, _solve
-from tests.test_microgrid_gfm_demo import _frequency_check
+from tests.test_microgrid_gfm_demo import _before_the_repair, _frequency_check, _project
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
 #: ``(droop %, tau_f s)`` of each template's grid-forming batteries (owner, MG-REPAIR-1).
@@ -140,3 +142,30 @@ def test_the_template_passes_its_island_frequency_check_at_every_hour(
     assert summary["hours_judged"] == summary["hours_total"] == len(n.snapshots)
     assert len(summary["tie_open_hours"]) == summary["hours_total"]
     assert summary["e1_bridge_note"] == "not evaluated (tie open in every hour)"
+
+
+@pytest.mark.live_solve
+@pytest.mark.slow
+def test_a_microgrid_that_lacks_stored_energy_is_told_so(
+    user_and_db,
+    reset_backend,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """
+    No setting helps a battery that runs empty, so none is offered, and the answer names it (E3-02). The plan holds
+    the battery's rating for 20 s (E3-10), so it lasts that long; these events need longer. The template itself
+    holds 60 s since MG-REPAIR-1, so the plan is made with the settings it had before.
+    """
+    _before_the_repair(monkeypatch, 2.0, 0.3)
+    row, _ = _project(user_and_db, monkeypatch, tmp_path)
+    cit.recommend(_frequency_check(row), max_sims=cit.MAX_SIMS)
+    rec = cit.get_settings(row)["recommendation"]
+    assert rec["status"] == "not_achievable", rec["notes"]
+    short = [c for c in rec["capacity"] if ENERGY_NOT_A_CUT in c["note"]]
+    assert any("runs empty after 20 s" in c["note"] for c in short)
+    assert not any(" is empty" in c["note"] for c in short)
+    assert all(c["delta"] is None and not c["feasible"] for c in short)
+    with pytest.raises(HTTPException) as exc:
+        cit.apply_settings(row)
+    assert exc.value.status_code == 422
