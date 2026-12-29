@@ -147,8 +147,8 @@ def test_the_template_passes_its_island_frequency_check_at_every_hour(
 @pytest.mark.live_solve
 @pytest.mark.slow
 def test_a_microgrid_that_lacks_stored_energy_is_told_so(
-    user_and_db,
-    reset_backend,  # noqa: F811
+    user_and_db,  # noqa: F811
+    reset_backend,
     monkeypatch,
     tmp_path,
 ):
