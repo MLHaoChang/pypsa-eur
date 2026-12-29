@@ -3657,3 +3657,188 @@ def test_hints_collect_on_a_fresh_thread_and_are_taken_once():
     t.join()
     assert out["empty"] == [] and out["again"] == []
     assert [h["constraint"] for h in out["two"]] == ["A", "B"]
+
+
+@pytest.mark.parametrize(
+    "site, joined, supply",
+    [("power", False, True), ("33 kV", True, True), ("33 kV", False, False)],
+)
+def test_buses_are_read_as_the_rest_of_the_app_reads_them(site, joined, supply):
+    """Issue 34. A load counts on a bus whose name the app doesn't know; a plant there only where a line joins it to a
+    bus it knows."""
+    from services.solver.renewable_fraction import classify, reads_other_buses
+
+    n = pypsa.Network()
+    n.add("Bus", "far", carrier="AC")
+    n.add("Bus", "site", carrier=site)
+    n.add("Load", "load", bus="site", p_set=1.0)
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=1.0)
+    if joined:
+        n.add("Line", "tie", bus0="far", bus1="site", s_nom=1.0, x=0.1)
+    got = classify(n)
+    assert got["loads"] == ["load"] and reads_other_buses(n)
+    assert got["renewable_generators"] == (["pv"] if supply else [])
+    n.buses["carrier"] = "AC"
+    assert not reads_other_buses(n)
+
+
+@pytest.mark.parametrize("carrier", ["AC", "33 kV"])
+@pytest.mark.parametrize("fuel_link", ["", "gas", "11 kV"])
+def test_gas_counts_against_the_share_whatever_its_bus_is_called(carrier, fuel_link):
+    """A bus whose carrier the app doesn't know makes no target easier."""
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.add("Bus", "hub", carrier=carrier)
+    n.add("Load", "load", bus="hub", p_set=50.0)
+    if fuel_link:
+        n.add(
+            "Bus", "fuel", carrier=fuel_link
+        )  # a plant on its own bus, without a load
+        n.add("Generator", "gas", bus="fuel", carrier="gas", p_nom=99, marginal_cost=9)
+        n.add("Link", "genset", bus0="fuel", bus1="hub", p_nom=99, efficiency=0.5)
+        n.links["p_nom"] = 199.0
+        n.generators["p_nom"] = 199.0
+    else:
+        n.add("Generator", "gas", bus="hub", carrier="gas", p_nom=99, marginal_cost=9)
+    n.add("Generator", "pv", bus="hub", carrier="solar", p_nom=99, marginal_cost=999)
+    n.optimize(solver_name="highs")
+    assert renewable_fraction(n)["fraction"] == pytest.approx(0.0)
+    fn = _wrap_with_min_renewable_fraction(
+        n, None, SolverConfig(min_renewable_fraction=0.5), queue.SimpleQueue()
+    )
+    assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
+    assert n.generators_t.p["pv"].sum() == pytest.approx(75.0)
+    assert renewable_fraction(n)["fraction"] == pytest.approx(0.5)
+
+
+def test_what_a_converter_draws_makes_no_target_easier_beside_a_bus_of_unknown_carrier():
+    from services.solver.renewable_fraction import classify
+
+    n = pypsa.Network()
+    n.add("Bus", ["main", "hub", "h2"], carrier=["AC", "33 kV", "H2"])
+    n.add("Load", "load", bus="hub", p_set=1.0)
+    n.add("Load", "offtake", bus="h2", p_set=1.0)
+    n.add("Link", "step_down", bus0="main", bus1="hub", p_nom=9.0)
+    n.add("Link", "electrolyser", bus0="hub", bus1="h2", p_nom=9.0)
+    assert classify(n)["conversion_links"] == []  # the load counts already
+    n.buses.loc["hub", "carrier"] = "AC"
+    assert classify(n)["conversion_links"] == ["electrolyser"]
+
+
+def test_a_stored_plan_with_gas_on_a_bus_of_unknown_carrier_reads_out_of_date():
+    from services.solver.renewable_fraction import reads_other_buses
+
+    n = pypsa.Network()
+    n.add("Bus", ["hub", "plant"], carrier=["AC", "33 kV"])
+    n.add("Load", "load", bus="hub", p_set=50.0)
+    n.add("Generator", "gas", bus="plant", carrier="gas", p_nom=99.0)
+    n.add("Link", "feeder", bus0="plant", bus1="hub", p_nom=99.0)
+    assert not reads_other_buses(n)  # its link counted before, and does now
+    n.add("Bus", "far", carrier="33 kV")
+    n.add("Line", "tie", bus0="plant", bus1="far", s_nom=9.0, x=0.1)
+    assert reads_other_buses(n)  # now the plant itself counts
+
+
+def test_a_stored_plan_with_a_gas_link_to_a_bus_joined_only_by_a_line_reads_out_of_date():
+    from services.solver.renewable_fraction import classify, reads_other_buses
+
+    n = pypsa.Network()
+    n.add("Bus", ["hub", "plant", "fuel"], carrier=["AC", "33 kV", "gas"])
+    n.add("Load", "load", bus="hub", p_set=50.0)
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=99.0)
+    n.add("Link", "genset", bus0="fuel", bus1="plant", p_nom=99.0, efficiency=0.5)
+    n.add("Line", "tie", bus0="plant", bus1="hub", s_nom=99.0, x=0.1)
+    assert classify(n)["source_links"] == ["genset"]
+    assert reads_other_buses(n)
+
+
+def test_a_line_makes_no_bus_electric_that_says_it_is_not():
+    from services.solver.renewable_fraction import _served_buses
+
+    n = pypsa.Network()
+    n.add("Bus", ["hub", "pipe", "hall"], carrier=["AC", "gas", "33 kV"])
+    for bus in ("pipe", "hall"):
+        n.add("Line", f"to {bus}", bus0="hub", bus1=bus, s_nom=9.0, x=0.1)
+    assert _served_buses(n) == {"hub", "hall"}
+
+
+def test_a_heat_cluster_joined_to_a_served_bus_of_unknown_carrier_stays_open():
+    from services.solver.renewable_fraction import classify
+
+    n = pypsa.Network()
+    n.add("Bus", ["hub", "hall", "warm"], carrier=["AC", "33 kV", "heat"])
+    n.add("Load", ["load", "machines", "heating"], bus=["hub", "hall", "warm"])
+    n.add("Link", "pump", bus0="hub", bus1="warm", p_nom=9.0, efficiency=3.0)
+    n.add("Link", "engine", bus0="warm", bus1="hall", p_nom=9.0, efficiency=0.1)
+    (cluster,) = classify(n)["open_clusters"]
+    assert cluster["why"] == (
+        "a link joins it to a bus whose carrier the app doesn't know"
+    )
+    assert classify(n)["net_clusters"] == []
+    n.buses.loc["hall", "carrier"] = "AC"
+    assert len(classify(n)["net_clusters"]) == 1
+
+
+def test_gas_on_a_bus_of_unknown_carrier_joined_by_a_line_to_the_load_counts():
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", ["plant", "hub"], carrier="33 kV")
+    n.add("Line", "tie", bus0="plant", bus1="hub", s_nom=99.0, x=0.1)
+    n.add("Load", "load", bus="hub", p_set=50.0)
+    n.add("Generator", "gas", bus="plant", carrier="gas", p_nom=99.0, marginal_cost=9)
+    n.optimize(solver_name="highs")
+    assert renewable_fraction(n)["fraction"] == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("carrier", ["gas", "NG", "propane", "peat"])
+def test_a_fuel_that_only_heats_does_not_count_against_the_share(carrier):
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.add("Bus", ["hub", "warm", "fuel"], carrier=["AC", "heat", carrier])
+    n.add("Load", ["load", "heating"], bus=["hub", "warm"], p_set=50.0)
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=999, marginal_cost=9)
+    n.add("Generator", "gas", bus="hub", carrier="gas", p_nom=99, marginal_cost=9)
+    n.add("Generator", "pv", bus="hub", carrier="solar", p_nom=99, marginal_cost=99)
+    n.add("Link", "boiler", bus0="fuel", bus1="warm", p_nom=99, efficiency=0.9)
+    fn = _wrap_with_min_renewable_fraction(
+        n, None, SolverConfig(min_renewable_fraction=0.5), queue.SimpleQueue()
+    )
+    assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
+    assert n.generators_t.p["pv"].sum() == pytest.approx(75.0)
+    assert renewable_fraction(n)["fraction"] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("carrier", ["gas", "NG"])
+@pytest.mark.parametrize("way", ["second output", "backward", "chain"])
+def test_fuel_that_reaches_the_site_another_way_reads_as_on_a_gas_bus(carrier, way):
+    from services.solver.renewable_fraction import classify
+
+    n = pypsa.Network()
+    n.add(
+        "Bus", ["hub", "warm", "fuel", "pipe"], carrier=["AC", "heat", carrier, carrier]
+    )
+    n.add("Load", ["load", "heating"], bus=["hub", "warm"], p_set=50.0)
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=999)
+    if way == "second output":
+        n.add(
+            "Link",
+            "chp",
+            bus0="fuel",
+            bus1="warm",
+            bus2="hub",
+            p_nom=99,
+            efficiency2=0.4,
+        )
+    elif way == "backward":
+        n.add("Link", "swap", bus0="hub", bus1="fuel", p_nom=99, p_min_pu=-1)
+    else:
+        n.add(
+            "Link",
+            ["duct", "genset"],
+            bus0=["fuel", "pipe"],
+            bus1=["pipe", "hub"],
+            p_nom=99,
+        )
+    got = classify(n)
+    assert got["unattributed_generators"] == ["supply"]
+    assert got["nonren_generators"] == [] == got["source_links"]

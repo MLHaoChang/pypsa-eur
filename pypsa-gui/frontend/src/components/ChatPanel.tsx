@@ -200,6 +200,7 @@ interface ToolPendingFrame {
   fetch_card?: unknown
   change_set?: unknown
   open_project?: string | null
+  results_dropped?: string[]
   external?: { server: string }
 }
 
@@ -2541,6 +2542,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           fetch_card: d.fetch_card,
           change_set: d.change_set,
           open_project: d.open_project,
+          results_dropped: d.results_dropped,
           external: d.external,
         })
         // LC-47: the receipt names each row as the card did.
