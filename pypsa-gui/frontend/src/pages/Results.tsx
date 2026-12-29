@@ -114,9 +114,10 @@ function loadInitialTab(): ResultsTab {
 // each new solve, then keeps the tab the user picks until the next one. A
 // solve is told apart by its condition, objective and solve time; the last
 // one seen is remembered beside the active tab.
+const SOLVE_SEEN_KEY = 'results:solve-seen'
+
 /** Expert's line under the title while the design is shown: nothing there is from the last solve. */
 export const DESIGN_SUBTITLE = 'The search for the cheapest upgrades that reach your goal. It has its own run.'
-const SOLVE_SEEN_KEY = 'results:solve-seen'
 
 function solveSignature(s: SimulationStatus | undefined): string | null {
   if (!s || s.running || s.objective == null) return null
@@ -267,7 +268,9 @@ export default function Results() {
     resultsTabRequest
     && ALL_TABS.some((item) => item.id === resultsTabRequest)
   ) {
-    if (resultsTabRequest !== tab) setTab(resultsTabRequest as ResultsTab)
+    // The design can be the stored tab and yet not shown (`effectiveTab`): being asked for it is a pick.
+    const unpicked = resultsTabRequest === 'integrated_design' && designPickedIn !== currentProject
+    if (resultsTabRequest !== tab || unpicked) setTab(resultsTabRequest as ResultsTab)
     if (requestedTab !== resultsTabRequest) setRequestedTab(resultsTabRequest as ResultsTab)
   }
   useEffect(() => {

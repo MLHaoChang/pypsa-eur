@@ -173,6 +173,7 @@ describe('the integrated design', () => {
 
   it('a tab kept from another project opens only with a result, and one picked here stays', async () => {
     for (const [state, opens] of [['none', 'summary-stub'], ['current', 'design-stub']] as const) {
+      localStorage.setItem('results:solve-seen', 'optimal|5|1')  // else a new solve opens Summary
       localStorage.setItem('results:active-tab', 'integrated_design')
       design.current = { state, answer: state === 'none' ? null : {} }
       const { unmount } = await renderResults()
@@ -183,6 +184,16 @@ describe('the integrated design', () => {
       }
       unmount()
     }
+  })
+
+  it('is shown when the assistant asks for it, though it is the stored tab and nothing was run', async () => {
+    localStorage.setItem('results:solve-seen', 'optimal|5|1')  // else a new solve opens Summary
+    localStorage.setItem('results:active-tab', 'integrated_design')
+    design.current = { state: 'none', answer: null }
+    await renderResults()
+    expect(screen.getByTestId('summary-stub')).toBeTruthy()
+    act(() => useUIStore.setState({ resultsTabRequest: 'integrated_design' }))
+    expect(screen.getByTestId('design-stub')).toBeTruthy()
   })
 
   it('a design that was run is shown and can be used outside the scope', async () => {
