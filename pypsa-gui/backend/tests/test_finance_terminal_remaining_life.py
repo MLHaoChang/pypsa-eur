@@ -200,6 +200,12 @@ def test_a_storage_cost_without_its_end_value_says_why(over, rates, why):
     assert lcos["lcos_nominal_per_mwh"] is None and why in lcos["reasons"]
 
 
+def test_its_own_unknown_part_is_a_reason_of_the_storage_cost():
+    bess = _battery(le=math.nan)
+    lcos = run_case(_case(storage=True, assets=(bess,)), layers=NO_TAX).lcos["assets"]["bess"]
+    assert "terminal_part_unknown:bess:energy" in lcos["reasons"] and lcos["lcos_nominal_per_mwh"] is None
+
+
 def test_another_assets_unknown_part_is_no_reason_of_the_storage_cost():
     other = AssetFinance("pv", "Generator", 5.0, None, "solar", (AssetPart("investment", 5.0, None, None),))
     r = run_case(_case(storage=True, assets=(_battery(), other)), layers=NO_TAX)
