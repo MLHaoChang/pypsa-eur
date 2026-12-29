@@ -30,4 +30,4 @@ Second-pass reviewer merge rules: `session_01G7qCuizSwCypztvkY7Pa1W`
 
 Planning lead (integrated design: spec, issues, order): `session_01G7qCukW1hawXxkvn3ud7Yq`
 
-Send every coordinator message to the coordinator's id. A replaced coordinator (`.claude/skills/coordinator/RECOVERY.md`) changes its line in a tiny PR (and does the same when a reviewer or the merge lead changes), and writes the new id as a news line (steward, Messages).
+Send every coordinator message to the coordinator's id. A replaced coordinator (`.claude/skills/coordinator/RECOVERY.md`) changes its line in a tiny PR (and does the same when a reviewer or the merge lead changes), and once that PR is merged writes the new id as a news line (steward, Messages).
