@@ -40,7 +40,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 57 | #3512 | 4d169991 | #3086 #3475 #3492 #3509 #3510 | **live** 12:25Z as aa2b44ff; full test green on the same content; premerge ok; removals checked |
 | 58 | #3513 | a4c157d1 | #3496 | its content went live with batch 59; alone it was red twice on one test that depends on load |
 | 59 | #3515 | 6cfe2666 | #3496 #3444 #3454 #3472 #3488 #3501 #3479 #3480 #3486 #3502 #3471 #3514 | **live** 14:16Z as ea7245f6; full test green at the first run on the same content; premerge ok; removals checked and confirmed on the PR |
-| 60 | #3518 | e684c56f | #3312 #3320 #3422 #3490 #3504 #3505 | on 59; full test running since 13:55Z |
+| 60 | #3518 | e684c56f | #3312 #3320 #3422 #3490 #3504 #3505 | closed: #3504 breaks 44 tests of test_chain_feedback_run.py together with master |
+| 61 | #3519 | ce75e1f7 | #3312 #3320 #3422 #3500 #3490 #3505 #3458 | on master ea7245f6; full test running since 14:38Z |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
