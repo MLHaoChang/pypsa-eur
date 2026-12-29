@@ -394,6 +394,8 @@ class Now:
         state, line = in_every_period(self._manifest, name, sizes, optimised=chosen)
         if state == REACHED and _bridges(self._dir, name):
             line = f"{line}. {BRIDGES}"
+        if not all(R._plain_number(s.usable) for s in sizes):
+            return [(state, line), *torsional(bands, None)]
         most, least = (f(sizes, key=lambda s: s.usable) for f in (max, min))
         limits = torsional(
             bands,

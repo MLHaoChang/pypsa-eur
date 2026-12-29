@@ -676,6 +676,17 @@ def test_both_sentences_give_the_same_size_and_step(whole, step):
         assert step in line
 
 
+def test_a_size_that_is_no_number_misses_no_shaft_oscillation_limit(ran, monkeypatch):
+    monkeypatch.setattr(S, "_torsional", lambda *a: _bands(_row("pass_shaped")))
+    monkeypatch.setattr(
+        "services.solver.torsional_bands.read_judged", lambda d: ([{}], None)
+    )
+    ran.size(p_nom_extendable=False, p_nom=NAN)
+    said = ran.load()["verdict"]
+    assert said["state"] == "not_decided" and "nan" not in said["line"]
+    assert "at least 6 MW" in said["line"]
+
+
 def test_the_assumed_inputs_are_named_as_on_the_card():
     from services.solver.torsional_bands import ASSUMED_INPUTS
 
