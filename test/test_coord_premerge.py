@@ -76,7 +76,7 @@ WORKFLOWS_DONE = [("Test", "completed", "success"), ("CodeQL", "completed", "suc
 MEMBER = {"head": {"ref": "claude/x", "repo": {"full_name": "MLHaoChang/pypsa-eur"}}}
 # Every check passed, but only a batch PR can be merged (batch_check.py).
 READY = 3
-WAIVE_REVIEWS = "GK: fixture; UX: fixture; SECOND PASS: fixture"
+WAIVE_REVIEWS = "GK: fixture; UX: fixture; SECOND PASS: fixture; SECURITY: fixture"
 
 
 def run(
@@ -697,6 +697,12 @@ def test_no_main_workflow_run_blocks(repos):
     assert "Test workflow not started" in res.stdout
 
 
+def asked_as_gate(res):
+    """A gate file asks for SECURITY itself; a dependency list only as a boundary."""
+    missing = "SECURITY OK missing" in res.stdout
+    return missing and ", dependencies or install)" not in res.stdout
+
+
 def test_completed_workflows_pass(repos):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
@@ -881,9 +887,13 @@ def test_tests_alone_need_a_gk_ok(repos, request, path, which):
     head = publish_pr(remote, {path: "x\n"})
     res = run(clone, comments=[], script=script, **env)
     assert res.returncode == 1, res.stdout + res.stderr
+    lock = path == "pixi.lock"  # a dependency list: SECURITY too (SECURITY-ASK-1)
+    assert ("SECURITY required" in res.stdout) is lock, res.stdout
     assert f"GK required (e.g. {path}): no current" in res.stdout, res.stdout
     assert "SECOND PASS required" not in res.stdout
     ok = [f"GK OK @{head}: checked"]
+    if lock:
+        ok.append(f"SECURITY OK @{head}: no review needed")
     res = run(clone, comments=ok, script=script, **env)
     assert res.returncode == READY, res.stdout + res.stderr
 
@@ -1971,7 +1981,7 @@ def test_the_tasks_in_pixi_toml_are_gate_content(repos, new, gated):
     git(remote, "branch", "-f", "pr", "master")
     publish_pr(remote, {"pixi.toml": new})
     res = run(clone, comments=[], PREMERGE_WAIVE="")
-    assert ("SECURITY OK missing" in res.stdout) is gated
+    assert asked_as_gate(res) is gated
 
 
 def test_only_a_configured_reviewer_s_verdict_counts(repos):
@@ -2066,7 +2076,7 @@ def test_test_settings_in_a_toml_file_are_gate_content(repos, path, old, new, ga
     publish_pr(remote, {path: new})
     res = run(clone, comments=[], PREMERGE_WAIVE="")
     assert "RESULT:" in res.stdout, res.stderr
-    assert ("SECURITY OK missing" in res.stdout) is gated
+    assert asked_as_gate(res) is gated
 
 
 CONDA = "- conda: https://conda.anaconda.org/conda-forge/noarch/a-{}.conda\n"
@@ -2099,7 +2109,7 @@ def test_a_new_source_in_pixi_lock_is_gate_content(repos, new, gated):
     res = run(clone, comments=[], PREMERGE_WAIVE="")
     assert "GK OK missing" in res.stdout, res.stdout + res.stderr
     assert "SECOND PASS OK missing" not in res.stdout
-    assert ("SECURITY OK missing" in res.stdout) is gated
+    assert asked_as_gate(res) is gated
 
 
 REGISTRY = "https://registry.npmjs.org"
@@ -2141,7 +2151,7 @@ def test_a_new_source_of_npm_packages_is_gate_content(repos, name, old, new, gat
     publish_pr(remote, {path: text(new)})
     res = run(clone, comments=[], PREMERGE_WAIVE="")
     assert "GK OK missing" in res.stdout, res.stdout + res.stderr
-    assert ("SECURITY OK missing" in res.stdout) is gated
+    assert asked_as_gate(res) is gated
 
 
 @pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
@@ -2172,19 +2182,19 @@ REGISTER = ".scratch/library-gap-implementation/register/build_register.py"
 # The changed files -> the reviews they need. One list for the merge check and gates.py.
 REVIEWS = [
     (["gridspine/x.py"], BOTH),
-    (["gridspine/handoff/test_battery.py"], BOTH),
+    (["gridspine/handoff/test_battery.py"], GATED),  # writes a file for others
     (["tests/gridspine/x.py"], ("GK",)),
     (["test/test_x.py"], ("GK",)),
     (["pypsa-gui/backend/tests/data/a.json"], ("GK",)),
     (["pypsa-gui/backend/tests/conftest.py"], ("GK", "SECURITY")),
     (["pypsa-gui/backend/m.py", "docs/a.md"], BOTH),
     (["pypsa-gui/backend/services/tests/x.py"], BOTH),
-    (["pypsa-gui/backend/routers/test_x.py"], BOTH),
+    (["pypsa-gui/backend/routers/test_x.py"], GATED),  # under a web route folder
     (["pypsa-gui/frontend/src/A.tsx"], (*BOTH, "UX")),
     (["pypsa-gui/frontend/src/test/seedRows.ts"], BOTH),
     (["pypsa-gui/frontend/src/A.test.tsx"], ("GK",)),
     (["services/A.test.ts"], BOTH),
-    (["pixi.lock", "docs/a.md"], ("GK",)),
+    (["pixi.lock", "docs/a.md"], ("GK", "SECURITY")),
     (["scripts/coord/x.py"], GATED),
     (["scripts/x.py"], BOTH),
     ([".github/workflows/x.yaml", "gridspine/x.py"], GATED),
@@ -2198,7 +2208,7 @@ REVIEWS = [
     (["tools/x.py"], BOTH),
     (["rules/x.smk"], BOTH),
     (["Snakefile"], BOTH),
-    (["docker/Dockerfile"], BOTH),
+    (["docker/Dockerfile"], GATED),
     (["config/test/x.yaml"], BOTH),
     ([".pre-commit-config.yaml"], BOTH),
     (["sitecustomize.py"], GATED),
@@ -2237,10 +2247,16 @@ def test_the_overview_asks_for_the_same_reviews(repos, monkeypatch, files, want)
     publish_pr(remote, dict.fromkeys(files, "x\n"))
     env = {"PREMERGE_WAIVE": "", "PREMERGE_TEMPLATE_SYNC": "skip"}
     res = run(clone, comments=[], **env)
-    left = needs(files, review_states([], "a" * 40), "ok")
+    from boundary import asks
+    from gate_files import asks_security
+
+    monkeypatch.chdir(remote)
+    asked = asks("master", "pr", asks_security)  # as gates.py reads it
+    left = needs(files, review_states([], "a" * 40), "ok", asked=asked)
     for who in ("GK", "SECOND PASS", "SECURITY", "UX"):
         assert (f"{who} OK missing" in res.stdout) is (who in want), res.stdout
-        assert (f"{who}: first review" in left) is (who in want)
+        first = any(line.startswith(f"{who}: first review") for line in left)
+        assert first is (who in want)
 
 
 @pytest.mark.parametrize("kind", ["executable", "link", "no longer executable"])

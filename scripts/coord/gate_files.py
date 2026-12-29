@@ -20,7 +20,11 @@ what agents work by: docs/agents/ and the files in FILES and NAME.
 Gate files are the workflows, the coordination scripts, the agent settings, hooks and
 instructions, the template copies of all these, and what could make a test run pass
 without running the tests. A lock file is one when its packages come from other places
-than before. A PR that changes one needs a SECURITY OK too, and both that
+than before. A change at a trust boundary needs a SECURITY verdict as well (``boundary.py``, owner
+decision SECURITY-ASK-1); it may be "SECURITY OK @<sha>: no review needed", which only
+Security writes, and it carries like any OK.
+
+A PR that changes a gate file needs a SECURITY OK too, and both that
 and the GK OK on its exact head (owner decision GATE-FILES-1). A deleted file counts, and
 a renamed one counts under both names.
 """
@@ -30,7 +34,10 @@ import re
 import subprocess
 import sys
 import tomllib
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+
+sys.path.append(str(Path(__file__).resolve().parent))  # also under python3 -I
+import boundary  # noqa: E402
 
 TEMPLATE = "templates/agent-coordination/files/"  # its dot-github/ is a .github/
 SKILLS = ".claude/skills/"  # of .claude/, only these two skills are gate files:
@@ -104,12 +111,19 @@ def is_partly_gate(path):
     return path in ("pixi.toml", LOCK) or name in named
 
 
-def required(files, gate=None, odd=()):
+def asks_security(path):
+    """A file that can be at a trust boundary: no test and no note, but dependency lists."""
+    listed = boundary.PATHS["dependencies or install"].match(path)
+    return bool(listed) or is_code(path) and not path.startswith(".scratch/")
+
+
+def required(files, gate=None, odd=(), asked=None):
     """
     ``{reviewer: a file that asks for it}`` for the changed ``files``.
 
     ``gate`` is the first gate file, for a caller that has compared the contents, and
-    ``odd`` the executables and links, which no name shows.
+    ``odd`` the executables and links, which no name shows. ``asked`` is the ``(file,
+    why)`` that ``boundary.asks`` found: a SECURITY verdict, with no exact head.
     """
     gate = gate or next(filter(is_gate_file, files), None)
     code = next((f for f in files if is_code(f) or f in odd and not is_test(f)), None)
@@ -118,7 +132,7 @@ def required(files, gate=None, odd=()):
     need = {
         "GK": gate or code or test,
         "SECOND PASS": code,
-        "SECURITY": gate,
+        "SECURITY": gate or asked and ", ".join(asked),
         "UX": screen,
     }
     return {who: file for who, file in need.items() if file}
@@ -246,9 +260,10 @@ def main():
     old, new = sys.argv[1:]
     gate = next(iter(gate_files(old, new)), None)
     files = changes(old, new)
+    asked = None if gate else boundary.asks(old, new, asks_security)
     rows = {
         **({"GATE": gate} if gate else {}),
-        **required(files, gate, [name for name, odd in files.items() if odd]),
+        **required(files, gate, [name for name, odd in files.items() if odd], asked),
     }
     for who, name in rows.items():
         print(f"{who}\t{name if name.isprintable() else repr(name)}")

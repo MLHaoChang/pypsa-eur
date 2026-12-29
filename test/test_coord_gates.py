@@ -70,7 +70,9 @@ def test_last_verdict_counts():
 
 def test_code_without_a_security_verdict_is_never_ready():
     left = needs(ENGINE, {**ALL_OK, "SECURITY": "-"}, "ok")
-    assert left == ["SECURITY: settle whether it is needed"]
+    assert left == [
+        "SECURITY: not named by the rule; ask by hand if it is at a trust boundary"
+    ]
 
 
 def test_screens_need_ux_and_tests_need_the_gatekeeper():

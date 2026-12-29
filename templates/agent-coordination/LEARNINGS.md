@@ -537,3 +537,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **The coordinator sent 98 messages, 77 of them saying no answer was needed, and each woke a session.**
   - Fix: a message only when the receiver has to act now; the rest is a dated line in one news file that a session reads when it next has work.
   - Lives in: steward "Messages", coordinator "Wakes", `session-brief.md`.
+
+## 29 Dec 2026: Security was asked after the fact (SECURITY-ASK-1)
+
+- **The merge check asked for a security review only on gate files, so whether other code needed one was a judgement someone had to remember, and several changes landed before it was made.**
+  - Fix: a change at a trust boundary (by path, or by the words on added and removed lines; unreadable counts) blocks without a SECURITY verdict; "no review needed" is a verdict only Security writes. Replay the rule on your own past verdicts before turning it on, and measure how many PRs it names. It finds places, not data flow. Set your own paths and words in `boundary.py`.
+  - Lives in: `boundary.py`, `gate_files.py`, `gates.py`, steward "Report green", `session-brief.md`.
