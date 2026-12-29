@@ -207,6 +207,7 @@ def test_any_damaged_value_leaves_a_text_that_can_be_sent(good, bad):
             at = at[step]
         at[path[-1]] = bad
         assert len(_sendable(_payloads(block))) < 20_000, path
+        _sendable(MT.stored_block({"money_conversion": block}))
         if isinstance(path[-1], str):
             del at[path[-1]]
             _sendable(_payloads(block))
@@ -218,6 +219,37 @@ def test_only_the_row_that_cannot_be_read_is_left_out(good):
     assert len(MT.stored_block({"money_conversion": good})["converted"]) == n - 1
     good["rate"] = "2 %"  # no sentence can be written without it
     assert MT.stored_block({"money_conversion": good})["converted"] == []
+
+
+@pytest.mark.parametrize("key", ["to_year", "rate"])
+def test_without_its_year_or_rate_a_block_names_no_conversion(good, key):
+    block = MT.stored_block({"money_conversion": {**good, key: None}})
+    assert block["converted"] == [] and block["rate"] is None
+    assert (block["title"], block["lead"]) == (MT.TITLE_KEPT, None)
+    assert block["kept"]
+    assert (
+        MT.stored_block({"money_conversion": {**good, key: None, "kept": []}}) is None
+    )
+
+
+@pytest.mark.parametrize(
+    "key", ["asset", "item", "amount", "converted", "currency", "money_year"]
+)
+def test_a_converted_row_needs_each_of_its_values(good, key):
+    good["converted"][0][key] = None
+    n = len(good["converted"])
+    assert len(MT.stored_block({"money_conversion": good})["converted"]) == n - 1
+
+
+def test_a_cost_in_another_currency_needs_the_currency_and_shows_whole_prices_only(
+    good,
+):
+    (row,) = [r for r in good["kept"] if r["reason"] == "other_currency"]
+    row["price_per"] = None
+    block = MT.stored_block({"money_conversion": {**good, "kept": [row]}})
+    assert (block["kept"][0]["price"], block["kept"][0]["price_per"]) == (None, None)
+    row["currency"] = None
+    assert MT.stored_block({"money_conversion": {**good, "kept": [row]}})["kept"] == []
 
 
 def test_a_stored_sentence_is_the_apps_own(good):
