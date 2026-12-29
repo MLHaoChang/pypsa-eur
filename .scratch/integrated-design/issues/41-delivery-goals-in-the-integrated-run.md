@@ -3,7 +3,7 @@
 
 # 41 Sites whose goal is a delivery, in the integrated run
 
-Status: GO WITH CONDITIONS (GK A2, 24 December); target changed to #3351 on 28 December, the conditions stay
+Status: GO WITH CONDITIONS (GK A2, 24 December) on the goals; cut into slices for #3351 on 29 December, the slices go to GK A2 with the first builder's plan
 Size: M, two PRs
 Review: GK A2, GK GridSpine, UX for the words
 Blocked by: #3351 on master; 16 part 1. 02 (G1) and #3120 are on master
@@ -17,20 +17,28 @@ Blocked by: #3351 on master; 16 part 1. 02 (G1) and #3120 are on master
 ## Conditions
 
 1. The run asks the site which goals it has (G1's facts), never for a template name. Several goals: one missed = missed; none missed but one not decided = not decided. All that fail are named, not only the worst.
-2. A goal on hours uses today's reliability check. A goal on delivery uses `product_reliability.py` (16). A site with both runs both. A cut for the load changes the plan, so the delivery is judged again on the final plan, never carried over from an earlier round.
+2. A goal on hours uses today's reliability check. A goal on delivery uses `product_reliability.py` (16). A site with both runs both. Both are judged for every set on the same outage histories.
 3. **A connection without a load behind it is no error.** The checks of the connection take the flow in both directions. A check that only makes sense with a load reads "does not apply", with the reason, never "passed", and does not count as passed in the run's summary.
-4. The transformer and the cable are sized for the larger of import and export in each period, in MVA.
-5. **What a failed delivery goal may ask for:** a smaller share cannot be cured by a cut on unserved load. The run stops instead of solving the same plan again and says "reached", "not reached with this plan" or "not decided"; more units come from the search (08). It never says that the goal is out of reach.
-6. The hybrid plant's reference is the delivery without failures of the first plan, per period, on all hours and the same weather, stored once and the same in every round (16, T4). Beside it stands what the current plan would deliver without failures; else a plan that shrank reads as unreliable and one that grew hides its failures. A share above 100 % is shown, not capped.
-7. A delivery contract that is still a placeholder is no goal; the run asks for it.
+4. The run takes the sizes as they are (#3351); transformer and cable are checked for the larger of import and export, in MVA. Larger ones come from the units on offer (06), not from a sizing in the run.
+5. A missed delivery goal is answered by the search over the units on offer, like missed hours. "Not reachable" only as the search says it today: every set on offer simulated, none reaches it.
+6. The hybrid plant's reference is the delivery without failures of the site as first dimensioned, on all hours and the same weather, stored once and the same for every set (16, T4). Beside it stands what the set itself would deliver without failures; else a set that grew hides its failures. A share above 100 % is shown, not capped.
+7. A delivery contract that is still a placeholder is no goal; the start check asks for it (46).
 8. Missed because an amount ran out while another product was made up: "not decided" (16).
 
-## PRs
+## Slices
 
-| PR | Content |
-|---|---|
-| 1 | goals by the site's facts; a connection without load; both flow directions |
-| 2 | the delivered share as a check of the run; record and words |
+Each ends with a template that a user can run. None before #3351 is on master and 16 part 1 gives the figure of that template.
+
+| Slice | Content | Template it opens | Size | Needs |
+|---|---|---|---|---|
+| 1 | a product target gets its figure from `product_reliability.py` for each set; words and record; the refusal goes for this case only | hydrogen, one year | M | #3312, #3422 |
+| 2 | a site without electrical load; export as the goal; checks of the connection in both flow directions, "does not apply" where they need a load | hybrid plant | M | 1, #3120 (on master) |
+| 3 | several goals on one site: worst decides, all that fail are named | a made-up site; concentrator with 39 | S | 1 |
+| 4 | electrolyser, store, tank and process units on offer, with whole sizes, prices and failure data | hydrogen: a missed goal gets an answer | M | 1, 06, 30 |
+
+- Until slice 4, only generators and batteries that the project may build are on offer. A missed product goal then reads "not reachable with what is on offer", and the page names the units that are not offered.
+- A target of a kind not opened yet keeps its refusal by name. No slice drops a goal silently.
+- The staged hydrogen, ammonia and concentrator sites follow with 39, with no slice of their own here.
 
 ## Values that must come out
 
