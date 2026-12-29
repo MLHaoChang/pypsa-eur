@@ -32,7 +32,13 @@ MAX_TURNED = 12
 COMPONENTS = ("generators", "links", "storage_units", "stores")
 
 #: What an undecided case says about its own cause, taken from the case that is not decided.
-_OWN_REASONS = ("rare_outages", "rare_outages_held", "undecided_by_start", "feeder_bound", "undecided")
+_OWN_REASONS = (
+    "rare_outages",
+    "rare_outages_held",
+    "undecided_by_start",
+    "feeder_bound",
+    "undecided",
+)
 _REASONS = (
     *_OWN_REASONS,
     "goal",

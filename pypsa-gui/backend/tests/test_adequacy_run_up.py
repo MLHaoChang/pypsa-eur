@@ -23,6 +23,7 @@ from services.adequacy import elcc, mc, mc_zonal, rare_outages, run_up
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
 from services.adequacy.grid_connection import BatteryUse
+from services.adequacy.lole_verdict import undecided_text
 from services.adequacy.ram_inputs import window_copies
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
 
@@ -1211,19 +1212,128 @@ def test_a_stop_before_the_second_run_leaves_every_goal_open(monkeypatch, goal):
     assert judged["verdict"] == "not_confident"
 
 
-@pytest.mark.parametrize("beside, word", [(0.9, "not_confident"), (1.1, "miss")])
-def test_the_full_start_of_the_result_beside_counts_as_well(beside, word):
+# A plan drawn until its goal is decided (``enough_draws.draw_plan``).
+
+
+@pytest.mark.parametrize("zonal", [False, True])
+@pytest.mark.parametrize("goal, word", [(0.5, "miss"), (0.85, "not_confident"), (3.0, "pass")])  # fmt: skip
+def test_a_plan_is_drawn_from_both_starts_until_each_is_decided(monkeypatch, goal, word, zonal):  # fmt: skip
+    """The site of the test above: from full stores there are 120/168 of the hours from empty ones."""
+    from services.adequacy.enough_draws import draw_plan, study_seed
+
+    off = _week([_unit("a", 30.0, 0.1, 1e6)], [_store(30.0, 8.0 * (168 + 48))], 8.0)
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    ran = []
+
+    def simulate(hub, _areas, **kw):
+        ran.append("initial_soc_frac" in kw)
+        if zonal:
+            return mc_zonal.zonal_mc_adequacy(mc_zonal.ZonalInputs(hub=hub, areas=()), **kw)  # fmt: skip
+        return mc.mc_adequacy(hub, **kw)
+
+    empty_h = 0.1 * 8760.0
+    res = draw_plan(simulate, off, goal * empty_h, seed=2, seeded=study_seed)
+    assert ran == [False, True] and res["run_up"]["shortened"] is True
+    assert res["goal"]["verdict"] == word
+    assert res["lole_hours"] == pytest.approx(empty_h, rel=0.2)
+    low, high = res["lole_ci"]
+    assert low < 0.95 * res["from_full"]["lole_hours"]
+    # A missed goal, from one start too, has no upper end: a rare outage may add hours.
+    assert high > res["lole_hours"] if word == "pass" else high is None
+    assert res["from_full"]["lole_hours"] == pytest.approx(empty_h * 120 / 168, rel=0.2)
+    assert res["by_period"]["ALL"]["from_full"] == res["from_full"]
+    if word == "not_confident":
+        assert res["goal"]["undecided_by_start"] is True
+        assert res["goal"]["settle_draws"] is None
+        assert undecided_text(res, goal * empty_h, 1.0) == (
+            "Not decided: with empty storage at the start the goal is missed, with full storage it is "
+            "met, and the simulation is too short to tell which is right."
+        )
+    else:
+        assert "undecided_by_start" not in res["goal"]
+
+
+def _starts(hours, stop=None):
+    """A simulation whose draws all have ``hours[(battery_help, from full stores)]`` in each period."""
+
+    def simulate(inputs, _areas, *, until=None, beside=False, battery_help=None, initial_soc_frac=None, max_draws=0, **kw):  # fmt: skip
+        full = initial_soc_frac == 1.0
+        if full and stop is not None:
+            raise mc.BatchStopped
+        of = hours[battery_help, full]
+        n = until.first if until is not None else kw["draws"]
+        while until is not None and not until([np.full(n, x) + spread * (-1.0) ** np.arange(n) for x, spread in of]) and until.room(n):  # fmt: skip
+            n += until.room(n)
+
+        def row(x):
+            return {"lole_hours": x, "lole_ci": [x, x], "eue_mwh": x, "eue_ci": [x, x], "event_h": 0.0, "years": 1.0}  # fmt: skip
+
+        rows = {lab: row(x) for (lab, _s, _e), (x, _spread) in zip(inputs.periods, of)}
+        out = {**row(sum(x for x, _spread in of)), "by_period": rows, "n_samples": n}
+        out["from_full"] = {"lole_hours": None, "why": "the simulation is too short"}
+        if beside:
+            uses = [{"name": "bat", "use": "not_counted"}]
+            out["batteries"] = {"connection_unknown": True, "matters": True, "uses": uses, "beside": {k: out[k] for k in ("lole_hours", "lole_ci", "eue_ci", "by_period")}}  # fmt: skip
+        return out
+
+    return simulate
+
+
+def _judged(hours, goal=1.0, stop=None, periods=1, **kw):
+    from services.adequacy.enough_draws import draw_plan
+
+    ends = tuple((f"y{k}", 168 * k, 168 * (k + 1)) for k in range(periods))
+    site = _week([_unit("a", 30.0)], (), 8.0, 168 * periods, periods=ends)
+    return draw_plan(_starts(hours, stop), site, goal, **kw)
+
+
+@pytest.mark.parametrize("full, word", [(0.9, "not_confident"), (1.1, "miss")])
+def test_the_full_start_of_the_result_beside_counts_as_well(full, word):
     """Both results miss the goal of 1 h from empty stores, and the first one from full ones too."""
-    from tests._against_goal import plan_verdict
+    from services.adequacy.grid_connection import beside_helps
 
-    def row(least):
-        full = {"lole_hours": least, "why": "the simulation is too short"}
-        return {"lole_hours": 5.0, "lole_ci": [least, 6.0], "event_h": 0.01, "from_full": full}  # fmt: skip
+    other = beside_helps({"uses": [{"name": "bat", "use": "not_counted"}]})
+    hours = {(None, False): [(5.0, 0.0)], (None, True): [(2.0, 0.0)],
+             (other, False): [(5.0, 0.0)], (other, True): [(full, 0.0)]}  # fmt: skip
+    res = _judged(hours, either=True)
+    assert res["goal"]["verdict"] == word
+    assert res["goal"].get("undecided_by_start", False) is (word == "not_confident")
+    assert _judged(hours)["goal"]["verdict"] == "miss"
 
-    res = {**row(2.0), "n_samples": 500, "by_period": {}}
-    res["batteries"] = {"connection_unknown": True, "beside": row(beside)}
-    assert plan_verdict(res, 1.0, 2000, both=True)["verdict"] == word
-    assert plan_verdict(res, 1.0, 2000)["verdict"] == "miss"
+
+def test_the_start_can_leave_one_period_open():
+    hours = {(None, False): [(0.1, 0.0), (5.0, 0.0)], (None, True): [(0.1, 0.0), (0.5, 0.0)]}  # fmt: skip
+    goal = _judged(hours, periods=2, every_stage=True, goal=2.0)["goal"]
+    assert [s["verdict"] for s in goal["stages"]] == ["pass", "not_confident"]
+    assert goal["worst_stage"]["period"] == "y1" and goal["undecided_by_start"] is True
+
+
+def test_the_start_that_the_draws_leave_open_says_how_many_it_had():
+    """The empty start reaches the goal at the first look; the full one lies on it to the last."""
+    hours = {(None, False): [(0.5, 0.0)], (None, True): [(1.0, 0.9)]}
+    res = _judged(hours)
+    assert res["goal"]["verdict"] == "not_confident" and res["n_samples"] == 500
+    assert "undecided_by_start" not in res["goal"]
+    said = undecided_text(res, 1.0, 1.0)
+    assert "after 256,000 simulated draws, the most there are" in said
+    assert "The estimate is 1 h/yr" in said
+
+
+@pytest.mark.parametrize("goal", [0.1, 0.9, 5000.0, None])
+def test_a_stop_before_the_full_start_leaves_every_goal_of_a_study_open(goal):
+    hours = {(None, False): [(0.5, 0.0), (0.4, 0.0)]}
+    with pytest.raises(mc.BatchStopped):
+        _judged(hours, goal, stop=True, periods=2, every_stage=True)
+    res = _judged(hours, goal, stop=True, periods=2, every_stage=True, keep_stopped=True)  # fmt: skip
+    assert res["from_full"]["lole_hours"] is None
+    if goal is None:
+        assert res["stopped"] and not res["precise"] and res["lole_ci"][0] == 0.0
+        return
+    judged = res["goal"]
+    assert judged["verdict"] == "not_confident" and judged["stopped"]
+    assert res["lole_ci"] == [0.0, None]
+    assert {s["verdict"] for s in judged["stages"]} == {"not_confident"}
+    assert "run the study again" in undecided_text(res, goal, 2.0)
 
 
 @pytest.mark.parametrize("full, word", [(0.6, "pass"), (0.9, "not_confident")])
