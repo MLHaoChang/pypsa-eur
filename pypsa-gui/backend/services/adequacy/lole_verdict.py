@@ -655,7 +655,7 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
     if goal.get("top_starts"):
         from services.adequacy.start_range import top_text
 
-        head += top_text(goal)
+        head += top_text(goal, target_h / years)
         ways_on = "Enter the chance your generators have, plan a little more supply, or allow more shortfall."
     if goal.get("settle_draws") is not None:
         head += _draws_wanted(goal)
