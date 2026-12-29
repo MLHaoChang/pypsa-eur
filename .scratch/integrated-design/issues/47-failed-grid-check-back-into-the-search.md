@@ -4,7 +4,7 @@
 # 47 A failed grid check leads back into the search
 
 Status: GO with conditions from GK A2 and GK GridSpine (28 December, on 6bcf41b5f2); their conditions are in the text below. Nobody builds before #3351 is on master
-Size: PR 0 (S to M), PR 1 (M), PR 2 (cut after both measurements)
+Size: PR 0 (S to M), PR 1 (M), PR 2 (measured on both: waits, see Microgrid)
 Review: GK A2 (search, confirmation, words), GK GridSpine (checks, needs), GK app (stored record), UX
 Blocked by: #3351 on master; PR 2 also by 06
 Belongs to: 08, condition 12. Builder: P0 by default
@@ -65,7 +65,7 @@ Scripts: `repro/grid_checks_every_set.py`, `grid_checks_own_rows.py`, `grid_chec
 Method decided by GK GridSpine (29 December):
 
 1. **In the solve,** a row per hour and per source behind the import (engine, battery, PV, process unit that feeds in): import + output of that source <= what the import carries. Limit: the **transformer's rating** in MW at the reactive power of that hour; the load flow has the last word. No solution with the row: solve without it, and the check fails with that reason.
-2. **After the solve,** equal engines share equally over the smallest number that keeps point 1 and each one's minimum load. Equal: same bus, size, running cost, efficiency, availability in that hour and electrical data. The sum per hour is unchanged. If no number fits, the hour stays as solved. It is a set point, not droop: with the grid connected, the other engines pick up next to nothing after a loss.
+2. **After the solve,** equal engines share equally (batteries: open, see the microgrid's set with 2 batteries) over the smallest number that keeps point 1 and each one's minimum load. Equal: same bus, size, running cost, efficiency, availability in that hour and electrical data. The sum per hour is unchanged. If no number fits, the hour stays as solved. It is a set point, not droop: with the grid connected, the other engines pick up next to nothing after a loss.
 3. **One solve** for the ranking, the cost shown and the grid checks, rows and room included.
 4. The page says that the contracted power is exceeded after a loss (data centre: about 44 to 45 MW against 40). **Owner, IMPORT-AFTER-LOSS-1 (29 December):** the transformer's rating holds in the minutes after a loss, not the contracted power, and the page says so.
 5. **Part A applies to the design run only,** named in the PR. Every other solve with fixed sizes is issue 48. The site as it is today cannot hold the rows on the data centre, so its baseline is solved without them, and the result says so beside the cost difference.
@@ -119,15 +119,41 @@ Cut after step 0, with GK GridSpine. For each check that no set passes, one of t
 
 New units go through the whole search: reliability, dispatch and all checks. Flicker and load swing become checks of the run where the site has such a load; without its data they are open.
 
-## Microgrid: what is known
+## Microgrid, one year: result (29 December)
 
-| One year, off-grid rules | Running cost, EUR million a year | Without the grid |
+#3351 @405e0caa with master merged, the settings of MG-REPAIR-1, off-grid rows held, all 168 hours judged. 78 of 80 sets: the run was stopped at its time limit; 4 diesels with 14 or 15 batteries are missing. Goal: 3 hours short a year. New diesel: EUR 1.37 million each, up to 4; new battery (1 MW, 4 h): EUR 0.97 million each, up to 15.
+
+| New units | Investment, EUR million | Running cost, EUR million a year | Hours short a year, all load | Hours that fail without the grid |
+|---|---|---|---|---|
+| none | 0 | - | 7.10 (5.74 to 15.8) | can't keep the reserves; 17 MWh not served |
+| **1 diesel, today's choice** | 1.37 | 4.65 | 2.07 (1.25 to 8.46) | 128 |
+| 2 to 4 diesels | 2.75 to 5.50 | 4.65 | 1.84 to 1.82 | 128 to 130 |
+| 1 battery | 0.97 | 4.93 | 5.31 (3.80 to 14.1) | 10 |
+| 2 batteries | 1.95 | 4.41 | 3.60 (2.39 to 12.5) | 3 |
+| 1 battery, 1 diesel | 2.35 | 4.93 | 1.96 (1.06 to 8.51) | 8 |
+| 3 batteries | 2.92 | 3.98 | 3.18 (2.05 to 12.3) | 4 |
+| 4 batteries | 3.89 | 3.63 | 2.59 (1.57 to 11.8) | 2 |
+| 5 batteries | 4.87 | 3.36 | 2.03 (1.11 to 11.4) | 1 |
+| **6 batteries** | 5.84 | 3.15 | 1.99 (1.08 to 11.5) | **0** |
+| 7 to 15 batteries | 6.81 to 14.6 | 3.01 to 2.76 | 1.95 to 1.84 | 0 |
+
+- **Every checked set with 6 or more batteries has no failed check, with any number of diesels; every set with fewer has one.** Critical load: 1.82 hours in every set. No set surely reaches the goal: all ranges end above 3. Switchgear and the loss of one unit or branch stay open in all of them.
+- So PR 1 alone would propose 6 batteries for EUR 5.84 million. **Most of that money cures a gap in the dispatch, not in the equipment:**
+
+| Failure | Cause | Tried |
 |---|---|---|
-| off, as shipped; 1 diesel | 3.85 | unit trip, load step and PV loss fail in 9 hours |
-| on; 1 diesel | 4.63 | only the unit trip fails, in 11 hours: the one grid-forming battery can trip while no diesel runs |
-| on; 1 diesel and 4 batteries (GK GridSpine's run) | 3.6 | no failed check |
+| no new battery: 128 hours | one battery forms the grid; when it trips, nothing does | needs a second one: equipment |
+| loss of PV, 1 to 5 new batteries | frequency settles 1.03 to 1.16 Hz off, limit 1 Hz. The rows keep enough **power** for the loss. They don't ask that the batteries' **droop** holds the frequency: 2 % gives 1 MW per MW of battery and Hz, so 11 MW with 5 new ones, and 11.3 MW of PV is lost | PV held at 97 % of that gain: **passes** with 1, 3, 4 and 5 new batteries, for at most EUR 0.02 million a year |
+| 2 new batteries, 2 more hours | the solve charges one of them at its full 1 MW and leaves the others at 0 or almost 0; it is overloaded | not cured by the row or by a larger loss reserve; sharing between batteries not tried |
+| "the plan reserves too little" (2 batteries) | losses 0.026 MW, 0.025 entered | 0.03: the message is gone, the failing hours stay |
 
-The owner has already decided that the rules are on in both microgrids (MG-REPAIR-1, 23 December; 29 December: both templates as measured); that repair is not on master. The table of all sets follows on that basis. The loss of a unit stays open there: the outage check doesn't run on the island load flow yet.
+- **With the frequency row, 1 battery and 1 diesel have no failed check: EUR 2.35 million** instead of 5.84, running cost 4.95 million a year, 1.96 (1.06 to 8.51) hours short, to be counted again with the row. One battery alone passes too (0.97 million), at 5.31 (3.80 to 14.1) hours, so it misses the goal. Order of the row: issue 49.
+- Droop (2 %) and the limit of 1 Hz are assumed values in the template (PARAM-REVIEW-1).
+- **Cheapest to buy is not cheapest to run:** 6 batteries cost EUR 3.5 million more than 1 battery and 1 diesel and save 1.8 million a year in running cost. Battery wear and fixed O&M of the new units aren't checked in this difference.
+
+**What this means for the PRs:** PR 1 is enough for the microgrid, after 49. From PR 2 the microgrid needs nothing new on offer; the data centre neither, after PR 0. PR 2 waits until a site shows a need for equipment that isn't on offer.
+
+Scripts: `repro/grid_checks_every_set.py`, `microgrid_steady_frequency.py`.
 
 ## Templates (ALL-TEMPLATES-1)
 

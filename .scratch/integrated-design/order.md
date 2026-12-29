@@ -37,7 +37,8 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
 | right after #3351 | **48, a solve with fixed sizes keeps the off-grid reserves** (FIXED-RESERVES-1) | order written, small, a PR of its own | #3351; P0 (6) builds |
-| after #3351, right after 37 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; first a measurement | #3351; P0 (6) builds |
+| beside, on master | **49, the plan without the grid keeps the frequency after a loss** | order written, small; needs GK GridSpine's OK | after #3351 if it touches the same lines; before PR 1 of 47 |
+| after #3351, right after 37 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done | #3351; P0 (6) builds |
 | after #3351 and #3365 | **46, the start check names everything missing** | order written, small; session_01G7qCujS1pzRwQcdFrePppF | #3351, #3365 |
 | after #3351 | 40, only a test of the commercial terms; its two PRs are withdrawn | small | #3351 |
 | after #3351 | **39, staged plans in the run** | rewritten for #3351, three PRs; none may be built into the sizing loop | #3351, #3295, E4-49, E4-38, E4-51 |
