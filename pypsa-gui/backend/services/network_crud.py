@@ -587,11 +587,13 @@ def _refuse_cost_basis_mismatch(n, component_class: str, row: dict, claimed: str
 
 
 def _refuse_reversed_grid_strength(component_class: str, row: dict, submitted=None) -> None:
-    """Catalogue 06: 422 when an edit leaves a slack's `sk_min_mva` above its `sk_max_mva`."""
-    from services.adequacy.eh_columns import check_grid_strength_pair
+    """Catalogue 06: 422 when an edit leaves a slack's `sk_min_mva` above its `sk_max_mva`, or a generator's least
+    reactive power above its most (E2-21)."""
+    from services.adequacy.eh_columns import check_grid_strength_pair, check_reactive_pair
 
     try:
         check_grid_strength_pair(component_class, row, submitted)
+        check_reactive_pair(component_class, row, submitted)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
