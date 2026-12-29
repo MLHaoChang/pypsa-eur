@@ -111,6 +111,9 @@ CHANGES_NO_FIGURE = {
     },
     "services.adequacy.grid_readiness": {"SCENARIO_WORDS": "the words for a case"},
     "services.atomic_io": {"atomic_write_text": "writes a file"},
+    "services.campus_served": {
+        "serving_only_plant": "says who owns bought equipment; the grid checks buy none"
+    },
     "services.dc_load_profile": {"META_KEY": "the name of an entry of the network"},
     "services.dispatch_status": {"dispatch_status": "whether a stored solve is there"},
     "services.equipment_schedule": {"RATINGS_LIBRARY_FILE": _OWN_STUDY},
