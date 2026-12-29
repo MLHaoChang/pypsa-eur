@@ -64,15 +64,15 @@ Measured on four cores. On the concentrator a target of 0.01 % took its whole ho
 - Pictures from the real app on the ammonia template: `.scratch/real-starts/shots/`. The study report is drawn from the answer of a real study (9 solves, 17 min 34 s on a busy machine); its redundancy table and the supply systems card are examples.
 - **Before:** the ammonia plan runs its synthesis below the minimum load in some hours and costs 124.5 million EUR.
   **After:** it runs at or above its minimum load or not at all, and costs 126.6 million EUR. `test_a_unit_below_its_minimum_stays_off_and_the_relaxed_method_is_a_setting` shows both on a small site.
-- Pre-push check: PREPUSH
+- Pre-push check passes on eefa9fc5 (two long backend steps were cut at 10 minutes without a failure; CI runs them).
 - Wide backend run on this branch with master 8f0f1df47: 7,904 passed, 2 failed. Both were lists that name every solve function and every solve rule; the new names are on them now.
 - All frontend tests with the same master: 14,429 passed.
 - Browser journeys of ammonia (119 s) and the concentrator (167 s) pass **with the switch off**: with real starts a study does not fit their 300 s. `test_energy_hub_templates_e2e.py` asks for the old method on these two sites for the same reason. The default is covered by `test_real_starts_plan.py`, the ammonia template test and the runs above.
-- Plan, comparison site and investment case of all nine examples were solved on both sides after the merge of master 8f0f1df47: the table above.
+- Plan, comparison site and investment case of all nine examples were solved on both sides after the merge of master 8f0f1df47: the table above. The later master 21fe9b3ec, merged since, changes none of them with the old method.
 - On the long window the relaxed cost is no lower bound: `test_on_the_long_window_the_relaxed_cost_is_no_lower_limit` has a site whose relaxed plan costs more than the best real one.
 - Mutants on the changed lines of the four new or changed solver and report modules: every one that changes a figure, a method or a refusal is caught. What survives:
   - `real_starts.py`: boundaries at equality (`<=` and `<` at the 2 % threshold, at the cost tolerance, between two plans of the same cost); guards for a solver that reports a status and value that contradict each other; the default solver name and empty options; the island's early return, which `test_process_uc_solve_path.py` covers.
-  - `process_uc.py`: the year base and other committable units, covered in `test_eh_concentrator_staged.py` and `test_process_uc_solve_path.py`; `or 0` on a missing limit.
+  - `process_uc.py`: `test_process_uc_rules.py` pins the method, precision and time limit of every setting; one is left without effect (0 is already the unset limit).
   - `process_plan.py` and `starts_flags.py`: boundaries at equality (1e-6, 1 million EUR), guards for an empty record, a unit that the plan or its flows do not have.
 
 ## Merge danger

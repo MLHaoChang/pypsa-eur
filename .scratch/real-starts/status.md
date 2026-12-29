@@ -1,6 +1,6 @@
 # Where this stands, 29 December
 
-PR #3416. Contains master 8f0f1df47 and all review asks (GK A, GK finance, UX). The nine examples were measured again on both sides: tables in `pr.md`. Still to do: wide tests, mutants, prepush, push, the new head to the reviewers. The rest of this file is the history.
+PR #3416. Contains master 21fe9b3ec and all review asks (GK A, GK finance, UX). The nine examples were measured again on both sides: tables in `pr.md`. Wide tests, mutants and prepush are done. Next: the reviewers' OKs and CI on the head, then `ready for batch` to the merge lead. The rest of this file is the history.
 
 ## 24 December
 
