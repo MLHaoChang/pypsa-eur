@@ -25,7 +25,8 @@ from gridspine.static import frequency as F
 from gridspine.static import island_hours as IH
 from services import campus_electrical_service as ce
 from services import campus_island_report
-from services.campus_island_report import CAVEAT, island_report
+from services.campus_island_report import CAVEAT, KEEP_NOTE, island_report
+from services.solver import held_reserves
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
 STATIC_MISSING = "island steady state and short circuit at the island hours"
@@ -39,6 +40,7 @@ def _tables(report):
 def _run_dir(project):
     run = ce.campus_dir(project) / "run"
     run.mkdir(parents=True, exist_ok=True)
+    (run / held_reserves.RUN_FILE).write_text(json.dumps({"state": held_reserves.HELD}))
     return run
 
 
@@ -624,3 +626,20 @@ def test_hours_not_judged_for_one_reason_share_a_line(saved):
     assert rows["not_judged_hours"] == (
         f"hours {', '.join(map(str, range(20)))} and 2 more of 2030: {flow}; hour 4 of 2035: {flow}; "
         "hour 30 of 2030: start from a dead bus (E4) has no result")
+
+
+def test_the_checks_say_when_the_hours_they_judge_are_run_without_the_reserves(saved):
+    """FIXED-RESERVES-1: beside the island check, the loss of one unit and the stored energy; and a run from before it
+    says that nobody knows."""
+    run = _run_dir(saved)
+    _static(run)
+    _freq(run, summary={"keep_running": [[0, 3, "GEN1"]]})
+    assert not any(t.get("note", "").startswith(("These sizes", "It is not known")) for t in island_report(saved)["tables"])
+    (run / held_reserves.RUN_FILE).write_text(json.dumps({"state": "not_held", "why": "x"}))
+    tables = _tables(island_report(saved))
+    told = f"{held_reserves.NOT_HELD_TEXT} Why: x."
+    for name in ("static_summary", "freq_summary", "freq_events", "freq_losses", "freq_bridge"):
+        assert tables[name]["note"].startswith(told), name
+    assert tables["freq_summary"]["note"] == f"{told} {KEEP_NOTE}"
+    (run / held_reserves.RUN_FILE).unlink()
+    assert _tables(island_report(saved))["freq_bridge"]["note"] == held_reserves.UNKNOWN_TEXT

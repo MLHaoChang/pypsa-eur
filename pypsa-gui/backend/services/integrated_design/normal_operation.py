@@ -80,24 +80,18 @@ def dispatch(n, cfg, folder, *, island: Mapping | None = None, stop=None) -> Nor
 
 #: How the solve's word starts when the rows of the rule could not be built.
 _REFUSED = "island_refused: "
-_SIZED = re.compile(
-    r"(, and this study can| with nothing this solve can|\.? Nothing this solve can) size.*$",
-    re.S,
-)
 
 
 def _not_kept(found: Normal) -> tuple[str, bool]:
     """Why the dispatch with the rule gave no answer, and whether that shows that these units cannot keep it."""
-    from services.solver.island import refusal_words
+    from services.solver.island import refused_row
 
     if found.state == C.NOT_SERVED:
         return "with these units no way to run serves every load and keeps it", True
     if not found.ended.startswith(_REFUSED):
         return "the optimisation with it ended without an answer", False
     told = found.ended.removeprefix(_REFUSED)
-    # That nothing can be sized holds for every set here, so it says nothing.
-    why = _SIZED.sub("", refusal_words(told))
-    return why.rstrip(". "), ": short by " in told
+    return refused_row(told), ": short by " in told
 
 
 def _dispatch(n, cfg, folder, rule: bool, stop) -> Normal:
@@ -185,19 +179,6 @@ def island_of(island: Mapping, members: Mapping[str, tuple[str, ...]], units: C.
     return out
 
 
-def other_frequency(island: Mapping, f_hz: float) -> str | None:
-    """Why nothing can be judged against the frequency limits in ``island``: they do not lie around the frequency of the
-    site. None where they do."""
-    for limits in island["requirements"]["frequency_limits"].values():
-        low, high = limits["values"]["f_min_hz"], limits["values"]["f_max_hz"]
-        if not low < f_hz < high:
-            return (
-                f"the frequency limits for running without the grid, {low:g} to {high:g} Hz, are for another frequency than "
-                f"the {f_hz:g} Hz of the site. Enter limits for {f_hz:g} Hz"
-            )
-    return None
-
-
 #: What the running cost of a set that does not keep the rule leaves out.
 NO_RESERVE = "Its running cost leaves this reserve out"
 
@@ -206,7 +187,7 @@ def holds_island(normal: Normal, island: Mapping, folder) -> C.LimitCheck:
     """Whether the set can run without the grid as the project asks. ``folder``: the project's, whose campus file says at
     which frequency."""
     from services.adequacy.island_survival import FAILS, SURVIVES, survival
-    from services.solver.island import IslandRefusal, campus_f_hz
+    from services.solver.island import IslandRefusal, campus_f_hz, other_frequency
 
     if normal.solved is None:
         return C.LimitCheck(

@@ -247,6 +247,13 @@ def _hourly_removal_unpaid(n, cfg) -> bool:
     return hourly_removal_was_paid(n, cfg)
 
 
+def _fixed_sizes_hold_reserves(n, cfg) -> bool:
+    """FIXED-RESERVES-1: with every size fixed, the reserves for running without the grid were left out."""
+    from services.solver.held_reserves import reaches
+
+    return reaches(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -293,6 +300,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_rings": (1, _margin_rings),
     "margin_battery_control": (1, _margin_battery_control),
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
+    "fixed_sizes_hold_reserves": (1, _fixed_sizes_hold_reserves),
 }
 
 

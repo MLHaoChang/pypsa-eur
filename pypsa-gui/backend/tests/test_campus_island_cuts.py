@@ -27,6 +27,7 @@ from services import campus_island_cuts as cic
 from gridspine.drivers import campus_study as D
 from gridspine.static import frequency as F
 from services import project_registry
+from services.solver import held_reserves
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
 
@@ -97,6 +98,7 @@ def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_o
         "hours_judged": len(hours) - left_out, "hours_total": len(hours), "reserve_short": list(reserve_short)}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))
+    (run / held_reserves.RUN_FILE).write_text(json.dumps({"state": held_reserves.HELD}))
 
 
 @pytest.fixture
@@ -1757,3 +1759,19 @@ def test_a_trial_records_what_it_refreshed(saved):
     script.rerun = lambda p: (real(p), [{"unit": "BESS", "field": "p_mw", "from": 10.0, "to": 20.0}])[1]
     out = _loop(saved, script)
     assert out["trials"][0]["refreshed"] == [{"unit": "BESS", "field": "p_mw", "from": 10.0, "to": 20.0}]
+
+
+@pytest.mark.parametrize("mark, told", [
+    ({"state": "not_held", "why": "x"}, f". {held_reserves.NOT_HELD_TEXT} Why: x"),
+    (None, f". {held_reserves.UNKNOWN_TEXT.rstrip('.')}")])
+@pytest.mark.parametrize("ok, head", [(True, "pass"), (False, "fails in 1 hour. No new cut is proposed for: load step (E2) at hour 5 of 2030")])
+def test_the_verdict_says_when_the_hours_it_judged_are_run_without_the_reserves(saved, mark, told, ok, head):
+    """FIXED-RESERVES-1. It opens and fails nothing: the hours are judged as they are run."""
+    from services import campus_island_verdict
+
+    _propose(saved, [], events=[_event("E2", hour=5, ok=ok)])
+    run = ce.campus_dir(saved) / "run"
+    (run / held_reserves.RUN_FILE).write_text(json.dumps(mark))
+    found = campus_island_verdict.judge(run)
+    assert found.verdict == head + told
+    assert found.passes is ok

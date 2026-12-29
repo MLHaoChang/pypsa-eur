@@ -102,7 +102,7 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
     ``campus_electrical_service.CampusRunAborted`` or ``search.Stopped`` when ``stop`` is set."""
     from services import campus_electrical_service as ce
 
-    from services.solver.island import CUTS_FILE
+    from services.solver.island import CUTS_FILE, other_frequency
     from services.solver.partial_dispatch import FINGERPRINTS
 
     strategy = C.Pinned("the settings of the campus study", C.fingerprint(SETTINGS))
@@ -169,7 +169,7 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
             alone = _island(own / ce.SUBDIR / "run", campus)
             alone = _with_rule(alone, cfg, normal)
             f_hz = float(campus.get("f_hz") or 50)
-            if why := normal_operation.other_frequency(rules, f_hz):
+            if why := other_frequency(rules, f_hz):
                 told = f"Not decided: {why}. {alone.detail}"
                 alone = dataclasses.replace(alone, status=C.OPEN, detail=told)
             checks.append(alone)
