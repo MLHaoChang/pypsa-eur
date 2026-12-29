@@ -146,9 +146,17 @@ def test_no_other_function_starts_the_flow():
     found = _callers(
         {"run_ac_pf_stage", "run_pf", "_run_pf", "pf"},
         *APP,
-        skip=("services/solver/pf_seed.py",),
+        # The flow itself: `run_pf`, and the reactive limits that it hands its own call to.
+        skip=("services/solver/pf_seed.py", "services/solver/pf_reactive.py"),
     )
     assert found == set(STARTS_THE_FLOW)
+    # So nothing else may hand it one.
+    assert "pf_reactive.run(" not in "".join(
+        path.read_text(encoding="utf-8")
+        for folder in APP
+        for path in folder.rglob("*.py")
+        if path.name != "pf_seed.py"
+    )
 
 
 #: Each function that hands a project's network to gridspine, whose own load flows, N-1 screens and exports for

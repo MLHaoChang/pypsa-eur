@@ -251,17 +251,23 @@ class Template:
     # ── checks ──────────────────────────────────────────────────────────────
 
     def ram(self, plan: Mapping, state: Mapping) -> dict:
-        from services.adequacy.rbd import period_rbds
+        from services.adequacy.rbd import PeriodDiagramError, period_rbds
+        from services.study_chain.availability import missed_beside_a_gap
 
         n_fixed = fixed(self.network, self.caps)
         run = f"{self.run_id}/r{state['round']}/ram"
         try:
             models = period_rbds(n_fixed)
         except ValueError as exc:
+            missed = (
+                missed_beside_a_gap(exc.models, exc.causes, self.target)
+                if isinstance(exc, PeriodDiagramError)
+                else None
+            )
             return {
                 "ok": False,
                 "evaluated": 0,
-                "skipped": f"no reliability diagram ({exc})",
+                "skipped": f"{missed + ': ' if missed else ''}no reliability diagram ({exc})",
                 "source": run,
             }
         ex = X.constraints_out_by_period(n_fixed, models, self.target, run)

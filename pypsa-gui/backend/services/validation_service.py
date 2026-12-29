@@ -2589,6 +2589,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
     implementation of the derating chain here would be a second standard: the
     one this blocks on and the one the LP enforces.
     """
+    from services.solver.adequacy import _margin_in
     from services.solver_service import _prm_margin, reserve_margin_facts
 
     margin = _prm_margin(solver_config)
@@ -2721,7 +2722,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P, unreached=True)))),
+                " ".join(filter(None, (unreachable_text(n, _margin_in(solver_config, P), where, per), not_counted_text(facts["stash"], P, unreached=True)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])
