@@ -4638,13 +4638,15 @@ def get_eh_levers():
     """
     from services.adequacy.eh_report import record_report
 
+    from services.request_text import sendable
+
     table = _state.get("eh_lever_comparison")
     if table:
-        return table
+        return sendable(table)  # what an imported project stored can hold anything
     kept = record_report(_state.get("eh_study"))
     for key in ("sections", "levers", "payload"):      # a stored record: any step may be damaged
         kept = kept.get(key) if isinstance(kept, dict) else None
-    return {**kept, "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
+    return {**sendable(kept), "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
 
 
 

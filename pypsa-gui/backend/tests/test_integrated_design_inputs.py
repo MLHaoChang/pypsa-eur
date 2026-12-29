@@ -152,8 +152,7 @@ CHANGES_NO_FIGURE = {
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
     "services.adequacy.island_config": {
         "ContractError": "the electrical model's file, for that sentence",
-        "SIDECAR_NAME": "the electrical model's file, for that sentence",
-        "load_island_config": "the electrical model's file, for that sentence",
+        "project_island": "the electrical model's file, for that sentence",
     },
     "services.adequacy.ram_exchange": {
         "RamExchangeError": "a refusal",

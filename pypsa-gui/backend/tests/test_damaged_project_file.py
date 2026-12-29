@@ -87,7 +87,7 @@ def test_every_reader_of_a_damaged_file_gives_its_answer_for_none(tmp_path, text
 @pytest.mark.parametrize(
     "text", [DAMAGED["nested"], DAMAGED["huge number"]], ids=["nested", "huge number"]
 )
-def test_the_chats_settings_card_asks_for_a_save_instead_of_failing(
+def test_the_chats_settings_card_asks_for_a_save(
     client, monkeypatch, project_storage_dir, text
 ):
     from harness import edit_card

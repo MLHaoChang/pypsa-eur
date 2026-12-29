@@ -358,6 +358,9 @@ MANIFEST = "manifest.json"
 MAX_UNPACKED_BYTES = int(
     _os.environ.get("PYPSA_GUI_MAX_BUNDLE_UNPACKED_BYTES", str(4 * 1024**3))
 )
+#: The most a campus file or an asset library of a bundle may hold. The editor keeps at most 1 MB of either; twice
+#: that leaves room for one that the app drafted or wrote with longer line ends.
+MAX_YAML_BYTES = 2_000_000
 
 
 class BundleRefused(ValueError):
@@ -433,6 +436,18 @@ def screen_members(
                 {
                     "error_kind": "bundle_too_large",
                     "message": f"The bundle unpacks to more than {cap // 1024**2} MB. Nothing was imported.",
+                }
+            )
+        if (
+            folded.startswith("campus_electrical/")
+            and folded.endswith(".yaml")
+            and info.file_size > MAX_YAML_BYTES
+        ):
+            raise BundleRefused(
+                {
+                    "error_kind": "bundle_too_large",
+                    "message": f"The bundle's file '{name}' is larger than {MAX_YAML_BYTES // 10**6} MB. "
+                    "Nothing was imported.",
                 }
             )
         if name != MANIFEST:

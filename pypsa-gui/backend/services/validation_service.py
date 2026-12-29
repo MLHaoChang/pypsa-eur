@@ -28,7 +28,7 @@ import pandas as pd
 
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
-from services.solver import inactive_parts
+from services.solver import inactive_parts, minimum_times
 from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
 from services.solver.typed_topology import bus_controls
 
@@ -2100,6 +2100,8 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += _check_unweighted_start_costs(n)
     out += _check_safety_tier_off_critical_bus(n)
     out += _check_lost_production_value(n)
+    out += [_err("gen_uc_param_invalid", comp, unit, sentence)
+            for comp in ("Generator", "Link") for unit, sentence in minimum_times.too_long(n.c[comp])]
 
     # Generators
     out += _check_extendable_bounds(n.generators, "Generator", "p_nom", True)
