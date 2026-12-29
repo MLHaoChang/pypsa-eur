@@ -313,7 +313,13 @@ def test_the_key_of_a_case_asks_the_network_with_its_owners():
 
 
 def test_the_key_of_every_other_case_stays():
-    base = {"finance": {}, "commercial": None, "dispatch": "d", "packs": {}}
+    # No price growth of equipment, so E5-24's rule stays out.
+    base = {
+        "finance": {"escalation": {"capex": 0.0}},
+        "commercial": None,
+        "dispatch": "d",
+        "packs": {},
+    }
     assert assumptions_digest(**base) == assumptions_digest(**base, network_rules={})
     new, parts = assumptions_digest(**base, network_rules=SWITCHED)
     assert new != assumptions_digest(**base)[0]

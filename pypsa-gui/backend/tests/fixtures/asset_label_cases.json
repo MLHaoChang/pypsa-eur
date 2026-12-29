@@ -1,0 +1,22 @@
+[
+  {
+    "input": "genset_new",
+    "expected": "genset new"
+  },
+  {
+    "input": "campus:TR_1#2",
+    "expected": "TR 1 #2"
+  },
+  {
+    "input": "campus:TR_132_33_40#1",
+    "expected": "TR 132 33 40 #1"
+  },
+  {
+    "input": "Kabel campus:3",
+    "expected": "Kabel campus:3"
+  },
+  {
+    "input": "BESS",
+    "expected": "BESS"
+  }
+]

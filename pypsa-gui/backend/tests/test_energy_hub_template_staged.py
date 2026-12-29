@@ -37,8 +37,11 @@ def before_the_smoothing_mark(n):
 def _without_technology(n):
     """A copy of ``n`` without the priced candidates' ``eh_technology`` label
     (DC 21 M1), so a build gives master's digest; test_dc21_template_technology
-    pins the column itself."""
+    pins the column itself. The load's ``eh_critical`` column goes too (E4-54;
+    test_critical_load pins it)."""
     n = n.copy()
+    if "eh_critical" in n.loads.columns:
+        n.loads.drop(columns="eh_critical", inplace=True)
     for frame in ("generators", "storage_units", "links"):
         df = getattr(n, frame)
         if "eh_technology" in df.columns:
@@ -117,14 +120,19 @@ def solved(staged):
     return probe
 
 
-def test_the_single_year_template_is_unchanged():
+def test_the_single_year_template_is_unchanged(monkeypatch):
     # the digest of master's build_eh_datacenter() before staging was added;
     # re-pinned for DC walk 05, which drops the template's stated 30/25 MVA IBR
     # capacity so the SCR derives it from the converters.
     # The existing campus is typed sunk since WALK-IMPROVE-1 b (GK B2 condition
     # 2 a): with those 14 cells back at master's NaN the build is master's.
     # Re-pinned for DC review 03: gas gensets carry the pack's efficiency (0.41).
+    # E5-31 moved the gas gensets alone: with them set back, the digest is the old one.
     import numpy as np
+
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch, T)
 
     n = T.build_eh_datacenter()
     typed = 0
