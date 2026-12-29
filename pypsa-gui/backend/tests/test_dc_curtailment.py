@@ -8,6 +8,7 @@ patching ``project_terms`` (the read through ``dc_backup.project_spec`` is DC-06
 
 from __future__ import annotations
 
+import copy
 import queue
 import sys
 import threading
@@ -816,10 +817,18 @@ def _infeasible(n):
 
 
 @pytest.mark.parametrize("failure", ["infeasible", "rolling_refusal"])
-def test_a_failed_run_keeps_no_record_of_the_last(monkeypatch, failure):
+@pytest.mark.parametrize("earlier", [True, False])
+def test_a_failed_run_leaves_the_record_of_the_earlier_plan(
+    monkeypatch, failure, earlier
+):
+    """The plan before stays whole (E1-62), and its record with it; without one there is no record."""
     n = _network()
-    status, _, _, _ = _solve(n, monkeypatch, _terms(d=2.0))
-    assert status in ("ok", "optimal") and C.META_KEY in n.meta
+    if earlier:
+        status, _, _, _ = _solve(n, monkeypatch, _terms(d=2.0))
+        assert status in ("ok", "optimal") and C.META_KEY in n.meta
+        record = copy.deepcopy(n.meta[C.META_KEY])
+        cut, flags = C.curtailment_series(n)
+        assert cut.sum() > 0 and flags == []
     if failure == "infeasible":
         status, cond, _, _ = _solve(
             _infeasible(n), monkeypatch, _terms(d=2.0), voll=0.0
@@ -834,8 +843,14 @@ def test_a_failed_run_keeps_no_record_of_the_last(monkeypatch, failure):
             rolling_overlap=0,
         )
     assert status not in ("ok", "optimal"), cond
-    assert C.META_KEY not in n.meta
-    assert C.curtailment_series(n) == (None, [C.NOT_ESTABLISHED])
+    if not earlier:
+        assert C.META_KEY not in n.meta
+        assert C.curtailment_series(n) == (None, [C.NOT_ESTABLISHED])
+        return
+    assert n.meta[C.META_KEY] == record
+    after, flags = C.curtailment_series(n)
+    pd.testing.assert_series_equal(after, cut)
+    assert flags == []
 
 
 def test_a_rolling_run_with_a_duration_is_refused_with_its_kind(monkeypatch):

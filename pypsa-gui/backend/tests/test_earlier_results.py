@@ -126,7 +126,16 @@ def _same(a, b):
             assert a[key] == b[key], key
 
 
-def _fail(monkeypatch, n, kind, how):
+def _stopped(press):
+    """A stop as the user asks for it: the run's own watcher interrupts it, once."""
+    press()
+    until = time.monotonic() + 60
+    while time.monotonic() < until:
+        time.sleep(0.01)
+    raise AssertionError("nothing interrupted the run")
+
+
+def _fail(monkeypatch, n, kind, how, press=None):
     """The next run fails in its last part."""
     if how == "infeasible":
         n.loads_t.p_set["l"] = pd.Series([20.0] * 4 + [500.0] * 2, index=n.snapshots)
@@ -139,8 +148,7 @@ def _fail(monkeypatch, n, kind, how):
         if len(parts) < PARTS[kind]:
             return solve(self, *args, **kwargs)
         if how == "stop":
-            stop.set()
-            raise KeyboardInterrupt
+            _stopped(press or stop.set)
         raise RuntimeError("the solver broke down")
 
     monkeypatch.setattr(linopy.Model, "solve", last_fails)
@@ -352,9 +360,13 @@ def _fail_through_the_app(monkeypatch, client, n, kind, how):
             patch.setattr(linopy.Model, "solve", last_has_no_plan)
         else:
             at = n.loads.at["l", "p_set"]
-            _fail(patch, n, kind, how)
+            stop = threading.Thread(target=client.post, args=["/api/simulation/abort"])
+            _fail(patch, n, kind, how, stop.start)
             n.loads.at["l", "p_set"] = at
-        return _run(client)
+        ended = _run(client)
+        if how == "stop":
+            stop.join()  # the status says "aborted" before the run has let go of the network
+        return ended
 
 
 @pytest.mark.parametrize("how", ENDS)
@@ -578,8 +590,7 @@ def _end_early(monkeypatch, n, how, config, load):
                 if how == "infeasible":
                     return "warning", "infeasible"
                 if how == "stop":
-                    stop.set()
-                    raise KeyboardInterrupt
+                    _stopped(stop.set)
                 raise RuntimeError("the solver broke down")
 
             patch.setattr(linopy.Model, "solve", ends)
@@ -692,8 +703,7 @@ def test_the_notes_about_built_lines_are_those_of_the_earlier_run(
         if len(parts) < last:
             return solve(self, *args, **kwargs)
         if how == "stop":
-            stop.set()
-            raise KeyboardInterrupt
+            _stopped(stop.set)
         raise RuntimeError("the solver broke down")
 
     n.loads_t.p_set["l"] = [120.0, 90.0]
