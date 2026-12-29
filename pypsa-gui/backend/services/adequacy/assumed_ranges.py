@@ -466,8 +466,9 @@ class Bracket:
     ``draws`` (a run is not decided by itself), ``not_looked`` (turns missing or not
     decided), ``no_bad_end`` (``deciding`` names the units) or ``fault`` (more outages gave fewer hours short).
     For ``units``, ``settles``: the goal is reached with those at their good end and every other at its bad one, so
-    their own data can settle it; if not, ``matter_too`` names the others whose data it also takes (none: time ran
-    out)."""
+    their own data can settle it; if not, ``matter_too`` names the others whose data it also takes (none: a case that
+    this rests on is not decided, or time ran out). ``crossed``: the goal is not simply missed at the bad ends and
+    reached at the good ones, as unlike stores allow, so some cases reach it and others miss it."""
 
     result: dict
     good: dict
@@ -478,6 +479,7 @@ class Bracket:
     bad_ci: list | None = None  # the bad ends' own range of the first of ``ranges``
     settles: bool = False
     matter_too: tuple[str, ...] = ()
+    crossed: bool = False
 
 
 def bracket(
@@ -497,7 +499,7 @@ def bracket(
     whether its failures help the goal (a mill that uses less power): its bad end is then never
     failing. A unit left out is an error. Units with the same ``alike`` key are turned once.
 
-    Where the ends disagree the verdict is open, and the other cases only find what decides. A case at least as good
+    Where the bad ends miss the goal and the good ones reach it, the other cases only find what decides. A case at least as good
     as one that reaches the goal, or as bad as one that misses it, is then not run. The search takes ``units`` in their
     order and ends at ``MAX_OPEN`` cases that stay undecided: where outages are rare, all others would as well.
     """
@@ -525,7 +527,7 @@ def bracket(
     groups: dict[Hashable, list[str]] = {}
     for u in units:
         groups.setdefault(alike(u) if alike else u, []).append(u)
-    swing = not agree and INCONCLUSIVE not in (at_bad, at_good)
+    swing = (at_bad, at_good) == (FAIL, PASS)
     deciding, turns, looked = [], [], True
     judged = {
         frozenset(units): at_bad,
@@ -548,8 +550,6 @@ def bracket(
             judged[now] = judge(runs[-1])
         return judged[now]
 
-    # Whether the goal is reached with this unit alone at its good end.
-    alone: dict[str, bool] = {}
     if swing or turn_all:
         for members in groups.values():
             one = members[0]
@@ -557,7 +557,6 @@ def bracket(
             if None in said:
                 looked = False
                 break
-            alone[one] = said[0] == PASS
             turns += said
             if (
                 said[0] != at_bad
@@ -568,18 +567,17 @@ def bracket(
                 deciding.append(tuple(members))
 
     settles, matter_too = False, ()
-    if deciding:
-
-        def reached(at_good) -> bool:
-            return case(set(units) - set(at_good)) == PASS
-
+    if deciding and swing:
         named = {u for g in deciding for u in g}
-        rest = [g for g in groups.values() if not named.intersection(g)]
-        # One unit alone at its good end is a turn already made.
-        settles = alone[next(iter(named))] if len(named) == 1 else reached(named)
-        if not settles:
-            matter_too = [u for g in rest if reached(named.union(g)) for u in g]
-            matter_too = tuple(matter_too or (u for g in rest for u in g))
+        with_named = case(set(units) - named)
+        settles = with_named == PASS
+        if with_named == FAIL:
+            rest = [g for g in groups.values() if not named.intersection(g)]
+            also = [case(set(units) - named.union(g)) for g in rest]
+            helps = [g for g, v in zip(rest, also) if v == PASS]
+            # None of them reaches it with the named ones alone: it takes several of them.
+            if helps or set(also) == {FAIL}:
+                matter_too = tuple(u for g in helps or rest for u in g)
         if not time_left():
             matter_too = ()  # not looked at to the end
 
@@ -600,6 +598,7 @@ def bracket(
             bad.get(ranges[0]),
             settles,
             matter_too,
+            bool(deciding) and not swing,
         )
 
     said = [at_bad, at_good, *turns]

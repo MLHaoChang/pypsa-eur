@@ -24,7 +24,7 @@ const ON_ASSUMED_DATA = {
   eh_datacenter: missed(BETWEEN, '{units}'),
   eh_datacenter_staged: missed(BETWEEN + PERIOD, '{units}'),
   eh_site: open('The app could not tell which machine decides. Enter the failure rates and repair times you know.', PERIOD),
-  eh_microgrid: open(`${FEEDER} That alone doesn't settle it: “pv_plant”, “wind_turbines”, “diesel_1”, “diesel_2”, “diesel_3” and 2 more matter too.`),
+  eh_microgrid: open(`${FEEDER} That alone may not settle it.`),
   eh_microgrid_staged: open(`${FEEDER} That alone may not settle it.`, PERIOD),
   eh_concentrator_staged: missed(`{good} h a year even in the good case${PERIOD}`),
 }

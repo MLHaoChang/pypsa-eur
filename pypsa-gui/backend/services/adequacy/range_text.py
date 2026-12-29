@@ -122,10 +122,12 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
         on = [quoted(named)] if named else []
         on += [together(joint)] if joint else []
         settle = f"{_enter(named)}. {_settles(said)}" if named else _SPARE
-        return (
-            f"Not decided. It depends on {' and on '.join(on)}: in the good case the goal is reached, in the bad case "
-            f"it is missed. {settle}"
+        how = (
+            "some cases reach the goal and others miss it"
+            if said.get("crossed")
+            else "in the good case the goal is reached, in the bad case it is missed"
         )
+        return f"Not decided. It depends on {' and on '.join(on)}: {how}. {settle}"
     if said["cause"] == "several" and not names:
         return f"Not decided. It depends on {together(plants)}. {_SPARE}"
     if said["cause"] == "several":

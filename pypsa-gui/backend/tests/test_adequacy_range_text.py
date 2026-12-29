@@ -75,6 +75,19 @@ def _said(
         ),
         (
             "inconclusive",
+            _said(
+                "Battery",
+                "Mill 1",
+                cause="units",
+                deciding=[("Battery",)],
+                settles=False,
+            )  # fmt: skip
+            | {"crossed": True},
+            "Not decided. It depends on “Battery”: some cases reach the goal and others miss it. Enter its failure rate "
+            "and repair time. That alone may not settle it.",
+        ),
+        (
+            "inconclusive",
             _said("Mill 1", "Crusher", cause="several"),
             "Not decided. It depends on the assumed failure data of “Mill 1” and “Crusher” together. Enter the failure "
             "rates and repair times you know.",

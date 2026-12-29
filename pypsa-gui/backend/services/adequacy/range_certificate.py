@@ -701,6 +701,7 @@ def _said(
         ],
         "every_mix": found.proven,
         "settles": found.settles,
+        **({"crossed": True} if found.crossed else {}),
         "matter_too": [name for c, name in found.matter_too if c != PLANTS],
         "matter_too_plants": [
             _shown(name) for c, name in found.matter_too if c == PLANTS

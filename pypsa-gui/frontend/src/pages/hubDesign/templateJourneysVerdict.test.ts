@@ -16,7 +16,7 @@ const SITE = (good: string, bad: string) =>
   `Not decided. The app could not tell which machine decides. Enter the failure rates and repair times you know. Shortfall: ${good} h a year in the good case, ${bad} in the bad case, in the 2035 period, for a goal of 3 h a year${UNITS}.`
 const FEEDER = 'Not decided. It depends on “hospital_feeder”: in the good case the goal is reached, in the bad case it is missed. Enter its failure rate and repair time.'
 const STAGED_MICROGRID = `${FEEDER} That alone may not settle it. Shortfall: 1.9 h a year in the good case, 9.1 in the bad case, in the 2035 period, for a goal of 3 h a year${UNITS}.`
-const MICROGRID = `${FEEDER} That alone doesn't settle it: “pv_plant”, “wind_turbines”, “diesel_1”, “diesel_2”, “diesel_3” and 2 more matter too. Shortfall: 1.9 h a year in the good case, 7 in the bad case, for a goal of 3 h a year${UNITS}.`
+const MICROGRID = `${FEEDER} That alone may not settle it. Shortfall: 1.9 h a year in the good case, 7 in the bad case, for a goal of 3 h a year${UNITS}.`
 
 describe('journey verdict check', () => {
   it('passes the data centre with its own sentence', async () => {

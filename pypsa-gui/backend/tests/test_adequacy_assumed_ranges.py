@@ -151,6 +151,61 @@ def test_where_no_single_other_unit_completes_it_all_others_are_named():
     assert out.matter_too == ("a", "b")
 
 
+MISSED, OPEN, REACHED = [12.0, 12.0], [0.0, 12.0], [2.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    ("all_three", "pairs", "named"),
+    [
+        (MISSED, {}, ("a", "b", "c")),
+        (OPEN, {}, ()),  # whether the feeder's own data settle it is open
+        (MISSED, {"bc": OPEN, "ac": OPEN, "ab": OPEN}, ()),
+        (MISSED, {"ac": OPEN}, ()),
+        (MISSED, {"bc": REACHED, "ac": OPEN}, ("a",)),
+    ],
+)
+def test_others_matter_too_only_where_their_cases_are_decided(all_three, pairs, named):
+    """The feeder decides alone. With it at its good end: all of a, b and c bad, then each pair of them bad."""
+
+    def run(ends):
+        bad = "".join(u for u in ends if ends[u] == HIGH)
+        if "feeder" in bad:
+            ci = MISSED
+        elif bad == "abc":
+            ci = all_three
+        else:
+            ci = pairs.get(bad, MISSED) if len(bad) == 2 else REACHED
+        return {"lole_ci": ci, "eue_ci": ci}
+
+    units = {x: _rng() for x in ("feeder", "a", "b", "c")}
+    harms = dict.fromkeys(units, False)
+    out = A.bracket(run, units, judge=_judge(3.0), failing_helps=harms)
+    assert out.deciding == (("feeder",),) and not out.settles and not out.crossed
+    assert out.matter_too == named
+
+
+@pytest.mark.parametrize(
+    ("mixes", "cause", "deciding"),
+    [(OPEN, "not_looked", ()), (MISSED, "units", (("a",), ("b",), ("c",)))],
+)
+def test_ends_the_other_way_round_say_nothing_of_the_mixes(mixes, cause, deciding):
+    """Unlike stores: the bad ends reach the goal and the good ones miss it. Every unit is turned from both ends."""
+    seen = []
+
+    def run(ends):
+        seen.append(ends)
+        ci = {0: MISSED, 3: REACHED}.get(sum(e == HIGH for e in ends.values()), mixes)
+        return {"lole_ci": ci, "eue_ci": ci}
+
+    units = {x: _rng() for x in "abc"}
+    harms = dict.fromkeys(units, False)
+    out = A.bracket(run, units, judge=_judge(3.0), failing_helps=harms, turn_all=True)
+    assert len(seen) == 2 + 2 * 3
+    assert (out.verdict, out.cause, out.deciding) == ("inconclusive", cause, deciding)
+    assert out.crossed is bool(deciding)
+    assert (out.settles, out.matter_too) == (False, ())
+
+
 def test_two_units_that_only_change_it_together_are_several():
     # Short as soon as two of the three are at their bad end.
     units = {x: _rng() for x in "abc"}
@@ -295,6 +350,7 @@ def test_unlike_stores_turn_every_unit_and_the_range_takes_all_runs():
     assert len(seen) == 4
     assert out.result["lole_ci"] == [100.0, 300.0]
     assert (out.verdict, out.cause) == ("inconclusive", "units")
+    assert out.crossed and not out.settles  # both ends reach it, a mix misses it
     out, _ = _bracket(model, units, 500.0, turn_all=True)
     assert out.verdict == "pass" and out.proven is False
     assert _bracket(model, units, 500.0)[0].proven is True
