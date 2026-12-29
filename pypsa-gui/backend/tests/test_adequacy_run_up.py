@@ -1254,15 +1254,20 @@ def test_a_plan_is_drawn_from_both_starts_until_each_is_decided(monkeypatch, goa
 
 
 def _starts(hours, stop=None):
-    """A simulation whose draws all have ``hours[(battery_help, from full stores)]`` in each period."""
+    """A simulation whose draws all have ``hours[(battery_help, from full stores)]`` in each period. ``stop``: the run
+    from full stores is stopped before its first look, or after it where ``stop`` is an event."""
 
     def simulate(inputs, _areas, *, until=None, beside=False, battery_help=None, initial_soc_frac=None, max_draws=0, **kw):  # fmt: skip
         full = initial_soc_frac == 1.0
-        if full and stop is not None:
+        if full and stop is True:
             raise mc.BatchStopped
+        if full and stop is not None:
+            stop.set()
         of = hours[battery_help, full]
         n = until.first if until is not None else kw["draws"]
         while until is not None and not until([np.full(n, x) + spread * (-1.0) ** np.arange(n) for x, spread in of]) and until.room(n):  # fmt: skip
+            if full and stop is not None:
+                break
             n += until.room(n)
 
         def row(x):
@@ -1331,6 +1336,22 @@ def test_the_start_that_the_draws_leave_open_says_how_many_it_had():
     said = undecided_text(res, 1.0, 1.0)
     assert "after 256,000 simulated draws, the most there are" in said
     assert "The estimate is 1 h/yr" in said
+
+
+@pytest.mark.parametrize("empty, full", [(0.0, 0.0), (0.0, 90.0), (90.0, 0.0)])
+def test_without_a_goal_both_starts_have_to_be_precise(empty, full):
+    """The mean of 1 h is precise from the first look on without a spread, and never within 256,000 draws with one."""
+    hours = {(None, False): [(1.0, empty)], (None, True): [(1.0, full)]}
+    res = _judged(hours, None)
+    assert res["precise"] is (empty == full) and res["stopped"] is False
+
+
+def test_a_stop_during_the_full_start_is_kept_without_a_goal_too():
+    hours = {(None, False): [(1.0, 0.0)], (None, True): [(1.0, 90.0)]}
+    stop = threading.Event()
+    res = _judged(hours, None, stop=stop, stop_event=stop, keep_stopped=True)
+    assert res["stopped"] is True and res["precise"] is False
+    assert res["from_full"]["lole_hours"] == 1.0
 
 
 @pytest.mark.parametrize("goal", [0.1, 0.9, 5000.0, None])
