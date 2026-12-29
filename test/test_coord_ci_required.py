@@ -90,8 +90,12 @@ def test_a_failed_or_running_backend_check_is_not_missing(name):
     assert ci.missing(with_row(name, "in_progress", "-")) == []
 
 
-def test_not_needed_stands_in_for_the_backend_suite():
-    assert ci.missing(run("Changes", "GUI frontend", ci.NOT_NEEDED)) == []
+def test_the_affected_tests_stand_in_for_the_suite_on_a_member_pr():
+    assert ci.missing(run("Changes", "GUI frontend", ci.AFFECTED_ONLY)) == []
+    skipped = [("completed", "skipped", ci.AFFECTED_ONLY)]
+    assert ci.missing(run("Changes", "GUI frontend") + skipped) == ["GUI backend"]
+    # Never for a merge: batch_check.py asks backend_missing.
+    assert "GUI backend" in ci.backend_missing({ci.AFFECTED_ONLY})
     unknown = "GUI backend (not run: changes unknown)"
     assert "GUI backend" in ci.missing(run("Changes", "GUI frontend", unknown))
 
@@ -140,7 +144,54 @@ def raw_backend_name():
 def test_the_raw_name_in_test_yaml_is_read_as_the_backend_check():
     raw = raw_backend_name()
     assert ci.check_name(raw) == "GUI backend"
-    assert ci.check_name(ci.NOT_NEEDED) == ci.NOT_NEEDED
+    assert ci.check_name(ci.AFFECTED_ONLY) == ci.AFFECTED_ONLY
+    # A head from before CI-FULL-1.
+    old = "needs.changes.outputs.gui_backend == 'true' && 'GUI backend' || 'x'"
+    assert ci.check_name(old) == ci.check_name("${{ " + old) == "GUI backend"
+
+
+def test_after_the_label_comes_off_the_affected_tests_are_the_whole_run():
+    cut = rows(("cancelled", raw_backend_name()), ("cancelled", "Integration"))
+    skip = rows(("skipped", "Changes"), start=5)
+    names = ["Changes", "GUI frontend", "Integration (ubuntu)"]
+    later = rows(*[("success", n) for n in [*names, ci.AFFECTED_ONLY]], start=10)
+    assert ci.label_skip([*cut, *skip, *later]) == ({1, 2}, False)
+    skipped = [
+        r if r[2] != ci.AFFECTED_ONLY else (r[0], "skipped", *r[2:]) for r in later
+    ]
+    assert ci.label_skip([*cut, *skip, *skipped]) == ({1, 2}, True)
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_affected_tests_split_over_another_number_of_jobs_clear_a_cut_run(passed):
+    def jobs(result, n):
+        return [
+            (result, f"GUI backend affected tests {i}/{n}") for i in range(1, n + 1)
+        ]
+
+    cut = rows(*jobs("cancelled", 3))
+    skip = rows(("skipped", "Changes"), start=5)
+    names = ["Changes", "GUI frontend"]
+    result = ("success" if passed else "failure", ci.AFFECTED_ONLY)
+    later = rows(
+        *[("success", n) for n in names], *jobs("success", 2), result, start=10
+    )
+    assert ci.label_skip([*cut, *skip, *later]) == ({1, 2, 3}, not passed)
+    # Jobs cancelled after that pass still count as cut.
+    again = rows(*jobs("cancelled", 3), start=20)
+    assert ci.label_skip([*later, *again]) == (set(), False)
+
+
+def test_affected_tests_that_passed_later_clear_a_cancelled_backend_check():
+    cut = rows(("cancelled", raw_backend_name()))
+    passed = rows(("success", ci.AFFECTED_ONLY), start=9)
+    assert ci.label_skip([*cut, *passed]) == ({1}, False)
+    assert ci.label_skip(
+        [
+            *rows(("success", ci.AFFECTED_ONLY)),
+            *rows(("cancelled", raw_backend_name()), start=9),
+        ]
+    ) == (set(), False)
 
 
 def rows(*checks, start=1):

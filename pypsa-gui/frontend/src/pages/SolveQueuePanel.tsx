@@ -10,6 +10,7 @@ import { useUIStore } from '../store/uiStore'
 import { readOnlyMessage } from '../utils/mutationGuard'
 import { nk } from '../utils/queryKeys'
 import { projectsApi } from '../api/projects'
+import { NOT_SAVED_FOR_RESULTS, storedResultsQuestion } from '../components/StoredResultsDialog'
 import { solveQueueApi, isActive, isTerminal, type SolveJob, type SolveJobStatus, type ResultsBundle } from '../api/solveQueue'
 import { LIVE_LOG_ENDED } from '../api/simulation'
 import {
@@ -458,7 +459,7 @@ function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
 }
 
 export default function SolveQueuePanel() {
-  const { currentProject, openTabs, markProjectSaved } = useUIStore()
+  const { currentProject, openTabs, markProjectSaved, noteSaveHeldForResults } = useUIStore()
   const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const { data, isLoading, isError } = useSolveQueue()
   const enqueue = useEnqueueSolve()
@@ -525,6 +526,11 @@ export default function SolveQueuePanel() {
         toast.success(`Queued “${name}” to solve`)
       }
     } catch (e) {
+      if (storedResultsQuestion(e, name)) {
+        noteSaveHeldForResults(name)
+        toast.error(NOT_SAVED_FOR_RESULTS)
+        return
+      }
       const resp = (e as { response?: { status?: number; data?: { detail?: string | { error_kind?: string; message?: string } } } })?.response
       const detail = resp?.data?.detail
       if (resp?.status === 409) {

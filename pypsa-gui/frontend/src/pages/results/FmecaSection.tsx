@@ -45,6 +45,10 @@ export interface RamStage extends Partial<Pick<FmecaPayload, 'rows' | 'spofs' | 
   critical_peak_mw?: number
   downtime_h_per_year?: number
   refused?: string
+  /** Saved common-cause groups with fewer than two members in this stage's diagram. */
+  common_cause_not_applied?: string[]
+  /** Saved groups counted without the members that this stage's diagram does not hold. */
+  common_cause_partial?: { group: string; not_in_diagram: string[] }[]
 }
 
 export interface FmecaPayload {
@@ -53,6 +57,8 @@ export interface FmecaPayload {
   stages?: RamStage[]
   damage_by_stage?: { mode_id: string; name: string; failure_mode: string; eur_per_year: (number | null)[]; total_eur: number | null }[]
   damage_text?: string
+  /** Which stages do not count every saved common-cause group in full; absent when all do. */
+  common_cause_text?: string
   rows: FmecaRow[]
   spofs: string[]
   voll_eur_per_mwh: number | null

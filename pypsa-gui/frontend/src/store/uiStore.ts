@@ -700,6 +700,9 @@ interface UIStore {
   // (StatusBar, ProjectSection) derive "Saved Xm ago" from the active
   // project's entry. Updated by saveMut.onSuccess and project load.
   lastSavedByProject: Record<string, string>
+  // The last save of the open project was refused because it would remove stored
+  // results (409 `stored_results_replaced`). Until a save, a load or a switch.
+  saveHeldForResults: boolean
   // Last ~5 recently-opened project names, most-recent-first. Pushed by
   // setCurrentProject; deletions are removed implicitly when missing from
   // the backend list.
@@ -876,6 +879,7 @@ interface UIStore {
   // to oldName but openTabs already carries newName.
   renameProject: (oldName: string, newName: string) => void
   markProjectSaved: (name: string, iso?: string) => void
+  noteSaveHeldForResults: (name: string) => void
   pruneRecents: (validNames: readonly string[]) => void
   setPaletteMode: (m: PaletteMode) => void
 }
@@ -975,6 +979,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
     return tabs
   })(),
   lastSavedByProject: storedLastSaved(),
+  saveHeldForResults: false,
   recents: (() => {
     const list = storedRecents()
     const cur = storedCurrentProject()
@@ -1344,6 +1349,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
       // same-named asset in project B.
       const patch: Partial<UIStore> = {
         currentProject: name,
+        saveHeldForResults: false,
         // A project is open: the imported network was saved into one, or replaced by it.
         ...(name ? { unsavedNetwork: null } : {}),
         // The section this project was left in (design §7), else none.
@@ -1488,8 +1494,10 @@ export const useUIStore = create<UIStore>((set, get) => ({
       if (allowed.has(k)) trimmed[k] = nextMap[k]
     }
     persistLastSaved(trimmed)
-    return { lastSavedByProject: trimmed }
+    // An ISO stamp only seeds the time from the projects list; it is no save.
+    return { lastSavedByProject: trimmed, ...(!iso && name === s.currentProject ? { saveHeldForResults: false } : {}) }
   }),
+  noteSaveHeldForResults: (name) => set(s => name === s.currentProject ? { saveHeldForResults: true } : {}),
   pruneRecents: (validNames) => set(s => {
     const valid = new Set(validNames)
     const next = s.recents.filter(r => valid.has(r))

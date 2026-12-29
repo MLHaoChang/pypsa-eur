@@ -12,7 +12,7 @@ campus file; the recommendation then reads stale, the hub must be re-solved
 
 Since E3-02 a battery gives only what it has stored, and in most island hours the
 shipped plan leaves its batteries empty or full: no setting mends that
-(``test_the_shipped_microgrid_is_told_that_it_lacks_stored_energy``). The demo
+(``test_microgrid_island_frequency.told_that_it_lacks_stored_energy``). The demo
 therefore holds each battery half full at every hour (``_hold_half``).
 
 The campus run is the route's own steps up to the frequency check (prepare,
@@ -28,7 +28,6 @@ import pytest
 import yaml
 from fastapi import HTTPException
 
-from gridspine.static.frequency import ENERGY_NOT_A_CUT
 from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
 from services import project_registry
@@ -99,27 +98,6 @@ def _project(user_and_db, monkeypatch, tmp_path):  # noqa: F811
 
 @pytest.mark.live_solve
 @pytest.mark.slow
-def test_the_shipped_microgrid_is_told_that_it_lacks_stored_energy(user_and_db, reset_backend,  # noqa: F811
-                                                                   monkeypatch, tmp_path):
-    """
-    No setting helps a battery that runs empty, so none is offered, and the answer names it (E3-02). The plan holds
-    the battery's rating for 20 s (E3-10), so it lasts that long; these events need longer.
-    """
-    row, _ = _project(user_and_db, monkeypatch, tmp_path)
-    cit.recommend(_frequency_check(row), max_sims=cit.MAX_SIMS)
-    rec = cit.get_settings(row)["recommendation"]
-    assert rec["status"] == "not_achievable", rec["notes"]
-    short = [c for c in rec["capacity"] if ENERGY_NOT_A_CUT in c["note"]]
-    assert any("runs empty after 20 s" in c["note"] for c in short)
-    assert not any(" is empty" in c["note"] for c in short)
-    assert all(c["delta"] is None and not c["feasible"] for c in short)
-    with pytest.raises(HTTPException) as exc:
-        cit.apply_settings(row)
-    assert exc.value.status_code == 422
-
-
-@pytest.mark.live_solve
-@pytest.mark.slow
 def test_the_microgrid_gets_a_recommendation_it_can_apply(user_and_db, reset_backend,  # noqa: F811
                                                           monkeypatch, tmp_path):
     from services.campus_island_report import island_report
@@ -127,7 +105,7 @@ def test_the_microgrid_gets_a_recommendation_it_can_apply(user_and_db, reset_bac
     # The demo starts from the grid-forming settings the template shipped
     # before study-harness 40 (4 % droop, τ_f 0.1 s), so that there is something
     # to improve: the retuned ones were already chosen for this check. As shipped
-    # the template fails it in 36 of its 504 hours; in 15 of them a battery runs empty or full during the event
+    # the template fails it in 39 of its 504 hours; in 16 of them a battery runs empty or full during the event
     # (E3-02), which no setting mends; hence the half-full batteries.
     monkeypatch.setattr(H, "MG_GFM_DROOP_PCT", PRE_SH40_GFM[0])
     monkeypatch.setattr(H, "MG_GFM_TAU_F_S", PRE_SH40_GFM[1])
