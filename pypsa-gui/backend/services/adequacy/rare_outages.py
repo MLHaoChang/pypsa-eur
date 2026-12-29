@@ -33,18 +33,22 @@ from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.run_up import plan_of, repeated
 
 __all__ = [
+    "DECIDE_DRAWN",
     "FADED",
     "MIN_DRAWN",
     "RareOutage",
     "against_goal",
+    "draw_chances",
     "expected_pocket_outages",
     "expected_state_outages",
+    "joint_chance",
     "joint_line",
     "left_out",
     "quoted",
     "raise_upper_end",
     "rare_outages",
     "rare_text",
+    "sharpened",
     "touch_probability",
     "with_joint_line",
     "with_rare_outages",
@@ -56,6 +60,11 @@ SEVERAL = "several units at once"
 MIN_DRAWN = 10.0
 #: Draws with a shortfall from which ``joint_line`` adds nothing any more.
 FADED = 3.0 * MIN_DRAWN
+
+#: Expected draws that hold an outage before a sizing loop may call a goal reached (``enough_draws``). Higher than
+#: ``MIN_DRAWN``, which only decides between counting an outage and its line on the upper end: with 10, the loop's
+#: repeated looks passed up to 6.4 % of plans exactly at the goal instead of 2.5 %; with 30 at most 2.3 % (GK A2 (14)).
+DECIDE_DRAWN = 30.0
 
 #: Extra simulations for one result: each costs as much as the one it corrects, on every plan a loop tries.
 MAX_EXTRA_RUNS = 8
@@ -350,14 +359,38 @@ def _with_certain(inputs, areas, place: tuple, levels: tuple = ()) -> tuple:
     return inputs, tuple(area if i == k else a for i, a in enumerate(areas))
 
 
+def draw_chances(inputs, most: int, *, areas=(), least=DECIDE_DRAWN):
+    """Per period, the chance that one draw holds an outage of each thing in ``_chains`` in the counted hours. Of a
+    plant, the chance of the most units out at once that ``most`` draws hold ``least`` times: fewer are drawn more
+    often, and more have a line of their own (``rare_outages``); 0 where not even one unit is."""
+    from services.adequacy.plant_chain import units_built
+
+    for _name, _kind, chain, _place, members in _chains(inputs, areas):
+        plant, out = bool(getattr(chain, "shares", ())), []
+        for k, (_label, start, end) in enumerate(inputs.periods):
+            level = 0
+            if members and not any(_serves(u, start, end) for u in members):
+                out.append(0.0)
+                continue
+            if plant:
+                first = _first_rare(chain, most, start, end, inputs.step_h, least)[0]
+                level = first - 1 if first else units_built(chain, start)
+            out.append(
+                _touched(inputs, chain, k, 0, level) if level or not plant else 0.0
+            )
+        yield out
+
+
 def _all_certain(inputs, areas, rare) -> tuple:
     for line in rare:
         inputs, areas = _with_certain(inputs, areas, line.place, line.levels)
     return inputs, areas
 
 
-def _first_rare(u, n: int, start: int, end: int, step_h) -> tuple[int, float]:
-    """``(j, chance)`` of a plant: the fewest units down at once that ``n`` draws hold too rarely.
+def _first_rare(
+    u, n: int, start: int, end: int, step_h, least=MIN_DRAWN
+) -> tuple[int, float]:
+    """``(j, chance)`` of a plant: the fewest units down at once that ``n`` draws hold fewer than ``least`` times.
     More than j at once are part of it; fewer are drawn often enough."""
     from services.adequacy.plant_chain import reach_probability, units_built
 
@@ -366,15 +399,17 @@ def _first_rare(u, n: int, start: int, end: int, step_h) -> tuple[int, float]:
     while low <= high:
         j = (low + high) // 2
         chance = reach_probability(u, j, start, end, step_h)[0]
-        if n * chance < MIN_DRAWN:
+        if n * chance < least:
             found, high = (j, chance), j - 1
         else:
             low = j + 1
     return found
 
 
-def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
-    """Everything ``n_samples`` draws hold too few outages of."""
+def rare_outages(
+    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN
+) -> list[RareOutage]:
+    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period."""
     n = int(n_samples or 0)
     if n <= 0:
         return []
@@ -393,14 +428,14 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
             if members and not any(_serves(u, start, end) for u in members):
                 p = 0.0
             elif plant:
-                level, p = _first_rare(chain, n, start, end, inputs.step_h)
+                level, p = _first_rare(chain, n, start, end, inputs.step_h, least)
             else:
                 p = _touched(inputs, chain, k, 0)
-            rare = 0.0 < n * p < MIN_DRAWN
+            rare = 0.0 < n * p < least
             counted.append(p if rare else 0.0)
             levels.append(level if rare else 0)
         if any(counted):
-            needed = math.ceil(MIN_DRAWN / min(p for p in counted if p > 0.0))
+            needed = math.ceil(least / min(p for p in counted if p > 0.0))
             if plant:
                 fewest = min(x for x in levels if x)
                 name = str(name).removeprefix("link:")
@@ -696,13 +731,25 @@ def _with_lines(
 
     ``stop_event``: set, no further run starts. A run that raises ``BatchStopped`` or comes back with fewer draws is
     thrown away. The lines it would have lowered stay as they are."""
-    from services.adequacy.mc import BatchStopped, rule_applies
-
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
     rare = rare_outages(inputs, n, areas=areas)
     if not rare:
         return res
+    rare = sharpened(
+        res, rare, inputs, run, areas=areas, passes=passes, stop_event=stop_event
+    )
+    return raise_upper_end(res, rare, inputs)
+
+
+def sharpened(
+    res: dict, rare, inputs, run, *, areas=(), passes=None, stop_event=None, draws=None
+) -> list[RareOutage]:
+    """``rare`` with lower lines where a run says so (``with_rare_outages``). ``draws`` per run, those of ``res`` if
+    None."""
+    from services.adequacy.mc import BatchStopped, rule_applies
+
+    n = int(draws or res["n_samples"])
 
     def settled(lines):
         if stop_event is not None and stop_event.is_set():
@@ -729,7 +776,7 @@ def _with_lines(
     if len(rare) > 1 and alike and not settled(rare):
         together = simulated(*_all_certain(inputs, areas, rare), rare)
         if together is None:
-            return raise_upper_end(res, rare, inputs)
+            return rare
         runs_left -= 1
         run_of_all, rare = together
         ends = _upper_ends(run_of_all, inputs)
@@ -747,7 +794,7 @@ def _with_lines(
         run_of_it, [line] = alone
         ends = _upper_ends(raise_upper_end(run_of_it, rare[i + 1 :], inputs), inputs)
         rare[i] = _at_most(line, ends)
-    return raise_upper_end(res, rare, inputs)
+    return rare
 
 
 def against_goal(
@@ -786,7 +833,7 @@ def against_goal(
     )
 
 
-def _joint_chance(feeders, load, step_h=None) -> float:
+def joint_chance(feeders, load, step_h=None) -> float:
     """The exact chance that every one of ``feeders`` (``(name, q, mttr)``) is out in one step with ``load``.
 
     Past ``MAX_JOINT_FEEDERS`` the chance that all are out in the first such step alone, which is never above it: too
@@ -834,7 +881,7 @@ def expected_pocket_outages(inputs, n_samples: int) -> dict:
     out = {}
     for p in inputs.pockets:
         chances = [
-            _joint_chance(
+            joint_chance(
                 p.feeders,
                 np.asarray(p.load, dtype=float)[start:end],
                 None if inputs.step_h is None else inputs.step_h[start:end],
@@ -847,7 +894,7 @@ def expected_pocket_outages(inputs, n_samples: int) -> dict:
 
 def _state_chances(feeders, shorts, outs, step_h=None) -> np.ndarray:
     """Per combination in ``outs`` (names of feeders) the exact chance that just these of ``feeders`` are out in one
-    of the steps its row of ``shorts`` marks. ``_joint_chance`` for all combinations in one pass.
+    of the steps its row of ``shorts`` marks. ``joint_chance`` for all combinations in one pass.
 
     Past ``MAX_STATE_FEEDERS`` the chance in the first such step alone, for the reason given there."""
     from services.adequacy.mc import transition_probs

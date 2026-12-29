@@ -2744,7 +2744,7 @@ def _replay(inputs: MCInputs, batches, simulate_blocks, stop_event,
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                 cov_target: float = 0.05, max_draws: int = MAX_DRAWS,
                 batch: int = 250, stop_event=None, blocks_fn=None,
-                beside: bool = False, **sim_kwargs) -> dict:
+                until=None, beside: bool = False, **sim_kwargs) -> dict:
     """
     Batch until ``CoV(mean LOLE) ≤ cov_target`` or ``max_draws`` (spec §2.5).
 
@@ -2775,6 +2775,10 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``_simulate_blocks`` shape for ``inputs.periods``. Every existing call
     site omits it and is unchanged bit for bit.
 
+    ``until`` (a sizing loop's ``enough_draws.PlanDraws``) replaces the
+    ``cov_target`` rule: ``until.room(n)`` says how many draws are left to its
+    next look, and ``until(lole)`` with every draw's hours whether it is the last.
+
     ``beside`` (BATTERY-RELIEF-2): where the batteries' treatment changed
     anything, run exactly the same batches once more the other way
     (``batteries.beside``): with every battery's help, or without the control
@@ -2799,8 +2803,6 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     size = min(max(int(draws), 1), cap)
     n_total = 0
     converged = False
-    lole_all = np.zeros(0)
-    eue_all = np.zeros(0)
 
     # DC COH 29b: the pockets' drawn cut-off cells, summed over batches;
     # passed only with pockets, so every other block function is unchanged.
@@ -2848,11 +2850,15 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         lole_parts.append(batch_lole)
         eue_parts.append(batch_eue)
         n_total += size
+        if until is not None:
+            until.drew(n_total)
 
-        lole_all = np.concatenate(lole_parts)
-        eue_all = np.concatenate(eue_parts)
-        mean_l, _ci_l, sem_l = _mean_ci(lole_all)
-        if _cov(mean_l, sem_l) <= cov_target:
+        if until is None:
+            mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
+            done = _cov(mean_l, sem_l) <= cov_target
+        else:
+            done = until.room(n_total) == 0 and until(np.concatenate(lole_parts))
+        if done:
             converged = True
             break
         if n_total >= cap:
@@ -2863,21 +2869,25 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # from the batches that actually ran, so a stopped run describes
         # itself honestly.
         #
-        # THE FLAG MUST NEVER REACH THIS FUNCTION FROM AN ELCC OR LOOP CALL
-        # SITE. `elcc.metrics_at`, `elcc_of_portfolio` and both certifying
-        # loops call `mc_adequacy` to REPLAY a baseline's batch sequence bit
-        # for bit — that replay is what common random numbers rest on. A
-        # truncated candidate compared against a full-budget baseline breaks
-        # CRN and returns a wrong `elcc_mw` with `status="ok"`, which
-        # `baseline_key` cannot catch because it hashes the arguments and
-        # never the result. Those callers pass `stop_event=None`; only the
-        # `/mc` worker's own baseline passes the flag.
+        # THE FLAG MUST NEVER REACH THIS FUNCTION FROM AN ELCC CALL SITE.
+        # `elcc.metrics_at` and `elcc_of_portfolio` call `mc_adequacy` to
+        # REPLAY a baseline's batch sequence bit for bit — that replay is what
+        # common random numbers rest on. A truncated candidate compared
+        # against a full-budget baseline breaks CRN and returns a wrong
+        # `elcc_mw` with `status="ok"`, which `baseline_key` cannot catch
+        # because it hashes the arguments and never the result. Those callers
+        # pass `stop_event=None`. The sizing loops pass the flag, but never use
+        # a stopped result: `enough_draws.draw_plan` raises instead.
         if stop_event is not None and stop_event.is_set():
             break
         size = min(int(batch), cap - n_total)
+        if until is not None:
+            size = min(size, until.room(n_total) or size)
         if size <= 0:
             break
 
+    lole_all = np.concatenate(lole_parts)
+    eue_all = np.concatenate(eue_parts)
     # A ``blocks_fn`` has a run-up of its own (``mc_zonal``) and says which.
     plan_of = (partial(run_up_plan, inputs) if blocks_fn is None
                else getattr(blocks_fn, "run_up_plan", lambda **_kw: None))
