@@ -1422,10 +1422,9 @@ def bounded_verdict(
     if over and branches:
         held["branches"] = sorted(p.feeders[0] for p in branches)
         unbounded.append(
-            f"{branches_text(branches, weights, per_year)}, which with the other hours "
-            f"exceeds the goal of {target_h / per_year:g} h/yr. A second way beside "
-            f"{'it' if len(branches) == 1 else 'each'}, or equipment with fewer outages, "
-            "would settle it"
+            f"{branches_text(branches, weights, per_year)}. With the other hours, that "
+            f"exceeds the goal of {target_h / per_year:g} h/yr. Add a second supply path or "
+            "supply on the loads' own side, or use equipment with fewer outages"
         )
         if hi + (bound_hours(bounded, weights) or 0.0) <= target_h:
             bounded = []  # not what breaks the goal
@@ -1671,9 +1670,14 @@ def branches_text(branches: list[Pocket], weights, years: float) -> str:
     found = [x for x in hours if x[0] > 0.0]
     its = "its" if len(found) == 1 else "their"
     return (
-        f"Loads depend on {_hours_listed(found)}, with no second way that carries them alone. "
+        f"Loads depend on {_hours_listed(found)}, and no second supply path can carry them alone. "
         f"The simulation does not draw {its} outages, so {its} whole time out counts as shortfall"
     )
+
+
+def after_colon(text: str) -> str:
+    """A text of ``branches_text`` as it goes on after a colon."""
+    return "l" + text[1:] if text.startswith("Loads depend on ") else text
 
 
 def feeds_note(feeds: dict | None, verdict: str | None, never_out=()) -> str | None:
@@ -1686,23 +1690,24 @@ def feeds_note(feeds: dict | None, verdict: str | None, never_out=()) -> str | N
     if verdict in ("miss", "fail"):
         return None
     feeds, out = feeds or {"counted": [], "no_data": []}, []
+    can_be_higher = "the real shortfall can be higher. Enter the data and run again."
     if verdict == "pass" and (found := feeds["counted"]):
         out.append(
             "The goal is met even with the whole time out of "
             f"{_hours_listed([(x['lole_h'], x['name']) for x in found])} counted as shortfall. Loads depend on "
-            f"{'it' if len(found) == 1 else 'them'}, with no second way that carries them alone."
+            f"{'it' if len(found) == 1 else 'them'}, and no second supply path can carry them alone."
         )
     if rows := feeds["no_data"]:
         one = len(rows) == 1
         out.append(
-            f"Not counted: loads depend on {quoted([x['name'] for x in rows])}, which {'has' if one else 'have'} no "
-            f"usable outage data. Enter {'it' if one else 'them'} and run again."
+            f"Not counted: outages of {quoted([x['name'] for x in rows])}, which loads depend on. "
+            f"{'It has' if one else 'They have'} no usable outage data, so {can_be_higher}"
         )
     if never_out:
         one = len(never_out) == 1
         out.append(
-            f"Taken as never failing: {quoted(never_out)}, without usable outage data. "
-            f"Enter {'it' if one else 'them'} and run again."
+            f"Taken as never failing: {quoted(never_out)}, which {'has' if one else 'have'} no usable outage data. "
+            f"T{can_be_higher[1:]}"
         )
     return " ".join(out) or None
 

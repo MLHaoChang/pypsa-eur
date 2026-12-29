@@ -409,7 +409,10 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
         kind = FEEDER_UNKNOWN
     if not text:
         return None
-    return {"error_kind": kind, "message": f"The search did not start: {text}"}
+    return {
+        "error_kind": kind,
+        "message": f"The search did not start: {cf.after_colon(text)}",
+    }
 
 
 def counted_text(frozen, *, credits: bool = False) -> str:

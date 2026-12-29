@@ -524,10 +524,13 @@ def not_confident_copy(
 
 def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: float) -> str:  # fmt: skip
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
+    from services.adequacy.critical_feeders import after_colon
     from services.adequacy.rare_outages import quoted
 
     if goal.get("feeder_text"):
-        return f"Not decided for the plan at {lever}: {goal['feeder_text']} "
+        return (
+            f"Not decided for the plan at {lever}: {after_colon(goal['feeder_text'])} "
+        )
     head = (
         f"Not decided: after {int(mc['n_samples']):,} draws, the most the loop "
         f"makes for one plan, it can't be said whether the plan at {lever} meets "
@@ -605,7 +608,9 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
     if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING):
         return f"Not decided: {goal['settle_reason']}. Run the study again to the end."
     if goal.get("feeder_text"):
-        return f"Not decided: {goal['feeder_text']}"
+        from services.adequacy.critical_feeders import after_colon
+
+        return f"Not decided: {after_colon(goal['feeder_text'])}"
     where = range_text(
         {"range_h": [None if x is None else x / years for x in goal["range_h"]]}, 1.0
     )

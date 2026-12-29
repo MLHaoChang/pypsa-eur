@@ -320,14 +320,14 @@ def test_a_goal_stands_where_it_holds_with_the_branch_out_for_its_whole_time():
     assert goal["verdict"] == "pass"
     assert goal["feeds_note"] == (
         "The goal is met even with the whole time out of “feed” (0.4 h/yr) counted as shortfall. Loads depend on it, "
-        "with no second way that carries them alone."
+        "and no second supply path can carry them alone."
     )
     goal = _judged(_feed(rate=_hours(5.0)), 3.0, 1.8)
     assert (goal["verdict"], goal["confident"]) == ("not_confident", False)
     assert goal["feeder_text"] == (
-        "Loads depend on “feed” (5 h/yr), with no second way that carries them alone. The simulation does not draw its "
-        "outages, so its whole time out counts as shortfall, which with the other hours exceeds the "
-        "goal of 3 h/yr. A second way beside it, or equipment with fewer outages, would settle it."
+        "Loads depend on “feed” (5 h/yr), and no second supply path can carry them alone. The simulation does not draw "
+        "its outages, so its whole time out counts as shortfall. With the other hours, that exceeds the goal of 3 h/yr. "
+        "Add a second supply path or supply on the loads' own side, or use equipment with fewer outages."
     )
     assert "feeds_note" not in goal
 
@@ -347,7 +347,6 @@ def test_two_branches_that_only_together_break_the_goal():
     goal = _judged(_two(0.8, 0.7), 3.0, 1.8)
     assert goal["verdict"] == "not_confident"
     assert "“feed” (0.8 h/yr) and “t” (0.7 h/yr)" in goal["feeder_text"]
-    assert "A second way beside each" in goal["feeder_text"]
 
 
 @pytest.mark.parametrize("cls", ["Generator", "Link"])
@@ -465,7 +464,10 @@ def test_the_study_and_the_tab_say_the_same(client, install_network, kind, criti
 def test_a_feed_without_outage_data_stands_beside_the_verdict(client, install_network):
     n = _feed("Transformer", rate=None)
     assert _uncounted(n) == [("feed", "transformers", ["crit"], False)]
-    note = "Not counted: loads depend on “feed”, which has no usable outage data. Enter it and run again."
+    note = (
+        "Not counted: outages of “feed”, which loads depend on. It has no usable outage data, so the real shortfall can "
+        "be higher. Enter the data and run again."
+    )
     cert = _run(n, _pack()).sections["certification"].payload
     goal = _tab(client, install_network, n)["goal"]
     assert (cert["verdict"], cert["feeds_note"]) == ("pass", note)
@@ -551,7 +553,7 @@ def test_no_search_for_a_goal_that_a_branch_keeps_out_of_reach():
     refusal = _refusal(n, goal_h)
     assert refusal["error_kind"] == site_shortfall.FEEDER_UNKNOWN
     assert refusal["message"].startswith(
-        "The search did not start: Loads depend on “feed” (5 h/yr)"
+        "The search did not start: loads depend on “feed” (5 h/yr)"
     )
     assert _refusal(n, 2.0 * goal_h) is None
     # Supply that a solve may build behind it, or a second way it may enlarge.
@@ -727,7 +729,8 @@ def test_a_link_without_data_stands_beside_the_verdict_of_a_site_that_must_stay_
     n.add("Link", "duct", bus0="island", bus1="shed", p_nom=9.0)
     said = site_shortfall.noted(_site_of(n), {"verdict": "pass"})
     assert said["feeds_note"] == (
-        "Taken as never failing: “duct”, without usable outage data. Enter it and run again."
+        "Taken as never failing: “duct”, which has no usable outage data. The real shortfall can be higher. Enter the "
+        "data and run again."
     )
     assert "feeds_note" not in site_shortfall.noted(_site_of(n), {"verdict": "miss"})
 

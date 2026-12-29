@@ -781,6 +781,9 @@ export function McPanel() {
                 </span>
               )}
               <StageGoalList stages={result?.goal?.stages} worst={result?.goal?.worst_stage} goal note={stagesNote(result)} />
+              {result?.goal?.feeds_note && (
+                <span data-testid="mc-feeds-note" className="text-[11px] self-end">{result.goal.feeds_note}</span>
+              )}
               {result?.goal && (
                 <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
                   {MC_FLEET_NOTE}
@@ -806,8 +809,7 @@ export function McPanel() {
           {m && <BatteryNote batteries={m.batteries} unit={basisSuffix(m)} />}
           <SiteAssumedNote rows={m?.site_assumed} settled={payload?.sites_marked} />
 
-          <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text}
-            feeds={result?.goal?.feeds_note} testId="mc-assumed-data" />
+          <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text} testId="mc-assumed-data" />
 
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">

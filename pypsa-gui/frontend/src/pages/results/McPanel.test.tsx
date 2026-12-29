@@ -654,7 +654,11 @@ describe('McPanel goal verdict', () => {
       },
     })
     await openPanel()
-    expect((await screen.findByTestId('mc-assumed-data-feeds')).textContent).toBe('The goal is met even with “t1” out.')
+    const note = await screen.findByTestId('mc-feeds-note')
+    expect(note.textContent).toBe('The goal is met even with “t1” out.')
+    // Right under the verdict, before what the run samples.
+    expect(note.previousElementSibling).toBe(screen.getByTestId('mc-goal-verdict'))
+    expect(note.nextElementSibling).toBe(screen.getByTestId('mc-fleet-note'))
   })
 
   it('supply without failure data holds the goal back: said once, as the verdict', async () => {
