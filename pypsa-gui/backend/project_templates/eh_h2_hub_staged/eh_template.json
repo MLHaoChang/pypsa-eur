@@ -76,9 +76,9 @@
     },
     {
       "item": "fuel cell",
-      "note": "the pack's fuel cell lives 10 years: a staged one would retire before 2045",
+      "note": "it lives 10 years: the plan keeps it running and the investment case buys it again every 10 years",
       "source": "assumed",
-      "value": "the existing 10 MW unit, overnight cost 0 (sunk), no staged candidate"
+      "value": "a 10 MW unit bought in the first period at the pack's price, no staged candidate"
     },
     {
       "item": "investment case",
@@ -234,6 +234,16 @@
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "strong_grid",
   "site": {
+    "goals": [
+      {
+        "index": "share_delivered",
+        "limit": 0.99,
+        "product": "h2_offtake",
+        "share_of": "contract",
+        "subject": "product",
+        "why": "99 % of the contracted yearly amount, the app's default"
+      }
+    ],
     "loads": [
       {
         "component": "Load",
@@ -249,6 +259,14 @@
         "component": "Link",
         "kind": "electrolysis",
         "name": "electrolyser_new_{year}"
+      }
+    ],
+    "products": [
+      {
+        "label": "Hydrogen",
+        "load": "h2_offtake",
+        "store_may_bridge": true,
+        "unit": "MWh"
       }
     ]
   },

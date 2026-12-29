@@ -840,7 +840,8 @@ def _holds(n, carriers: list[str], site_assets: list[tuple[str, str]]
     return rows, totals
 
 
-def _gather(n, config, *, template: dict | None, cache_key: str) -> _Facts:
+def _gather(n, config, *, template: dict | None, cache_key: str,
+            island: dict | None = None) -> _Facts:
     from services import dirty_state
     cap, connection = _connection(n, config, template)
     imports = list(cap.links)
@@ -887,7 +888,7 @@ def _gather(n, config, *, template: dict | None, cache_key: str) -> _Facts:
         commercial=commercial, finance=getattr(config, "finance", None),
         cfg_dict=cfg_dict, cfg_hash=cfg_hash, copy=copy,
         energization=_energization(n),
-        run_defaults=run_assumptions(n, config, template),
+        run_defaults=run_assumptions(n, config, template, island),
         **_money_years(n))
 
 
@@ -1447,6 +1448,15 @@ def _run_default_items(rows: list[dict], template: dict | None) -> list[dict]:
     for r in rows:
         if (r["entity"], r["field"]) in ledger:
             continue
+        if r["key"] == "loads_off":
+            # The user's own switch, not a fallback to confirm.
+            out.append(_item("loads_switched_off", "warning",
+                             f"{r['label']}: {r['shown']}. {r['reason'][0].upper()}{r['reason'][1:]}. "
+                             "Switch a load on if it should count.", "run_defaults", r["section"],
+                             component=r["component"], entity=r["entity"], fld=r["field"],
+                             value=json.dumps(r["value"])))
+            out[-1]["card"] = r["card"]
+            continue
         out.append(_item(f"assumed_run_{r['key']}", "warning",
                          f"{r['label']}: {r['shown']} (assumed: {r['reason']}): "
                          "confirm it or set your own.", "run_defaults", r["section"],
@@ -1777,8 +1787,13 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     # ledger rows they set, and their hash joins the readiness key.
     template = with_user_limits(read_template(project_dir), project_dir)
     scope = S.read_scope(project_dir, template)
+    from services.adequacy.island_config import project_island
+    try:
+        island = project_island(project_dir)
+    except ValueError:  # the settings' own readiness row says what is wrong
+        island = None
     deferred, issues, facts = preflight_validate(
-        lambda n, cfg: _gather(n, cfg, template=template, cache_key=cache_key))
+        lambda n, cfg: _gather(n, cfg, template=template, cache_key=cache_key, island=island))
     # The stored goal's site type (W3b-R) rides on the config the preflight read.
     if template is not None:
         from services.reliability_goal import stored_config

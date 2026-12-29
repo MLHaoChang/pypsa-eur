@@ -36,6 +36,7 @@
   "ptc_twice_same_asset",
   "rate_list_length",
   "replacement_outside_axis",
+  "start_size_unanswered",
   "tax_basis_invalid",
   "tax_input_missing",
   "tax_layers_missing",

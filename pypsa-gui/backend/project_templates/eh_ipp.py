@@ -45,9 +45,6 @@ BESS_MAX_MW = 50.0
 BESS_HOURS = 2.0
 #: One-way efficiency (≈ 0.88 round trip).
 BESS_EFF = 0.938
-#: Battery throughput cost per MWh discharged (StorageUnit `marginal_cost` prices p_dispatch
-#: only); against unrealistic cycling, illustrative.
-BESS_THROUGHPUT_EUR_PER_MWH = 2.0
 #: The grid slack's size: well above both meter Links, so only they bind.
 GRID_SLACK_MW = 500.0
 
@@ -186,12 +183,15 @@ def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # no
           efficiency=1.0, marginal_cost=0.0)
     n.add("Link", "grid_export", bus0="poi", bus1="grid", carrier="AC", p_nom=EXPORT_MW,
           efficiency=1.0, marginal_cost=0.0)
+    # Both meters sit on one cable: its loss takes the import and the export.
+    n.links["physical_connection"] = "grid connection"
     wind, sun = profiles(year)
     # Forced-size candidates (G5): the investment case counts their capex and the
-    # counterfactual (the site without its candidates) is empty.
+    # counterfactual (the site without its candidates) is empty. They start at 0: a
+    # start size is plant the site already has, and these are bought (E1-14).
     for name, carrier, mw, tech in (("wind_farm", "wind", WIND_MW, "onwind"),
                                     ("pv_plant", "solar", PV_MW_AC, "solar-utility")):
-        n.add("Generator", name, bus="poi", carrier=carrier, p_nom=mw, p_nom_extendable=True,
+        n.add("Generator", name, bus="poi", carrier=carrier, p_nom=0.0, p_nom_extendable=True,
               p_nom_min=mw, p_nom_max=mw, marginal_cost=0.0)
         if name == "pv_plant":
             n.generators.loc[name, "dc_ac_ratio"] = PV_DC_AC_RATIO
@@ -201,7 +201,7 @@ def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # no
     n.add("StorageUnit", "bess", bus="poi", carrier="battery", p_nom=0.0,
           p_nom_extendable=True, p_nom_max=BESS_MAX_MW, max_hours=BESS_HOURS,
           efficiency_store=BESS_EFF, efficiency_dispatch=BESS_EFF,
-          cyclic_state_of_charge=True, marginal_cost=BESS_THROUGHPUT_EUR_PER_MWH)
+          cyclic_state_of_charge=True)
     _price(n, "storage_units", "bess", "battery")
     _tag(n)
     return n
@@ -462,8 +462,8 @@ def _ledger(planning=None) -> list[dict]:
          "note": f"solar-utility costs from defaults pack {PACK_VERSION}"},
         {"item": "battery", "value": f"candidate 0–{BESS_MAX_MW:g} MW at {BESS_HOURS:g} h, "
                                      f"round trip {BESS_EFF ** 2:.2f}", "source": "pack",
-         "note": f"battery power and energy parts from defaults pack {PACK_VERSION}; throughput "
-                 f"cost {BESS_THROUGHPUT_EUR_PER_MWH:g} EUR per MWh discharged (illustrative)"},
+         "note": f"battery power and energy parts from defaults pack {PACK_VERSION}; the sizing "
+                 "charges the wear of the cells by their use"},
         {"item": "wind and PV profiles", "value": "synthetic, deterministic", "source": "generated",
          "note": "services.profile_gen synthetic source; replace with ERA5 or measured data"},
         {"item": "day-ahead price (base)",

@@ -626,6 +626,22 @@ class SolveQueue:
             job = self._jobs.get(job_id)
             return job.log_queue if job is not None else None
 
+    def solve_awaits_context(self, project_key: str | None, log_queue: Any) -> bool:
+        """
+        True while a solve of this project runs whose log is not `log_queue`:
+        its job is `running`, and the project's state still shows the run
+        before it. A `capture` job solves a copy and never takes that state.
+        """
+        with self._lock:
+            return project_key is not None and any(
+                job.project_key == project_key
+                and job.kind == KIND_SOLVE
+                and job.status == "running"
+                and job.capture is None
+                and job.log_queue is not log_queue
+                for job in self._jobs.values()
+            )
+
     def abort(self, job_id: uuid.UUID) -> dict | None:
         """
         Abort a RUNNING job (signal its stop_event) or cancel a QUEUED one

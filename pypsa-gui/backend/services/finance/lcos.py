@@ -34,7 +34,9 @@ The terms, all from the `FinanceCase` (the engine reads no network, plan C1):
 Throughput (discharge and charging cost) scales with the asset's degradation
 (`degradation_by_asset`, first order: a faded battery cycles less energy);
 an asset with no entry is not established, as for a generator's energy
-(plan C5, C12). Not a tax or financing metric: no tax, debt or incentive is in
+(plan C5, C12). Of an asset that partly stood on the site already, the added
+size's share of the discharge, the charging cost and the O&M is taken, as its
+capex is the added size's (`AssetFinance.added_share`, E1-14). Not a tax or financing metric: no tax, debt or incentive is in
 it. A lease or contract on the asset is not O&M and is not counted.
 
 Every unknown term makes the asset's LCOS None with a reason
@@ -159,6 +161,9 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
             om += np.clip(-arr, 0.0, None)
         cap, repl = np.zeros(n), np.zeros(n)
         af = assets.get(a)
+        if af is not None and af.added_share != 1.0:
+            dis, charge, om = dis * af.added_share, charge * af.added_share, om * af.added_share
+            dis_raw, charge_raw = dis_raw * af.added_share, charge_raw * af.added_share
         if op.capex is None:
             rs.append("capex_not_established")
         elif af is None or af.overnight_cost is None:
@@ -189,6 +194,8 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
             tv = np.zeros(n)
             tv[n - 1] = sum(t.value for t in tv_terms if t.asset == a)
         rs = sorted(set(rs))
+        if af is not None and af.added_share == 0.0:
+            rs = [f"nothing_added:{a}"]              # not part of the investment, so of no total (E1-14)
         rec: dict = {"lcos_nominal_per_mwh": None, "lcos_real_per_mwh": None,
                      "discharge_mwh_year1": dis_raw, "charge_mwh_year1": charge_raw,
                      "pv_capex": None, "pv_replacement": None, "pv_terminal": None, "pv_om": None,
@@ -209,10 +216,12 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
                 den_real = _pv(dis, real_rate)
                 rec["lcos_real_per_mwh"] = num / den_real if den_real > 0 else None
                 den_real_tot += den_real
-        else:
+        elif af is None or af.added_share != 0.0:
             established = False
-        all_reasons += rs
+            all_reasons += rs
         out["assets"][a] = rec
+    if not all_reasons and den_tot == 0.0:
+        all_reasons = [x for rec in out["assets"].values() for x in rec["reasons"]]
     nominal_reasons = sorted(set(all_reasons))
     # The real LCOS's own reason joins the block's reasons (the headline reads
     # them) but never the nominal `lcos_not_established:*` flags.

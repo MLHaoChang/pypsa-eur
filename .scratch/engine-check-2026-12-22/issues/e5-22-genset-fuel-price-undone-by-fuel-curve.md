@@ -22,3 +22,20 @@ By hand: the fuel is 4,064,640 for the energy and 560,640 without load; with 20 
 **Who sees it.** A tornado or a two-variable sweep over the genset fuel price, for a site whose genset has a fuel curve: its bar is zero.
 
 **Fix, for the builder.** Scale `fuel_price` where `fuel_curve.owned(row)` derives the marginal cost, as `ic_sensitivity.opex_step` does since #3131. The variable is a price, so the O&M cost per running hour stays. Test by solving, with the figures above.
+
+## Answer: every factor checked by solving
+
+| Factor | Before | Now |
+|---|---|---|
+| Map: genset fuel price, fuel curve | no effect | as a typed fuel price |
+| Map: genset fuel price, genset as a link | moved the link's own cost too, and only that cost when the fuel bus also feeds something else | moves the fuel supply's price, once |
+| Map: PV, battery, genset capital cost, upfront cost beside a yearly cost | no effect | moves |
+| Map: the same, upfront cost alone | refused as "zero" | moves |
+| Map: battery capital cost, priced parts | no effect | moves; the upkeep stays |
+| Map: grid price, solar, wind, load | moves | unchanged |
+| Investment case: PPA price of zero | shown as no effect | refused with the reason |
+| Investment case: capex, opex | moves (opex since #3131) | unchanged |
+| Chat sweep: yearly cost beside an upfront cost | accepted, no effect | refused with the reason |
+| Chat sweep: marginal cost with a fuel curve | refused with the reason | unchanged |
+
+Open, read in the code and not yet measured: "Grid energy price" multiplies the price on the grid asset only. A price that a tariff adds at the solve would not move, and the map does not say so.

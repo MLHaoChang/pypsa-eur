@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from db.models import User
 from deps import optional_user, require_user
 
+from services import load_reactive
 from services.dispatch_status import dispatch_status as _dispatch_status
 from services.pypsa_service import PyPSAService
 from services.adequacy.coupling_loop_runner import (  # noqa: F401
@@ -895,6 +896,14 @@ def get_lcoh():
     return _not_solved() if payload is None else payload
 
 
+def _load_table(value) -> dict | None:
+    """The stored table of the loads' reactive demand as the status holds it, long names cut."""
+    if (table := stored_flow.load_table(value)) is None:
+        return None
+    rows = [{**r, "load": stored_flow.names([r["load"]])[0]} for r in table["rows"]]
+    return {**table, "rows": rows, "links": stored_flow.names(table["links"])}
+
+
 @results_router.get("/ac_pf/status")
 def get_ac_pf_status():
     """
@@ -930,6 +939,7 @@ def get_ac_pf_status():
         if why is None:
             return {"available": False}
         return {"available": False, "failed": why, "failed_internally": why == INTERNAL_ERROR}
+    ctx = PyPSAService.get_active_context()
     return {
         "available": True,
         "slack_bus_used": s.get("ac_pf_slack_bus_used"),
@@ -937,6 +947,14 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
+        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links}; null for a flow from before it, and for a stored one that can't be read.
+        "load_mvar": _load_table(s.get("ac_pf_load_mvar")),
+        # Loads whose campus file power factor changed since the run, and those an older run took at power factor 1.
+        "load_pf_changed": stored_flow.names(load_reactive.campus_changed(ctx, s)),
+        "load_pf_assumed": load_reactive.assumed_line(s),
+        "load_pf_outdated": load_reactive.outdated(ctx, s) is not None,
+        "load_pf_defaults": load_reactive.defaults(),
+        "loads_at_pf_one": load_reactive.counted_at_one(ctx, s),
         # Null for a flow run before these notes existed, and for stored notes that can't be read.
         "notes": stored_flow.notes(s.get("ac_pf_notes")),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
@@ -1883,6 +1901,7 @@ def get_frontier():
     # LC-39: has the network been edited since this study started? Same basis
     # as the EH route and the chat readers (null: running / no captured revision).
     out["edited_since_study"] = _study_state.edited_since(st)
+    out.update(_study_state.out_of_date_field(st))
     return out
 
 
@@ -1959,6 +1978,7 @@ def get_mc():
     # only handle on a live run. Same filter the loops' GETs use.
     out = run_evidence.wire_record(st)
     out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
+    out.update(_study_state.out_of_date_field(st))
     out["sites_marked"] = _sites_marked(out)
     return out
 
@@ -2050,11 +2070,14 @@ def get_mc_elcc_candidates():
     client's "never fetched" case and leave an empty box on screen.
     """
     from services.adequacy.elcc import MAX_ELCC_ASSETS, elcc_candidates
+    from services.adequacy.island_config import project_island
+    from services.network_lengths import active_project_dir
 
     n = PyPSAService.get_network()
     with PyPSAService.get_lock():
         try:
-            assets = elcc_candidates(n, cfg=_state.get("solver_config"))
+            assets = elcc_candidates(
+                n, cfg=_state.get("solver_config"), island=project_island(active_project_dir()))
         except ValueError as exc:
             # The same walk `/copt` and `/mc` refuse through (S1's
             # `OutageRateError`); the fix review found this route letting it
@@ -2094,6 +2117,7 @@ def get_coupling_loop():
         # never mutated, so the list this copy captures is frozen for ever.
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-41b, as /margin_loop
+        out.update(_study_state.out_of_date_field(st))
         out["sites_marked"] = _sites_marked(out)
         return out
 
@@ -2188,6 +2212,7 @@ def get_margin_loop():
         # never mutated, so the list this copy captures is frozen for ever.
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
+        out.update(_study_state.out_of_date_field(st))
         out["sites_marked"] = _sites_marked(out)
         return out
 
@@ -2251,8 +2276,8 @@ def get_copt():
     Screening adequacy + the class-A FMECA ranking from the COPT engine
     (adequacy plan Phase 2), computed ON DEMAND from the current network —
     no solve required, zero LP solves involved. fidelity =
-    "analytic_convolution": thermal-only, storage-excluded, network-free;
-    NOT comparable to a statutory standard, and its divergence from the
+    "analytic_convolution": storage-excluded, the grid held to its marked
+    link, no other line or link limit; NOT comparable to a statutory standard, and its divergence from the
     LP proxy is the diagnostic (spec §5.3).
 
     204 = nothing to convolve: no electrical generator carries resolvable
@@ -2319,6 +2344,7 @@ def get_eh_study():
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)
+    out.update(_study_state.out_of_date_field(st))
     out.update(corrected_since_field(st))
     return out
 
@@ -2414,6 +2440,7 @@ def get_front():
     out = run_evidence.wire_record(st)
     out.pop("project_dir", None)
     out["edited_since_study"] = front_edited_since(st)
+    out.update(_study_state.out_of_date_field(st))
     return out
 
 
@@ -3038,7 +3065,7 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
         energization = schedule_digest(n)
         # DC chain 45: the degradation curve, when it can reach the case.
         degradation = degradation_digest(n, commercial)
-        rules = network_rules(n)
+        rules = network_rules(n, commercial, raw)
     return assumptions_digest(finance=raw, commercial=commercial,
                               dispatch=dispatch_digest(n, result_df or _result_df,
                                                        recorded=recorded_dispatch), packs=pack_versions(fin),
@@ -3854,9 +3881,10 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
     if not _state.get("investment_case_report"):
         return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                          ic_current=(None, "investment_case_missing"))
+    network = PyPSAService.get_active_context().network
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
     out = staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
-                    ic_current=(current[0] if current else None, why))
+                    ic_current=(current[0] if current else None, why), network=network)
     # The investment case's own verdict, by the rule its route reads: an edit that keeps the solved
     # run leaves the case's key as it was, so the key alone does not say the case is out of date.
     from services.finance.investment_case_runner import staleness as ic_staleness

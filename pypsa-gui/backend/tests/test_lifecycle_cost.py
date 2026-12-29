@@ -1491,13 +1491,19 @@ def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
     assert total - rest == pytest.approx(fom_total, rel=1e-9)
 
 
+#: The upkeep of the hydrogen hub's fuel cell, which the project buys (HUB-FC-1): 367,345.85 in 2030,
+#: rising 2 % a year until 2044, at 7 % from 2029.
+FC = sum(367_345.85 * 1.02 ** (k - 1) / 1.07**k for k in range(1, 16))
+
+
 @pytest.mark.live_solve
 @pytest.mark.parametrize(
     ("basis", "total", "capital", "operation"),
     [
-        ("real", 75_100_030.561143, 63_656_933.63, 11_443_096.93),
+        # Cell wear in the sizing leaves the battery out: 75 100 030.56 before it.
+        ("real", 72_065_616.13726167 + FC, 60_738_152.31, 11_327_463.83 + FC),
         # REAL-RATE-1 moved it by the rate alone: on the old basis the old figures stand.
-        ("nominal", 68_799_859.43450959, 57_083_216.96, 11_716_642.48),
+        ("nominal", 68_799_859.43450959 + FC, 57_083_216.96, 11_716_642.48 + FC),
     ],
 )
 def test_eh_h2_hub_lifecycle_cost_is_pinned(
@@ -1505,7 +1511,10 @@ def test_eh_h2_hub_lifecycle_cost_is_pinned(
 ):
     """The restated figure on the shipped eh_h2_hub (GK B condition 4): the
     degradation pair skipped, and the lines its counterfactual shares (the
-    bill, the new assets' FOM) booked only where they add cost."""
+    bill, the new assets' FOM) booked only where they add cost. The project
+    buys the 10 MW fuel cell (HUB-FC-1), so its upkeep is an added cost:
+    367,345.85 a year for 2030 to 2044, rising 2 % a year, at 7 % from 2029
+    = 3,763,056.93."""
     from tests.test_template_finance_defaults import T, _case
 
     shipped = T.solver_config

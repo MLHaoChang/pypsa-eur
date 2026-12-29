@@ -48,7 +48,7 @@
       "field": "eh_sk_mva",
       "item": "fault_level",
       "label": "Fault level at the connection point",
-      "note": "assumed: short-circuit power at the PoC (grid); the SCR and rapid-voltage-change screenings read it",
+      "note": "assumed: short-circuit power at the PoC (grid); the SCR and rapid-voltage-change screenings read it. Very weak for 132 kV, and below the 3,000 MVA the app assumes at this voltage when no value is given. The flicker result rests on it, and a low value is the safe side only there: for the switchgear a high one is. Ask the grid operator for the minimum and the maximum fault level",
       "panel": null,
       "section": "connection",
       "source": "assumed",
@@ -184,6 +184,7 @@
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "weak_flexible",
   "site": {
+    "goals": [],
     "loads": [
       {
         "component": "Load",
@@ -200,7 +201,8 @@
         "kind": "offices",
         "name": "offices"
       }
-    ]
+    ],
+    "products": []
   },
   "stages": null,
   "study_notes": [

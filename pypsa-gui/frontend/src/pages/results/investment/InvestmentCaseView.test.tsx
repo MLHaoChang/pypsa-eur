@@ -15,7 +15,7 @@ import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 vi.mock('../../../api/finance', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/finance')>()
   return { ...actual, financeApi: { ...actual.financeApi, getInvestmentCase: vi.fn(),
-    startInvestmentCase: vi.fn(), abortInvestmentCase: vi.fn(), getReport: vi.fn() } }
+    startInvestmentCase: vi.fn(), abortInvestmentCase: vi.fn(), getReport: vi.fn(), getFinance: vi.fn() } }
 })
 // The Capture table (IPP ticket 05) reads the network's plants: none here.
 vi.mock('../../../api/network', async (importOriginal) => {
@@ -152,6 +152,23 @@ describe('InvestmentCaseView', () => {
     expect(screen.getByTestId('ic-stale').textContent)
       .toMatch(/a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
   })
+
+  it.each([[{}, 'needs an answer above'], [{ fuel_cell: 'bought' }, 'run the case again']])(
+    'says what the NPV and the LCOE wait for: an answer, or a run with the stored one (E1-14) %j', async (stored, words) => {
+      const rep = structuredClone(REPORT)
+      rep.npv_at_wacc = rep.lcoe_finance_consistent_eur_per_mwh = null
+      const project = rep.sections!.project!.payload as Record<string, unknown>
+      project.lcoe_real_per_mwh = null
+      project.counterfactual = { present: true, counterfactual_basis: 'site_today', basis: 'the site today', notes: ['Ask.'],
+        start_sizes: [{ asset: 'fuel_cell', size: '10 MW', answer: null, note: 'Ask.' }] }
+      api.getInvestmentCase.mockResolvedValue({ status: 'done', report: { present: true } })
+      api.getReport.mockResolvedValue(rep)
+      api.getFinance.mockResolvedValue({ finance: { start_size_by_asset: stored }, digest: 'd', status: 'ok' } as never)
+      renderView()
+      await waitFor(() => expect(screen.getByTestId('ic-headline-npv_at_wacc').textContent).toBe(words))
+      expect(screen.getByTestId('ic-headline-lcoe').textContent).toBe(words)
+      expect(screen.getByTestId('ic-headline-lcoe_real').textContent).toBe(words)
+    })
 
   it('names the IC G3 staleness parts as the fallback text does', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
@@ -471,6 +488,17 @@ describe('InvestmentCaseView', () => {
     }
   })
 
+  it('says that the case now asks about the start size, when nobody has answered it (E1-14)', async () => {
+    api.getInvestmentCase.mockResolvedValue({ status: 'done',
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['case_rules'] } })
+    api.getReport.mockResolvedValue(structuredClone(REPORT))
+    api.getFinance.mockResolvedValue({ finance: {}, digest: 'd', status: 'ok',
+      start_sizes: [{ asset: 'fuel_cell', size: '10 MW' }] } as never)
+    renderView()
+    await waitFor(() => expect(screen.getByTestId('ic-stale').textContent)
+      .toMatch(/how the app works out this case changed since .* asks whether the start size is already on the site\. Run/))
+  })
+
   it('an unconfirmable currency says why, not "changed" (review B4)', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
       report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: [], reason: 'solve_in_flight' } })
@@ -621,7 +649,7 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     // A summary in the report is not read by the line (GK condition 5).
     await renderCampus({ campus_study: { study_method: 'milp', unresolved: [] } }, ['campus_study_stale'])
     const line = screen.getByTestId('ic-campus-refusal')
-    expect(line.textContent).toMatch(/no longer matches/)
+    expect(line.textContent).toMatch(/no longer matches the campus file, the network, the asset library or the grid code/)
     expect(screen.queryByTestId('ic-campus')).toBeNull()
     fireEvent.click(within(line).getByRole('button', { name: 'Run the grid study again in Grid study ›' }))
     expect(openPanel).toHaveBeenCalledWith('scenarios', 'campusStudy')

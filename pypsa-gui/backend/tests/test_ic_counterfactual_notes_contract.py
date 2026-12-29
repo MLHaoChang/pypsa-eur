@@ -27,7 +27,10 @@ def _block(monkeypatch, flags):
     result = SimpleNamespace(flags=flags, reasons={})
     template = SimpleNamespace(lines=[], first_year=2030)
     case = SimpleNamespace(
-        counterfactual=[template], templates=[template], counterfactual_hash=None
+        counterfactual=[template],
+        templates=[template],
+        counterfactual_hash=None,
+        inputs=SimpleNamespace(currency="EUR"),
     )
     return R._counterfactual_block(result, case)
 

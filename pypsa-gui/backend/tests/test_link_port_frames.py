@@ -214,6 +214,8 @@ _SOLVE_CALLS = {
 #: network under its lock before any of them runs (a copy taken there carries the frames).
 _REACHED_THROUGH_RUN_SIMULATION = {
     ("services/solver/myopic.py", "_run_myopic_foresight"),
+    # a part of the function above, which calls it once per period
+    ("services/solver/myopic.py", "secured_solve"),
     ("services/solver/operational.py", "run_windows"),
     ("services/solver/operational_gap.py", "reference"),
     ("services/solver/process_uc.py", "_solve_window"),

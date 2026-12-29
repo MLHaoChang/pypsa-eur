@@ -174,6 +174,8 @@ def _diagnose_infeasibility(network, config, log_queue,
     #     VoLL set (the configuration a reliability study is most likely to be
     #     in) it never fires at all.
     try:
+        from services.solver.margin_batteries import not_counted_text
+
         periods = (margin_targets or {}).get("periods") or {}
         margin = float((margin_targets or {}).get("margin", 0.0) or 0.0)
         for P, per in periods.items():
@@ -196,6 +198,8 @@ def _diagnose_infeasibility(network, config, log_queue,
                     "can meet that standard — raise a p_nom_max, add "
                     "candidate capacity, or lower the margin."
                 )
+                if text := not_counted_text(margin_targets, str(P)):
+                    emit(f"[INFEASIBLE]     {text}")
     except Exception:
         pass
 
@@ -1217,9 +1221,11 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
                         df.at[name, "discount_rate"] if "discount_rate" in df.columns else None,
                         rates_on(network, cfg))
                     lt = float(getattr(cfg, "default_lifetime", 25.0) or 25.0)
-                    if "lifetime" in df.columns:
+                    for life in ("lifetime", "investment_lifetime"):     # the second one counts when it is set
+                        if life not in df.columns:
+                            continue
                         try:
-                            lt_asset = float(df.at[name, "lifetime"])
+                            lt_asset = float(df.at[name, life])
                             if _math.isfinite(lt_asset) and lt_asset > 0:
                                 lt = lt_asset
                         except (TypeError, ValueError):
@@ -1330,7 +1336,8 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
 def _emit_core_post_solve_diagnostics(network, sns, current_period, phase) -> None:
     """
     The SIX per-solve diagnostic loggers shared by the full-horizon and myopic
-    paths: curtailment / storage / line / corridor / capacity / bus-balance.
+    paths: curtailment / storage / line / corridor / capacity / bus-balance /
+    unbuilt lines in a ring.
 
     Deliberately BARE (no try/except) so each caller keeps its OWN error policy
     — the divergence is intentional, not accidental:

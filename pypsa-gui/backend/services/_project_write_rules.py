@@ -237,6 +237,7 @@ POST   /api/projects/{name}/flow/ack  write path:name
 POST   /api/projects/{name}/flow/ack-many  write path:name
 PUT    /api/projects/{name}/flow/energization  write path:name
 PUT    /api/projects/{name}/flow/scope  write path:name
+POST   /api/projects/{name}/integrated-design/goal/check  allow a check: the goal page for edits not saved, computes and returns, writes nothing
 POST   /api/projects/{name}/intent-comparison  write path:name
 POST   /api/projects/{name}/intent-comparison/abort  write path:name
 POST   /api/projects/{name}/intent-comparison/choose  write path:name
@@ -373,6 +374,7 @@ POST   /api/simulation/queue/{job_id}/requeue  write handler
 POST   /api/simulation/run  write active
 POST   /api/simulation/run_ac_pf  write active
 PUT    /api/simulation/solver_config  write active
+PUT    /api/simulation/unit_size/{component}/{name}  write active
 POST   /api/simulation/value_flows/template  write active
 POST   /api/spectrum/trace  none analyses an uploaded trace in memory; stores nothing
 POST   /api/workbook/import  none creates a new project the caller owns

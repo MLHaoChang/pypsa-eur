@@ -26,10 +26,11 @@ import hashlib
 
 import pandas as pd
 
-from services.solver import inactive_parts
+from services.solver import inactive_parts, open_branches
 from services.solver.process_uc import STARTS_WEIGHTED, counts_starts
 
 inactive_parts.install()
+open_branches.install()
 
 #: ``n.meta`` key of the last operational run's gap record.
 GAP_KEY = "operational_gap"
@@ -54,7 +55,7 @@ EXCLUDED_TERMS = (
     "capital costs (the sizes are fixed and equal on both sides)",
     "the objective constant",
     "LP-only penalty and cost rows added by extra_functionality "
-    "(commercial bindings, connection fees, reserve and sizing-cut terms)",
+    "(commercial bindings, connection fees, reserve, sizing-cut and battery wear terms)",
 )
 CLAIM_LIMIT = (
     "The gap is what the lack of look-ahead past each window costs on these sizes, "

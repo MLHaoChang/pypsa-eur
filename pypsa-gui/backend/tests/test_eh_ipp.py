@@ -88,8 +88,8 @@ def test_the_network_matches_the_spec():
         assert n.generators.at[g, "overnight_cost"] > 0
     assert n.storage_units.at["bess", "p_nom_max"] == 50.0
     assert n.storage_units.at["bess", "max_hours"] == 2.0
-    # The throughput cost prices discharge only (G5 trap 5).
-    assert n.storage_units.at["bess", "marginal_cost"] == M.BESS_THROUGHPUT_EUR_PER_MWH
+    # No flat throughput cost: the sizing charges the cells' wear by use (`solver/battery_wear.py`).
+    assert n.storage_units.at["bess", "marginal_cost"] == 0.0
     assert float(n.storage_units.get("marginal_cost_storage", pd.Series({"bess": 0.0}))["bess"]) == 0.0
     # The grid slack and the meter carry no cost of their own (G5 traps 1, 2).
     assert n.generators.at["grid", "marginal_cost"] == 0.0 and n.generators.at["grid", "p_min_pu"] == -1.0
@@ -676,8 +676,8 @@ def test_the_app_run_never_retires_the_fixed_plants(client, tmp_projects_dir):
     def kept(when):
         rows = {r["name"]: r for r in client.get("/api/network/generators").json()}
         for g, mw in (("wind_farm", M.WIND_MW), ("pv_plant", M.PV_MW_AC)):
-            assert rows[g]["p_nom"] == pytest.approx(mw), (when, g)
-            assert rows[g]["p_nom_opt"] == pytest.approx(rows[g]["p_nom"]), (when, g)
+            assert rows[g]["p_nom_opt"] == pytest.approx(mw), (when, g)
+            assert rows[g]["p_nom"] == 0.0, (when, g)  # bought, not already there (E1-14)
 
     kept("after the solve")
     # The walk's path (GK B2 (3) c): saved, then reopened from disk.

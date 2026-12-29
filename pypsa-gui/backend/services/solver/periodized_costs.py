@@ -99,6 +99,8 @@ def real_rate(nominal: float, inflation: float) -> float:
 class UnusableRealRate(ValueError):
     """The inflation leaves no usable real rate; the message names both inputs."""
 
+    code = "real_rate_unusable"
+
 
 @dataclass(frozen=True)
 class Rates:
@@ -248,6 +250,10 @@ def fom_per_horizon(n, fom: pd.Series) -> pd.Series:
     """
     fom = fom.fillna(0.0)
     return fom if fom_is_scaled(n) else fom * fom_horizon_factor(n)
+
+
+_COST_CLASSES = (("generators", "Generator"), ("storage_units", "StorageUnit"), ("stores", "Store"),
+                 ("links", "Link"), ("lines", "Line"), ("transformers", "Transformer"))
 
 
 def fill_periodized_cost_defaults(
@@ -419,6 +425,7 @@ def fill_periodized_cost_defaults(
     try:
         if outermost and rates.inflation:
             _make_stored_rates_real(n, rates, undo)
+        _price_repeated_purchases(n, rates, undo)
         _fill_overnight_defaults(n, cfg, undo, for_back_calculation=for_back_calculation)
     except BaseException:
         # Nothing downstream holds `revert` yet, so this is the only place
@@ -427,6 +434,36 @@ def fill_periodized_cost_defaults(
         raise
 
     return revert
+
+
+def _price_repeated_purchases(n, rates: Rates, undo: list) -> None:
+    """
+    An asset with an `investment_lifetime` buys its equipment again after those years, while `lifetime` says how
+    long it runs. PyPSA takes both from `lifetime`, so the yearly cost goes into `capital_cost`, on the horizon's
+    basis like every cost of the fill, and `overnight_cost` is blank for the length of the fill; `lifetime` is not
+    touched. Runs after the stored rates are made real. `upfront_cost_series` and `asset_schema.access.upfront_parts`
+    recover the price. Appends to `undo`.
+    """
+    from services.asset_schema.access import INVESTMENT_LIFE
+    from services.asset_schema.derive import has_parts
+
+    for comp_attr, comp_class in _COST_CLASSES:
+        df = getattr(n, comp_attr, None)
+        if df is None or df.empty or not {INVESTMENT_LIFE, "overnight_cost"} <= set(df.columns):
+            continue
+        rows = [name for name in df.index[(df[INVESTMENT_LIFE] > 0) & df["overnight_cost"].notna()
+                                          & (df["overnight_cost"] != 0)]
+                if not has_parts(comp_class, df.loc[name])]
+        if not rows:
+            continue
+        idx = pd.Index(rows)
+        for col in ("discount_rate", "capital_cost", "overnight_cost"):
+            undo.append((comp_attr, col, idx, df.loc[idx, col].copy()))
+        rate = df.loc[idx, "discount_rate"].fillna(rates.real())
+        df.loc[idx, "discount_rate"] = rate
+        df.loc[idx, "capital_cost"] = [df.at[a, "overnight_cost"] * _annuity(rate[a], df.at[a, INVESTMENT_LIFE])
+                                       * fom_horizon_factor(n) for a in idx]
+        df.loc[idx, "overnight_cost"] = float("nan")
 
 
 def make_rates_real(n, cfg: "SolverConfig") -> None:
@@ -624,15 +661,21 @@ def upfront_cost_series(n, comp_class: str) -> pd.Series:
     A composite asset (a battery with power and energy parts) is the exception
     to the back-calculation: its upfront cost is the sum of its parts, read
     through `asset_schema.access`, because one lifetime cannot recover a
-    two-annuity `capital_cost`.
+    two-annuity `capital_cost`. So is an asset with an `investment_lifetime`:
+    its yearly cost is spread over those years, not over `lifetime`.
     """
-    from services.asset_schema.access import upfront_parts
+    from services.asset_schema.access import INVESTMENT_LIFE, upfront_parts
     from services.asset_schema.derive import has_parts
     from services.asset_schema.schema import CLASS_ATTR, COMPOSITE
 
     upfront = n.c[comp_class].overnight_cost.copy()
+    df = getattr(n, CLASS_ATTR[comp_class])
+    if INVESTMENT_LIFE in df.columns:
+        for name in df.index[df[INVESTMENT_LIFE] > 0]:
+            for p in upfront_parts(n, comp_class, name) or ():
+                scaled = p.derived_from_capital_cost and fom_is_scaled(n)
+                upfront.loc[name] = p.upfront_per_unit / (fom_horizon_factor(n) if scaled else 1.0)
     if comp_class in COMPOSITE:
-        df = getattr(n, CLASS_ATTR[comp_class])
         for name in df.index:
             if has_parts(comp_class, df.loc[name]):
                 upfront.loc[name] = sum(p.upfront_per_unit for p in upfront_parts(n, comp_class, name))
@@ -661,6 +704,9 @@ def _reference_build_year(n) -> float:
     """
     import numpy as _np
     import pandas as _pd
+
+    from services.period_utils import in_the_run
+
     # Multi-period → anchor PV discounting on the first investment period.
     try:
         if isinstance(n.snapshots, _pd.MultiIndex) and len(n.investment_periods) > 0:
@@ -673,7 +719,7 @@ def _reference_build_year(n) -> float:
         df = getattr(n, comp_attr, None)
         if df is None or df.empty or "build_year" not in df.columns:
             continue
-        bys = df["build_year"]
+        bys = in_the_run(df)["build_year"]
         finite = bys[_np.isfinite(bys)]
         if len(finite) > 0:
             mn = float(finite.min())

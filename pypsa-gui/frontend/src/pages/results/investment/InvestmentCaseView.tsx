@@ -34,6 +34,7 @@ import { openPanel } from '../openPanel'
 import { CellLifeNote } from './cellLife'
 import { openFinanceInputs, openInflationRate } from '../../../layout/flowNavigation'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
+import { useStartSizes } from './StartSizeQuestion'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
 import { useHeadlineKpis } from '../HeadlineStrip'
 import type { HeadlineCard } from '../../../api/simulation'
@@ -167,12 +168,17 @@ export function sameFigureCaveat(card: HeadlineCard | undefined, value: number |
   return Math.abs(card.value - value) <= 1e-6 * Math.max(1, Math.abs(value)) ? card.caveat : null
 }
 
+/** The figures an unanswered start size leaves open (E1-14). */
+const NEEDS_START_SIZE = new Set(['project_irr_pre_tax', 'project_irr_post_tax', 'npv_at_wacc', 'equity_irr_pre_tax',
+  'equity_irr_post_tax', 'equity_npv_post_tax', 'lcoe', 'lcoe_real'])
+
 export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
   const rows = headlines(report)
   const currency = reportCurrency(report)
   const caveats = baselineCaveats(report)
   const cf = counterfactualBasis(report)
   const breakeven = islandBreakeven(report)
+  const asked = useStartSizes(report).rows.filter(r => r.answer === null)
   const lcoeCaveat = sameFigureCaveat(useHeadlineKpis().data?.cards.find(c => c.id === 'lcoe'),
     rows.find(h => h.id === 'lcoe_real')?.value)
   return (
@@ -183,7 +189,8 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
           <dt className="text-muted">{h.label}</dt>
           <dd data-testid={`ic-headline-${h.id}`} data-established={h.value !== null}
               className={h.value === null ? 'text-muted' : ''} title={h.notApplicable ? undefined : h.noteCode ?? h.note ?? undefined}>
-            {h.notApplicable ? `n/a: ${h.notApplicable}` : fmtHeadline(h.kind, h.value, currency)}{h.value === null && h.note && !h.notApplicable ? ` (${h.note})` : ''}
+            {h.notApplicable ? `n/a: ${h.notApplicable}` : asked.length > 0 && h.value === null && NEEDS_START_SIZE.has(h.id)
+              ? (asked.every(r => r.stored) ? 'run the case again' : 'needs an answer above') : `${fmtHeadline(h.kind, h.value, currency)}${h.value === null && h.note ? ` (${h.note})` : ''}`}
           </dd>
           {h.asks && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-asks-${h.id}`}>{h.asks}</dd>}
           {h.aside && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-aside-${h.id}`}>{h.aside}</dd>}
@@ -490,6 +497,10 @@ export default function InvestmentCaseView({ connectionMissing = false }: { conn
   const r = running ? null : (report.data ?? null)
   const staleness = studyStale(s)
   const stale = !running && staleness.stale
+  // A stored case from before the question: the inputs list a priced start size nobody has answered (E1-14).
+  const finance = useQuery({ queryKey: nk(project, 'simulation', 'finance'), queryFn: () => financeApi.getFinance(),
+                             enabled: stale && staleness.changed.includes('case_rules') })
+  const asksNow = (finance.data?.start_sizes ?? []).some(x => !finance.data?.finance?.start_size_by_asset?.[x.asset])
   const fraction = progressFraction(studyProgress(s))
   const progress = progressText(studyProgress(s))
   const campusLine = running ? null : campusRefusal(s, r)
@@ -531,7 +542,7 @@ export default function InvestmentCaseView({ connectionMissing = false }: { conn
                 ? `${staleness.changed.map(stalePartLabel).join(', ')} changed`
                 : 'the finance inputs, the value flows, the commercial config, the solver config, the dispatch, '
                   + "a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
-              {' '}since this report was computed. {staleness.changed.includes('solve_rules')
+              {' '}since this report was computed. {asksNow && 'The case now asks whether the start size is already on the site. '}{staleness.changed.includes('solve_rules')
                 ? 'Run the solve again, then the investment case.'
                 : 'Run the investment case again for current figures.'}</>}</p>
       )}

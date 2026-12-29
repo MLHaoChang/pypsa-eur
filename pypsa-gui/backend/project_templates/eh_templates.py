@@ -839,6 +839,10 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.storage_units["eh_bess_role"] = ""
     n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = "load_side"
     n.storage_units.at["bess_new", "eh_bess_role"] = "generation_side"
+    # The battery the sizing counts against the load swing and flicker (E6-18). Never the UPS: it is load side too,
+    # but its energy is for ride-through.
+    n.storage_units["smoothing_tier"] = 0.0
+    n.storage_units.at["bess_smoothing_new", "smoothing_tier"] = 1.0
     n.buses.at["grid", "eh_poc"] = True
     # SCR gate input at the PoC: a 250 MVA fault level. The inverter-based
     # capacity is not stated: the SCR gate derives it from the converter-coupled
@@ -1736,8 +1740,9 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     n.add("Store", "h2_storage", bus="h2", carrier="H2", e_nom=2000.0,
           e_cyclic=True)
     # Extendable fuel cell: the H₂ chain is the hub's firm backup when the
-    # grid connection is lost (DtC planning sizes it).
-    n.add("Link", "fuel_cell", bus0="h2", bus1="hub", p_nom=10.0,
+    # grid connection is lost (DtC planning sizes it). It is bought, so it starts at 0:
+    # a start size is plant the site already has (E1-14).
+    n.add("Link", "fuel_cell", bus0="h2", bus1="hub", p_nom=0.0,
           p_nom_extendable=True, p_nom_min=10.0, p_nom_max=80.0,
           efficiency=0.50, carrier="fuel cell")
     _price(n, "links", "fuel_cell", "fuel-cell")
@@ -1772,7 +1777,7 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     _outage(n, "links", "fuel_cell", 0.05, 36.0)
     # The hub as it stands is in service and sunk, as the island's below:
     # the investment case's site today. None is extendable, so the LP is
-    # unchanged; the fuel cell is a candidate (its 10 MW floor included).
+    # unchanged; the fuel cell is bought (at least 10 MW).
     for frame in ("generators", "storage_units", "links", "stores"):
         df = getattr(n, frame)
         rows = [a for a in H2_HUB_EXISTING if a in df.index]
@@ -2230,11 +2235,11 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "study tie-connected operation.",
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
-            "As shipped, this example currently fails its island frequency check in 3 of 10 island "
-            "hours: the largest load step at hours 68, 141 and 165, and the loss of the island "
-            "battery at hour 68. The island rows are off, so the plan is not sized for these events, "
-            "and no diesel runs in these hours. Keeping DIESEL_1 running at 0.9 MW makes hours 141 and 165 pass; at hour 68 no "
-            "single diesel is enough.",
+            "As shipped, this example currently fails its island frequency check in 2 of 10 island "
+            "hours: the largest load step and the loss of the largest battery at hours 45 and 69. "
+            "The island rows are off, so the plan is not sized for these events, and no diesel runs in "
+            "these hours. Keeping DIESEL_1 running at 0.9 MW makes both pass. Other hours without a "
+            "diesel cost the same, so a change of costs can move these hours.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "
@@ -3012,6 +3017,13 @@ _RAMP_ONLY_SITE = {
 }
 
 
+#: Said of the data centre's fault level (E6-18): it decides the flicker result.
+_FAULT_LEVEL_NOTE = dict.fromkeys(("eh_datacenter", "eh_datacenter_staged"), (
+    ". Very weak for 132 kV, and below the 3,000 MVA the app assumes at this voltage when no value is given. "
+    "The flicker result rests on it, and a low value is the safe side only there: for the switchgear a high one is. "
+    "Ask the grid operator for the minimum and the maximum fault level"))
+
+
 def grid_readiness_ledger(template_id: str) -> list[dict]:
     """The template's grid-readiness ledger rows (only the ramp row for a ``_RAMP_ONLY_SITE`` template)."""
     if template_id in _RAMP_ONLY_SITE:
@@ -3032,7 +3044,8 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
     if sk is not None:
         rows.append(_gr_row("fault_level", "Fault level at the connection point", sk, "MVA",
                             f"assumed: short-circuit power at the PoC ({bus}); the SCR and "
-                            "rapid-voltage-change screenings read it", "connection", "Bus", bus,
+                            "rapid-voltage-change screenings read it" + _FAULT_LEVEL_NOTE.get(template_id, ""),
+                            "connection", "Bus", bus,
                             "eh_sk_mva"))
     if lole is not None:
         rows.append(lole_goal_row(lole))
@@ -3091,6 +3104,31 @@ SITE_LOADS: dict[str, list[dict]] = {
         *_loads("other", "site_services")],
 }
 
+#: What a template delivers besides power: the Load that takes it, with its unit and whether a store of the same product
+#: may bridge an outage. Written as ``site.products``.
+SITE_PRODUCTS: dict[str, dict] = {
+    **dict.fromkeys(("eh_h2_hub", "eh_h2_hub_staged"),
+                    {"load": "h2_offtake", "label": "Hydrogen", "unit": "MWh", "store_may_bridge": True}),
+    "eh_ammonia_staged": {"load": "nh3_delivery", "label": "Ammonia", "unit": "MWh", "store_may_bridge": True},
+    "eh_concentrator_staged": {"load": "shipments", "label": "Concentrate", "unit": "t", "store_may_bridge": True},
+}
+
+
+def _site_goals(template_id: str) -> list[dict]:
+    """The goals the app proposes, written as ``site.goals``. All are assumptions until the user sets one."""
+    goals = []
+    if SITE_LOADS.get(template_id) is _ISLAND_LOADS:  # the hospital; elsewhere the site type proposes the hours of all load
+        goals.append({"index": "lole", "subject": "critical_load", "limit": 3.0,
+                      "why": "3 hours a year for the critical load, the app's default"})
+    if template_id in SITE_PRODUCTS:
+        goals.append({"index": "share_delivered", "subject": "product", "product": SITE_PRODUCTS[template_id]["load"],
+                      "limit": 0.99, "share_of": "contract",
+                      "why": "99 % of the contracted yearly amount, the app's default"})
+    if template_id == "eh_ipp_hybrid":
+        goals.append({"index": "share_delivered", "subject": "export", "limit": 0.97, "share_of": "no_failures",
+                      "why": "97 % of what the plant as first sized delivers without failures, the app's default"})
+    return goals
+
 
 def template_meta(template_id: str, planning: Planning | None = None, *, load_spec=None) -> dict:
     """The template's ``eh_template.json`` content for ``planning`` (None or
@@ -3109,8 +3147,10 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
     meta["ledger"] = [*meta.get("ledger", []), *outage_ledger(template_id)]
     meta["ledger"] = [*meta.get("ledger", []), *candidate_ledger(template_id, p, load_spec)]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
-    if template_id in SITE_LOADS:
-        meta["site"] = {"loads": copy.deepcopy(SITE_LOADS[template_id])}
+    meta["site"] = {
+        "loads": copy.deepcopy(SITE_LOADS.get(template_id, [])),
+        "products": [dict(SITE_PRODUCTS[template_id])] if template_id in SITE_PRODUCTS else [],
+        "goals": _site_goals(template_id)}
     return meta
 
 

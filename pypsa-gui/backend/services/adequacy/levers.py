@@ -112,6 +112,7 @@ def _import_links_flow_blocked(n, link_ids: list[str]) -> bool:
 
 def annual_electrical_demand_mwh(n) -> float:
     """Σ electrical demand, weighted and annualised per year of horizon."""
+    from services.adequacy.demand import loads_in_service
     from services.adequacy.metrics import electrical_columns
 
     if n.loads is None or n.loads.empty:
@@ -121,7 +122,7 @@ def annual_electrical_demand_mwh(n) -> float:
     hours = float(w.sum())
     if hours <= 0:
         return 0.0
-    loads = electrical_columns(n, [str(i) for i in n.loads.index])
+    loads = electrical_columns(n, [str(i) for i in loads_in_service(n)])
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
     total = 0.0
     for l in loads:

@@ -219,11 +219,16 @@ function hasStorage(payload: Obj): boolean {
   return !!b && isObj(b.assets) && Object.keys(b.assets).length > 0
 }
 
+/** The sizing leaves out tax, and its prices do not rise: neither NPV is what it maximises. */
+export const SIZED_BEFORE_TAX = 'Sized before tax: the sizing finds the lowest yearly cost before tax. It does not aim for the highest NPV.'
+
 export const HEADLINES: HeadlineSpec[] = [
   { id: 'project_irr_pre_tax', label: figureName('project_irr_pre_tax'), kind: 'pct',
     top: 'project_irr_pre_tax', section: 'project', keys: ['project_pre_tax_irr'] },
   { id: 'project_irr_post_tax', label: figureName('project_irr'), kind: 'pct',
     top: 'project_irr_post_tax', section: 'project', keys: ['project_post_tax_irr'] },
+  { id: 'project_npv_pre_tax', label: figureName('project_npv_pre_tax'), kind: 'money', optional: true,
+    section: 'project', keys: ['project_pre_tax_npv'], asks: SIZED_BEFORE_TAX },
   { id: 'npv_at_wacc', label: figureName('project_npv'), kind: 'money',
     top: 'npv_at_wacc', section: 'project', keys: ['project_post_tax_npv'] },
   { id: 'equity_irr_pre_tax', label: figureName('equity_irr_pre_tax'), kind: 'pct',
@@ -364,6 +369,7 @@ const LCOS_REASON_WORDS: Record<string, (tail: string) => string> = {
     return `the lifetime of ${assetLabel(v.slice(0, split))}, ${v.slice(split + 1).replace(/_/g, ' ')}, is not known`
   },
   terminal_needs_lp_rate: () => "the value at the end of the case needs the optimisation's discount rate",
+  nothing_added: v => `the project adds nothing to ${assetLabel(v)}, which is already on the site`,
   no_discharge: v => `${assetLabel(v)} does not discharge in the solved dispatch`,
   real_not_established: v => v === 'inflation_missing' ? 'the real figure needs an inflation rate' : UNDESCRIBED_REASON,
 }
@@ -562,8 +568,22 @@ export function counterfactualBasis(report: InvestmentCaseReportPayload):
   return {
     basis: typeof cf.counterfactual_basis === 'string' ? cf.counterfactual_basis : 'analytic',
     text: sentence.endsWith('.') ? sentence : `${sentence}.`,
-    notes: Array.isArray(cf.notes) ? cf.notes.filter((x): x is string => typeof x === 'string') : [],
+    // A start size has its own block with the buttons (`StartSizeQuestion`).
+    notes: (Array.isArray(cf.notes) ? cf.notes.filter((x): x is string => typeof x === 'string') : [])
+      .filter(x => !startSizes(report).some(r => r.note === x)),
   }
+}
+
+export type StartSizeAnswer = 'there' | 'bought'
+
+/** The start sizes the case asks about (`answer` null) or was told about (E1-14). */
+export function startSizes(report: InvestmentCaseReportPayload):
+  Array<{ asset: string; size: string; answer: StartSizeAnswer | null; note: string }> {
+  const cf = payloadOf(report, 'project').counterfactual
+  const rows = isObj(cf) && Array.isArray(cf.start_sizes) ? cf.start_sizes : []
+  return rows.filter(isObj).filter(r => typeof r.asset === 'string' && typeof r.note === 'string')
+    .map(r => ({ asset: r.asset as string, size: typeof r.size === 'string' ? r.size : '',
+      answer: r.answer === 'there' || r.answer === 'bought' ? r.answer : null, note: r.note as string }))
 }
 
 /** What the island capability would have to be worth for the case to break
@@ -1003,6 +1023,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   },
   extra_asset_may_double_count: v => `${assetLabel(v)} may duplicate a transformer or cable already costed in the network.`,
   not_built: v => `${assetLabel(v)} was sized to zero in a later period and is not bought.`,
+  switched_off: v => `${sentenceStart(assetLabel(v))} is switched off, so the case leaves out its costs. A lease you pay for it still counts.`,
   template_annualised: v => `The sampled operating cash is scaled to a full year by a factor of ${v}.`,
   generation_not_established: v => `Generation is not established for ${assetLabel(v)}.`,
   monthly_item_months_missing: v => {
@@ -1089,6 +1110,9 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
   ['no_plant', 'counterfactual_no_plant'], ['existing_only', 'counterfactual_existing_only'],
 ])
 
+/** Flags with a value that `baseline_text.flag_text` words into the counterfactual notes. */
+const NOTE_FLAGS = ['start_size_not_charged', 'start_size_bought', 'start_size_unanswered']
+
 /** The flags the report's own sentences already state, so the list leaves them out:
  *  - the site-today basis, when the counterfactual sentence is the site-today one;
  *  - `counterfactual_no_plant` / `counterfactual_existing_only`, when the counterfactual
@@ -1110,6 +1134,7 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
     ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed'] : []),
+    ...(cf && (cf.notes.length > 0 || startSizes(report).length > 0) ? reportFlags(report, 'project').filter(f => NOTE_FLAGS.includes(f.split(':', 1)[0])) : []),
   ])
 }
 
@@ -1259,8 +1284,8 @@ const GRID_STUDY: CampusLink = { label: 'Grid study ›', section: 'scenarios', 
 export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
   // A flag, not a refusal: the case is built without the campus equipment.
   campus_study_stale: {
-    text: 'The grid study no longer matches the campus file, the network or the asset library, so '
-      + 'the case leaves out its equipment.',
+    text: 'The grid study no longer matches the campus file, the network, the asset library or the '
+      + 'grid code, so the case leaves out its equipment.',
     links: [{ ...GRID_STUDY, label: 'Run the grid study again in Grid study ›' }],
   },
   campus_assets_money_year_mismatch: {

@@ -121,7 +121,7 @@ def active_input_fingerprint(
 # from (`_stamp`): the context and network objects, the edit counter (`network_revision`, bumped by every edit
 # seam), the input generation (`dirty_state.bump_inputs`: the chat seam after its handler, and every writer of a
 # hashed input that crosses no edit seam), and a digest of the hashed inputs kept outside the network (the
-# goal-free config, the DC spec and island sidecars). One hash per state at a time (single flight): a concurrent
+# goal-free config, the DC spec, island and campus sidecars). One hash per state at a time (single flight): a concurrent
 # poll waits for it instead of hashing again. The chat and the edit card read live.
 _cache: dict[tuple, tuple[Any, Any, tuple, Any]] = {}
 _flights: dict[tuple, threading.Lock] = {}
@@ -135,7 +135,7 @@ def _stamp(ctx) -> tuple:
     import json
     import pathlib
 
-    from services import template_marker
+    from services import load_reactive, template_marker
     from services.reliability_goal import goal_free_config
 
     h = hashlib.sha256()
@@ -153,6 +153,8 @@ def _stamp(ctx) -> tuple:
     for name, path in (
         ("template marker", marker),
         ("island_config.json", pathlib.Path(d, "island_config.json") if d else None),
+        # LOAD-PF-2: the converter sizing reads the campus file's power factors.
+        ("campus file", pathlib.Path(d, *load_reactive.CAMPUS_PATH) if d else None),
     ):
         h.update(name.encode())
         try:
@@ -314,12 +316,14 @@ class RunsRead:
     revision: int
     # The solve rules the stored plan was not made under (`solve_rules.outdated`).
     outdated_rules: tuple[str, ...] = ()
+    # The loads' reactive demand the load flow took no longer holds (`load_reactive.outdated`).
+    loadflow_load_pf_outdated: bool = False
 
 
 def _records(ctx) -> dict:
     """The run records, read under the caller's locks: the solve's recorded fingerprints, the dispatch shape, the
     load flow's and the study's records, and the edit counter."""
-    from services import study_state
+    from services import load_reactive, study_state
     from services.dispatch_status import dispatch_status
 
     n = ctx.network
@@ -342,6 +346,7 @@ def _records(ctx) -> dict:
         "solved": (solved, exact) if isinstance(solved, str) else None,
         "loadflow_ran": state.get("ac_pf_results") is not None,
         "loadflow_revision": state.get("ac_pf_network_revision"),
+        "loadflow_load_pf_outdated": load_reactive.outdated(ctx, state) is not None,
         "study_done": done,
         "study_edited": study_state.edited_since(record, revision=revision, ctx=ctx)
         if done
@@ -511,6 +516,16 @@ def add_runs(b, r: RunsRead) -> None:
             run_id("loadflow"),
             # A counter that is missing or not an int (an older save) reads stale, the safe direction.
             pins.Pin("network revision", captured if valid else None, lambda: revision),
+        )
+    )
+    changed = r.loadflow_load_pf_outdated
+    b.node(Node("input", "input:load_pf"))
+    b.edge(
+        Edge(
+            "derived_from",
+            lf,
+            "input:load_pf",
+            pins.Pin("the power factor of the loads", False, lambda: changed),
         )
     )
     b.edge(Edge("derived_from", lf, opt))  # the dispatch the load flow read

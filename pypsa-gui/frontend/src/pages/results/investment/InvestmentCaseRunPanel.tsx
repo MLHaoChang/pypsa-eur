@@ -11,6 +11,7 @@ import {
   beforeRunText, comparedLine, couldNotFinish, NEED_ORDER, NEED_TEXT, NEEDS_LEAD, RUNNING, type Need,
 } from './investmentCaseNeeds'
 import type { InvestmentCaseRun } from './useInvestmentCaseRun'
+import StartSizeQuestion from './StartSizeQuestion'
 import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
 
 const OPEN: Record<Need, () => void> = {
@@ -88,6 +89,7 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
               className="px-2 py-1 rounded bg-accent text-on-accent disabled:opacity-50"
               onClick={start}>
         {running ? RUNNING : blocker?.kind === 'wait' ? 'Try again' : 'Run the investment case'}</button>
+      {report && !running && <StartSizeQuestion report={report} />}
     </div>
   )
 }

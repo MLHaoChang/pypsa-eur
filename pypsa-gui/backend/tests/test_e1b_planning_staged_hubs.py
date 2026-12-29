@@ -345,7 +345,12 @@ def test_the_h2_hub_solves_and_its_case_builds_from_2026(reset_backend, monkeypa
     Bl.clear_cache()
     assert "counterfactual_buys:h2_offtake" in case.flags
     assert not any(f.startswith("co2_price_year_uncovered") for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] is not None
+    res = run_case(case)
+    assert res.metrics["project_pre_tax_npv"] is not None
+    # The fuel cell lives 10 years and the case runs to 2050: bought again twice (E1-14).
+    from services.finance.replacements import schedule
+
+    assert [r.year for r in schedule(case, res.tl) if r.asset == "fuel_cell"] == [2035, 2045]
 
 
 # ── create from the template with ``planning`` ──────────────────────────────

@@ -2612,7 +2612,7 @@ def read_export(note: dict | None, result=None) -> dict:
         return {"error": "no_note"}
     import hashlib
 
-    from services import dirty_state, upload_service
+    from services import assumed_rating, dirty_state, upload_service
     from services.pypsa_service import PyPSAService
 
     release_note(note)
@@ -2642,8 +2642,11 @@ def read_export(note: dict | None, result=None) -> dict:
                 not_carried = _matpower_not_carried(ctx.network)
             else:
                 # A workbook carries no `n.meta` and 15 significant digits.
+                live = ctx.network
+                if fmt == "excel":  # the sheet names the number of an assumed rating
+                    live = assumed_rating.with_the_number(live)
                 match = _match(
-                    ctx.network,
+                    live,
                     exported,
                     rtol=0.0 if fmt == "netcdf" else CSV_RTOL,
                     meta=fmt != "excel",
