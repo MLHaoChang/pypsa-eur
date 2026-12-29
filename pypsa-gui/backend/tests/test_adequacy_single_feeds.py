@@ -19,7 +19,7 @@ from services.adequacy.eh_review import review_report
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION, loop_outdated
 from tests.test_adequacy_mc_endpoint import _set_goal
 from tests.test_energy_hub_critical_feeder import _pack, _run, _staged
-from tests.test_site_shortfall import LOOPS, _hub, _loop, _refusal, _site_of, _tab
+from tests.test_site_shortfall import LOOPS, _grid_site, _hub, _loop, _refusal, _site_of, _tab  # fmt: skip
 
 
 def _hours(h: float) -> float:
@@ -593,6 +593,12 @@ def test_a_kept_met_from_before_the_correction_no_longer_counts(
     assert loop_outdated(loop, ctx) is old
 
 
+@pytest.mark.parametrize("site", [_hub, _grid_site])
+def test_a_kept_met_ends_for_the_feeders_and_the_grid_side_too(tmp_path, site):
+    ctx = SimpleNamespace(network=site(), storage_dir=str(tmp_path))
+    assert loop_outdated({"status": "met", ENGINE_KEY: 26}, ctx) is True
+
+
 def test_a_kept_met_on_a_site_that_cannot_be_read_no_longer_counts():
     assert loop_outdated({"status": "met"}, None) is True
 
@@ -749,3 +755,15 @@ def test_a_fuel_plant_is_a_unit_and_no_branch():
     n.add("Link", "chp", bus0="gas", bus1="crit", p_nom=50.0, efficiency=0.5,
           outage_rate_value=0.01, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
     assert _feeds(n) == {"counted": [], "no_data": []}
+
+
+@pytest.mark.parametrize("mw, needed", [(15.0, True), (20.0, False)])
+def test_a_way_round_carries_its_size_less_its_losses(mw, needed):
+    n = _feed()
+    n.add("Link", "round", bus0="island", bus1="crit", p_nom=mw, efficiency=0.5)
+    assert ("feed" in _named(n)) is needed
+
+
+def test_a_rate_no_branch_can_have_is_no_data():
+    said = _feeds(_feed(rate=7.0))
+    assert ([], ["feed"]) == (said["counted"], [f["name"] for f in said["no_data"]])
