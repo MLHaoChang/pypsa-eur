@@ -230,6 +230,7 @@ def island_payload(source: dict | None) -> dict | None:
     if rec:
         out["gfm"] = {
             "state": gfm.get("state"), "status": rec.get("status"), "label": rec.get("label"),
+            **({"hours_limit": rec["hours_limit"]} if rec.get("hours_limit") else {}),
             "simulations": rec.get("simulations"), "max_simulations": rec.get("max_simulations"),
             "margin_pct": _pct(rec.get("margin")),
             "settings": rec.get("settings") or {}, "capacity": list(rec.get("capacity") or []),
@@ -303,6 +304,8 @@ def island_disclosures(payload: dict) -> list[str]:
     gfm = payload.get("gfm") or {}
     if gfm.get("status"):
         line = f"Islanding and control — {gfm.get('label') or 'heuristic screening'}: {_GFM_STATUS.get(gfm['status'], gfm['status'])}"
+        if gfm.get("hours_limit"):
+            line += f" {gfm['hours_limit']}"
         if gfm.get("state") == "stale":
             line += " (the campus run changed since; the settings are the last recommendation's)"
         out.append(line + ".")
@@ -629,7 +632,8 @@ def template_ledger_disclosures(payload: dict) -> list[str]:
 
 _NBSP = " "
 GRID_RISK_PLACE_WORDS = {"campus_run": "campus study run", "site_transformer": "Site transformer",
-                         "grid_import": "Grid connection", "run": "Run"}
+                         "grid_import": "Grid connection", "run": "Run",
+                         "campus_closed": "dips and restart, which do not support switches yet"}
 GRID_RISK_FLAG_WORDS = {
     "no_inventory_credit": "no inventory credit, so it is conservative",
     "lower_bound": "some units are not known, so this is a lower bound",
@@ -1381,7 +1385,13 @@ _RAM_FMECA_KEYS = ("critical_bus", "critical_peak_mw", "voll_eur_per_mwh", "syst
 
 
 def _ram_identity(src: dict) -> dict:
-    return {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
+    out = {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
+    figs = src["figures"]
+    if figs.get("solve_source"):
+        out["solve_source"] = figs["solve_source"]
+    if figs.get("left_out"):  # what an out-of-date study sized and the figures leave out (dc-expert 02)
+        out["left_out_text"] = figs["left_out"]["text"]
+    return out
 
 
 def _ram_stages(figs: dict) -> dict:
@@ -1544,10 +1554,14 @@ def study_ram_disclosures(payload: dict) -> list[str]:
 
     d = payload["inputs_digests"]
     files = "; ".join(f"{name}: {digest if digest else 'no file'}" for name, digest in d.items())
-    out = [f"Read live from the project's open network (network revision {F.fmt_text(payload['network_revision'])}, "
+    read = ("Read from the solve of the project's last reliability study, which is up to date with its open network"
+            if payload.get("solve_source") == "study" else "Read live from the project's open network")
+    out = [f"{read} (network revision {F.fmt_text(payload['network_revision'])}, "
            f"saved reliability inputs {files}; none changed during the read) when this report was made, as the "
            "worksheet view returns it: not a stored run, not recomputed here, and not covered by the report's "
            "staleness check. Figures are shown as stored, not combined across the three RAM chapters."]
+    if payload.get("left_out_text"):
+        out.append(F.fmt_text(payload["left_out_text"]))
     out += [f"{k}: {v}." for k, v in stage_lines(payload)]
     if payload.get("damage_text"):
         out.append(payload["damage_text"])

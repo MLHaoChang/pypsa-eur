@@ -1364,16 +1364,26 @@ def get_fmea_modes():
     Hub study is the newest FMEA source, its ``fmea_top`` rows are served
     instead, as the report reads them (template-e2e 24; ``source`` says which).
     """
-    from services.adequacy.copt_endpoint import build_fmea_modes_payload, study_fmea_args
-    try:
+    from services import study_solve
+    from services.adequacy.copt_endpoint import (
+        build_fmea_modes_payload, study_fmea_args, study_rows_missing)
+
+    def read(pair):
+        served = {**_state, study_solve.SERVED_KEY: pair.source == "study"}
         out = build_fmea_modes_payload(
-            PyPSAService.get_network(),
-            _state.get("solver_config"),
+            pair.network,
+            pair.cfg,
             sweep_record=_state.get("fmea_sweep"),
             get_lock=PyPSAService.get_lock,
             project_dir=_ram_project_dir(),
+            study_rows_missing=study_rows_missing(served),
+            sweep_other_solve=study_solve.sweep_of_another_solve(served),
             **study_fmea_args(_state),
         )
+        # The study's own rows name what it built, whatever the live network holds.
+        return out if out is None or out["source"] == "eh_study" else pair.disclosed(out)
+    try:
+        out = study_solve.read_pair(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if out is None:
@@ -1405,6 +1415,7 @@ def _fmeca_payload() -> dict:
     from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
     from services.adequacy.maintenance import MaintenanceError
+    from services import study_solve
     from services.adequacy.ram_inputs import RamInputError, load_groups, load_windows
     from services.network_read import ctx_read
 
@@ -1419,14 +1430,24 @@ def _fmeca_payload() -> dict:
     except RamInputError as exc:
         raise _ram_error(exc) from exc
 
-    def read(n):
+    ctx = PyPSAService.get_active_context()
+
+    def read_solve(pair):
+        served = {**_state, study_solve.SERVED_KEY: pair.source == "study"}
         with PyPSAService.get_lock():
-            return {**build_fmeca_payload(n, _state.get("solver_config"),
-                                          sweep_record=_state.get("fmea_sweep"),
-                                          groups=groups, windows=windows),
-                    **critical_load.note_field(PyPSAService.get_active_context())}
+            out = pair.disclosed(build_fmeca_payload(
+                pair.network, pair.cfg, sweep_record=_state.get("fmea_sweep"),
+                groups=groups, windows=windows,
+                sweep_other_solve=study_solve.sweep_of_another_solve(served)))
+            out = {**out, **critical_load.note_field(ctx)}
+        # The report's chapters name the solve they read (DC chain 33).
+        return {**out, "solve_source": "study"} if pair.source == "study" else out
+
+    def read(n):
+        # The study's own solve after a study with no dispatch solve (TE2E-30-1), else `n`.
+        return study_solve.read_pair(ctx, read_solve, network=n)
     try:
-        return ctx_read(PyPSAService.get_active_context(), read)
+        return ctx_read(ctx, read)
     except FmecaRefusal as exc:
         raise HTTPException(422, {"error_kind": "no_diagram", "message": str(exc),
                                   "plain": exc.plain}) from exc
@@ -1651,8 +1672,8 @@ def put_maintenance(body: MaintenancePut):
                 except ValueError as exc:
                     raise RamInputError("mw_no_diagram", rbd.plain_refusal(exc)) from exc
                 try:
-                    known = {c.name for c in rbd.components(model.root)}
-                    missing_components(windows, known)
+                    root, refused = common_cause.diagram_root(model)
+                    missing_components(windows, {c.name for c in rbd.components(root)}, refused)
                     maintenance.calendar_availability(
                         model, windows_map(windows), groups, hours=YEAR_H, support={}
                     )
@@ -1985,7 +2006,13 @@ def get_mc():
     out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
     out.update(_study_state.out_of_date_field(st))
     out["sites_marked"] = _sites_marked(out)
-    return out
+    # dc-expert 02: whether the run measured the solve the COPT shows, in words when it did not.
+    from services import study_solve
+    shown = study_solve.shown_state(PyPSAService.get_active_context())
+    note = study_solve.solve_note("mc", st, shown)
+    if note.get("solve_match") == "other":
+        note["stale_note"] = study_solve.MC_STALE_NOTE
+    return {**out, **note}
 
 
 @results_router.post("/mc/abort")
@@ -2078,11 +2105,14 @@ def get_mc_elcc_candidates():
     from services.adequacy.island_config import project_island
     from services.network_lengths import active_project_dir
 
-    n = PyPSAService.get_network()
+    # The solve the run would sample (dc-expert 02): the study's own when the network has none.
+    from services import study_solve
     with PyPSAService.get_lock():
         try:
-            assets = elcc_candidates(
-                n, cfg=_state.get("solver_config"), island=project_island(active_project_dir()))
+            assets = study_solve.read_pair(
+                PyPSAService.get_active_context(),
+                lambda pair: elcc_candidates(
+                    pair.network, cfg=pair.cfg, island=project_island(active_project_dir())))
         except ValueError as exc:
             # The same walk `/copt` and `/mc` refuse through (S1's
             # `OutageRateError`); the fix review found this route letting it
@@ -2279,7 +2309,8 @@ def post_margin_loop(body: MarginLoopRequest | None = None):
 def get_copt():
     """
     Screening adequacy + the class-A FMECA ranking from the COPT engine
-    (adequacy plan Phase 2), computed ON DEMAND from the current network —
+    (adequacy plan Phase 2), computed ON DEMAND from the current network
+    (after a study with no dispatch solve, from the study's: TE2E-30-1) —
     no solve required, zero LP solves involved. fidelity =
     "analytic_convolution": storage-excluded, the grid held to its marked
     link, no other line or link limit; NOT comparable to a statutory standard, and its divergence from the
@@ -2288,14 +2319,15 @@ def get_copt():
     204 = nothing to convolve: no electrical generator carries resolvable
     occurrence data (see services/adequacy/occurrence.py).
     """
+    from services import study_solve
     from services.adequacy.copt_endpoint import build_copt_payload
+
+    def read(pair):
+        return pair.disclosed(build_copt_payload(
+            pair.network, pair.cfg, get_lock=PyPSAService.get_lock,
+            project_dir=_ram_project_dir()))
     try:
-        out = build_copt_payload(
-            PyPSAService.get_network(),
-            _state.get("solver_config"),
-            get_lock=PyPSAService.get_lock,
-            project_dir=_ram_project_dir(),
-        )
+        out = study_solve.read_pair(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if out is None:
@@ -2505,6 +2537,8 @@ _IC_LOCK_WAIT_S = 2.0
 # the case (`_ic_build_case(campus=)`) and to the staleness key.
 
 _CAMPUS_UNSAVED = "campus_study_network_unsaved"
+#: The campus has switches, which the purchases do not support yet: the case leaves out their cost.
+_CAMPUS_PURCHASES = "campus_study_purchases_not_calculated"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2744,6 +2778,9 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
         return CampusSource.refused("campus_assets_invalid",
                                     "the campus study's unresolved needs are not a list of "
                                     "entries with a need and a reason")
+    if resp.get("not_calculated"):        # no assets, but no cost of zero either
+        flags = (_CAMPUS_PURCHASES,)
+        return CampusSource(flags=flags, digest=_ic_campus_digest(None, None, flags, []))
     if not assets and source_hash is None:
         return CampusSource()
     # The money first: a `meta` that is no record states no money year (as before 02).
@@ -2765,12 +2802,13 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
     folded = _ic_fold_lineages(assets)
     if isinstance(folded, str):
         return CampusSource.refused("campus_assets_invalid", folded)
-    lineage_fields = {"renewals", "service_to", "existing_renewal", "stands_for"}
-    names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.name not in lineage_fields]
+    apart = {"renewals", "service_to", "existing_renewal", "voltage_kv", "only_plant", "stands_for"}
+    names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.name not in apart]
     extras = []
     for i, a, renewals in folded:         # one at a time: the refused asset is known
         try:
-            kw = {k: a[k] for k in names}
+            kw = {k: a[k] for k in names} | {"voltage_kv": a.get("voltage_kv"),
+                                       "only_plant": a.get("only_plant") is True}
             meta = a.get("meta") if isinstance(a.get("meta"), dict) else {}
             if meta.get("lineage") is not None:
                 kw.update(_ic_lineage_fields(meta, renewals))
@@ -3488,7 +3526,7 @@ def get_investment_case_export():
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
     # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report, project=project),
+        content=build_workbook(report, project=project, state=get_investment_case()["report"]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 
@@ -4326,6 +4364,8 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
         n = study["network"]
         if kept is None:
             study_solve.note_study_read()  # the workbook exports the study's solve (te 58)
+    from services.provenance_graph.runs import ISLAND_UNRECORDED, read
+
     latest = _workbook_run(user)
     if run_id is not None:
         _refuse_other_run(run_id, latest, user)
@@ -4335,6 +4375,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     if not freshness.get("results_current") and not stored:
         message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
                    else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
+                   else f"Out of date: {ISLAND_UNRECORDED}.{_LAST_RUN_AS_IT_IS}" if read(cached=True).island_unrecorded
                    else WORKBOOK_UNCONFIRMED_MESSAGE)
         # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
         # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.
@@ -4976,10 +5017,11 @@ def preview_billing(body: BillingPreviewIn):
 
 
 @results_router.get("/cfe_score")
-def get_cfe_score():
+def get_cfe_score(hourly: bool = False):
     """Hourly 24/7 carbon-free matching of the site (P2 WP2.5,
     `services/results/cfe_score.py`). 204 before a solve or without a
-    commercial config."""
+    commercial config. ``?hourly=true`` adds each period's capped hourly rows
+    (DC 27 PR1); a plain bool, since the chat calls this handler directly."""
     from services.results.cfe_score import compute_cfe_score
 
     run = _results_run()
@@ -4990,7 +5032,7 @@ def get_cfe_score():
     if run is None:
         return _not_solved()
     n = run.network
-    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df)
+    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df, hourly=hourly is True)
     return _not_solved() if payload is None else payload
 
 

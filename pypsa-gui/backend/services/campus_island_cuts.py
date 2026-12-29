@@ -3,7 +3,7 @@ The frequency cuts of a hub project (campus island plan I7; owner Q6:
 manual, with a preview).
 
 The campus Run proposes the cuts: gridspine's ``cuts_campus`` turns each
-I6 failure at an island hour into the 0⁺ quantity that passes
+I6 failure, at any hour, into the 0⁺ quantity that passes
 (``campus_freq_cuts.csv``, ``CUT_COLUMNS``): inertia M (MW·s), headroom
 either way (MW) or the droop gain ΣK (MW/Hz). Here they are:
 
@@ -68,13 +68,27 @@ def _write(project, state) -> None:
     atomic_write_text(_cuts_path(project), json.dumps(state, indent=2))
 
 
+def _closed(project) -> str | None:
+    """Why the campus gets no cuts at all: its file has switches, which the island checks do not support."""
+    from services import campus_electrical_service as ce
+
+    closed = ce.closed_now(ce.campus_dir(project) / "run")
+    return closed["error"] if closed else None
+
+
+def _refuse_closed(project) -> None:
+    if closed := _closed(project):
+        raise HTTPException(status_code=422, detail=closed)
+
+
 def _proposed_rows(project) -> list[dict]:
     """The last campus run's proposed cuts, each with whether the hub LP can
-    take it (``applicable``) and, where not, why."""
+    take it (``applicable``) and, where not, why. None for a campus with
+    switches: a file of cuts is then of a run from before them."""
     from services.campus_electrical_service import campus_dir
 
     path = campus_dir(project) / "run" / FREQ_CUTS_CSV
-    if not path.is_file():
+    if not path.is_file() or _closed(project):
         return []
     df = pd.read_csv(path)
     if list(df.columns) == [c for c in CUT_COLUMNS if c != "outcome"]:
@@ -130,7 +144,8 @@ def _merge(applied, new) -> list[dict]:
 
 
 def get_cuts(project) -> dict:
-    """``{limit, max_trials, proposed, applied, trials}`` (see the module)."""
+    """``{limit, max_trials, proposed, applied, trials}`` (see the module), and ``not_calculated``: why there are
+    no proposed cuts for a campus with switches, else None."""
     from services import campus_electrical_service as ce
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
@@ -161,7 +176,7 @@ def get_cuts(project) -> dict:
         if isinstance(trial, dict) and "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
-           "applied": state["cuts"], "trials": state["trials"]}
+           "applied": state["cuts"], "trials": state["trials"], "not_calculated": _closed(project)}
     from services.campus_island_report import _finite
 
     return _finite(json.loads(json.dumps(out, default=ce._jsonable)))
@@ -187,10 +202,10 @@ def _cuts_to_apply(project, applied) -> list[dict]:
     from services import campus_island_verdict
     from services.campus_electrical_service import campus_dir
 
-    if old := campus_island_verdict.old_rule(campus_dir(project) / "run"):
+    if campus_island_verdict.old_rule(campus_dir(project) / "run"):
         raise HTTPException(status_code=422, detail={
             "error_kind": "campus_cuts_out_of_date",
-            "message": f"The proposed cuts are out of date: {old}. Run the campus study "
+            "message": f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study "
                        "again."})
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
@@ -388,6 +403,7 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
     campus results made from it."""
     from services import campus_island_verdict
 
+    _refuse_closed(project)
     state = _state(project)
     new = _cuts_to_apply(project, state["cuts"])
     trials, stopped, refused = [], f"all {MAX_TRIALS} trials were used", None
@@ -568,6 +584,7 @@ def start_apply_job(project, user_id) -> dict:
                                                  "project; wait for it or cancel it")
     if _running(_JOBS.get(key)):                 # first: a running job has already written its cuts
         raise busy
+    _refuse_closed(project)
     d = project_registry.project_dir(project)
     cfg_path = d / "solver_config.json"
     cfg = json.loads(cfg_path.read_text()) if cfg_path.is_file() else {}
@@ -577,7 +594,7 @@ def start_apply_job(project, user_id) -> dict:
     settings_path = ce.campus_dir(project) / ce.SETTINGS_FILE
     if not settings_path.is_file():
         raise HTTPException(status_code=422, detail="run the campus study first: the cuts come from its "
-                                                    "island hours, and each trial reruns it")
+                                                    "island check, and each trial reruns it")
     settings = json.loads(settings_path.read_text())
     # GRID-04 (GK A): each trial reruns the campus study with these settings, which a changed grid code
     # would refuse mid-job; refuse here instead, before anything starts, naming both codes.

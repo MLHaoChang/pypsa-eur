@@ -1372,12 +1372,15 @@ def test_a_generator_with_every_input_column_is_staged_and_read_by_the_lp_guard(
     """02g: every column of INPUT_COLUMNS on one generator. `apply` stamps the derived costs and `lp_refusals`
     reads the row (its marginal cost profile is refused), so neither gate closes when every input is present."""
     n = _network(curve=True)
+    n.generators.at["genset", fuel_curve.OM_MWH] = 2.0
     n.generators.at["genset", fuel_curve.OM_HOUR] = 3.0
     n.generators.at["genset", fuel_curve.LIFE_HOURS] = 20_000.0
     n.generators.loc["genset", ["marginal_cost", "stand_by_cost"]] = 0.0
     assert set(fuel_curve.INPUT_COLUMNS) <= set(n.generators.columns)
     assert fuel_curve.apply(n, stamp=False) == ["genset"]
-    assert n.generators.at["genset", "marginal_cost"] == pytest.approx(SLOPE * PRICE)
+    assert n.generators.at["genset", "marginal_cost"] == pytest.approx(
+        SLOPE * PRICE + 2.0
+    )
     assert n.generators.at["genset", "stand_by_cost"] == pytest.approx(
         NO_LOAD * 1.0 * PRICE + 3.0
     )
@@ -1860,3 +1863,83 @@ def test_the_logged_cost_decomposition_co2_matches_compute_emissions():
     assert em["by_generator"][0]["no_load_tCO2"] > 0
     (kt,) = re.findall(r"\[COST-DECOMP\] ALL:.*?\(([\d.]+) kt\)", log)
     assert float(kt) * 1e3 == pytest.approx(em["total_tCO2"], abs=60.0)
+
+
+# ── The O&M per MWh beside a curve (E5-31's follow-up) ──
+
+
+def test_the_om_per_mwh_adds_to_the_curves_marginal_cost_in_the_solve():
+    plain, with_om = _network(curve=True), _network(curve=True)
+    with_om.generators[fuel_curve.OM_MWH] = 5.0
+    fuel_curve.apply(with_om)
+    assert with_om.generators.at["genset", "marginal_cost"] == pytest.approx(
+        SLOPE * PRICE + 5.0
+    )
+    assert with_om.generators.at["genset", "stand_by_cost"] == pytest.approx(
+        plain.generators.at["genset", "stand_by_cost"]
+    )
+    a, b = (compute_cost_breakdown(_solve(n), CFG) for n in (plain, with_om))
+    assert b["opex"] - a["opex"] == pytest.approx(HOURS * LOAD_MW * 5.0)
+    # The fuel line stays fuel only.
+    assert _row(b)["fuel_cost_eur"] == pytest.approx(_row(a)["fuel_cost_eur"])
+
+
+@pytest.mark.parametrize(
+    ("row", "why"),
+    [
+        ({fuel_curve.OM_MWH: 5.0}, "O&M per MWh: add it to the marginal cost instead"),
+        (
+            {fuel_curve.OM_MWH: -1.0, fuel_curve.SLOPE: 2.0, fuel_curve.PRICE: 30.0},
+            "O&M per MWh: enter zero or more",
+        ),
+        ({fuel_curve.OM_MWH: float("inf")}, "O&M per MWh: enter a finite number"),
+    ],
+)
+def test_an_om_per_mwh_that_cannot_be_priced_is_refused(row, why):
+    assert fuel_curve.check(row).startswith(why)
+
+
+@pytest.mark.parametrize("om", [None, 0.0, float("nan")])
+def test_no_om_per_mwh_leaves_a_generator_without_a_curve_alone(om):
+    row = {fuel_curve.OM_MWH: om, "marginal_cost": 7.0}
+    assert fuel_curve.check(row) is None
+    assert fuel_curve.derived_costs(row) == {}
+
+
+def test_the_om_per_mwh_makes_an_older_solve_out_of_date(
+    session_ctx, client, install_network
+):
+    from services.workflow_tools import _network_input_fingerprint
+
+    n = _network(curve=True)
+    install_network(n)
+    ctx = session_ctx(client)
+    seen = set()
+    for om in (None, 5.0, 6.0):
+        if om is not None:
+            n.generators[fuel_curve.OM_MWH] = om
+        seen.add(_network_input_fingerprint(ctx, exact=True))
+    assert len(seen) == 3
+
+
+def test_clearing_the_curve_alone_never_asks_to_add_the_om_twice():
+    before = {
+        **dict(zip(fuel_curve.COLUMNS, (2.0, None, 30.0))),
+        fuel_curve.OM_MWH: 5.0,
+    }
+    before |= fuel_curve.derived_costs(before)
+    assert before["marginal_cost"] == 65.0
+    after = {**before, **dict.fromkeys(fuel_curve.COLUMNS)}
+    assert fuel_curve.guard(after, before=before) == (
+        "O&M per MWh: clear it together with the fuel curve. The marginal cost that the curve set already "
+        "includes it"
+    )
+    assert fuel_curve.guard({**after, fuel_curve.OM_MWH: None}, before=before) is None
+    # While the curve stays, both can be edited.
+    dearer = {**before, fuel_curve.PRICE: 40.0, fuel_curve.OM_MWH: 6.0}
+    assert fuel_curve.guard(dearer, before=before) is None
+    # A generator that never had a curve: the marginal cost is typed, so the O&M belongs in it.
+    typed = {"marginal_cost": 60.0}
+    assert "add it to the marginal cost" in fuel_curve.guard(
+        {**typed, fuel_curve.OM_MWH: 5.0}, before=typed
+    )

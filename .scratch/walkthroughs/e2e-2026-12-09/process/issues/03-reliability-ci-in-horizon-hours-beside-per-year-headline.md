@@ -1,6 +1,6 @@
 # Process walk 03: Concentrator shortfall chart: bar says 1.4 h/yr, the 'likely range' line says 21.2 to 29.1 h/yr
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: screen fix on the E2E microgrid branch; report half is e2e-2026-12-22/microgrid 09)
 Severity: major
 Area: process (WALK-E2E-1, WALK-FIX-1: file)
 
