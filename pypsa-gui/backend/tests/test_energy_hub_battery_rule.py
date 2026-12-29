@@ -9,6 +9,7 @@ The hub: 60 MW of load, a 62 MW genset (5 %, 8 h) and a 60 MW battery of 8 h beh
 import queue
 import threading
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -450,3 +451,27 @@ def test_a_goal_that_only_a_full_start_reaches_is_not_decided(monkeypatch):
     # 1,200 h are out of reach from either start, and that is the lower end's word too.
     _report, cert = _certificate(n, 1200.0)
     assert cert["verdict"] == "fail" and "undecided_by_start" not in cert
+
+
+@pytest.mark.parametrize(
+    "beside_full, named", [(0.9, True), (1.1, False), (None, True)]
+)
+def test_the_reason_can_come_from_the_start_of_the_result_beside(beside_full, named):
+    """The connection's data is unknown, so either result may be right. Both miss the goal of 1 h from empty storage. The
+    first also misses it from full storage; ``beside_full``: the hours of the second from there."""
+    from types import SimpleNamespace
+
+    from services.adequacy.eh_study import _certify_block
+
+    def row(hours, full):
+        start = {"lole_hours": full, "why": "the simulation is too short"}
+        return {"lole_hours": hours, "lole_ci": [0.5, 6.0], "from_full": start}
+
+    said = _certify_block(
+        SimpleNamespace(ens_met=True), {**row(5.0, 2.0), "n_samples": 500}, 1.0, 0.001, 1.0,
+        np.ones(4), SimpleNamespace(critical_pockets=[], scope={}), [], other=row(4.0, beside_full),
+    )  # fmt: skip
+    assert said["verdict"] == "inconclusive" and not said["by_battery"]
+    assert bool(said["by_start"]) is named
+    if named:
+        assert said["note"] == said["by_start"]

@@ -2804,7 +2804,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     eue_parts: list = []
 
     cap = int(max_draws) if max_draws and max_draws > 0 else int(draws)
-    size = min(max(int(draws), 1), cap, at_once)
+    first = min(max(int(draws), 1), cap)
+    size = min(first, at_once)
     n_total = 0
     converged = False
     lole_all = np.zeros(0)
@@ -2860,7 +2861,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         lole_all = np.concatenate(lole_parts)
         eue_all = np.concatenate(eue_parts)
         mean_l, _ci_l, sem_l = _mean_ci(lole_all)
-        if _cov(mean_l, sem_l) <= cov_target:
+        # Only once the draws asked for are there, however many batches they took:
+        # a loop compares the same draws of two plans.
+        if n_total >= first and _cov(mean_l, sem_l) <= cov_target:
             converged = True
             break
         if n_total >= cap:
@@ -2882,7 +2885,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # `/mc` worker's own baseline passes the flag.
         if stop_event is not None and stop_event.is_set():
             break
-        size = min(int(batch), cap - n_total, at_once)
+        size = min(first - n_total if n_total < first else int(batch),
+                   cap - n_total, at_once)
         if size <= 0:
             break
 
@@ -2946,7 +2950,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **({"pocket_states_drawn": _states_drawn(drawn)}
            if any(isinstance(k, tuple) for k in drawn or ()) else {}),
         # E4-03: the steps' length, only when a reader needs it.
-        **disclosure(plan, clock_field(inputs)),
+        **disclosure(plan, clock_field(inputs), figures),
         **({"batteries": batteries} if batteries is not None else {}),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **fleet_disclosures(inputs),

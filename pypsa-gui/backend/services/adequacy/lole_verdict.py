@@ -390,8 +390,8 @@ def plan_verdict(metrics: dict, target_h, max_draws, *, both=False) -> dict:
     itself. Stages that cannot be judged one by one leave no pass standing.
 
     ``both``: the result beside counts as well where either may be the right one
-    (``grid_connection.either_h``), in each stage against that stage's own."""
-    from services.adequacy.grid_connection import either_h
+    (``grid_connection.either``), in each stage against that stage's own."""
+    from services.adequacy.grid_connection import either, either_h
 
     by_period = metrics.get("by_period") or {}
     label = {id(row): period for period, row in by_period.items()}
@@ -399,10 +399,9 @@ def plan_verdict(metrics: dict, target_h, max_draws, *, both=False) -> dict:
     def from_full(row: dict, target: float) -> dict | None:
         """That of the result beside where it may be right as well and leaves the goal open."""
         found, period = row.get("from_full"), label.get(id(row))
-        if not both or not found or either_h(metrics, period) is None:
+        other = either(metrics, period) if both else None
+        if other is None:
             return found
-        beside = metrics["batteries"]["beside"]
-        other = beside if period is None else beside["by_period"][period]
         open_ = undecided_by_start(other["lole_hours"], other.get("from_full"), target)
         return other["from_full"] if open_ else found
 

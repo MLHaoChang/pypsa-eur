@@ -580,12 +580,12 @@ def _batteries_per_year(res: dict, years: float) -> dict | None:
 
 
 def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
-                   weights, frozen, feeders, *, other_h=None) -> dict:
+                   weights, frozen, feeders, *, other=None) -> dict:
     """The certification's rule on one block of modelled hours, the whole
     horizon or one stage (E4-11): ``{verdict, note, feeder_bound, below_floor,
     min_draws, rare_held, by_battery, by_start}``. All hours are over the block, whose snapshots
-    carry ``weights`` (horizon-long, zero outside the block). ``other_h``: the LOLE of
-    the second result where either may be the right one (``either_h``)."""
+    carry ``weights`` (horizon-long, zero outside the block). ``other``: the second
+    result where either may be the right one (``grid_connection.either``)."""
     from services.adequacy import critical_feeders as cf
     from services.adequacy.lole_verdict import deciding_outages, undecided_by_start
     from services.adequacy.mc import MAX_DRAWS
@@ -600,17 +600,18 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
 
     verdict, note = rule(res["lole_ci"])
     by_battery = (
-        verdict == "inconclusive" and other_h is not None
+        verdict == "inconclusive" and other is not None
         and not below_floor(target_h, floor)
-        and (float(res["lole_hours"]) <= target_h) != (other_h <= target_h))
+        and (float(res["lole_hours"]) <= target_h) != (float(other["lole_hours"]) <= target_h))
     if by_battery:
         note = ("the goal is met by only one of the two results, with and "
                 "without the batteries' help")
     by_start = None
     if (verdict == "inconclusive" and not by_battery
             and not below_floor(target_h, floor)):
-        by_start = undecided_by_start(
-            float(res["lole_hours"]), res.get("from_full"), target_h)
+        for row in filter(None, (res, other)):
+            by_start = by_start or undecided_by_start(
+                float(row["lole_hours"]), row.get("from_full"), target_h)
         note = by_start or note
     rare_held = None
     if (verdict == "inconclusive" and not by_start and res.get("rare_outages")
@@ -646,7 +647,7 @@ def _certify_stages(st: _Study, res: dict, target, inputs, frozen, feeders) -> d
     from services.adequacy import critical_feeders as cf
     import numpy as np
 
-    from services.adequacy.grid_connection import either_h
+    from services.adequacy.grid_connection import either
     from services.adequacy.lole_verdict import stage_verdicts
 
     by_period = res.get("by_period") or {}
@@ -665,7 +666,7 @@ def _certify_stages(st: _Study, res: dict, target, inputs, frozen, feeders) -> d
         judged = _certify_block(
             st, {**row, "n_samples": res.get("n_samples")}, target_h,
             row.get("resolution_floor_h"), float(row["years"]), weights[lab],
-            frozen, feeders, other_h=either_h(res, lab))
+            frozen, feeders, other=either(res, lab))
         years, floor = float(row["years"]), row.get("resolution_floor_h")
         bound = cf.bound_hours(list(frozen.critical_pockets or []), weights[lab])
         return {"verdict": judged["verdict"], "judged": judged,
@@ -712,7 +713,7 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal as zonal_mod
     from services.adequacy.battery_relief import BatteryOrderUnknown
-    from services.adequacy.grid_connection import either_h, span_both
+    from services.adequacy.grid_connection import either, span_both
 
     pack = st.pack
     target = pack.availability.target_lole_h
@@ -913,7 +914,7 @@ def _stage_mc_certify(st: _Study) -> None:
     batteries = _batteries_per_year(res, horizon_years)
     judged = _certify_block(
         st, {**res, "drawn_lole_ci": drawn_ci}, target_h, floor, horizon_years,
-        inputs.weights, frozen, feeders, other_h=either_h(res))
+        inputs.weights, frozen, feeders, other=either(res))
     if judged["by_battery"] or judged["by_start"]:
         met = None
     # E4-11: a staged plan reaches the goal in every stage, or it does not.
