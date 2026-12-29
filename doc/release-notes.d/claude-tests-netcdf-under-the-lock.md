@@ -1,0 +1,1 @@
+* Test(pypsa-gui): A backend test's own netCDF files are now read and written under the lock the app uses. Before, a thread left over from an earlier test could be reading a project at that moment, and the whole run ended with a segmentation fault.

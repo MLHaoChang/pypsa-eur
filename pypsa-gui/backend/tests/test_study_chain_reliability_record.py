@@ -723,6 +723,25 @@ def test_reading_the_step_never_works_out_the_rules_of_a_held_floor(
     assert asked and "solve_rules" in rows[4]["stale_because"]
 
 
+def test_an_old_floor_and_an_old_rule_are_one_reason(tmp_path):
+    """On a plan built in stages a study's record can lack both; the page asks for one new run."""
+    (tmp_path / "metadata.json").write_text("{}")
+    floor = {"key": R.FIRM_FLOOR, "direction": "floor", "value": 1.0, "source": "RAM run 1", "run": "1"}  # fmt: skip
+    study_chain.record_stage(tmp_path, "inputs")
+    study_chain.record_stage(
+        tmp_path,
+        "ram",
+        network_fingerprint="n",
+        study=_pins(),
+        constraints_out=[floor],
+        by_period={"periods": [{"period": 2030, "availability": 0.99}]},
+    )
+    probe = study_chain.NetworkProbe("n", None, staged=True, solve_rules={"x": 1})
+    rows = study_chain.chain_state(tmp_path, probe)["stages"]
+    because = next(r for r in rows if r["stage"] == "ram")["stale_because"]
+    assert because.count("solve_rules") == 1
+
+
 @CENTRE
 def test_a_step_that_reads_its_attempt_compares_no_network(case, study, monkeypatch):
     study()

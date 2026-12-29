@@ -1,0 +1,1 @@
+* Test(pypsa-gui): Two more checks on copies of a project: the grid study's converter settings are looked up for the project the copy is made from, and a save without overwrite keeps the grid study that is there.

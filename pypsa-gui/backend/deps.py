@@ -6,6 +6,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session as DBSession
 
+from db import session as db_session_module
 from db.models import Session as SessionRow, User
 from db.session import get_db
 from services.auth_service import resolve_session, resolve_session_row
@@ -82,10 +83,7 @@ def _require_binding(request: Request) -> None:
         raise ProjectLookupUnavailable
 
 
-async def bind_active_project(
-    request: Request,
-    db: DBSession = Depends(get_db),
-) -> None:
+async def bind_active_project(request: Request) -> None:
     """
     Bind this request to its SESSION's active project (Step 0b).
 
@@ -108,21 +106,29 @@ async def bind_active_project(
     the queries are two indexed lookups on SQLite/Postgres and the correctness
     requirement wins. Step 2's async rework is where that trade-off is revisited.
 
+    The session is this step's own and is closed before the route starts. With
+    `Depends(get_db)` every route shared it, and FastAPI ends a `yield`
+    dependency only after the response has been sent. Only plain data and the
+    resident context leave it.
+
     A route without a session (the public paths) gets no binding, and neither
     does signing out.
     """
     if is_logout(request):
         return
     try:
-        session = resolve_request_session(request, db)
-        if session is not None:
-            from services import active_project
-            from services.pypsa_service import PyPSAService
+        with db_session_module.SessionLocal() as db:
+            session = resolve_request_session(request, db)
+            if session is not None:
+                from services import active_project
+                from services.pypsa_service import PyPSAService
 
-            ctx, slot = active_project.resolve_for_session(db, session)
+                ctx, slot = active_project.resolve_for_session(db, session)
+                scratch = active_project.scratch_key(session)
+        if session is not None:
             PyPSAService.bind_request_context(ctx)
             PyPSAService.bind_request_slot(slot)
-            PyPSAService.bind_request_scratch(active_project.scratch_key(session))
+            PyPSAService.bind_request_scratch(scratch)
     except Exception:  # noqa: BLE001
         logging.getLogger(__name__).exception(
             "could not bind the session's active project"

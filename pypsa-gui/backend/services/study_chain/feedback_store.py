@@ -256,6 +256,8 @@ def constraints_out(row: Mapping, run_id: str) -> list[dict]:
         }
         if firm.get("k") is not None:
             f["k"] = firm["k"]
+        if firm.get("by_period"):
+            f["by_period"] = firm["by_period"]
         rows.append(f)
     rows += [
         {
@@ -321,6 +323,7 @@ def finish(
     not_run=(),
     network_fingerprint: str | None = None,
     network=None,
+    solve_rules: Mapping[str, int] | None = None,
     now: str | None = None,
     lease=None,
 ) -> dict:
@@ -382,7 +385,15 @@ def finish(
 
     try:
         _write_planning(
-            project_dir, run_id, k, last, network_fingerprint, guard, also, network
+            project_dir,
+            run_id,
+            k,
+            last,
+            network_fingerprint,
+            solve_rules,
+            guard,
+            also,
+            network,
         )
     except PlanningChanged:
         # Another writer replaced planning mid-run: its record stays; the run ends converged, saying so.
@@ -392,7 +403,15 @@ def finish(
 
 
 def _write_planning(
-    project_dir, run_id, k, last, network_fingerprint, guard, also, network=None
+    project_dir,
+    run_id,
+    k,
+    last,
+    network_fingerprint,
+    solve_rules,
+    guard,
+    also,
+    network=None,
 ):
     study_chain.record_stage(
         project_dir,
@@ -407,6 +426,7 @@ def _write_planning(
             }
         ],
         constraints_out=constraints_out(last, run_id),
+        solve_rules=solve_rules,
         guard=guard,
         also=also,
     )
@@ -464,6 +484,7 @@ def run_and_persist(
     *,
     network_fingerprint: str | None,
     network=None,
+    solve_rules: Mapping[str, int] | None = None,
     settings: Mapping | None = None,
     lease=None,
     may_replace=None,
@@ -497,6 +518,7 @@ def run_and_persist(
                 not_run=out.get("not_run") or (),
                 network_fingerprint=network_fingerprint,
                 network=network,
+                solve_rules=solve_rules,
                 lease=lease,
             )
         )

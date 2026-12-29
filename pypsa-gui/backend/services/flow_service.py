@@ -89,6 +89,7 @@ import pandas as pd
 from services import flow_scope as S
 from services import flow_sections as F
 from services import site_location
+from services.finance.money_text import CURRENCY_YEAR
 from services.issue_titles import ISSUE_TITLES
 from services.validation_service import STAGE2_CODES
 from services.adequacy.run_assumptions import run_assumptions
@@ -1063,7 +1064,7 @@ def _readiness_items(r: dict | Exception, *, voll_noted: bool,
                          scr.get("note") or "The grid strength (SCR) at the point of "
                          "connection could not be established.", "eh_readiness",
                          "connection", component="Bus", fld="eh_sk_mva"))
-    if not r.get("critical_buses"):
+    if not r.get("critical_buses") and not (r.get("dtc") or {}).get("critical_loads"):
         out.append(_item("eh_no_critical_load", "warning",
                          "No load is marked must-stay-on: tag the critical bus "
                          "(eh_critical).", "eh_readiness", "loads", component="Bus",
@@ -1510,8 +1511,9 @@ def _money_year_items(facts: _Facts) -> list[dict]:
     hand = (f" {typed} cost{'s' if typed != 1 else ''} typed by hand: money year not "
             "recorded." if typed else "")
     return [_item("asset_cost_money_years_mixed", "warning",
-                  f"Asset costs use different money years ({listed}), not adjusted for "
-                  f"inflation.{hand}", "flow", "assets", component=klass, entity=asset,
+                  f"Asset costs use different money years ({listed}). The sizing does not adjust "
+                  f"them for inflation. The investment case converts them if its {CURRENCY_YEAR} is "
+                  f"set.{hand}", "flow", "assets", component=klass, entity=asset,
                   fld=cost_field, value=years)]
 
 

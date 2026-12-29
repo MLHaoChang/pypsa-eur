@@ -204,7 +204,7 @@ from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import load_yaml
 from gridspine.schema.sources import is_assumed
-from gridspine.schema.switches import refuse_built, refuse_switches
+from gridspine.schema.switches import refuse_beside_island, refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
@@ -409,8 +409,8 @@ def draft_from_project(network_path, island=None, f_hz=None, layout=None) -> Cam
 
 
 def check_campus(spec: dict) -> None:
-    """Refuse a campus description that does not build (ContractError)."""
-    build_campus(spec)
+    """Refuse a campus description that does not build, or that no run can study (ContractError)."""
+    refuse_beside_island(build_campus(spec, _reader(check_campus)))
 
 
 def grid_code_profiles(extra_dirs=()) -> dict:
@@ -424,7 +424,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     the run (see the module docstring). Returns a summary: ``periods``,
     ``units``, ``hours_per_period``."""
     network_path = Path(network_path)
-    build_campus(campus)                                   # refuse before writing
+    refuse_beside_island(build_campus(campus, _reader(prepare_campus)))  # refuse before writing
     given = yaml.safe_dump(campus, sort_keys=False)        # what the run is held to: the file as it is stored
     n = load_solved_network(network_path)
     refuse_unusable_demand(n)
@@ -1045,6 +1045,54 @@ def _settings_hold(c, item):
 MAX_SETTINGS_CHECKS = 150_000
 
 
+def _failing_left_out(stored, bridge, summary, not_viable, plan) -> list:
+    """The failing events that no grid-forming setting is searched for, as
+    ``[{event, hours, of, first, why, judged}]``: E4 and E6, the energy a
+    battery or UPS lacks (``bridge_failing_hours``) and the hours without an
+    island (``not_viable``). How many hours, of how many that were checked, the
+    first one and what it breaks there. ``judged`` False: an E4 or E6 that is
+    neither a pass nor a failure. A search without them is no pass of the island;
+    the rules are those of ``frequency.hour_verdicts``."""
+    from gridspine.static import frequency as F
+
+    def at(r):
+        return int(r["period"]), int(r["hour"])
+
+    planned = {(int(p), int(h)): "it cannot be done" for p, h in summary.get("planned_infeasible_hours") or ()}
+    found = {"island": dict.fromkeys(not_viable, "the running units cannot form the island"), "E4": {}, "bridge": {},
+             "E6": dict(planned)}
+    ran = {"island": set(plan), "E4": set(), "bridge": set(plan), "E6": set(planned)}
+    outside, open_ = stored[stored["event"].isin(["E4", "E6"])].to_dict("records"), {"E4": {}, "E6": {}}
+    for r in outside:
+        ran[r["event"]].add(at(r))
+        why = r["binding"] if isinstance(r["binding"], str) and r["binding"] else ""
+        if F.failed(r["ok"]):
+            found[r["event"]].setdefault(at(r), why or "it fails")
+        elif not F.passed(r["ok"]) and why != F.TIE_OPEN_NA:
+            open_[r["event"]].setdefault(at(r), why or "it has no result")
+    for r in outside:                                # a pickup that never settles fails its hour, and ends there
+        if F.failed(r.get("pickup_complete")):
+            found["E4"].setdefault(at(r), "it does not settle after the last block it picked up")
+    # what a battery or UPS lacks at the opening of a seamless island is a case of the search where its event fails
+    in_search = {at(r) for r in stored[stored["event"].isin(["E1", "E2", "E3", "E5"])].to_dict("records") if F.failed(r["ok"])}
+    short = {}
+    for r in bridge.to_dict("records"):
+        if F.failed(r["ok"]) and not F.failed(r["pickup_complete"]):
+            ups = r["scenario"] == "ups_bridged"
+            if ups:
+                in_search.discard(at(r))
+            short.setdefault(at(r), f"{r['unit']} lasts {r['autonomy_s']:.3g} s, {r['needed_s']:.3g} s are needed" if ups
+                             else f"{r['unit']} runs empty")
+    for hour in sorted((int(p), int(h)) for p, h in summary.get("bridge_failing_hours") or ()):
+        if hour not in in_search:
+            found["bridge"][hour] = short.get(hour, "it runs empty")
+
+    def said(hours_of, judged):
+        return [{"event": event, "hours": len(hours), "of": len(ran[event]), "first": list(min(hours)),
+                 "why": hours[min(hours)], "judged": judged} for event, hours in hours_of.items() if hours]
+    return said(found, True) + said({e: {h: w for h, w in hours.items() if h not in found[e]} for e, hours in open_.items()}, False)
+
+
 def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 400, margin=None,
                         should_stop=None, workers=1, max_checks: int = MAX_SETTINGS_CHECKS, progress=None) -> dict:
     """Recommended grid-forming settings for a run whose frequency check has
@@ -1054,7 +1102,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     does, the capacity I7 would buy. The search's cases are the E1, E2, E3 and
     E5 rows that come nearest to each limit, passing or failing
     (``frequency.worst_events``), each rebuilt as the study ran it; E4 has no
-    GFM in it and E6 is not rebuilt, so neither is a case. What the search
+    GFM in it and E6 is not rebuilt, so neither is a case; where one fails,
+    ``failing_left_out`` names it. Without any case the status is
+    ``nothing_checked``, never a pass (E8-20). What the search
     finds is then run on every event of every hour, over ``workers``
     processes: where one fails, the worst of them join the cases and the
     search goes on. Events with the same inputs are run once. ``max_sims``
@@ -1146,6 +1196,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
                              "events outside the search")
             rec.achievable, rec.status = None, "incomplete"
             break
+    summary = run_dir / FREQ_SUMMARY_JSON
     said = [f"{p} h{h}" for p, h in not_viable]
     # the hours without a load step, unit trip and PV loss have no row to check
     ran = {(int(p), int(h)) for p, h, e in stored[["period", "hour", "event"]].itertuples(index=False) if e == "E2"}
@@ -1158,6 +1209,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
            "simulations": sims, "max_simulations": max_sims, "events": len(events), "events_checked": checked,
            "hours_total": len(plan), "hours_checked": len(seen),
+           "failing_left_out": _failing_left_out(stored, pd.read_csv(run_dir / FREQ_BRIDGE_CSV),
+                                                json.loads(summary.read_text()) if summary.is_file() else {},
+                                                not_viable, plan),
            "margin": margin, "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",
@@ -1452,7 +1506,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         [{"period": p, "hour": h, **r} for (p, h), part in parts.items() for r in part[k]]
         for k in ("trafo", "bus", "pcc", "q", "line", "cap"))
     cases = [(p, h, case, f) for (p, h), of_hour in flows.items() for case, f in of_hour.items()]
-    require_solved(pd.DataFrame(pcc_rows), [c[:3] for c in Supply(cases).cut()])  # before anything is written
+    require_solved(pd.DataFrame(pcc_rows), {c[:3] for c in Supply(cases).cut()})  # before anything is written
     _record_workers(run_dir, "size", parallel.used(workers, ran[1]))
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
@@ -1585,7 +1639,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     campus = load_run_campus(run_dir, rate_campus)
     net = campus.net
     f_hz = int(round(float(net.f_hz)))
-    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
+    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})  # a name may be digits only
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, switchgear.n)
@@ -1607,7 +1661,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                "declared_i_ka": float(ln.max_i_ka) * int(ln.parallel), "design_basis": CABLE_DESIGN_BASIS}
         if mine.empty or mine["i_ka"].isna().all():
             rows.append({**row, "design_i_ka": math.nan, "design_case": None, "ith_ka": math.nan, "chosen_id": None,
-                         "governing": ("no supply in any studied hour" if some_hours
+                         "governing": ("no load flow result in any studied hour" if campus.switches
                                                              else "no load flow reached this cable"), "flag": "not_rated"})
             continue
         top = mine.loc[mine["i_ka"].idxmax()]
@@ -2222,10 +2276,11 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
             continue
         for w, r in zip(need, pair):
             need[w].append(r.q_comp_mvar)
+    left_out = {"hours_left_out": failed, "hours_sized": len(selection)} if failed else {}   # for the page
     if not need[False]:
-        return {"balance_note": f"reactive balance not evaluated: no load flow converged in the "
+        return {**left_out, "balance_note": f"reactive balance not evaluated: no load flow converged in the "
                                 f"{len(selection)} sized hours"}
-    out = {}
+    out = dict(left_out)
     for with_filter, key in ((False, "without"), (True, "with")):
         q = need[with_filter]
         out[f"q_cap_{key}_mvar"] = max([0.0, *q])
