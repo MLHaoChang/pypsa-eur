@@ -19,7 +19,7 @@ import { useIntegratedDesign } from '../../hooks/useIntegratedDesign'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { invalidateReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { openCfeTarget, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
-import { NO_EDITS, noEdits as none, useDesignGoalStore } from '../../store/designGoalStore'
+import { NO_EDITS, noEdits as none, typedIn, useDesignGoalStore } from '../../store/designGoalStore'
 import { useUIStore } from '../../store/uiStore'
 import { openSection } from '../results/IntegratedDesignTab'
 import { AssumptionsCard, assumedItems } from './AssumptionsCard'
@@ -85,7 +85,7 @@ function GoalOf({ project }: { project: string }) {
   const mode = useUIStore(s => s.uiMode)
   const readOnly = useUIStore(s => s.readOnly)
   const qc = useQueryClient()
-  const edits = useDesignGoalStore(s => s.edits[project] ?? NO_EDITS)
+  const edits = useDesignGoalStore(s => typedIn(s, project) ?? NO_EDITS)
   const change = useDesignGoalStore(s => s.setEdits)
   const setEdits = useCallback((to: (old: DesignGoalEdits) => DesignGoalEdits) => change(project, to), [change, project])
   const [asked, setAsked] = useState(edits)
@@ -123,7 +123,7 @@ function GoalOf({ project }: { project: string }) {
   const saving = useRef(false)
   useEffect(() => { saving.current = save.isPending })
   useEffect(() => () => {
-    if (!saving.current && useDesignGoalStore.getState().edits[project]) toast(GOAL_KEPT, { icon: 'ℹ️' })
+    if (!saving.current && typedIn(useDesignGoalStore.getState(), project)) toast(GOAL_KEPT, { icon: 'ℹ️' })
   }, [project])
   // A goal that cannot be read shows no target: the link that asked for one is not kept for a later visit.
   const unread = !page && stored.isError

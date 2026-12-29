@@ -8,7 +8,7 @@ import { designGoalKey, designRunKey, integratedDesignApi, type DesignRun, type 
 import { formatApiDetail } from '../../api/client'
 import { Btn } from '../../components/PageKit'
 import { useDesignRun, useIntegratedDesign } from '../../hooks/useIntegratedDesign'
-import { useDesignGoalStore } from '../../store/designGoalStore'
+import { typedIn, useDesignGoalStore } from '../../store/designGoalStore'
 import { useSimulationStore } from '../../store/simulationStore'
 import { useUIStore } from '../../store/uiStore'
 import { runWhen } from '../results/runWhen'
@@ -150,7 +150,7 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
   const { data: run, isError, on, refetch } = useDesignRun(project)
   const goal = useQuery({ queryKey: designGoalKey(project), queryFn: () => integratedDesignApi.goal(project), retry: false })
   const result = useIntegratedDesign()
-  const typed = useDesignGoalStore(s => project in s.edits)
+  const typed = useDesignGoalStore(s => typedIn(s, project) != null)
   const solving = useSimulationStore(s => s.status === 'running')
   const unsaved = useRef(false)
   const started = useRef(false)
