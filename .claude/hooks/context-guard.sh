@@ -26,10 +26,10 @@ tokens=$(tail -c 400000 "$transcript" | tail -n +2 | jq -Rr '
   | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)' |
   tail -n 1)
 [[ $tokens =~ ^[0-9]+$ ]] || exit 0
-((tokens >= limit)) || exit 0
-
 state_dir=${CONTEXT_GUARD_STATE_DIR:-${TMPDIR:-/tmp}}
 state="$state_dir/context-guard-$session"
+((tokens >= limit)) || { rm -f "$state"; exit 0; } # after a compaction the count starts again
+
 last=$(cat "$state" 2>/dev/null || true)
 [[ $last =~ ^[0-9]+$ ]] || last=0
 ((last == 0 || tokens >= last + 20000)) || exit 0

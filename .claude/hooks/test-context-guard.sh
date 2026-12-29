@@ -52,6 +52,12 @@ transcript "$t" 10 80000 55000             # 135010
 go s3 "$t"; check "the coordinator saves its state, no hand-off" "Context at 135k: this session stays and will compact by itself. Bring the state file up to date and upload it now" "$out" $code
 rm "$HOME/.claude-coordinator"
 
+# After a compaction the count starts again, and so do the warnings.
+transcript "$t" 10 20000 25000             # 45010: compacted
+go s1 "$t"; check "after compaction, below limit is silent" "" "$out" $code
+transcript "$t" 10 80000 51000             # 131010
+go s1 "$t"; check "warns again after a compaction" "Context at 131k" "$out" $code
+
 # Fail open.
 go s4 "$work/missing.jsonl"; check "missing transcript" "" "$out" $code
 echo 'not json' >"$work/bad.jsonl"
