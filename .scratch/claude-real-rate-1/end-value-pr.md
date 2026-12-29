@@ -7,30 +7,32 @@ The value that equipment still has at the end of a study is now calculated the w
 - An investment case without a stated inflation says that the inflation is missing. It no longer takes 0 for this value.
 - An investment case stored before this change keeps its old figure until it is run again, and then shows both.
 
-### The nine examples (million EUR; sizes do not change)
+### The nine examples (million EUR, 7 % WACC as shipped)
 
 | | NPV before tax, old → new | Without end value | NPV after tax, old → new | Without end value |
 | --- | --- | --- | --- | --- |
-| Hybrid plant | 53.10 → 55.78 | 46.02 | 28.75 → 30.77 | 23.40 |
-| Hydrogen hub | 7.99 → 12.38 | -13.63 | -2.08 → 1.24 | -18.39 |
-| Concentrator | 64.92 → 68.23 | 50.30 | 43.26 → 45.75 | 32.23 |
-| Staged microgrid | 40.17 → 41.48 | 32.82 | 27.18 → 28.17 | 21.64 |
-| Microgrid | 3.88 → 4.00 | 2.93 | 2.33 → 2.42 | 1.62 |
-| Staged data centre | -7.34 → -6.88 | -10.32 | -6.41 → -6.06 | -8.66 |
-| Data centre | -20.55 → -19.65 | -25.20 | -17.78 → -17.11 | -21.30 |
+| Hybrid plant | 55.78 → 58.65 | 48.89 | 31.08 → 33.25 | 25.88 |
+| Hydrogen hub | 9.13 → 13.91 | -12.11 | -1.07 → 2.54 | -17.09 |
+| Concentrator | 64.62 → 68.01 | 50.09 | 43.07 → 45.63 | 32.11 |
+| Staged microgrid | 40.46 → 41.82 | 33.03 | 27.42 → 28.45 | 21.82 |
+| Microgrid | 4.01 → 4.14 | 3.08 | 2.44 → 2.54 | 1.74 |
+| Staged data centre | -7.57 → -7.06 | -10.80 | -6.65 → -6.27 | -9.10 |
+| Data centre | -20.92 → -19.84 | -25.90 | -18.23 → -17.41 | -21.98 |
 | Staged hydrogen hub | 0.31 → 6.50 | -33.08 | -9.96 → -5.29 | -35.16 |
-| Ammonia | 55.51 → 58.11 | 41.20 | 36.07 → 38.03 | 25.28 |
+| Ammonia | 55.51 → 58.15 | 41.24 | 36.08 → 38.07 | 25.31 |
 
-**The hydrogen hub's NPV after tax changes sign**, from -2.08 to 1.24, and without an end value both hubs are far below 0. Most of their value then lies after the study's last year, which is why the second figure always stands beside the first.
+Plan costs and sizes are the same on both sides. **The hydrogen hub's NPV after tax changes sign**, from -1.07 to 2.54, and without an end value both hubs are far below 0. Most of their value then lies after the study's last year, which is why the second figure always stands beside the first.
 
-The figures come from the app itself (`.scratch/claude-real-rate-1/table/measure_end_value.py`) and equal those of a prototype written apart from the engine. They were measured on 24 December with #3213's code, before it was merged.
+Measured in the app on 29 December: master 8f0f1df47 against this branch with that master.
 
 ## Evidence
 
 - **Before:** one NPV, with the end value at the nominal rate. **After:** both figures: `.scratch/claude-real-rate-1/shots/npv-guided-light.small.png`, `npv-expert-dark.small.png`.
 - Hand calculations of the end value, a later purchase, an asset with its own rate, real money and a missing inflation: `test_finance_terminal_remaining_life.py`.
-- Finance tests of the backend on this branch with master f3af7ee1: 3,962 passed, 1 skipped.
-- All frontend tests: 14,001 passed.
+- The data centre's NPV after tax was worked out apart from the app: -17,412,192.89 against -17,412,192.87.
+- Finance tests of the backend on this branch with master 8f0f1df47: 4,040 passed, 1 skipped.
+- All frontend tests: FRONTEND
+- Mutants on the changed lines of six finance modules: two survive, both without effect. `money_year.py`: `<=` for `<` at an infinite rate. `engine.py`: the inner run without an end value never needs the second condition.
 
 ## Merge danger
 
