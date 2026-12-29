@@ -47,6 +47,7 @@ import pytest
 import routers.simulation as SIM
 from services import study_state as STUDY
 from services.pypsa_service import PyPSAService
+from tests.held_lock import held_never_waited
 
 
 def _network() -> pypsa.Network:
@@ -128,30 +129,10 @@ def test_preflight_does_not_block_on_a_held_lock(install_network):
     """The property that justified never taking the lock, kept: a long solve
     holds the lock for minutes, and the route must return in milliseconds
     with `deferred`, not wait it out."""
-    import time
-
     install_network(_network())
-    lock = PyPSAService.get_lock()
-    holding = threading.Event()
-    release = threading.Event()
-
-    def holder():
-        with lock:
-            holding.set()
-            release.wait(timeout=10.0)
-
-    t = threading.Thread(target=holder, daemon=True)
-    t.start()
-    assert holding.wait(timeout=5.0)
-    try:
-        t0 = time.perf_counter()
+    with held_never_waited(PyPSAService.get_active_context()):
         out = SIM.preflight()
-        elapsed = time.perf_counter() - t0
-    finally:
-        release.set()
-        t.join(timeout=5.0)
     assert out["deferred"] is True
-    assert elapsed < 1.0, f"preflight blocked on the lock for {elapsed:.2f}s"
 
 
 def test_preflight_defers_while_an_adequacy_study_is_running(install_network):

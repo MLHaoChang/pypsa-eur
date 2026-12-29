@@ -1,0 +1,1 @@
+* PyPSA Studio: an island or plant no longer reports read errors for data-centre checks, page reads wait briefly for one another instead of answering that the network is being changed, and the capital-cost, grid-check and tax lines say what they really show.

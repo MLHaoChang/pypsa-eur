@@ -157,7 +157,44 @@ def _currency_year(payload: dict) -> Any:
     return "not stated" if v is None else v
 
 
-def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) -> bytes:
+#: A `changed` part of the staleness block in the page's words (`stalePartLabel` in `financeModel.ts`; a test
+#: holds the two equal). A part not listed reads as its name with spaces, as there.
+STALE_PART_WORDS = {
+    "finance": "the finance inputs",
+    "value_flows": "the value flows",
+    "commercial": "the commercial terms",
+    "solver_config": "the solver settings",
+    "dispatch": "the dispatch",
+    "packs": "the tax pack",
+    "energization": "the connection's stages",
+    "degradation": "the battery's degradation curve",
+    "extra_assets": "the grid checks' equipment",
+    "run_source": "the run it reads",
+    "owner_assets": "the owner assets' investment columns",
+    "case_rules": "how the app works out this case",
+    "solve_rules": "how the app solves this project",
+}
+
+
+def _freshness(state: dict) -> str:
+    """The case's `investment_case_runner.staleness` in words."""
+    if not state.get("stale"):
+        return "Up to date with the project's inputs when exported"
+    if state.get("current_hash") is None:
+        return ("It could not be checked whether this case still fits the project. "
+                "Run the investment case again.")
+    changed = [STALE_PART_WORDS.get(k, k.replace("_", " ")) for k in state.get("changed") or []]
+    listed = " and ".join(filter(None, [", ".join(changed[:-1]), *changed[-1:]]))
+    cause = f"{listed} changed after this case ran" if changed else "the case no longer fits the project"
+    # The case alone would read the same old plan again.
+    again = ("Run the solve again, then the investment case." if "solve_rules" in (state.get("changed") or [])
+             else "Run the investment case again.")
+    return f"Out of date: {cause}. The figures in this file are the earlier run's. {again}"
+
+
+def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
+                   state: dict | None = None) -> bytes:
+    """The report as .xlsx bytes; `state`, its staleness, is said on the About sheet."""
     from openpyxl import Workbook
 
     wb = Workbook()
@@ -171,6 +208,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
         ["Reference design", report.reference_design_id],
         ["Assumptions hash", report.assumptions_hash],
         ["Generated at", datetime.now(timezone.utc).isoformat(timespec="seconds")],
+        *([["Results", _freshness(state)]] if state else []),
         ["CFADS", CFADS_DEFINITION],
         ["Shed cost", "excluded (an opportunity cost on both sides, disclosed)"
          if report.excludes_shed_cost else "included"],

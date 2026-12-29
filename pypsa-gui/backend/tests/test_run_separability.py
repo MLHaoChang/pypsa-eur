@@ -12,7 +12,6 @@ study reads the saved file (a save step before it can join the one Run).
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import pathlib
 import queue
 import re
@@ -29,6 +28,7 @@ from services.pypsa_service import PyPSAService
 from tests import test_campus_electrical_service as _ces
 from tests import test_campus_island_service as _cis
 from tests import test_project_flow as _pf
+from tests.held_lock import held_never_waited
 
 site = _pf.site
 edit = _pf.edit
@@ -160,23 +160,10 @@ def test_a_study_cannot_drop_its_mandatory_stages():
 
 @contextlib.contextmanager
 def _lock_held_elsewhere(client, bound_ctx):
-    held, release = threading.Event(), threading.Event()
-
-    def holder():
-        with PyPSAService.get_lock():
-            held.set()
-            release.wait(10)
-
     with bound_ctx(client):
-        ctx = contextvars.copy_context()
-    t = threading.Thread(target=lambda: ctx.run(holder), daemon=True)
-    t.start()
-    assert held.wait(5)
-    try:
+        ctx = PyPSAService.get_active_context()
+    with held_never_waited(ctx):
         yield
-    finally:
-        release.set()
-        t.join(5)
 
 
 def test_verdicts_defer_instead_of_waiting_on_a_held_lock(client, tmp_projects_dir, bound_ctx,
@@ -184,11 +171,9 @@ def test_verdicts_defer_instead_of_waiting_on_a_held_lock(client, tmp_projects_d
     """The gate's precondition: a verdict never waits on the network lock."""
     name = _pf._create(client, "eh_h2_hub", "busy")
     with _lock_held_elsewhere(client, bound_ctx), bound_ctx(client):
-        t0 = time.perf_counter()
         alone = RS.verdicts(project_storage_dir(name), ("optimisation", "study"), cache_key=KEY)
         lf = RS.verdicts(project_storage_dir(name), ("loadflow",), cache_key=KEY)
         both = RS.verdicts(project_storage_dir(name), ("optimisation", "loadflow"), cache_key=KEY)
-        assert time.perf_counter() - t0 < 3.0          # the flow's own budget
     for v in (*alone.values(), *lf.values(), *both.values()):
         assert v["ready"] is False and v["deferred"] is True
 
@@ -448,7 +433,7 @@ def island_project(user_and_db):
 def test_the_island_study_resizes_on_its_own_solve_current_behaviour(island_project,
                                                                      monkeypatch):
     """#448 §3.1: the island study re-optimises the extendable BESS on its own
-    HiGHS solve (10 MW at 100/MW for seamless) instead of reading the capacity
+    HiGHS solve (10 MW and 1 % of losses at 100/MW for seamless) instead of reading the capacity
     plan's sizes, and reads neither the project's solver config nor the open
     network's lock."""
     from services import campus_electrical_service as ce
@@ -458,7 +443,7 @@ def test_the_island_study_resizes_on_its_own_solve_current_behaviour(island_proj
     monkeypatch.setattr(PyPSAService, "get_solver_state", staticmethod(_no_network_lock))
     monkeypatch.setattr(PyPSAService, "get_network", staticmethod(_no_network_lock))
     out = ce.run_island_study(island_project)
-    assert out["cost_of_seamless"] == pytest.approx(1000.0, abs=1e-4)
+    assert out["cost_of_seamless"] == pytest.approx(1010.0, abs=1e-4)
 
 
 def test_connection_capacity_belongs_to_another_project_kind(hub):

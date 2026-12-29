@@ -111,7 +111,7 @@ _PIPELINE_ORDER = ("apply_pack", "ens_solve", *_OPTIONAL_STAGES, "assemble")
 _LEDGER_SECTIONS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("discount", "money year", "finance", "tariff", "escalation", "price",
       "investment case", "depreciation", "product value", "bidding zone", "charges",
-      "tax", "degradation"), "commercial"),
+      "tax", "degradation", "running cost"), "commercial"),
     # Island controls and their limits are asset behaviour (design §1.4 J16).
     (("island", "rocof", "frequency", "ride-through"), "assets"),
     (("poc", "connection", "fault level", "energization", "grid", "feeder",
@@ -1984,6 +1984,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
     by_id["results"].update(freshness_by_kind=by_kind, **rules_only)
+    if by_kind["optimisation"] == "uncompared":
+        from services.provenance_graph import runs
+
+        if runs.read(cached=True).island_unrecorded:
+            by_id["results"]["unchecked_reason"] = runs.ISLAND_UNRECORDED
 
     # Flow order: the rows are already in it. Islanded connection items are
     # still listed on their row but do not become notes.

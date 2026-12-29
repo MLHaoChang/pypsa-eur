@@ -145,7 +145,7 @@ def test_a_solve_that_outlives_the_deadline_fails_the_run_with_a_typed_error(
     r = create_pack_study(client, "dl-src", "dl")
     sid = r.json()["study_id"]
     assert client.post(f"/api/projects/dl/studies/{sid}/run", json={}).status_code == 202
-    rec = wait_run(client, "dl", sid, timeout=60.0)
+    rec = wait_run(client, "dl", sid)
     assert rec["status"] == "failed", rec
     assert rec["error"].startswith("solve_deadline_exceeded:"), rec["error"]
     assert "bess_1h" in rec["error"]
