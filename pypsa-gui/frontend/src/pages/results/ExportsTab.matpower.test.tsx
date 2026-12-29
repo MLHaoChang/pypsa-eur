@@ -50,9 +50,10 @@ describe('Exports › MATPOWER', () => {
     [{ snapshots: 1, assumed_ratings: 4, unrated: 5 }, '4 branches have only an assumed rating; the file gives them no limit. 5 lines have a rating of 0, which in this format is no limit; the file names them. Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1, assumed_ratings: 0, unrated: 6 }, '6 lines have a rating of 0, which in this format is no limit; the file names the first five. Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1 }, 'Not in the file: 1 link and 1 time series.'],
-    [{ snapshots: 1, assumed_output: 2, extendable: true }, 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result. Sizes are the entered ones, because there is no up-to-date run. Not in the file: 1 link and 1 time series.'],
+    [{ snapshots: 1, assumed_output: 2, extendable: true }, 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result. Sizes are the entered ones, because there is no up-to-date run. Run the project first to get the sizes it chooses. Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1, extendable: true, solved_sizes: true, not_built: 0 }, 'Sizes are the ones the last run chose. Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1, extendable: true, solved_sizes: true, not_built: 1 }, 'Sizes are the ones the last run chose. 1 part that the run did not build is switched off in the file. Not in the file: 1 link and 1 time series.'],
+    [{ snapshots: 1, period: 2030, extendable: true, solved_sizes: true, not_built: 1 }, 'Sizes are the ones the last run chose. 1 part that the run did not build by 2030 is switched off in the file. Not in the file: 1 link and 1 time series.'],
     [{ snapshots: 1, extendable: true, solved_sizes: true, not_built: 3 }, 'Sizes are the ones the last run chose. 3 parts that the run did not build are switched off in the file. Not in the file: 1 link and 1 time series.'],
   ])('says which snapshot the file holds (%j)', async (more, said) => {
     const hour = { snapshot: '2030-01-05T18:00:00', period: null, demand_mw: 12.3456, highest: true, snapshots: 24, ...more }

@@ -83,10 +83,11 @@ export function matpowerLeftOutSentence(rows: Record<string, number>): string | 
 /** Which snapshot the MATPOWER case holds, when the network has more than one, and what in it is no result. */
 export function matpowerSnapshotSentence(at: ExportedSnapshot | null): string | null {
   if (!at) return null
+  const run = at.period == null ? 'the run did not build' : `the run did not build by ${at.period}`
   return [hourSentence(at),
     at.assumed_output && 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result.',
-    at.solved_sizes ? 'Sizes are the ones the last run chose.' : at.extendable && 'Sizes are the entered ones, because there is no up-to-date run.',
-    at.not_built && `${at.not_built} ${at.not_built === 1 ? 'part that the run did not build is' : 'parts that the run did not build are'} switched off in the file.`]
+    at.solved_sizes ? 'Sizes are the ones the last run chose.' : at.extendable && 'Sizes are the entered ones, because there is no up-to-date run. Run the project first to get the sizes it chooses.',
+    at.not_built && `${at.not_built} ${at.not_built === 1 ? `part that ${run} is` : `parts that ${run} are`} switched off in the file.`]
     .filter(Boolean).join(' ') || null
 }
 

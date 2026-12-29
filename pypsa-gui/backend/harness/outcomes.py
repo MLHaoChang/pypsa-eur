@@ -2063,35 +2063,52 @@ def _in_service(live, at):
     return copy
 
 
-def _as_built(live):
-    """``live`` with the sizes its solve chose, for a file that says it has those: a copy that shares the time series.
-    None where that cannot be true: nothing is sized, there is no solve, or its inputs have changed since."""
+def _as_built(live, at):
+    """``live`` with the sizes its solve chose by the snapshot ``at``, for a file that says it has those (a copy that
+    shares the time series), and the limits of its built transformers. None where that cannot be true: nothing is
+    sized, there is no solve, or its inputs have changed since."""
     import numpy as np
 
+    from services.adequacy.activity import period_capacities
     from services.provenance_graph import runs
     from services.solver import built_rings
     from services.solver.periodized_costs import _static_private_copy
 
     if not live.is_solved or runs.kept_run_withheld(live):
         return None
-    n, sized = _static_private_copy(live), 0
-    # The lines and typed transformers bring the impedance of their size.
-    built_rings.fix(n, built_rings.solved_sizes(n))
-    for table, nom in (
-        (n.generators, "p_nom"),
-        (n.lines, "s_nom"),
-        (n.transformers, "s_nom"),
+    n, sized, limits = _static_private_copy(live), 0, {}
+    for cls, comp, nom in (
+        ("Generator", "generators", "p_nom"),
+        ("Line", "lines", "s_nom"),
+        ("Transformer", "transformers", "s_nom"),
     ):
+        table = n.static(cls)
+        steps = (
+            period_capacities(live, comp, cls, nom, int(at[0]))
+            if isinstance(at, tuple)
+            else {}
+        )
         for name in table.index[table[f"{nom}_extendable"].astype(bool)]:
             size = float(table.at[name, f"{nom}_opt"])
             if not np.isfinite(size):
                 return None
             sized += 1
-            if size > built_rings.HELD:
-                table.at[name, nom] = size
-            else:
+            if name in steps:
+                size = steps[name]
+                table.at[name, "build_year"] = 0
+                table.at[name, "lifetime"] = np.inf
+            if size <= built_rings.HELD:
                 table.at[name, "active"] = False
-    return n if sized else None
+                continue
+            if cls == "Line":
+                built_rings.fix(n, {(cls, name): size})
+            elif cls == "Transformer":
+                limits[name] = size
+                if kind := table.at[name, "type"]:
+                    own = float(n.transformer_types.at[kind, "s_nom"])
+                    table.at[name, "num_parallel"] = size / own
+            table.at[name, nom] = size
+    return (n, limits) if sized else None
 
 
 def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
@@ -2122,13 +2139,15 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         return True
 
     try:
-        if "%% Sizes are the ones the last run chose" in text:
-            live = _as_built(live)
-            if live is None:
-                return False
         at = _matpower_snapshot(live, text)
         if at is None:
             return False
+        limits = {}
+        if "%% Sizes are the ones the last run chose" in text:
+            built = _as_built(live, at)
+            if built is None:
+                return False
+            live, limits = built
 
         def value(cls, attr):
             return live.get_switchable_as_dense(cls, attr).loc[at]
@@ -2218,6 +2237,9 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
                     return False
         # A type brings its own rating (`_branch_circuits` has read it into `ours`).
         sized = ours.transformers.assign(own_rating=ours.transformers["type"] != "")
+        for one, size in limits.items():  # the size that the run chose, not the type's
+            if one in sized.index:
+                sized.at[one, "s_nom"] = size
         if not ratings_hold(sized, theirs.transformers):
             return False
         if not all(
