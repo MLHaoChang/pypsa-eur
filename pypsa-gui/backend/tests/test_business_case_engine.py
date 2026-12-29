@@ -2375,6 +2375,27 @@ def test_the_npv_without_end_value_stands_beside_the_npv():
     assert k["project_npv"].value > k["project_npv_without_end_value"].value
 
 
+def test_an_npv_without_end_value_that_is_missing_says_why():
+    ic = _rla_ic()
+    unrated = ic.inputs.model_copy(update={"wacc_nominal": None})
+    _bc, r = _run(_inputs(_capex()), ic=dataclasses.replace(ic, inputs=unrated))
+    assert kpis(r, pnl(r))["project_npv_without_end_value"] == Kpi(
+        None, "not_established", "wacc_nominal_missing", "USD"
+    )
+    bill = TemplateLine("bill", "energy_import", None, "tariff")
+    _bc, r = _run(
+        _inputs(_capex()),
+        ic=dataclasses.replace(ic, templates=_ic(lines=(bill,)).templates),
+    )
+    k = kpis(r, pnl(r))
+    assert k["project_npv_without_end_value"].status == "not_established"
+    assert (
+        k["project_npv_without_end_value"].reason
+        == k["project_npv"].reason
+        != "wacc_nominal_missing"
+    )
+
+
 # ── a contract line with its own yearly amounts (market plus premium, E5-08) ──
 
 

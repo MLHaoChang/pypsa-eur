@@ -177,6 +177,36 @@ def test_an_inflation_that_leaves_no_real_rate_is_named():
     assert "terminal_rate_unusable" in r.op.reasons["terminal"]
 
 
+def test_an_assets_rate_that_leaves_no_real_rate_is_named():
+    r = run_case(_priced(asset_rates={"plant": 0.01}), layers=NO_TAX)
+    assert r.op.terminal is None and "terminal_rate_unusable" in r.op.reasons["terminal"]
+
+
+def test_a_real_case_keeps_the_inflation_it_states():
+    flat = {c: 0.0 for c in ESC_2}
+    case = _priced(escalation=flat, price_basis="real", currency_year=2030)
+    case = dataclasses.replace(case, lp_basis=LpBasis(discount_rate=0.07, inflation_rate=0.03))
+    (t,) = run_case(case, layers=NO_TAX).op.terminal_terms
+    assert t.rate == pytest.approx(1.07 / 1.02 - 1)
+
+
+@pytest.mark.parametrize("over,rates,why", [
+    ({"inflation": None}, None, "terminal_needs_inflation"),
+    ({"inflation": 0.08}, None, "terminal_rate_unusable"),
+    ({"inflation": 0.02}, {"bess": 0.01}, "terminal_rate_unusable"),
+])
+def test_a_storage_cost_without_its_end_value_says_why(over, rates, why):
+    lcos = run_case(_case(_fin(**over), storage=True, asset_rates=rates), layers=NO_TAX).lcos["assets"]["bess"]
+    assert lcos["lcos_nominal_per_mwh"] is None and why in lcos["reasons"]
+
+
+def test_another_assets_unknown_part_is_no_reason_of_the_storage_cost():
+    other = AssetFinance("pv", "Generator", 5.0, None, "solar", (AssetPart("investment", 5.0, None, None),))
+    r = run_case(_case(storage=True, assets=(_battery(), other)), layers=NO_TAX)
+    assert "terminal_part_unknown:pv:investment" in r.op.reasons["terminal"]
+    assert not any(x.startswith("terminal") for x in r.lcos["assets"]["bess"]["reasons"])
+
+
 def test_a_case_in_real_money_gets_no_uplift_and_reads_the_sizings_inflation():
     flat = {c: 0.0 for c in ESC_2}
     case = _priced(inflation=None, escalation=flat, price_basis="real", currency_year=2030)
@@ -199,6 +229,18 @@ def test_the_value_without_any_end_value_stands_beside_the_npv():
     years = r.tl.n - 1
     assert r.metrics["project_pre_tax_npv"] - none.metrics["project_pre_tax_npv"] == pytest.approx(
         _tv(r) / 1.07**years)
+
+
+def test_the_report_gives_the_npv_without_an_end_value_only_beside_one():
+    from services.finance.report import assemble_finance_sections
+
+    for method in ("remaining_life_annuity", "none"):
+        case = _priced(terminal_value={"method": method})
+        r = run_case(case, layers=NO_TAX)
+        project = assemble_finance_sections(r, case).sections["project"].payload
+        for k in ("project_pre_tax_npv_without_end_value", "project_post_tax_npv_without_end_value"):
+            assert (k in project) == (method != "none")
+            assert project.get(k) == r.metrics.get(k)
 
 
 # ── the identity (GS's BY_CONSTRUCTION) ──────────────────────────────────────
