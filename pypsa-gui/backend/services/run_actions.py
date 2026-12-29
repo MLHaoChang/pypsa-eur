@@ -1323,6 +1323,21 @@ def mg_skipped(project_dir) -> list:
     return [k for k in MG_SKIPPED if on.get(k)]
 
 
+def _mg_options(project_dir) -> dict:
+    """What the check's solve takes over from the project's saved solver settings: its line losses. Settings that
+    can't be read are named by `mg_skipped`."""
+    from routers.projects import _solver_config_from_dict
+    from services.campus_electrical_service import SOLVER_CONFIG_FILE
+    from services.solver import line_losses
+
+    path = Path(project_dir) / SOLVER_CONFIG_FILE
+    try:
+        raw = json.loads(path.read_text()) if path.is_file() else {}
+        return line_losses.solve_kwargs(_solver_config_from_dict(raw))
+    except Exception:  # noqa: BLE001 — as in `mg_skipped`
+        return {}
+
+
 def _locked(ctx, read):
     """`read()` under the bound context's mutation lock, the lock a network
     edit takes (C2); None when the lock is busy past the runner's wait."""
@@ -1337,8 +1352,9 @@ def _locked(ctx, read):
         lock.release()
 
 
-def _mg_solve(calls):
-    """The check's one solve (C1): plain HiGHS, held to MG_TIME_LIMIT_S.
+def _mg_solve(calls, options=None):
+    """The check's one solve (C1): plain HiGHS, held to MG_TIME_LIMIT_S,
+    with `_mg_options`.
     A second call raises, so the one reserved solve is the true count."""
     from services.adequacy import island_survival
 
@@ -1350,6 +1366,7 @@ def _mg_solve(calls):
             n,
             extra_functionality,
             solver_options={"time_limit": MG_TIME_LIMIT_S},
+            **(options or {}),
             **kw,
         )
 
@@ -1438,6 +1455,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
                 settings_digest(island),
                 copy_network(ctx.network),
                 mg_skipped(project_dir),
+                _mg_options(project_dir),
             )
 
         try:
@@ -1446,7 +1464,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
             return stop("mg_" + exc.state, str(exc))
         if inputs is None:
             return stop("mg_busy", "the project is busy; run the check again")
-        revision, island, settings, n, skipped = inputs
+        revision, island, settings, n, skipped, options = inputs
         if settings != frozen["settings_digest"]:
             return stop(
                 "mg_island_changed",
@@ -1454,7 +1472,9 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
             )
         try:
             with PyPSAService.solving_context(ProjectContext(network=n)):
-                out = island_survival.survival(n, island, solve=_mg_solve(calls))
+                out = island_survival.survival(
+                    n, island, solve=_mg_solve(calls, options)
+                )
         except Exception as exc:  # noqa: BLE001 — a check that broke fails the step, never strands it running
             logger.exception("the island check failed for run %s", path.stem)
             return stop("mg_check_failed", f"{type(exc).__name__}: {exc}"[:240])
@@ -1851,11 +1871,21 @@ def contingency(project, task, revision: int) -> dict:
             "state": "grid_code_changed",
             "reason": "the published campus run is not held to the run's grid-code profile",
         }
+    if ce.closed_now(run):
+        return {
+            "state": "no_invested_table",
+            "reason": "the purchases do not support switches yet, so there is no compliance table after the measures",
+        }
     if not (run / ce.cs.COMPLIANCE_INVESTED_CSV).is_file():
         # CT-2, E4: `invest` is frozen on, so no fallback to the as-is table.
         return {
             "state": "no_invested_table",
             "reason": "the campus run wrote no compliance table after the measures",
+        }
+    if not ce.invested_every_hour(run):
+        return {
+            "state": "out_of_date",
+            "reason": "the campus run judged its purchases at the critical hours only; run the campus study again",
         }
     files = result.get("run_files")
     if not files or run_files(run) != files:
@@ -2128,6 +2158,11 @@ def mg_frequency(project, task, revision) -> dict:
         return {
             "state": "edited",
             "reason": "the network was edited since the run's campus study read it",
+        }
+    if ce.closed_now(run):
+        return {
+            "state": "not_judged",
+            "reason": "the campus has switches now, and the island checks do not support them yet",
         }
     if _island_newer(_project_dir(project), run / ce.cs.FREQ_SUMMARY_JSON):
         return {
