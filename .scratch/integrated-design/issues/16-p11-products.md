@@ -3,7 +3,8 @@
 
 # 16 P11: goals of a product or export
 
-Status: part 1: plan has GK A2's GO (`p11-part1-plan.md` on `claude/product-reliability`), builder session_01G7qCuiZHbmcoUdyc56RkWJ, code after its PRs below; part 2 waits for 03 and 05
+Status: part 1 under way (state of each slice: `.scratch/integrated-design/p11-part1-state.md`, plan: `p11-part1-plan.md` beside it, both on `claude/product-reliability`); part 2 waits for 03 and 05
+Next slice for a fresh builder: the concentrator, `.scratch/integrated-design/p11-part1-concentrator.md` on `claude/product-reliability` @43be114c53; starts when #3500 is on master and GK A2 has agreed to its one new rule
 Size: L, plan is `site-types.md`
 Review: GK A2
 Blocked by: part 1: #3111, #3136, #3211 on master, #3120 for the hybrid plant. Part 2: 03, 05

@@ -31,7 +31,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | 1, right after #3351 is live | **43, AC power flow for each stage** (STAGED-AC-1, owner) | order written, two PRs | #3351 live; its other PRs are on master |
 | 1, with the Run page | **45, take the design into the project** | built: #3384, #3397 (pages (5)) | #3351, #3365 |
 | 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan has all three GOs | code: 01's PR 2 |
-| beside | 16 part 1, lost product | plan has its GO, code drafted | #3111, #3136, #3211; hybrid plant also #3120 |
+| beside | 16 part 1, lost product | #3294, #3310 on master; #3312, #3320, #3422, #3500 open; concentrator: plan for a fresh builder (link in 16) | concentrator: #3500, GK A2; hybrid plant: #3120 |
 | beside | 34, rare outages as groups | ready | #3136, the grid connection's PR |
 | beside | 04, number of outages | builder session_01G7qCumu8HVeYLgwxhyGRNU, stacked on #3277; waits for a machine | code: #3277 (E4-35; follows #3270, #3190) |
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
