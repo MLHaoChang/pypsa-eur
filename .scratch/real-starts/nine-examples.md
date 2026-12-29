@@ -1,18 +1,18 @@
 # The nine examples before and after real starts
 
-Before: master 4f40cbb7 with #3213 at 2c4bef92 (the ammonia example's existing tank is on both sides). After: 6d94af86. The example's own finance inputs with an 8 % WACC; before tax. The later commits change no number here.
+Measured on 29 December, the example's own finance inputs (7 % WACC), before tax. Before: master 8f0f1df47. After: this branch with that master. Seven are the same to the cent: plan, comparison site, sizes, NPV, IRR and every yearly cash line.
 
-| Example | Plan cost before → after, EUR | Site as it stands before → after, EUR | NPV before → after, EUR | IRR before → after |
-| --- | --- | --- | --- | --- |
-| eh_datacenter | 49,051,406, same | 47,174,332, same | -20,907,562, same | -6.1 %, same |
-| eh_datacenter_staged | 470,502,500, same | 461,707,430, same | -7,172,797, same | -5.2 %, same |
-| eh_h2_hub | 6,461,640, same | 8,780,783, same | 1,223,428, same | 8.2 %, same |
-| eh_h2_hub_staged | 119,132,694, same | 127,627,775, same | -6,564,474, same | 7.0 %, same |
-| eh_microgrid | 3,470,746, same | 3,851,075, same | 3,133,537, same | 13.9 %, same |
-| eh_microgrid_staged | 38,304,608, same | 90,257,556, same | 34,475,169, same | 21.4 %, same |
-| eh_ipp_hybrid | -14,071,779, same | none | 37,105,569, same | 11.2 %, same |
-| eh_ammonia_staged | 124,500,486 → 126,552,248 | 198,491,108 → 201,941,846 | 46,734,410 → 47,132,332 | 20.6 → 19.9 % |
-| eh_concentrator_staged | 185,374,833 → 186,079,294 | 274,516,395 → 274,806,853 | 55,992,371 → 55,705,031 | 23.4 → 23.3 % |
+| | Plan cost, EUR | Site as it stands, EUR | NPV, EUR | IRR | LCOE, EUR/MWh |
+| --- | --- | --- | --- | --- | --- |
+| `eh_datacenter` | 48,127,671 | 46,190,439 | -20,924,962 | -5.4 % | none |
+| `eh_datacenter_staged` | 470,630,806 | 461,553,864 | -7,566,699 | -4.5 % | none |
+| `eh_h2_hub` | 6,461,640 | 8,780,783 | 9,130,180 | 8.4 % | none |
+| `eh_h2_hub_staged` | 119,132,694 | 127,627,775 | 306,790 | 7.0 % | none |
+| `eh_microgrid` | 3,470,746 | 3,851,075 | 4,013,874 | 14.2 % | none |
+| `eh_microgrid_staged` | 38,395,785 | 90,257,556 | 40,456,899 | 21.6 % | none |
+| `eh_ipp_hybrid` | -14,071,778 | none | 55,783,190 | 11.6 % | 54.82 |
+| `eh_ammonia_staged` | 124,500,486 → 126,552,248 | 198,491,108 → 201,941,846 | 55,510,449 → 56,285,315 | 20.7 → 19.9 % | none |
+| `eh_concentrator_staged` | 185,374,833 → 186,045,748 | 274,516,395 → 274,806,853 | 64,617,640 → 64,350,333 | 23.6 → 23.5 % | 60.83 → 60.80 |
 
 "Same" is exact, for the sizes and every cash line too.
 

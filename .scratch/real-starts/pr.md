@@ -25,21 +25,21 @@ solve a plan with process units
 - A plan over every hour of a year, and rolling or year-by-year solves, keep the old method.
 - Plans of these sites from before read as out of date.
 
-### The nine examples (8 % WACC, before tax)
+### The nine examples (7 % WACC as shipped, before tax)
 
 Before: master 8f0f1df47. After: this branch with that master. Seven are the same to the cent: plan, comparison site, sizes, NPV, IRR and every yearly cash line.
 
 | | Plan cost, EUR | Site as it stands, EUR | NPV, EUR | IRR | LCOE, EUR/MWh |
 | --- | --- | --- | --- | --- | --- |
-| `eh_datacenter` | 48,127,671 | 46,190,439 | -21,373,995 | -5.4 % | none |
-| `eh_datacenter_staged` | 470,630,806 | 461,553,864 | -7,424,539 | -4.5 % | none |
-| `eh_h2_hub` | 6,461,640 | 8,780,783 | 2,413,759 | 8.4 % | none |
-| `eh_h2_hub_staged` | 119,132,694 | 127,627,775 | -6,564,474 | 7.0 % | none |
-| `eh_microgrid` | 3,470,746 | 3,851,075 | 3,267,838 | 14.2 % | none |
-| `eh_microgrid_staged` | 38,395,785 | 90,257,556 | 34,755,407 | 21.6 % | none |
-| `eh_ipp_hybrid` | -14,071,778 | none | 39,814,432 | 11.6 % | 54.82 |
-| `eh_ammonia_staged` | 124,500,486 → 126,552,248 | 198,491,108 → 201,941,846 | 46,768,590 → 47,203,792 | 20.7 → 19.9 % | none |
-| `eh_concentrator_staged` | 185,374,833 → 186,045,748 | 274,516,395 → 274,806,853 | 55,756,598 → 55,501,670 | 23.6 → 23.5 % | 60.83 → 60.80 |
+| `eh_datacenter` | 48,127,671 | 46,190,439 | -20,924,962 | -5.4 % | none |
+| `eh_datacenter_staged` | 470,630,806 | 461,553,864 | -7,566,699 | -4.5 % | none |
+| `eh_h2_hub` | 6,461,640 | 8,780,783 | 9,130,180 | 8.4 % | none |
+| `eh_h2_hub_staged` | 119,132,694 | 127,627,775 | 306,790 | 7.0 % | none |
+| `eh_microgrid` | 3,470,746 | 3,851,075 | 4,013,874 | 14.2 % | none |
+| `eh_microgrid_staged` | 38,395,785 | 90,257,556 | 40,456,899 | 21.6 % | none |
+| `eh_ipp_hybrid` | -14,071,778 | none | 55,783,190 | 11.6 % | 54.82 |
+| `eh_ammonia_staged` | 124,500,486 → 126,552,248 | 198,491,108 → 201,941,846 | 55,510,449 → 56,285,315 | 20.7 → 19.9 % | none |
+| `eh_concentrator_staged` | 185,374,833 → 186,045,748 | 274,516,395 → 274,806,853 | 64,617,640 → 64,350,333 | 23.6 → 23.5 % | 60.83 → 60.80 |
 
 Ammonia's yearly cash, with the reason for each group of years: `.scratch/real-starts/nine-examples.md`. Its existing 50 t tank came with an earlier change and is on both sides.
 
@@ -64,9 +64,9 @@ Measured on four cores. On the concentrator a target of 0.01 % took its whole ho
 - Pictures from the real app on the ammonia template: `.scratch/real-starts/shots/`. The study report is drawn from the answer of a real study (9 solves, 17 min 34 s on a busy machine); its redundancy table and the supply systems card are examples.
 - **Before:** the ammonia plan runs its synthesis below the minimum load in some hours and costs 124.5 million EUR.
   **After:** it runs at or above its minimum load or not at all, and costs 126.6 million EUR. `test_a_unit_below_its_minimum_stays_off_and_the_relaxed_method_is_a_setting` shows both on a small site.
-- Pre-push check passes on 37a6d666 (two long backend steps were cut at 10 minutes without a failure).
-- Wide backend run before the last merge of master: 14,076 passed, 2 failed. One listed the allowed settings and names the new one now. The other, `test_a_failing_fork_leaves_the_others_records`, read "stopped" for "failed" once; its file passes twice alone and this branch does not touch that code.
-- All frontend tests, also before that merge: 13,992 passed, 1 failed because its file was being edited during the run; it passes since.
+- Pre-push check: PREPUSH
+- Wide backend run on this branch with master 8f0f1df47: 7,904 passed, 2 failed. Both were lists that name every solve function and every solve rule; the new names are on them now.
+- All frontend tests with the same master: 14,429 passed.
 - Browser journeys of ammonia (119 s) and the concentrator (167 s) pass **with the switch off**: with real starts a study does not fit their 300 s. `test_energy_hub_templates_e2e.py` asks for the old method on these two sites for the same reason. The default is covered by `test_real_starts_plan.py`, the ammonia template test and the runs above.
 - Plan, comparison site and investment case of all nine examples were solved on both sides after the merge of master 8f0f1df47: the table above.
 - On the long window the relaxed cost is no lower bound: `test_on_the_long_window_the_relaxed_cost_is_no_lower_limit` has a site whose relaxed plan costs more than the best real one.
