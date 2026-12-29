@@ -256,7 +256,23 @@ def test_a_study_refuses_such_a_chance_from_a_file(bad):
 
     with pytest.raises(OutageRateError, match="“one”") as said:
         sampled_fleet(_net(start_failure_rate={"one": bad, "two": 0.02}))
-    assert f"{bad:g}" in str(said.value) and "“two”" not in str(said.value)
+    assert f"“one” ({100 * bad:g} %)." in str(said.value) and "“two”" not in str(
+        said.value
+    )
+
+
+def test_the_refusal_is_in_percent_and_names_five_generators():
+    """The field is in percent: with "below 1" a reader would type 0.5 and get 0.5 %."""
+    from services.adequacy.occurrence import OutageRateError
+
+    sets = tuple(f"g{i}" for i in range(7))
+    with pytest.raises(OutageRateError) as said:
+        sampled_fleet(_net(sets, start_failure_rate=dict.fromkeys(sets, -0.1)))
+    named = ", ".join(f"“g{i}” (-10 %)" for i in range(5))
+    assert str(said.value) == (
+        "The chance to fail at a start must be at least 0 % and below 100 %. "
+        f"It isn't on: {named} and 2 more. Correct the value, or clear it so that the assumed one applies."
+    )
 
 
 def test_the_first_chance_entered_on_the_form_is_kept(client, install_network):
@@ -841,7 +857,7 @@ def test_the_texts_hold_a_name_of_any_kind(name, shown):
     assert f"“{shown}”" in row["label"] and len(row["label"]) < 300
     with pytest.raises(OutageRateError, match="fail at a start") as said:
         sampled_fleet(_net((name,), start_failure_rate={name: 1.5}))
-    assert f"“{shown}” (1.5)" in str(said.value) and len(str(said.value)) < 400
+    assert f"“{shown}” (150 %)" in str(said.value) and len(str(said.value)) < 400
 
 
 @pytest.mark.parametrize("bad", BAD)
