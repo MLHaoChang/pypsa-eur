@@ -115,7 +115,7 @@ function loadInitialTab(): ResultsTab {
 // solve is told apart by its condition, objective and solve time; the last
 // one seen is remembered beside the active tab.
 /** Expert's line under the title while the design is shown: nothing there is from the last solve. */
-export const DESIGN_SUBTITLE = 'The cheapest upgrades that reach your goal, from the design’s own run.'
+export const DESIGN_SUBTITLE = 'The search for the cheapest upgrades that reach your goal. It has its own run.'
 const SOLVE_SEEN_KEY = 'results:solve-seen'
 
 function solveSignature(s: SimulationStatus | undefined): string | null {
