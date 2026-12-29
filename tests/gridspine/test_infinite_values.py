@@ -59,7 +59,7 @@ def test_each_field_of_a_line_and_the_mw_of_a_load_have_their_own_word(n):
     n.loads_t.p_set = pd.DataFrame(
         {"mill": [1.0, math.inf], "gas": math.inf}, index=n.snapshots
     )
-    units = {x: {"pypsa_name": x} for x in ("mill", "tank")}
+    units = {x: {"pypsa_name": x} for x in ("mill", "off", "tank")}
     file = {"campus": {**FILE["campus"], "units": units}}
     assert [(v["what"], v["name"]) for v in infinite_values(n, file)] == [
         ("demand", "mill"),
