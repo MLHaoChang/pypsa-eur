@@ -1279,12 +1279,19 @@ def _starts(hours, stop=None):
     return simulate
 
 
-def _judged(hours, goal=1.0, stop=None, periods=1, **kw):
+def _judged(hours, goal=1.0, stop=None, periods=1, asked=None, **kw):
     from services.adequacy.enough_draws import draw_plan
 
     ends = tuple((f"y{k}", 168 * k, 168 * (k + 1)) for k in range(periods))
     site = _week([_unit("a", 30.0)], (), 8.0, 168 * periods, periods=ends)
-    return draw_plan(_starts(hours, stop), site, goal, **kw)
+    run = _starts(hours, stop)
+
+    def simulate(*a, **sampling):
+        if asked is not None:
+            asked.append(sampling.get("beside", False))
+        return run(*a, **sampling)
+
+    return draw_plan(simulate, site, goal, **kw)
 
 
 @pytest.mark.parametrize("full, word", [(0.9, "not_confident"), (1.1, "miss")])
@@ -1295,7 +1302,14 @@ def test_the_full_start_of_the_result_beside_counts_as_well(full, word):
     other = beside_helps({"uses": [{"name": "bat", "use": "not_counted"}]})
     hours = {(None, False): [(5.0, 0.0)], (None, True): [(2.0, 0.0)],
              (other, False): [(5.0, 0.0)], (other, True): [(full, 0.0)]}  # fmt: skip
-    res = _judged(hours, either=True)
+    asked = []
+    res = _judged(hours, either=True, asked=asked)
+    assert asked == [
+        True,
+        False,
+        False,
+        False,
+    ]  # the figures beside come from the first run alone
     assert res["goal"]["verdict"] == word
     assert res["goal"].get("undecided_by_start", False) is (word == "not_confident")
     assert _judged(hours)["goal"]["verdict"] == "miss"
@@ -1333,6 +1347,7 @@ def test_a_stop_before_the_full_start_leaves_every_goal_of_a_study_open(goal):
     assert judged["verdict"] == "not_confident" and judged["stopped"]
     assert res["lole_ci"] == [0.0, None]
     assert {s["verdict"] for s in judged["stages"]} == {"not_confident"}
+    assert [s["lole_ci_h_per_year"] for s in judged["stages"]] == [[0.0, None]] * 2
     assert "run the study again" in undecided_text(res, goal, 2.0)
 
 
