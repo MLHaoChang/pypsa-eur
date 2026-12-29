@@ -14,3 +14,7 @@ SECURITY carries only if every file changed since its OK is (a) a test or a note
 Lines: added test lines not counted, removed ones counted, deleted test file always a hit; sum commit by commit from the OK sha (no net diff). Nothing carries if that reviewer's newest verdict is NOT OK.
 Must-NOT-carry tests: line in project_acl.py; service reading n.meta; new dangerouslySetInnerHTML; risky word removed; file moved api/ -> pages/; deleted test; 16+16 lines; partly-gate file; NOT OK after OK; git/parser failing.
 PR 2 needs Security's verdict on its exact head. GK and second pass GO still pending.
+
+## PR 1 update
+- GK NOT OK @30ecaf37e (3 asks) fixed, head 5d9e97b80; all three reviewers asked again.
+- For the final report to the coordinator (GK's note): after #3492 lands, sessions already open need one message to update their main checkout (notes file current first; one above ~165k may compact at once).
