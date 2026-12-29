@@ -367,7 +367,7 @@ describe('AssistantModelSettings', () => {
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ active_profile_id: 'ollama-local' }))
     renderSection()
     const user = userEvent.setup()
-    const says = 'Chats without their own model get no answer until you choose another one.'
+    const says = 'Chats without their own model get no answer, and no past chats are reviewed, until you choose another one.'
 
     await user.click(await screen.findByTestId('assistant-model-delete-ollama-local'))
     const dialog = await screen.findByRole('dialog')
@@ -375,6 +375,17 @@ describe('AssistantModelSettings', () => {
     await user.click(within(dialog).getByRole('button', { name: /cancel/i }))
     await user.click(screen.getByTestId('assistant-model-delete-anthropic-sonnet'))
     expect((await screen.findByRole('dialog')).textContent).not.toContain(says)
+  })
+
+  it('leaves the reviews out of that when they have a model of their own', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({
+      active_profile_id: 'ollama-local', roles: { memory_analyzer: 'anthropic-sonnet' },
+    }))
+    renderSection()
+    await userEvent.setup().click(await screen.findByTestId('assistant-model-delete-ollama-local'))
+    const text = (await screen.findByRole('dialog')).textContent
+    expect(text).toContain('Chats without their own model get no answer until you choose another one.')
+    expect(text).not.toContain('past chats')
   })
 
   it('adds a custom profile from the form with an id derived from the label', async () => {
@@ -677,7 +688,7 @@ describe('A8 — unredactable key disclosure', () => {
     const select = await screen.findByLabelText('Model for memory reviews') as HTMLSelectElement
     expect(select.value).toBe('')
     const active = payload().profiles.find(p => p.id === payload().active_profile_id)!
-    expect(select.options[0].textContent).toBe(`The active model (${active.label})`)
+    expect(select.options[0].textContent).toBe(`The model for all chats (${active.label})`)
     const other = payload().profiles[payload().profiles.length - 1].id
     fireEvent.change(select, { target: { value: other } })
     await waitFor(() => expect(postLLMRole).toHaveBeenCalledWith('memory_analyzer', other))
@@ -775,7 +786,7 @@ describe('a chosen model that cannot be read', () => {
     renderSection()
     const line = await screen.findByTestId('assistant-model-active-problem')
     expect(line.textContent).toBe('The chosen model profile “My server” can\'t be used: its saved settings are damaged. '
-      + 'Chats without their own model get no answer until you choose another one below.')
+      + 'Chats without their own model get no answer, and no past chats are reviewed, until you choose another one below.')
     for (const radio of screen.getAllByRole('radio')) {
       expect((radio as HTMLInputElement).checked).toBe(false)
     }

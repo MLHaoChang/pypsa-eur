@@ -629,6 +629,7 @@ export default function AssistantModelSettings() {
     void invalidateLLM()
     void qc.invalidateQueries({ queryKey: CHAT_PROFILES_QUERY_KEY })
     void qc.invalidateQueries({ queryKey: ['chat', 'health'] })
+    void qc.invalidateQueries({ queryKey: ['memory', 'dream-settings'] })
   }
 
   const activateMutation = useMutation({
@@ -801,6 +802,10 @@ export default function AssistantModelSettings() {
   const { profiles, active_profile_id, active_profile_problem, presets, roles } = data
   const reviewer = roles?.memory_analyzer
   const reviewsStopped = reviewer !== undefined && !profiles.some(p => p.id === reviewer)
+  // With no model of their own, memory reviews follow the one for all chats and stop with it.
+  const noAnswer = reviewer === undefined
+    ? 'Chats without their own model get no answer, and no past chats are reviewed, until you choose another one'
+    : 'Chats without their own model get no answer until you choose another one'
   const takenIds = new Set(profiles.map(p => p.id))
 
   return (
@@ -814,8 +819,7 @@ export default function AssistantModelSettings() {
 
       {active_profile_problem && (
         <p role="alert" className="text-xs text-warn" data-testid="assistant-model-active-problem">
-          {active_profile_problem}. Chats without their own model get no answer until you choose
-          another one below.
+          {active_profile_problem}. {noAnswer} below.
         </p>
       )}
 
@@ -855,7 +859,7 @@ export default function AssistantModelSettings() {
           className="h-[22px] text-[10.5px] bg-bg border border-border rounded px-1 text-text"
         >
           {reviewsStopped && <option value={NO_MODEL} disabled>None chosen</option>}
-          <option value="">{`The active model (${profiles.find(p => p.id === active_profile_id)?.label ?? 'none chosen'})`}</option>
+          <option value="">{`The model for all chats (${profiles.find(p => p.id === active_profile_id)?.label ?? 'none chosen'})`}</option>
           {profiles.map(p => <option key={p.id} value={p.id}>{`${p.label} · ${p.model}`}</option>)}
         </select>
       </label>
@@ -883,7 +887,7 @@ export default function AssistantModelSettings() {
         open={deleteTarget != null}
         title="Delete model"
         message={deleteTarget ? `Delete the profile “${deleteTarget.label}”? ${deleteTarget.id === active_profile_id
-          ? 'It is the model for all chats. Chats without their own model get no answer until you choose another one. '
+          ? `It is the model for all chats. ${noAnswer}. `
           : ''}${deleteTarget.id === reviewer
           ? 'Memory reviews use it. No past chats are reviewed until you choose another model for them. '
           : ''}This cannot be undone.` : ''}
