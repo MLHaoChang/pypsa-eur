@@ -28,6 +28,7 @@ from services import (
     solver_service,
     workflow_tools,
 )
+from services.adequacy import sweep
 from services.dispatch_status import EDIT_KEPT_KEY
 from services.provenance_graph import runs
 from services.solver import (
@@ -505,7 +506,7 @@ def test_an_abort_after_a_settings_change_shows_the_run_before(
     assert (after.status_code, after.json()) == (200, before.json())
 
 
-@pytest.mark.parametrize("fault", ["undo", "put back"])
+@pytest.mark.parametrize("fault", ["undo", "undo the fixed sizes", "put back"])
 @pytest.mark.parametrize("earlier", [True, False])
 @pytest.mark.parametrize("wrote", [True, False])
 def test_a_run_that_cannot_be_undone_leaves_the_mark(
@@ -531,6 +532,8 @@ def test_a_run_that_cannot_be_undone_leaves_the_mark(
                 "_apply_modelling_assumptions",
                 lambda *a, **kw: (broken, real(*a, **kw)[1]),
             )
+        elif fault == "undo the fixed sizes":
+            m.setattr(sweep, "freeze_capacities", lambda *a, **kw: broken)
         else:  # after the tables over time, before the asset tables and the records
             real, calls = partial_dispatch._output_columns, []
 
@@ -539,7 +542,8 @@ def test_a_run_that_cannot_be_undone_leaves_the_mark(
                 return real(network) if len(calls) == 1 else broken()
 
             m.setattr(partial_dispatch, "_output_columns", second_time)
-        status = solve(client, **ROLLING)
+        sizes = {"fixed_sizes": "nameplate"} if "sizes" in fault else {}
+        status = solve(client, **ROLLING, **sizes)
     assert status["condition"] != "optimal"
     network = session_ctx(client).network
     assert partial_dispatch.is_partial(network)
