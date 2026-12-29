@@ -547,13 +547,11 @@ def validate_attempt(raw: Any) -> dict:
     reason = raw.get("reason")
     if status == FAILED:
         _text(reason, "a failed stage's reason")
-    return _shown(
-        {
-            "status": status,
-            "reason": reason if status == FAILED else None,
-            "at": _when(raw.get("at"), "an attempt's time"),
-        }
-    )
+    return {
+        "status": status,
+        "reason": reason if status == FAILED else None,
+        "at": _when(raw.get("at"), "an attempt's time"),
+    }
 
 
 def record_fingerprint(record: Mapping, group: StageGroup = STUDY) -> str:
@@ -752,7 +750,8 @@ def evaluate(
         if rec is not None and rec["stage"] != stage:
             rec, problem = None, "the stored record is filed under another stage"
         try:
-            attempt = validate_attempt(raw_attempt) if raw_attempt is not None else None
+            if raw_attempt is not None:
+                attempt = _shown(validate_attempt(raw_attempt))
         except StageRecordError:
             problem = problem or "the stored attempt does not fit the attempt schema"
         if problem is not None:
