@@ -55,6 +55,11 @@ availability is marked too.
 Revision 9 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
 limited too, and Links inside the hub that carry too little take a "pass" away.
 The same studies are marked as for revisions 3 and 4.
+
+Revision 24 (E1-47, E1-49): a unit is in service in the periods the solve has it
+in. One without a build year and with a lifetime was in none, and one without a
+lifetime never ended. An older study of a staged plan is marked, whatever it
+says, unless its network shows that no unit is in other periods now.
 """
 
 from __future__ import annotations
@@ -63,7 +68,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 9
+ENGINE_REVISION = 24
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -140,7 +145,26 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         return True
     if made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)):
         return True
+    # The one place beside `ENGINE_REVISION` that holds this correction's number.
+    if made < 24 and _units_moved(record["report"], n):
+        return True
     return made < 2 and not _unaffected(n)
+
+
+def _units_moved(report, n) -> bool:
+    """Whether the plan has a unit that an older study had in other periods than the solve. Without the network,
+    whether the study may be of a plan with several periods."""
+    if n is None:
+        return (
+            not isinstance(report, dict)
+            or report.get("period_basis") != "single_period"
+        ) and _stage_count(report) != 1
+    from services.period_utils import reads_otherwise
+
+    try:
+        return reads_otherwise(n)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
 
 
 def battery_cause(record, n) -> str:

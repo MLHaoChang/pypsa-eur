@@ -106,6 +106,7 @@ from gridspine.ingest.load_pf import (
     refuse_unusable_demand,
     stated_demands,
 )
+from gridspine.producers.service_years import in_service
 from gridspine.schema.campus import (
     P_TOL_MW,
     PCC_TIE_OPEN,
@@ -1554,7 +1555,7 @@ def _active(n, tbl, name, period, multi):
         return False
     if not multi or "build_year" not in getattr(n, tbl).columns:
         return True
-    return bool(n.get_active_assets(_COMPONENT[tbl], period)[name])
+    return bool(in_service(n, tbl, period)[name])
 
 
 def campus_hourly(n, campus):

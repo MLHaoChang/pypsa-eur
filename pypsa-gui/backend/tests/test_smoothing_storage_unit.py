@@ -289,6 +289,16 @@ def test_a_battery_with_an_hour_without_power_reaches_nothing_however_large():
     assert EF.smoothing_reach(n)[0] == 0.0
 
 
+def test_a_battery_without_a_build_year_reaches_what_it_can_from_the_first_period_on():
+    n = _flat()
+    _unit(n, p_nom_max=40.0, lifetime=5.0)
+    n.set_investment_periods([2030, 2040])
+    n.storage_units_t.p_max_pu["fast"] = 0.5
+    n.storage_units_t.p_min_pu["fast"] = -0.5
+    n.storage_units_t.p_max_pu.loc[2040, "fast"] = 0.0  # its life has ended
+    assert EF.smoothing_reach(n)[0] == pytest.approx(20.0)
+
+
 def test_a_marked_store_without_its_charger_adds_no_reach():
     n = _flat()
     n.add("Store", "bare", bus="ac", e_nom=10.0)

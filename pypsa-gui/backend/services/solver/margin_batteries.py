@@ -15,7 +15,7 @@ the solve the asset is read as if it already stood as them.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -247,10 +247,15 @@ class _Components:
     def __getattr__(self, name):
         return getattr(self._components, name)
 
+    def __getitem__(self, name):
+        return self.links if name in ("Link", "links") else self._components[name]
+
 
 @dataclass(frozen=True)
 class _Active:
     by_period: dict
+    #: Without build years: `by_period` has them counted already (`period_utils.active_assets`).
+    static: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     def get_active_assets(self, period="ALL"):
         return self.by_period[period]
@@ -302,6 +307,7 @@ def _planned(
     service with one. An asset with limits per period that is not split into its stages yet is in service while it, or
     one of the stages to come, is."""
     from services.adequacy.activity import active_mask, period_blocks
+    from services.period_utils import assumed_life, in_service
 
     frame = getattr(n, comp)
     active = {
@@ -314,7 +320,6 @@ def _planned(
     for name in frame.index:
         mw = float(np.nan_to_num(frame.at[name, nom], posinf=0.0))
         if limits.get(name) and name not in stages.values():
-            life = _most(frame.at[name, "lifetime"]) or math.inf
             opens = (
                 [
                     year
@@ -324,9 +329,12 @@ def _planned(
                 if bool(frame.at[name, "active"])
                 else []
             )
+            # Each stage by the rule of the solve, which assumes a lifetime where none is entered (issue 36).
+            built = pd.concat([frame.loc[[name]]] * len(opens)) if opens else frame[:0]
+            built = built.assign(build_year=[float(year) for year in opens])
             for P, on in active.items():
-                on[name] = (mw > 0 and bool(on[name])) or any(
-                    year <= P < year + life for year in opens
+                on[name] = (mw > 0 and bool(on[name])) or bool(
+                    in_service(built, P, 0.0, assumed_life(n)).any()
                 )
             mw = mw if mw > 0 else float(bool(opens))
         elif bool(frame.at[name, f"{nom}_extendable"]):

@@ -1643,6 +1643,7 @@ def run_simulation(
                             # Here, where an island's gensets are still marked as switched on and off.
                             status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                         if status in ("ok", "optimal"):
+                            captured[_assumptions.RESULTS_WRITTEN] = True
                             _inactive_parts.zero_inactive_results(network)  # before anything below reads them
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Same post-solve diagnostics the myopic path emits,
@@ -1659,6 +1660,7 @@ def run_simulation(
                     if use_myopic or use_rolling:
                         status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                     if status in ("ok", "optimal"):
+                        captured[_assumptions.RESULTS_WRITTEN] = True
                         _inactive_parts.zero_inactive_results(network)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design

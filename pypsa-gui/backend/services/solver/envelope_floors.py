@@ -48,6 +48,7 @@ import xarray as xr
 
 from services.adequacy.smoothing import checkpoint_mwh, oscillation_mwh, step_mwh
 from services.design_intent import backup_energy_mwh, bridge_reserve_mwh
+from services.period_utils import active_assets, is_multi_period
 from services.solver.runtime import _safe_log
 from services.solver.split_storage import _nominal
 
@@ -188,9 +189,11 @@ def smoothing_reach(n: pypsa.Network) -> tuple[float, float]:
 
 def _least(n: pypsa.Network, component: str, attr: str, name: str, sign: float = 1.0) -> float:
     """The lowest hourly availability of the asset while it is in service."""
-    c = n.components[component]
     hourly = sign * n.get_switchable_as_dense(component, attr)[name]
-    return float(hourly[c.get_activity_mask()[name].to_numpy()].min())
+    if is_multi_period(n):  # in the years the solve counts, which PyPSA's own mask does not
+        runs = [p for p in n.investment_periods if active_assets(n, component, p)[name]]
+        hourly = hourly[hourly.index.get_level_values(0).isin(runs)]
+    return float(hourly.min())
 
 
 def _share(p: float, *available: float) -> float:
