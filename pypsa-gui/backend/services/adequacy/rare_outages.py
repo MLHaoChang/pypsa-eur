@@ -553,11 +553,14 @@ def _at_most(line: RareOutage, ends: tuple) -> RareOutage:
     return dataclasses.replace(line, hours=hours, mwh=mwh)
 
 
-def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
+def joint_line(
+    res: dict, inputs, areas=(), *, error=None, stop_event=None
+) -> tuple | None:
     """``(line, what else its entry says)`` where ``res`` saw fewer than ``FADED`` years with a shortfall in some
     period (E4-39): what outages that rarely come together may add to its upper end. ``at_least_h``: what that end is
     not below, over the horizon; ``total``: the hours and MWh the total's own end has to rise at least. None where
-    nothing is missing. ``with_joint_line`` puts it on the range."""
+    nothing is missing. ``with_joint_line`` puts it on the range. ``stop_event``: once set, all that is not worked out
+    yet counts at its worst."""
     from services.adequacy import joint_outages as J  # noqa: N812
 
     few, n = res.get("short_draws"), int(res.get("n_samples") or 0)
@@ -581,6 +584,7 @@ def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
             else error
         ),
         roughly=roughly,
+        stop_event=stop_event,
     )
 
     def rest(figure, end):
@@ -631,13 +635,15 @@ def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
     }
 
 
-def with_joint_line(res: dict, inputs, areas=(), *, error=None) -> dict:
+def with_joint_line(
+    res: dict, inputs, areas=(), *, error=None, stop_event=None
+) -> dict:
     """``res`` with ``joint_line`` on top of what is on its range already: the line holds only the rest up to the
     figure, so nothing counts twice.
 
     It goes by the draws ``res`` holds, so a study that draws on can ask again after each look. ``error``: the chance
     allowed that the end is too low; without one, ``joint_outages.error_of`` the looks of ``res`` itself."""
-    found = joint_line(res, inputs, areas, error=error)
+    found = joint_line(res, inputs, areas, error=error, stop_event=stop_event)
     if found is None:
         return res
     line, also = found
@@ -675,7 +681,7 @@ def with_rare_outages(
     out = _with_lines(
         res, inputs, run, areas=areas, passes=passes, stop_event=stop_event
     )
-    return with_joint_line(out, inputs, areas)
+    return with_joint_line(out, inputs, areas, stop_event=stop_event)
 
 
 def _with_lines(
