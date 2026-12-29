@@ -466,6 +466,30 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
+@pytest.mark.parametrize("made_with, old", [(None, True), (9, True), (10, False)])
+def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, old):
+    # Revision 10 (E4-35): storage no longer starts such a week full.
+    def net(weight, store=True):
+        n = _net()
+        n.snapshot_weightings.loc[:] = weight
+        if store:
+            n.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0)
+        return n
+
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, net(1095.0)) is old
+    assert R.outdated(rec, net(1095.0, store=False)) is False
+    assert R.outdated(rec, net(1.0)) is False
+    assert R.outdated(rec, None) is old
+
+
+def test_a_store_alone_is_storage_too():
+    n = _net()
+    n.snapshot_weightings.loc[:] = 4.0
+    n.add("Store", "tank", bus="b", e_nom=20.0)
+    assert R.outdated(_record(**{R.ENGINE_KEY: 9}), n)
+
+
 def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
@@ -480,6 +504,9 @@ def test_every_revision_has_its_rule(monkeypatch):
             "payload": {"verdict": "fail", "critical_feeders": [{"name": "f"}]}
         }
     }
+    week = _net()
+    week.snapshot_weightings.loc[:] = 1095.0
+    week.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0)
     linked = _net()
     linked.add("Bus", "grid side")
     linked.add("Link", "tie", bus0="grid side", bus1=linked.buses.index[0])
@@ -489,6 +516,7 @@ def test_every_revision_has_its_rule(monkeypatch):
         7: ({"mc_lole_h": 1.0}, _battery_net()),
         8: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
         9: (passed("ALL"), _net()),
+        10: ({"mc_lole_h": 1.0}, week),
     }
     # 9 marks every "pass" and every study with must-stay-on feeders, so 3, 4
     # and 6 mark no study alone any more.
@@ -680,8 +708,9 @@ def test_a_study_whose_table_took_plants_at_their_average_is_marked():
               p_max_pu=[0.2 + 0.6 * (h % 2) for h in range(len(n.snapshots))])  # fmt: skip
     assert R.outdated(old, n)
     assert not R.outdated({**old, R.ENGINE_KEY: 8}, n)
-    # No network at hand proves nothing; a fleet that cannot be read is in doubt, so it is marked.
-    assert not R.outdated(old, None)
+    # A fleet that cannot be read is in doubt, so it is marked; without a network at hand nothing shows that the study
+    # had no storage (revision 10).
+    assert R.outdated(old, None)
     n = _net()
     n.generators["outage_rate_value"] = 7.0
     assert R._table_averaged(n)

@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -164,6 +166,29 @@ def test_a_bus_that_could_send_more_withholds_the_pass_of_that_stage_only():
     assert p["critical_feeders"][0]["sends_unlimited"] == [[0, 168]]
     p = _hospital_from_2035(1e-9, p_min=-1.0)
     assert [s["verdict"] for s in p["stages"]] == ["pass", "pass"]
+
+
+def test_what_the_start_of_the_storage_can_change_counts_in_its_stage(monkeypatch):
+    """E4-35 with E4-11: 40 h over the 10 years of 2035 are 4 h/yr there, above
+    the goal of 3; on the average of the 15 years they would be 2.7."""
+    from services.adequacy import run_up
+
+    n = _staged(_hub_with_one_critical_feeder(feeder_rate=1e-6))
+    n.add("StorageUnit", "bat", bus="island", p_nom=5.0, max_hours=2.0)
+    n.storage_units[["outage_rate_value", "mttr_hours"]] = 1e-9, 8.0
+    p = _run(n, _pack(3.0)).sections["certification"].payload
+    assert [s["verdict"] for s in p["stages"]] == ["pass", "pass"]
+    make = run_up.make_plan
+
+    def unsettled(*args, **kw):
+        plan = make(*args, **kw)
+        return dataclasses.replace(plan, left={2035: (40.0, 1.0)})
+
+    monkeypatch.setattr(run_up, "make_plan", unsettled)
+    sec = _run(n, _pack(3.0)).sections["certification"]
+    assert [s["verdict"] for s in sec.payload["stages"]] == ["pass", "inconclusive"]
+    assert sec.payload["verdict"] == "inconclusive"
+    assert sec.note.startswith("In the 2035 period: ")
 
 
 def test_a_plan_with_one_stage_reads_as_before():

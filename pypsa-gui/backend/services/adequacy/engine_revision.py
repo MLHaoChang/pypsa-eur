@@ -55,6 +55,10 @@ availability is marked too.
 Revision 9 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
 limited too, and Links inside the hub that carry too little take a "pass" away.
 The same studies are marked as for revisions 3 and 4.
+
+Revision 10 (E4-35): where a week stands for the year, storage enters it as the
+outages before left it (``run_up``), not full. An older study is spared only
+when its network has no storage, or none of its hours stand for others.
 """
 
 from __future__ import annotations
@@ -63,7 +67,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 9
+ENGINE_REVISION = 10
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -128,19 +132,19 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
     made = _made_with(record)
     if made >= ENGINE_REVISION:
         return False
-    if made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n)):
-        return True
-    if made < 5 and n is not None and _loads_read_differently(n):
-        return True
-    if made < 9 and (
-        _may_have_passed(record["report"]) or _has_critical_feeders(record["report"])
-    ):
-        return True
-    if made < 5 and _firm_grid_may_bind(record["report"], n):
-        return True
-    if made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)):
-        return True
-    return made < 2 and not _unaffected(n)
+    report = record["report"]
+    return (
+        (made < 2 and not _proved(_unaffected, n))
+        or (
+            made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n))
+        )
+        or (made < 5 and n is not None and _loads_read_differently(n))
+        or (made < 9 and (_may_have_passed(report) or _has_critical_feeders(report)))
+        # After ``_may_have_passed``: the report is readable from here on.
+        or (made < 5 and _firm_grid_may_bind(report, n))
+        or (made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)))
+        or (made < 10 and not _proved(_no_run_up, n))
+    )
 
 
 def battery_cause(record, n) -> str:
@@ -366,21 +370,41 @@ def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
     return all(bool(np.all(have[c] >= need[c] - 1e-9)) for c in need)
 
 
-def _unaffected(n) -> bool:
+def _proved(claim, n) -> bool:
     if n is None:
         return False
     try:
-        return _hourly(n) and _whole_mw(n)
+        return claim(n)
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return False
 
 
-def _hourly(n) -> bool:
+def _unaffected(n) -> bool:
+    return _step_h(n) is None and _whole_mw(n)
+
+
+def _no_run_up(n) -> bool:
+    """No storage, or every period's hours are a year or only themselves."""
+    from types import SimpleNamespace
+
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.run_up import repeated
+
+    if not len(n.storage_units) and not len(n.stores):
+        return True
+    weights = n.snapshot_weightings["generators"].to_numpy(dtype=float)
+    hours = SimpleNamespace(
+        periods=period_blocks(n.snapshots), weights=weights, step_h=_step_h(n)
+    )
+    return not any(repeated(hours))
+
+
+def _step_h(n):
     from services.adequacy.activity import period_blocks
     from services.adequacy.mc import step_clock
 
     weights = n.snapshot_weightings["stores"].to_numpy(dtype=float)
-    return step_clock(n.snapshots, weights, period_blocks(n.snapshots))[0] is None
+    return step_clock(n.snapshots, weights, period_blocks(n.snapshots))[0]
 
 
 def _whole_mw(n) -> bool:

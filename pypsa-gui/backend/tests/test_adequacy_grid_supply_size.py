@@ -266,6 +266,12 @@ def test_what_the_report_itself_proves_needs_no_network():
     assert grid_may_bind(_record(shut)) is False
     # A grid with outage data was always counted at its size.
     assert grid_may_bind(_record(_site(10.0, rate=0.1))) is False
+    # The network at hand, whose own grid is too small, only shows that no storage is there (revision 10, E4-35).
+    small = _site(10.0)
+    whole = {"mode": "whole_network"}
+    assert R.outdated(_record(None, fleet_scope=whole), small) is False
+    assert R.outdated(_record(shut), small) is False
+    assert R.outdated(_record(_site(10.0, rate=0.1)), small) is False
 
 
 @pytest.mark.parametrize("scope", ["text", 3, [1], {}, {"mode": "hub_side"},

@@ -82,6 +82,7 @@ RULE_MODULES = (
             "unit_sizes",
             "one_unit",
             "hub_parts",
+            "run_up",
             "assumed_ranges",
             "range_certificate",
             "range_text",
