@@ -1595,7 +1595,9 @@ def test_the_loss_of_a_plant_is_one_module_and_its_others_respond(modules, ramp,
 
 
 def test_the_other_modules_add_no_more_than_their_room():
-    n = _plant(4, ramp=3.0)  # 10 MW each in 10 minutes, more than the room of 7 MW
+    """Three modules would be cheaper, but have 8 MW of room together, not the 20 MW they could ramp in time."""
+    n = _plant(4, ramp=3.0)
+    n.generators.loc["plant", "stand_by_cost"] = 100.0
     _solve(n, ON)
     assert _uncovered(n) <= 1e-5
 
