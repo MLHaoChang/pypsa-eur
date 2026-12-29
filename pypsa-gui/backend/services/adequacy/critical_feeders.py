@@ -1237,7 +1237,10 @@ def bound_undrawn(
             out["by_period"] = _noted(by_period, BOUND_NOT_PER_STAGE)
     lo, hi = res["lole_ci"]
     # A missed goal's range has no upper end (E4-32), and nothing raises that.
-    out["lole_ci"] = [float(lo), None if hi is None else min(float(hi) + added, float(np.sum(w)))]
+    out["lole_ci"] = [
+        float(lo),
+        None if hi is None else min(float(hi) + added, float(np.sum(w))),
+    ]
     return out
 
 

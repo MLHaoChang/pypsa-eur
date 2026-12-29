@@ -432,7 +432,11 @@ def test_a_goal_that_only_a_full_start_reaches_is_not_decided(monkeypatch):
     )
     assert cert["verdict"] == "inconclusive" and cert["met_on_mean"] is None
     assert cert["undecided_by_start"] == why
-    assert report.sections["certification"].note == cert["undecided"] == f"Not decided: {why}."
+    assert (
+        report.sections["certification"].note
+        == cert["undecided"]
+        == f"Not decided: {why}."
+    )
     out = review_report(report.model_dump(mode="json"))
     assert out["summary"]["undecided_by_start"] == why
     [found] = [f for f in out["findings"] if f["id"] == "certification_inconclusive"]
