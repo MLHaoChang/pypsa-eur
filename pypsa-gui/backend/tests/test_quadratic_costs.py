@@ -4,7 +4,6 @@ import gzip
 import queue
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 
 import highspy
 import pandas as pd
@@ -18,8 +17,8 @@ from services.solver_service import SolverConfig, run_simulation
 DATA = Path(__file__).parent / "data" / "quadratic_costs"
 #: The lowest costs, each between a plan and a linear lower bound that are 1e-6 apart.
 NETWORKS = {"network_08": 3216.74861, "network_20": 734.61832}
-#: These end with an error at the first try.
-SECOND_TRY = {"second_try_25": 21270.52471, "second_try_135": -4510.74971}
+#: These end with an error where the option is 0, and the two above where it has HiGHS's own value.
+NETWORKS |= {"network_25": 21270.52471, "network_135": -4510.74971}
 
 
 @pytest.fixture
@@ -51,47 +50,19 @@ def _two_units(quadratic: float = 0.1) -> pypsa.Network:
 def test_the_plan_is_the_one_by_hand(io_api, values):
     n = _two_units()
     assert n.optimize(solver_name="highs", io_api=io_api) == ("ok", "optimal")
-    assert set(values) == {0.0}
+    assert set(values) == {quadratic_costs.VALUE}
     assert n.objective == pytest.approx(2 * (100 + 70 + 0.1 * (400 + 100)), rel=1e-6)
     assert n.generators_t.p["p"].tolist() == pytest.approx([20.0, 20.0], abs=1e-3)
 
 
-def _solved(name: str, tmp_path, **options):
+@pytest.mark.parametrize("name", NETWORKS)
+def test_a_network_is_solved_at_its_lowest_cost(name, tmp_path, values):
     path = tmp_path / f"{name}.lp"
     path.write_bytes(gzip.decompress((DATA / f"{name}.lp.gz").read_bytes()))
-    solver = solvers.Highs(options={"output_flag": False, **options})
-    return solver.solve_problem(problem_fn=path)
-
-
-@pytest.mark.parametrize("name", [*NETWORKS, *SECOND_TRY])
-def test_a_network_is_solved_at_its_lowest_cost(name, tmp_path, values):
-    got = _solved(name, tmp_path)
+    got = solvers.Highs(options={"output_flag": False}).solve_problem(problem_fn=path)
     assert got.status.is_ok
-    cost = {**NETWORKS, **SECOND_TRY}[name]
-    assert got.solution.objective == pytest.approx(cost, rel=1e-6)
-    assert values == ([0.0, quadratic_costs.DEFAULT] if name in SECOND_TRY else [0.0])
-
-
-def test_the_second_try_has_the_time_that_is_left(tmp_path, monkeypatch):
-    now, limits = [0.0], []
-    plain = solvers._run_highs_with_keyboard_interrupt
-
-    def run(h):
-        limits.append(h.getOptionValue("time_limit")[1])
-        now[0] += 20.0
-        plain(h)
-
-    monkeypatch.setattr(solvers, "_run_highs_with_keyboard_interrupt", run)
-    clock = SimpleNamespace(monotonic=lambda: now[0])
-    monkeypatch.setattr(quadratic_costs, "time", clock)
-    assert _solved("second_try_25", tmp_path, time_limit=60.0).status.is_ok
-    assert limits == [60.0, 40.0]
-
-
-def test_a_value_of_the_user_has_no_second_try(tmp_path, values):
-    got = _solved("second_try_25", tmp_path, **{quadratic_costs.OPTION: 0.0})
-    assert not got.status.is_ok
-    assert values == [0.0]
+    assert got.solution.objective == pytest.approx(NETWORKS[name], rel=1e-6)
+    assert values == [quadratic_costs.VALUE]
 
 
 def _sized(load: float, quadratic: float) -> pypsa.Network:
@@ -130,7 +101,9 @@ def test_a_value_of_the_user_stays(value, values):
     assert set(values) == {value}
 
 
-@pytest.mark.parametrize("quadratic, values", [(0.0, []), (0.1, [0.0])])
+@pytest.mark.parametrize(
+    "quadratic, values", [(0.0, []), (0.1, [quadratic_costs.VALUE])]
+)
 def test_only_a_quadratic_cost_changes_an_option(quadratic, values, monkeypatch):
     changed, solving = [], []
     plain_set = highspy.Highs.setOptionValue
