@@ -18,9 +18,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor, wait
 from dataclasses import replace
 
-import highspy
-
-from services.adequacy.product_dispatch import Dispatch
+from services.adequacy.product_dispatch import Dispatch, one_thread
 from services.adequacy.product_system import ProductSystem
 
 __all__ = ["Crew", "cores"]
@@ -45,15 +43,6 @@ class _Stoppable(Dispatch):
 def cores() -> int:
     """How many years to follow at once when nobody says: every core but one, at least 1."""
     return max(1, (os.cpu_count() or 1) - 1)
-
-
-def _one_thread() -> None:
-    """Starts HiGHS with one thread in a worker process. Nothing else solves there, so more of them would only wait."""
-    solver = highspy.Highs()
-    solver.setOptionValue("output_flag", False)
-    solver.setOptionValue("threads", 1)
-    solver.addVar(0.0, 1.0)
-    solver.run()
 
 
 def _dispatch(known: dict, key: str, data: bytes) -> _Stoppable:
@@ -84,7 +73,7 @@ class Crew:
             self.pool = ProcessPoolExecutor(
                 self.workers,
                 mp_context=multiprocessing.get_context("spawn"),
-                initializer=_one_thread,
+                initializer=one_thread,
             )
         return self
 
