@@ -88,7 +88,10 @@ def test_metric_ref_is_the_one_definition():
 def dc_model():
     from project_templates import eh_templates as T
 
-    return rbd.template_rbd(T.BUILDERS["eh_datacenter"]())
+    n = T.BUILDERS["eh_datacenter"]()
+    # The servers alone, as pinned; the template marks its cooling too (``test_critical_load``).
+    n.loads["eh_critical"] = False
+    return rbd.template_rbd(n)
 
 
 def test_template_metric_converts_to_and_from_lole_and_eue(dc_model):

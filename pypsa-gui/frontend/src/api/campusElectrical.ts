@@ -42,6 +42,8 @@ export interface ComplianceRow {
   as_drawn?: string
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
+    // a campus with switches only
+    | 'switch_loading' | 'switch_fault_level' | 'switch_over'
   status_as_is: CheckStatus
   status_with_measures: CheckStatus
   value: number | null
@@ -64,6 +66,10 @@ export interface ComplianceRow {
   clause: string
   source: 'code' | 'assumed'
   detail: string
+  /** Why studied hours have no result, at the start of `detail` and the same in every row; campus with switches only. */
+  no_result?: string | null
+  /** Its first sentence. */
+  no_result_short?: string
 }
 
 export interface TransformerSizing {
@@ -79,7 +85,10 @@ export interface TransformerSizing {
   recommended_unit_mva: number | null
   /** Empty while the group's transformers may be parts of one connection; `not_judged` says why. */
   adequate: boolean | null
-  not_judged?: string
+  /** Why switches leave the group without a verdict, or which two links to settle. */
+  not_judged?: string | null
+  /** The reason of the switches in one sentence. */
+  not_judged_short?: string
   note?: string
   /** The largest load over the rating with the margin, 1 = just adequate; absent in an older run. */
   utilisation?: number
@@ -108,11 +117,18 @@ export interface FaultLevel {
   ikss_max_ka: number
   ip_max_ka: number
   ikss_min_ka: number
+  /** With the cables as hot as the fault leaves them (E2-07); absent on an older run, null for a campus with switches. */
+  ikss_min_end_ka?: number | null
   rated_ka: number | null
   rating_source: string | null
   adequate: boolean | null
   detail: string
+  /** Campus with switches only: the switch position of the highest current in words, "" for the normal one. */
+  position?: string
 }
+
+/** What a study that does not support switches yet says in the place of its result (gridspine `NOT_CALCULATED`). */
+export const NOT_CALCULATED = 'Not calculated: this study does not support switches yet.'
 
 export interface SelectedHour { period: number; hour: number; reasons: string[] }
 
@@ -252,6 +268,13 @@ export interface PsseBundle {
   /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
    *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
   shunts?: 'written' | 'left_out' | 'none' | 'unknown'
+  /** PSS/E cases only: whether the case is its hour before or after the study's reactive correction, and why, in the
+   *  README's words; null for a case written before this was recorded, which is the hour before it. `why`: whole
+   *  sentences, before the correction only. `not_installed_mvar`: what the installed equipment is short of the
+   *  required range (+ capacitive, - inductive), after it only. `filters`: the harmonic filter branches in the
+   *  file, which the reactive check does not count. */
+  reactive?: { state: 'before' | 'after'; text: string; why?: string | null; not_installed_mvar?: number | null
+    filters?: { name: string; bus: string; q_mvar: number }[] | null } | null
 }
 
 /** Why a PSS/E pack gives no frequency result: gensets written without a governor, and without any dynamic model. */
@@ -265,6 +288,8 @@ export interface PsseBundles {
   bundles: PsseBundle[]
   skipped: string | null
   error: string | null
+  /** How many failing hours have no case (cases exist at the critical hours only); null when none. */
+  hours_note?: string | null
   /** The control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a). */
   control_settings: ControlSettingsSheet
 }
@@ -403,6 +428,9 @@ export interface CostBasis {
   price_year_from: 'project finance inputs' | 'asset library'
   library_price_year: number
   price_year_mismatch: boolean
+  /** The investment case can convert them: a nominal case with a capex escalation (MONEY-YEAR-2).
+   *  Absent from a study stored before it. */
+  case_converts?: boolean
   currency: string
 }
 
@@ -497,6 +525,10 @@ export interface CampusResults {
   /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
    *  equipment out. `older`: the study had such a case and is from before its table said so. */
   unsolved?: { out: boolean; older: boolean } | null
+  /** Names the studies that do not support the campus's switches yet; null when there are none. */
+  not_calculated?: string | null
+  /** Why a run that was asked to buy bought nothing; null otherwise. */
+  purchases?: { error: string } | null
   /** Absent in a run from before every hour was judged. */
   hours?: CampusHours | null
   requirement: Requirement
@@ -669,6 +701,9 @@ export interface HarmonicFilterRow {
   assumed?: boolean | null
   spectrum?: string | null
   note?: string | null
+  /** On the chosen set only, and only when sized hours are missing from its reactive balance. */
+  hours_left_out?: number | null
+  hours_sized?: number | null
   label?: string | null
 }
 
@@ -902,6 +937,8 @@ export interface CampusState {
   hub_cost_reason: string | null
   /** How many purchased items the last investment run offers as extra owner assets. */
   owner_assets_count?: number
+  /** The campus has switches, which the purchases do not support yet: the counts are no zero need. */
+  owner_assets_not_calculated?: boolean
   /** Which result those owner assets come from (owner decision 2026-10-12): the joint
    *  optimisation when it is fresh and found its own choice, else the least-cost run;
    *  null when there are none. */
@@ -943,7 +980,7 @@ export interface CampusRunJob {
   stage?: CampusRunStage | null
   stage_done?: number | null
   stage_total?: number | null
-  /** The hours done and to do of a stage that runs hour by hour. */
+  /** The hours done and to do of a stage that runs hour by hour; in the cuts and the settings search, the events. */
   hours_done?: number | null
   hours_total?: number | null
 }
@@ -1204,13 +1241,17 @@ export interface GfmUnitSettings {
   H_v_s?: number | null
 }
 
-export type GfmStatus = 'unchanged' | 'recommended' | 'not_achievable' | 'incomplete'
+export type GfmStatus = 'unchanged' | 'recommended' | 'not_achievable' | 'incomplete' | 'nothing_checked'
 
 /** gridspine's `campus_gfm_settings.json` (GFM-b), as written, plus `applied` once applied. */
 export interface GfmRecommendation {
   label: string
   ledger: string[]
   status: GfmStatus
+  /** Where a pass holds when not every hour could be checked, in words that follow "pass with margin"; '' or absent: every hour. */
+  hours_limit?: string
+  /** Events that fail and that the search does not cover, as a sentence; absent: none. */
+  left_out?: string
   achievable: boolean | null
   changed: boolean
   settings: Record<string, { model: string; current: GfmUnitSettings; recommended?: GfmUnitSettings }>
@@ -1315,6 +1356,8 @@ export interface IslandCuts {
   proposed: ProposedCut[]
   applied: AppliedCut[]
   trials: CutTrial[]
+  /** Why a campus with switches gets no proposed cuts. */
+  not_calculated?: string | null
 }
 
 export type CutJobState = 'running' | 'done' | 'cancelled' | 'failed'
@@ -1585,6 +1628,7 @@ export interface DcArchitectureCompare {
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
 export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
   | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'not_judged'
+  | 'positions_not_calculated' | 'hours_without_supply'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null
   rating: number | null; unit: string | null; quantity: number | null

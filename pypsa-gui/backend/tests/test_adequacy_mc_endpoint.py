@@ -1129,3 +1129,21 @@ def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_re
     assert len(beside) > 1 and all(told for told, _matters in beside)
     assert any(matters for _told, matters in beside)
     assert "stopped" not in str(result["goal"]["settle_reason"])
+
+
+def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_network):
+    """E4-60: the study ends with the reason, not as failed and without any figure."""
+    from tests.test_adequacy_grid_connection import STATED, _site
+
+    n = _site(control=STATED)
+    n.add(
+        "StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0
+    )
+    install_network(n)
+    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "elcc_assets": [{"kind": "storage_unit", "name": "bess"}]})  # fmt: skip
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert (body["status"], body["result"], body["error"]) == ("done", None, None)
+    assert body["not_decided"].startswith(
+        "Not decided: this site has more than one battery, and at least one (“bess”)"
+    )

@@ -198,7 +198,8 @@ def test_normaliser_is_idempotent_and_only_touches_present_columns():
 
 
 def test_whitelist_shape():
-    assert set(EH_CUSTOM_COLUMNS) == {"Bus", "Link", "StorageUnit"}
+    assert set(EH_CUSTOM_COLUMNS) == {"Bus", "Link", "Load", "StorageUnit"}
+    assert set(EH_CUSTOM_COLUMNS["Load"]) == {"eh_critical"}
     assert set(EH_CUSTOM_COLUMNS["Bus"]) == {
         "eh_poc", "eh_critical", "eh_sk_mva", "eh_ibr_mva"}
     assert set(EH_CUSTOM_COLUMNS["Link"]) == {"eh_role"}
