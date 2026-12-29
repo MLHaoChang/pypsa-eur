@@ -101,7 +101,7 @@ _LIMITS = (
     ("Island-e5-up", 1, "MW", "When the solar output is lost, too little power is in reserve", _ANOTHER),
     ("Island-headroom-up", 1, "MW", "When the grid is lost, too little power is in reserve", _ANOTHER),
     ("Island-headroom-down", 1, "MW", "When the grid is lost, the units cannot reduce their power enough", "Add a battery"),
-    ("Island-ups-bridge", 1, "MWh", "A UPS battery stores too little to carry its load until the generators run", "Give it more energy"),
+    ("Island-ups-bridge", 1, "MWh", "A backup battery stores too little to carry its load until the generators run", "Give it more energy"),
     ("Island-gfm-bridge", 1, "MWh", "The batteries store too little to carry the load until the generators run", "Add a battery"),
     ("Island-energy", 1, "MWh", "The batteries store too little to carry the load for as long as asked", _ANOTHER),
     ("Island-soc-room", 1, "MWh", "When the grid is lost, the batteries have too little room for the surplus", "Add a battery"),
