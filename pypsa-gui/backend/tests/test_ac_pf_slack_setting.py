@@ -64,28 +64,30 @@ def test_the_chosen_bus_balances_the_flow_and_holds_its_voltage():
     assert 0.0 < power["large"] < 1.0 and power["small"] == pytest.approx(0.0)
 
 
-def test_the_former_slack_keeps_its_own_control_in_the_first_run_and_holds_its_voltage_in_the_second():
-    """A solve leaves an island's first generator marked Slack, so only the first run can tell what it was."""
-    n = _net()
-    _, state, lines = _run(n, "b")
-    assert state["ac_pf_results"]["buses_t.v_mag_pu"].iloc[0]["a"] > 1.004
-    assert not [line for line in lines if "was the slack" in line]
-    assert n.generators.control["ga"] == "Slack"
+def _slack_buses(n) -> list[str]:
+    """The slack bus of every island as the last flow found it, beside the typed controls (E2-22)."""
+    return n.buses.index[n.buses["control_solved"] == "Slack"].tolist()
 
-    _, state, lines = _run(n, "b")
-    assert state["ac_pf_results"]["buses_t.v_mag_pu"].iloc[0]["a"] == pytest.approx(1.0)
-    assert [
-        line
-        for line in lines
-        if "Generator 'ga' was the slack; it now holds its bus at 1 pu" in line
-    ]
+
+def test_the_former_slack_keeps_its_own_control_in_every_run():
+    """A solve marks an island's first generator Slack; what was typed is put back, so a second run is like the first."""
+    n = _net()
+    for _ in range(2):
+        _, state, lines = _run(n, "b")
+        assert state["ac_pf_results"]["buses_t.v_mag_pu"].iloc[0]["a"] > 1.004
+        assert not [line for line in lines if "was the slack" in line]
+        assert n.generators.control["ga"] == "PQ"
+        assert _slack_buses(n) == ["b", "c"]
 
 
 @pytest.mark.parametrize("control", ["PV", "Slack"])
 def test_a_former_slack_that_held_its_voltage_goes_on_holding_it(control):
     n = _net()
     n.generators.loc["ga", "control"] = control
-    assert _flow(n, "b")[1]["a"] == pytest.approx(1.0)
+    _, state, lines = _run(n, "b")
+    assert state["ac_pf_results"]["buses_t.v_mag_pu"].iloc[0]["a"] == pytest.approx(1.0)
+    said = "Generator 'ga' was the slack; it now holds its bus at 1 pu"
+    assert [line for line in lines if said in line]
 
 
 @pytest.mark.parametrize("bus", ["", "a"])
@@ -108,7 +110,7 @@ def test_the_choice_leaves_other_islands_and_the_model_alone():
     _run(n, "")
     before = n.generators.control.copy()
     _flow(n, "b")
-    assert n.sub_networks.slack_bus.tolist() == ["b", "c"]
+    assert _slack_buses(n) == ["b", "c"]
     assert n.generators.control.to_dict() == before.to_dict()
 
 
@@ -127,7 +129,7 @@ def test_a_part_that_only_a_link_feeds_is_balanced_as_without_the_choice():
     for bus in ("", "b"):
         n = fed()
         _, volts[bus], _ = _flow(n, bus)
-        slack[bus] = n.sub_networks.slack_bus.tolist()
+        slack[bus] = _slack_buses(n)
     assert slack == {"": ["a", "c", "d"], "b": ["b", "c", "d"]}
     assert volts["b"][["d", "e"]].to_dict() == volts[""][["d", "e"]].to_dict()
     assert volts["b"]["e"] < 1.0
@@ -142,7 +144,7 @@ def test_a_part_keeps_the_slack_marked_in_it():
     n.add("Line", "cm", bus0="c", bus1="mid2", x=10.0, r=1.0, s_nom=100.0)
     n.generators.loc["ga", "control"] = "Slack"
     _flow(n, "b")
-    assert n.sub_networks.slack_bus.tolist() == ["b", "mid2"]
+    assert _slack_buses(n) == ["b", "mid2"]
 
 
 def test_a_bus_that_is_gone_is_said_and_ignored():

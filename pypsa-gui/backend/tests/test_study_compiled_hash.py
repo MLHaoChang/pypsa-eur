@@ -254,6 +254,11 @@ def test_a_run_without_a_battery_stays_current_when_the_wear_comes(
     question = questions.get_question("bess_at_site")
     assert not run_hashes.rules_current({"solve_rules": {"battery_wear": 0}}, question, ["bess_2h"])
     assert run_hashes.rules_current({"solve_rules": run_hashes.study_rules()}, question, ["bess_2h"])
+    # An option the question no longer has may have held a battery: a run without the rule is not trusted.
+    assert run_hashes.rules_current({}, question, ["none"])
+    assert not run_hashes.rules_current({}, question, ["none", "an_option_of_before"])
+    assert not run_hashes.rules_current({}, None, ["none"])
+    assert run_hashes.rules_current({"solve_rules": run_hashes.study_rules()}, question, ["an_option_of_before"])
 
 
 def test_a_fork_without_the_batterys_two_parts_is_stale_not_the_pro_forma(

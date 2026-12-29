@@ -25,7 +25,7 @@ _SUCCESS_CONDITIONS = {"optimal", "lopf+ac_pf_ok", "ok"}
 _SUCCESS_STATUSES = {"ok", "optimal"}
 
 #: Of a project opened with results for its first hours only (`unsolved_hours`): saved after a first run that failed,
-#: before such a run was undone (`earlier_results`), or solved in part outside the app.
+#: before such a run was undone (`partial_dispatch`), or solved in part outside the app.
 RESULTS_FOR_SOME_HOURS = "results_for_some_hours"
 
 # Substring → (category, title, hint). Checked in ORDER, first match wins, so
@@ -239,7 +239,7 @@ def saved_run_status(condition: str | None, objective) -> str:
 def opened_run(network, meta: dict, has_results: bool) -> dict:
     """The run state of a project just opened: ``meta`` as saved with it, ``has_results`` as its network reads."""
     from services.adequacy.eh_review import _stored_text
-    from services.solver import earlier_results, solve_rules
+    from services.solver import earlier_results, partial_dispatch, solve_rules
 
     out = {"status": "idle", "condition": None, "objective": None, "solve_time": None, "last_failure": None}
     if getattr(network, "_plan_with_gaps", False):
@@ -252,23 +252,23 @@ def opened_run(network, meta: dict, has_results: bool) -> dict:
         if out["status"] == "failed" and (card := classify_failure("failed", out["condition"])):
             out["last_failure"] = card
             if earlier_results.RULE in solve_rules.recorded(network):  # else they may be a mix from before the rule
-                card["hint"] = f"{card['hint']} {earlier_results.KEPT}"
+                card["hint"] = f"{card['hint']} {partial_dispatch.shown(network)}"
     return out
 
 
 def last_run_note(network, status: str | None, condition: str | None, dispatch: str, cfg) -> str | None:
     """Whose results the pages show after a run that ended without a plan, now or when the project is opened again.
     None for any other run, and for one that may have left a mix of its own and earlier results (from before E1-62)."""
-    from services.solver import earlier_results, solve_rules
+    from services.solver import earlier_results, partial_dispatch, solve_rules
 
     said = {"aborted": "Run stopped.", "failed": "The last run failed."}.get(status or "")
     if said is None or dispatch not in ("fresh", "none") or condition == RESULTS_FOR_SOME_HOURS:  # its card says all
         return None
     if dispatch == "none":
-        return f"{said} {earlier_results.NONE}"
+        return f"{said} {partial_dispatch.NONE}"
     if earlier_results.RULE in solve_rules.outdated(network, cfg):
         return None
-    return f"{said} {earlier_results.KEPT}"
+    return f"{said} {partial_dispatch.shown(network)}"
 
 
 def classify_failure(status: str | None, condition: str | None) -> dict | None:

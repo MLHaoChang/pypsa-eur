@@ -18,14 +18,13 @@ import linopy
 import pandas as pd
 import pypsa
 import pytest
-from fastapi import HTTPException
 
 from gridspine.producers import campus, pypsa_nodal
 from gridspine.producers import unsolved_hours as grid_unsolved_hours
 from services import campus_electrical_service
 from services.solver_service import SolverConfig
 from services.failure_taxonomy import saved_run_status
-from services.gridspine_service import _require_solved_network
+from services import saved_solve
 from services.provenance_graph import runs
 from services.solve_queue import solve_queue
 from services.solve_snapshot import TAG_KEY
@@ -33,6 +32,7 @@ from services.solver import (
     battery_wear,
     built_rings,
     earlier_results,
+    partial_dispatch,
     solve_rules,
     unsolved_hours,
 )
@@ -103,9 +103,6 @@ def _solve(n, kind, stop=None):
 def _shown(n):
     """Every table, asset column and total on the network, inputs included."""
     totals = {k: v for k, v in vars(n).items() if isinstance(v, int | float | list)}
-    totals.pop(
-        "_linearized_uc", None
-    )  # a setting of the last solve, which nothing reads after it
     out = {("total", a): v for a, v in totals.items()}
     out |= {("record", k): repr(v) for k, v in n.meta.items() if k != GAP_KEY}
     for c in n.components:
@@ -122,7 +119,7 @@ def _shown(n):
 
 
 def _attributes(n):
-    return {a: vars(n)[a] for a in earlier_results._ATTRIBUTES if a in vars(n)}
+    return {a: vars(n)[a] for a in partial_dispatch.RESULT_ATTRS if a in vars(n)}
 
 
 def _same(a, b):
@@ -183,9 +180,9 @@ def test_the_earlier_results_stay_whole(monkeypatch, reset_backend, kind, how, s
     for key in (("Load", "static"), ("Load", "p_set")):
         before.pop(key, None), after.pop(key, None)
     _same(before, after)
-    assert earlier_results.KEPT in log
+    assert partial_dispatch.KEPT in log
     if how != "stop":
-        assert said["last_failure"]["hint"].endswith(earlier_results.KEPT)
+        assert said["last_failure"]["hint"].endswith(partial_dispatch.KEPT)
 
 
 @pytest.mark.parametrize("how", ENDS)
@@ -205,7 +202,7 @@ def test_a_first_run_without_a_plan_leaves_no_results(
     assert not n.is_solved
     assert n.generators_t.p.empty and n.buses_t.marginal_price.empty
     assert n.generators.at["x", "p_nom_opt"] == 0
-    assert earlier_results.NONE in log
+    assert partial_dispatch.NONE in log
     _same(before[0], _shown(n))
     assert _attributes(n) == before[1]
 
@@ -213,11 +210,12 @@ def test_a_first_run_without_a_plan_leaves_no_results(
 def test_what_a_failed_run_added_goes():
     """A shadow price and a table over time that the network did not have before: the solve options decide on them."""
     n = _net("one go")
-    earlier, before = earlier_results.Earlier(n), _shown(n)
+    before = _shown(n)
+    watch = partial_dispatch.Watch(n).__enter__()
     n.generators["mu_ext_p_nom_upper"] = 1.0
     n.generators_t["mu_own"] = pd.DataFrame({"x": 1.0}, index=n.snapshots)
     assert set(_shown(n)) != set(before)
-    earlier.put_back(n)
+    watch.__exit__(None, None, None)
     _same(before, _shown(n))
 
 
@@ -231,7 +229,7 @@ def test_a_run_with_a_plan_replaces_the_earlier_results(reset_backend, kind):
     assert end[0] == "ok"
     assert n.generators_t.p["g"].tolist() == pytest.approx([0] * 6)
     assert n.generators.at["x", "p_nom_opt"] == pytest.approx(20)
-    assert earlier_results.KEPT not in log and earlier_results.NONE not in log
+    assert partial_dispatch.KEPT not in log and partial_dispatch.NONE not in log
     assert said["last_failure"] is None
 
 
@@ -413,11 +411,11 @@ def test_the_pages_show_the_earlier_run_once_its_inputs_are_back(
     _load(client, 50.0)
     assert _cost(client) == cost
     said = {"aborted": "Run stopped.", "failed": "The last run failed."}[ended]
-    assert _note(client) == f"{said} {earlier_results.KEPT}"
+    assert _note(client) == f"{said} {partial_dispatch.KEPT}"
 
     assert _reopen(client)[0] == ended
     assert _cost(client) == cost
-    assert _note(client) == f"{said} {earlier_results.KEPT}"
+    assert _note(client) == f"{said} {partial_dispatch.KEPT}"
 
 
 @pytest.mark.parametrize("how", ENDS)
@@ -482,8 +480,9 @@ def _without_a_fingerprint(ctx):
 def _save_with_gaps(monkeypatch, client, n, kind):
     """As the app saved it: the hours before the failure solved, zeros after it, and no fingerprint."""
     with monkeypatch.context() as patch:
-        patch.setattr(earlier_results.Earlier, "put_back", lambda *_: "")
+        patch.setattr(partial_dispatch.Watch, "put_back", lambda _: None)
         _fail_through_the_app(patch, client, n, kind, "infeasible")
+    n.meta.pop(partial_dispatch.KEY)  # which it did not know either
     assert n.is_solved and _cost(client) is not None
     assert client.post("/api/projects/demo", params={"force": True}).status_code == 200
 
@@ -498,10 +497,7 @@ def test_a_first_run_saved_with_gaps_before_shows_no_results(
     assert stored.is_solved
     # The checks of the electrical design refuse it, and the project's cost has none.
     assert not campus.is_solved(stored)
-    with pytest.raises(HTTPException, match="is not solved"):
-        _require_solved_network(
-            project_storage_dir("demo") / "network.nc", SimpleNamespace(name="demo")
-        )
+    assert saved_solve.require(project_storage_dir("demo"), "demo").state == "none"
     assert _reopen(client) == ("failed", "results_for_some_hours")
     assert _cost(client) is None
     n = session_ctx(client).network

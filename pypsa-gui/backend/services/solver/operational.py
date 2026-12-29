@@ -36,7 +36,7 @@ from collections.abc import Iterator
 
 import pandas as pd
 
-from services.solver import inactive_parts, open_branches
+from services.solver import inactive_parts, open_branches, partial_dispatch
 
 inactive_parts.install()
 open_branches.install()
@@ -267,24 +267,6 @@ def still_sizeable(n) -> list[str]:
 
 
 @contextlib.contextmanager
-def initial_fill_kept(n) -> Iterator[None]:
-    """A loop over windows writes the fill each window starts from into the asset tables: on exit they hold the
-    entered initial fill again."""
-    saved = {
-        comp: n.components[comp].static[col].copy()
-        for comp, col in INITIAL_ATTR.items()
-        if col in n.components[comp].static
-    }
-    try:
-        yield
-    finally:
-        for comp, values in saved.items():
-            live = n.components[comp].static
-            keep = values.index.intersection(live.index)
-            live.loc[keep, INITIAL_ATTR[comp]] = values.loc[keep]
-
-
-@contextlib.contextmanager
 def non_cyclic(n) -> Iterator[list[str]]:
     """Turn every storage cyclic flag off for the run (C1) and restore the
     flags, and the initial state PyPSA's rolling loop overwrites, on exit.
@@ -301,17 +283,35 @@ def non_cyclic(n) -> Iterator[list[str]]:
                 if flag in df.columns:
                     saved.append((comp, flag, df[flag].copy()))
                     on |= df[flag].astype(bool)
+            init = INITIAL_ATTR[comp]
+            if init in df.columns:
+                saved.append((comp, init, df[init].copy()))
             turned_off += [f"{comp}/{name}" for name in df.index[on]]
             for flag in flags:
                 if flag in df.columns:
                     df[flag] = False
-        with initial_fill_kept(n):
-            yield turned_off
+        yield turned_off
     finally:
         for comp, col, values in saved:
             live = n.components[comp].static
             keep = values.index.intersection(live.index)
             live.loc[keep, col] = values.loc[keep]
+
+
+@contextlib.contextmanager
+def keep_initial_state(n) -> Iterator[None]:
+    """Restore the initial storage state PyPSA's rolling loop overwrites with
+    each window's start. It is the user's input: left changed, the next solve
+    starts from it, and undoing an edit no longer undoes it (coherence 01)."""
+    saved = {
+        comp: n.components[comp].static[attr].copy()
+        for comp, attr in INITIAL_ATTR.items()
+    }
+    try:
+        yield
+    finally:
+        for comp, values in saved.items():
+            n.components[comp].static[INITIAL_ATTR[comp]] = values
 
 
 def windows(
@@ -418,6 +418,9 @@ def run_windows(
         }
         records.append(record)
         if status != "ok":
+            partial_dispatch.note_write(
+                n
+            )  # blanking is a write too, in window 1 as well
             _blank_from(n, snapshots[start:])
             _record(record)
             raise OperationalWindowFailed(record)

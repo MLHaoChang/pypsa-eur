@@ -37,7 +37,9 @@ def _clean_queue():
 
 
 @pytest.fixture
-def hub(_auth_db, seeded_identity):
+def hub(_auth_db, seeded_identity, monkeypatch):
+    # The network here is a stand-in, not a file that can be judged; test_saved_solve_gates.py covers the check.
+    monkeypatch.setattr(ce, "checked_solve", lambda p, nc: None)
     _engine, session_local = _auth_db
     with session_local() as db:
         user = db.get(User, seeded_identity["user_id"])
@@ -85,6 +87,26 @@ def test_the_run_is_a_campus_job_with_its_settings_its_stage_and_its_row(hub, mo
     state = ce.run_job_state(project)
     assert state["id"] == job["id"] and state["status"] == "completed"
     assert state["stage"] == "done" and state["stage_done"] == state["stage_total"]
+
+
+def test_the_state_counts_the_hours_within_a_stage(hub, monkeypatch):
+    db, user, project = hub
+    told = []
+
+    def run(project, settings, *, progress=None, should_stop=None, hour_progress=None):
+        progress("island_checks", 2, 8)
+        hour_progress(3, 24)
+        told.append(ce.run_job_state(project_row))
+        progress("cuts", 3, 8)
+        told.append(ce.run_job_state(project_row))
+        return {}
+
+    project_row = project
+    monkeypatch.setattr(ce, "run", run)
+    job = ce.enqueue_run(project, {}, user)
+    assert _wait(lambda: _job(job["id"])["status"] == "completed"), _job(job["id"])
+    assert [(s["stage"], s["stage_done"], s["hours_done"], s["hours_total"]) for s in told] == [
+        ("island_checks", 2, 3, 24), ("cuts", 3, None, None)]
 
 
 def test_a_second_run_while_one_is_queued_is_a_409(hub, monkeypatch):

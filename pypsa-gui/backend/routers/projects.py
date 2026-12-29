@@ -37,8 +37,9 @@ from models.schemas import (
 )
 from services import active_project, change_log_service
 from services import project_contents as PC
-from services import project_meta
+from services import project_meta, saved_solve
 from services.ac_pf_service import LP_DISPATCH_SAVED
+from services.adequacy import old_study_costs
 from services.atomic_io import (
     atomic_copy,
     atomic_write_bytes,
@@ -49,6 +50,7 @@ from services.results import solved_hours
 from services.dispatch_status import network_has_dispatch
 from services.failure_taxonomy import opened_run
 from services.project_context import RESULT_STATE_KEYS
+from services.provenance_graph.runs import SavedRun
 from services.pypsa_service import PyPSAService
 from services.solver.earlier_results import drop_a_plan_with_gaps
 from services.reports import store as report_store
@@ -595,11 +597,15 @@ def _unwrap_results_state(raw: object) -> dict | None:
     Return the side-results dict from a loaded results_state.pkl payload,
     accepting BOTH the versioned envelope (`{"__schema__": N, "data": {...}}`)
     and the legacy bare dict (pre-versioning saves), with the IRR notes an older
-    investment or business case lacks (`add_irr_notes`). Returns None when the
+    investment or business case lacks (`add_irr_notes`) and only readable costs
+    of another money year (`money_text.check_stored`). Returns None when the
     payload isn't a dict, or carries a schema version this build doesn't
     understand (forward-incompat) — callers skip rather than misread.
+
+    Study costs saved before their definition was corrected are withheld here, once
+    for every reader of the file (`old_study_costs`).
     """
-    from services.finance import business_case, report
+    from services.finance import business_case, money_text, report
 
     if not isinstance(raw, dict):
         return None
@@ -610,11 +616,18 @@ def _unwrap_results_state(raw: object) -> dict | None:
             return None
         if ver != _RESULTS_STATE_SCHEMA:
             return None  # unknown / newer version — skip, don't guess
-        raw = raw.get("data")
-        if not isinstance(raw, dict):
+        data = raw.get("data")
+        if not isinstance(data, dict):
             return None
-    # Legacy bare dict (pre-versioning): the result keys ARE the top level.
+        basis = raw.get(old_study_costs.BASIS_KEY)  # from a file: an array's != is no bool
+        if type(basis) is not int or basis != old_study_costs.BASIS:
+            old_study_costs.withhold(data)
+        raw = data
+    else:
+        # Legacy bare dict (pre-versioning): the result keys ARE the top level.
+        old_study_costs.withhold(raw)
     report.add_irr_notes(raw.get("investment_case_report"))
+    money_text.check_stored(raw.get("investment_case_report"))
     business_case.add_irr_notes(raw.get("business_case_report"))
     return raw
 
@@ -1557,6 +1570,14 @@ def _clear_gridspine_sources(staging: pathlib.Path) -> list[str]:
     return [f"gridspine.{f}" for f in cleared]
 
 
+def _forget_solve_check(staging: pathlib.Path) -> None:
+    """The planning run's solve check, when the bundle holds one, names a network file on the machine it came from:
+    that path is never opened here, so the run is not verified (GridSpine coherence 01)."""
+    run = staging / "gridspine" / "run"
+    if (run / saved_solve.CHECK_FILE).is_file():
+        saved_solve.write_check(run, SavedRun("unknown", saved_solve.IMPORTED, ""), "")
+
+
 def _stripped_note(fields: list[str]) -> str:
     """The import result's plain words for what it cleared (GK B 64, ask 3)."""
     paths = [f.removeprefix("gridspine.") for f in fields if f.startswith("gridspine.")]
@@ -1798,6 +1819,7 @@ async def import_bundle(
     try:
         _extract_bundle(zf, members, staging, incoming_reports)
         stripped_fields = _clear_gridspine_sources(staging)
+        _forget_solve_check(staging)
         staged_nc = staging / "network.nc"
         from services.commercial.settlement_inputs import reserved_buses_in_netcdf
 
@@ -3722,7 +3744,8 @@ def _write_context(
     if any(v is not None for v in results_state.values()):
         # Versioned envelope so a future shape change can be detected on load
         # (see `_unwrap_results_state`). Legacy bare-dict bundles still load.
-        payload = {"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state}
+        payload = {"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state,
+                   old_study_costs.BASIS_KEY: old_study_costs.BASIS}
         _atomic_write_with(results_path, lambda p: p.write_bytes(pickle.dumps(payload)))
     elif results_path.exists():
         # A run that produced no result-side data (e.g. a fresh import
@@ -6280,9 +6303,11 @@ def download_bundle(
     project_registry.require_user(user)
     project = project_registry.resolve_project(db, user, name)
     src = project_registry.project_dir(project)
-    name = project.name
+    name, project_kind = project.name, project.project_kind
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
     return StreamingResponse(
-        io.BytesIO(_project_bundle_bytes(name, src, project_kind=project.project_kind)),
+        io.BytesIO(_project_bundle_bytes(name, src, project_kind=project_kind)),
         media_type="application/zip",
         headers={"Content-Disposition": content_disposition(f"{name}.pypsaproj.zip")},
     )
@@ -6299,16 +6324,20 @@ def download_workbook(
 
     project_registry.require_user(user)
     project = project_registry.resolve_project(db, user, name)
-    data = excel_workbook.export_bytes(project_registry.project_dir(project), project.name)
+    src = project_registry.project_dir(project)
+    name, org_id = project.name, str(project.org_id)
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
+    data = excel_workbook.export_bytes(src, name)
     change_log_service.log(
-        "export", "Project", project.name,
-        f"Downloaded the Excel input workbook of '{project.name}' (as last saved)",
-        org_id=str(project.org_id),
+        "export", "Project", name,
+        f"Downloaded the Excel input workbook of '{name}' (as last saved)",
+        org_id=org_id,
     )
     return StreamingResponse(
         io.BytesIO(data),
         media_type=excel_workbook.MIME,
-        headers={"Content-Disposition": content_disposition(f"{project.name}.xlsx")},
+        headers={"Content-Disposition": content_disposition(f"{name}.xlsx")},
     )
 
 

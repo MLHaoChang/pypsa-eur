@@ -66,6 +66,13 @@ function renderWith(a: CompareStudy | null, b: CompareStudy | null) {
 describe('Compare: Guided study headline', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it('says which study has no cost, and why', async () => {
+    renderWith(study(), study({ cost_at_target_eur: null, cost_reason: 'the solve recorded no finite objective' }))
+    expect(await screen.findByText(
+      '“What if” has no study cost: the solve recorded no finite objective.')).toBeTruthy()
+    expect(screen.queryByText(/“Base” has no study cost/)).toBeNull()
+  })
+
   it('calls a goal that is not decided neither pass nor fail', async () => {
     renderWith(study({ verdict: 'pass' }), study({ certified: false, verdict: 'inconclusive' }))
     expect(await screen.findByText('Not decided')).toBeTruthy()
