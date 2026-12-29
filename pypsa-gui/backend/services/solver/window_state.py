@@ -188,6 +188,14 @@ def modules_before(
     return found
 
 
+def before_study(c, names) -> pd.DataFrame:
+    """``up_time_before`` and ``down_time_before`` of these units: 0 for one that is not in service in the first hour.
+    PyPSA's default says that each unit ran in the hour before the study, and one built later never did."""
+    there = c.da.active.isel(snapshot=0).sel(name=names).to_numpy()
+    times = c.static.loc[names, ["up_time_before", "down_time_before"]]
+    return times.fillna(0).astype(int).mul(there, axis=0)
+
+
 def _moves(n, c, attr, names, i: int, back: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The starts and the stops in the ``back`` hours up to hour ``i``, the last one last, those before the study
     from ``up_time_before`` and ``down_time_before``."""
@@ -195,16 +203,17 @@ def _moves(n, c, attr, names, i: int, back: int) -> tuple[pd.DataFrame, pd.DataF
     have = min(back, i + 1)
     on = on_and_output(n, c, attr, names, slice(max(i - have, 0), i + 1))[0]
     on = on.reset_index(drop=True)
-    ran, stood = g["up_time_before"].astype(int), g["down_time_before"].astype(int)
+    ran, stood = before_study(c, names).to_numpy().T
     if i - have < 0:
-        on = pd.concat([(ran > 0).astype(float).to_frame().T, on], ignore_index=True)
+        first = pd.DataFrame([(ran > 0).astype(float)], columns=names)
+        on = pd.concat([first, on], ignore_index=True)
     step = on.diff().iloc[1:].to_numpy()
     full = np.zeros((back, len(names)))
     full[back - have :] = step
     starts, stops = np.clip(full, 0.0, None), np.clip(-full, 0.0, None)
     for u in range(len(names)):  # the last move before the study
-        up = ran.iloc[u] > 0
-        ago = have + (ran.iloc[u] if up else stood.iloc[u])
+        up = ran[u] > 0
+        ago = have + (ran[u] if up else stood[u])
         if have < ago <= back:
             (starts if up else stops)[back - ago, u] += 1.0
     return pd.DataFrame(starts, columns=names), pd.DataFrame(stops, columns=names)

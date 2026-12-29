@@ -396,7 +396,7 @@ class _Stages:
                 number = runs.shape[1]
                 state = x.rows["carried"].get(u)
                 if state is None:
-                    up, down = x.rows["initial"].loc[u].astype(int)
+                    up, down = x.rows["initial"].loc[u]
                     was = np.arange(number) < (up > 0)
                     since = np.where(
                         was, up, down if up <= 0 and down > 0 else window_state.LONG

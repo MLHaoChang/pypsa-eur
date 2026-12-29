@@ -504,3 +504,41 @@ def test_the_check_of_a_shipped_template_solves_every_week(
     check = session_state(client)["last_process_uc_check"]
     assert check["status"] == "ok", check["message"]
     assert all(row["status"] == "ok" for row in check["periods"])
+
+
+@pytest.mark.parametrize("plant", [None, "fixed"])
+@pytest.mark.parametrize(
+    "limit, times, cost, runs",
+    [
+        ({}, {"min_up_time": 30, "min_down_time": 30}, 1.0, True),
+        ({}, {"min_down_time": 30}, 1.0, True),
+        ({}, {"min_up_time": 30}, 200.0, False),
+        # Planned one by one, for their ramp limit.
+        ({"ramp_limit_up": 0.9}, {"min_up_time": 30, "min_down_time": 30}, 1.0, True),
+        ({"ramp_limit_up": 0.9}, {"min_down_time": 30}, 1.0, True),
+    ],
+)
+@KINDS
+def test_a_unit_built_in_a_later_period_has_no_hours_before_it(
+    kind, plant, limit, times, cost, runs
+):
+    """PyPSA's default says that every unit ran in the hour before the study; one not built yet did not."""
+    unit = {**limit, **times, "marginal_cost": cost, "build_year": 2040}
+    unit |= {"up_time_before": 1}
+    modules = 3 if plant else 1
+    n = _net(
+        [8.0 * modules] * 48,
+        unit,
+        kind=kind,
+        modules=modules,
+        plant=plant,
+        periods=True,
+    )
+    how = {**OPTIONS, "extra_functionality": R.wrap_lp(n, None)}
+    for period in n.investment_periods:
+        sns = n.snapshots[n.snapshots.get_loc(period)]
+        ended = n.optimize(sns, multi_investment_periods=True, **how)
+        assert ended[1] == "optimal"
+    on = _of(n).status.sum(axis=1).loc[2040]
+    # A start may need its first hour within a ramp limit; none waits for a stop that never was.
+    assert on.round().tolist() == [modules * runs] * 24
