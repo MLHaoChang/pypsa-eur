@@ -138,15 +138,11 @@ SWING_UNKNOWN = "Which load has the swing isn't known, so every period needs the
 
 
 def _swings_in(n: pypsa.Network) -> list | None:
-    """The investment periods in which the load with the swing, the data centre's IT load, takes power in some hour;
-    None where it is not known, or takes none in any period."""
-    from services.solver.dc_curtailment import IT_LOAD
+    """The investment periods in which the load with the swing takes power (``site_facts.swing_periods``); None where it
+    is not known, or takes none in any period."""
+    from services import site_facts
 
-    if IT_LOAD not in n.loads.index or not n.investment_periods.size:
-        return None
-    taken = n.get_switchable_as_dense("Load", "p_set")[IT_LOAD].abs().groupby(level=0).max()
-    on = bool(n.loads.at[IT_LOAD, "active"])
-    return [period for period, mw in taken.items() if on and mw > 0] or None
+    return site_facts.swing_periods(n)
 
 
 def swing_note(n: pypsa.Network) -> str:
