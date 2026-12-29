@@ -382,7 +382,11 @@ def test_a_unit_size_somebody_entered_comes_before_the_class():
     class's own size is no missing entry."""
     n = _net(52.0)
     by_class = _park(n)
-    assert (by_class.machines, by_class.shares, by_class.size_assumed) == (10, (), False)
+    assert (by_class.machines, by_class.shares, by_class.size_assumed) == (
+        10,
+        (),
+        False,
+    )
     n.generators.loc["park", "p_nom_mod"] = 13.0
     entered = _park(n)
     assert (entered.machines, len(entered.shares)) == (1, 4)
@@ -429,3 +433,38 @@ def test_outages_that_come_together_count_the_machines_of_a_park(machines):
     else:
         assert true <= short / hours <= 0.2 + true
         assert roughly == {"park"}
+
+
+@pytest.mark.parametrize("lengths", [[0, 0, 0], [0, 1, 0]])
+@pytest.mark.parametrize(
+    "m, repair, fail", [(9, 0.0013, 0.00007), (4, 0.3, 0.1), (5, 1.0, 0.25)]
+)
+def test_the_machines_out_are_those_of_a_chain_step_by_step(m, repair, fail, lengths):
+    """Drawn from change to change; the numbers after each step are those of the two binomials of that step, with
+    steps of one length and of two."""
+    laws = [mc.Transition(x * fail, repair, 1 / repair, 1 / fail) for x in (1, 3)]
+    laws = laws[: max(lengths) + 1]
+    draws = 400_000
+
+    def binomial(n, p):
+        return [math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(n + 1)]
+
+    for down in (0, 2, m):
+        got = mc._machines_out(
+            np.random.default_rng(3), laws, m, np.full(draws, down), np.array(lengths)
+        )
+        want = np.eye(m + 1)[down]
+        assert (got[0] == down).all()
+        for i, kind in enumerate(lengths):
+            one = [
+                np.convolve(binomial(d, 1 - repair), binomial(m - d, laws[kind].p_fail))
+                for d in range(m + 1)
+            ]
+            want = want @ np.array(one)
+            seen = np.bincount(got[i + 1], minlength=m + 1) / draws
+            assert np.all(np.abs(seen - want) <= 5 * np.sqrt(want / draws) + 1e-12)
+        # And together: the last two steps as often equal as the chain says.
+        same = (got[-1] == got[-2]).mean()
+        before = np.bincount(got[-2], minlength=m + 1) / draws
+        stay = before @ np.diag(np.array(one))
+        assert same == pytest.approx(stay, abs=5 * math.sqrt(0.25 / draws))

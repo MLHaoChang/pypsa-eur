@@ -13,7 +13,7 @@
  *
  * short: the PR-CI journey, one per template, default study budget (the pack's
  *        eh_study profile: 2 solves, or the template's own budget_solves),
- *        budget under SHORT_BUDGET_S.
+ *        budget under SHORT_BUDGET_S, two templates under their own (SHORT_BUDGETS_S).
  * full:  the scheduled journey: adds the goal decision and its hand-off into a
  *        second run, and the Expert switch (ten section blocks, goal still saved
  *        in Guided afterwards). The gap predicates also edit in Guided and read
@@ -44,10 +44,14 @@ const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i 
 const mode = opt('mode', 'short')
 assert(['short', 'full'].includes(mode), '--mode must be short or full')
 const SHORT_BUDGET_S = 300
+// Their verdict lies between a good and a bad case of the assumed failure data, so the study simulates up to 24 cases,
+// after outages of up to seven weeks: 390 s and 300 s on four cores.
+const SHORT_BUDGETS_S = { eh_site: 1200, eh_microgrid_staged: 900 }
+const shortBudgetS = id => SHORT_BUDGETS_S[id] ?? SHORT_BUDGET_S
 // A wait on a UI condition (an element appears, enables, opens). It returns the moment the condition holds, so a
 // generous bound costs nothing on a fast run and stops a loaded CI runner failing a step on timing.
 const UI_WAIT_MS = 30000
-const RUN_TIMEOUT_MS = (mode === 'short' ? SHORT_BUDGET_S : 3000) * 1000
+const runTimeoutMs = id => (mode === 'short' ? shortBudgetS(id) : 3000) * 1000
 
 const siteForm = async page => {
   await page.getByTestId('site-type-hospital').click()
@@ -101,7 +105,7 @@ async function runStudy(ctx, label) {
   const started = Date.now()
   await L.step(ctx, `${label}: wait for the verdict`, async () => {
     try {
-      await verdictOf(ctx.page).waitFor({ timeout: RUN_TIMEOUT_MS })
+      await verdictOf(ctx.page).waitFor({ timeout: runTimeoutMs(ctx.template) })
     } catch (error) {
       const seconds = Math.round((Date.now() - started) / 1000)
       ctx.runSeconds ??= seconds
@@ -559,7 +563,7 @@ async function journey(t) {
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)
       assert.ok(!riskProblem, `${riskProblem}: ${text.match(/Biggest risks.{0,400}/)?.[0] ?? 'the card lists no risks'}`)
-      if (mode === 'short') assert.ok(seconds <= SHORT_BUDGET_S, `study took ${seconds}s, over the ${SHORT_BUDGET_S}s short budget`)
+      if (mode === 'short') assert.ok(seconds <= shortBudgetS(t.id), `study took ${seconds}s, over the ${shortBudgetS(t.id)}s short budget`)
     })
     await L.step(ctx, 'section 10 (Results & reports) shows the same verdict the run page handed over', async () => {
       const verdict = await verdictOf(page).innerText()
@@ -659,7 +663,7 @@ async function journey(t) {
         })
         await runStudy(ctx, 'second run')
         await L.step(ctx, 'hand-off: the new verdict reflects the saved goal', async () => {
-          await page.getByText(/(^|[^\d.])2 h\/yr|, for a goal of 2 h a year\./).first().waitFor({ timeout: RUN_TIMEOUT_MS })
+          await page.getByText(/(^|[^\d.])2 h\/yr|, for a goal of 2 h a year[.,]/).first().waitFor({ timeout: runTimeoutMs(t.id) })
         })
       }
       await L.step(ctx, 'Expert: the same project opens with its ten section blocks', async () => {

@@ -1015,6 +1015,70 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
             _run_up_chain(rng, u, first, start, out, step_h)
 
 
+def _some_of(n, p: float) -> np.ndarray:
+    """The chance that at least one of ``n`` things with the chance ``p`` each happens."""
+    if p >= 1.0:
+        return (n > 0).astype(np.float64)
+    return -np.expm1(n * math.log1p(-p))
+
+
+def _at_least_one(rng, n, p: float) -> np.ndarray:
+    """How many of ``n`` (1 or more) things with the chance ``p`` each happen, given that one does: the place of the
+    first of them, then the ones after it."""
+    first = np.ones(n.shape)
+    if p < 1.0:
+        first = np.ceil(np.log1p(-rng.random(n.shape) * _some_of(n, p)) / math.log1p(-p))
+    return 1 + rng.binomial(n - np.clip(first, 1, n).astype(np.int64), p)
+
+
+def _after_a_change(rng, t: Transition, m: int, out) -> np.ndarray:
+    """How many of ``m`` machines are out after a step in which something changed, ``out`` before it."""
+    up = m - out
+    repair, fail = _some_of(out, t.p_repair), _some_of(up, t.p_fail)
+    repaired, failed = np.zeros_like(out), np.zeros_like(out)
+    a = rng.random(out.shape) * (repair + (1.0 - repair) * fail) < repair
+    repaired[a] = _at_least_one(rng, out[a], t.p_repair)
+    failed[a] = rng.binomial(up[a], t.p_fail)
+    failed[~a] = _at_least_one(rng, up[~a], t.p_fail)
+    return out + failed - repaired
+
+
+def _machines_out(rng, laws, m: int, out, steps) -> np.ndarray:
+    """``(steps + 1, draws)``: how many of ``m`` machines are out, ``out`` of them at first; across step ``i`` each has
+    the ``Transition`` ``laws[steps[i]]``. In most steps nothing changes, so the time to the next change is drawn,
+    then what changed: as exact as step by step."""
+    n, draws = len(steps), len(out)
+    path = np.zeros((n + 1, draws), dtype=np.min_scalar_type(-m - 1))
+    path[0] = out
+    # What each machine that is out, or up, adds to -log(nothing changes) in a step.
+    repair, fail = (np.array([-max(math.log1p(-p), -700.0) if p < 1.0 else 700.0 for p in ps])
+                    for ps in ([t.p_repair for t in laws], [t.p_fail for t in laws]))
+    even = len(laws) == 1
+    if not even:
+        repair_by, fail_by = (np.concatenate([[0.0], np.cumsum(x[steps])]) for x in (repair, fail))
+    who, at = np.arange(draws), np.zeros(draws, dtype=np.int64)
+    out = np.array(out, dtype=np.int64)
+    while who.size:
+        wait = rng.standard_exponential(who.size)
+        if even:
+            hit = at + np.minimum(wait / (out * repair[0] + (m - out) * fail[0]), n).astype(np.int64)
+        else:
+            hit = np.empty_like(at)
+            for d in np.unique(out):
+                mine = out == d
+                passed = d * repair_by + (m - d) * fail_by
+                hit[mine] = np.searchsorted(passed, passed[at[mine]] + wait[mine], side="right") - 1
+        left = hit < n
+        who, hit, out = who[left], hit[left], out[left]
+        after = out.copy()
+        for i, t in enumerate(laws):
+            mine = slice(None) if even else steps[hit] == i
+            after[mine] = _after_a_change(rng, t, m, out[mine])
+        path[hit + 1, who] = after - out
+        out, at = after, hit + 1
+    return np.cumsum(path, axis=0, dtype=path.dtype, out=path)
+
+
 def _park(stream, u, H, draws, blocks, step_h, cap, totals,  # noqa: N803
           event_up, out_mask, run_up=()) -> None:
     """Add a park's equal machines to every array of ``totals``: the first one
@@ -1032,43 +1096,37 @@ def _park(stream, u, H, draws, blocks, step_h, cap, totals,  # noqa: N803
     before = {start: start0 for start0, start in run_up}
     back = _run_up_stream(others) if before else None
     q = float(u.q)
-    by_step = {d: transition_probs(q, u.mttr_hours, name=u.name,
-                                   **({} if d is None else {"step_h": d}))
-               for d in ({None} if step_h is None
-                         else {float(d) for d in np.unique(step_h)})}
+    lengths, kinds = (([None], np.zeros(H, dtype=np.int64)) if step_h is None
+                      else np.unique(step_h, return_inverse=True))
+    laws = [transition_probs(q, u.mttr_hours, name=u.name,
+                             **({} if d is None else {"step_h": float(d)}))
+            for d in lengths]
     mw = np.broadcast_to(np.asarray(cap, dtype=np.float64).reshape(-1), (H,))
 
-    def step(rng, k, down, h):
-        """How many of the other machines are out a step on, across step ``h``."""
-        t = by_step[None if step_h is None else float(step_h[h])]
-        repaired = rng.binomial(down, t.p_repair)
-        return down + rng.binomial(k - 1 - down, t.p_fail) - repaired
-
-    def add(k, down, h):
-        if out_mask is not None and out_mask[h]:
-            return
-        up = first[h] + (k - 1 - down)
-        if event_up is not None:
-            up = np.where(event_up[h], up, 0)
-        for total in totals:
-            total[h] += mw[h] / k * up
+    def add(k, down, hours):
+        for out, h in zip(down, hours):
+            if out_mask is not None and out_mask[h]:
+                continue
+            up = first[h] + (k - 1 - out)
+            if event_up is not None:
+                up = np.where(event_up[h], up, 0)
+            for total in totals:
+                total[h] += mw[h] / k * up
 
     for _label, start, end in blocks:
         k = machines_in(u, start, end)
         counted = np.ones(end - start, dtype=bool)
         for to, at in before.items():
             counted[max(at - start, 0):max(to - start, 0)] = False
-        hours = (start + np.flatnonzero(counted)).tolist()
-        down = others.binomial(k - 1, q, size=draws)
-        for was, h in zip([None, *hours], hours):
-            if was is not None and k > 1:
-                down = step(others, k, down, was)
-            add(k, down, h)
-            earlier = down
-            for t in range(h - 1, before.get(h, h) - 1, -1):
-                if k > 1:
-                    earlier = step(back, k, earlier, t)
-                add(k, earlier, t)
+        hours = start + np.flatnonzero(counted)
+        down = _machines_out(others, laws, k - 1,
+                             others.binomial(k - 1, q, size=draws),
+                             kinds[hours[:-1]])
+        add(k, down, hours)
+        for i in np.flatnonzero([h in before for h in hours.tolist()]):
+            earlier = np.arange(hours[i] - 1, before[hours[i]] - 1, -1)
+            add(k, _machines_out(back, laws, k - 1, down[i],
+                                 kinds[earlier])[1:], earlier)
 
 
 def _plant_chain(stream, u, H, draws, blocks, step_h=None,  # noqa: N803
@@ -1639,8 +1697,7 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
     each store shares, MW its feeders leave for charging; ``room`` is used up.
     ``give_room`` (E4-28): the same for what the stores give.
     """
-    n_store, n_draw = soc.shape
-    cols = np.arange(n_draw)
+    n_store = len(soc)
     per_draw = np.ndim(p_nom) == 2
     # A draw is either in deficit or in surplus, never both, so the two passes
     # below are mutually exclusive per draw — the masks come out of the
@@ -1648,32 +1705,39 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
     need = np.maximum(deficit, 0.0)
     surplus = np.maximum(-deficit, 0.0)
 
-    for r in range(n_store - 1, -1, -1):                  # descending SoC
-        si = order[r]
+    # Most draws have nothing to serve and full stores: only the others move.
+    cols = np.flatnonzero(need)
+    left = need[cols]
+    for r in range(n_store - 1 if cols.size else -1, -1, -1):  # descending SoC
+        si = order[r][cols]
         cur = soc[si, cols]
         ed = eff_dispatch[si]
         pn = p_nom[si, cols] if per_draw else p_nom[si]
-        give = np.minimum(np.minimum(pn, cur * ed), need)
+        give = np.minimum(np.minimum(pn, cur * ed), left)
         if give_room is not None:
             row, room = give_room
             give = np.minimum(give, room[row[si], cols])
             room[row[si], cols] -= give
         soc[si, cols] = cur - give / ed
-        need -= give
+        left -= give
+    need[cols] = left
 
-    for r in range(n_store):                              # ascending SoC
-        si = order[r]
+    cols = np.flatnonzero((surplus > 0.0) & (soc < e_nom[:, None]).any(axis=0))
+    left = surplus[cols]
+    for r in range(n_store if cols.size else 0):          # ascending SoC
+        si = order[r][cols]
         cur = soc[si, cols]
         es = eff_store[si]
         headroom = np.maximum(e_nom[si] - cur, 0.0) / es
         pn = p_nom[si, cols] if per_draw else p_nom[si]
-        take = np.minimum(np.minimum(pn, headroom), surplus)
+        take = np.minimum(np.minimum(pn, headroom), left)
         if charge_room is not None:
             row, room = charge_room
             take = np.minimum(take, room[row[si], cols])
             room[row[si], cols] -= take
         soc[si, cols] = cur + take * es
-        surplus -= take
+        left -= take
+    surplus[cols] = left
 
     # Exactly one of the two terms is non-zero per draw.
     return need - surplus

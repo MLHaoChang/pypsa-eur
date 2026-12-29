@@ -573,7 +573,9 @@ def test_the_dc_templates_load_side_units_drop_out_of_the_reserve_margin():
         "bess_smoothing_new",
         pytest.approx(battery / 4, abs=1e-12),
     )
-    assert period["firm_fixed_mw"] == pytest.approx(arrives(fixed, 10 * battery / 4), abs=1e-6)
+    assert period["firm_fixed_mw"] == pytest.approx(
+        arrives(fixed, 10 * battery / 4), abs=1e-6
+    )
     assert period["max_achievable_mw"] == pytest.approx(
         arrives(fixed + genset, bess + (10 + 30) * battery / 4), abs=1e-6
     )

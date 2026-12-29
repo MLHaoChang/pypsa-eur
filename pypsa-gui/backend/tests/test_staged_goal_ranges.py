@@ -307,7 +307,7 @@ def _checked(bad, good):
         {unit: (A.Range(A.End(1, 1), A.End(2, 2)), "own")},
         alike={unit: unit},
         goal_of=goal_of,
-        inputs=SimpleNamespace(storage=(), nyears=15.0, common_cause=()),
+        inputs=SimpleNamespace(units=(), storage=(), nyears=15.0, common_cause=()),
         stop_event=threading.Event(),
     )
 

@@ -29,6 +29,19 @@ from services.adequacy.lole_verdict import (
 #: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
 MAX_TURNED = 12
 
+#: The most draws of a case, a quarter of a study's (``enough_draws.MAX_LOOP_DRAWS``). The hours of the two ends lie a
+#: factor of 3 to 10 apart, so what four times the draws would add to the precision decides hardly anything here.
+CASE_DRAWS = 64_000
+
+#: The same for a case that only says which unit decides: the bad case misses the goal and the good one reaches it, so
+#: the verdict is open whatever it finds. A machine that decides shows in few draws, as a goal missed or reached by far;
+#: with too few of them the text says less, never something else.
+SIDE_DRAWS = 4_000
+
+#: The same once a period misses the goal: the case is settled. Its other periods may stay "not decided" where only many
+#: more draws would tell.
+MISS_DRAWS = 4_000
+
 COMPONENTS = ("generators", "links", "storage_units", "stores")
 
 #: What an undecided case says about its own cause, taken from the case that is not decided.
@@ -479,9 +492,14 @@ def _certify(st, once, fixed_plan) -> None:
     halted: list = []
     ready: list = []
 
-    def run(ends) -> dict:
+    def run(ends, side=True) -> dict:
         case = copy.copy(st)
         case.sections = {}
+        open_ = {p["verdict"] for p, _note in ready[:2]} == {"pass", "fail"}
+        case.mc_most_draws = max(
+            SIDE_DRAWS if side and open_ else CASE_DRAWS, st.mc_draws
+        )
+        case.mc_miss_limit = max(MISS_DRAWS, st.mc_draws)
         case.network, case.fixed_plan = network_at(st.network, ends), None
         if any(c == PLANTS for c, _name in ends):
             boundary, plan = fixed_plan(case)
@@ -498,7 +516,8 @@ def _certify(st, once, fixed_plan) -> None:
     try:
         found = ranges.bracket(
             run,
-            {k: r for k, (r, _key) in units.items()},
+            # The feeders first: what hangs on one of them often decides, and the search may end early.
+            {k: units[k][0] for k in sorted(units, key=lambda k: k[0] != "links")},
             judge=lambda payload: payload["verdict"] or "none",
             # Everything this simulation lets fail is supply, a feeder or a store.
             failing_helps=dict.fromkeys(units, False),
@@ -510,7 +529,12 @@ def _certify(st, once, fixed_plan) -> None:
         shown = None
         if any(c == PLANTS for c, _name in units):
             shown = run(
-                {k: r.bad or r.good for k, (r, _key) in units.items() if k[0] != PLANTS}
+                {
+                    k: r.bad or r.good
+                    for k, (r, _key) in units.items()
+                    if k[0] != PLANTS
+                },
+                side=False,
             )
     except _NoFigure:
         case, *section = halted[-1]

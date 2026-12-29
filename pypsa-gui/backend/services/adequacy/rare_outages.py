@@ -411,17 +411,12 @@ def _first_rare(
     return found
 
 
-def rare_outages(
-    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN
-) -> list[RareOutage]:
-    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period."""
+def _too_rare(inputs, n_samples: int, *, areas=(), least=MIN_DRAWN) -> list[RareOutage]:
+    """The outages of ``rare_outages``, with their chances in the counted hours alone and no hours yet."""
     n = int(n_samples or 0)
-    if n <= 0:
-        return []
-    weights = np.asarray(inputs.weights, dtype=float)
-    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
-    store = bool(_stores(inputs, areas))
     out = []
+    if n <= 0:
+        return out
     for name, kind, chain, place, members in _chains(inputs, areas):
         q = float(chain.q)
         if q <= 0.0:
@@ -461,6 +456,17 @@ def rare_outages(
                     least,
                 )
             )
+    return out
+
+
+def rare_outages(
+    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN
+) -> list[RareOutage]:
+    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period."""
+    weights = np.asarray(inputs.weights, dtype=float)
+    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    store = bool(_stores(inputs, areas))
+    out = _too_rare(inputs, n_samples, areas=areas, least=least)
     if out and store:
         # E4-35: with stores an outage before the counted hours can cost some of
         # them, so a line is weighed by the chance of one in the run-up or in
@@ -494,7 +500,8 @@ def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
     out: dict = {}
     if not any(p.units or p.stores for p in inputs.pockets):
         return out
-    for line in rare_outages(inputs, n_samples, areas=areas):
+    # Only which of them there are: the run-up, most of the work, says nothing about that.
+    for line in _too_rare(inputs, n_samples, areas=areas):
         if line.place[0] == "pockets":
             _, k, (names, _q, _mttr) = line.place
             has = tuple(x > 0.0 for x in line.counted)

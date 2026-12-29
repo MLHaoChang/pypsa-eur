@@ -197,6 +197,11 @@ def default_stages_for(pack: ArchetypePack) -> tuple[str, ...]:
 class _Study:
     """Mutable state of one run, shared by the stage handlers."""
 
+    #: The most draws of a case (``range_certificate``); None: ``enough_draws.MAX_LOOP_DRAWS``.
+    mc_most_draws: int | None = None
+    #: The same once a period misses the goal (``enough_draws.StageDraws``).
+    mc_miss_limit: int | None = None
+
     def __init__(self, **kw: Any) -> None:
         self.__dict__.update(kw)
         self._publish_solves()
@@ -748,7 +753,8 @@ def _stage_mc_certify(st: _Study) -> None:
             closed=[p for p in pockets if not p.bound and not p.sampled],
             bound=_missed if mc_pockets else None, keep_stopped=True,
             cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None),
-            every_stage=True, either=True)
+            limit=st.mc_most_draws, every_stage=True,
+            miss_limit=st.mc_miss_limit, either=True)
         _missed(res, feeders)
     except mc_mod.BatchStopped:
         return _stopped()

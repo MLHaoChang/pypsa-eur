@@ -143,8 +143,8 @@ def test_a_range_that_cannot_be_read_is_refused_not_taken_as_never_failing():
 
 def test_no_unit_is_named_when_not_every_turn_could_be_run(monkeypatch):
     monkeypatch.setattr(R, "MAX_TURNED", 0)
-    n = _hub(local0="wide")
-    n.remove("Generator", "local1")
+    n = _hub(local0="wide", local1="wide")
+    n.generators.loc["local1", "p_nom"] *= 1.01  # not alike
     said = _certificate(n, target=20.0)["assumed_ranges"]
     assert said["cause"] == "not_looked" and said["deciding"] == []
 
@@ -279,6 +279,8 @@ def _by_hand(n, figures, *, storage=(), areas=None):
         aborted=False,
         certified="unset",
         mc_lole_h="unset",
+        mc_draws=500,
+        mc_most_draws=None,
         mark=lambda *a, **k: None,
     )
 
@@ -452,8 +454,9 @@ def _batteries(*mwh):
     return [StorageSpec(f"b{i}", 10.0, e, 1.0, 1.0) for i, e in enumerate(mwh)]
 
 
-@pytest.mark.parametrize("mwh, runs", [((20.0, 20.0), 2), ((20.0, 40.0), 6)])
+@pytest.mark.parametrize("mwh, runs", [((20.0, 20.0), 2), ((20.0, 40.0), 4)])
 def test_unlike_batteries_turn_every_unit_alone(mwh, runs):
+    """Of two units, one alone at its bad end is the other alone at its good one."""
     st, cases = _by_hand(
         _hub(local0="wide", local1="mild"),
         lambda *_a: {"lole": 1.0, "verdict": "pass"},
@@ -464,7 +467,7 @@ def test_unlike_batteries_turn_every_unit_alone(mwh, runs):
     assert said["every_mix"] is (runs == 2)
 
 
-@pytest.mark.parametrize("mwh, runs", [((20.0, 20.0), 1), ((20.0, 40.0), 5)])
+@pytest.mark.parametrize("mwh, runs", [((20.0, 20.0), 1), ((20.0, 40.0), 3)])
 def test_the_check_turns_every_unit_alone_with_unlike_batteries(mwh, runs):
     units = {("generators", x): (A.CLASSES["wide"].range, "wide") for x in "ab"}
     metrics = {"lole_hours": 1.0, "lole_ci": [1.0, 1.0], "eue_ci": [0.0, 0.0]}
@@ -622,3 +625,25 @@ def test_a_good_case_that_fails_is_no_stop():
 
     st, _cases = _by_hand(_hub(local0="wide"), figures)
     assert st.sections["certification"] == ("not_established", None, "MC failed")
+
+
+def test_the_draws_of_a_case(monkeypatch):
+    """The bad case misses the goal and the good one reaches it: the verdict is open. Which unit decides is asked with
+    ``SIDE_DRAWS`` at most, the two cases themselves with ``CASE_DRAWS``, and one that misses the goal in one period
+    stops at ``MISS_DRAWS`` for the others. The user's own number counts where it is higher."""
+    asked, once = [], S._stage_mc_certify
+    monkeypatch.setattr(
+        S,
+        "_stage_mc_certify",
+        lambda st: (asked.append((st.mc_most_draws, st.mc_miss_limit)), once(st)),
+    )
+    hub = _hub(local0="wide", local1="wide")
+    assert _certificate(hub, target=20.0)["verdict"] == "inconclusive"
+    assert asked[:2] == [(R.CASE_DRAWS, R.MISS_DRAWS)] * 2 and asked[2:]
+    assert set(asked[2:]) == {(R.SIDE_DRAWS, R.MISS_DRAWS)}
+
+    asked.clear()
+    for name in ("CASE_DRAWS", "SIDE_DRAWS", "MISS_DRAWS"):
+        monkeypatch.setattr(R, name, 600)
+    _run(hub, _pack(target=20.0), mc_draws=1000)
+    assert set(asked) == {(1000, 1000)}

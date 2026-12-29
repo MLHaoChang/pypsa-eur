@@ -890,9 +890,9 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         # (the five relief columns of a storage unit and of a store), and by #3376, which gives those five
         # a name and a form field, so that an export carries them too. Moved again by claude/turbine-upkeep, the
         # O&M per MWh beside a fuel curve: without its column, and its words in two help texts, all three are the ones before.
-        "dd8bd5344b02e5e8",
-        "df79a918bd88bfc1",
-        "dc044008f9472c95",
+        "5ce61346df87b76a",
+        "2748294ed94173ce",
+        "893c84b50cc9ed80",
     ]
 
 

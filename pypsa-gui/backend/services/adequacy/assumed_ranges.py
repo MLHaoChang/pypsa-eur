@@ -41,6 +41,9 @@ REPLACEMENT_COL = "replacement_hours"
 
 PASS, FAIL, INCONCLUSIVE = "pass", "fail", "inconclusive"
 
+#: Undecided cases after which ``bracket`` no longer looks for what decides, unless it has found something.
+MAX_OPEN = 4
+
 
 class AssumedRangeError(ValueError):
     """A range that cannot be used; the message says why, for the user."""
@@ -493,6 +496,10 @@ def bracket(
     ``judge`` reads one result: "pass", "fail" or "inconclusive". ``failing_helps`` says per unit
     whether its failures help the goal (a mill that uses less power): its bad end is then never
     failing. A unit left out is an error. Units with the same ``alike`` key are turned once.
+
+    Where the ends disagree the verdict is open, and the other cases only find what decides. A case at least as good
+    as one that reaches the goal, or as bad as one that misses it, is then not run. The search takes ``units`` in their
+    order and ends at ``MAX_OPEN`` cases that stay undecided: where outages are rare, all others would as well.
     """
     unsaid = [u for u in units if not isinstance(failing_helps.get(u), bool)]
     if unsaid:
@@ -520,21 +527,36 @@ def bracket(
         groups.setdefault(alike(u) if alike else u, []).append(u)
     swing = not agree and INCONCLUSIVE not in (at_bad, at_good)
     deciding, turns, looked = [], [], True
+    judged = {
+        frozenset(units): at_bad,
+        frozenset(): at_good,
+    }  # by the units at their bad end
+
+    def case(at_bad_end) -> str | None:
+        """The verdict with these units at their bad end and the others at their good one; None: no time left."""
+        now = frozenset(at_bad_end)
+        if swing:
+            if any(v == PASS and now <= known for known, v in judged.items()):
+                return PASS
+            if any(v == FAIL and now >= known for known, v in judged.items()):
+                return FAIL
+        if now not in judged:
+            still_open = sum(v not in (PASS, FAIL) for v in judged.values())
+            if not time_left() or (swing and not deciding and still_open >= MAX_OPEN):
+                return None
+            runs.append(run(ends(now.__contains__)))
+            judged[now] = judge(runs[-1])
+        return judged[now]
+
     # Whether the goal is reached with this unit alone at its good end.
     alone: dict[str, bool] = {}
     if swing or turn_all:
         for members in groups.values():
             one = members[0]
-            pair = []
-            for at in (lambda u: u != one, lambda u: u == one):
-                if not time_left():
-                    break
-                pair.append(run(ends(at)))
-            runs += pair
-            if len(pair) < 2:
+            said = [case(set(units) - {one}), case({one})]
+            if None in said:
                 looked = False
                 break
-            said = [judge(r) for r in pair]
             alone[one] = said[0] == PASS
             turns += said
             if (
@@ -549,10 +571,7 @@ def bracket(
     if deciding:
 
         def reached(at_good) -> bool:
-            if not time_left():
-                return False
-            runs.append(run(ends(lambda u: u not in at_good)))
-            return judge(runs[-1]) == PASS
+            return case(set(units) - set(at_good)) == PASS
 
         named = {u for g in deciding for u in g}
         rest = [g for g in groups.values() if not named.intersection(g)]

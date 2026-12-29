@@ -39,6 +39,7 @@ from functools import lru_cache
 import numpy as np
 
 from services.adequacy.assumed_ranges import machines_in
+from services.adequacy.run_up import kept
 
 #: The chance that ``unfavourable_end`` is too low, over all periods and all
 #: moments a run may stop at.
@@ -531,6 +532,28 @@ def _worst(period, w) -> np.ndarray:
     return best.max(axis=1)
 
 
+def _of_period(inputs, areas, k: int, starts: bool) -> tuple:
+    """Period ``k`` whatever was drawn: ``(hours and MWh without storage, those from the worst start on, what counts
+    roughly)``; without ``starts`` the second is every hour."""
+    states = inputs.planned_states or ((1.0, inputs.planned_out),)
+    _label, start, end = inputs.periods[k]
+    span = slice(start, end)
+    w = np.asarray(inputs.weights, dtype=float)[span]
+    load = np.clip(np.asarray(inputs.residual, dtype=float)[span], 0.0, None)
+    whole = np.array([w.sum(), (w * load).sum()])
+    exact, worst, roughly = np.zeros(2), whole, frozenset()
+    for share, planned in states:
+        period = _Period(inputs, areas, span, planned)
+        cells = period.cells()
+        if cells > MAX_CELLS:
+            return whole, whole, roughly | {EVERYTHING}
+        exact = exact + share * (period.short() * w).sum(axis=1)
+        roughly |= period.roughly
+        if starts and len(states) == 1 and cells * len(_lags(period.n)) <= MAX_CELLS:
+            worst = _worst(period, w)
+    return np.minimum(exact, whole), np.minimum(worst, whole), roughly
+
+
 def figures(
     inputs, areas=(), *, counts=None, years: int = 0, error=ERROR, roughly=None
 ) -> list[np.ndarray]:
@@ -539,37 +562,23 @@ def figures(
     period, what these allow where that is lower, which is too low with a chance
     of at most ``error``. ``roughly``: a set that takes the names
     of what counts on the unfavourable side; ``EVERYTHING`` where it is all."""
-    states = inputs.planned_states or ((1.0, inputs.planned_out),)
-    weights = np.asarray(inputs.weights, dtype=float)
-    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    starts, limits = counts is not None, (MAX_CHAINS, MAX_LEVELS, MAX_CELLS)
     out = []
-    for k, (_label, start, end) in enumerate(inputs.periods):
-        span, w = slice(start, end), weights[start:end]
-        whole = np.array([w.sum(), (w * load[span]).sum()])
-        exact, worst = np.zeros(2), np.zeros(2)
-        for share, planned in states:
-            period = _Period(inputs, areas, span, planned)
-            cells = period.cells()
-            if cells > MAX_CELLS:
-                exact, worst = whole, whole
-                if roughly is not None:
-                    roughly.add(EVERYTHING)
-                break
-            exact = exact + share * (period.short() * w).sum(axis=1)
-            if roughly is not None:
-                roughly |= period.roughly
-            work = cells * len(_lags(period.n))
-            if counts is None or len(states) > 1 or work > MAX_CELLS:
-                worst = whole
-            else:
-                worst = _worst(period, w)
-        end = np.minimum(exact, whole)
-        if counts is not None:
+    for k in range(len(inputs.periods)):
+        # Each look and each stage of a study asks again. ``areas`` goes along so that no other gets its id.
+        (end, worst, names), _areas = kept(
+            inputs,
+            ("joint outages", k, starts, *limits, *map(id, areas)),
+            lambda k=k: (_of_period(inputs, areas, k, starts), areas),
+        )
+        if roughly is not None:
+            roughly |= names
+        if starts:
             allowed = [
                 unfavourable_end(
                     counts[k], years, float(x), error / len(inputs.periods)
                 )
-                for x in np.minimum(worst, whole)
+                for x in worst
             ]
             end = np.minimum(end, allowed)
         out.append(end)

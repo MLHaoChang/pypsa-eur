@@ -609,12 +609,14 @@ def test_a_study_of_the_first_kinds_of_machine_keeps_its_figures_and_is_not_mark
     from tests.test_adequacy_range_certificate import _certificate, _hub
 
     n = _hub(local0="battery", local1="grinding_mill")
-    cert = _certificate(n, target=5000.0)
+    # 2,000 draws at the first look, as many as were recorded; the goal is far away, so there is no second one.
+    cert = _certificate(n, target=5000.0, mc_draws=2000)
     said = cert["assumed_ranges"]
     assert (cert["verdict"], cert["n_samples"]) == ("pass", 2000)
-    assert (cert["lole_h_per_year"], cert["eue_mwh"]) == (78.55321428571428, 150.65)
-    assert said["good_case"]["lole_h_per_year"] == 0.0
-    assert said["bad_case"]["lole_h_per_year"] == 78.55321428571428
+    assert (cert["lole_h_per_year"], cert["eue_mwh"]) == (81.83821428571427, 156.95)
+    # The good case is drawn further (E4-32): both out at once, 0.00114 x 0.00384 x 8,760 h.
+    assert said["good_case"]["lole_h_per_year"] == pytest.approx(0.0384, abs=0.003)
+    assert said["bad_case"]["lole_h_per_year"] == 81.83821428571427
     ends = {"battery": [2.0, 5.0, 8.0, 126.0], "grinding_mill": [14.0, 2.4, 28.5, 22.6]}
     assert A.ends_used(n) == ends
     record = {

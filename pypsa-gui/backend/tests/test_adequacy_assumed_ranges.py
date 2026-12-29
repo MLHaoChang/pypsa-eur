@@ -8,6 +8,7 @@ import itertools
 import math
 
 import pypsa
+import numpy as np
 import pytest
 
 from services.adequacy import assumed_ranges as A
@@ -113,7 +114,8 @@ def test_a_goal_between_the_ends_names_the_unit_that_decides():
     out, seen = _bracket(_series, units, 100.0)
     assert (out.verdict, out.cause) == ("inconclusive", "units")
     assert out.deciding == (("mill",),)
-    assert len(seen) == 6  # two ends, and each unit turned both ways
+    # The two ends, only the pump bad (reached) and only the mill bad (missed): each is a turn of both of them.
+    assert len(seen) == 4
     assert out.settles and out.matter_too == ()
 
 
@@ -163,8 +165,10 @@ def test_two_units_that_only_change_it_together_are_several():
 def test_alike_units_are_turned_once_and_named_together():
     units = {"mill 1": _rng(), "mill 2": _rng(), "pump": _rng(bad=A.End(1.0, 11.0))}
     out, seen = _bracket(_series, units, 500.0, alike=lambda name: name.split()[0])
-    # Two ends, each kind turned both ways, and both mills good together.
-    assert len(seen) == 2 + 2 * 2 + 1
+    # The two ends; both mills bad with a good pump, which is also only the pump good; one mill good; one mill bad;
+    # only the pump bad follows from "one mill good", which has a bad pump too. A mill is out 400 h a year, so one bad
+    # mill reaches 500 h and two miss it.
+    assert len(seen) == 5
     assert out.deciding == (("mill 1", "mill 2"),)
 
 
@@ -193,10 +197,58 @@ def test_a_turn_that_is_not_decided_by_itself_blames_nobody():
 
 def test_turns_that_do_not_fit_the_time_name_nobody():
     units = {"mill": _rng(), "pump": _rng(bad=A.End(1.0, 11.0))}
-    left = itertools.chain([True, True], itertools.repeat(False))
+    left = itertools.chain([True], itertools.repeat(False))
     out, seen = _bracket(_series, units, 100.0, time_left=lambda: next(left))
-    assert len(seen) == 4
+    assert len(seen) == 3
     assert (out.verdict, out.cause, out.deciding) == ("inconclusive", "not_looked", ())
+
+
+def test_the_search_ends_where_most_cases_stay_undecided():
+    """Ten equal machines of 400 h, all bad 3,271 h, all good 99 h, and a figure is known to 1,500 h: with nine (3,015 h)
+    or one (485 h) of them bad a goal of 1,700 h stays open."""
+    units = {f"u{i}": _rng() for i in range(10)}
+    out, seen = _bracket(_series, units, 1700.0, spread=1500.0)
+    assert (out.verdict, out.cause, out.deciding) == ("inconclusive", "not_looked", ())
+    assert len(seen) == 2 + A.MAX_OPEN
+
+
+def test_a_turn_that_follows_from_another_is_not_run():
+    """Eight pumps and a mill that decides alone: its two turns settle those of every pump after it."""
+    units = {"mill": _rng()} | {f"u{i}": _rng(bad=A.End(1.0, 11.0)) for i in range(8)}
+    out, seen = _bracket(_series, units, 200.0)
+    assert (out.cause, out.deciding, out.settles) == ("units", (("mill",),), True)
+    assert len(seen) == 4
+
+
+def test_what_decides_is_what_turning_every_unit_finds():
+    """Made-up fleets, hours adding up: against the definition, each unit turned alone from both ends."""
+    rng, found = np.random.default_rng(3), set()
+    for _ in range(300):
+        names = [f"u{i}" for i in range(int(rng.integers(1, 7)))]
+        extra = dict(zip(names, rng.integers(1, 9, len(names)) * 40.0))
+        units = {
+            u: _rng(good=A.End(0.0, 0.0), bad=A.End(1.0, h)) for u, h in extra.items()
+        }
+        goal = float(rng.uniform(0.0, sum(extra.values()))) + 0.5
+
+        def hours(bad):
+            return sum(extra[u] for u in bad)
+
+        out, seen = _bracket(
+            lambda ends: sum(e.hours_to_repair for e in ends.values()), units, goal
+        )
+        total = hours(names)
+        if total <= goal:
+            assert out.verdict == "pass"
+            continue
+        want = {u for u in names if total - extra[u] <= goal or extra[u] > goal}
+        assert {u for g in out.deciding for u in g} == want
+        assert out.cause == ("units" if want else "several")
+        if want:
+            assert out.settles == (hours(set(names) - want) <= goal)
+        assert len(seen) <= 2 + 2 * len(names) + 3 + len(names)
+        found.add((out.cause, out.settles, len(want) > 1))
+    assert len(found) >= 4  # one, several and none that decide were all among them
 
 
 def test_a_unit_without_a_bad_end_is_not_decided_however_good_the_rest():
@@ -239,8 +291,8 @@ def test_unlike_stores_turn_every_unit_and_the_range_takes_all_runs():
         return 300.0 if ends["a"] == LOW and ends["b"] == HIGH else 100.0
 
     out, seen = _bracket(model, units, 200.0, turn_all=True)
-    # Two ends, each unit turned both ways, and both of them good together: both decide.
-    assert len(seen) == 7
+    # Two ends, and each unit bad alone, which is the other one good alone: both decide.
+    assert len(seen) == 4
     assert out.result["lole_ci"] == [100.0, 300.0]
     assert (out.verdict, out.cause) == ("inconclusive", "units")
     out, _ = _bracket(model, units, 500.0, turn_all=True)
