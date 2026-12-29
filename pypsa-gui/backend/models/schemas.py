@@ -30,6 +30,8 @@ from services.project_settings import POC_XR_MAX
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 # A finite number that refuses a tick (float(True) is 1.0) and a numeric string; JSON ints still pass (GK B X2).
 StrictFinite = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+# Hours, at most a year (`services.solver.minimum_times.MOST`).
+MinimumTime = Annotated[int, Field(le=8760)]
 # An outage rate is a probability-like unavailability: finite and in [0, 1).
 # Whole-branch review, finding S1: the five create/update models accepted any
 # float here, the occurrence validator only WARNED, and `/copt` runs on demand
@@ -323,8 +325,8 @@ class LinkCreate(_AssumedRange):
     ramp_limit_down: float | None = None
     stand_by_cost: Finite = 0.0
     start_up_cost: Finite = 0.0
-    min_up_time: int = 0
-    min_down_time: int = 0
+    min_up_time: MinimumTime = 0
+    min_down_time: MinimumTime = 0
     overnight_cost: float | None = None  # €/MW; NaN = unset
     # Per-asset discount rate used by PyPSA's native annuity when
     # overnight_cost is set. NaN ⇒ fall back to solver config's global
@@ -464,8 +466,8 @@ class GeneratorCreate(_AssumedRange):
     shut_down_cost: Finite = 0.0
     # PyPSA-native: EUR per hour while committed, at any output. A fuel curve's no-load term writes it.
     stand_by_cost: Finite = 0.0
-    min_up_time: int = 0
-    min_down_time: int = 0
+    min_up_time: MinimumTime = 0
+    min_down_time: MinimumTime = 0
     # Fuel curve (homer-parity 02a): fuel = no_load × p_nom × on + slope × p. `services.fuel_curve` derives
     # marginal_cost (slope × price, plus the O&M per MWh) and stand_by_cost (no_load × p_nom × price) from them and
     # refuses a curve it cannot price. None = not set; all three None = no curve.

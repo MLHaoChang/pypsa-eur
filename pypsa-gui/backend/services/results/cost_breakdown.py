@@ -494,6 +494,7 @@ def compute_cost_breakdown(n, cfg):
     from services.solver.pcs_statcom import cost_notes as _pcs_statcom_cost_notes
     _pcs_statcom_notes = _pcs_statcom_cost_notes(n)
     from services.solver.built_rings import notes as _ring_notes
+    from services.request_text import sendable
 
     # Materialise by_carrier as a flat list now that all rows have been folded.
     for (comp, carrier), v in by_carrier_dict.items():
@@ -739,8 +740,9 @@ def compute_cost_breakdown(n, cfg):
         })
     return {
         "commercial": _commercial["block"],
-        "pcs_statcom_notes": _pcs_statcom_notes,
-        "ring_notes": _ring_notes(n),
+        # Both quote what the project file stored.
+        "pcs_statcom_notes": sendable(_pcs_statcom_notes),
+        "ring_notes": sendable(_ring_notes(n)),
         "capex": capex_total,
         "capex_lifetime": capex_lifetime_total,
         "capex_expansion": capex_expansion_total,

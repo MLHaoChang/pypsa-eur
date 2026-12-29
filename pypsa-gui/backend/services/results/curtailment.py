@@ -211,7 +211,7 @@ def curtailment_by_cause(n, commercial):
     prices = n.links_t.get(LP.EXPORT_PRICE_ATTR)
     if prices is None or link not in getattr(prices, "columns", ()):
         return not_established("export_price_missing")
-    record = (getattr(n, "meta", None) or {}).get(LP.META_LINKS)
+    record = LP.links_record(n)
     if not record:
         return not_established("no_commercial_solve_record")
     if LP.energy_record_state(n, cfg, record) == "config":

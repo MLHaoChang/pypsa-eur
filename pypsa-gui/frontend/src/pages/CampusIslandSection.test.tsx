@@ -394,6 +394,14 @@ describe('island section: the form', () => {
     expect(cell.className).not.toMatch(/truncate/)
   })
 
+  it('says when the stored island settings cannot be read', async () => {
+    api.island.mockResolvedValue({ config: null, study: null, config_unreadable: 'The stored settings cannot be read.' })
+    api.islandReport.mockResolvedValue({ caveat: CAVEAT, tables: [], missing: [] })
+    renderSection()
+    await screen.findByText('The stored settings cannot be read.')
+    expect(screen.queryByText(/no island requirements yet/i)).toBeNull()
+  })
+
   it('says when the project has no island requirements', async () => {
     api.island.mockResolvedValue({ config: null, study: null })
     api.islandReport.mockResolvedValue({ caveat: CAVEAT, tables: [], missing: ['island_config.json'] })

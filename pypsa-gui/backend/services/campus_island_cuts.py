@@ -32,6 +32,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from services import project_registry, project_write_gate
+from services.request_text import sendable
 from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_estimates, load_applied_cuts
 
 #: gridspine's frozen contract (``frequency.CUT_COLUMNS``,
@@ -58,8 +59,12 @@ def _state(project) -> dict:
     path = _cuts_path(project)
     if not path.is_file():
         return {"cuts": [], "trials": []}
-    data = json.loads(path.read_text())
-    return {"cuts": load_applied_cuts(path.parent), "trials": list(data.get("trials") or [])}
+    try:
+        cuts = load_applied_cuts(path.parent)
+    except IslandRefusal as exc:
+        raise HTTPException(422, {"error_kind": "island_cuts_unreadable", "message": str(exc)}) from None
+    trials = json.loads(path.read_text(encoding="utf-8")).get("trials")
+    return {"cuts": cuts, "trials": trials if isinstance(trials, list) else []}
 
 
 def _write(project, state) -> None:
@@ -176,7 +181,7 @@ def get_cuts(project) -> dict:
         if isinstance(trial, dict) and "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
-           "applied": state["cuts"], "trials": state["trials"], "not_calculated": _closed(project)}
+           "applied": state["cuts"], "trials": sendable(state["trials"]), "not_calculated": _closed(project)}
     from services.campus_island_report import _finite
 
     return _finite(json.loads(json.dumps(out, default=ce._jsonable)))

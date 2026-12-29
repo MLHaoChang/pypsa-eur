@@ -87,7 +87,7 @@ class CampusRun:
 def _num(v) -> float | None:
     try:
         x = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return x if math.isfinite(x) else None
 

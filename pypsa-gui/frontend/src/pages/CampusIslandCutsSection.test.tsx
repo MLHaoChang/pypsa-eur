@@ -200,6 +200,22 @@ describe('frequency cuts: the record', () => {
     await user.click(screen.getByRole('button', { name: /Clear all cuts/ }))
     await waitFor(() => expect(api.clearIslandCuts).toHaveBeenCalledWith('Hub A'))
   })
+
+  it('offers to clear cuts that cannot be read, and nothing of the kind after another error', async () => {
+    const refused = (detail: unknown) => ({ response: { status: 422, data: { detail } } })
+    api.islandCuts.mockRejectedValue(refused({ error_kind: 'island_cuts_unreadable', message: 'The cuts cannot be read.' }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderSection()
+    await screen.findByText('The cuts cannot be read.')
+    await userEvent.click(screen.getByRole('button', { name: /Clear all cuts/ }))
+    await waitFor(() => expect(api.clearIslandCuts).toHaveBeenCalledWith('Hub A'))
+
+    cleanup()
+    api.islandCuts.mockRejectedValue(refused('Another error.'))
+    renderSection()
+    await screen.findByText('Another error.')
+    expect(screen.queryByRole('button', { name: /Clear all cuts/ })).toBeNull()
+  })
 })
 
 describe('the two places of the cuts (W10 R3)', () => {

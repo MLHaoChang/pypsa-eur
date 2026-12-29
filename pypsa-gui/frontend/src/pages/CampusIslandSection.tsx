@@ -309,7 +309,8 @@ export default function CampusIslandSection({ name }: { name: string }) {
         )}
         {island.isSuccess && !saved && (
           <p className="text-[12px] text-muted mb-2">
-            This project has no island requirements yet. Paste an island config below and save it.
+            {island.data.config_unreadable
+              ?? 'This project has no island requirements yet. Paste an island config below and save it.'}
           </p>
         )}
 

@@ -39,7 +39,7 @@ def _write(project, redundancy=1, indent=None):
 
 
 def _cut(project, required):
-    cut = {"period": 2027, "hour": 5, "kind": "headroom_up", "required": required}
+    cut = {"period": 2027, "hour": 5, "scenario": "unit_loss", "kind": "headroom_up", "required": required}
     (project / "island_cuts.json").write_text(json.dumps({"cuts": [cut], "trials": []}))
 
 

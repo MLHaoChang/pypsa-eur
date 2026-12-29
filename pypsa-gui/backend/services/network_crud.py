@@ -303,7 +303,20 @@ def _drop_unknown_extras(component_class: str, attr: str, kwargs: dict) -> dict:
         k: v for k, v in kwargs.items()
         if (k in allowed or k in columns or k in declared or k in set_ports) and k not in unset_ports
     }
+    # No model checks the others, and PyPSA converts them on the way in.
+    for k in kept.keys() - declared:
+        _refuse_no_cell_value(k, kept[k])
     return {**kept, **out_eh}
+
+
+def _refuse_no_cell_value(key: str, value) -> None:
+    """Refuse what no cell of a table can hold: a list, an object, a number too large for a float."""
+    try:
+        if value is None or isinstance(value, (str, float)) or math.isfinite(value):
+            return
+    except (TypeError, OverflowError):
+        pass
+    raise HTTPException(422, f"The value of '{key}' must be one text or one number.")
 
 
 def _normalise_flag_column(n, attr: str) -> None:

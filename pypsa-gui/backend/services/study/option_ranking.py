@@ -20,6 +20,7 @@ import math
 from dataclasses import dataclass, field
 
 from models.study import DecisionReport, InvestmentCase
+from services.adequacy.lole_verdict import finite
 from services.study.render_html import num, pct
 
 TOP_NPV = "top_npv"
@@ -114,7 +115,7 @@ def check_request(
 
 
 def _finite(x) -> float | None:
-    return float(x) if isinstance(x, (int, float)) and math.isfinite(x) else None
+    return finite(x)
 
 
 def _plain(reason: str | None) -> str | None:

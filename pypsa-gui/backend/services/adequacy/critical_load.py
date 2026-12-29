@@ -94,8 +94,9 @@ def differences(n, island: dict | None) -> tuple[list[str], list[str]]:
 
 
 def quoted(names: Iterable[str], most: int = 5) -> str:
-    """Names for a sentence: “a”, “b” and “c”; from the sixth on, how many more."""
-    names = [f"“{x}”" for x in names]
+    """Names for a sentence: “a”, “b” and “c”; from the sixth on, how many more.
+    They can come from an imported file: cut to 80 characters, and what UTF-8 can't write is a "?"."""
+    names = [f"“{str(x)[:80].encode(errors='replace').decode()}”" for x in names]
     if len(names) > most:
         names = [*names[:most], f"{len(names) - most} more"]
     return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
@@ -127,19 +128,11 @@ def note(n, island: dict | None) -> str | None:
 
 def sidecar(storage) -> dict | None:
     """The project's electrical island settings; None without any it can read."""
-    from pathlib import Path
+    from services.adequacy.island_config import ContractError, project_island
 
-    from services.adequacy.island_config import (
-        SIDECAR_NAME,
-        ContractError,
-        load_island_config,
-    )
-
-    if not storage:
-        return None
     try:
-        return load_island_config(Path(storage) / SIDECAR_NAME)
-    except (ContractError, OSError, ValueError):
+        return project_island(storage)
+    except ContractError:
         return None  # refused by name where the settings themselves are read
 
 
