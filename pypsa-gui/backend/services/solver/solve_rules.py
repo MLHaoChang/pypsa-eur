@@ -25,6 +25,7 @@ from services.solver import (
     candidate_start,
     committable_ramp,
     module_units,
+    operating_reserve,
     ramp_limits,
     scuc,
     stopped_solves,
@@ -268,6 +269,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "converter_period_weights": (1, _converter_period_weights),
     # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
     "unit_loss_cover": (1, scuc.cover_grew),
+    # Issue 34: the reserve, the cover and the renewable target read electric buses by a fixed list of names.
+    "reserve_buses": (1, operating_reserve.reserve_changed),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),

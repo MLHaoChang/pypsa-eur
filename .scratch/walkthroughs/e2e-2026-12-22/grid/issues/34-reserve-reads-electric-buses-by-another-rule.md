@@ -1,6 +1,6 @@
 # The operating reserve and the response to a loss read electric buses by another rule
 
-Status: ready-for-agent
+Status: done
 Severity: major
 Rank: A
 Review: GK A

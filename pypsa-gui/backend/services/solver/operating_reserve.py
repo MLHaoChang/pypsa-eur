@@ -21,6 +21,8 @@ with ``a``, ``b``, ``c`` the shares in `SolverConfig` (``reserve_share_load``, `
   finite ``p_nom_max``, and holds none without one, with a warning: 0 in the row and in the result, its output
   not subtracted). On a multi-period network a unit holds headroom only in the periods it is active (build year
   and lifetime, `n.get_active_assets`).
+- What stands behind a grid import (`behind_imports`) is left out altogether: its units and batteries hold no
+  reserve for the site, and its loads, solar and wind ask for none.
 - StorageUnits on electrical buses whose battery role takes reserve (`bess_roles`: unset, generation-side or
   both; a load-side unit holds none) (GK B Q2 (a), O4): ``r_s(t) ≥ 0`` with
   ``r_s ≤ p_nom·p_max_pu(t) − p_dispatch(t) + p_store(t)`` (the power it could still add, cancelling its charge
@@ -80,9 +82,12 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 
+from services.carrier_kind import unknown_bus_carriers
 from services.results.carrier_kpis import _without_hydrogen_words
 from services.solver.renewable_fraction import (
     _electrical_buses,
+    reads_other_buses,
+    target_of,
     _load_mw,
     _withdrawing_generators,
     classify,
@@ -250,21 +255,112 @@ def _has(carrier: str, kws) -> bool:
     return any(k in carrier for k in kws)
 
 
+def most(n, comp: str, name: str, attr: str, *, least=False) -> float:
+    """The largest (or least) value ``attr`` takes over the run."""
+    c = n.c[comp]
+    values = c.dynamic[attr] if attr in c.dynamic else None
+    if values is not None and name in values.columns:
+        return float(values[name].min() if least else values[name].max())
+    return float(c.static.at[name, attr])
+
+
+def in_service(n, comp: str) -> pd.DataFrame:
+    """The rows of ``comp`` that are not switched off."""
+    c = n.c[comp]
+    return c.static[~c.static.index.isin(c.inactive_assets)]
+
+
+def grid_imports(links: pd.DataFrame) -> list[str]:
+    """The grid-import Links (``eh_role == "grid_import"``), sorted."""
+    if "eh_role" not in links.columns:
+        return []
+    return sorted(
+        str(x) for x in links.index[links["eh_role"].astype(str) == "grid_import"]
+    )
+
+
+def behind_imports(n) -> set[str]:
+    """The buses whose power reaches the site only through grid imports. What stands there is not the site's: at the
+    loss of the import it can't answer, and at any other loss it is bound by the room the import has left. A branch
+    counts as a way round where it is open in every hour and period."""
+    links = n.links
+    imports = grid_imports(links)
+    if not imports:
+        return set()
+
+    def joined(always: bool) -> dict[str, set[str]]:
+        out: dict[str, set[str]] = {}
+        for comp in ("Line", "Transformer", "Link"):
+            df = in_service(n, comp)
+            if always:
+                for p in n.investment_periods:
+                    df = df[n.get_active_assets(comp, p).reindex(df.index)]
+            for x in df.index.difference(imports) if comp == "Link" else df.index:
+                a, b = str(df.at[x, "bus0"]), str(df.at[x, "bus1"])
+                if comp != "Link" or most(n, "Link", x, "p_max_pu", least=always) > 0:
+                    out.setdefault(a, set()).add(b)
+                if (
+                    comp != "Link"
+                    or most(n, "Link", x, "p_min_pu", least=not always) < 0
+                ):
+                    out.setdefault(b, set()).add(a)
+        return out
+
+    def reached(ways: dict[str, set[str]], bus: str) -> set[str]:
+        seen, todo = {bus}, [bus]
+        while todo:
+            new = ways.get(todo.pop(), set()) - seen
+            seen |= new
+            todo += new
+        return seen
+
+    always, ever = joined(True), joined(False)
+    out: set[str] = set()
+    for x in imports:  # one that is switched off joins the grid's plants to the site no more than one that is lost
+        start, site = str(links.at[x, "bus0"]), str(links.at[x, "bus1"])
+        out |= {b for b in reached(ever, start) if site not in reached(always, b)}
+    return out
+
+
+def reserve_changed(n, cfg) -> bool:
+    """Whether a run before issue 34 held its reserve on other parts (`solve_rules`): another list of electric buses,
+    or what stands behind a grid import, which counted."""
+    from services.solver import scuc
+
+    cover = scuc.enabled(cfg)
+    if not cover and shares_of(cfg) is None:
+        return target_of(cfg) is not None and reads_other_buses(n)
+    if reads_other_buses(n) or _counted(n, set()) != assets(n):
+        return True
+    gens = in_service(n, "Generator")
+    far = gens[gens["bus"].astype(str).isin(behind_imports(n))]
+    return cover and bool(far["committable"].any())
+
+
 def assets(n) -> dict[str, list[str]]:
     """Which assets the reserve reads (see the module docstring)."""
+    return _counted(n, behind_imports(n))
+
+
+def _counted(n, behind: set[str]) -> dict[str, list[str]]:
     cls = classify(n)
     gens = n.generators
-    elec = _electrical_buses(n)
+    elec = _electrical_buses(n) - behind
     sign = gens["sign"] if "sign" in gens.columns else pd.Series(1.0, index=gens.index)
     withdraw = set(_withdrawing_generators(n)) | set(cls["injecting_generators"])
     dispatchable = [
         g
         for g in cls["nonren_generators"] + cls["renewable_generators"]
         if float(sign[g]) > 0
+        and str(gens.at[g, "bus"]) in elec
         and g not in withdraw
         and not _has(_carrier(n, g), _VRE_KW)
     ]
-    vre = [g for g in cls["renewable_generators"] if g not in withdraw]
+    vre = [
+        g
+        for g in cls["renewable_generators"]
+        if g not in withdraw and str(gens.at[g, "bus"]) not in behind
+    ]
     su = n.storage_units
     stores = n.stores
     return {
@@ -285,8 +381,96 @@ def assets(n) -> dict[str, list[str]]:
             if str(stores.at[s, "bus"]) not in elec
             and _feeds_elec(n, str(stores.at[s, "bus"]), elec)
         ),
-        "loads": cls["loads"],
+        "loads": [l for l in cls["loads"] if str(n.loads.at[l, "bus"]) not in behind],
     }
+
+
+def _on(n, comp: str, names) -> list[str]:
+    """Those of ``names`` that are not switched off."""
+    return [str(x) for x in in_service(n, comp).index.intersection(names)]
+
+
+def nothing_holds(n) -> str | None:
+    """Why nothing on the site can hold a reserve or answer a loss, with what to do; None where something can."""
+    from services.solver.scuc import supply_links
+
+    sel = assets(n)
+    if _on(n, "Generator", sel["dispatchable"]) or _on(
+        n, "StorageUnit", sel["storage_units"]
+    ):
+        return None
+    gens = in_service(n, "Generator")
+    stands = {
+        str(gens.at[g, "bus"]) for g in gens.index if not _has(_carrier(n, g), _VRE_KW)
+    }
+    stands |= set(in_service(n, "StorageUnit")["bus"].astype(str))
+    stands -= behind_imports(n)
+    unknown = [
+        f"“{b}” (carrier “{carrier}”)"
+        for carrier, buses in unknown_bus_carriers(n).items()
+        for b in buses
+        if b in stands
+    ]
+    if len(unknown) == 1:
+        return (
+            f"the app doesn't know what bus {unknown[0]} carries, so the units there don't count. If it carries "
+            "electricity, set its carrier to AC. If not, set it to what it carries, for example gas."
+        )
+    if unknown:
+        more = f", and {len(unknown) - 3} more" if len(unknown) > 3 else ""
+        return (
+            f"the app doesn't know what the buses {', '.join(unknown[:3])}{more} carry, so the units there don't "
+            "count. If they carry electricity, set their carrier to AC. If not, set it to what they carry, for "
+            "example gas."
+        )
+    out = []
+    if supply_links(n) or _on(n, "Store", sel["not_counted"]):
+        out.append(
+            "units built as links and batteries built as stores don't count here"
+        )
+    # What is left there after the checks above: batteries whose role takes no reserve.
+    at = in_service(n, "StorageUnit")["bus"].astype(str)
+    load_side = at.isin(_electrical_buses(n) - behind_imports(n)).any()
+    if load_side:
+        out.append(
+            "a battery on the load side (smoothing, ride-through) holds no reserve"
+        )
+    if out:
+        role = " or give the battery another role" if load_side else ""
+        return (
+            f"{', and '.join(out)}. No other unit that can be controlled and no other battery is in service on the "
+            f"site's own electric buses. Add one as a generator or a storage unit{role}, or switch this setting off."
+        )
+    return (
+        "no unit that can be controlled and no battery is in service on the site's own electric buses. "
+        "Add one or switch one on, or switch this setting off."
+    )
+
+
+def refusal(n, cfg) -> str | None:
+    """`nothing_holds` for a run that has the rows: a power flow enforces nothing, so a setting left on must not stop
+    it. A battery role the app doesn't know is left to the run, which names it."""
+    if (_read(cfg, "mode") or "lopf") != "lopf":
+        return None
+    try:
+        return nothing_holds(n)
+    except ValueError:
+        return None
+
+
+def issues(n, cfg) -> list[tuple[str, str, str, str]]:
+    """``(severity, code, name, message)`` for the preflight."""
+    shares = shares_of(cfg)
+    if shares is None:
+        return []
+    if (why := refusal(n, cfg)) is None:
+        return []
+    sel = assets(n)
+    asks = zip(shares, ("loads", "pv", "wind"), strict=True)
+    comps = {"loads": "Load", "pv": "Generator", "wind": "Generator"}
+    if not any(share and _on(n, comps[part], sel[part]) for share, part in asks):
+        return []
+    return [("error", "reserve_nothing_holds_it", "", f"{LABEL}: {why}")]
 
 
 def _feeds_elec(n, bus: str, elec: set[str]) -> bool:
