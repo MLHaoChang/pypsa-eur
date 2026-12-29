@@ -954,7 +954,7 @@ const NOTES_SHOWN = 5
 const INFINITE: Record<InfiniteValue['what'], string> = {
   reactive_demand: 'The reactive demand of', demand: 'The power demand of', size: 'The size of', hours: 'The storage hours of',
   length: 'The length of', resistance: 'The resistance of', reactance: 'The reactance of', susceptance: 'The susceptance of',
-  efficiency: 'The efficiency of', lowest_limit: 'The lowest power limit (p_min_pu) of', voltage: 'The voltage of bus',
+  efficiency: 'The efficiency of', lowest_limit: 'The minimum flow of', voltage: 'The voltage of bus',
   fault_level: 'The grid’s fault level at',
 }
 function InfiniteValues({ values }: { values: InfiniteValue[] }) {

@@ -869,7 +869,7 @@ describe('CampusElectricalPanel', () => {
     cleanup()
     expect(await lines([{ what: 'efficiency', name: 'fc' }, { what: 'lowest_limit', name: 'out' }, { what: 'voltage', name: 'site' }])).toEqual([
       'The efficiency of “fc” is infinite, so it is not used here. Correct it in the project.',
-      'The lowest power limit (p_min_pu) of “out” is infinite, so it is not used here. Correct it in the project.',
+      'The minimum flow of “out” is infinite, so it is not used here. Correct it in the project.',
       'The voltage of bus “site” is infinite, so it is not used here. Correct it in the project.',
     ])
   })
