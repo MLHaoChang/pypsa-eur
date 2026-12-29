@@ -256,6 +256,14 @@ def test_a_stop_in_the_first_solve_starts_no_second(monkeypatch):
     assert runs == [1] and not hasattr(n, rows.HELD_ATTR)
 
 
+@pytest.mark.parametrize("word", ["infeasible", "infeasible_or_unbounded"])
+def test_both_words_of_a_solver_for_no_plan_lead_to_the_solve_without(monkeypatch, word):  # fmt: skip
+    n, ends = site(), [("warning", word), ("ok", "optimal")]
+    monkeypatch.setattr(rows, "load_project_island", _island)
+    assert H.solve(n, ON, lambda: ends.pop(0), lambda _: None) == ("ok", "optimal")
+    assert not ends and n.meta[H.META_KEY]["why"] == H.NO_PLAN
+
+
 def test_a_time_limit_starts_no_second_solve_and_says_where_to_switch_them_off(
     monkeypatch,
 ):
