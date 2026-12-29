@@ -1710,12 +1710,15 @@ TOOLS: list[dict[str, Any]] = [
         "force or rebind. force=true over a project that is not the open one "
         "also replaces that project's chat history: tell the user before you "
         "ask for it. After a network import no project is open; to save back "
-        "under the same name and keep its chat, leave force out. "
+        "under the same name and keep its chat, leave force out. A 409 "
+        "stored_results_replaced names stored results this save would remove: "
+        "ask the user, and only on their yes retry with replace_results=true. "
         "Safety: destructive.",
         {
             "name": {"type": "string"},
             "force": {"type": "boolean"},
             "expect": {"type": "string"},
+            "replace_results": {"type": "boolean"},
         },
         ["name"],
     ),
