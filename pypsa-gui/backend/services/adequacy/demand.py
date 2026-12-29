@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pandas as pd
 
 
@@ -138,8 +139,11 @@ def load_scale_factors(n, cfg) -> list[tuple]:
     resolution, nothing else. Empty when the LP would scale nothing."""
     if cfg is None:
         return []
-    by_carrier_cfg = getattr(cfg, "load_scalers_by_carrier", {}) or {}
-    load_scalers = getattr(cfg, "load_scalers", {}) or {}
+    # Saved settings open unchecked, and the solve's fingerprint reads them: a block that is no mapping scales nothing.
+    by_carrier_cfg, load_scalers = (
+        block if isinstance(block := getattr(cfg, key, None), dict) else {}
+        for key in ("load_scalers_by_carrier", "load_scalers")
+    )
     loads_t = getattr(n, "loads_t", None)
     p_set = getattr(loads_t, "p_set", None) if loads_t is not None else None
     if not (
@@ -167,7 +171,7 @@ def load_scale_factors(n, cfg) -> list[tuple]:
     def _finite(raw):
         try:
             f = float(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         return f if math.isfinite(f) else None
 
@@ -254,3 +258,24 @@ def demand_frame_for(n, cfg, *, demand_scaled_in_place: bool):
         loads_t = getattr(n, "loads_t", None)
         return getattr(loads_t, "p_set", None) if loads_t is not None else None
     return lp_demand_frame(n, cfg)
+
+
+def load_by_bus(n, cfg, *, demand_scaled_in_place: bool = False) -> dict:
+    """``{bus: MW per snapshot}`` of the loads in service, on the demand basis
+    of ``demand_frame_for``; a bus without one is left out."""
+    frame = demand_frame_for(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
+    columns = getattr(frame, "columns", [])
+    out: dict[str, np.ndarray] = {}
+    for x in loads_in_service(n):
+        if x in columns:
+            mw = frame[x].reindex(n.snapshots).fillna(0.0).to_numpy(float)
+        else:
+            mw = np.full(len(n.snapshots), _p_set(n.loads, x))
+        bus = str(n.loads.at[x, "bus"])
+        out[bus] = out[bus] + mw if bus in out else mw
+    return out
+
+
+def _p_set(loads, x) -> float:
+    v = float(loads.at[x, "p_set"]) if "p_set" in loads.columns else 0.0
+    return v if np.isfinite(v) else 0.0

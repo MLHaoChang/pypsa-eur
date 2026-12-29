@@ -298,6 +298,11 @@ def test_no_mix_meets_so_none_is_recommended_and_every_mix_is_named():
     assert out["recommended"] is None
     for name in ("Gas heavy", "Fuel cell", "Free"):
         assert name in out["no_pick_reason"]
+    # A mix that is not judged is not said to miss the target.
+    assert out["no_pick_reason"] == (
+        "No mix is shown to meet the availability target, so none is recommended. "
+        "Not meeting it: Gas heavy, Fuel cell. Not judged: Free."
+    )
 
 
 def test_fewer_than_two_costed_is_refused_naming_the_left_out():

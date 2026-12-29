@@ -301,10 +301,13 @@ GENERATOR: tuple[FieldSpec, ...] = (
     _money_per_mw_yr("fom_cost", "fom", "Fixed O&M", "Fixed operation and maintenance per installed unit per year, "
                      "paid on the whole capacity whatever the dispatch."),
     FieldSpec("marginal_cost", "variable", "Marginal cost", "Variable cost per MWh dispatched: fuel plus variable "
-              "O&M. With a fuel curve it is derived: fuel curve slope × fuel price.", "EUR/MWh", "EUR/MWh"),
+              "O&M. With a fuel curve it is derived: fuel curve slope × fuel price + O&M per MWh.", "EUR/MWh", "EUR/MWh"),
     FieldSpec("fuel_price", "variable", "Fuel price", "Fuel-burning generators only. Price per MWh of fuel "
-              "burnt; sets marginal cost = slope × price and stand-by cost = no-load fuel × capacity × price.",
-              "EUR/MWh fuel", "EUR/MWh"),
+              "burnt; sets marginal cost = slope × price (plus O&M per MWh) and stand-by cost = no-load fuel × capacity × "
+              "price.", "EUR/MWh fuel", "EUR/MWh"),
+    FieldSpec("om_cost_per_mwh", "variable", "O&M per MWh", "Generators with a fuel curve only. Variable operation "
+              "and maintenance per MWh generated; adds to the marginal cost, which the curve sets. Without a fuel "
+              "curve, include it in the marginal cost.", "EUR/MWh", "EUR/MWh"),
     FieldSpec("om_cost_per_run_hour", "variable", "O&M per running hour", "Engine-driven generators only. "
               "Operation and maintenance per hour the unit is on, at any output (HOMER's O&M per operating hour). "
               "Adds to the stand-by cost. Needs Unit commitment.", "EUR/h", "EUR/h"),
@@ -462,6 +465,9 @@ LOAD: tuple[FieldSpec, ...] = (
               "this static value hour by hour.", "MW", "MW", depth="essentials"),
     FieldSpec("q_set", "size", "Reactive demand", "Reactive-power demand. Used by the AC power flow, to size "
               "converters, and by the campus study, which takes its value in the load's peak hour.", "MVAr", "MVAr"),
+    FieldSpec("load_pf", "size", "Power factor of this load", "Used instead of the assumed value. The load "
+              "then draws reactive power: 10 MW at 0.9 draws 4.8 MVAr. For a load that supplies reactive power, enter a "
+              "negative reactive demand instead.", depth="basic"),
     FieldSpec("sign", "performance", "Sign", "Power sign convention: −1 for a consumer (the default), +1 to make the "
               "load inject power.", "", ""),
     *_harmonic_rows("load"),
@@ -807,9 +813,10 @@ _EMPTY_BY_CLASS = {"Bus": {"country", "sub_network", "unit"}, "Carrier": {"nice_
                    **{c: {"relief_control", "relief_protects", "relief_source"} for c in ("StorageUnit", "Store")}}
 _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investment_period"},
                    "Generator": {"dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",
-                                 "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva", "sk_max_mva",
+                                 "om_cost_per_mwh", "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva",
+                                 "sk_max_mva",
                                  "sk_min_mva", "rx_max", "rx_min"},
-                   "Load": {"rated_mva"},
+                   "Load": {"load_pf", "rated_mva"},
                    "StorageUnit": {"rated_mva"},
                    "Bus": {"mwh_per_t", "product_value", "lost_production_value", "temperature_c", "pressure_bar"},
                    "Link": {"rated_mva", "flicker_step_mva", "flicker_changes_per_min",

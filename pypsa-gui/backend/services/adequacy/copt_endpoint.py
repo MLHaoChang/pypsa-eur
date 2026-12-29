@@ -35,7 +35,7 @@ def _cc_rows(project_dir) -> list:
     return rows + ([maintenance_row(mw)] if mw else [])
 
 
-def screened_scope(n, cfg):
+def screened_scope(n, cfg, island=None):
     """What the COPT screens on ``n`` → ``(scope, inputs, zonal)``.
 
     E7-02: the same boundary as the Monte Carlo tab and the loops
@@ -48,7 +48,7 @@ def screened_scope(n, cfg):
     from services.adequacy.link_supply import loop_scope
 
     scope = loop_scope(n)
-    return (scope, *scope_fleet(n, scope, cfg=cfg))
+    return (scope, *scope_fleet(n, scope, cfg=cfg, island=island))
 
 
 def _supply_link_of(inputs) -> dict[str, str]:
@@ -73,9 +73,10 @@ def build_copt_payload(
     router maps that to HTTP 422, matching ``/mc`` and both planning loops.
     """
     from services.adequacy.activity import activity_summary as _activity_summary
+    from services.adequacy.island_config import project_island
     from services.adequacy.activity import period_blocks as _period_blocks
     from services.adequacy.copt import (
-        K_EXACT,
+        table_step,
         is_flag_deterministic as _is_flag_deterministic,
         must_take_generators,
         rate_is_zero as _rate_is_zero,
@@ -101,7 +102,7 @@ def build_copt_payload(
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
         refuse_no_load(n)
-        scope, inputs, zonal = screened_scope(n, cfg)
+        scope, inputs, zonal = screened_scope(n, cfg, project_island(project_dir))
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
         n_must_take = len(set(must_take_generators(n))
@@ -181,14 +182,11 @@ def build_copt_payload(
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,
-            "delta_mw": 1.0,
+            "delta_mw": table_step(units),
             # Phase 12c-pre disclosure: which units carry a profile INTO the
-            # sampled fleet, which of those were netted beyond the exact
-            # cap, and the sentence that says so. `fidelity` above stays the
+            # sampled fleet, and the sentence that says so. `fidelity` above stays the
             # engine enum the comparison table keys on.
-            "profile_units": [u.name for u in split.mixed] + [u.name for u in split.netted],
-            "netted_beyond_cap": [u.name for u in split.netted],
-            "k_exact": K_EXACT,
+            "profile_units": [u.name for u in split.mixed],
             # Phase 12h, as M5 and F8 left it. Three kinds of unit the
             # profile lists above cannot describe:
             #  * a unit whose STATIC p_max_pu was folded into its capacity
@@ -259,6 +257,8 @@ def build_fmea_modes_payload(
     study_edited_since: bool | None = None,
     study_out_of_date_note: str | None = None,
     study_maintenance_note: str | None = None,
+    study_rows_missing: str | None = None,
+    sweep_other_solve: bool = False,
     study_batteries: dict | None = None,
     project_dir=None,
 ) -> dict | None:
@@ -283,24 +283,51 @@ def build_fmea_modes_payload(
     project's file, the study's rows the note that study ran with
     (``study_maintenance_note``). No windows, no key.
 
+    ``study_rows_missing`` (dc-expert 08): the sentence of ``study_rows_missing()``,
+    carried by the live rows when they stand in for rows the study did not store.
+
     Raises ``ValueError`` from the nested COPT walk (router maps to 422).
     """
+    from services import study_solve
     from services.adequacy.ram_inputs import maintenance_note, mw_note_field
 
+    set_aside = ({"sweep_set_aside": study_solve.SOLVE_NOTES["fmea_sweep"]["other"]}
+                 if sweep_other_solve else {})
+    if sweep_other_solve:
+        sweep_record = None
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
                               study_edited_since, study_out_of_date_note, study_batteries)
     if study is not None:
-        return {**study, **mw_note_field(study_maintenance_note)}
-    out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
+        return {**study, **set_aside, **mw_note_field(study_maintenance_note)}
+    out = _live_fmea_modes(n, cfg, sweep_record, get_lock, project_dir)
     if out is None:
         return None
-    return {**out, **mw_note_field(maintenance_note(project_dir))}
+    if study_rows_missing is not None:
+        out = {**out, "study_rows_missing": study_rows_missing}
+    return {**out, **set_aside, **mw_note_field(maintenance_note(project_dir))}
 
 
-def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
+def study_rows_missing(state: dict) -> str | None:
+    """The disclosure for a state served from a study's solve
+    (``study_solve.fallback``) that holds no failure modes of that study: its
+    report is gone or has none. None while the state has them, when a
+    contingency sweep of the same solve that finished, or was stopped after its
+    first rows, lists the link outages itself, or when the state is not a study's."""
+    from services import study_solve
+
+    if not state.get(study_solve.SERVED_KEY) or study_fmea_args(state).get("study_fmea_top"):
+        return None
+    sweep = state.get("fmea_sweep") or {}
+    listed = sweep.get("status") == "done" or (sweep.get("status") == "aborted" and sweep.get("rows"))
+    if listed and not study_solve.sweep_of_another_solve(state):
+        return None
+    return study_solve.ROWS_MISSING
+
+
+def _live_fmea_modes(n, cfg, sweep_record, get_lock, project_dir=None) -> dict | None:
     """The live COPT + sweep body of ``build_fmea_modes_payload``."""
     per_mode: list = []
-    copt = build_copt_payload(n, cfg, get_lock=get_lock)
+    copt = build_copt_payload(n, cfg, get_lock=get_lock, project_dir=project_dir)
     scope: dict | None = None
     if isinstance(copt, dict):
         per_mode.extend(copt["per_mode"])

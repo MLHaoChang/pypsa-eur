@@ -92,6 +92,8 @@ def firm_row(firm: Mapping | None, run: str) -> tuple:
     }
     if firm.get("k") is not None:
         row["k"] = firm["k"]
+    if firm.get("by_period"):
+        row["by_period"] = firm["by_period"]
     return (row,)
 
 
@@ -276,7 +278,9 @@ class Template:
         }
         floor = X.floor_row(ex["rows"])
         if floor is not None:
-            out["firm"] = {"value": floor["value"], "k": floor.get("k")}
+            out["firm"] = {
+                x: floor[x] for x in ("value", "k", "by_period") if x in floor
+            }
         elif ex["floor"].get("refused"):
             out["not_evaluated"] = [f"firm floor ({ex['floor']['refused']})"]
         return out
