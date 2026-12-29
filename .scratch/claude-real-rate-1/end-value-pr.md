@@ -23,7 +23,7 @@ The value that equipment still has at the end of a study is now calculated the w
 
 Plan costs and sizes are the same on both sides. **The hydrogen hub's NPV after tax changes sign**, from -1.07 to 2.54, and without an end value both hubs are far below 0. Most of their value then lies after the study's last year, which is why the second figure always stands beside the first.
 
-Measured in the app on 29 December: master 8f0f1df47 against this branch with that master.
+Measured in the app on 29 December: master 8f0f1df47 against this branch with that master. The later master 21fe9b3ec changes none of these figures.
 
 ## Evidence
 
