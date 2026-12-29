@@ -2,10 +2,13 @@
 check_shards.py — fail unless the CI shards ran every test file exactly once.
 
     python3 tools/check_shards.py <dir with the downloaded shard artifacts> [<files.txt>]
+        [--tests <folder>]
 
 The "GUI backend" job in .github/workflows/test.yaml runs this after all shards
 passed. With files.txt, the list from affected-tests.py, it checks that those files
-ran instead of every test file on disk. Each shard records what it collected and what it selected
+ran instead of every test file on disk. The "Gridspine" job runs it from the
+repository root with `--tests tests/gridspine`: that folder's test files, named
+relative to the current directory, instead of the backend's. Each shard records what it collected and what it selected
 (`--shard-record`, tests/_shard.py), so this checks the split CI really used:
 a test file in no shard would read as green while never running.
 
@@ -23,6 +26,7 @@ Standard library only: the job has no pixi environment.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import sys
@@ -74,12 +78,14 @@ def _some(files: set[str]) -> str:
     return ", ".join(shown) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
 
 
-def test_files() -> set[str]:
-    """Every file pytest.ini's `testpaths` and `python_files` make pytest collect."""
-    return {
-        p.relative_to(BACKEND).as_posix()
-        for p in (BACKEND / "tests").rglob("test_*.py")
-    }
+def test_files(tests: Path | None = None) -> set[str]:
+    """
+    Every test file pytest collects under the backend's `testpaths`, named from the
+    backend; with `tests`, under that folder, named from the current directory.
+    """
+    root = BACKEND if tests is None else Path()
+    folder = BACKEND / "tests" if tests is None else tests
+    return {p.relative_to(root).as_posix() for p in folder.rglob("test_*.py")}
 
 
 def _suite_attributes(junit: Path) -> dict[str, str]:
@@ -115,12 +121,16 @@ def shard_minutes(artifacts: Path) -> dict[str, float]:
     return out
 
 
-def main(artifacts: Path, selection: Path | None = None) -> int:
+def main(
+    artifacts: Path, selection: Path | None = None, tests: Path | None = None
+) -> int:
     records = [
         json.loads(p.read_text()) for p in sorted(artifacts.glob("*/shard-record.json"))
     ]
-    files = set(selection.read_text().split()) if selection else test_files()
+    files = set(selection.read_text().split()) if selection else test_files(tests)
     found = problems(records, files) + not_reported(artifacts)
+    if not files:  # a folder name with a typo would leave nothing to miss
+        found.append(f"no test files to check in {selection or tests}")
     for line in found:
         print(f"::error::{line}")
 
@@ -132,8 +142,9 @@ def main(artifacts: Path, selection: Path | None = None) -> int:
         print(f"slowest {slowest:.0f} min, average {mean:.0f} min")
         if slowest > UNEVEN * mean:
             print(
-                "::warning::The backend shards are uneven. If this keeps "
-                "happening, run pypsa-gui/backend/tools/refresh_shard_times.py."
+                "::warning::The shards are uneven. If this keeps happening, run "
+                "pypsa-gui/backend/tools/refresh_shard_times.py"
+                + (" --suite gridspine." if tests else ".")
             )
 
     if not found:
@@ -145,6 +156,9 @@ def main(artifacts: Path, selection: Path | None = None) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3):
-        sys.exit(__doc__)
-    sys.exit(main(*map(Path, sys.argv[1:])))
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("artifacts", type=Path)
+    parser.add_argument("files", nargs="?", type=Path)
+    parser.add_argument("--tests", type=Path)
+    args = parser.parse_args()
+    sys.exit(main(args.artifacts, args.files, args.tests))

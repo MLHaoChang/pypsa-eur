@@ -70,6 +70,9 @@ jobs:
             - 'pixi.toml'
             - 'pixi.lock'
             - '.github/workflows/test.yaml'
+            # The suite's shards: what splits it and what checks the split.
+            - 'pypsa-gui/backend/tests/_shard.py'
+            - 'pypsa-gui/backend/tools/check_shards.py'
           gui_frontend:
             - 'pypsa-gui/frontend/**'
             - 'pypsa-gui/tool-error-kinds.json'
@@ -130,16 +133,22 @@ jobs:
       run: |
         pixi run unit-tests
 
-  gridspine-tests:
-    name: Gridspine
+  # The gridspine suite, split by file into 2 jobs (`--num-shards`/`--shard-id`,
+  # pypsa-gui/backend/tests/_shard.py, packed by tests/gridspine/shard_times.json),
+  # each run with pytest-xdist across the runner's cores. "Gridspine" below is the
+  # check the sessions and premerge.sh look for.
+  gridspine-shards:
+    name: Gridspine shard ${{ matrix.shard }}/2
     needs: changes
     if: needs.changes.outputs.gridspine == 'true'
     runs-on: ubuntu-latest
-    # The suite solves real MILPs in its fixtures (~44 min observed, 2026-12-09);
-    # the cap is there so a solve that stops converging fails loudly instead of
-    # holding a runner for the six-hour default. Sharding is the lasting fix
-    # (.scratch/ci-gridspine-runtime/issues/01-shard-gridspine-suite.md).
-    timeout-minutes: 120
+    # The suite solves real MILPs in its fixtures; the cap is there so a solve that
+    # stops converging fails loudly. A shard is expected to take about 20 min.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
     defaults:
       run:
@@ -157,12 +166,51 @@ jobs:
 
     # `gridspine-tests` sits in the root `[tasks]` table, so it resolves to the
     # `default` environment -- deliberately, since `gridspine/` is engine-caged
-    # against exactly the packages `default` carries. Two skips are expected and
-    # documented (no `from_psse` in pandapower 3.1.2; the PowerFactory fixture
-    # awaits a manual export), so a green run here is 247 passed, 2 skipped.
+    # against exactly the packages `default` carries.
     - name: Run gridspine tests
       run: |
-        pixi run gridspine-tests
+        mkdir -p test-results/gridspine
+        pixi run gridspine-tests \
+          --num-shards=2 --shard-id=$(( ${{ matrix.shard }} - 1 )) \
+          --shard-times=tests/gridspine/shard_times.json \
+          -n auto --dist loadfile --no-loadscope-reorder \
+          --shard-record=test-results/gridspine/shard-record.json \
+          --junitxml=test-results/gridspine/junit.xml --durations=30
+
+    - name: Upload test results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: gridspine-shard-${{ matrix.shard }}-of-2
+        path: test-results/gridspine/
+        if-no-files-found: warn
+
+  gridspine:
+    name: Gridspine
+    needs: [changes, gridspine-shards]
+    # With nothing to test it is skipped, as the suite's one job was before.
+    if: ${{ !cancelled() && needs.changes.outputs.gridspine == 'true' }}
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Require every shard
+      env:
+        SHARDS: ${{ needs.gridspine-shards.result }}
+      run: |
+        echo "shards=$SHARDS"
+        [ "$SHARDS" = success ]
+
+    - uses: actions/checkout@v7
+
+    - name: Download the test reports
+      uses: actions/download-artifact@v4
+      with:
+        pattern: gridspine-shard-*
+        path: ${{ runner.temp }}/shards
+
+    # A file in no shard would read as green while never running.
+    - name: Every test file was in exactly one shard
+      run: python3 pypsa-gui/backend/tools/check_shards.py "$RUNNER_TEMP/shards" --tests tests/gridspine
 
   # The pypsa-gui BACKEND suite. `unit-tests` above runs `pytest test`, which is
   # the upstream PyPSA-Eur `test/` directory, and `integration-tests` below is
