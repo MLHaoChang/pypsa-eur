@@ -654,6 +654,29 @@ def test_a_first_round_whose_campus_run_needs_a_right_the_user_lost(old_cuts):
     ]
 
 
+def test_a_right_lost_during_the_first_solve_stops_before_the_campus_run(old_cuts):
+    from services import project_write_gate
+
+    right, campus_runs = {"held": True}, []
+
+    def may_write():
+        if not right["held"]:
+            raise project_write_gate.RequesterViewOnly()
+
+    out = cic.apply_loop(
+        old_cuts,
+        solve=lambda p: right.update(held=False) or 1.0,
+        rerun=campus_runs.append,
+        stop_event=threading.Event(),
+        may_write=may_write,
+    )
+    assert campus_runs == []
+    assert out["stopped"] == project_write_gate.KIND
+    assert out["refused"] == {"trial": 1, "before": "rerun"}
+    # The saved design was made without the old cuts, and the file says so.
+    assert _file(old_cuts)["cuts"] == [] and "set_aside" not in _file(old_cuts)
+
+
 def test_a_refresh_writes_no_origin_for_cuts_that_have_none(old_cuts):
     before = _file(old_cuts)
     cic._restamp_campus(old_cuts, "x")

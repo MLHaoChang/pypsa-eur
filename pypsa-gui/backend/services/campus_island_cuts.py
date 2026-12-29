@@ -444,6 +444,7 @@ def _search_without(project, state, *, solve, rerun, may_write) -> dict:
     state["trials"].append(trial)
     _write(project, state)              # the saved design was made without them
     try:
+        may_write()
         trial["refreshed"] = rerun(project) or []
     except project_write_gate.RequesterViewOnly:
         raise
