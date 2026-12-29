@@ -488,6 +488,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         left_out=(
             *site.left_out,
             *_no_difference(judge.baseline),
+            *_reserve_only_after(judge.baseline),
             *([_WEAR_UNREAD] if judge.wear_unread else []),
             *not_covered,
         ),
@@ -800,6 +801,21 @@ def _no_difference(baseline: normal_operation.Normal) -> tuple[C.LeftOut, ...]:
     )
     return (
         dataclasses.replace(_NO_DIFFERENCE, text=_NO_DIFFERENCE.text.format(why=why)),
+    )
+
+
+def _reserve_only_after(baseline: normal_operation.Normal) -> tuple[C.LeftOut, ...]:
+    """The mark on the yearly difference where the site as it is does not keep the project's rule for running without the
+    grid."""
+    if baseline.without_rule is None:
+        return ()
+    return (
+        C.LeftOut(
+            "reserve_cost",
+            "The site as it is today does not keep the project’s rule for running without the grid, so its running cost "
+            "leaves that reserve out. What upgrades that keep it add a year includes the cost of keeping it",
+            C.EITHER,
+        ),
     )
 
 

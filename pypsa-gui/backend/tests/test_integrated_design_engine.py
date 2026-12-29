@@ -228,10 +228,15 @@ def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
     def seen(n, *a, island=None, stop=None):
         there = {x for x in n.generators.index if "spare" in x}
         asked[len(there)] = island and set(island["units"]) == there | {"plant"}
-        return dispatch(n, *a, stop=stop)
+        why = None if there or not on else "WHY"
+        found = dispatch(n, *a, stop=stop)
+        return dataclasses.replace(found, without_rule=why, impossible=bool(why))
 
     monkeypatch.setattr(normal_operation, "dispatch", seen)
-    design(tmp_path, site(), cfg=config(island_constraints=on))
+    r = design(tmp_path, site(), cfg=config(island_constraints=on)).result
+    # The site of today keeps no reserve, and the yearly difference says so.
+    assert ("reserve_cost" in {x.id for x in r.left_out}) is on
+    assert bool(r.baseline.result.breaks) is on
     assert asked == dict.fromkeys(asked, True if on else None) and {0, 1} <= set(asked)
 
 
@@ -994,7 +999,15 @@ def test_the_rule_is_that_of_the_frequency_of_the_site(tmp_path):
     file.write_text("campus: {f_hz: 60}")
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
     assert got.impossible and "inertia" in got.without_rule
-    assert normal_operation.holds_island(got, own, folder).state == C.BROKEN
+    limit = normal_operation.holds_island(got, own, folder)
+    # The limits of the project, 47.5 to 51.5 Hz, prove nothing about a site of 60 Hz.
+    assert limit.state == C.NOT_JUDGED
+    assert "47.5 to 51.5 Hz, are for another frequency than the 60 Hz" in limit.reason
+    for limits in own["requirements"]["frequency_limits"].values():
+        limits["values"].update(f_min_hz=57.0, f_max_hz=61.8)
+    limit = normal_operation.holds_island(got, own, folder)
+    assert limit.state == C.BROKEN and "inertia" in limit.reason
+    assert normal_operation.NO_RESERVE in limit.reason
 
 
 def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp_path, monkeypatch):  # fmt: skip
@@ -1012,6 +1025,9 @@ def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp
     got = normal_operation.dispatch(n.copy(), RULE_ON, folder, island=own)
     assert (got.state, got.impossible) == (C.SERVED, False)
     assert "without an answer" in got.without_rule
+    # Its cost has no reserve, so it is not taken as a set that holds the rule.
+    limit = normal_operation.holds_island(got, own, folder)
+    assert limit.state == C.NOT_JUDGED and normal_operation.NO_RESERVE in limit.reason
 
     def unreadable(folder):
         raise rows.IslandRefusal("campus.yaml is not valid YAML")

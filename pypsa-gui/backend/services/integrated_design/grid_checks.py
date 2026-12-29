@@ -46,6 +46,7 @@ OWN_FILE = (
     "The electrical model is drafted from this design. The equipment in the project's own campus file is not used. Its "
     "frequency, and the values of the grid connection and the power factors with a stated source are"
 )
+OLD_CUTS = "The frequency cuts that were applied to the site as it is are not used, because they were found for other units"
 CHOSEN_HOURS = "Judged in chosen hours, not in every hour"
 #: What the user knows of the grid connection from the operator, whatever stands behind it.
 FROM_THE_OPERATOR = {
@@ -117,18 +118,18 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
             (ce.campus_dir(project) / ce.CAMPUS_FILE).write_text(
                 yaml.safe_dump({"campus": {"f_hz": typed.f_hz}}), encoding="utf-8"
             )
-        rule = None
+        rules = None
         if island is not None:
             from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
             (own / SIDECAR_NAME).write_text(
                 json.dumps(_of_units(n, island)), encoding="utf-8"
             )
-            if cfg.island_constraints:
-                rule = load_island_config(own / SIDECAR_NAME)
+            rules = load_island_config(own / SIDECAR_NAME)
         # Found for the site as it was, not for this design: its own study says whether it needs any.
+        cuts = (own / CUTS_FILE).is_file()
         (own / CUTS_FILE).unlink(missing_ok=True)
-        normal = normal_operation.dispatch(n, cfg, own, island=rule, stop=stop)
+        normal = normal_operation.dispatch(n, cfg, own, island=rules, stop=stop)
         if normal.solved is None:
             why = f"The grid checks need a dispatch of this design, and there is none: {normal.reason}"
             return C.Compliance(design, C.OPEN, (), grid_code, strategy, reason=why), ()
@@ -161,6 +162,10 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         if island is not None:
             alone = _island(own / ce.SUBDIR / "run", campus)
             alone = _with_rule(alone, cfg, normal)
+            f_hz = float(campus.get("f_hz") or 50)
+            if why := normal_operation.other_frequency(rules, f_hz):
+                told = f"Not decided: {why}. {alone.detail}"
+                alone = dataclasses.replace(alone, status=C.OPEN, detail=told)
             checks.append(alone)
         elif code is None:
             checks.append(_made(C.OPEN, id=ISLAND, label=ALONE, detail=NOT_ALONE, engine=NAME, source=_SOURCE, assumed=None))  # fmt: skip
@@ -174,6 +179,8 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
     free = [LABELS[x] for x in ASKED_BY if _no_limit(x, code)]
     screens = _screens(study)
     told = [OWN_FILE]
+    if cuts:
+        told.append(OLD_CUTS)
     if free:
         told.append(f"No limit in the grid code {code['id']}: {', '.join(free)}")
     told += [x for x in (_with_other_loads(checks, study.get("load_pf")),) if x]

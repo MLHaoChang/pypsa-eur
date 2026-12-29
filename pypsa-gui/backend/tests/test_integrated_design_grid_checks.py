@@ -516,9 +516,11 @@ def test_the_whole_study_on_exactly_the_units_of_the_design(project, monkeypatch
         found
     )
     assert found["transformer_loading"].status == C.PASS
-    # At the 60 Hz of this campus file no dispatch of these generators keeps the project's rule.
-    assert found[G.ISLAND].status == C.FAIL
-    assert "is not kept" in found[G.ISLAND].detail
+    # This campus file says 60 Hz, and the limits of the project are for 50 Hz: neither a pass nor a fail. What the rule
+    # says about the rate of change is told beside.
+    alone = found[G.ISLAND]
+    assert alone.status == C.OPEN and "for another frequency" in alone.detail
+    assert "is not kept: RoCoF" in alone.detail
     named = [x for x in found[G.ISLAND].assumed if "genset_new" in x]
     assert len(named) == 4
     # An engine that trips leaves more to the import than its transformer carries, in some hour.
@@ -623,7 +625,10 @@ def test_the_grid_code_of_the_project_is_the_one_read_for_the_run(project, monke
         return {"results": {"compliance": [], "short_circuit": []}}
 
     monkeypatch.setattr(ce, "run", study)
+    assert G.OLD_CUTS not in run(project, FOUR, code)[0].reason
+    (project[3] / "island_cuts.json").write_text('{"cuts": []}')
     got, _ = run(project, FOUR, code)
+    assert G.OLD_CUTS in got.reason
     assert seen["settings"] == {"invest": False, "profile": "ours"}
     assert seen["title"] == "Our own" and seen["known"]["ours"] == "Our own"
     assert got.grid_code.name == "ours"

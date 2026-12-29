@@ -185,6 +185,23 @@ def island_of(island: Mapping, members: Mapping[str, tuple[str, ...]], units: C.
     return out
 
 
+def other_frequency(island: Mapping, f_hz: float) -> str | None:
+    """Why nothing can be judged against the frequency limits in ``island``: they do not lie around the frequency of the
+    site. None where they do."""
+    for limits in island["requirements"]["frequency_limits"].values():
+        low, high = limits["values"]["f_min_hz"], limits["values"]["f_max_hz"]
+        if not low < f_hz < high:
+            return (
+                f"the frequency limits for running without the grid, {low:g} to {high:g} Hz, are for another frequency than "
+                f"the {f_hz:g} Hz of the site. Enter limits for {f_hz:g} Hz"
+            )
+    return None
+
+
+#: What the running cost of a set that does not keep the rule leaves out.
+NO_RESERVE = "Its running cost leaves this reserve out"
+
+
 def holds_island(normal: Normal, island: Mapping, folder) -> C.LimitCheck:
     """Whether the set can run without the grid as the project asks. ``folder``: the project's, whose campus file says at
     which frequency."""
@@ -199,6 +216,12 @@ def holds_island(normal: Normal, island: Mapping, folder) -> C.LimitCheck:
         island = {**island, "f_hz": campus_f_hz(folder)}
     except IslandRefusal as exc:
         return C.LimitCheck(ISLAND, C.NOT_JUDGED, str(exc))
+    kept = f". {NO_RESERVE}" if normal.without_rule else ""
+    if why := other_frequency(island, island["f_hz"]):
+        return C.LimitCheck(ISLAND, C.NOT_JUDGED, f"{why}{kept}")
+    if normal.without_rule:
+        state = C.BROKEN if normal.impossible else C.NOT_JUDGED
+        return C.LimitCheck(ISLAND, state, f"{normal.without_rule}{kept}")
     found = survival(normal.solved, island)
     if found["state"] == SURVIVES:
         return C.LimitCheck(ISLAND, C.HELD)
