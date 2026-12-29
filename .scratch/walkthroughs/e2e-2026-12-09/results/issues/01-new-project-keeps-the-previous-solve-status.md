@@ -1,6 +1,6 @@
 # New project keeps the previous project's solve status: header says 'solved · 3.37 s' above 'No results yet'
 
-Status: fixed in PR (this walk)
+Status: done (rechecked on f11b1555, 2026-12-22)
 Severity: minor
 Area: results (e2e walkthrough 2026-12-09)
 

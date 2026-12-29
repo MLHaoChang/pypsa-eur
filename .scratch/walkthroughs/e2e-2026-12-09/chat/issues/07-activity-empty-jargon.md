@@ -1,6 +1,6 @@
 # Activity tab empty state is internal jargon
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present (read in code))
 Severity: polish
 Area: chat (walkthrough e2e-2026-12-09)
 

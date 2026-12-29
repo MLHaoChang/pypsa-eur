@@ -286,26 +286,31 @@ def test_the_projects_stored_solver_config_reaches_the_runner(
 @pytest.mark.parametrize(
     "commercial, tz", [({"timezone": "Europe/Berlin"}, "Europe/Berlin"), (None, None)]
 )
-def test_the_smoothing_floors_read_the_saved_configs_timezone(
+def test_the_smoothing_run_is_read_once_with_the_saved_configs_timezone(
     client, api_project, monkeypatch, commercial, tz
 ):
-    """DC 07c: the smoothing run's currency is judged with the project's saved ``commercial.timezone``."""
+    """DC 07c: the smoothing run's currency is judged with the project's saved ``commercial.timezone``. Issue 77:
+    one read gives the floors and the torsional rows, so the two never come from different runs."""
+    from services.solver import load_smoothing_store, load_smoothing_view
+
     name = api_project()
     raw = {} if commercial is None else {"commercial": commercial}
     monkeypatch.setattr("services.reliability_goal.stored_config", lambda d: raw)
     seen = []
-    monkeypatch.setattr(
-        compare_router,
-        "project_floors",
-        lambda d, n, ramp, *, timezone: seen.append((ramp, timezone)),
-    )
+
+    def read(d, n, ramp, *, timezone):
+        seen.append((ramp, timezone))
+        return "stale", None, "inputs_changed"
+
+    monkeypatch.setattr(load_smoothing_view, "current_manifest", read)
+    monkeypatch.setattr(load_smoothing_store, "read_bands", lambda d: ([{}], None))
     monkeypatch.setattr(
         "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result()
     )
     r = _post(client, name, [{"intent": "A"}, {"intent": "B"}])
     assert r.status_code < 300, r.text
     _wait(client, name)
-    assert seen and seen[0] == (INPUTS["ramp_mw_per_min"], tz)
+    assert seen == [(INPUTS["ramp_mw_per_min"], tz)]
 
 
 def test_an_unbuildable_saved_config_is_422_not_defaults(
@@ -500,6 +505,12 @@ ROW_KEYS = {
     "cost_eur",
     "assets",
     "transformer_mva",
+    "cost_rule",
+    "load_rule",
+    "loop_warnings",
+    "loop_notes",
+    "grid_code_warnings",
+    "cost_note",
     "statcom_mvar",
     "checks",
     "failing",
@@ -728,3 +739,47 @@ def test_uc_inner_is_validated_and_recorded_as_an_input(
     intent_jobs.clear()
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
     assert _wait(client, name)["inputs"]["values"]["uc_inner"] == "project"
+
+
+def test_a_comparison_reads_its_own_projects_campus_file(
+    client, api_project, monkeypatch
+):
+    """LOAD-PF-2: the power factors come from the compared project's campus file while another one is open."""
+    from pathlib import Path
+
+    from services import load_reactive, solve_capture
+    from services.project_context import ProjectContext
+    from services.pypsa_service import PyPSAService
+
+    first, second = api_project("first"), api_project("second")  # the second stays open
+    seen = {}
+
+    def fake_run(network, config, inp, *, storage_dir=None, **kw):
+        network.add("Bus", "campus", carrier="AC")
+        network.add("Link", "trafo", bus0="grid", bus1="campus")
+        network.add("Load", "dc", bus="campus", p_set=10.0)
+        with PyPSAService.solving_context(
+            ProjectContext(network=network, storage_dir=storage_dir)
+        ):
+            seen.update(
+                {r["load"]: r["pf"] for r in load_reactive.behind(network, "trafo")[1]}
+            )
+        return _result()
+
+    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", fake_run)
+    held, both = _dir_of(monkeypatch), [{"intent": "A"}, {"intent": "B"}]
+    for name, pf in ((first, 0.8), (second, 0.9)):
+        assert (
+            _post(client, name, both).status_code == 202
+        )  # names the folder; no campus file yet
+        _wait(client, name)
+        assert seen["dc"] == 0.95
+        path = Path(held["dir"]).joinpath(*load_reactive.CAMPUS_PATH)
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(
+            "campus: {units: {DC: {kind: load, pypsa_name: dc, p_mw: {value: 10, source: project}, "
+            f"pf: {{value: {pf}, source: user}}}}}}}}"
+        )
+    assert "/".join(load_reactive.CAMPUS_PATH) in solve_capture.sidecars()
+    assert _post(client, first, both).status_code == 202
+    assert _wait(client, first)["status"] == "done" and seen["dc"] == 0.8

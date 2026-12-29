@@ -1,7 +1,9 @@
 // The reference design study's verdict in one line, for the Summary's Reliability
 // row and the top of the Adequacy page: the two show the same words.
 import type { EhReview, EhStudyPayload } from '../../api/simulation'
+import { studyOutOfDate } from '../../utils/correctedStudy'
 import { figureName } from '../../utils/figureWords'
+import { inPeriod, judgedLole } from '../../utils/stageGoal'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
 import { verdictWord } from '../hubDesign/verdictWords'
 
@@ -9,12 +11,17 @@ import { verdictWord } from '../hubDesign/verdictWords'
 export function studyShortfall(
   review: EhReview | null | undefined, study: EhStudyPayload | null | undefined,
 ): { figure: string; origin: string } | null {
-  const lole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
+  const summary = review?.status === 'ok' ? review.summary : null
+  const worst = summary?.worst_stage
+  const lole = judgedLole(worst, summary?.mc_lole_h_per_year)
   if (lole == null) return null
   // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
   const origin = studyFromEarlierSolve(review, study) ? FROM_EARLIER_SOLVE : 'from the study'
-    + (review?.status === 'ok' && (review.stale === true || study?.edited_since_study === true) ? ' (out of date)' : '')
-  return { figure: `${figureName('expected_shortfall')} ${lole.toFixed(1)} h/yr`, origin }
+    + ((review?.status === 'ok' && review.stale === true) || studyOutOfDate(study) ? ' (out of date)' : '')
+  const assumed = summary?.assumed_ranges
+  const figure = assumed ? `${figureName('expected_shortfall')}: ${assumed.figure}, on assumed failure data`
+    : `${figureName('expected_shortfall')} ${lole.toFixed(1)} h/yr${inPeriod(worst)}`
+  return { figure, origin }
 }
 
 export type StudyVerdictLine =

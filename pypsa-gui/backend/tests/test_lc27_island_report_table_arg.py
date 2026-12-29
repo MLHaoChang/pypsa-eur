@@ -37,7 +37,7 @@ def test_schema_enum_description_and_constant_agree():
 
 def test_the_id_literal_matches_the_builders_title_maps():
     derived = [*(f"static_{k}" for k in cir._STATIC_TITLES), *(f"freq_{k}" for k in cir._FREQ_TITLES)]
-    fixed = ["requirements", "units", "costs", "binding", "facts", "island_hours",
+    fixed = ["requirements", "units", "differences", "costs", "binding", "facts", "island_hours",
              "static_summary", "freq_summary"]
     assert sorted(cir.TABLE_IDS) == sorted(fixed + derived)
 
@@ -52,11 +52,21 @@ def test_a_real_full_report_only_produces_ids_the_tool_names(make_hub):
 
 def test_table_returns_that_table_whole_with_its_rows(make_hub):
     make_hub(_network(), _sidecar())
-    full = next(t for t in make_hub.report["tables"] if t["id"] == "freq_events")
-    out = chat_tools.campus_island_report(P, table="freq_events")
+    full = next(t for t in make_hub.report["tables"] if t["id"] == "freq_losses")
+    out = chat_tools.campus_island_report(P, table="freq_losses")
     assert out["table"] == full
     assert "tables" not in out and "truncated" not in out
-    assert "freq_events" in out["table_ids"]
+    assert "freq_losses" in out["table_ids"]
+
+
+def test_a_table_too_long_for_an_answer_gives_its_first_rows_and_the_count(make_hub):
+    """The events of every hour: the failing ones come first, so they are the ones shown."""
+    make_hub(_network(), _sidecar())
+    full = next(t for t in make_hub.report["tables"] if t["id"] == "freq_events")
+    out = chat_tools.campus_island_report(P, table="freq_events")
+    n = len(out["table"]["rows"])
+    assert 0 < n < len(full["rows"]) and out["truncated"]["table.rows"] == {"total": len(full["rows"]), "shown": n}
+    assert out["table"]["rows"] == full["rows"][:n] and "truncated_note" in out
 
 
 def test_without_table_the_answer_is_the_same_two_tables_plus_the_ids(make_hub):

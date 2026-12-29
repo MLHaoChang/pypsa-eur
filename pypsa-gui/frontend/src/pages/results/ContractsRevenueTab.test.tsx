@@ -21,6 +21,13 @@ const CFE: CfeScorePayload = { per_period: { _: { score: 0.625 } }, flags: [], n
 afterEach(() => cleanup())
 
 describe('ContractsTable', () => {
+  it('says to solve again for a contract the last solve charged on the whole output', () => {
+    render(<ContractsTable currency="EUR" cfe={null}
+      payload={payload([line({ amount: null, flags: ['ppa_recipe_changed'] }), line({ contract_id: 'ppa2' })])} />)
+    expect(screen.getByTestId('contracts-old-solve').textContent).toMatch(/^No price or amount for “ppa1”: .*Run the solve again/)
+    expect(screen.queryByTestId('contracts-no-price')).toBeNull()
+  })
+
   it('shows volume, price and amount per contract line, the export, a dash reason and the CFE score', () => {
     render(<ContractsTable currency="EUR" cfe={CFE}
       payload={{ ...payload([line({}), line({ contract_id: 'lease1', value_stream: 'lease_payment',
@@ -37,6 +44,14 @@ describe('ContractsTable', () => {
     expect(screen.getByTestId('cfe-score').textContent).toContain('62.5 %')
     expect(screen.getByTestId('contracts-revenue').textContent).toContain('Price (€/MWh)')
     expect(screen.getByTestId('contracts-revenue').textContent).toContain('Amount (€)')
+  })
+
+  it('says under the CFE score what it counts, and nothing when there is nothing to say', () => {
+    const words = ['Counts the electricity “electrolyser” drew, in the hour it was drawn.', '“h2” is not electricity, so not counted as load.']
+    const { rerender } = render(<ContractsTable currency="EUR" cfe={{ ...CFE, words }} payload={payload([])} />)
+    expect(screen.getByTestId('cfe-score-words').textContent).toBe(words.join(' '))
+    rerender(<ContractsTable currency="EUR" cfe={{ ...CFE, words: [] }} payload={payload([])} />)
+    expect(screen.queryByTestId('cfe-score-words')).toBeNull()
   })
 
   it('omits the CFE score when the run has none, and says what is missing when no contract is set', () => {

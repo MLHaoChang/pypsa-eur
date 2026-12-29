@@ -79,7 +79,7 @@ def test_an_edit_between_revision_and_copy_cannot_split_them(
 
     r = client.post(STUDY_URL, json=STAGES)
     assert r.status_code == 200, r.text
-    rec = poll(client, timeout=60)
+    rec = poll(client)
     t = (session_state(client).get("eh_study") or {}).get("thread")
     if t is not None:
         t.join(30)
@@ -221,7 +221,7 @@ def test_an_edit_right_after_the_copy_hold_reads_edited_since(
 
     r = client.post(STUDY_URL, json=STAGES)
     assert r.status_code == 200, r.text
-    rec = poll(client, timeout=60)
+    rec = poll(client)
     t = (session_state(client).get("eh_study") or {}).get("thread")
     if t is not None:
         t.join(30)
@@ -254,7 +254,7 @@ def test_a_study_that_stops_before_its_copy_keeps_the_early_revision(
     # hold), strong_grid none (`capture(..., lock=lock)`).
     r = client.post(STUDY_URL, json={**STAGES, "archetype": archetype})
     assert r.status_code == 200, r.text
-    rec = poll(client, timeout=30)
+    rec = poll(client)
     assert rec["status"] == "failed", rec
     assert rec["network_revision"] == start_rev, rec
 
@@ -276,8 +276,21 @@ def test_the_copy_hold_captures_from_the_study_context(
     monkeypatch.setattr(dirty_state, "capture", spy)
     r = client.post(STUDY_URL, json=STAGES)
     assert r.status_code == 200, r.text
-    rec = poll(client, timeout=60)
+    rec = poll(client)
     assert rec["status"] == "done", rec
     assert len(calls) == 2, calls  # the early capture, then the copy's hold
     assert all(c is ctx for c, _ in calls), calls
     assert calls[1][1] is False  # inside the hold: no lock= of its own
+
+
+@pytest.mark.parametrize("via", ["route"])
+def test_a_study_keeps_the_ends_its_network_used(make, via, client, session_state):
+    from services.adequacy.assumed_ranges import RECORD_KEY, ends_used
+    from tests.test_eh_study_import_cap import _network
+
+    n = _network(45.0)
+    n.generators["outage_range"] = "battery"
+    s = make(via, n)
+    assert s.start(stages=STAGES["stages"]) is None
+    kept = session_state(client)["eh_study"][RECORD_KEY]
+    assert set(kept) == {"battery"} and kept == ends_used(n)

@@ -24,13 +24,23 @@ import shutil
 import tempfile
 from dataclasses import asdict, dataclass
 
+import numpy as np
+import pandas as pd
 from fastapi import HTTPException
+
+from services import assumed_rating
 
 logger = logging.getLogger(__name__)
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 #: The solver settings the workbook carries (`excel_layout.HORIZON_SETTINGS`).
-SOLVER_KEYS = ("discount_rate", "multi_investment_periods", "investment_periods")
+SOLVER_KEYS = (
+    "discount_rate",
+    "inflation_rate",
+    "annuity_rate_basis",
+    "multi_investment_periods",
+    "investment_periods",
+)
 
 
 def _gs():
@@ -85,7 +95,7 @@ _NOT_WRITTEN = {
 
 
 def _own_custom_columns(cls: str) -> list[str]:
-    """The custom columns with their own reading: investment parts, eh_* tags and the outage flag."""
+    """The custom columns with their own reading: investment parts, eh_* tags, the outage flag and the storage marks."""
     from services.adequacy.eh_columns import eh_columns_for
     from services.adequacy.occurrence import FLAG_COL
     from services.asset_schema.schema import part_columns
@@ -93,9 +103,23 @@ def _own_custom_columns(cls: str) -> list[str]:
     flag = [FLAG_COL] if cls == "Generator" else []
     return list(
         dict.fromkeys(
-            [*part_columns(cls), *eh_columns_for(cls), *flag, *_technology_column(cls)]
+            [
+                *part_columns(cls),
+                *eh_columns_for(cls),
+                *flag,
+                *_technology_column(cls),
+                *assumed_rating.MARKERS.get(cls, {}).values(),
+                *_storage_marks(cls),
+            ]
         )
     )
+
+
+def _storage_marks(cls: str) -> tuple[str, ...]:
+    """The marks of a smoothing battery and of the backup reserve, which the sizing's floors read."""
+    from services.solver.envelope_floors import STORE_COLUMNS, UNIT_COLUMNS
+
+    return {"Store": STORE_COLUMNS, "StorageUnit": UNIT_COLUMNS}.get(cls, ())
 
 
 def _technology_column(cls: str) -> list[str]:
@@ -129,6 +153,48 @@ def refuse_bad_technology(n, unchanged: str = "") -> None:
                     },
                 )
         frame[M.TECHNOLOGY] = col.astype(object)
+
+
+def refuse_bad_circuit(n, unchanged: str = "") -> None:
+    """A transformer's circuit that the single edit would refuse (``ranges.problem``) refuses the whole import; upper
+    case and spaces around it are read as meant, and a blank cell as PyPSA's own circuit."""
+    from services.asset_schema import ranges
+    from services.study_chain import mix as M
+
+    L = _gs()[0]
+    own = n.components.transformers.defaults.at["model", "default"]
+    col = n.transformers["model"].map(lambda v: M._text(v).strip().lower() or own)
+    for name, v in col.items():
+        if problem := ranges.problem("Transformer", "model", v):
+            raise HTTPException(
+                422,
+                {
+                    "error_kind": "invalid_edit_value",
+                    "message": f"{L.SHEET_OF['Transformer']} · model: “{name}”: "
+                    f"{problem}{unchanged or ' Nothing was imported.'}",
+                },
+            )
+    n.transformers["model"] = col.astype(object)
+
+
+def refuse_bad_storage_marks(n, unchanged: str = "") -> None:
+    """A mark that is no number and no TRUE or FALSE refuses the import: the floors would read it as not marked."""
+    L = _gs()[0]
+    for cls in ("Store", "StorageUnit"):
+        frame = n.static(cls)
+        for col in _storage_marks(cls):
+            if col not in frame.columns:
+                continue
+            for name, v in frame[col].items():
+                if not (pd.isna(v) or isinstance(v, (bool, int, float, np.number))):
+                    raise HTTPException(
+                        422,
+                        {
+                            "error_kind": "invalid_edit_value",
+                            "message": f"{L.SHEET_OF[cls]} · {col}: “{name}”: “{v}” is not a mark. Enter 1 for yes, "
+                            f"or 0 or nothing for no.{unchanged or ' Nothing was imported.'}",
+                        },
+                    )
 
 
 def form_columns() -> dict[str, list[str]]:
@@ -228,16 +294,19 @@ def _write(n, sidecars: dict | None, *, template: bool) -> bytes:
         # DC study chain 03), which a project export still carries where a row holds them.
         from services.asset_schema.fields import pack_only_part_columns
 
-        # Nor the mix's technology label (DC 21 M1), which the templates stamp.
+        # Nor the mix's technology label (DC 21 M1), which the templates stamp, nor the mark of an assumed rating,
+        # which an importer sets.
         custom = {
             cls: [
                 c
                 for c in cols
                 if c not in pack_only_part_columns(cls)
                 and c not in _technology_column(cls)
+                and c not in assumed_rating.MARKERS.get(cls, {}).values()
             ]
             for cls, cols in custom.items()
         }
+    n = assumed_rating.with_the_number(n)
     return _gs()[2].write_workbook(
         n,
         columns=catalogue(),
@@ -327,19 +396,27 @@ def _unreadable(message: str) -> HTTPException:
     return HTTPException(422, {"error_kind": "import_unreadable", "message": message})
 
 
-def workbook_rate(sidecars: dict) -> float:
-    """The rate a new project's priced rows are derived at: the workbook's, else the default (never the open project's)."""
-    from services.solver.periodized_costs import discount_rate_problem
+def workbook_rate(sidecars: dict):
+    """The rates (`periodized_costs.Rates`) a new project's priced rows are derived at: the workbook's, else the
+    defaults (never the open project's)."""
+    from services.solver.periodized_costs import discount_rate_problem, rates_in_force
     from services.solver_service import SolverConfig
 
-    rate = (sidecars.get(_gs()[0].SIDECAR_SOLVER) or {}).get("discount_rate")
-    if rate is None:
-        return float(SolverConfig().discount_rate)
-    if problem := discount_rate_problem(rate):
+    solver = dict(sidecars.get(_gs()[0].SIDECAR_SOLVER) or {})
+    if solver.get("discount_rate") is None:
+        solver["discount_rate"] = SolverConfig().discount_rate
+    if problem := discount_rate_problem(solver["discount_rate"]):
         raise _unreadable(
             f"The workbook's discount rate cannot be used ({problem}); nothing was imported."
         )
-    return float(rate)
+    rates = rates_in_force(solver)
+    try:
+        rates.real()
+    except ValueError as exc:
+        raise _unreadable(
+            f"The workbook's discount and inflation rates cannot be used: {exc}; nothing was imported."
+        ) from exc
+    return rates
 
 
 def _new_project_sidecars(sidecars: dict) -> tuple[object, str, int]:
@@ -454,6 +531,9 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
     _refuse_invalid_names(n)
     refuse_bad_form_values(n, unchanged)
     refuse_bad_technology(n, unchanged)
+    refuse_bad_circuit(n, unchanged)
+    res.report.warnings.extend(assumed_rating.keep_unchanged(n))
+    refuse_bad_storage_marks(n, unchanged)
     res.report.warnings.extend(refuse_bad_fuel_curves(n, unchanged))
     # A new project's sidecars are checked here, before any row exists (all or nothing).
     checked = _new_project_sidecars(res.sidecars) if new_project else (None, "", 0)

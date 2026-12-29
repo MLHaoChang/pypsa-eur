@@ -81,7 +81,7 @@ def test_settings_changed_during_the_wait_are_the_ones_read(
     monkeypatch.setattr(reliability_goal, "stored_config", lambda d: setting[0])
     read_with = []
     monkeypatch.setattr(
-        ra, "run_assumptions", lambda n, cfg, t: read_with.append(cfg) or []
+        ra, "run_assumptions", lambda n, cfg, t, isl=None: read_with.append(cfg) or []
     )
     monkeypatch.setattr(
         "services.flow_service._connection", lambda n, cfg, t: (None, [])

@@ -4,6 +4,8 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { FileText } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
+import { SETTINGS_NOT_KEPT_TEXT, useSettingsNotKept } from '../../hooks/useSettingsNotKept'
+import ResultState from '../../components/ResultState'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import {
@@ -19,6 +21,7 @@ import { LoopPanel } from './LoopPanel'
 import { MarginLoopPanel } from './MarginLoopPanel'
 import { certificationHeadline, EhReferenceDesignPanel, verdictTone } from './EhReferenceDesignPanel'
 import { studyVerdictLine } from './studyVerdict'
+import { CORRECTED_REASON, forStudy, studyCorrected } from '../../utils/correctedStudy'
 import { interval } from '../hubDesign/headline'
 import { studyHasResults } from '../hubDesign/flow'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
@@ -82,11 +85,17 @@ export default function AdequacyTab() {
   const { review, reading, failed } = useHubReview(studyHasResults(study))
   const studyReport = useHubReport(study, running)
   const verdict = studyVerdictLine({ review, study, reading, failed })
-  const range = verdict?.state === 'verdict' && review?.status === 'ok' ? interval(review, studyReport) : null
+  // On assumed failure data the figure is a range of cases: its reason stands here, not one case's sampling range.
+  const assumed = review?.status === 'ok' ? review.summary?.assumed_ranges : null
+  const range = verdict?.state === 'verdict' && review?.status === 'ok' && !assumed ? interval(review, studyReport) : null
+  // A study the app has corrected since is run again before its verdict is acted on.
+  const corrected = studyCorrected(study)
   const next = verdict?.state !== 'verdict' ? null
-    : verdict.verdict === 'fail' ? FAIL_NEXT
-      : studyReport ? certificationHeadline(studyReport)?.next ?? null : null
+    : corrected ? forStudy(study, CORRECTED_REASON)
+      : verdict.verdict === 'fail' ? [assumed?.text, FAIL_NEXT].filter(Boolean).join(' ')
+        : assumed?.text ? assumed.text : studyReport ? certificationHeadline(studyReport)?.next ?? null : null
   const [showStudy, setShowStudy] = useState(0)
+  const settingsNotKept = useSettingsNotKept()
 
   return (
     <div data-testid="results-view-adequacy" className="flex flex-col h-full overflow-auto p-4 gap-4">
@@ -129,7 +138,7 @@ export default function AdequacyTab() {
               onClick={() => setShowStudy(n => n + 1)}>Reference design study ›</button>
           </div>
           {(range || next) && (
-            <p className="text-[11px] text-muted" data-testid="adequacy-study-verdict-detail">
+            <p className={`text-[11px] ${corrected ? 'text-warn' : 'text-muted'}`} data-testid="adequacy-study-verdict-detail">
               {[range && `Likely range ${range[0].toFixed(1)}–${range[1].toFixed(1)} h/yr.`, next].filter(Boolean).join(' ')}
             </p>
           )}
@@ -140,6 +149,8 @@ export default function AdequacyTab() {
 
       {report ? (
         <AdequacyChips report={report} />
+      ) : settingsNotKept ? (
+        <div data-testid="adequacy-settings-not-kept"><ResultState state="unavailable" reason={SETTINGS_NOT_KEPT_TEXT} /></div>
       ) : (
         // Not an empty tab and not a stub: "no target" is an ANSWER, and the
         // next action differs by why. Everything below still runs.

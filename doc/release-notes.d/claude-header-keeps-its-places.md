@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The header controls no longer move while a page loads, so a click on Guided or Expert is not lost. The status now stands left of that switch. On windows 1280 to 1540 pixels wide, Settings and the account menu stay visible when a run is blocked.

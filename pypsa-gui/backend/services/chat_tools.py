@@ -696,15 +696,27 @@ def _payload_or_no_data(kind: str, result: Any, message: str) -> Any:
     carrying a `status_code`.
     """
     if getattr(result, "status_code", None) == 204:
-        return _no_data(kind, message)
+        return _no_data(kind, _settings_unknown_message(kind) or message)
     return result
+
+
+def _settings_unknown_message(kind: str) -> str | None:
+    """Why a kind that needs the solve's settings is empty although there is dispatch: nothing recorded
+    them (an imported file). The sentence the results pages show; None for any other cause."""
+    if kind not in ("lost_load", "adequacy", "reserve_margin"):
+        return None
+    from routers.results import served_settings_unknown
+    from services.results.headline_kpis import SETTINGS_NOT_KEPT
+
+    return SETTINGS_NOT_KEPT if served_settings_unknown() else None
 
 
 # What a 204 means on /api/results. Both halves are load-bearing: several
 # kinds answer 204 when a solve produced none of their result. (Since UX
 # overhaul S2b `lost_load`, `adequacy` and `reserve_margin` answer 200 with
 # `voll_applied` / `configured: false` on a solve without that standard and
-# 204 only when nothing is solved; the message stays true for the rest.)
+# 204 only when nothing is solved, or when the solve's settings are not known:
+# `_settings_unknown_message`. The message stays true for the rest.)
 _RESULTS_NO_DATA_MESSAGE = (
     "no result of this kind: the network has not been solved, its dispatch is "
     "stale relative to the current topology, or this solve produced none of "
@@ -841,8 +853,11 @@ def _with_freshness(result: Any) -> Any:
     freshness = solve_freshness()
     out = {**result, **freshness}
     if freshness["inputs_changed_since_solve"]:
-        out["freshness_note"] = ("stale: the inputs changed after this solve, so these results "
-                                 "describe the earlier inputs; re-run before relying on them.")
+        out["freshness_note"] = (
+            "stale: the app now solves this project more accurately (no input changed); re-run before "
+            "relying on these results." if freshness.get("only_rules_changed") else
+            "stale: the inputs changed after this solve, so these results "
+            "describe the earlier inputs; re-run before relying on them.")
     elif freshness["inputs_changed_since_solve"] is False and not freshness["results_current"]:
         out["freshness_note"] = ("not current: these are not verified as this session's optimal LP "
                                  "solve of the current inputs (an AC power flow replaced them, the "
@@ -1372,7 +1387,7 @@ def recalculate_line_lengths() -> dict:
 # `routers/projects.py` site routes, in process through `_route`: the routes'
 # validation, lock checks, upstream timeouts and refusals apply unchanged.
 
-_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog")
+_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges")
 
 
 def get_asset_reference(view: str, component: str | None = None) -> dict:
@@ -1385,6 +1400,8 @@ def get_asset_reference(view: str, component: str | None = None) -> dict:
             "message": f"view must be one of {list(_ASSET_REFERENCE_VIEWS)}, got {_cut(view, 40)!r}"})
     if view == "asset_costs":
         return R.get_asset_costs()
+    if view == "assumed_ranges":
+        return R.get_assumed_ranges()
     if not component:
         raise HTTPException(status_code=422, detail={
             "error_kind": "invalid_tool_args", "message": f"view {view!r} needs component"})
@@ -1534,6 +1551,7 @@ def set_site_anchor(name: str, lat: float, lng: float, source: str, confirmed: b
         from routers.deps import require_project_access
 
         project = require_project_access(name, db=db, user=user)
+        _project_for_edit(db, user, project.uuid)
         _check_lock(project, db, user)
         try:  # write_anchor validates the anchor and compares the revision under the scene mutex
             return site_location_apply.write_confirmed(project, body, expected_revision)
@@ -3078,6 +3096,9 @@ def _ic_headlines(report: dict) -> dict:
 
 
 def _ic_summary(status: dict | None, report: dict | None) -> dict:
+    from services.finance.investment_case_runner import changed_words
+    from services.finance.irr_note import stored_notes
+
     st = status or {}
     rep_state = st.get("report") or {}
     out: dict[str, Any] = {
@@ -3094,7 +3115,7 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         return out
     stale = rep_state.get("stale")
     out["report"] = {"present": True, "stale": _NE if stale is None else stale,
-                     "changed": list(rep_state.get("changed") or [])[:8],
+                     "changed": [changed_words(c) for c in list(rep_state.get("changed") or [])[:8]],
                      "reason": _cut(rep_state.get("reason"), 120)}
     p = _section(report, "project").get("payload") or {}
     out.update(case_id=_cut(report.get("case_id")), owner=_cut(p.get("owner")),
@@ -3105,6 +3126,13 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         out["refusal"] = {"code": _cut(refusal.get("code"), 120),
                           "detail": _cut(refusal.get("detail"), 300)}
     out["headlines"] = _ic_headlines(report)
+    if p.get("lcoe_not_established"):
+        out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
+    if notes := stored_notes(p):
+        # Out of the headlines, with its note beside it (IRR-NOTE-1).
+        out["irrs_with_a_note"] = {
+            f"{k}_irr": {"value": out["headlines"].pop(f"{k}_irr", _NE), "note": _cut(v, 400)}
+            for k, v in notes.items()}
     if p.get("solve_ppa_status") is not None:
         out["solve_ppa"] = {"status": _cut(p.get("solve_ppa_status"), 120),
                             "price_per_mwh": _ne(p.get("solved_ppa_price"), 4),
@@ -3476,6 +3504,8 @@ def _ic_rate(report: dict, sim_state) -> tuple[float, str]:
 
 
 def _ic_equity_attribution(report: dict, rate: float, top: int) -> dict:
+    from services.finance.irr_note import note_of
+
     p = _section(report, "project").get("payload") or {}
     years = [int(y) for y in p.get("years") or []]
     eq = ((p.get("cash") or {}).get("equity_post_tax"))
@@ -3509,6 +3539,7 @@ def _ic_equity_attribution(report: dict, rate: float, top: int) -> dict:
     return {
         "status": "ok",
         "equity_post_tax_irr": _ne(p.get("equity_post_tax_irr"), 6),
+        **({"equity_post_tax_irr_note": note} if (note := note_of(p, "equity_post_tax")) else {}),
         "equity_post_tax_npv_at_rate": _money(sum(float(c) * d for c, d in zip(eq, disc))),
         "sum_of_stream_pvs": _money(sum(pv.values())),
         "reconciles": residual <= 0.01 + 1e-9 * max(1.0, max(abs(float(v)) for v in eq)),
@@ -4286,6 +4317,7 @@ def get_system_type_map(project: str, study_id: str) -> dict:
     return {"status": rec.get("status"), "stale": rec.get("stale"),
             "axes": rec.get("axes"), "cells": rec.get("cells"),
             "error": rec.get("error"), "reason": rec.get("reason"),
+            **{k: rec[k] for k in ("message", "notes") if rec.get(k)},
             "note": ("A cell with no winner had no architecture solved there; all_solved "
                      "false means some architecture did not solve in it. A gap is per "
                      "year and null when fewer than two architectures solved: never "
@@ -4591,8 +4623,9 @@ def get_adequacy_results(kind: str) -> Any:
     a lookup dict, a 400 on an unknown kind, and one path outlier.
     """
     handler = _resolve_adequacy_handler(kind)
-    result = handler()
-    return _adequacy_payload(kind, result)
+    from services.adequacy.grid_connection import shortened
+
+    return shortened(_adequacy_payload(kind, handler()))
 
 
 def adequacy_path_for(kind: str) -> str:
@@ -4972,6 +5005,8 @@ def _profile_upload(handler, project_id: str, file_id: str, **form) -> dict:
     from services.profile_gen.refusals import public_message
 
     proj = _authorized_project(project_id)
+    with _acting() as (db, user):
+        _project_for_edit(db, user, project_id)
     meta = upload_service.get_upload_meta(proj.name, file_id, project_dir=proj.directory)
     blob = upload_service.get_upload_path(proj.name, file_id, project_dir=proj.directory)
     try:
@@ -5214,8 +5249,8 @@ def _gridspine_project(db, user, project_id: str):
 def _gridspine_project_for_write(db, user, project_id: str):
     """
     `_gridspine_project` for a tool that WRITES the project it names: resolve
-    it (ACL), then refuse 409 `project_locked` when another user holds the
-    edit lock on THAT project.
+    it (ACL), refuse a viewer, then refuse 409 `project_locked` when another
+    user holds the edit lock on THAT project.
 
     The campus write tools call their service directly, so the `_check_lock`
     each HTTP handler in `routers/campus_electrical.py` runs never ran for them
@@ -5233,8 +5268,24 @@ def _gridspine_project_for_write(db, user, project_id: str):
     """
     from routers.projects import _check_project_lock
 
-    project = _gridspine_project(db, user, project_id)
+    project = _project_for_edit(db, user, project_id)
     _check_project_lock(db, project, user)
+    return project
+
+
+def _project_for_edit(db, user, project_id: str):
+    """The project a tool names and changes: resolved (ACL), with a viewer refused.
+
+    No edit lock: a gridspine study is not lock-coordinated
+    (`STUDY_NOT_LOCK_COORDINATED` in tests/test_write_surface_lock_policy.py), and
+    the other callers check the lock themselves."""
+    from services import project_write_gate
+
+    project = _gridspine_project(db, user, project_id)
+    try:
+        project_write_gate.require_writable(db, user, project)
+    except HTTPException as exc:
+        raise _unnamed_view_only(exc) from None
     return project
 
 
@@ -5260,7 +5311,7 @@ def gridspine_set_dispatch_source(
     from services.gridspine_service import set_dispatch_source as _h
     with _acting() as (db, user):
         source = dispatch_source_arg(from_dispatch, from_project)
-        return _h(db, _gridspine_project(db, user, project_id), source, user=user)
+        return _h(db, _project_for_edit(db, user, project_id), source, user=user)
 
 
 def gridspine_get_config(project_id: str) -> dict:
@@ -5273,7 +5324,7 @@ def gridspine_update_config(project_id: str, **patch) -> dict:
     from services.gridspine_service import update_config as _h
     with _acting() as (db, user):
         return _h(
-            _gridspine_project(db, user, project_id),
+            _project_for_edit(db, user, project_id),
             {k: v for k, v in patch.items() if v is not None},
             db=db, user=user,
         )
@@ -5282,7 +5333,7 @@ def gridspine_update_config(project_id: str, **patch) -> dict:
 def gridspine_run_pipeline(project_id: str) -> dict:
     from services.gridspine_service import run_pipeline as _h
     with _acting() as (db, user):
-        return _h(db, _gridspine_project(db, user, project_id), user=user)
+        return _h(db, _project_for_edit(db, user, project_id), user=user)
 
 
 def gridspine_get_stage_status(project_id: str) -> dict:
@@ -5307,7 +5358,7 @@ def gridspine_edit_template_param(project_id: str, unit_id: str, param: str,
                                   value: float, source: str) -> dict:
     from services.gridspine_service import edit_template_param as _h
     with _acting() as (db, user):
-        return _h(_gridspine_project(db, user, project_id), unit_id, param, value, source, "chat")
+        return _h(_project_for_edit(db, user, project_id), unit_id, param, value, source, "chat")
 
 
 def gridspine_get_readback(project_id: str) -> dict:
@@ -5334,7 +5385,7 @@ def gridspine_get_capacity(project_id: str, bus: str | None = None, kind: str | 
 def gridspine_compute_capacity(project_id: str, bus: str, kind: str) -> dict:
     from services.gridspine_service import compute_capacity as _h
     with _acting() as (db, user):
-        return _h(_gridspine_project(db, user, project_id), bus, kind)
+        return _h(_project_for_edit(db, user, project_id), bus, kind)
 
 
 def gridspine_get_connection_assessments(project_id: str, assessment_id: str | None = None,
@@ -5376,7 +5427,7 @@ def gridspine_assess_connection(project_id: str, bus: str, load_mw: float, load_
                                 profile: str = "eu_rfg_dcc_ce") -> dict:
     from services.gridspine_service import assess_facility as _h
     with _acting() as (db, user):
-        return _h(_gridspine_project(db, user, project_id), {
+        return _h(_project_for_edit(db, user, project_id), {
             "bus": bus, "load_mw": float(load_mw), "load_pf": float(load_pf),
             "onsite_mw": float(onsite_mw), "onsite_converter": bool(onsite_converter), "profile": profile,
         })
@@ -5386,7 +5437,7 @@ def gridspine_export_handoff_bundle(project_id: str, hour: int) -> dict:
     from services.gridspine_service import export_handoff_bundle as _h
     with _acting() as (db, user):
         # Pass-through, as above: the service answers 422 on a bad hour.
-        project = _gridspine_project(db, user, project_id)
+        project = _project_for_edit(db, user, project_id)
         path = _h(project, hour)
         # The DOWNLOAD ROUTE, not `str(path)`. The absolute path named the
         # server's storage root and the org and project UUIDs, and it was
@@ -5487,7 +5538,8 @@ def _assistant_strict():
 def _route(handler, *args, **kwargs):
     """Call a project-router handler with the acting identity injected."""
     with _acting() as (db, user):
-        params = inspect.signature(handler).parameters
+        signature = inspect.signature(handler)
+        params = signature.parameters
         # `save_project` and `activate_project` declare a THIRD dependency,
         # `session: SessionRow | None = Depends(current_session)`, and use it to
         # move the session's active-project pointer. Unsupplied, they receive the
@@ -5518,9 +5570,23 @@ def _route(handler, *args, **kwargs):
                     f"db/user/actor/session. Resolve it at the call site or extend _route()."
                 )
         try:
+            _require_route_write(db, user, handler, signature.bind_partial(*args, **kwargs).arguments)
             return _without_owner_email(handler(*args, **{**injected, **kwargs}))
         except HTTPException as exc:
             raise _unnamed_view_only(exc) from None
+
+
+#: Handlers called here that only read and are not the function a route serves.
+_READS_WITHOUT_A_ROUTE = frozenset({"get_time_base_fidelity"})
+
+
+def _require_route_write(db, user, handler, arguments) -> None:
+    """The web's role check for the route `handler` serves (`project_write_gate.RULES`)."""
+    from main import app
+    from services import project_write_gate
+
+    if getattr(handler, "__name__", "") not in _READS_WITHOUT_A_ROUTE:
+        project_write_gate.require_handler_write(app, db, user, handler, arguments)
 
 
 def _without_owner_email(value):
@@ -6228,11 +6294,10 @@ def export_excel() -> dict:
     )
 
 
-def export_matpower() -> dict:
-    from routers.io import _export_matpower_text
-    return _save_agent_export(
-        _export_matpower_text().encode("utf-8"), "network.m", "text/plain",
-    )
+def export_matpower(snapshot: str | None = None, period: int | None = None) -> dict:
+    from routers.io import _export_matpower
+    text, _, hour = _export_matpower(snapshot, period)
+    return {**_save_agent_export(text.encode("utf-8"), "network.m", "text/plain"), "exported_snapshot": hour}
 
 
 # ── Audit / Undo (4) ────────────────────────────────────────────────────────
@@ -8627,8 +8692,8 @@ def get_asset_health(name: str) -> dict:
     """
     The provenance ledger for `name`, reconciled against the LIVE network.
 
-    The reconciliation is the point — which asset-level rates have no source,
-    which have drifted away from what was measured — but it is only meaningful
+    The reconciliation is the point — which asset-level rates, bases and
+    repair times have no source, which are not what was recorded — but it is only meaningful
     when `name` is the project currently loaded in the foreground. When it is
     not, the ledger is still served and `provenance` is null with a note
     saying why: silently reporting drift computed against a DIFFERENT
@@ -8967,6 +9032,7 @@ def import_map_geometry(name: str, file_id: str, apply: bool = False, tolerance_
     active, data = _map_geometry_upload(name, file_id)
     request = _b2b_body_request(data, f"/api/projects/{name}/map_layout/import")
     with _acting() as (db, user):
+        _project_for_edit(db, user, name)
         # Async handler: driven inside the identity scope, so its db stays open.
         report = _sync(_h(name, request, apply=apply, tolerance_m=tolerance_m, db=db, user=user))
     out = {k: v for k, v in report.items() if k not in ("routes", "sites")}

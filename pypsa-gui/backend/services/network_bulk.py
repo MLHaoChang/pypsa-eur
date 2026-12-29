@@ -601,14 +601,17 @@ def apply_bulk_update(body: dict) -> dict:
 
         # Catalogue 06: a slack's minimum short-circuit power never above its maximum, on each target's own merged
         # row, before the first write. (A row named twice is refused above, so no row has two batches.)
-        from services.network_crud import _refuse_reversed_grid_strength
+        from services.network_crud import _refuse_reversed_grid_strength, _refuse_unknown_connection
 
         from services.transformer_rules import _sanitise_transformer_type
 
         for _targets, coerced in pending:
             if component_class == "Transformer" and coerced.get("type"):
-                # As on the single edit: a GUI preset label is no PyPSA type, so it is dropped, not stored.
-                coerced["type"] = _sanitise_transformer_type(n, coerced)["type"]
+                # As on the single edit: a GUI preset's label is dropped, another unknown type refused.
+                # Each target is compared with its own type; the results differ in blanks or a dropped label only.
+                kept = {_sanitise_transformer_type(n, coerced, [df.at[t, "type"]])["type"] for t in _targets}
+                coerced["type"] = min(kept, key=len)
+            _refuse_unknown_connection(n, coerced)
             for t in _targets:
                 _refuse_reversed_grid_strength(component_class, {**df.loc[t].to_dict(), **coerced}, coerced)
                 # Expert catalogue 10: a pair such as the voltage band is judged on each target's merged row.
@@ -685,13 +688,14 @@ def apply_bulk_update(body: dict) -> dict:
             for t in _targets:
                 changed = [c for c in typed if not _same_value(before[(t, c)], df.at[t, c])]
                 if changed:
-                    asset_provenance.mark_customised(n, component_class, t, changed)
+                    asset_provenance.mark_customised(n, component_class, t, {c: before[(t, c)] for c in changed})
                 if reset := resets.get(t):
                     reset = {c: v for c, v in reset.items() if not _same_value(df.at[t, c], v)}
+                    was = {c: df.at[t, c] for c in reset}
                     for col, value in reset.items():
                         df.at[t, col] = value
                     if reset:
-                        asset_provenance.mark_customised(n, component_class, t, list(reset))
+                        asset_provenance.mark_customised(n, component_class, t, was)
             if component_class == "Generator":
                 fuel_curve.apply(n, _targets, stamp=True)
             if component_class in COMPOSITE:

@@ -148,9 +148,17 @@ def _carriers(n):
 def source(ctx, entity):
     """Called under the network lock; every asset is captured, the entity filter comes later."""
     from harness.calculations import _number
-    from services.asset_schema.derive import has_parts
+    from services.asset_schema.derive import effective_discount_rate, has_parts
+    from services.solver.periodized_costs import rates_on
+    from services.solver_service import SolverConfig
 
     n = ctx.network
+    rates = rates_on(n, (ctx.solver_state or {}).get("solver_config") or SolverConfig())
+
+    def _real(own):
+        """The rate the solve annuitised an asset at: its own, made real (None stays an unstated rate)."""
+        return None if own is None else effective_discount_rate(own, rates)
+
     index = profile_common.single_period_index(n)
     if getattr(n, "has_scenarios", False):
         # Stochastic objectives weight each scenario by its probability; not modelled here.
@@ -204,7 +212,7 @@ def source(ctx, entity):
                 "overnight_cost": None
                 if overnight is None or overnight != overnight
                 else _number(overnight),
-                "discount_rate": _number(row.get("discount_rate")),
+                "discount_rate": _real(_number(row.get("discount_rate"))),
                 "lifetime": _number(row.get("lifetime")),
                 "marginal": None,
                 "dispatch": None,
@@ -255,8 +263,9 @@ def _objective_scale(ctx):
 
 
 def _extra_terms(ctx):
-    """Objective terms in no component: PCS/STATCOM sizes, reserve revenue, committed commercial terms."""
+    """Objective terms in no component: PCS/STATCOM sizes, reserve revenue, battery wear, committed commercial terms."""
     from services.commercial.cost_rows import commercial_cost_terms
+    from services.solver.battery_wear import charged, unreadable
     from services.solver.pcs_statcom import cost_terms
     from services.solver.reserve_products import objective_revenue
 
@@ -266,6 +275,8 @@ def _extra_terms(ctx):
     return bool(
         any(v for v in cost_terms(n).values())
         or objective_revenue(n)
+        or any(w["objective_eur"] for w in charged(n))
+        or unreadable(n)
         or commercial.get("items")
     )
 

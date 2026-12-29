@@ -1,6 +1,6 @@
 # Process walk 01: The backend process segfaulted (libhdf5) when two projects were created from templates at the same moment
 
-Status: needs-triage
+Status: fixed in PR (e2e-2026-12-22 shared walk): the crash. The damaged-project error is e2e-2026-12-22/shared 11
 Severity: major
 Area: process (WALK-E2E-1, WALK-FIX-1: file)
 

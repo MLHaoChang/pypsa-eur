@@ -27,7 +27,13 @@ from services import dc_hires_settings
 from services.dc_hires_load import HIRES_DIR, MANIFEST, inputs_digest, load_windows
 from services.dc_cooling_plant import CoolingPlantUnreadable
 from services.solver import bess_roles
-from services.solver.load_smoothing_store import SCHEDULE_CSV, _read, _root, current_run
+from services.solver.load_smoothing_store import (
+    SCHEDULE_CSV,
+    _read,
+    _root,
+    current_run,
+    read_manifests,
+)
 
 MAX_POINTS = 2000
 REASON_CHANGED = "inputs_changed"
@@ -79,9 +85,8 @@ def project_spec(project_dir) -> DataCentreLoadSpec | None:
         return None
 
 
-def stored_ramp(project_dir) -> float | None:
-    """The connection ramp (MW/min) the stored run was made for, echoed as ``ramp_as_run``."""
-    stored = _read(_root(project_dir) / MANIFEST)
+def stored_ramp(stored: dict | None) -> float | None:
+    """The connection ramp (MW/min) the ``stored`` run was made for, echoed as ``ramp_as_run``."""
     try:
         ramp = float(stored["ramp_mw_per_min"]) if stored else None
     except (KeyError, TypeError, ValueError):
@@ -102,17 +107,31 @@ def current_manifest(
     ramp, and the unit a run is made for (`run_unit`). The 06 windows are read back through
     `dc_hires_load.load_windows` with the digest these inputs give; the 07 run through `current_run` with the
     same 06 settings, smoothing settings and timezone, so no run's own copy of its inputs decides currency (DC 07c;
-    `load_smoothing_store.project_floors` and `apply_schedule_gated` read currency here too). A missing input never
+    `load_smoothing_store.project_smoothing` and `apply_schedule_gated` read currency here too). A missing input never
     reads current."""
+    state, stored, _, reason = _snapshot(
+        project_dir, n, ramp_mw_per_min, timezone=timezone
+    )
+    return state, stored if state == "current" else None, reason
+
+
+def _snapshot(
+    project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None
+) -> tuple[str, dict | None, dict | None, str | None]:
+    """``(state, the 07 manifest, the 06 manifest, reason)`` for `current_manifest`: the manifests the state was
+    decided on, so a view built from them never mixes two runs (`load_windows` reads the 06 one again for its
+    windows, and only accepts the same digest). They come back stale too (the ramp
+    a stale run was made for is echoed); only ``current`` lets a figure out."""
     if not (_root(project_dir) / MANIFEST).is_file():
-        return "none", None, None
+        return "none", None, None, None
+    stored, hires = read_manifests(project_dir)
     spec = project_spec(project_dir)
     if ramp_mw_per_min is None:
-        return "stale", None, REASON_RAMP_UNKNOWN
+        return "stale", stored, hires, REASON_RAMP_UNKNOWN
     settings = dc_hires_settings.project_settings(project_dir)
     unit = run_unit(n) if n is not None else None
     if spec is None or settings is None or unit is None:
-        return "stale", None, REASON_CHANGED
+        return "stale", stored, hires, REASON_CHANGED
     load, smoothing = settings
     try:
         # cooling=None: the identity the Generate path uses (the settings' lag), never the run's own copy.
@@ -120,9 +139,9 @@ def current_manifest(
     except CoolingPlantUnreadable:
         raise  # refused by name, as `current_run` does (GK A S2-4)
     except (TypeError, ValueError):
-        return "stale", None, REASON_CHANGED
+        return "stale", stored, hires, REASON_CHANGED
     if load_windows(project_dir, digest) is None:
-        return "stale", None, REASON_CHANGED
+        return "stale", stored, hires, REASON_CHANGED
     manifest = current_run(
         project_dir,
         n,
@@ -132,10 +151,11 @@ def current_manifest(
         load=load,
         smoothing=smoothing,
         timezone=timezone,
+        manifests=(stored, hires),
     )
     if manifest is None:
-        return "stale", None, REASON_CHANGED
-    return "current", manifest, None
+        return "stale", stored, hires, REASON_CHANGED
+    return "current", stored, hires, None
 
 
 def run_unit(n) -> str | None:
@@ -144,15 +164,11 @@ def run_unit(n) -> str | None:
     return units[0] if units else None
 
 
-def _hires(project_dir) -> dict:
+def _hires_rows(project_dir) -> list[dict]:
     hires = _read(pathlib.Path(project_dir) / HIRES_DIR / MANIFEST)
     if not hires or not isinstance(hires.get("windows"), list):
         raise RunChanged("the 06 run is gone")
-    return hires
-
-
-def _hires_rows(project_dir) -> list[dict]:
-    return _hires(project_dir)["windows"]
+    return hires["windows"]
 
 
 def _unchanged(
@@ -169,24 +185,22 @@ def _unchanged(
 def state_view(
     project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None
 ) -> dict:
-    state, manifest, reason = current_manifest(
+    state, manifest, hires, reason = _snapshot(
         project_dir, n, ramp_mw_per_min, timezone=timezone
     )
     if state == "none":
         return {"state": "none", "message": NONE_WORDS}
-    if manifest is None:
+    if state != "current":
         return {
             "state": "stale",
             "reason": reason,
             "message": STALE_WORDS,
-            "ramp_as_run": stored_ramp(project_dir),
+            "ramp_as_run": stored_ramp(manifest),
         }
-    hires = _hires(project_dir)
     rows = hires["windows"]
     files = manifest["windows"]
     if len(rows) != len(files):
         raise RunChanged("the 06 and 07 runs disagree on their windows")
-    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"], timezone=timezone)
     windows = [
         {
             "index": i,

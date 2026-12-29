@@ -16,8 +16,9 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
-import { resultsApi } from '../../api/simulation'
+import { resultsApi, simulationApi } from '../../api/simulation'
 import AdequacyTab from './AdequacyTab'
+import { CORRECTED_REASON } from '../../utils/correctedStudy'
 import { studyVerdictLine } from './studyVerdict'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
@@ -38,6 +39,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
       getEhRedundancy: vi.fn(), getEhLevers: vi.fn(),
       getEhDtc: vi.fn(), getEhDtcPlanning: vi.fn(),
     },
+    simulationApi: { ...actual.simulationApi, getStatus: vi.fn() },
   }
 })
 
@@ -85,6 +87,7 @@ beforeEach(() => {
   useUIStore.setState({ currentProject: 'Demo' })
   // The NO-DATA state is the default: every adequacy surface serves 204 before
   // anything has been run, and this tab must render in full anyway.
+  vi.mocked(simulationApi.getStatus).mockReset().mockResolvedValue({ running: false, status: 'completed' } as never)
   vi.mocked(resultsApi.getAdequacy).mockReset().mockResolvedValue(null as never)
   vi.mocked(resultsApi.getCopt).mockReset().mockResolvedValue(null as never)
   vi.mocked(resultsApi.getFrontier).mockReset().mockResolvedValue(null as never)
@@ -258,7 +261,7 @@ describe('the study verdict row', () => {
     expect(detail).toContain('Next: tighten the energy target in the reliability goal')
     const chips = await screen.findByTestId('copt-chips')
     expect(line.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(chips.textContent).toContain('screening, thermal units only, without storage or network')
+    expect(chips.textContent).toContain('screening, no storage')
     expect(chips.textContent).toContain("This is not the study's verdict.")
   })
 
@@ -274,6 +277,34 @@ describe('the study verdict row', () => {
   ])('%s is marked as on the Summary', async (_, study, review, words) => {
     show(study, review)
     await waitFor(() => expect(screen.getByTestId('adequacy-study-verdict-line').textContent?.endsWith(words)).toBe(true))
+  })
+
+  it('a staged plan names its worst period and the range of that period', async () => {
+    const stage = (period: string, lole: number, ci: [number, number]) => (
+      { period, years: 5, lole_h_per_year: lole, lole_ci_h_per_year: ci, eue_mwh_per_year: 1, verdict: 'fail' })
+    const worst = stage('2035', 120, [100, 140])
+    const certification = { ...STUDY.report.sections.certification.payload, stages: [stage('2030', 55, [50, 60]), worst], worst_stage: worst }
+    show({ ...STUDY, report: { sections: { certification: { payload: certification } } } },
+      { ...REVIEW, summary: { ...REVIEW.summary, worst_stage: worst } })
+    expect(await screen.findByText('Not certified: expected shortfall 120.0 h/yr in the 2035 period, goal 3 h/yr, from the study')).toBeTruthy()
+    await waitFor(() => expect(screen.getByTestId('adequacy-study-verdict-detail').textContent).toContain('Likely range 100.0–140.0 h/yr.'))
+  })
+
+  it('on assumed failure data the row gives the cases and their reason, not one case\'s sampling range', async () => {
+    const assumed_ranges = { figure: '2 to 90 h a year', text: 'The failure data of the gas engines is assumed.' }
+    show(STUDY, { ...REVIEW, summary: { ...REVIEW.summary, assumed_ranges } })
+    expect(await screen.findByText('Not certified: expected shortfall: 2 to 90 h a year, on assumed failure data, goal 3 h/yr, from the study')).toBeTruthy()
+    const detail = screen.getByTestId('adequacy-study-verdict-detail').textContent
+    expect(detail).toMatch(/^The failure data of the gas engines is assumed\. Next: tighten/)
+    expect(detail).not.toContain('Likely range')
+  })
+
+  it('a study the app has corrected since is to be run again, not acted on', async () => {
+    show({ ...STUDY, corrected_since_study: true }, { ...REVIEW, stale: true })
+    const detail = await screen.findByTestId('adequacy-study-verdict-detail')
+    expect(screen.getByTestId('adequacy-study-verdict-line').textContent).toMatch(/from the study \(out of date\)$/)
+    expect(detail.textContent).toContain(CORRECTED_REASON)
+    expect(detail.textContent).not.toContain('tighten')
   })
 
   it('says so while the verdict is read, and when its read failed', async () => {
@@ -313,5 +344,30 @@ describe('the study verdict row', () => {
       expect(document.activeElement).toBe(toggle)
       await userEvent.click(toggle)
     }
+  })
+})
+
+describe('AdequacyTab — dispatch without its solve settings', () => {
+  const SETTINGS_NOT_KEPT =
+    "The settings of this network's last solve are not known. Run the solve again to see this result."
+  const statusWith = (solve_settings_kept: boolean) =>
+    vi.mocked(simulationApi.getStatus).mockResolvedValue({
+      running: false, status: 'idle', dispatch: 'fresh', solve_settings_kept,
+    } as never)
+
+  it('says the settings were not kept, never that no target was set', async () => {
+    statusWith(false)
+    renderTab()
+    expect((await screen.findByTestId('adequacy-settings-not-kept')).textContent).toBe(`Not available for this run${SETTINGS_NOT_KEPT}`)
+    expect(screen.getAllByText(SETTINGS_NOT_KEPT)).toHaveLength(1)
+    expect(screen.queryByTestId('adequacy-no-target')).toBeNull()
+  })
+
+  it('a solve whose settings were kept still says that no target was set', async () => {
+    statusWith(true)
+    renderTab()
+    await vi.waitFor(() => expect(simulationApi.getStatus).toHaveBeenCalled())
+    expect(await screen.findByTestId('adequacy-no-target')).toBeTruthy()
+    expect(screen.queryByTestId('adequacy-settings-not-kept')).toBeNull()
   })
 })

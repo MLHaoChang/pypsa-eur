@@ -56,21 +56,25 @@
         document.head.appendChild(refMeta)
       }
       window.__PYPSA_AUTH_BOOT__ = (async function pypsaAuthBoot() {
+        // The app uses these answers for its own first check (src/auth/bootAnswers.ts), so a page
+        // load asks each question once. Without an answer the app asks again and says so.
+        var health
         try {
-          var healthRes = await fetch('/api/health', { credentials: 'include' })
-          if (!healthRes.ok) return 'health-failed'
-          var health = await healthRes.json()
-          if (!health.auth_enabled) return 'single-user'
-          var meRes = await fetch('/api/auth/me', { credentials: 'include' })
-          if (meRes.status === 401 && tokenPage) return 'token-page'
-          if (meRes.status === 401 || meRes.status === 403) {
+          var healthRes = await fetch('/api/health', { credentials: 'include', signal: AbortSignal.timeout(30000) })
+          if (!healthRes.ok) return { state: 'health-failed' }
+          health = await healthRes.json()
+          if (!health.auth_enabled) return { state: 'single-user', health: health }
+          var meRes = await fetch('/api/auth/me', { credentials: 'include', signal: AbortSignal.timeout(30000) })
+          if (meRes.status === 401 && tokenPage) return { state: 'token-page', health: health }
+          if (meRes.status === 401) {
             location.replace('/?needLogin=' + Date.now())
-            return 'redirect-login'
+            return { state: 'redirect-login', health: health }
           }
+          if (!meRes.ok) return { state: 'session-check-failed', health: health }
+          return { state: 'ok', health: health, me: await meRes.json() }
         } catch (err) {
-          return 'boot-error'
+          return { state: 'boot-error', health: health }
         }
-        return 'ok'
       })()
     </script>
   </head>

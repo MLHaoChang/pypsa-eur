@@ -1,6 +1,6 @@
 # Chat error banner falls back to the raw snake_case kind
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present (read in code))
 Severity: polish
 Area: chat (walkthrough e2e-2026-12-09)
 

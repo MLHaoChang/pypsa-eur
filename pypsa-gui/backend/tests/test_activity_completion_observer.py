@@ -70,7 +70,10 @@ def running(ctx, owner, family='foreground', terminal='completed', publish=True)
         with ctx.solver_state_lock:
             record = ctx.solver_state if key is None else ctx.solver_state.get(key)
             if publish and record.get('thread') is worker:
-                record.update(status=terminal, objective=123456789, error='private worker error')
+                # A solve's failure text lives in `last_failure`; only a study record has `error`.
+                failure = ({'last_failure': {'message': 'private worker error'}} if key is None
+                           else {'error': 'private worker error'})
+                record.update(status=terminal, objective=123456789, **failure)
 
     worker = threading.Thread(target=work)
     with ctx.solver_state_lock:
@@ -322,13 +325,14 @@ def test_concurrent_registrations_preserve_all_terminal_origins(client, origin):
 
 
 def test_slow_journal_does_not_hold_native_locks_or_block_network_reads(client, origin, monkeypatch):
-    import time
     ctx, owner, _ = origin
     entered, finish_write = threading.Event(), threading.Event()
+    gave_up = threading.Event()
     write = activity_history._write
     def slow(*args, **kwargs):
         entered.set()
-        assert finish_write.wait(5)
+        if not finish_write.wait(60):
+            gave_up.set()
         return write(*args, **kwargs)
     with running(ctx, owner) as (job, release, worker):
         monkeypatch.setattr(activity_history, '_write', slow)
@@ -338,9 +342,9 @@ def test_slow_journal_does_not_hold_native_locks_or_block_network_reads(client, 
             assert not worker.is_alive() and entered.wait(3)
             assert ctx.solver_state_lock.acquire(blocking=False)
             ctx.solver_state_lock.release()
-            before = time.monotonic()
             response = client.get('/api/network/buses')
-            assert response.status_code == 200 and time.monotonic() - before < 2
+            assert response.status_code == 200
+            assert not gave_up.is_set(), 'the read waited for the journal write'
         finally:
             finish_write.set()
         idle()

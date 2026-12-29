@@ -20,6 +20,7 @@ calls between runs, and this answers part of the same question.
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 
@@ -28,6 +29,12 @@ INPUTS_RECORD = "inputs.json"
 
 #: Record format; a record of another version is not compared ("unknown").
 RECORD_VERSION = 1
+
+#: The rule the outage screens, the connection check and the capacity search judge by. A run records it, and
+#: one made under another rule reads out of date: raise it when a stored verdict could change.
+#: 2: loading at the larger of both ends, and an outage without a load flow solution is not judged.
+#: 3: such an outage says how far the grid itself holds it.
+JUDGING_RULES = 3
 
 #: Config fields that are a file or directory the run reads (hashed by
 #: content below), or where the run writes — never compared as strings.
@@ -47,6 +54,13 @@ _SOURCE_DESCRIBED = ("hours", "window", "overlap")
 
 #: The files `resume_from_dispatch` reads from a `from_dispatch` directory.
 _DISPATCH_FILES = ("dispatch.csv", "loads.csv")
+
+#: Beside `dispatch.csv` and `loads.csv`: whether the pair balances, what the
+#: source project had that they do not carry, and which project that was. It
+#: holds both digests, so a record left by another run is never read as this
+#: pair's.
+BALANCE_JSON = "dispatch_balance.json"
+_NO_BALANCE = "none"
 
 _HASH_CACHE: dict = {}
 _HASH_CACHE_MAX = 64
@@ -101,7 +115,12 @@ def _source_digests(config) -> dict:
             out[name] = _file_digest(value)
     if config.from_dispatch is not None:
         src = Path(config.from_dispatch)
-        out["from_dispatch"] = {n: _file_digest(src / n) for n in _DISPATCH_FILES}
+        out["from_dispatch"] = {
+            **{n: _file_digest(src / n) for n in _DISPATCH_FILES},
+            # Its notes are taken over, so they count too. A run made before
+            # the record has none, which is a value and not a missing file.
+            BALANCE_JSON: _file_digest(src / BALANCE_JSON) or _NO_BALANCE,
+        }
     return out
 
 
@@ -109,10 +128,12 @@ def run_inputs(config) -> dict:
     """
     The record of what a run of `config` computes from, as JSON data.
 
-    `{"version", "config", "sources"}`: `config` is the config's values minus
+    `{"version", "config", "sources", "rules"}`: `config` is the config's values minus
     its path fields (and minus `hours`/`window`/`overlap` when a dispatch
     source brings its own); `sources` maps each path field the run reads to
-    its content digest (None when the file is missing).
+    its content digest (None when the file is missing); `rules` is the
+    rule a run judges by (`JUDGING_RULES`): without a screen too, since the
+    ranking picks its hours by the outage severity.
     """
     values = config.to_json()
     has_source = any(
@@ -136,6 +157,7 @@ def run_inputs(config) -> dict:
         "version": RECORD_VERSION,
         "config": digest,
         "sources": _source_digests(config),
+        "rules": JUDGING_RULES,
     }
 
 
@@ -171,6 +193,7 @@ def write_record(outdir, config, inputs: dict | None = None) -> None:
 SUPERSEDED_ARTIFACTS = (
     "dispatch.csv",
     "loads.csv",
+    BALANCE_JSON,
     "metrics.csv",
     "selected.csv",
     "manifest.json",
@@ -189,26 +212,26 @@ def begin_run(outdir, config) -> None:
     previous record differs (or there is none to say), the previous run's
     summary artifacts go first. A rerun of the same inputs keeps them: it
     computes the same tables. A run whose `from_dispatch` IS this directory
-    keeps `dispatch.csv` and `loads.csv`, since they are its input, and loses
-    the rest.
+    keeps `dispatch.csv` and `loads.csv`, since they are its input, with their
+    balance record, and loses the rest.
     """
     out = Path(outdir)
     inputs = run_inputs(config)
     previous, _reason = read_record(out)
-    own_source = config.from_dispatch is not None and _same_dir(
+    own_source = config.from_dispatch is not None and same_dir(
         config.from_dispatch, out
     )
     if previous != inputs:
         for name in SUPERSEDED_ARTIFACTS:
             # A run reading its own directory's tables keeps them: they are
             # its input. Everything after them still goes (GK A P07-8).
-            if own_source and name in _DISPATCH_FILES:
+            if own_source and name in (*_DISPATCH_FILES, BALANCE_JSON):
                 continue
             (out / name).unlink(missing_ok=True)
     write_record(out, config, inputs)
 
 
-def _same_dir(a, b) -> bool:
+def same_dir(a, b) -> bool:
     try:
         return Path(a).resolve() == Path(b).resolve()
     except OSError:
@@ -225,7 +248,7 @@ def read_record(outdir):
         return None, "no record of the run's inputs"
     try:
         data = json.loads(path.read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None, "the record of the run's inputs is unreadable"
     if (
         not isinstance(data, dict)
@@ -235,6 +258,123 @@ def read_record(outdir):
     ):
         return None, "the record of the run's inputs has an unknown format"
     return data, None
+
+
+#: What is read of a record at most. A bundle brings its own, so the file is a
+#: user's text: its size, its shape and its sentences are not taken on trust.
+_BALANCE_MAX_BYTES = 1_000_000
+_NOTES_MAX, _NOTE_MAX_CHARS = 50, 2_000
+
+
+def _sentences(value) -> list:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise TypeError("not a list of sentences")
+    return [v[:_NOTE_MAX_CHARS] for v in value[:_NOTES_MAX]]
+
+
+def said_of_dispatch(record):
+    """
+    What a balance record, or the `dispatch_source` of a manifest, says of its
+    tables: `{"balance", "notes", "unchecked", "project"}`; None when it is
+    not one, as in a run made before there were any.
+
+    `project` is the project the tables were solved in, as `{"network_sha256"}`;
+    `{}` when they were generated here or are a client's own; None when that is
+    unknown. Never a path: nothing that a record names is opened.
+    """
+    try:
+        balance, project = record["balance"], record["project"]
+        gap = float(balance["largest_gap_mw"])
+        if not math.isfinite(gap):
+            return None
+        if project:
+            project = {"network_sha256": str(project["network_sha256"])[:64]}
+        elif project not in ({}, None):
+            return None
+        return {
+            "balance": {
+                "checked": balance["checked"] is True,
+                "largest_gap_mw": gap,
+                "hour": int(balance["hour"]),
+            },
+            "notes": _sentences(record["notes"]),
+            "unchecked": _sentences(record["unchecked"]),
+            "project": project,
+        }
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _read_json(path: Path):
+    """The parsed file, or None: missing, unreadable, too large or nested too deep."""
+    try:
+        if path.stat().st_size > _BALANCE_MAX_BYTES:
+            return None
+        return json.loads(path.read_text())
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def read_balance(run):
+    """
+    `said_of_dispatch` of the record beside the tables in `run`; None too when
+    it is that of other tables.
+    """
+    run = Path(run)
+    record = _read_json(run / BALANCE_JSON)
+    if not isinstance(record, dict):
+        return None
+    tables = [_file_digest(run / name) for name in _DISPATCH_FILES]
+    if None in tables:
+        return None
+    if [record.get("dispatch_sha256"), record.get("loads_sha256")] != tables:
+        return None
+    return said_of_dispatch(record)
+
+
+def project_of(run):
+    """
+    The `project` (`said_of_dispatch`) of a run without a balance record, from
+    its own folder: its manifest, or for a run that ended before it the record
+    of its inputs. A run that took its tables from another one does not know.
+    """
+    run = Path(run)
+    if not (run / "manifest.json").is_file():
+        record, _ = read_record(run)
+        if record is None or "from_dispatch" in record["sources"]:
+            return None
+        if "from_network" not in record["sources"]:
+            return {}
+        digest = record["sources"]["from_network"]
+        return {"network_sha256": digest} if isinstance(digest, str) else None
+    manifest = _read_json(run / "manifest.json")
+    if not isinstance(manifest, dict) or "dispatch_source" not in manifest:
+        return None
+    source = manifest["dispatch_source"]
+    if source is None:
+        return {}
+    if not isinstance(source, dict) or "path" in source:
+        return None
+    if isinstance(source.get("network_sha256"), str):
+        return {"network_sha256": source["network_sha256"]}
+    return {} if "external" in source else None
+
+
+def project_now(project, project_file=None) -> str:
+    """
+    `"same"`, `"changed"` or `"unknown"`: the project a dispatch was solved in,
+    against `project_file` as it is now.
+
+    `project_file` comes from the caller, who knows which project the study may
+    read; None when there is none, and then only a dispatch that no project fed
+    is the same.
+    """
+    if project == {}:
+        return "same"
+    digest = None if project_file is None else _file_digest(Path(project_file))
+    if project is None or digest is None:
+        return "unknown"
+    return "same" if digest == project["network_sha256"] else "changed"
 
 
 def _missing(digest) -> bool:
@@ -256,7 +396,8 @@ def compare(outdir, inputs: dict) -> tuple:
 
     - `"stale"` when the config's values changed, or a source file the run
       read now has other content; `stale_inputs` names each (`"config"`, or a
-      path field such as `"templates_overlay"` or `"from_network"`);
+      path field such as `"templates_overlay"` or `"from_network"`), or the
+      run was judged by an earlier rule than this version's (`"rules"`);
     - `"unknown"` when that cannot be judged — the run has no readable record
       (never started, made before runs recorded one, corrupt, unknown schema)
       or a source file is missing or unreadable on either side — with
@@ -269,7 +410,13 @@ def compare(outdir, inputs: dict) -> tuple:
     changed = []
     if record["config"] != inputs.get("config"):
         changed.append("config")
-    then, now = record["sources"], inputs.get("sources", {})
+    elif record.get("rules") != inputs.get("rules"):
+        changed.append("rules")
+    then, now = dict(record["sources"]), inputs.get("sources", {})
+    if isinstance(then.get("from_dispatch"), dict):
+        # A record from before the balance counted: the run saw no notes, so it
+        # is stale once its source has some.
+        then["from_dispatch"] = {BALANCE_JSON: _NO_BALANCE, **then["from_dispatch"]}
     unreadable = []
     for name in _PATH_FIELDS:
         if name not in then and name not in now:

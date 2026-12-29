@@ -1,0 +1,6 @@
+from models.flex_archetypes import DataCentreLoadSpec
+return DataCentreLoadSpec.model_validate(raw)
+raise InvalidArchetypeParamsError(f"data_centre {where}: {err['msg']}") from None
+def _data_centre(clock: _Clock, p: Mapping[str, Any], idx) -> np.ndarray:
+"data_centre": (_data_centre, {"pue_at_design": 1.3,
+"ai_training_dc": ("data_centre", {}),

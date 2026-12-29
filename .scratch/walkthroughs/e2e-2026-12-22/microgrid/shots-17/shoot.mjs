@@ -15,11 +15,16 @@ const OUT = process.env.OUT || '.'
 const study = stale => ({ status: 'done', archetype: 'off_grid', edited_since_study: stale, report: { sections: { certification: { payload: {
   verdict: 'fail', lole_h_per_year: 87.6, horizon_years: 18, lole_ci: [1121.4, 1947.6], target_lole_h: 3 } } } } })
 const review = stale => ({ status: 'ok', stale, findings: [], summary: { verdict: 'fail', mc_lole_h_per_year: 87.6, target_lole_h: 3 } })
+// Plan of several periods: its worst one leads the row.
+const worst = { period: '2035', years: 5, lole_h_per_year: 120, lole_ci_h_per_year: [100, 140], eue_mwh_per_year: 1, verdict: 'fail' }
+const staged = { ...study(false), report: { sections: { certification: { payload: { ...study(false).report.sections.certification.payload,
+  stages: [{ ...worst, period: '2030', lole_h_per_year: 55, lole_ci_h_per_year: [50, 60] }, worst], worst_stage: worst } } } } }
+const stagedReview = { ...review(false), summary: { ...review(false).summary, worst_stage: worst } }
 const COPT = { engine: 'copt', fidelity: 'analytic_convolution', metrics: { lole_hours: 0, eue_mwh: 0, lolp_max: 0, time_basis: 'hours_per_year', horizon_years: 1 },
   fleet: { units: 6, must_take: 1, delta_mw: 1 }, voll_eur_per_mwh: 4000, per_mode: [] }
 const b = await chromium.launch()
 await Promise.all([['fail-light', 'expert', 'light', false], ['fail-dark', 'expert', 'dark', false],
-  ['out-of-date-light', 'expert', 'light', true], ['fail-guided-light', 'guided', 'light', false]].map(async ([name, mode, theme, stale]) => {
+  ['out-of-date-light', 'expert', 'light', true], ['fail-guided-light', 'guided', 'light', false], ['staged-light', 'expert', 'light', false]].map(async ([name, mode, theme, stale]) => {
   const p = await (await b.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2, colorScheme: theme })).newPage()
   p.on('pageerror', e => console.log(name, 'PAGEERR', e.message.slice(0, 200)))
   await p.addInitScript(([project, mode]) => {
@@ -30,8 +35,8 @@ await Promise.all([['fail-light', 'expert', 'light', false], ['fail-dark', 'expe
   }, [PROJECT, mode])
   await p.route(u => new URL(u).pathname.startsWith('/api/'), r => {
     const url = new URL(r.request().url()), path = url.pathname
-    if (path.endsWith('/eh_study')) return r.fulfill({ json: study(stale) })
-    if (path.endsWith('/eh_review')) return r.fulfill({ json: review(stale) })
+    if (path.endsWith('/eh_study')) return r.fulfill({ json: name.startsWith('staged') ? staged : study(stale) })
+    if (path.endsWith('/eh_review')) return r.fulfill({ json: name.startsWith('staged') ? stagedReview : review(stale) })
     if (path.endsWith('/copt')) return r.fulfill({ json: COPT })
     if (path.endsWith('/flow/scope')) return r.fulfill({ status: 404, json: { detail: 'mock' } }) // every card in scope
     if (path.endsWith('/study-chain/assumptions')) return r.fulfill({ json: { rows: [] } })
