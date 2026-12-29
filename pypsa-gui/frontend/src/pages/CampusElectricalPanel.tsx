@@ -44,6 +44,7 @@ import {
   campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, isWrongProjectKind, NO_LIMIT_DETAIL,
   type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow,
   type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type PsseBundle, type TransformerSizing,
+  NOT_CALCULATED,
 } from '../api/campusElectrical'
 import { solveQueueApi } from '../api/solveQueue'
 import { useUIStore } from '../store/uiStore'
@@ -329,6 +330,7 @@ function CampusFileSection({ name, state, onChange }: {
   const [text, setText] = useState(state.campus_yaml ?? '')
   const [refusal, setRefusal] = useState<string | null>(null)
   const [view, setView] = useState<'form' | 'text'>('form')
+  const expert = useUIStore(s => s.uiMode) === 'expert'
   useEffect(() => { setText(state.campus_yaml ?? '') }, [state.campus_yaml])
   // The form edits the YAML document in place (setIn / deleteIn), so comments and layout survive;
   // the text stays the one thing that is saved.
@@ -422,6 +424,11 @@ function CampusFileSection({ name, state, onChange }: {
           placeholder="campus:\n  pcc: …"
         />
       )}
+      {expert && has && (
+        <p data-testid="campus-file-switches" className="text-[11.5px] text-muted mt-1">
+          Switches can be entered in the file only; there are no fields for them yet.
+        </p>
+      )}
       <div className="flex justify-end mt-2">
         <Btn onClick={() => save.mutate()} disabled={save.isPending || !text.trim() || (has && !dirty)}>
           <Save size={13} /> Save campus file
@@ -499,6 +506,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
   // ends the state is re-read so its results appear beside the least-cost ones.
   const milp = useCampusMilpJob(name, { onStarted: () => onChange(), onFinished: () => onChange() })
   const hasLeastCost = state.results?.investment != null
+  const closed = state.owner_assets_not_calculated === true
   const startMilp = () => {
     setRefusal(null)
     milp.start(settings()).catch(e => setRefusal(isNoAnswer(e)
@@ -535,7 +543,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         <Btn
           onClick={startMilp}
           disabled={!hasLeastCost || busy || shareError != null}
-          title={hasLeastCost ? undefined : 'Run the study with assets bought from the library first'}
+          title={closed ? NOT_CALCULATED : hasLeastCost ? undefined : 'Run the study with assets bought from the library first'}
         >
           <Workflow size={13} /> {milp.isStarting ? 'Starting…' : 'Joint optimisation (MILP, slow — minutes)'}
         </Btn>
@@ -550,7 +558,8 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         The joint optimisation chooses every asset together instead of one need at a time, starting from the
         least-cost choice and re-checking each step by AC load flow. It takes minutes on a real site and runs in the
         background; you can cancel it and keep the best choice found so far.
-        {!hasLeastCost && ' It needs a least-cost run first: run the study with assets bought from the library.'}
+        {closed ? ' The purchases and the joint optimisation do not support switches yet.'
+          : !hasLeastCost && ' It needs a least-cost run first: run the study with assets bought from the library.'}
       </p>
       {milp.record && (
         <MilpProgress record={milp.record} cancelling={milp.cancelling} onCancel={cancelMilp}
@@ -698,18 +707,24 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
       {t.adequate === false ? <Tag tone="err">undersized</Tag> : <Tag tone="neutral">not judged</Tag>}{' '}
       <span className="text-muted">{t.adequate === false
         ? 'The split of the flow over two links may be the only cause.' : 'Two links may be one connection.'}</span>
+      {t.not_judged_short && <span className="block text-[11px] text-muted">{t.not_judged_short}</span>}
     </>
   )
-  const open = t.unconverged_hours > 0 && (t.adequate || (t.utilisation != null && t.utilisation <= 1))
+  const cut = !!t.not_judged && !(t.utilisation != null && t.utilisation > 1)
+  const open = cut || (t.unconverged_hours > 0 && (t.adequate || (t.utilisation != null && t.utilisation <= 1)))
   const verdict = open ? 'not confirmed' : t.adequate ? 'adequate' : 'undersized'
-  if (!bought) return <Tag tone={open ? 'warn' : t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
+  const why = cut && <span className="block text-[11px] text-muted">{t.not_judged_short ?? t.not_judged}</span>
+  if (!bought) return <><Tag tone={open ? 'warn' : t.adequate ? 'ok' : 'err'}>{verdict}</Tag>{why}</>
   return (
+    <>
     <span className="whitespace-nowrap">
       <Tag tone="accent">planned</Tag>{' '}
       <span className="text-muted">
         (drafted rating {verdict} · bought as {bought.units} × <span title={bought.library_id ?? undefined}>{bought.library_id ? assetLabel(bought.library_id) : '—'}</span>{t.n_minus_1 ? ' for N-1' : ''})
       </span>
     </span>
+      {why}
+    </>
   )
 }
 
@@ -1052,6 +1067,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
   // the "with measures" column is part one's recommendation, and some checks are not re-checked.
   const invested = r.compliance_invested != null
   const rows: ComplianceRow[] = r.compliance_invested ?? r.compliance
+  const noResult = rows.find(c => c.no_result)?.no_result
   // As is, the sizing judged every hour; the investment's own table solves the chosen ones.
   const everyHour = new Map(r.compliance.map(c => [c.check, c]))
   // What the grid code asks that no steady-state check here can show, each named once.
@@ -1073,6 +1089,11 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
               ?? "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers.")}
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
+        </p>
+      )}
+      {r.not_calculated && (
+        <p data-testid="campus-not-calculated" role="status" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
+          {r.not_calculated}
         </p>
       )}
       {design && <CampusInvestmentSection state={state} />}
@@ -1100,8 +1121,10 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 const w = c as InvestedComplianceRow
                 const now = everyHour.get(c.check) ?? c
                 const value = invested ? w.value_with_measures : c.value
-                const detail = invested
+                const whole = invested
                   ? (r.hours ? w.detail_with_measures?.replace(CHOSEN_HOURS, '') : w.detail_with_measures) : c.detail
+                // the same reason in every row: short here, whole once below the table
+                const detail = c.no_result ? whole?.replace(c.no_result, c.no_result_short ?? c.no_result) : whole
                 // the limit the displayed verdict used: the re-solved one when it was kept
                 const limit = invested ? (w.limit_with_measures ?? c.limit) : c.limit
                 const limitMin = invested ? (w.limit_min_with_measures ?? c.limit_min) : c.limit_min
@@ -1122,7 +1145,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />
                       {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures, r.hours?.hours_total)} />}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
-                      {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>
+                      {value == null ? '—' : `${num(value, 3)} ${c.unit ?? ''}`} <span className="block text-muted">{at}</span>
                     </td>
                     <td data-testid={`compliance-limit-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums text-muted">
                     {/* a unitless row (the power factor) reads back from the CSV with a null unit */}
@@ -1131,7 +1154,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                       ? (limitMin < 0
                         ? `${bandEdge(limitMin)} to ${bandEdge(limitMax)} ${c.unit ?? ''}`
                         : `${num(limitMin, 3)}–${num(limitMax, 3)} ${c.unit ?? ''}`).trim()
-                      : limit == null ? 'no limit set' : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
+                      : limit == null ? (c.no_result && c.check === 'campus_voltage' || c.check.startsWith('switch_') ? '—' : 'no limit set') : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
                   </td>
                     <td className="align-top min-w-[16rem]">
                       <div>{c.links_note ? [c.links_note, c.as_drawn && `As drawn: ${c.as_drawn}`].filter(Boolean).join(' ') : detail}</div>
@@ -1151,6 +1174,9 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
             </tbody>
           </table>
         </TableScroll>
+        {noResult && (
+          <p data-testid="compliance-no-supply" className="text-[11px] text-muted mt-2">{noResult}</p>
+        )}
         {r.links_reason && rows.some(c => c.links_note) && (
           <p data-testid="compliance-links-reason" className="text-[12px] mt-2">{sentence(r.links_reason)}</p>
         )}
@@ -1194,8 +1220,13 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
 
       {grid && <CampusDipsRestartSection dips={r.dips_restart} dc={isDc} />}
 
-      {grid && <CampusPsseSection name={name} />}
-      {grid && <CampusPowerFactorySection name={name} />}
+      {grid && r.not_calculated && (
+        <PageSection title="PSS/E and PowerFactory cases">
+          <p data-testid="campus-cases-closed" className="text-[12px] text-muted">{NOT_CALCULATED}</p>
+        </PageSection>
+      )}
+      {grid && !r.not_calculated && <CampusPsseSection name={name} />}
+      {grid && !r.not_calculated && <CampusPowerFactorySection name={name} />}
 
       {design && <>
       <PageSection panelSection="electrical_design" title="Transformers" hint="worst hour, intact and N-1, with the design margin">
@@ -1269,12 +1300,17 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 <tr key={`${f.bus}-${f.period}`} data-testid={`fault-${f.bus}-${f.period}`} className="border-t border-border">
                   <td className="py-1 pr-3">{f.period}</td><td className="pr-3">{f.bus}</td>
                   <td className="pr-3 tabular-nums">{num(f.vn_kv)}</td>
-                  <td className="pr-3 tabular-nums">{num(f.ikss_max_ka)} kA</td>
-                  <td className="pr-3 tabular-nums">{num(f.ip_max_ka)} kA</td>
-                  <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
+                  <td className="pr-3 tabular-nums">
+                    {f.position != null && f.ikss_max_ka == null ? 'No supply' : `${num(f.ikss_max_ka)} kA`}
+                    {f.position && <span className="block text-[11px] text-muted">Highest {f.position}</span>}
+                  </td>
+                  <td className="pr-3 tabular-nums">{numU(f.ip_max_ka, 'kA')}</td>
+                  <td className="pr-3 tabular-nums">{numU(f.ikss_min_ka, 'kA')}</td>
                   <td className={`pr-3 ${f.ikss_min_end_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.ikss_min_end_ka == null ? 'Not calculated' : `${num(f.ikss_min_end_ka)} kA`}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
-                  <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
+                  <td>{f.adequate == null && f.position != null && f.rated_ka != null
+                    ? <><Tag tone="neutral">not checked</Tag><span className="block text-[11px] text-muted">{f.detail}</span></>
+                    : f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
                 </tr>
               ))}
@@ -1290,7 +1326,9 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
               : "Ik'' min has the cables at 90 °C, for figures of normal operation. The minimum with hot cables has them as hot as a fault of 1 s leaves them, copper assumed. Relays are judged with hot cables, each with its own clearing time."}
           </p>
         )}
-        <SwitchgearRatingTable shown={schedule} />
+        {r.not_calculated ? (
+          <p data-testid="switchgear-closed" className="text-[12px] text-muted mt-3">Switchgear rating to buy. {NOT_CALCULATED}</p>
+        ) : <SwitchgearRatingTable shown={schedule} />}
       </PageSection>
 
       <PageSection title="Critical hours" count={r.selection.length} hint="selected per investment period">

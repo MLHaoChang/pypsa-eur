@@ -254,10 +254,9 @@ def _highest_delta(delta: list[float | None], dbases: set[str]) -> Key:
 
 
 def _fmea(run) -> ViewData | None:
+    from services import study_solve
     from services.adequacy.copt_endpoint import (
-        build_fmea_modes_payload,
-        study_fmea_args,
-    )
+        build_fmea_modes_payload, study_fmea_args, study_rows_missing)
     from services.adequacy.scope_statements import statement_texts
     if run.context is None:
         from services.pypsa_service import PyPSAService
@@ -268,7 +267,9 @@ def _fmea(run) -> ViewData | None:
     # ValueError is the route's 422: it reaches About as an error.
     # template-e2e 24: the study's own rows while it is the newest source, as the app shows them.
     p = build_fmea_modes_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                 get_lock=get_lock, project_dir=_run_project_dir(run),
+                                 get_lock=get_lock, study_rows_missing=study_rows_missing(state),
+                                 sweep_other_solve=study_solve.sweep_of_another_solve(state),
+                                 project_dir=_run_project_dir(run),
                                  **study_fmea_args(state))
     fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
     if p is None:  # the route's 204: no failure mode from any source
@@ -313,6 +314,10 @@ def _fmea(run) -> ViewData | None:
                      + "; a contingency sweep run after the study replaces them.")
         if p.get("out_of_date_note"):
             notes.append(f"Out of date. {p['out_of_date_note']}")
+    if p.get("study_rows_missing"):
+        notes.append(p["study_rows_missing"])
+    if p.get("sweep_set_aside"):
+        notes.append(p["sweep_set_aside"])
     if said := statement_texts(p.get("scope")):  # E7-02
         notes.append("Class A rows, COPT screening: " + " ".join(said))
     if p.get("sweep_status"):
@@ -342,6 +347,7 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     order and under its columns; a network with no RBD says why instead."""
     from services.adequacy import fmeca
     from services.adequacy.common_cause import CommonCauseError
+    from services import study_solve
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload, stage_lines
     from services.adequacy.ram_inputs import RamInputError, load_groups, maintenance_note
     # DC chain 72: the run's own project's common-cause groups, as GET /fmeca
@@ -355,7 +361,8 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
         groups = load_groups(project_dir).groups if project_dir else ()
         with get_lock():
             p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                    groups=groups)
+                                    groups=groups,
+                                    sweep_other_solve=study_solve.sweep_of_another_solve(state))
     except FmecaRefusal as exc:
         return None, f"FMECA: no reliability-block diagram for this network. {exc.plain}{mw_tail}"
     except (CommonCauseError, RamInputError) as exc:

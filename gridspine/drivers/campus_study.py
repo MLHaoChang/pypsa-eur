@@ -204,7 +204,7 @@ from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import load_yaml
 from gridspine.schema.sources import is_assumed
-from gridspine.schema.switches import refuse_built, refuse_switches
+from gridspine.schema.switches import refuse_beside_island, refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
@@ -409,8 +409,8 @@ def draft_from_project(network_path, island=None, f_hz=None, layout=None) -> Cam
 
 
 def check_campus(spec: dict) -> None:
-    """Refuse a campus description that does not build (ContractError)."""
-    build_campus(spec)
+    """Refuse a campus description that does not build, or that no run can study (ContractError)."""
+    refuse_beside_island(build_campus(spec, _reader(check_campus)))
 
 
 def grid_code_profiles(extra_dirs=()) -> dict:
@@ -424,7 +424,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     the run (see the module docstring). Returns a summary: ``periods``,
     ``units``, ``hours_per_period``."""
     network_path = Path(network_path)
-    build_campus(campus)                                   # refuse before writing
+    refuse_beside_island(build_campus(campus, _reader(prepare_campus)))  # refuse before writing
     given = yaml.safe_dump(campus, sort_keys=False)        # what the run is held to: the file as it is stored
     n = load_solved_network(network_path)
     refuse_unusable_demand(n)
@@ -1452,7 +1452,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         [{"period": p, "hour": h, **r} for (p, h), part in parts.items() for r in part[k]]
         for k in ("trafo", "bus", "pcc", "q", "line", "cap"))
     cases = [(p, h, case, f) for (p, h), of_hour in flows.items() for case, f in of_hour.items()]
-    require_solved(pd.DataFrame(pcc_rows), [c[:3] for c in Supply(cases).cut()])  # before anything is written
+    require_solved(pd.DataFrame(pcc_rows), {c[:3] for c in Supply(cases).cut()})  # before anything is written
     _record_workers(run_dir, "size", parallel.used(workers, ran[1]))
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
@@ -1585,7 +1585,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     campus = load_run_campus(run_dir, rate_campus)
     net = campus.net
     f_hz = int(round(float(net.f_hz)))
-    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
+    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})  # a name may be digits only
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, switchgear.n)
@@ -1607,7 +1607,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                "declared_i_ka": float(ln.max_i_ka) * int(ln.parallel), "design_basis": CABLE_DESIGN_BASIS}
         if mine.empty or mine["i_ka"].isna().all():
             rows.append({**row, "design_i_ka": math.nan, "design_case": None, "ith_ka": math.nan, "chosen_id": None,
-                         "governing": ("no supply in any studied hour" if some_hours
+                         "governing": ("no load flow result in any studied hour" if campus.switches
                                                              else "no load flow reached this cable"), "flag": "not_rated"})
             continue
         top = mine.loc[mine["i_ka"].idxmax()]
@@ -2222,10 +2222,11 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
             continue
         for w, r in zip(need, pair):
             need[w].append(r.q_comp_mvar)
+    left_out = {"hours_left_out": failed, "hours_sized": len(selection)} if failed else {}   # for the page
     if not need[False]:
-        return {"balance_note": f"reactive balance not evaluated: no load flow converged in the "
+        return {**left_out, "balance_note": f"reactive balance not evaluated: no load flow converged in the "
                                 f"{len(selection)} sized hours"}
-    out = {}
+    out = dict(left_out)
     for with_filter, key in ((False, "without"), (True, "with")):
         q = need[with_filter]
         out[f"q_cap_{key}_mvar"] = max([0.0, *q])
