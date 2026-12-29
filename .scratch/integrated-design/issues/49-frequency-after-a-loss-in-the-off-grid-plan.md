@@ -6,8 +6,8 @@
 Status: draft, waits for GK GridSpine's OK
 Size: S
 Review: GK GridSpine
-Builder: proposed the microgrid session (7), which knows these rows; the coordinator decides
-Blocked by: nothing in content; `island.py` is also changed by #3351, so merge after it
+Builder: the microgrid session (7), decided by the coordinator on 29 December; after its MG-REPAIR-1 PR
+Blocked by: GK GridSpine's OK, #3351 on master, the MG-REPAIR-1 PR
 
 **Fault:** the plan keeps enough power for the loss of the PV, a unit or a load step, but not enough droop. The grid check then fails on the settled frequency. Microgrid, 5 new batteries, hour 110: 11.35 MW of PV lost, 11 MW per Hz of droop gain, 1.03 Hz off, limit 1 Hz. Without the row the search has to buy 6 batteries (EUR 5.84 million); with it 1 battery and 1 diesel have no failed check (2.35 million). Table: issue 47, Microgrid.
 
