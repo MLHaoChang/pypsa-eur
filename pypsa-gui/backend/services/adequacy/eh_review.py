@@ -51,6 +51,19 @@ def _stored_text(v, most: int) -> str:
     return v if len(v) <= most else v[: most - 1] + "…"
 
 
+def _goal(cert: dict) -> dict:
+    """What a stored study says of its judgement against the goal, only what can be read."""
+    held = cert.get("goal") if isinstance(cert.get("goal"), dict) else {}
+    ends = held.get("range_h")
+    return {
+        "verdict": _stored_text(held.get("verdict"), 40) or None,
+        "range_h": [_num(x) for x in ends] if isinstance(ends, (list, tuple)) and len(ends) == 2 else None,
+        "settle_draws": _num(held.get("settle_draws")),
+        "settle_reason": _stored_text(held.get("settle_reason"), 200) or None,
+        "limit_draws": _num(held.get("limit_draws")),
+    }
+
+
 def _rare_held(cert: dict) -> dict | None:
     """The certification's ``rare_outages_held`` as far as it can be read; None without its sentence. A study can
     come from an imported project."""
@@ -379,14 +392,14 @@ def review_report(report: dict, record: dict | None = None,
             + (f" {outages_of(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},
             "Not a failure. " + rare_held["text"], acts)
-    elif verdict == "inconclusive" and cert.get("undecided"):
+    elif verdict == "inconclusive" and (undecided := _stored_text(cert.get("undecided"), 2000)):
         # E4-32: the study draws on by itself, so no larger number of runs is
         # left to offer; a stopped one can be run to its end.
         # B5: what is not known about the connection stands in the batteries' notes.
         notes = stored_notes(cert.get("batteries")) if cert.get("undecided_by_battery") is True else []
         add("certification_inconclusive", "medium",
-            "Certification not decided", {**ev, "goal": cert.get("goal")},
-            " ".join(["Not a failure.", cert["undecided"], *notes]),
+            "Certification not decided", {**ev, "goal": _goal(cert)},
+            " ".join(["Not a failure.", undecided, *notes]),
             [_action("run_eh_study", rerun.with_(),
                      "run the study again and let it finish")]
             if cert.get("stopped") else [])
