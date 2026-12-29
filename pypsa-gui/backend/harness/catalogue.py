@@ -474,7 +474,8 @@ TOOLS: list[dict[str, Any]] = [
         "via a lookup dict (v4-MAJOR-4). source ('lopf' | 'ac_pf') is "
         "forwarded where the underlying handler accepts it. "
         "Returns (dispatch kinds): {index:[iso], columns:[name], data:[[float]]}; "
-        "(cost_breakdown): {total, capex, opex, by_component, by_carrier, by_period}. "
+        "(cost_breakdown): {total, capex, opex, co2_cost, co2_removal_credit (0 or below, inside opex), "
+        "co2_removal_unpaid (plants), by_component, by_carrier, by_period}. "
         "(billing): {per_period: {'_'|period: {per_item, per_item_sampled, total, "
         "flags, monthly, demand_lines, fixed_lines}}, flags, contracts: {lines: "
         "[{period, contract_id, payer, payee, value_stream, quantity_mwh, amount, "
@@ -1709,12 +1710,15 @@ TOOLS: list[dict[str, Any]] = [
         "force or rebind. force=true over a project that is not the open one "
         "also replaces that project's chat history: tell the user before you "
         "ask for it. After a network import no project is open; to save back "
-        "under the same name and keep its chat, leave force out. "
+        "under the same name and keep its chat, leave force out. A 409 "
+        "stored_results_replaced names stored results this save would remove: "
+        "ask the user, and only on their yes retry with replace_results=true. "
         "Safety: destructive.",
         {
             "name": {"type": "string"},
             "force": {"type": "boolean"},
             "expect": {"type": "string"},
+            "replace_results": {"type": "boolean"},
         },
         ["name"],
     ),
@@ -2054,7 +2058,7 @@ TOOLS: list[dict[str, Any]] = [
         "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
         "that so many generators without a fixed output are set to half of what they can deliver, which is "
         "not a result; if `loads_without_figure` is not 0, that so many loads have a gap in that hour, "
-        "where the missing MW or Mvar count as 0; if `extendable`, that sizes are the entered ones, not those a solve chose. "
+        "where the missing MW or Mvar count as 0; if `extendable`, whose sizes it has: with `solved_sizes` those the last run chose, and `not_built` parts it did not build are switched off; else the entered ones, because there is no up-to-date run. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
@@ -4568,8 +4572,8 @@ TOOLS.extend([
        "project's own value (default 0.5, 1, 1.5). action='abort' stops it before its next solve. `project` is "
        "the study's base project. Returns {status, solves_estimated, architectures, axes} at once; poll "
        "get_system_type_map. Refusals: study_running, solver_in_flight, baseline_not_saved, unknown_variable, "
-       "axes_not_different, axis_values_invalid, variable_not_in_network (the project has no such asset or its "
-       "value is zero), campaign_budget_invalid (names the solve count), no_architectures, "
+       "axes_not_different, axis_values_invalid, variable_not_in_network (the message says why the "
+       "factor would change nothing), campaign_budget_invalid (names the solve count), no_architectures, "
        "unknown_architecture, system_type_map_never_run (abort). Safety: execution_long_running.",
        {"project": {"type": "string"},
         "study_id": {"type": "string"},

@@ -233,20 +233,18 @@ def test_a_held_draw_and_a_charging_draw_of_one_step_do_not_touch_each_other(flo
             soc[:, cols].copy(),
             M.Split(first[cols], split.rest[cols], free[:, cols], split.mixed[cols]),
         )
+        section = M._PocketRun((None,), None, None)
+        section.in_pocket = np.array([[True, False]])
+        section.room_of = np.array([0, 1])
+        nothing, every = np.zeros(len(cols)), np.full(len(cols), np.inf)
+        section.own_def, section.alone = [nothing], [nothing > 0.0]
+        section.room, section.give = [room[0, cols]], [every]
+        section.export = [(nothing, nothing + 1.0)]
+        args = (0, deficit[cols], now, power[:, 0], e, eff_s, eff_d)
         if flow:
-            inside = np.array([[True, False]])
-            limit = (inside, room[:, cols])
-            return M._fullest_first_split(
-                deficit[cols], now, power[:, cols], e, eff_s, eff_d, part, None, limit
-            )
-        limit = (
-            np.array([0, 1]),
-            np.vstack([room[:, cols], np.full((1, len(cols)), np.inf)]),
-        )
+            return section.flow(*args, part)[:2]
         order = np.argsort(now, axis=0, kind="stable")
-        left = M._dispatch_split(
-            deficit[cols], now, power[:, cols], e, eff_s, eff_d, order, part, limit
-        )
+        left = section.dispatch(*args, order, part)
         return left, now - soc[:, cols]
 
     rest, change = run([0, 1])
@@ -357,6 +355,22 @@ def test_a_period_starts_new(states):
     # One draw per period: an overload that carried over would lose 0 h or 8 h in half of the draws each.
     for value, share in ((0.0, 0.25), (4.0, 0.5), (8.0, 0.25)):
         assert _share(lole, value) == pytest.approx(share, abs=0.032)
+
+
+@pytest.mark.parametrize("grid_area", [False, True])
+@pytest.mark.parametrize("first, control, hours", [
+    (False, None, 5.0), (False, _control(), 3.0),  # built after the first stage
+    (True, None, 5.0), (True, _control(), 2.0),  # gone before the last one
+])  # fmt: skip
+def test_a_stage_without_a_battery(states, first, control, hours, grid_area):
+    """20 MW short for 3 h in the first stage and for 2 h in the second. One has no battery: it ended the study with an
+    error."""
+    states(a=[1, 2, 3, 14, 15])
+    there = np.where((np.arange(H) < 12) == first, 20.0, 0.0)
+    bat = dataclasses.replace(_bat(control=control), capacity_series=there)
+    inp = _inputs(TWO, 80.0, [bat], periods=(("2030", 0, 12), ("2035", 12, H)))
+    got = _zonal(inp, _area(inp, None)) if grid_area else _run(inp)
+    _is(got, hours, 20.0 * hours)
 
 
 def test_a_second_control_leaves_the_first_ones_starts_alone(states):

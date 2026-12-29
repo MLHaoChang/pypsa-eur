@@ -932,7 +932,7 @@ def _dc17_three_units(monkeypatch, q=0.05):
     them added to the copy, each 10 MW at ``q``."""
     from services.adequacy import rbd
 
-    def diagram(n):
+    def diagram(n, **_kw):
         units = tuple(
             rbd.Component(g, q, 10.0, 10.0, "library")
             for g in list(n.generators.index)[:3]
@@ -1194,6 +1194,25 @@ def test_dc17_an_older_ram_skip_reason_reads_as_one_sentence(tmp_path):
         [],
         "No firm floor is held: the RAM stage was skipped.",
     )
+
+
+def test_a_planning_cost_notes_that_it_weighted_the_starts(made, monkeypatch):
+    """E5-06: the table of a fork with weighted start costs says so, and its
+    comparison asks for it; a table without the note gives no cost."""
+    _run(made, slots=(1,))
+    assert "start_costs" not in BC.read_result(made.dirs[0])
+    state = BC.comparison_state(made.dirs[0], made.names[0])
+    assert "start_costs" not in state["network"]
+    assert _comparison(made)[0]["cost"] is not None
+
+    monkeypatch.setattr(BC, "counts_starts", lambda n: True)
+    state = BC.comparison_state(made.dirs[0], made.names[0])
+    assert state["network"]["start_costs"] is True
+    old = _comparison(made)[0]
+    assert (old["cost"], old["reason"]) == (None, OR.START_COSTS_REASON)
+    _run(made, slots=(1,), run_id="r2")
+    assert BC.read_result(made.dirs[0])["start_costs"] == "weighted"
+    assert _comparison(made)[0]["cost"] is not None
 
 
 def test_a_forks_plan_leaves_only_the_binary_check_out(made):

@@ -162,8 +162,6 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
     say so beside the number rather than relying on a preflight warning the
     user saw before the solve (Phase 12b shipped-code review, finding 1).
     """
-    from services.adequacy.engine_revision import battery_note_field
-    from services.adequacy.grid_connection import MARGIN_NOTE
 
     stash = targets or {}
     opt: dict[str, dict[str, float]] = {}
@@ -420,6 +418,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 "netted": netted_by_row.get(id(row), False),
                 "derate_net": derate_net_by_row.get(id(row)),
                 "peak_hours_reached": row.get("peak_hours_reached"),
+                **({"battery_reason": row["battery_reason"]} if row.get("battery_reason") else {}),
             })
 
     # Phase 12c: the network fingerprint the portfolio comparison checks
@@ -471,7 +470,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         "assets": assets,
         "imports_without_data": list(stash.get("imports_without_data") or []),
         "derating_bases": {b: len(names) for b, names in sorted(bases.items())},
-        **battery_note_field(n, MARGIN_NOTE),
+        **{key: stash[key] for key in ("batteries", "store_batteries") if stash.get(key)},
     }
 
 
@@ -562,18 +561,11 @@ def old_shortfall_capture(n, captured: dict | None) -> bool:
 
 def cost_before_shortfall(n, captured: dict | None) -> float | None:
     """The solve's cost before any shortfall costs: the LP objective less the lost-load (VoLL) cost
-    the solve captured. The study's `cost_at_target` and the Results Summary read this one figure
-    (template-e2e 58). None when the objective is not a finite number, or
-    of an older solve (`old_shortfall_capture`)."""
-    if old_shortfall_capture(n, captured):
-        return None
-    captured = captured or {}
-    shed_cost = float(captured.get("lost_load_objective_eur", captured.get("lost_load_cost_eur")) or 0.0)
-    try:
-        objective = float(n.objective)
-    except (TypeError, ValueError, AttributeError):
-        return None
-    return objective - shed_cost if math.isfinite(objective) else None
+    the solve captured, as the LP charged it. The study's `cost_at_target` and the Results Summary read
+    this one figure (template-e2e 58). None when not established; `solve_basis.study_cost` says why."""
+    from services.adequacy.solve_basis import study_cost
+
+    return study_cost(n, captured)[0]
 
 
 def battery_wear_eur(n) -> float | None:
@@ -654,8 +646,9 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
     sh = captured.get("shed_hours_electrical") or {"total": 0.0}
     involuntary_mwh = float(captured.get("lost_load_total_mwh", 0.0) or 0.0)
     # Never 0 for a cost that was not established (AA 21): None with a reason.
-    total_system_cost = cost_before_shortfall(n, captured)
-    total_system_cost_reason = "objective_not_finite" if total_system_cost is None else None
+    from services.adequacy.solve_basis import study_cost
+
+    total_system_cost, total_system_cost_reason = study_cost(n, captured)
 
     # Zone field population — computed from the network, not from targets:
     # it must be reportable even when no zone ceiling was requested.

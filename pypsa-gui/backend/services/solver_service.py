@@ -97,6 +97,7 @@ from services.solver import capex_budget as _capex_budget
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
+from services.solver import partial_dispatch as _partial_dispatch
 from services.solver import assumptions as _assumptions
 from services.solver import built_rings as _built_rings
 from services.solver import run_deadline as _run_deadline
@@ -124,6 +125,7 @@ from services.solver.island import (  # noqa: F401  (re-exported)
 )
 from services.solver.island import solve_uc as _island_solve_uc
 from services.solver.split_storage import _wrap_with_split_storage
+from services.solver.typed_topology import put_back, typed_topology
 from services.solver.bess_roles import _wrap_with_bess_roles
 from services.solver.envelope_floors import _wrap_with_envelope_floors
 from services.solver.pcs_statcom import _wrap_with_pcs_statcom
@@ -223,6 +225,9 @@ class SolverConfig:
     # On flat (single-period) networks this dict is ignored — log a warning
     # at solve time so the user notices the silent no-op.
     co2_price_per_period: dict = field(default_factory=dict)
+    # Pay the CO2 price for removed CO2 too: a generator on a carrier with
+    # negative co2_emissions, or with an hourly figure below 0, earns it (owner decision CO2-REMOVAL-1).
+    co2_price_pays_removal: bool = False
     # CO2 limit goal (DC template review 02): t CO2 per YEAR, written per
     # investment period as PyPSA's primary_energy CO2 cap for the solve only
     # (`services/solver/co2_cap.py`). None = off; 0 = no emissions at all.
@@ -807,6 +812,10 @@ def build_lp_chain(network, config, log_queue):
     # CO2 limit goal (DC review 02): rebuild its cap rows so a generator with a per-snapshot
     # intensity (services.co2_override) counts at it. No-op when off.
     extra_fn = _co2_cap.wrap_lp(network, extra_fn, config, log_queue=log_queue)
+    # Connection schedule in MW on a link the solve sizes (E8-12). No-op without a schedule.
+    from services.adequacy import energization
+
+    extra_fn = energization.wrap_lp(network, extra_fn)
     # Battery wear (REAL-RATE issue 05): the cells' yearly cost at the life their use leaves them, as the
     # finance step replaces them. No-op without priced cells or under a fixed replacement rule.
     extra_fn = _battery_wear.wrap_lp(network, extra_fn, config, log_queue=log_queue)
@@ -917,26 +926,33 @@ def run_simulation(
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
     # One time limit for all solves of this run. Not as a decorator: `run_simulation` stays its own code object.
     _one_time_limit = _run_deadline.begin()
+    typed = None
+    # From the first solution written until success, no recorded solve describes the dispatch (coherence 01).
+    _writes = _partial_dispatch.Watch(network)
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
         # ValueError (e.g. user-code disabled gate) or SyntaxError gets
         # surfaced as a graceful `[PHASE] Failed` instead of crashing the
         # worker before any sentinel is emitted on log_queue (which would
         # hang the SSE consumer waiting for `None`).
-        extra_fn = build_lp_chain(network, config, log_queue)
-
         tmp_log.touch()
         tail_thread = threading.Thread(
             target=_tail_log_file, args=(tmp_log, log_queue, tail_stop), daemon=True
         )
         tail_thread.start()
-        with lock:
+        with lock, _writes:
+            # Under the lock: it clears records of the last run, and an aborted solve may still be winding down.
+            extra_fn = build_lp_chain(network, config, log_queue)
             # SP-1: held before the first lasting normalisation, so a reader
             # outside the lock hashes the inputs the solve started from until
             # `refresh()` below publishes the normalised ones: never a mix.
             # A raise before the restore is released by the outer `finally`.
             from services.workflow_tools import hold_solve_inputs
             release_inputs = hold_solve_inputs(network, lock)
+            # What the project's own run reads at this same moment (`study_chain.run_record`).
+            if (on_inputs := getattr(state_update, "on_inputs", None)) is not None:
+                on_inputs()
+            typed = typed_topology(network)
             # Study harness #42: a resident network misses the Link port frames
             # another network's multi-port Link added to PyPSA's shared table.
             from services.solver.link_ports import ensure_link_port_frames
@@ -1183,8 +1199,8 @@ def run_simulation(
                 # Capacity › sizing off (F1): pin every extendable size to the
                 # chosen source BEFORE the commercial binding, so the
                 # connection agreement pins the connection (a fixed design). The bounds are always restored, last of all, by
-                # `_real_restore`; `*_nom_opt` is never stashed (a failed
-                # solve writes none, so the previous sizes stay).
+                # `_real_restore`; `_writes` keeps every static result
+                # column when the solve wrote nothing.
                 _unfreeze = lambda: None   # noqa: E731
                 _fixed = getattr(config, "fixed_sizes", "off")
                 if _fixed != "off":
@@ -1202,7 +1218,7 @@ def run_simulation(
                             _frozen["v"] = False
                             _undo_freeze()
 
-                    restore_modelling = _unfreeze
+                    restore_modelling = _writes.undo = _unfreeze
                     phase(f"Sizing off: dispatching on fixed sizes from "
                           f"{'the capacity run' if _fixed == 'capacity_run' else 'the nameplate'}.")
                 _emit_state(sizing=_fixed_sizes.run_label(network, config))
@@ -1226,7 +1242,8 @@ def run_simulation(
                     status, condition = "error", "commercial_binding_failed"
                     return status, condition
                 # A connection energized in steps (absolute MW, E2E slice 8):
-                # p_max_pu = min(own, E / p_nom) for this solve, after the
+                # p_max_pu = min(own, E / p_nom) on a fixed link for this solve
+                # (a sized one gets rows in `build_lp_chain`), after the
                 # agreement so its cap composes; undone before it.
                 from services.adequacy.energization import apply_energization
 
@@ -1276,6 +1293,7 @@ def run_simulation(
                     _restore_done["v"] = True
 
                 restore_modelling = _guarded_restore
+                _writes.undo = _guarded_restore
                 # Clear any stale loss DataFrames from a previous solve. PyPSA
                 # only writes `lines_t.loss` / `transformers_t.loss` when the LP
                 # is built with transmission_losses=True; toggling the kwarg
@@ -1529,7 +1547,7 @@ def run_simulation(
                             except _operational.OperationalWindowFailed as _wexc:
                                 _windows, _failed = None, _wexc
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
-                        _rescale_results_for_objective(network, log_queue=log_queue)
+                        _rescale_results_for_objective(network, log_queue=log_queue, windowed=True)
                         if _failed is not None:
                             phase(f"{_failed} [{_failed.kind}]")
                             status = _failed.window["status"]
@@ -1560,19 +1578,20 @@ def run_simulation(
                         _roll_logger = logging.getLogger("pypsa.optimization.abstract")
                         _roll_logger.addHandler(_roll_catcher)
                         try:
-                            network.optimize.optimize_with_rolling_horizon(
-                                horizon=H,
-                                overlap=O,
-                                solver_name=config.solver_name,
-                                transmission_losses=bool(config.transmission_losses),
-                                extra_functionality=extra_fn,
-                                **proc_uc_kwargs,
-                                **merged_solver_options,
-                            )
+                            with _operational.keep_initial_state(network):
+                                network.optimize.optimize_with_rolling_horizon(
+                                    horizon=H,
+                                    overlap=O,
+                                    solver_name=config.solver_name,
+                                    transmission_losses=bool(config.transmission_losses),
+                                    extra_functionality=extra_fn,
+                                    **proc_uc_kwargs,
+                                    **merged_solver_options,
+                                )
                         finally:
                             _roll_logger.removeHandler(_roll_catcher)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
-                        _rescale_results_for_objective(network, log_queue=log_queue)
+                        _rescale_results_for_objective(network, log_queue=log_queue, windowed=True)
                         if _roll_catcher.failures:
                             _fst, _fcond = _roll_catcher.failures[0]
                             phase(
@@ -1718,6 +1737,7 @@ def run_simulation(
                         except Exception as exc:
                             phase(f"Myopic restore: skipped one entry ({exc})")
                     restore_modelling()
+                    put_back(network, typed)  # before anything below records what this solve ran on
                     release_inputs()  # restored: the live inputs are the solve's inputs again
                 # Every LOPF path (full incl. the island's linearised UC,
                 # SCLOPF, rolling, myopic) passed `merged_solver_options` and
@@ -1754,7 +1774,10 @@ def run_simulation(
                     # DC-07 S2: the curtailed energy, apart from unserved energy.
                     _dc_curtailment.commit(network, captured)
                     # Template-e2e 18: the basis this solve was priced on, stamped only now it succeeded.
+                    # So is its CO2 price, which the cost of a kept dispatch is read with (E1-05).
+                    from services.co2_override import record_price
                     _assumptions.commit_solve_basis(network, captured)
+                    record_price(network, config)
                     # Published only after a successful solve, like the commit
                     # (WP1.5a review #6); None after a plain successful solve.
                     _emit_state(last_commercial_terms=(
@@ -1912,6 +1935,7 @@ def run_simulation(
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
                 from services.solver import pf_parts
                 from services.solver.pf_seed import run_pf as _run_pf
+                _writes.note()
                 pf_parts.solve(network, lambda m: _run_pf(m, phase))
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
@@ -2067,6 +2091,7 @@ def run_simulation(
                     from services.run_grid_pf import flow_error
                     condition = f"{condition}; ac_pf_failed: {flow_error(exc)}"
             if status in ("ok", "optimal"):
+                _writes.complete()
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.
                 try:
@@ -2225,10 +2250,13 @@ def run_simulation(
         _heartbeat.shutdown()
         if status not in ("ok", "optimal"):
             _built_rings.notes_stay(network)
+        if typed is not None:
+            with lock:
+                put_back(network, typed)
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()
-        # tail_thread may be None if compile/wrap raised before we spawned it.
+        # tail_thread may be None if the log file could not be made.
         if tail_thread is not None:
             tail_thread.join(timeout=2)
         _drop_solve_log()

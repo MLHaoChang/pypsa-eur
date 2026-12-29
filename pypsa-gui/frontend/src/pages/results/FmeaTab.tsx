@@ -35,9 +35,11 @@ import {
   type WorksheetSidecar,
   CRITICALITY_PER_YEAR_LABEL,
 } from './fmea'
+import { BatteryLine } from './BatteryNote'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
+import LeftOutLine from './LeftOutLine'
 import { useOutOfDateReasons } from '../../components/ResultsOutOfDate'
 import { coptLimits, ScopeStatements } from './adequacy'
 import { openVollField } from '../../layout/flowNavigation'
@@ -265,19 +267,30 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {sourceLine && (
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
+        {modesPayload?.study_rows_missing && (
+          <p data-testid="fmea-study-rows-missing" className="text-[10.5px] text-muted mt-1">{modesPayload.study_rows_missing}</p>
+        )}
+        {modesPayload?.sweep_set_aside && (
+          <p data-testid="fmea-sweep-set-aside" className="text-[10.5px] text-muted mt-1">{modesPayload.sweep_set_aside}</p>
+        )}
+        {modesPayload?.left_out && (
+          <div className="mt-1"><LeftOutLine leftOut={modesPayload.left_out} testId="fmea-left-out" /></div>
+        )}
         <ScopeStatements lines={modesPayload?.scope?.statements} testId="fmea-scope" ranking />
       </header>
 
       {studyRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-study-stale">
-          <ResultState state="stale" reason={why.reason} />
+          <ResultState state="stale" reason={modesPayload?.out_of_date_note || why.reason} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-sweep-out-of-date">
-          <ResultState state="stale" reason={why.reason} />
+          <ResultState state="stale" reason={modesPayload?.sweep_out_of_date_note || why.reason} />
         </div>
       )}
+
+      <BatteryLine text={modesPayload?.battery_note} />
 
       {unpricedCount > 0 ? (
         <p data-testid="fmea-unpriced-line" className="text-[11px] text-muted">
@@ -358,7 +371,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           outage data (Properties → Adequacy); expert rows can be added below.
         </p>
       )) : guided ? (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto shrink-0">
           <table className="w-full text-[10.5px]" data-testid="fmea-table" data-guided="1">
             <thead>
               <tr className="text-left text-muted border-b border-border">
@@ -424,7 +437,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           </table>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto shrink-0">
           <table className="w-full text-[10.5px]" data-testid="fmea-table">
             <thead>
               <tr className="text-left text-muted border-b border-border">
@@ -523,7 +536,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         )}
       </div>
 
-      <FmecaSection />
+      <FmecaSection leftOutAbove={!!modesPayload?.left_out} />
 
       <StressScenariosPointer project={currentProject} />
     </div>

@@ -507,6 +507,7 @@ export default function ScenariosPanel() {
     // window would write the new network under the old project's folder.
     setProjectSwitchInProgress(true)
     const tId = toast.loading(`Switching to “${name}”…`)
+    let leaveUnsaved = false // the user's answer below; the switch does not ask again
     try {
       // Auto-save the outgoing project so unsaved edits aren't lost, with this
       // panel's unique confirm-on-failure UX (the shared switchToProject saves
@@ -514,6 +515,7 @@ export default function ScenariosPanel() {
       // false on failure rather than throwing.
       if (currentProject && currentProject !== name) {
         const saved = await saveProjectQuietly(currentProject)
+        leaveUnsaved = !saved
         if (!saved) {
           toast.dismiss(tId)
           const proceed = window.confirm(
@@ -537,13 +539,14 @@ export default function ScenariosPanel() {
       // refetch (deliberately not invalidateNetworkQueries). Address the target
       // by its UUID when known so the auth-mode activate route resolves it
       // unambiguously (the backend returns the canonical name in `activated`).
-      const r = await switchToProject(apiIdFor(name), qc)
+      const r = await switchToProject(apiIdFor(name), qc, { leaveUnsaved })
       switch (r.status) {
         case 'switched':
           appLog('INFO', `Switched to scenario '${name}'`)
           toast.success(`Now on “${name}”`, { id: tId })
           break
         case 'noop':
+        case 'stayed':
           toast.dismiss(tId)
           break
         case 'abort-failed':

@@ -107,11 +107,14 @@ def _p_nom(row) -> float:
 
 
 def _weighted_energy(n, name: str) -> float | None:
-    """A solved generator's output over the horizon, snapshot-weighted."""
+    """A solved generator's output over the horizon: snapshot weighting × each
+    period's years, undiscounted."""
+    from services.period_utils import snapshot_weights
+
     p = getattr(n.generators_t, "p", None)
     if not getattr(n, "is_solved", False) or p is None or name not in p.columns:
         return None
-    return float((p[name] * n.snapshot_weightings.generators).sum())
+    return float((p[name] * snapshot_weights(n, "generators")).sum())
 
 
 # One rule for "the grid-side bus holds nothing else of the site's", shared
@@ -908,6 +911,7 @@ INPUT_STAMP_RECIPE = "input_fingerprint"
 def input_stamp(ctx) -> dict[str, Any] | None:
     """The stamp of `ctx`'s current inputs, or None when they cannot be hashed.
     The caller holds the network lock (the study's hold), so this hashes afresh."""
+    from services.adequacy import study_rules
     from services.provenance_graph import runs
     from services.solver import solve_rules
 
@@ -918,7 +922,9 @@ def input_stamp(ctx) -> dict[str, Any] | None:
     # The study solves the network too: the solve rules that reached it (`solve_rules`), when any did.
     rules = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
     return {"recipe": INPUT_STAMP_RECIPE, "version": runs.vouching_versions()[0],
-            "form": "plain", "digest": digest, **({"solve_rules": rules} if rules else {})}
+            "form": "plain", "digest": digest, **({"solve_rules": rules} if rules else {}),
+            # Only where a rule applies: every other stamp stays as it was.
+            **(study_rules.mark() if study_rules.outdated({}, ctx.network) else {})}
 
 
 def _stamp_is_readable(stamp) -> bool:
@@ -949,6 +955,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     again, and the record's ``edited_since_study`` (by revision) may still say
     edited. One residual is the cache's: a REST edit whose revision bump has not
     landed yet can read the last state's digest until it does (``study_chain._quiet``)."""
+    from services.adequacy import study_rules
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
     from services.solver import solve_rules
@@ -967,6 +974,8 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "unknown", "reason": "inputs_unreadable"}
     if current != stamp["digest"]:
         return {"state": "stale", "reason": "network_changed"}
+    if study_rules.outdated(stamp, ctx.network):
+        return {"state": "stale", "reason": "study_rules"}
     held = stamp.get("solve_rules") or {}
     today = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
     if any(held.get(name) != version for name, version in today.items()):
@@ -982,7 +991,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "stale", "reason": "sidecars_changed"}
     from services.adequacy.engine_revision import REASON, outdated
 
-    if outdated(rec, getattr(ctx, "network", None)):
+    if outdated(rec, getattr(ctx, "network", None), ctx):
         return {"state": "stale", "reason": REASON}
     if moved is None:
         return {"state": "unknown", "reason": "no_sidecar_basis"}
@@ -1032,6 +1041,8 @@ def eh_reference_design_http_payload(
     if isinstance(record, dict):
         body["stale"] = stale
         body["edited_since_study"] = record.get("edited_since_study")
+        if record.get("out_of_date_note"):
+            body["out_of_date_note"] = record["out_of_date_note"]
         body.update(corrected_fields(record))
     if freshness is not None:
         # Only now, with a report in hand, is the network read (GK A (42)).
