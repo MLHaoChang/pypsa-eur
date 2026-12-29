@@ -165,6 +165,22 @@ def test_when_one_is_empty_the_others_without_a_control_take_its_share(out, step
 
 
 @pytest.mark.parametrize("step", STEPS)
+def test_a_surplus_charges_them_again(out, step):
+    """Nothing is out: 5 MW are missing for 8 h, then 4 MW are left over for 16 h, twice. Each time 40 of the 75 MWh are
+    used and come back. Without charging, 35 MWh last 7 of the second 8 h: 1 h and 5 MWh short."""
+    out.clear()
+    load = ([13.0] * 8 + [4.0] * 16) * 2
+    site = _site(
+        _bat("held", 45.0),
+        _bat("ctl", 30.0, _control()),
+        step=step,
+        load=load,
+        hours=48,
+    )
+    assert _short(site) == pytest.approx((0.0, 0.0))
+
+
+@pytest.mark.parametrize("step", STEPS)
 @pytest.mark.parametrize("held, controlled", [(5.0, 5.0), (8.0, 2.0)])
 def test_with_no_connection_in_service_all_of_them_help(out, step, held, controlled):
     """10 MW are missing, 5 of them planned: ``held`` gives those and may give what else it can."""
