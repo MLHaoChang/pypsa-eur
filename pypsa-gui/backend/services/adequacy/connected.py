@@ -250,15 +250,19 @@ def reach_of(
 ) -> tuple[dict[str, np.ndarray], SeparatedLoads | None]:
     """For ``wants`` (``(name, bus, hours it needs supply)``), without the branches ``without``: the hours each bus
     has an open path to one of them, and where they lie in parts that nothing open joins."""
-    targets = _targets(wants)
+    opened = opened_ways(n, without, planning=planning)
+    return reach_through(n, opened, _targets(wants)), _separated(n, wants, opened)
+
+
+def opened_ways(n, without, *, planning: bool = False) -> list[dict]:
+    """The open ways of every branch but ``without``, to read once for several ``reach_through``."""
     gone = {(comp, str(name)) for comp, name in without}
-    opened = [
+    return [
         _open(way_mw(n, comp, name, planning=planning))
         for comp in BRANCHES
         for name in getattr(n, comp).index
         if (comp, str(name)) not in gone
     ]
-    return reach_through(n, opened, targets), _separated(n, wants, opened)
 
 
 def _separated(n, wants, opened) -> SeparatedLoads | None:
