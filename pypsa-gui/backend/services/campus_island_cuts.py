@@ -3,7 +3,7 @@ The frequency cuts of a hub project (campus island plan I7; owner Q6:
 manual, with a preview).
 
 The campus Run proposes the cuts: gridspine's ``cuts_campus`` turns each
-I6 failure at an island hour into the 0⁺ quantity that passes
+I6 failure, at any hour, into the 0⁺ quantity that passes
 (``campus_freq_cuts.csv``, ``CUT_COLUMNS``): inertia M (MW·s), headroom
 either way (MW) or the droop gain ΣK (MW/Hz). Here they are:
 
@@ -37,7 +37,7 @@ from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_es
 #: gridspine's frozen contract (``frequency.CUT_COLUMNS``,
 #: ``campus_study.FREQ_CUTS_CSV``).
 CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "current", "delta", "unit",
-               "binding", "derivation", "heuristic", "feasible", "note")
+               "binding", "derivation", "heuristic", "feasible", "note", "outcome")
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
 MAX_TRIALS = 3
 LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "
@@ -77,6 +77,8 @@ def _proposed_rows(project) -> list[dict]:
     if not path.is_file():
         return []
     df = pd.read_csv(path)
+    if list(df.columns) == [c for c in CUT_COLUMNS if c != "outcome"]:
+        df["outcome"] = None                                # a run from before the column
     if list(df.columns) != list(CUT_COLUMNS):
         raise HTTPException(status_code=422, detail=f"{FREQ_CUTS_CSV} does not have the cut "
                                                     f"contract's columns {', '.join(CUT_COLUMNS)}")
@@ -575,7 +577,7 @@ def start_apply_job(project, user_id) -> dict:
     settings_path = ce.campus_dir(project) / ce.SETTINGS_FILE
     if not settings_path.is_file():
         raise HTTPException(status_code=422, detail="run the campus study first: the cuts come from its "
-                                                    "island hours, and each trial reruns it")
+                                                    "island check, and each trial reruns it")
     settings = json.loads(settings_path.read_text())
     # GRID-04 (GK A): each trial reruns the campus study with these settings, which a changed grid code
     # would refuse mid-job; refuse here instead, before anything starts, naming both codes.

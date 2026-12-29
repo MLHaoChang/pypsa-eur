@@ -108,6 +108,8 @@ export interface FaultLevel {
   ikss_max_ka: number
   ip_max_ka: number
   ikss_min_ka: number
+  /** With the cables as hot as the fault leaves them (E2-07); absent on an older run, null for a campus with switches. */
+  ikss_min_end_ka?: number | null
   rated_ka: number | null
   rating_source: string | null
   adequate: boolean | null
@@ -252,6 +254,13 @@ export interface PsseBundle {
   /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
    *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
   shunts?: 'written' | 'left_out' | 'none' | 'unknown'
+  /** PSS/E cases only: whether the case is its hour before or after the study's reactive correction, and why, in the
+   *  README's words; null for a case written before this was recorded, which is the hour before it. `why`: whole
+   *  sentences, before the correction only. `not_installed_mvar`: what the installed equipment is short of the
+   *  required range (+ capacitive, - inductive), after it only. `filters`: the harmonic filter branches in the
+   *  file, which the reactive check does not count. */
+  reactive?: { state: 'before' | 'after'; text: string; why?: string | null; not_installed_mvar?: number | null
+    filters?: { name: string; bus: string; q_mvar: number }[] | null } | null
 }
 
 /** Why a PSS/E pack gives no frequency result: gensets written without a governor, and without any dynamic model. */
@@ -265,6 +274,8 @@ export interface PsseBundles {
   bundles: PsseBundle[]
   skipped: string | null
   error: string | null
+  /** How many failing hours have no case (cases exist at the critical hours only); null when none. */
+  hours_note?: string | null
   /** The control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a). */
   control_settings: ControlSettingsSheet
 }
@@ -282,7 +293,7 @@ export interface ControlSettingsSheet {
   state: 'fresh' | 'stale' | 'unknown'
   /** Why it is stale or unknown: the run's network or grid code differs, or the compared costs left out the
    *  transformer (`unknown`: cannot be told). */
-  state_reason?: 'inputs' | 'transformer_cost' | null
+  state_reason?: 'inputs' | 'transformer_cost' | 'load_power_factor' | null
   intent: string | null
   outcome: string | null
   sheet_ok: boolean | null
@@ -879,6 +890,8 @@ export interface CampusState {
   site_load_kinds?: Record<string, string>
   /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
   site_load_demands?: Record<string, SiteLoadDemand>
+  /** The loads of which the project gives no reactive demand and no power factor now. */
+  site_loads_open?: string[]
   /** What a draft made now would take from the project and its solve, by section, element name and field. */
   site_values?: SiteValues
   /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
@@ -922,7 +935,7 @@ export interface CampusState {
 
 export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
 export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
-export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
+export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number; /** Typed as a power factor on the load. */ typed?: boolean }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
 export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'
@@ -941,7 +954,7 @@ export interface CampusRunJob {
   stage?: CampusRunStage | null
   stage_done?: number | null
   stage_total?: number | null
-  /** The hours done and to do of a stage that runs hour by hour. */
+  /** The hours done and to do of a stage that runs hour by hour; in the cuts and the settings search, the events. */
   hours_done?: number | null
   hours_total?: number | null
 }
@@ -1209,6 +1222,8 @@ export interface GfmRecommendation {
   label: string
   ledger: string[]
   status: GfmStatus
+  /** Where a pass holds when not every hour could be checked, in words that follow "pass with margin"; '' or absent: every hour. */
+  hours_limit?: string
   achievable: boolean | null
   changed: boolean
   settings: Record<string, { model: string; current: GfmUnitSettings; recommended?: GfmUnitSettings }>

@@ -68,6 +68,46 @@ def test_a_grid_import_built_in_stages_supplies_only_what_stands():
     assert list(np.unique(unit.capacity_series[6:])) == [60.0]
 
 
+def _older_parent(n):
+    """The asset itself (5 MW) retired in 2035; its later stages stand on."""
+    _stage(n, "links", "Link", "grid_import", 10.0, 20.0)
+    n.links.loc["grid_import", ["build_year", "lifetime"]] = [2010, 25.0]
+    n.links.loc["grid_import", "p_nom_opt"] = 35.0
+    n.meta["vintage_results"]["Link"]["grid_import"]["initial_capacity"] = 5.0
+
+
+def _short_first_stage(n):
+    _stage(n, "links", "Link", "grid_import", 10.0, 20.0)
+    n.meta["vintage_results"]["Link"]["grid_import"]["periods"][0]["lifetime"] = 10.0
+
+
+@pytest.mark.parametrize(
+    ("build", "want"),
+    [
+        (lambda n: _stage(n, "links", "Link", "grid_import", 10.0, 20.0), [10.0, 30.0]),
+        (_older_parent, [15.0, 30.0]),
+        (_short_first_stage, [10.0, 20.0]),
+        (lambda n: None, [30.0, 30.0]),
+    ],
+    ids=["stages", "retired_parent", "retired_stage", "no_stages"],
+)
+def test_the_reliability_diagram_and_the_engines_count_the_same_link(build, want):
+    """What the diagram of a period draws is what the engines count in it."""
+    from services.adequacy.copt import solved_capacity
+    from services.adequacy.rbd import _PeriodView
+
+    n = _net(periods=True, import_mw=30.0)
+    build(n)
+    blocks = A.period_blocks(n.snapshots)
+    counted = A.ActivityContext(n, "links", blocks).capacity_by_period(
+        "grid_import", n.links.loc["grid_import"]
+    )
+    drawn = [
+        solved_capacity(_PeriodView(n, b).links.loc["grid_import"]) for b in blocks
+    ]
+    assert drawn == counted == want
+
+
 def _battery_pair(first=10.0, second=20.0):
     """The same staged 2 h battery as a StorageUnit and as a Store with two Links."""
     out = []

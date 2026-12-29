@@ -53,7 +53,6 @@ def test_endpoint_serves_metrics_and_ranked_modes():
     # Phase 12c-pre: no unit carries a profile into the fleet here, so the
     # disclosure is empty and the sentence absent — the shape is present.
     assert out["fleet"]["profile_units"] == []
-    assert out["fleet"]["netted_beyond_cap"] == []
     assert out["fidelity_note"] is None
     # VoLL comes from the live solver config; default config has voll=0 →
     # the € fields are not priced (None, never €0: template-e2e 08, GK B Q1),

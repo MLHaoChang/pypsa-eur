@@ -2,11 +2,11 @@
 // (GET /results/fmeca), under the FMEA worksheet. Expert reads the whole table
 // in the xlsx's column order and words (backend `fmeca.COLUMNS`); Guided reads
 // the single points of failure as sentences. Read-only: nothing to complete.
+import { noDiagramWords } from './diagramRefusal'
 import { useState } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { useUIStore } from '../../store/uiStore'
-import { money } from '../../utils/money'
 import ResultState from '../../components/ResultState'
 import { SkeletonLines } from '../../components/Skeleton'
 import { Term } from '../hubDesign/shared/Term'
@@ -15,6 +15,7 @@ import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { FmecaDownload, useFmeca } from '../../components/downloads/FmecaDownload'
 import { RamSummary } from './RamSummary'
 import RbdSection from './RbdSection'
+import { atStage, DamageByStage, euros, RamStages } from './RamStages'
 import MaintenanceSection from './MaintenanceSection'
 import CommonCauseSection, { ccRefusal, ccFixAction } from './CommonCauseSection'
 import { failedReadState } from '../../components/ResultState'
@@ -36,7 +37,21 @@ export interface FmecaRow {
   recommendation: string | null
 }
 
+/** One stage of a plan built in stages; `refused` says why it has no diagram, without figures then. */
+export interface RamStage extends Partial<Pick<FmecaPayload, 'rows' | 'spofs' | 'truncated' | 'capped' | 'rbd_rows' | 'not_credited'>> {
+  stage: number | string
+  years: number
+  critical_peak_mw?: number
+  downtime_h_per_year?: number
+  refused?: string
+}
+
 export interface FmecaPayload {
+  /** E4-55, a plan built in stages only: the worst stage, whose figures lead, and every stage's own. */
+  stage?: number | string
+  stages?: RamStage[]
+  damage_by_stage?: { mode_id: string; name: string; failure_mode: string; eur_per_year: (number | null)[]; total_eur: number | null }[]
+  damage_text?: string
   rows: FmecaRow[]
   spofs: string[]
   voll_eur_per_mwh: number | null
@@ -44,6 +59,8 @@ export interface FmecaPayload {
   /** A block too wide to search in full: its rows read 'not established'. */
   capped?: boolean
   max_cut_order: number
+  /** The electrical model marks other loads as critical than the network does; absent otherwise. */
+  critical_load_note?: string
   sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
   /** DC chain 18: the reliability-block diagram's table rows and the units it does not credit. */
   rbd_rows?: import('./RbdSection').RbdRow[]
@@ -117,7 +134,7 @@ const stickyCell = 'sticky left-0 z-[1] bg-bg-2'
 function Euro({ v, missing }: { v: number | null; missing: string }) {
   return v === null
     ? <td className={missCell}>{missing}</td>
-    : <td className={figCell}>{money(v, 'EUR')}</td>
+    : <td className={figCell}>{euros(v)}</td>
 }
 
 function ExpertTable({ data }: { data: FmecaPayload }) {
@@ -196,7 +213,9 @@ function GuidedSentences({ rows }: { rows: FmecaRow[] }) {
 
 export default function FmecaSection() {
   const guided = useUIStore(s => s.uiMode) === 'guided'
-  const { data, error, isLoading } = useFmeca() as UseQueryResult<FmecaPayload>
+  const { data: plan, error, isLoading } = useFmeca() as UseQueryResult<FmecaPayload>
+  const [picked, setPicked] = useState<number | string | null>(null)
+  const data = plan && atStage(plan, picked)
   const groupRefusal = ccRefusal(error)
 
   const rows = data?.rows ?? []
@@ -209,13 +228,13 @@ export default function FmecaSection() {
   } else if (error) {
     body = isAxiosError(error) && error.response?.status === 422
       ? <ResultState state="not_applicable"
-          reason="The FMECA needs one bus marked as the critical load, and this network has none or several." />
+          reason={`The FMECA needs the diagram. ${noDiagramWords(error)}`} />
       : <ResultState state={failedReadState(error)} reason="The FMECA could not be read. Try again in a moment." />
   } else if (guided) {
     body = <GuidedSentences rows={rows} />
   } else {
     // Expert shows everything Guided does (the sentences, each with its recommendation), then the table.
-    body = <><GuidedSentences rows={rows} /><div className="mt-2"><ExpertTable data={data as FmecaPayload} /></div></>
+    body = <><GuidedSentences rows={rows} /><div className="mt-2"><ExpertTable data={data as FmecaPayload} /></div><DamageByStage data={data as FmecaPayload} /></>
   }
 
   return (
@@ -228,9 +247,13 @@ export default function FmecaSection() {
           <FmecaDownload rowCount={rows.length} loading={isLoading} />
         )}
       </div>
-      {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} />}
+      {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} spofStage={data?.stage} />}
+      {data?.critical_load_note && (
+        <p className="mb-1.5 text-[11px] text-warn" data-testid="fmeca-critical-load-note">{data.critical_load_note}</p>
+      )}
+      {plan?.stage != null && data?.stage != null && <RamStages data={plan} shown={data.stage} onShow={setPicked} />}
       {body}
-      {!guided && <RbdSection />}
+      {!guided && <RbdSection stage={data?.stage} />}
       {!guided && <CommonCauseSection />}
       {!guided && <MaintenanceSection />}
     </section>
