@@ -182,3 +182,34 @@ One writer, `_write_island`, also updates the campus file; if the file cannot ta
 - The #3074/#3075 session plans no more changes to these functions. Its later work (issue 12, slice 2: transformers) may build on `merge_campus`; it asked for the name and PR number.
 - GridSpine 01: PR 2 will change `get_state` (a field from `solve_check.json`) and perhaps `get_investment`, not `_stale`, `run`, `enqueue_run`, `_write_island`, `draft` or the cuts module. It needs `checked_solve` before any draft and `_solve_unchanged` after it. #3081's head is now 4c6381b2 (merged here at 45bd0971).
 - Staged availability (#3080) was asked whether slice 2 touches the same functions; no answer yet.
+
+## State on 29 December (paused by the owner, USAGE-PRIO-1; go on after 4 January, 17:00Z)
+
+Branch `claude/gridspine-coherence-02-wip` (the same commits are on `claude/gridspine-coherence-02-03-campus-follows-solve`). Master 21fe9b3ec3 is merged. No PR, no reviews asked.
+
+Built with the merge, rules in the docstring of `gridspine/producers/campus_merge.py`: one lock for the campus file (`ce.campus_file_lock`), source tags that a draft writes are no change, `pypsa_names`, switches and interlocks, load kinds (a load in the file keeps its kind and its default power factor), a typed unit the solve does not build stays (`not_built`).
+
+Faults found in my merge by two reviews and the end-to-end test, all fixed in 88fd5c6ee0, each with a test in `test_campus_merge.py` or `test_campus_follow.py` unless named:
+
+1. A typed power factor under the app's tag went into the record and was lost at a later merge.
+2. A unit left out or removed came back after a solve that did not build it (M4, CAMPUS-NEW-UNIT-1 and -2). `merge_campus` now takes the project's names.
+3. One name for a load and a generator blocked every run; a line and a link of one name counted as one element drawn twice.
+4. A file written by hand got fields that it lacked, and could then be refused.
+5. Two links that became one connection: the sentence said the project no longer had the second.
+6. A record with a misshapen `pypsa_names` raised a TypeError.
+7. A refused cuts trial put the campus file back outside its lock. It now puts back the cuts only. No test of its own.
+8. `control_strategy._plan` had lost master's bounded reading of the campus file. No test of its own.
+9. `_idle_growth` failed with a KeyError on a kept size; `test_campus_island_cuts_e2e.py` shows it and has not run since the fix.
+
+Left, in this order:
+
+1. Run the files in `tests-02-files.txt`, one process each, on a tree that nobody edits. On 88fd5c6ee0 only `test_campus_merge`, `test_switches_campus`, `test_campus_follow`, `test_campus_island_cuts`, `..._viewer_role` and `test_bundle_campus` have passed. The frontend campus tests passed on a4bd637188, and `tsc` on 88fd5c6ee0.
+2. Mutants on `campus_merge.py`, `campus_follow.py`, `campus_island_cuts.py`, `campus_island_sync.py` (`units_came`), `campus_island_tuning.py`. None has run since the merge. K5's mutant is one of them.
+3. Merge master again (#3468 changes the cuts module). Whoever lands second stamps `found_for["campus"]` again for what the campus file takes from a solve, as `_restamp_campus` does in #3468.
+4. `scripts/coord/prepush.sh`, then the PR. Its text is `pr-body-02-draft.md`; add the survivors, the faults' numbers are not needed there. The PR is over 1,500 lines, most of it tests: say so.
+5. Reviews: GK A2, GK GridSpine, second pass, Security, UX. One question for GK A2: after the first run on a file written by hand the draft becomes its record, so a value there that equals the draft and has no source of the user's follows later solves, always named. Rule 4 and case c speak only of the run without a record. Is that intended?
+6. The PR's number to issue 24, the load-kinds session and the value-sources session.
+
+Open and small: the fix link of a refusal stands on its own line under it in Expert and Guided (review-ux #1193 wants it on the refusal's line). A base of the island settings that is still waiting after a failed transfer is brought up only for units that came with the solve.
+
+03 has not started. Most of it is on master (`campus_island_sync`), so its plan must be cut anew first.
