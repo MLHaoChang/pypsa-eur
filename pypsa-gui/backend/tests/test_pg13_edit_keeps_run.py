@@ -430,6 +430,9 @@ def test_the_marker_is_dropped_by_a_solve_a_clear_and_an_undone_edit(
     assert ctx.network.meta[MARKER] is True and runs.kept_run_stale(ctx) is True
     edit(20.0)
     assert _kinds(_flow(client, project))["optimisation"] == "fresh"
+    # A results read asks for the verdict, not only for the marker.
+    assert MARKER in ctx.network.meta
+    assert client.get("/api/results/generators").status_code == 200
     assert runs.kept_run_stale(ctx) is False and MARKER not in ctx.network.meta
     assert client.get("/api/results/generators").status_code == 200
 
