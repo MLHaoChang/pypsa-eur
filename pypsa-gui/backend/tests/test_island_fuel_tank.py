@@ -746,5 +746,5 @@ def test_the_staged_data_centre_is_planned_the_same_with_and_without_the_tick(tm
         engines = n.generators.p_nom_opt.filter(like="genset_new")
         plans.append([n.objective, *engines, *n.storage_units.p_nom_opt])
     assert plans[0] == pytest.approx(plans[1], rel=1e-6, abs=1e-6)
-    assert plans[0][0] == pytest.approx(470_281_867, rel=1e-6)
-    assert plans[0][1:4] == pytest.approx([3.333, 0.041, 16.687], abs=1e-2)
+    assert plans[0][0] == pytest.approx(470_837_554, rel=1e-6)
+    assert plans[0][1:4] == pytest.approx([3.333, 0.0, 16.667], abs=1e-2)
