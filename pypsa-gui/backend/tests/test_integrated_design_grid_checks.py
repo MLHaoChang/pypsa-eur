@@ -11,6 +11,7 @@ import threading
 
 import pytest
 import yaml
+from gridspine.static.planning_hours import outage_table
 from project_templates import eh_templates as T
 from services import campus_electrical_service as ce
 from services.integrated_design import candidates, normal_operation
@@ -107,7 +108,7 @@ def test_switchgear_without_a_rating_is_named():
 
 
 def test_a_loss_that_splits_the_site_is_not_judged_though_no_load_is_cut_off():
-    got = n_1(case("MAIN-HALL-2", islanded=True))
+    got = n_1(case("MAIN-HALL-2", islanded=True, converged=False))
     assert got.status == C.OPEN and "can run alone is not judged" in got.detail
 
 
@@ -162,11 +163,42 @@ def test_a_check_names_only_the_assumed_values_it_reads():
 # --- the loss of one unit or branch ---
 
 
-def case(lost="G1", verdict="pass", islanded=False, converged=True, pct=80.0, **more):
-    return dict(
-        contingency_id=lost, hour=7, verdict=verdict, islanded=islanded, converged=converged, load_lost_mw=0.0,
-        stage1_loading_pct=pct, stage2_loading_pct=pct, stage1_branch="GRID-MAIN-1", stage2_branch="GRID-MAIN-1", note="", **more,
-    )  # fmt: skip
+DUE = 168
+
+
+def hourly(**more):
+    """The result of one loss at one hour, as the study's screen of that hour gives it."""
+    return {
+        "period": 2030, "contingency_id": "G1", "kind": "unit", "hour": 7, "verdict": "pass", "converged": True,
+        "islanded": False, "load_lost_mw": 0.0, "stage2_loading_pct": 80.0, "stage2_branch": "GRID-MAIN-1",
+        "stage2_excursion_pu": 0.0, "stage2_verdict": "pass", "angle_deg": 1.0, "angle_verdict": "pass", "note": "",
+    } | more  # fmt: skip
+
+
+FAILS = {"verdict": "fail", "stage2_verdict": "fail"}
+NO_FIGURES = {"verdict": "fail", "converged": False, "stage2_verdict": "not_solved", "stage2_loading_pct": None, "stage2_excursion_pu": None}  # fmt: skip
+
+
+def row_of(*at, due=None):
+    """The row that the study writes for one loss, from its own code."""
+    hours = [x["hour"] for x in at] if due is None else range(due)
+    found = outage_table(at, {2030: list(hours)})
+    return json.loads(found.to_json(orient="records"))[0]
+
+
+def case(
+    lost="G1",
+    verdict="pass",
+    islanded=False,
+    converged=True,
+    pct=80.0,
+    load=0.0,
+    **more,
+):
+    """One loss, the same in its one hour. What the study can't solve it calls a fail."""
+    figures = {"stage2_loading_pct": pct} if converged else NO_FIGURES
+    judged = FAILS if verdict == "fail" else {"verdict": verdict}
+    return row_of(hourly(contingency_id=lost, islanded=islanded, load_lost_mw=load, **{**judged, **figures}, **more))  # fmt: skip
 
 
 def n_1(*cases, alone=None, **more):
@@ -177,10 +209,10 @@ def test_a_unit_whose_loss_overloads_the_import_fails_with_case_element_and_hour
     got = n_1(case(), case(verdict="fail", pct=104.34))
     assert (got.status, got.value, got.high_limit) == (C.FAIL, 104.34, 100)
     assert "Loss of engine at hour 7: import at 104 % of its rating" in got.detail
-    assert G.CHOSEN_HOURS in got.detail
+    assert "chosen hours" not in got.detail
 
 
-GRID_LOST = case("GRID-MAIN-1", "fail", islanded=True, converged=False, pct=None)
+GRID_LOST = case("GRID-MAIN-1", islanded=True, converged=False)
 
 
 @pytest.mark.parametrize(
@@ -203,19 +235,23 @@ def test_the_loss_of_the_only_connection_is_the_question_of_running_alone(alone,
 def test_a_loss_that_splits_the_site_is_not_the_question_of_running_alone(more):
     apart = {**CAMPUS["buses"], "FAR": {}, "FARTHER": {}}
     campus = {**CAMPUS, "buses": apart, "transformers": {**CAMPUS["transformers"], **more}}  # fmt: skip
-    got = G._n_1({"rows": [{**GRID_LOST, "load_lost_mw": 3.0}]}, campus, check(row()))
+    got = G._n_1(
+        {"rows": [case("GRID-MAIN-1", islanded=True, converged=False, load=3.0)]},
+        campus,
+        check(row()),
+    )
     assert got.status == C.FAIL and "3.0 MW of load are cut off" in got.detail
 
 
 def test_a_branch_whose_loss_cuts_off_load_fails():
-    cut = {**case("MAIN-HALL-2", "fail", islanded=True, converged=False, pct=None), "load_lost_mw": 2.0}  # fmt: skip
+    cut = case("MAIN-HALL-2", islanded=True, converged=False, load=2.0)
     got = n_1(cut, alone=check(row()))
     assert got.status == C.FAIL
     assert "Loss of hall 2 at hour 7: 2.0 MW of load are cut off" in got.detail
 
 
 def test_a_case_without_a_solution_is_not_decided():
-    got = n_1(case(), case(verdict="fail", converged=False, pct=None))
+    got = n_1(case(), case(converged=False))
     assert got.status == C.OPEN and "the load flow has no solution" in got.detail
 
 
@@ -233,7 +269,72 @@ def test_a_period_without_a_load_flow_at_all_is_not_decided(rows):
 
 
 def test_a_case_that_was_left_out_is_named():
-    assert "SPARE was not judged" in n_1(case(), unscreened=["SPARE"]).detail
+    got = n_1(case(), excluded=["SPARE"])
+    assert got.status == C.OPEN and "Not judged: SPARE" in got.detail
+
+
+INTACT = {"intact": True, **NO_FIGURES}
+
+
+@pytest.mark.parametrize("unsolved, told", [
+    (NO_FIGURES, "Loss of engine at hour 3 (2 of 3 hours do not pass): the load flow has no solution"),
+    (INTACT, "In some hours the load flow has no solution with everything in service"),
+])  # fmt: skip
+def test_an_hour_without_a_solution_hides_no_overload_in_another(unsolved, told):
+    row = row_of(hourly(hour=3, **unsolved), hourly(hour=4), hourly(hour=9, stage2_loading_pct=104.34, **FAILS))  # fmt: skip
+    assert (row["hour"], row["converged"]) == (3, False)
+    got = n_1(case("MAIN-HALL-2"), row)
+    assert (got.status, got.value) == (C.FAIL, 104.34)
+    assert "Loss of engine at hour 9" in got.detail
+    assert "import at 104 % of its rating" in got.detail
+    assert told.replace(" (2 of 3 hours do not pass)", "") in got.detail
+    assert got.detail.count("2 of 3 hours do not pass") == 1
+    # Without a solution before any loss, no single loss is to blame.
+    assert ("Loss of engine at hour 3" in got.detail) == (unsolved is NO_FIGURES)
+
+
+def test_each_kind_of_failure_has_its_own_hour():
+    row = row_of(
+        hourly(hour=1, stage2_loading_pct=130.0, **FAILS),
+        hourly(hour=2, stage2_excursion_pu=0.031, **FAILS),
+        hourly(hour=3, angle_deg=41.0, verdict="fail", angle_verdict="fail"),
+    )
+    got = n_1(row)
+    assert got.status == C.FAIL and got.value is None
+    for told in ("hour 1 (3 of 3 hours do not pass): import at 130 %", "hour 2: a voltage is 0.031 pu outside", "hour 3: the voltage angle of 41°"):  # fmt: skip
+        assert told in got.detail
+
+
+def test_the_worst_hour_with_load_cut_off_is_named():
+    got = n_1(row_of(*(hourly(contingency_id="MAIN-HALL-2", hour=h, islanded=True, load_lost_mw=mw, **NO_FIGURES) for h, mw in ((1, 0.0), (2, 2.0), (3, 1.0)))))  # fmt: skip
+    assert got.status == C.FAIL
+    assert "Loss of hall 2 at hour 2 (3 of 3 hours do not pass): 2.0 MW of load are cut off" in got.detail  # fmt: skip
+
+
+def test_hours_that_were_not_judged_are_named():
+    """An outage that holds in the hours it was judged in does not pass, and one that fails says what is missing."""
+    got = n_1(row_of(hourly(), due=DUE))
+    assert got.status == C.OPEN and "167 of 168 hours were not judged" in got.detail
+    got = n_1(row_of(hourly(stage2_loading_pct=120.0, **FAILS), due=DUE))
+    assert got.status == C.FAIL and "167 of 168 hours were not judged" in got.detail
+    got = n_1(row_of(hourly(), due=DUE), hours_missing=["period 2030 hours 8-167"])
+    assert got.status == C.OPEN and got.detail == "Not judged: period 2030 hours 8-167"
+
+
+def test_a_fail_of_an_unknown_kind_stays_a_fail():
+    got = n_1(case(verdict="fail", note="some rule; more"))
+    assert got.status == C.FAIL and "Loss of engine: some rule" in got.detail
+
+
+def test_a_loss_that_the_study_could_not_judge_says_why():
+    row = {**case(), "verdict": "not_judged", "note": "two links may be one; more"}
+    got = n_1(row)
+    assert got.status == C.OPEN and "Loss of engine: two links may be one" in got.detail
+
+
+def test_a_loss_that_holds_in_every_hour_passes():
+    got = n_1(row_of(*(hourly(hour=h) for h in range(DUE))))
+    assert (got.status, got.detail) == (C.PASS, "")
 
 
 # --- the screens ---

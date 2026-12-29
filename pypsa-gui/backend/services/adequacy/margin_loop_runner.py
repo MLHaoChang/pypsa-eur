@@ -30,6 +30,7 @@ from services.adequacy.lole_verdict import (
 )
 from services.adequacy.range_text import met_condition, missing_note, sizing_note, without_data
 from services.adequacy.rare_outages import against_goal
+from services.adequacy.solve_basis import reason_text
 from services.network_lengths import active_project_dir
 from services.pypsa_service import PyPSAService
 
@@ -576,6 +577,7 @@ def start_margin_loop(
             # the controller ranks a None cost last.
             cost_eur=(None if rep["cost"].get("total_system_cost_eur") is None
                       else float(rep["cost"]["total_system_cost_eur"])),
+            cost_reason=reason_text(rep["cost"].get("total_system_cost_reason")),
             ens_mwh=ens,
             # §2.2, and it is LOAD-BEARING. The controller ends the search
             # with `unreachable` when `cap_mwh is not None and cap_mwh <
@@ -730,6 +732,7 @@ def start_margin_loop(
             "solve_status": row["solve_status"],
             "condition": row["condition"],
             "cost_eur": row["cost_eur"],
+            "cost_reason": row["cost_reason"],
             "ens_mwh": row["ens_mwh"],
             "cap_mwh": row["cap_mwh"],
             "binding": row["binding"],

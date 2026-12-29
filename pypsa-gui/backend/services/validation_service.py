@@ -632,12 +632,22 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
     cfg = solver_config
 
     # CO2 price > 0 but no carrier has co2_emissions > 0 → no fossil to charge.
+    from services.co2_override import prices_anything, unpaid_removal
     if getattr(cfg, "co2_price", 0.0) > 0.0:
         co2 = n.carriers.get("co2_emissions", pd.Series(dtype=float)) if not n.carriers.empty else pd.Series(dtype=float)
-        if co2.empty or not (co2.fillna(0.0) > 0).any():
+        if (co2.empty or not (co2.fillna(0.0) > 0).any()) and not prices_anything(n, cfg):
             out.append(_warn("co2_price_no_fossil", "", "",
                 f"co2_price={cfg.co2_price} €/tCO2 set, but no carrier has co2_emissions > 0. "
                 "Surcharge applies to nothing."))
+
+    # A price, and a plant that removes CO2 but is not paid for it (CO2-REMOVAL-1).
+    if names := unpaid_removal(n, cfg):
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        one = len(names) == 1
+        out.append(_warn("co2_removal_not_paid", "", "",
+            f"{', '.join(f'“{g}”' for g in names[:5])}{more} {'removes' if one else 'remove'} CO₂ and {'earns' if one else 'earn'} "
+            "nothing for it: the CO₂ price is charged on emissions only. If somebody pays for the removal, turn on "
+            "“Pay for removed CO₂ at this price” under Solver settings, Economic assumptions."))
 
     # VOLL > 0 but no loads → slack generators are pointless overhead.
     if getattr(cfg, "voll", 0.0) > 0.0:
@@ -2980,6 +2990,9 @@ def _check_outage_params(n) -> list[Issue]:
     so the UI can group them.
     """
     from services.adequacy.occurrence import (
+        NOT_A_REPAIR_TIME,
+        STORAGES,
+        is_entered,
         resolve_outage_params,
         validate_outage_params,
     )
@@ -2991,15 +3004,25 @@ def _check_outage_params(n) -> list[Issue]:
     ):
         df = getattr(n, component, None)
         issues += _check_assumed_ranges(df, cls)
-        if df is None or df.empty or "outage_rate_value" not in df.columns:
+        if df is None or df.empty or not (
+                {"outage_rate_value", "mttr_hours"} & set(df.columns)):
             # Only networks where someone actually entered outage data get
             # validated — carrier defaults alone are library values and
             # already plausible by construction.
             continue
         try:
             all_params = resolve_outage_params(n, component)
-            params = all_params[all_params["source"] == "asset"]
-            for msg in validate_outage_params(params):
+            own_time = component not in STORAGES and "mttr_hours" in df.columns
+            params = all_params[(all_params["source"] == "asset")
+                                | (own_time & (all_params["mttr_source"] == "asset"))]
+            messages = validate_outage_params(params)
+            if own_time:
+                messages += [
+                    f"“{name}”: the repair time is not used, because {NOT_A_REPAIR_TIME}; the library's "
+                    f"{all_params.at[name, 'mttr_hours']:g} h is used instead."
+                    for name in df.index[all_params["mttr_source"] == "carrier_default"]
+                    if is_entered(df.at[name, "mttr_hours"])]
+            for msg in messages:
                 issues.append(_warn("outage_params_implausible", cls, "", msg))
         except Exception:
             continue
