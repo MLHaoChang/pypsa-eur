@@ -815,4 +815,4 @@ def test_the_bundle_of_a_study_out_of_date_says_so(ran, monkeypatch):
     assert note not in zipfile.ZipFile(gs.export_handoff_bundle(row, hour)).namelist()
     monkeypatch.setattr(gs, "stage_status_for_dir", lambda d: {"freshness": "stale"})
     said = zipfile.ZipFile(gs.export_handoff_bundle(row, hour)).read(note).decode()
-    assert said == out_of_date.note("study")
+    assert said == out_of_date.note("dynamics study")

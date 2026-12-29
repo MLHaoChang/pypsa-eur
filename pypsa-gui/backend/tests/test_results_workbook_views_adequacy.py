@@ -207,6 +207,16 @@ def test_adequacy_keys_equal_the_route_per_period_and_each_scenario_reads_its_ow
             } >= {("Base", "2030"), ("Base", P2), ("High load", "2030"), ("High load", P2)}
 
 
+def test_a_period_with_no_margin_asked_for_is_not_a_missed_one(active):
+    """E4-61: required 0 over a real peak reads as on the page, never as False."""
+    rows = PyPSAService.get_solver_state()["adequacy_report"]["reserve_margin"]["by_period"]
+    rows[0].update(required_mw=0.0, met=False)
+    rows[1].update(met=False)
+    ws = _wb(_build(active, ["adequacy"]))[TITLES["adequacy"]]
+    met = {r[1]: r[2] for r in ws.iter_rows(values_only=True) if r[2] in ("none asked for", False, "no", "False")}
+    assert met.get("2030") == "none asked for" and met.get(P2) not in (None, "none asked for")
+
+
 def test_adequacy_solved_without_a_target_writes_not_modelled(active):
     state = PyPSAService.get_solver_state()
     state.pop("adequacy_report")

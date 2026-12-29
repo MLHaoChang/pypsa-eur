@@ -80,7 +80,7 @@ The campus study runs once, on the chosen set, on a private copy (`grid_checks.p
 - A question that the grid code does not ask is named in the reason and counts neither way.
 - The loss of the only grid connection is answered by the check of running without the grid. Without such an answer it is "not decided".
 - Without settings for running without the grid, that check was not made and the result says so. On a site without a grid it is "not decided", so the grid checks do not pass.
-- A loss that splits the site without cutting off a load is "not decided": whether the part that is cut off can run alone is not judged yet.
+- A loss that splits the site without cutting off a load is "not decided": the study calculates no load flow for the rest of the site yet.
 - Frequency limits that a user applied to the site of today (`island_cuts.json`) are not used for the design.
 - **Not counted, each named with what it found** under what the result leaves out: voltage stability, torsional interaction, system strength, harmonics, dips, restart, and the moment in which the grid is lost.
 - The study also tries other power factors of the loads. A check that passes only with the assumed one says so in its own words, and still passes.

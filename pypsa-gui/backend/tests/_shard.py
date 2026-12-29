@@ -28,8 +28,9 @@ suite's process state is per process: the context registry, the app-data and
 projects directories (tests/conftest.py makes each with mkdtemp), the in-memory
 database, and ports bound to 0.
 
-Loaded by `pypsa-gui/backend/conftest.py`. Without `--num-shards` it does
-nothing.
+Loaded by `pypsa-gui/backend/conftest.py`, and by path by
+`tests/gridspine/conftest.py`, whose CI job names its own times file with
+`--shard-times`. Without `--num-shards` it does nothing.
 """
 
 from __future__ import annotations
@@ -128,6 +129,12 @@ def pytest_addoption(parser):
         help="write what this shard collected and selected to this JSON file "
         "(with --num-shards), for tools/check_shards.py",
     )
+    group.addoption(
+        "--shard-times",
+        type=pathlib.Path,
+        default=TIMES_FILE,
+        help="the recorded seconds per test file (default: tests/shard_times.json)",
+    )
 
 
 def pytest_configure(config):
@@ -144,7 +151,7 @@ def pytest_collection_modifyitems(config, items):
         return
     shard = config.getoption("shard_id")
     nodeids = [item.nodeid for item in items]
-    times = read_times()
+    times = read_times(config.getoption("shard_times"))
     keep = set(select(nodeids, shard, num, times))
     selected = [item for item in items if item.nodeid in keep]
     deselected = [item for item in items if item.nodeid not in keep]

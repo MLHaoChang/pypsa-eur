@@ -276,7 +276,8 @@ def _check_bus_carriers(n) -> list[Issue]:
         out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
             f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses, 20)}. To be safe, "
             "it counts a load there as electric unless the load's own carrier names another energy, and nothing there "
-            f"as electric supply. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
+            "as electric supply. A generator there that isn't renewable counts against a renewable target where its "
+            f"power can reach an electric load. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
             f"If not, set it to what {'the bus carries' if one else 'they carry'}, for example H2, heat or gas."))
     return out
 
@@ -2588,6 +2589,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
     implementation of the derating chain here would be a second standard: the
     one this blocks on and the one the LP enforces.
     """
+    from services.solver.adequacy import _margin_in
     from services.solver_service import _prm_margin, reserve_margin_facts
 
     margin = _prm_margin(solver_config)
@@ -2720,7 +2722,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P, unreached=True)))),
+                " ".join(filter(None, (unreachable_text(n, _margin_in(solver_config, P), where, per), not_counted_text(facts["stash"], P, unreached=True)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])
@@ -3089,6 +3091,10 @@ def validate_for_run(n, solver_config) -> list[Issue]:
 
     issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
                for sev, code, name, msg in _scuc.issues(n, solver_config)]
+    from services.solver import operating_reserve as _reserve
+
+    issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
+               for sev, code, name, msg in _reserve.issues(n, solver_config)]
 
     mode = solver_config.mode
     if mode == "pf":
