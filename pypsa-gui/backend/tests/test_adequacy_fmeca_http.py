@@ -70,7 +70,7 @@ def test_template_spofs_are_its_order_one_cut_sets(dc_network):
     p = _payload(dc_network)
     model = rbd.template_rbd(dc_network)
     order_one = {
-        next(iter(s)) for s in fmeca.minimal_cut_sets(model.root) if len(s) == 1
+        x for x, order in fmeca.lowest_orders(model.root).items() if order == 1
     }
     assert order_one  # the template has single points of failure
     assert set(p["spofs"]) == order_one

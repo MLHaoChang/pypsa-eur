@@ -623,15 +623,12 @@ def fmeca_workbook(payload: dict) -> bytes:
                                           f"(now: {SWEEP_REFERENCE_WORDS.get(payload.get('sweep_reference'), 'not known')})"),
         ("Severity", "criticality ÷ occurrence: the cost of one occurrence"),
         ("Detection", "1 = always detected before it matters … 10 = found only by the demand"),
-        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets enumerated to "
+        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets looked at up to "
                  f"order {payload.get('max_cut_order')}"
                  + ("; some larger ones may have been left out, and a row with none "
                     f"within the order reads '>{payload.get('max_cut_order')}'"
                     if payload.get("truncated") else "") + ")"),
     ]
-    if payload.get("capped"):
-        lines.append(("Not established", "a block too wide to search in full: its rows read "
-                      f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
     calendar = payload.get("maintenance")
