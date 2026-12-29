@@ -421,6 +421,7 @@ export interface McResult {
     name: string
     rate_source: string
     library_citation?: string | null
+    mttr_source?: string | null
   }[]
   /** P7: storage rate provenance (missing entries omitted by the engine). */
   storage_provenance?: {
@@ -575,6 +576,8 @@ export interface CouplingIteration {
   condition: string | null
   /** null on every non-solved iterate — an infeasible solve has no cost. */
   cost_eur: number | null
+  /** Why a solved iterate has no cost, in words. */
+  cost_reason?: string | null
   ens_mwh: number | null
   cap_mwh: number | null
   binding: string | null
@@ -692,6 +695,8 @@ export interface MarginIteration {
   condition: string | null
   /** null on every non-solved iterate — an infeasible solve has no cost. */
   cost_eur: number | null
+  /** Why a solved iterate has no cost, in words. */
+  cost_reason?: string | null
   ens_mwh: number | null
   /** ALWAYS null for this lever (spec §2.2): the margin has no energy cap,
    *  and the route returns `cap_mwh=None` deliberately so the controller's
@@ -1136,11 +1141,14 @@ export interface EhFrontierPayload {
 export interface EhFrontierPoint {
   target_permyriad: number
   status: string
+  /** Why there is no cost, in words. */
+  cost_reason?: string | null
   point?: {
     cap_mwh?: number
     achieved_ens_mwh?: number
     achieved_shed_hours?: number
-    total_system_cost_eur?: number
+    /** Null on a target that solved without an established cost. */
+    total_system_cost_eur?: number | null
     engine?: string
     fidelity?: string
   } | null
@@ -1466,6 +1474,8 @@ export interface EhRedundancyOption {
   status: string
   condition?: string | null
   cost_at_target_eur?: number | null
+  /** Why it has no cost, in words. */
+  cost_reason?: string | null
   achieved_ens_mwh?: number | null
   meets_target?: boolean | null
   not_applicable?: boolean
@@ -1488,6 +1498,8 @@ export interface EhLeverOption {
   unit?: string
   status: string
   cost_at_target_eur?: number | null
+  /** Why it has no cost, in words. */
+  cost_reason?: string | null
   achieved_ens_mwh?: number | null
   meets_target?: boolean | null
   ineffective?: boolean
@@ -1532,6 +1544,8 @@ export interface EhDtcContingency {
   critical_unserved_mwh?: number | null
   noncritical_unserved_mwh?: number | null
   cost_at_target_eur?: number | null
+  /** Why it has no cost, in words. */
+  cost_reason?: string | null
   built_p_nom_mw?: number | null
 }
 

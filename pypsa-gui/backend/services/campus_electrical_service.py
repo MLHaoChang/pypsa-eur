@@ -95,7 +95,7 @@ import pandas as pd
 import yaml
 from fastapi import HTTPException
 
-from services import campus_island_sync, grid_code_setting, project_registry, site_facts
+from services import campus_island_sync, grid_code_setting, out_of_date, project_registry, site_facts
 from services.provenance_graph import Pin, pin_broken, pin_stale
 # DC 14 S3: the layout pin's records (beside the campus file, in the run).
 from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
@@ -1602,6 +1602,17 @@ def _money_year(cfg):
     return year if isinstance(year, int) and not isinstance(year, bool) else None
 
 
+def _case_converts(cfg, basis: dict) -> bool:
+    """Whether the investment case converts the library's costs to its own money year (MONEY-YEAR-2): a
+    nominal case in the library's currency, with a currency year and a capex escalation."""
+    fin = getattr(cfg, "finance", None)
+    fin = fin if isinstance(fin, dict) else {}
+    escalation = fin.get("escalation")
+    return (_money_year(cfg) is not None and (fin.get("price_basis") or "nominal") == "nominal"
+            and str(fin.get("currency") or "EUR").upper() == str(basis.get("currency") or "").upper()
+            and isinstance(escalation, dict) and escalation.get("capex") is not None)
+
+
 def _states_discount_rate(project) -> bool:
     """Whether the saved solver config file itself holds a ``discount_rate``.
     The loader fills a missing one with its 0.07 default, which is not a rate
@@ -2054,6 +2065,10 @@ def get_state(project) -> dict:
     notes = d / NOTES_FILE
     settings = d / SETTINGS_FILE
     results = _results(d / "run")
+    basis = (results or {}).get("cost_basis")
+    if basis and basis.get("price_year_mismatch"):
+        # Read now, and not kept with the run, whose basis is a pin of its freshness.
+        basis["case_converts"] = _case_converts(_saved_solver_config(project), basis)
     cost, reason = hub_cost(project) if results else (None, "no study has run yet")
     closed = switches_now(d)
     method, source = _owner_source(project)
@@ -4493,6 +4508,8 @@ def _bundle_zip(listing: dict, root: Path, name: str, what: str) -> tuple:
         # manifest notes carry and which is no "not exported".
         if listing.get("filter_note") and listing["filter_note"] != DGS_FILTER_PENDING:
             zf.writestr(f"{bundle.name}/{FILTER_NOTE_FILE}", f"{listing['filter_note']}.\n\n{FILTER_NOTE_BASIS}\n")
+        if listing["stale"]:
+            zf.writestr(f"{bundle.name}/{out_of_date.NOTE_FILE}", out_of_date.note(out_of_date.DC_GRID_STUDY))
     return buf.getvalue(), listing["stale"]
 
 
@@ -4744,7 +4761,13 @@ def control_settings_file(project, name: str) -> tuple:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OSError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
-    return data, _SHEET_MEDIA[name], _sheet_state(project, pdir, chosen)[0]
+    state = _sheet_state(project, pdir, chosen)[0]
+    if words := out_of_date.words(out_of_date.INTENT_COMPARISON, state):  # checked against the pick above, then marked
+        if name == chosen_sheet.SHEET_JSON:
+            data = (json.dumps({"freshness_note": words, **json.loads(data)}, indent=2) + "\n").encode()
+        else:  # a comment line, as the page CSVs have it
+            data = f"# {words}\n".encode() + data
+    return data, _SHEET_MEDIA[name], state
 
 
 # ── the harmonic emission screen, with the background harmonics at the PCC (grid-compliance 29; GC-05) ──

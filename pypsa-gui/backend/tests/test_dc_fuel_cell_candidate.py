@@ -252,7 +252,7 @@ def test_the_staged_plan_adds_one_per_period_and_no_single_year_unit():
     assert _fc(n) == [f"fuel_cell_new_{y}" for y in years]
     assert [int(n.generators.at[g, "build_year"]) for g in _fc(n)] == list(years)
     tid = "eh_datacenter_staged"
-    cfg = T._with_fuel_cell_owned(T.solver_config(tid), tid, None, _spec(tid, "pem"))
+    cfg = T._with_candidates_owned(T.solver_config(tid), tid, None, _spec(tid, "pem"))
     assert all(cfg["finance"]["degradation_by_asset"][g] == 0.0 for g in _fc(n))
 
 
@@ -335,7 +335,7 @@ def staged_with_sofc(reset_backend, monkeypatch):
     n.generators.loc[_fc(n), "marginal_cost"] = 0.0
     install_network_into_backend(n)
     cfg = _solver_config_from_dict(
-        T._with_fuel_cell_owned(T.solver_config(tid), tid, None, _spec(tid, "sofc"))
+        T._with_candidates_owned(T.solver_config(tid), tid, None, _spec(tid, "sofc"))
     )
     sim_router._state["solver_config"] = cfg
     n = PyPSAService.get_network()
@@ -425,7 +425,7 @@ def test_every_template_builds_the_same_network_on_the_new_pack(tid, monkeypatch
     )
     monkeypatch.setattr(T, "TEMPLATE_PACK_VERSION", "2026-12-04")
     assert _digest(T.BUILDERS[tid]()) == _digest(now)
-    assert T._with_fuel_cell_owned(
+    assert T._with_candidates_owned(
         T.solver_config(tid), tid, None, None
     ) == T.solver_config(tid)
 

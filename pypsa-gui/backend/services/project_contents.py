@@ -270,6 +270,7 @@ NOT_CARRIED: dict[str, str] = {
     ".adequacy_ram_inputs.lock": "a lock file",
     "install.json": "the app install record, not a project file",
     "HARMONIC_FILTER_NOT_EXPORTED.txt": "written only inside a campus bundle download zip (DC review 08), never a project file",
+    "OUT_OF_DATE.txt": "written only inside a grid study or campus bundle download zip, never a project file",
     "secret-key": "the app's session-signing key in the app-data dir (live-voice 18), never a project file",
     "live-fetch-audit.key": "the live-fetch audit HMAC key in the app-data dir (SCU 05 L4, dev/local mode only), never a project file",
     "chat.jsonl": "a per-conversation thread; forks copy it themselves",

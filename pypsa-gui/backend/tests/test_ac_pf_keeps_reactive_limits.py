@@ -153,7 +153,12 @@ def test_a_bus_takes_its_voltage_back_when_its_machine_can_hold_it():
     n.generators.loc["far", ["q_max_mvar", "q_min_mvar"]] = [10.0, -10.0]
     n.generators_t.p_set["g"] = 60.0
     kept, _, runs = _parts(n)
-    assert kept == {"at_limit": {n.snapshots[0]: {"c": "max"}}, "unsettled": []}
+    assert kept == {
+        "at_limit": {n.snapshots[0]: {"c": "max"}},
+        "unsettled": [],
+        "holds": {"g", "h", "far"},
+        "slacks": {"a"},
+    }
     assert len(runs) == 3  # both at a limit, then the near bus released
     assert n.buses_t.v_mag_pu["b"].iloc[0] == pytest.approx(1.0)
     assert n.generators_t.q["far"].iloc[0] == pytest.approx(10.0)
@@ -189,7 +194,12 @@ def test_only_the_machines_that_exist_in_a_period_give_their_limit():
     # A bus whose only machine isn't built yet stands at no limit.
     n.remove("Generator", ["h", "old"])
     kept, _, _ = _parts(n)
-    assert kept == {"at_limit": {}, "unsettled": []}
+    assert kept == {
+        "at_limit": {},
+        "unsettled": [],
+        "holds": {"g", "late"},
+        "slacks": {"a"},
+    }
 
 
 def test_the_bus_that_balances_the_grid_holds_its_voltage_and_is_named():
@@ -257,3 +267,83 @@ def test_the_plain_power_flow_keeps_to_the_limits_too():
     assert n.generators_t.q["h"].iloc[0] == pytest.approx(30.0)
     assert n.buses.at["b", "control"] == "PV"
     assert len(said) == 1 and "1 snapshot(s)" in said[0] and "(bus b)" in said[0]
+
+
+# ── lines that are open in some hours, and flows on a copy ────────
+
+
+def test_the_limits_hold_in_every_hour_when_a_line_is_open_in_some():
+    """Two equal lines, the second open in every other hour: half the impedance while both are there."""
+    n = _held([110.0, 110.0, 10.0, 110.0], q_max=30.0)
+    n.add("Line", "l2", bus0="a", bus1="b", r=6.0, x=40.0, s_nom=500)
+    n.lines_t.s_max_pu["l2"] = [0.0, 1.0, 0.0, 1.0]
+    out = _solve(n)
+    q = _tables(out)["generators_t.q"]["h"]
+    v = _tables(out)["buses_t.v_mag_pu"]["b"]
+    one, both = _far_volts(110.0, -10.0), _far_volts(110.0, -10.0, r=3.0, x=20.0)
+    assert v.tolist() == pytest.approx([one, both, 1.0, both], rel=1e-6)
+    assert q.iloc[[0, 1, 3]].tolist() == pytest.approx([30.0] * 3, abs=1e-9)
+    assert q.iloc[2] < 30.0
+    # Delivered at the far end: all over one line, or half over each.
+    p1 = _tables(out)["lines_t.p1"]
+    assert (-p1["l"]).tolist() == pytest.approx([110.0, 55.0, 10.0, 55.0], abs=1e-4)
+    assert (-p1["l2"]).tolist() == pytest.approx([0.0, 55.0, 0.0, 55.0], abs=1e-4)
+    note = out["ac_pf_notes"]["reactive"]
+    assert note["beyond"] == [] and note["unsettled"] == 0
+    (row,) = note["at_limit"]
+    assert (row["bus"], row["hours"], row["side"]) == ("b", 3, "max")
+    assert row["worst_pu"] == pytest.approx(one, rel=1e-6)
+
+
+def test_a_part_that_an_open_line_cuts_off_is_balanced_by_its_own_machine():
+    """While cut off its machine holds the voltage whatever its limit; joined again, it stands at the limit."""
+    n = _held([10.0, 10.0])
+    n.add("Bus", "c", v_nom=110.0)
+    n.add("Generator", "w", bus="c", p_nom=50.0, marginal_cost=5, control="PV")
+    n.generators.loc["w", ["q_max_mvar", "q_min_mvar"]] = [5.0, -5.0]
+    n.add("Load", "e", bus="c", p_set=10.0, q_set=20.0)
+    n.add("Line", "bc", bus0="b", bus1="c", r=6.0, x=40.0, s_nom=500)
+    n.lines_t.s_max_pu["bc"] = [0.0, 1.0]
+    out = _solve(n)
+    assert _tables(out)["generators_t.q"]["w"].tolist() == pytest.approx(
+        [20.0, 5.0], abs=1e-4
+    )
+    volts = _tables(out)["buses_t.v_mag_pu"]["c"]
+    assert volts.iloc[0] == pytest.approx(1.0) and volts.iloc[1] < 0.999
+    note = out["ac_pf_notes"]["reactive"]
+    (over,) = note["beyond"]
+    assert (over["bus"], over["hours"], over["balances"]) == ("c", 1, True)
+    (row,) = note["at_limit"]
+    assert (row["bus"], row["hours"], row["side"]) == ("c", 1, "max")
+
+
+def test_an_hour_that_does_not_count_as_solved_is_not_among_the_hours_at_a_limit():
+    from services.solver.pf_seed import run_pf
+
+    n = _held([110.0, 110.0], q_max=30.0)
+    n.add("Bus", "c", v_nom=110.0)
+    n.add("Load", "far", bus="c", p_set=5.0)
+    n.add("Line", "bc", bus0="b", bus1="c", r=6.0, x=40.0, s_nom=500)
+    n.lines_t.s_max_pu["bc"] = [0.0, 1.0]
+    n.generators_t.p_set["g"] = [110.0, 115.0]
+    kept = pf_reactive.nothing_kept()
+    result, _ = run_pf(n, None, after_solve=True, kept=kept)
+    assert result["converged"].all(axis=1).tolist() == [False, True]
+    assert kept["at_limit"] == {n.snapshots[1]: {"b": "max"}}
+
+
+def test_a_flow_on_a_copy_still_says_which_bus_balances_the_grid():
+    """A part fed by a link alone makes the flow run on a copy of the network."""
+    n = _held([110.0], q_max=30.0)
+    n.generators.loc["g", ["q_max_mvar", "q_min_mvar"]] = [1.0, -1.0]
+    n.add("Carrier", "H2")
+    n.add("Bus", ["h1", "h2"], carrier="H2")
+    n.add("Link", "make", bus0="b", bus1="h1", p_nom=50.0, efficiency=0.5)
+    n.add("Link", "pipe", bus0="h1", bus1="h2", p_nom=50.0)
+    n.add("Load", "use", bus="h1", p_set=1.0)
+    out = _solve(n)
+    assert _tables(out)["generators_t.q"]["h"].iloc[0] == pytest.approx(30.0)
+    note = out["ac_pf_notes"]["reactive"]
+    assert [(r["bus"], r["balances"]) for r in note["beyond"]] == [("a", True)]
+    assert [(r["bus"], r["hours"]) for r in note["at_limit"]] == [("b", 1)]
+    assert note["not_stated"] == ["h"]

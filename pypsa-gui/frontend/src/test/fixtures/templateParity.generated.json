@@ -3298,7 +3298,7 @@
      "short_circuit": "uses"
     },
     "group": "electrical",
-    "guide": "## What it means\n\nThis is the most reactive power the machine can give, as on its data sheet. The AC power flow holds the voltage at this bus with as much reactive power as that takes, and then names the bus when it takes more than this. Leave it empty when you don't know it.\n\n## Example\n\nA 100 MW gas turbine that can give up to 60 Mvar.\n",
+    "guide": "## What it means\n\nThis is the most reactive power the machine can give, as on its data sheet. The AC power flow holds the voltage at this bus with up to this much. When that is not enough, the voltage falls, and the Load flow page names the bus. Leave it empty when you don't know it.\n\n## Example\n\nA 100 MW gas turbine that can give up to 60 Mvar.\n",
     "id": "generator.maximum_reactive_power",
     "kind": "number",
     "legacy_group": "performance",
@@ -3334,7 +3334,7 @@
      "short_circuit": "uses"
     },
     "group": "electrical",
-    "guide": "## What it means\n\nThis is the lowest reactive power of the machine. A negative number means that the machine can take reactive power in, which lowers a voltage that is too high. The AC power flow names the bus when holding its voltage needs less than this. Leave it empty when you don't know it.\n\n## Example\n\nThe same gas turbine can take in up to 30 Mvar, entered as −30.\n",
+    "guide": "## What it means\n\nThis is the lowest reactive power of the machine. A negative number means that the machine can take reactive power in, which lowers a voltage that is too high. When holding the voltage at this bus needs less than this, the AC power flow lets the voltage rise, and the Load flow page names the bus. Leave it empty when you don't know it.\n\n## Example\n\nThe same gas turbine can take in up to 30 Mvar, entered as −30.\n",
     "id": "generator.minimum_reactive_power",
     "kind": "number",
     "legacy_group": "performance",
@@ -11656,7 +11656,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "6874646d00b808ee9bb485be9d6a8f7285856c809f100dc1786469b125c2b838"
+  "version": "ed3a79049ab4a68d9c94d238c09fc888fffdae7d3aae69d20fdb6311d59be21a"
  },
  "schemas": {
   "Bus": {
@@ -12728,7 +12728,7 @@
        "blank": "clear",
        "derived": false,
        "group": "performance",
-       "help": "Most reactive power the generator can give to hold the voltage. The AC power flow names the snapshots above it but doesn't keep to it. Leave empty when unknown.",
+       "help": "Most reactive power the generator can give to hold the voltage. At this limit the AC power flow lets the voltage fall. Leave empty when unknown.",
        "key": "q_max_mvar",
        "key_param": false,
        "kind": "number",
@@ -12746,7 +12746,7 @@
        "blank": "clear",
        "derived": false,
        "group": "performance",
-       "help": "Least reactive power the generator can give, negative for what it can take in. The AC power flow names the snapshots below it but doesn't keep to it. Leave empty when unknown.",
+       "help": "Least reactive power the generator can give, negative for what it can take in. At this limit the AC power flow lets the voltage rise. Leave empty when unknown.",
        "key": "q_min_mvar",
        "key_param": false,
        "kind": "number",

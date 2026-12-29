@@ -917,6 +917,8 @@ export interface CompareStudy {
   state: 'current' | 'out_of_date'
   // EUR, excluding shed load; per year when period_basis is single_period.
   cost_at_target_eur: number | null
+  // Why the study has no cost, in words; null when it has one.
+  cost_reason?: string | null
   // The cost is withheld: an older rule worked it out.
   cost_out_of_date?: boolean
   period_basis: string | null
@@ -1536,6 +1538,8 @@ export interface FinanceState {
   digest: string
   status: string
   message?: string
+  /** The template's assumed inputs; `current` while the stored value is still the shipped one. */
+  assumed?: Record<string, { value: unknown; source: string; source_year?: number | null; note?: string | null; current: boolean }>
 }
 
 /** One broken edge of a report's or the investment case's verdict (`provenance_graph.studies.verdict_wire`, PG-05):

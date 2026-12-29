@@ -21,6 +21,7 @@ import numpy as np
 
 from models.energy_hub import DtcConfig
 from services.adequacy import critical_load
+from services.adequacy.solve_basis import reason_text
 
 logger = logging.getLogger("pypsa_gui.dtc")
 
@@ -715,12 +716,13 @@ def run_dtc_planning(
                 uc_check=False,
             )
             solves_attempted += 1
-            cost = None
+            cost = cost_reason = None
             built = None
             ens_mwh = None
             ar = sink.get("adequacy_report")
             if isinstance(ar, dict):
                 cost = (ar.get("cost") or {}).get("total_system_cost_eur")
+                cost_reason = reason_text((ar.get("cost") or {}).get("total_system_cost_reason"))
                 system = (ar.get("target") or {}).get("system") or {}
                 ens_mwh = system.get("achieved_ens_mwh")
             # Built capacity: extendable gens that gained p_nom_opt > p_nom.
@@ -742,6 +744,7 @@ def run_dtc_planning(
                 "status": status,
                 "condition": condition,
                 "cost_at_target_eur": cost,
+                "cost_reason": cost_reason,
                 "achieved_ens_mwh": ens_mwh,
                 "built_p_nom_mw": built,
                 "applied_island": island_mut,
