@@ -463,8 +463,8 @@ export interface FlushMapLayoutResult {
  * `flushPendingLayoutToServer` chasing the `__local__` slot.
  *
  * The re-home is not limited to a DIRTY document. The server copies no
- * sidecar on a Save-As (`_carry_sidecars_on_move` moves `chat.jsonl` and
- * copies `uploads/` only); `layout.json` follows because its memory cache
+ * sidecar on a Save-As (`_carry_sidecars_on_move` copies `chat.jsonl` and
+ * `uploads/` only); `layout.json` follows because its memory cache
  * is flushed whenever it holds anything, and routes loaded but untouched
  * this session must follow the same way or the saved-as project loses them.
  */

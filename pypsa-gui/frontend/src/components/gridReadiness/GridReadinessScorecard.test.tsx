@@ -218,16 +218,16 @@ describe('GridReadinessScorecard', () => {
   })
 
   it('words the summary per mode', () => {
-    expect(summaryText(DATA.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · grid checks fill in after the run')
-    expect(summaryText(DATA.count, 'guided')).toBe('2 things to look at · 2 not yet known · grid checks fill in after the run')
+    expect(summaryText(DATA.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · grid study not run yet')
+    expect(summaryText(DATA.count, 'guided')).toBe('2 things to look at · 2 not yet known · grid study not run yet')
   })
 
   // DC 03: the value after the battery/UPS sits beside the before-mitigation verdict.
   const AFTER: GridReadiness = {
     ...DATA,
     summary: { ...DATA.summary, pass_after_mitigation: 1 },
-    count: countFixture({ text: { headline: 'h', guided: '2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid checks fill in after the run',
-      expert: '2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid checks fill in after the run' } }),
+    count: countFixture({ text: { headline: 'h', guided: '2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid study not run yet',
+      expert: '2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid study not run yet' } }),
     rows: DATA.rows.map(r => r.id === 'ramp_rate'
       ? { ...r, after_battery: { value: 4, verdict: 'pass' as const, rule: {}, units: ['ups_battery'],
           note: 'the UPS covers the 23.4 MW step' } }
@@ -263,9 +263,9 @@ describe('GridReadinessScorecard', () => {
     await user.click(screen.getByTestId('gr-ask-ramp_rate'))
     expect(useChatStore.getState().composerSeed)
       .toContain("After battery “UPS battery” it reads 4\u00A0MW/min (pass): explain that number too.")
-    expect(summaryText(AFTER.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid checks fill in after the run')
+    expect(summaryText(AFTER.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid study not run yet')
     expect(summaryText(AFTER.count, 'guided'))
-      .toBe('2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid checks fill in after the run')
+      .toBe('2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid study not run yet')
   })
 
   // DC 03 slice 5: each unit's assumed latency, its name a link to the asset.
@@ -303,7 +303,7 @@ describe('GridReadinessScorecard', () => {
   it('the harmonic row (issue 17) shows its verdict and names the unit field Expert edits', async () => {
     const user = userEvent.setup()
     const harmonic = row({ id: 'harmonic_distortion', verdict: 'warn', section: 'assets', limit: 3, unit: '% THD',
-      requirement: "Harmonic voltage distortion at the PoC from the site's drives and heaters",
+      requirement: "Harmonic voltage distortion at the PoC from the site's equipment",
       project_value: 3.21, note: 'demo default spectrum for compressor (no vendor spectrum entered)',
       target: target('assets', 'Link', 'compressor', 'harmonic_spectrum'),
       harmonics: { sk_mva: 1400, thd_pct: 3.21, worst_order: 5, worst_u_h_pct: 2.14, failing_orders: [5],

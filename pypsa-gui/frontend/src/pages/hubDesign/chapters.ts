@@ -3,6 +3,8 @@
 // the whole picture at its own density, not only the reliability study. Each
 // tile is a figure when one was computed, else a state in words (ResultState),
 // and says where its detail lives. Pure: the hooks are in ChaptersSection.
+import type { EhStage } from '../../api/simulation'
+import { decidingCase, type AssumedCases } from '../results/assumedData'
 import type { ResultStateKind } from '../../components/ResultState'
 import type { CampusFollowLine, CampusState, GfmSettingsState, GridReadinessCount } from '../../api/campusElectrical'
 import type { InvestmentCaseReportPayload, InvestmentCaseStudy, SimulationStatus } from '../../api/types'
@@ -10,7 +12,7 @@ import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/gr
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { headlines, payloadOf, studyStale } from '../results/investment/financeModel'
+import { headlines, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { FROM_EARLIER_SOLVE } from './flow'
@@ -19,8 +21,9 @@ export type ChapterId = Exclude<ResultsGroup, 'summary'>
 
 /** Where a tile's detail is: a Results tab, the campus panel, or a Guided step. */
 export type ChapterOpen =
-  /** `report`: land on the Expert reference-design report, not only the tab. */
-  | { panel: 'results'; tab: ResultsTab; report?: boolean }
+  /** `report`: land on the Expert reference-design report, not only the tab.
+   *  `section`: the tab's own section; without it Investment lands on Participants. */
+  | { panel: 'results'; tab: ResultsTab; section?: string; report?: boolean }
   | { panel: 'campusStudy' | 'campusResults' }
   | { step: 'goal' }
 
@@ -39,6 +42,8 @@ export interface ChapterTile {
   value: string
   unit?: string
   basis?: string
+  /** What the figure leaves out, on a line of its own that wraps (the unit never does). */
+  caveat?: string
   state: ResultStateKind
   reason?: string
   open: ChapterOpen
@@ -52,8 +57,14 @@ export interface ChapterTile {
 export interface ChapterInputs {
   investment: { study: InvestmentCaseStudy | null; report: InvestmentCaseReportPayload | null }
   /** `notHub`: the campus route answered that this project has no campus (409). */
-  grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null }
-  reliability: { hasResults: boolean; running: boolean; lole: number | null; target: number | null
+  grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null
+          /** The count is still being read, or its read failed: neither means the checks have not run. */
+          countRead?: 'reading' | 'unavailable' | 'read_failed' }
+  reliability: { /** The period of a staged plan the hours are for, and all of them (E4-11). */
+                 period?: string | null; stages?: EhStage[] | null; worstStage?: EhStage | null
+                 /** Whose hours the list of periods shows, on assumed failure data. */
+                 stagesNote?: string | null
+                 hasResults: boolean; running: boolean; lole: number | null; target: number | null
                  verdict: 'pass' | 'fail' | 'inconclusive' | null
                  /** The project has its own solve; `false` marks the figure as the study's alone (G5). */
                  solved?: boolean
@@ -61,6 +72,8 @@ export interface ChapterInputs {
                  noVerdict?: boolean
                  /** The review says the study is out of date (N4). */
                  stale?: boolean
+                 /** The cause in words when it is out of date because of an app update, not only because of an edit. */
+                 corrected?: string | null
                  /** DC-02: a dispatch solve ran since the study, with no edit; the figure stands, so labelled. */
                  earlierSolve?: boolean
                  /** Years the Monte Carlo modelled (`certification.horizon_years`); names the basis line (N10). */
@@ -69,7 +82,11 @@ export interface ChapterInputs {
                   *  (review `summary.feeder_bound`, GK A F6'). */
                  feederBound?: boolean
                  /** The goal is under the run's resolution floor (template-e2e 21). */
-                 belowFloor?: boolean }
+                 belowFloor?: boolean
+                 /** Supply without failure data holds back a reached goal. */
+                 noFailureData?: boolean
+                 /** Both cases of assumed failure data (ASSUMED-RANGE-1): `lole` alone is the bad one. */
+                 assumed?: AssumedCases | null }
   /** `gfm`: the campus GFM settings (null when the project has no campus or no island). */
   /** `noLoad`: a plant with no load (template-e2e 27), whose figure above is its net revenue. */
   operation: {
@@ -78,6 +95,8 @@ export interface ChapterInputs {
     solving?: boolean
     /** The dispatch is current by the net revenue's rule (`useDispatchRun`); false marks a solved one out of date. */
     current?: boolean
+    /** Why it is out of date (`useOutOfDateReasons`); an edit when not given. */
+    staleReason?: string
   }
 }
 
@@ -91,6 +110,12 @@ export function dispatchSolved(status: SimulationStatus | null | undefined): boo
 
 /** Why the Guided NPV tile shows the pre-tax figure: the one sentence for this cause (UX (32), (ah)). */
 export const NO_TAX_PACK_BASIS = 'No tax pack, so the after-tax figure is not established.'
+/** A pack is set and tax is still not established: for one of several causes the investment case names. */
+export const TAX_NOT_ESTABLISHED_BASIS =
+  'The after-tax figure is not established. The investment case says why.'
+/** Read from the report itself: a reopened project keeps it, not the run record. */
+export const preTaxBasis = (report: InvestmentCaseReportPayload | null | undefined) =>
+  report?.sections?.tax?.payload?.tax_pack_id ? TAX_NOT_ESTABLISHED_BASIS : NO_TAX_PACK_BASIS
 
 /** The hover text of a figure marked "From the study" (G5). */
 export const FROM_STUDY_HINT =
@@ -103,6 +128,9 @@ export const tileHint = (t: Pick<ChapterTile, 'hint' | 'fromStudy'>): string | u
 const ORDER: ChapterId[] = ['investment', 'grid_plan', 'reliability', 'operation']
 const groupLabel = (id: ChapterId) => RESULT_GROUPS.find(g => g.id === id)?.label ?? id
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+/** Stands for a currency the report does not record (`figureWords`, the backend's `figure_words.unit`). */
+export const REPORT_CURRENCY = 'report currency'
 
 /** The NPV the investment case established: after tax at the WACC, else (no tax pack) the pre-tax one,
  *  named by `id`; never the after-tax name over a pre-tax number (GK B (73)). */
@@ -127,10 +155,11 @@ export function equityNpvBeside(report: NonNullable<ChapterInputs['investment'][
 }
 
 /** "Equity NPV, after tax (at cost of equity): −11 m", the line beside the project NPV (FIN-10). */
-export const equityNpvLine = (value: number): string => `${figureName('equity_npv')}: ${signedMoney(value, 'EUR')}`
+export const equityNpvLine = (value: number, currency: string): string =>
+  `${figureName('equity_npv')}: ${signedMoney(value, currency)}`
 
 function investment({ study, report }: ChapterInputs['investment']): Omit<ChapterTile, 'id' | 'group'> {
-  const open: ChapterOpen = { panel: 'results', tab: 'investment' }
+  const open: ChapterOpen = { panel: 'results', tab: 'investment', section: 'case' }
   const lead = 'What the design is worth'
   const label = figureName('project_npv')
   if (study?.status === 'running') {
@@ -156,18 +185,19 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   }
   const stale = studyStale(study).stale
   const equity = id === 'project_npv' ? equityNpvBeside(report) : null
-  const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS
+  const currency = reportCurrency(report) ?? REPORT_CURRENCY
+  const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(report)
   return {
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
     lead, label: figureName(id),
-    value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
-    basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity)}` : npvBasis,
-    reason: stale ? 'The inputs changed since the case ran.' : undefined,
+    value: signedMoney(figure, currency), state: stale ? 'stale' : 'ready', open,
+    basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity, currency)}` : npvBasis,
+    reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
   }
 }
 
-function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<ChapterTile, 'id' | 'group'> {
+function gridPlan({ campus, notHub, count, countRead }: ChapterInputs['grid']): Omit<ChapterTile, 'id' | 'group'> {
   // Results once there are some; before that, the settings that run the study.
   const open: ChapterOpen = { panel: ((campus?.results?.compliance_invested ?? campus?.results?.compliance)?.length ?? 0) > 0 ? 'campusResults' : 'campusStudy' }
   const label = 'Grid checks'
@@ -181,7 +211,14 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
   const failed = failureLine(campus?.run_job)
   if (failed) return { label, value: '', state: 'unavailable', reason: failed, open }
   // The count is the backend's one grid-readiness count (coherence 07): its after-the-run rows are these checks.
+  if (countRead === 'reading') {
+    return { label, value: '', state: 'running', open, reason: 'Reading the grid-check results…' }
+  }
   const after = count?.after_run
+  if (countRead === 'read_failed' || countRead === 'unavailable') {
+    // The page's own read failed or was refused (409): the run may be fine.
+    return { label, value: '', state: countRead, open, reason: 'The grid-check results could not be read. Try again in a moment.' }
+  }
   if (after?.state === 'unreadable') {
     return { label, value: '', state: 'read_failed', open, reason: 'The grid-check results could not be read: run the study again.' }
   }
@@ -193,9 +230,11 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
     after.not_checked && `${after.not_checked} not checked`].filter(Boolean)
   return {
     label, value: `${after.pass} of ${after.judged}`, open,
-    unit: ['checks pass', ...left].join(' · '),
+    unit: 'checks pass',
+    caveat: left.join(' · ') || undefined,
     state: after.state === 'stale' ? 'stale' : 'ready',
-    basis: 'Grid checks, with the proposed measures',
+    basis: campus?.results?.not_calculated ? 'Grid checks only. Some studies do not support switches yet.'
+      : 'Grid checks, with the proposed measures',
     follow: campus?.campus_follow,
     reason: after.state === 'stale' ? 'The network changed since the checks ran.' : undefined,
   }
@@ -228,15 +267,24 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   }
   const verdict = r.verdict === 'pass' ? 'Certified' : r.verdict === 'fail' ? 'Not certified'
     : r.verdict === 'inconclusive' ? 'Not decided' : null
+  // Both cases miss the goal in different periods: the figure is the good case's, so its period is too.
+  const period = r.assumed?.missedIn?.[0] ?? r.period
   const basis = r.target == null ? 'No goal set'
-    : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr`
+    : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr${period
+      ? ` in every period. This is the ${period} period${r.verdict === 'pass' ? ', the highest' : ', the worst one'}` : ''}`
   // Which engine made the figure (UX review N10): Expert's other panels name theirs.
   const hours = r.horizonYears != null && isFinite(r.horizonYears) && r.horizonYears > 0
     ? Math.round(r.horizonYears * 8760) : null
-  const sampled = `${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
+  const cases = r.assumed ?? null
+  const decides = cases && decidingCase(cases)
+  const figure = !cases ? String(r.lole) : decides != null ? String(decides)
+    : cases.bad == null ? String(cases.good) : `${cases.good.toFixed(1)}–${cases.bad.toFixed(1)}`
+  const which = !cases ? '' : cases.verdict === 'pass' ? 'In the bad case. ' : cases.verdict === 'fail' ? 'Even in the good case. '
+    : cases.bad == null ? 'Good case only. ' : 'Good to bad case. '
+  const sampled = `${which}${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
     + (r.earlierSolve && !r.stale ? ` · ${FROM_EARLIER_SOLVE}` : '')
-  return { label, hint, value: String(r.lole), unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,
-    reason: r.stale ? STALE_TILE_REASON : undefined, fromStudy: r.solved === false && !r.stale }
+  return { label, hint, value: figure, unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,
+    reason: r.stale ? (r.corrected || STALE_TILE_REASON) : undefined, fromStudy: r.solved === false && !r.stale }
 }
 
 /** Why a "capacity is needed" verdict will not show in a hub solve (UX review N7). */
@@ -245,14 +293,8 @@ export const ISLAND_ROWS_OFF_NOTE =
   'The island rows are off in the solver settings, so the hub solve is not sized to island: the capacity '
   + 'above will not appear in its results until they are turned on.'
 
-/** A search that evaluated no case: no grid-forming converter takes part in any island
- *  case (a data center whose only scenario is ups_bridged), so there is nothing to tune. */
-export const GFM_NOTHING_TO_TUNE =
-  'No grid-forming converter takes part in any island case, so there is nothing to tune. '
-  + 'A seamless island scenario brings the battery in.'
-export function nothingToTune(rec: GfmSettingsState['recommendation']): boolean {
-  return !!rec && rec.status === 'unchanged' && rec.cases.length === 0 && rec.simulations === 0
-}
+/** A search that had no event to run, for example in a data center whose only scenario is ups_bridged. */
+export const GFM_NOTHING_CHECKED = 'Nothing was checked: this run has no event these settings can change.'
 
 function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control'] {
   if (!gfm) return undefined
@@ -267,29 +309,33 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
       text: 'Grid-forming settings applied. Re-solve the hub: these settings change its island rows; '
         + 'then run the grid checks again.' }
   }
-  if (nothingToTune(rec)) {
-    return { state: 'not_applicable', text: `Grid-forming settings: ${GFM_NOTHING_TO_TUNE.charAt(0).toLowerCase()}${GFM_NOTHING_TO_TUNE.slice(1)}` }
-  }
   if (gfm.state === 'not_run' || !rec) {
     return { state: 'not_run', text: 'Grid-forming settings: no recommendation yet.' }
   }
   if (gfm.state === 'stale') {
     return { state: 'stale', text: 'Grid-forming settings: the grid checks changed; recommend them again.' }
   }
+  const leftOut = rec.left_out ? ` ${rec.left_out}` : ''
+  if (rec.status === 'nothing_checked') {
+    return { state: 'not_applicable', text: `Grid-forming settings: ${GFM_NOTHING_CHECKED.charAt(0).toLowerCase()}${GFM_NOTHING_CHECKED.slice(1)}${leftOut}` }
+  }
   const n = Object.keys(rec.settings).length
-  const text = rec.status === 'recommended' ? `recommended for ${n} unit${n === 1 ? '' : 's'}, not applied yet`
-    : rec.status === 'unchanged' ? 'the current settings pass with margin'
+  const where = (rec.left_out ? ' in every event this search covers' : '') + (rec.hours_limit ? ` ${rec.hours_limit}` : '')
+  const text = rec.status === 'recommended'
+    ? `recommended for ${n} unit${n === 1 ? '' : 's'}, not applied yet${where && `; they pass${where}`}`
+    : rec.status === 'unchanged' ? `the current settings pass with margin${where}`
       : rec.status === 'not_achievable'
         ? `no setting passes: capacity is needed${gfm.island_rows_now === false ? ISLAND_ROWS_OFF_TAIL : ''}`
         : 'the search stopped at its cap; recommend again'
-  return { state: 'ready', text: `Grid-forming settings (heuristic screening): ${text}.` }
+  return { state: 'ready', text: `Grid-forming settings (heuristic screening): ${text}.${leftOut}` }
 }
 
-function operation({ status, gfm, noLoad = false, solving = false, current }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
-  return { ...dispatch(status, noLoad, solving, current), control: control(gfm) }
+function operation({ status, gfm, noLoad = false, solving = false, current, staleReason }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
+  return { ...dispatch(status, noLoad, solving, current, staleReason), control: control(gfm) }
 }
 
-function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = false, current?: boolean): Omit<ChapterTile, 'id' | 'group'> {
+function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = false, current?: boolean,
+  staleReason = OUT_OF_DATE_FIGURES_REASON): Omit<ChapterTile, 'id' | 'group'> {
   const open: ChapterOpen = { panel: 'results', tab: 'dispatch' }
   const label = 'Hour-by-hour operation'
   if (status?.running || solving) {
@@ -307,7 +353,7 @@ function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = fa
     label, value: 'Solved', state: stale ? 'stale' : 'ready', open,
     basis: noLoad ? 'Every modelled hour dispatched; its net revenue is in the figure above'
       : 'Every modelled hour dispatched; its cost is in the yearly cost above',
-    reason: stale ? OUT_OF_DATE_FIGURES_REASON : undefined,
+    reason: stale ? staleReason : undefined,
   }
 }
 

@@ -19,6 +19,7 @@ from fastapi import HTTPException
 
 from services import chat_tools as T
 from services.adequacy import campaign as C
+from services.adequacy import study_rules
 
 
 @pytest.fixture(autouse=True)
@@ -89,10 +90,10 @@ def test_the_campaign_lives_in_the_project_context_not_a_module_global():
 
     C.start("x", 10)
     ctx = PyPSAService.get_active_context()
-    assert C._CAMPAIGN_KEY in ctx.solver_state
+    assert ctx.solver_state[C._CAMPAIGN_KEY] is not None
     assert not hasattr(C, "_ACTIVE"), "the module global is gone"
     C.end()
-    assert C._CAMPAIGN_KEY not in ctx.solver_state
+    assert ctx.solver_state[C._CAMPAIGN_KEY] is None
 
 
 @pytest.mark.parametrize("budget", [0, -1, C.MAX_BUDGET_SOLVES + 1])
@@ -112,6 +113,8 @@ def test_status_is_inactive_before_and_after():
 def test_ending_returns_the_log_and_clears_the_server():
     C.start("x", 10)
     C.record("frontier", 4)
+    entry = C._get(C._context()).entries[0]
+    assert entry[study_rules.KEY] == study_rules.mark()[study_rules.KEY]
     final = C.end(note="done")
     assert final["active"] is False
     assert final["spent_solves"] == 4

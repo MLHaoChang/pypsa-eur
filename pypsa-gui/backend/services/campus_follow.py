@@ -22,8 +22,8 @@ and is named (owner decisions CAMPUS-NEW-UNIT-1, CAMPUS-RATING-1).
   the campus file as it was before its first update without a record. It is
   never overwritten.
 
-Locks: the run's lock, then the island sidecar's, then ``campus_lock``. Every
-writer of the campus file holds ``campus_lock``.
+Locks: the run's lock, then ``ce.campus_file_lock``, which every writer of the
+campus file and of the island settings holds.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from dataclasses import dataclass
 import yaml
 
 from services import campus_electrical_service as ce
-from services import project_registry
+from services import campus_island_sync
 from services.atomic_io import atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -70,13 +70,17 @@ def _or_redraft(refusal: str) -> str:
 
 @dataclass
 class Plan:
-    """``old``: the campus file's text as read; ``text``: what it becomes
+    """``old``: the campus file's text as read, with ``settings`` (the island
+    settings' text, None without any) and ``drafted`` (the layout the file was
+    drafted from), all three read under one lock; ``text``: what it becomes
     (``old`` itself when nothing changes); ``record`` (None: keep what is
     there), ``names`` and ``by_hand``: the next record;
     ``lines``: the sentences; ``changes``: the cuts loop's list
     (``{unit, field, from, to}``, ``{unit, added: True}``)."""
 
     old: str
+    settings: str | None
+    drafted: str
     text: str
     spec: dict
     record: dict | None
@@ -85,11 +89,7 @@ class Plan:
     lines: list
     changes: list
     first: bool
-
-
-def campus_lock(project):
-    """The lock every writer of the campus file holds."""
-    return ce._lock(ce.campus_dir(project) / ce.CAMPUS_FILE)
+    came: tuple = ()  # the project's names of the units added
 
 
 # ── the record ──────────────────────────────────────────────────────────────
@@ -174,23 +174,23 @@ def _write_record(d, campus, names, by_hand) -> None:
 def write_record(
     project, campus: dict, names: dict | None = None, *, by_hand: bool = False
 ) -> None:
-    """The caller holds ``campus_lock``."""
+    """The caller holds ``ce.campus_file_lock``."""
     _write_record(ce.campus_dir(project), campus, names or {}, by_hand)
 
 
-def record_island_edit(d, old: str, new: str) -> None:
+def record_island_edit(d, old: str | bytes, new: str) -> None:
     """The app itself changed island data in the campus file of ``d`` from the
     text ``old`` to ``new``: the record takes the new values too, so they do
-    not count as typed. The caller holds ``campus_lock``; the file is
+    not count as typed. The caller holds ``ce.campus_file_lock``; the file is
     already written, so a record that cannot be is only logged."""
     record, _ = _read(d)
     if record is None:
         return
     try:
-        before, after = (yaml.safe_load(text)["campus"] for text in (old, new))
+        before, after = (ce.load_yaml(text)["campus"] for text in (old, new))
         campus = ce.cs.follow_island_edit(record["campus"], before, after)
         _write_record(d, campus, {k: record[k] for k in NAMES}, record["by_hand"])
-    except OSError:
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         logger.exception(
             "campus file: its record was not updated; the applied settings will count as typed"
         )
@@ -199,7 +199,7 @@ def record_island_edit(d, old: str, new: str) -> None:
 # ── the plan ────────────────────────────────────────────────────────────────
 
 
-def _layout(project):
+def _layout(project, drafted):
     """The project's layout, when the campus file was drafted from it (R8)."""
     from services import dc_layout
 
@@ -207,7 +207,6 @@ def _layout(project):
         layout = ce.project_layout(project)
     except dc_layout.DcLayoutError as exc:
         raise FollowRefused(str(exc)) from exc
-    drafted = ce._layout_record(ce.campus_dir(project) / ce.LAYOUT_DRAFTED_FILE)
     if drafted != (dc_layout.digest(layout) or "none"):
         raise FollowRefused(
             "The deployment-unit layout of the project changed after the campus file was drafted. "
@@ -219,27 +218,39 @@ def _layout(project):
 def plan(project, nc) -> Plan:
     """The campus file merged with a new draft of the solve ``nc``; nothing is
     written. Raises ``FollowRefused``."""
-    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
+    from services.adequacy.island_config import validate
 
-    old = (ce.campus_dir(project) / ce.CAMPUS_FILE).read_text()
+    d = ce.campus_dir(project)
+    with ce.campus_file_lock(project):  # an edit of the island settings writes both files under it
+        old = _campus_text(d)
+        settings = ce._island_settings(project)
+        drafted = ce._layout_record(d / ce.LAYOUT_DRAFTED_FILE)
     spec = ce.check_campus_text(old)
     record, unreadable = read_record(project)
     by_hand = record["by_hand"] if record else ce.cs.written_by_hand(spec["campus"])
-    layout = None if by_hand else _layout(project)
-    island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
+    layout = None if by_hand else _layout(project, drafted)
+    switches = ce.has_switches(spec)
+    try:
+        # a campus with switches takes no island data (``refuse_beside_island``), so a new unit brings none
+        island = None if settings is None or switches else validate(json.loads(settings))
+    except json.JSONDecodeError as exc:
+        raise FollowRefused(f"The island settings are not valid JSON: {exc}") from exc
+    kinds = ce._site_kinds_or_none(project)
     with ce._netcdf_lock():
         try:
             done = ce.cs.follow_project(
                 nc,
                 record and record["campus"],
                 spec,
-                island=island,
-                layout=layout,
+                # settings that no longer fit the project are named beside the run, and keep only themselves out
+                draw=lambda n, f_hz: campus_island_sync.draw(n, island, layout, f_hz)[0],
                 names=record and {k: record[k] for k in NAMES},
                 by_hand=by_hand,
+                state=lambda units: ce.write_load_kinds(kinds, units),
             )
         except ce.cs.CampusMergeRefused as exc:
-            raise FollowRefused(_or_redraft(str(exc))) from exc
+            # a new draft over a file with switches is refused too (``_refuse_dropping_switches``)
+            raise FollowRefused(str(exc) if switches else _or_redraft(str(exc))) from exc
         except ce.ContractError as exc:
             raise FollowRefused(str(exc)) from exc
     merged = {**spec, "campus": done.campus}
@@ -258,6 +269,8 @@ def plan(project, nc) -> Plan:
     )
     return Plan(
         old,
+        settings,
+        drafted,
         text,
         merged,
         done.record,
@@ -266,7 +279,17 @@ def plan(project, nc) -> Plan:
         lines,
         _changes(done.notes, _loads(merged)),
         first=record is None and changed,
+        came=tuple(x["name"] for x in done.notes if x["what"] == "added" and x["section"] == "units"),
     )
+
+
+def _campus_text(d) -> str:
+    """The campus file; one that cannot be read is refused by name."""
+    spec, raw = ce.stored_campus(d / ce.CAMPUS_FILE), (d / ce.CAMPUS_FILE).read_bytes()
+    try:
+        return raw.decode()
+    except UnicodeDecodeError:  # UTF-16, which a YAML file may be
+        return yaml.safe_dump(spec, sort_keys=False)
 
 
 def _loads(spec) -> set:
@@ -281,9 +304,9 @@ def write(project, p: Plan) -> bool:
     """Keep what ``p`` planned, unless the campus file moved since it was
     read: then nothing is written, and False says so."""
     d = ce.campus_dir(project)
-    with campus_lock(project):
+    with ce.campus_file_lock(project):
         path = d / ce.CAMPUS_FILE
-        if not path.is_file() or path.read_text() != p.old:
+        if not path.is_file() or _campus_text(d) != p.old:
             return False
         if p.first and not (d / BACKUP_FILE).exists():
             atomic_write_text(d / BACKUP_FILE, p.old)
@@ -291,6 +314,7 @@ def write(project, p: Plan) -> bool:
             ce._write_campus(project, p.text)
         if p.record is not None:
             write_record(project, p.record, p.names, by_hand=p.by_hand)
+        campus_island_sync.units_came(project, p.came, p.settings)
     return True
 
 
@@ -301,6 +325,8 @@ def _changes(notes, loads) -> list:
             continue
         if x["what"] == "added":
             out.append({"unit": x["id"], "added": True})
+        elif x["what"] == "not_built" or (x["what"] == "removed" and x["from"] != "load"):
+            out.append({"unit": x["id"], "built": False, "reason": f"this solve does not build {x['name']}"})
         elif x["what"] == "updated" and x["field"] in ("p_mw", "s_mva", "e_mwh"):
             out.append(
                 {"unit": x["id"], "field": x["field"], "from": x["from"], "to": x["to"]}
@@ -349,6 +375,7 @@ FIELDS = {
     "from_bus": ("first bus", ""),
     "to_bus": ("second bus", ""),
     "kind": ("kind", ""),
+    "pypsa_names": ("project link", ""),
 }
 #: Fields that go with another one: not named beside it.
 FOLLOWS = {
@@ -682,6 +709,14 @@ def _lines(done, *, no_record, unreadable, changed, spec) -> list:
     for what, text in ties:
         if what == "counted_closed":
             line(what, text, True)
+    for x in done.notes:
+        if x["what"] == "not_built":
+            line(
+                "not_built",
+                f"“{x['name']}” is out of service in the grid checks, because the latest solve does not build it. Your "
+                "data for it stays in the campus file.",
+                True,
+            )
     for text in done.balance:
         line("balance", f"{text[0].upper()}{text[1:]}.", True)
     for what, text in ties:  # needs no action, so after the others

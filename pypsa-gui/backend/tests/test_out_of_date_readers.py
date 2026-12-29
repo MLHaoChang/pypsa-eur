@@ -66,6 +66,7 @@ def _finance_edit(client, years=30):
 
 @pytest.fixture
 def solved_dc(client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx):
+    from services.pypsa_service import PyPSAService
     from services.workflow_tools import _record_solve_inputs
 
     name = _make(
@@ -76,7 +77,9 @@ def solved_dc(client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx):
     _finance_edit(client, years=25)
     status, _ = ctx.network.optimize(solver_name="highs", log_to_console=False)
     assert status == "ok"
-    _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
+    # As the app does: the fingerprint reads the project's island settings.
+    with PyPSAService.solving_context(ctx):
+        _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
     return name
 
 
@@ -123,6 +126,13 @@ def test_the_verdict_is_of_the_context_it_is_given(
     assert T.run_state(ctx) == "fresh"
     assert T.run_state(None) == "not_compared"
     assert seen == [(ctx,)]
+
+    kept = []
+    monkeypatch.setattr(runs, "kept_run_stale", lambda *a: kept.append(a) or False)
+    ctx.network.meta.pop("assistant_solve_input_fingerprint")
+    ctx.network.meta.pop("assistant_solve_exact_input_fingerprint")
+    assert T.run_state(ctx) == "not_compared"
+    assert kept == [(ctx,)]
 
 
 @pytest.mark.parametrize(
@@ -589,6 +599,39 @@ def test_the_pack_marks_an_out_of_date_gc07_judgment(judged_run, what):
     _assert_marked(project, "GC-07", fresh, reason)
 
 
+def _older(project, monkeypatch, what):
+    """Leave the run without a check the app makes now, its inputs as they are."""
+    if what == "chosen_hours":
+        (ce.campus_dir(project) / "run" / ce.cs.HOURS_JSON).unlink()
+    else:
+        check = {
+            "links_unchecked": "unstated_not_recorded",
+            "unit_not_built": "_counted_unbuilt",
+            "cable_full_current": "_cable_bought_at_full_current",
+        }[what]
+        monkeypatch.setattr(ce, check, lambda _: True)
+
+
+@pytest.mark.parametrize("what", sorted(sources.OLDER_THAN))
+def test_a_run_older_than_a_check_says_so_and_not_that_an_input_changed(
+    campus_run, monkeypatch, what
+):
+    _, fresh = sources.read(campus_run, "GC-08")
+    assert ce.run_changes(campus_run) == ()
+    _older(campus_run, monkeypatch, what)
+    assert ce.run_changes(campus_run) == (what,)
+    assert ce.get_state(campus_run)["stale"] is True
+    _assert_marked(campus_run, "GC-08", fresh, sources.OLDER_THAN[what])
+
+
+def test_an_old_run_whose_campus_file_changed_too_says_both(campus_run, monkeypatch):
+    _, fresh = sources.read(campus_run, "GC-08")
+    _older(campus_run, monkeypatch, "chosen_hours")
+    _edit_campus(campus_run)
+    both = f"{sources.CAMPUS_CHANGED} {sources.OLDER_THAN['chosen_hours']}"
+    _assert_marked(campus_run, "GC-08", fresh, both)
+
+
 def test_the_tracker_shows_an_out_of_date_source(campus_run):
     def feed():
         return next(
@@ -679,7 +722,7 @@ def test_a_source_whose_freshness_cannot_be_checked_is_unavailable(
     def broken(*_a):
         raise ValueError("manifest")
 
-    monkeypatch.setattr(ce, "_stale", broken)
+    monkeypatch.setattr(ce, "_inputs_changed", broken)
     assert sources.read(campus_run, "GC-08") == ("unavailable", None)
 
 
@@ -709,7 +752,13 @@ def test_the_investment_case_leaves_out_equipment_of_another_grid_code(
             table = ce.cs.INVESTMENT_CSV
             inputs = {table: ce._file_digest(run / table)}
             (milp / ce.MILP_BASIS_FILE).write_text(
-                json.dumps({"settings": settings, "inputs": inputs})
+                json.dumps(
+                    {
+                        "settings": settings,
+                        "inputs": inputs,
+                        "solve_rules": ce._milp_solve_rules(),
+                    }
+                )
             )
             (milp / ce.MILP_SUMMARY_FILE).write_text(json.dumps({"fallback": None}))
         assert ce._owner_source(row)[0] == method

@@ -25,6 +25,7 @@ An unreadable current fingerprint is stale (fail closed, ADR-0001). Reads only: 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import hashlib
 import threading
 import weakref
@@ -33,10 +34,13 @@ from typing import Any, Literal
 from collections.abc import Callable
 
 from services.provenance_graph import pins
-from services.provenance_graph.types import Edge, Node, Verdict
+from services.provenance_graph.types import Edge, Node, Unrecorded, Verdict
 from services.solver import partial_dispatch
 
 KINDS = ("optimisation", "study", "loadflow")
+
+#: Why a solve with the island limits on cannot be compared, in words.
+ISLAND_UNRECORDED = "the last run did not record its island settings, so the app can't tell whether they changed"
 
 _SOLVED, _SOLVED_EXACT = partial_dispatch.FINGERPRINTS
 
@@ -121,7 +125,7 @@ def active_input_fingerprint(
 # from (`_stamp`): the context and network objects, the edit counter (`network_revision`, bumped by every edit
 # seam), the input generation (`dirty_state.bump_inputs`: the chat seam after its handler, and every writer of a
 # hashed input that crosses no edit seam), and a digest of the hashed inputs kept outside the network (the
-# goal-free config, the DC spec and island sidecars). One hash per state at a time (single flight): a concurrent
+# goal-free config, the DC spec, island and campus sidecars). One hash per state at a time (single flight): a concurrent
 # poll waits for it instead of hashing again. The chat and the edit card read live.
 _cache: dict[tuple, tuple[Any, Any, tuple, Any]] = {}
 _flights: dict[tuple, threading.Lock] = {}
@@ -135,7 +139,7 @@ def _stamp(ctx) -> tuple:
     import json
     import pathlib
 
-    from services import template_marker
+    from services import load_reactive, template_marker
     from services.reliability_goal import goal_free_config
 
     h = hashlib.sha256()
@@ -153,6 +157,10 @@ def _stamp(ctx) -> tuple:
     for name, path in (
         ("template marker", marker),
         ("island_config.json", pathlib.Path(d, "island_config.json") if d else None),
+        # What else the island rows read (`solver.island.fingerprint_part`). LOAD-PF-2: the converter sizing
+        # reads the campus file's power factors too.
+        ("island cuts", pathlib.Path(d, "island_cuts.json") if d else None),
+        ("campus file", pathlib.Path(d, *load_reactive.CAMPUS_PATH) if d else None),
     ):
         h.update(name.encode())
         try:
@@ -310,13 +318,20 @@ class RunsRead:
     )
     study_done: bool
     study_edited: bool | None  # `study_state.edited_since`; None: no captured revision
+    study_corrected: bool  # `study_state.corrected_since`
     revision: int
+    # The solve ran with the island limits on and recorded no island settings; its other inputs are unchanged.
+    island_unrecorded: bool = False
+    # The solve rules the stored plan was not made under (`solve_rules.outdated`).
+    outdated_rules: tuple[str, ...] = ()
+    # The loads' reactive demand the load flow took no longer holds (`load_reactive.outdated`).
+    loadflow_load_pf_outdated: bool = False
 
 
 def _records(ctx) -> dict:
     """The run records, read under the caller's locks: the solve's recorded fingerprints, the dispatch shape, the
     load flow's and the study's records, and the edit counter."""
-    from services import study_state
+    from services import load_reactive, study_state
     from services.dispatch_status import dispatch_status
 
     n = ctx.network
@@ -341,12 +356,32 @@ def _records(ctx) -> dict:
         "solved": (solved, exact) if isinstance(solved, str) else None,
         "loadflow_ran": state.get("ac_pf_results") is not None,
         "loadflow_revision": state.get("ac_pf_network_revision"),
+        "loadflow_load_pf_outdated": load_reactive.outdated(ctx, state) is not None,
         "study_done": done,
         "study_edited": study_state.edited_since(record, revision=revision, ctx=ctx)
         if done
         else None,
+        "study_corrected": done and study_state.corrected_since(record, ctx=ctx),
         "revision": revision,
+        "outdated_rules": _outdated_rules(ctx) if isinstance(solved, str) else (),
     }
+
+
+def _outdated_rules(ctx) -> tuple[str, ...]:
+    from services.solver import solve_rules
+
+    return solve_rules.outdated_in(ctx)
+
+
+def solve_rules_changed(ctx=None) -> bool:
+    """Whether the last run is from before a corrected solve rule that reaches this project."""
+    from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
+
+    ctx = ctx or PyPSAService.get_active_context()
+    if not solve_rules.recorded(ctx.network) and not ctx.network.meta.get(_SOLVED):
+        return False  # no solve recorded: nothing the case could have read
+    return bool(solve_rules.outdated_in(ctx))
 
 
 def _is_active(ctx) -> bool:
@@ -385,15 +420,16 @@ def read(ctx=None, *, cached: bool = False) -> RunsRead:
         except Exception:  # noqa: BLE001
             ctx = None
     if ctx is None or getattr(ctx, "network", None) is None:
-        return RunsRead("none", None, None, False, None, False, None, 0)
+        return RunsRead("none", None, None, False, None, False, None, False, 0)
     for _attempt in range(2):
         network = ctx.network
         stamp = _stamp(ctx) if cached else None
         records = _try_locked_records(ctx)
         current = _current(ctx, records, stamp=stamp)
+        unrecorded = _island_unrecorded(ctx, records["solved"], current, stamp=stamp)
         moved = ctx.network is not network or _revision(ctx) != records["revision"]
         if not moved and (stamp is None or _stamp(ctx) == stamp):
-            return RunsRead(current=current, **records)
+            return RunsRead(current=current, island_unrecorded=unrecorded, **records)
     return RunsRead(current=None, **records)
 
 
@@ -424,6 +460,26 @@ def _current(
     return None if exact is None else (plain, exact)
 
 
+def _island_unrecorded(ctx, solved, current, *, stamp: tuple | None) -> bool:
+    """`workflow_tools.island_inputs_unrecorded` for a solve whose stamp the current inputs do not match."""
+    from services import workflow_tools
+
+    if solved is None or current is None or current[0] == solved[0]:
+        return False
+
+    def ask() -> bool:
+        return workflow_tools.island_inputs_unrecorded(ctx, solved[0])
+
+    try:
+        return bool(
+            ask()
+            if stamp is None
+            else _cached(ctx, stamp, (id(ctx), "island", solved[0]), ask)
+        )
+    except Exception:  # noqa: BLE001 — not established, so the plain verdict stands (stale)
+        return False
+
+
 # ── the run graph ────────────────────────────────────────────────────────────
 
 
@@ -440,6 +496,15 @@ def add_runs(b, r: RunsRead) -> None:
     if r.solved is None:
         # No solve recorded its inputs (a loaded network): compared nothing, never fresh.
         b.edge(Edge("computed_in", opt, run_id("optimisation")))
+    elif r.island_unrecorded:
+        b.edge(
+            Edge(
+                "computed_in",
+                opt,
+                run_id("optimisation"),
+                Unrecorded(ISLAND_UNRECORDED),
+            )
+        )
     else:
         current = r.current
         b.edge(
@@ -468,6 +533,17 @@ def add_runs(b, r: RunsRead) -> None:
         )
     )
 
+    rules = r.outdated_rules
+    b.node(Node("input", "input:solve_rules", rules))
+    b.edge(
+        Edge(
+            "derived_from",
+            opt,
+            "input:solve_rules",
+            pins.Pin("the app's solve rules", (), lambda: rules),
+        )
+    )
+
     b.node(Node("run", run_id("loadflow"), r.loadflow_revision))
     b.node(Node("derived", lf))
     captured = r.loadflow_revision
@@ -482,14 +558,27 @@ def add_runs(b, r: RunsRead) -> None:
             pins.Pin("network revision", captured if valid else None, lambda: revision),
         )
     )
+    changed = r.loadflow_load_pf_outdated
+    b.node(Node("input", "input:load_pf"))
+    b.edge(
+        Edge(
+            "derived_from",
+            lf,
+            "input:load_pf",
+            pins.Pin("the power factor of the loads", False, lambda: changed),
+        )
+    )
     b.edge(Edge("derived_from", lf, opt))  # the dispatch the load flow read
 
-    add_study(b, r.study_done, r.study_edited)
+    add_study(b, r.study_done, r.study_edited, corrected=r.study_corrected)
 
 
-def add_study(b, done: bool, edited: bool | None, unrecorded: Any = None) -> None:
+def add_study(
+    b, done: bool, edited: bool | None, unrecorded: Any = None, corrected: bool = False
+) -> None:
     """`results:study` -computed_in-> `run:study`, pinned on `study_state.edited_since` (`edited`). None compared
-    nothing: the edge records `unrecorded` (an `Unrecorded` reason, or None)."""
+    nothing: the edge records `unrecorded` (an `Unrecorded` reason, or None). `corrected`
+    (`study_state.corrected_since`) breaks it by its own name, whatever `edited` says."""
     st = results_id("study")
     b.node(Node("run", run_id("study"), done))
     b.node(Node("derived", st))
@@ -498,7 +587,13 @@ def add_study(b, done: bool, edited: bool | None, unrecorded: Any = None) -> Non
             "computed_in",
             st,
             run_id("study"),
-            unrecorded
+            pins.Pin(
+                "reliability calculation corrected since the study ran",
+                False,
+                lambda: True,
+            )
+            if corrected
+            else unrecorded
             if edited is None
             else pins.Pin("edited since the study ran", False, lambda: edited),
         )
@@ -573,7 +668,9 @@ def kept_run_stale(ctx=None) -> bool:
         state = results_verdicts(read)["optimisation"].state
         if read.dispatch == "none":
             return False
-        if state == "fresh":
+        if state == "fresh" or (
+            read.island_unrecorded and state != "stale"
+        ):  # nothing the solve recorded has changed, and its rules are the app's
             n.meta.pop(EDIT_KEPT_KEY, None)
             return False
         return state != "fresh"
@@ -585,6 +682,8 @@ def kept_run_stale(ctx=None) -> bool:
 
 # Why a saved dispatch is out of date, as the user reads it (`saved_solve` builds the refusal around it).
 CHANGED = "the project's inputs changed after the solve"
+# No input changed, only a solve rule (`solve_rules`), so the text must not blame an edit.
+RULES_CHANGED = "the app now solves this project more accurately"
 PARTIAL = "the last solve did not finish after it began to write its dispatch"
 SHAPE = "assets were added or removed after the solve"
 FAILED = "the last solve did not finish, so the results are an earlier solve's"
@@ -630,10 +729,14 @@ def saved_run_state(project_dir, name: str) -> SavedRun:
     A save landing meanwhile raises `ic_sensitivity.StepStale`."""
     from services import ic_sensitivity as ics
     from services.dispatch_status import edit_kept
+    from services.project_meta import read_key_checked
     from services.user_timeseries import _reapply_user_ts_to_network
 
     before = ics._saved_stamp(project_dir)
     sha = file_sha256(f"{project_dir}/network.nc")
+    # Every other reader takes a damaged metadata.json as empty; here nothing would vouch for the dispatch.
+    if read_key_checked(project_dir, "solver_state")[1]:
+        return SavedRun("out_of_date", UNREADABLE, sha)
     ctx = ics._load_saved(str(project_dir), name)
     if ics._saved_stamp(project_dir) != before:
         raise ics.StepStale(
@@ -666,7 +769,7 @@ def saved_run_state(project_dir, name: str) -> SavedRun:
     if r.current is None:
         return out(UNREADABLE)
     if results_verdicts(r)["optimisation"].state != "fresh":
-        return out(CHANGED)
+        return out(RULES_CHANGED if _rules_alone(r) else CHANGED)
     return SavedRun("current", None, sha, r.solved)
 
 
@@ -683,6 +786,20 @@ def kept_run_withheld(n) -> bool:
 
 def read_runs(ctx=None) -> RunsRead:
     return read(cached=True) if ctx is None else read(ctx, cached=True)
+
+
+def only_rules_changed(ctx=None) -> bool:
+    """Whether the optimisation is out of date for one reason alone: the app's solve rules changed, not an input."""
+    return _rules_alone(read_runs(ctx))
+
+
+def _rules_alone(r: RunsRead) -> bool:
+    if not r.outdated_rules:
+        return False
+    rest = dataclasses.replace(r, outdated_rules=())
+    state = results_verdicts(rest)["optimisation"].state
+    # A solve that did not record its island settings: no input is known to have changed (`island_unrecorded`).
+    return state == "fresh" or (r.island_unrecorded and state != "stale")
 
 
 def results_verdicts(r: RunsRead) -> dict[str, Verdict]:

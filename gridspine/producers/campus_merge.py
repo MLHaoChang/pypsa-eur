@@ -14,7 +14,10 @@ Rules beyond that:
 
 * Elements are matched by ``pypsa_name`` (a unit split by a deployment-unit
   layout by name and id; an element without a name by id), so a renamed
-  element keeps its new id and the references of the draft follow it.
+  element keeps its new id and the references of the draft follow it. A
+  cable or transformer that stands for several links (``pypsa_names``) is
+  matched by any of them, and takes the project's list when its own was the
+  app's: two elements that the project now calls one connection become one.
 * ``GROUPS`` are values that only mean something together: one typed value
   keeps the group.
 * A unit's MVA is its MW over the power factor the merged unit states.
@@ -42,7 +45,17 @@ Rules beyond that:
   of the record too, so it is added once it conducts; one of the file that
   the solve opens stays and counts as closed. Both are named at every run.
 * An element the draft no longer has goes when nothing in it was typed, else
-  the merge is refused.
+  the merge is refused. A unit that the project still has, but the solve did
+  not build (``unbuilt``), stays with its typed data and is named: the study
+  counts it out of service.
+* A bus, transformer or cable that a switch or an interlock names never goes:
+  refused by name. A new branch beside a switch is refused like one beside a
+  branch.
+* A source tag that only another version of the draft would write (``assumed``
+  for a value that now names the project) is no change, and stays.
+* The ``load_kind`` of a load that is in the file stays, also none, and with it
+  the default power factor that goes by the kind. A load that comes has the
+  draft's.
 * The island blocks of units the file already has, and the island
   requirements, stay as they are (issue 03): only the lists of units in them
   (``ride_through_storage``, ``it_load``) follow a unit added or removed.
@@ -58,13 +71,13 @@ import copy
 import math
 from dataclasses import dataclass
 
-from gridspine.ingest.campus import build_campus, campus_f_hz
+from gridspine.ingest.campus import LOAD_KIND, LOAD_KINDS, build_campus, campus_f_hz
+from gridspine.ingest.load_pf import default_load_pf
 from gridspine.producers.campus import (
     _SERIES,
     GENSET_PF,
     I0_PERCENT,
     INVERTER_PF,
-    LOAD_PF,
     PFE_KW_PER_MVA,
     TIE_C,
     TIE_KM,
@@ -78,12 +91,16 @@ from gridspine.producers.campus import (
     balance_note,
     campus_hourly,
     draft_campus,
+    links_of,
+    not_built,
     rated_mva,
     short_names,
     units_by_pypsa_name,
 )
 from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.sources import ASSUMED, PROJECT, WRITTEN_BY_DRAFT
+from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
 
 SECTIONS = ("buses", "transformers", "cables", "units")
 #: What one element of a section is called in a message.
@@ -125,7 +142,11 @@ ON_RATING = ("xd_pp", "k_sc", "rx_sc")
 #: A solved MW is over a typed rating beyond this: the solver's own tolerance.
 ABOVE_TOL_MW = 1e-3
 _BUS_REFS = ("bus", "hv_bus", "lv_bus", "from_bus", "to_bus")
-_IDENTITY = ("pypsa_name", "pypsa_share")
+_BRANCHES = ("transformers", "cables")
+_LINKS = ("pypsa_name", "pypsa_names")
+_IDENTITY = (*_LINKS, "pypsa_share")
+#: The source of a load's kind that the app filled in from the project's template (never ``user``).
+_TEMPLATE = "template"
 _MISSING = object()
 
 
@@ -136,7 +157,7 @@ class CampusMerge:
     record; ``notes``: ``{what, section, id, name, field, from, to}`` dicts.
     ``what``: ``updated``, ``added``, ``removed``, ``kept``, ``check`` (typed
     data on an MVA that moved), ``left_out``, ``left_open``, ``counted_closed``,
-    ``unprotected`` (``to``: the loads of a UPS that the file does not have),
+    ``not_built`` (a typed unit that the solve did not build), ``unprotected`` (``to``: the loads of a UPS that the file does not have),
     ``not_compared`` (``follow_solve``). ``from`` of ``removed`` is a unit's kind.
     ``names``: ``{left_out, restored}``, each ``{section: names}``.
     """
@@ -159,6 +180,11 @@ def _tagged(v) -> bool:
     return isinstance(v, dict) and set(v) == {"value", "source"}
 
 
+def _by_draft(v) -> bool:
+    """The tagged value ``v`` has a source that a draft writes itself."""
+    return isinstance(v["source"], str) and v["source"] in WRITTEN_BY_DRAFT
+
+
 def _same(a, b) -> bool:
     """Equal, numbers to 1e-9 relative. A changed source tag is a change."""
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
@@ -171,6 +197,15 @@ def _same(a, b) -> bool:
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
     return a == b
+
+
+def _as_drafted(a, b) -> bool:
+    """``_same``, but a tag for another that only a draft writes is no change."""
+    if isinstance(a, dict) and isinstance(b, dict) and set(a) == set(b):
+        if _tagged(a) and _by_draft(a) and _by_draft(b):
+            return _same(a["value"], b["value"])
+        return all(_as_drafted(a[k], b[k]) for k in a)
+    return _same(a, b)
 
 
 def _plain(v):
@@ -191,7 +226,7 @@ def _put(d, f, v):
 
 
 def _name(eid, el) -> str:
-    return str(el.get("pypsa_name") or eid)
+    return ", ".join(links_of(el)) or str(eid)
 
 
 def _splits(section) -> set:
@@ -199,11 +234,12 @@ def _splits(section) -> set:
     return {el.get("pypsa_name") for el in section.values() if "pypsa_share" in el}
 
 
-def _key(eid, el, splits):
-    name = el.get("pypsa_name")
-    if name is None:
-        return ("id", eid)
-    return ("share", name, eid) if name in splits else ("name", name)
+def _keys(eid, el, splits) -> list:
+    """What an element is matched by; several for a branch that stands for several links."""
+    names = links_of(el)
+    if not names:
+        return [("id", eid)]
+    return [("share", x, eid) if x in splits else ("name", x) for x in names]
 
 
 def _by_key(section, splits) -> dict:
@@ -214,8 +250,14 @@ def _by_key(section, splits) -> dict:
     """
     out = {}
     for eid, el in section.items():
-        out.setdefault(_key(eid, el, splits), []).append(eid)
+        for key in _keys(eid, el, splits):
+            out.setdefault(key, []).append(eid)
     return out
+
+
+def _drawn_as_several(section, splits) -> set:
+    """The ids of ``section`` that share a name of the project with another one there."""
+    return {i for ids in _by_key(section, splits).values() if len(ids) > 1 for i in ids}
 
 
 def _elements(campus, section) -> dict:
@@ -241,11 +283,17 @@ def _relabel(campus, mine) -> dict:
         splits = _splits(_elements(out, section))
         have = _by_key(_elements(mine, section), splits)
         used = taken["buses" if section == "buses" else "branch"]
-        idmap = {}
+        idmap, claimed = {}, set()
         for eid, el in _elements(out, section).items():
-            ids = have.get(_key(eid, el, splits))
+            ids = [
+                i
+                for k in _keys(eid, el, splits)
+                for i in have.get(k, ())
+                if i not in claimed
+            ]
             if ids:
                 idmap[eid] = ids[0]
+                claimed.add(ids[0])  # a second element of the same links is another one
             elif eid in used:
                 idmap[eid] = short_names([eid], used)[0]
                 used.add(idmap[eid])
@@ -280,8 +328,8 @@ def _merge_fields(mine, base, new, groups, note):
     grouped = {f for g in groups for f in g}
     singles = [(f,) for f in dict.fromkeys([*new, *base]) if f not in grouped]
     for group in [*groups, *singles]:
-        moved = [f for f in group if not _same(_get(mine, f), _get(new, f))]
-        if any(not _same(_get(mine, f), _get(base, f)) for f in moved):
+        moved = [f for f in group if not _as_drafted(_get(mine, f), _get(new, f))]
+        if any(not _as_drafted(_get(mine, f), _get(base, f)) for f in moved):
             for f in moved:
                 if _same(_plain(_get(mine, f)), _plain(_get(new, f))):
                     continue  # the user changed only its source
@@ -294,20 +342,64 @@ def _merge_fields(mine, base, new, groups, note):
             note("updated", f, old, _get(new, f))
 
 
-def _all_assumed(v) -> bool:
-    """No value in ``v``, however deep, has a source other than assumed."""
+def _all_drafted(v) -> bool:
+    """No value in ``v``, however deep, has a source that a draft does not write."""
     if _tagged(v):
-        return v["source"] == "assumed"
-    return all(map(_all_assumed, v.values())) if isinstance(v, dict) else True
+        return _by_draft(v) or v["source"] == _TEMPLATE
+    return all(map(_all_drafted, v.values())) if isinstance(v, dict) else True
 
 
 def _untouched(el, base) -> bool:
     if base is None:
         return False
     skip = set(_IDENTITY)
-    if "island" not in base and _all_assumed(el.get("island")):
+    if "island" not in base and _all_drafted(el.get("island")):
         skip.add("island")  # a legacy record holds no island block
-    return all(_same(_get(el, f), _get(base, f)) for f in {*el, *base} - skip)
+    return all(_as_drafted(_get(el, f), _get(base, f)) for f in {*el, *base} - skip)
+
+
+def _users_kind(el) -> bool:
+    """The load's kind is one a person gave it: plain text, or the source ``user``."""
+    kind = el.get(LOAD_KIND)
+    return kind is not None and not (
+        isinstance(kind, dict) and kind.get("source") == _TEMPLATE
+    )
+
+
+def _assumed_pf(el) -> bool:
+    return _tagged(el.get("pf")) and el["pf"]["source"] == ASSUMED
+
+
+def _named_by_switches(campus) -> dict:
+    """``{bus or branch id: the switch or interlock that names it}``."""
+    out = {}
+    for block in SWITCH_BLOCKS:
+        for name, x in _elements(campus, block).items():
+            for ref in (*_switch_buses(x), *x.get("members", ())):
+                out.setdefault(ref, name)
+    return out
+
+
+def _switch_buses(switch) -> tuple:
+    ends = [switch[f] for f in ("from_bus", "to_bus", "load_bus") if f in switch]
+    return (*ends, *switch.get("source_buses", ()))
+
+
+def _follow_links(target, was, el, app_made, note) -> None:
+    """The project links a branch of the file stands for become the draft's, unless they were typed."""
+    now = links_of(el)
+    have = links_of(target)
+    if set(have) == set(now) or not have:
+        return
+    if app_made and set(links_of(was) or have) == set(have):
+        for f in _LINKS:
+            _put(target, f, _get(el, f))
+    note(
+        "updated" if links_of(target) == now else "kept",
+        "pypsa_names",
+        ", ".join(have),
+        ", ".join(now),
+    )
 
 
 def _ends(el) -> frozenset:
@@ -395,12 +487,18 @@ def _refuse_kind(name, mine, now, why) -> str:
 
 
 def merge_campus(
-    record: dict | None, mine: dict, new: dict, open_ties=frozenset(), names=None
+    record: dict | None,
+    mine: dict,
+    new: dict,
+    open_ties=frozenset(),
+    names=None,
+    unbuilt=frozenset(),
 ) -> CampusMerge:
     """
     See the module docstring. ``open_ties`` are the project's branches that
     never conduct (``campus._never_conducts``); ``names`` are the last merge's,
-    which go with ``record``. The inputs are not changed. Raises
+    which go with ``record``; ``unbuilt`` are the names of the units the project
+    has and the solve did not build. The inputs are not changed. Raises
     ``CampusMergeRefused`` naming every element that stands in the way.
     """
     out = copy.deepcopy(mine)
@@ -419,10 +517,8 @@ def merge_campus(
     notes, refusals = [], []
     added, removed, left_open = set(), set(), []
     known = {
-        b.get("pypsa_name")
-        for s in ("transformers", "cables")
-        for b in _elements(new, s).values()
-    } - {None}
+        x for s in _BRANCHES for b in _elements(new, s).values() for x in links_of(b)
+    }
 
     def noter(section, eid, name):
         def note(what, field=None, old=_MISSING, now=_MISSING):
@@ -445,11 +541,28 @@ def merge_campus(
     _merge_fields(out["pcc"], *pcc, GROUPS["pcc"], note)
 
     # What went, first: a removed bus must not take a new element.
+    switched, stays = _named_by_switches(mine), {}
     for section in reversed(SECTIONS):
         news, bases = _elements(new, section), _elements(base, section)
         for eid, el in list(_elements(out, section).items()):
-            if eid in news or eid not in bases:
-                continue  # still there, or the user's own element
+            if eid in news:
+                continue
+            unused = section == "units" and el.get("pypsa_name") in unbuilt
+            if unused and not (eid in bases and _untouched(el, bases[eid])):
+                noter(section, eid, _name(eid, el))("not_built", None, el.get("kind"))
+                if eid in bases:
+                    stays[eid] = bases[
+                        eid
+                    ]  # what is the app's in it follows once it is built
+                continue
+            if eid not in bases:
+                continue  # the user's own element
+            if section != "units" and eid in switched:
+                refusals.append(
+                    f"The latest solve no longer has the {WORD[section]} “{_name(eid, el)}”, but “{switched[eid]}” of "
+                    f"the campus file names it. Take it out of “{switched[eid]}” and remove it there."
+                )
+                continue
             if _untouched(el, bases[eid]):
                 del out[section][eid]
                 removed.add((section, eid))
@@ -465,12 +578,7 @@ def merge_campus(
         leave = _still_left_out(new, base, out, names)
     for section in SECTIONS:
         news, bases = _elements(new, section), _elements(base, section)
-        shared = {
-            i
-            for ids in _by_key(_elements(mine, section), _splits(news)).values()
-            if len(ids) > 1
-            for i in ids
-        }
+        shared = _drawn_as_several(_elements(mine, section), _splits(news))
         for eid, el in news.items():
             note = noter(section, eid, _name(eid, el))
             target = _elements(out, section).get(eid)
@@ -534,7 +642,13 @@ def merge_campus(
                 # the new MW over the power factor the file's unit states
                 mva = rated_mva({**target, "p_mw": el["p_mw"]})
                 el["s_mva"] = {**el["s_mva"], "value": mva}
-            drop = (*_IDENTITY, "island")
+            if section in _BRANCHES:
+                _follow_links(target, was, el, was and not by_hand, note)
+            drop = (*_IDENTITY, "island", LOAD_KIND)
+            if section == "units" and not _users_kind(target):
+                _put(el, LOAD_KIND, _get(target, LOAD_KIND))
+            if _assumed_pf(target) and _assumed_pf(el):  # each the default of its kind
+                el["pf"] = dict(target["pf"])
             _merge_fields(
                 target,
                 _without(was, *drop),
@@ -589,7 +703,7 @@ def merge_campus(
         (s, i)
         for s in SECTIONS
         for i, el in _elements(new, s).items()
-        if _name(i, el) in _names(names, "restored", s)
+        if _is_named(i, el, _names(names, "restored", s))
     }
     kept = {
         what: {
@@ -604,6 +718,7 @@ def merge_campus(
     }
     for section, eid in [*left_open, *leave]:
         del new[section][eid]
+    new.setdefault("units", {}).update(copy.deepcopy(stays))
     if refusals:
         raise CampusMergeRefused(" ".join(refusals))
     for section in SECTIONS:
@@ -651,13 +766,16 @@ def _missing_ends(el, out) -> list:
 
 def _beside(el, out, known):
     """
-    ``(section, id)`` of a branch of ``out`` between the same buses as
-    ``el`` that names no branch of the project.
+    ``(word, id)`` of a branch of ``out`` between the same buses as
+    ``el`` that names no branch of the project, or of a switch between them.
     """
     for s in ("transformers", "cables"):
         for i, b in _elements(out, s).items():
-            if _ends(b) == _ends(el) and b.get("pypsa_name") not in known:
-                return s, i
+            if _ends(b) == _ends(el) and not known & set(links_of(b)):
+                return WORD[s], i
+    for i, x in _elements(out, "switches").items():
+        if len(_ends(el)) > 1 and _ends(el) <= set(_switch_buses(x)):
+            return "switch", i
     return None
 
 
@@ -689,6 +807,11 @@ def _names(names, what, section):
     return names.get(what, {}).get(section, ())
 
 
+def _is_named(eid, el, names) -> bool:
+    """``names`` (of a last merge) hold the element, or one of the links it stands for."""
+    return any(x in names for x in (_name(eid, el), *links_of(el)))
+
+
 def _still_left_out(new, base, out, names) -> set:
     """
     What was left out before, unless the file has it now or had it since,
@@ -700,28 +823,26 @@ def _still_left_out(new, base, out, names) -> set:
             if i in _elements(out, s):
                 continue
             before = "restored" if i in _elements(base, s) else "left_out"
-            if _name(i, el) in _names(names, before, s):
+            if _is_named(i, el, _names(names, before, s)):
                 leave.add((s, i))
     return leave
 
 
 def _counts_as_closed(section, el, out, open_ties) -> bool:
     """The branch never conducts, and the file ``out`` cannot say so."""
-    if (
-        section not in ("transformers", "cables")
-        or el.get("pypsa_name") not in open_ties
-    ):
+    links = links_of(el)
+    if section not in _BRANCHES or not links or not set(links) <= set(open_ties):
         return False
     return not (out["pcc"].get("tie_normally_open") and out["pcc"]["bus"] in _ends(el))
 
 
 def _reached(campus) -> set:
-    """The buses the branches of ``campus`` join to its connection point."""
+    """The buses the branches and switches of ``campus`` join to its connection point."""
     branches = [
         _ends(b)
         for s in ("transformers", "cables")
         for b in _elements(campus, s).values()
-    ]
+    ] + [frozenset(_switch_buses(x)) for x in _elements(campus, "switches").values()]
     seen, more = set(), {campus["pcc"]["bus"]}
     while more:
         seen |= more
@@ -755,9 +876,15 @@ def _add(section, eid, el, deleted, known, out, note, refusals):
         )
         return
     if beside := _beside(el, out, known):
-        s, i = beside
+        what, i = beside
+        if what == "switch":
+            refusals.append(
+                f"The latest solve built {word} between the same buses as the switch “{i}” of the campus file, so the "
+                "path could count twice. Keep one of the two there."
+            )
+            return
         refusals.append(
-            f"The latest solve built {word} between the same buses as the {WORD[s]} “{i}” of the campus "
+            f"The latest solve built {word} between the same buses as the {what} “{i}” of the campus "
             "file, which names no branch of the project, so the path could count twice. If they are the "
             f"same, give “{i}” the pypsa_name {name}."
         )
@@ -769,20 +896,25 @@ def _add(section, eid, el, deleted, known, out, note, refusals):
 # ── a campus file from before the record ────────────────────────────────────
 
 
-def _assumed(el, *fields) -> bool:
-    return all(_tagged(el.get(f)) and el[f]["source"] == "assumed" for f in fields)
+def _drafted(el, *fields) -> bool:
+    """Each of ``fields`` has a source that a draft writes itself."""
+    return all(_tagged(el.get(f)) and _by_draft(el[f]) for f in fields)
 
 
 def _app_rating(el) -> bool:
     """
-    The MW and MVA are a draft's: tagged assumed, and the MVA the MW over
-    the draft's constant or over the power factor the unit states.
+    The MW and MVA are a draft's: with a source a draft writes, and the MVA the
+    MW over the draft's constant or over the power factor the unit states. A
+    load has the default power factor of a kind, or the project's own.
     """
     if "s_mva" not in el:
-        return _assumed(el, "p_mw") and _same(
-            _get(el, "pf"), {"value": LOAD_PF, "source": "assumed"}
+        if not _drafted(el, "p_mw", "pf"):
+            return False
+        pf = el["pf"]
+        return pf["source"] == PROJECT or any(
+            _same(pf["value"], default_load_pf(kind)) for kind in (None, *LOAD_KINDS)
         )
-    if not _assumed(el, *_RATING):
+    if not _drafted(el, *_RATING):
         return False
     p, s = el["p_mw"]["value"], el["s_mva"]["value"]
     try:
@@ -794,7 +926,7 @@ def _app_rating(el) -> bool:
 
 
 def _app_trafo(el) -> bool:
-    if not _assumed(el, *_TRAFO):
+    if not _drafted(el, *_TRAFO):
         return False
     sn = el["sn_mva"]["value"]
     if not any(_same(sn, s) for s in STANDARD_MVA):
@@ -806,32 +938,37 @@ def _app_trafo(el) -> bool:
 
 def is_typical_tie(el) -> bool:
     """The cable holds the typical data the draft gives a bus tie."""
-    return _assumed(el, *_LINE) and all(
+    return _drafted(el, *_LINE) and all(
         _same(el[f]["value"], w) for f, w in zip(_LINE, (TIE_KM, TIE_R, TIE_X, TIE_C))
     )
 
 
 def _app_grid(pcc) -> bool:
-    if not _assumed(pcc, *_GRID):
+    if not _drafted(pcc, *_GRID):
         return False
     sk, low, rx, rx_low = (pcc[f]["value"] for f in _GRID)
     return (
         _same(sk, low)
         and _same(rx, rx_low)
-        and any(_same(sk, s) and _same(rx, r) for _, s, r in TYPICAL_SK_MVA)
+        and any(
+            (_same(sk, s) or pcc["sk_max_mva"]["source"] == PROJECT) and _same(rx, r)
+            for _, s, r in TYPICAL_SK_MVA
+        )
     )
 
 
 def _app_fields(section, el, now) -> tuple:
     """The fields of one element that are the app's, before its island block."""
     if _app_rating(el):  # of a unit: nothing else has a p_mw
-        return tuple(f for f in (*_RATING, "pf", "e_mwh") if _assumed(el, f))
+        return tuple(f for f in (*_RATING, "pf", "e_mwh") if _drafted(el, f))
     if _app_trafo(el):
         return _TRAFO
     if section == "cables":
-        drafted = now is not None and all(_same(el[f], _get(now, f)) for f in _LINE)
+        drafted = _drafted(el, *_LINE) and all(
+            _same(el[f]["value"], _plain(_get(now or {}, f))) for f in _LINE
+        )
         if drafted or is_typical_tie(el):
-            return (*_LINE, *(("max_i_ka",) if _assumed(el, "max_i_ka") else ()))
+            return (*_LINE, *(("max_i_ka",) if _drafted(el, "max_i_ka") else ()))
     return ()
 
 
@@ -854,17 +991,17 @@ def legacy_record(mine: dict, new: dict) -> dict:
     out = {"pcc": {f: mine["pcc"][f] for f in _GRID} if _app_grid(mine["pcc"]) else {}}
     for section in SECTIONS:
         out[section] = {}
-        splits = _splits(_elements(new, section))
-        for ids in _by_key(_elements(mine, section), splits).values():
-            if len(ids) > 1:
+        have = _elements(mine, section)
+        shared = _drawn_as_several(have, _splits(_elements(new, section)))
+        for eid, el in have.items():
+            if eid in shared:
                 continue  # the user drew one element as several
-            (eid,) = ids
-            el, now = mine[section][eid], _elements(new, section).get(eid)
+            now = _elements(new, section).get(eid)
             fields = _app_fields(section, el, now)
             if now is None:
-                if "pypsa_name" not in el:
+                if not links_of(el):
                     continue  # the user's own element
-                whole = _all_assumed(el) and (fields or section == "buses")
+                whole = _all_drafted(el) and (fields or section == "buses")
                 out[section][eid] = copy.deepcopy(el) if whole else {}
                 continue
             out[section][eid] = {f: copy.deepcopy(el[f]) for f in fields}
@@ -873,19 +1010,26 @@ def legacy_record(mine: dict, new: dict) -> dict:
 
 def follow_island_edit(record: dict, old: dict, new: dict) -> dict:
     """
-    ``record`` after the app itself changed units' island data in the campus
-    file from ``old`` to ``new``: what it changed is its own, not typed. A unit
-    whose block the record does not hold stays as it is.
+    ``record`` after the app itself changed units' island data (the block and
+    ``xd_pp``) in the campus file from ``old`` to ``new``: what it changed is
+    its own, not typed. A unit whose block the record does not hold, though
+    the file had one, stays as it is.
     """
     out = _relabel(record, new)
     for uid, unit in _elements(new, "units").items():
-        block = _elements(out, "units").get(uid, {}).get("island")
-        if not block:
+        held, before = (_elements(c, "units").get(uid) for c in (out, old))
+        if held is None or before is None:
             continue
-        was, now = _elements(old, "units")[uid].get("island") or {}, unit["island"]
+        if "xd_pp" in held and not _same(_get(before, "xd_pp"), _get(unit, "xd_pp")):
+            _put(held, "xd_pp", _get(unit, "xd_pp"))
+        was, now = before.get("island") or {}, unit.get("island") or {}
+        if was and not held.get("island"):
+            continue
+        block = held.get("island") or {}
         for f in {*was, *now}:
             if not _same(_get(was, f), _get(now, f)):
                 _put(block, f, _get(now, f))
+        _put(held, "island", block or _MISSING)
     return out
 
 
@@ -937,27 +1081,31 @@ class Followed(CampusMerge):
     balance: list
 
 
+def _draw(n, f_hz) -> dict:
+    return draft_campus(n, f_hz=f_hz).spec["campus"]
+
+
 def follow_solve(
     n,
     record: dict | None,
     mine: dict,
     *,
-    island=None,
-    layout=None,
+    draw=_draw,
     names=None,
     by_hand=False,
+    state=None,
 ) -> Followed:
     """
     ``mine`` (the mapping under ``campus``) merged with the draft of ``n``
-    at the file's own frequency; ``record``, ``names`` and the rest as in
-    ``merge_campus`` and ``draft_campus``. A file written ``by_hand`` never came
+    at the file's own frequency, as ``draw(n, f_hz)`` gives it; ``record`` and
+    ``names`` as in ``merge_campus``. A file written ``by_hand`` never came
     from a draft, so a project that cannot be drafted does not refuse it: it
     stays as it is, with a ``not_compared`` note whose ``to`` is the reason.
+    ``state(units)`` writes into the draft's units what the app knows of them
+    and the project's network does not say (the kinds of its loads).
     """
     try:
-        new = draft_campus(
-            n, island=island, f_hz=campus_f_hz(mine), layout=layout
-        ).spec["campus"]
+        new = draw(n, campus_f_hz(mine))
     except ContractError as exc:
         if not by_hand:
             raise
@@ -978,13 +1126,22 @@ def follow_solve(
             above=[],
             balance=balance_note(n, {"campus": mine}),
         )
+    if state is not None:
+        state(new["units"])
     _check_splits(record, mine, new)
     ties = {x for x in n.links.index if _never_conducts(n, x)}
-    merge = merge_campus(record, mine, new, open_ties=ties, names=names)
+    unbuilt = {
+        name
+        for u in _elements(mine, "units").values()
+        if (name := u.get("pypsa_name")) and not_built(n, name)
+    }
+    merge = merge_campus(
+        record, mine, new, open_ties=ties, names=names, unbuilt=unbuilt
+    )
     if not by_hand:
         _check_tables(n, merge)
     spec = {"campus": merge.campus}
-    build_campus(spec)
+    build_campus(spec, __name__)
     return Followed(
         merge.campus,
         merge.record,

@@ -47,6 +47,7 @@ from pathlib import Path
 
 from services import source_ledger
 from services.run_envelope import RESEARCH_SOURCE
+from services.stream_access import TurnAccess
 
 logger = logging.getLogger(__name__)
 
@@ -376,6 +377,7 @@ def research_turn(
             asked,
             provider=provider,
             ui_context={"ui_mode": "guided"},
+            access=TurnAccess.without_sign_in(session.owner_user_id),
         ):
             eventlog.record(
                 session, "runner/frame", frame=kind, loop="research", turn=turn.turn_id
@@ -583,7 +585,7 @@ def _persisted_page_text(session, pages) -> bool:
         for path in _persisted_files(session):
             if not path.exists():
                 continue
-            for line in path.read_text(encoding="utf-8").splitlines():
+            for line in eventlog.jsonl_lines(path.read_text(encoding="utf-8")):
                 if not line.strip():
                     continue
                 try:
@@ -638,12 +640,14 @@ def run_for(
 ):
     """The runner's entry: the run's profile and provider, then one turn.
     `provider` is a test seam; the app uses the run session's own."""
-    from harness import runner
+    from harness import run_model, runner
     from harness.providers import wiring
     from services import run_profiles
 
     task = runner._read(task_path)
     profile = run_profiles.resolve(task["run"]["profile"])
+    if provider is None:
+        run_model.bind(session, task)  # as it is now, not as the tick read it
     provider_profile = wiring._resolve_turn_profile(session)
     if provider is None:
         provider, _error = wiring._provider_for_profile(provider_profile)

@@ -767,7 +767,7 @@ def test_the_mva_uses_the_power_factor_the_file_states():
         c["units"]["BESS"]["island"]["pf_rated"] = typed(0.8)
 
     out = follow({"island": settings()}, {"island": settings(), "bess": 20.0}, edit)
-    assert out.campus["units"]["BESS"]["s_mva"] == a(25.0)
+    assert out.campus["units"]["BESS"]["s_mva"] == a(25.0, "calculated")
     again = merge_campus(out.record, out.campus, draft(island=settings(), bess=20.0))
     assert again.campus == out.campus and again.notes == []
 
@@ -1129,7 +1129,7 @@ def test_a_load_is_the_apps_while_its_power_factor_is(pf, follows):
         lambda c: c["units"]["IT"].update({"pf": pf} if pf else {}),
         record=False,
     )
-    assert out.campus["units"]["IT"]["p_mw"] == a(8.0 if follows else 5.0)
+    assert out.campus["units"]["IT"]["p_mw"] == a(8.0 if follows else 5.0, "project")
 
 
 def test_elements_without_a_name_are_matched_by_their_ids():
@@ -1313,12 +1313,14 @@ def test_a_typed_kind_equal_to_the_new_draft_needs_no_line():
 @pytest.mark.parametrize("mva", [8.0 / 0.95, 8.0 / 0.8])
 def test_a_kept_kind_has_its_own_fields_and_power_factor(mva):
     """Solar typed as a genset: the MVA follows at 0.8, and the draft's k_sc does not come back."""
-    edit = kind("PV", "genset", k_sc=None, xd_pp=typed(0.2), s_mva=a(mva))
+    edit = kind("PV", "genset", k_sc=None, xd_pp=typed(0.2), s_mva=a(mva, "calculated"))
     old = draft(pv=8.0)
     out = follow({"pv": 8.0}, {"pv": 12.0}, edit)
     unit = out.campus["units"]["PV"]
     assert "k_sc" not in unit and unit["xd_pp"] == typed(0.2)
-    assert unit["p_mw"] == a(12.0) and unit["s_mva"]["value"] == pytest.approx(15.0)
+    assert unit["p_mw"] == a(12.0, "project") and unit["s_mva"][
+        "value"
+    ] == pytest.approx(15.0)
     assert what(out, "kept") == {("pv", "kind")}
     assert what(out, "check") == {("pv", "xd_pp")}  # typed on an MVA that moved
     again = merge_campus(out.record, out.campus, draft(pv=12.0))
@@ -1461,3 +1463,251 @@ def test_a_battery_with_applied_settings_goes_with_the_solve():
             "units"
         ]
     )
+
+
+# ── one element for several links of the project ────────────────────────────
+
+
+def tied(*names, mw=9.0):
+    """The draft with a cable FAR to MV for the links ``names``: one element."""
+    c = draft()
+    own = {"pypsa_name": names[0]} if len(names) == 1 else {"pypsa_names": [*names]}
+    c["cables"][names[0].upper()] = {
+        "from_bus": "MV",
+        "to_bus": "FAR",
+        **own,
+        "length_km": a(TIE_KM),
+        "r_ohm_per_km": a(0.1),
+        "x_ohm_per_km": a(0.1),
+        "c_nf_per_km": a(0.0),
+        "max_i_ka": a(mw / 10, "calculated"),
+    }
+    return c
+
+
+def test_an_element_follows_the_links_the_project_now_calls_one_connection():
+    one, both = tied("t1"), tied("t1", "t2", mw=20.0)
+    out = merge_campus(one, one, both)
+    assert out.campus == both and out.record == both
+    assert {("t1, t2", "pypsa_names"), ("t1, t2", "max_i_ka")} == what(out, "updated")
+    back = merge_campus(out.record, out.campus, one)
+    assert back.campus == one and ("t1", "pypsa_names") in what(back, "updated")
+
+
+def test_two_elements_that_became_one_connection_leave_one():
+    two = tied("t1")
+    two["cables"]["T2"] = {**tied("t2")["cables"]["T2"]}
+    both = tied("t1", "t2", mw=20.0)
+    out = merge_campus(two, two, both)
+    assert out.campus == both and [n["id"] for n in out.notes if n["what"] == "removed"] == ["T2"]  # fmt: skip
+    mine = copy.deepcopy(two)
+    mine["cables"]["T2"]["length_km"] = typed(0.4)
+    with pytest.raises(CampusMergeRefused, match="t2.*you typed data"):
+        merge_campus(two, mine, both)
+
+
+def test_one_connection_that_became_two_adds_the_second():
+    both = tied("t1", "t2", mw=20.0)
+    two = tied("t1")
+    two["cables"]["T2"] = {**tied("t2")["cables"]["T2"], "to_bus": "POC"}
+    two["cables"]["T2"]["from_bus"] = "MV"
+    out = merge_campus(both, both, two)
+    assert out.campus["cables"]["T1"] == two["cables"]["T1"]
+    assert {n["id"] for n in out.notes if n["what"] == "added"} == {"T2"}
+
+
+def test_links_the_user_named_stay_and_their_typed_data_follows_the_element():
+    """The order of the links says nothing; a list the user changed is theirs."""
+    old = tied("t1", "t2")
+    mine = copy.deepcopy(old)
+    mine["cables"]["T1"]["pypsa_names"] = ["t2", "t1"]
+    mine["cables"]["T1"]["length_km"] = typed(0.4)
+    out = merge_campus(old, mine, tied("t1", "t2", mw=20.0))
+    cable = out.campus["cables"]["T1"]
+    assert cable["pypsa_names"] == ["t2", "t1"] and cable["length_km"] == typed(0.4)
+    assert not {n for n in what(out, "kept") if n[1] == "pypsa_names"}
+    mine["cables"]["T1"]["pypsa_names"] = ["t1", "other"]
+    out = merge_campus(old, mine, tied("t1", "t2", mw=20.0))
+    assert out.campus["cables"]["T1"]["pypsa_names"] == ["t1", "other"]
+    assert ("t1, t2", "pypsa_names") in what(out, "kept")
+
+
+def test_links_match_without_a_record_too():
+    both = tied("t1", "t2", mw=20.0)
+    out = merge_campus(None, tied("t1", "t2"), both)
+    assert out.campus == both
+
+
+# ── what an earlier version of the draft marked as assumed ──────────────────
+
+
+def remarked(campus):
+    """``campus`` with every source ``assumed``, as the app wrote before it named the origin."""
+    if isinstance(campus, dict):
+        if campus.keys() == {"value", "source"}:
+            return {**campus, "source": "assumed"}
+        return {k: remarked(v) for k, v in campus.items()}
+    return campus
+
+
+@pytest.mark.parametrize("record", [True, False], ids=["record", "no record"])
+def test_a_file_with_the_old_marks_follows_and_a_mark_alone_makes_no_line(record):
+    old = remarked(draft())
+    same = merge_campus(old if record else None, old, draft())
+    assert same.campus == old and same.notes == []
+    for before in (
+        merge_campus(old if record else None, old, draft()).record,
+        same.record,
+    ):
+        out = merge_campus(before, same.campus, draft(**BIGGER))
+        assert remarked(out.campus) == remarked(draft(**BIGGER))
+        assert not what(out, "kept")
+
+
+@pytest.mark.parametrize("source", ["user", "measured", "datasheet"])
+def test_a_value_with_a_source_of_the_users_stays(source):
+    def edit(c):
+        c["units"]["GEN"]["p_mw"] = a(11.0, source)
+
+    for record in (True, False):
+        out = follow({}, BIGGER, edit, record=record)
+        assert out.campus["units"]["GEN"]["p_mw"] == a(11.0, source)
+        assert ("gen", "p_mw") in what(out, "kept")
+
+
+# ── the kind of a load ──────────────────────────────────────────────────────
+
+
+def with_kind(kind, **kw):
+    c = draft(**kw)
+    if kind is not None:
+        c["units"]["IT"]["load_kind"] = kind
+    return c
+
+
+TEMPLATE, USERS = {"value": "it", "source": "template"}, a("cooling", "user")
+
+
+@pytest.mark.parametrize("record", [True, False], ids=["record", "no record"])
+@pytest.mark.parametrize("now", [None, a("offices", "template")])
+@pytest.mark.parametrize("kind", [None, TEMPLATE, USERS, "cooling", "not_stated"])
+def test_the_kind_of_a_load_in_the_file_stays_without_a_line(record, now, kind):
+    """The study names a kind that contradicts the site; the merge does not decide it."""
+    old = with_kind(kind if kind in (None, TEMPLATE) else TEMPLATE)
+    mine = with_kind(kind)
+    out = merge_campus(old if record else None, mine, with_kind(now, load=8.0))
+    assert out.campus == with_kind(kind, load=8.0)
+    assert not {n for n in out.notes if n["field"] == "load_kind"}
+
+
+def test_the_default_power_factor_goes_with_the_kind_the_file_has():
+    mine, new = draft(), with_kind(TEMPLATE, load=8.0)
+    new["units"]["IT"]["pf"] = a(0.98)
+    for record in (mine, None):
+        out = merge_campus(record, mine, copy.deepcopy(new))
+        assert out.campus == draft(load=8.0)
+        assert merge_campus(out.record, out.campus, copy.deepcopy(new)).notes == []
+    new["units"]["IT"]["pf"] = a(0.9, "project")
+    out = merge_campus(mine, mine, new)
+    assert out.campus["units"]["IT"]["pf"] == a(0.9, "project")
+
+
+def test_a_load_with_a_kind_of_the_template_goes_and_one_of_the_users_does_not():
+    gone = draft()
+    del gone["units"]["IT"]
+    out = merge_campus(with_kind(None), with_kind(None), with_kind(TEMPLATE))
+    assert "IT" not in merge_campus(out.record, out.campus, gone).campus["units"]
+    out = merge_campus(with_kind(TEMPLATE), with_kind(USERS), with_kind(TEMPLATE))
+    with pytest.raises(CampusMergeRefused, match="“it”.*you typed data"):
+        merge_campus(out.record, out.campus, gone)
+
+
+def test_the_state_of_the_app_is_written_into_the_draft():
+    def state(units):
+        units["IT"]["load_kind"] = TEMPLATE
+
+    first = draft()
+    del first["units"]["IT"]
+    out = follow_solve(solved(), first, first, state=state)
+    assert out.campus["units"]["IT"] == with_kind(TEMPLATE)["units"]["IT"]
+
+
+# ── switches ────────────────────────────────────────────────────────────────
+
+
+def switched(position="closed", **ends):
+    c = draft()
+    c["buses"]["FAR_B"] = {"vn_kv": 20.0}
+    c["switches"] = {
+        "BC-20": {
+            "kind": "bus_coupler",
+            "from_bus": "FAR",
+            "to_bus": "FAR_B",
+            "normal_position": position,
+            **ends,
+        }
+    }
+    return c
+
+
+@pytest.mark.parametrize("position", ["open", "closed"])
+def test_a_file_with_switches_follows_and_keeps_them(position):
+    mine = switched(position)
+    out = follow_solve(solved(**BIGGER), draft(), mine)
+    assert out.campus["switches"] == mine["switches"]
+    assert out.campus["units"] == draft(**BIGGER)["units"]
+
+
+def test_a_bus_or_branch_a_switch_names_is_not_removed():
+    mine, new = switched(), draft()
+    for s, i in (("buses", "FAR"), ("cables", "FEEDER"), ("units", "IT")):
+        del new[s][i]
+    with pytest.raises(CampusMergeRefused, match="the bus “far”, but “BC-20”"):
+        merge_campus(draft(), mine, new)
+    mine["interlocks"] = {"K1": {"members": ["BC-20", "FEEDER"], "rule": "one"}}
+    with pytest.raises(CampusMergeRefused, match="the cable “feeder”, but “K1”"):
+        merge_campus(draft(), mine, new)
+
+
+def test_a_new_branch_beside_a_switch_is_refused():
+    mine = switched(from_bus="MV", to_bus="FAR")
+    del mine["cables"]["FEEDER"]
+    old = draft()
+    del old["cables"]["FEEDER"]
+    with pytest.raises(CampusMergeRefused, match="the switch “BC-20”.*count twice"):
+        merge_campus(old, mine, draft())
+
+
+# ── a unit that the solve does not build ────────────────────────────────────
+
+
+def test_a_typed_unit_the_solve_does_not_build_stays_and_is_named():
+    old = draft()
+    mine = copy.deepcopy(old)
+    mine["units"]["BESS"]["k_sc"] = typed(1.4)
+    new = draft(bess=0.0)
+    out = merge_campus(old, mine, new, unbuilt={"bess"})
+    assert out.campus["units"]["BESS"] == mine["units"]["BESS"]
+    assert what(out, "not_built") == {("bess", None)} and not what(out, "removed")
+    again = merge_campus(out.record, out.campus, new, unbuilt={"bess"})
+    assert again.campus == out.campus and again.record == out.record
+    back = merge_campus(again.record, again.campus, draft(bess=20.0))
+    unit = back.campus["units"]["BESS"]
+    assert unit["p_mw"] == a(20.0, "project") and unit["k_sc"] == typed(1.4)
+
+
+def test_an_untouched_unit_the_solve_does_not_build_goes_and_a_deleted_one_is_refused():
+    old, new = draft(), draft(bess=0.0)
+    assert merge_campus(old, old, new, unbuilt={"bess"}).campus == new
+    mine = copy.deepcopy(old)
+    mine["units"]["BESS"]["k_sc"] = typed(1.4)
+    with pytest.raises(CampusMergeRefused, match="bess.*you typed data"):
+        merge_campus(old, mine, new)
+
+
+def test_the_solved_project_says_which_units_it_does_not_build():
+    n = solved(bess=0.0)
+    mine = draft()
+    mine["units"]["BESS"]["k_sc"] = typed(1.4)
+    out = follow_solve(n, draft(), mine)
+    assert what(out, "not_built") == {("bess", None)}

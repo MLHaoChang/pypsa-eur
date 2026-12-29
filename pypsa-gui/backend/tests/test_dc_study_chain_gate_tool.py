@@ -1,7 +1,7 @@
 """DC study chain 35: `study_chain_gate`, through the chat loop's dispatch.
 
 The tool reads one stage's gate on the active project. Its refusals each carry
-an `error_kind`: unknown stage, a project that is not a data-centre template,
+an `error_kind`: unknown stage,
 an unreadable record, and a project the acting user cannot open.
 """
 
@@ -15,6 +15,7 @@ from services import chat_tools, project_meta, study_chain
 from services.study_chain import NetworkProbe
 from services.study_chain import record as R
 from tests import test_viewer_role_gate as gate
+from tests.held_lock import held_never_waited
 
 TOOL = "study_chain_gate"
 
@@ -83,7 +84,7 @@ def test_a_member_reads_a_stage_that_has_not_run(dc):
     out = _result(dc, "inputs")
     assert out["passed"] is False and out["status"] == R.NOT_RUN
     rules = {r["rule"]: r for r in out["rules"]}
-    assert rules["dc.chain.template"]["verdict"] == "pass"
+    assert "dc.chain.template" not in rules
     assert rules["dc.chain.inputs.record"]["verdict"] == "fail"
     assert all(r["basis"] for r in out["rules"])
 
@@ -128,14 +129,15 @@ def test_an_unreadable_marker_is_refused(dc):
     assert _kind(dc, "inputs") == "study_chain_unreadable"
 
 
-def test_a_non_dc_project_is_refused(world):
+def test_a_project_of_another_template_is_served(world):
     (world["path"] / "eh_template.json").write_text(json.dumps({"id": "eh_site"}))
-    assert _kind(world, "inputs") == "not_a_dc_project"
+    out = _result(world, "inputs")
+    assert out["status"] == R.NOT_RUN and out["passed"] is False
 
 
-def test_a_project_without_a_marker_is_refused(world):
+def test_a_project_without_a_marker_is_served(world):
     (world["path"] / "eh_template.json").unlink(missing_ok=True)
-    assert _kind(world, "inputs") == "not_a_dc_project"
+    assert _result(world, "inputs")["status"] == R.NOT_RUN
 
 
 def test_an_unknown_stage_is_refused(dc):
@@ -145,14 +147,6 @@ def test_an_unknown_stage_is_refused(dc):
 def test_a_user_without_access_is_refused(dc, _auth_db):
     stranger = gate._member(dc["session_local"], gate._org_of(dc))
     assert _kind(dc, "inputs", user=stranger) == "project_access_denied"
-
-
-def test_the_staged_template_is_served(dc):
-    (dc["path"] / "eh_template.json").write_text(
-        json.dumps({"id": "eh_datacenter_staged", "ledger": []})
-    )
-    rules = {r["rule"]: r for r in _result(dc, "inputs")["rules"]}
-    assert rules["dc.chain.template"]["verdict"] == "pass"
 
 
 @pytest.mark.parametrize("status,kind", [(404, "project_not_found"), (403, None)])
@@ -178,9 +172,6 @@ def test_a_held_mutation_lock_never_blocks_the_real_probe(world):
     """GK B (82): the gate runs the real network probe while another thread
     holds the project's mutation lock; it answers at once, and a record it
     cannot compare reads not_evaluated, never a pass from a write in flight."""
-    import threading
-    import time
-
     (world["path"] / "eh_template.json").write_text(
         json.dumps({"id": "eh_datacenter", "ledger": []})
     )
@@ -189,23 +180,8 @@ def test_a_held_mutation_lock_never_blocks_the_real_probe(world):
     study_chain.record_stage(
         world["path"], "load", network_fingerprint="pinned-before-the-write"
     )
-    held, release = threading.Event(), threading.Event()
-
-    def writer():
-        with ctx.mutation_lock:
-            held.set()
-            release.wait(10)
-
-    t = threading.Thread(target=writer)
-    t.start()
-    try:
-        assert held.wait(5)
-        start = time.monotonic()
+    with held_never_waited(ctx):
         out = _result(world, "load")
-        assert time.monotonic() - start < 2.0
         record = {r["rule"]: r for r in out["rules"]}["dc.chain.load.record"]
         assert record["verdict"] in ("fail", "not_evaluated")
         assert out["passed"] is False
-    finally:
-        release.set()
-        t.join(10)

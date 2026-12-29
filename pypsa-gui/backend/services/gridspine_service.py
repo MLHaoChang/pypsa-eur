@@ -47,6 +47,11 @@ from services import project_acl
 from services import project_registry
 from services import saved_solve
 from services.provenance_graph.runs import SavedRun
+from services.solver import inactive_parts, open_branches
+
+# A study solves in this process through `gridspine.producers.pypsa_nodal`.
+inactive_parts.install()
+open_branches.install()
 
 # `gridspine` is the repository's own package, installed EDITABLE into every
 # pixi environment from the root `pyproject.toml` (increment-4 decision D5,
@@ -222,7 +227,8 @@ def _run_checked(config: StudyConfig, gs_dir: Path, progress, stop_event) -> Non
         saved_solve.write_check(run, solve, network)
         judged = solve.network_sha256 if config.from_network is not None else None
     try:
-        run_study(config, progress=progress, stop_event=stop_event, network_sha256=judged)
+        run_study(config, progress=progress, stop_event=stop_event,
+                  project_file=_project_file_behind(config), network_sha256=judged)
     except SourceChanged as exc:
         raise saved_solve.moved("") from exc
 
@@ -260,6 +266,9 @@ def check_dispatch_source(config: StudyConfig, name: str = ""):
     sources = record["sources"] if record is not None else {}
     if record is not None and not {"from_network", "from_dispatch"} & set(sources):
         return None  # that study solved its own dispatch, or read a client's tables
+    # No check to go by: the project behind the chain still may hold nothing but a flow.
+    if behind := _project_file_behind(config):
+        saved_solve.refuse_flow_only(Path(behind).parent)
     if "from_network" in sources and _names_a_network(src.parent) and (
             "from_network" in stage_status_for_dir(src.parent).get("stale_inputs", [])):
         raise changed
@@ -291,6 +300,27 @@ def _names_a_network(gs_dir) -> bool:
         return False
 
 
+def _project_file_behind(config: StudyConfig) -> Path | None:
+    """The saved network behind a reused dispatch: the `from_network` of the
+    study that `from_dispatch` names, or of the one that study reuses in turn.
+
+    Every step is a dispatch source stored in a study's own `config.json`, which
+    `set_dispatch_source` wrote after its access check and an import clears.
+    A path in a run's `manifest.json` is a user's text and is never followed.
+    """
+    seen = set()
+    while config.from_dispatch is not None:
+        source = Path(config.from_dispatch).parent
+        if source in seen:
+            return None
+        seen.add(source)
+        try:
+            config = config_for_dir(source)
+        except (HTTPException, ValueError, OSError, TypeError):
+            return None
+    return config.from_network
+
+
 def stage_status_for_dir(gs_dir) -> dict:
     """`stage_status` of the run in `gs_dir`, judged against the study's
     config, overlay and source files as they are NOW (project-io 07): an edit
@@ -301,11 +331,14 @@ def stage_status_for_dir(gs_dir) -> dict:
     `unknown` then — the status itself must still answer.
     """
     gs_dir = Path(gs_dir)
+    project_file = None
     try:
-        inputs = _run_inputs(config_for_dir(gs_dir))
+        config = config_for_dir(gs_dir)
+        inputs = _run_inputs(config)
+        project_file = _project_file_behind(config)
     except (HTTPException, ValueError, OSError, TypeError):
         inputs = None
-    status = _stage_status(gs_dir / "run", inputs=inputs)
+    status = _stage_status(gs_dir / "run", inputs=inputs, project_file=project_file)
     if inputs is None:
         status["freshness"], status["stale_inputs"] = "unknown", []
         status["freshness_reason"] = "the study's configuration does not parse"
@@ -604,13 +637,18 @@ def checked_dispatch_source(db, project, source, user=None) -> tuple[StudyConfig
     call this; the card's read-back only needs the plan, and must not load the network again."""
     current, updated = planned_dispatch_source(db, project, source, user)
     name = str(source["from_project"]) if isinstance(source, dict) and source.get("from_project") else ""
-    found = check_dispatch_source(updated, name)
+    _require_solved_source(updated, name)
+    return current, updated
+
+
+def _require_solved_source(config: StudyConfig, name: str) -> None:
+    """`check_dispatch_source`, plus a 422 for a source with no dispatch."""
+    found = check_dispatch_source(config, name)
     if found is not None and found[0].state == "none":
         raise HTTPException(
             status_code=422,
             detail=f"Project '{name}' is not solved — solve it and save, then pick it as the source",
         )
-    return current, updated
 
 
 def _project_for_network(db, project, path):

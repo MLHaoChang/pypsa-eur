@@ -12,6 +12,7 @@ between two windows), each through the real solver.
 import json
 import threading
 import time
+from types import SimpleNamespace
 
 import pandas as pd
 import pypsa
@@ -26,6 +27,7 @@ from services import (
     solver_service,
     workflow_tools,
 )
+from services.dispatch_status import EDIT_KEPT_KEY
 from services.provenance_graph import runs
 from services.solver import (
     dc_curtailment,
@@ -441,8 +443,9 @@ def assert_results_withheld(client, network):
     # A network that is not the open project's (a scenario) carries the same mark.
     scenario = pypsa.Network()
     assert not runs.kept_run_withheld(scenario)
-    scenario.meta[partial_dispatch.KEY] = True
-    assert runs.kept_run_withheld(scenario)
+    for mark in (partial_dispatch.KEY, EDIT_KEPT_KEY):
+        scenario.meta = {mark: True}
+        assert runs.kept_run_withheld(scenario), mark
 
 
 def test_a_first_solve_that_fails_part_way_is_not_shown_as_results(
@@ -852,6 +855,48 @@ def test_what_the_failed_solve_added_is_dropped():
     assert n.generators["p_nom_opt"].to_dict() == {"grid_supply": 7.0, "pv": 7.0}
 
 
+def test_a_solve_that_succeeds_or_wrote_keeps_what_it_left():
+    """Only a solve that wrote nothing is put back: neither a complete one nor a partly written one is."""
+    n = hub_network(solved=False)
+    for wrote, complete in ((False, True), (True, True), (True, False)):
+        n.generators["p_nom_opt"] = 7.0
+        with partial_dispatch.Watch(n) as watch:
+            n.generators["p_nom_opt"] = 9.0
+            if wrote:
+                watch.note()
+            if complete:
+                watch.complete()
+        assert (n.generators["p_nom_opt"] == 9.0).all(), (wrote, complete)
+        assert partial_dispatch.is_partial(n) is not complete
+
+
+def test_a_solve_that_wrote_nothing_undoes_a_change_in_place_but_not_the_topology():
+    n = hub_network(solved=False)
+    n.determine_network_topology()
+    n.generators["p_nom_opt"] = 7.0
+    assert set(n.sub_networks["carrier"]) == {"AC"}
+    n.add("Bus", "island")
+    n.buses["carrier"] = "DC"
+    before = n.buses["sub_network"].copy()
+    with partial_dispatch.Watch(n):
+        n.determine_network_topology()
+        derived = n.buses["sub_network"].copy()
+        n.generators["p_nom_opt"].array[:] = 9.0
+        assert (n.generators["p_nom_opt"] == 9.0).all()
+    assert derived["island"] != before["island"]
+    assert n.buses["sub_network"].to_dict() == derived.to_dict()
+    assert set(n.sub_networks["carrier"]) == {"DC"}
+    assert (n.generators["p_nom_opt"] == 7.0).all()
+
+
+def test_the_mark_without_a_dispatch_leaves_no_kept_run():
+    """A write that fails before any dispatch is stored: there is no run to call out of date."""
+    for solved in (False, True):
+        n = hub_network(solved=solved)
+        partial_dispatch.note_write(n)
+        assert runs.kept_run_stale(SimpleNamespace(network=n)) is solved
+
+
 def test_clearing_the_dispatch_clears_the_mark():
     from services.dispatch_status import clear_dispatch
 
@@ -1027,3 +1072,18 @@ def test_the_copy_a_solve_keeps_solves_for_itself(client, hub, session_ctx):
     assert with_load(snap.copy(), 20.0) < live[0]["grid_supply"].sum() / 1.5
     pd.testing.assert_frame_equal(n.generators_t.p, live[0])
     assert dict(n.meta) == live[1]
+
+
+def test_a_solve_outdated_only_by_a_solve_rule_is_refused_in_its_own_words(
+    hub, row, monkeypatch
+):
+    from services.solver import solve_rules
+
+    assert judged(row).state == "current"
+    monkeypatch.setattr(solve_rules, "outdated_in", lambda ctx: ("a new rule",))
+    assert (judged(row).state, judged(row).reason) == (
+        "out_of_date",
+        runs.RULES_CHANGED,
+    )
+    message = refused(lambda: ce.run(hub, RUN))
+    assert "the app now solves this project more accurately" in message

@@ -341,7 +341,6 @@ def applied(ext_hub):  # noqa: F811
             file_of(ext_hub),
             side.parent / "x",
             now,
-            old,
             now,
             yaml.safe_dump(spec),
         )
@@ -377,23 +376,6 @@ def test_applied_settings_make_no_record_and_a_full_disk_leaves_the_old_one(
     record_of(project).unlink()
     applied(4.0)
     assert not record_of(project).exists()
-
-
-def test_settings_are_not_applied_over_an_island_save(ext_hub, tmp_path):  # noqa: F811
-    side = tmp_path / "island_config.json"
-    side.write_text("saved meanwhile")
-    text = file_of(ext_hub).read_text()
-    with pytest.raises(HTTPException) as exc:
-        cit.write_island_files(
-            side, file_of(ext_hub), tmp_path / "x", "read", text, "new", "new"
-        )
-    assert (
-        exc.value.status_code == 409
-        and "the island settings changed" in exc.value.detail
-    )
-    assert (
-        side.read_text() == "saved meanwhile" and file_of(ext_hub).read_text() == text
-    )
 
 
 # ── the sentences ───────────────────────────────────────────────────────────
@@ -510,9 +492,12 @@ def test_the_trial_lists_the_units_the_solve_moved_and_nothing_else():
         note("updated", field="kind", old="pv", new="wind"), note("kept", field="kind", old="pv", new="wind"),
         *out_of_file(G=3.0), note("removed"),
     ]  # fmt: skip
-    assert [x["field"] for x in cf._changes(sizes + others, set())] == [
-        "p_mw", "s_mva", "e_mwh",
-    ]  # fmt: skip
+    *moved, gone = cf._changes(sizes + others, set())
+    assert [x["field"] for x in moved] == ["p_mw", "s_mva", "e_mwh"]
+    assert gone == {
+        "unit": "G", "built": False, "reason": "this solve does not build g",
+    }  # fmt: skip
+    assert cf._changes([note("removed", old="load")], set()) == []
     assert cf._changes([note("added")], set()) == [{"unit": "G", "added": True}]
     assert cf._loads({"campus": {}}) == set()
 
@@ -663,6 +648,32 @@ def note(what, section="units", name="g", field=None, old=None, new=None):
         "field": field,
         "from": old,
         "to": new,
+    }
+
+
+def test_a_unit_out_of_service_and_a_changed_connection_read_as_sentences():
+    out = told_by(
+        [
+            note("not_built", new="bess"),
+            note("updated", "cables", "t1, t2", "pypsa_names", "t1", "t1, t2"),
+            note("kept", "cables", "t1, t2", "pypsa_names", "t1, other", "t1, t2"),
+        ]
+    )
+    assert {x["kind"]: (x["text"], x["check"]) for x in out} == {
+        "not_built": (
+            "“g” is out of service in the grid checks, because the latest solve does not build it. Your data for it "
+            "stays in the campus file.",
+            True,
+        ),
+        "kept": (
+            "Your value is kept: the project link of “t1, t2” is “t1, other” in the campus file. The latest solve "
+            "gives “t1, t2”.",
+            True,
+        ),
+        "updated": (
+            "Updated from the latest solve: “t1, t2” project link from “t1” to “t1, t2”.",
+            False,
+        ),
     }
 
 

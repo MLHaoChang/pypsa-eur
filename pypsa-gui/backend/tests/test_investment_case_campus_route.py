@@ -188,8 +188,37 @@ def test_the_campus_study_assets_are_the_reports_extra_assets_and_its_capex(
     assert full2["sections"]["project"]["payload"]["extra_assets"] == []
     capex2 = -sum(ln["amount"] for ln in full2["cashflow_lines"]
                   if ln["provenance"]["source"] == "capex")
-    assert capex - capex2 == pytest.approx(want_capex)
+    assert capex - capex2 == pytest.approx(want_capex / 1.02)      # paid the year before (E5-24)
     assert not (campus_dir / "run").exists()
+
+
+@pytest.mark.live_solve
+def test_a_study_asset_drawn_from_a_costed_element_is_named_in_the_posted_case(
+        client, install_network, session_ctx, _auth_db, reset_backend, monkeypatch):
+    """E6-13: the element names travel from the study through the route into the case, and into the key."""
+    from services import campus_electrical_service as ce
+    from tests.test_finance_case_extra_assets import COD, drawn_network
+    from tests.test_finance_case_storage_and_meters import _fin
+
+    n, cfg = drawn_network(["Link"])
+    _save(client, install_network, "campus_ic_drawn", n)
+    session_ctx(client).solver_state["solver_config"] = cfg
+    with _row(_auth_db, session_ctx, client) as (_db, row):
+        fake_investment(row, _purchase())
+    asset = _asset()
+    asset["meta"]["stands_for"] = ["T: 1"]
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _response([asset]))
+    fin = _fin(currency_year=2025, cod_by_asset={"pv": COD, "bess": COD, "T: 1": COD})
+    _put_fin(client, fin.model_dump(mode="json"))
+
+    body = _run(client)
+    assert body["status"] == "done", (body["error_code"], body["error"])
+    assert "extra_asset_same_as_network_asset:campus:TR_132_33_40#1:T: 1" in body["flags"]
+    assert client.get(STUDY_URL).json()["report"]["stale"] is False
+
+    asset["meta"]["stands_for"] = ["another link"]         # the same purchase, drawn from something else
+    rep = client.get(STUDY_URL).json()["report"]
+    assert rep["stale"] is True and rep["changed"] == ["extra_assets"]
 
 
 # ── R-1, the branches ────────────────────────────────────────────────────────
@@ -449,6 +478,30 @@ def test_a_case_in_2026_money_is_refused_against_the_shipped_2025_library(
     assert body["status"] == "done", (body["error_code"], body["error"])
     assert [e.name for e in calls[0]["extra_assets"]] == ["campus:TR_132_33_40#1", "campus:CB_33_AL95#1",
                                                           "campus:SG_132_31p5#1"]
+
+
+def test_a_currency_mismatch_names_an_exchange_rate(
+        client, install_network, session_ctx, _auth_db, monkeypatch):
+    """The library's USD against the case's EUR is an exchange-rate refusal.
+
+    The money-year path names a price index; swapping those words would tell
+    the owner the wrong conversion, which nothing in this case performs.
+    """
+    from services import campus_electrical_service as ce
+
+    calls = _fake_adapter(monkeypatch)
+    _save(client, install_network, "campus_ic_currency_text")
+    with _row(_auth_db, session_ctx, client) as (_db, row):
+        fake_investment(row, _purchase())
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _response([_asset(currency="USD")]))
+    _put_fin(client, _s2_inputs(currency="EUR", currency_year=2026))
+    body = _run(client)
+    assert body["error_code"] == "campus_assets_money_year_mismatch" and calls == []
+    text = body["error"]
+    assert "not priced in the case currency EUR" in text
+    assert "no exchange rate converts" in text
+    assert "reprice the campus asset library in EUR" in text
+    assert "price index" not in text
 
 
 def test_an_unstated_currency_year_takes_any_agreeing_price_year(

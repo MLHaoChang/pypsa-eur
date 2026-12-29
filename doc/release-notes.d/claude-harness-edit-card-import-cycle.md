@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): `harness/edit_card_records.py` can be imported first again. The study basis cards imported names from it while it was still loading, so `tests/test_edit_card_records.py` could not run on its own. A new test imports every harness module on its own.

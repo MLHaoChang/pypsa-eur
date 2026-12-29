@@ -628,8 +628,14 @@ def test_computing_ac_capacity_answers_every_selected_hour_and_is_kept(ran):
     got = gs.compute_capacity(row, "BUS_16", "load")
     hours = gs.get_capacity(row)["hours"]
     assert sorted(r["hour"] for r in got["rows"]) == hours
-    assert all(r["method"] == "ac" and r["capacity_mw"] is not None for r in got["rows"])
+    assert all(r["method"] == "ac" for r in got["rows"])
+    # an hour with an outage that has no load flow solution is not judged, the others get a figure
+    open_, judged = ([r for r in got["rows"] if (r["binding_kind"] == "not_judged") is x] for x in (True, False))
+    assert open_ and judged
+    assert all(r["capacity_mw"] is None and "found no solution in" in r["not_evaluated"] for r in open_)
+    assert all(r["capacity_mw"] is not None for r in judged)
     kept = [r for r in gs.get_capacity(row)["rows"] if r["bus"] == "BUS_16" and r["kind"] == "load"]
+    assert sorted(r["hour"] for r in kept) == hours
     assert all(r["method"] == "ac" for r in kept)
 
 

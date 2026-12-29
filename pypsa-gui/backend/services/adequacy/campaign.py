@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 
 from fastapi import HTTPException
 
+from services.adequacy import study_rules
+
 # The user-facing default, and the ceiling on an explicit override. 30 solves
 # is a frontier plus a reliability loop, or a full class-B sweep — a real
 # campaign in one sitting. Past ~4x that it is not a campaign but an overnight
@@ -109,8 +111,9 @@ class _Campaign:
 # docs/superpowers/findings/2026-08-27-lock-holder-email-reaches-the-model.md.
 #
 # The campaign now lives in the active context's `solver_state`, under its own
-# lock, beside the study records. `reset_network` gives each test and each
-# fresh project a clean one by construction.
+# lock, beside the study records. Loading or creating a project, and importing a
+# network into the open draft, start without one (`swapped_solver_state`); undo
+# and clustering keep it. None means no campaign is open.
 _CAMPAIGN_KEY = "adequacy_campaign"
 
 
@@ -124,10 +127,7 @@ def _get(ctx) -> _Campaign | None:
 
 
 def _put(ctx, campaign: _Campaign | None) -> None:
-    if campaign is None:
-        ctx.solver_state.pop(_CAMPAIGN_KEY, None)
-    else:
-        ctx.solver_state[_CAMPAIGN_KEY] = campaign
+    ctx.solver_state[_CAMPAIGN_KEY] = campaign
 
 
 def _iso(ts: float) -> str:
@@ -288,7 +288,12 @@ def record(study: str, solves: int, *,
             "solves_charged": int(solves),
             "at": _iso(time.time()),
             "network_revision": network_revision,
+            **study_rules.mark(),
         })
+        # dc-expert 02: the solve the study measured, as its record names it, for `edited_since`.
+        source = (ctx.solver_state.get(study) or {}).get("solve_source")
+        if source is not None:
+            active.entries[-1]["solve_source"] = source
         return _snapshot(active, ctx)
 
 

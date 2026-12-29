@@ -46,6 +46,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from services.adequacy.copt import _availability_mw, series_is_informative, solved_capacity
+from services.adequacy.demand import loads_off
 from services.adequacy.elcc import elcc_of_removal
 
 #: The fingerprint's version tag. Bump whenever the fields hashed by
@@ -132,10 +133,10 @@ def portfolio_population(n, inputs) -> dict:
     # names come from the SUPERSET walk instead: every generator the scope
     # tests admit whose column is informative and whose capacity is zero.
     from services.adequacy.copt import _membership_walk
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     buses = getattr(n, "buses", None)
     if buses is not None:
-        elec = set(electrical_columns(n, list(buses.index)))
+        elec = electric_buses(n)
         seen = {m.name for m in members} | set(unbuilt)
         for g, cap, _series, _row in _membership_walk(n, elec, keep_zero_capacity=True):
             if float(cap) <= 0.0 and str(g) not in seen and _informative(g):
@@ -201,10 +202,19 @@ def network_fingerprint(n) -> str:
     if loads is not None and not loads.empty and "p_set" in loads.columns:
         h.update(np.ascontiguousarray(
             loads["p_set"].to_numpy(dtype=np.float64, na_value=np.nan)).tobytes())
+    # Hashed only when a load is off: the fingerprint of a network with every
+    # load on is unchanged.
+    for name in loads_off(n):
+        h.update(b"\x1dload_off" + name.encode())
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
     if p_set_t is not None and not p_set_t.empty:
         h.update(np.ascontiguousarray(
             p_set_t.to_numpy(dtype=np.float64)).tobytes())
+    # E1-08: growth scales a constant load too. Whether a factor applies is the solver
+    # config's, not known here, so each multi-period network with such a load is marked.
+    from services.adequacy.demand import has_constant_loads
+    if has_constant_loads(n):
+        h.update(b"\x1dconstant-load-growth/1")
     su = getattr(n, "storage_units", None)
     if su is not None and not su.empty:
         for col in ("p_nom", "p_nom_opt", "max_hours", "build_year", "lifetime", "active"):
@@ -276,6 +286,14 @@ def network_fingerprint(n) -> str:
             h.update(label)
             h.update("\x1f".join(f"{i}={v}" for i, v in col.iloc[:, 0].items()).encode())
     _derived_store_roles(n, h)
+    # The Links of one cable or transformer fail together, likewise.
+    from services.adequacy.grid_connection import connection_groups
+    if groups := connection_groups(n, n.links.index):
+        h.update(b"\x1dphysical_connection" + repr(sorted(groups.items())).encode())
+    # BATTERY-RELIEF-2: a battery's stated control, likewise only when entered.
+    from services.adequacy.grid_connection import control_tags
+    for label, tags in control_tags(n):
+        h.update(b"\x1d" + label.encode() + tags.to_json().encode())
     # Phase 12d: the persisted vintage breakdown decides the engines'
     # per-period capacity; a breakdown that changes under an unchanged frame
     # (another solve) is a report the block must not compare against (E10).
@@ -285,6 +303,9 @@ def network_fingerprint(n) -> str:
         import json
         h.update(b"\x1dvintage_results")
         h.update(json.dumps(vr, sort_keys=True, default=str).encode())
+        # A block from before Links and Stores were read per period is out of date.
+        if vr.get("Link") or vr.get("Store"):
+            h.update(b"\x1dlinks_and_stores_by_period")
     return f"{FINGERPRINT_VERSION}:{h.hexdigest()}"
 
 
@@ -437,7 +458,8 @@ def _parent(name: str) -> str:
 
 def portfolio_block(inputs, population: dict, *, margin_payload, snapshot_fingerprint,
                     seed, draws, cov_target, baseline, baseline_key,
-                    stop_event=None, grid_side=frozenset(), **sim_kwargs) -> dict:
+                    stop_event=None, grid_side=frozenset(), margin_missing=None,
+                    **sim_kwargs) -> dict:
     """
     The ``elcc_portfolio`` payload (A5): population, the comparison rows per
     period, and a status that names every refusal. ``margin_payload`` is the
@@ -457,6 +479,9 @@ def portfolio_block(inputs, population: dict, *, margin_payload, snapshot_finger
     plate; the hub-side fleet does not hold them, so a margin row of theirs
     is left out of the "absent from the snapshot" check and named in
     ``notes`` instead. Every other absent row is still a mismatch.
+
+    ``margin_missing``: why there is no ``margin_payload``, when it is not that
+    the solve set no margin (dc-expert 02).
     """
     members: list[Member] = list(population.get("members") or [])
     unbuilt = list(population.get("unbuilt") or [])
@@ -594,9 +619,10 @@ def portfolio_block(inputs, population: dict, *, margin_payload, snapshot_finger
                               "credit_net_mw": net if nw.get("status") == "ok" else None}
     else:
         block["status"] = "margin_unavailable"
-        block["reason"] = ("the last solve set no reserve margin, so there is "
-                           "nothing to compare the portfolio credit with; the "
-                           "ELCC rows stand alone")
+        block["reason"] = margin_missing or (
+            "the last solve set no reserve margin, so there is "
+            "nothing to compare the portfolio credit with; the "
+            "ELCC rows stand alone")
 
     rows_out = elcc_of_portfolio(inputs, members, seed=seed, draws=draws,
                                  cov_target=cov_target, baseline=baseline,
