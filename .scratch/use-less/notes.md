@@ -6,5 +6,5 @@
 - Coordinator session_01G7qCume5QucSBEEycvVWxS: only for decision/blocker and when both approved.
 
 ## Where I am (29 Dec)
-- PR 1 = #3492 (head 69a0844ce, merge base commit cca08743e): review requests sent to GK merge rules, second pass, Security. Waiting on verdicts + CI.
+- PR 1 = #3492 head 30ecaf37e: Security OK on that head (any new commit needs a new one). GK merge rules and second pass pending. Plan of PR 2 also sent to Security.
 - PR 2: plan sent to GK merge rules and second pass (part rule in carries.py, limit 30 lines); build after GO, on a branch claude/use-less-renew stacked on PR 1.
