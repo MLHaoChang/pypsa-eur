@@ -19,4 +19,4 @@ Only when the coordinator session cannot go on, or the owner asks for a new one.
 
 When this coordinator's children would hit the session-chain depth limit, the owner starts the successor at depth 0 (owner decision ROTATE-DEPTH).
 
-Done when the routine fires into the new session, every live session has the new id, `docs/agents/coordinator.md` on master holds it and the old coordinator is archived.
+Done when the routine fires into the new session, the new id is written as a news line, `docs/agents/coordinator.md` on master holds it and the old coordinator is archived.
