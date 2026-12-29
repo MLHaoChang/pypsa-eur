@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from harness import run_loops, runner as harness_runner
 from harness.protocol import LLMEvent
 from services import run_envelope, run_gates, run_profiles
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.pypsa_service import PyPSAService
 from tests.test_assistant_tasks_study_brief import (  # noqa: F401
     baseline, dispatch, edit, helpers_state, session, wait_until,
@@ -767,7 +768,8 @@ FROZEN = {"value": 2.0, "unit": "h/yr", "source": "user"}
 def _loop(**over):
     """A met loop on the FROZEN goal over a 3-year horizon: 2 h/yr x 3 = 6 h."""
     return {"status": "met", "target_lole_h": 6.0, "horizon_years": 3.0,
-            "goal_sources": {"target_lole_h": "user", "mc_draws": "default"}, **over}
+            "goal_sources": {"target_lole_h": "user", "mc_draws": "default"},
+            ENGINE_KEY: ENGINE_REVISION, **over}
 
 
 def _read(tmp_path, monkeypatch, loop=None, goal=FROZEN, state="granted", file=True, envelope=None):
