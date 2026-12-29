@@ -296,6 +296,16 @@ def test_an_hour_without_a_solution_hides_no_overload_in_another(unsolved, told)
     assert ("Loss of engine at hour 3" in got.detail) == (unsolved is NO_FIGURES)
 
 
+def test_an_hour_without_a_solution_before_any_loss_fails_no_loss():
+    """The study marks every loss of such an hour as a fail."""
+    row = row_of(hourly(hour=3, **INTACT), hourly(hour=4))
+    assert (row["verdict"], row["hours_failed"]) == ("fail", 1)
+    for rows in ((row,), (case("MAIN-HALL-2"), row)):
+        got = n_1(*rows)
+        assert got.status == C.OPEN
+        assert got.detail == "In some hours the load flow has no solution with everything in service"  # fmt: skip
+
+
 def test_each_kind_of_failure_has_its_own_hour():
     row = row_of(
         hourly(hour=1, stage2_loading_pct=130.0, **FAILS),

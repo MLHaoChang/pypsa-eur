@@ -482,9 +482,11 @@ def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.
                 )
             continue
         found, undecided, pct = _of_one_loss(r, campus)
-        if r["verdict"] == "fail" and not found and not undecided:
+        # The study fails every loss at an hour without a solution before any: that is no fault of this loss.
+        before = r["worst_unsolved_cause"] == INTACT_UNSOLVED
+        if r["verdict"] == "fail" and not found and not undecided and not before:
             found = [("", _first(r))]
-        if r["worst_unsolved_cause"] == INTACT_UNSOLVED and not unsolved:
+        if before and not unsolved:
             open_.append("In some hours the load flow has no solution with everything in service")  # fmt: skip
         if pct is not None:
             loading.append(pct)
