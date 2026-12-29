@@ -27,6 +27,7 @@ import { PageBody, PageSection, RowGrid, StatCard, Btn, Tag } from '../component
 import { Dialog } from '../components/Dialog'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { signFirstEuro } from '../utils/format'
+import { detailsText } from '../utils/projectDetails'
 import ScenarioBundleManager from './scenarioBundle/ScenarioBundleManager'
 import { useHubTemplate } from './hubDesign/useHubData'
 import { hasStudyChain } from './scenarioBundle/bundleWords'
@@ -180,7 +181,7 @@ export interface ScenarioDelta {
 export function scenarioDelta(
   child: ProjectInfo, parent: ProjectInfo | null | undefined,
 ): ScenarioDelta | null {
-  if (!parent) return null
+  if (!parent || child.details_unreadable || parent.details_unreadable) return null
   const a = child.objective
   const b = parent.objective
   const bothSolved = a != null && b != null && Number.isFinite(a) && Number.isFinite(b)
@@ -1074,7 +1075,7 @@ function ScenarioNodeRow({
           )}
           <div className="text-[10px] text-muted font-mono mt-0.5 flex items-center gap-1.5 flex-wrap">
             <span>
-              {node.project.bus_count} buses · {node.project.snapshot_count} snapshots
+              {detailsText(node.project, `${node.project.bus_count} buses · ${node.project.snapshot_count} snapshots`)}
               {node.project.objective != null && ` · obj ${formatObjective(node.project.objective)}`}
             </span>
             <DeltaChips delta={delta} parentName={parentName} />
