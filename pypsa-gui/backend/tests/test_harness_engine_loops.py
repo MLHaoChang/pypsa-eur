@@ -902,8 +902,14 @@ def test_a_withheld_pass_says_what_is_not_simulated(monkeypatch):
 @pytest.mark.parametrize("status, kind, how", [
     ("aborted", "search_stopped", "was stopped"), ("failed", "search_failed", "ended with an error"),
 ])  # fmt: skip
-def test_an_unfinished_search_finds_nothing_about_a_plan(monkeypatch, status, kind, how):
-    loop = {"status": status, "error": "Boom in /srv/x.py", "feeders_share": "Outages of “f” take 2 h/yr."}
+def test_an_unfinished_search_finds_nothing_about_a_plan(
+    monkeypatch, status, kind, how
+):
+    loop = {
+        "status": status,
+        "error": "Boom in /srv/x.py",
+        "feeders_share": "Outages of “f” take 2 h/yr.",
+    }
     step = {"status": "succeeded", "result": {"loop": loop}}
     monkeypatch.setattr(run_gates, "engine_step", lambda task, rule: step)
     monkeypatch.setattr(run_gates, "_goal_problem", lambda env, loop: None)
