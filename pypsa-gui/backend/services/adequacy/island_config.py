@@ -107,6 +107,8 @@ def load_island_config(path: str | pathlib.Path) -> dict | None:
         raw = json.loads(path.read_text())
     except json.JSONDecodeError as exc:
         raise ContractError(f"{path.name} is not valid JSON: {exc}") from exc
+    except (ValueError, RecursionError) as exc:      # other bytes than text, too many digits, nested too deep
+        raise ContractError(f"{path.name} cannot be read ({type(exc).__name__})") from exc
     return validate(raw)
 
 

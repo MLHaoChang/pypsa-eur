@@ -572,9 +572,9 @@ def engine_ready(n) -> bool:
     stale; WP10 deleted the pro forma).
     """
     from services.asset_schema.derive import has_parts
-    from services.commercial.lp_bindings import META_LINKS
+    from services.commercial.lp_bindings import links_record
 
-    if not (getattr(n, "meta", None) or {}).get(META_LINKS):
+    if not links_record(n):
         return False
     su = n.storage_units
     return all(has_parts("StorageUnit", su.loc[name]) for name in su.index)

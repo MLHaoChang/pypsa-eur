@@ -17,12 +17,16 @@ tag whose value only the user knows gets a recommendation, not a guess).
 from __future__ import annotations
 
 import copy
+import logging
 import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
 from services.adequacy.grid_connection import stored_notes
-from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, STUDY_UNREADABLE, read_stages, readable_report
+from services.request_text import sendable
+
+log = logging.getLogger(__name__)
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 _MC_MAX_DRAWS = 2000
@@ -233,7 +237,21 @@ def _action(tool: str, args: dict, effect: str) -> dict:
 
 def review_report(report: dict, record: dict | None = None,
                   template: dict | None = None) -> dict[str, Any]:
-    """Findings + next steps for one stored EH report (see module doc)."""
+    """Findings + next steps for one stored EH report (see module doc). A report that can't be read has one finding,
+    which says so: never none, which would read as a study without a problem."""
+    if readable_report(report):
+        try:
+            return sendable(_review(report, record, template))
+        except (ArithmeticError, AttributeError, LookupError, RecursionError, TypeError, ValueError):
+            log.warning("a stored reliability study could not be reviewed", exc_info=True)
+    out = _review({}, None, None)
+    out["findings"] = [{"id": "study_unreadable", "severity": "high", "title": "The stored study cannot be read",
+                        "evidence": {}, "recommendation": STUDY_UNREADABLE, "actions": []}]
+    out["next_steps"] = [out["findings"][0]["title"]]
+    return out
+
+
+def _review(report: dict, record: dict | None, template: dict | None) -> dict[str, Any]:
     sections = report.get("sections") or {}
     completeness = report.get("completeness") or {}
     pipeline = report.get("pipeline") or {}
