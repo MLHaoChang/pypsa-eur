@@ -5,6 +5,7 @@
 # ruff: noqa: F811 -- imported shared fixtures.
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import pathlib
@@ -41,23 +42,42 @@ def project(name):
     return ctx
 
 
+def fixed_prices(n) -> dict:
+    """Prices of the tests' own for the units on offer, so that a new version of the libraries changes no sum here.
+    Returns the asset library to offer from."""
+    from gridspine.templates.campus_assets import load_asset_library
+
+    gens, batteries = n.generators, n.storage_units
+    gens.loc[gens.index.str.startswith("genset_new"), "overnight_cost"] = 581_394.9
+    batteries.loc[batteries.index.str.startswith("bess_new"), "capital_cost"] = 80_929.057508  # fmt: skip
+    library = copy.deepcopy(load_asset_library())
+    for row in library["transformers"]:
+        row["capex_eur"] = {**row["capex_eur"], "value": 1_034_500}
+    return library
+
+
 @pytest.fixture
 def opened(client, monkeypatch):
     """A project from a template, open and saved, with a design in it that adds ``counts``. ``engines``: what one of
-    them has today, and what it has at least."""
+    them has today, and what it has at least. ``sizes``: the unit sizes the user entered before the design."""
 
-    def made(tid, counts, unpriced=None, **engines):
+    def made(tid, counts, unpriced=None, sizes=None, **engines):
         r = client.post(f"/api/projects/from_template/{tid}", params={"name": tid})
         assert r.status_code == 200, r.text
         ctx = project(tid)
+        library = fixed_prices(ctx.network)
         if unpriced:
             ctx.network.generators.loc[unpriced, ["overnight_cost", "capital_cost"]] = 0.0  # fmt: skip
         for engine, (now, least) in engines.items():
             ctx.network.generators.loc[engine, ["p_nom", "p_nom_min"]] = [now, least]
+        if sizes:
+            cfg = ctx.solver_state["solver_config"]
+            ctx.solver_state["solver_config"] = dataclasses.replace(cfg, firm_power_unit_mw=sizes)  # fmt: skip
         found = offers.offer(
             ctx.network,
             ctx.solver_state["solver_config"],
             take._island_settings(ctx.storage_dir),
+            library=library,
         )
         units = C.UnitSet(counts)
         assert set(units.counts) <= {c.id for c in found.candidates}
@@ -757,10 +777,8 @@ def test_the_investment_case_runs_with_a_second_transformer(client, opened, coun
 
 def test_an_entered_unit_size_goes_with_the_units_and_undo_brings_it_back(client, opened):  # fmt: skip
     """Two parts of the undo step hold it: the sizes of the plants' forms and the settings the design changed."""
-    name, ctx, _ = opened("eh_datacenter", {"genset_new": 2})
-    cfg = ctx.solver_state["solver_config"]
     own = {"genset_new": 2.5, "site_transformer": 40.0}
-    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, firm_power_unit_mw=own)
+    name, *_ = opened("eh_datacenter", {"genset_new": 2}, sizes=own)
     assert use(client, name, listed(client, name)["seen"]).status_code == 200
     after = project(name).solver_state["solver_config"].firm_power_unit_mw
     assert after == {"genset_new (unit 1)": 2.5, "genset_new (unit 2)": 2.5, "site_transformer": 40.0}  # fmt: skip

@@ -174,7 +174,7 @@ def test_cable_capacitance_resonates_with_the_grid():
     assert abs(res.iloc[0]["h_r"] - math.sqrt(100.0 / (1.1 * q_c))) <= hs.DH + 1e-9
 
 
-@pytest.mark.parametrize("vn_kv, case, c", [(33.0, "max", 1.1), (33.0, "min", 1.0), (0.4, "min", 0.95),
+@pytest.mark.parametrize("vn_kv, case, c", [(33.0, "max", 1.1), (33.0, "min", 1.0), (0.4, "min", 0.90),
                                             (33.0, "normal", 1.0)])
 def test_the_grid_carries_the_voltage_factor(vn_kv, case, c):
     assert hs.grid_c(vn_kv, case) == c

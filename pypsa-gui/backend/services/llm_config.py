@@ -85,6 +85,11 @@ _AUTH_VALUES = frozenset(["bearer", "none"])
 _CREDENTIAL_QUERY_KEYS = frozenset(["key", "token", "api_key"])
 
 
+#: Stored as the active profile when the chosen one was deleted: no profile can
+#: have this id, so none is chosen until somebody chooses one.
+NONE_CHOSEN = ""
+
+
 class ProfileValidationError(ValueError):
     """A profile (or the set being saved) fails validation."""
 
@@ -130,6 +135,10 @@ class LLMProfile:
     auth: str  # "bearer" | "none"
     fallback_model: str | None
     max_output_tokens: int | None
+    # EUR per million tokens, both or neither; 0 for a model that costs nothing.
+    # A background run counts its cost limit with them.
+    input_price_eur: float | None = None
+    output_price_eur: float | None = None
 
     @property
     def key_env(self) -> str | None:
@@ -364,6 +373,17 @@ def _validate_field_types(profile: LLMProfile) -> None:
             f"profile {profile.id!r}: max_output_tokens must be at least 1 "
             f"(or null for the default), got {profile.max_output_tokens}"
         )
+    prices = (profile.input_price_eur, profile.output_price_eur)
+    for name, price in zip(("input_price_eur", "output_price_eur"), prices):
+        _require(name, price, (int, float), "a number or null", optional=True)
+        if price is not None and not 0 <= price <= 1_000_000:  # also no NaN
+            raise ProfileValidationError(
+                f"{name} must be between 0 and 1,000,000"
+            )
+    if (prices[0] is None) != (prices[1] is None):
+        raise ProfileValidationError(
+            "give both prices, for input and for output, or neither"
+        )
 
 
 def _validate_profile(profile: LLMProfile) -> None:
@@ -575,6 +595,8 @@ def _profile_from_dict(data: dict) -> LLMProfile:
         auth=data["auth"],
         fallback_model=data.get("fallback_model"),
         max_output_tokens=data.get("max_output_tokens"),
+        input_price_eur=data.get("input_price_eur"),
+        output_price_eur=data.get("output_price_eur"),
     )
 
 
@@ -591,6 +613,8 @@ def _profile_to_dict(profile: LLMProfile) -> dict:
         "auth": profile.auth,
         "fallback_model": profile.fallback_model,
         "max_output_tokens": profile.max_output_tokens,
+        "input_price_eur": profile.input_price_eur,
+        "output_price_eur": profile.output_price_eur,
     }
 
 
@@ -712,6 +736,8 @@ def _why_active_is_unusable(active_id: str) -> str | None:
         return None
     if any(isinstance(e, dict) and e.get("id") == active_id for e in data["profiles"]):
         return "its saved settings are damaged or come from a newer version"
+    if active_id == NONE_CHOSEN:
+        return "it was deleted"
     return "it is no longer in the saved model settings"
 
 
@@ -831,7 +857,7 @@ def save_profiles(
     if (
         active_id not in seen_ids
         and active_id not in _BUILTIN_IDS
-        and active_id != stored_active
+        and active_id not in (stored_active, NONE_CHOSEN)
     ):
         raise ProfileValidationError(f"active_profile_id {active_id!r} is not a known profile")
 
