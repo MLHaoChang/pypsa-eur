@@ -88,8 +88,11 @@ def install() -> None:
 
 
 def _start(solver, h, losses, limits) -> None:
-    began = time.monotonic()
-    limit = min(h.getOptionValue("time_limit")[1], run_deadline.left())
+    ends = time.monotonic() + h.getOptionValue("time_limit")[1]
+
+    def left(share=1.0) -> float:
+        return max(min(ends - time.monotonic(), run_deadline.left()) * share, 1.0)
+
     m = solver.model
     lp = h.getLp()
     named = [
@@ -104,34 +107,54 @@ def _start(solver, h, losses, limits) -> None:
         at = _places(labels[0])(of)
         _hold(h, lp, at[at >= 0], largest[at >= 0])
     cols = [_Columns(m, x, _places(labels[0])) for x in losses]
-    first = _first(h, m, losses, cols, _places(labels[1]))
-    first.setOptionValue("time_limit", max(limit * SHARE, 1.0))
     logger.info(
         "Cover of a module's loss: first a plan that covers the most a module can give"
     )
-    solvers._run_highs_with_keyboard_interrupt(first)
-    plan = (
-        first.getInfo().primal_solution_status
-        == highspy.SolutionStatus.kSolutionStatusFeasible
-    )
-    if np.isfinite(limit):
-        h.setOptionValue("time_limit", max(limit - (time.monotonic() - began), 1.0))
-    if not plan:
+    first = _plan(_first(h, m, losses, cols, _places(labels[1])), left(SHARE))
+    if first is None:
         logger.info("No such plan in time: the exact solve starts without one")
-        return
-    kept = np.setdiff1d(np.arange(h.getNumCol()), _dropped(cols))
-    x = np.zeros(h.getNumCol())
-    x[kept] = np.asarray(first.getSolution().col_value)
-    for c in cols:
-        c.fill(x)
-    if _breaks(h, x) > h.getOptionValue("mip_feasibility_tolerance")[1]:
-        logger.warning(
-            "The first plan does not hold for the exact rule: the exact solve starts without it"
-        )
-        return
-    x, cost = _same_modules(h, cols, x, first.getObjectiveValue())
-    if np.isfinite(limit):
-        h.setOptionValue("time_limit", max(limit - (time.monotonic() - began), 1.0))
+    else:
+        kept = np.setdiff1d(np.arange(h.getNumCol()), _dropped(cols))
+        x = np.zeros(h.getNumCol())
+        x[kept] = first
+        for c in cols:
+            c.fill(x)
+        plans = [x, _plan(_same_modules(h, cols, x), left(SHARE))]
+        most = h.getOptionValue("mip_feasibility_tolerance")[1]
+        plans = [x for x in plans if x is not None and _breaks(lp, x) <= most]
+        if not plans:
+            logger.warning(
+                "The first plan does not hold for the exact rule: the exact solve starts without it"
+            )
+        else:
+            costs = [_cost(lp, x) for x in plans]
+            _begin(h, plans[int(np.argmin(costs))], min(costs))
+    if np.isfinite(left()):
+        h.setOptionValue("time_limit", left())
+
+
+def _plan(h, seconds) -> np.ndarray | None:
+    """The best plan that ``h`` finds in the time, None without one."""
+    h.setOptionValue("time_limit", seconds)
+    solvers._run_highs_with_keyboard_interrupt(h)
+    found = h.getInfo().primal_solution_status
+    if found != highspy.SolutionStatus.kSolutionStatusFeasible:
+        return None
+    return np.asarray(h.getSolution().col_value)
+
+
+def _same_modules(h, cols, x) -> highspy.Highs:
+    """The exact model in which as many modules run each hour as in ``x``: a copy, ``h`` keeps its own bounds."""
+    near = highspy.Highs()
+    near.passOptions(h.getOptions())
+    near.passModel(h.getModel())
+    at = np.unique(np.concatenate([c.step.ravel() for c in cols])).astype(np.int32)
+    near.changeColsBounds(len(at), at, x[at], x[at])
+    near.setSolution(_solution(x))
+    return near
+
+
+def _begin(h, x, cost) -> None:
     if h.setSolution(_solution(x)) == highspy.HighsStatus.kError:
         logger.warning(
             "HiGHS did not take the first plan: the exact solve starts without it"
@@ -146,27 +169,8 @@ def _solution(x) -> highspy.HighsSolution:
     return solution
 
 
-def _same_modules(h, cols, x, cost) -> tuple[np.ndarray, float]:
-    """A cheaper plan under the exact rule in which as many modules run each hour as in ``x``, and its cost."""
-    near = highspy.Highs()
-    near.passOptions(h.getOptions())
-    near.passModel(h.getModel())
-    at = np.unique(np.concatenate([c.step.ravel() for c in cols])).astype(np.int32)
-    near.changeColsBounds(len(at), at, x[at], x[at])
-    near.setSolution(_solution(x))
-    near.setOptionValue(
-        "time_limit", max(h.getOptionValue("time_limit")[1] * SHARE, 1.0)
-    )
-    solvers._run_highs_with_keyboard_interrupt(near)
-    better = np.asarray(near.getSolution().col_value)
-    if (
-        near.getInfo().primal_solution_status
-        != highspy.SolutionStatus.kSolutionStatusFeasible
-        or near.getObjectiveValue() >= cost
-        or _breaks(h, better) > h.getOptionValue("mip_feasibility_tolerance")[1]
-    ):
-        return x, cost
-    return better, near.getObjectiveValue()
+def _cost(lp, x) -> float:
+    return float(lp.offset_ + np.asarray(lp.col_cost_) @ x)
 
 
 def _hold(h, lp, at, limit) -> None:
@@ -273,9 +277,8 @@ def _first(h, m, losses, cols, place) -> highspy.Highs:
     return first
 
 
-def _breaks(h, x) -> float:
+def _breaks(lp, x) -> float:
     """By how much ``x`` breaks a row of the model."""
-    lp = h.getLp()
     a = lp.a_matrix_
     by_row = a.format_ == highspy.MatrixFormat.kRowwise
     kind = sparse.csr_matrix if by_row else sparse.csc_matrix

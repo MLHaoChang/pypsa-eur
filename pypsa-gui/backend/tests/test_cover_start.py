@@ -3,7 +3,9 @@
 import gc
 import logging
 import weakref
+from types import SimpleNamespace
 
+import highspy
 import numpy as np
 import pypsa
 import pytest
@@ -116,61 +118,142 @@ def test_only_the_exact_rule_says_that_there_is_no_plan(runs, said):
 
 def test_the_solves_share_the_time_limit(runs, monkeypatch):
     _cost(_site(178, "ramp", split=False), "cover", time_limit=60.0)
-    assert runs[0][0] == 30.0 and 15.0 < runs[1][0] < 30.0 < runs[2][0] < 60.0
+    first, same_modules, exact = (r[0] for r in runs[:3])
+    assert first == pytest.approx(30.0, abs=1.0)
+    # A solve that ends early leaves its time to the next ones.
+    assert 25.0 < same_modules < 30.0 and 50.0 < exact < 60.0
     runs.clear()
     with run_deadline.one_run(100.0):
         _cost(_site(178, "ramp", split=False), "cover")
-    assert 40.0 < runs[0][0] <= 50.0 and 25.0 < runs[1][0] < 50.0 < runs[2][0] < 100.0
+    assert 40.0 < runs[0][0] <= 50.0 and 40.0 < runs[1][0] < 50.0
+    assert 80.0 < runs[2][0] < 100.0
     runs.clear()
     _cost(_site(178, "ramp", split=False), "cover")
     assert [r[0] for r in runs[:3]] == [np.inf] * 3
 
 
-def test_bound_and_gap_are_those_of_the_exact_solve(monkeypatch):
+@pytest.mark.parametrize("over_run", [np.inf, 40.0])
+def test_the_solves_together_stay_within_the_time(monkeypatch, over_run):
+    now, given = [0.0], []
+    plain = solvers._run_highs_with_keyboard_interrupt
+
+    def run(h):
+        given.append(h.getOptionValue("time_limit")[1])
+        now[0] += given[-1]  # each takes all the time it may
+        plain(h)
+
+    monkeypatch.setattr(solvers, "_run_highs_with_keyboard_interrupt", run)
+    monkeypatch.setattr(cover_start, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    left = SimpleNamespace(left=lambda: over_run - now[0])
+    monkeypatch.setattr(cover_start, "run_deadline", left)
+    _cost(_site(52, "link", split=False), "cover", time_limit=60.0)
+    most = min(60.0, over_run)
+    assert given == pytest.approx([most / 2, most / 4, most / 4])
+
+
+def _kept_runs(monkeypatch, before=lambda number, h: None) -> list:
     kept = []
     plain = solvers._run_highs_with_keyboard_interrupt
 
     def run(h):
-        plain(h)
         kept.append(h)
+        before(len(kept), h)
+        plain(h)
 
     monkeypatch.setattr(solvers, "_run_highs_with_keyboard_interrupt", run)
+    return kept
+
+
+def test_bound_and_gap_are_those_of_the_exact_solve(monkeypatch):
+    def hurry(number, h):
+        if number == 3:
+            h.setOptionValue("time_limit", 1e-3)
+
+    kept = _kept_runs(monkeypatch, hurry)
     n = _site(52, "link", split=False)
-    _cost(n, "cover")
-    first, _, exact = (h.getInfo() for h in kept)
+    n.optimize(solver_name="highs", extra_functionality=_rows(n, "cover"))
+    first, same_modules, exact = (h.getInfo() for h in kept)
     report = n.model.solver.report
-    assert report.dual_bound == exact.mip_dual_bound != first.mip_dual_bound
-    assert report.mip_gap == exact.mip_gap
+    assert report.dual_bound == exact.mip_dual_bound
+    assert exact.mip_dual_bound not in (
+        first.mip_dual_bound,
+        same_modules.mip_dual_bound,
+    )
+    assert same_modules.mip_gap <= 1e-3 < report.mip_gap == exact.mip_gap
     assert n.objective == pytest.approx(exact.objective_function_value)
 
 
-def test_a_first_plan_that_does_not_hold_is_left_out_and_said(monkeypatch, said):
+def _exact_model(monkeypatch):
+    """What the exact solve of one site is given."""
+    with monkeypatch.context() as here:
+        kept = _kept_runs(here)
+        _cost(_site(52, "link", split=False), "cover")
+    lp = kept[-1].getLp()
+    a = lp.a_matrix_
+    parts = (lp.col_lower_, lp.col_upper_, lp.row_lower_, lp.row_upper_, lp.col_cost_)
+    return len(kept), [np.asarray(x) for x in (*parts, a.start_, a.index_, a.value_)]
+
+
+def test_the_exact_solve_is_the_same_without_the_solve_before_it(monkeypatch):
+    runs, model = _exact_model(monkeypatch)
+    plan, calls = cover_start._plan, []
+
+    def only_the_first(h, seconds):
+        calls.append(h)
+        return plan(h, seconds) if len(calls) == 1 else None
+
+    monkeypatch.setattr(cover_start, "_plan", only_the_first)
+    fewer, same = _exact_model(monkeypatch)
+    assert (runs, fewer) == (3, 2)
+    for x, y in zip(model, same, strict=True):
+        np.testing.assert_array_equal(x, y)
+
+
+def _fill(monkeypatch, change):
     fill = cover_start._Columns.fill
 
-    def wrong(self, x):
+    def changed(self, x):
         fill(self, x)
-        x[self.part] = 0.0
+        change(self, x)
 
+    monkeypatch.setattr(cover_start._Columns, "fill", changed)
+
+
+def test_a_plan_with_the_same_modules_is_the_start_where_the_first_does_not_hold(
+    monkeypatch, said
+):
     want = _cost(_site(178, "ramp", split=False), "cover")
-    monkeypatch.setattr(cover_start._Columns, "fill", wrong)
+    start = said()[-1]
+    _fill(monkeypatch, lambda c, x: x.__setitem__(c.part, 0.0))
     assert _cost(_site(178, "ramp", split=False), "cover") == pytest.approx(want)
+    costs = [float(x[len(STARTS) :]) for x in (start, said()[-1])]
+    assert costs[0] == pytest.approx(costs[1])
+
+
+def test_numbers_of_modules_that_cannot_be_held_are_no_answer(monkeypatch, said):
+    want = _cost(_site(178, "ramp", split=False), "cover")
+    # A second module without a first one, which no plan has.
+    _fill(
+        monkeypatch, lambda c, x: x.__setitem__(c.step, np.arange(c.step.shape[1]) == 1)
+    )
+    kept = _kept_runs(monkeypatch)
+    assert _cost(_site(178, "ramp", split=False), "cover") == pytest.approx(want)
+    assert kept[1].getModelStatus() == highspy.HighsModelStatus.kInfeasible
     assert "does not hold for the exact rule" in said()[-1]
 
 
-def test_a_plan_with_the_same_modules_that_is_no_better_is_left_out(monkeypatch, said):
+def test_the_exact_solve_starts_from_the_cheaper_plan(monkeypatch, said):
     want = _cost(_site(178, "ramp", split=False), "cover")
-    start = said()[-1]
-    breaks = cover_start._breaks
-    seen = []
+    cheap = float(said()[-1][len(STARTS) :])
+    plan, calls = cover_start._plan, []
 
-    def second_does_not_hold(h, x):
-        seen.append(x)
-        return 1.0 if len(seen) == 2 else breaks(h, x)
+    def none_with_the_same_modules(h, seconds):
+        calls.append(h)
+        return None if len(calls) == 2 else plan(h, seconds)
 
-    monkeypatch.setattr(cover_start, "_breaks", second_does_not_hold)
+    monkeypatch.setattr(cover_start, "_plan", none_with_the_same_modules)
     assert _cost(_site(178, "ramp", split=False), "cover") == pytest.approx(want)
-    assert len(seen) == 2 and said()[-1].startswith(STARTS)
-    assert float(said()[-1][len(STARTS) :]) > float(start[len(STARTS) :])
+    assert float(said()[-1][len(STARTS) :]) > cheap
 
 
 @pytest.mark.parametrize("before", [0, 1])
