@@ -113,14 +113,16 @@ class Case:
 
 #: ``Recommendation.status``: the current settings pass (``unchanged``); new
 #: ones pass (``recommended``); none within the bounds does (``not_achievable``,
-#: capacity is needed); or the simulation cap stopped the search
-#: (``incomplete``: the best settings found so far, never a capacity verdict).
-STATUSES = ("unchanged", "recommended", "not_achievable", "incomplete")
+#: capacity is needed); the simulation cap stopped the search
+#: (``incomplete``: the best settings found so far, never a capacity verdict);
+#: or there was no case, so nothing was simulated (``nothing_checked``: no
+#: verdict on the settings at all, E8-20).
+STATUSES = ("unchanged", "recommended", "not_achievable", "incomplete", "nothing_checked")
 
 
 @dataclasses.dataclass
 class Recommendation:
-    achievable: bool | None     # None when the search was incomplete
+    achievable: bool | None     # None when the search was incomplete or had no case
     changed: bool
     settings: dict              # unit -> {"model", "current": {...}, "recommended": {...}}
     cases: list                 # {"key", "ok_before", "binding_before", "ok_after", "binding_after"}
@@ -235,7 +237,9 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
     for c in cases:
         for u in _gfms(c.units):
             settings.setdefault(u.name, {"model": u.model, "current": _settings_of(u)})
-    if gfm0 is None:
+    if not cases:
+        notes.append("nothing was checked: this run has no event these settings can change")
+    elif gfm0 is None:
         notes.append("no grid-forming converter in any case: nothing to tune")
     else:
         notes.append(MARGIN_NOTE)
@@ -325,7 +329,9 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
             comparison = _compare(cases, rec, (d_cur, h_cur), bounds, measured, search, tight)
         except _Budget:
             notes.append(f"the GFM/GFL comparison stopped at the budget of {max_sims} simulations")
-    status = ("incomplete" if achievable is None else "not_achievable" if not achievable
+    if not cases:
+        achievable = None                        # "all pass" of nothing is no pass
+    status = ("nothing_checked" if not cases else "incomplete" if achievable is None else "not_achievable" if not achievable
               else "recommended" if changed else "unchanged")
     return Recommendation(achievable=achievable, changed=changed, settings=settings, cases=after,
                           capacity=capacity, comparison=comparison, simulations=sims[0], margin=margin,

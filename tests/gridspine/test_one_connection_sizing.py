@@ -161,10 +161,16 @@ def test_a_transformer_beside_the_pair_is_held_with_its_group(tmp_path):
 
 def test_a_plan_of_the_joint_method_names_what_it_did_not_judge(tmp_path, monkeypatch):
     """The step-by-step choice priced at twice its cost, so that the joint method's own plan is the result."""
-    from gridspine.static import campus_milp
+    from gridspine.static import campus_joint, campus_milp
 
-    real = campus_milp.ranked_annual
+    real, least = campus_milp.ranked_annual, []
     monkeypatch.setattr(campus_milp, "ranked_annual", lambda inv: 2 * real(inv))
+
+    def first_twice(inv):  # over every hour, the step-by-step choice is priced first
+        least.append(real(inv))
+        return real(inv) * (2 if len(least) == 1 else 1)
+
+    monkeypatch.setattr(campus_joint, "ranked_annual", first_twice)
     n, spec = site(None)
     out = run(tmp_path, n, spec=spec)
     result = invest_campus(out, method="milp")
@@ -349,7 +355,7 @@ def test_the_joint_method_keeps_the_least_cost_result_when_it_does_not_converge(
     n.links_t.p1 = -n.links_t.p0
     out = run(tmp_path, n, spec=spec)
     result = invest_campus(out, method="milp")
-    assert "does not converge" in result["fallback"]
+    assert "did not converge at period 2030" in result["fallback"]
 
 
 @pytest.mark.parametrize(

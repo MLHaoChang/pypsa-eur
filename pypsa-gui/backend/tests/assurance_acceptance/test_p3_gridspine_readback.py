@@ -946,3 +946,13 @@ def test_a_note_taken_without_the_engine_is_no_submission(ran, no_engine):
     note = _assess()
     assert note == {"tool": "gridspine_assess_connection", "error": True}
     assert _verdict(note)["reason"] == "no_submission"
+
+
+def test_the_note_of_a_run_out_of_date_is_no_extra_file(study, monkeypatch):
+    _bundle(study)
+    note = _note("gridspine_export_handoff_bundle", hour=HOUR)
+    monkeypatch.setattr(gs, "stage_status_for_dir", lambda d: {"freshness": "stale"})
+    gs.export_handoff_bundle(study, HOUR)
+    with zipfile.ZipFile(_root(study) / f"bundle_h{HOUR}.zip") as zf:
+        assert f"bundle_h{HOUR}/OUT_OF_DATE.txt" in zf.namelist()
+    assert _verdict(note)["outcome"] == "completed"

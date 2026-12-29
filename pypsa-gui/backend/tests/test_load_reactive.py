@@ -100,9 +100,10 @@ def test_a_load_without_mvar_gets_the_default_and_the_network_keeps_none(ctx):
         "error": None,
         "campus_file": False,
         "links": [],
+        "links_counted": True,
     }
     assert (
-        "1 of 1 loads have no reactive power in the project; their power factor is assumed"
+        "1 of 1 load has no reactive power in the project; its power factor is assumed"
         in said
     )
     pd.testing.assert_frame_equal(n.loads, before[0])
@@ -303,11 +304,14 @@ def test_an_electrolyser_is_named_also_where_no_load_is_assumed(ctx):
     )  # the flow needs a slack on each bus
     n.optimize(solver_name="highs", log_to_console=False)
     out, _ = _flow(n)
-    assert out["ac_pf_load_mvar"]["links"] == ["electrolyser"]
-    assert (
-        load_reactive.assumed_line(out)
-        == "Counts 1 link that draws power at power factor 1."
+    assert [r["load"] for r in out["ac_pf_load_mvar"]["rows"]] == [
+        "mill",
+        "electrolyser",
+    ]
+    assert load_reactive.assumed_line(out) == (
+        "Assumes a power factor for 1 of 2 loads and links that draw power."
     )
+    # a run from before the links had a power factor
     both = {
         "ac_pf_load_mvar": {
             **_state("assumed")["ac_pf_load_mvar"],
@@ -338,7 +342,7 @@ def test_a_switched_off_load_is_not_counted(ctx):
     n.optimize(solver_name="highs", log_to_console=False)
     out, said = _flow(n)
     assert [r["load"] for r in out["ac_pf_load_mvar"]["rows"]] == ["mill"]
-    assert "1 of 1 loads" in said
+    assert "1 of 1 load has" in said
 
 
 def test_a_flow_with_an_infinite_demand_is_refused_by_name_and_reading_it_is_not(ctx):
@@ -519,6 +523,17 @@ def test_a_stored_table_reads_whole_or_not_at_all(ctx):
             load_reactive.assumed_line(state)
             read = stored_flow.load_table(state["ac_pf_load_mvar"])
             json.dumps(read, allow_nan=False).encode()
+
+
+def test_a_load_with_next_to_no_mw_keeps_the_table(ctx):
+    """Its power factor is written as 0.0, and reads as that of a load that never draws."""
+    n = _net()
+    n.add("Load", "coil", bus="b", p_set=1e-12, q_set=2.0)
+    n.optimize(solver_name="highs", log_to_console=False)
+    out, _ = _flow(n)
+    assert out["ac_pf_load_mvar"]["rows"][1]["pf"] == 0
+    rows = stored_flow.load_table(out["ac_pf_load_mvar"])["rows"]
+    assert [(r["load"], r["pf"]) for r in rows] == [("mill", 0.95), ("coil", None)]
 
 
 def test_the_loads_an_older_flow_left_open_are_worked_out_once_per_edit(monkeypatch):

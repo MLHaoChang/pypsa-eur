@@ -58,6 +58,8 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
+import { CostReasons } from './CostReasons'
+import { csvCost } from './sectionWords'
 import { CORRECTED_EXPORT_TEXT, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { countsPartSteps, StepClockNote, type StepClock } from './StepClockNote'
 
@@ -272,9 +274,11 @@ export function statusTone(status: EhSectionStatus): string {
 export function notEstablishedNotes(
   report: EhReferenceDesignReport,
 ): { name: string; note: string }[] {
+  // Without a cost there is no cost per MWh: the same reason, said once.
+  const noCost = report.completeness?.cost === 'not_established' && Boolean(report.sections?.cost?.note)
   return completenessRows(report.completeness)
     .filter(({ name, status }) =>
-      status === 'not_established'
+      status === 'not_established' && !(name === 'tea' && noCost)
       && name !== 'gates' && name !== 'multi_energy'
       && Boolean(report.sections?.[name]?.note))
     .map(({ name }) => ({ name, note: String(report.sections![name].note) }))
@@ -540,7 +544,7 @@ export function frontierCsvRows(
   return points.map(p => [
     p.target_permyriad,
     p.status,
-    p.point?.total_system_cost_eur ?? '',
+    csvCost(p.point?.total_system_cost_eur, p.cost_reason),
     p.point?.achieved_ens_mwh ?? '',
     p.point?.achieved_shed_hours ?? '',
     p.binding ?? '',
@@ -750,7 +754,7 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
   return (table.options ?? []).map(o => [
     o.scenario_id,
     o.status,
-    o.cost_at_target_eur ?? '',
+    csvCost(o.cost_at_target_eur, o.cost_reason),
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
     o.scenario_id === selected ? 'selected' : '',
@@ -841,7 +845,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.value,
     o.unit ?? '',
     o.status,
-    o.cost_at_target_eur ?? '',
+    csvCost(o.cost_at_target_eur, o.cost_reason),
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
     [leverCsvNote(o), stale].filter(Boolean).join(' '),
@@ -1003,7 +1007,7 @@ export function dtcPlanningCsvRows(table: EhDtcPlanningTable): unknown[][] {
   return (table.contingencies ?? []).map(c => [
     c.contingency,
     c.status,
-    c.cost_at_target_eur ?? '',
+    csvCost(c.cost_at_target_eur, c.cost_reason),
     c.built_p_nom_mw ?? '',
     c.condition ?? '',
   ])
@@ -2164,7 +2168,7 @@ export function EhReferenceDesignPanel() {
                                   <span className="text-warn font-sans" data-testid="eh-frontier-knee"> knee</span>
                                 )}
                               </td>
-                              <td className="py-0.5 pr-3 font-sans">{p.status}</td>
+                              <td className="py-0.5 pr-3 font-sans">{p.status === 'cost_not_established' ? 'cost not established' : p.status}</td>
                               <td className="py-0.5 pr-3 text-right">
                                 {p.point?.total_system_cost_eur != null
                                   ? eur(p.point.total_system_cost_eur) : '—'}
@@ -2181,6 +2185,7 @@ export function EhReferenceDesignPanel() {
                       </tbody>
                     </table>
                   </div>
+                  <CostReasons rows={frPoints} testId="eh-frontier-cost-reason" />
                   {report.sections?.frontier?.note && (
                     <p className="text-[10px] text-muted" data-testid="eh-frontier-note">
                       {report.sections.frontier.note}
@@ -2424,6 +2429,7 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              <CostReasons rows={redTable.options} testId="eh-redundancy-cost-reason" />
             </div>
           )}
 
@@ -2490,6 +2496,7 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              <CostReasons rows={levTable.options} testId="eh-levers-cost-reason" />
               {leverBaseLine(levTable, eur) && (
                 <p className="text-[10px] text-muted" data-testid="eh-levers-base">
                   {leverBaseLine(levTable, eur)}
@@ -2634,6 +2641,7 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              <CostReasons rows={dtcPlanTable.contingencies} testId="eh-dtc-planning-cost-reason" />
             </div>
           )}
         </div>

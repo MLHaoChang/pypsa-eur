@@ -75,7 +75,7 @@ Where the project's optimisation is held to its rule for running without the gri
 
 The campus study runs once, on the chosen set, on a private copy (`grid_checks.py`). Its electrical model is drafted from the design, so the equipment in the project's own campus file is not used. The frequency is, and so are the fault levels, R/X and voltage of the grid connection and the power factors of the loads where their source is stated. Those are kept among the result's inputs, so a later change of one shows there.
 
-- **Counted:** each row of the study's compliance table, running without the grid (every hour), and the loss of one unit or branch (chosen hours).
+- **Counted:** each row of the study's compliance table, running without the grid (every hour), and the loss of one unit or branch (every hour, with the worst hour of each kind of failure).
 - Also counted, where the grid code asks for it: the reactive power of each inverter against the curve of the grid code.
 - A question that the grid code does not ask is named in the reason and counts neither way.
 - The loss of the only grid connection is answered by the check of running without the grid. Without such an answer it is "not decided".

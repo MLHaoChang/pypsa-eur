@@ -32,10 +32,12 @@ from services.integrated_design.reliability import named
 try:
     from gridspine.schema.refusal import load_yaml
     from gridspine.schema.sources import WRITTEN_BY_DRAFT, is_assumed
+    from gridspine.static.planning_hours import INTACT_UNSOLVED, LOAD_LOST_TOL_MW
 except ImportError:
     # A build without gridspine: ``available`` says no, and nothing here is asked.
     load_yaml = is_assumed = None
     WRITTEN_BY_DRAFT = frozenset()
+    INTACT_UNSOLVED, LOAD_LOST_TOL_MW = "", 0.0
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +49,6 @@ OWN_FILE = (
     "frequency, and the values of the grid connection and the power factors with a stated source are"
 )
 OLD_CUTS = "The frequency cuts that were applied to the site as it is are not used, because they were found for other units"
-CHOSEN_HOURS = "Judged in chosen hours, not in every hour"
 #: What the user knows of the grid connection from the operator, whatever stands behind it.
 FROM_THE_OPERATOR = {
     "sk_max_mva": ("highest fault level", "MVA"),
@@ -102,6 +103,7 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
     from services import campus_electrical_service as ce
 
     from services.solver.island import CUTS_FILE
+    from services.solver.partial_dispatch import FINGERPRINTS
 
     strategy = C.Pinned("the settings of the campus study", C.fingerprint(SETTINGS))
     grid_code = C.Pinned(code["id"], pin) if code else None
@@ -133,6 +135,10 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         if normal.solved is None:
             why = f"The grid checks need a dispatch of this design, and there is none: {normal.reason}"
             return C.Compliance(design, C.OPEN, (), grid_code, strategy, reason=why), ()
+        # A solve records the project it ran in, and the study holds the files beside the network against that. This
+        # folder has the design without the project's settings, so the record says nothing about it.
+        for key in FINGERPRINTS:
+            normal.solved.meta.pop(key, None)
         with ce._netcdf_lock():
             normal.solved.export_to_netcdf(own / ce.NETWORK_FILE)
         settings = dict(SETTINGS)
@@ -422,9 +428,38 @@ def _with_rule(alone: C.Check, cfg, normal: normal_operation.Normal) -> C.Check:
     return dataclasses.replace(alone, status=worst, detail=f"{told}. {alone.detail}")
 
 
+def _of_one_loss(r: Mapping, campus: Mapping) -> tuple[list[tuple[str, str]], list[tuple[str, str]], float | None]:  # fmt: skip
+    """What fails and what stays open in the row of one loss, each with its hour, and the overload in %. Every kind of
+    failure has an hour of its own, so an hour without a solution hides none of the others."""
+
+    def at(column: str) -> str:
+        return f" at hour {int(r[column])}"
+
+    failed, open_ = [], []
+    cut = _number(r["load_lost_mw"]) or 0.0
+    if cut > LOAD_LOST_TOL_MW:
+        failed.append((at("hour"), f"{cut:.1f} MW of load are cut off"))
+    elif r["islanded"]:
+        open_.append(("", "whether the part that is cut off can run alone is not judged"))  # fmt: skip
+    elif r["worst_unsolved_cause"] not in (None, "", INTACT_UNSOLVED):
+        open_.append((at("worst_unsolved_hour"), "the load flow has no solution"))
+    pct = _number(r["worst_loading_pct"])
+    if pct is not None and pct > 100:
+        where = _name(campus, r["worst_loading_branch"])
+        failed.append((at("worst_loading_hour"), f"{where} at {pct:.0f} % of its rating"))  # fmt: skip
+    else:
+        pct = None
+    if (off := _number(r["worst_voltage_excursion_pu"])) is not None:
+        failed.append((at("worst_voltage_hour"), f"a voltage is {off:.3f} pu outside its limits"))  # fmt: skip
+    if (deg := _number(r["worst_angle_deg"])) is not None:
+        failed.append((at("worst_angle_hour"), f"the voltage angle of {deg:.0f}° is above its limit"))  # fmt: skip
+    return failed, open_, pct
+
+
 def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.Check:
-    """Whether the site holds when any one unit or branch is lost. A case that only cuts it off from the grid is the
-    question of ``alone``, when that has an answer."""
+    """Whether the site holds when any one unit or branch is lost, in every hour. The study gives one row per loss,
+    with the worst hour of each kind of failure. A loss that only cuts the site off from the grid is the question of
+    ``alone``, when that has an answer."""
     failed, open_, loading = [], [], []
     rows = (planning or {}).get("rows") or []
     if why := (planning or {}).get("not_judged_reason"):
@@ -434,44 +469,44 @@ def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.
     elif not planning or planning.get("error") or not rows:
         why = (planning or {}).get("error")
         open_.append(f"The study gave no result{f': {why}' if why else ''}")
-    for x in _named(planning or {}, "not_converged"):
+    unsolved = _named(planning or {}, "not_converged")
+    missing = _named(planning or {}, "hours_missing")
+    for x in unsolved:
         open_.append(f"{x[:1].upper()}{x[1:]}: the load flow has no solution with everything in service")  # fmt: skip
-    if rows:
-        for r in rows:
-            lost = _name(campus, r["contingency_id"])
-            when = f"Loss of {lost} at hour {r['hour']}"
-            if r["islanded"] and _only_the_grid(campus, r["contingency_id"]):
-                if alone is None or alone.status == C.OPEN:
-                    open_.append(
-                        f"{when}: whether the site can then run without the grid is not judged"
-                    )
-            elif r["verdict"] == "fail" and r["islanded"]:
-                failed.append(
-                    f"{when}: {_number(r['load_lost_mw']) or 0:.1f} MW of load are cut off"
-                )
-            elif not r["converged"]:
-                open_.append(f"{when}: the load flow has no solution")
-            elif r["islanded"] and r["verdict"] == "pass":
+    for r in rows:
+        lost = f"Loss of {_name(campus, r['contingency_id'])}"
+        if r["islanded"] and _only_the_grid(campus, r["contingency_id"]):
+            if alone is None or alone.status == C.OPEN:
                 open_.append(
-                    f"{when}: whether the part that is cut off can run alone is not judged"
+                    f"{lost}: whether the site can then run without the grid is not judged"
                 )
-            elif r["verdict"] == "fail":
-                pct = max((_number(r[f"stage{k}_loading_pct"]) or 0.0, k) for k in (1, 2))  # fmt: skip
-                if pct[0] > 100:
-                    loading.append(pct[0])
-                    at = _name(campus, r[f"stage{pct[1]}_branch"])
-                    failed.append(f"{when}: {at} at {pct[0]:.0f} % of its rating")
-                else:
-                    failed.append(f"{when}: {_first(r)}")
-            elif r["verdict"] != "pass":
-                open_.append(f"{when}: {_first(r)}")
-        open_ += [f"{x} was not judged" for x in _named(planning, "excluded", "unscreened")]  # fmt: skip
+            continue
+        found, undecided, pct = _of_one_loss(r, campus)
+        if r["verdict"] == "fail" and not found and not undecided:
+            found = [("", _first(r))]
+        if r["worst_unsolved_cause"] == INTACT_UNSOLVED and not unsolved:
+            open_.append("In some hours the load flow has no solution with everything in service")  # fmt: skip
+        if pct is not None:
+            loading.append(pct)
+        n, due = int(r["hours_failed"]), int(r["hours_due"])
+        many = f" ({n} of {due} hours do not pass)" if n > 1 else ""
+        for told, into in ((found, failed), (undecided, open_)):
+            for at, what in told:
+                into.append(f"{lost}{at}{many}: {what}")
+                many = ""
+        if left := due - int(r["hours_judged"]):
+            if not missing:
+                open_.append(f"{lost}: {left} of {due} hours were not judged")
+        elif r["verdict"] not in ("pass", "fail"):
+            open_.append(f"{lost}: {_first(r)}")
+    if rows:
+        open_ += [f"Not judged: {x}" for x in (*missing, *_named(planning, "excluded", "unscreened"))]  # fmt: skip
     status = C.FAIL if failed else C.OPEN if open_ else C.PASS
     return _made(
         status,
         id=N_1,
         label="Loss of one unit or branch",
-        detail=". ".join([x for x in (_shown(failed + open_), CHOSEN_HOURS) if x]),
+        detail=_shown(failed + open_),
         engine=NAME,
         source=_SOURCE,
         value=max(loading) if loading and len(loading) == len(failed) else None,
