@@ -429,7 +429,8 @@ describe('RunMonitor', () => {
   })
 
   it.each([
-    ['The app has no price for \u201cModel B\u201d, so it can\u2019t keep the run\u2019s cost limit', 'Choose another model in'],
+    ['The app has no price for \u201cModel B\u201d, so it can\u2019t keep the run\u2019s cost limit', 'Set its price in Settings, Assistant model, or choose another model in'],
+    ['When \u201cModel B\u201d is overloaded, the app switches to another model, and it has no price for that one, so it can\u2019t keep the run\u2019s cost limit', 'Choose another model in'],
     ['\u201cModel B\u201d: It has no key', 'Add its key in Settings or choose another model in'],
   ])('offers no Resume with a model that would stop the run again: %s', async (model_problem, how) => {
     const stopped = structuredClone(STATES.model_gone)

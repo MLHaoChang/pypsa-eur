@@ -247,6 +247,20 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     # The grid connection.
     Setting(
+        "Load",
+        _s(
+            "eh_critical",
+            "Critical load",
+            "This load must not be lost, wherever it is connected. Mark also what it cannot "
+            "run without, such as the cooling of servers.",
+            kind="bool",
+        ),
+        "reliability",
+        {F.ADEQUACY: "uses", F.FINANCE: "uses"},
+        default=False,
+        eh_kind="bool",
+    ),
+    Setting(
         "connection",
         _s(
             "poc_xr",
