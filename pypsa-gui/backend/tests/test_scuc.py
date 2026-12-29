@@ -1594,6 +1594,20 @@ def test_the_loss_of_a_plant_is_one_module_and_its_others_respond(modules, ramp,
     assert kinds["plant"] == ("One module of" if modules > 1 else None)
 
 
+def test_the_other_modules_add_no_more_than_their_room():
+    n = _plant(4, ramp=3.0)  # 10 MW each in 10 minutes, more than the room of 7 MW
+    _solve(n, ON)
+    assert _uncovered(n) <= 1e-5
+
+
+def test_the_lost_module_does_not_help():
+    """Four modules give 7.5 MW each, and 2.2 MW more in 10 minutes: three others are too few, four would do."""
+    n = _plant(4, ramp=0.66, load=(30.0,) * 4)
+    _solve(n, ON)
+    assert _uncovered(n) <= 1e-5
+    assert (n.generators_t.status[["g1", "g2"]].sum(axis=1) >= 1).all()
+
+
 def test_a_plant_covers_itself_only_with_the_modules_that_run():
     """52 MW from three modules leave 8 MW: the loss of one needs a fourth, or a dear unit."""
     four = _plant(4)
