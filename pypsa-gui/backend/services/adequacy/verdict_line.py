@@ -34,9 +34,22 @@ def _g(v: float) -> str:
 
 
 def verdict_line(summary: dict | None) -> str | None:
-    """The lead of the Guided verdict sentence, or None without a summary."""
+    """The lead of the Guided verdict sentence, or None without a summary. What the verdict assumes about the size of
+    a plant's units stands right after it, as there."""
     if not isinstance(summary, dict):
         return None
+    line, undecided, units = _lead(summary), _word("inconclusive"), _units(summary)
+    if units and units not in line and line.startswith(undecided):
+        return f"{undecided}{units}{line[len(undecided) :]}"
+    return line
+
+
+def _units(summary: dict) -> str:
+    said = summary.get("one_unit")
+    return said if isinstance(said, str) else ""
+
+
+def _lead(summary: dict) -> str:
     verdict = (
         summary.get("verdict") if isinstance(summary.get("verdict"), str) else None
     )
@@ -48,19 +61,28 @@ def verdict_line(summary: dict | None) -> str | None:
     if isinstance(worst, dict):
         lole = _num(worst.get("lole_h_per_year"))
         where = f" in the {worst.get('period')} period"
+    units = _units(summary)
+    # Supply without failure data, or data on a range: the study's own sentence says what the verdict rests on.
+    missing = summary.get("no_failure_data")
+    if summary.get("no_failure_data_holds") is True and isinstance(missing, str):
+        return missing
+    ranged = summary.get("assumed_ranges")
+    if isinstance(ranged, dict) and ranged.get("text"):
+        goal = "" if target is None else f", for a goal of {_g(target)} h a year"
+        return f"{ranged['text']} Shortfall: {ranged.get('figure')}{goal}{units}."
     if verdict == "fail" and lole is not None and target is not None:
-        return f"{_word('fail')}: about {lole:.1f} h/yr of shortfall{where} vs a {_g(target)} h/yr goal"
+        return f"{_word('fail')}{units}: about {lole:.1f} h/yr of shortfall{where} vs a {_g(target)} h/yr goal"
     if verdict == "inconclusive" and target is not None:
         return _word("inconclusive")
     if verdict == "pass" and lole is not None and target is not None:
         if lole < 0.05:
-            return f"{_word('pass')}: no shortfall expected{' in any period' if where else ''}, under the {_g(target)} h/yr goal."
+            return f"{_word('pass')}{units}: no shortfall expected{' in any period' if where else ''}, under the {_g(target)} h/yr goal."
         if where:
             return (
-                f"{_word('pass')}: the goal of {_g(target)} h/yr is met in every period. "
+                f"{_word('pass')}{units}: the goal of {_g(target)} h/yr is met in every period. "
                 f"The highest shortfall is about {lole:.1f} h/yr,{where}."
             )
-        return f"{_word('pass')}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal."
+        return f"{_word('pass')}{units}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal."
     if lole is not None and target is None:
         if lole < 0.05:
             return "No reliability goal was set: the study expects no shortfall. Set a goal to certify."

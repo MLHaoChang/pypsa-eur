@@ -527,6 +527,12 @@ def test_a_study_without_front_is_masters():
     assert (
         report.sections["levers"].payload["base_cost_eur"] == report.cost_at_target_eur
     )
+    # Why a cost or a cost per MWh is missing (study cost, #3060): nothing is here.
+    assert report.sections["cost"].payload["reason"] is None
+    options = report.sections["levers"].payload["options"]
+    assert options and all(o["cost_reason"] is None for o in options)
+    assert report.tea.lcoe_note is None
+    why = {"lcoe_note"}
     # The lever rows' fields for a connection the solve sizes (E8-11): empty for this row,
     # pinned here by value.
     levers = report.sections["levers"].payload
@@ -608,6 +614,13 @@ def test_a_study_without_front_is_masters():
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
+    # What was counted as one unit (E4-56), newer than the digest.
+    counted = report.sections["certification"].payload.pop("one_unit")
+    assert [(r["name"], r["mw"], r["units"]) for r in counted["rows"]] == [
+        ("base", 60.0, 1),
+        ("peaker", 40.0, 1),
+        ("grid_supply", 200.0, 1),
+    ]
     # The note on the cost per MWh is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
     # master's wording.
     notes = (
@@ -625,10 +638,16 @@ def test_a_study_without_front_is_masters():
                 exclude={
                     "valued_to_year": True,
                     "battery_wear_eur": True,
-                    "tea": new,
+                    "tea": new | why,
                     "sections": {
-                        "tea": {"payload": new},
-                        "levers": {"payload": {"base_cost_eur"}},
+                        "cost": {"payload": {"reason"}},
+                        "tea": {"payload": new | why},
+                        "levers": {
+                            "payload": {
+                                "base_cost_eur": True,
+                                "options": {"__all__": {"cost_reason"}},
+                            }
+                        },
                         "sizing": {"payload": {"horizon"}},
                         "certification": {"payload": {"clock"}},
                     },

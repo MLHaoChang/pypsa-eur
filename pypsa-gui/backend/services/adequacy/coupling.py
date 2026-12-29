@@ -136,7 +136,7 @@ ENERGY_FLOOR_MWH = 1.0
 _OPTIMAL = ("ok", "optimal")
 
 _ROW_KEYS = ("eps_permyriad", "solve_status", "condition", "cost_eur",
-             "ens_mwh", "cap_mwh", "binding", "plateau", "mc")
+             "cost_reason", "ens_mwh", "cap_mwh", "binding", "plateau", "mc")
 
 
 def _f(v) -> float | None:
@@ -223,12 +223,15 @@ def _warn_if_crn_broke(plan_hash, reused: dict, fresh: dict) -> None:
             plan_hash)
 
 
-def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc) -> dict:
+def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc,
+         cost_reason=None) -> dict:
     return {
         "eps_permyriad": float(eps),
         "solve_status": str(status) if status is not None else "failed",
         "condition": condition,
         "cost_eur": cost,
+        # Why a solved iterate has no cost, in words; None when it has one.
+        "cost_reason": cost_reason,
         "ens_mwh": ens,
         "cap_mwh": cap,
         "binding": binding,
@@ -352,6 +355,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         status = res.get("status")
         condition = res.get("condition")
         cost = _f(res.get("cost_eur"))
+        why = res.get("cost_reason")
         ens = _f(res.get("ens_mwh"))
         cap = _f(res.get("cap_mwh"))
         binding = res.get("binding")
@@ -360,7 +364,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # NEVER evaluated: `p_nom_opt` still holds the previous plan, so
             # an MC here would score the wrong iterate against this ε.
             row = _row(e, status, condition, cost, ens, cap, binding,
-                       False, None)
+                       False, None, why)
             _emit(row)
             return row, ("infeasible" if _is_infeasible(status, condition)
                          else "failed"), None
@@ -393,7 +397,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             except Exception as exc:                          # noqa: BLE001
                 logger.exception("coupling loop: evaluate raised at eps=%r", e)
                 row = _row(e, status, f"evaluate failed: {exc}",
-                           cost, ens, cap, binding, False, None)
+                           cost, ens, cap, binding, False, None, why)
                 _emit(row)
                 return row, "error", None
             if reusable and plan_hash is not None \
@@ -418,7 +422,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # route's record running for ever with no iterates on it.
             logger.exception("coupling loop: unusable metrics at eps=%r", e)
             row = _row(e, status, f"evaluate returned unusable metrics: {exc}",
-                       cost, ens, cap, binding, False, None)
+                       cost, ens, cap, binding, False, None, why)
             _emit(row)
             return row, "error", None
         # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
@@ -426,7 +430,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
                                   mc["event_h"], mc["n_samples"], MAX_DRAWS,
                                   mc.get("rare_outages"))
-        row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
+        row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc, why)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
                 "not_confident": "not_confident"}[mc["goal"]["verdict"]]
@@ -606,6 +610,7 @@ def snapshot_hash(mc_inputs) -> str:
     import numpy as _np
 
     from services.adequacy.mc import relief_key
+    from services.adequacy.plant_chain import plant_key
     h = hashlib.sha256()
     for name, cap, q, prof in sorted(
             (str(u.name), float(u.capacity_mw),
@@ -624,7 +629,9 @@ def snapshot_hash(mc_inputs) -> str:
              # Phase 12d: …and its capacity series, in MW per hour.
              + b"\x1e"
              + (b"" if getattr(u, "capacity_series", None) is None
-                else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes()))
+                else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes())
+             # E4-56: …and the units it stands for.
+             + plant_key(u))
             for u in mc_inputs.units):
         h.update(f"{name}\x1f{cap!r}\x1f{q!r}\x1e".encode() + prof + b"\x1e")
     h.update(b"\x1d")
@@ -646,11 +653,14 @@ def snapshot_hash(mc_inputs) -> str:
 
 # ── the RAM stage's firm floor, read by planning (DC chain 17) ────────────
 
-def ram_floor_margin(cover_mw: float, peaks_mw) -> float:
+def ram_floor_margin(cover_mw: float, peaks_mw, by_period=()) -> float:
     """The reserve margin that holds the RAM firm floor in EVERY period:
     ``max over P of cover / peak_P``, so ``(1 + m) * peak_P >= peak_P +
     cover`` wherever the peak is lower than the diagram's critical peak too
     (GK A ruling (b)). Conservative in periods with a higher peak.
+
+    ``by_period``: the floor row's own cover per period (E4-57), held against that
+    period's peak; a period it doesn't name takes ``cover_mw``, the highest.
 
     ``peaks_mw`` maps each period to the planning reserve margin's own peak
     (``solver.adequacy.reserve_margin_facts``). A period without a positive
@@ -666,7 +676,8 @@ def ram_floor_margin(cover_mw: float, peaks_mw) -> float:
         raise ValueError(
             f"no positive peak in period(s) {', '.join(bad)}: a reserve "
             "margin cannot hold a firm floor there")
-    return max(cover / v for v in peaks.values())
+    own = {str(r["period"]): float(r["value"]) for r in by_period or ()}
+    return max(own.get(str(P), cover) / v for P, v in peaks.items())
 
 
 def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
@@ -685,7 +696,7 @@ def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
     row = floor_row(rows)
     if row is None:
         return cfg, None
-    derived = ram_floor_margin(row["value"], peaks_mw)
+    derived = ram_floor_margin(row["value"], peaks_mw, row.get("by_period"))
     raw = getattr(cfg, "reserve_margin", None)
     try:
         existing = float(raw) if raw is not None else None
@@ -767,4 +778,11 @@ def with_ram_k(cfg, rows) -> tuple:
     }
     if new == existing:
         return cfg, applied
-    return dataclasses.replace(cfg, firm_power_k=new), applied
+    # A plan built in stages: each period's own count, never below the setting (E4-57).
+    own = {
+        str(r["period"]): max(existing or 0, ram_k if r.get("k") is None else r["k"])
+        for r in row.get("by_period") or ()
+    }
+    if own:
+        applied["k_by_period"] = own
+    return dataclasses.replace(cfg, firm_power_k=own or new), applied

@@ -17,6 +17,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import LeftOutLine from './LeftOutLine'
 import { BatteryNote, batteryUndecidedText } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { StepClockNote } from './StepClockNote'
@@ -281,6 +282,13 @@ const COPT_STORAGE_TIP =
   + 'a dash rather than a "no" because there is no version of this engine that '
   + 'could answer it.'
 
+// A run that cannot stand beside the COPT shown (dc-expert 02) is named so in
+// its own row; the sentence that explains it is the panel's one notice.
+const MC_SOLVE_LABEL = {
+  other: 'Sequential MC (earlier state)',
+  unknown: 'Sequential MC (state not recorded)',
+} as const
+
 const NOT_RUN_TIP =
   'not run — this engine has produced no result in the current session, which '
   + 'is a different statement from a result of zero.'
@@ -312,6 +320,8 @@ export function EngineComparison({ adequacy, copt, mc }: {
   mc: McStatus | null
 }) {
   const m = mc?.result?.metrics ?? null
+  // The rows align only when the engines read one solve.
+  const alignment = mc?.solve_match ? undefined : ALIGNMENT_TIP
   // A plan over several years reads per year in both rows, its interval too.
   const several = m != null && severalYears(m) != null
   const coptWorst = copt ? worstPeriod(copt.metrics) : null
@@ -361,7 +371,7 @@ export function EngineComparison({ adequacy, copt, mc }: {
       basis: copt ? copt.metrics.time_basis : null,
     },
     {
-      engine: 'mc', label: 'Sequential MC', metric: 'EUE / LOLE',
+      engine: 'mc', label: mc?.solve_match ? MC_SOLVE_LABEL[mc.solve_match] : 'Sequential MC', metric: 'EUE / LOLE',
       value: mcValue,
       fidelity: mc?.result?.fidelity ?? 'sequential_mc',
       storage: {
@@ -393,13 +403,13 @@ export function EngineComparison({ adequacy, copt, mc }: {
             <th className="text-left font-medium py-1 pr-3">Engine</th>
             <th
               className="text-left font-medium py-1 pr-3"
-              data-testid="cmp-metric-header" title={ALIGNMENT_TIP}
+              data-testid="cmp-metric-header" title={alignment}
             >
               Metric
             </th>
             <th
               className="text-left font-medium py-1 pr-3"
-              data-testid="cmp-value-header" title={ALIGNMENT_TIP}
+              data-testid="cmp-value-header" title={alignment}
             >
               Value (+CI)
             </th>
@@ -416,7 +426,7 @@ export function EngineComparison({ adequacy, copt, mc }: {
                 data-testid={`cmp-row-${r.engine}`}>
               <td className="py-1 pr-3 font-medium">{r.label}</td>
               <td className="py-1 pr-3" data-testid={`cmp-metric-${r.engine}`}
-                  title={ALIGNMENT_TIP}>{r.metric}</td>
+                  title={alignment}>{r.metric}</td>
               {cell(r, 'value', r.value)}
               <td className="py-1 pr-3 font-mono">{r.fidelity}</td>
               <td
@@ -535,9 +545,15 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
+      {/* `solve_note` is about comparing with the COPT, so it needs both results on the page. */}
       <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note}
+        solveNote={m && copt ? payload?.solve_note : payload?.stale_note}
         marksChanged={!!payload?.sites_marked?.length}
         testId="mc-edited" />
+      {/* Once per page: the COPT chips above say it when there is a COPT result. */}
+      {m && !copt && payload?.left_out && !payload.stale_note && (
+        <div className="mx-3 my-1"><LeftOutLine leftOut={payload.left_out} testId="mc-left-out" /></div>
+      )}
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -751,9 +767,9 @@ export function McPanel() {
                 <span data-testid="mc-goal-verdict"
                   className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
                   {result.assumed_ranges?.text
-                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}.` : result.no_failure_data?.holds
-                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}.`
-                      : <>{mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}</>}
+                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.` : result.no_failure_data?.holds
+                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.`
+                      : <>{mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}{m.one_unit?.text}</>}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A reliability study of a plan in stages no longer stops with an error when a unit or a grid connection fails in a stage without a battery, before the first one is built or after the last one is gone.
