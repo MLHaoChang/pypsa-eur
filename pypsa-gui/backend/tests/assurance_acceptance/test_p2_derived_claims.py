@@ -626,6 +626,8 @@ def test_a_derived_record_stored_by_masters_code_replays_with_its_own_text(
     )
     captured = json.loads(fixture.read_text())["derived"]
     ctx = solve(grid)
+    # G1 costs nothing to build, so any size from 5 MW up is as cheap: the records hold HiGHS 1.14.0's pick.
+    ctx.network.generators.at["G1", "p_nom_opt"] = 1e6
     raw = (
         json.dumps(captured["records"])
         .replace(captured["owner_id"], records.actor_id())

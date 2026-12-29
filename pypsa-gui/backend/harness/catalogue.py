@@ -1653,7 +1653,9 @@ TOOLS: list[dict[str, Any]] = [
         "All projects on disk as ProjectInfo entries: name, id, created_at, "
         "has_solver_config, bus_count, snapshot_count, objective, "
         "study_finished (a finished Guided study was saved), "
-        "has_orphan_tmp, missing, parent_project, scenario_description, "
+        "has_orphan_tmp, missing, details_unreadable (the project's files "
+        "could not be read, so its counts are 0 and its objective is null), "
+        "parent_project, scenario_description, "
         "scenario_type, project_kind (null = capacity_expansion; "
         "'planning_dynamics' for a gridspine study), study_owned, "
         "owner_study_id, owner_study_name (study_owned = a decision study's own "
@@ -1710,12 +1712,15 @@ TOOLS: list[dict[str, Any]] = [
         "force or rebind. force=true over a project that is not the open one "
         "also replaces that project's chat history: tell the user before you "
         "ask for it. After a network import no project is open; to save back "
-        "under the same name and keep its chat, leave force out. "
+        "under the same name and keep its chat, leave force out. A 409 "
+        "stored_results_replaced names stored results this save would remove: "
+        "ask the user, and only on their yes retry with replace_results=true. "
         "Safety: destructive.",
         {
             "name": {"type": "string"},
             "force": {"type": "boolean"},
             "expect": {"type": "string"},
+            "replace_results": {"type": "boolean"},
         },
         ["name"],
     ),
@@ -1779,7 +1784,7 @@ TOOLS: list[dict[str, Any]] = [
         "list_projects filtered to entries where parent_project == name. Each "
         "entry is a ProjectInfo {name, id, created_at, has_solver_config, "
         "bus_count, snapshot_count, objective, study_finished, has_orphan_tmp, "
-        "missing, parent_project, scenario_description, scenario_type, project_kind, "
+        "missing, details_unreadable, parent_project, scenario_description, scenario_type, project_kind, "
         "study_owned, owner_study_id, owner_study_name, bundle_owned, "
         "owner_bundle_id, settings, my_access, "
         "can_manage_members, owner_email (always null here)} per "
@@ -2055,7 +2060,7 @@ TOOLS: list[dict[str, Any]] = [
         "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
         "that so many generators without a fixed output are set to half of what they can deliver, which is "
         "not a result; if `loads_without_figure` is not 0, that so many loads have a gap in that hour, "
-        "where the missing MW or Mvar count as 0; if `extendable`, that sizes are the entered ones, not those a solve chose. "
+        "where the missing MW or Mvar count as 0; if `extendable`, whose sizes it has: with `solved_sizes` those the last run chose, and `not_built` parts it did not build are switched off; else the entered ones, because there is no up-to-date run. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
@@ -3746,7 +3751,8 @@ TOOLS: list[dict[str, Any]] = [
         "Read the investment-case run and its stored report. detail='summary' (default): "
         "{run: {status, stage, error_code}, report: {present, stale, changed}, headlines "
         "(equity and project IRRs as fractions, NPVs, lifecycle NPV, payback, LCOE, "
-        "min/avg DSCR, LLCR, PLCR), solve_ppa, wacc_gate, completeness, reasons, flags} — "
+        "min/avg DSCR, LLCR, PLCR), campus_cost (say these marks with any cost), solve_ppa, wacc_gate, "
+        "completeness, reasons, flags} — "
         "an unknown number reads 'not established': NEVER report it as 0. A stale report "
         "(an input changed since the run) must be called stale. detail='cashflows': the "
         "cashflow lines (year, stream, counterparty, amount, source, contract), one "
