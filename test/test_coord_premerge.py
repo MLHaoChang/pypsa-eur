@@ -91,6 +91,7 @@ def run(
     pr=MEMBER,
     script=SCRIPT,
     args=("7",),
+    batch_prs=(),
     **env,
 ):
     """Run premerge.sh against a fake gh (check runs, workflow runs, comments)."""
@@ -116,6 +117,9 @@ def run(
             f"#!{sys.executable}\n"
             "import sys\n"
             f"notes = {notes!r}\n"
+            "batch_repos = 'repos/MLHaoChang/pypsa-eur/pulls', 'repos/mlhaochang/x/pulls'\n"
+            "if sys.argv[1:4] == ['api', '-X', 'GET'] and sys.argv[4] in batch_repos:\n"
+            f"    sys.exit(print({json.dumps(json.dumps(list(batch_prs)))}))\n"
             "if sys.argv[2:] == ['repos/MLHaoChang/pypsa-eur/pulls/7']:\n"
             f"    sys.stdout.write({json.dumps(pr)!r})\n"
             f"    sys.exit({gh_exit})\n"
@@ -1180,6 +1184,34 @@ def test_a_batch_merge_waits_until_the_batch_is_on_master(
     assert status == (0 if template else READY), out
     assert f"GK OK @{old}: carries (clean master merge)" in out
     assert "waits for" not in out
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_closed_batch_is_not_waited_for_and_carries_no_ok(
+    repos, template_script, template
+):
+    """The batch holds the member's old head, which the PR merged on its own."""
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    batch_of(remote, "member", {"other.py": "o\n"})
+    batch_of(remote, "claude/batch-a", {"own.py": "o\n"})
+    git(remote, "checkout", "-q", "claude/batch-a")
+    git(remote, "merge", "-q", "--no-ff", "-m", "add member", "member")
+    tip = git(remote, "rev-parse", "HEAD")
+    git(remote, "checkout", "-q", "master")
+    merge_into_pr(remote, "member")
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = kw if template else {}
+    status, out = gate(clone, old, **kw)
+    assert f"{WAIT}: blocks" in out
+    head = {"ref": "claude/batch-a", "sha": tip}
+    head["repo"] = {
+        "full_name": "mlhaochang/x" if template else "MLHaoChang/pypsa-eur"
+    }
+    closed = {"state": "closed", "merged_at": None, "head": head}
+    status, out = gate(clone, old, batch_prs=[closed], **kw)
+    assert "waits for batch" not in out and "batch wait" not in out, out
+    assert f"GK OK @{old}: stale" in out
 
 
 def test_every_unlanded_batch_merge_is_waited_for(repos):

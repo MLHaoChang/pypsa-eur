@@ -549,3 +549,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **A batch had to hold the current base branch, so each one waited about 1.5 hours for the full run of the one before.**
   - Fix: a batch built on the head of an earlier batch passes once that one has landed, if a merge base has the base branch's tree and every first-parent commit of the base branch the batch does not hold merges into it as its own tree. The last condition covers a run that started before a commit and its revert. Git errors block. A shallow clone fetches its history first and blocks if some is still missing: the merge script's own shallow fetch makes every clone shallow, so that alone may not block, and reading around the cut was not enough, because with two merge bases git joins them from an older commit when the cut hides a newer one. Decide it from git alone: no lookup of which PR landed is needed.
   - Lives in: `batch_check.py`; the base branch's own run is checked by hand before the second landing.
+
+## 29 Dec 2026: a wait for a batch that will never land
+
+- **A pull request waited for a closed batch.** It had merged another open change's old head, which the closed batch held too, so the merge check asked for a landing that could not happen.
+  - Fix: no wait when the batch's own pull request is closed without a merge and the head holds none of the batch's own commits. No OK carries over a closed batch's merge. When GitHub can't be asked, the wait stays.
+  - Lives in: `carries.py`; the coordinator skill, "Merging".

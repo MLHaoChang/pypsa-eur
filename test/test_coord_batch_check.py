@@ -1504,6 +1504,22 @@ def test_history_that_cannot_be_fetched_blocks_if_it_matters(either_hub, remote_
         assert SIDE in res.stdout
 
 
+def test_a_cut_on_master_s_side_alone_blocks(either_hub):
+    """The batch's head does not hold the cut commit, so only master's walk does."""
+    hub = either_hub
+    a, _ = side_by_side(hub)
+    land(hub, a)
+    git(hub.remote, "checkout", "-q", "-b", "aside", "master")
+    hub.commit({})
+    lost = hub.commit({})
+    git(hub.remote, "checkout", "-q", "master")
+    git(hub.remote, "merge", "-q", "--no-ff", "-m", "aside", "aside")
+    git(hub.clone, "fetch", "-q", "origin")
+    for repo in (hub.remote, hub.clone):
+        (repo / ".git/shallow").write_text(f"{lost}\n")
+    hub.blocked(NOT_HELD + "(a) the clone lacks history")
+
+
 def test_premerge_s_own_shallow_fetch_does_not_block(hub):
     old = git(hub.remote, "rev-parse", "HEAD")
     script = hub.remote / "scripts/coord/premerge.sh"
