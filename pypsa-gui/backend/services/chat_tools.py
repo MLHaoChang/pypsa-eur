@@ -3128,6 +3128,10 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         out["refusal"] = {"code": _cut(refusal.get("code"), 120),
                           "detail": _cut(refusal.get("detail"), 300)}
     out["headlines"] = _ic_headlines(report)
+    from services.finance.campus_cost import cost_marks
+
+    if marks := cost_marks(p):          # beside the figures: the cut flags list can lose them
+        out["campus_cost"] = marks
     if left_out := without_owner_words(p.get("flags")):
         out["purchases_left_out"] = _cut(left_out, 900)
     if p.get("lcoe_not_established"):
@@ -3436,7 +3440,7 @@ def solve_ppa_price(target_irr: float, target_year: int,
         # campus study's unmet needs (campus-IC 05).
         "flags": [_cut(f, 160) for f in [*(out.get("solve_ppa_flags") or []),
                                          *(f for f in case.flags if f.startswith(
-                                             ("campus_study_", "campus_needs_unresolved",
+                                             ("campus_study_", "campus_needs_unresolved", "campus_cost_preliminary",
                                               "growth_placeholder:")))]],
         "basis": ("post-tax equity IRR on the incremental cash against the counterfactual "
                   "supply cost, over operating years 1..target_year (SAM ppa_soln_mode=0)"),

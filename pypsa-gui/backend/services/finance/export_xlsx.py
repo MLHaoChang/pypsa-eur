@@ -32,6 +32,7 @@ from models.finance import (
 from services.finance import irr_note
 from services.finance import money_text as T
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
+from services.finance.campus_cost import cost_marks
 from services.finance.debt import CFADS_DEFINITION
 from services.finance.tax_layers import write_off_notes
 from services.finance.without_owner import without_owner_words
@@ -274,6 +275,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
     _rows(summary, ([["Caveat", left_out]] if left_out else [])
           + [["Caveat", text] for f, text in BASELINE_CAVEATS
                     if any(x == f or x.startswith(f + ":") for x in flags)]
+          + [["Caveat", mark] for mark in cost_marks(project_payload)]
           + [["Caveat", words] for words in write_off_notes(sorted(flags))]
           + [["Caveat", f"{irr_note.NAMES[series]}: {text}"]
              for series, text in irr_note.stored_notes(project_payload).items()],
