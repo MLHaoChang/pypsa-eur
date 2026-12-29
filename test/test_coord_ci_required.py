@@ -262,3 +262,57 @@ def test_workflow_tools_maps_exact_frame_parity():
     )
     assert runner == "pytest"
     assert "tests/test_exact_frame_json_parity.py" in tests
+
+
+# The gridspine suite's shards: "Gridspine" sums up "Gridspine shard i/N".
+GRIDSPINE = ["Gridspine shard 1/2", "Gridspine shard 2/2", "Gridspine"]
+
+
+@pytest.mark.parametrize("name", GRIDSPINE)
+def test_once_a_gridspine_shard_ran_every_gridspine_check_is_required(name):
+    rows = run("Changes", "GUI frontend", *SUITE, *GRIDSPINE)
+    assert ci.missing(rows) == []
+    left = [r for r in rows if r[2] != name]
+    assert ci.missing(left) == [name]
+    skipped = [*left, ("completed", "skipped", name)]
+    assert ci.missing(skipped) == [name]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [("completed", "success", "Gridspine")],  # a head from before the shards
+        [  # nothing for the suite to test
+            ("completed", "skipped", "Gridspine"),
+            ("completed", "skipped", "Gridspine shard ${{ matrix.shard }}/2"),
+        ],
+    ],
+)
+def test_no_gridspine_shard_ran_so_none_is_required(rows):
+    assert ci.missing(run("Changes", "GUI frontend", *SUITE) + rows) == []
+
+
+def test_a_red_gridspine_shard_with_its_summary_skipped_is_refused():
+    rows = run("Changes", "GUI frontend", *SUITE, "Gridspine shard 2/2")
+    rows += [
+        ("completed", "failure", "Gridspine shard 1/2"),
+        ("completed", "skipped", "Gridspine"),
+    ]
+    assert ci.missing(rows) == ["Gridspine"]
+
+
+def test_a_run_ended_by_the_label_clears_once_the_gridspine_shards_passed():
+    raw = "Gridspine shard ${{ matrix.shard }}/2"
+    ended = [
+        ("completed", "success", "Changes", 1),
+        ("completed", "cancelled", raw, 2),
+        ("completed", "cancelled", "Gridspine", 3),
+        ("completed", "skipped", "Changes", 4),
+    ]
+    green = ["Changes", "GUI frontend", *SUITE]
+    again = [("completed", "success", n, 10 + k) for k, n in enumerate(green)]
+    again += [("completed", "success", n, 30 + k) for k, n in enumerate(GRIDSPINE)]
+    assert ci.label_skip(ended + again) == ({2, 3}, False)
+    # Without the second shard the later run does not stand for the ended one.
+    short = [r for r in again if r[2] != "Gridspine shard 2/2"]
+    assert ci.label_skip(ended + short)[1] is True
