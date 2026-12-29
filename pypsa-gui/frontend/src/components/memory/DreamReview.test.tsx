@@ -60,6 +60,13 @@ describe('DreamReview', () => {
     expect((button as HTMLInputElement).disabled).toBe(true)
   })
 
+  it('says that nothing is reviewed while no model is chosen for it', async () => {
+    settings.mockResolvedValue({ ...OFF, nightly: true, analyzer: null })
+    renderIt()
+    expect(await screen.findByText(/No past chats are reviewed until a model is chosen for them in Settings\./)).toBeTruthy()
+    expect(screen.queryByText(/sends your past chats/)).toBeNull()
+  })
+
   it('shows a refusal in place when a review is already running', async () => {
     start.mockRejectedValue({ response: { data: { detail: {
       error_kind: 'dream_job_live', message: 'a review of your recent work is already running' } } } })

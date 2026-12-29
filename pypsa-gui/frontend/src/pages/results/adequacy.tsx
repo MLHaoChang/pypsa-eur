@@ -434,9 +434,11 @@ export function ScopeStatements({ lines, testId, ranking = false }: {
   )
 }
 
-export function CoptChips({ copt, proxyEnsMwh }: {
+export function CoptChips({ copt, proxyEnsMwh, besideVerdict = false }: {
   copt: CoptPayload | null
   proxyEnsMwh: number | null
+  /** A study's verdict is shown on the same page: say this is not it. */
+  besideVerdict?: boolean
 }) {
   if (!copt) return null
   const tip =
@@ -455,6 +457,11 @@ export function CoptChips({ copt, proxyEnsMwh }: {
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted" title={tip}>
         screening, no storage
       </span>
+      {besideVerdict && (
+        <span className="text-[10px] text-muted" data-testid="copt-not-verdict">
+          This is not the study's verdict.
+        </span>
+      )}
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
         LOLE {yearlyAverage(copt.metrics.lole_hours, 'h', copt.metrics)
           ?? `${figure(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`}

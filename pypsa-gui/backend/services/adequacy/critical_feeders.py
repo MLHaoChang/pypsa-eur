@@ -264,11 +264,12 @@ def _on_supply_paths(
     crit: set[str],
 ) -> dict[str, set[str]]:
     """For each no-data Link, the critical buses it lies on a simple path to
-    from a supplied bus (GK R2'). Exact: subdivide the Link with a node z,
-    join a source s* to every supplied bus, the critical bus c to a sink c*,
-    and both to t. The Link is on a simple supplied-to-c path iff z has two
-    node-disjoint paths to t (Menger): t's only neighbours are s* and c*, so
-    one path ends through each, and the paths share no bus."""
+    from a supplied bus (GK R2'). Exact: put a node z on the Link and join a
+    source s* to every supplied bus and to the critical bus c. A simple path
+    from s* to c over z closes to a simple cycle over s*-c, and one exists iff
+    z is in the biconnected component of s*-c."""
+    if not no_data:
+        return {}
     import networkx as nx
 
     from services.adequacy.eh_stages import _branch_edges
@@ -285,20 +286,19 @@ def _on_supply_paths(
         a, b = str(ldf.at[lk, "bus0"]), str(ldf.at[lk, "bus1"])
         g.add_edge(("z", lk), a)
         g.add_edge(("z", lk), b)
-    src, sink, t = ("s*",), ("c*",), ("t",)
+    src = ("s*",)
     g.add_edges_from((src, s) for s in supplied)
-    g.add_edges_from([(src, t), (sink, t)])
     out: dict[str, set[str]] = {lk: set() for lk in no_data}
     for c in sorted(crit):
-        g.add_edge(sink, c)
+        own = c not in supplied
+        if own:
+            g.add_edge(src, c)
+        around = next(b for b in nx.biconnected_components(g) if src in b and c in b)
         for lk in no_data:
-            z = ("z", lk)
-            if (
-                nx.algorithms.connectivity.local_node_connectivity(g, z, t, cutoff=2)
-                >= 2
-            ):
+            if ("z", lk) in around:
                 out[lk].add(c)
-        g.remove_edge(sink, c)
+        if own:
+            g.remove_edge(src, c)
     return out
 
 

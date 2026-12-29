@@ -22,6 +22,7 @@ import { useUIStore, type UiMode } from '../store/uiStore'
 import ShareButton from './ShareButton'
 import { UI_MODE_TITLES, uiModeToast } from '../utils/uiMode'
 import { formatApiDetail } from '../api/client'
+import { NOT_SAVED_FOR_RESULTS, StoredResultsDialog, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
 import { mismatchSentence } from '../utils/projectMismatch'
 import { evaluateMutation, readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../utils/mutationGuard'
 import { useAuthMode } from '../auth/AuthModeProvider'
@@ -436,8 +437,9 @@ export default function AppHeader() {
   useEffect(() => () => {
     if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current)
   }, [])
+  const [resultsQuestion, setResultsQuestion] = useState<StoredResultsQuestion | null>(null)
   const saveMut = useMutation({
-    mutationFn: async (name: string) => {
+    mutationFn: async ({ name, replaceResults = false }: { name: string; replaceResults?: boolean }) => {
       // Assert identity when re-saving the ACTIVE project so the backend
       // refuses (409) if its in-memory network was swapped to a different
       // project. A "Save As" (name !== currentProject) omits expect so the
@@ -454,7 +456,9 @@ export default function AppHeader() {
           `Committed ${drainedDeletes.flushed} pending edge delete(s) before saving “${name}”` +
           (drainedDeletes.failed ? ` · ${drainedDeletes.failed} failed` : ''))
       }
-      const result = await projectsApi.save(name, false, true, expect, true)
+      const result = await (replaceResults
+        ? projectsApi.save(name, false, true, expect, true, false, true)
+        : projectsApi.save(name, false, true, expect, true))
       // Flush the diagram layout (node positions + edge waypoints) to
       // layout.json AFTER the network save. Order matters: the project
       // directory must exist on disk before PUT /projects/{name}/layout
@@ -547,7 +551,13 @@ export default function AppHeader() {
       // of waiting out its staleTime.
       queryClient.invalidateQueries({ queryKey: ['compare-state', result.saved] })
     },
-    onError: (e: unknown) => {
+    onError: (e: unknown, { name }) => {
+      const question = storedResultsQuestion(e, name)
+      if (question) {
+        useUIStore.getState().noteSaveHeldForResults(name)
+        setResultsQuestion(question)
+        return
+      }
       const status = (e as { response?: { status?: number } })?.response?.status
       if (status === 409) {
         // The backend's own sentence where it gave one (a study in flight, or
@@ -607,7 +617,7 @@ export default function AppHeader() {
         return
       }
     }
-    saveMut.mutate(name)
+    saveMut.mutate({ name })
   }, [currentProject, projectName, saveMut, readOnly, readOnlyReason])
 
   // Global Ctrl+S / Cmd+S shortcut for save
@@ -1005,7 +1015,7 @@ export default function AppHeader() {
       const ok = await saveProjectQuietly(currentProject)
       if (!ok) {
         appLog('ERROR', `Pre-run snapshot of '${currentProject}' failed — cannot queue the solve.`)
-        toast.error('Save failed — cannot queue the solve.')
+        toast.error(useUIStore.getState().saveHeldForResults ? NOT_SAVED_FOR_RESULTS : 'Save failed — cannot queue the solve.')
         return
       }
       // Pop the bottom panel open on the Log tab so the stream is visible the
@@ -1204,6 +1214,12 @@ export default function AppHeader() {
       {/* S8: when a watched decision-study run ends, open its verdict and toast
           the class. Renders nothing; polls the run status route only. */}
       <DecisionRunWatcher />
+      <StoredResultsDialog
+        question={resultsQuestion}
+        onConfirm={name => { setResultsQuestion(null); saveMut.mutate({ name, replaceResults: true }) }}
+        onCancel={() => setResultsQuestion(null)}
+        onSaveAs={name => { setResultsQuestion(null); saveMut.mutate({ name }) }}
+      />
 
       {/* Breadcrumb back to the workspace. The workbench used to be a dead end
           — the only route out was the browser Back button — which is why
