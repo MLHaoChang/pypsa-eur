@@ -44,7 +44,7 @@ Single points of failure are not affected: a capped search finds every one.
 
 For that plan, from the review of issue 04 slice 2 (not measured on a shipped template): `MAX_COMBINATIONS` bounds the child combinations walked, not `_product` or `_minimise`. Three parallel strings of 40 units took 68 s with `capped` False; a 47-of-49 block took 6 s. The FMECA repeats the search once per investment period, inside the route's locked read.
 
-**2026-12-29 · Plan for GK A2, before any product code.** Prototype, brute-force test and measurements: `../cut-orders/`.
+**2026-12-29 · Plan for GK A2, before any product code.** Measurements: `../cut-orders/`. The prototype is in the history of this branch (adc61de2).
 
 *Finding.* No cap is needed. The table needs each element's lowest cut order, not the list of cut sets. An element's lowest order is one plus the fewest other failures that leave the supply up without the element's failure and down with it. That can be computed block by block. With shared shocks it is done once for every choice of up to two other shocks.
 
@@ -79,3 +79,14 @@ For that plan, from the review of issue 04 slice 2 (not measured on a shipped te
 Still to show in the PR (condition 5): whether a stored capped payload can reach a reader.
 
 **2026-12-29 · Related issues.** Issue 27 of `claude/staged-fmeca-per-period` (Guided does not say that the search was cut short) is not carried over: with this plan no search is cut short. If GK refuses the plan, it needs its own number here. Its issue 26 (assumptions refused while another read runs) is not carried over either: `study_chain.quiet_read` on master now waits up to 1 s for the lock.
+
+**2026-12-29 · GK A2 (14): GO, built.** GK checked the prototype with its own calculation from the definition: 8,897 diagrams, every order equal. Its conditions:
+
+1. `truncated` equals master's: 62,966 random diagrams that master did not cap, with standby units and up to three overlapping groups, give the same whole table. The comparison found one difference on the way, a wide pool that is short from the start; it has its own test.
+2. The `effect` text follows the exact order; tested on two banks that were capped.
+3. `_reach` says why pairs are enough and refuses a larger budget.
+4. 1,000 units of different size: 4.5 s, about 220 MB. The pairs are gone through one row at a time.
+5. The brute-force test is in the suite (320 random diagrams with fixed seeds), with mutants for each of the three states.
+6. No stored payload reaches a reader: the page, both workbooks, the chat tool and the report's chapters each calculate it when asked. Report files made before the fix keep what they said.
+
+`cut_sets`, `minimal_cut_sets` and the capped search are gone, since only tests used them. Issue 42 holds the availability figures.

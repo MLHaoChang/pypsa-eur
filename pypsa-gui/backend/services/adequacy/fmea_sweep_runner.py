@@ -585,9 +585,6 @@ def fmeca_workbook(payload: dict) -> bytes:
                     f"within the order reads '>{payload.get('max_cut_order')}'"
                     if payload.get("truncated") else "") + ")"),
     ]
-    if payload.get("capped"):
-        lines.append(("Not established", "a block too wide to search in full: its rows read "
-                      f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
     calendar = payload.get("maintenance")

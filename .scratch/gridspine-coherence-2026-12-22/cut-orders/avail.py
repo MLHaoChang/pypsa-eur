@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 # Issue 28 prototype, not product code. Run from pypsa-gui/backend with PYTHONPATH=.:<this folder>.
-"""Time of the whole table with the cut search taken out: what the availability figures cost."""
+"""Time of the whole failure table (issue 42): the availability figures take nearly all of it."""
 
 import random
 import signal
@@ -17,12 +17,7 @@ def stop(*_):
     raise TimeoutError
 
 
-def no_walk(*_):
-    return [], fmeca._Truncation()
-
-
 signal.signal(signal.SIGALRM, stop)
-fmeca._walk = no_walk
 
 
 def c(i, cap=1.0):

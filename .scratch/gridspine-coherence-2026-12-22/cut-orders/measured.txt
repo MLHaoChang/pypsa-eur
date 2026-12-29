@@ -36,3 +36,15 @@ eh_microgrid_staged 2035                     units   18 exact   0.002 s     0.0 
 300 units, all of different size             units  300 exact   0.824 s    21.4 MB
 300 units, 4 sizes                           units  300 exact   0.021 s     0.0 MB
 300 units, 4 sizes, 8 groups                 units  300 exact   0.041 s     0.2 MB
+
+The product code, 29 Dec 2026 (`fmeca.lowest_orders`):
+
+298-of-300                                   0.016 s 0.1 MB
+3 parallel strings of 40                     0.004 s 0.0 MB
+47-of-49                                     0.001 s 0.0 MB
+300 units, 4 sizes, 8 groups                 0.078 s 0.2 MB
+process before the pools of different size: 71 MB
+60 units of different size                   0.012 s 0.6 MB
+120 units of different size                  0.036 s 3.4 MB
+300 units of different size                  0.248 s 18.4 MB
+1000 units of different size                 4.453 s peak of the process 293 MB
