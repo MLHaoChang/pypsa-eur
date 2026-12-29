@@ -83,6 +83,7 @@ RULE_MODULES = (
             "one_unit",
             "hub_parts",
             "run_up",
+            "joint_outages",
             "assumed_ranges",
             "range_certificate",
             "range_text",
