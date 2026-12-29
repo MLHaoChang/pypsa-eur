@@ -216,6 +216,9 @@ def _open(tid, monkeypatch, tmp_path):
         isl["cuts"] = []
         monkeypatch.setattr(I, "load_project_island", lambda: isl)
     install_network_into_backend(T.BUILDERS[tid]())
+    if tid in T.ISLAND_CONFIG:
+        # Solved from a project folder, as the app does: the solve records the island settings it read.
+        monkeypatch.setattr(PyPSAService.get_active_context(), "storage_dir", str(tmp_path))
     cfg = _solver_config_from_dict(T.solver_config(tid))
     sim_router._state["solver_config"] = cfg
     return PyPSAService.get_network(), cfg
