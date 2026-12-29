@@ -3,10 +3,12 @@ refresh_shard_times.py — rebuild tests/shard_times.json from CI's own reports.
 
     python3 tools/refresh_shard_times.py             # the last 10 full green runs
     python3 tools/refresh_shard_times.py 50974815578 50970224851   # these runs
+    python3 tools/refresh_shard_times.py --suite gridspine         # the "Gridspine" job's
 
-The file holds the median seconds per backend test file. tests/_shard.py packs
-the CI shards with it. Times only decide which shard a file goes to, so an old
-file costs balance, never a test. Refresh it when the "GUI backend" job warns
+The file holds the median seconds per backend test file, or with
+`--suite gridspine` per file of tests/gridspine (tests/gridspine/shard_times.json
+at the repository root). tests/_shard.py packs the CI shards with it. Times only decide which shard a file goes to, so an old
+file costs balance, never a test. Refresh it when the "GUI backend" or "Gridspine" job warns
 that the shards are uneven, and commit the result.
 
 Needs an authenticated `gh`. Reads the JUnit reports the shards of the "Test"
@@ -30,29 +32,38 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 TIMES_FILE = BACKEND / "tests" / "shard_times.json"
 RUNS = 10
-ARTIFACT = "gui-backend-shard-"
+REPO_ROOT = BACKEND.parent.parent
+# Per suite: the folder its test ids start from, its artifacts' prefix, its times file.
+SUITES = {
+    "gui-backend": (BACKEND, "gui-backend-shard-", TIMES_FILE),
+    "gridspine": (
+        REPO_ROOT,
+        "gridspine-shard-",
+        REPO_ROOT / "tests" / "gridspine" / "shard_times.json",
+    ),
+}
 
 
 def _gh(path: str) -> bytes:
     return subprocess.run(["gh", "api", path], check=True, capture_output=True).stdout
 
 
-def file_of(classname: str) -> str | None:
+def file_of(classname: str, root: Path = BACKEND) -> str | None:
     """`tests.sub.test_x.TestY` -> `tests/sub/test_x.py`; None if it is gone."""
     parts = classname.split(".")
     for end in range(len(parts), 0, -1):
         path = "/".join(parts[:end]) + ".py"
-        if (BACKEND / path).is_file():
+        if (root / path).is_file():
             return path
     return None
 
 
-def seconds_per_file(junit: bytes) -> dict[str, float]:
+def seconds_per_file(junit: bytes, root: Path = BACKEND) -> dict[str, float]:
     """Setup, call and teardown time of one report's tests, summed per file."""
     out: dict[str, float] = defaultdict(float)
     for _, case in ET.iterparse(io.BytesIO(junit)):
         if case.tag == "testcase":
-            path = file_of(case.get("classname", ""))
+            path = file_of(case.get("classname", ""), root)
             if path:
                 out[path] += float(case.get("time", 0))
             case.clear()
@@ -68,25 +79,25 @@ def merge(runs: list[dict[str, float]]) -> dict[str, float]:
     }
 
 
-def _artifacts(repo: str, run: int) -> list[dict]:
+def _artifacts(repo: str, run: int, prefix: str) -> list[dict]:
     page = json.loads(_gh(f"repos/{repo}/actions/runs/{run}/artifacts?per_page=100"))
     return [
         a
         for a in page["artifacts"]
-        if a["name"].startswith(ARTIFACT) and not a["expired"]
+        if a["name"].startswith(prefix) and not a["expired"]
     ]
 
 
 def _is_full(artifacts: list[dict]) -> bool:
-    # Named `gui-backend-shard-<i>-of-<N>`. A run without all N would leave files out.
+    # Named `<prefix><i>-of-<N>`. A run without all N would leave files out.
     names = {a["name"] for a in artifacts}
     return bool(names) and len(names) == int(next(iter(names)).rsplit("-", 1)[1])
 
 
-def _report(repo: str, artifact: dict) -> dict[str, float]:
+def _report(repo: str, artifact: dict, root: Path) -> dict[str, float]:
     data = _gh(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip")
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        return seconds_per_file(z.read("junit.xml"))
+        return seconds_per_file(z.read("junit.xml"), root)
 
 
 def main() -> int:
@@ -95,7 +106,9 @@ def main() -> int:
         "runs", nargs="*", type=int, help="run ids of the Test workflow"
     )
     parser.add_argument("--repo", default="MLHaoChang/pypsa-eur")
+    parser.add_argument("--suite", choices=SUITES, default="gui-backend")
     args = parser.parse_args()
+    root, prefix, times_file = SUITES[args.suite]
 
     wanted = args.runs or [
         r["id"]
@@ -109,13 +122,13 @@ def main() -> int:
     merged = []
     with ThreadPoolExecutor(8) as pool:
         for run in wanted:
-            artifacts = _artifacts(args.repo, run)
+            artifacts = _artifacts(args.repo, run, prefix)
             if not _is_full(artifacts):
                 if args.runs:
                     sys.exit(f"run {run} has no complete set of shard reports")
                 continue  # not a full run
             times: dict[str, float] = {}
-            for part in pool.map(lambda a: _report(args.repo, a), artifacts):
+            for part in pool.map(lambda a: _report(args.repo, a, root), artifacts):
                 times.update(part)
             merged.append(times)
             print(f"run {run}: {len(times)} files, {sum(times.values()) / 3600:.1f} h")
@@ -125,8 +138,8 @@ def main() -> int:
         sys.exit("no run with a complete set of shard reports found")
 
     times = merge(merged)
-    TIMES_FILE.write_text(json.dumps(times, indent=0) + "\n")
-    print(f"wrote {len(times)} files to {TIMES_FILE.relative_to(BACKEND)}")
+    times_file.write_text(json.dumps(times, indent=0) + "\n")
+    print(f"wrote {len(times)} files to {times_file.relative_to(root)}")
     return 0
 
 

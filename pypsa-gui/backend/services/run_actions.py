@@ -2014,7 +2014,7 @@ def _text(v):
 def _num(v):
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if f == f else None
 

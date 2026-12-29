@@ -37,11 +37,11 @@ Fingerprints are ``harness.guards.fingerprint`` (sha256 of canonical JSON).
 from __future__ import annotations
 
 import datetime as _dt
-import math
 from typing import Any, NamedTuple
 from collections.abc import Callable, Iterable, Mapping
 
 from harness.guards import fingerprint
+from services.adequacy.lole_verdict import finite
 from services.study_chain import basis as B
 
 SCHEMA_VERSION = 1
@@ -246,6 +246,29 @@ def _need(cond: bool, message: str) -> None:
         raise StageRecordError(message)
 
 
+#: Far above any text a study writes; a record of an imported project can hold anything.
+MAX_TEXT = 20_000
+
+
+def _shown(value: Any) -> Any:
+    """``value``, refused when a text or a key in it is too long, or holds half of a surrogate pair, which no answer
+    can carry."""
+    held = [value]
+    while held:
+        x = held.pop()
+        if isinstance(x, str):
+            _need(len(x) <= MAX_TEXT, f"a text is longer than {MAX_TEXT:,} characters")
+            try:
+                x.encode()
+            except UnicodeEncodeError:
+                raise StageRecordError("a text holds an invalid character") from None
+        elif isinstance(x, Mapping):
+            held += [*x.keys(), *x.values()]
+        elif isinstance(x, (list, tuple)):
+            held += x
+    return value
+
+
 def _text(value: Any, what: str) -> str:
     _need(
         isinstance(value, str) and value.strip() != "",
@@ -310,11 +333,8 @@ def _floor_periods(raw: Any) -> list[dict]:
             f"{what} needs each row's period, got {period}",
         )
         _need(
-            isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(value)
-            and value >= 0,
-            f"{what} needs a cover in MW >= 0 for {period}, got {value}",
+            finite(value) is not None and value >= 0,
+            f"{what} needs a cover in MW >= 0 for {period}, got {str(value)[:40]}",
         )
         _need(
             k is None or (isinstance(k, int) and not isinstance(k, bool) and k >= 0),
@@ -513,7 +533,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             fingerprint(out)
         except ValueError:
             raise StageRecordError("the record holds a number that is not finite")
-    return out
+    return _shown(out)
 
 
 def validate_attempt(raw: Any) -> dict:
@@ -527,11 +547,13 @@ def validate_attempt(raw: Any) -> dict:
     reason = raw.get("reason")
     if status == FAILED:
         _text(reason, "a failed stage's reason")
-    return {
-        "status": status,
-        "reason": reason if status == FAILED else None,
-        "at": _when(raw.get("at"), "an attempt's time"),
-    }
+    return _shown(
+        {
+            "status": status,
+            "reason": reason if status == FAILED else None,
+            "at": _when(raw.get("at"), "an attempt's time"),
+        }
+    )
 
 
 def record_fingerprint(record: Mapping, group: StageGroup = STUDY) -> str:

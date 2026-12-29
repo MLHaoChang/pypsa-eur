@@ -48,6 +48,8 @@ import math
 __all__ = [
     "LOOP_JUDGES_THE_AVERAGE",
     "STAGES_UNREADABLE",
+    "STUDY_UNREADABLE",
+    "readable_report",
     "finite",
     "read_stages",
     "deciding_outages",
@@ -290,6 +292,46 @@ def undecided_stages(judged: dict, undecided: str) -> dict:
 STAGES_UNREADABLE = (
     "The study's periods cannot be read. Run the reliability study again."
 )
+
+
+STUDY_UNREADABLE = (
+    "The stored reliability study cannot be read. Run the reliability study again."
+)
+
+
+def readable_report(report) -> bool:
+    """Whether the parts of a STORED study report are where its readers look for them, and its result
+    is one that a study can have. A study record travels with an exported project, so it can hold anything."""
+
+    def none_or_object(x) -> bool:
+        return x is None or isinstance(x, dict)
+
+    if not isinstance(report, dict):
+        return False
+    if not all(
+        none_or_object(report.get(key))
+        for key in ("sections", "pipeline", "completeness")
+    ):
+        return False
+    result = (report.get("sections") or {}).get("certification")
+    if not (none_or_object(result) and none_or_object((result or {}).get("payload"))):
+        return False
+
+    def none_or_number(x) -> bool:
+        return x is None or finite(x) is not None
+
+    cert = (result or {}).get("payload") or {}
+    ci, word = cert.get("lole_ci") or (), cert.get("verdict")
+    return (
+        (word is None or word in ("pass", "inconclusive", "fail"))
+        and isinstance(ci, (list, tuple))
+        and len(ci) in (0, 2)
+        and all(map(none_or_number, ci))
+        and all(
+            none_or_number(cert.get(key))
+            for key in ("lole_h_per_year", "target_lole_h", "horizon_years")
+        )
+    )
 
 
 def finite(v) -> float | None:

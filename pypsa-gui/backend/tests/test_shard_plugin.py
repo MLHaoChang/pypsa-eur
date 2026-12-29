@@ -454,3 +454,37 @@ def test_ci_starts_all_eight_shards_and_checks_the_split():
         "\n  gui-frontend-tests:", 1
     )[0]
     assert "tools/check_shards.py" in aggregate
+
+
+# ── the gridspine suite's shards use the same plugin and tools ──
+
+
+def test_another_times_file_can_be_named_and_the_default_is_unchanged(tmp_path):
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    for name in ("a", "b", "c"):
+        (tmp_path / f"test_{name}.py").write_text("def test_0():\n    pass\n")
+    times = tmp_path / "times.json"
+    times.write_text(json.dumps({"test_a.py": 1, "test_b.py": 1, "test_c.py": 9}))
+    split = ("--shard-id=0", "--num-shards=2")
+    named = _collect(tmp_path, *split, f"--shard-times={times}")
+    assert named == ["test_c.py::test_0"]
+    # Without the option the backend's committed times: none of these files is in
+    # it, so by test count.
+    assert _collect(tmp_path, *split) == ["test_a.py::test_0", "test_c.py::test_0"]
+
+
+def test_the_check_can_compare_with_another_folder_s_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "suite").mkdir()
+    (tmp_path / "suite" / "test_x.py").write_text("")
+    assert check_shards.test_files(pathlib.Path("suite")) == {"suite/test_x.py"}
+    shards = tmp_path / "shards"
+    shards.mkdir()
+    _write_artifacts(shards, [["suite/test_x.py"]], (1,), ["suite/test_x.py"])
+    assert check_shards.main(shards, tests=pathlib.Path("suite")) == 0
+
+
+def test_the_check_fails_on_a_folder_without_test_files(tmp_path, capsys):
+    _write_artifacts(tmp_path, [[]], (1,))
+    assert check_shards.main(tmp_path, tests=tmp_path / "typo") == 1
+    assert "no test files to check in" in capsys.readouterr().out

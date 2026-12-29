@@ -2960,8 +2960,15 @@ _IC_P4_SECTIONS = ("project", "debt", "tax", "participants", "gates")
 
 def _cut(v, n: int = 80):
     """User text (party ids, contract / asset names, flags) cut so one row or
-    entry can never outgrow the cap (the P3 rule: ids 80, flags 160)."""
-    return None if v is None else str(v)[:n]
+    entry can never outgrow the cap (the P3 rule: ids 80, flags 160). It can come
+    from an imported report: what UTF-8 can't write is a "?"."""
+    return None if v is None else str(v)[:n].encode(errors="replace").decode()
+
+
+def _flags(record: dict) -> list[str]:
+    """The flags of a stored report or run; none when they are no list."""
+    flags = record.get("flags")
+    return [_cut(f, 160) for f in flags if f is not None] if isinstance(flags, list) else []
 
 
 def _ne(v, nd: int | None = None):
@@ -3112,7 +3119,7 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
     }
     if report is None:
         out["report"] = {"present": False}
-        out["flags"] = _fit([str(f)[:160] for f in st.get("flags") or []])
+        out["flags"] = _fit(_flags(st))
         out["hint"] = "no stored report yet: poll get_investment_case() while the run is running"
         return out
     stale = rep_state.get("stale")
@@ -3179,7 +3186,7 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
                             if v == "skipped" and k not in _IC_P4_SECTIONS)
     out["reasons"] = {k: str(_section(report, k).get("note") or "")[:300]
                       for k in _IC_P4_SECTIONS if completeness.get(k) == "not_established"}
-    flags = [str(f)[:160] for f in p.get("flags") or []]
+    flags = _flags(p)
     out["flags_total"] = len(flags)
     out["flags"] = _fit(flags)
     out["cashflow_lines"] = len(report.get("cashflow_lines") or [])

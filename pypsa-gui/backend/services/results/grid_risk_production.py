@@ -43,6 +43,7 @@ import pandas as pd
 
 from services import process_products as PP
 from services.adequacy import process_loss as PL
+from services.solver.minimum_times import MinimumTime
 from services.solver.process_uc import process_mask
 from datetime import UTC
 
@@ -87,7 +88,7 @@ class CampusRun:
 def _num(v) -> float | None:
     try:
         x = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return x if math.isfinite(x) else None
 
@@ -565,7 +566,11 @@ def _n_1(n, lost_load, periods) -> dict:
         if q is None or not mttr or mttr <= 0 or not PL.units_cut_off(n, link):
             skipped.append(link)
             continue
-        res = PL.expected_outage_loss(n, link, mttr, q, lost_load=lost_load)
+        try:
+            res = PL.expected_outage_loss(n, link, mttr, q, lost_load=lost_load)
+        except MinimumTime as exc:
+            refused.append(_need(str(exc), None, None))
+            continue
         feeding.append(link)
         rows.append(
             {

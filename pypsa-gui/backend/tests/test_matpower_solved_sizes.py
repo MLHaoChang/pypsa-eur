@@ -139,6 +139,18 @@ def test_an_edit_after_the_run_takes_the_chosen_sizes_out_of_the_case(
     assert holds(parsed, chosen) is False
 
 
+def test_the_check_reads_an_edit_that_the_case_does_not_show(client, site, holds):  # noqa: F811
+    """A cost is in no column of the case, and still the run is not up to date any more."""
+    site(_plan(40.0), name="cost")
+    _run(client)
+    text, _hour, parsed = _case(client)
+    assert holds(parsed, text) is True
+    row = next(g for g in client.get("/api/network/generators").json() if g["name"] == "g")  # fmt: skip
+    edit = client.put("/api/network/generators/g", json={**row, "capital_cost": 2.0})
+    assert edit.status_code == 200, edit.text
+    assert holds(parsed, text) is False
+
+
 def test_the_check_refuses_other_sizes_than_the_run_chose(client, site, holds):  # noqa: F811
     site(_plan(40.0), name="wrong")
     _run(client)
@@ -249,6 +261,22 @@ def test_the_case_of_a_period_has_the_sizes_built_by_then(
             assert holds(built, text) is True
         # The check knows the period too: the sizes of 2040 are not those of 2030.
         assert holds(cases[2040][2], cases[2030][0]) is False
+
+
+def test_a_unit_whose_first_step_has_retired_is_on_with_its_later_step(
+    client, site, holds  # noqa: F811
+):  # fmt: skip
+    n = _staged()
+    n.generators.loc["g", "lifetime"] = 10.0  # built in 2030, so gone in 2040
+    site(n, name="retired")
+    config = client.get("/api/simulation/solver_config").json()
+    config |= {"multi_investment_periods": True, "investment_periods": PERIODS}
+    assert client.put("/api/simulation/solver_config", json=config).status_code == 200
+    _run(client)
+    text, _hour, built = _case(client, period=2040)
+    assert bool(built.generators.at["gen_1", "active"])
+    assert built.generators.at["gen_1", "p_nom"] == pytest.approx(35.0, abs=1e-2)
+    assert holds(built, text) is True
 
 
 @pytest.mark.parametrize("entered", [40.0, 10.0, 0.0])
