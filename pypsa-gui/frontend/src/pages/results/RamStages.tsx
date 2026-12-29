@@ -14,6 +14,44 @@ export function atStage(data: FmecaPayload, stage: RamStage['stage'] | null): Fm
   return s ? { ...data, ...s } as FmecaPayload : data
 }
 
+const FOLD_AFTER = 5
+/** “A”, “B” and “C”; past five names, five and the count of the others. */
+function named(list: string[]): string {
+  const q = list.map(x => `“${x}”`)
+  if (q.length === 1) return q[0]
+  const head = q.slice(0, Math.min(FOLD_AFTER, q.length - 1))
+  return `${head.join(', ')} and ${q.length > FOLD_AFTER ? `${q.length - FOLD_AFTER} more` : q[q.length - 1]}`
+}
+
+/** What a stage's figures leave out of the saved common-cause groups. The files word it in `_cut_groups`
+ *  (`fmea_sweep_runner.py`), with every name. */
+export function groupLines({ stage, common_cause_not_applied: left = [], common_cause_partial: partial = [] }: RamStage): string[] {
+  const out = []
+  if (left.length > 0) {
+    out.push(`Common-cause group${left.length > 1 ? 's' : ''} not counted in ${stage}, because fewer than two members `
+      + `are in the period's reliability diagram: ${named(left)}.`)
+  }
+  for (const { group, not_in_diagram: gone } of partial.slice(0, FOLD_AFTER)) {
+    out.push(`In ${stage}, common-cause group “${group}” is counted without ${named(gone.map(m => sentenceStart(assetLabel(m))))}, `
+      + `which ${gone.length > 1 ? 'are' : 'is'} not in the period's reliability diagram.`)
+  }
+  const more = partial.length - FOLD_AFTER
+  if (more > 0) out.push(`${more} more group${more > 1 ? 's are' : ' is'} counted without some members.`)
+  return out
+}
+
+/** The groups the shown stage cuts; when another stage cuts one too, which stages do. */
+function CutGroups({ data, shown }: { data: FmecaPayload; shown: RamStage['stage'] }) {
+  const cut = (data.stages ?? []).filter(s => groupLines(s).length > 0)
+  if (cut.length === 0) return null
+  return (
+    <div className="mt-1 text-[11px] text-text" data-testid="ram-groups-cut">
+      {cut.some(s => s.stage !== shown) && <p>{data.common_cause_text}</p>}
+      {cut.filter(s => s.stage === shown).flatMap(groupLines).map(line => <p key={line}>{line}</p>)}
+    </div>
+  )
+}
+
 const cell = 'py-1 pr-3 align-top'
 const fig = `${cell} text-right font-mono tabular-nums`
 
@@ -50,6 +88,7 @@ export function RamStages({ data, shown, onShow }: {
             </tr>))}
         </tbody>
       </table>
+      <CutGroups data={data} shown={shown} />
     </div>
   )
 }
