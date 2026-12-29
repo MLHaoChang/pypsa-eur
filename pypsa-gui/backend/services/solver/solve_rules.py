@@ -390,7 +390,14 @@ def touching_with_a_margin(ctx) -> dict[str, int]:
         cfg["reserve_margin"] = cfg.get("reserve_margin") or 0.1
     else:
         cfg.reserve_margin = getattr(cfg, "reserve_margin", None) or 0.1
-    return touching(ctx.network, cfg)
+    from services.period_utils import has_stages
+
+    # E4-61: the floor set one margin for every period, the highest ratio of any. A margin of
+    # the project's own is one for all still, so this is no rule of `RULES`.
+    own = {
+        "floor_margin_per_period": (1, lambda n, _cfg: n is not None and has_stages(n))
+    }
+    return {**touching(ctx.network, cfg), **_reached(own, ctx.network, cfg)}
 
 
 def outdated_in(ctx) -> tuple[str, ...]:
