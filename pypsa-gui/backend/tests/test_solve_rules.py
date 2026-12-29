@@ -140,6 +140,7 @@ def test_no_merge_drops_a_rule():
         "power_flow_with_stages",
         "n1_with_stages",
         "whole_numbers_without_presolve",
+        "modules_with_limits_highs_1_16",
         "ramp_start_stop",
         "module_units",
         "candidate_start",
