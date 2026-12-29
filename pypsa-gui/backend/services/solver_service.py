@@ -303,8 +303,8 @@ class SolverConfig:
     reserve_spinning_response_min: float | None = None
     reserve_spinning_duration_min: float | None = None
     # ── Generator-contingency SCUC (DC study chain 22) ────────────────────
-    # Off by default. When on, each listed contingency (empty = the largest
-    # committable unit, the largest responding battery, the grid import) must
+    # Off by default. When on, each listed contingency (empty = every
+    # committable unit, every responding battery, the grid import) must
     # be covered by the others' response within `scuc_response_min` minutes
     # (`services/solver/scuc.py`).
     scuc: bool = False
@@ -949,6 +949,9 @@ def run_simulation(
             # A raise before the restore is released by the outer `finally`.
             from services.workflow_tools import hold_solve_inputs
             release_inputs = hold_solve_inputs(network, lock)
+            # What the project's own run reads at this same moment (`study_chain.run_record`).
+            if (on_inputs := getattr(state_update, "on_inputs", None)) is not None:
+                on_inputs()
             typed = typed_topology(network)
             # Study harness #42: a resident network misses the Link port frames
             # another network's multi-port Link added to PyPSA's shared table.

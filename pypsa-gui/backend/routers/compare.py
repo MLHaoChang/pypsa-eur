@@ -355,6 +355,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
     from services.adequacy.eh_report import old_shortfall_cost
     from services.adequacy.engine_revision import outdated
     from services.adequacy.lole_verdict import read_stages
+    from services.adequacy.solve_basis import reason_text
     from services.study_state import edited_since
 
     rec = _saved_results_state(project_dir).get("eh_study_record")
@@ -381,9 +382,14 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
         hours = worst["lole_h_per_year"]
     period = report.get("period_basis")
     old_cost = old_shortfall_cost(report)
+    cost = None if old_cost else _safe_float(report.get("cost_at_target_eur"), None)
+    why = report
+    for key in ("sections", "cost", "payload", "reason"):
+        why = why.get(key) if isinstance(why, dict) else None
     return CompareStudy(
         state="current" if edited is False else "out_of_date",
-        cost_at_target_eur=None if old_cost else _safe_float(report.get("cost_at_target_eur"), None),
+        cost_at_target_eur=cost,
+        cost_reason=reason_text(why) if cost is None else None,
         cost_out_of_date=old_cost,
         period_basis=period if isinstance(period, str) else None,
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
