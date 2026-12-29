@@ -302,11 +302,21 @@ def test_a_run_ends_after_its_longest_time_also_in_a_solve(proj, endless, monkey
 
 
 def test_the_time_limit_lets_go_of_a_run_that_ended(proj, monkeypatch):
-    monkeypatch.setattr(job, "LONGEST_S", 0.3)
+    limits = []
+
+    class Limit(threading.Timer):
+        def __init__(self, *given):
+            super().__init__(*given)
+            limits.append(self)
+
+    monkeypatch.setattr(threading, "Timer", Limit)
     monkeypatch.setattr(job, "_keep", lambda *a: None)
     stop = threading.Event()
     assert execute(proj, engine(proj), stop) == job.COMPLETED
-    assert not stop.wait(0.6)
+    (limit,) = limits
+    # The limit of a whole run is hours away, so only a cancel ends the wait for it.
+    assert limit.interval == job.LONGEST_S and limit.finished.is_set()
+    assert not stop.is_set()
 
 
 def test_a_stop_of_the_user_is_no_time_limit(proj):
