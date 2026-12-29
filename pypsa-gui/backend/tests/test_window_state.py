@@ -293,8 +293,20 @@ def test_the_check_of_a_relaxed_plan_starts_both_solves_alike(p, on):
     """A whole unit cannot be at 0.5: below its minimum load of 4 MW it is off, else on."""
     n = _net([5.0] * 4, {}, kind="Link", modules=1)
     n.links_t.p0["u0"], n.links_t.status["u0"] = p, 0.5
+    n._linearized_uc = True
     window_state.whole_before(n, n.c.links, "p0", n.links.index, 2)
     assert n.links_t.status["u0"].tolist() == [on, on, 0.5, 0.5]
+    # The hour before starts the ramp: there it keeps its own output. The network's kind of solve is untouched.
+    assert n.links_t.p0["u0"].tolist() == [10.0 * on, p * on, p, p]
+    assert n._linearized_uc
+
+
+def test_a_relaxed_state_beside_a_whole_number_is_that_number():
+    n = _net([5.0] * 4, {}, kind="Link", modules=1)
+    n.links_t.p0["u0"], n._linearized_uc = 5.0, True
+    n.links_t.status["u0"] = [0.9999999999, 1e-10, 0.5, 1.0]
+    on = window_state.on_and_output(n, n.c.links, "p0", n.links.index, slice(0, 4))[0]
+    assert on["u0"].tolist() == [1.0, 0.0, 0.5, 1.0]
 
 
 @pytest.mark.parametrize("status", [True, False])  # a plain plan has none
@@ -357,6 +369,49 @@ def test_a_module_stays_off_over_the_border(load, whole, cut, ramp):
         found = _windows(n, horizon)
         assert on is None or found == on
         assert _booked(n, unit) == pytest.approx(2128.0)
+
+
+@KINDS
+@pytest.mark.parametrize("ramp", [None, 0.3])
+def test_a_module_that_stood_long_starts_while_another_must_stay_off(kind, ramp):
+    """One of three modules stops in hour 4 and must stay off for 4 hours. The third can start in hour 5, the first of
+    the next window, and stop again before the other one may."""
+    unit = {"p_min_pu": 0.6, "min_down_time": 4}
+    if ramp:
+        unit |= {"ramp_limit_up": ramp, "ramp_limit_down": ramp}
+    load = [20.0, 20.0, 20.0, 10.0, 20.0, 20.0, 10.0, 10.0]
+    n = _net(load, unit, kind=kind, modules=3, plant="fixed")
+    assert _windows(n, 4) == [2, 2, 2, 1, 2, 2, 1, 1]
+    assert _booked(n, unit) == pytest.approx(130.0)
+
+
+def test_the_modules_that_must_stay_off_come_before_those_that_may_start():
+    on = np.array([False, True, False, False])
+    hours = np.array([window_state.LONG, 5, 2, 3])
+    state = window_state.Carried.of(on, None, hours, 3)
+    assert state.on.tolist() == [True, False, False, False]
+    assert state.hours.tolist() == [5, 2, window_state.LONG, 3]
+    assert state.held == 1
+
+
+def test_the_kept_modules_count_only_while_the_plan_is_that_of_their_solve():
+    """The plan of the hours before may be another one by now: a plan read from a file, for example."""
+    unit = {"p_min_pu": 0.6, "min_down_time": 3, "ramp_limit_up": 0.3}
+    n = _net([20.0] * 8, unit, plant="fixed")
+    rows = R.wrap_lp(n, None)
+    assert n.optimize(n.snapshots[:4], extra_functionality=rows, **OPTIONS)
+    status = n.generators_t.status
+    var = SimpleNamespace(indexes={"snapshot": n.snapshots[4:]})
+    for on in (2.0, 1.0):
+        status.loc[3, "u"], n.generators_t.p.loc[3, "u"] = on, 10.0 * on
+        before = module_stages.carried(n, "Generator", "p", status.loc[3, ["u"]], var)
+        assert before["u"].on.sum() == on
+        # Only what a solve planned one by one tells the output of each module.
+        assert (before["u"].p is None) == (on == 1.0)
+    R.wrap_lp(n, None)  # the next run starts from nothing that was kept
+    status.loc[3, "u"], n.generators_t.p.loc[3, "u"] = 2.0, 20.0
+    before = module_stages.carried(n, "Generator", "p", status.loc[3, ["u"]], var)
+    assert before["u"].p is None
 
 
 # ── every window against separate units in the same state ─────────────────────
