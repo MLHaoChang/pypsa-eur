@@ -22,6 +22,7 @@ import pytest
 
 from models.energy_hub import AvailabilityTarget, default_off_grid_pack
 from services.adequacy import eh_study as S
+from services.adequacy.rare_outages import SEVERAL
 from services.solver_service import SolverConfig
 
 HOURS = 168
@@ -811,7 +812,9 @@ def test_data_centre_with_a_reliable_transformer_passes():
     [
         # As shipped (OUTAGE-DATA-1). Hand check: 1 km of cable and two
         # terminations, Σλr = 1.94835 h; 1.94835 / 8761.94835 × 8,760 = 1.948.
-        (None, 1.94835 / 8761.94835 * 8760, "pass"),
+        # Below the goal, but 200 runs show no moment with several gensets
+        # out, so the pass is not shown (E4-39) until more runs are drawn.
+        (None, 1.94835 / 8761.94835 * 8760, "inconclusive"),
         # The control: the feeder as it was, 0.01 × 8,760 h = 87.6 h/yr.
         ((0.01, 8.0), 87.6, "fail"),
     ],
@@ -828,6 +831,13 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
     # The island fleet adds little.
     assert report.mc_lole_h == pytest.approx(hours, rel=0.05), sec.note
     assert sec.payload["verdict"] == verdict, sec.note
+    if verdict == "inconclusive":
+        # Nothing but that line holds the pass back.
+        [line] = sec.payload["rare_outages"]
+        assert line["name"] == SEVERAL
+        years = sec.payload["horizon_years"]
+        rest_h = (sec.payload["lole_ci"][1] - line["upper_h"]) / years
+        assert rest_h == pytest.approx(hours, rel=0.05)
     [row] = sec.payload["critical_feeders"]
     assert (row["name"], row["model"], row["buses"]) == (
         "hospital_feeder",

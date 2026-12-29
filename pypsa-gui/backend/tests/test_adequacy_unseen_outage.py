@@ -205,6 +205,26 @@ def test_a_plant_that_is_built_up_has_its_own_units_in_each_period():
     assert _one(alone, label="b") < 730
 
 
+def test_a_unit_of_a_plant_that_stands_alone_is_not_halved():
+    """Two units of 4 MW, the second from the second period on. In the first, 4 MW are
+    there or gone, 365 either way; half of them, which cannot be, would give 730."""
+    wind = _unit(
+        "wind",
+        8.0,
+        profile=WIND,
+        capacity_series=np.repeat([4.0, 8.0], 4380),
+        shares=(0.5, 0.5),
+        builds_up=True,
+    )
+    periods = (("a", 0, 4380), ("b", 4380, 8760))
+    x = _inputs(
+        [_unit("base", 5.5), wind], load=CALLED, periods=periods, hours=8760, weight=2.0
+    )
+    assert _one(x, label="a") < 730
+    half = replace(x, units=(x.units[0], replace(wind, builds_up=False)))
+    assert _one(half, label="a") >= 730
+
+
 def test_a_large_plant_beside_another_changing_unit_is_not_tried_in_every_way():
     def site(n):
         wind = _unit("wind", 4.0, profile=WIND, shares=(1 / n,) * n)

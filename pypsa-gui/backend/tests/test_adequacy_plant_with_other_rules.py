@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""A plant of several units (E4-56) under the rules made for single machines: the storage run-up (E4-35), the Links
-inside a hub (E4-29) and the exact import figure. Each is held against every state counted, or against the simulation."""
+"""A plant of several units (E4-56) under the rules made for single machines: the storage run-up (E4-35), outages that
+rarely come together (E4-39), the Links inside a hub (E4-29) and the exact import figure. Each is held against every
+state counted, or against the simulation."""
 
 import itertools
 import math
@@ -11,6 +12,7 @@ import numpy as np
 import pytest
 
 from services.adequacy import hub_parts, mc, mc_zonal, plant_chain, rare_outages, run_up
+from services.adequacy import joint_outages as J
 from services.adequacy.copt import CoptUnit
 from tests.test_adequacy_hub_parts import _hub, _net
 from tests.test_adequacy_run_up import _in_a_row, _store, _unit, _week
@@ -127,6 +129,9 @@ def test_the_line_of_a_plant_counts_an_outage_before_the_counted_week(step):
     assert abs(line.chance[0] * sharp.mean() - true.mean()) < 3.5 * noise
 
 
+# ── outages that rarely come together ───────────────────────────────────────
+
+
 def _counted(units, load) -> tuple:
     """Hours and MWh short in one hour, over every state of plants and single units."""
     states = [plant_chain.states_at(u, 0) for u in units]
@@ -137,6 +142,92 @@ def _counted(units, load) -> tuple:
         hours += chance * (lack > 1e-6)
         mwh += chance * max(lack, 0.0)
     return hours, mwh
+
+
+@pytest.mark.parametrize("load", [25.0, 36.0, 45.0])
+@pytest.mark.parametrize("varies", [False, True])
+def test_the_figure_without_storage_has_every_number_of_units_out(load, varies):
+    """As one machine the plant would be short in q of the hours only; one of its four units is out far more often."""
+    units = [
+        _plant(),
+        _plant((0.4, 0.4, 0.2), mw=10.0, name="odd"),
+        _unit("c", 5.0, 0.1),
+    ]
+    hours = 24
+    if varies:
+        # In every second hour all of it, else half: it is gone through one by one.
+        half = np.where(np.arange(hours) % 2, 0.5, 1.0)
+        units[0] = replace(units[0], profile=half)
+    site = _week(units, load=load, hours=hours, weight=1.0)
+    rough = set()
+    [(got_h, got_mwh)] = J.figures(site, roughly=rough)
+    each = [
+        _counted([replace(units[0], capacity_mw=mw, profile=None), *units[1:]], load)
+        for mw in ((40.0, 20.0) if varies else (40.0, 40.0))
+    ]
+    assert not rough
+    assert got_h == pytest.approx(12 * sum(h for h, _ in each))
+    assert got_mwh == pytest.approx(12 * sum(m for _, m in each))
+
+
+@pytest.mark.parametrize("mttr", [10.0, 1.02])
+def test_the_worst_start_of_a_plant_is_not_exceeded(mttr):
+    """Whatever units are out in some hour, so many steps later no more of the plant is missing on average than
+    said."""
+    shares = (0.5, 0.3, 0.2)
+    u = _plant(shares, q=0.3, mttr=mttr)
+    law = plant_chain.law_at(u, 3, 0)
+    # Every choice of units by itself, from the events and the single failures.
+    sets = list(itertools.product((0, 1), repeat=3))
+    step = np.zeros((8, 8))
+    events = [((0, 0, 0), 1.0 - sum(p for _, p in law.events))]
+    for k, p in law.events:
+        some = [s for s in sets if sum(s) == k]
+        events += [(s, p / len(some)) for s in some]
+    for i, was in enumerate(sets):
+        for hit, p in events:
+            for j, then in enumerate(sets):
+                x = p
+                for a, b, c in zip(was, hit, then):
+                    out = 1.0 - law.p_repair if a else (1.0 if b else law.p_alone)
+                    x *= out if c else 1.0 - out
+                step[i, j] += x
+    assert step.sum(axis=1) == pytest.approx(1.0)
+    lost = np.array([sum(a * s for a, s in zip(x, shares)) for x in sets])
+    for lag in range(6):
+        after = np.linalg.matrix_power(step, lag)
+        said = J._plant_states(shares, (law,), lag)
+        assert sum(p for _, p in said) == pytest.approx(1.0)
+        for least in (0.2, 0.3, 0.5, 0.7, 0.8, 1.0):
+            true = (after @ (lost >= least - 1e-9)).max()
+            assert sum(p for up, p in said if 1 - up >= least - 1e-9) >= true - 1e-9
+
+
+def test_a_run_too_short_for_a_plants_joint_outage_never_says_pass():
+    """200 years hold two units out at once in few of them; the end is at least the true hours."""
+    u = _plant((0.5, 0.5), q=0.0004, mttr=20.0, mw=20.0)
+    site = _week([u, _unit("b", 10.0, 0.0004, 20.0)], load=10.0, hours=8760, weight=1.0)
+    true, _ = _counted(site.units, 10.0)
+
+    def run(hub, _areas, draws, seed=0):
+        return mc.mc_adequacy(hub, draws=draws, seed=seed, max_draws=draws)
+
+    for seed in range(5):
+        out = rare_outages.with_rare_outages(run(site, (), 200, seed), site, run)
+        assert out["lole_ci"][1] >= 8760 * true
+
+
+def test_many_units_that_vary_count_with_the_least_they_give():
+    """Too many combinations to go through: the figure is then too high, and names the plant left over."""
+    wave = np.linspace(0.6, 1.0, 24)
+    units = [
+        replace(_plant((0.05,) * 20, name=f"p{k}"), profile=wave) for k in range(3)
+    ]
+    site, rough = _week(units, load=90.0, hours=24, weight=1.0), set()
+    [(hours, _)] = J.figures(site, roughly=rough)
+    drawn, _ = mc.simulate(site, draws=4000, seed=1)
+    assert rough == {"p2"}
+    assert hours > drawn.mean()
 
 
 # ── the Links inside a hub ──────────────────────────────────────────────────
