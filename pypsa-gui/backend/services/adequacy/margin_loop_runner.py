@@ -822,8 +822,8 @@ def start_margin_loop(
         "finished_at": None,
         # LC-37: the edit counter when the loop STARTED, as the EH study
         # keeps it; `edited_since_study` compares it.
-        ENGINE_KEY: ENGINE_REVISION,
         "network_revision": preflight_revision,
+        ENGINE_KEY: ENGINE_REVISION,
         "thread": None,
         "stop_event": stop_event,
     }

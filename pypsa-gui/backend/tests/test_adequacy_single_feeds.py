@@ -708,3 +708,26 @@ def test_a_link_without_data_stands_beside_the_verdict_of_a_site_that_must_stay_
         "Taken as never failing: “duct”, without usable outage data. Enter it and run again."
     )
     assert "feeds_note" not in site_shortfall.noted(_site_of(n), {"verdict": "miss"})
+
+
+def test_only_the_loads_that_go_short_are_named_where_a_way_loses():
+    # The hospital's engine carries it and a part of the town.
+    n = _feed()
+    n.links.at["import_poc", "p_nom"] = 0.0
+    n.generators["p_nom"] = [45.0, 0.0]
+    n.add("Generator", "own", bus="crit", p_nom=30.0)
+    n.add("Bus", "far", carrier="AC")
+    n.add("Load", "far", bus="far", p_set=1.0)
+    n.add("Link", "lossy", bus0="island", bus1="far", p_nom=5.0, efficiency=0.9)
+    assert _named(n)["feed"] == ["far", "island"]
+
+
+@pytest.mark.parametrize("chosen, typed, solved, want", [
+    (False, 7.0, 9.0, 7.0), (True, 7.0, 9.0, 9.0), (True, 7.0, 0.0, np.inf),
+    (False, np.nan, 0.0, 0.0), (False, -1.0, 0.0, 0.0), (False, np.inf, 0.0, 0.0),
+])  # fmt: skip
+def test_the_size_a_branch_counts_with(chosen, typed, solved, want):
+    from services.adequacy.single_feeds import _size
+
+    row = {"s_nom_extendable": chosen, "s_nom": typed, "s_nom_opt": solved}
+    assert _size(row, "s_nom") == want

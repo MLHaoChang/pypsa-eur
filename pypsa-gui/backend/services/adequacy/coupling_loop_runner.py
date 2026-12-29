@@ -579,8 +579,8 @@ def start_coupling_loop(
         "finished_at": None,
         # LC-41b: the edit counter when the loop STARTED (as margin_loop_runner);
         # `edited_since_study` compares it.
-        ENGINE_KEY: ENGINE_REVISION,
         "network_revision": preflight_revision,
+        ENGINE_KEY: ENGINE_REVISION,
         "thread": None,
         "stop_event": stop_event,
     }
