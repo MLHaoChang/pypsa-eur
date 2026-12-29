@@ -1,9 +1,10 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 28 An element beside a capped block claims a lowest cut-set order of ">3"
+# 38 An element beside a capped block claims a lowest cut-set order of ">3"
 
 Status: ready-for-agent
+Numbered 28 on `claude/staged-fmeca-per-period`; that number is taken on master.
 Size: S
 Review: GK A and second pass; UX only if a new wording appears
 Source: two-axis review of issue 04 slice 2, 2026-12-22; reproduced on the branch, in code unchanged from master
@@ -73,6 +74,6 @@ For that plan, from the review of issue 04 slice 2 (not measured on a shipped te
 *Questions for GK.*
 - (a) `max_order` above 3 is only used by tests. The pair step covers order 3. Recommended: refuse a higher order in the new function, since no caller asks for one.
 - (b) A capacity block wider than 12 units always sets `truncated` on master, even with no larger cut. Recommended: leave it, for byte-equal payloads.
-- (c) Found while measuring, not part of this issue: with the cut search out of the way, the availability figures become the limit. 298-of-300 takes 12 s, 20 units of different size 13 s, and 300 units in 4 sizes did not finish in 60 s. Recommended: a separate issue.
+- (c) Found while measuring, not part of this issue: with the cut search out of the way, the availability figures become the limit. 298-of-300 takes 12 s, 20 units of different size 13 to 15 s, and 300 units in 4 sizes did not finish in 60 s. Recommended: a separate issue.
 
 Still to show in the PR (condition 5): whether a stored capped payload can reach a reader.
