@@ -247,6 +247,20 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     # The grid connection.
     Setting(
+        "Load",
+        _s(
+            "eh_critical",
+            "Critical load",
+            "This load must not be lost, wherever it is connected. Mark also what it cannot "
+            "run without, such as the cooling of servers.",
+            kind="bool",
+        ),
+        "reliability",
+        {F.ADEQUACY: "uses", F.FINANCE: "uses"},
+        default=False,
+        eh_kind="bool",
+    ),
+    Setting(
         "connection",
         _s(
             "poc_xr",
@@ -752,6 +766,20 @@ SETTINGS: tuple[Setting, ...] = (
         {F.GRID_COMPLIANCE: "uses"},
         # Held per unit in the island sidecar (`units.<unit>.control`) inside the free-form `config` /
         # `patch` bodies, which stay gap lines until the sidecar is typed.
+    ),
+    Setting(
+        "grid_study",
+        _s(
+            "cable_derating",
+            "Usable cable current",
+            "The share of a library cable's rated current the campus study may use, for how the cables are laid.",
+            share=True,
+            depth="advanced",
+        ),
+        "electrical",
+        {F.LOAD_FLOW: "uses"},
+        writes=(f"{CAMPUS_RUN} cable_derating",),
+        default=0.8,
     ),
     Setting(
         "grid_code",

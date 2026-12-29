@@ -130,6 +130,18 @@ function renderPage() {
   )
 }
 
+it('says what the plan counts for lines it sized in a ring, and nothing without one', async () => {
+  const { unmount } = renderPage()
+  await screen.findByTestId('results-view-capex')
+  expect(screen.queryByTestId('ring-notes')).toBeNull()
+  unmount()
+  const cost = (await resultsApi.getCostBreakdown())!
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...cost, ring_notes: ['“ab” is in a ring.', '“cd” has no size today.'] })
+  renderPage()
+  expect((await screen.findByTestId('ring-notes')).textContent).toBe(
+    'Sizes in rings“ab” is in a ring.“cd” has no size today.')
+})
+
 it('renders a distinctive optimal line sizing value sourced from the mocked network API', async () => {
   renderPage()
   // Traced against CapacityExpansion.tsx directly. `sizedLines` (:251-289)

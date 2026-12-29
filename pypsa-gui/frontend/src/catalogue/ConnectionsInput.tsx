@@ -50,7 +50,7 @@ export function ConnectionsInput({ label, k, fs, set, badge }: {
     <fieldset className="col-span-2 flex flex-col gap-0.5" data-testid={`asset-connections-${k}`}>
       <legend className="contents"><FieldLabel className="text-[9px] text-muted" badge={badge}>{label}</FieldLabel></legend>
       {offered.map(name => row(name))}
-      {(known ? gone : ticked).map(name => row(name, known ? 'no grid connection of this site' : undefined))}
+      {(known ? gone : ticked).map(name => row(name, known ? 'no grid connection of this site: untick it' : undefined))}
       {known && !offered.length && (
         <span className="text-[9px] text-muted">This network has no links. Draw the grid connection as a link first.</span>
       )}

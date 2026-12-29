@@ -215,13 +215,6 @@ def test_adequacy_solved_without_a_target_writes_not_modelled(active):
 
 
 
-def test_the_margins_warning_stands_beside_it_on_the_sheet(active):
-    """Issue 09: a figure that a ring of lines can make too high isn't passed on without saying so."""
-    report = PyPSAService.get_solver_state()["adequacy_report"]
-    report["reserve_margin"]["warning"] = "The margin can be too high."
-    assert "The margin can be too high." in _text(_wb(_build(active, ["adequacy"]))[TITLES["adequacy"]])
-
-
 def test_a_single_period_system_cost_is_per_year(active):
     report = PyPSAService.get_solver_state()["adequacy_report"]
     report["cost"]["period_basis"] = "single_period"

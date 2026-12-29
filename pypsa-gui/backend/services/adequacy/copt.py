@@ -261,7 +261,7 @@ def unit_levels(u) -> list[tuple[float, float]]:
         return [(0.0, float(u.q)), (1.0, 1.0 - float(u.q))]
     from services.adequacy import plant_chain
 
-    return plant_chain.levels(u.shares, plant_chain.unit_law(u).stationary)
+    return list(plant_chain.levels_of(u.shares, plant_chain.unit_law(u)))
 
 
 def _on_grid(capacity_mw: float, p: float, delta_mw: float) -> list[tuple[int, float]]:

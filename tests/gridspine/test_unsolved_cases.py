@@ -516,7 +516,9 @@ def test_an_overload_by_the_design_margin_only_is_repaired_too():
         criteria = F.SizingCriteria(margin=margin)
         got.sizing = F.size_transformers(got.flows, got.campus, criteria)
         needs = transformer_needs(spec, got, margin)
-        fails = I._failures(got, rows.reset_index(), needs, REQ, criteria)
+        fails = I._failures(
+            got, rows.reset_index(), needs, REQ, criteria, set(), {}, None
+        )
         assert [f[1] for f in fails] == want
 
 

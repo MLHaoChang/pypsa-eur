@@ -219,10 +219,10 @@ def input_bound(request: LLMRequest) -> int | None:
     return shape(request).inputs
 
 
-def _rate(model: str) -> dict[str, float]:
-    from harness import runner
+def _rate(model: str, task: dict | None) -> dict[str, float]:
+    from harness import run_model, runner
     try:
-        return runner._rate(model)
+        return run_model.rate(task, model) if task and task.get("run") else runner._rate(model)
     except ValueError as exc:  # no price, or an invalid rate table
         raise SendRefused("no_price", f"No price for this model; the send is refused ({exc}).") from None
 
@@ -237,14 +237,14 @@ def _bounded_inputs(s: Shape) -> int:
     return s.inputs
 
 
-def amount(s: Shape, unit: str, model: str) -> int | float:
-    """The hold for one send in `unit`."""
+def amount(s: Shape, unit: str, model: str, task: dict | None = None) -> int | float:
+    """The hold for one send in `unit`, at the price of the run `task`'s model."""
     if unit == "output_tokens":
         return s.output
     inputs = _bounded_inputs(s)
     if unit == "total_tokens":
         return inputs + s.output
-    rate = _rate(model)
+    rate = _rate(model, task)
     return round((inputs * _worst_input_rate(rate) + s.output * rate["output_tokens"]) / 1e6 + s.fees_eur, 6)
 
 
@@ -257,7 +257,7 @@ def _count(value: Any) -> int | None:
     return value if not isinstance(value, bool) and isinstance(value, int) and value >= 0 else None
 
 
-def actual(s: Shape, unit: str, model: str, usage: Any) -> tuple[int | float, list[str]]:
+def actual(s: Shape, unit: str, model: str, usage: Any, task: dict | None = None) -> tuple[int | float, list[str]]:
     """The spend of one send from the provider's usage, and its flags. No
     usage at all is the whole bound (`no_usage`). A part that is missing or
     invalid, the input or the output count, settles at that part's bound
@@ -267,7 +267,7 @@ def actual(s: Shape, unit: str, model: str, usage: Any) -> tuple[int | float, li
     usage = usage if isinstance(usage, dict) else {}
     from harness.runner import USAGE_KEYS
     if not any(k in usage for k in USAGE_KEYS):
-        return amount(s, unit, model), ["no_usage"]
+        return amount(s, unit, model, task), ["no_usage"]
     flags = []
     output = _count(usage.get("output_tokens"))
     if output is None:
@@ -280,7 +280,7 @@ def actual(s: Shape, unit: str, model: str, usage: Any) -> tuple[int | float, li
         return output, flags
     if unit == "total_tokens":
         return (sum(inputs.values()) if input_ok else _bounded_inputs(s)) + output, flags
-    rate = _rate(model)
+    rate = _rate(model, task)
     cost_in = (sum(inputs[k] * rate[k] for k in INPUT_KEYS) if input_ok
                else _bounded_inputs(s) * _worst_input_rate(rate))
     fees = 0.0
@@ -436,8 +436,10 @@ def _admit(path, request, *, boot, scope, key, clock):
     # completed run, outside any envelope, so its bound is always money.
     unit = "eur" if scope == "revision" else UNITS["money_eur" if current == "off" else current]
     s = shape(request)
-    hold = amount(s, unit, request.model)
-    eur = hold if unit == "eur" else (amount(s, "eur", request.model) if scope == "research" else None)
+    from harness import runner
+    task = runner._read(path)
+    hold = amount(s, unit, request.model, task)
+    eur = hold if unit == "eur" else (amount(s, "eur", request.model, task) if scope == "research" else None)
     research_limit = research_cap(path) if scope == "research" else None
     out: dict[str, Any] = {}
 
@@ -531,13 +533,13 @@ def settle(path, key: str, request: LLMRequest, usage: Any) -> None:
         if hold is None:
             return False  # already reconciled: it counted at its bound
         try:
-            spent, flags = actual(s, hold["unit"], request.model, usage)
+            spent, flags = actual(s, hold["unit"], request.model, usage, task)
         except SendRefused:
             spent, flags = hold["amount"], ["no_usage"]
         eur = None
         if "eur" in hold:
             try:
-                eur = actual(s, "eur", request.model, usage)[0]
+                eur = actual(s, "eur", request.model, usage, task)[0]
             except SendRefused:
                 eur = hold["eur"]
         _settle_row(run, hold, spent, flags, eur=eur)

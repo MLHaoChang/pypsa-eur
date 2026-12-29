@@ -272,7 +272,9 @@ def unit_limits(n, c, names, say: bool = True) -> tuple[DataArray, ...]:
         c.da[key].sel(**at).copy()
         for key in (*_UP_LIMITS[:1], *_DOWN_LIMITS[:1], _UP_LIMITS[1], _DOWN_LIMITS[1])
     )
-    stated = DataArray(np.zeros(len(names), dtype=bool), coords=[names])
+    stated = DataArray(
+        np.zeros(len(names), dtype=bool), coords={"name": names}, dims="name"
+    )
     if RATE in g.columns and START_H in g.columns:
         hours = snapshot_hours(n)
         for u in names[g[[RATE, START_H]].notna().all(axis=1).to_numpy()]:
