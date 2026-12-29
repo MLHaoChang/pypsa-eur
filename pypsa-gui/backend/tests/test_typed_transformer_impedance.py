@@ -232,7 +232,7 @@ def _reached(n, **config):
 
 def test_only_plans_that_can_differ_are_out_of_date():
     assert _reached(_net(10.0)) and _reached(_net(0.0))
-    assert _reached(_net(40.0, num_parallel=2.0))
+    assert _reached(_net(40.0, num_parallel=2.0)) and _reached(_net(80.0))
     assert not _reached(_net(40.0))
     assert not _reached(_net(80.0, num_parallel=2.0))
     assert not _reached(_net(10.0, s_nom_extendable=False))
