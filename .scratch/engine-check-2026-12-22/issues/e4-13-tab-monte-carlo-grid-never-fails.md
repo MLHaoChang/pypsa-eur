@@ -53,8 +53,12 @@ Two pull requests. The first counts these outages, the second stops a "met" wher
 **Second.** `services/adequacy/single_feeds.py` finds each line, transformer or link inside the site that has outage data, that a load can't do without, and whose outages no figure counts.
 
 - "Met" stands only where the goal holds with such a branch out for its whole time out of service, in every investment period. The verdict names the branch, its hours and what to do.
+- "Can't do without" is worked out for each branch: firm supply over the ways that remain must carry every load's highest demand, with losses, the reactances of lines in a ring, the fuel a plant gets, sizes per investment period, and only the ways open in each hour.
 - A branch without outage data doesn't hold a "met" back. The verdict names it beside itself.
-- A stored study with a "met" on such a site reads out of date. So does the "met" of a search that an assistant's run kept.
-- None of the nine templates has such a branch, so none loses a "met".
+- A stored study with a "met" on such a site reads out of date. So does the "met" of a search that an assistant's run kept. A kept search holds no mark from before, so there the "met" also ends where the first part or E4-22 counts something: feeders of loads that must stay on, the grid behind an import, common-cause groups and maintenance windows.
+- None of the eight templates with a load to supply has such a branch, so none loses a "met".
 
-**Still open.** The capacity credits leave feeders and the grid's units out, and say so.
+**Still open.**
+
+- Two independent failures at once: two parallel lines, or a branch and the engine behind it. Two lines at 5 % each are out together for 21.9 h/yr, and nothing says so on a site without loads that must stay on (`hub_parts` counts it on the others, for links).
+- The capacity credits leave feeders and the grid's units out, and say so.

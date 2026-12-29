@@ -18,7 +18,7 @@ import { resultsApi } from '../../api/simulation'
 import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
   McPanel, blockerMessage, ciRange, loleStatement, elccShare, capMessage,
-  elccSize, elccShareBase, mcGoalText, drawsNote,
+  elccSize, elccShareBase, mcGoalText, drawsNote, withConditions,
 } from './McPanel'
 import type {
   McMetrics, McStatus, ElccRow, ElccCandidatesPayload,
@@ -531,6 +531,17 @@ describe('McPanel ELCC table', () => {
 })
 
 // ── walkthrough asset-investment 01, 07: the goal verdict, sizes ──────────
+
+describe('withConditions', () => {
+  const taken = ', if the 40 MW of “gas” are one unit (assumed)'
+  it('goes on after a clause and stands on the goal after whole sentences', () => {
+    expect(withConditions('Target met: at or under the 3 h/yr goal', taken, 3))
+      .toBe(`Target met: at or under the 3 h/yr goal${taken}`)
+    expect(withConditions('Not decided: it depends. Do this.', taken, 3))
+      .toBe(`Not decided: it depends. Do this. Goal: 3 h a year${taken}.`)
+    expect(withConditions('Not decided: it depends.', '', 3)).toBe('Not decided: it depends.')
+  })
+})
 
 describe('mcGoalText', () => {
   const g = { target_lole_h: 3, target_source: 'stored' as const, confident: true,
