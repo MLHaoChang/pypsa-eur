@@ -224,8 +224,7 @@ def _flow_by_opening(network, phase, kept=None, **pf_kwargs):
                 )
                 _mark_shortages(network, hours, parts, result, say)
                 if kept is not None:
-                    solved = result["converged"].loc[hours].astype(bool).all(axis=1)
-                    pf_reactive.drop(kept, hours[~solved.to_numpy()])
+                    pf_reactive.drop(kept, hours[~pf_reactive.solved(result, hours)])
             results.append(result)
             seeded_by += [name for name in seeded if name not in seeded_by]
             # The next flow drops the columns of the branches that are out of it.

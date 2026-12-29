@@ -85,9 +85,14 @@ def by_bus(n, holds: pd.Series, snapshots):
         yield str(bus), names, on[names], q, total
 
 
-def _solved(result, snapshots) -> pd.Series:
-    """Per snapshot whether every part of the grid converged."""
-    return result["converged"].loc[snapshots].astype(bool).all(axis=1)
+def solved(result, snapshots) -> np.ndarray:
+    """Per snapshot whether every part of the grid is known to have converged."""
+    # Imported here: ac_pf_service imports the modules of the flow.
+    from services.ac_pf_service import _convergence_rows
+
+    return np.array(
+        [ok is True for ok in _convergence_rows(result, snapshots)], dtype=bool
+    )
 
 
 def _outputs(n) -> dict:
@@ -178,7 +183,7 @@ def run(n, pf, snapshots=None) -> tuple[object, dict]:
     snapshots = n.snapshots if snapshots is None else snapshots
     result, seeded_by = pf(snapshots)
     said = nothing_kept()
-    open_ = snapshots[_solved(result, snapshots).to_numpy()]
+    open_ = snapshots[solved(result, snapshots)]
     # Which machines hold a voltage is settled by the run without limits; the slack buses are part of that.
     holds = holders(n, open_)
     said["holds"], said["slacks"] = set(holds.index[holds]), slack_buses(n)
@@ -217,7 +222,7 @@ def run(n, pf, snapshots=None) -> tuple[object, dict]:
                 again, _seeded = pf(index)
             for key in _FIGURES:
                 result[key].loc[index] = again[key].loc[index].to_numpy()
-            failed += list(index[~_solved(again, index).to_numpy()])
+            failed += list(index[~solved(again, index)])
         open_ = open_[~open_.isin(failed)]
     else:
         failed += [

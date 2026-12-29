@@ -347,3 +347,21 @@ def test_a_flow_on_a_copy_still_says_which_bus_balances_the_grid():
     assert [(r["bus"], r["balances"]) for r in note["beyond"]] == [("a", True)]
     assert [(r["bus"], r["hours"]) for r in note["at_limit"]] == [("b", 1)]
     assert note["not_stated"] == ["h"]
+
+
+def test_a_snapshot_whose_convergence_is_unknown_is_not_solved_again():
+    n = _held([110.0, 110.0], q_max=30.0)
+    n.generators_t.p_set["g"] = 110.0
+    runs = []
+
+    def pf(snapshots):
+        runs.append(list(snapshots))
+        result = n.pf(snapshots)
+        if len(runs) == 1:
+            result["converged"] = result["converged"].iloc[1:]
+        return result, []
+
+    _, kept = pf_reactive.run(n, pf)
+    first, second = n.snapshots
+    assert runs == [[first, second], [second]]
+    assert list(kept["at_limit"]) == [second] and kept["unsettled"] == []
