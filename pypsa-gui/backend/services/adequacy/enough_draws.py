@@ -257,8 +257,8 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
                         progress=progress, feeders=other)  # fmt: skip
         if dry["goal"]["verdict"] != "pass":
             goal = loop_feeders.only_with_gas(goal, dry)
-    apart = goal["verdict"] == "pass" and feeders.together is not None
-    if apart:
+    apart, one = goal["verdict"] == "pass" and bool(feeders.doubt), None
+    if apart and feeders.together is not None:
         other = feeders.together
         one = draw_plan(simulate, other.inputs, target_h, first=first, seed=seed, stop_event=stop_event,
                         progress=progress, feeders=other)  # fmt: skip

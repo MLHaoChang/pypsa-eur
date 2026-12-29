@@ -331,15 +331,18 @@ def _only_apart(st, once, fixed_plan, payload) -> dict | None:
         return None
     boundary, _frozen = fixed_plan(st)
     firm = gas_line.without_gas(st.network, boundary["hub_buses"])
+    years = payload["horizon_years"]
+    network = feeder_pairs.as_one(firm, doubt)
+    if network is None:
+        return feeder_pairs.held(doubt, payload["lole_h_per_horizon"] / years, None)
     case = copy.copy(st)
     case.sections = {}
-    case.network, case.fixed_plan = feeder_pairs.as_one(firm, doubt), None
+    case.network, case.fixed_plan = network, None
     once(case)
     st.aborted = case.aborted
     status, one, _note = case.sections["certification"]
     if status == "ok" and one["verdict"] == "pass":
         return None
-    years = payload["horizon_years"]
     return feeder_pairs.held(
         doubt,
         payload["lole_h_per_horizon"] / years,

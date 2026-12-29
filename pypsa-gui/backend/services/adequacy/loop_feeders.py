@@ -39,7 +39,8 @@ class Plan:
     pockets: list = field(default_factory=list)
     #: The same plan without the machines whose gas contract is not stated; None without one.
     without_gas: Plan | None = None
-    #: The same plan with feeders that may fail together as one, without gas that may be cut; None without such feeders.
+    #: The same plan with feeders that may fail together as one, without gas that may be cut; None without such feeders
+    #: and where they can't be taken as one (``feeder_pairs.as_one``).
     together: Plan | None = None
     #: Those feeders (``feeder_pairs.in_doubt``).
     doubt: dict = field(default_factory=dict)
@@ -101,7 +102,8 @@ def snapshot(n, *, cfg=None) -> Plan:
     if not doubt:
         return plan
     one = feeder_pairs.as_one(without_gas(n, side), doubt)
-    return dataclasses.replace(plan, doubt=doubt, together=_snapshot(one, cfg))
+    together = None if one is None else _snapshot(one, cfg)
+    return dataclasses.replace(plan, doubt=doubt, together=together)
 
 
 def _gas_plan(n, side: list[str], cfg) -> Plan:
@@ -268,12 +270,12 @@ def judged(res: dict, plan: Plan, target_h: float) -> dict:
     return {**res, "lole_ci": goal["range_h"], "goal": goal}
 
 
-def only_apart(goal: dict, one: dict, plan: Plan, apart_h: float) -> dict:
+def only_apart(goal: dict, one: dict | None, plan: Plan, apart_h: float) -> dict:
     """``goal`` of a plan that reaches it only while feeders of the same loads never fail together. ``one``: its result
-    with them as a single one, ``apart_h``: the hours over the horizon while they fail independently."""
+    with them as a single one (None: not calculated), ``apart_h``: the hours over the horizon while they fail independently."""
     years = float(plan.inputs.nyears) or 1.0
     why = feeder_pairs.held(
-        plan.doubt, apart_h / years, float(one["lole_hours"]) / years
+        plan.doubt, apart_h / years, one and float(one["lole_hours"]) / years
     )
     return {
         **goal,

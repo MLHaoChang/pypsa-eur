@@ -40,21 +40,36 @@ def shared(n, link: str) -> str:
     return said if said in ("yes", "no") else ""
 
 
-def groups(rows: list[dict]) -> list[tuple[str, ...]]:
-    """The feeders of each must-stay-on pocket that has several (``critical_feeders``' rows): those that carry something."""
-    found: dict[tuple, list[str]] = {}
+def _activity(n):
+    from services.adequacy.activity import ActivityContext, period_blocks
+
+    return ActivityContext(n, "links", period_blocks(n.snapshots))
+
+
+def groups(n, rows: list[dict]) -> list[tuple[str, ...]]:
+    """The feeders of each must-stay-on pocket that has several (``critical_feeders``' rows): those that carry something
+    and are there in the same period as another. One that replaces another can't fail together with it."""
+    found: dict[tuple, set[str]] = {}
     for r in rows:
         carries = not r.get("dead") and r["model"] != "no_capacity"
         if carries and r["name"] in r["feeders"]:
-            found.setdefault(tuple(r["pocket_buses"]), []).append(r["name"])
-    return sorted(tuple(sorted(set(f))) for f in found.values() if len(set(f)) > 1)
+            found.setdefault(tuple(r["pocket_buses"]), set()).add(r["name"])
+    found = {k: f for k, f in found.items() if len(f) > 1}
+    if not found:
+        return []
+    there = _activity(n)
+    out = []
+    for feeders in found.values():
+        at_once = [{f for f in feeders if there.is_active(f, p)} for p in there.labels]
+        out.append(tuple(sorted(set().union(*(x for x in at_once if len(x) > 1)))))
+    return sorted(x for x in out if x)
 
 
 def in_doubt(n, rows: list[dict]) -> dict[tuple[str, ...], str]:
     """``{feeders: "yes" or ""}`` of the groups that may fail together. A "no" at one of two feeders speaks for both; of
     more, all but one have to say it."""
     out = {}
-    for group in groups(rows):
+    for group in groups(n, rows):
         said = [shared(n, f) for f in group]
         if "yes" in said:
             out[group] = "yes"
@@ -68,7 +83,7 @@ def stated_apart(n, rows: list[dict]) -> str | None:
     from services.adequacy.rare_outages import quoted
 
     doubt = in_doubt(n, rows)
-    apart = [quoted(g) for g in groups(rows) if g not in doubt]
+    apart = [quoted(g) for g in groups(n, rows) if g not in doubt]
     if not apart:
         return None
     return (
@@ -78,36 +93,77 @@ def stated_apart(n, rows: list[dict]) -> str | None:
 
 
 def as_one(n, doubt):
-    """``n`` with each group of ``doubt`` as one feeder that carries what all of them carried. It is out as often as the
-    worst of them and as long at a time as the slowest to repair: with a store behind the bus, a feeder that fails less
-    often but for longer can be the worse one."""
-    from services.adequacy.occurrence import resolve_outage_params
+    """``n`` with each group of ``doubt`` as one feeder that carries what those of them carry that are there in a period.
+    It is out as often as the worst of these and as long at a time as the slowest to repair: with a store behind the bus,
+    a feeder that fails less often but for longer can be the worse one. A tie that feeds two groups goes, as each group's
+    own feeder stands in for it. None where a group has none of its own."""
     from services.adequacy.redundancy import _detach_solver_model
 
     if not doubt:
         return n
+    there = _activity(n)
+    size = {f: there.capacity_by_period(f, n.links.loc[f]) for g in doubt for f in g}
+    #: Per group its stretches of periods with the same feeders: [first period, period after it, {feeder: MW}, its own].
+    stretches: dict[tuple, list[list]] = {g: [] for g in doubt}
+    for i, period in enumerate(there.labels):
+        now = {g: {f: size[f][i] for f in g if size[f][i] > 0.0} for g in doubt}
+        for g, feeders in now.items():
+            others = {f for o, fs in now.items() if o != g for f in fs}
+            own = [f for f in feeders if f not in others]
+            if feeders and not own:
+                return None
+            if stretches[g]:
+                last = stretches[g][-1]
+                if last[1] is None and last[2:] == [feeders, own]:
+                    continue
+                last[1] = period if last[1] is None else last[1]
+            if feeders:
+                stretches[g].append([period, None, feeders, own])
     _detach_solver_model(n)  # a network with its solver attached cannot be copied
     out = n.copy()
-    params = resolve_outage_params(n, "links")
-    for group in doubt:
-        out_h = params.loc[list(group), "rate"].astype(float)
-        repair = params.loc[list(group), "mttr_hours"].astype(float)
-        worst = max(group, key=lambda f: (np.nan_to_num(out_h[f], nan=1.0), repair[f]))
-        if out_h[worst] > 0.0:  # not without failure data, which the run names itself
-            for col, value in (
-                ("outage_rate_value", float(out_h[worst])),
-                ("outage_rate_basis", params.at[worst, "basis"]),
-                ("mttr_hours", float(repair[out_h > 0.0].max(skipna=False))),
-            ):
-                if col not in out.links.columns:
-                    out.links[col] = None if col == "outage_rate_basis" else np.nan
-                out.links.at[worst, col] = value
-        for size in ("p_nom", "p_nom_opt"):
-            out.links.at[worst, size] = float(n.links.loc[list(group), size].sum())
-        for other in group:
-            if other != worst:
-                out.remove("Link", other)
+    out.remove("Link", sorted(size))
+    for parts in stretches.values():
+        for first, end, feeders, own in parts:
+            # The same feeders from the first period to the last keep the name and the years they have.
+            always = first == there.labels[0] and end is None
+            _stand_in(n, out, feeders, own, None if always else (first, end))
     return out
+
+
+def _stand_in(n, out, feeders: dict[str, float], own: list[str], years) -> None:
+    """Adds to ``out`` the feeder that stands for ``feeders`` (their MW): the worst of ``own`` with the size of all, the
+    worst share and the longest repair. ``years``: its first period and the one after its last; None: as it is."""
+    from services.adequacy.assumed_ranges import CLASS_COL
+    from services.adequacy.occurrence import resolve_outage_params
+
+    params = resolve_outage_params(n, "links").loc[list(feeders)]
+    share, repair = params["rate"].astype(float), params["mttr_hours"].astype(float)
+
+    def bad(f):
+        return np.nan_to_num(share[f], nan=1.0), repair[f]
+
+    worst, like = max(feeders, key=bad), max(own, key=bad)
+    fails = repair[share != 0.0]
+    row = n.links.loc[like].to_dict() | {
+        "p_nom": sum(feeders.values()),
+        "p_nom_opt": sum(feeders.values()),
+        "outage_rate_value": float(share[worst]),
+        "outage_rate_basis": params.at[worst, "basis"],
+        "mttr_hours": float((fails if len(fails) else repair).max(skipna=False)),
+        **({CLASS_COL: ""} if CLASS_COL in n.links.columns else {}),
+    }
+    name = like
+    if years is not None:
+        first, end = years
+        name = f"{like} ({first})"
+        row |= {
+            "build_year": int(first),
+            "lifetime": np.inf if end is None else float(end - first),
+        }
+    out.add("Link", name, **row)
+    for attr, frame in n.links_t.items():
+        if like in frame.columns:
+            out.links_t[attr][name] = frame[like]
 
 
 def partners(n, link: str) -> list[str]:
@@ -120,7 +176,7 @@ def partners(n, link: str) -> list[str]:
         rows = loop_scope(n, keep_zero_capacity=True).critical_feeders
     except Exception:  # noqa: BLE001 - the study itself reports a network it cannot read
         return []
-    return sorted({f for g in groups(rows) if link in g for f in g} - {link})
+    return sorted({f for g in groups(n, rows) if link in g for f in g} - {link})
 
 
 def answer_together(n, link: str) -> None:

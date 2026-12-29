@@ -13,6 +13,7 @@ from tests.test_energy_hub_critical_feeder import (
     _hub_with_one_critical_feeder,
     _pack,
     _run,
+    _staged,
 )
 
 A_AND_B = ("crit_feeder", "crit_feeder_2")
@@ -111,7 +112,8 @@ def test_of_three_feeders_two_have_to_be_stated():
 
 def test_a_feeder_that_carries_nothing_is_no_second_one():
     rows = [ROWS[0], {**ROWS[1], "model": "no_capacity"}]
-    assert fp.groups(rows) == fp.groups([ROWS[0], {**ROWS[1], "dead": True}]) == []
+    n = _two()
+    assert fp.groups(n, rows) == fp.groups(n, [ROWS[0], {**ROWS[1], "dead": True}]) == []  # fmt: skip
 
 
 def test_as_one_they_are_the_worst_with_the_size_of_both():
@@ -234,6 +236,97 @@ def test_the_answer_at_one_cable_counts_for_both(client):
     assert said() == ["yes", "yes"]
     _put(client, "crit_feeder", shares_feeder_route=None)
     assert said() == [None, None]
+
+
+# ── Cables of different years, and a tie between two loads ──────────────────
+
+
+def _in_two_periods(*, replaced=False, hub=_hub_with_one_critical_feeder):
+    """Five years each from 2030 and 2035. The first cable (out 1 %) from 2030, the second (2 %) from 2035."""
+    n = _staged(_two(hub=hub))
+    n.investment_period_weightings["years"] = 5.0
+    n.investment_period_weightings["objective"] = 5.0
+    n.links.loc[list(A_AND_B), "build_year"] = [2030, 2035]
+    n.links.loc[list(A_AND_B), "outage_rate_value"] = [0.01, 0.02]
+    n.links.at["crit_feeder", "lifetime"] = 5.0 if replaced else float("inf")
+    return n
+
+
+@pytest.mark.parametrize(("goal_h", "verdict"), [(300.0, "pass"), (100.0, "inconclusive")])  # fmt: skip
+def test_a_second_cable_from_a_later_year_counts_from_then_on(goal_h, verdict):
+    """The first alone 87.6 h a year; from 2035 as one 175.2, apart 1.752. Over both: 131.4, or 44.676."""
+    pay = _run(_in_two_periods(), _pack(goal_h)).sections["certification"].payload
+    assert pay["verdict"] == verdict
+    if verdict == "inconclusive":
+        why = pay["no_failure_data"]
+        assert why["apart_h_per_year"] == pytest.approx(44.676, abs=1e-3)
+        assert why["together_h_per_year"] == pytest.approx(131.4, abs=0.1)
+
+
+def test_as_one_each_period_has_only_the_feeders_that_are_there():
+    one = fp.as_one(_in_two_periods(), {A_AND_B: ""})
+    left = one.links[one.links.bus1 == "crit"].sort_values("build_year")
+    assert list(left.index) == ["crit_feeder (2030)", "crit_feeder_2 (2035)"]
+    assert list(left.p_nom) == [20.0, 40.0]
+    assert list(left.outage_rate_value) == [0.01, 0.02]
+    assert list(one.get_active_assets("Link", 2030)[left.index]) == [True, False]
+    assert list(one.get_active_assets("Link", 2035)[left.index]) == [False, True]
+
+
+def test_a_cable_and_its_replacement_are_no_pair():
+    """Never there at once: 87.6 h a year, then 175.2, and nothing to ask."""
+    n = _in_two_periods(replaced=True)
+    assert fp.groups(n, ROWS) == [] and fp.partners(n, "crit_feeder") == []
+    pay = _run(n, _pack(300.0)).sections["certification"].payload
+    assert pay["verdict"] == "pass" and not pay.get("no_failure_data")
+    assert lf.snapshot(_in_two_periods(replaced=True, hub=_hub)).doubt == {}
+
+
+def _tied(*, own_second=True):
+    """Two loads that must stay on, each with a cable of its own (out 1 %) and a tie between them (0.1 %)."""
+    n = _hub(feeder_rate=0.01)
+    n.add("Bus", "crit 2", carrier="AC")
+    n.buses.at["crit 2", "eh_critical"] = True
+    n.buses["eh_critical"] = n.buses["eh_critical"].fillna(False).astype(bool)
+    n.add("Load", "clinic", bus="crit 2", p_set=10.0)
+    common = {"p_nom": 20.0, "efficiency": 1.0, "carrier": "AC", "mttr_hours": 8.0}
+    if own_second:
+        n.add("Link", "crit_feeder_2", bus0="island", bus1="crit 2", outage_rate_value=0.01, **common)  # fmt: skip
+    n.add("Link", "tie", bus0="crit", bus1="crit 2", p_min_pu=-1.0, outage_rate_value=0.001, **common)  # fmt: skip
+    n.links["eh_role"] = n.links["eh_role"].fillna("")
+    n.links[fp.SHARED_COL] = ""
+    return n
+
+
+def test_a_tie_in_two_groups_goes_for_each_loads_own_cable():
+    n = _tied()
+    doubt = {("crit_feeder", "tie"): "", ("crit_feeder_2", "tie"): ""}
+    one = fp.as_one(n, doubt)
+    assert sorted(one.links.index) == ["crit_feeder", "crit_feeder_2"]
+    assert list(one.links.p_nom) == [40.0, 40.0]
+    # The tie the worst of its groups: each load's own cable takes its share.
+    n.links.at["tie", "outage_rate_value"] = 0.05
+    assert list(fp.as_one(n, doubt).links.outage_rate_value) == [0.05, 0.05]
+    # A group without a feeder of its own can't be taken as one, so its goal stays open.
+    assert fp.as_one(n, {("crit_feeder", "tie"): "", ("tie",): ""}) is None
+
+
+def test_a_loop_over_two_tied_loads_starts():
+    plan = lf.snapshot(_tied())
+    assert set(plan.doubt) == {("crit_feeder", "tie"), ("crit_feeder_2", "tie")}
+    assert _drawn(plan, 3.0)["goal"]["verdict"] == "not_confident"
+
+
+def test_a_plan_whose_feeders_cannot_be_taken_as_one_is_not_decided(monkeypatch):
+    monkeypatch.setattr(fp, "as_one", lambda n, doubt: None)
+    plan = lf.snapshot(_two(hub=_hub))
+    assert plan.together is None
+    goal = _drawn(plan, 100.0)["goal"]
+    assert goal["verdict"] == "not_confident"
+    assert "could not be calculated" in goal["feeders_together"]
+    pay = _run(_two(), _pack(100.0)).sections["certification"].payload
+    assert pay["verdict"] == "inconclusive"
+    assert pay["no_failure_data"]["together_h_per_year"] is None
 
 
 # ── The sizing loops ────────────────────────────────────────────────────────
