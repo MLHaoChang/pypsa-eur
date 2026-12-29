@@ -95,7 +95,7 @@ import pandas as pd
 import yaml
 from fastapi import HTTPException
 
-from services import campus_island_sync, grid_code_setting, project_registry, site_facts
+from services import campus_island_sync, grid_code_setting, out_of_date, project_registry, site_facts
 from services.provenance_graph import Pin, pin_broken, pin_stale
 # DC 14 S3: the layout pin's records (beside the campus file, in the run).
 from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
@@ -1111,6 +1111,24 @@ def _network(project) -> Path:
     return solved_network(project) or nc
 
 
+def checked_solve(project, nc: Path):
+    """The saved solve in ``nc`` judged against the project's inputs (``saved_solve.require``): a 409 when it
+    is out of date. None for the Guided study's own solve, whose run stamp ``solved_network`` checks."""
+    from services import saved_solve
+
+    if nc.name == study_solve_file():
+        return None
+    return saved_solve.require(nc.parent, project.name)
+
+
+def _solve_unchanged(project, nc: Path, solve, *read: str) -> None:
+    """Refuse when ``nc`` (or a sha256 the study ``read``) is no longer the solve that was judged."""
+    from services import saved_solve
+
+    if solve is not None:
+        saved_solve.unchanged(solve, project.name, _sha256_file(nc), *read)
+
+
 def _active_study_record(project) -> dict | None:
     """The finished Guided study's run record when the results selector serves its run for this
     project (DC coherence 04, owner decision DC-STUDY-RUN-1): the project is the request's active
@@ -1584,6 +1602,17 @@ def _money_year(cfg):
     return year if isinstance(year, int) and not isinstance(year, bool) else None
 
 
+def _case_converts(cfg, basis: dict) -> bool:
+    """Whether the investment case converts the library's costs to its own money year (MONEY-YEAR-2): a
+    nominal case in the library's currency, with a currency year and a capex escalation."""
+    fin = getattr(cfg, "finance", None)
+    fin = fin if isinstance(fin, dict) else {}
+    escalation = fin.get("escalation")
+    return (_money_year(cfg) is not None and (fin.get("price_basis") or "nominal") == "nominal"
+            and str(fin.get("currency") or "EUR").upper() == str(basis.get("currency") or "").upper()
+            and isinstance(escalation, dict) and escalation.get("capex") is not None)
+
+
 def _states_discount_rate(project) -> bool:
     """Whether the saved solver config file itself holds a ``discount_rate``.
     The loader fills a missing one with its 0.07 default, which is not a rate
@@ -2036,6 +2065,10 @@ def get_state(project) -> dict:
     notes = d / NOTES_FILE
     settings = d / SETTINGS_FILE
     results = _results(d / "run")
+    basis = (results or {}).get("cost_basis")
+    if basis and basis.get("price_year_mismatch"):
+        # Read now, and not kept with the run, whose basis is a pin of its freshness.
+        basis["case_converts"] = _case_converts(_saved_solver_config(project), basis)
     cost, reason = hub_cost(project) if results else (None, "no study has run yet")
     closed = switches_now(d)
     method, source = _owner_source(project)
@@ -2549,6 +2582,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     if (d / CAMPUS_FILE).is_file() and not overwrite:
         raise HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to replace your edits")
     _refuse_dropping_switches(d / CAMPUS_FILE)
+    solve = checked_solve(project, nc)
     with _netcdf_lock():
         try:
             island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
@@ -2558,6 +2592,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
         except (ContractError, dc_layout.DcLayoutError) as exc:
             raise _unprocessable(exc)
     state_load_kinds(project, result.spec["campus"]["units"])
+    _solve_unchanged(project, nc, solve)
     return yaml.safe_dump(result.spec, sort_keys=False), result.skipped, layout
 
 
@@ -2811,6 +2846,49 @@ def island_study_refusal(project) -> dict | None:
     return _study_refusal(IslandMultiPeriodRefusal(years)) if years else None
 
 
+@functools.lru_cache(maxsize=32)
+def _loses_power(key: tuple) -> bool:
+    """Whether the saved network ``_file_key`` names has a line or transformer with a loss (``line_losses.touches``).
+    PyPSA leaves a column out where every value is the default."""
+    import xarray as xr
+
+    with _netcdf_lock(), xr.open_dataset(key[0]) as ds:
+        return any(
+            (f"{cls}_r" in ds.variables and bool((ds[f"{cls}_r"] > 0).any()))
+            or (f"{cls}_type" in ds.variables and bool((ds[f"{cls}_type"].astype(str) != "").any()))
+            for cls in ("lines", "transformers")
+        )
+
+
+ISLAND_LOSSES_CHANGED = (
+    "this study was run {then} line losses, and the project now solves {now}; run it again"
+)
+
+
+def island_study_outdated(d: Path, study) -> str | None:
+    """Why the stored island study is not the one that the project in ``d`` runs today, else None: its solves
+    count line losses when the project's does (E1-58), and before they never did."""
+    from routers.projects import _solver_config_from_dict
+    from services.solver import line_losses
+
+    if not isinstance(study, dict):
+        return None
+    try:
+        path = d / SOLVER_CONFIG_FILE
+        cfg = _solver_config_from_dict(json.loads(path.read_text()) if path.is_file() else {})
+        now = bool(line_losses.solve_kwargs(cfg)) and _loses_power(_file_key(d / "network.nc"))
+    except Exception as exc:  # noqa: BLE001 - what can't be read says nothing about the study
+        logger.info("island: whether the study counts line losses could not be read: %s", exc)
+        return None
+    then = study.get("line_losses") is True
+    if then == now:
+        return None
+    today = "with them" if now else "without them"
+    if not now and cfg.transmission_losses and cfg.sclopf:
+        today += " (N-1 security leaves them out)"
+    return ISLAND_LOSSES_CHANGED.format(then="with" if then else "without", now=today)
+
+
 def _study_refusal(exc) -> dict:
     return {"error_kind": "island_study_multi_period_unsupported", "message": str(exc), "years": exc.years}
 
@@ -2856,12 +2934,13 @@ def get_island(project) -> dict:
         if valid is not None:
             services, warnings = offered_services(valid), island_warnings(valid)
             unit_controls = _unit_controls(config, valid)
+    stored = json.loads(study.read_text()) if study.is_file() else None
+    refused = multi_period_reason(refusal["years"]) if refusal else island_study_outdated(sidecar.parent, stored)
     return {"config": config,
             # The sidecar's content hash: a PATCH passes it back as ``base`` and
             # is refused (409) when the file changed since (GK B3 K1).
             "revision": _revision(raw),
-            "study": settled_study(json.loads(study.read_text()), refused=multi_period_reason(refusal["years"])
-                                   if refusal else None) if study.is_file() else None,
+            "study": settled_study(stored, refused=refused),
             "study_refusal": refusal,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
@@ -3181,14 +3260,14 @@ def run_island_study(project, scenarios=None) -> dict:
     per scenario, the cost of seamless islanding and the binding rows with
     their duals. ``scenarios`` defaults to the sidecar's. The solves are the
     plain LOPF with HiGHS and the island rows, not the project's own solver
-    settings (ledgered). Stored beside the campus run and returned."""
+    settings (ledgered), except that they count line losses when it does. Stored beside the campus run and returned."""
     import dataclasses
 
     import pypsa
 
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
-    from services.solver import battery_wear
+    from services.solver import battery_wear, line_losses
     from services.solver.island import (
         IslandMultiPeriodRefusal, IslandRefusal, _default_solve, campus_f_hz, island_study,
     )
@@ -3218,16 +3297,19 @@ def run_island_study(project, scenarios=None) -> dict:
         real = dataclasses.replace(cfg, discount_rate=rates_in_force(cfg).real(), inflation_rate=0.0)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
+    if line_losses.solve_kwargs(cfg) and (names := line_losses.without_a_largest_size(n)):
+        raise HTTPException(status_code=422, detail=line_losses.largest_size_message(names))
     try:
         out = island_study(n, island, scenarios=scenarios, solve=lambda net, rows, **kw: _default_solve(
-            net, battery_wear.wrap_lp(net, rows, real), **kw))
+            net, battery_wear.wrap_lp(net, rows, real), **line_losses.solve_kwargs(cfg), **kw))
     except IslandMultiPeriodRefusal as exc:
         raise HTTPException(status_code=422, detail=_study_refusal(exc)) from exc
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     out = json.loads(json.dumps(out, default=_jsonable))
     out["model"] = ("hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment "
-                    "where the sidecar asks for it; the wear of battery cells is charged as in the project's own solve")
+                    "where the sidecar asks for it; the wear of battery cells is charged and line losses are counted as in the project's own solve")
+    out["line_losses"] = bool(line_losses.solve_kwargs(cfg)) and line_losses.touches(n, cfg)
     out["scenarios"] = list(scenarios or island["requirements"]["scenarios"])
     atomic_write_text(study_path, json.dumps(out, indent=2))
     return out
@@ -3640,6 +3722,15 @@ def _publish_run(work: Path, published: Path, settings: dict) -> None:
     _remove_tree(backup)
 
 
+def _record_solve_check(run_dir: Path, nc: Path, solve) -> None:
+    from services import saved_solve
+    from services.provenance_graph.runs import SavedRun
+
+    if solve is None:       # the Guided study's own solve: its stamp named this run
+        solve = SavedRun("current", None, _file_digest(nc))
+    saved_solve.write_check(run_dir, solve, nc)
+
+
 def run(project, settings: dict, *, progress=None, should_stop=None, hour_progress=None) -> dict:
     """Prepare, rank and size the campus, then buy the electrical assets from
     the library (``invest``, default on); returns ``get_state``.
@@ -3664,6 +3755,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
     study_run = settings.pop(_STUDY_SOLVE_KEY, None)
     s = _settings(settings, profiles(project), project)
     nc = _job_network(project, study_run)
+    solve = checked_solve(project, nc)
     with _lock(_island_paths(project)[0]):     # an edit of the island settings writes both files under it
         spec = stored_campus(campus)
         switches = has_switches(spec)
@@ -3695,6 +3787,9 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                     differences = _write_island_tables(project, work, spec, nc, island_settings,
                                                        project_layout(project))
                 load_kinds = _run_load_kinds(project, nc, spec["campus"]["units"])  # of the network just prepared
+                _solve_unchanged(project, nc, solve,
+                                 json.loads((work / cs.CAMPUS_MANIFEST).read_text())["network_sha256"])
+                _record_solve_check(work, nc, solve)
                 if drafted != "none":
                     (work / LAYOUT_USED_FILE).write_text(json.dumps({"sha256": drafted}))
                 stage("rank")
@@ -3807,6 +3902,7 @@ def enqueue_run(project, settings: dict, user=None) -> dict:
     # again when the job starts (DC coherence 04).
     if nc.name == study_solve_file():
         s = {**s, _STUDY_SOLVE_KEY: network_source(project)}
+    checked_solve(project, nc)      # here too, so the refusal answers the request; `run` checks again
     job, created = sq.solve_queue.enqueue_unique(
         project.name, project_key=project_registry.registry_key(project),
         storage_dir=str(project_registry.ensure_project_dir(project)),
@@ -4412,6 +4508,8 @@ def _bundle_zip(listing: dict, root: Path, name: str, what: str) -> tuple:
         # manifest notes carry and which is no "not exported".
         if listing.get("filter_note") and listing["filter_note"] != DGS_FILTER_PENDING:
             zf.writestr(f"{bundle.name}/{FILTER_NOTE_FILE}", f"{listing['filter_note']}.\n\n{FILTER_NOTE_BASIS}\n")
+        if listing["stale"]:
+            zf.writestr(f"{bundle.name}/{out_of_date.NOTE_FILE}", out_of_date.note(out_of_date.DC_GRID_STUDY))
     return buf.getvalue(), listing["stale"]
 
 
@@ -4663,7 +4761,13 @@ def control_settings_file(project, name: str) -> tuple:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OSError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
-    return data, _SHEET_MEDIA[name], _sheet_state(project, pdir, chosen)[0]
+    state = _sheet_state(project, pdir, chosen)[0]
+    if words := out_of_date.words(out_of_date.INTENT_COMPARISON, state):  # checked against the pick above, then marked
+        if name == chosen_sheet.SHEET_JSON:
+            data = (json.dumps({"freshness_note": words, **json.loads(data)}, indent=2) + "\n").encode()
+        else:  # a comment line, as the page CSVs have it
+            data = f"# {words}\n".encode() + data
+    return data, _SHEET_MEDIA[name], state
 
 
 # ── the harmonic emission screen, with the background harmonics at the PCC (grid-compliance 29; GC-05) ──

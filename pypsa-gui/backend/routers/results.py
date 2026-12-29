@@ -576,9 +576,9 @@ def get_cost_breakdown():
       - per-carrier breakdown,
       - and a grand total.
 
-    The grand total here is the right thing to call "Total system cost"; the
-    LOPF objective value alone is inferior because it can include additional
-    penalty terms or omit certain costs depending on solver config.
+    The grand total here is the right thing to call "Total system cost": it
+    holds what a CO2 price costs and leaves out the penalty for unserved energy
+    (`compute_cost_breakdown`).
     """
     run = _results_run()
     # Tighter gate than n.is_solved alone: also reject stale dispatch (column-
@@ -628,6 +628,10 @@ def get_objective_decomposition():
     """
     run = _results_run()
     n = PyPSAService.get_network() if run is None else run.network
+    if run is None and "X-Results-State" in (withheld := _not_solved()).headers:
+        # The cost of a run every other reader withholds as out of date (its last run ended without a
+        # plan, E8-43). With nothing to withhold this route still answers.
+        return withheld
     # The breakdown of the SAME run (one `_results_run` per response); nothing solved → no breakdown.
     # A raising cost breakdown still yields a partial payload rather than a 500.
     try:
@@ -636,11 +640,15 @@ def get_objective_decomposition():
         cb = None
     out = compute_objective_decomposition(n, cb, _state.get('solver_config') if run is None else run.cfg)
     # The study's figure (template-e2e 58): the objective less the shortfall cost this run captured,
-    # the same function the study's `cost_at_target` is (`report.cost_before_shortfall`).
-    from services.adequacy.report import cost_before_shortfall, old_shortfall_capture
+    # the same function the study's `cost_at_target` is (`solve_basis.study_cost`).
+    from services.adequacy.report import old_shortfall_capture
+    from services.adequacy.solve_basis import reason_text, study_cost
 
     captured = None if run is None else run.state.get("last_lost_load")
-    out["cost_before_shortfall_eur"] = None if run is None else cost_before_shortfall(n, captured)
+    cost, why = (None, None) if run is None else study_cost(n, captured)
+    out["cost_before_shortfall_eur"] = cost
+    # Why it has no value, in words; None when it has one or nothing is solved.
+    out["cost_before_shortfall_reason"] = reason_text(why)
     out["cost_before_shortfall_out_of_date"] = old_shortfall_capture(n, captured)
     return out
 
@@ -2570,12 +2578,13 @@ class CampusSource:
 
 
 def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=None,
-                      lineage=()) -> str:
+                      lineage=(), price_year=None) -> str:
     """The `extra_assets` staleness part. The study's own statements (campus-IC
     02/05: `unresolved` as given; the summary's `study_method` and each asset's
     cost tag, after the cut; campus-IC 04: each asset's `lineage`, `purchase`,
-    `replaces` and `service_to`) join only when stated, so a study that states
-    none of them keeps its digest from before (GK plan condition 1)."""
+    `replaces` and `service_to`; MONEY-YEAR-2: the `price_year` the case converts
+    from, with the method's version) join only when stated, so a study that states none of them keeps its
+    digest from before (GK plan condition 1)."""
     from services.finance.investment_case_runner import json_digest
 
     parts = {"source_hash": source_hash, "stale": stale, "flags": list(flags), "assets": assets}
@@ -2589,6 +2598,11 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
         parts["cost_tags"] = tags
     if lineage:
         parts["lineage"] = [list(x) for x in lineage]
+    if price_year is not None:
+        from services.results.case_money import METHOD
+
+        parts["price_year"] = price_year
+        parts["money_method"] = METHOD
     return json_digest(parts)
 
 
@@ -2716,9 +2730,9 @@ def _ic_asset_label(a, i: int) -> str:
 
 
 def _ic_money_year_problem(assets: list, fin) -> str | None:
-    """R-3: every asset states `meta.currency` and `meta.price_year`, they agree,
-    the currency is the case's and, when the case states its currency year, so
-    is the price year (otherwise G2's `extra_asset_money_year_unstated`). `fin`
+    """R-3: every asset states `meta.currency` and a whole-year `meta.price_year`, they
+    agree and the currency is the case's. Another price year than the case's is no
+    problem: the case builder converts it (`_ic_price_year`, MONEY-YEAR-2). `fin`
     None (no valid finance inputs): the runner refuses first, nothing to compare.
     The detail names assets and the case's own money only; the assets' values
     are logged."""
@@ -2728,36 +2742,33 @@ def _ic_money_year_problem(assets: list, fin) -> str | None:
         if not isinstance(meta, dict) or meta.get("currency") is None \
                 or meta.get("price_year") is None:
             return f"{_ic_asset_label(a, i)} states no currency and price year"
-        years.add((str(meta["currency"]).upper(), meta["price_year"]))
+        year = meta["price_year"]
+        if isinstance(year, bool) or not isinstance(year, int) or not 1900 <= year <= 2200:
+            logger.warning("investment_case: campus asset %s priced in %r money",
+                           _ic_asset_label(a, i), year)
+            return f"{_ic_asset_label(a, i)} states a price year that is not a year"
+        years.add((str(meta["currency"]).upper(), year))
     if len(years) > 1:
         logger.warning("investment_case: campus assets priced in %s", sorted(map(str, years)))
         return "the campus assets are priced in different currencies or price years"
     if fin is None or not years:
         return None
-    ((currency, year),) = years
+    ((currency, _year),) = years
     if currency != fin.currency.upper():
         logger.warning("investment_case: campus assets priced in %r, the case in %s",
                        currency, fin.currency)
         return (f"the campus assets are not priced in the case currency {fin.currency}; "
-                + _IC_ONE_MONEY.format(conv="exchange rate", what="currency", case=fin.currency))
-    if fin.currency_year is not None and year != fin.currency_year:
-        logger.warning("investment_case: campus assets priced in %r money, the case in %s",
-                       year, fin.currency_year)
-        # the library's year is named only when it is a plain year (a detail
-        # carries no free-form asset value)
-        theirs = (f"{year} money (the campus asset library's price_year)"
-                  if isinstance(year, int) and not isinstance(year, bool) else "another money year")
-        return (f"the campus assets are priced in {theirs}, the case's price data are "
-                f"{fin.currency_year} (the finance inputs' currency_year); "
-                + _IC_ONE_MONEY.format(conv="price index", what="money year", case=fin.currency_year))
+                "no exchange rate converts between them, so a case with the campus assets needs the "
+                "asset library and the finance inputs in one currency: reprice the campus asset "
+                f"library in {fin.currency}, or state the finance inputs in the library's currency")
     return None
 
 
-#: What a money-year refusal asks for (owner, 2026-10-16: keep the refusal, say
-#: what to change). Nothing converts one money into the other.
-_IC_ONE_MONEY = ("no {conv} converts between them, so a case with the campus assets needs the "
-                 "asset library and the finance inputs in one {what}: reprice the campus asset library "
-                 "in {case}, or state the finance inputs in the library's {what}")
+def _ic_price_year(assets: list, fin) -> int | None:
+    """The one price year of the campus assets (`_ic_money_year_problem` checked it) when it
+    is not the case's stated money year, so the case converts from it; else None."""
+    year = assets[0]["meta"]["price_year"] if assets else None
+    return year if fin is not None and year != fin.currency_year else None
 
 
 def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
@@ -2795,14 +2806,17 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
         (("campus_needs_unresolved",) if unresolved else ())
     bare = [{k: v for k, v in a.items() if k != "meta"} for a in assets]
     summary = _ic_campus_summary(resp, tags, unresolved)
+    price_year = _ic_price_year(assets, fin)
     digest = _ic_campus_digest(source_hash, stale, flags, bare, unresolved, summary,
-                               _ic_lineage_meta(assets))
+                               _ic_lineage_meta(assets),
+                               price_year if fin is not None and fin.currency_year else None)
     if stale:                             # GK plan condition 5: no summary for a stale study
         return CampusSource(flags=flags, unsaved=unsaved, digest=digest)
     folded = _ic_fold_lineages(assets)
     if isinstance(folded, str):
         return CampusSource.refused("campus_assets_invalid", folded)
-    apart = {"renewals", "service_to", "existing_renewal", "voltage_kv", "only_plant", "stands_for"}
+    apart = {"renewals", "service_to", "existing_renewal", "voltage_kv", "only_plant", "stands_for",
+             "money_year"}
     names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.name not in apart]
     extras = []
     for i, a, renewals in folded:         # one at a time: the refused asset is known
@@ -2813,7 +2827,7 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
             if meta.get("lineage") is not None:
                 kw.update(_ic_lineage_fields(meta, renewals))
             kw["stands_for"] = tuple(meta.get("stands_for") or ())
-            extras.append(ExtraOwnerAsset(**kw))
+            extras.append(ExtraOwnerAsset(**kw, money_year=price_year))
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             logger.warning("investment_case: campus asset %s refused: %s",
                            _ic_asset_label(a, i), type(exc).__name__)
@@ -3093,6 +3107,7 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
     from models.finance import FinanceInputs
     from services.dispatch_status import dispatch_digest
     from services.finance.investment_case_runner import assumptions_digest, pack_versions
+    from services.results.case_money import money_years_digest
     from services.results.finance_case import degradation_digest, network_rules, owner_assets_digest
 
     raw = getattr(cfg, "finance", None)
@@ -3110,13 +3125,15 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
         energization = schedule_digest(n)
         # DC chain 45: the degradation curve, when it can reach the case.
         degradation = degradation_digest(n, commercial)
+        # MONEY-YEAR-2, -3: the costs the case converts to its money year, when there are any.
+        money_years = money_years_digest(n, commercial, fin)
         rules = network_rules(n, commercial, raw)
     return assumptions_digest(finance=raw, commercial=commercial,
                               dispatch=dispatch_digest(n, result_df or _result_df,
                                                        recorded=recorded_dispatch), packs=pack_versions(fin),
                               solver=solver, owner_assets=owner_assets,
                               extra_assets=extra_assets, energization=energization,
-                              degradation=degradation, run_source=run_source,
+                              degradation=degradation, money_years=money_years, run_source=run_source,
                               network_rules=rules)
 
 

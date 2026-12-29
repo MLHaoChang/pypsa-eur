@@ -15,6 +15,7 @@ import time
 from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
+from services.adequacy import critical_load
 from services.adequacy.eh_study_runner import voll_refusal
 from services.pypsa_service import PyPSAService
 
@@ -310,7 +311,7 @@ def build_fmeca_payload(
     def figures(model) -> dict:
         peak = float(model.assumptions["critical_peak_mw"])
         there = {c.name for c in rbd.components(model.root)}
-        mine = _groups_there(groups, there)
+        mine, cut = _groups_there(groups, there)
         table = fmeca.fmeca_table(
             model, critical_peak_mw=peak, voll_eur_per_mwh=voll,
             roles=fmeca_roles(n, model), groups=mine,
@@ -340,6 +341,7 @@ def build_fmeca_payload(
             "not_credited": [dict(nc) for nc in model.not_credited],
             # DC chain 18: the Expert RBD table, from the same model and the same refusal.
             "rbd_rows": rbd.rbd_table(model),
+            **cut,
             **({"maintenance": calendar} if calendar is not None else {}),
         }
 
@@ -360,7 +362,8 @@ def build_fmeca_payload(
 
 #: One stage's figures without its tables: what a list of the stages shows.
 STAGE_KEYS = ("stage", "years", "critical_peak_mw", "downtime_h_per_year",
-              "system_availability", "spofs", "refused")
+              "system_availability", "spofs", "refused",
+              "common_cause_not_applied", "common_cause_partial")
 
 
 def stage_lines(payload: dict) -> list[tuple[str, str]]:
@@ -378,8 +381,37 @@ def stage_lines(payload: dict) -> list[tuple[str, str]]:
             )
             if s["stage"] == payload["stage"]:
                 words += ". The period with the most downtime: the figures here are for it"
+            words = ". ".join([words, *_cut_groups(s)])
         out.append((f"Period {s['stage']}, {s['years']:g} years", words))
     return out
+
+
+def _names(names) -> str:
+    """Every name, for a sentence: “A”, “B” and “C”."""
+    return critical_load.quoted(names, most=len(names))
+
+
+def _cut_groups(stage: dict) -> list[str]:
+    """What a stage's figures leave out of the saved common-cause groups, every name
+    given; the page words it in ``RamStages.tsx`` (``groupLines``)."""
+    out = []
+    if left := stage.get("common_cause_not_applied"):
+        out.append(f"Common-cause group{'s' if len(left) > 1 else ''} not counted, because fewer than "
+                   f"two members are in the period's reliability diagram: {_names(left)}")
+    for g in stage.get("common_cause_partial") or ():
+        gone = g["not_in_diagram"]
+        out.append(f"Common-cause group {_names([g['group']])} is counted without {_names(gone)}, which "
+                   f"{'are' if len(gone) > 1 else 'is'} not in the period's reliability diagram")
+    return out
+
+
+def common_cause_text(stages) -> str | None:
+    """Which stages do not count every saved common-cause group in full; None when all do."""
+    cut = [str(s["stage"]) for s in stages if s.get("common_cause_not_applied") or s.get("common_cause_partial")]
+    if not cut:
+        return None
+    *head, last = cut
+    return f"Common-cause groups are not counted in full in {f'{', '.join(head)} and ' if head else ''}{last}."
 
 
 def damage_text(stages) -> str:
@@ -409,16 +441,26 @@ def damage_cells(payload: dict, mode: dict) -> list:
     return out
 
 
-def _groups_there(groups, there: set[str]) -> tuple:
-    """The common-cause groups among the elements of one stage; a group with fewer than
-    two of its members there shares nothing."""
+def _groups_there(groups, there: set[str]) -> tuple[tuple, dict]:
+    """The common-cause groups among the elements of one stage's diagram, and what that
+    leaves out, for the payload: a group with fewer than two of its members there shares
+    nothing and is named, one that lost a member is listed with it."""
     import dataclasses
 
-    kept = (
-        dataclasses.replace(g, members=tuple(m for m in g.members if m in there))
-        for g in groups
-    )
-    return tuple(g for g in kept if len(g.members) > 1)
+    kept, left, partial = [], [], []
+    for g in groups:
+        mine = tuple(m for m in g.members if m in there)
+        if len(mine) < 2:
+            left.append(g.name)
+            continue
+        kept.append(dataclasses.replace(g, members=mine))
+        if len(mine) < len(g.members):
+            partial.append({"group": g.name,
+                            "not_in_diagram": [m for m in g.members if m not in there]})
+    return tuple(kept), {
+        **({"common_cause_not_applied": left} if left else {}),
+        **({"common_cause_partial": partial} if partial else {}),
+    }
 
 
 def _by_stage(n, figures) -> dict:
@@ -454,6 +496,7 @@ def _by_stage(n, figures) -> dict:
         "stages": stages,
         "damage_by_stage": _damage_by_stage(stages),
         "damage_text": damage_text(stages),
+        **({"common_cause_text": text} if (text := common_cause_text(stages)) else {}),
     }
 
 
@@ -550,7 +593,8 @@ def fmeca_workbook(payload: dict) -> bytes:
     left_out = payload.get("left_out")
     put(ws, 1, 1, f"Criticality €/yr is an {fmeca.CRITICALITY_BASIS_TEXT}: "
                   f"{fmeca.CRITICALITY_FORMULA_TEXT}."
-                  + (f" {left_out['text']}" if left_out else ""))
+                  + (f" {left_out['text']}" if left_out else "")
+                  + (f" {payload['common_cause_text']}" if payload.get("common_cause_text") else ""))
     heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
     for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):
         for j, v in enumerate(fmeca.worksheet_cells(r), start=1):
