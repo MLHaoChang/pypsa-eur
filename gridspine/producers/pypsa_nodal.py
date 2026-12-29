@@ -12,6 +12,7 @@ import pypsa
 from gridspine.handoff import raw_writer as RAW
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers import inactive_parts
+from gridspine.producers.unsolved_hours import has_unsolved_hours
 from gridspine.schema.contracts import ContractError
 from gridspine.static import lodf as LODF
 from gridspine.static import series_caps as SC
@@ -455,7 +456,7 @@ _STATUS_P_TOL_MW = 1e-4
 
 def _uc_options(n: pypsa.Network) -> dict:
     """HiGHS options for ``n``: with on/off units no presolve, since with it
-    HiGHS 1.14.0 can report a wrong optimum (E1-39)."""
+    HiGHS can report a wrong optimum (E1-39)."""
     switched = n.generators["committable"].any() or n.links["committable"].any()
     return {"presolve": "off"} if switched else {}
 
@@ -1065,6 +1066,11 @@ def tables_from_network(n: pypsa.Network, net, registry):
     A battery, store or link that exchanges power is refused by name first, so
     that no later refusal hides it, and the finished tables have to balance.
     """
+    if has_unsolved_hours(n):
+        raise ContractError(
+            "network is not solved: the stored results cover only some of its hours — "
+            "solve the project and save it, then pick it as the dispatch source"
+        )
     elements = _unmapped_elements(n, net)
     _refuse_unmapped(n, elements)
     units = set(n.generators.index)

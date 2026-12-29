@@ -30,6 +30,7 @@ from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
 from services.solver import inactive_parts
 from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
+from services.solver.typed_topology import bus_controls
 
 inactive_parts.install()
 
@@ -275,7 +276,8 @@ def _check_bus_carriers(n) -> list[Issue]:
         out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
             f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses, 20)}. To be safe, "
             "it counts a load there as electric unless the load's own carrier names another energy, and nothing there "
-            f"as electric supply. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
+            "as electric supply. A generator there that isn't renewable counts against a renewable target where its "
+            f"power can reach an electric load. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
             f"If not, set it to what {'the bus carries' if one else 'they carry'}, for example H2, heat or gas."))
     return out
 
@@ -421,7 +423,7 @@ def _check_pf(n) -> list[Issue]:
     # have multiple disconnected components it'll surface as a PyPSA error,
     # but the most common bug is "zero slacks anywhere" which we catch.
     if "control" in n.buses.columns:
-        slacks = n.buses[n.buses["control"].astype(str).str.lower() == "slack"]
+        slacks = n.buses[bus_controls(n).str.lower() == "slack"]
         if len(slacks) == 0 and len(n.buses) > 0:
             out.append(_err("pf_no_slack", "Bus", "",
                 "Non-linear PF needs at least one bus with control='Slack'."))
@@ -631,12 +633,22 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
     cfg = solver_config
 
     # CO2 price > 0 but no carrier has co2_emissions > 0 → no fossil to charge.
+    from services.co2_override import prices_anything, unpaid_removal
     if getattr(cfg, "co2_price", 0.0) > 0.0:
         co2 = n.carriers.get("co2_emissions", pd.Series(dtype=float)) if not n.carriers.empty else pd.Series(dtype=float)
-        if co2.empty or not (co2.fillna(0.0) > 0).any():
+        if (co2.empty or not (co2.fillna(0.0) > 0).any()) and not prices_anything(n, cfg):
             out.append(_warn("co2_price_no_fossil", "", "",
                 f"co2_price={cfg.co2_price} €/tCO2 set, but no carrier has co2_emissions > 0. "
                 "Surcharge applies to nothing."))
+
+    # A price, and a plant that removes CO2 but is not paid for it (CO2-REMOVAL-1).
+    if names := unpaid_removal(n, cfg):
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        one = len(names) == 1
+        out.append(_warn("co2_removal_not_paid", "", "",
+            f"{', '.join(f'“{g}”' for g in names[:5])}{more} {'removes' if one else 'remove'} CO₂ and {'earns' if one else 'earn'} "
+            "nothing for it: the CO₂ price is charged on emissions only. If somebody pays for the removal, turn on "
+            "“Pay for removed CO₂ at this price” under Solver settings, Economic assumptions."))
 
     # VOLL > 0 but no loads → slack generators are pointless overhead.
     if getattr(cfg, "voll", 0.0) > 0.0:
@@ -776,17 +788,19 @@ def _check_sclopf(n, cfg) -> list[Issue]:
     # If the user picked ALL passive branches, any radial subnet will have at
     # least one bridge whose outage islands part of the system → infeasible.
     try:
-        n.determine_network_topology()
-        for sn in n.sub_networks.obj:
-            n_buses = len(sn.buses())
-            n_branches = len(sn.branches())
-            if n_branches > 0 and n_branches <= n_buses - 1:
-                out.append(_warn("sclopf_radial_subnet", "", "",
-                    f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
-                    "looks radial — N-1 will island the network at some contingency "
-                    "and the LP will be infeasible there. Consider excluding radial "
-                    "branches from the outage set or adding redundancy."))
-                break
+        from services.adequacy.sweep import preserve_bus_topology
+        with preserve_bus_topology(n):  # E2-22: a check leaves the region labels and controls as typed
+            n.determine_network_topology()
+            for sn in n.sub_networks.obj:
+                n_buses = len(sn.buses())
+                n_branches = len(sn.branches())
+                if n_branches > 0 and n_branches <= n_buses - 1:
+                    out.append(_warn("sclopf_radial_subnet", "", "",
+                        f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
+                        "looks radial — N-1 will island the network at some contingency "
+                        "and the LP will be infeasible there. Consider excluding radial "
+                        "branches from the outage set or adding redundancy."))
+                    break
     except Exception:
         pass  # topology computation isn't critical; just skip the hint
     return out
@@ -1336,7 +1350,7 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         if not n.generators.empty and "control" in n.generators.columns:
             gen_slack_count = int((n.generators["control"].astype(str).str.lower() == "slack").sum())
         if "control" in n.buses.columns:
-            bus_slack_count = int((n.buses["control"].astype(str).str.lower() == "slack").sum())
+            bus_slack_count = int((bus_controls(n).str.lower() == "slack").sum())
         if gen_slack_count == 0 and bus_slack_count == 0:
             out.append(_warn("stage2_no_explicit_slack", "", "",
                 "No generator or bus has control='Slack' and ac_pf_slack_bus is "
@@ -2707,7 +2721,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P)))),
+                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P, unreached=True)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])
@@ -2977,6 +2991,9 @@ def _check_outage_params(n) -> list[Issue]:
     so the UI can group them.
     """
     from services.adequacy.occurrence import (
+        NOT_A_REPAIR_TIME,
+        STORAGES,
+        is_entered,
         resolve_outage_params,
         validate_outage_params,
     )
@@ -2988,15 +3005,25 @@ def _check_outage_params(n) -> list[Issue]:
     ):
         df = getattr(n, component, None)
         issues += _check_assumed_ranges(df, cls)
-        if df is None or df.empty or "outage_rate_value" not in df.columns:
+        if df is None or df.empty or not (
+                {"outage_rate_value", "mttr_hours"} & set(df.columns)):
             # Only networks where someone actually entered outage data get
             # validated — carrier defaults alone are library values and
             # already plausible by construction.
             continue
         try:
             all_params = resolve_outage_params(n, component)
-            params = all_params[all_params["source"] == "asset"]
-            for msg in validate_outage_params(params):
+            own_time = component not in STORAGES and "mttr_hours" in df.columns
+            params = all_params[(all_params["source"] == "asset")
+                                | (own_time & (all_params["mttr_source"] == "asset"))]
+            messages = validate_outage_params(params)
+            if own_time:
+                messages += [
+                    f"“{name}”: the repair time is not used, because {NOT_A_REPAIR_TIME}; the library's "
+                    f"{all_params.at[name, 'mttr_hours']:g} h is used instead."
+                    for name in df.index[all_params["mttr_source"] == "carrier_default"]
+                    if is_entered(df.at[name, "mttr_hours"])]
+            for msg in messages:
                 issues.append(_warn("outage_params_implausible", cls, "", msg))
         except Exception:
             continue
@@ -3063,6 +3090,10 @@ def validate_for_run(n, solver_config) -> list[Issue]:
 
     issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
                for sev, code, name, msg in _scuc.issues(n, solver_config)]
+    from services.solver import operating_reserve as _reserve
+
+    issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
+               for sev, code, name, msg in _reserve.issues(n, solver_config)]
 
     mode = solver_config.mode
     if mode == "pf":

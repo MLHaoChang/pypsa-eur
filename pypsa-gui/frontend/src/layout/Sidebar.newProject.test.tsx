@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import Sidebar from './Sidebar'
 import { projectsApi } from '../api/projects'
+import { resetBackendNetwork, saveBeforeLeaving } from '../utils/projectActions'
 
 // Guided-mode spec §3.4 (G4, literal): Sidebar.newProjectMut's success
 // handler calls noteNewProjectCreated('blank') before anything else, so an
@@ -49,7 +50,7 @@ vi.mock('../utils/projectActions', async (importOriginal) => {
   return {
     ...actual,
     invalidateNetworkQueries: vi.fn(),
-    saveProjectQuietly: vi.fn().mockResolvedValue(undefined),
+    saveBeforeLeaving: vi.fn().mockResolvedValue(true),
     resetBackendNetwork: vi.fn().mockResolvedValue(undefined),
     downloadProjectBundle: vi.fn(),
     abortRunningSim: vi.fn().mockResolvedValue(true),
@@ -57,7 +58,7 @@ vi.mock('../utils/projectActions', async (importOriginal) => {
   }
 })
 
-async function createViaSidebar() {
+async function clickCreate() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -69,10 +70,15 @@ async function createViaSidebar() {
   // The same bridge the assistant's primer uses to open the wizard.
   act(() => { window.dispatchEvent(new CustomEvent('chat:open-new-project-wizard')) })
   fireEvent.click(await screen.findByTestId('wizard-confirm'))
+}
+
+async function createViaSidebar() {
+  await clickCreate()
   await waitFor(() => expect(useUIStore.getState().currentProject).toBe('Fresh'))
 }
 
 beforeEach(() => {
+  vi.mocked(resetBackendNetwork).mockClear()
   useUIStore.setState({
     sidebarMode: 'expanded',
     currentProject: 'Demo',
@@ -86,6 +92,16 @@ describe('Sidebar.newProjectMut — new-project rule', () => {
     wizard.overwrite = overwrite
     await createViaSidebar()
     expect(vi.mocked(projectsApi.save)).toHaveBeenLastCalledWith('Fresh', overwrite)
+  })
+
+  it('creates nothing when the user stays with the unsaved open network', async () => {
+    vi.mocked(projectsApi.save).mockClear()
+    vi.mocked(saveBeforeLeaving).mockResolvedValueOnce(false)
+    await clickCreate()
+    await waitFor(() => expect(saveBeforeLeaving).toHaveBeenCalledWith('Demo'))
+    expect(resetBackendNetwork).not.toHaveBeenCalled()
+    expect(projectsApi.save).not.toHaveBeenCalled()
+    expect(useUIStore.getState().currentProject).toBe('Demo')
   })
 
   it("calls noteNewProjectCreated('blank') before setting the current project", async () => {

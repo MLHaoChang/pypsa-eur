@@ -25,8 +25,8 @@ transferring = [u for u in ups_p if units[u]["transfers_on_islanding"]]
 dp_up = p_imp - sum((np.minimum(it_load(u), _solved_nom(n, "StorageUnit", u))
 dp_down = -p_imp + sum((it_load(u) for u in transferring), pd.Series(0.0, index=sns_p))
 m = m_bridged if sc == "ups_bridged" else m_instant
-"headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan})
+"headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan,
 for s in [x for x in bess if on("StorageUnit", x)] + ups_p:
 if s in ups_p:
-"p_ups_it_mw": it_load(s).to_numpy(dtype=float)}
-"headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan}
+"p_ups_it_mw": it_load(s).to_numpy(dtype=float),
+"headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan,

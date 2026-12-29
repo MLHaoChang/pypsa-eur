@@ -691,6 +691,7 @@ class PyPSAService:
                 undo_state = _copy_undo_state(prev.undo)
             else:
                 undo_state = _UndoState()
+            prev.write_epoch.replacements += 1
             cls._publish_active(ProjectContext(
                 network=n,
                 # ★ A COPY, not the same dict (Phase 11 review, BLOCKER 5).
@@ -808,6 +809,7 @@ class PyPSAService:
         # Same project (clustering swaps the network in place): carry identity,
         # solver_state AND undo forward so the user's solver_config / status /
         # undo history survive the swap, matching the pre-split module globals.
+        prev.write_epoch.replacements += 1
         cls._publish_active(ProjectContext(
             network=n,
             loaded_project=prev.loaded_project,
@@ -1038,6 +1040,9 @@ class PyPSAService:
         from services.network_global_constraints import repair_carrier_scoped_limits
 
         repair_carrier_scoped_limits(n)
+        from services.solver.earlier_results import drop_a_plan_with_gaps
+
+        drop_a_plan_with_gaps(n)  # E1-62: a first run that failed was saved as if it had a plan
 
     # ── Active-context solver state ──────────────────────────────────────────
     # The solver lifecycle + result state of the ACTIVE project. The simulation

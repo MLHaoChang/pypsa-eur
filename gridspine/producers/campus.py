@@ -96,7 +96,17 @@ import pandas as pd
 
 from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
-from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, refuse_unusable_demand, stated_demands
+from gridspine.ingest.load_pf import (
+    DRAWS_MW,
+    LOAD_PF,
+    PF_SAME,
+    default_load_pf,
+    left_out_mvar,
+    link_draws,
+    refuse_unusable_demand,
+    stated_demands,
+)
+from gridspine.producers.unsolved_hours import has_unsolved_hours
 from gridspine.schema.campus import (
     P_TOL_MW,
     PCC_TIE_OPEN,
@@ -1234,6 +1244,12 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             skipped.append(f"link {lname}: {where(b0 if b0 in cut else b1)}")
         elif not extra:
             skipped.append(f"link {lname}: between non-electrical buses")
+    # the study has one unit per link: what a source draws when it runs backwards is not in it (extra ports: above)
+    for lname, ports in link_draws(n).items():
+        p0 = n.links_t["p0"].get(lname)
+        for bus, share in ports:
+            if p0 is not None and bus == links.at[lname, "bus1"] and (share * p0).max() > DRAWS_MW:
+                skipped.append(f"link {lname}: the power it draws from bus {bus} is not in the study")
 
     ln = getattr(n, "lines", pd.DataFrame())
     for lname in _in_service(ln, "line", skipped):
@@ -1488,7 +1504,9 @@ def _find(n, pypsa_name, kind, uid):
 
 
 def is_solved(n) -> bool:
-    """A network carries dispatch results if any dispatch frame has a column."""
+    """A network carries dispatch results if any dispatch frame has a column, for all its hours."""
+    if has_unsolved_hours(n):
+        return False
     frames = (("generators_t", "p"), ("storage_units_t", "p"), ("links_t", "p0"), ("loads_t", "p"))
     return any(len(getattr(getattr(n, ts, None), attr, pd.DataFrame()).columns) for ts, attr in frames)
 
