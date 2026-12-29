@@ -106,6 +106,7 @@ CHANGES_NO_FIGURE = {
         "emt_playback": _OWN_STUDY,
         "grid_code_setting": "reads the grid code, which is pinned",
         "project_registry": _FOLDER,
+        "saved_solve": "refuses a solve that no longer fits its project, and gives no figure",
         "solve_queue": _OWN_STUDY,
         "study_solve": _OWN_STUDY,
     },
@@ -134,6 +135,9 @@ CHANGES_NO_FIGURE = {
         "Pin": _OWN_STUDY,
         "pin_broken": _OWN_STUDY,
         "pin_stale": _OWN_STUDY,
+    },
+    "services.provenance_graph.runs": {
+        "SavedRun": "whether a solve still fits its project"
     },
     "services.pypsa_service": {"PyPSAService": "holds the open network and its locks"},
     "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
@@ -168,6 +172,9 @@ CHANGES_NO_FIGURE = {
     },
     "services.process_products": {"bus_unit": "refuses a grid side not in MW"},
     "services.solver": {"firm_power": "a sizing setting, which no design runs"},
+    "services.solver.partial_dispatch": {
+        "FINGERPRINTS": "the names of a solve's record of its project, which is no figure"
+    },
     "services.solver.runtime": {"_safe_log": "writes to the log"},
     "services.solver_service": {
         "SolverConfig": "the settings, whose values are pinned",

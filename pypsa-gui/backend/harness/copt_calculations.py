@@ -149,6 +149,15 @@ def _basis_detail(refused):
 
 
 def source(ctx, entity, profile=PROFILE):
+    if entity != "network":
+        raise ValueError("network_scope_required")
+    from services import study_solve
+
+    # The solve /copt shows: after a study with no dispatch solve, the study's own (TE2E-30-1).
+    return study_solve.read_pair(ctx, lambda pair: _source(pair.network, pair.cfg, entity, profile))
+
+
+def _source(n, cfg, entity, profile):
     from services.adequacy.copt_endpoint import build_copt_payload, screened_scope
     from services.adequacy.island_config import project_island
     from services.adequacy.link_supply import fleet_side
@@ -157,9 +166,6 @@ def source(ctx, entity, profile=PROFILE):
     from services.network_lengths import active_project_dir
     from services.pypsa_service import PyPSAService
 
-    if entity != "network":
-        raise ValueError("network_scope_required")
-    n, cfg = ctx.network, ctx.solver_state.get("solver_config")
     project_dir = active_project_dir()
     try:
         with PyPSAService.get_lock():

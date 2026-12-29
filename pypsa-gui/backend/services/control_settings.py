@@ -136,9 +136,11 @@ def _filter_row(swing: float, f_osc: float | None, ramp: float) -> dict | None:
 
 
 def _gfm_rows(gfm, tier_names: list[str]) -> list[dict]:
-    if gfm is None:
+    if gfm is None or gfm.status == "nothing_checked":
         return [_row("gfm_tuning", "gfm", "GFM droop and H", None, "", "assumed", "flagged",
-                     "gfm_tuning.recommend_gfm_settings", "not run: no island frequency study to tune from")]
+                     "gfm_tuning.recommend_gfm_settings",
+                     "not run: no island frequency study to tune from" if gfm is None
+                     else "nothing was checked: the island study has no event these settings can change")]
     bad = gfm.status in ("not_achievable", "incomplete")
     status = "flagged" if bad else "set"
     why = {"not_achievable": "no setting within the bounds passes: capacity is needed",

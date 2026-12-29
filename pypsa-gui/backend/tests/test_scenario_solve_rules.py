@@ -8,6 +8,7 @@ has no cost in the ranking."""
 from __future__ import annotations
 
 import copy
+import json
 import threading
 from types import SimpleNamespace
 
@@ -238,3 +239,69 @@ def test_the_report_says_the_same_as_the_stepper():
     assert _because_words("solve_rules", {}) == (
         "the app now solves this project more accurately"
     )
+
+
+def _price_co2(made, slot, price=100.0):
+    """This fork's own settings, the only place a scenario can hold a CO2 price."""
+    path = made.dirs[slot - 1] / "solver_config.json"
+    held = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps({**held, "co2_price": price}))
+
+
+@pytest.mark.parametrize("opened", [False, True])
+def test_a_kept_cost_from_before_the_total_held_the_co2_price_is_out_of_date(
+    made, monkeypatch, opened
+):
+    """E1-05: the lifecycle cost a scenario keeps left the CO2 price out. Only one with a price."""
+    from services import ic_sensitivity as ics
+
+    def state(slot):
+        ctx = ics._load_saved(str(made.dirs[slot - 1]), made.names[slot - 1])
+        probe = study_chain.context_probe(ctx) if opened else None
+        return _planning(
+            BC.comparison_state(made.dirs[slot - 1], made.names[slot - 1], probe)
+        )
+
+    _price_co2(made, 1)
+    with monkeypatch.context() as before:  # the app as it was: no such rule
+        before.setattr(solve_rules, "COST_RULES", {})
+        _run(made, slots=(1, 2))
+    assert state(1)["stale_because"] == ["solve_rules"]
+    assert state(2)["freshness"] == "fresh"  # no price: its cost was whole
+    _run(made, slots=(1,), run_id="r2")
+    assert state(1)["freshness"] == "fresh"
+
+
+def test_the_kept_cost_rule_leaves_the_plan_and_its_results_current(made):
+    """Results work the cost out when they are read, so no solve is old because of it."""
+    from services import ic_sensitivity as ics
+
+    _price_co2(made, 1)
+    ctx = ics._load_saved(str(made.dirs[0]), made.names[0])
+    cfg = ctx.solver_state["solver_config"]
+    assert cfg.co2_price == 100.0
+    assert solve_rules.cost_touching(ctx.network, cfg) == {"co2_in_total": 1}
+    assert "co2_in_total" not in solve_rules.touching(ctx.network, cfg)
+    assert "co2_in_total" not in solve_rules.outdated(ctx.network, cfg)
+
+
+def test_the_kept_cost_rule_is_asked_of_the_planning_stage_only():
+    ram = R.build_record(
+        "ram", status=R.DONE, ledger=[], records={}, network_fingerprint="n"
+    )
+    planning = R.build_record(
+        "planning",
+        status=R.DONE,
+        ledger=[],
+        records={"ram": ram},
+        network_fingerprint="n",
+    )
+    rows = R.evaluate(
+        {"ram": ram, "planning": planning},
+        [],
+        network_fingerprint="n",
+        solve_rules=dict.fromkeys(solve_rules.COST_RULES, 1),
+    )
+    because = {s["stage"]: s["stale_because"] for s in rows}
+    assert "solve_rules" in because["planning"]
+    assert "solve_rules" not in because["ram"]

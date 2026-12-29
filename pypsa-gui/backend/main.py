@@ -802,7 +802,7 @@ app = FastAPI(
     # Last, a JSON body with an invalid character (services/request_text.py).
     dependencies=[
         Depends(bind_active_project),
-        Depends(project_write_gate.require_project_write),
+        Depends(project_write_gate.check_project_write),
         Depends(request_text.refuse_invalid_characters),
     ],
 )
