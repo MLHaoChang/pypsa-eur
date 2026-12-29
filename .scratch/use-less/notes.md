@@ -31,3 +31,14 @@
   PRs; before landing list open PRs it names (to Security and merge lead, and in the PR text).
 - Replay done (widened rule): 53 PRs with SECURITY NOT OK since 15 Dec, 51 named by the rule,
   #3044 and #3492 by the gate rule, none missed. Waiting: GK and Security.
+- GK: GO with changes. Also paths: services project_acl, library_acl, tenancy_service,
+  project_write_gate, _project_write_rules, project_registry, safe_names, *middleware*,
+  *sandbox*, live_fetch*, llm_provider, llm_config; frontend index.html and vite config;
+  Dockerfiles; package.json and lock files. Words case-insensitive, also Depends(, hmac, urllib,
+  fetch(, extractall, iframe, markdown; "key" only as api_key, secret_key, private_key,
+  access_key. Lines from git (--no-color --no-relative --no-ext-diff --no-textconv,
+  :(top,literal)); unreadable = needed. Print file and reason in premerge and gates.py; drop
+  "settle" where decided, else "not named by the rule; ask by hand if ...". Steward: "no review
+  needed" is Security's alone, never the builder's; the rule finds places, not data flow.
+  PR text: recount with final lists and top sole reasons, and the open PRs named. Gate-file PR:
+  no push at all after asking for review. Still waiting: Security (its lists) before building.
