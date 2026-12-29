@@ -157,6 +157,12 @@ def test_the_result_says_what_it_covers():
     assert "even with every machine running" not in notes
 
 
+def test_the_limit_of_the_worst_state_is_named_where_something_can_fail():
+    for n, named in ((_failing(), True), (_hub(0.0), False)):
+        notes = _study(n, 5)["periods"]["ALL"]["notes"]
+        assert any("tested, not proven" in x for x in notes) == named
+
+
 def test_a_site_short_without_outages_is_named():
     n = _hub(0.0, power=30.0)
     found = _study(n, 2)["periods"]["ALL"]

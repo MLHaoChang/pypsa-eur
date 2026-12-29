@@ -76,6 +76,12 @@ NOTES = (
     "outage, so its real share can be lower.",
 )
 
+#: For a system in which something can fail (GK A2).
+NOTE_WORST_STATE = (
+    "The range allows for a year that begins in the worst state. That no other state loses more is tested, not proven: "
+    "one was found that lost 0.14 % of its contract more in time."
+)
+
 #: Then a longer view of the weather serves more, so the figure is no longer the machines' alone.
 NOTE_SHORT_ALREADY = (
     "“{}” misses part of its contract even with every machine running, so its share is not the machines' alone. It "
@@ -373,6 +379,8 @@ def _period(
     held_back = known[frozenset(bad.items())].held_back(draws)
     several = len(system.demand) > 1
     notes = [*NOTES, *(NOTES_UNITS if held_back else ()), *system.notes]
+    if any(m.q for m in system.machines):
+        notes.append(NOTE_WORST_STATE)
     for name, hours in held_back.items():
         if hours >= 0.5:
             notes.append(NOTE_HELD_BACK.format(name.removeprefix("link:"), hours))
