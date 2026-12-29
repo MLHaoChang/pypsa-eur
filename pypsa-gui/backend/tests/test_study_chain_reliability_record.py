@@ -621,6 +621,25 @@ def test_a_corrected_calculation_makes_it_out_of_date(case, study, monkeypatch):
 
 
 @CENTRE
+def test_a_corrected_solve_makes_it_out_of_date(case, study, monkeypatch):
+    from services.solver import solve_rules
+
+    study()
+    monkeypatch.setattr(solve_rules, "touching_in", lambda ctx: {"x": 1})
+    assert _row(case)["stale_because"] == ["solve_rules"]
+
+
+def test_a_size_of_minus_zero_is_zero():
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", p_nom_extendable=True)
+    n.generators["p_nom_opt"] = -0.0
+    assert str(SR.sizes(n)) == "{'Generator g': 0.0}"
+
+
+@CENTRE
 def test_saving_and_copying_the_project_keeps_the_record_and_its_table(case, study):
     study()
     record = _row(case)["record"]

@@ -278,6 +278,18 @@ def test_a_scenario_copy_keeps_its_own_stages(dc):
     assert dc.load()["attempt"] is None
 
 
+def test_a_project_that_may_be_a_copy_is_not_marked(ran, monkeypatch):
+    monkeypatch.setattr(project_meta, "read_key_checked", lambda *a: (None, "broken"))
+    L.failed(ran.folder, L.NOT_BUILT)
+    monkeypatch.undo()
+    assert ran.load()["attempt"] is None
+
+
+def test_a_run_that_is_not_the_stored_one_is_not_recorded(ran):
+    L.write(ran.folder, "x", study_chain.stage_limits(ran.folder, "load"), defaults=True)  # fmt: skip
+    assert ran.load()["covers"] == L.NOT_RECORDED
+
+
 def test_a_scenario_copy_does_not_ask_for_a_run_that_cannot_mark_it(dc):
     project_meta.update_key(dc.folder, B.OVERRIDES_KEY, lambda _: {"a": 1})
     row = dc.load()
@@ -423,6 +435,14 @@ def test_a_size_that_is_not_a_number_is_never_large_enough(ran, size):
     assert said["state"] == "not_decided" and "not a number" in said["line"]
 
 
+def test_the_whole_battery_is_a_range():
+    held = {"soc_source": "entered"}
+    assert L._band({**held, "soc_band": [0, 1]}) == ("from 0 % to 100 %", False)
+    for band in ([0.5, 0.5], [False, 1], [0, True]):
+        with pytest.raises(ValueError):
+            L._band({**held, "soc_band": band})
+
+
 @pytest.mark.parametrize("band", [[NAN, NAN], [0.9, 0.1], [0.1, 2], ["a", "b"]])
 def test_a_range_that_is_none_is_not_used(ran, band):
     ran.manifest(lambda held: held.update(soc_band=band))
@@ -540,7 +560,7 @@ def test_a_band_with_no_limit_is_not_called_within_it():
 @pytest.mark.parametrize("gap", [{"machine": ""}, {"mode_hz": 0}, {"mode_hz": None}])
 def test_a_band_without_a_name_is_named_by_its_range(gap):
     text = str(L.torsional(_bands(_row("emt", **gap)), 9.0))
-    assert "19 to 21 Hz" in text and "None" not in text
+    assert "19 to 21 Hz" in text and "None" not in text and " at " not in text
 
 
 def test_bands_that_came_after_the_run_ask_for_it_again(ran, monkeypatch):
