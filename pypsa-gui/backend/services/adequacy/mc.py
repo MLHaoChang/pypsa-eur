@@ -2809,7 +2809,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     eue_parts: list = []
 
     cap = int(max_draws) if max_draws and max_draws > 0 else int(draws)
-    size = min(max(int(draws), 1), cap, at_once)
+    first = min(max(int(draws), 1), cap)
+    size = min(first, at_once)
     n_total = 0
     converged = False
 
@@ -2864,7 +2865,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
 
         if until is None:
             mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
-            done = _cov(mean_l, sem_l) <= cov_target
+            # Only once the draws asked for are there, however many batches they took:
+            # a loop compares the same draws of two plans.
+            done = n_total >= first and _cov(mean_l, sem_l) <= cov_target
         else:
             done = n_total in until.counts and until(
                 [np.concatenate(parts[lab][0]) for lab in labels])
@@ -2890,7 +2893,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # a stopped result: `enough_draws.draw_plan` raises instead.
         if stop_event is not None and stop_event.is_set():
             break
-        size = min(int(batch), cap - n_total, at_once)
+        size = min(first - n_total if n_total < first else int(batch),
+                   cap - n_total, at_once)
         if until is not None:
             size = min(size, until.room(n_total))
         if size <= 0:
@@ -2922,7 +2926,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         figures = with_run_up(figures, sim_kwargs)
     elif plan is not None and plan.shortened:
         # ``enough_draws.draw_plan`` then draws from full stores too, until those decide the goal.
-        figures["from_full"] = {"lole_hours": None, "why": plan.open_because}
+        figures["from_full"] = {"lole_hours": None, "why": plan.open_because, "to_come": True}
     else:
         figures = raised(figures, plan)
     if batteries is not None:
@@ -2981,7 +2985,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **({"pocket_states_drawn": _states_drawn(drawn)}
            if any(isinstance(k, tuple) for k in drawn or ()) else {}),
         # E4-03: the steps' length, only when a reader needs it.
-        **disclosure(plan, clock_field(inputs)),
+        **disclosure(plan, clock_field(inputs), figures),
         **({"batteries": batteries} if batteries is not None else {}),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **fleet_disclosures(inputs),

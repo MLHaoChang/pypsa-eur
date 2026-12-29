@@ -1062,12 +1062,22 @@ def test_a_batch_holds_no_more_steps_than_the_limit(monkeypatch):
     mc.mc_adequacy(week(), **kw)
     monkeypatch.setattr(run_up, "CELLS_MAX", 1)
     mc.mc_adequacy(week(), draws=4, max_draws=4, cov_target=-1.0, seed=1)
-    assert sizes == [200, 50, 200, 50, 199, 51, 2, 2]
+    assert sizes == [200, 50, 200, 50, 199, 1, 50, 2, 2]
     # The batches after the first, 250 each otherwise, are held to it as well.
     sizes.clear()
     monkeypatch.setattr(run_up, "CELLS_MAX", 100 * 840)
     mc.mc_adequacy(week(), draws=50, max_draws=250, cov_target=0.0, seed=1)
     assert sizes == [50, 100, 100]
+
+
+@pytest.mark.parametrize("max_draws", [1000, 5000])
+def test_smaller_batches_still_run_all_draws_asked_for(monkeypatch, max_draws):
+    """A study asks for 1,000 draws, and 300 fit at once. The spread is already small enough after the first 300, but it
+    is looked at only after all 1,000. The loops ask for exactly so many and compare the same draws."""
+    monkeypatch.setattr(run_up, "CELLS_MAX", 300 * 840)
+    week = CASES["one unit"]()
+    res = mc.mc_adequacy(week, draws=1000, max_draws=max_draws, cov_target=10.0, seed=1)
+    assert res["n_samples"] == 1000 and res["converged"] is True
 
 
 def _unlike(rng):
@@ -1212,6 +1222,27 @@ def test_a_stop_before_the_second_run_leaves_every_goal_open(monkeypatch, goal):
     assert judged["verdict"] == "not_confident"
 
 
+@pytest.mark.parametrize("q", [0.004, 0.5])
+@pytest.mark.parametrize("zonal", [False, True])
+def test_a_stop_before_the_second_run_is_in_the_note(monkeypatch, q, zonal):
+    """Both notes: of a repair time that is too long, and of a store that does not settle."""
+    week = _week([_unit("a", 30.0, q, 1e6)], [_store(30.0, 1728.0)], 8.0)
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    stop, real = threading.Event(), mc._replay
+    monkeypatch.setattr(mc, "_replay", lambda *a: stop.set() or real(*a))
+    kw = {"draws": 500, "max_draws": 500, "seed": 2, "stop_event": stop}
+    if zonal:
+        res = mc_zonal.zonal_mc_adequacy(mc_zonal.ZonalInputs(hub=week, areas=()), **kw)
+    else:
+        res = mc.mc_adequacy(week, **kw)
+    [note] = res["clock"]["notes"]
+    assert "ran twice" not in note
+    assert (
+        " was stopped before its second run, with full storage at the start, so the range "
+        "is as wide as it can be. Run the study again."
+    ) in note
+
+
 # A plan drawn until its goal is decided (``enough_draws.draw_plan``).
 
 
@@ -1276,6 +1307,7 @@ def _starts(hours, stop=None):
         rows = {lab: row(x) for (lab, _s, _e), (x, _spread) in zip(inputs.periods, of)}
         out = {**row(sum(x for x, _spread in of)), "by_period": rows, "n_samples": n}
         out["from_full"] = {"lole_hours": None, "why": "the simulation is too short"}
+        out["clock"] = {"notes": []}
         if beside:
             uses = [{"name": "bat", "use": "not_counted"}]
             out["batteries"] = {"connection_unknown": True, "matters": True, "uses": uses, "beside": {k: out[k] for k in ("lole_hours", "lole_ci", "eue_ci", "by_period")}}  # fmt: skip
@@ -1309,12 +1341,8 @@ def test_the_full_start_of_the_result_beside_counts_as_well(full, word):
              (other, False): [(5.0, 0.0)], (other, True): [(full, 0.0)]}  # fmt: skip
     asked = []
     res = _judged(hours, either=True, asked=asked)
-    assert asked == [
-        True,
-        False,
-        False,
-        False,
-    ]  # the figures beside come from the first run alone
+    # The figures beside come from the first run alone.
+    assert asked == [True, False, False, False]
     assert res["goal"]["verdict"] == word
     assert res["goal"].get("undecided_by_start", False) is (word == "not_confident")
     assert _judged(hours)["goal"]["verdict"] == "miss"
@@ -1336,6 +1364,36 @@ def test_the_start_that_the_draws_leave_open_says_how_many_it_had():
     said = undecided_text(res, 1.0, 1.0)
     assert "after 256,000 simulated draws, the most there are" in said
     assert "The estimate is 1 h/yr" in said
+
+
+@pytest.mark.parametrize("goal", [1.0, None])
+def test_the_note_says_whether_a_drawn_plan_ran_twice(monkeypatch, goal):
+    from services.adequacy.enough_draws import draw_plan
+
+    week = _week([_unit("a", 30.0, 0.5, 1e6)], [_store(30.0, 1728.0)], 8.0)
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    for stopped in (False, True):
+        stop = threading.Event()
+
+        def simulate(hub, _areas, **kw):
+            if stopped and "initial_soc_frac" in kw:
+                stop.set()
+            return mc.mc_adequacy(hub, **kw)
+
+        res = draw_plan(simulate, week, goal, seed=2, stop_event=stop, keep_stopped=True)  # fmt: skip
+        [note] = res["clock"]["notes"]
+        assert ("ran twice" in note) is not stopped
+        assert ("was stopped before its second run" in note) is stopped
+        assert "to_come" not in str(res["from_full"])
+
+
+def test_a_stop_before_the_full_start_of_the_result_beside():
+    from services.adequacy.grid_connection import beside_helps
+
+    other = beside_helps({"uses": [{"name": "bat", "use": "not_counted"}]})
+    hours = {(None, False): [(5.0, 0.0)], (other, False): [(5.0, 0.0)]}
+    goal = _judged(hours, either=True, stop=True, keep_stopped=True)["goal"]
+    assert goal["verdict"] == "not_confident" and goal["stopped"] is True
 
 
 @pytest.mark.parametrize("empty, full", [(0.0, 0.0), (0.0, 90.0), (90.0, 0.0)])

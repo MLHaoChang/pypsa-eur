@@ -55,7 +55,7 @@ from services.adequacy import rare_outages as ro
 from services.adequacy.joint_outages import ERROR as JOINT_ERROR
 from services.adequacy.mc import SHORTFALL_TOL
 from services.adequacy.metrics import HOURS_PER_YEAR
-from services.adequacy.run_up import over_both_starts, plan_of, repeated
+from services.adequacy.run_up import over_both_starts, plan_of, ran_once, repeated
 
 __all__ = [
     "LOOP_STREAM",
@@ -700,6 +700,8 @@ def _with_full_start(simulate, once, inputs, keep_stopped: bool) -> dict:
         if not keep_stopped:
             raise
         full = None
+        clock = res["clock"]
+        res["clock"] = {**clock, "notes": ran_once(clock["notes"])}
     if "goal" not in res:
         out = over_both_starts(res, full, why, inputs)
         if full is None:

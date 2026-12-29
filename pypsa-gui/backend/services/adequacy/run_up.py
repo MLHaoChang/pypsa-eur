@@ -80,6 +80,11 @@ _TWICE = (
     "ran twice, with empty and with full storage at the start. The hours without supply "
     "are those with empty storage, and the range covers both runs."
 )
+#: In place of ``_TWICE`` where the second run was stopped.
+_STOPPED = (
+    "was stopped before its second run, with full storage at the start, so the range is "
+    "as wide as it can be. Run the study again."
+)
 NOT_REFILLED_CUT = (
     "The level of the storage does not settle: whether it starts full or empty still "
     f"makes a difference after {{}} of the modelled hours. So the simulation {_TWICE} If "
@@ -584,7 +589,16 @@ def over_both_starts(empty: dict, full: dict | None, why: str, inputs) -> dict:
     return {**both(empty, full), "by_period": rows}
 
 
-def disclosure(plan: Plan | None, fields: dict) -> dict:
+def ran_once(notes) -> list[str]:
+    """``notes`` where the second run was stopped."""
+    out = list(notes)
+    for subject in ("it", "the simulation"):
+        ran, stopped = f"So {subject} {_TWICE}", f"{subject.capitalize()} {_STOPPED}"
+        out = [x.replace(ran, stopped) for x in out]
+    return out
+
+
+def disclosure(plan: Plan | None, fields: dict, res: dict | None = None) -> dict:
     """``fields`` (``mc.clock_field``) with the run-up of the result, and where
     the storage does not refill a line in the notes on its clock, which every
     reader of a result shows."""
@@ -614,6 +628,9 @@ def disclosure(plan: Plan | None, fields: dict) -> dict:
                 "1 repeat" if plan.repeats == 1 else f"{plan.repeats} repeats"
             )
         ]
+        start = (res or {}).get("from_full")
+        if start and start["lole_hours"] is None and "to_come" not in start:
+            notes = ran_once(notes)
     if plan.stretches > 1:
         out["run_up"]["stretches"] = plan.stretches
         notes.append(EACH_ALONE.format(n=plan.stretches))
