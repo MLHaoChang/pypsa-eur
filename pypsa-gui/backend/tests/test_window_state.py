@@ -397,7 +397,7 @@ def test_a_plant_that_a_later_solve_sizes_keeps_its_modules_off_too(
     kind, ramp, modules, on
 ):
     """One of two modules stops in hour 4 and must stay off until hour 7. With room for a third the solve builds it."""
-    unit = {"p_min_pu": 0.6, "min_down_time": 3}
+    unit = {"p_min_pu": 0.6, "min_down_time": 3, "start_up_cost": 5.0}
     if ramp:
         unit |= {"ramp_limit_up": ramp, "ramp_limit_down": ramp}
     load = [20.0, 20.0, 20.0, 10.0, 20.0, 20.0, 20.0, 20.0]
