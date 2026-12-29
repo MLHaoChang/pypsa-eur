@@ -28,6 +28,8 @@ PLANTS = {"pv": "Generator", "bess": "StorageUnit"}
 def _net(staged: bool):
     n = _network(multi=True) if staged else _edge7()
     n.storage_units["p_nom_extendable"] = True
+    n.generators.loc["pv", "p_nom"] = 0.0  # nothing there before the plan (E1-14)
+    n.storage_units["p_nom"] = 0.0
     n.storage_units["p_nom_min"] = 5.0
     n.storage_units["p_nom_max"] = 5.0
     n.generators.loc["pv", ["overnight_cost", "build_year", "lifetime"]] = [
@@ -271,6 +273,7 @@ def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
     assert network_rules(None, commercial, {}) == {
         "switched_off_beside": 0,
         "running_costs": 0,
+        "start_size": 0,
     }
 
 

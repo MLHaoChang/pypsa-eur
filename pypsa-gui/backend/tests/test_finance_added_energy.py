@@ -757,6 +757,7 @@ def test_a_built_case_hands_every_fact_to_the_engine(reset_backend, monkeypatch)
         _fin_h2(
             escalation=dict.fromkeys(ESCALATION_CLASSES, 0.0),
             degradation_by_asset={"pv": 0.0},
+            start_size_by_asset={"pv": "there"},
         ),
         baseline=base,
         lost_load=state.get("last_lost_load"),
