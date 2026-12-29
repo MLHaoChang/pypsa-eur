@@ -293,7 +293,7 @@ describe('a plan built in stages (E4-55)', () => {
       renderIt(mode)
       const lines = () => [...screen.getByTestId('ram-groups-cut').children].map(p => p.textContent)
       const list = await screen.findByTestId('ram-stages')
-      expect(lines()).toEqual([text])
+      expect(lines()).toEqual([`${text} Choose a period to see which.`])
       fireEvent.click(within(list).getByRole('button', { name: '2027' }))
       expect(lines()).toEqual([
         'Common-cause group not counted in 2027, because fewer than two members are in the period\'s reliability diagram: “Gas supply”.',
@@ -308,7 +308,7 @@ describe('a plan built in stages (E4-55)', () => {
       const list = await screen.findByTestId('ram-stages')
       expect(screen.getByTestId('ram-groups-cut').textContent).not.toContain('In 2035 only.')
       fireEvent.click(within(list).getByRole('button', { name: '2027' }))
-      expect(screen.getByTestId('ram-groups-cut').textContent).toBe('In 2035 only.')
+      expect(screen.getByTestId('ram-groups-cut').textContent).toBe('In 2035 only. Choose a period to see which.')
     })
     it('says nothing when no stage reports one', async () => {
       vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)

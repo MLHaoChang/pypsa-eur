@@ -42,11 +42,11 @@ export function groupLines({ stage, common_cause_not_applied: left = [], common_
 
 /** The groups the shown stage cuts; when another stage cuts one too, which stages do. */
 function CutGroups({ data, shown }: { data: FmecaPayload; shown: RamStage['stage'] }) {
-  const cut = (data.stages ?? []).filter(s => groupLines(s).length > 0)
+  const cut = (data.stages ?? []).filter(s => s.common_cause_not_applied || s.common_cause_partial)
   if (cut.length === 0) return null
   return (
     <div className="mt-1 text-[11px] text-text" data-testid="ram-groups-cut">
-      {cut.some(s => s.stage !== shown) && <p>{data.common_cause_text}</p>}
+      {cut.some(s => s.stage !== shown) && <p>{data.common_cause_text} Choose a period to see which.</p>}
       {cut.filter(s => s.stage === shown).flatMap(groupLines).map(line => <p key={line}>{line}</p>)}
     </div>
   )

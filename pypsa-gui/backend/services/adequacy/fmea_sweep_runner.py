@@ -15,6 +15,7 @@ import time
 from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
+from services.adequacy import critical_load
 from services.adequacy.eh_study_runner import voll_refusal
 from services.pypsa_service import PyPSAService
 
@@ -386,9 +387,8 @@ def stage_lines(payload: dict) -> list[tuple[str, str]]:
 
 
 def _names(names) -> str:
-    """“A”, “B” and “C”."""
-    *head, last = (f"“{x}”" for x in names)
-    return f"{', '.join(head)} and {last}" if head else last
+    """Every name, for a sentence: “A”, “B” and “C”."""
+    return critical_load.quoted(names, most=len(names))
 
 
 def _cut_groups(stage: dict) -> list[str]:
@@ -407,7 +407,7 @@ def _cut_groups(stage: dict) -> list[str]:
 
 def common_cause_text(stages) -> str | None:
     """Which stages do not count every saved common-cause group in full; None when all do."""
-    cut = [str(s["stage"]) for s in stages if _cut_groups(s)]
+    cut = [str(s["stage"]) for s in stages if s.get("common_cause_not_applied") or s.get("common_cause_partial")]
     if not cut:
         return None
     *head, last = cut

@@ -50,7 +50,7 @@ try {
   const auth = await owner.storageState()
   await owner.close()
 
-  for (const [mode, theme, year] of [['guided', 'light', '2027'], ['guided', 'dark', '2027'], ['guided', 'light', null]]) {
+  for (const [mode, theme, year] of [['guided', 'light', '2027'], ['guided', 'dark', '2027'], ['guided', 'light', null], ['expert', 'light', '2027']]) {
     const ctx = await browser.newContext({ storageState: auth, viewport: { width: 1440, height: 1400 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
     await ctx.route(u => ['http:', 'https:'].includes(u.protocol) && u.hostname !== '127.0.0.1', r => r.abort())
     await ctx.addInitScript(({ mode, theme, project }) => {
