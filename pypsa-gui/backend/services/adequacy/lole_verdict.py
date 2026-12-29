@@ -649,5 +649,12 @@ def goal_fields(nearest, final) -> dict:
     goal = ((row or {}).get("mc") or {}).get("goal") or {}
     return {
         k: goal.get(k)
-        for k in ("event_h", "settle_draws", "settle_reason", "range_h", "feeder_text", "feeds_note")
+        for k in (
+            "event_h",
+            "settle_draws",
+            "settle_reason",
+            "range_h",
+            "feeder_text",
+            "feeds_note",
+        )
     }

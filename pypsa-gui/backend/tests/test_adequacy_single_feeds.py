@@ -49,7 +49,6 @@ def _uncounted(n):
     return sorted(rows)
 
 
-
 # ── Which branches ────────────────────────────────────────────────────────
 
 
@@ -271,7 +270,14 @@ def test_loads_in_a_ring_are_asked_about_together():
     n = _feed("Line")
     n.add("Bus", "far", carrier="AC")
     n.add("Load", "far", bus="far", p_set=10.0)
-    n.add("Line", ["round", "last"], bus0=["island", "crit"], bus1="far", s_nom=20.0, x=0.1)
+    n.add(
+        "Line",
+        ["round", "last"],
+        bus0=["island", "crit"],
+        bus1="far",
+        s_nom=20.0,
+        x=0.1,
+    )
     assert _uncounted(n) == []
     n.generators["p_nom"], n.links.at["import_poc", "p_nom"] = 0.0, 0.0
     n.add("StorageUnit", "bat", bus="island", p_nom=99.0, max_hours=2.0)
@@ -357,13 +363,32 @@ def test_a_branch_that_a_load_needs_in_one_period_only():
     w = np.asarray(site.mc_inputs.weights, dtype=float)
     years = {y: w[s].sum() / 8760.0 for y, s in spans.items()}
     stages = [
-        {"period": str(y), "years": years[y], "lole_h_per_year": 0.0, "lole_ci_h_per_year": [0.0, 0.5], "verdict": "pass"}
+        {
+            "period": str(y),
+            "years": years[y],
+            "lole_h_per_year": 0.0,
+            "lole_ci_h_per_year": [0.0, 0.5],
+            "verdict": "pass",
+        }
         for y in (first, last)
     ]
-    res = {"goal": {"verdict": "pass", "confident": True, "range_h": [0.0, 1.0], "stages": stages, "worst_stage": stages[0]}}
-    goal = site_shortfall.withheld(site, res, 3.0 * float(site.mc_inputs.nyears))["goal"]
+    res = {
+        "goal": {
+            "verdict": "pass",
+            "confident": True,
+            "range_h": [0.0, 1.0],
+            "stages": stages,
+            "worst_stage": stages[0],
+        }
+    }
+    goal = site_shortfall.withheld(site, res, 3.0 * float(site.mc_inputs.nyears))[
+        "goal"
+    ]
     assert [s["verdict"] for s in goal["stages"]] == ["not_confident", "pass"]
-    assert (goal["verdict"], goal["worst_stage"]["period"]) == ("not_confident", str(first))
+    assert (goal["verdict"], goal["worst_stage"]["period"]) == (
+        "not_confident",
+        str(first),
+    )
     assert "“feed” (4 h/yr)" in goal["feeder_text"]
 
 
@@ -386,7 +411,10 @@ def test_an_assumed_range_counts_with_its_bad_end():
 def test_the_study_and_the_tab_say_the_same(client, install_network, kind, critical):
     held = _feed(kind, critical=critical, rate=_hours(5.0))
     cert = _run(held, _pack()).sections["certification"]
-    assert (cert.payload["verdict"], cert.payload["confident"]) == ("inconclusive", False)
+    assert (cert.payload["verdict"], cert.payload["confident"]) == (
+        "inconclusive",
+        False,
+    )
     assert cert.payload["critical_pocket_bound_h_per_year"] == pytest.approx(5.0)
     assert cert.payload["feeder_bound"]["branches"] == ["feed"]
     (text,) = cert.payload["feeder_bound"]["unbounded"]
@@ -409,7 +437,10 @@ def test_a_feed_without_outage_data_stands_beside_the_verdict(client, install_ne
     goal = _tab(client, install_network, n)["goal"]
     assert (cert["verdict"], cert["feeds_note"]) == ("pass", note)
     assert (goal["verdict"], goal["feeds_note"]) == ("pass", note)
-    n.transformers.loc["feed", ["outage_rate_value", "outage_rate_basis"]] = [0.01, "EFOR"]
+    n.transformers.loc["feed", ["outage_rate_value", "outage_rate_basis"]] = [
+        0.01,
+        "EFOR",
+    ]
     assert _uncounted(n)[0][3] is False
 
 
@@ -424,9 +455,19 @@ def test_a_missed_goal_stays_missed(client, install_network):
 def test_what_the_review_says_of_a_held_goal():
     study = _run(_feed(rate=_hours(5.0)), _pack())
     cert = study.sections["certification"].payload
-    report = {"mc_lole_h": study.mc_lole_h, "sections": {"certification": {"payload": cert}}}
-    (said,) = [f for f in review_report(report)["findings"] if f["id"] == "certification_inconclusive"]
-    assert said["title"] == "Certification not decided: no shortfall expected, under the 3 h/yr goal."
+    report = {
+        "mc_lole_h": study.mc_lole_h,
+        "sections": {"certification": {"payload": cert}},
+    }
+    (said,) = [
+        f
+        for f in review_report(report)["findings"]
+        if f["id"] == "certification_inconclusive"
+    ]
+    assert (
+        said["title"]
+        == "Certification not decided: no shortfall expected, under the 3 h/yr goal."
+    )
     assert "“feed” (5 h/yr)" in said["recommendation"]
     cert = {**cert, "verdict": "pass", "feeder_bound": None, "feeds_note": "Beside it."}
     report["sections"]["certification"]["payload"] = cert
@@ -472,7 +513,9 @@ def test_no_search_for_a_goal_that_a_branch_keeps_out_of_reach():
     goal_h = 3.0 * float(_site_of(n).mc_inputs.nyears)
     refusal = _refusal(n, goal_h)
     assert refusal["error_kind"] == site_shortfall.FEEDER_UNKNOWN
-    assert refusal["message"].startswith("The search did not start: Loads depend on “feed” (5 h/yr)")
+    assert refusal["message"].startswith(
+        "The search did not start: Loads depend on “feed” (5 h/yr)"
+    )
     assert _refusal(n, 2.0 * goal_h) is None
     # Supply that a solve may build behind it, or a second way it may enlarge.
     n.add("Generator", "own", bus="crit", p_nom_extendable=True)

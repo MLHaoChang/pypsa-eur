@@ -49,3 +49,12 @@ Two pull requests. The first counts these outages, the second stops a "met" wher
 - The hub study's figures do not change, so no stored study is marked out of date.
 - The capacity credits still leave feeders and the grid's units out, and the run says so.
 - The screening still leaves the feeders out and says so. It counts them with E4-23, which reads every single feed.
+
+**Second.** `services/adequacy/single_feeds.py` finds each line, transformer or link inside the site that has outage data, that a load can't do without, and whose outages no figure counts.
+
+- "Met" stands only where the goal holds with such a branch out for its whole time out of service, in every investment period. The verdict names the branch, its hours and what to do.
+- A branch without outage data doesn't hold a "met" back. The verdict names it beside itself.
+- A stored study with a "met" on such a site reads out of date. So does the "met" of a search that an assistant's run kept.
+- None of the nine templates has such a branch, so none loses a "met".
+
+**Still open.** The capacity credits leave feeders and the grid's units out, and say so.

@@ -318,7 +318,11 @@ def _may_replace(n, branch) -> bool:
         return True
     return any(
         (df["bus"].astype(str).isin(seen) & df[f"{size}_extendable"].astype(bool)).any()
-        for df, size in ((n.generators, "p_nom"), (n.storage_units, "p_nom"), (n.stores, "e_nom"))
+        for df, size in (
+            (n.generators, "p_nom"),
+            (n.storage_units, "p_nom"),
+            (n.stores, "e_nom"),
+        )
         if len(df)
     )
 
