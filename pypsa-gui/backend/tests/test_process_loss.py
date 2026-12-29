@@ -350,11 +350,11 @@ def test_the_sweep_row_is_not_established_without_the_base_dispatch():
     _process_loss_rows(n, rows, restored=False)
     assert rows[0]["process_loss"] == {"status": "not_established", "reason": "base_not_restored"}
     assert "process_loss" not in rows[1]
+    _process_loss_rows(n, rows, restored=True)
+    assert rows[0]["process_loss"]["status"] == "ok" and rows[0]["process_loss"]["stopped_units"] == ["hb"]
     n.links["min_down_time"] = 8761
     _process_loss_rows(n, rows, restored=True)
     assert "Enter at most 8,760." in rows[0]["process_loss"]["reason"]
-    _process_loss_rows(n, rows, restored=True)
-    assert rows[0]["process_loss"]["status"] == "ok" and rows[0]["process_loss"]["stopped_units"] == ["hb"]
 
 
 @pytest.mark.live_solve
