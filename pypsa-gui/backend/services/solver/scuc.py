@@ -87,8 +87,8 @@ from services.solver.operating_reserve import (
     in_time,
     most,
     on_size,
-    refusal,
     products_of,
+    refusal,
     shares_of,
 )
 from services.solver.operational import _get
