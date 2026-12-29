@@ -21,3 +21,4 @@ Still to do: the last part of the finance tests, all frontend tests, prepush, th
 - Finance backend tests: 4,040 passed, 1 skipped (master 8f0f1df47). All frontend tests: 14,434 passed (master 21fe9b3ec). Mutants done.
 - The pre-push check was stopped part way with no failure so far.
 - Next: merge master, finance tests and pre-push check again, push to a PR branch, open the PR with `end-value-pr.md` as its text. Reviews: GK finance, GK A, second pass, UX. Both hydrogen hubs again after HUB-FC-1.
+- Measuring the nine: copy `table/measure_nine_cash.py` to `pypsa-gui/backend/tests/test_zz_cash.py` in a worktree (do not commit it there), set `TID=<template>` and `OUT=<file.json>`, run `pytest tests/test_zz_cash.py::test_cash`. Compare the files of two worktrees.
