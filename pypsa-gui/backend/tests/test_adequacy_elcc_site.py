@@ -119,7 +119,7 @@ def test_the_firm_block_stands_where_the_unit_stood(block, stores, zonal):
     the feeder lets out reaches the hub."""
     site = _in_pocket(stores=stores)
     gone = E._without(site, frozenset({0}), frozenset())
-    places = E._places(site, frozenset({0}), frozenset(), 10.0)
+    places = E._places(site, E._sizes_of(site, frozenset({0}), frozenset()))
     assert places == {"p": 1.0}
     probe = E._with_firm(gone, block, places)
     pocket = replace(gone.pockets[0], units=("a", "never fails"))
@@ -140,17 +140,42 @@ def test_the_firm_block_stands_where_the_unit_stood(block, stores, zonal):
 
 
 def test_the_blocks_place_follows_the_assets():
-    stores = (_battery(),)
-    site = _in_pocket(stores=stores)
+    site = _in_pocket(stores=(_battery(),))
     # "a" (10 MW) and the battery (6 MW) are behind the feeder, "b" is not.
-    assert E._places(site, frozenset({1}), frozenset(), 10.0) == {}
+    assert E._sizes_of(site, frozenset({0, 1}), frozenset()) == {"a": 10.0, "b": 10.0}
     for battery in ("battery", 0):
-        assert E._places(site, frozenset(), frozenset({battery}), 6.0) == {"p": 1.0}
-    assert E._places(site, frozenset({0, 1}), frozenset(), 20.0) == {"p": 0.5}
+        assert E._sizes_of(site, frozenset(), frozenset({battery})) == {"battery": 6.0}
+    assert E._places(site, {"b": 10.0}) == {} == E._places(site, {})
+    assert E._places(site, {"battery": 6.0}) == {"p": 1.0}
+    assert E._places(site, {"a": 10.0, "battery": 6.0, "b": 16.0}) == {"p": 0.5}
     half = E._with_firm(site, 8.0, {"p": 0.5})
     assert half.pockets[0].firm == 4.0
     np.testing.assert_array_equal(half.residual, site.residual - 8.0)
     assert E._with_firm(site, 0.0, {"p": 1.0}) is site
+
+
+def test_a_groups_block_stands_where_its_members_are_in_that_period():
+    """In 2030 only "hub" exists, so its credit there is what it has alone; "late" comes behind the feeder in 2040."""
+    late = replace(
+        _unit("late", 10.0, 0.1),
+        capacity_series=np.r_[np.zeros(200), np.full(200, 10.0)],
+    )
+    pocket = M.PocketSpec(
+        "p", (("feeder", 0.1, 8.0),), np.full(HOURS, 4.0), units=("late",)
+    )
+    site = replace(
+        _inputs(_load(14, 21, 17), units=(_unit("hub", 10.0, 0.1), late, _unit("c", 15.0, 0.1)),
+                periods=((2030, 0, 200), (2040, 200, HOURS))), pockets=(pocket,))  # fmt: skip
+
+    def of(*names):
+        members = [P.Member("generator", x, 10.0) for x in names]
+        return P.elcc_of_portfolio(
+            site, members, seed=3, draws=200, max_draws=200, cov_target=0.0
+        )
+
+    both, alone = of("hub", "late"), of("hub")
+    assert both[0]["status"] == "ok" and both[0]["elcc_mw"] == alone[0]["elcc_mw"]
+    assert both[1]["nameplate_mw"] == 20.0
 
 
 # ── What the credit compares ────────────────────────────────────────────────
@@ -198,10 +223,7 @@ def test_hours_a_feeder_cuts_off_anyway_are_no_shortfall_of_the_fleet():
         _frozen(hub, _feeder(0.9, _load(1, 0)))
     )
     assert areas == ()
-    assert cut_off == {
-        "ALL": pytest.approx(0.9 * HOURS / 2),
-        None: pytest.approx(0.9 * HOURS / 2),
-    }
+    np.testing.assert_allclose(cut_off, _load(0.9, 0))
     row = E.elcc_for_asset(on, "generator", "y", cut_off=cut_off, **run)
     assert row["elcc_mw"] == pytest.approx(6.0, abs=0.1)
     # The figure the run shows: the feeder's hours and the fleet's in the rest.
@@ -223,7 +245,7 @@ def test_only_feeders_with_a_figure_of_their_own_take_hours_away():
     drawn = _feeder(0.5, _load(1), sampled=True)
     at_most = _feeder(0.5, _load(1), bound=True)
     on, _areas, cut_off = site_shortfall.for_credits(_frozen(hub, drawn, at_most))
-    assert on is hub and cut_off == {}
+    assert on is hub and cut_off is None
     # Each step stands for two hours.
     two = _inputs(
         _load(10, 6),
@@ -234,8 +256,37 @@ def test_only_feeders_with_a_figure_of_their_own_take_hours_away():
     on, _areas, cut_off = site_shortfall.for_credits(
         _frozen(two, _feeder(0.25, _load(1, 0)), drawn)
     )
-    assert cut_off == {2030: 25.0, 2040: 75.0, None: 100.0}
+    np.testing.assert_array_equal(cut_off, _load(0.5, 0))
+    assert [E.cut_off_in(two, cut_off, k) for k in (2030, 2040, None)] == [
+        25.0,
+        75.0,
+        100.0,
+    ]
     np.testing.assert_array_equal(on.weights, _load(1.5, 2))
+
+
+def test_feeders_do_not_make_a_single_shortfall_enough():
+    """One short hour in one of 100 draws is too little for a credit, also where a feeder takes a part of other
+    hours; where feeders take every hour, no asset changes anything."""
+    hub = _inputs(
+        np.r_[15.0, np.full(HOURS - 1, 5.0)],
+        units=(_unit("x", 10.0, 0.0), _unit("y", 10.0, 0.01, 1.0)),
+    )
+    seed = next(s for s in range(200) if M.simulate(hub, draws=100, seed=np.random.SeedSequence(s).spawn(1)[0])[0].sum() == 1.0)  # fmt: skip
+    run = dict(seed=seed, draws=100, max_draws=100, cov_target=0.0)
+    bare = E.elcc_for_asset(hub, "generator", "y", **run)
+    assert bare["status"] == "unidentifiable" and bare["reason"].startswith("baseline")
+    ward = np.r_[0.0, np.ones(HOURS - 1)]
+    on, _areas, cut_off = site_shortfall.for_credits(_frozen(hub, _feeder(0.01, ward)))
+    row = E.elcc_for_asset(on, "generator", "y", cut_off=cut_off, **run)
+    assert row["status"] == "unidentifiable"
+    assert row["reason"].startswith(
+        "beside the hours that feeders alone take, the baseline LOLE 0.01 h"
+    )
+    always = np.asarray(hub.weights)
+    gone = replace(hub, weights=np.zeros(HOURS), periods=(("a", 0, HOURS),))
+    row = E.elcc_for_asset(gone, "generator", "y", cut_off=always, **run)
+    assert row["baseline_lole_h"] == HOURS and "in every hour here" in row["reason"]
 
 
 def test_a_period_without_the_group_still_shows_the_feeders_hours():

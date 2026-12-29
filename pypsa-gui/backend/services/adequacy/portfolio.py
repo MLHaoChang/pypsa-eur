@@ -390,7 +390,7 @@ def elcc_of_portfolio(inputs, members, *, seed, draws, cov_target: float = 0.05,
     # probe shared by every period: a single evaluation carries every
     # period's LOLE (A6 — the cost is n_periods × ~10 full evaluations plus
     # this baseline, and nothing is evaluated twice).
-    from services.adequacy.elcc import _NEVER_CONVERGE, _without, site_run, baseline_key as _key
+    from services.adequacy.elcc import _NEVER_CONVERGE, _without, cut_off_in, site_run, baseline_key as _key
     from services.adequacy.mc import MAX_DRAWS
     max_draws = MAX_DRAWS if max_draws is None else int(max_draws)
     if baseline is None:
@@ -425,7 +425,7 @@ def elcc_of_portfolio(inputs, members, *, seed, draws, cov_target: float = 0.05,
         nameplate = float(np.max(total[start:end], initial=0.0)) if end > start else 0.0
         if not math.isfinite(nameplate) or nameplate <= 0.0:
             from services.adequacy.elcc import _lole_of
-            always = (cut_off or {}).get(label, 0.0)
+            always = cut_off_in(inputs, cut_off, label)
             rows.append({"period": str(label), "nameplate_mw": 0.0, "elcc_mw": None,
                          "elcc_share": None, "status": "no_contribution",
                          "reason": ("the group is available nowhere in this period "
@@ -435,13 +435,15 @@ def elcc_of_portfolio(inputs, members, *, seed, draws, cov_target: float = 0.05,
                          "baseline_lole_h": _lole_of(baseline, label) + always,
                          "baseline_lole_ci": tuple(float(v) + always for v in baseline["lole_ci"])})
             continue
+        sizes = {m.name: float(x[start:end].max()) for m, x in zip(members, contrib)}
         row = elcc_of_removal(
             inputs, reduced=reduced, exclude=frozenset(exclude),
             nameplate_mw=nameplate, seed=seed, draws=draws,
             cov_target=cov_target, tol_mw=tol_mw, period=label,
             baseline=baseline, baseline_key=baseline_key,
             max_draws=max_draws, batch=batch, stop_event=stop_event,
-            _zero_probe=zero_probe, areas=areas, cut_off=cut_off, **sim_kwargs)
+            _zero_probe=zero_probe, areas=areas, cut_off=cut_off, member_mw=sizes,
+            **sim_kwargs)
         rows.append({"period": str(label), **row})
     return rows
 

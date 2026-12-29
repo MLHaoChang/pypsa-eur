@@ -100,20 +100,18 @@ def draw(frozen, goal_h: float | None, *, rows=None, **sampling) -> dict:
 def for_credits(frozen) -> tuple:
     """What the capacity credits (``elcc``, ``portfolio``) compare plans on, the site as ``draw`` simulates it:
     ``(inputs, areas, cut_off)``. Feeders counted in closed form cut a load off whatever the fleet does, so the fleet's
-    shortfall counts only for the share of each hour in which they are in; ``cut_off`` is the rest, hours per period and
-    in all under None. Feeders whose hours have only an upper limit are in no credit (``counted_text``)."""
+    shortfall counts only for the share of each hour in which they are in; ``cut_off`` is the rest, hours per snapshot
+    (None without such feeders). Feeders whose hours have only an upper limit are in no credit (``counted_text``)."""
     hub = _hub(frozen)
     closed = [p for p in frozen.critical_pockets if not p.bound and not p.sampled]
     if not closed:
-        return hub, _areas(frozen), {}
+        return hub, _areas(frozen), None
     weights = np.asarray(hub.weights, dtype=float)
     share, _energy = cf.cut_share(closed, weights)
-    hours = weights * share
-    cut_off = {label: float(hours[s:e].sum()) for label, s, e in hub.periods}
     return (
         dataclasses.replace(hub, weights=weights * (1.0 - share)),
         _areas(frozen),
-        {**cut_off, None: float(hours.sum())},
+        weights * share,
     )
 
 

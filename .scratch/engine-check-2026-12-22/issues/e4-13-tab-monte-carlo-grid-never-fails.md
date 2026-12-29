@@ -68,6 +68,6 @@ Three pull requests. The first counts these outages, the second stops a "met" wh
 **Third.** The capacity credits, of one asset and of the portfolio, are worked out on the site that the run simulates (`site_shortfall.for_credits`).
 
 - Each trial is a changed site: the asset keeps its place with 0 MW, so every other unit draws the same outages, and the firm block comes off the load. On a site without a grid side or feeders each credit stays the same, bit for bit.
-- The firm block stands where the asset stood. Behind a drawn feeder it carries the load there, and the rest leaves through the feeder with its limits.
-- Feeders counted in closed form cut their load off whatever the fleet does. So the fleet's shortfall counts only for the share of each hour in which they are in, and the hours shown beside a credit are the run's own: feeders and fleet.
+- The firm block stands where the asset stood. Behind a drawn feeder it carries the load there, and the rest leaves through the feeder with its limits. A group's block is split by what its members have at each place in the period.
+- Feeders counted in closed form cut their load off whatever the fleet does. So the fleet's shortfall counts only for the share of each hour in which they are in, and the hours shown beside a credit hold both. They are added hour by hour, while the run takes feeders and fleet as independent over a period, so the two can differ a little.
 - Feeders with only an upper limit are in no credit, and the run names them.

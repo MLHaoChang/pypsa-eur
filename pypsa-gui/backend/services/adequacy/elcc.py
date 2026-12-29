@@ -308,15 +308,26 @@ def _without(inputs, exclude, exclude_storage):
     return inputs
 
 
-def _places(inputs, exclude, exclude_storage, nameplate) -> dict:
-    """Pocket name -> the share of the firm block that stands there: as the removed assets do. The rest is at the
-    hub."""
-    mw = {u.name: unit_nameplate_mw(u) for i, u in enumerate(inputs.units) if i in exclude}
-    mw |= {s.name: float(s.p_nom_mw) for i, s in enumerate(inputs.storage)
-           if i in exclude_storage or s.name in exclude_storage}
+def _places(inputs, mw: dict) -> dict:
+    """Pocket name -> the share of the firm block that stands there, as the removed assets do with their ``mw`` by
+    name. The rest is at the hub."""
     inside = {p.name: sum(mw.get(x, 0.0) for x in (*p.units, *p.stores)) for p in inputs.pockets}
-    whole = max(float(nameplate), sum(inside.values()))
-    return {name: x / whole for name, x in inside.items() if x > 0.0}
+    return {name: x / sum(mw.values()) for name, x in inside.items() if x > 0.0}
+
+
+def _sizes_of(inputs, exclude, exclude_storage) -> dict:
+    """MW by name of the units and stores that go."""
+    mw = {u.name: unit_nameplate_mw(u) for i, u in enumerate(inputs.units) if i in exclude}
+    return mw | {s.name: float(s.p_nom_mw) for i, s in enumerate(inputs.storage)
+                 if i in exclude_storage or s.name in exclude_storage}
+
+
+def cut_off_in(inputs, cut_off, period=None) -> float:
+    """Hours that the feeders counted in closed form take in ``period`` (None: in all). ``cut_off``: per snapshot
+    (``site_shortfall.for_credits``)."""
+    if cut_off is None:
+        return 0.0
+    return float(cut_off.sum() if period is None else cut_off[slice(*_period_slice(inputs, period))].sum())
 
 
 def _with_firm(inputs, mw: float, places: dict):
@@ -471,7 +482,7 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
                     max_draws: int = MAX_DRAWS, batch: int = 250,
                     period=None, baseline=None, baseline_key=None,
                     _zero_probe=None, stop_event=None, areas=(), cut_off=None,
-                    **sim_kwargs) -> dict:
+                    member_mw=None, **sim_kwargs) -> dict:
     """
     The credit of an arbitrary REMOVAL, expressed as firm MW (spec §3).
 
@@ -486,7 +497,8 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     ``cut_off`` come from ``site_shortfall.for_credits``: the credit is priced
     on the shortfall the run shows. The firm block stands where the asset
     stood: behind a drawn feeder it carries that load, and the rest leaves
-    through the feeder with its limits.
+    through the feeder with its limits. ``member_mw``: MW by name that split
+    the block of several assets over their places (default: their sizes).
 
     This is the entry point for anything that is not a single named asset —
     notably a PORTFOLIO removal, which is what makes ELCC's non-additivity
@@ -547,17 +559,27 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
                             cov_target=cov_target, max_draws=max_draws,
                             batch=batch, stop_event=None, **sim_kwargs)
     row = partial(_row, nameplate=nameplate, baseline=baseline, period=period,
-                  cut_off=(cut_off or {}).get(period, 0.0))
+                  cut_off=cut_off_in(inputs, cut_off, period))
     lole_base = _lole_of(baseline, period)
     n_fixed = int(baseline["n_samples"])
     floor = baseline["resolution_floor_h"]
-    if period is not None:
+    if period is not None or cut_off is not None:
         # The period's own floor: its smallest positive weight over the
-        # sample count — `resolution_floor_h`'s definition, restricted.
-        start, end = _period_slice(inputs, period)
-        w = np.asarray(inputs.weights, dtype=np.float64)[start:end]
+        # sample count — `resolution_floor_h`'s definition, restricted. A
+        # step counts whole there: that feeders cut a part of it off makes
+        # nothing finer that the draws can tell apart.
+        w = np.asarray(inputs.weights, dtype=np.float64)
+        w = w if cut_off is None else w + cut_off
+        if period is not None:
+            w = w[slice(*_period_slice(inputs, period))]
         w_pos = w[w > 0]
         floor = (float(w_pos.min()) / n_fixed) if (w_pos.size and n_fixed) else None
+
+    if cut_off is not None:
+        left = np.asarray(inputs.weights, dtype=np.float64)
+        if not (left if period is None else left[slice(*_period_slice(inputs, period))]).any():
+            return row(status="unidentifiable",
+                       reason="feeders alone cut a load off in every hour here, so no asset changes the shortfall")
 
     # ── honest refusal 1: nothing to hold constant (spec §3) ────────────────
     # Compared against the RESOLUTION FLOOR, not against zero. A baseline of
@@ -568,16 +590,17 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     refuse_at = float(floor) if floor is not None else 0.0
     if lole_base <= refuse_at:
         shown = "unknown" if floor is None else f"{refuse_at:.4g} h"
+        aside = "" if cut_off is None else "beside the hours that feeders alone take, the "
         return row(
             status="unidentifiable",
-            reason=(f"baseline LOLE {lole_base:.4g} h is at or below the "
+            reason=(aside + f"baseline LOLE {lole_base:.4g} h is at or below the "
                     f"resolution floor ({shown}) at {n_fixed} draws — no "
                     "shortfall to hold constant, so no credit is "
                     "identifiable; raise the draw count or study a tighter "
                     "system"))
 
     reduced_inputs = _without(inputs if reduced is None else reduced, exclude, exclude_storage)
-    places = _places(inputs, exclude, exclude_storage, nameplate)
+    places = _places(inputs, member_mw or _sizes_of(inputs, exclude, exclude_storage))
 
     def metrics_at(delta_mw: float) -> dict:
         """One candidate evaluation, PINNED to the baseline's sample set.
