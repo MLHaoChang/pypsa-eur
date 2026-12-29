@@ -193,6 +193,28 @@ def test_a_missing_window_file_asks_for_the_run(ran):
     assert ran.load()["stale_because"] == [R.LOAD_GONE_CODE]
 
 
+@pytest.mark.parametrize("folder", ["dc_hires", "dc_hires/smoothing"])
+def test_a_missing_manifest_asks_for_the_run(ran, folder):
+    (ran.folder / folder / "manifest.json").unlink()
+    assert ran.load()["stale_because"] == [R.LOAD_GONE_CODE]
+
+
+@pytest.mark.parametrize("gone", ["ramp", "spec", "settings"])
+def test_an_input_that_is_gone_makes_it_out_of_date(ran, monkeypatch, gone):
+    from services import dc_hires_settings
+    from services.adequacy import grid_readiness
+    from services.solver import load_smoothing_view
+
+    where, name = {
+        "ramp": (grid_readiness, "ramp_in"),
+        "spec": (load_smoothing_view, "project_spec"),
+        "settings": (dc_hires_settings, "project_settings"),
+    }[gone]
+    monkeypatch.setattr(where, name, lambda *a: None)
+    row = ran.load()
+    assert (row["status"], row["stale_because"]) == ("out_of_date", [R.LOAD_CODE])
+
+
 def test_a_saved_copy_asks_for_the_run(ran):
     """Save As leaves the run's files behind."""
     assert ran.client.post("/api/projects/dc", params={"force": True}).status_code == 200  # fmt: skip
@@ -358,6 +380,11 @@ def test_too_little_power_is_missed_whatever_the_band(source):
     assert found == "missed" and "needs 5 MW" in line
 
 
+def test_zero_is_a_size_and_a_need():
+    assert L.battery(_needs(), "b1", 0.0, 4.0)[0] == "missed"
+    assert L.battery(_needs(0.0, 0.0, 0.0), "b1", 1.0, 1.0)[0] == "reached"
+
+
 def test_the_schedule_and_the_verdict_agree_on_the_size(ran):
     """One comparison: what the app refuses to apply is never "large enough"."""
     m = ran.manifest(ran.in_horizon)
@@ -428,7 +455,7 @@ def test_the_templates_ups_battery_does_not_stop_at_large_enough(ran):
     assert L.BRIDGES not in ran.load()["covers"]
 
 
-@pytest.mark.parametrize("size", [{"p_nom": NAN}, {"max_hours": NAN}])
+@pytest.mark.parametrize("size", [{"p_nom": NAN}, {"max_hours": NAN}, {"p_nom": -9.0}, {"p_nom": float("inf")}])  # fmt: skip
 def test_a_size_that_is_not_a_number_is_never_large_enough(ran, size):
     ran.size(**size)
     said = ran.load()["verdict"]
@@ -550,6 +577,17 @@ def test_bands_the_run_holds_no_figure_for_are_not_checked(ran, monkeypatch):
     ran.manifest(lambda held: held.update(torsional=[]))
     said = ran.load()["verdict"]
     assert said["state"] == "not_decided" and L.NO_FIGURE.rstrip(".") in said["line"]
+
+
+def test_bands_the_run_judged_are_answered(ran, monkeypatch):
+    from services.solver import torsional_bands
+
+    monkeypatch.setattr(torsional_bands, "read_bands", lambda d: ([{}], None))
+    monkeypatch.setattr(S, "current_run", lambda *a, manifests, **k: manifests[0])
+    monkeypatch.setattr(S, "_rows_readable", lambda rows: True)
+    ran.manifest(lambda held: held.update(torsional=[_row("pass")]))
+    line = ran.load()["verdict"]["line"]
+    assert "gt1 at 20 Hz" in line and L.NO_FIGURE.rstrip(".") not in line
 
 
 def test_a_band_with_no_limit_is_not_called_within_it():
