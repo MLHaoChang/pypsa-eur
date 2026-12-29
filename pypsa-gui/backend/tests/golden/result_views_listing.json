@@ -134,15 +134,15 @@
     "card": "capacity"
    },
    {
-    "id": "adequacy",
-    "label": "Adequacy",
+    "id": "integrated_design",
+    "label": "Integrated design",
     "data": "available",
     "shown": false,
     "card": "reliability"
    },
    {
-    "id": "integrated_design",
-    "label": "Integrated design",
+    "id": "adequacy",
+    "label": "Adequacy",
     "data": "available",
     "shown": false,
     "card": "reliability"
@@ -340,15 +340,15 @@
     "card": "capacity"
    },
    {
-    "id": "adequacy",
-    "label": "Adequacy",
+    "id": "integrated_design",
+    "label": "Integrated design",
     "data": "available",
     "shown": false,
     "card": "reliability"
    },
    {
-    "id": "integrated_design",
-    "label": "Integrated design",
+    "id": "adequacy",
+    "label": "Adequacy",
     "data": "available",
     "shown": false,
     "card": "reliability"
@@ -462,15 +462,15 @@
     "card": "capacity"
    },
    {
-    "id": "adequacy",
-    "label": "Adequacy",
+    "id": "integrated_design",
+    "label": "Integrated design",
     "data": "available",
     "shown": false,
     "card": "reliability"
    },
    {
-    "id": "integrated_design",
-    "label": "Integrated design",
+    "id": "adequacy",
+    "label": "Adequacy",
     "data": "available",
     "shown": false,
     "card": "reliability"
@@ -675,15 +675,15 @@
     "card": "capacity"
    },
    {
-    "id": "adequacy",
-    "label": "Adequacy",
+    "id": "integrated_design",
+    "label": "Integrated design",
     "data": "available",
     "shown": false,
     "card": "reliability"
    },
    {
-    "id": "integrated_design",
-    "label": "Integrated design",
+    "id": "adequacy",
+    "label": "Adequacy",
     "data": "available",
     "shown": false,
     "card": "reliability"
