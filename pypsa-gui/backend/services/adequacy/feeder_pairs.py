@@ -78,7 +78,9 @@ def stated_apart(n, rows: list[dict]) -> str | None:
 
 
 def as_one(n, doubt):
-    """``n`` with each group of ``doubt`` as its worst feeder alone, which carries what all of them carried."""
+    """``n`` with each group of ``doubt`` as one feeder that carries what all of them carried. It is out as often as the
+    worst of them and as long at a time as the slowest to repair: with a store behind the bus, a feeder that fails less
+    often but for longer can be the worse one."""
     from services.adequacy.occurrence import resolve_outage_params
     from services.adequacy.redundancy import _detach_solver_model
 
@@ -89,8 +91,17 @@ def as_one(n, doubt):
     params = resolve_outage_params(n, "links")
     for group in doubt:
         out_h = params.loc[list(group), "rate"].astype(float)
-        longest = params.loc[list(group), "mttr_hours"].astype(float)
-        worst = max(group, key=lambda f: (np.nan_to_num(out_h[f], nan=1.0), longest[f]))
+        repair = params.loc[list(group), "mttr_hours"].astype(float)
+        worst = max(group, key=lambda f: (np.nan_to_num(out_h[f], nan=1.0), repair[f]))
+        if out_h[worst] > 0.0:  # not without failure data, which the run names itself
+            for col, value in (
+                ("outage_rate_value", float(out_h[worst])),
+                ("outage_rate_basis", params.at[worst, "basis"]),
+                ("mttr_hours", float(repair[out_h > 0.0].max(skipna=False))),
+            ):
+                if col not in out.links.columns:
+                    out.links[col] = None if col == "outage_rate_basis" else np.nan
+                out.links.at[worst, col] = value
         for size in ("p_nom", "p_nom_opt"):
             out.links.at[worst, size] = float(n.links.loc[list(group), size].sum())
         for other in group:

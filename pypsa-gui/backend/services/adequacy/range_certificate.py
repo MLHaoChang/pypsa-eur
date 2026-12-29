@@ -577,6 +577,6 @@ def _unit(name: str, component: str, found: ranges.Range, key: str) -> dict:
         "label": cls.label if cls else None,
         "published": bool(cls and cls.published),
         "good": ranges.end_row(found.good, cls.good_source if cls else own),
-        "bad": ranges.end_row(found.bad, cls.bad_source if cls else own),
-        **({"no_length": True} if cls and cls.by_length and found == cls.range else {}),
+        "bad": ranges.end_row(found.bad, cls.bad_source_of(found) if cls else own),
+        **({"no_length": True} if cls and cls.no_length(found) else {}),
     }

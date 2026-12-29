@@ -351,7 +351,7 @@ export function AssetFieldsEdit(props: FieldProps) {
   const field = (f: AssetFieldSpec, depth?: CatalogueDepth) => (
     <div key={f.key} className="contents" data-field={f.key}>
       {f.key === 'shares_feeder_route' && !!schema.feeders_with?.length && (
-        <div className="col-span-2 -mt-0.5 text-[11px] text-text" data-testid="feeder-pair-question">
+        <div className="col-span-2 -mt-0.5 text-[9px] leading-tight text-text" data-testid="feeder-pair-question">
           Do this cable and {schema.feeders_with.map(x => `“${x}”`).join(' and ')} share a trench or a board? The answer counts for {schema.feeders_with.length > 1 ? 'all of them' : 'both'}.
         </div>
       )}

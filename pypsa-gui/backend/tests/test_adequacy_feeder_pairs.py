@@ -6,6 +6,7 @@ import pytest
 from services.adequacy import assumed_ranges as A
 from services.adequacy import feeder_pairs as fp
 from services.adequacy import loop_feeders as lf
+from services.adequacy.occurrence import resolve_outage_params
 
 from tests.test_adequacy_loop_feeders import _drawn, _hub
 from tests.test_energy_hub_critical_feeder import (
@@ -50,6 +51,10 @@ def test_the_wire_follows_the_length():
     assert not rows["grid_connection"]["asks_cable_length"]
     bad = rows["buried_cable"]["bad"]
     assert bad["failures_per_year"] * bad["repair_hours"] == pytest.approx(15.888, abs=1e-3)  # fmt: skip
+    # Under the bad case stands only what it rests on.
+    assert "IEEE" in bad["source"] and "43.8" not in bad["source"]
+    none = {r["key"]: r for r in A.class_rows()}["buried_cable"]["bad"]
+    assert none["source"] == "No length stated: 43.8 h a year, an assumption without a source"  # fmt: skip
 
 
 # ── Two feeders ─────────────────────────────────────────────────────────────
@@ -116,6 +121,47 @@ def test_as_one_they_are_the_worst_with_the_size_of_both():
     assert "crit_feeder" not in one.links.index
     assert one.links.at["crit_feeder_2", "p_nom"] == 40.0
     assert list(n.links.loc[list(A_AND_B), "p_nom"]) == [20.0, 20.0]
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_as_one_they_have_the_worst_share_and_the_longest_repair(order):
+    """With 8 h of battery behind the bus and exponential repairs, 1 % of 4 h is 87.6 x e^(-8/4) = 11.9 h a year short,
+    0.9 % of 100 h is 78.8 x e^(-0.08) = 72.8. As one: 87.6 x e^(-0.08) = 80.9, no better than either."""
+    n = _two()
+    pair = [((0.01, 4.0), (0.009, 100.0))[i] for i in order]
+    n.links.loc[list(A_AND_B), ["outage_rate_value", "mttr_hours"]] = pair
+    one = fp.as_one(n, {A_AND_B: ""})
+    (left,) = [x for x in A_AND_B if x in one.links.index]
+    assert left == A_AND_B[order.index(0)]
+    assert tuple(one.links.loc[left, ["outage_rate_value", "mttr_hours"]]) == (0.01, 100.0)  # fmt: skip
+    # A feeder that never fails adds no repair time.
+    n.links.at[A_AND_B[order.index(1)], "outage_rate_value"] = 0.0
+    assert fp.as_one(n, {A_AND_B: ""}).links.at[left, "mttr_hours"] == 4.0
+
+
+@pytest.mark.parametrize("order", [(1.0, 10.0), (10.0, 1.0)])
+def test_as_one_two_cables_take_the_longer_ones_share_and_the_shorter_ones_repair(
+    order,
+):
+    """Bad cases: 1 km 5.83 h a year, 183.8 h each; 10 km 51.10 h a year (10 x 168/33.4 + 0.798), 169.7 h each."""
+    n = _two()
+    n.links.loc[list(A_AND_B), ["outage_rate_value", "mttr_hours"]] = float("nan")
+    n.links[A.CLASS_COL], n.links[A.LENGTH_COL] = "", float("nan")
+    n.links.loc[list(A_AND_B), A.CLASS_COL] = "buried_cable"
+    n.links.loc[list(A_AND_B), A.LENGTH_COL] = list(order)
+    one = fp.as_one(n, {A_AND_B: ""})
+    (left,) = [x for x in A_AND_B if x in one.links.index]
+    assert left == A_AND_B[order.index(10.0)]
+    params = resolve_outage_params(one, "links").loc[left]
+    assert params["rate"] * 8760 == pytest.approx(51.10, abs=0.01)
+    assert params["mttr_hours"] == pytest.approx(183.8, abs=0.05)
+
+
+def test_as_one_a_feeder_without_failure_data_stays_without():
+    n = _two()
+    n.links.at["crit_feeder_2", "outage_rate_value"] = float("nan")
+    one = fp.as_one(n, {A_AND_B: ""})
+    assert resolve_outage_params(one, "links").at["crit_feeder_2", "source"] == "missing"  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -219,6 +265,7 @@ def test_a_loop_is_refused_where_no_plan_can_settle_it():
 
 
 def test_an_entered_site_states_neither_the_length_nor_the_route():
+    from services.flow_service import _run_default_items
     from project_templates import eh_site as S
     from services.adequacy.run_assumptions import cable_length_rows, feeder_pair_rows
 
@@ -234,6 +281,13 @@ def test_an_entered_site_states_neither_the_length_nor_the_route():
         "not stated",
     )
     assert rows[0]["reason"] == "the good case assumes 1 km, the bad case 44 hours out of service a year"  # fmt: skip
+    [item] = _run_default_items(
+        [pair], None
+    )  # an open question, not an assumption to confirm
+    assert item["message"] == (
+        "Whether “critical_feeder” and “critical_feeder_2” can fail together: not stated. A goal that is reached only "
+        "because they fail independently stays undecided. Answer it at either of them."
+    )
     n.links.loc[feeders, A.LENGTH_COL] = 0.4
     assert cable_length_rows(n) == []
 

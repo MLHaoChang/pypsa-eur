@@ -144,6 +144,15 @@ class MachineClass:
     replaced: Replaced | None = None
     #: The user states the length in km; None: not stated, and ``range`` is then this at None.
     by_length: Callable[[float | None], Range] | None = None
+    #: What the bad case rests on while nobody has stated that length.
+    bad_source_no_length: str = ""
+
+    def no_length(self, found: Range) -> bool:
+        """Whether ``found`` is what a cable of this class has without a stated length."""
+        return self.by_length is not None and found == self.range
+
+    def bad_source_of(self, found: Range) -> str:
+        return self.bad_source_no_length if self.no_length(found) else self.bad_source
 
 
 #: Beside a case's typed rate, on the copy a case runs on only (``range_certificate.network_at``).
@@ -383,10 +392,10 @@ CLASSES: dict[str, MachineClass] = {
         "Per km one failure in 49.4 years, 95.5 h each (IEEE Gold Book 1991); per termination one in 3,300 years, 25 h (IEEE "
         "survey 1972; both in EUT report 93-E-276, tables 42 and 46, pp. 94 and 99)",
         "Per km one failure in 33.4 years, 168 h each; per termination one in 1,130 years, 451 h (IEEE Gold Book 1991 and IEEE "
-        "survey 1972, in EUT report 93-E-276, tables 42, 44 and 46, pp. 94 to 99). Without a length: 43.8 h a year, an "
-        "assumption without a source",
+        "survey 1972, in EUT report 93-E-276, tables 42, 44 and 46, pp. 94 to 99)",
         note="The breakers at both ends are not counted.",
         by_length=cable_range,
+        bad_source_no_length="No length stated: 43.8 h a year, an assumption without a source",
     ),
 }
 
@@ -454,7 +463,7 @@ def class_rows(
             "key": key,
             "label": c.label,
             "good": end_row(r.good, c.good_source) if (r := found[key]) else None,
-            "bad": end_row(r.bad, c.bad_source) if r else None,
+            "bad": end_row(r.bad, c.bad_source_of(r)) if r else None,
             "note": c.note or None,
             "asks_replacement_hours": c.replaced is not None,
             "asks_cable_length": c.by_length is not None,

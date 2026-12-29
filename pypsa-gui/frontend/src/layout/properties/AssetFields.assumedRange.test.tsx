@@ -82,7 +82,7 @@ describe('the choice "Without failure data, assume"', () => {
     beforeEach(() => {
       vi.mocked(assumedRangesApi.classes).mockImplementation(async (_hours, km) => [
         { key: 'buried_cable', label: 'Buried cable, 11 to 33 kV', note: 'The breakers are not counted.', asks_cable_length: true,
-          good: { failures_per_year: 0.021 * (km ?? 1), repair_hours: 95, source: 'Survey A' },
+          good: { failures_per_year: 0.02085 * (km ?? 1), repair_hours: 93.45, source: 'Survey A' },
           bad: { failures_per_year: km ? 0.032 * km : 0.261, repair_hours: km ? 184 : 168, source: 'Survey B' } }])
     })
 
@@ -95,7 +95,7 @@ describe('the choice "Without failure data, assume"', () => {
 
     it('follows the length', async () => {
       card({ outage_range: 'buried_cable', cable_length_km: '3' })
-      expect((await screen.findByTestId('assumed-range-good')).textContent).toContain('0.063 failures a year, 95 h to repair each')
+      expect((await screen.findByTestId('assumed-range-good')).textContent).toContain('0.0626 failures a year, 93.5 h to repair each') // three digits, as in "To check"
       expect(screen.queryByTestId('assumed-range-length-missing')).toBeNull()
       expect(screen.getByText(/^Cable length/)).toBeTruthy()
     })

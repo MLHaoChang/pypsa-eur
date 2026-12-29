@@ -22,10 +22,13 @@ function typed(fs: FS, key: string): number | null {
 
 const shown = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: v >= 100 ? 0 : v < 1 ? 3 : 2 })
 
-function CaseLine({ name, end }: { name: 'Good' | 'Bad'; end: RangeEnd }) {
+/** Calculated from a length: three digits, as "To check" writes them. */
+const calculated = (v: number) => v.toLocaleString(undefined, { maximumSignificantDigits: 3 })
+
+function CaseLine({ name, end, digits = shown }: { name: 'Good' | 'Bad'; end: RangeEnd; digits?: (v: number) => string }) {
   return (
     <div className={`${LINE} text-text`} data-testid={`assumed-range-${name.toLowerCase()}`}>
-      {name} case: {shown(end.failures_per_year)} failures a year, {shown(end.repair_hours)} h to repair each{' '}
+      {name} case: {digits(end.failures_per_year)} failures a year, {digits(end.repair_hours)} h to repair each{' '}
       <span className="text-muted"><AssumedChip source={end.source} /></span>
     </div>
   )
@@ -80,6 +83,7 @@ export function AssumedRangeNote({ fs, kv = null, pair = false }: { fs: FS; kv?:
   const picked = data?.find(c => c.key === choice)
   if (!picked) return null
   const noHours = picked.asks_replacement_hours && hours === null
+  const digits = picked.asks_cable_length ? calculated : shown
   const badLength = picked.asks_cable_length && typedKm !== null && typedKm < 0
   return (
     <>
@@ -98,8 +102,8 @@ export function AssumedRangeNote({ fs, kv = null, pair = false }: { fs: FS; kv?:
           Enter the hours until the transformer is replaced. The reliability studies cannot run without them.
         </div>
       )}
-      {!noHours && !badLength && picked.good && <CaseLine name="Good" end={picked.good} />}
-      {!noHours && !badLength && picked.bad && <CaseLine name="Bad" end={picked.bad} />}
+      {!noHours && !badLength && picked.good && <CaseLine name="Good" end={picked.good} digits={digits} />}
+      {!noHours && !badLength && picked.bad && <CaseLine name="Bad" end={picked.bad} digits={digits} />}
       {picked.good && !picked.bad && (
         <div className={`${LINE} text-muted`} data-testid="assumed-range-bad">
           No bad case: no failures in operation are published. A goal that depends on this machine stays undecided.

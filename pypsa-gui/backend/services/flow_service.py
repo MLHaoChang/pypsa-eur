@@ -1461,9 +1461,10 @@ def _run_default_items(rows: list[dict], template: dict | None) -> list[dict]:
                              value=json.dumps(r["value"])))
             out[-1]["card"] = r["card"]
             continue
-        out.append(_item(f"assumed_run_{r['key']}", "warning",
-                         f"{r['label']}: {r['shown']} (assumed: {r['reason']}): "
-                         "confirm it or set your own.", "run_defaults", r["section"],
+        said = (f"{r['label']}: {r['shown']} (assumed: {r['reason']}): confirm it or set your own."
+                if not r["key"].startswith("feeders_together:") else  # an open question; nothing stands in for its answer
+                f"{r['label']}: {r['shown']}. {r['reason'][0].upper()}{r['reason'][1:]}. Answer it at either of them.")
+        out.append(_item(f"assumed_run_{r['key']}", "warning", said, "run_defaults", r["section"],
                          component=r["component"], entity=r["entity"], fld=r["field"],
                          value=json.dumps(r["value"])))
         out[-1]["card"] = r["card"]
