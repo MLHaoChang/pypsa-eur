@@ -6,11 +6,20 @@ Contains master 21fe9b3ec. The nine examples were measured on both sides (tables
 
 **Reviews.** 474cfde3 went to GK A, GK finance, second pass, UX and Security on 29 December. UX: not OK, five small points (comment 8176559001 on the PR). They are built after that head: the MIP gap can be typed digit by digit (tried in Chromium), next steps on the warnings, "Solver settings › Dispatch (Expert)", names in quotes, steps of unknown precision in their own sentence.
 
-GK finance: OK at 6de7a992 (29 December), with UX's points in. It carries only across a clean merge of master. If #3496 (HiGHS 1.16.1) is on master first, solve ammonia and the concentrator again.
+GK finance: OK at 6de7a992 (29 December), with UX's points in. It carries only across a clean merge of master, so GK A's asks need a new one. If #3496 (HiGHS 1.16.1) is on master first, solve ammonia and the concentrator again.
+
+GK A: not OK at 6de7a992 (29 December), four asks, details and test sites in comment 8177877686 on the PR. The three old asks are done. All four are faults of this change, not wishes:
+
+1. Lines sized in a ring: a trial that falls back to the relaxed plan looks cheaper and wins, although a plan with real starts exists. Search with real starts only; fall back for the whole search, and only if it finds none. (`solver_service` `_optimize`/`_size`, `sizing_loop_runner.solve_once`)
+2. A process unit of several modules: the fallback raises PyPSA's error and the plan that was found is lost. No fallback where the relaxed method can't be built. (`process_uc.may_fall_back`)
+3. After a solve in stages (`module_stages`), `solved_gap` reads the bound of the last linear solve, 0: a finished plan shows a gap of 100 %. The stages must leave their proven bound on the model.
+4. In a ring the limit of an hour is set once for all trials: 25 hours on a test clock, past the owner's 24. Take it from the time left before each trial, and count one search as one solve of the study.
+
+The nine examples have no line sized in a ring and no process unit of modules bought in stages as far as known: check that before saying their figures stand.
 
 **Next, in this order**
 
-1. Merge master.
+1. Merge master, then GK A's four asks, tests first.
 2. Wide backend tests on the new head: before UX's points 7,904 passed (master 8f0f1df47); on 1bb8353d stopped at 26 % of its first part without a failure. All frontend tests again (14,429 passed before UX's points and before master 21fe9b3ec).
 3. Mutants. `real_starts.py` was not run again after the merges. The seven that survive in `ic_sensitivity.py` were tried only against `test_starts_flags.py`, which does not cover those lines: run them against `test_not_compared.py`. Nine survive in `process_plan.py` against `test_process_plan_words.py`, before UX's points: read them.
 4. `prepush.sh`, push, PR text (`pr.md`), then send the full sha to the five reviewers.
