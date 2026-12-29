@@ -242,6 +242,16 @@ def test_the_gap_beside_the_earlier_results_is_theirs(reset_backend, monkeypatch
     assert _read(n) == first
 
 
+def test_the_window_that_failed_last_is_the_one_on_record(reset_backend):
+    n = _install(_net())
+    load = n.loads_t.p_set.copy()
+    for hour in (5, 13):
+        n.loads_t.p_set[:] = load
+        n.loads_t.p_set.iloc[hour, 0] = 1e4
+        assert _op_solve()[0] not in ("ok", "optimal")
+        assert n.meta[G.GAP_KEY]["windows"]["failed_index"] == hour // 4
+
+
 def test_a_later_full_solve_leaves_no_gap(reset_backend):
     """C25: the record is cleared at every solve start."""
     n = _install(_net())

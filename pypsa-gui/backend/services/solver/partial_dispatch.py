@@ -117,6 +117,10 @@ def _output_columns(n) -> dict:
     return out
 
 
+def _window_failed(gap) -> bool:
+    return operational_gap.well_formed(gap) and bool(gap["windows"]["failed"])
+
+
 class Watch:
     """
     Marks ``n`` when PyPSA assigns a solution to it, while the solve runs, and
@@ -207,8 +211,9 @@ class Watch:
         n.meta.clear()
         n.meta.update(self._meta)
         # Which window failed stays, but not in place of the comparison that belongs to the earlier results.
-        if operational_gap.well_formed(gap) and gap["windows"]["failed"]:
-            n.meta.setdefault(operational_gap.GAP_KEY, gap)
+        before = self._meta.get(operational_gap.GAP_KEY)
+        if _window_failed(gap) and (before is None or _window_failed(before)):
+            n.meta[operational_gap.GAP_KEY] = gap
         self._back = True
 
     def complete(self) -> None:
