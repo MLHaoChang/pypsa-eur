@@ -2,11 +2,13 @@
 
 import gc
 import logging
+import time
 import weakref
 from types import SimpleNamespace
 
 import highspy
 import numpy as np
+import pandas as pd
 import pypsa
 import pytest
 from linopy import solvers
@@ -149,6 +151,50 @@ def test_the_solves_together_stay_within_the_time(monkeypatch, over_run):
     _cost(_site(52, "link", split=False), "cover", time_limit=60.0)
     most = min(60.0, over_run)
     assert given == pytest.approx([most / 2, most / 4, most / 4])
+
+
+def _two_weeks() -> pypsa.Network:
+    """Six modules beside two small units and a battery: more than HiGHS can prove within seconds."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=336, freq="h"))
+    n.add("Bus", ["site", "fuel"], carrier=["AC", "gas"])
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=1e4)
+    r = np.random.default_rng(1)
+    day = np.sin(np.arange(336) * 2 * np.pi / 24)
+    load = 33.0 + 6.0 * day + 1.8 * r.standard_normal(336)
+    n.add("Load", "dc", bus="site", p_set=load)
+    battery = {"p_nom": 6.0, "max_hours": 2.0, "cyclic_state_of_charge": True}
+    n.add("StorageUnit", "b", bus="site", carrier="battery", **battery)
+    unit = {"committable": True, "p_min_pu": 0.4, "start_up_cost": 100.0}
+    small = {"p_nom": 15.0, "stand_by_cost": 90.0, **unit}
+    names = ["g0", "g1"]
+    n.add("Generator", names, bus="site", marginal_cost=[50.0, 51.0], **small)
+    n.generators.loc[names, "carrier"] = "gas"
+    plant = {"p_nom": 60.0, "p_nom_mod": 10.0, "marginal_cost": 30.0, **unit}
+    n.add("Link", "m", bus0="fuel", bus1="site", stand_by_cost=60.0, **plant)
+    return n
+
+
+def test_the_time_the_solves_really_take_stays_within_the_limit(monkeypatch):
+    took = []
+    plain = solvers._run_highs_with_keyboard_interrupt
+
+    def run(h):
+        began = time.monotonic()
+        plain(h)
+        took.append(time.monotonic() - began)
+
+    monkeypatch.setattr(solvers, "_run_highs_with_keyboard_interrupt", run)
+    n = _two_weeks()
+    fn = _rows(n, "cover")
+    n.optimize(
+        solver_name="highs", extra_functionality=fn, mip_rel_gap=0.0, time_limit=8.0
+    )
+    assert len(took) == 3
+    # HiGHS looks at its clock now and then only: a little over is not a second helping.
+    assert 7.0 < sum(took) < 11.0
+    # The exact solve has all the time that the others leave.
+    assert took[2] > 1.0
 
 
 def _kept_runs(monkeypatch, before=lambda number, h: None) -> list:
