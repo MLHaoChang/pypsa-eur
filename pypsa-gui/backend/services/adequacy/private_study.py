@@ -219,19 +219,23 @@ def is_current(ctx, key: str, record: dict) -> bool:
 
 def final_apply_allowed(ctx, key: str, record: dict, revision: int) -> bool:
     """A `restore="final"` loop's gate, read under the project's shared
-    mutation lock (the caller holds it). All three must hold:
+    mutation lock (the caller holds it). All of these must hold:
 
     - the project's revision is still the one its preflight read (any edit,
       a solver-config write included, withholds it; GK A (53) 2);
     - the solve sidecars the study read are unchanged: the record's
       `study_basis` is checked as `study_state.edited_since` checks it, and a
       stale (True) or unknown (None) basis withholds it (GK A (53) 1);
+    - so are the common-cause groups and maintenance windows it drew (E4-22);
     - the record is still the slot's own (K3).
     """
     from services import dirty_state
     from services.adequacy.front_runner import study_basis_changed
+    from services.adequacy.ram_inputs import inputs_changed, record_basis
 
     if dirty_state.revision(ctx) != revision:
+        return False
+    if inputs_changed(record.get("project_dir"), record_basis(record)):
         return False
     if (
         study_basis_changed(record.get("project_dir"), record.get("sidecar_digests"))

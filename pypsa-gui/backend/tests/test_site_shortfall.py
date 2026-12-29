@@ -277,6 +277,29 @@ def test_a_window_can_break_the_goal_of_a_loop(
     assert _loop(client, loop, max_solves=1)["status"] == "budget_exhausted"
 
 
+@pytest.mark.parametrize("edit", [False, True])
+@pytest.mark.parametrize("loop", LOOPS)
+def test_a_window_saved_during_a_loop_keeps_its_plan_off_the_network(
+    client, install_network, session_ctx, monkeypatch, loop, edit
+):
+    folder = _stored_site(client, install_network, session_ctx)
+    _goal(session_ctx, client, 8760.0)
+    draw, saved = site_shortfall.draw, []
+
+    def edited(*args, **kw):
+        if edit and not saved:
+            saved.append(_save_windows(folder, [_w("engine_0", 0, 200)]))
+        return draw(*args, **kw)
+
+    monkeypatch.setattr(site_shortfall, "draw", edited)
+    out = _loop(client, loop, restore="final")
+    assert out["status"] == "met"
+    assert ("edited during the run" in out["verdict"]) == edit
+    lever = "reserve_margin" if loop == "margin_loop" else "ens_cap_permyriad"
+    held = getattr(session_ctx(client).solver_state["solver_config"], lever)
+    assert (held is None) == edit
+
+
 @pytest.mark.parametrize("loop", LOOPS)
 def test_a_loop_refuses_a_group_that_names_nothing(
     client, install_network, session_ctx, loop
