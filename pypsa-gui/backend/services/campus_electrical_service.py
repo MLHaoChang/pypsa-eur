@@ -3125,11 +3125,9 @@ def _write_island(project, config: dict) -> None:
 
     text = checked_island_text(project, config)
     sidecar, study = _island_paths(project)
-    old_text = sidecar.read_text() if sidecar.is_file() else None
-    try:
-        old = None if old_text is None else json.loads(old_text)
-    except ValueError:
-        old = None
+    raw = sidecar.read_bytes() if sidecar.is_file() else None
+    old = None if raw is None else _object_as_written(raw)
+    old_text = None if raw is None else raw.decode(errors="replace")
     campus_text, record = campus_island_sync.carry_over(project, old, json.loads(text))
     if campus_text is None:
         atomic_write_text(sidecar, text)

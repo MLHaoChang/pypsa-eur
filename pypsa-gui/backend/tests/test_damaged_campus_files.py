@@ -22,6 +22,7 @@ from services import (
     project_contents as pc,
 )
 from services.solver import island
+from tests.test_campus_island_service import _config  # noqa: E402
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 
 ODD = {
@@ -128,6 +129,36 @@ def test_island_settings_that_cannot_be_read_say_so_until_new_ones_are_saved(hub
             422,
             ce.ISLAND_SETTINGS_UNREADABLE,
         )
+
+
+@pytest.mark.parametrize("drafted", [False, True], ids=["no campus file", "drafted"])
+@pytest.mark.parametrize("odd", ODD)
+def test_saving_island_settings_replaces_the_ones_that_cannot_be_read(
+    hub,  # noqa: F811
+    odd,
+    drafted,
+):
+    valid = _config()
+    if drafted:
+        ce.draft(hub)
+        kept = {"notes": [{"reason": "kept", "unit": "g"}], "base": valid}
+        _put(ce.campus_dir(hub) / campus_island_sync.SYNC_FILE, json.dumps(kept))
+    _put(ce.campus_dir(hub).parent / "island_config.json", ODD[odd])
+    saved = ce.save_island(hub, valid)
+    assert saved["config"] == valid and saved["config_unreadable"] is None
+    assert ce.get_island(hub)["config"] == valid
+
+
+@pytest.mark.parametrize("odd", ODD)
+def test_an_apply_over_settings_that_cannot_be_read_updates_its_record(tmp_path, odd):
+    path = tmp_path / campus_island_sync.SYNC_FILE
+    _put(
+        path,
+        json.dumps({"notes": [{"reason": "kept", "unit": "g"}], "base": _config()}),
+    )
+    held = ODD[odd] if isinstance(ODD[odd], str) else ODD[odd].decode(errors="replace")
+    campus_island_sync.follow_apply(path, held, json.dumps(_config()))
+    assert json.loads(path.read_text())["base"] == _config()
 
 
 def test_a_campus_file_is_read_once_per_version(

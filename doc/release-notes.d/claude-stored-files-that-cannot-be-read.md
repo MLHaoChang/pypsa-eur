@@ -10,5 +10,5 @@
 * Feat(pypsa-gui): New limits: a minimum up or down time is at most 8,760 hours, a write-off class at most 100 years, and
   a campus file or asset library in an imported project file at most 2 MB.
 
-* Note(pypsa-gui): Studies stored earlier with a levelised cost of electricity or an ammonia cost need a new run before
+* Note(pypsa-gui): Studies stored earlier with a levelised cost of hydrogen or an ammonia cost need a new run before
   their report can be exported as a PDF.

@@ -554,7 +554,11 @@ def follow_apply(path: pathlib.Path, old_text: str | None, new_text: str) -> Non
         return
     new = json.loads(new_text)
     if isinstance(record.get("base"), dict):
-        for p, after, _ in differing(new, json.loads(old_text) if old_text else None):
+        try:
+            old = json.loads(old_text) if old_text else None
+        except (ValueError, RecursionError):
+            old = None
+        for p, after, _ in differing(new, old if isinstance(old, dict) else None):
             _put(record["base"], p, after)
     record["notes"] = [
         y
