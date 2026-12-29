@@ -247,6 +247,16 @@ def test_a_chance_outside_0_to_1_is_refused(client, install_network, bad):
     assert r.status_code == 422 and "start_failure_rate" in r.text
 
 
+@pytest.mark.parametrize("bad", BAD)
+def test_a_study_refuses_such_a_chance_from_a_file(bad):
+    """The form refuses it; an uploaded network can carry it. Below 0 the unit counted as never failing to start."""
+    from services.adequacy.occurrence import OutageRateError
+
+    with pytest.raises(OutageRateError, match="“one”") as said:
+        sampled_fleet(_net(start_failure_rate={"one": bad, "two": 0.02}))
+    assert f"{bad:g}" in str(said.value) and "“two”" not in str(said.value)
+
+
 def test_the_first_chance_entered_on_the_form_is_kept(client, install_network):
     """The row "Chance to fail at a start" opens this field; the network has no such column yet."""
     live = install_network(_net())

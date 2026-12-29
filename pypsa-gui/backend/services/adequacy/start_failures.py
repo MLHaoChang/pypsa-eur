@@ -130,9 +130,30 @@ def _with_groups(inputs, groups: list[tuple]):
     return dataclasses.replace(inputs, units=tuple(units), starts=starts)
 
 
+def _refuse_impossible(n, units) -> None:
+    from services.adequacy.occurrence import OutageRateError
+
+    chances = {
+        u.name: entered(n, u.name) for u in units if u.name in n.generators.index
+    }
+    bad = {
+        name: p for name, p in chances.items() if p is not None and not 0.0 <= p < 1.0
+    }
+    if bad:
+        named = ", ".join(f"“{name}” ({p:g})" for name, p in list(bad.items())[:10])
+        if len(bad) > 10:
+            named += " and others"
+        raise OutageRateError(
+            f"The chance to fail at a start must be at least 0 and below 1. It isn't on: {named}. "
+            "Correct the value, or clear it so that the assumed one applies."
+        )
+
+
 def with_starts(n, inputs):
     """``inputs`` with the generators of ``n`` that have to start, each unit of a
-    plant by itself; unchanged when nothing has to."""
+    plant by itself; unchanged when nothing has to. A chance outside ``[0, 1)``
+    is refused as an outage rate is: a file can carry one, the form cannot."""
+    _refuse_impossible(n, inputs.units)
     own = [
         (i, name, j)
         for i, name in _sets(n, inputs.units)
