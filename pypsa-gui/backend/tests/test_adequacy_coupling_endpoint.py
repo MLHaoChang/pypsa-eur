@@ -254,6 +254,9 @@ def _install_stubs(monkeypatch, stubs: _Stubs) -> None:
     import services.adequacy.sweep as sweep_mod
     import services.solver_service as solver_mod
 
+    # Loaded before the stand-in: it takes ``mc_adequacy`` by name, and would keep it for every later test.
+    import services.adequacy.mc_zonal  # noqa: F401
+
     monkeypatch.setattr(sweep_mod, "_solve_once", stubs.solve_once)
     monkeypatch.setattr(mc_mod, "mc_adequacy", stubs.mc_adequacy)
     monkeypatch.setattr(solver_mod, "run_simulation", stubs.run_simulation)
