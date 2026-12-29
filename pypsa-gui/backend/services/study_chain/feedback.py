@@ -210,7 +210,7 @@ def _raised(old, new) -> list:
     return [
         r["period"]
         for r in new.get("by_period") or ()
-        if was.get(str(r["period"])) != r
+        if was.get(str(r["period"])) != r and (r["value"] or r["k"])
     ]
 
 

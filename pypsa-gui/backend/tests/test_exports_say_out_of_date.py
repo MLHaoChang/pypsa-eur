@@ -33,7 +33,7 @@ REGISTER = {
     "/api/io/export/netcdf": NETWORK,
     "/api/io/export/csv": NETWORK,
     "/api/io/export/excel": NETWORK,
-    "/api/io/export/matpower": HERE + "test_the_matpower_case_holds_no_result",
+    "/api/io/export/matpower": "test_matpower_solved_sizes.py::test_an_edit_after_the_run_takes_the_chosen_sizes_out_of_the_case",
     "/api/results/workbook.xlsx": "test_results_workbook.py::test_route_refuses_a_stale_run_and_exports_the_stored_one_on_request",
     "/api/results/energy_flows.csv": "test_pg14_stale_run_snapshot.py::test_the_energy_flows_csv_of_a_stale_run_says_out_of_date",
     "/api/results/investment_case/export.xlsx": "test_investment_case_routes.py::test_the_workbook_names_what_changed_in_the_pages_words",
@@ -53,7 +53,7 @@ REGISTER = {
     "/api/campus-electrical/{name}/control-settings/{file}": "test_campus_control_settings_sheet.py::test_a_sheet_out_of_date_says_so_in_the_file",
     "/api/campus-electrical/{name}/dc-load/smoothing/export.csv": "test_load_smoothing_view.py::test_anything_moved_reads_stale_and_withholds_every_figure",
     "/api/gridspine/{name}/bundles/{hour}": "test_gridspine_service.py::test_the_bundle_of_a_study_out_of_date_says_so",
-    "/api/grid-compliance/{name}/deliverables/{code}/pack": f"never: {FROZEN}",
+    "/api/grid-compliance/{name}/deliverables/{code}/pack": "never: built at the download, and it states how current each source is",
     "/api/projects/{name}/reports/{report_id}/figures/{figure_id}": f"never: {FROZEN}",
     "/api/projects/{name}/report-charts/{chart_id}.png": f"never: {FROZEN}; the report says it was out of date when added",
     "/api/projects/{name}/reports/{report_id}/export": f"never: {FROZEN}",
@@ -170,21 +170,6 @@ def test_the_asset_workbook_withholds_with_the_reason(client, site):  # noqa: F8
     assert "results are out of date" in cells()
 
 
-def test_the_matpower_case_holds_no_result(client, site):  # noqa: F811
-    """Sizes, demand and limits are the inputs', before and after a solve. Once the case holds a
-    solve's sizes it must say when they are out of date."""
-    site(name="matpower_file")
-
-    def case():
-        lines = client.get("/api/io/export/matpower").text.splitlines()
-        return [line for line in lines if not line.startswith("%% Not in this file")]
-
-    before = case()
-    assert client.post("/api/simulation/run").status_code == 200
-    assert _wait_idle(client)["status"] == "completed"
-    assert case() == before
-
-
 def test_the_equipment_schedule_says_it_on_its_first_sheet():
     from services import equipment_schedule as es
 
@@ -194,4 +179,4 @@ def test_the_equipment_schedule_says_it_on_its_first_sheet():
 
     assert book(False).sheetnames == ["Schedule", "Assumptions"]
     assert book(True).sheetnames == ["Out of date", "Schedule", "Assumptions"]
-    assert book(True)["Out of date"]["A1"].value == out_of_date.words("DC Grid study")
+    assert book(True)["Out of date"]["A1"].value == out_of_date.words("grid study")
