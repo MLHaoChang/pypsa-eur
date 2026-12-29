@@ -142,12 +142,12 @@ def _refuse_impossible(n, units) -> None:
     }
     if bad:
         named = ", ".join(
-            f"“{shown_name(name)}” ({p:g})" for name, p in list(bad.items())[:10]
+            f"“{shown_name(name)}” ({100 * p:g} %)" for name, p in list(bad.items())[:5]
         )
-        if len(bad) > 10:
-            named += " and others"
+        if len(bad) > 5:
+            named += f" and {len(bad) - 5} more"
         raise OutageRateError(
-            f"The chance to fail at a start must be at least 0 and below 1. It isn't on: {named}. "
+            f"The chance to fail at a start must be at least 0 % and below 100 %. It isn't on: {named}. "
             "Correct the value, or clear it so that the assumed one applies."
         )
 
