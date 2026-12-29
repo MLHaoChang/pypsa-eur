@@ -9,6 +9,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy.product_dispatch import Dispatch
 from services.adequacy.product_system import (
     WINDOW,
     ProductTerms,
@@ -463,13 +464,82 @@ def test_a_line_joins_its_buses_only_while_it_is_there():
     assert len(apart.buses) == 3 and not any("Lines and" in x for x in apart.notes)
 
 
-def test_bought_in_product_is_named_and_missing_product_is_not():
+def test_what_can_be_bought_in_and_at_which_price():
     n = _hub()
-    n.add("Generator", "__buy_h2", bus="h2", p_nom=50.0)
-    n.add("Generator", "lost", bus="h2", p_nom=50.0, process_role="shortfall")
-    notes = read_system(n).notes
-    assert any("“__buy_h2” buys product in" in x for x in notes)
-    assert not any("“lost”" in x for x in notes)
+    n.add("Bus", "early", carrier="H2")
+    offers = ["__buy_h2", "free", "far", "yearly", "lost", "none"]
+    n.add(
+        "Generator",
+        offers,
+        bus=["h2", "h2", "early", "h2", "h2", "h2"],
+        p_nom=[50.0, 5.0, 5.0, 5.0, 5.0, 0.0],
+        marginal_cost=[90.0, 0.0, 90.0, 90.0, 200.0, 90.0],
+        process_role=["", "buy_in", "buy_in", "buy_in", "shortfall", "buy_in"],
+        e_sum_max=[np.inf, np.inf, np.inf, 100.0, np.inf, np.inf],
+    )
+    n.generators_t.p_max_pu["__buy_h2"] = np.r_[0.5, np.ones(23)]
+    n.generators_t.marginal_cost["__buy_h2"] = np.r_[np.zeros(23) + 90.0, 120.0]
+    system = read_system(n)
+    bought, free = system.buy_ins
+    assert (bought.name, free.name) == ("__buy_h2", "free")
+    assert {bought.bus, free.bus} == {system.products["h2"][0]}
+    np.testing.assert_allclose(bought.high, np.r_[25.0, np.full(23, 50.0)])
+    np.testing.assert_allclose(bought.price, np.r_[np.full(23, 90.0), 120.0])
+    assert np.isnan(free.price).all()  # no price is not a price of 0
+    assert any("“far” buys in at “early”" in x for x in system.notes)
+    assert any("“yearly” buys product in up to an amount" in x for x in system.notes)
+    assert not any(f"“{x}”" in y for x in ("lost", "none") for y in system.notes)
+
+
+def _of(kind: str, **load) -> pypsa.Network:
+    """5 MW at a bus whose carrier is ``kind``, from a unit with 5 MW to spare."""
+    n = _network(24)
+    n.add("Bus", ["hub", "MV-1"], carrier=["AC", kind])
+    n.add("Generator", "supply", bus="hub", p_nom=20.0)
+    n.add("Link", "unit", bus0="hub", bus1="MV-1", p_nom=10.0)
+    n.add("Load", "works", bus="MV-1", p_set=5.0, **load)
+    return n
+
+
+@pytest.mark.parametrize(
+    "carrier, load, late",
+    [
+        ("MV-1", {}, False),
+        ("heat", {}, False),
+        ("chilled water", {}, False),
+        ("", {"carrier": "heat"}, False),
+        ("H2", {}, True),
+        ("NH3", {}, True),
+    ],
+)
+def test_what_can_come_in_late_when_nobody_has_said(carrier, load, late):
+    """An unknown carrier can be electricity, and heat or cooling a month later is of no use (GK A2)."""
+    n = _of(carrier, **load)
+    system = read_system(n)
+    assert system.products["MV-1"][1].make_up_hours == (720 if late else 0)
+    assert any("can't come in late" in x for x in system.notes) != late
+    settles = any("Naming the carrier settles it" in x for x in system.notes)
+    assert settles == (carrier == "MV-1")
+
+    out = {"link:unit": np.r_[np.zeros(100), np.ones(10), np.zeros(1090)] > 0}
+    hours = np.resize(system.year, 1200)
+    account = Dispatch(system).run(out, hours)
+    assert account.short["MV-1"].sum() == pytest.approx(50.0, abs=1e-3)
+    assert account.made_up["MV-1"].sum() == pytest.approx(50.0 * late, abs=1e-3)
+
+
+def test_entered_terms_let_it_come_in_late():
+    entered = ProductTerms("MV-1", make_up_hours=720)
+    only_the_limit = ProductTerms("MV-1", delivery_limit=8.0)
+    for terms, hours in ((entered, 720), (only_the_limit, 0)):
+        system = read_system(_of("MV-1"), terms=[terms])
+        found = system.products["MV-1"][1]
+        assert (found.make_up_hours, found.delivery_limit) == (
+            hours,
+            terms.delivery_limit,
+        )
+        assert any("can't come in late" in x for x in system.notes) == (hours == 0)
+        assert any("Naming the carrier" in x for x in system.notes)
 
 
 @pytest.mark.parametrize("up_front", [True, False])
