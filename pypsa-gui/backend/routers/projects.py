@@ -595,14 +595,15 @@ def _unwrap_results_state(raw: object) -> dict | None:
     Return the side-results dict from a loaded results_state.pkl payload,
     accepting BOTH the versioned envelope (`{"__schema__": N, "data": {...}}`)
     and the legacy bare dict (pre-versioning saves), with the IRR notes an older
-    investment or business case lacks (`add_irr_notes`). Returns None when the
+    investment or business case lacks (`add_irr_notes`) and only readable costs
+    of another money year (`money_text.check_stored`). Returns None when the
     payload isn't a dict, or carries a schema version this build doesn't
     understand (forward-incompat) — callers skip rather than misread.
 
     Study costs saved before their definition was corrected are withheld here, once
     for every reader of the file (`old_study_costs`).
     """
-    from services.finance import business_case, report
+    from services.finance import business_case, money_text, report
 
     if not isinstance(raw, dict):
         return None
@@ -616,13 +617,15 @@ def _unwrap_results_state(raw: object) -> dict | None:
         data = raw.get("data")
         if not isinstance(data, dict):
             return None
-        if raw.get(old_study_costs.BASIS_KEY) != old_study_costs.BASIS:
+        basis = raw.get(old_study_costs.BASIS_KEY)  # from a file: an array's != is no bool
+        if type(basis) is not int or basis != old_study_costs.BASIS:
             old_study_costs.withhold(data)
         raw = data
     else:
         # Legacy bare dict (pre-versioning): the result keys ARE the top level.
         old_study_costs.withhold(raw)
     report.add_irr_notes(raw.get("investment_case_report"))
+    money_text.check_stored(raw.get("investment_case_report"))
     business_case.add_irr_notes(raw.get("business_case_report"))
     return raw
 
