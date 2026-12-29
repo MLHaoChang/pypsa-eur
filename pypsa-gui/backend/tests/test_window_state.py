@@ -385,6 +385,24 @@ def test_a_module_that_stood_long_starts_while_another_must_stay_off(kind, ramp)
     assert _booked(n, unit) == pytest.approx(130.0)
 
 
+@KINDS
+@pytest.mark.parametrize("ramp", [None, 0.3])
+@pytest.mark.parametrize("modules, on", [(2, [1, 1, 2, 2]), (3, [2, 2, 2, 2])])
+def test_a_plant_that_a_later_solve_sizes_keeps_its_modules_off_too(
+    kind, ramp, modules, on
+):
+    """One of two modules stops in hour 4 and must stay off until hour 7. With room for a third the solve builds it."""
+    unit = {"p_min_pu": 0.6, "min_down_time": 3}
+    if ramp:
+        unit |= {"ramp_limit_up": ramp, "ramp_limit_down": ramp}
+    load = [20.0, 20.0, 20.0, 10.0, 20.0, 20.0, 20.0, 20.0]
+    n = _net(load, unit, kind=kind, modules=modules, plant="built")
+    for hours in (n.snapshots[:4], n.snapshots[4:]):
+        rows = R.wrap_lp(n, None)
+        assert n.optimize(hours, extra_functionality=rows, **OPTIONS)[1] == "optimal"
+    assert _of(n).status["u"].tolist() == [2, 2, 2, 1, *on]
+
+
 def test_the_modules_that_must_stay_off_come_before_those_that_may_start():
     on = np.array([False, True, False, False])
     hours = np.array([window_state.LONG, 5, 2, 3])
