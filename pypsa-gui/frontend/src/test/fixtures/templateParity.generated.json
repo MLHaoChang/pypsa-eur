@@ -7620,7 +7620,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "StorageUnit",
-    "short_help": "Hours of storage at rated power: energy = power × duration.",
+    "short_help": "Stored energy before discharge losses, as hours at rated power: energy = power × duration.",
     "unit_display": "h",
     "unit_storage": "h"
    },
@@ -11454,7 +11454,7 @@
      "finance": "uses"
     },
     "group": "reliability",
-    "guide": null,
+    "guide": "## What it means\n\nMarks a load that must not be lost, wherever it is connected. The reliability studies count an outage when this load is not fully supplied, and the outage tests keep it on. Its bus and the other loads there do not become critical with it. Mark also what a critical load cannot run without. A load on a critical bus counts as critical without this mark.\n\n## Example\n\nServers, their cooling and an office share one bus. The servers and the cooling are critical. The office is not.\n",
     "id": "load.critical_load",
     "kind": "bool",
     "legacy_group": "identity",
@@ -11470,7 +11470,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "Load",
-    "short_help": "This load must not be lost, wherever it is connected. Mark also what a critical load cannot run without, such as the cooling of servers. Every load on a critical bus counts as critical without this mark.",
+    "short_help": "This load must not be lost, wherever it is connected. Mark also what it cannot run without, such as the cooling of servers.",
     "unit_display": "",
     "unit_storage": ""
    }
@@ -11584,7 +11584,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "e484e9ff79bf0856e5f80c827716712bbc6a2f13f32f437a6a103464d5e62251"
+  "version": "f8471abd9fb7277264ae0c19df5ac36609fcfa5bea130d0047695747e72b77be"
  },
  "schemas": {
   "Bus": {
@@ -14961,7 +14961,7 @@
        "blank": "keep",
        "derived": false,
        "group": "size",
-       "help": "Hours of storage at rated power: energy = power × duration.",
+       "help": "Stored energy before discharge losses, as hours at rated power: energy = power × duration. For a datasheet that gives the energy delivered, divide it by the discharge efficiency.",
        "key": "max_hours",
        "key_param": true,
        "kind": "number",

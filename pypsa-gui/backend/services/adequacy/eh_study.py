@@ -300,6 +300,8 @@ def _stage_ens_solve(st: _Study) -> None:
     st.adequacy_report = adequacy_report
     if not isinstance(adequacy_report, dict):
         return
+    from services.adequacy.solve_basis import reason_text, unmet_products
+
     network, cfg = st.network, st.cfg
     tgt = adequacy_report.get("target") or {}
     system = tgt.get("system") or {}
@@ -329,24 +331,27 @@ def _stage_ens_solve(st: _Study) -> None:
     st.valued_to_year = cost.get("valued_to_year")
     cost_payload = {"total_system_cost_eur": st.cost_at_target,
                     "period_basis": st.period_basis,
-                    "excludes_shed_cost": True}
+                    "excludes_shed_cost": True,
+                    "reason": cost.get("total_system_cost_reason")}
     if st.battery_wear:
         cost_payload["battery_wear_eur"] = st.battery_wear
     if st.cost_at_target is None:
         # AA 21: no established cost is never an "ok" section at 0.
-        # The report's only reason today is `objective_not_finite` (CostBlock).
+        cost_why = reason_text(cost.get("total_system_cost_reason"))
         st.sections["cost"] = (
             "not_established", cost_payload,
-            "Total system cost not established: the solve recorded no finite objective")
+            f"Study cost not established: {cost_why or 'no reason recorded'}")
     else:
         st.sections["cost"] = ("ok", cost_payload, None)
     # P5: sizing from the solved network (installed p_nom). The study's own
     # request picks the import Links, as its pack did (template-e2e 61).
     st.sections["sizing"] = (
         "ok", report_mod.sizing_summary_from_network(network, st.request), None)
+    capture = sink.get("last_lost_load")
+    if not isinstance(capture, dict):
+        capture = {}
     # P5: the cost per MWh from cost ÷ (demand − ENS).
-    served, no_energy = report_mod.served_electricity_mwh(
-        network, cfg, captured=sink.get("last_lost_load"))
+    served, no_energy = report_mod.served_electricity_mwh(network, cfg, captured=capture)
     # LCOH (master PR #53): priced on the solved private copy, flagged —
     # never zeroed — when there is no electrolyser or it never ran.
     tea_block = report_mod.compute_tea(
@@ -362,11 +367,10 @@ def _stage_ens_solve(st: _Study) -> None:
                               tea_block.notes)
     # P6(a): dedicated-bus multi-energy ENS disclosure.
     from services.adequacy import multi_energy as ME
-    capture = sink.get("last_lost_load")
-    if not isinstance(capture, dict):
-        capture = {}
-    st.sections["multi_energy"] = ME.multi_energy_section_from_capture(
-        network, capture)
+    status, payload, note = ME.multi_energy_section_from_capture(network, capture)
+    if payload is not None:
+        payload["unmet_products"] = unmet_products(network, capture)
+    st.sections["multi_energy"] = (status, payload, note)
 
 
 def _fixed_plan(st: _Study):

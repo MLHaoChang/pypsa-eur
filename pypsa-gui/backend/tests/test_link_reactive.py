@@ -6,13 +6,15 @@ the campus study. 20 MW at power factor 0.95 draw 6.574 Mvar, worked out by hand
 
 import json
 import math
+import queue
 
 import pandas as pd
 import pytest
 
 from gridspine.producers.campus import draft_campus
-from services import load_reactive
+from services import ac_pf_service, load_reactive
 from services.solver import pf_parts, pf_seed
+from services.solver_service import SolverConfig
 from tests.test_load_reactive import _campus, _flow, _net, ctx  # noqa: F401
 from tests.test_load_reactive_sizing import _digests, _write, folder  # noqa: F401
 from tests.test_load_reactive_sizing import _net as _site
@@ -105,6 +107,21 @@ def test_the_helper_load_never_reaches_the_project(ctx, monkeypatch):  # noqa: F
     pd.testing.assert_frame_equal(n.loads, names)
     pd.testing.assert_frame_equal(n.loads_t.q_set, demand)
     assert "pf stand-in" not in " ".join(n.generators.index)
+
+
+def test_the_chosen_slack_bus_balances_a_flow_with_drawing_links():
+    """The flow then runs on a copy: the slack chosen on the project's network holds there too."""
+
+    def at_b(n):
+        n.add("Generator", "at b", bus="b", p_nom=100.0, marginal_cost=500.0)
+        n.optimize(solver_name="highs", log_to_console=False)
+        cfg = SolverConfig(run_ac_pf_after_lopf=True, ac_pf_slack_bus="b")
+        return ac_pf_service.run_ac_pf_stage(n, cfg, queue.SimpleQueue())
+
+    out = at_b(_with_electrolyser(_net(q_set=20.0)))
+    assert out["ac_pf_slack_bus_used"] == "b"
+    _same_flow(out, at_b(_as_a_load(Q20)))
+    assert out["ac_pf_results"]["generators_t.q"]["at b"].iloc[0] > 1.0
 
 
 def test_a_flow_without_drawing_links_is_not_copied(monkeypatch):
