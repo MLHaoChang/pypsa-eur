@@ -71,7 +71,7 @@ from services.carrier_kind import (
     electric_buses,
     power_buses,
 )
-from services.solver import module_shares, module_stages
+from services.solver import cover_start, module_shares, module_stages
 from services.solver.bess_roles import is_battery
 from services.solver.operating_reserve import (
     FAST_RAMPED,
@@ -850,6 +850,10 @@ def add_rows(
 _BOTH_WAYS = ("p_min_pu", "p_max_pu")
 
 
+#: As many modules as a plant without a largest size is taken to have.
+NO_LIMIT = 1e4
+
+
 class _Module(NamedTuple):
     size: float
     most: float  # how many the plant can have
@@ -867,26 +871,24 @@ def _modules(n, comp: str) -> dict[str, _Module]:
     if g.empty:
         return {}
     size = g["p_nom_mod"].astype(float)
-    number = counts(g, size).clip(upper=1e4)  # a plant without a largest size
+    number = counts(g, size).clip(upper=NO_LIMIT)  # a plant without a largest size
     return {str(x): _Module(size[x], number[x]) for x in g.index}
 
 
 def _at_most(n, m) -> None:
-    """State how many modules of an on/off plant can run, start or stop in an hour, 1 for a single unit. PyPSA's rows
-    hold the numbers, but its variables have no limit, and HiGHS builds tables over all their values as soon as it has
-    a plan (`cover_start` gives it one): gigabytes for a year of hours."""
+    """Tell HiGHS how many modules of an on/off plant can run, start or stop in an hour: the most that the plan may
+    build, 1 for a single unit, and no limit where the plant has none."""
     for comp in ("Generator", "Link"):
         most_ = pd.Series({x: float(v.most) for x, v in _modules(n, comp).items()})
         for what in ("status", "start_up", "shut_down"):
             key = f"{comp}-{what}"
             if key not in m.variables:
                 continue
-            var = m.variables[key]
-            names = var.indexes["name"]
-            limit = most_.reindex(names).fillna(1.0).to_numpy()
-            var.upper = np.minimum(
-                var.upper, xr.DataArray(limit, coords={"name": names})
-            )
+            labels = m.variables[key].labels
+            limit = most_.reindex(labels.indexes["name"]).fillna(1.0)
+            limit = limit.where(limit < NO_LIMIT, np.inf)
+            limit = xr.DataArray(limit.to_numpy(), dims="name").broadcast_like(labels)
+            cover_start.at_most(m, labels.to_numpy(), limit.transpose(*labels.dims).to_numpy())
 
 
 def _runs(m, comp, name, modules: _Module, sns):

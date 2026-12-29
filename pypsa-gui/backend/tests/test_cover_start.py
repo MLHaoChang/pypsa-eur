@@ -186,14 +186,58 @@ def test_a_model_that_is_never_solved_is_let_go():
     assert held() is None and len(cover_start._losses) == noted - 1
 
 
-def test_the_solver_knows_how_many_modules_can_run():
+def _sized(n, most: float):
+    """The plant of ``n`` may be built up to ``most`` MW."""
+    n.generators.loc["m", ["p_nom_extendable", "capital_cost"]] = True, 9.0
+    n.generators.loc["m", ["p_nom", "p_nom_max"]] = 0.0, most
+    return n
+
+
+@pytest.mark.parametrize("most", [None, 80.0, np.inf])
+def test_the_solver_knows_how_many_modules_can_run(most, monkeypatch):
     n = _site(178, "ramp", split=False)
-    n.generators.loc["m", ["p_nom", "p_nom_mod"]] = 40.0, 10.0
-    fn = _rows(n, "cover")
-    n.optimize.create_model()
-    fn(n, n.snapshots)
-    units = n.generators.index[n.generators["committable"]]
+    size = n.generators.at["m", "p_nom_mod"]
+    modules = n.generators.at["m", "p_nom"] / size
+    if most is not None:
+        _sized(n, most)
+        modules = np.floor(most / size)
+    told = {}
+    plain = cover_start._hold
+
+    def hold(h, lp, at, limit):
+        plain(h, lp, at, limit)
+        upper = np.asarray(h.getLp().col_upper_)[at]
+        told[len(told)] = set(upper)
+
+    monkeypatch.setattr(cover_start, "_hold", hold)
+    _cost(n, "cover")
+    assert list(told.values()) == [{1.0, modules}] * 3  # status, start_up, shut_down
     for what in ("status", "start_up", "shut_down"):
-        upper = n.model.variables[f"Generator-{what}"].upper.sel(name=units)
-        for unit in units:
-            assert set(upper.sel(name=unit).to_numpy()) == {4.0 if unit == "m" else 1.0}
+        assert np.isinf(n.model.variables[f"Generator-{what}"].upper).all()
+
+
+@pytest.mark.parametrize("case", ["ramp", "start", "both", "link", "sized", "windows"])
+def test_the_limits_change_no_cost(case, monkeypatch):
+    def costs():
+        found = []
+        for seed in range(2):
+            kind = case if case in ("start", "both", "link") else "ramp"
+            n = _site(seed, kind, split=False)
+            if case == "sized":
+                _sized(n, 1.5 * n.generators.at["m", "p_nom"])
+            windows = [n.snapshots] if case != "windows" else np.split(n.snapshots, [2])
+            for sns in windows:
+                status = n.optimize(
+                    sns,
+                    solver_name="highs",
+                    extra_functionality=_rows(n, "cover"),
+                    mip_rel_gap=1e-7,
+                )
+                found.append(n.objective if status[1] == "optimal" else None)
+        return found
+
+    limited = costs()
+    monkeypatch.setattr(cover_start, "_hold", lambda *a: None)
+    free = costs()
+    assert any(limited)
+    assert limited == [None if x is None else pytest.approx(x, rel=1e-6) for x in free]

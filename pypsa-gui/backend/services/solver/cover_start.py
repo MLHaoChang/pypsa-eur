@@ -45,6 +45,7 @@ class Loss(NamedTuple):
 
 
 _losses: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_limits: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def note(m, key, on, loss, worth, count, most) -> None:
@@ -58,6 +59,14 @@ def note(m, key, on, loss, worth, count, most) -> None:
     _losses.setdefault(m, []).append(x)  # no part of ``m``: it would never be let go
 
 
+def at_most(m, labels, limit) -> None:
+    """The largest values of whole-number variables of ``m`` that PyPSA leaves without one, for the solve with the
+    exact cover only: ``m`` keeps its own. HiGHS builds tables over all the values of such a variable as soon as it has
+    a plan to improve: gigabytes for a year of hours."""
+    held = (labels.ravel(), limit.ravel().astype(float))
+    _limits.setdefault(m, []).append(held)
+
+
 def install() -> None:
     plain = solvers.Highs._solve
     if getattr(plain, "covers_first", False):
@@ -65,16 +74,17 @@ def install() -> None:
 
     @functools.wraps(plain)
     def solve(self, h, solution_fn=None, warmstart_fn=None, *args, **kwargs):
-        losses = _losses.pop(getattr(self, "model", None) or self, None)
+        m = getattr(self, "model", None)
+        losses, limits = (_losses.pop(m, None), _limits.pop(m, [])) if m is not None else (None, [])
         if losses and warmstart_fn is None:
-            _start(self, h, losses)
+            _start(self, h, losses, limits)
         return plain(self, h, solution_fn, warmstart_fn, *args, **kwargs)
 
     solve.covers_first = True
     solvers.Highs._solve = solve
 
 
-def _start(solver, h, losses) -> None:
+def _start(solver, h, losses, limits) -> None:
     began = time.monotonic()
     limit = min(h.getOptionValue("time_limit")[1], run_deadline.left())
     m = solver.model
@@ -87,6 +97,9 @@ def _start(solver, h, losses) -> None:
         y if x is None else x
         for x, y in zip(named, (solver._vlabels, solver._clabels), strict=True)
     ]
+    for of, largest in limits:
+        at = _places(labels[0])(of)
+        _hold(h, lp, at[at >= 0], largest[at >= 0])
     cols = [_Columns(m, x, _places(labels[0])) for x in losses]
     first = _first(h, m, losses, cols, _places(labels[1]))
     first.setOptionValue("time_limit", max(limit * SHARE, 1.0))
@@ -123,6 +136,11 @@ def _start(solver, h, losses) -> None:
             "The exact solve starts from a plan that costs %s",
             first.getObjectiveValue(),
         )
+
+
+def _hold(h, lp, at, limit) -> None:
+    lower, upper = np.asarray(lp.col_lower_)[at], np.asarray(lp.col_upper_)[at]
+    h.changeColsBounds(len(at), at.astype(np.int32), lower, np.minimum(upper, limit))
 
 
 class _Columns:
