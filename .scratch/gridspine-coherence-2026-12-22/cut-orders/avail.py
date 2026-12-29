@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-# Issue 28 prototype, not product code. Run from pypsa-gui/backend with PYTHONPATH=.:<this folder>.
+# Run from pypsa-gui/backend with PYTHONPATH=.
 """Time of the whole failure table (issue 42): the availability figures take nearly all of it."""
 
 import random

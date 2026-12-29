@@ -579,7 +579,7 @@ def fmeca_workbook(payload: dict) -> bytes:
                                           f"(now: {SWEEP_REFERENCE_WORDS.get(payload.get('sweep_reference'), 'not known')})"),
         ("Severity", "criticality ÷ occurrence: the cost of one occurrence"),
         ("Detection", "1 = always detected before it matters … 10 = found only by the demand"),
-        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets enumerated to "
+        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets looked at up to "
                  f"order {payload.get('max_cut_order')}"
                  + ("; some larger ones may have been left out, and a row with none "
                     f"within the order reads '>{payload.get('max_cut_order')}'"

@@ -14,7 +14,9 @@ Systems*, ch. 5 and 9):
   primary fails and the changeover fails on demand (the changeover is the
   pseudo-element ``changeover_name``, so it is never a SPOF on its own). The
   orders are exact however wide a block is: the sets themselves are not
-  listed. An element of order 1 is a **single point of failure** (SPOF).
+  listed. (A capacity block that is short with every unit up reads as a
+  series of its units, wherever it stands; ``template_rbd`` builds such a
+  block only on the main path.) An element of order 1 is a **single point of failure** (SPOF).
   Orders above ``MAX_ORDER`` are not told apart (a row then reads ``">N"``)
   and ``truncated`` says that such sets were left out; the SPOF flag and the
   ranking do not depend on it.
@@ -235,7 +237,7 @@ def _around(view: tuple, element: str) -> tuple:
     return (view[0], view[1], frozenset(kids.items()))
 
 
-def _reach(view: tuple, element: str, down: frozenset, budget: int, memo: dict):
+def _reach(view: tuple, element: str, down: frozenset, budget: int) -> tuple:
     """The fewest other failures that bring the block ``UP``, ``WITH_IT`` and
     ``DOWN``, with the shocks ``down`` having happened; ``_NEVER`` past
     ``budget``.
@@ -246,8 +248,6 @@ def _reach(view: tuple, element: str, down: frozenset, budget: int, memo: dict):
     pair covers everything. A larger budget would need larger combinations."""
     if budget > 2:
         raise ValueError(f"a budget of {budget} failures needs more than pairs")
-    if view in memo:
-        return memo[view]
     if view[0] == "leaf":
         _kind, itself, shocks = view
         if shocks & down:
@@ -258,7 +258,6 @@ def _reach(view: tuple, element: str, down: frozenset, budget: int, memo: dict):
             out = (_NEVER, 0, _NEVER)
         else:
             out = (0, _NEVER, 1)
-        memo[view] = out
         return out
     kind, limit, children = view
     fails = partial(le if kind == "count" else lt, limit)
@@ -267,7 +266,7 @@ def _reach(view: tuple, element: str, down: frozenset, budget: int, memo: dict):
     moves: list[tuple] = []  # (more lost without, more lost with, cost, child)
     first = 0
     for (child, w), count in children:
-        cost = _reach(child, element, down, budget, memo)
+        cost = _reach(child, element, down, budget)
         lost = {UP: (0.0, 0.0), WITH_IT: (0.0, w), DOWN: (w, w)}
         rest = cost.index(0)
         without += count * lost[rest][0]
@@ -305,8 +304,7 @@ def _reach(view: tuple, element: str, down: frozenset, budget: int, memo: dict):
                 note(without + x[i] + xs, with_it + y[i] + ys, np.full(len(xs), 2))
                 if _NEVER not in fewest:
                     break
-    memo[view] = tuple(fewest)
-    return memo[view]
+    return tuple(fewest)
 
 
 def lowest_orders(
@@ -332,9 +330,7 @@ def lowest_orders(
             known[key] = min(
                 1
                 + size
-                + _reach(around, name, frozenset(some), max_order - 1 - size, {})[
-                    WITH_IT
-                ]
+                + _reach(around, name, frozenset(some), max_order - 1 - size)[WITH_IT]
                 for size in range(max_order)
                 for some in itertools.combinations(others, size)
             )

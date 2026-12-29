@@ -107,6 +107,13 @@ def test_capacity_exactly_met_is_not_a_cut():
     assert _orders(b) == {"big": 2, "mid": 2, "small": 2}
 
 
+def test_capacity_met_but_for_rounding_is_not_a_cut():
+    # 0.7 MW needed and 0.7 left after losing the 0.1. In floating point
+    # 0.1 + 0.7 - 0.7 is just under 0.1.
+    b = KofN("k", (_c("a", 0.01, cap=0.1), _c("b", 0.01, cap=0.7)), threshold_mw=0.7)
+    assert _orders(b) == {"b": 1}
+
+
 def test_standby_orders_include_the_changeover():
     sb = Standby("sb", _c("p", 0.01), _c("s", 0.02), switch_failure_prob=0.05)
     assert _orders(sb) == {"p": 2, "s": 2, "sb changeover": 2}
@@ -821,11 +828,74 @@ def test_orders_equal_every_combination_on_random_diagrams(seed):
     assert min(tried.values()) >= 5, tried
 
 
+def _pair(name):
+    units = (_c(f"{name}1", 0.01), _c(f"{name}2", 0.01))
+    return Parallel(name, units, capacity_mw=1.0)
+
+
+@pytest.mark.parametrize(
+    "root, truncated",
+    [
+        # Two pairs in parallel: the one cut takes all four units.
+        (Parallel("p", (_pair("a"), _pair("b"))), True),
+        (KofN("p", (_pair("a"), _pair("b"), _c("x", 0.01)), k=2), True),
+        # One failing child is enough, and none takes more than two units.
+        (KofN("p", (_pair("a"), _pair("b"), _c("x", 0.01)), k=3), False),
+        # The two pairs weigh by capacity: both must be lost, four units.
+        (KofN("p", (_pair("a"), _pair("b")), threshold_mw=1.0), True),
+        (KofN("p", (_pair("a"), _c("x", 0.01, cap=1.0)), threshold_mw=1.0), False),
+        # Four units in parallel inside a block that can spare them.
+        (
+            KofN(
+                "p",
+                (
+                    Parallel(
+                        "a", tuple(_c(f"u{i}", 0.01) for i in range(4)), capacity_mw=1.0
+                    ),
+                    _c("x", 0.01, cap=5.0),
+                ),
+                threshold_mw=5.0,
+            ),
+            True,
+        ),
+    ],
+)
+def test_truncated_counts_the_units_inside_nested_blocks(root, truncated):
+    assert _rows(root)[0]["truncated"] is truncated
+
+
+@pytest.mark.parametrize("width, truncated", [(14, False), (15, True)])
+def test_a_shared_cause_widens_the_pool_that_is_looked_at_whole(width, truncated):
+    # Every unit alone is a shortfall, so no cut is larger than one.
+    from services.adequacy import common_cause
+
+    units = tuple(_c(f"u{i}", 0.01, cap=1.0) for i in range(width))
+    pool = KofN("b", units, threshold_mw=width - 0.5)
+    g = common_cause.CommonCauseGroup("g", "gas_supply", ("u0", "u1"), 0.1)
+    assert _rows(pool, (g,))[0]["truncated"] is truncated
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_truncated_is_said_whenever_a_larger_cut_exists(seed):
+    rng = random.Random(100 + seed)
+    said = {True: 0, False: 0}
+    while sum(said.values()) < 40:
+        b, shocks = _random_diagram(rng)
+        if len(_elements(b, shocks)) > 11:
+            continue
+        width = fmeca.EXACT_WIDTH_SHARED if shocks else fmeca.EXACT_WIDTH
+        truncated = fmeca._largest_cut(b, 3, width) > 3
+        larger = [c for c in _cut_sets(b, shocks, max_order=11) if len(c) > 3]
+        assert truncated or not larger, (b, larger)
+        said[truncated] += 1
+    assert min(said.values()) >= 5, said
+
+
 def test_two_wide_blocks_side_by_side():
-    # Two paths in series: x beside a 199-of-200 bank (x and two units are a cut),
+    # Two paths in series: x beside a 200-of-201 bank (x and two units are a cut),
     # and a second such bank alone (two units are).
     banks = [
-        KofN(f"b{j}", tuple(_c(f"u{j}_{i}", 0.001) for i in range(200)), k=199)
+        KofN(f"b{j}", tuple(_c(f"u{j}_{i}", 0.001) for i in range(201)), k=200)
         for j in range(2)
     ]
     root = Series(
@@ -836,7 +906,7 @@ def test_two_wide_blocks_side_by_side():
     assert orders.pop("x") == 3
     assert {v for k, v in orders.items() if k.startswith("u0")} == {3}
     assert {v for k, v in orders.items() if k.startswith("u1")} == {2}
-    assert len(orders) == 400
+    assert len(orders) == 402
 
 
 def test_three_long_strings_in_parallel_are_quick():
@@ -854,4 +924,4 @@ def test_three_long_strings_in_parallel_are_quick():
 def test_a_search_past_pairs_is_refused():
     view = fmeca._view(_c("a", 0.1), {})
     with pytest.raises(ValueError, match="more than pairs"):
-        fmeca._reach(view, "a", frozenset(), 3, {})
+        fmeca._reach(view, "a", frozenset(), 3)
