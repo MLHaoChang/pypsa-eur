@@ -1205,9 +1205,7 @@ def test_a_closed_batch_is_not_waited_for_and_carries_no_ok(
     status, out = gate(clone, old, **kw)
     assert f"{WAIT}: blocks" in out
     head = {"ref": "claude/batch-a", "sha": tip}
-    head["repo"] = {
-        "full_name": "mlhaochang/x" if template else "MLHaoChang/pypsa-eur"
-    }
+    head["repo"] = {"full_name": "mlhaochang/x" if template else "MLHaoChang/pypsa-eur"}
     closed = {"state": "closed", "merged_at": None, "head": head}
     status, out = gate(clone, old, batch_prs=[closed], **kw)
     assert "waits for batch" not in out and "batch wait" not in out, out

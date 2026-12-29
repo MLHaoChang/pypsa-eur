@@ -37,7 +37,7 @@ import json
 import re
 import subprocess
 import sys
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 GATE_FILES = Path(__file__).resolve().parent / "gate_files.py"
@@ -140,7 +140,7 @@ def batch_holders(cwd, commit, head, patterns):
     return [(ref[ref.index("claude/") :], tip) for tip, ref in held]
 
 
-@lru_cache(maxsize=None)
+@cache
 def closed(repo, branch, tip):
     """
     Was the PR of ``branch``, at ``tip``, closed without a merge?
@@ -162,11 +162,7 @@ def closed(repo, branch, tip):
         if not isinstance(rows, list) or len(rows) >= 100:
             return None
         # A fork's branch of the same name is another branch.
-        own = [
-            pr
-            for pr in rows
-            if (pr["head"]["repo"] or {}).get("full_name") == repo
-        ]
+        own = [pr for pr in rows if (pr["head"]["repo"] or {}).get("full_name") == repo]
         if any(pr["head"]["ref"] != branch for pr in own):
             return None
         return (
