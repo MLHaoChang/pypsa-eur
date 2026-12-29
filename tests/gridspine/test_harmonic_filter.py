@@ -11,8 +11,11 @@ import pandapower as pp
 import pytest
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static import fault_range as fr
+from gridspine.static import filter_range as rg
 from gridspine.static import harmonic_filter as hf
 from gridspine.static import harmonic_scan as hs
+from gridspine.static import harmonics as hm
 
 # The hand case: 33 kV, 10 Mvar, tuned at 4.7 for the 5th, Q = 40, 60 Hz.
 #   X_C = U^2/Q * h_n^2/(h_n^2 - 1) = 108.9 * 22.09/21.09
@@ -238,6 +241,8 @@ def _site(source="18-pulse", spectrum=None, bank_mvar=None, i_l=20.0):
         poc_bus=b,
         cases={"max": (800.0, 0.1), "min": (500.0, 0.1)},
         buses=[("PoC", b, 33.0, None)],
+        sk_max_mva=500.0,  # one level: the range has its own tests
+        limits=hm.Limits(thd_pct=50.0),  # wide, as the voltage has its own tests too
     )
 
 
@@ -463,7 +468,9 @@ def test_a_corner_is_judged_against_the_nameplate():
 def test_the_notes_say_when_no_set_passes_and_when_orders_were_left_out():
     six = hf.design(_site("6-pulse"))  # fails 5, 7, 11, 13, 17, 23, 25
     assert six.chosen is None
-    assert six.rows["note"].str.contains("no candidate passes at every corner").all()
+    assert (
+        six.rows["note"].str.contains("no candidate passes at every fault level").all()
+    )
     assert (
         six.rows["note"]
         .str.contains(f"lowest {hf.MAX_BRANCHES} triggered orders only")
@@ -527,16 +534,22 @@ def test_each_branch_drifts_alone_at_its_corners_and_is_named():
 
 def test_a_resonance_only_set_with_tdd_unknown_is_unknown_and_never_chosen():
     # no unit input: IEEE 519 unknown; a 21 Mvar bank resonates at sqrt(500 / 21) = 4.88, near the 5th
-    d = hf.design(_site("", bank_mvar=21.0, i_l=60.0))
+    # no maximum stated, so only the 500 MVA level is judged
+    import dataclasses
+
+    site = dataclasses.replace(_site("", bank_mvar=21.0, i_l=60.0), sk_max_mva=None)
+    d = hf.design(site)
     rows = d.rows
     assert d.chosen is None and "chosen" not in set(rows["verdict"])
     unknown = rows[rows["verdict"] == "unknown"]
-    assert len(unknown) == 1
+    assert len(unknown) == 4
     u = unknown.iloc[0]
     assert (u["q_mvar"], u["kind"]) == (3.0, "c-type")
-    assert u["resonance_verdict"] == "clear" and u["tdd_verdict"] == "unknown"
+    # clear at the known level; no pass, since nobody stated the highest one
+    assert u["resonance_verdict"] == u["tdd_verdict"] == "unknown"
     assert u["duty_verdict"] == hf.FUNDAMENTAL_ONLY == "fundamental only"
     assert hf.INDICATIVE in u["note"] and hf.SMALLEST_CLEARING in u["note"]
+    assert unknown["note"].str.contains(hf.SMALLEST_CLEARING).sum() == 1
     assert (rows.loc[rows["verdict"] == "reject", "duty_verdict"] != "pass").all()
 
 
@@ -546,12 +559,22 @@ def test_each_branchs_current_in_a_two_branch_set_by_hand():
     # + 0.01 * 33 / (sqrt(3) |Z_set + Z_s|); I_b = I_set |Z_set / Z_b|
     b1 = hf.single_tuned("PoC", 33.0, 5.0, 4.7, 40.0, 60.0)
     b2 = hf.single_tuned("PoC", 33.0, 5.0, 6.58, 40.0, 60.0)
-    zs = hf.grid_impedance([5.0], 33.0, 500.0)[0]
-    i1, i2 = hf.branch_currents((b1, b2), zs, 5.0, 33.0, 2.0, 1.0)
+
+    def currents(*branches):
+        z = hf.set_z(branches, [5.0])
+        terms = rg.fr.Terms(z, 0.0, [5.0], 33.0)
+        for b in branches:
+            factor = np.abs(z / b.z([5.0]))
+            parts = rg.branch_current_parts(
+                terms, factor, [5], {5: 2.0}, {5: 1.0}, 33.0
+            )
+            yield rg.largest_currents(parts, 500.0, 500.0)[0]
+
+    i1, i2 = currents(b1, b2)
     assert i1 == pytest.approx(0.04243327340728018, rel=1e-9)
     assert i2 == pytest.approx(0.013794232040145621, rel=1e-9)
     # alone, the 4.7 branch takes less of the 5th than beside the 6.58 branch (their anti-resonance)
-    (alone,) = hf.branch_currents((b1,), zs, 5.0, 33.0, 2.0, 1.0)
+    (alone,) = currents(b1)
     assert alone == pytest.approx(0.03373344571863083, rel=1e-9)
 
 
@@ -655,17 +678,6 @@ def test_a_tdd_only_fail_triggers_on_its_worst_order():
     assert hf._triggers(tdd, none) == [(2, "IEEE 519 fails at order 2")]
 
 
-def test_the_tdd_block_names_the_failing_orders_or_the_tdd():
-    assert (
-        hf._tdd_block({"failing_orders": [5, 7], "tdd_pct": 9.0})
-        == "IEEE 519 fails at order 5, order 7"
-    )
-    assert (
-        hf._tdd_block({"failing_orders": [], "tdd_pct": 6.234})
-        == "IEEE 519 fails at TDD 6.23 %"
-    )
-
-
 def test_all_branches_drift_together_at_the_shared_corners():
     corners = hf.branch_corners(3)
     assert ((0.95, 0.95, 0.95), 0.99, "all branches C -5%, f0 -1%") in corners
@@ -691,9 +703,9 @@ def test_the_grid_share_at_a_frequency_corner_is_taken_at_h_f_by_hand():
     # 33 kV, 10 Mvar at h_n 4.7, f0 +1 %: the 5th sits at 5.05;
     # |Z_f(5.05) / (Z_f(5.05) + j 5.05 * 33^2 / 500)|
     b = hf.single_tuned("PoC", 33.0, 10.0, 4.7, 40.0, 60.0)
-    t = hf.grid_transfer((b,), [5, 7], 1.01, 33.0, 500.0)
-    assert list(t) == [5, 7]
-    assert t[5] == pytest.approx(0.24423463480782368, rel=1e-9)
+    hs = np.array([5.05])
+    t = fr.Terms(hf.set_z((b,), hs), 0.0, hs, 33.0).share(1.0 / 500.0)
+    assert t[0, 0] == pytest.approx(0.24423463480782368, rel=1e-9)
 
 
 def test_a_bad_tuning_order_infinity_is_refused():
@@ -727,7 +739,7 @@ def test_the_chosen_set_and_its_duty_are_pinned_and_background_adds_to_it():
     plain += (1.1342944266786743, 96.48608905005973)
     assert [c[k] for k in keys] == pytest.approx(plain, rel=1e-9)
     # 1 % of U background on the 5th adds to every duty ratio and the loss
-    bg = hf.design(dataclasses.replace(site, background_pct={5: 1.0}))
+    bg = hf.design(dataclasses.replace(site, background_pct={5: 1.0, 6: 0.0, 7: 0.0}))
     c = bg.rows.query("verdict == 'chosen'").iloc[0]
     more = (1.007156260004461, 1.0910478735658111, 1.1562144549191755)
     more += (1.13929521911861, 98.5336203214964)
@@ -863,7 +875,7 @@ def test_with_tdd_unknown_c2_is_fundamental_only_and_a_specification():
 
     # no unit spectrum, a 1 % 5th background: the duty still covers the fundamental only
     site = dataclasses.replace(
-        _site("", bank_mvar=21.0, i_l=60.0), background_pct={5: 1.0}
+        _site("", bank_mvar=21.0, i_l=60.0), background_pct={5: 1.0}, sk_max_mva=None
     )
     d = hf.design(site)
     u = d.rows[d.rows["verdict"] == "unknown"].iloc[0]

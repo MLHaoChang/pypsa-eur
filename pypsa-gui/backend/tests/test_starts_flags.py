@@ -122,3 +122,10 @@ def test_a_unit_the_plan_does_not_have_is_not_named():
     plan = _solved(1e6)
     plan.remove("Link", "hb")
     assert F.idle_flags(_solved(1e6, on=0.0), plan) == []
+
+
+def test_how_far_the_gaps_reach_is_read_back_from_the_flags():
+    from services.results import starts_flags as F
+
+    assert F.reach(["x", f"{F.PRECISION}:26992"]) == 26992.0
+    assert F.reach([F.PRECISION_UNKNOWN]) is None and F.reach(None) is None

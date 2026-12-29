@@ -374,6 +374,7 @@ POST   /api/simulation/queue/{job_id}/requeue  write handler
 POST   /api/simulation/run  write active
 POST   /api/simulation/run_ac_pf  write active
 PUT    /api/simulation/solver_config  write active
+PUT    /api/simulation/unit_size/{component}/{name}  write active
 POST   /api/simulation/value_flows/template  write active
 POST   /api/spectrum/trace  none analyses an uploaded trace in memory; stores nothing
 POST   /api/workbook/import  none creates a new project the caller owns

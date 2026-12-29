@@ -321,6 +321,18 @@ def test_many_huge_stores_level_within_rounding_share():
     assert slope[:, 0] == pytest.approx([-1.0] * 12)
 
 
+def test_each_draw_still_in_the_step_keeps_its_own_store_power():
+    # The first store stands behind a feeder that is out in draws 0 and 2, so
+    # the hub cannot use it there. Draw 0 has finished the step.
+    power = np.array([[0.0, 6.0, 0.0, 6.0], [4.0, 4.0, 4.0, 4.0]])
+    soc, need = np.full((2, 4), 8.0), np.full(4, 10.0)
+    fixed = np.full(2, 8.0), np.ones(2), np.ones(2)
+    busy = np.array([1, 2, 3])
+    rest, slope = M._fullest_first(need, soc, power, *fixed, busy)
+    assert rest.tolist() == [10.0, 0.0, 6.0, 0.0]
+    assert slope.tolist() == [[0.0, -6.0, 0.0, -6.0], [0.0, -4.0, -4.0, -4.0]]
+
+
 def test_a_store_does_not_pass_a_row_of_near_ones_unseen():
     # Each is level with the next (4e-8 MWh of 100), the first and the third not.
     soc = 100.0 + np.arange(12.0)[:, None] * 4e-8

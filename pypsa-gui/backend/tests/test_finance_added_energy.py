@@ -655,6 +655,16 @@ def test_product_equipment_is_what_the_case_buys_or_runs_more():
     assert _product_equipment(
         net(10.0, 0.0), site, other, [*free, asset("tank", 3.0, "Store")]
     ) == ("tank",)
+    # Under 1 % of the purchases, together, it does not take the LCOE away.
+    farm = asset("farm", 99_100.0, "Generator")
+    for costs, named in (((400.0, 500.0), ()), ((600.0, 500.0), ("new", "tank"))):
+        two = [asset("new", costs[0]), asset("tank", costs[1], "Store")]
+        assert _product_equipment(net(10.0, 0.0), site, other, [farm, *two]) == named
+    unknown = [farm, asset("tank", None, "Store")]
+    assert _product_equipment(net(10.0, 0.0), site, other, unknown) == ("tank",)
+    # Using more energy still does.
+    cheap = [farm, asset("new", 1.0)]
+    assert _product_equipment(net(10.0, 9.0), site, other, cheap) == ("new",)
     # A solver's residue of a size is not a built unit.
     tiny = net(10.0, 0.0)
     tiny.add("Bus", "h2")

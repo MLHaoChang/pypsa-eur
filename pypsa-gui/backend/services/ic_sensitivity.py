@@ -37,17 +37,20 @@ from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
+from services import fuel_curve
 from services.asset_schema.derive import (
     apply_parts,
     effective_discount_rate,
     has_parts,
     number,
+    scale_purchase_cost,
+    upfront_zero_beside_yearly,
 )
 from services.asset_schema.schema import CLASS_ATTR, composite_parts
 from services.finance import sensitivity as S
 from services.finance.case import FinanceRefused
 from services.solver.periodized_costs import Rates
-from services.solver.process_uc import REAL_ONLY
+from services.solver.process_uc import RANKED, REAL_ONLY, is_window_base
 from services.solver.real_starts import (
     MethodUnknown,
     not_solved_reason,
@@ -84,38 +87,25 @@ def _rate(row, global_rate: Rates | float) -> float:
 
 def capex_step(n, owned, f: float, global_rate: Rates | float) -> list[str]:
     """Owner assets' purchase costs × `f` on `n` (mutated); the assets
-    touched. A priced composite asset moves each part's upfront cost, and its
-    FOM share ÷ `f` so its fixed O&M stays put (that is the opex driver); a
-    plain asset moves `overnight_cost` and `capital_cost` together."""
+    touched (`derive.scale_purchase_cost`); the fixed O&M is the opex driver."""
     touched: list[str] = []
     for comp, name in owned:
         df = _frame(n, comp)
         if name not in df.index:
             continue
-        row = df.loc[name]
-        if has_parts(comp, row):
-            parts: dict[str, float] = {}
-            for spec in composite_parts(comp):
-                ov = number(row.get(spec.column("overnight")))
-                if ov is None:
-                    continue
-                parts[spec.column("overnight")] = ov * f
-                share = number(row.get(spec.column("fom_share")))
-                if share:
-                    parts[spec.column("fom_share")] = share / f
-            apply_parts(n, comp, name, parts, discount_rate=_rate(row, global_rate))
-            touched.append(name)
-            continue
-        moved = False
-        for col in ("capital_cost", "overnight_cost"):
-            if col in df.columns:
-                v = number(df.at[name, col])
-                if v is not None and v != 0:
-                    df.at[name, col] = v * f
-                    moved = True
-        if moved:
+        if scale_purchase_cost(
+            n, comp, name, f, discount_rate=_rate(df.loc[name], global_rate)
+        ):
             touched.append(name)
     if not touched:
+        for comp, name in owned:
+            df = _frame(n, comp)
+            if name in df.index and upfront_zero_beside_yearly(df.loc[name]):
+                raise S.StepRefused(
+                    "no_owner_capex",
+                    f"the upfront cost of \u201c{name}\u201d is 0, and the solve then ignores its yearly cost. "
+                    "Enter the upfront cost, or clear it to use the yearly cost",
+                )
         raise S.StepRefused(
             "no_owner_capex", "the owner's assets carry no purchase cost"
         )
@@ -123,26 +113,34 @@ def capex_step(n, owned, f: float, global_rate: Rates | float) -> list[str]:
 
 
 def opex_step(n, owned, f: float, global_rate: Rates | float) -> list[str]:
-    """Owner assets' operating costs × `f` on `n` (mutated): the marginal
-    cost (its time series too) and the fixed O&M (a composite asset's FOM
-    share); the assets touched."""
+    """Owner assets' operating costs × `f` on `n` (mutated): the marginal and
+    stand-by cost (their time series too) and the fixed O&M (a composite
+    asset's FOM share); the assets touched. A cost the solve derives from a
+    fuel curve or a run-hour O&M moves through its inputs, since the solve
+    writes the derived column again (`fuel_curve.apply`). Start-up and
+    shut-down costs stay put."""
     touched: list[str] = []
     for comp, name in owned:
         df = _frame(n, comp)
         if name not in df.index:
             continue
         moved = False
-        if "marginal_cost" in df.columns:
-            v = number(df.at[name, "marginal_cost"])
+        row = df.loc[name]
+        derived = fuel_curve.owned(row) if comp == "Generator" else ()
+        inputs = (
+            (fuel_curve.PRICE, fuel_curve.OM_MWH, fuel_curve.OM_HOUR) if derived else ()
+        )
+        for col in ("marginal_cost", "stand_by_cost", *inputs):
+            v = number(row.get(col))
             if v:
-                df.at[name, "marginal_cost"] = v * f
+                df.at[name, col] = v * f
                 moved = True
         dyn = getattr(n, f"{CLASS_ATTR[comp]}_t", None)
-        mc_t = getattr(dyn, "marginal_cost", None) if dyn is not None else None
-        if mc_t is not None and name in mc_t.columns:
-            mc_t[name] = mc_t[name] * f
-            moved = moved or bool((mc_t[name] != 0).any())
-        row = df.loc[name]
+        for col in ("marginal_cost", "stand_by_cost"):
+            series = getattr(dyn, col, None) if dyn is not None else None
+            if series is not None and name in series.columns:
+                series[name] = series[name] * f
+                moved = moved or bool((series[name] != 0).any())
         if has_parts(comp, row):
             parts = {}
             for spec in composite_parts(comp):
@@ -379,8 +377,8 @@ def evaluate(
     n = n0.copy()
     try:
         cfg = copy.deepcopy(
-            with_the_plans_method(n0, cfg0)
-        )  # a step is compared with the case it varies
+            with_the_plans_method(n0, cfg0, ranked=is_window_base(n0))
+        )  # a step is compared with the case it varies, and solved to the same precision
     except MethodUnknown as exc:
         raise S.StepRefused("plan_method_unknown", str(exc)) from exc
     detail: dict = {}
@@ -419,7 +417,9 @@ def evaluate(
         detail["wacc"] = cfg.finance["wacc_nominal"]
     else:
         cfg.finance, detail["floored"] = S.degradation_step(
-            dict(cfg0.finance or {}), delta
+            dict(cfg0.finance or {}),
+            delta,
+            storages={*n0.storage_units.index, *n0.stores.index},
         )
 
     side = PyPSAService.build_context()
@@ -440,7 +440,7 @@ def evaluate(
         raise StepAborted()
     if status not in ("ok", "optimal"):
         why = "the optimisation found no answer"
-        if getattr(cfg, "process_uc", None) == REAL_ONLY:
+        if getattr(cfg, "process_uc", None) in (REAL_ONLY, RANKED):
             why += f": {not_solved_reason(condition)}"
         else:
             why += f" ({condition or status})"
@@ -469,6 +469,7 @@ def evaluate(
         raise StepAborted()
     from services.finance.engine import run_case
     from services.finance import irr_note
+    from services.results import starts_flags
     from services.finance.packs.base import load_pack
 
     pack = (
@@ -492,6 +493,7 @@ def evaluate(
             else {}
         ),
         "flags": list(result.flags),
+        "precision": starts_flags.reach(result.flags),
         **detail,
     }
 

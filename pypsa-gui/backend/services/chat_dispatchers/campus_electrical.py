@@ -70,6 +70,7 @@ def campus_run_study(
     invest: bool | None = None,
     pcc_switchgear_by_operator: bool | None = None,
     pcc_tap_control: str | None = None,
+    cable_derating: float | None = None,
 ) -> dict:
     from services.campus_electrical_service import enqueue_run as _h
 
@@ -83,6 +84,7 @@ def campus_run_study(
             ("invest", invest),
             ("pcc_switchgear_by_operator", pcc_switchgear_by_operator),
             ("pcc_tap_control", pcc_tap_control),
+            ("cable_derating", cable_derating),
         )
         if v is not None
     }
@@ -144,12 +146,30 @@ def campus_run_island_study(
         return _h(project, list(scenarios) if scenarios else None)
 
 
+#: The cuts the chat reads of each list: every hour is judged, and a long
+#: answer would come back as an unreadable preview (``_truncate_result``).
+CUTS_SHOWN = 3
+
+
 def campus_island_cuts(project_id: str) -> dict:
     from services import campus_island_cuts as _cic
 
     with _acting() as (db, user):
         project = _gridspine_project(db, user, project_id)
-        return {**_cic.get_cuts(project), "job": _cic.apply_status(project)}
+        cuts = _cic.get_cuts(project)
+        trials = [
+            {**t, "added": t["added"][:CUTS_SHOWN], "added_total": len(t["added"])}
+            for t in cuts["trials"]
+        ]
+        return {
+            **cuts,
+            "proposed_total": len(cuts["proposed"]),
+            "proposed": cuts["proposed"][:CUTS_SHOWN],
+            "applied_total": len(cuts["applied"]),
+            "applied": cuts["applied"][:CUTS_SHOWN],
+            "trials": trials,
+            "job": _cic.apply_status(project),
+        }
 
 
 def campus_apply_island_cuts(project_id: str) -> dict:

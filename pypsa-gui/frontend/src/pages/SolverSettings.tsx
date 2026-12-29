@@ -1625,7 +1625,7 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
             className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
           />
           <span className="text-[10px] text-muted">{automaticGap
-            ? 'automatic: 0.01 % with process units, 1 % otherwise'
+            ? 'automatic: 0.01 or 0.1 % with process units, 1 % otherwise'
             : 'relative tolerance (0.01 = 1 % of optimal)'}</span>
           {!automaticGap && (
             <button type="button" onClick={() => patch({ mip_gap: 0.01, mip_gap_chosen: false })}
@@ -1662,7 +1662,7 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
       )}
       <p className="text-[10px] text-muted mt-1.5" data-testid="process-units-precision">
         With this on, process units (ammonia synthesis, for example) are planned to 0.01 %
-        (0.1 % for the options a study ranks) unless you set a MIP gap. If no such plan is found within the time limit,
+        (0.1 % for a site with a long time window and for the options a study ranks) unless you set a MIP gap. If no such plan is found within the time limit,
         the result says so. A plan over every hour of a year is always made without real starts. One plan with real starts
         can take up to an hour, and a study with several options several hours. Set a time limit or switch real starts off
         for a quicker, less exact plan.
@@ -2129,7 +2129,7 @@ export function Stage2Panel({
   const currentProject = useUIStore(s => s.currentProject)
   const { data: buses = [] } = useQuery({ queryKey: nk(currentProject, 'buses'), queryFn: networkApi.getBuses })
 
-  // Slack-bus options. Empty value ⇒ backend auto-picks (largest gen).
+  // Slack-bus options. Empty value ⇒ the generator marked Slack, or else the first in service.
   const busOptions = useMemo(
     () => (buses as Array<{ name: string }>).map(b => b.name).sort(),
     [buses],
@@ -2162,18 +2162,18 @@ export function Stage2Panel({
         <div className="flex flex-col gap-0.5">
           <label className="text-[11px] text-muted">
             Slack bus
-            <span className="ml-1 text-[10px] text-muted/70">(auto-pick if blank)</span>
           </label>
           <select
             value={draft.ac_pf_slack_bus ?? ''}
             onChange={e => patch({ ac_pf_slack_bus: e.target.value })}
             className="px-2 py-1 border border-border rounded text-xs bg-bg"
           >
-            <option value="">— Auto (largest gen) —</option>
+            <option value="">— Auto —</option>
             {busOptions.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
           <span className="text-[10px] text-muted">
-            Empty ⇒ backend picks the bus with the largest total capacity.
+            Auto: each electrical island uses its generator marked Slack, or else its first one in service. A bus you
+            choose needs a generator in service.
           </span>
         </div>
         <div className="flex flex-col gap-0.5">

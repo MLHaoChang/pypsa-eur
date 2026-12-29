@@ -38,6 +38,11 @@ OUTAGE_COLUMNS = (
     "outage_rate_basis",
     "mttr_hours",
     "p_max_pu_includes_outages",
+    "outage_range",
+    "failures_per_year_good",
+    "repair_hours_good",
+    "failures_per_year_bad",
+    "repair_hours_bad",
     "common_mode_rate",
     "common_mode_mttr_hours",
     "common_mode_basis",
@@ -45,17 +50,30 @@ OUTAGE_COLUMNS = (
     "eh_role",
 )
 RULE_MODULES = {
+    "services.carrier_kind",
     "services.adequacy.mc",
     "services.adequacy.copt",
     "services.adequacy.critical_feeders",
+    "services.adequacy.critical_load",
     "services.adequacy.link_supply",
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",
+    "services.adequacy.plant_chain",
+    "services.adequacy.joint_unit_failures",
+    "services.adequacy.joint_ends",
+    "services.adequacy.unit_sizes",
+    "services.adequacy.one_unit",
+    "services.adequacy.hub_parts",
+    "services.adequacy.assumed_ranges",
+    "services.adequacy.range_certificate",
+    "services.adequacy.range_text",
     "services.adequacy.common_cause",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
     "services.adequacy.mc_zonal",
+    "services.adequacy.battery_relief",
+    "services.adequacy.grid_connection",
     "services.adequacy.slack",
     "services.adequacy.energization",
     "services.adequacy.activity",
@@ -73,13 +91,25 @@ RULE_MODULES = {
 #: What the engine imports and no digest holds, with why it changes no figure.
 CHANGES_NO_FIGURE = {
     "models.schemas": {"FIRM_POWER_K_MAX": "the limit of a sizing setting"},
+    "services.adequacy.dc_backup": {
+        "critical_loads": "the electrical model's marks, for a sentence beside a figure"
+    },
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
+    "services.adequacy.island_config": {
+        "ContractError": "the electrical model's file, for that sentence",
+        "SIDECAR_NAME": "the electrical model's file, for that sentence",
+        "load_island_config": "the electrical model's file, for that sentence",
+    },
     "services.adequacy.ram_exchange": {
         "RamExchangeError": "a refusal",
         "floor_row": "the reserve of a sizing run, which no design runs",
     },
     "services.adequacy.redundancy": {
         "_detach_solver_model": "frees the solver's memory before a copy"
+    },
+    "services.adequacy.scope_statements": {
+        "scope_statements": "the sentences beside a figure on what it leaves out",
+        "with_rounding": "the sentence on the step the import is counted in",
     },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
     "services.asset_schema.settings": {
@@ -315,9 +345,14 @@ def test_the_rules_change_with_what_the_code_does_and_not_with_comments():
 
 
 def test_the_rules_are_those_of_the_reliability_engine(monkeypatch):
-    from services.adequacy import occurrence
+    from services.adequacy import assumed_ranges, occurrence
 
     assert occurrence.FLAG_COL in OUTAGE_COLUMNS
+    assert {
+        assumed_ranges.CLASS_COL,
+        *assumed_ranges.GOOD_COLS,
+        *assumed_ranges.BAD_COLS,
+    } <= set(OUTAGE_COLUMNS)
     assert set(inputs.RULE_MODULES) == RULE_MODULES
     whole = inputs.rules()
     with monkeypatch.context() as m:

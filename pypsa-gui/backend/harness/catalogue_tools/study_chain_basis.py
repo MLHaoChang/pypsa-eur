@@ -54,7 +54,7 @@ _NAMES = {"type": "array", "items": {"type": "string", "minLength": 1}}
 TOOLS = [
     _t(
         "set_study_criterion",
-        "Override one criterion of the active data-centre project's study basis "
+        "Override one criterion of the active project's study basis "
         "as the user's choice, with why. Use only a value the user gave. The "
         "value is a number for poc_ramp (MW/min), thd (%, at most 100), pst "
         "(unitless), unbalance (%, at most 100), and a [low, high] pair for frequency_band "
@@ -64,8 +64,7 @@ TOOLS = [
         "sets it), an id the basis does not hold (unknown_study_criterion), one "
         "the set grid code states (criterion_held_by_grid_code: change the grid "
         "code), a value the basis refuses (invalid_study_basis), the same value "
-        "and note again (empty_edit), a project that is not a data-centre "
-        "template (not_a_dc_project). A confirmation card always follows. "
+        "and note again (empty_edit). A confirmation card always follows. "
         "Safety: write.",
         {
             "cid": _CID,
@@ -83,27 +82,25 @@ TOOLS = [
     ),
     _t(
         "reset_study_criterion",
-        "Put one criterion of the active data-centre project's study basis back "
+        "Put one criterion of the active project's study basis back "
         "to the template default (undo the user's override). Answers the basis "
         "as get_study_chain reads it. Refused: a criterion the settings hold "
         "(criterion_set_in_settings), an id the basis does not hold "
         "(unknown_study_criterion), one the set grid code states "
         "(criterion_held_by_grid_code), a criterion already at its default "
-        "(empty_edit), a project that is not a data-centre template "
-        "(not_a_dc_project). A confirmation card always follows. Safety: write.",
+        "(empty_edit). A confirmation card always follows. Safety: write.",
         {"cid": _CID},
         ["cid"],
     ),
     _t(
         "set_study_boundary",
-        "Replace the system boundary of the active data-centre project's study "
+        "Replace the system boundary of the active project's study "
         "basis, with why: the point of connection, the assets inside and "
         "outside, and the grid role. Every field is replaced, so pass the "
         "current values (get_study_chain, basis.boundary) for the ones the user "
         "keeps. Answers the basis as get_study_chain reads it. Refused: a "
         "boundary the basis refuses (invalid_study_basis), the same boundary "
-        "again (empty_edit), a project that is not a data-centre template "
-        "(not_a_dc_project). A confirmation card always follows. Safety: write.",
+        "again (empty_edit). A confirmation card always follows. Safety: write.",
         {
             "poc": {
                 "type": ["object", "null"],

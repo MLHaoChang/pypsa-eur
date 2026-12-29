@@ -28,7 +28,7 @@ describe('Solver settings: the MIP gap', () => {
     const view = render(<UnitCommitment draft={draft()} patch={patch} />)
     const field = () => screen.getByLabelText('MIP gap') as HTMLInputElement
     expect([field().value, field().placeholder]).toEqual(['', 'Automatic'])
-    expect(screen.getByText('automatic: 0.01 % with process units, 1 % otherwise')).toBeTruthy()
+    expect(screen.getByText('automatic: 0.01 or 0.1 % with process units, 1 % otherwise')).toBeTruthy()
     view.rerender(<UnitCommitment draft={draft({ mip_gap: 0.02 })} patch={patch} />)
     expect(field().value).toBe('0.02')
     fireEvent.change(field(), { target: { value: '' } })
@@ -51,7 +51,7 @@ describe('Solver settings: the MIP gap', () => {
 
   it('says how process units are planned', () => {
     render(<UnitCommitment draft={draft()} patch={vi.fn()} />)
-    expect(screen.getByTestId('process-units-precision').textContent).toMatch(/are planned to 0\.01 %\s+\(0\.1 % for the options a study ranks\)/)
+    expect(screen.getByTestId('process-units-precision').textContent).toMatch(/are planned to 0\.01 %\s+\(0\.1 % for a site with a long time window and for the options a study ranks\)/)
     expect(screen.getByTestId('process-units-precision').textContent).toMatch(/up to an hour, and a study with several options several hours/)
     expect(screen.getByText(/1 hour for a plan with real starts and stops/)).toBeTruthy()
   })

@@ -1,5 +1,6 @@
 """The steps between the first plan with real starts and the relaxed one: whose sizes, and which of two is kept."""
 
+import pypsa
 import pytest
 
 from services.solver import process_uc as PU
@@ -98,3 +99,80 @@ def test_the_first_plan_stays_when_the_other_sizes_cost_more_or_are_not_found(
 def test_the_cheaper_plan_with_the_other_sizes_is_taken(far):
     plan, _ = _solve(_site(), first_cost=1e6)
     assert plan.method == RS.RELAXED_SIZES and plan.gap.cost < 5000
+
+
+def _ramping_window():
+    """On the long window the relaxed plan has no commitment: the ramp limit binds from 0, where a real unit may
+    start at its minimum load. Power is cheap two hours out of eight."""
+    n = pypsa.Network(snapshots=range(24))
+    n.meta["time_base"] = PU.WINDOW_TIME_BASE
+    n.add("Bus", ["el", "nh3"])
+    price = [100.0 if h % 8 > 1 else 1.0 for h in range(24)]
+    n.add("Generator", "grid", bus="el", p_nom=1000.0, marginal_cost=price)
+    n.add(
+        "Link",
+        "hb",
+        bus0="el",
+        bus1="nh3",
+        p_nom_extendable=True,
+        p_nom_max=100.0,
+        capital_cost=10.0,
+        p_min_pu=0.5,
+        ramp_limit_up=0.1,
+        ramp_limit_down=0.1,
+        committable=True,
+    )
+    n.links["eh_process"] = True
+    n.add("Store", "tank", bus="nh3", e_nom=100.0, e_cyclic=True)
+    n.add("Load", "sale", bus="nh3", p_set=1.0)
+    return n
+
+
+@pytest.mark.live_solve
+def test_on_the_long_window_the_relaxed_cost_is_no_lower_limit():
+    best, relaxed = _ramping_window(), _ramping_window()
+    best.optimize(solver_name="highs", mip_rel_gap=0, output_flag=False)
+    relaxed.links[["committable", "p_min_pu"]] = [False, 0.0]
+    relaxed.optimize(solver_name="highs", output_flag=False)
+    assert relaxed.objective > best.objective * 1.2
+    n = _ramping_window()
+    plan, runs = _solve(n, fails=("binary",))
+    assert [mode for mode, _ in runs] == ["binary", None]  # not committed in it
+    assert plan.method == RS.RELAXED_SIZES and n.objective > best.objective * 1.2
+    assert plan.gap is None and plan.priced
+
+
+@pytest.mark.live_solve
+def test_on_the_long_window_a_found_plan_keeps_the_solvers_own_bound(monkeypatch):
+    monkeypatch.setattr(RS, "solved_gap", lambda n: RS.Gap(100.0, 60.0))
+    n = _ramping_window()
+    plan, runs = _solve(n)
+    assert len(runs) == 2 and plan.method == RS.REAL
+    assert plan.gap.bound == 60.0 and plan.gap.cost == pytest.approx(n.objective)
+
+
+@pytest.mark.live_solve
+def test_a_relaxed_solve_that_buys_in_modules_keeps_its_limit_and_gives_its_bound(
+    monkeypatch,
+):
+    n = _site()
+    n.add(
+        "Generator",
+        "block",
+        bus=n.links.bus0.iloc[0],
+        p_nom_extendable=True,
+        p_nom_mod=3.0,
+        capital_cost=1.0,
+    )
+    monkeypatch.setattr(RS, "solved_gap", lambda n: RS.Gap(100.0, 12.0))
+    plan, runs = _solve(n, fails=("binary",))
+    assert [(m, "time_limit" in o) for m, o in runs] == [
+        ("binary", True),
+        ("linearised", True),
+    ]
+    assert plan.method == RS.RELAXED_SIZES and plan.gap.bound == 12.0
+
+
+def test_a_cost_of_zero_at_a_bound_of_zero_is_exact():
+    assert RS.Gap(0.0, 0.0).relative == 0.0
+    assert RS.Gap(0.0, -1.0).relative == float("inf")

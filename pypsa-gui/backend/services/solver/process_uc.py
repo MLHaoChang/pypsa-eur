@@ -58,10 +58,11 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
-from services.solver import committable_ramp, inactive_parts
+from services.solver import built_rings, committable_ramp, inactive_parts, open_branches, run_deadline
 from services.solver.candidate_start import not_running
 
 inactive_parts.install()
+open_branches.install()
 
 #: The ``process_uc`` value of a solve that must use the method without real starts, whatever ``auto`` would do:
 #: the switch in Solver settings, and the comparison site of a relaxed plan.
@@ -75,7 +76,7 @@ RANKED = "ranked"
 #: The values under which the app, not the user, asks for real starts.
 _APPS_CHOICE = ("auto", REAL_ONLY, RANKED)
 _PLAN_AS: ContextVar[str | None] = ContextVar("process_uc_plan_as", default=None)
-_CHAIN: ContextVar[_Chain | None] = ContextVar("process_uc_chain", default=None)
+_STUDY: ContextVar[_Study | None] = ContextVar("process_uc_study", default=None)
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
 #: On the chronological year: the day of the period each checked week starts (mid-January, -April, -July and
@@ -129,20 +130,26 @@ def process_mask(links: pd.DataFrame) -> pd.Series:
     return flag_column(links, "eh_process")
 
 
+def _committed(n, comp: str) -> pd.Series:
+    """Which units of ``comp`` the solve commits: committable, and in service at some time in the study."""
+    c = n.c[comp]
+    return committable_mask(c.static) & ~c.static.index.isin(c.inactive_assets)
+
+
 def committable_counts(n) -> tuple[int, int]:
-    """(committable Generators, committable Links)."""
-    return int(committable_mask(n.generators).sum()), int(committable_mask(n.links).sum())
+    """(committable Generators, committable Links) in service."""
+    return int(_committed(n, "Generator").sum()), int(_committed(n, "Link").sum())
 
 
 def process_committable(n) -> pd.Index:
-    """The committable process units."""
-    return n.links.index[committable_mask(n.links) & process_mask(n.links)]
+    """The committable process units in service."""
+    return n.links.index[_committed(n, "Link") & process_mask(n.links)]
 
 
 def other_committable(n) -> tuple[int, int]:
-    """(committable Generators, committable non-process Links)."""
-    links = committable_mask(n.links) & ~process_mask(n.links)
-    return int(committable_mask(n.generators).sum()), int(links.sum())
+    """(committable Generators, committable non-process Links) in service."""
+    links = _committed(n, "Link") & ~process_mask(n.links)
+    return int(_committed(n, "Generator").sum()), int(links.sum())
 
 
 def _setting(cfg) -> str:
@@ -230,7 +237,7 @@ def planning_uc_mode(n, cfg) -> str | None:
 
 #: The relative gap of a plan with process units while the project's own gap is untouched, and of the site it is
 #: compared with in an investment case (finance ruling: 0.01 %); and of the options of a study that are ranked against
-#: each other (0.1 % or better).
+#: each other, and of a plan on the long window, where an hour more finds nothing better (0.1 %).
 REAL_STARTS_GAP = 1e-4
 RANKED_GAP = 1e-3
 #: The setting's default, which a project stores whether or not somebody chose it.
@@ -242,7 +249,8 @@ def plan_gap(n, cfg) -> float:
     becomes `REAL_STARTS_GAP`, or `RANKED_GAP`, for a plan with real starts of process units."""
     gap = getattr(cfg, "mip_gap", DEFAULT_GAP)
     if gap == DEFAULT_GAP and not getattr(cfg, "mip_gap_chosen", False) and planning_uc_mode(n, cfg) == "binary":
-        return RANKED_GAP if _setting(cfg) == RANKED else REAL_STARTS_GAP
+        coarse = _setting(cfg) == RANKED or (is_window_base(n) and _setting(cfg) != REAL_ONLY)
+        return RANKED_GAP if coarse else REAL_STARTS_GAP
     return gap
 
 
@@ -262,37 +270,40 @@ def plan_time_limit(n, cfg) -> float:
     return RANKED_LIMIT_S if _setting(cfg) == RANKED else REAL_STARTS_LIMIT_S
 
 
-#: Seconds the solves of one study may take together (owner decision RUNTIME-24H-1), and the least one of them gets
-#: when that is used up: 0 would mean no limit.
-CHAIN_S = 24 * 3600.0
+#: The least seconds an on/off solve gets when the time of its run is used up: 0 would mean no limit.
 _LEAST_S = 60.0
 
 
 @dataclasses.dataclass
-class _Chain:
-    ends: float
+class _Study:
     solves_left: int
+    started: bool = False
 
 
 @contextlib.contextmanager
-def one_deadline(solves: int, seconds: float = CHAIN_S):
-    """Inside, the solves of one study share one deadline. ``solves`` is the most of them that can come."""
-    token = _CHAIN.set(_Chain(time.monotonic() + seconds, solves))
-    try:
-        yield
-    finally:
-        _CHAIN.reset(token)
+def one_study(solves: int):
+    """Inside, the solves of one study share the time limit of a run (`run_deadline`, owner decision RUNTIME-24H-1).
+    ``solves`` is the most of them that can come."""
+    with run_deadline.one_run():
+        token = _STUDY.set(_Study(solves))
+        try:
+            yield
+        finally:
+            _STUDY.reset(token)
 
 
 def next_time_limit(n, cfg) -> float:
-    """`plan_time_limit` of the solve that starts now. In a study (`one_deadline`) a limit the app chose is at most an
-    equal share of the time that is left, so what a quick solve does not use goes to the later ones. The share is
-    halved, because a plan can take two on/off solves (`real_starts.solve_plan`)."""
-    limit, chain = plan_time_limit(n, cfg), _CHAIN.get()
-    if chain is None:
-        return limit
-    share = (chain.ends - time.monotonic()) / (2 * max(chain.solves_left, 1))
-    chain.solves_left -= 1
+    """`plan_time_limit` of the solve that starts now, where the app chose it at most what the run has left. In a study
+    the main plan, its first solve, keeps the whole limit: every option is compared with it. Each later one gets at
+    most an equal share of the time that is left, so what a quick solve does not use goes to the later ones. Every
+    share is halved, because a plan can take two on/off solves (`real_starts.solve_plan`)."""
+    limit, study, left = plan_time_limit(n, cfg), _STUDY.get(), run_deadline.left()
+    share = left / 2
+    if study is not None:
+        if study.started:
+            share /= max(study.solves_left, 1)
+        study.started = True
+        study.solves_left -= 1
     if not limit or limit == float(getattr(cfg, "mip_time_limit_s", 0) or 0):
         return limit  # none needed, or the user's own
     return max(_LEAST_S, min(limit, share))
@@ -370,12 +381,12 @@ class LinearisedModularRefusal(ValueError):
 
 
 def modular_committable(n) -> list[str]:
-    """``"<Component>:<name>"`` for each committable unit with a module size (``p_nom_mod`` > 0)."""
+    """``"<Component>:<name>"`` for each committable unit in service with a module size (``p_nom_mod`` > 0)."""
     out = []
     for comp, df in (("Generator", n.generators), ("Link", n.links)):
         if df.empty or "committable" not in df.columns or "p_nom_mod" not in df.columns:
             continue
-        mask = df["committable"].astype(bool) & (pd.to_numeric(df["p_nom_mod"], errors="coerce").fillna(0.0) > 0)
+        mask = _committed(n, comp) & (pd.to_numeric(df["p_nom_mod"], errors="coerce").fillna(0.0) > 0)
         out += [f"{comp}:{name}" for name in df.index[mask]]
     return out
 
@@ -451,7 +462,7 @@ def weighted_start_cost_units(n) -> list[tuple[str, str, str, float]]:
         return []
     out = []
     for comp, df in (("Generator", n.generators), ("Link", n.links)):
-        cmt = committable_mask(df)
+        cmt = _committed(n, comp)
         for attr in ("start_up_cost", "shut_down_cost"):
             if attr not in df.columns:
                 continue
@@ -561,11 +572,82 @@ def priced_start_cost(n, comp: str, name: str, attr: str, var: pd.Series | None)
     return float(v.sum() * cost)
 
 
+def commitment_cost_t(n, comp: str, name: str) -> pd.Series | None:
+    """What a committable unit pays in each snapshot beside output × marginal cost, in EUR: its stand-by cost
+    while it is on (a fuel curve's no-load fuel and O&M per running hour are one) and its starts and stops.
+
+    A reader multiplies it by the objective weight, as it does output × marginal cost, and gets what the solve
+    paid (`priced_start_cost`): a start the solve does not weight is divided by the snapshot weight here. None
+    for a unit that is not committed or has no such cost."""
+    df = {"Generator": n.generators, "Link": n.links}.get(comp)
+    if df is None or name not in df.index or not bool(committable_mask(df.loc[[name]]).iloc[0]):
+        return None
+    dyn = n.c[comp].dynamic
+
+    def price(attr: str) -> float:
+        v = pd.to_numeric(df.at[name, attr], errors="coerce") if attr in df.columns else 0.0
+        return 0.0 if pd.isna(v) else float(v)
+
+    out = None
+    hourly = dyn["stand_by_cost"] if "stand_by_cost" in dyn else pd.DataFrame()
+    rate = hourly[name].fillna(0.0) if name in hourly.columns else price("stand_by_cost")
+    on = dyn["status"]
+    if name in on.columns and np.any(rate):
+        out = on[name].fillna(0.0).astype(float) * rate
+    w = n.snapshot_weightings["objective"].astype(float)
+    for attr, var in UNWEIGHTED_COSTS.items():
+        cost = price(attr)
+        if not cost or name not in dyn[var].columns:
+            continue
+        term = dyn[var][name].fillna(0.0).astype(float) * cost
+        if not _term_covers(n, comp, name):
+            term = term / w.where(w > 0)
+        out = term if out is None else out + term
+    return None if out is None else out.fillna(0.0)
+
+
+#: Marks a start-up or shut-down frame `weight_starts` has weighted, so a view of a view keeps one weight.
+_WEIGHTED = "eh_starts_weighted"
+
+
+#: What a stored figure notes when it counted starts as `weight_starts` does (`counts_starts`).
+STARTS_WEIGHTED = "weighted"
+
+
+def counts_starts(n) -> bool:
+    """Whether a figure stored from ``n`` before `weight_starts` left out part of its start-up or shut-down
+    costs, so a reader asks the stored figure for `STARTS_WEIGHTED`."""
+    return bool(start_cost_term_units(n))
+
+
+def weight_starts(view) -> None:
+    """Make ``view.statistics`` price a start-up or shut-down as the objective did: PyPSA's ``opex`` adds
+    ``var × cost`` without a weight. The frames are replaced by ``var × snapshot weight`` for the units the term
+    covers; the period's weight stays the reader's, as for every other cost. ``view`` is a private copy
+    (`periodized_costs.statistics_view`) whose time series are shared, so a frame is replaced, never written."""
+    w = view.snapshot_weightings["objective"].to_numpy(float)
+    if np.allclose(w, 1.0):
+        return
+    for comp, df in (("Generator", view.generators), ("Link", view.links)):
+        units = [g for g in df.index[committable_mask(df)] if _term_covers(view, comp, g)]
+        dyn = view.c[comp].dynamic
+        for var in UNWEIGHTED_COSTS.values():
+            frame = dyn[var]
+            cols = [g for g in units if g in frame.columns]
+            if not cols or frame.attrs.get(_WEIGHTED):
+                continue
+            frame = frame.copy()
+            frame[cols] = frame[cols].mul(w, axis=0)
+            frame.attrs[_WEIGHTED] = True
+            dyn[var] = frame
+
+
 # ── the binary operational check ───────────────────────────────────────────
 
 
 def _fix_capacities(m) -> None:
     """Every extendable capacity fixed at the plan's optimum."""
+    built_rings.fix(m, built_rings.solved_sizes(m))
     for attr, nom in (("generators", "p_nom"), ("links", "p_nom"), ("storage_units", "p_nom"),
                       ("stores", "e_nom"), ("lines", "s_nom"), ("transformers", "s_nom")):
         df = getattr(m, attr)
@@ -624,9 +706,13 @@ def _tonnes(m, bus, value):
 def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, float]:
     # `include_objective_constant=False`: with every capacity fixed the objective is the
     # operating cost of the window (capex is a constant, not a decision).
-    # The ramp rows are the unit's own, so the check has them as the plan does (E1-32).
+    # The ramp rows are the unit's own, so the check has them as the plan does (E1-32). A link the plan sized holds
+    # its connection schedule by a row, not in p_max_pu (E8-12): it needs it here too.
+    from services.adequacy.energization import wrap_lp
+
     common = dict(snapshots=sns, solver_name=cfg.solver_name, solver_options=solver_options,
-                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, None), **kw)
+                  transmission_losses=bool(getattr(cfg, "transmission_losses", False)),
+                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, wrap_lp(m, None)), **kw)
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".

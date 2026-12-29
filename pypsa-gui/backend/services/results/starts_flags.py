@@ -82,6 +82,16 @@ def check_flags(check: dict | None) -> list[str]:
     return [f"{SITE_CHECK}:{found}"]
 
 
+def reach(said) -> float | None:
+    """How far the gaps can move the case's NPV, read back from its flags; None where that is not known or the site
+    has no process unit."""
+    for flag in said or ():
+        code, _sep, eur = str(flag).partition(":")
+        if code == PRECISION:
+            return float(eur)
+    return None
+
+
 def flags(n, baseline) -> list[str]:
     """The flags of a case whose site has process units; none for any other case, or without a solved comparison."""
     if baseline is None or not len(process_uc.process_committable(n)):

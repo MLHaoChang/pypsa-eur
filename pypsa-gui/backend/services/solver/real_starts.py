@@ -21,7 +21,7 @@ import logging
 import math
 from dataclasses import dataclass
 
-from services.solver import inactive_parts, process_uc
+from services.solver import inactive_parts, process_uc, whole_numbers
 from services.solver.assumptions import _MIP_KEYS_BY_SOLVER
 from services.solver.link_ports import ensure_link_port_frames
 
@@ -48,7 +48,13 @@ class Gap:
 
     @property
     def relative(self) -> float:
-        return self.absolute / abs(self.cost) if self.cost else math.inf
+        return (
+            self.absolute / abs(self.cost)
+            if self.cost
+            else math.inf
+            if self.absolute
+            else 0.0
+        )
 
 
 @dataclass(frozen=True)
@@ -343,21 +349,35 @@ def fell_back(n) -> str | None:
     return rec.get("plan_why") if rec.get("plan_method") == RELAXED else None
 
 
+def _relaxed_bound(n, mode: str) -> float | None:
+    """What no plan with real starts can cost less than, from the relaxed solve on ``n``; None where it proves nothing.
+    Without commitment ("plain") a ramp limit binds from 0, while a real unit may start at its minimum load: that plan
+    can cost more than a real one."""
+    if mode != "linearised":
+        return None
+    if whole_variables(n.model):
+        gap = solved_gap(n)
+        return None if gap is None else gap.bound
+    return float(n.model.objective.value)
+
+
 def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> Plan:
     """`solve_plan` with a project's settings. ``solve(process_uc_kwargs, options)`` runs one solve of ``n`` and
-    returns ``(status, condition, uc_kwargs)``; the relaxed one is built with its own rows and has no time limit."""
+    returns ``(status, condition, uc_kwargs)``; the relaxed one is built with its own rows, and has a time limit only
+    where it still chooses in whole numbers (modules, for example)."""
     solver_name = solver_name or cfg.solver_name
     may = process_uc.may_fall_back(n, cfg)
     _gap_key, time_key = _MIP_KEYS_BY_SOLVER.get(solver_name.lower(), (None, None))
     lp = {k: v for k, v in options.items() if k != time_key}
 
     def attempt(mode):
+        limited = mode == "binary" or whole_numbers.sizes_in_modules(n)
         with process_uc.plan_as(mode):
             undo = process_uc.relax_for_plan(n, cfg)
             try:
                 return solve(
                     process_uc.planning_uc_kwargs(n, cfg),
-                    options if mode == "binary" else lp,
+                    options if limited else lp,
                 )
             finally:
                 undo()
@@ -420,7 +440,7 @@ def solve_plan(
         relaxed_ok = _found(n, r_status)
         relaxed = n.model
         if relaxed_ok:
-            floor = float(relaxed.objective.value)
+            floor = _relaxed_bound(n, relaxed_mode)
             sizes = {
                 name: relaxed.variables[name].solution.copy()
                 for name in relaxed.variables
@@ -430,12 +450,14 @@ def solve_plan(
             phase("Process units: solving those sizes with real starts")
             second = _with_sizes(n, sizes, solver_name=solver_name, options=options)
             cost = float(real.objective.value) if second else math.inf
-            bound = max(floor, gap.bound) if gap is not None else floor
+            bounds = [b for b in (floor, gap.bound if gap else None) if b is not None]
+            bound = max(bounds, default=None)
             if found and first[1] <= cost:
                 _restore_solution(real, first)
-                gap = Gap(first[1], bound)
+                gap = None if bound is None else Gap(first[1], bound)
             elif second:
-                method, found, gap = RELAXED_SIZES, True, Gap(cost, bound)
+                method, found = RELAXED_SIZES, True
+                gap = None if bound is None else Gap(cost, bound)
             elif not relaxed_is_a_plan:
                 phase("Process units: no plan with real starts was found")
                 return Plan("warning", why, REAL, "binary", kwargs, None, None, why)
@@ -467,7 +489,11 @@ def solve_plan(
         return Plan(status, condition, method, "binary", kwargs, None, None, why)
     phase("Process units: solving once more with the starts fixed, for the prices")
     prices = price_with_fixed_starts(
-        n, solver_name=solver_name, solver_options=lp_options, gap=gap
+        n,
+        solver_name=solver_name,
+        solver_options=lp_options,
+        # Not the last solve's own: with its sizes held it says nothing about plans of other sizes.
+        gap=gap or Gap(float(n.model.objective.value), -math.inf),
     )
     if prices.ok and gap is not None:
         gap = Gap(prices.cost, min(gap.bound, prices.cost))
