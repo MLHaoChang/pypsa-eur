@@ -398,7 +398,7 @@ def start_margin_loop(
 
     def _ready():
         if not kept:
-            kept.append(site_shortfall.ready(*_read()))
+            kept.append(site_shortfall.ready(*_read(), stop_event=stop_event))
         return kept[0]
 
     def _hash(site) -> str:
@@ -1028,13 +1028,16 @@ def start_margin_loop(
         err: str | None = None
         try:
             try:
-                x0, m_tight = _position_x0()
-                write_if_current(study_ctx, KEY, record, probe_solves=1,
-                                 margin0=to_margin(x0), margin_tight=m_tight)
-                res = run_coupling_loop(
-                    solve_at, evaluate, target_lole_h=target, eps0=x0,
-                    max_solves=max_solves, stop_event=stop_event,
-                    on_iteration=on_iteration)
+                # E4-13: no search for a goal that a branch alone keeps out of reach.
+                res = site_shortfall.no_search(n, read[0], target, lock, stop_event)
+                if res is None:
+                    x0, m_tight = _position_x0()
+                    write_if_current(study_ctx, KEY, record, probe_solves=1,
+                                     margin0=to_margin(x0), margin_tight=m_tight)
+                    res = run_coupling_loop(
+                        solve_at, evaluate, target_lole_h=target, eps0=x0,
+                        max_solves=max_solves, stop_event=stop_event,
+                        on_iteration=on_iteration)
             except BaseException as exc:                      # noqa: BLE001
                 # The controller is total by construction; this is the belt
                 # for a broken binding above, and it must never leave the

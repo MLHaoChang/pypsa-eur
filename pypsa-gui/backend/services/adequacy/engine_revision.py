@@ -68,7 +68,7 @@ the goal. Older verdicts were taken after a fixed number of draws and with a
 narrower range, so every one of them is marked. Without a goal nothing was
 judged, and the study stays valid.
 
-Revision 27 (E4-13): a line, transformer or Link inside the site that a load
+Revision 28 (E4-13): a line, transformer or Link inside the site that a load
 can't do without counts with its whole time out on the upper end. It can only
 take a "pass" away; one from before is spared where no such branch has outage
 data.
@@ -80,7 +80,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 27
+ENGINE_REVISION = 28
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -122,7 +122,7 @@ def outdated(record, n=None, ctx=None) -> bool:
 def loop_outdated(loop: dict, ctx) -> bool:
     """Whether a sizing loop that a run kept says "met" from before the loops counted all that can fail on this site
     (E4-13, E4-22): feeders, branches without a second way, the grid behind an import, groups and windows."""
-    if loop.get("status") != "met" or _made_with(loop) >= 27:
+    if loop.get("status") != "met" or _made_with(loop) >= 28:
         return False
     try:
         from services.adequacy.link_supply import loop_scope
@@ -181,7 +181,7 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         or (made < 5 and _firm_grid_may_bind(report, n))
         or (made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)))
         or (made < 10 and not _proved(_no_run_up, n))
-        or (made < 27 and _may_have_passed(report) and not _proved(_no_rated_branch, n))
+        or (made < 28 and _may_have_passed(report) and not _proved(_no_rated_branch, n))
     )
 
 

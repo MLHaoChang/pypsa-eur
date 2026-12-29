@@ -28,6 +28,7 @@ import dataclasses
 import functools
 import itertools
 import math
+import time
 from typing import NamedTuple
 
 import numpy as np
@@ -43,8 +44,32 @@ _SUPPLY = (("generators", "p_nom"), ("storage_units", "p_nom"), ("stores", "e_no
 #: The whole demand in the integer units ``maximum_flow`` counts in, and the share of it that is rounding.
 _UNITS, _ROUNDING = 10**8, 1e-6
 
-#: Flow problems for one period before a branch still in doubt is named without more: an hour of a large network.
-_MOST_FLOWS = 200_000
+#: Seconds for the whole search, all periods together, before a branch still in doubt is named without more.
+_MOST_SECONDS = 600.0
+
+#: Buses behind a branch that a stored result names.
+_BUSES_NAMED = 5
+
+
+class _InDoubt(Exception):
+    """A flow problem that was not solved: the time is over, or the solver gave no answer."""
+
+
+@dataclasses.dataclass
+class _Watch:
+    """When a search ends early."""
+
+    stop_event: object | None = None
+    until: float = math.inf
+    is_over: bool = False
+
+    def check(self) -> None:
+        from services.adequacy.mc import _check_stop
+
+        _check_stop(self.stop_event)
+        if time.monotonic() >= self.until:
+            self.is_over = True
+            raise _InDoubt
 
 
 class _Way(NamedTuple):
@@ -61,7 +86,30 @@ class _Way(NamedTuple):
     x: float | None
 
 
-def _sizes(n, blocks) -> list[dict[str, dict[str, float]]]:
+def _branches(n) -> dict:
+    """The tables of ``_BRANCHES``, with a type's size and reactance as a solve takes them: it writes them to the
+    network only when it starts."""
+    import pypsa
+    from pypsa.network.power_flow import apply_line_types, apply_transformer_types
+
+    tables = {frame: getattr(n, frame) for frame, _ in _BRANCHES}
+    for frame, types, apply in (
+        ("lines", n.line_types, apply_line_types),
+        ("transformers", n.transformer_types, apply_transformer_types),
+    ):
+        typed = tables[frame]["type"].isin(types.index)
+        if not typed.any():
+            continue
+        alone = pypsa.Network()
+        getattr(alone.c, frame).static = tables[frame][typed].copy()
+        getattr(alone.c, f"{frame[:-1]}_types").static = types
+        apply(alone)
+        tables[frame] = tables[frame].copy()
+        tables[frame].loc[typed] = getattr(alone, frame)
+    return tables
+
+
+def _sizes(n, tables, blocks) -> list[dict[str, dict[str, float]]]:
     """Per period each asset in service with its size there, what is built in a later stage left out; inf where no solve
     has chosen it yet."""
     from services.adequacy import critical_feeders as cf
@@ -74,7 +122,7 @@ def _sizes(n, blocks) -> list[dict[str, dict[str, float]]]:
             for k, by_name in enumerate(out):
                 by_name[frame] = {x: float(v[k]) for x, v in sizes.items() if v[k] > 0}
             continue
-        typed = {str(x): _size(row, col) for x, row in getattr(n, frame).iterrows()}
+        typed = {str(x): _size(row, col) for x, row in tables[frame].iterrows()}
         for by_name, (period, *_rows) in zip(out, blocks):
             on = active_mask(n, frame, period)
             by_name[frame] = {x: typed[x] for x, v in on.items() if v and typed[x] > 0}
@@ -144,7 +192,7 @@ def _reach(start, ways: dict, without, around: str | None = None) -> set[str]:
 class _Plan:
     """The site in one investment period, ``hours`` its rows of the horizon."""
 
-    def __init__(self, n, sizes, hours, buses, electric, import_links, load) -> None:
+    def __init__(self, n, tables, sizes, hours, buses, electric, import_links, load) -> None:  # fmt: skip
         from services.adequacy.hub_parts import _fuel_limited
         from services.adequacy.slack import slack_generator_mask
 
@@ -157,8 +205,7 @@ class _Plan:
         #: the most that generators and the import can give, and what storage can add
         running: dict[str, float] = {}
         stored: dict[str, float] = {}
-        for frame, _ in _BRANCHES:
-            df = getattr(n, frame)
+        for frame, df in tables.items():
             for name, size in sizes[frame].items():
                 row, key = df.loc[name], (frame, name)
                 a, b = str(row["bus0"]), str(row["bus1"])
@@ -215,11 +262,17 @@ class _Plan:
         self.chosen = np.array([not math.isinf(w.mw.max()) for w in self.ways], dtype=bool)  # fmt: skip
         self.worst = np.array([_sure(1.0, w.mw.min()) if c else 0.0
                                for w, c in zip(self.ways, self.chosen)], dtype=float)  # fmt: skip
-        self.flows = 0
-        #: the branches that carry something when firm supply covers every load; None when it can't. Any other
-        #: branch can be done without.
-        short, _, used = self._flow(self.worst, self.firm, self.peak)
-        self.carrying = None if short.any() else {self.ways[i].key for i in used}
+        self.watch = _Watch()
+
+    @functools.cached_property
+    def carrying(self) -> set | None:
+        """The branches that carry something when firm supply covers every load; None when it can't, or that is in
+        doubt. Any other branch can be done without."""
+        try:
+            short, _, used = self._flow(self.worst, self.firm, self.peak)
+        except _InDoubt:
+            return None
+        return None if short.any() else {self.ways[i].key for i in used}
 
     def _way(self, key, a: str, b: str, size, pu, gain, x, buses) -> None:
         mw = _product(size, np.maximum(pu, 0.0) * max(gain, 0.0))
@@ -236,15 +289,17 @@ class _Plan:
         return np.unique(np.array([w.mw for w in self.ways]), axis=1).T
 
     def _short(self, mw, buses) -> set[str]:
-        """Those of ``buses`` that firm supply over the ways (``mw`` each) can leave short at the highest demand; all of
-        them where losses or a ring leave open which."""
+        """The loads that firm supply over the ways (``mw`` each) can leave short at the highest demand: those of
+        ``buses`` where any is among them, all of ``buses`` where losses or a ring leave open which, else the others."""
         short = self._flow(mw, self.firm, self.peak)[0]
         found = {bus for bus in buses if short[self.at[bus]]}
-        if not found or not self._is_linear(mw):
-            return found
-        last = np.zeros(len(self.at), dtype=bool)
-        last[[self.at[bus] for bus in buses]] = True
-        return found if self._flow(mw, self.firm, self.peak, last)[0].any() else set()
+        if found and self._is_linear(mw):
+            last = np.zeros(len(self.at), dtype=bool)
+            last[[self.at[bus] for bus in buses]] = True
+            short = self._flow(mw, self.firm, self.peak, last)[0]
+            if not short[last].any():
+                found = set()
+        return found or {bus for bus in self.loads if short[self.at[bus]]}
 
     def _is_linear(self, mw) -> bool:
         """Whether losses or a ring of lines need more than a maximum flow."""
@@ -262,7 +317,7 @@ class _Plan:
         total = float(demand.sum())
         if total <= 0:
             return np.zeros(len(self.at), dtype=bool), 1.0, np.zeros(0, dtype=int)
-        self.flows += 1
+        self.watch.check()
         if self._is_linear(mw):
             return self._linear(np.minimum(mw, total), np.minimum(supply, _much(total)), demand, total, last)  # fmt: skip
         return self._maximum(mw, supply, demand, total)
@@ -343,13 +398,13 @@ class _Plan:
             method="highs",
         )  # fmt: skip
         if found.x is None:
-            raise RuntimeError(f"the supply of a site could not be worked out: {found.message}")  # fmt: skip
+            raise _InDoubt
         each = found.x[k + n : k + 2 * n]
         served = float(each.sum())
-        # Which load goes short is a choice: it can be any, or one of the last.
+        # Which load goes short is a choice: it can be any, or with ``last`` those of this answer.
         short = (demand > 0) & (served < 1.0 - _ROUNDING)
         if last is not None:
-            short = last & (each < demand / total - _ROUNDING)
+            short = each < demand / total - _ROUNDING
         return short, served, ways[found.x[:k] > _ROUNDING / 100]
 
     def needed_by(self, key) -> set[str]:
@@ -362,15 +417,17 @@ class _Plan:
         mw = np.where(others, self.worst, 0.0)
         for a, b in ends:
             behind = _reach(b, self.out, key)
-            found = (
-                self._short(mw, behind & self.loads) if behind & self.loads else set()
-            )
-            # With it, firm supply covers every load, without it not: then it is the cause.
-            if found and (
-                self.carrying is not None
-                or not self._replaced(a, b, others, behind, key)
-            ):
-                needed |= found
+            found = behind & self.loads
+            if not found:
+                continue
+            try:
+                found = self._short(mw, found)
+                # With it, firm supply covers every load, without it not: then it is the cause.
+                if found and self.carrying is None and self._replaced(a, b, others, behind, key):  # fmt: skip
+                    continue
+            except _InDoubt:
+                pass
+            needed |= found
         return needed
 
     def _replaced(self, a: str, b: str, others, behind, key) -> bool:
@@ -396,8 +453,6 @@ class _Plan:
         sets = list(dict.fromkeys([tuple(sorted(self.at[x] for x in self.loads)), tuple(mine),
                                    *((i,) for i in mine)]))  # fmt: skip
         for members, supply, state, there in itertools.product(sets, supplies, self.states, built):  # fmt: skip
-            if self.flows >= _MOST_FLOWS:
-                return False
             demand = np.zeros_like(self.peak)
             demand[list(members)] = self.peak[list(members)]
             mw = np.where(there, state, 0.0)
@@ -420,6 +475,7 @@ class Feeds:
 
     def __post_init__(self):
         self._loads = {}
+        self._watch = _Watch()
 
     def _needed(self, key) -> list[set[str]]:
         """Per period, the load buses that can't do without ``key``."""
@@ -427,8 +483,13 @@ class Feeds:
             self._loads[key] = [plan.needed_by(key) for plan in self.plans]
         return self._loads[key]
 
-    def pockets(self) -> list[Pocket]:
-        """Each branch with outage data as a bound: out for its whole share of the periods that need it."""
+    def pockets(self, stop_event=None) -> list[Pocket]:
+        """Each branch with outage data as a bound: out for its whole share of the periods that need it. Call without
+        the lock: it can take ``_MOST_SECONDS``, ``no_data`` after it included. ``stop_event``: set, it raises
+        ``mc.BatchStopped``."""
+        self._watch = _Watch(stop_event, time.monotonic() + _MOST_SECONDS)
+        for plan in self.plans:
+            plan.watch = self._watch
         out = []
         for key, q in self.rates.items():
             if q is None or not any(needed := self._needed(key)):
@@ -442,13 +503,26 @@ class Feeds:
                               unmet=unmet, pocket_buses=buses, branch=key[0]))  # fmt: skip
         return out
 
+    @property
+    def unfinished(self) -> bool:
+        """Whether the time was over before each branch was settled, so one may be named that has a second way."""
+        return self._watch.is_over
+
     def no_data(self) -> list[dict]:
         """Those without outage data: in no figure, so the verdict names them beside itself."""
         return [
-            {"name": key[1], "component": key[0], "buses": sorted(set().union(*loads))}
+            {"name": key[1], "component": key[0], **buses_said(set().union(*loads))}
             for key, q in self.rates.items()
             if q is None and any(loads := self._needed(key))
         ]
+
+
+def buses_said(buses) -> dict:
+    """The buses behind a branch as a result stores them: the first few, shortened, and how many there are."""
+    from services.adequacy.scope_statements import shown_name
+
+    first = sorted(buses)[:_BUSES_NAMED]
+    return {"buses": [shown_name(b) for b in first], "n_buses": len(buses)}
 
 
 def _site(n, scope) -> tuple[set[str], set[str], set[str]]:
@@ -502,8 +576,9 @@ def read(n, scope, load) -> Feeds:
     found = rates(n, scope)
     site = _site(n, scope)
     blocks = period_blocks(n.snapshots)
+    tables = _branches(n)
     plans = [
-        _Plan(n, sizes, slice(start, end), *site, load)
-        for sizes, (_period, start, end) in zip(_sizes(n, blocks), blocks)
+        _Plan(n, tables, sizes, slice(start, end), *site, load)
+        for sizes, (_period, start, end) in zip(_sizes(n, tables, blocks), blocks)
     ] if found else []  # fmt: skip
     return Feeds(plans, found, len(n.snapshots))

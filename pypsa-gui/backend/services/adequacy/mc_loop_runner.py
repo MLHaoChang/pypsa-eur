@@ -345,7 +345,7 @@ def start_mc(
                     every_stage=True, either=True)
                 return site_shortfall.withheld(case, res, target_horizon)
 
-            whole = site_shortfall.ready(site, hub, scope)
+            whole = site_shortfall.ready(site, hub, scope, stop_event=stop_event)
             metrics = decided(whole)
             # Phase 12c: ELCC compares runs of the same draws, so its rows keep
             # a baseline of their own, at most MAX_DRAWS draws; injected with a
@@ -410,7 +410,7 @@ def start_mc(
                     case, hub_there = read_plan(net, there, cfg=solver_config, island=island)
                     # The groups first: units that fail together are no sure supply for a part of the hub.
                     case = site_shortfall.with_fleet(case, fleet_with(case.mc_inputs))
-                    case = site_shortfall.ready(case, hub_there, there)
+                    case = site_shortfall.ready(case, hub_there, there, stop_event=stop_event)
                     return decided(frozen_with(case, ends))
 
                 # The run above has the average joint failures of a plant's

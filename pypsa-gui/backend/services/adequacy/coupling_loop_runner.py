@@ -412,7 +412,7 @@ def start_coupling_loop(
 
     def _ready():
         if not kept:
-            kept.append(site_shortfall.ready(*_read()))
+            kept.append(site_shortfall.ready(*_read(), stop_event=stop_event))
         return kept[0]
 
     def _hash(site) -> str:
@@ -810,7 +810,10 @@ def start_coupling_loop(
         err: str | None = None
         try:
             try:
-                res = run_coupling_loop(
+                # E4-13: no search for a goal that a branch alone keeps out of reach.
+                res = site_shortfall.no_search(
+                    n, read[0], target, lock, stop_event
+                ) or run_coupling_loop(
                     solve_at,
                     evaluate,
                     target_lole_h=target,

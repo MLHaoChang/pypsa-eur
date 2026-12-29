@@ -205,7 +205,9 @@ class FleetScope:
     #: "not_checked": why, or None, "never_out": [Links]}``; empty with none.
     critical_parts: dict = field(default_factory=dict)
     #: E4-13 (``single_feeds``): ``{"counted": [{name, component, buses,
-    #: lole_h}], "no_data": [{name, component, buses}]}``; empty with none.
+    #: n_buses, lole_h}], "no_data": [{name, component, buses, n_buses}]}``;
+    #: ``buses`` the first few of ``n_buses``; ``"unfinished": True`` where the
+    #: check ran out of time. Empty with none.
     single_feeds: dict = field(default_factory=dict)
     # Set by ``link_supply.loop_scope``: the screening's caveat; ``read_plan`` clears it.
     loop_note: str | None = None
@@ -1521,13 +1523,13 @@ def read_plan(network, scope: FleetScope, *, cfg=None, import_model: str = "auto
     return snap, _hub_read(network, scope, inputs, cfg=cfg, zonal=snap.zonal_inputs)
 
 
-def add_parts(snap: FixedPlanSnapshot, hub, scope: FleetScope) -> FixedPlanSnapshot:
+def add_parts(snap: FixedPlanSnapshot, hub, scope: FleetScope, *, stop_event=None) -> FixedPlanSnapshot:
     """``snap`` with the parts of the hub that can be short (E4-29) and the
-    branches without a second way (E4-13). It can take a minute, so call it
-    without the lock."""
+    branches without a second way (E4-13). It can take minutes, so call it
+    without the lock. ``stop_event``: set, it raises ``mc.BatchStopped``."""
     snap.critical_pockets += _hub_parts(
         hub, scope, snap.critical_pockets, snap.mc_inputs)
-    _add_feeds(snap, scope, snap.mc_inputs)
+    _add_feeds(snap, scope, snap.mc_inputs, stop_event)
     snap.scope = scope.as_payload()
     return snap
 
@@ -1535,7 +1537,8 @@ def add_parts(snap: FixedPlanSnapshot, hub, scope: FleetScope) -> FixedPlanSnaps
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                       import_model: str = "auto",
                       boundary: dict | None = None,
-                      island: dict | None = None) -> FixedPlanSnapshot:
+                      island: dict | None = None,
+                      stop_event=None) -> FixedPlanSnapshot:
     """
     Snapshot the MC inputs and screen the fleet, ONCE, under ``lock``.
 
@@ -1558,7 +1561,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     ``island``: the project's island settings, which name a genset's unit size.
+    ``stop_event``: set, it raises ``mc.BatchStopped``.
     """
+    from services.adequacy.mc import BatchStopped
     from services.adequacy.scope_statements import scope_statements, with_rounding
 
     if import_model not in ("auto", "sampled_unit", "firm_block"):
@@ -1587,7 +1592,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             cf.left_out_feeders(scope.critical_feeders, snap.critical_pockets, inputs))
     try:  # E4-29: can take a minute, so not under the lock
         snap.critical_pockets += _hub_parts(hub, scope, snap.critical_pockets, inputs)
-        _add_feeds(snap, scope, inputs)
+        _add_feeds(snap, scope, inputs, stop_event)
+    except BatchStopped:
+        raise
     except Exception as exc:  # noqa: BLE001 — as above
         snap.mc_error = f"MC snapshot refused: {exc}"
         snap.copt_error = snap.mc_error
@@ -1680,21 +1687,25 @@ def _hub_read(network, scope: FleetScope, inputs, *, cfg, zonal=None):
                 firm, areas)
 
 
-def _add_feeds(snap: FixedPlanSnapshot, scope: FleetScope, inputs) -> None:
+def _add_feeds(snap: FixedPlanSnapshot, scope: FleetScope, inputs, stop_event) -> None:
     """E4-13: the branches without a second way, each a bound on top
     (``single_feeds``); ``scope.single_feeds`` says them."""
     from services.adequacy import critical_feeders as cf
+    from services.adequacy.single_feeds import buses_said
 
     feeds, snap.feeds = snap.feeds, None
-    found = feeds.pockets()
+    found = feeds.pockets(stop_event)
     years = float(getattr(inputs, "nyears", 0.0) or 0.0) or 1.0
     w = np.asarray(inputs.weights, dtype=float)
     said = {
-        "counted": [{"name": p.feeders[0], "component": p.branch, "buses": p.buses,
+        "counted": [{"name": p.feeders[0], "component": p.branch, **buses_said(p.buses),
                      "lole_h": cf.pocket_terms([p], w)[0] / years} for p in found],
         "no_data": feeds.no_data(),
     }
-    scope.single_feeds = said if any(said.values()) else {}
+    if any(said.values()):
+        scope.single_feeds = {**said, **({"unfinished": True} if feeds.unfinished else {})}
+    else:
+        scope.single_feeds = {}
     snap.critical_pockets += found
 
 

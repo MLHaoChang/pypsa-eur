@@ -3,7 +3,7 @@
 
 # E4-13 — The Monte Carlo run on the Reliability tab takes the grid's own units as never failing
 
-Status: ready-for-agent
+Status: done (#3497)
 Rank: A
 Area: E4, Monte Carlo
 
@@ -56,6 +56,8 @@ Two pull requests. The first counts these outages, the second stops a "met" wher
 - "Can't do without" is worked out for each branch: firm supply over the ways that remain must carry every load's highest demand, with losses, the reactances of lines in a ring, the fuel a plant gets, sizes per investment period, and only the ways open in each hour.
 - A branch without outage data doesn't hold a "met" back. The verdict names it beside itself.
 - A stored study with a "met" on such a site reads out of date. So does the "met" of a search that an assistant's run kept. A kept search holds no mark from before, so there the "met" also ends where the first part or E4-22 counts something: feeders of loads that must stay on, the grid behind an import, common-cause groups and maintenance windows.
+- A loop asks this in the background before its first solve. Where a branch alone breaks the goal, it ends as "not decided" without a solve and says why.
+- The check stops with the run. After 10 minutes for one plan it names each branch still in doubt, and says that it stopped.
 - None of the eight templates with a load to supply has such a branch, so none loses a "met".
 
 **Still open.**

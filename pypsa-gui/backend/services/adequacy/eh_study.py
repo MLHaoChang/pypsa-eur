@@ -392,7 +392,8 @@ def _fixed_plan(st: _Study):
     frozen = stages_mod.freeze_fixed_plan(
         st.network, st.cfg, st.lock, overlay=st.pack.import_overlay,
         boundary=boundary,
-        island=project_island(getattr(st, "storage_dir", None)))
+        island=project_island(getattr(st, "storage_dir", None)),
+        stop_event=st.stop_event)
     st.fixed_plan = (boundary, frozen)
     return st.fixed_plan
 
@@ -650,8 +651,16 @@ def _stage_mc_certify(st: _Study) -> None:
         st.mark("mc_certify", "skipped", note=reason)
         st.sections["certification"] = ("not_established", payload, reason)
 
+    def _stopped():
+        st.aborted = True
+        st.mark("mc_certify", "aborted", note="MC stopped by abort — no verdict")
+        st.sections["certification"] = (
+            "not_established", None, "MC aborted — no verdict")
+
     try:
         boundary, frozen = _fixed_plan(st)
+    except mc_mod.BatchStopped:
+        return _stopped()
     except arch.HubBoundaryError as exc:
         return _not_established(str(exc))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
@@ -712,12 +721,6 @@ def _stage_mc_certify(st: _Study) -> None:
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
     pockets = list(frozen.critical_pockets or [])
     goal_h = None if target is None else float(target) * horizon_years
-
-    def _stopped():
-        st.aborted = True
-        st.mark("mc_certify", "aborted", note="MC stopped by abort — no verdict")
-        st.sections["certification"] = (
-            "not_established", None, "MC aborted — no verdict")
 
     try:
         res = site_shortfall.draw(
@@ -1101,6 +1104,8 @@ def _class_a_block(st: _Study, class_b_rows: list[dict], top_n: int) -> dict:
     as the Link (``eh_stages.IMPORT_LINK_RANKING_NOTE``). Never part of the
     section's status: the Link-primary Class-B ranking (decision 14) is.
     """
+    from services.adequacy import mc as mc_mod
+
     def _no(reason: str) -> dict:
         return {"status": "not_established", "reason": reason, "rows": [],
                 "top_n": int(top_n), "n_modes": 0, "engine": "copt",
@@ -1108,6 +1113,8 @@ def _class_a_block(st: _Study, class_b_rows: list[dict], top_n: int) -> dict:
 
     try:
         _boundary, frozen = _fixed_plan(st)
+    except mc_mod.BatchStopped:
+        return _no("the study was stopped")
     except arch.HubBoundaryError as exc:
         return _no(str(exc))
     except Exception as exc:  # noqa: BLE001 — a disclosure, never fatal

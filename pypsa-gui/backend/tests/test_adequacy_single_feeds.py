@@ -7,16 +7,19 @@ the upper end of the range for its whole time out."""
 from __future__ import annotations
 
 import dataclasses
+import threading
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pypsa
 import pytest
 
 from services.adequacy import assumed_ranges as ranges
-from services.adequacy import critical_feeders, ram_inputs, site_shortfall
+from services.adequacy import critical_feeders, ram_inputs, single_feeds, site_shortfall
 from services.adequacy.eh_review import review_report
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION, loop_outdated
+from services.adequacy.mc import BatchStopped
 from tests.test_adequacy_mc_endpoint import _set_goal
 from tests.test_energy_hub_critical_feeder import _pack, _run, _staged
 from tests.test_site_shortfall import LOOPS, _grid_site, _hub, _loop, _refusal, _site_of, _tab  # fmt: skip
@@ -547,23 +550,73 @@ def test_the_draws_go_on_while_they_can_make_room_for_the_branch(monkeypatch):
 # ── The sizing loops ────────────────────────────────────────────────────────
 
 
+def _no_search(n, goal_h, stop=None):
+    read = site_shortfall.read_loop(n, None, None)[0]
+    # Not known when the request reads the site: that check is for the worker.
+    assert _refusal(n, goal_h) is None
+    return site_shortfall.no_search(n, read, goal_h, threading.RLock(), stop or threading.Event())  # fmt: skip
+
+
 def test_no_search_for_a_goal_that_a_branch_keeps_out_of_reach():
     n = _feed(rate=_hours(5.0))
     goal_h = 3.0 * float(_site_of(n).mc_inputs.nyears)
-    refusal = _refusal(n, goal_h)
-    assert refusal["error_kind"] == site_shortfall.FEEDER_UNKNOWN
-    assert refusal["message"].startswith(
+    ended = _no_search(n, goal_h)
+    assert ended["status"] == "not_confident"
+    assert ended["not_decided"].startswith(
         "The search did not start: loads depend on “feed” (5 h/yr)"
     )
-    assert _refusal(n, 2.0 * goal_h) is None
+    assert _no_search(n, 2.0 * goal_h) is None
     # Supply that a solve may build behind it, or a second way it may enlarge.
     n.add("Generator", "own", bus="crit", p_nom_extendable=True)
-    assert _refusal(n, goal_h) is None
+    assert _no_search(n, goal_h) is None
     n.remove("Generator", "own")
     n.add("Line", "second", bus0="island", bus1="crit", s_nom=1.0, s_nom_extendable=True, x=0.1)  # fmt: skip
-    assert _refusal(n, goal_h) is None
+    assert _no_search(n, goal_h) is None
     n.lines.loc["second", "s_nom_extendable"] = False
-    assert _refusal(n, goal_h) is not None
+    assert _no_search(n, goal_h) is not None
+
+
+@pytest.mark.parametrize("loop", LOOPS)
+def test_a_loop_checks_the_branches_before_its_first_solve_and_without_the_lock(
+    client, install_network, loop, monkeypatch
+):
+    from services.adequacy.single_feeds import Feeds
+    from services.pypsa_service import PyPSAService
+
+    install_network(_feed(rate=_hours(5.0)))
+    _set_goal(voll=1000.0)
+    lock, free, search = PyPSAService.get_lock(), [], Feeds.pockets
+
+    def other_thread_gets_the_lock():
+        if got := lock.acquire(timeout=5.0):
+            lock.release()
+        free.append(got)
+
+    def pockets(self, stop_event=None):
+        # Neither this thread nor the request holds it.
+        t = threading.Thread(target=other_thread_gets_the_lock)
+        t.start()
+        t.join()
+        return search(self, stop_event)
+
+    monkeypatch.setattr(Feeds, "pockets", pockets)
+    out = _loop(client, loop, target_lole_h=3.0, max_solves=3)
+    assert free and all(free)
+    assert (out["status"], out["solves_used"], out["iterations"]) == (
+        "not_confident",
+        0,
+        [],
+    )
+    assert out["verdict"] == out["not_decided"]
+    assert out["verdict"].startswith(
+        "The search did not start: loads depend on “feed” (5 h/yr)"
+    )
+    assert out["base_restored"] is True
+    # And while it judges its plans.
+    free.clear()
+    out = _loop(client, loop, target_lole_h=50.0, max_solves=3)
+    assert out["status"] == "met", out
+    assert len(free) > 1 and all(free)
 
 
 @pytest.mark.parametrize("loop", LOOPS)
@@ -588,10 +641,10 @@ def test_a_loops_verdict_names_the_branch(client, install_network, loop, monkeyp
     "rate, made, status, old",
     [
         (_hours(0.4), None, "met", True),  # a record from before the mark
-        (_hours(0.4), 26, "met", True),
+        (_hours(0.4), 27, "met", True),
         (_hours(0.4), ENGINE_REVISION, "met", False),
-        (_hours(0.4), 26, "unreachable", False),  # only a "met" could be wrong
-        (0.0, 26, "met", False),  # nothing on this site was left out
+        (_hours(0.4), 27, "unreachable", False),  # only a "met" could be wrong
+        (0.0, 27, "met", False),  # nothing on this site was left out
     ],
 )
 def test_a_kept_met_from_before_the_correction_no_longer_counts(
@@ -605,7 +658,7 @@ def test_a_kept_met_from_before_the_correction_no_longer_counts(
 @pytest.mark.parametrize("file", [ram_inputs.CC_FILE, ram_inputs.MW_FILE])
 def test_a_kept_met_ends_for_stored_groups_and_windows(tmp_path, file):
     ctx = SimpleNamespace(network=_feed(rate=0.0), storage_dir=str(tmp_path))
-    old = {"status": "met", ENGINE_KEY: 26}
+    old = {"status": "met", ENGINE_KEY: 27}
     assert loop_outdated(old, ctx) is False
     (tmp_path / file).write_text("not to be read")
     assert loop_outdated(old, ctx) is True
@@ -614,7 +667,7 @@ def test_a_kept_met_ends_for_stored_groups_and_windows(tmp_path, file):
 @pytest.mark.parametrize("site", [_hub, _grid_site])
 def test_a_kept_met_ends_for_the_feeders_and_the_grid_side_too(tmp_path, site):
     ctx = SimpleNamespace(network=site(), storage_dir=str(tmp_path))
-    assert loop_outdated({"status": "met", ENGINE_KEY: 26}, ctx) is True
+    assert loop_outdated({"status": "met", ENGINE_KEY: 27}, ctx) is True
 
 
 def test_a_kept_met_on_a_site_that_cannot_be_read_no_longer_counts():
@@ -707,18 +760,99 @@ def test_supply_that_only_stands_for_a_shortfall_replaces_no_branch():
     assert "feed" in _named(n)
 
 
-def test_a_check_that_takes_too_long_names_the_branch(monkeypatch):
-    from services.adequacy import single_feeds
-
+def _without_need():
+    """A site where only the long check tells that the feed is no cause."""
     # No firm supply at all, and a second feed that carries everything.
     n = _feed()
     n.links.at["import_poc", "p_nom"] = 0.0
     _series(n, "generators", "gen_a", "p_max_pu", [1.0, 0.0])
     _series(n, "generators", "gen_b", "p_max_pu", [0.0, 1.0])
     n.add("Link", "round", bus0="island", bus1="crit", p_nom=20.0)
+    return n
+
+
+def test_a_check_that_takes_too_long_names_the_branch(monkeypatch):
+    n = _without_need()
     assert "feed" not in _named(n)
-    monkeypatch.setattr(single_feeds, "_MOST_FLOWS", 0)
+    assert critical_feeders.feeds_note(_feeds(_feed()), "pass").count("time limit") == 0
+    monkeypatch.setattr(single_feeds, "_MOST_SECONDS", 0.0)
     assert "feed" in _named(n)
+    # And whoever reads the branch reads that it isn't settled.
+    unsettled = "The check for second supply paths stopped at its time limit of 10 minutes, so a branch named here can have one."  # fmt: skip
+    for verdict in ("pass", "not_confident"):
+        assert critical_feeders.feeds_note(_feeds(n), verdict).endswith(unsettled)
+    assert _no_search(n, 3.0)["not_decided"].endswith(f"fewer outages. {unsettled}")
+
+
+def test_the_time_limit_is_for_all_branches_and_periods_together(monkeypatch):
+    now, flow = [0.0], single_feeds._Plan._flow
+
+    def slow(self, *a, **k):
+        now[0] += 1.0
+        return flow(self, *a, **k)
+
+    monkeypatch.setattr(single_feeds.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(single_feeds, "_MOST_SECONDS", 5.0)
+    monkeypatch.setattr(single_feeds._Plan, "_flow", slow)
+    n = _without_need()
+    feeds = site_shortfall.read_loop(n, None, None)[0].feeds
+    feeds.plans = feeds.plans * 4
+    feeds.rates = {**feeds.rates, ("links", "round"): None}
+    feeds.pockets()
+    feeds.no_data()
+    # Past the limit each period of a branch asks no more than it takes to see that the time is over.
+    assert now[0] <= 5.0 + 3 * len(feeds.plans) * len(feeds.rates)
+
+
+def test_a_stop_ends_the_check(monkeypatch):
+    stop, flow, flows = threading.Event(), single_feeds._Plan._flow, []
+
+    def stopping(self, *a, **k):
+        flows.append(1)
+        if len(flows) == 3:
+            stop.set()
+        return flow(self, *a, **k)
+
+    monkeypatch.setattr(single_feeds._Plan, "_flow", stopping)
+    n = _without_need()
+    with pytest.raises(BatchStopped):
+        site_shortfall.ready(*site_shortfall.read_loop(n, None, None), stop_event=stop)
+    assert len(flows) == 3
+    assert _no_search(n, 3.0, stop) == {"status": "aborted"}
+
+
+def test_a_stopped_check_leaves_the_study_without_a_verdict(monkeypatch):
+    search = single_feeds.Feeds.pockets
+
+    def stopped(self, stop_event=None):
+        stop_event.set()
+        return search(self, stop_event)
+
+    monkeypatch.setattr(single_feeds.Feeds, "pockets", stopped)
+    report = _run(_feed(), _pack()).model_dump()
+    stage = next(s for s in report["pipeline"]["stages"] if s["stage"] == "mc_certify")
+    assert stage["status"] == "aborted", stage
+    assert report["sections"]["certification"]["status"] == "not_established"
+
+
+def test_a_problem_the_solver_refuses_names_the_branch():
+    n = _without_need()
+    n.add("Bus", "far")
+    n.add("Link", "odd", bus0="far", bus1="crit", p_nom=1.0, efficiency=1e300)
+    assert "feed" in _named(n)
+
+
+def test_only_the_first_buses_behind_a_branch_are_stored():
+    n = _feed()
+    for i in range(8):
+        n.add("Bus", f"b{i}" + "x" * 200, eh_critical=False)
+        n.add("Line", f"l{i}", bus0="crit", bus1=f"b{i}" + "x" * 200, s_nom=20.0, x=0.1)
+        n.add("Load", f"d{i}", bus=f"b{i}" + "x" * 200, p_set=0.1)
+    row = next(x for x in _feeds(n)["counted"] if x["name"] == "feed")
+    assert (len(row["buses"]), row["n_buses"]) == (5, 9)
+    assert max(map(len, row["buses"])) == 80
+    row = next(x for x in _feeds(n)["no_data"] if x["name"] == "l0")
+    assert (len(row["buses"]), row["n_buses"]) == (1, 1)
 
 
 def test_a_link_without_data_stands_beside_the_verdict_of_a_site_that_must_stay_on():
@@ -800,3 +934,122 @@ def test_a_note_goes_when_the_verdict_it_stands_beside_does():
 def test_the_branches_that_are_out_longest_are_named_first():
     said = critical_feeders._hours_listed([(1.0, "a"), (3.0, "b"), (0.5, "e"), (2.0, "d"), (2.0, "c")])  # fmt: skip
     assert said == "“b” (3 h/yr), “c” (2 h/yr), “d” (2 h/yr) and 2 more (1.5 h/yr)"
+
+
+def test_three_branches_are_all_named():
+    said = critical_feeders._hours_listed([(1.0, "a"), (3.0, "b"), (0.01, "c")])
+    assert said == "“b” (3 h/yr), “a” (1 h/yr) and “c” (0.01 h/yr)"
+
+
+@pytest.mark.parametrize(
+    "hours, said",
+    [
+        # (hours of a feeder with a bound only, of a part of the hub, of a branch)
+        ((2.0, 0.0, 0.0), ["feeder"]),
+        ((0.0, 2.0, 0.0), ["part"]),
+        ((0.0, 0.004, 0.0), ["parts"]),  # too short to be named by itself
+        ((0.0, 0.0, 2.0), ["branch"]),
+        ((0.5, 0.0, 2.0), ["branch"]),  # the feeder alone would leave the goal met
+        ((2.0, 0.0, 2.0), ["feeder", "branch"]),
+        ((0.0, 0.004, 2.0), ["branch"]),
+        ((0.0, 2.0, 2.0), ["part", "branch"]),
+        ((2.0, 0.004, 0.0), ["feeder"]),
+        ((0.3, 0.3, 0.3), []),
+    ],
+)
+def test_a_held_goal_names_all_that_can_break_it(hours, said):
+    year, load = np.array([8760.0]), np.ones(1)
+    part, branch = (np.array([h / 8760.0]) for h in hours[1:])
+    pockets, parts = [], {}
+    if hours[0]:
+        pockets.append(critical_feeders.Pocket(["crit"], ["way in"], hours[0] / 8760.0, load, bound=True))  # fmt: skip
+    if part[0]:
+        pockets.append(
+            critical_feeders.Pocket(["ward"], [], 0.0, load, bound=True, unmet=part)
+        )
+        parts = {
+            "short": [
+                {"buses": ["ward"], "links": [], "lole_h": hours[1], "no_data": []}
+            ]
+        }
+    if branch[0]:
+        pockets.append(
+            critical_feeders.Pocket(
+                ["town"], ["cable"], 0.0, load, bound=True, unmet=branch, branch="lines"
+            )
+        )
+    # The simulation's own upper end leaves this much room.
+    room = 0.002 if hours[1] == 0.004 and not hours[0] and not hours[2] else 1.0
+    verdict, note, held = critical_feeders.bounded_verdict(
+        "pass",
+        None,
+        hi=10.0 - room,
+        pockets=pockets,
+        rows=[],
+        weights=year,
+        target_h=10.0,
+        years=1.0,
+        short=parts,
+    )
+    marks = {
+        "feeder": "behind “way in”",
+        "part": "“ward”",
+        "parts": "Parts of the hub",
+        "branch": "depend on “cable”",
+    }
+    assert (verdict, held is None) == (
+        ("inconclusive", False) if said else ("pass", True)
+    )
+    want = set(said) | ({"part"} if "parts" in said else set())
+    assert {k for k, mark in marks.items() if mark in (note or "")} == want, note
+
+
+@pytest.mark.parametrize("efficiency", [1.0, 0.95])
+def test_a_branch_whose_outage_leaves_another_load_short_is_named(efficiency):
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=24, freq="h"))
+    n.add("Bus", list("ABCD"), carrier="AC", v_nom=20.0)
+    n.add("Generator", ["at_a", "at_c"], bus=["A", "C"], p_nom=[10.5, 10.6])
+    n.add("Load", ["b", "d"], bus=["B", "D"], p_set=10.0)
+    n.add("Link", ["feed", "c_b", "c_d"], bus0=["A", "C", "C"], bus1=["B", "B", "D"], p_nom=20.0,
+          efficiency=[1.0, 1.0, efficiency])  # fmt: skip
+    n.links.loc["feed", ["outage_rate_value", "outage_rate_basis", "mttr_hours"]] = [0.01, "FOR", 8.0]  # fmt: skip
+    named = _named(n)
+    assert named["feed"] == (["B"] if efficiency == 1.0 else ["D"])
+    # With supply for both without it, nothing depends on it.
+    n.generators.at["at_c", "p_nom"] = 30.0
+    assert "feed" not in _named(n)
+    # And short with it too, the site lacks more without it.
+    n.generators["p_nom"] = [9.0, 9.0]
+    assert "feed" in _named(n)
+
+
+@pytest.mark.parametrize("written", [False, True])
+@pytest.mark.parametrize("kind", ["Line", "Transformer"])
+def test_a_branch_of_a_type_counts_before_a_solve_has_written_its_figures(
+    kind, written
+):
+    n = _feed()
+    n.remove("Line", "feed")
+    if kind == "Line":
+        n.add("Line", ["feed", "round"], bus0="island", bus1="crit", length=[1.0, 9.0], s_nom=[20.0, 9.9],
+              type="149-AL1/24-ST1A 110.0")  # fmt: skip
+        named = ["feed"]
+    else:
+        n.add(
+            "Transformer", "feed", bus0="island", bus1="crit", type="40 MVA 110/20 kV"
+        )
+        n.add("Transformer", "small", bus0="island", bus1="crit", s_nom=1.0, x=0.1)
+        named = ["feed"]
+    if written:
+        n.calculate_dependent_values()
+    before = n.lines.copy(), n.transformers.copy()
+    assert [f[0] for f in _uncounted(n)] == named
+    pd.testing.assert_frame_equal(n.lines, before[0])
+    pd.testing.assert_frame_equal(n.transformers, before[1])
+
+
+def test_a_type_nobody_knows_leaves_the_typed_figures():
+    n = _feed("Transformer")
+    n.transformers.at["feed", "type"] = "no such type"
+    assert "feed" in _named(n)

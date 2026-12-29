@@ -1680,6 +1680,10 @@ def after_colon(text: str) -> str:
     return "l" + text[1:] if text.startswith("Loads depend on ") else text
 
 
+#: Said where ``single_feeds`` ran out of time.
+UNFINISHED = "The check for second supply paths stopped at its time limit of 10 minutes, so a branch named here can have one."
+
+
 def feeds_note(feeds: dict | None, verdict: str | None, never_out=()) -> str | None:
     """What stands beside a verdict on a site with ``FleetScope.single_feeds``: that a goal met holds with these
     outages, and which have no outage data. None beside a miss, which more outages leave a miss.
@@ -1709,6 +1713,8 @@ def feeds_note(feeds: dict | None, verdict: str | None, never_out=()) -> str | N
             f"Taken as never failing: {quoted(never_out)}, which {'has' if one else 'have'} no usable outage data. "
             f"T{can_be_higher[1:]}"
         )
+    if feeds.get("unfinished"):
+        out.append(UNFINISHED)
     return " ".join(out) or None
 
 
