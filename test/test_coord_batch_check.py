@@ -1499,6 +1499,31 @@ def test_premerge_s_own_shallow_fetch_does_not_block(hub):
     assert SIDE in res.stdout
 
 
+def third_batch_whose_member_took_master_in(hub):
+    """Two merge bases with batch 3, and only batch 2's head has master's content."""
+    a, b = side_by_side(hub)
+    land(hub, a)
+    taken = git(hub.remote, "rev-parse", "master")
+    three = hub.member(3, {"gridspine/z.py": "z\n"})  # holds master's merge of A
+    hub.batch(three, start=b)
+    land(hub, b)
+    return taken
+
+
+def test_one_of_two_merge_bases_with_master_s_content_is_enough(either_hub):
+    hub = either_hub
+    third_batch_whose_member_took_master_in(hub)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert SIDE in res.stdout
+
+
+def test_history_cut_at_the_other_merge_base_blocks(either_hub):
+    hub = either_hub
+    cut(hub, third_batch_whose_member_took_master_in(hub))
+    hub.blocked(NOT_HELD + "(a) the clone lacks history")
+
+
 def test_a_git_error_in_the_rule_stops_the_check(hub, monkeypatch):
     monkeypatch.chdir(hub.clone)
     spec = importlib.util.spec_from_file_location(

@@ -25,7 +25,7 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
   whose tree is master's tree; and every first-parent commit of master it does not
   hold merges into its head as the head's own tree, so a run started while master
   stood there tested the same content. A shallow clone that lacks a commit since
-  the merge bases blocks;
+  that merge base blocks;
 - every gate file that lands was changed by a member, exactly as on that member's reviewed
   head: two members, or a member and master, cannot combine into an unreviewed version;
 - the batch PR's own latest run of the Test workflow ran every shard, the QA job and
@@ -309,14 +309,17 @@ def not_tested_as_landed(master, head):
     bases = git("merge-base", "--all", master, head).stdout.split()
     if not bases:
         return "(a) no merge base with it"
-    # premerge.sh's own fetch cuts history off too; that is harmless below the bases.
+    trees = git("rev-parse", *(f"{c}^{{tree}}" for c in [master, *bases])).stdout
+    top, *of_bases = trees.split()
+    same = next((c for c, tree in zip(bases, of_bases) if tree == top), None)
+    if not same:
+        return f"(b) no merge base has {BASE}'s content"
+    # premerge.sh's own fetch cuts history off too; that is harmless below ``same``.
+    # The other bases count: git joins them for (c) from the history between them.
     cut = Path(git("rev-parse", "--git-path", "shallow").stdout.strip())
-    newer = set(git("rev-list", master, head, "--not", *bases).stdout.split())
+    newer = set(git("rev-list", master, head, "--not", same).stdout.split())
     if cut.exists() and newer & set(cut.read_text().split()):
         return "(a) the clone lacks history since the merge base"
-    trees = git("rev-parse", *(f"{c}^{{tree}}" for c in [master, *bases])).stdout
-    if trees.split()[0] not in trees.split()[1:]:
-        return f"(b) no merge base has {BASE}'s content"
     tree = git("rev-parse", f"{head}^{{tree}}").stdout.strip()
     since = git("rev-list", "--first-parent", master, "--not", head).stdout.split()
     for commit in since:
