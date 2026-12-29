@@ -55,6 +55,7 @@ and solve time in seconds, so the runtime of every window is reported.
 
 from __future__ import annotations
 
+import functools
 import math
 import time
 from typing import Any, NamedTuple
@@ -832,7 +833,8 @@ def add_rows(
             ),
         )
         added += int(on.sum())
-    module_stages.beside(m, _write_modules(n, sns, holders, shared, ramp_factor))
+    write = functools.partial(_write_modules, sns, holders, shared, ramp_factor)
+    module_stages.beside(n, m, write)
     _safe_log(
         log_queue,
         f"{LABEL} (rows {ROW}-*, one per contingency and snapshot): {len(listed)} contingency(ies) "
@@ -925,33 +927,26 @@ def _per(n, comp, name, sns) -> xr.DataArray:
     return xr.DataArray(1.0, coords=[sns])
 
 
-def _write_modules(n, sns, holders, shared, ramp_factor):
+def _write_modules(sns, holders, shared, ramp_factor, n, m) -> None:
     """The rows of the plants whose modules have outputs of their own (`module_stages.beside`)."""
     label = module_shares.label
-
-    def write(m):
-        gens = n.generators
-        names = module_shares.planned_apart(m, "Generator", holders)
-        if names:
-            most = _avail(n, "Generator", sns, names)
-            cap = pd.DataFrame(
-                {g: ramp_factor * float(gens.at[g, "ramp_limit_up"]) for g in names},
-                index=sns,
-            )
-            held = m.variables[_AUX_G].sel(name=names)
-            size = on_size(gens, names)
-            adds = module_shares.of_modules(
-                m, "Generator", "scuc", names, size, most, held, cap
-            )
-        for comp, name in shared:
-            if not module_shares.planned_apart(m, comp, [name]):
-                continue
-            lost = m.variables[label(comp, "p")].sel(name=name) * _per(
-                n, comp, name, sns
-            )
-            if comp == "Generator" and name in names:
-                lost = lost + adds.sel(name=name)
-            loss = m.variables[f"{_AUX_L}-{comp}-{name}"]
-            m.add_constraints(loss - lost >= 0, name=label(comp, f"scuc-loss-{name}"))
-
-    return write
+    gens = n.generators
+    names = module_shares.planned_apart(m, "Generator", holders)
+    if names:
+        most = _avail(n, "Generator", sns, names)
+        ramp = gens.loc[names, "ramp_limit_up"].astype(float)
+        ramp = ramp.where(np.isfinite(ramp))
+        cap = pd.DataFrame({g: ramp_factor * ramp[g] for g in names}, index=sns)
+        held = m.variables[_AUX_G].sel(name=names)
+        size = on_size(gens, names)
+        adds = module_shares.of_modules(
+            m, "Generator", "scuc", names, size, most, held, cap
+        )
+    for comp, name in shared:
+        if not module_shares.planned_apart(m, comp, [name]):
+            continue
+        lost = m.variables[label(comp, "p")].sel(name=name) * _per(n, comp, name, sns)
+        if comp == "Generator" and name in names:
+            lost = lost + adds.sel(name=name)
+        loss = m.variables[f"{_AUX_L}-{comp}-{name}"]
+        m.add_constraints(loss - lost >= 0, name=label(comp, f"scuc-loss-{name}"))

@@ -113,6 +113,18 @@ def groups(m, key, x: Plant, held=None, cap=None) -> list[Group]:
     return found
 
 
+def group_ready(x: Plant, key, cap) -> xr.DataArray:
+    """What the modules of ``x`` can add in time in the solved plan, by the outputs that `groups` gave them."""
+    m, few = x.p.model, x.few.solution
+    ready = 0.0
+    for what, on in (("free", x.status.solution - few), ("limited", few)):
+        out = m.variables[f"{key}-{what}-p"].solution
+        ready = ready + np.minimum(on * x.most - out, on * cap).clip(min=0.0).fillna(
+            0.0
+        )
+    return ready
+
+
 def lose_one(m, key, x: Plant, loss, gives, held=None, cap=None) -> None:
     """``loss`` is at least that of any module of ``x`` that runs: ``gives`` times its output, and its response."""
     top = np.maximum(gives * x.least, gives * x.most).clip(min=0.0)

@@ -191,6 +191,22 @@ def test_the_results_show_the_reserve_that_the_modules_hold(tmp_path):
     assert not [k for k in n.generators_t if k.startswith(reserve.READY)]
 
 
+def test_the_results_count_modules_that_just_started_as_held_down():
+    n = _site(12, "start", split=False)
+    _cost(n, "reserve")
+    kept = n.generators_t[reserve.READY]["m"]
+    g = n.generators.loc["m"]
+    on, new = (n.generators_t[x]["m"].round() for x in ("status", "start_up"))
+    p, size = n.generators_t.p["m"], g.p_nom_mod
+    # By hand: the ones that started give at most half; the others give the rest.
+    rest = p - 0.5 * size * new
+    others = np.minimum((on - new) * size - rest, (on - new) * size / 6)
+    most = others + np.minimum(0.5 * size, size / 6) * new
+    even = np.minimum(on * size - p, on * size / 6)
+    assert (kept <= np.minimum(even, most.where(rest > 0, even)) + 1e-5).all()
+    assert (kept < even - 0.1).any()
+
+
 def test_what_the_modules_hold_is_kept_for_every_window():
     n = _site(178, "ramp", split=False)
     n.optimize.optimize_with_rolling_horizon(

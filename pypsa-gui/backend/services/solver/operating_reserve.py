@@ -101,7 +101,7 @@ from services.solver.runtime import _safe_log
 ROW = "operating_reserve"
 LABEL = "Operating reserve"
 #: ``generators_t`` tables of a solve, one per product: the MW that the modules of a plant could add in time, where
-#: they were planned one by one.
+#: a start, stop or ramp limit holds some of them lower than the others.
 READY = "eh_modules_ready_mw"
 SHARES = ("reserve_share_load", "reserve_share_pv", "reserve_share_wind")
 _AUX = "operating_reserve-StorageUnit-r"
@@ -236,14 +236,21 @@ def on_size(gens: pd.DataFrame, names) -> pd.Series:
     return size
 
 
-def hold_in_time(n, sns, names, held, rf, key: str) -> None:
-    """Keep ``held`` to what the modules can add in time where a start or a stop limit holds some of them down. ``rf``
-    is what one can ramp in time, p.u. of it. Where the modules are planned one by one, `_write_modules` does it."""
+def _held_down(n, sns, names, rf):
+    """``(plant, its rows' part, what a module can ramp in time in MW)`` where a start or a stop limit holds some of the
+    modules down. ``rf`` is what one can ramp in time, p.u. of it."""
     for g, size in by_module(n.generators, names).items():
         x = module_shares.plant(n, "Generator", str(g), math.inf, float(size), sns)
         if x.few is not None:
             cap = xr.DataArray(rf[g].to_numpy(dtype=float) * size, coords=[sns])
-            module_shares.groups(n.model, f"{key}-{g}", x, held.sel(name=g), cap)
+            yield str(g), x, cap
+
+
+def hold_in_time(n, sns, names, held, rf, key: str) -> None:
+    """Keep ``held`` to what such modules can add in time. Where the modules are planned one by one, `_write_modules`
+    does it, and any other plant can share its output evenly."""
+    for g, x, cap in _held_down(n, sns, names, rf):
+        module_shares.groups(n.model, f"{key}-{g}", x, held.sel(name=g), cap)
 
 
 def ramped_units(n, sns, names) -> list[str]:
@@ -814,9 +821,10 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
         )
         hold_in_time(n, sns, com, h, rf, tag)
         module_stages.beside(
+            n,
             m,
-            functools.partial(_write_modules, n, sns, com, pr, rf),
-            functools.partial(_read_modules, sns, com, pr),
+            functools.partial(_write_modules, sns, com, pr, rf),
+            functools.partial(_read_modules, sns, com, pr, rf),
         )
     if ext:
         m.add_constraints(
@@ -849,7 +857,7 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
     return h
 
 
-def _write_modules(n, sns, com, pr, rf, m) -> None:
+def _write_modules(sns, com, pr, rf, n, m) -> None:
     """The reserve of a plant whose modules have outputs of their own is what each can add (`module_shares`)."""
     names = module_shares.planned_apart(m, "Generator", com)
     if names:
@@ -861,22 +869,21 @@ def _write_modules(n, sns, com, pr, rf, m) -> None:
         )
 
 
-def _read_modules(sns, com, pr, m, n) -> None:
-    """Keep what the modules of the plan can add: the plant's output alone doesn't tell it."""
-    names = module_shares.planned_apart(m, "Generator", com)
-    if not names:
+def _read_modules(sns, com, pr, rf, n, m) -> None:
+    """Keep what the modules of the plan can add where the plant's output alone doesn't tell it."""
+    key = f"{ROW}{pr.tag}-Generator-ramped"
+    ready = {
+        g: module_shares.group_ready(x, f"{key}-{g}", cap).to_numpy()
+        for g, x, cap in _held_down(n, sns, com, rf)
+    }
+    if names := module_shares.planned_apart(m, "Generator", com):
+        size, most_ = on_size(n.generators, names), _avail(n, "Generator", sns, names)
+        ready |= module_shares.ready_of(m, "Generator", names, size, most_, rf[names])
+    if not ready:
         return
-    ready = module_shares.ready_of(
-        m,
-        "Generator",
-        names,
-        on_size(n.generators, names),
-        _avail(n, "Generator", sns, names),
-        _ramp_frame(n, sns, names, pr.response_min),
-    )
     kept = n.generators_t.get(READY + pr.tag, pd.DataFrame(index=n.snapshots))
-    kept = kept.reindex(columns=kept.columns.union(names, sort=False))
-    kept.loc[sns, names] = ready.to_numpy()
+    kept = kept.reindex(columns=kept.columns.union(list(ready), sort=False))
+    kept.loc[sns, list(ready)] = pd.DataFrame(ready, index=sns)
     n.generators_t[READY + pr.tag] = kept
 
 
@@ -983,7 +990,7 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
                 lim = (ramp_caps[pr.key][g] * size * on).fillna(np.inf)
                 hold = np.minimum(room, lim).clip(lower=0.0)
                 own = _col(n.generators_t.get(READY + pr.tag), g, sns)
-                if own is not None:  # its modules were planned one by one
+                if own is not None:  # not all its modules give the same
                     hold = own.where(own.notna(), hold)
             by[pr.key].append((str(g), "generator", hold.mask(hold.abs() <= _ABS, 0.0)))
     su = n.storage_units
