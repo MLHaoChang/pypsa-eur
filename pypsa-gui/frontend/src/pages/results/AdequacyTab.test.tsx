@@ -299,6 +299,24 @@ describe('the study verdict row', () => {
     expect(detail).not.toContain('Likely range')
   })
 
+  const edited = 'The network has been edited since this study. Run the study again to refresh.'
+  it.each([
+    ['edited', { edited_since_study: true }, edited],
+    ['out of date for a cause the app cannot tell', { edited_since_study: null }, 'This study is out of date. Run it again to refresh.'],
+  ])('a study %s is to be run again, in place of any other next step', async (_, marks, words) => {
+    show({ ...STUDY, ...marks }, { ...REVIEW, stale: true })
+    const detail = await screen.findByTestId('adequacy-study-verdict-detail')
+    expect(detail.textContent).toBe(`Likely range 62.3–108.2 h/yr. ${words}`)
+    expect(detail.className).toContain('text-warn')
+  })
+
+  it('a study from the earlier solve keeps its next step', async () => {
+    show(STUDY, { ...REVIEW, stale: true })
+    const detail = await screen.findByTestId('adequacy-study-verdict-detail')
+    expect(detail.textContent).toContain('Next: tighten')
+    expect(detail.className).toContain('text-muted')
+  })
+
   it('a study the app has corrected since is to be run again, not acted on', async () => {
     show({ ...STUDY, corrected_since_study: true }, { ...REVIEW, stale: true })
     const detail = await screen.findByTestId('adequacy-study-verdict-detail')
@@ -314,6 +332,7 @@ describe('the study verdict row', () => {
     const boom = Promise.reject(new Error('boom')); boom.catch(() => {})
     show(STUDY, boom)
     expect(await screen.findByText("The study's verdict could not be read")).toBeTruthy()
+    expect(screen.getByTestId('adequacy-study-verdict-detail').textContent).toBe('Reload the page.')
   })
 
   it.each([['without a study', null, REVIEW],

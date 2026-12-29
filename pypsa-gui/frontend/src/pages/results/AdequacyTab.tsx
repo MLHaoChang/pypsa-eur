@@ -23,7 +23,7 @@ import { certificationHeadline, EhReferenceDesignPanel, verdictTone } from './Eh
 import { studyVerdictLine } from './studyVerdict'
 import { CORRECTED_REASON, forStudy, studyCorrected } from '../../utils/correctedStudy'
 import { interval } from '../hubDesign/headline'
-import { studyHasResults } from '../hubDesign/flow'
+import { studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
 // ── Results → Adequacy ──────────────────────────────────────────────────────
@@ -88,10 +88,14 @@ export default function AdequacyTab() {
   // On assumed failure data the figure is a range of cases: its reason stands here, not one case's sampling range.
   const assumed = review?.status === 'ok' ? review.summary?.assumed_ranges : null
   const range = verdict?.state === 'verdict' && review?.status === 'ok' && !assumed ? interval(review, studyReport) : null
-  // A study the app has corrected since is run again before its verdict is acted on.
-  const corrected = studyCorrected(study)
-  const next = verdict?.state !== 'verdict' ? null
-    : corrected ? forStudy(study, CORRECTED_REASON)
+  // A study that is out of date is run again before its verdict is acted on.
+  const rerun = studyCorrected(study) ? forStudy(study, CORRECTED_REASON)
+    : study?.edited_since_study === true ? 'The network has been edited since this study. Run the study again to refresh.'
+      : review?.status === 'ok' && review.stale === true && !studyFromEarlierSolve(review, study)
+        ? 'This study is out of date. Run it again to refresh.' : null
+  const next = verdict?.state === 'failed' ? 'Reload the page.'
+    : verdict?.state !== 'verdict' ? null
+    : rerun ? rerun
       : verdict.verdict === 'fail' ? [assumed?.text, FAIL_NEXT].filter(Boolean).join(' ')
         : assumed?.text ? assumed.text : studyReport ? certificationHeadline(studyReport)?.next ?? null : null
   const [showStudy, setShowStudy] = useState(0)
@@ -138,7 +142,7 @@ export default function AdequacyTab() {
               onClick={() => setShowStudy(n => n + 1)}>Reference design study ›</button>
           </div>
           {(range || next) && (
-            <p className={`text-[11px] ${corrected ? 'text-warn' : 'text-muted'}`} data-testid="adequacy-study-verdict-detail">
+            <p className={`text-[11px] ${verdict.state === 'verdict' && rerun ? 'text-warn' : 'text-muted'}`} data-testid="adequacy-study-verdict-detail">
               {[range && `Likely range ${range[0].toFixed(1)}–${range[1].toFixed(1)} h/yr.`, next].filter(Boolean).join(' ')}
             </p>
           )}
