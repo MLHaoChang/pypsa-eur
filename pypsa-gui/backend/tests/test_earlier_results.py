@@ -20,8 +20,9 @@ import pypsa
 import pytest
 from fastapi import HTTPException
 
-from gridspine.producers import campus
+from gridspine.producers import campus, pypsa_nodal
 from gridspine.producers import unsolved_hours as grid_unsolved_hours
+from services import campus_electrical_service
 from services.solver_service import SolverConfig
 from services.failure_taxonomy import saved_run_status
 from services.gridspine_service import _require_solved_network
@@ -102,6 +103,9 @@ def _solve(n, kind, stop=None):
 def _shown(n):
     """Every table, asset column and total on the network, inputs included."""
     totals = {k: v for k, v in vars(n).items() if isinstance(v, int | float | list)}
+    totals.pop(
+        "_linearized_uc", None
+    )  # a setting of the last solve, which nothing reads after it
     out = {("total", a): v for a, v in totals.items()}
     out |= {("record", k): repr(v) for k, v in n.meta.items() if k != GAP_KEY}
     for c in n.components:
@@ -115,6 +119,10 @@ def _shown(n):
             if not t.columns.empty
         }
     return out
+
+
+def _attributes(n):
+    return {a: vars(n)[a] for a in earlier_results._ATTRIBUTES if a in vars(n)}
 
 
 def _same(a, b):
@@ -187,6 +195,10 @@ def test_a_first_run_without_a_plan_leaves_no_results(
 ):
     n = _net(kind)
     stop = _fail(monkeypatch, n, kind, how)
+    # Every run writes these two, and neither is a result: what hangs together, and an input's default.
+    n.determine_network_topology()
+    n.generators["p_max_pu_includes_outages"] = False
+    before = _shown(n), _attributes(n)
     (end, _), log, _ = _solve(n, kind, stop)
 
     assert end not in ("ok", "optimal")
@@ -194,6 +206,8 @@ def test_a_first_run_without_a_plan_leaves_no_results(
     assert n.generators_t.p.empty and n.buses_t.marginal_price.empty
     assert n.generators.at["x", "p_nom_opt"] == 0
     assert earlier_results.NONE in log
+    _same(before[0], _shown(n))
+    assert _attributes(n) == before[1]
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -454,18 +468,21 @@ def _without_a_fingerprint(ctx):
         del ctx.network.meta[key]
 
 
+def _save_with_gaps(monkeypatch, client, n, kind):
+    """As the app saved it: the hours before the failure solved, zeros after it, and no fingerprint."""
+    with monkeypatch.context() as patch:
+        patch.setattr(earlier_results.Earlier, "put_back", lambda *_: "")
+        _fail_through_the_app(patch, client, n, kind, "infeasible")
+    assert n.is_solved and _cost(client) is not None
+    assert client.post("/api/projects/demo", params={"force": True}).status_code == 200
+
+
 @pytest.mark.parametrize("kind", ["myopic", "rolling"])
 def test_a_first_run_saved_with_gaps_before_shows_no_results(
     monkeypatch, client, project, project_storage_dir, session_ctx, kind
 ):
-    """As the app saved it: the hours before the failure solved, zeros after it, and no fingerprint."""
     ctx = project(kind)
-    with monkeypatch.context() as patch:
-        patch.setattr(earlier_results.Earlier, "put_back", lambda *_: "")
-        _fail_through_the_app(patch, client, ctx.network, kind, "infeasible")
-    assert ctx.network.is_solved and _cost(client) is not None
-
-    assert client.post("/api/projects/demo", params={"force": True}).status_code == 200
+    _save_with_gaps(monkeypatch, client, ctx.network, kind)
     stored = pypsa.Network(str(project_storage_dir("demo") / "network.nc"))
     assert stored.is_solved
     # The checks of the electrical design refuse it, and the project's cost has none.
@@ -480,6 +497,42 @@ def test_a_first_run_saved_with_gaps_before_shows_no_results(
     assert not n.is_solved and n.generators.at["x", "p_nom_opt"] == 0
     failure = client.get("/api/simulation/status").json()["failure"]
     assert "Run it again" in failure["hint"]
+
+
+@pytest.mark.parametrize("gaps", [True, False])
+def test_every_reader_of_a_file_says_whether_it_is_solved(
+    monkeypatch, client, project, project_storage_dir, gaps
+):
+    """The readers that do not open the project: a file with gaps has no results for them, one with a plan has."""
+    ctx = project("rolling")
+    if gaps:
+        _save_with_gaps(monkeypatch, client, ctx.network, "rolling")
+    else:
+        assert _run(client)[0] == "completed"
+        assert (
+            client.post("/api/projects/demo", params={"force": True}).status_code == 200
+        )
+    folder = project_storage_dir("demo")
+
+    taken = client.post("/api/projects/demo/snapshots", json={"label": "s"}).json()
+    assert (taken["dispatch_status"] == "none") == gaps
+    bundle = client.get("/api/projects/demo/results_bundle")
+    assert bundle.status_code == (204 if gaps else 200)
+
+    monkeypatch.setattr(
+        campus_electrical_service.project_registry, "project_dir", lambda _: folder
+    )
+    monkeypatch.setattr(campus_electrical_service, "solved_network", lambda _: None)
+    cost, why = campus_electrical_service.hub_cost(SimpleNamespace(name="demo"))
+    assert (cost is None) == gaps
+    assert ("only some of its hours" in (why or "")) == gaps
+
+    stored = pypsa.Network(str(folder / "network.nc"))
+    with pytest.raises(
+        Exception
+    ) as refused:  # with a plan: only that there is no grid beside it
+        pypsa_nodal.tables_from_network(stored, None, None)
+    assert ("only some of its hours" in str(refused.value)) == gaps
 
 
 @pytest.mark.parametrize("empty_hours", [False, True])
@@ -647,11 +700,12 @@ def test_a_project_opens_whatever_its_file_says_of_the_last_run(
     assert len(said) <= 200 if stored == "x" * 5000 else said == "optimal"
 
 
-@pytest.mark.parametrize("restored", [True, False])
+@pytest.mark.parametrize("since", ["nothing", "a restored version", "a new run"])
 def test_a_run_that_was_reset_writes_only_beside_its_own_network(
-    monkeypatch, client, project, restored
+    monkeypatch, client, project, since
 ):
-    """While the old run still hangs, the project gets another network: that one's records are not the old run's."""
+    """While the old run still hangs, the project gets another network or a new run: the records are then not the old
+    run's."""
     ctx = project("one go")
     assert _run(client)[0] == "completed"
     entered, go = threading.Event(), threading.Event()
@@ -667,13 +721,16 @@ def test_a_run_that_was_reset_writes_only_beside_its_own_network(
     assert entered.wait(30)
     worker = ctx.solver_state["thread"]
     assert client.post("/api/simulation/force_reset").status_code == 200
-    if restored:
+    if since == "a restored version":
         ctx.network = _net("one go")
-        ctx.solver_state["last_lost_load"] = {"of": "the restored version"}
+    if since == "a new run":
+        ctx.solver_state["thread"] = threading.Thread()
+    if since != "nothing":
+        ctx.solver_state["last_lost_load"] = {"of": since}
     go.set()
     worker.join(60)
 
-    of = "the restored version" if restored else "the earlier run"
+    of = "the earlier run" if since == "nothing" else since
     assert ctx.solver_state["last_lost_load"] == {"of": of}
 
 

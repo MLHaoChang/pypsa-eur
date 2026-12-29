@@ -717,16 +717,24 @@ def test_an_untagged_network_gains_no_result_columns():
     assert not set(ps.RESULT_STORE_COLUMNS) & set(n.stores.columns)
 
 
-def test_a_failed_re_solve_leaves_no_stale_sizes():
+@pytest.mark.parametrize("planned", [True, False])
+def test_a_failed_re_solve_leaves_the_sizes_of_the_plan_before(planned):
+    """The results of that plan stay whole, its sizes and their cost too; without a plan there are none (E1-62)."""
     n = _campus([105.0], [105.0 * TAN_LOAD])
     _bess(n, "small", 10.0)
-    _run(n)
-    assert ps.cost_terms(n)
+    if planned:
+        _run(n)
+    sizes = [(t, [c for c in cols if c in t]) for t, cols in
+             ((n.stores, ["pcs_s_x_opt"]), (n.links, list(ps.RESULT_LINK_COLUMNS)))]
+    before, cost = [t[cols].copy() for t, cols in sizes], ps.cost_terms(n)
+    assert bool(cost) == planned
     n.loads_t.p_set.loc[:, "dc"] = 1_000.0                 # beyond the transformer: infeasible
     _run(n, expect="fail")
-    assert n.stores["pcs_s_x_opt"].isna().all()
-    assert n.links[list(ps.RESULT_LINK_COLUMNS)].isna().all().all()
-    assert ps.cost_terms(n) == {}
+    assert ps.cost_terms(n) == cost
+    if planned:
+        for (_, cols), was, now in zip(sizes, before, (n.stores, n.links)):
+            assert cols
+            pd.testing.assert_frame_equal(now[cols], was)
 
 
 @pytest.mark.parametrize("weight, years, scale", [(8760.0, 1.0, 1.0), (1.0, 1 / 8760, 1.0), (8760.0, 1.0, 1e-3)])

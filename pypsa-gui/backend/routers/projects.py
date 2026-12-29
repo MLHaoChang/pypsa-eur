@@ -6401,7 +6401,6 @@ def project_statistics(
         # never touch the live singleton here).
         with PyPSAService.get_netcdf_io_lock():
             n = pypsa.Network(str(nc_path))
-        drop_a_plan_with_gaps(n)
         cfg_path = src / "solver_config.json"
         solver_config = (_solver_config_from_dict(json.loads(cfg_path.read_text()))
                          if cfg_path.exists() else _solver_config_from_dict({}))
