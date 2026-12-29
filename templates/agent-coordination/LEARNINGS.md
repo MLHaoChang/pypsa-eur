@@ -537,3 +537,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **The coordinator sent 98 messages, 77 of them saying no answer was needed, and each woke a session.**
   - Fix: a message only when the receiver has to act now; the rest is a dated line in one news file that a session reads when it next has work.
   - Lives in: steward "Messages", coordinator "Wakes", `session-brief.md`.
+
+## 29 Dec 2026: a quarter of review comments only renewed an OK (RENEW-PART-1)
+
+- **After a small fix every reviewer read the head again.**
+  - Fix: `carries.py` lets a GK, SECURITY or UX OK hold over a fix of at most 30 lines that leaves that reviewer's part alone. SECOND PASS still reads every fix.
+  - Lives in: `scripts/coord/carries.py`, `premerge.sh`, `gates.py` and steward "Report green" (live and template).

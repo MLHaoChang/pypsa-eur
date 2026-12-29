@@ -158,11 +158,12 @@ def waiting(number, head, branch, base):
         return unread
 
 
-def carried(states, markers, files, number, head, branch, base):
+def carried(states, markers, files, number, head, branch, base, why=None):
     """
     ``states`` with each "old ok" that ``carries.py`` holds as "carried ok".
 
-    On a batch PR, which waits for no batch, a batch merge carries no OK.
+    On a batch PR, which waits for no batch, a batch merge carries no OK. ``why`` gets a
+    line per old OK that a small fix carried, or that says what changed (RENEW-PART-1).
     """
     own_batch = branch.startswith("claude/batch-")
     last = {who: sha for who, _, sha in markers}
@@ -174,17 +175,24 @@ def carried(states, markers, files, number, head, branch, base):
     out = dict(states)
     for who, sha in old.items():
         try:
-            held, _ = carries(
+            held, text = carries(
                 sha,
                 head,
                 f"refs/remotes/origin/{base}",
                 base,
                 None if own_batch else "refs/remotes/origin/claude/batch-*",
+                reviewer=who,
             )
         except (RuntimeError, OSError):
             continue
         if held:
             out[who] = "carried ok"
+        if why is not None and (held and text.startswith("small fix") or not held):
+            # The last line of a refusal is the part rule's, where it ran.
+            last_line = text.splitlines()[-1]
+            if held or last_line.startswith((f"{who} part changed", "over ")):
+                verb = "carries" if held else "is old"
+                why.append(f"{who} OK {verb}: {last_line}")
     return out
 
 
@@ -258,7 +266,10 @@ def main():
             try:
                 head, states, markers, files, ci = job.result()
                 names = pr["head"]["ref"], pr["base"]["ref"]
-                states = carried(states, markers, files, pr["number"], head, *names)
+                why = []
+                states = carried(
+                    states, markers, files, pr["number"], head, *names, why=why
+                )
                 waits = waiting(pr["number"], head, *names)
                 left = needs(files, states, ci, waits)
             except (RuntimeError, KeyError, ValueError) as exc:
@@ -270,7 +281,7 @@ def main():
                 "  needs: "
                 + ("; ".join(left) if left else "nothing here; run premerge.sh")
             )
-            for note in notes(states, markers):
+            for note in [*why, *notes(states, markers)]:
                 print(f"  note: {note}")
     return failed
 

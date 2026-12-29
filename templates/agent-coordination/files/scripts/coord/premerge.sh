@@ -267,6 +267,9 @@ echo "== reviewer verdicts"
 # (FINANCE) reviewers post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..." (and so on) as
 # PR comments. A NOT OK newer than that reviewer's last OK blocks, for all five. Which later commits an
 # OK carries over is decided by carries.py.
+# A GK, SECURITY or UX OK also carries over a small fix that leaves its part alone (owner
+# decision RENEW-PART-1); SECOND PASS never does. The line under a stale OK says which part
+# changed, or that the fix is too big.
 #
 # Once a reviewer has posted a verdict, the PR is blocked until that reviewer's OK is
 # newer than their last NOT OK and holds for the head (FINANCE: whatever head it names).
@@ -312,8 +315,8 @@ batches= batches_read=0
 if git fetch -q --prune "$remote" "+refs/heads/claude/batch-*:refs/remotes/$remote/claude/batch-*"; then
   batches="refs/remotes/$remote/claude/batch-*" batches_read=1
 fi
-verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
-  carry_why=$(python3 -I "$script_dir/carries.py" "$1" "$head" "$base_sha" "$base_branch" "$batches")
+verdict_carries() { # verdict_carries <full-sha> <reviewer>: the rule is carries.py
+  carry_why=$(python3 -I "$script_dir/carries.py" "$1" "$head" "$base_sha" "$base_branch" "$batches" "$2")
 }
 
 # The wait for a merged batch depends on the head, not on any OK. A batch PR (its
@@ -359,6 +362,10 @@ if verdicts=$(command -v gh >/dev/null &&
     full=$(git rev-parse -q --verify "$x^{commit}" 2>/dev/null || true)
     if [[ $who == FINANCE && $full != "$head" ]]; then
       echo "$who OK @${full:-$x}: not the current head (does not block): see whether money code changed since"
+      if [[ -n $full ]]; then
+        verdict_carries "$full" FINANCE || true
+        sed 's/^/    /' <<<"$carry_why"
+      fi
     elif [[ -z $full ]]; then
       echo "$who OK @$x: unknown commit (not fetched), cannot compare to the head"
     elif [[ $full == "$head" ]]; then
@@ -366,7 +373,7 @@ if verdicts=$(command -v gh >/dev/null &&
       ok_held[$who]=1
     elif [[ -n $gate && ( $who == GK || $who == SECURITY ) ]]; then
       echo "$who OK @$full: stale: $gate needs the OK on the exact head"
-    elif verdict_carries "$full"; then
+    elif verdict_carries "$full" "$who"; then
       echo "$who OK @$full: carries ($carry_why)"
       ok_held[$who]=1
     else

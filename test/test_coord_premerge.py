@@ -754,8 +754,8 @@ def test_an_ok_from_the_other_two_reviewers_must_be_on_the_head(
     repos, template_script, who, template
 ):
     remote, clone = repos
-    old = publish_pr(remote, {"docs/x.md": "x\n"})
-    head = publish_pr(remote, {"docs/x.md": "y\n"})
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    head = publish_pr(remote, {"gridspine/x.py": "y\n"})
     kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
     kw = kw if template else {"PREMERGE_WAIVE": ""}
     stale, no = f"{who} OK @{old}: fine", f"{who} NOT OK @{head}: fix it"
@@ -764,7 +764,8 @@ def test_an_ok_from_the_other_two_reviewers_must_be_on_the_head(
         res = run(clone, comments=comments, **kw)
         assert res.returncode == 1, res.stdout + res.stderr
         assert f"{who} OK" in res.stdout.split("RESULT: blocked")[1]
-    res = run(clone, comments=[no, f"{who} OK @{head}: fine"], **kw)
+    rest = [f"{o} OK @{head}: fine" for o in ("GK", "SECOND PASS") if o != who]
+    res = run(clone, comments=[no, f"{who} OK @{head}: fine", *rest], **kw)
     assert res.returncode == (0 if template else READY), res.stdout + res.stderr
 
 
@@ -889,13 +890,13 @@ def test_tests_alone_need_a_gk_ok(repos, request, path, which):
 
 
 def test_an_ok_goes_stale_when_a_commit_changes_only_ungated_files(repos):
-    """Owner decision OK-FRESH-1: a commit that changes docs needs a fresh OK."""
+    """OK-FRESH-1, narrowed by RENEW-PART-1: docs need a fresh UX OK, not a GK one."""
     remote, clone = repos
     old = publish_pr(remote, {"pypsa-gui/frontend/src/A.tsx": "a\n"})
     publish_pr(remote, {"docs/x.md": "d\n"}, "docs")
-    for who in ("GK", "UX"):
+    for who, state in (("GK", "carries"), ("UX", "stale"), ("SECOND PASS", "stale")):
         res = run(clone, comments=[f"{who} OK @{old}: checked"])
-        assert f"{who} OK @{old}: stale" in res.stdout, res.stdout
+        assert f"{who} OK @{old}: {state}" in res.stdout, res.stdout
 
 
 def merge_into_pr(remote, ref, resolve=None):
@@ -1062,7 +1063,7 @@ def test_any_other_commit_is_named(repos, files):
     remote, clone = repos
     old = publish_pr(remote, {"gridspine/x.py": "x\n"})
     sha = publish_pr(remote, files, "the breaking one")
-    assert f"{sha[:7]} the breaking one" in refused(clone, old)
+    assert f"{sha[:7]} the breaking one" in stale_second_pass(clone, old)
 
 
 @pytest.mark.parametrize(
@@ -1080,7 +1081,7 @@ def test_a_rename_across_scratch_counts_both_sides(repos, source, target):
     (remote / target).parent.mkdir(parents=True, exist_ok=True)
     git(remote, "mv", source, target)
     sha = publish_pr(remote, {}, "rename")
-    assert sha[:7] in refused(clone, old)
+    assert sha[:7] in stale_second_pass(clone, old)
 
 
 @pytest.mark.parametrize("how", ["notes", "batch"])
@@ -2332,3 +2333,21 @@ def test_a_file_the_pr_edits_and_master_moves_away_is_an_overlap(repos):
     res = run(clone)
     section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
     assert "gridspine/a.py" in section, res.stdout
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_small_fix_says_which_part_carried_and_why_not(
+    repos, template_script, template
+):
+    """RENEW-PART-1: GK holds over a docs fix, UX reads it, SECOND PASS never holds."""
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x = 1\n"})
+    publish_pr(remote, {"docs/x.md": "d\n"}, "docs")
+    said = [f"{who} OK @{old}: checked" for who in ("GK", "UX", "SECOND PASS")]
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    out = run(clone, comments=said, **(kw if template else {"PREMERGE_WAIVE": ""})).stdout
+    assert f"GK OK @{old}: carries (small fix, 1 lines, GK part unchanged)" in out, out
+    ux = out.split(f"UX OK @{old}: stale: review only:\n")[1]
+    assert "UX part changed: docs/x.md" in ux.split("SECOND PASS")[0]
+    assert f"SECOND PASS OK @{old}: stale" in out
+    assert "UX required (it posted a verdict): no current or carried UX OK" in out

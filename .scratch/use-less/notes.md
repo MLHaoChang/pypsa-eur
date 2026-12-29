@@ -22,3 +22,17 @@ PR 2 needs Security's verdict on its exact head. GK and second pass GO still pen
 ## 29 Dec ~02:45Z
 - PR 1 head 21c24001d (GK + second-pass asks). Second pass ask 3 (red conftest test) waits for #3086's new head (was 0a7532f3); merge it into PR 1 then.
 - PR 2: GK and second pass GO with changes (all taken; their messages of 02:35Z). UX asked for its part (GK change 1/3); Security's GO covers its part. Before building the script: replay on real re-reviews of the last two weeks (savings; no NOT OK skipped); tell second pass first if savings are small.
+
+## 29 Dec ~02:50Z: building PR 2
+- All GOs in (GK, second pass, Security, UX: UX adds "changed line in a function/module statement with a user-facing sentence", `__doc__`, print criterion file:line).
+- Design: all in scripts/coord/carries.py (+ template copy), `carries(..., reviewer=None)`, CLI 6th arg; premerge.sh passes reviewer; gates.py prints why. Stricter option wherever GOs differ (no hand merges; Security: tests, notes, frontend outside api/ auth/ free of risky words).
+- Tests: test/test_coord_small_fix.py written (fails first). Then: premerge output + batch member tests, steward step 5, premerge comment, decision row RENEW-PART-1, release note, LEARNINGS. Then replay on 22-28 Dec re-reviews (for PR text), push, PR when? PR 2 is asked for: open it after PR 1 lands or stacked.
+- PR 1: #3492 @21c24001 waits for #3086's new head, then one push; Security OK @21c24001.
+
+## 29 Dec ~03:00Z
+- PR 2 code done (carries.py, premerge.sh, gates.py, live+template, tests), uncommitted on claude/use-less-renew; test/test_coord_small_fix.py 40 passed; full coord run logging to scratchpad coord-tests.log.
+- Left: steward step 5 (both), decision row, release note, LEARNINGS, commit+push, replay on real re-reviews, then GK/second pass/Security on the PR's head.
+
+## 29 Dec ~03:30Z
+- Coord tests green except the known red one from #3086 (two "other_two" test edits re-run). Steward, decision row, release note, LEARNINGS done. Still uncommitted.
+- Replay of renewals 22-28 Dec (scratchpad replay/replay.py): UX 35 of 435 re-reviews would carry, Security 9 of 170, GK 1 of 429; NOT OK skipped: 0. Main blocker: hand-merged master (UX 160, GK 159). Second pass asked to be told if savings are small: tell them before commit goes to review.
