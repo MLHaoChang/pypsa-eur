@@ -1,6 +1,6 @@
 #!/bin/bash
 # PostToolUse hook: tells the agent to bring its notes file up to date once its
-# context passes 300k tokens, because the context compacts by itself soon after
+# context passes 130k tokens, because the context compacts by itself below 200k
 # (owner decision STAY-OPEN-1: a session never hands off for its size). The
 # coordinator, which creates ~/.claude-coordinator at start, is told to upload
 # its state file. Repeats at every further +20k.
@@ -16,7 +16,7 @@ transcript=$(jq -r '.transcript_path // empty' <<<"$input") || exit 0
 [[ -r $transcript ]] || exit 0
 session=$(jq -r '.session_id // "x"' <<<"$input" | tr -c 'A-Za-z0-9_-' '_')
 
-limit=${CONTEXT_GUARD_LIMIT:-300000}
+limit=${CONTEXT_GUARD_LIMIT:-130000}
 
 # Only the tail: the newest assistant line is near the end. The first line of
 # the window may be cut, so it is dropped.

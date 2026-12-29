@@ -10,7 +10,7 @@ The **coordinator**:
 
 PR sessions follow `.claude/skills/steward/SKILL.md`, and this skill is the coordinator's side of the same rules. When an owner decision changes a rule, the change lands here or in steward. The sweep routine's prompt only points at this file. `docs/agents/roles.md` holds the session ids, the dashboard link and the routine id.
 
-At start, `git branch --show-current > ~/.claude-coordinator`: the marker holds your session branch, and the context-guard hook warns at 300k when it exists, when it saves its state before it compacts. It reminds every other session to update its notes file (owner decision STAY-OPEN-1).
+At start, `git branch --show-current > ~/.claude-coordinator`: the marker holds your session branch, and the context-guard hook warns at 130k when it exists, when it saves its state before it compacts. It reminds every other session to update its notes file (owner decision STAY-OPEN-1).
 
 Your own PRs (coordinator id, decisions, retro fixes) go on that session branch, one PR at a time; once one merges, restart the branch from origin/master. The git hook reads the branch from the marker and blocks a push that would create any other remote branch; pushing an existing PR branch stays open.
 
@@ -80,6 +80,7 @@ Log each event in the state log as `- HH:MMZ ...` ([Time](#time)); `board.py` lo
 ## Wakes
 
 Every wake re-reads the whole context, so fewer wakes cost less.
+- **News without a wake** (owner decision QUIET-NEWS-1): what nobody has to act on now (a decision that matters later, a landing, a confirmation, thanks) is one dated line, `- YYYY-MM-DD HH:MMZ <news>`, appended to `.scratch/news/NEWS.md` on the branch `claude/merge-batches-list`. You and the merge lead, where one is named, write it: in a worktree of that branch, commit and push; on a refused push, `git pull --no-rebase` and push again. Create the branch with your first line.
 - Merges follow the sessions' `premerge ok <sha>` reports; they write otherwise only as steward "Messages" says (FEW-MESSAGES-1). Send everything for one session in one message.
 - Never `subscribe_pr_activity`: a subscription costs about 3 wakes and 3k tokens of boilerplate per PR.
 - The sweep routine fires every 6 hours, as a safety net. A second "dashboard refresh" routine (for example every 2 hours, `9 */2 * * *`) refreshes the dashboards and runs the [blocked-session watchdog](#blocked-session-watchdog); a dashboard with no change since its last refresh is skipped and logged. Refresh a costly dashboard such as token usage once a day.
@@ -137,6 +138,8 @@ Title and tag every session the way the owner's naming decision says (for exampl
 | Probes, key checks, link checks, summaries of logs or lists | `claude-haiku-5-5` |
 | Every build package: engines, frontend, data, CI and infra scripts, docs, walkthrough audits, landing stale PRs | `claude-sonnet-5-6` |
 | Every review, planning, the merge lead; a build package only with a named reason: an engine method that is not settled yet, or a PR two review rounds in a row turned down for a wrong result | `claude-opus-5-6` |
+
+**Builders on the stronger model** (owner decision SONNET-NEXT-1): such a builder finishes its open PRs and reports DONE with its hand-off note; its next package goes to a fresh builder on the cheaper model. The exception is one you name with its reason: a calculation whose method isn't settled, or a PR turned down twice in a row for a wrong result. Reviewers, leads and the coordinator stay.
 
 Use only the models in this table, for sessions, subagents and scheduled tasks alike. List here any model the owner has ruled out. Reviewers of high-risk code (engine, security) can start with `effort: high` if the owner asks; every other session keeps the default.
 
