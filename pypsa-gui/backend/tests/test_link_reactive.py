@@ -376,7 +376,7 @@ def test_the_sizing_says_it_too(folder):  # noqa: F811
     assert unused.startswith(f"the campus file's power factor for “{load}” is not used")
     assert unused[1:] in load_reactive.sizing_note(n, "trafo", rows, unused)
     # and nothing of a pair that is not behind this connection
-    n.links = n.links.rename(index={load: "ely"})
+    n.loads.loc[load, "bus"] = n.links.loc[load, "bus0"] = n.links.at["trafo", "bus0"]
     assert load_reactive.behind(n, "trafo")[2] is None
 
 
