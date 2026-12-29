@@ -17,9 +17,10 @@ from services.adequacy import joint_outages as J
 from services.adequacy import mc, mc_zonal, rare_outages
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
-from services.adequacy.grid_connection import BatteryUse, either_h, span_both
-from services.adequacy.lole_verdict import lole_verdict, plan_verdict
+from services.adequacy.grid_connection import BatteryUse, span_both
+from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
+from tests._against_goal import against_goal, plan_verdict
 
 
 def _unit(name, mw, q=0.01, mttr=200.0, **kw):
@@ -112,7 +113,6 @@ def test_the_range_over_both_battery_results_keeps_the_line():
             200,
             20_000,
             out.get("rare_outages"),
-            other_h=either_h(out),
         )
         assert found["verdict"] != "pass"
 
@@ -121,7 +121,7 @@ def test_one_unit_out_reads_as_before():
     """``rare_outages`` has the exact figure of a single unit already."""
     site = _site([_unit("poc", 10.0, 1e-4)], hours=168, weight=8760 / 168)
     res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=0)
-    out = rare_outages.against_goal(res, site, None, seed=0)
+    out = against_goal(res, site, None, seed=0)
     assert [x["name"] for x in out["rare_outages"]] == ["poc"]
     assert out["lole_ci"][1] == pytest.approx(0.876)
 
@@ -562,6 +562,23 @@ def test_the_end_holds_for_rare_long_and_short_losses():
     assert 0.02 < worst <= 0.025
 
 
+@pytest.mark.parametrize("hits, chance_1e5", [(0, 2.3404), (5, 5.9215)])
+def test_few_hits_at_the_last_look_by_hand(hits, chance_1e5):
+    """256,000 draws, the last of ten looks, each with a tenth of 2.5 %: the chance that would show so few hits only
+    once in 400 runs (0 hits: 1 - 0.0025^(1/256,000)), times the hours short from the first one on."""
+    n, error = 256_000, 0.025 / 10
+    chance = J.highest_chance(hits, n, error)
+    assert chance == pytest.approx(chance_1e5 * 1e-5, rel=1e-4)
+    shown = sum(
+        math.comb(n, k) * chance**k * (1.0 - chance) ** (n - k) for k in range(hits + 1)
+    )
+    assert shown == pytest.approx(error, rel=1e-6)
+    # Two units of 1 % and 200 h: out together 97 h (0.99^2 x 99), 4 h by chance later, 0.9 h in the rest of the year.
+    # The code looks at a few moments only and rounds up in between.
+    [(hours, _mwh)] = J.figures(_two(), counts=[hits], years=n, error=error)
+    assert 102.0 <= hours / chance <= 115.0
+
+
 def test_a_run_that_may_stop_early_pays_for_every_look():
     early = [J.error_of(k, True) for k in range(1, 200)]
     assert sum(early) + J.error_of(3, False) <= J.ERROR
@@ -702,7 +719,7 @@ def test_a_line_that_is_there_already_is_not_counted_twice():
     only the rest up to theirs."""
     site = _site([_unit("poc", 10.0, 1e-4), _unit("gen", 5.0)], hours=8760)
     res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=0)
-    out = rare_outages.against_goal(res, site, None, seed=0)
+    out = against_goal(res, site, None, seed=0)
     [(exact, _)] = J.figures(site)
     assert out["lole_ci"][1] == pytest.approx(max(res["lole_ci"][1], exact), rel=0.02)
 
@@ -717,17 +734,17 @@ def test_the_words():
     }
     text = rare_outages.rare_text([line], 200, 20_000)
     assert text == (
-        "Several units rarely fail together: none of the 200 runs has a shortfall. "
+        "Several units rarely fail together: none of the 200 draws has a shortfall. "
         "What outages of “sun” do can't be worked out exactly, so they count at their worst, "
         "which can be too much. "
         "The upper end of the range therefore counts what it may add: up to 0.876 h/yr, "
         "or more if the fuel runs out during an outage. "
-        "Raise the simulation runs per check to at least 6,000 to settle it."
+        "Run the study again to the end: at least 6,000 draws can settle it."
     )
     other = {**line, "name": "poc", "expected_draws": 0.2}
     text = rare_outages.rare_text([other, {**line, "expected_draws": 3.0}], 200, 2000)
     assert (
-        "outage of “poc” is so rare" in text and "only 3 of the 200 runs have" in text
+        "outage of “poc” is so rare" in text and "only 3 of the 200 draws have" in text
     )
     assert "Check the outage data of the units" in text
     assert "fuel" not in rare_outages.rare_text([other], 200, 2000)

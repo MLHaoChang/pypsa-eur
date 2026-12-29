@@ -37,7 +37,6 @@ __all__ = [
     "FADED",
     "MIN_DRAWN",
     "RareOutage",
-    "against_goal",
     "draw_chances",
     "expected_pocket_outages",
     "expected_state_outages",
@@ -93,6 +92,8 @@ class RareOutage:
     counted: tuple = ()
     chain: object = dataclasses.field(default=None, compare=False, repr=False)
     levels: tuple = ()  # of a plant: per period, how many of its units at once (0: not rare)
+    #: the draws with such an outage that ``draws_needed`` is worked out for
+    least: float = MIN_DRAWN
 
 
 def touch_probability(q: float, mttr_hours: float, steps: int, step_h=None) -> float:
@@ -453,6 +454,7 @@ def rare_outages(
                     tuple(counted),
                     chain,
                     tuple(levels) if plant else (),
+                    least,
                 )
             )
     if out and store:
@@ -503,7 +505,7 @@ def _stage_line(r: RareOutage, k: int, row: dict, res: dict) -> dict:
         "name": r.name.removeprefix("link:"),
         "kind": r.kind,
         "expected_draws": r.chance[k] * int(res["n_samples"]),
-        "draws_needed": math.ceil(MIN_DRAWN / r.chance[k]),
+        "draws_needed": math.ceil(r.least / r.chance[k]),
         "upper_h_per_year": r.hours[k] / years,
         "upper_h": r.hours[k],
     }
@@ -765,11 +767,11 @@ def sharpened(
                 else None
             )
             lines = [_in_run_up(line, inputs, plan) for line in lines]
-            draws = _draws(n, lines, inputs, plan)
-            again = run(hub, sides, draws)
+            enough = _draws(n, lines, inputs, plan)
+            again = run(hub, sides, enough)
         except BatchStopped:
             return None
-        return (again, lines) if int(again["n_samples"]) >= draws else None
+        return (again, lines) if int(again["n_samples"]) >= enough else None
 
     runs_left = MAX_EXTRA_RUNS
     alike = _stores_alike(_stores(inputs, areas)) and not rule_applies(inputs)
@@ -795,42 +797,6 @@ def sharpened(
         ends = _upper_ends(raise_upper_end(run_of_it, rare[i + 1 :], inputs), inputs)
         rare[i] = _at_most(line, ends)
     return rare
-
-
-def against_goal(
-    metrics: dict, inputs, target_h, *, seed, stop_event=None, skip_miss=True
-) -> dict:
-    """``with_rare_outages`` for the single-area simulation and ``lole_verdict``: what a loop's iterate and the
-    project's own goal are judged on. ``target_h`` per horizon, None without a goal. ``skip_miss``: a plan whose
-    expected hours miss the goal stays as it is, since no upper end changes that and a loop passes through many such
-    plans; False where the range itself is shown."""
-    from services.adequacy.lole_verdict import plan_verdict
-    from services.adequacy.mc import MAX_DRAWS, mc_adequacy
-
-    if (
-        skip_miss
-        and target_h is not None
-        and float(metrics["lole_hours"]) > float(target_h)
-    ):
-        return metrics
-
-    def passes(m):
-        # Every stage must pass (E4-11), or its lines are not sharpened yet.
-        goal = plan_verdict(m, target_h, MAX_DRAWS)
-        return goal["verdict"] == "pass"
-
-    def run(hub, _areas, draws):
-        return mc_adequacy(
-            hub, draws=draws, seed=seed, max_draws=draws, stop_event=stop_event
-        )
-
-    return with_rare_outages(
-        metrics,
-        inputs,
-        run,
-        passes=None if target_h is None else passes,
-        stop_event=stop_event,
-    )
 
 
 def joint_chance(feeders, load, step_h=None) -> float:
@@ -1026,7 +992,7 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
 
     single = [x for x in lines if x["name"] != SEVERAL]
     joint = [x for x in lines if x["name"] == SEVERAL]
-    runs = f"the {n_samples:,} runs"
+    runs = f"the {n_samples:,} draws"
     said = []
     if single:
         names = quoted(x["name"] for x in single)
@@ -1063,9 +1029,9 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     need = max(int(x["draws_needed"]) for x in lines)
     of = quoted(x["name"] for x in single) if single and not joint else "the units"
     settle = (
-        f"Raise the simulation runs per check to at least {need:,} to settle it."
+        f"Run the study again to the end: at least {need:,} draws can settle it."
         if need <= max_draws
-        else f"More runs can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Check the outage "
+        else "More draws than the app can make would be needed. Check the outage "
         f"data of {of}, or plan enough supply on the site for such an outage."
     )
     return (

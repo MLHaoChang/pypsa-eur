@@ -20,7 +20,6 @@ with.
 from __future__ import annotations
 
 import json
-import math
 import random
 import shutil
 import subprocess
@@ -1139,7 +1138,7 @@ def test_no_payload_field_anywhere_carries_an_x_value(
     assert (kw["draws"], kw["max_draws"]) == (MIN_LOOK, MAX_LOOP_DRAWS)
     assert (kw["seed"].entropy, kw["seed"].spawn_key) == (SEED, (LOOP_STREAM,))
     assert kw["until"] is not None and not kw["stop_event"].is_set()
-    assert set(kw) == {"draws", "max_draws", "seed", "until", "stop_event"}
+    assert set(kw) == {"draws", "max_draws", "seed", "until", "batch", "stop_event"}
 
 
 # ── ★ restore ─────────────────────────────────────────────────────────────

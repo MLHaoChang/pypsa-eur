@@ -2775,9 +2775,10 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``_simulate_blocks`` shape for ``inputs.periods``. Every existing call
     site omits it and is unchanged bit for bit.
 
-    ``until`` (a sizing loop's ``enough_draws.PlanDraws``) replaces the
-    ``cov_target`` rule: ``until.room(n)`` says how many draws are left to its
-    next look, and ``until(lole)`` with every draw's hours whether it is the last.
+    ``until`` (``enough_draws.PlanDraws``) replaces the ``cov_target`` rule:
+    it looks at the draws in ``until.counts``, ``until.room(n)`` says how many
+    are left to the next look, and ``until(hours)``, with every draw's hours per period, whether it is the
+    last. ``until.looked``: the draws of its last look, 0 before the first.
 
     ``beside`` (BATTERY-RELIEF-2): where the batteries' treatment changed
     anything, run exactly the same batches once more the other way
@@ -2857,7 +2858,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
             mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
             done = _cov(mean_l, sem_l) <= cov_target
         else:
-            done = until.room(n_total) == 0 and until(np.concatenate(lole_parts))
+            done = n_total in until.counts and until(
+                [np.concatenate(parts[lab][0]) for lab in labels])
         if done:
             converged = True
             break
@@ -2882,9 +2884,17 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
             break
         size = min(int(batch), cap - n_total)
         if until is not None:
-            size = min(size, until.room(n_total) or size)
+            size = min(size, until.room(n_total))
         if size <= 0:
             break
+
+    if until is not None and not converged and until.looked:
+        # A run stopped between two looks counts up to the last one, so that its
+        # figures belong to the range that look gave.
+        n_total = min(n_total, until.looked)
+        lole_parts, eue_parts = ([np.concatenate(x)[:n_total]] for x in (lole_parts, eue_parts))
+        parts = {lab: tuple([np.concatenate(x)[:n_total]] for x in both)
+                 for lab, both in parts.items()}
 
     lole_all = np.concatenate(lole_parts)
     eue_all = np.concatenate(eue_parts)

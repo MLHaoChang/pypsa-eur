@@ -68,6 +68,7 @@ RULE_MODULES = {
     "services.adequacy.run_up",
     "services.adequacy.joint_outages",
     "services.adequacy.assumed_ranges",
+    "services.adequacy.enough_draws",
     "services.adequacy.range_certificate",
     "services.adequacy.range_text",
     "services.adequacy.common_cause",

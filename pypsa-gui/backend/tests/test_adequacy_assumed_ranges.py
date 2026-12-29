@@ -346,3 +346,27 @@ def test_a_repair_time_typed_beside_a_range_is_not_read(mill):
     assert row["mttr_source"] == A.SOURCE
     assert row["mttr_hours"] == 100.0
     assert _resolved("gas", mttr_hours=500.0)["mttr_source"] == "asset"
+
+
+def test_a_bad_case_better_than_the_good_one_is_a_fault_not_a_verdict():
+    """GK A2 (14): both cases reach the goal, yet more outages gave fewer hours; the user is told."""
+
+    def upside_down(ends):
+        return 1.0 if ends["a"] == HIGH else 5.0
+
+    out, _ = _bracket(upside_down, {"a": _rng()}, 10.0, spread=0.1)
+    assert (out.verdict, out.cause) == ("inconclusive", "fault")
+    # Within the draws' own error, or with unlike stores, it can be true.
+    for more in ({"spread": 2.0}, {"spread": 0.1, "turn_all": True}):
+        assert _bracket(upside_down, {"a": _rng()}, 10.0, **more)[0].cause != "fault"
+
+
+def test_a_missed_goals_open_range_is_no_fault():
+    def run(ends):
+        bad = ends["a"] == HIGH
+        return {"lole_ci": [9.0, None] if bad else [1.0, 2.0], "eue_ci": None}
+
+    out = A.bracket(
+        run, {"a": _rng()}, failing_helps={"a": False},
+        judge=lambda r: "fail" if r["lole_ci"][1] is None else "pass")  # fmt: skip
+    assert out.cause == "units" and list(out.result["lole_ci"]) == [1.0, None]

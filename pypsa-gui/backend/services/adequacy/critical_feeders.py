@@ -1235,8 +1235,10 @@ def bound_undrawn(
         added = pocket_terms(undrawn, w)[0]
         if by_period:
             out["by_period"] = _noted(by_period, BOUND_NOT_PER_STAGE)
-    lo, hi = (float(x) for x in res["lole_ci"])
-    out["lole_ci"] = [lo, min(hi + added, float(np.sum(w)))]
+    # A settled miss has no upper end (E4-32), and more hours give it none.
+    lo, hi = res["lole_ci"]
+    if hi is not None:
+        out["lole_ci"] = [float(lo), min(float(hi) + added, float(np.sum(w)))]
     return out
 
 

@@ -85,6 +85,7 @@ RULE_MODULES = (
             "run_up",
             "joint_outages",
             "assumed_ranges",
+            "enough_draws",
             "range_certificate",
             "range_text",
             "common_cause",

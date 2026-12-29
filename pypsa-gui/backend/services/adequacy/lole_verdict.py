@@ -59,11 +59,38 @@ __all__ = [
     "look_width",
     "looks",
     "not_confident_copy",
-    "plan_verdict",
     "read_stages",
     "settle_text",
+    "span",
     "stage_verdicts",
+    "in_period",
+    "undecided_text",
+    "worst_stage",
 ]
+
+
+#: ``settle_reason`` where the two results of BATTERY-RELIEF-2 (B5) disagree.
+ONE_OF_TWO = "the goal is met by only one of the two results, with and without the batteries' help"
+
+
+#: ... and where a stop kept the second one from being ready.
+OTHER_MISSING = (
+    "the run was stopped before the result with the batteries' help was ready"
+)
+
+
+#: ... and where a staged plan was not judged in every stage.
+#: ``settle_reason`` of a plan that was stopped between the cases of its assumed failure data (``range_certificate``).
+CASE_MISSING = (
+    "the run was stopped before every case of the assumed failure data was ready"
+)
+
+STAGE_MISSING = "the simulation did not report every period"
+
+#: What to do about a fault in the simulation.
+FAULT_NEXT = (
+    "Run the study again. If this stays, tell the person who looks after the app."
+)
 
 
 def event_hours(weights, n_samples, draws) -> float | None:
@@ -112,8 +139,6 @@ def lole_verdict(
     n_samples,
     max_draws,
     rare_outages=None,
-    *,
-    other_h=None,
 ) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
     estimate against one goal (module docstring). All hours per horizon.
@@ -121,24 +146,9 @@ def lole_verdict(
     ``rare_outages``: the lines of ``rare_outages.raise_upper_end``, already in
     ``lole_ci``. One more draw as heavy as the heaviest seen says nothing about
     an outage that was not drawn, so their hours count on that arm too. A line's
-    ``at_least_h`` (``rare_outages.joint_line``): what that arm is not below.
-
-    ``other_h``: a second estimate that may be the right one as well
-    (BATTERY-RELIEF-2, B5): the goal is reached or missed only when both agree."""
+    ``at_least_h`` (``rare_outages.joint_line``): what that arm is not below."""
     lole = float(lole_h)
     target = float(target_h)
-    if other_h is not None and (lole > target) != (float(other_h) > target):
-        return {
-            "confident": False,
-            "event_h": event_h,
-            "settle_draws": None,
-            "settle_reason": "the goal is met by only one of the two results, "
-            "with and without the batteries' help",
-            "undecided_by_battery": True,
-            "verdict": "not_confident",
-        }
-    if other_h is not None:
-        lole = max(lole, float(other_h))
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan
     confident = math.isfinite(hi) and hi <= target
     out = {
@@ -282,6 +292,17 @@ _RANK = {
 }
 
 
+def span(*ranges) -> list[float | None]:
+    """The range over all ``ranges``; without an upper end where one of them, a missed goal's, has none (E4-32)."""
+    highs = [r[1] for r in ranges]
+    return [min(r[0] for r in ranges), None if None in highs else max(highs)]
+
+
+def worst_stage(stages: list[dict]) -> dict:
+    """The stage a staged plan's verdict is about: the worst word first, then the most hours per year."""
+    return max(stages, key=lambda s: (_RANK[s["verdict"]], s["lole_h_per_year"]))
+
+
 def stage_verdicts(by_period, goal_h_per_year: float | None, judge) -> dict | None:
     """``{verdict, stages, worst}`` of a staged plan against a goal in h/yr;
     without a goal the worst stage is the one with the most hours per year.
@@ -315,7 +336,7 @@ def stage_verdicts(by_period, goal_h_per_year: float | None, judge) -> dict | No
                 ),
             }
         )
-    worst = max(stages, key=lambda s: (_RANK[s["verdict"]], s["lole_h_per_year"]))
+    worst = worst_stage(stages)
     return {"verdict": worst["verdict"], "stages": stages, "worst": worst}
 
 
@@ -348,8 +369,7 @@ def stages_at_both_ends(
             word != g["verdict"] or (verdict == undecided and not ends_settle)
         ):
             word = undecided
-        cis = s["lole_ci_h_per_year"], g["lole_ci_h_per_year"]
-        ci = [min(c[0] for c in cis), max(c[1] for c in cis)]
+        ci = span(s["lole_ci_h_per_year"], g["lole_ci_h_per_year"])
         stages.append({**s, "verdict": word, "lole_ci_h_per_year": ci})
 
     def rank(s):
@@ -409,6 +429,8 @@ def _readable_stage(s) -> bool:
     if not isinstance(ci, (list, tuple)) or len(ci) != 2:
         return False
     years, hours, lo, hi = map(finite, (s.get("years"), s.get("lole_h_per_year"), *ci))
+    if ci[1] is None and word not in (None, "pass"):
+        hi = math.inf  # a missed goal's range is open at the top (E4-32)
     if None in (years, hours, lo, hi) or years <= 0 or hours < 0 or lo > hi:
         return False
     for key in ("critical_pocket_bound_h_per_year", "resolution_floor_h_per_year"):
@@ -437,54 +459,6 @@ def read_stages(payload: dict) -> tuple[list[dict], dict | None] | None:
         return None
     named = by_period.get(name)
     return None if named is None else (stages, named)
-
-
-def plan_verdict(metrics: dict, target_h, max_draws, *, both=False) -> dict:
-    """``lole_verdict`` of an MC result against ``target_h`` over its horizon.
-    A staged plan reaches the goal in every stage (E4-11): its verdict and the
-    figures behind it are the worst stage's, over that stage's hours, with all
-    ``stages`` listed and ``worst_stage`` the one the verdict is about. One stage is the horizon
-    itself. Stages that cannot be judged one by one leave no pass standing.
-
-    ``both``: the result beside counts as well where either may be the right one
-    (``grid_connection.either_h``), in each stage against that stage's own."""
-    from services.adequacy.grid_connection import either_h
-
-    by_period = metrics.get("by_period") or {}
-    label = {id(row): period for period, row in by_period.items()}
-
-    def judge(row: dict, target: float) -> dict:
-        return lole_verdict(
-            row["lole_hours"],
-            row.get("lole_ci"),
-            target,
-            row.get("event_h"),
-            metrics["n_samples"],
-            max_draws,
-            row.get("rare_outages"),
-            other_h=either_h(metrics, label.get(id(row))) if both else None,
-        )
-
-    whole = judge(metrics, float(target_h))
-    if len(by_period) < 2:
-        return whole
-    years = sum(float(r.get("years") or 0.0) for r in by_period.values())
-    staged = (
-        stage_verdicts(by_period, float(target_h) / years, judge) if years > 0 else None
-    )
-    if staged is None:
-        return (
-            {**whole, "verdict": "not_confident"}
-            if whole["verdict"] == "pass"
-            else whole
-        )
-    shown = ("period", "years", "lole_h_per_year", "lole_ci_h_per_year", "verdict")
-    worst = staged["worst"]
-    return {
-        **{k: v for k, v in worst.items() if k not in shown[:-1]},
-        "stages": [{k: s[k] for k in shown} for s in staged["stages"]],
-        "worst_stage": {k: worst[k] for k in shown},
-    }
 
 
 def settle_text(goal: dict) -> str:
@@ -548,10 +522,6 @@ def not_confident_copy(
     )
 
 
-#: ``settle_reason`` where the stores' level at the start alone holds a plan back (``run_up``).
-START_DECIDES = "how full the storage is at the start decides"
-
-
 def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: float) -> str:  # fmt: skip
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
     from services.adequacy.rare_outages import quoted
@@ -563,15 +533,9 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
         f"{range_text(goal, 1.0)}. "
     )
     if goal.get("settle_draws") is not None:
-        return head + (
-            f"About {int(goal['settle_draws']):,} draws would decide it. Plan a "
-            "little more supply, or allow more shortfall. "
-        )
-    if goal.get("settle_reason") == START_DECIDES:
-        return head + (
-            "How full the storage is at the start of the modelled time can still change the result, so more draws "
-            "would not decide it. Model a longer time, or plan a little more supply. "
-        )
+        return f"{head}{_draws_wanted(goal)}Plan a little more supply, or allow more shortfall. "
+    if goal.get("held_by_also"):
+        return head + _held_by_also(goal)
     if not goal.get("held_by"):
         return head + (
             "The estimate lies on the goal itself, so more draws would not decide it. "
@@ -580,6 +544,96 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     return head + (
         f"Outages of {quoted(goal['held_by'])} are too rare to draw "
         "often enough. Check their outage data, or plan supply for such an outage. "
+    )
+
+
+def _draws_wanted(goal: dict) -> str:
+    """How many draws would decide a plan; no count above the most that the app makes."""
+    if int(goal["settle_draws"]) <= int(goal.get("limit_draws") or goal["settle_draws"]):  # fmt: skip
+        return f"About {int(goal['settle_draws']):,} draws would decide it. "
+    if goal.get("stopped"):
+        return ""
+    return "More draws than the app can make would be needed. "
+
+
+def _held_by_also(goal: dict) -> str:
+    """What else than single rare outages keeps a plan undecided, and what to do."""
+    from services.adequacy.rare_outages import quoted
+
+    said = ""
+    if goal.get("held_by"):
+        said += (
+            f"Outages of {quoted(goal['held_by'])} are too rare to draw often enough. "
+        )
+    if "joint" in goal["held_by_also"]:
+        said += "Units that rarely fail at the same time may cost more than the draws show. "
+    if "start" in goal["held_by_also"]:
+        said += (
+            "How full the storage is at the start of the modelled time can still change the result: "
+            "model a longer time, or plan a little more supply. "
+        )
+    if goal.get("held_by") or "joint" in goal["held_by_also"]:
+        said += "Check their outage data, or plan supply for such an outage. "
+    return said
+
+
+def in_period(why: str, period) -> str:
+    """``why`` of the period the verdict is about. "Not decided" stays in front: the page and the workbook put what a
+    verdict assumes right after it."""
+    head = "Not decided: "
+    if why.startswith(head):
+        return f"{head}in the {period} period, {why[len(head) :]}"
+    return f"In the {period} period: {why}"
+
+
+def undecided_text(res: dict, target_h: float, years: float) -> str:
+    """Why a study could not decide a plan (E4-32), per year as its goal is set; of a staged plan, in the period that
+    the verdict is about (E4-11)."""
+    goal = res["goal"]
+    if goal.get("worst_stage"):
+        worst = goal["worst_stage"]
+        own = {k: v for k, v in goal.items() if k not in ("stages", "worst_stage")}
+        own["range_h"] = worst["lole_ci_h_per_year"]
+        figures = {**res, "lole_hours": worst["lole_h_per_year"], "goal": own}
+        return in_period(
+            undecided_text(figures, target_h / years, 1.0), worst["period"]
+        )
+    if goal.get("settle_reason") == STAGE_MISSING:
+        return f"Not decided: {STAGE_MISSING}, so the goal could not be checked in each one. {FAULT_NEXT}"
+    if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING):
+        return f"Not decided: {goal['settle_reason']}. Run the study again to the end."
+    where = range_text(
+        {"range_h": [None if x is None else x / years for x in goal["range_h"]]}, 1.0
+    )
+    if goal.get("settle_reason") == ONE_OF_TWO:
+        return (
+            f"Not decided: {ONE_OF_TWO}. The shortfall is {where}/yr, and the goal is {target_h / years:.3g} h/yr. "
+            "State which connection limits the site, or plan a little more supply."
+        )  # fmt: skip
+    drawn = f"{int(res['n_samples']):,} simulated draws"
+    head = (
+        f"Not decided: stopped after {drawn}. "
+        if goal.get("stopped")
+        else f"Not decided: after {drawn}, the most there are, it is not clear whether the goal is met. "
+    ) + (
+        f"The estimate is {float(res['lole_hours']) / years:.3g} h/yr without supply, {where}/yr, "
+        f"and the goal is {target_h / years:.3g} h/yr. "
+    )
+    if goal.get("settle_draws") is not None:
+        head += _draws_wanted(goal)
+        return head + (
+            "Run the study again to the end."
+            if goal.get("stopped")
+            else "Plan a little more supply, or allow more shortfall."
+        )
+    if goal.get("held_by_also") or goal.get("held_by"):
+        head += _held_by_also({"held_by_also": (), **goal}).rstrip()
+        if goal.get("stopped") and "joint" in goal.get("held_by_also", ()):
+            head += " Or run the study again to the end: more draws can show it."
+        return head
+    return head + (
+        "The estimate lies on the goal itself, so more draws would not decide it. "
+        "Plan a little more supply, or allow more shortfall."
     )
 
 

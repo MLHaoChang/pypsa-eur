@@ -274,8 +274,9 @@ export interface McMetrics {
   batteries?: BatteryResult
   one_unit?: OneUnit | null
   lole_hours: number
-  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
-  lole_ci: [number, number] | null
+  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the goal (E4-32),
+   *  without an upper end for a plan that misses it; the usual 95 % one without a goal. */
+  lole_ci: [number, number | null] | null
   eue_mwh: number
   eue_ci: [number, number] | null
   /** Phase 12c: each period carries its own interval (a per-period ELCC row
@@ -286,6 +287,9 @@ export interface McMetrics {
   }>
   n_samples: number
   converged?: boolean
+  /** Without a goal (E4-32): whether the figure is as precise as asked, and whether a stop ended the drawing. */
+  precise?: boolean
+  stopped?: boolean
   /** "hours_per_year" only when the modelled horizon really is a year. */
   time_basis: string
   horizon_years?: number | null
@@ -330,7 +334,8 @@ export interface EhStage {
   period: string
   years: number
   lole_h_per_year: number
-  lole_ci_h_per_year: [number, number]
+  /** No upper end where the goal is missed (E4-32). */
+  lole_ci_h_per_year: [number, number | null]
   /** The certification's words or `lole_verdict`'s; null without a goal. */
   verdict: string | null
   resolution_floor_h_per_year?: number | null
@@ -351,9 +356,15 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** E4-32: why the goal stayed undecided and what to do, in words; absent when decided. */
+  undecided?: string
   /** Only one of the results with and without the batteries' help meets the goal, or the run stopped before the
    *  second one: `settle_reason` says which, and no draw count settles it. */
   undecided_by_battery?: boolean
+  /** E4-32: the range that decided the goal, over the horizon. */
+  range_h?: [number, number | null]
+  /** A stop ended the drawing before everything was decided. */
+  stopped?: boolean
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
@@ -412,6 +423,8 @@ export interface McResult {
    *  a later vintage is not yet built (`partial`), with the one sentence that
    *  says so. Absent on pre-phase payloads. */
   activity?: ActivitySummary
+  /** E4-32: the draws of the simulation behind `elcc` and `elcc_portfolio`, one of its own; absent without them. */
+  elcc_draws?: number
   /** Phase 12c: the profile-bearing fleet priced as ONE portfolio, per
    *  period, beside the reserve margin's own credit for the same group. A
    *  SIBLING of `elcc`, never a row in it; `null` when not requested. */
@@ -502,6 +515,8 @@ export interface McStatus {
   /** Why a finished study states no hours; `result` is then null. */
   not_decided?: string | null
   error: string | null
+  /** E4-32: where the drawing stands while it runs. */
+  drawing?: LoopDrawingState | null
   started_at?: number
   finished_at?: number
 }
@@ -1127,13 +1142,17 @@ export interface EhCertificationPayload {
   lole_h_per_horizon?: number | null
   horizon_years?: number | null
   target_lole_h_per_horizon?: number | null
-  lole_ci?: [number, number] | number[] | null
+  /** Over the whole horizon; no upper end for a missed goal (E4-32). */
+  lole_ci?: (number | null)[] | null
+  /** E4-32: why the study stayed undecided and what to do, in words. */
+  undecided?: string | null
+  stopped?: boolean
   eue_mwh?: number | null
   n_samples?: number | null
   draws_requested?: number | null
   converged?: boolean | null
   resolution_floor_h?: number | null
-  /** template-e2e 21: the target is under the floor; `min_draws` resolve it (null for a zero target). */
+  /** Studies before E4-32 only. template-e2e 21: the target is under the floor; `min_draws` resolve it (null for a zero target). */
   below_floor?: boolean | null
   min_draws?: number | null
   time_basis?: string | null
@@ -1470,6 +1489,8 @@ export interface EhStudyPayload {
   budget_solves?: number
   /** Calculation steps used so far: 0 at start, live while running (template-e2e 69). */
   solves_consumed?: number
+  /** E4-32: where the certification's drawing stands while it runs. */
+  drawing?: LoopDrawingState | null
   report?: EhReferenceDesignReport | null
   error?: string | null
   started_at?: number

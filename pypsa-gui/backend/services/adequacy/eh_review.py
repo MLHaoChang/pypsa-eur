@@ -21,11 +21,13 @@ import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS
 from services.adequacy.grid_connection import stored_notes
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
-_MC_MAX_DRAWS = 2000
+#: E4-32: for a study from before it, whose number of draws was the user's to raise.
+_DRAWS_ON = "run the study again: it now draws outages until the goal is decided"
 
 
 def _num(v) -> float | None:
@@ -367,16 +369,28 @@ def review_report(report: dict, record: dict | None = None,
         # the cap, settle it; doubling them blindly does not.
         from services.adequacy.rare_outages import outages_of
 
-        need = rare_held["draws_needed"]
-        draws = int(cert.get("draws") or 500)
-        acts = ([_action("run_eh_study", rerun.with_(mc={"draws": need}),
-                         f"set simulation runs per check to {need} (was {draws})")]
-                if need and need <= _MC_MAX_DRAWS else [])
+        acts = []
+        if cert.get("stopped"):
+            acts = [_action("run_eh_study", rerun.with_(),
+                            "run the study again and let it finish")]
+        elif "limit_draws" not in cert:
+            acts = [_action("run_eh_study", rerun.with_(), _DRAWS_ON)]
         add("certification_inconclusive", "medium",
-            "Certification not decided: the runs hold too few outages"
+            "Certification not decided: the draws hold too few outages"
             + (f" {outages_of(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},
             "Not a failure. " + rare_held["text"], acts)
+    elif verdict == "inconclusive" and cert.get("undecided"):
+        # E4-32: the study draws on by itself, so no larger number of runs is
+        # left to offer; a stopped one can be run to its end.
+        # B5: what is not known about the connection stands in the batteries' notes.
+        notes = stored_notes(cert.get("batteries")) if cert.get("undecided_by_battery") is True else []
+        add("certification_inconclusive", "medium",
+            "Certification not decided", {**ev, "goal": cert.get("goal")},
+            " ".join(["Not a failure.", cert["undecided"], *notes]),
+            [_action("run_eh_study", rerun.with_(),
+                     "run the study again and let it finish")]
+            if cert.get("stopped") else [])
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can
         # resolve; doubling cannot settle a floor many times the target. The
@@ -394,20 +408,16 @@ def review_report(report: dict, record: dict | None = None,
         parts = isinstance(steps, list) and any(s != 1 for s in steps)
         acts = []
         if isinstance(need, int) and not isinstance(need, bool) \
-                and need <= _MC_MAX_DRAWS:
-            more = min(_MC_MAX_DRAWS, max(need, draws * 2))
-            acts.append(_action("run_eh_study", rerun.with_(mc={"draws": more}),
-                                f"set simulation runs per check to {more} "
-                                f"(was {draws})"))
+                and need <= MAX_LOOP_DRAWS:
+            acts.append(_action("run_eh_study", rerun.with_(), _DRAWS_ON))
             why = (f"Not a failure: with {_draws(draws)}, one full time step "
                    f"without supply is more than the goal. With at least {need} "
                    "draws it is not." if parts else
                    f"Not a failure: {_draws(draws)} cannot show a shortfall "
                    f"as small as the goal: at least {need} draws can.")
         else:
-            why = ("Not a failure: no draw count within the "
-                   f"{_MC_MAX_DRAWS}-draw cap resolves this target, so more "
-                   "draws do not settle it; a larger target does.")
+            why = ("Not a failure: no number of draws that the app can make resolves this "
+                   "target, so more draws do not settle it; a larger target does.")
         add("certification_inconclusive", "medium",
             f"Certification inconclusive: with "
             f"{_draws(cert.get('n_samples') or draws)}"
@@ -426,13 +436,7 @@ def review_report(report: dict, record: dict | None = None,
             "results, with and without the batteries' help",
             ev, f"Not a failure: {' '.join(notes)}" if notes else "Not a failure.")
     elif verdict == "inconclusive":
-        draws = int(cert.get("draws") or 500)
-        more = min(_MC_MAX_DRAWS, max(draws * 2, draws + 1))
-        acts = []
-        if more > draws:
-            acts.append(_action("run_eh_study", rerun.with_(mc={"draws": more}),
-                                f"re-run the MC with {more} draws (was {draws}) "
-                                "to narrow the confidence interval"))
+        acts = [_action("run_eh_study", rerun.with_(), _DRAWS_ON)]
         add("certification_inconclusive", "medium",
             f"Certification inconclusive: the LOLE interval straddles "
             f"{_fmt(target, 'h/yr')}{where}",
