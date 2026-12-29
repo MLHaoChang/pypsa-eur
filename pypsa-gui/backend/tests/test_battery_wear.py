@@ -683,7 +683,9 @@ def test_the_system_cost_check_and_the_front_know_the_wear():
 
     worn, plain = run(net(), cfg()), run(net(), cfg("fixed"))
     assert _extra_terms(ctx(worn)) is True and _extra_terms(ctx(plain)) is False
-    plain.meta[W.META_KEY] = "damaged"  # its wear isn't known, so the check can't claim there is none
+    plain.meta[W.META_KEY] = (
+        "damaged"  # its wear isn't known, so the check can't claim there is none
+    )
     assert _extra_terms(ctx(plain)) is True
     assert _wear_per_year(plain) is None
     two = run(two_periods(), cfg(multi_investment_periods=True))

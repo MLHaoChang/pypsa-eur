@@ -2361,8 +2361,13 @@ def test_the_terminal_life_enters_the_digests_only_where_the_rule_reads_it():
 def test_the_npv_without_end_value_stands_beside_the_npv():
     """END-VALUE-1: the KPI is the case's own NPV with no end value counted, and n/a where it counts none."""
     _bc, r = _run(_inputs(_capex()), ic=_rla_ic())
-    _bc, bare = _run(_inputs(_capex()), ic=dataclasses.replace(_ic(), lp_basis=LpBasis(discount_rate=0.06)))
+    _bc, bare = _run(
+        _inputs(_capex()),
+        ic=dataclasses.replace(_ic(), lp_basis=LpBasis(discount_rate=0.06)),
+    )
     k, none = kpis(r, pnl(r)), kpis(bare, pnl(bare))
     assert none["project_npv_without_end_value"].reason == "no_end_value"
-    assert k["project_npv_without_end_value"].value == pytest.approx(none["project_npv"].value)
+    assert k["project_npv_without_end_value"].value == pytest.approx(
+        none["project_npv"].value
+    )
     assert k["project_npv"].value > k["project_npv_without_end_value"].value

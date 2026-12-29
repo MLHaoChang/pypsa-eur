@@ -1379,7 +1379,11 @@ def kpis(
         out[bare] = _ok(without, ccy)
     else:
         no_cash = result.cash.get("project_post_tax") is None
-        why = _missing(result, ("operating", "incentives", "tax")) if no_cash else "wacc_nominal_missing"
+        why = (
+            _missing(result, ("operating", "incentives", "tax"))
+            if no_cash
+            else "wacc_nominal_missing"
+        )
         out[bare] = Kpi(None, "not_established", why, ccy)
     marked = irr_notes(result.flags, m)
     for name, series, sections in (
