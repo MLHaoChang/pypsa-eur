@@ -486,9 +486,8 @@ def apply_archetype_pack_detailed(n, pack: ArchetypePack, *,
     }
     writes = _connection_writes(n, pack, selected,
                                 keep_connection=keep_connection)
-    drawn = {name: _brings_power(n, name) for name in selected}
     before = n.meta.get(META_DRAWN)
-    n.meta[META_DRAWN] = drawn
+    n.meta[META_DRAWN] = _drawn_ends(n, selected)
     rows = _rows(n, pack, selected, writes, off_grid_chosen=True)
     for w in writes:
         name, attr = w["link"], w["attr"]
@@ -696,6 +695,27 @@ def unconnected_loads(n) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
 META_DRAWN = "eh_import_ends_before_pack"
 
 
+class _DrawnEnds(dict):
+    """The type marks what the pack itself wrote: a copy of the network keeps it, while a mark from a file
+    reads as a plain dict and is ignored."""
+
+
+def _drawn_ends(n, links) -> _DrawnEnds:
+    out = _DrawnEnds()
+    for link in links:
+        try:
+            out[link] = _brings_power(n, link)
+        except _UNREADABLE:  # left out: the check of the loads then refuses
+            continue
+    return out
+
+
+#: What reading a damaged network raises: a bus that does not exist, text or a list for a number, 10**400.
+_UNREADABLE = (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError)
+UNREADABLE_COPY = ("The study can't read a load, a grid connection or the bus of one of them. Check that each stands on a "
+                   "bus that exists and has numbers for its power, then run the study again.")
+
+
 def _brings_power(n, link: str) -> list[bool]:
     """Whether an import Link can bring power to its ``bus0`` and to its ``bus1``."""
     b0, b1 = str(n.links.at[link, "bus0"]), str(n.links.at[link, "bus1"])
@@ -752,7 +772,9 @@ def loads_on_other_parts(n) -> tuple[list[tuple[str, str]], bool]:
     grid = {c for pair in ends.values() if hub in pair for c in pair} - {hub}
     parts: set[int] = set()
     either: set[int] = set()
-    marked, drawn = _poc_buses(n), n.meta.get(META_DRAWN) or {}
+    marked, drawn = _poc_buses(n), n.meta.get(META_DRAWN)
+    if not isinstance(drawn, _DrawnEnds):
+        drawn = {}
     for link, (a, b) in ends.items():
         if hub in (a, b) or a == b:
             continue
@@ -781,13 +803,39 @@ def _draws(n, load) -> bool:
     return bool((mw.astype(float) > 0).any())
 
 
+#: How many loads a sentence or a list of notes names; the rest are counted.
+_LOADS_NAMED = 5
+
+
+def _load_on_bus(load, bus) -> str:
+    from services.adequacy.scope_statements import shown_name
+
+    return f"“{shown_name(load)}” on bus “{shown_name(bus)}”"
+
+
+def _left_out_notes(loads, one: str, more: str) -> list[str]:
+    """A note for each of the first loads (``one`` follows its name), and one that counts the rest."""
+    notes = [f"Load {_load_on_bus(load, bus)} {one}" for load, bus in loads[:_LOADS_NAMED]]
+    if (k := len(loads) - _LOADS_NAMED) > 0:
+        notes.append(f"1 more load {one}" if k == 1 else f"{k} more loads {more}")
+    return notes
+
+
 def unconnected_refusal(n) -> str | None:
     """Why a site with a load apart from the hub can't be certified, naming up to five of each kind:
-    those with no connection at all, and those on a part with an import of its own."""
+    those with no connection at all, and those on a part with an import of its own. A network that
+    can't be read is refused too: such a load would drop out without a word."""
+    try:
+        return _unconnected_refusal(n)
+    except _UNREADABLE:
+        return UNREADABLE_COPY
+
+
+def _unconnected_refusal(n) -> str | None:
     def named(loads):
-        said = [f"“{load}” on bus “{bus}”" for load, bus in loads]
-        if len(said) > 5:
-            said[5:] = [f"{len(said) - 5} more"]
+        said = [_load_on_bus(load, bus) for load, bus in loads[:_LOADS_NAMED]]
+        if len(loads) > _LOADS_NAMED:
+            said.append(f"{len(loads) - _LOADS_NAMED} more")
         return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
 
     out = []
@@ -865,9 +913,9 @@ def hub_boundary_copy(n, pack: ArchetypePack):
     if refusal := unconnected_refusal(mc):
         raise HubBoundaryError(refusal)
     if others := unconnected_loads(mc)[1]:
-        info["loads_left_out"] = [
-            f"Load “{load}” on bus “{bus}” has no connection to the site or to the grid. The outage study leaves it out."
-            for load, bus in others]
+        info["loads_left_out"] = _left_out_notes(
+            others, "has no connection to the site or to the grid. The outage study leaves it out.",
+            "have no connection to the site or to the grid. The outage study leaves them out.")
     buses = [str(b) for b in mc.buses.index]
     comps = _components(buses, _branch_edges(mc, exclude_links=set(links)))
     comp_of = {b: i for i, c in enumerate(comps) for b in c}
@@ -916,11 +964,15 @@ def hub_boundary_copy(n, pack: ArchetypePack):
     from services.adequacy.demand import loads_in_service
     from services.carrier_kind import electric_loads
     power = set(electric_loads(mc))
-    if theirs := [load for load in loads_in_service(mc)
-                  if str(load) in power and str(mc.loads.at[load, "bus"]) in far and _draws(mc, load)]:
-        info["loads_left_out"] = info.get("loads_left_out", []) + [
-            f"Load “{x}” on bus “{mc.loads.at[x, 'bus']}” is on the grid side of the connection and isn't counted."
-            for x in theirs]
+    try:
+        theirs = [(load, mc.loads.at[load, "bus"]) for load in loads_in_service(mc)
+                  if str(load) in power and str(mc.loads.at[load, "bus"]) in far and _draws(mc, load)]
+    except _UNREADABLE as exc:
+        raise HubBoundaryError(UNREADABLE_COPY) from exc
+    if theirs:
+        info["loads_left_out"] = info.get("loads_left_out", []) + _left_out_notes(
+            theirs, "is on the grid side of the connection and isn't counted.",
+            "are on the grid side of the connection and aren't counted.")
 
     # Import units (Q7) — computed on the pack-applied network, before removal.
     params = resolve_outage_params(mc, "links") if links else None

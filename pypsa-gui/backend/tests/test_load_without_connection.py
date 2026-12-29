@@ -325,3 +325,100 @@ def test_the_study_refuses_at_its_start_before_any_solve(
     assert r.status_code == 422 and r.json()["detail"] == words
     ready = client.get("/api/results/eh_readiness", params={"archetype": "off_grid"})
     assert ready.json()["mc_boundary"]["error"] == words
+
+
+UNREADABLE = A.UNREADABLE_COPY
+
+
+def _damaged(table, name, column, value):
+    n = _with_hall()
+    df = getattr(n, table)
+    df[column] = df[column].astype(object)
+    df.at[name, column] = value
+    return n
+
+
+def _start_and_page(client):
+    asked = client.post("/api/results/eh_study", json={"archetype": "off_grid"})
+    page = client.get("/api/results/eh_readiness", params={"archetype": "off_grid"})
+    return asked, page
+
+
+@pytest.mark.parametrize(
+    "damage, page_answers",
+    [
+        (("loads", "hall", "bus", "gone"), True),
+        (("links", "import 2", "bus0", "gone"), True),
+        *((("loads", "hall", "p_set", v), True) for v in ("ten", [1, 2], 10**400)),
+        # The page can't read the size of a connection either way, with or without this check.
+        *((("links", "import 2", "p_nom", v), False) for v in ("ten", [1, 2], 10**400)),
+        (("links", "import 2", "p_min_pu", 10**400), False),
+        *((("links", "import 2", "efficiency", v), True) for v in ("ten", 10**400)),
+    ],
+)
+def test_a_damaged_network_is_refused_in_words(
+    client, install_network, damage, page_answers
+):
+    n = _damaged(*damage)
+    with pytest.raises(A.HubBoundaryError, match="can't read a load"):
+        A.hub_boundary_copy(n, _pack())
+    assert R._every_load_is_connected(n) is False
+    install_network(n)
+    if page_answers:
+        asked, page = _start_and_page(client)
+        assert page.json()["mc_boundary"]["error"] == UNREADABLE
+    else:
+        asked = client.post("/api/results/eh_study", json={"archetype": "off_grid"})
+    assert asked.status_code == 422 and asked.json()["detail"] == UNREADABLE
+
+
+@pytest.mark.parametrize("mark", [{"import 2": [True, False]}, [1], {"import 2": 1}])
+def test_a_mark_of_the_pack_from_a_file_is_ignored(client, install_network, mark):
+    n = _with_hall()
+    n.meta[A.META_DRAWN] = mark
+    install_network(n)
+    asked, page = _start_and_page(client)
+    assert asked.status_code == 422 and asked.json()["detail"] == HALL + LAST
+    assert page.json()["mc_boundary"]["error"] == HALL + LAST
+
+
+def test_the_packs_own_mark_lives_in_copies_and_not_in_files(tmp_path):
+    import pypsa
+
+    n = _with_hall()
+    undo = A.apply_archetype_pack(n, _pack())
+    assert isinstance(n.copy().meta[A.META_DRAWN], A._DrawnEnds)
+    n.export_to_netcdf(tmp_path / "n.nc")
+    back = pypsa.Network(tmp_path / "n.nc").meta[A.META_DRAWN]
+    assert back == n.meta[A.META_DRAWN] and not isinstance(back, A._DrawnEnds)
+    undo()
+    assert A.META_DRAWN not in n.meta
+
+
+@pytest.mark.parametrize(
+    "name, shown", [("x" * 200_000, "x" * 79 + "…"), ("a\ud800b\nc", "a?b?c")]
+)
+def test_a_name_that_no_page_can_hold_is_shortened(
+    client, install_network, name, shown
+):
+    n = _with_hall()
+    n.loads.rename(index={"hall": name}, inplace=True)
+    install_network(n)
+    asked, page = _start_and_page(client)
+    assert asked.status_code == 422 and f"“{shown}”" in asked.json()["detail"]
+    assert f"“{shown}”" in page.json()["mc_boundary"]["error"]
+    assert len(asked.content) < 1000
+
+
+@pytest.mark.parametrize(
+    "many, last", [(6, "1 more load is"), (300, "295 more loads are")]
+)
+def test_five_loads_of_the_grid_are_named_and_the_others_counted(many, last):
+    n = _cert_network(units=6)
+    grid = str(
+        n.links.at[n.links.index[n.links["eh_role"] == "grid_import"][0], "bus0"]
+    )
+    for i in range(many):
+        n.add("Load", f"town {i}", bus=grid, p_set=0.001)
+    notes = A.hub_boundary_copy(n, _pack())[1]["loads_left_out"]
+    assert len(notes) == 6 and notes[-1].startswith(last), notes
