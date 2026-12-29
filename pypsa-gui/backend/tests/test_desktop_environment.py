@@ -221,6 +221,8 @@ def test_every_place_names_the_same_highs():
         "gui-requirements.txt": set(
             re.findall(r"^highspy==(\S+)$", (root / "pypsa-gui" / "gui-requirements.txt").read_text(), re.M)),
     }
+    hook = (root / ".claude" / "hooks" / "session-start.sh").read_text()
+    found["session-start.sh"] = set(re.findall(r'"highspy==([^"]+)"', hook))
     pins = sorted((root / "envs").glob("default_*.pin.txt"))
     assert len(pins) == len(_PLATFORMS)
     found |= {p.name: set(re.findall(r"/highspy-([\d.]+)-", p.read_text())) for p in pins}

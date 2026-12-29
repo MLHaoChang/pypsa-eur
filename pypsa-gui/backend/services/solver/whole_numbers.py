@@ -6,9 +6,9 @@ With presolve HiGHS can report a wrong optimum at gap 0 for such a model, or "in
 at random seed 30, where a plan of 22,000 exists. A model without whole-number decisions keeps every setting: it has
 no such search.
 
-Without presolve 1.14.0 still gave too dear a plan for some plants of several modules with a ramp limit (4 of 1,600
-random models, up to 4.3 %). 1.16.1 gives the lowest cost for all of them, so a plan of such a plant from before it
-reads out of date (``MODULES_RULE``).
+Without presolve 1.14.0 still gave too dear a plan for some plants of several modules: 12 of 1,600 random models with a
+ramp limit, by up to 4.3 %, and 1 of 250 with only start and stop limits, by 0.03 %. 1.16.1 gives the lowest cost for
+all of them, so a plan of such a plant from before it reads out of date (``MODULES_RULE``).
 
 linopy builds every HiGHS model of the backend, PyPSA's too, so it is set there: ``install`` wraps
 ``linopy.solvers.Highs._solve`` once per process, when the package ``services.solver`` is imported. A module that
@@ -63,8 +63,8 @@ def touches(n, cfg=None) -> bool:
 
 def touches_modules(n, cfg=None) -> bool:
     """Whether a solve of ``n`` has a plant that switches several modules, of a fixed size or sized by the solve, with
-    a ramp, start or stop limit below their full output. Only a ramp limit is known to bring the fault about; start
-    and stop limits count to be safe."""
+    a ramp, start or stop limit below their full output. A ramp limit alone can bring the fault about, and
+    so can start and stop limits."""
     from services.solver import committable_ramp, module_units
 
     if not _solved_by_highs(cfg):
