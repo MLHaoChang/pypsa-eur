@@ -11,49 +11,119 @@ on the upper end of the range (rule of GK A2 (14)), as a bounded ``Pocket``: "me
 
 Every doubt counts against the branch's absence being harmless:
 
-* **Firm supply** is a generator at its lowest availability, a Link that turns a fuel into power where such a generator
-  reaches the fuel, and the site's import Links. A battery or a tank runs out: supply, but not firm.
+* **Firm supply** is a generator at its lowest availability without a limit on its fuel, and the site's import Links. A
+  battery or a tank runs out: supply, but not firm. A Link that turns a fuel into power brings what reaches it.
 * **Another way round** counts with what it carries in its worst hour, so not at all when it is switched off, not built
-  or closed at times. All ways together (a maximum flow) must bring every load's highest demand.
+  or closed at times. All of them together must bring every load's highest demand, with their losses and, for lines and
+  transformers in a ring, the flows their reactances give.
 * A plan over several periods is read in each of them.
 
-A branch that brings the loads nothing they lack without it is left out: the shortfall is then not its doing. Voltage
-laws are not modelled, and a line or transformer carries ``s_nom`` x ``s_max_pu``. Whether a branch in service is large
-enough is not asked here (E4-23)."""
+A branch that brings the loads nothing they lack without it is left out: the shortfall is then not its doing. Not asked
+here: whether a branch in service is large enough (E4-23), and two failures at once, such as a branch and the engine
+behind it. Fuel that other uses take is not subtracted."""
 
 from __future__ import annotations
 
 import dataclasses
+import functools
+import itertools
 import math
+from typing import NamedTuple
 
 import numpy as np
+from scipy.optimize import linprog
 from scipy.sparse import coo_matrix, csr_matrix
-from scipy.sparse.csgraph import breadth_first_order, maximum_flow
+from scipy.sparse.csgraph import breadth_first_order, connected_components, maximum_flow
 
 from services.adequacy.critical_feeders import Pocket
 
 _BRANCHES = (("links", "p_nom"), ("lines", "s_nom"), ("transformers", "s_nom"))
 _SUPPLY = (("generators", "p_nom"), ("storage_units", "p_nom"), ("stores", "e_nom"))
 
-#: The whole demand in the integer units ``maximum_flow`` counts in, and what is rounding in them.
-_UNITS, _ROUNDING = 10**8, 100
+#: The whole demand in the integer units ``maximum_flow`` counts in, and the share of it that is rounding.
+_UNITS, _ROUNDING = 10**8, 1e-6
+
+#: Flow problems for one period before a branch still in doubt is named without more: an hour of a large network.
+_MOST_FLOWS = 200_000
+
+
+class _Way(NamedTuple):
+    """One direction of a branch."""
+
+    start: str
+    end: str
+    key: tuple[str, str]
+    #: what arrives at ``end``, MW in each hour; inf for a size still to be chosen
+    mw: np.ndarray
+    #: the share that arrives of what enters
+    gain: float
+    #: reactance of a line or transformer; None for a Link, whose flow is controlled
+    x: float | None
+
+
+def _sizes(n, blocks) -> list[dict[str, dict[str, float]]]:
+    """Per period each asset in service with its size there, what is built in a later stage left out; inf where no solve
+    has chosen it yet."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.activity import active_mask
+
+    out: list[dict[str, dict[str, float]]] = [{} for _ in blocks]
+    for frame, col in (*_BRANCHES, *_SUPPLY):
+        if col != "s_nom":
+            sizes = cf._sizes(n, frame, blocks)
+            for k, by_name in enumerate(out):
+                by_name[frame] = {x: float(v[k]) for x, v in sizes.items() if v[k] > 0}
+            continue
+        typed = {str(x): _size(row, col) for x, row in getattr(n, frame).iterrows()}
+        for by_name, (period, *_rows) in zip(out, blocks):
+            on = active_mask(n, frame, period)
+            by_name[frame] = {x: typed[x] for x, v in on.items() if v and typed[x] > 0}
+    return out
 
 
 def _size(row, col: str) -> float:
-    """The size a plan gives an asset: the solve's where it chooses, else the typed one."""
-    chosen = bool(row.get(f"{col}_extendable", False))
-    size = float(row.get(f"{col}_opt" if chosen else col, 0.0))
-    return size if math.isfinite(size) and size > 0 else 0.0
+    """The size of a line or transformer: the solve's where it chooses, inf before it has, else the typed one."""
+    chosen = bool(row[f"{col}_extendable"])
+    size = float(row[f"{col}_opt" if chosen else col])
+    if math.isfinite(size) and size > 0:
+        return size
+    return math.inf if chosen else 0.0
 
 
-def _range(n, frame: str, name: str, attr: str, hours) -> tuple[float, float]:
-    """The lowest and highest value of a per-unit bound over ``hours``."""
+def _hourly(n, frame: str, name: str, attr: str, hours) -> np.ndarray:
+    """A per-unit bound in each of ``hours``; 0 where it has no value."""
     series = getattr(n, f"{frame}_t")[attr]
     if name in series.columns:
         v = series[name].to_numpy(dtype=float)[hours]
-        return float(v.min()), float(v.max())
-    v = float(getattr(n, frame).at[name, attr])
-    return v, v
+    else:
+        v = np.full(hours.stop - hours.start, float(getattr(n, frame).at[name, attr]))
+    return np.where(np.isfinite(v), v, 0.0)
+
+
+def _reactance(n, frame: str, row) -> float:
+    """In one unit for lines and transformers, as the solve takes it."""
+    if frame == "lines":
+        v = float(n.buses.at[row["bus0"], "v_nom"])
+        x = float(row["x"]) / (v * v if v > 0 else 1.0)
+    else:
+        size = float(row["s_nom"])
+        x = float(row["x"]) * float(row["tap_ratio"]) / (size if size > 0 else 1.0)
+    return max(x, 1e-12)
+
+
+def _sure(size: float, low: float) -> float:
+    """What an asset gives in its worst hour; a size still to be chosen is sure of nothing."""
+    return size * low if low > 0 and math.isfinite(size) else 0.0
+
+
+def _product(size: float, pu: np.ndarray) -> np.ndarray:
+    """``size`` x ``pu`` in each hour, 0 where ``pu`` is, whatever the size."""
+    return np.multiply(size, pu, out=np.zeros(len(pu)), where=pu > 0)
+
+
+def _much(total: float) -> float:
+    """Supply without a limit, in a problem that serves ``total``."""
+    return 1e4 * total
 
 
 def _add(by_bus: dict, bus: str, mw) -> None:
@@ -74,137 +144,145 @@ def _reach(start, ways: dict, without, around: str | None = None) -> set[str]:
 class _Plan:
     """The site in one investment period, ``hours`` its rows of the horizon."""
 
-    def __init__(self, n, period, hours, buses, electric, import_links, load) -> None:
-        from services.adequacy.activity import active_mask
+    def __init__(self, n, sizes, hours, buses, electric, import_links, load) -> None:
+        from services.adequacy.hub_parts import _fuel_limited
+        from services.adequacy.slack import slack_generator_mask
 
-        on = {
-            frame: {str(k) for k, v in active_mask(n, frame, period).items() if bool(v)}
-            for frame, _ in (*_BRANCHES, *_SUPPLY)
-        }
-        self.electric, self.hours = electric, hours
-        #: branch -> [(from, to, MW)] for each way it can ever carry power
-        self.feeds: dict[tuple[str, str], list[tuple[str, str, float]]] = {}
-        #: between electric buses: (from, to, branch, MW in its worst hour, MW in its best)
-        self.ways: list[tuple[str, str, tuple[str, str], float, float]] = []
-        # ``into``/``out``: ways that are ever open; ``sure_into``: always open.
+        self.hours = hours
+        self.ways: list[_Way] = []
+        # From and to each bus: (bus, branch) for every way that is ever open.
         self.into: dict[str, list] = {}
         self.out: dict[str, list] = {}
-        self.sure_into: dict[str, list] = {}
-        self.sources: set[str] = set()
-        self.firm: dict[str, float] = {}
-        #: the most any supply can give, storage in it
-        self.most: dict[str, float] = {}
-        self.fuelled: list[tuple[str, str, float, float]] = []
-        for frame, col in _BRANCHES:
-            for name, row in getattr(n, frame).iterrows():
-                size, name = _size(row, col), str(name)
-                if name not in on[frame] or not (size > 0 or row[f"{col}_extendable"]):
+        firm: dict[str, float] = {}
+        #: the most that generators and the import can give, and what storage can add
+        running: dict[str, float] = {}
+        stored: dict[str, float] = {}
+        for frame, _ in _BRANCHES:
+            df = getattr(n, frame)
+            for name, size in sizes[frame].items():
+                row, key = df.loc[name], (frame, name)
+                a, b = str(row["bus0"]), str(row["bus1"])
+                if frame != "links":
+                    pu, x = _hourly(n, frame, name, "s_max_pu", hours), _reactance(n, frame, row)  # fmt: skip
+                    self._way(key, a, b, size, pu, 1.0, x, buses)
+                    self._way(key, b, a, size, pu, 1.0, x, buses)
                     continue
-                if frame == "links":
-                    self._link(n, name, row, size, buses, name in import_links)
+                pu = _hourly(n, frame, name, "p_max_pu", hours)
+                eff = float(_hourly(n, frame, name, "efficiency", hours).min())
+                if name in import_links:
+                    # Its outages and the grid's are drawn: here it is supply at the site's end.
+                    for bus in {a, b} & electric:
+                        share = max(min(eff, 1.0), 0.0) if bus == b else 1.0
+                        _add(firm, bus, _sure(size, float(pu.min())) * share)
+                        _add(running, bus, _product(size, pu * share).max())
                     continue
-                ends = str(row["bus0"]), str(row["bus1"])
-                low, high = _range(n, frame, name, "s_max_pu", hours)
-                for way in (ends, ends[::-1]):
-                    self._way((frame, name), *way, size, low, high, buses)
-        for frame, col in _SUPPLY:
-            for name, row in getattr(n, frame).iterrows():
-                bus, size, name = str(row["bus"]), _size(row, col), str(name)
-                if name not in on[frame] or bus not in buses or size <= 0:
+                if (
+                    a not in electric or b in electric
+                ):  # what an electrolyser makes is not firm
+                    self._way(key, a, b, size, pu, eff, None, buses)
+                back = -_hourly(n, frame, name, "p_min_pu", hours)
+                if b not in electric or a in electric:
+                    self._way(key, b, a, size, back, 1.0, None, buses)
+        slack = slack_generator_mask(n.generators)
+        for frame, _ in _SUPPLY:
+            for name, size in sizes[frame].items():
+                bus = str(getattr(n, frame).at[name, "bus"])
+                if bus not in buses:
                     continue
-                low = high = 1.0
-                if frame == "generators":
-                    low, high = _range(n, frame, name, "p_max_pu", hours)
-                if high <= 0:
-                    continue
-                self.sources.add(bus)
-                if frame == "generators" and low > 0:
-                    _add(self.firm, bus, size * low)
-                _add(self.most, bus, size * high)
-        # A fuel unit is firm where a firm source of its fuel reaches it.
-        wells = {b for b in self.firm if b not in electric}
-        for fuel, bus, low, high in self.fuelled:
-            if low > 0 and _reach(fuel, self.sure_into, None) & wells:
-                _add(self.firm, bus, low)
-            if _reach(fuel, self.into, None) & self.sources:
-                _add(self.most, bus, high)
-        self._demand(load)
-
-    def _demand(self, load) -> None:
-        self.at = {b: i for i, b in enumerate(sorted(self.electric))}
+                if frame != "generators":
+                    # How long it lasts is not asked, so neither is how much it gives.
+                    stored[bus] = math.inf
+                elif not slack[name]:
+                    pu = _hourly(n, frame, name, "p_max_pu", hours)
+                    _add(running, bus, _product(size, pu).max())
+                    if not _fuel_limited(n, name):
+                        _add(firm, bus, _sure(size, float(pu.min())))
+        self.at = {b: i for i, b in enumerate(sorted(buses))}
+        self.firm, self.running, self.stored = (
+            np.array([mw.get(b, 0.0) for b in self.at], dtype=float)
+            for mw in (firm, running, stored)
+        )
         #: every load at its highest hour in the period
         self.peak = np.zeros(len(self.at))
         for bus, mw in load.items():
-            if bus in self.at:
-                self.peak[self.at[bus]] = np.max(mw[self.hours], initial=0.0)
+            if bus in electric:
+                self.peak[self.at[bus]] = np.max(mw[hours], initial=0.0)
         self.loads = {b for b, i in self.at.items() if self.peak[i] > 0}
-        self.supply = self._by_bus(self.firm)
-        self.tail = np.array([self.at[w[0]] for w in self.ways], dtype=int)
-        self.head = np.array([self.at[w[1]] for w in self.ways], dtype=int)
-        self.worst = np.array([w[3] for w in self.ways], dtype=float)
-        self.best = np.array([w[4] for w in self.ways], dtype=float)
+        self.tail = np.array([self.at[w.start] for w in self.ways], dtype=int)
+        self.head = np.array([self.at[w.end] for w in self.ways], dtype=int)
+        self.gain = np.array([w.gain for w in self.ways], dtype=float)
+        self.passive = np.array([w.x is not None for w in self.ways], dtype=bool)
+        self.chosen = np.array([not math.isinf(w.mw.max()) for w in self.ways], dtype=bool)  # fmt: skip
+        self.worst = np.array([_sure(1.0, w.mw.min()) if c else 0.0
+                               for w, c in zip(self.ways, self.chosen)], dtype=float)  # fmt: skip
+        self.flows = 0
         #: the branches that carry something when firm supply covers every load; None when it can't. Any other
         #: branch can be done without.
-        short, _, flow = self._flow(self.worst, self.supply, self.peak)
-        self.carrying = None
-        if not short.any():
-            used = {(int(a), int(b)) for a, b in zip(*(flow > 0).nonzero())}
-            self.carrying = {
-                w[2]
-                for w, a, b in zip(self.ways, self.tail, self.head)
-                if (int(a), int(b)) in used
-            }
+        short, _, used = self._flow(self.worst, self.firm, self.peak)
+        self.carrying = None if short.any() else {self.ways[i].key for i in used}
 
-    def _by_bus(self, mw: dict[str, float]) -> np.ndarray:
-        return np.array([mw.get(b, 0.0) for b in self.at], dtype=float)
+    def _way(self, key, a: str, b: str, size, pu, gain, x, buses) -> None:
+        mw = _product(size, np.maximum(pu, 0.0) * max(gain, 0.0))
+        if a in buses and b in buses and a != b and mw.any():
+            self.ways.append(_Way(a, b, key, mw, gain, x))
+            self.out.setdefault(a, []).append((b, key))
+            self.into.setdefault(b, []).append((a, key))
 
-    def _way(self, key, a: str, b: str, size, low, high, buses) -> None:
-        """A way from ``a`` to ``b`` that carries ``low`` to ``high`` of ``size``."""
-        if a not in buses or b not in buses or a == b or not high > 0:
-            return
-        worst = size * low if low > 0 else 0.0
-        if a in self.electric and b in self.electric:
-            # A size the solve has yet to choose is no limit.
-            best = size * high if size > 0 else math.inf
-            self.feeds.setdefault(key, []).append((a, b, best))
-            self.ways.append((a, b, key, worst, best))
-        self.out.setdefault(a, []).append((b, key))
-        self.into.setdefault(b, []).append((a, key))
-        if worst > 0:
-            self.sure_into.setdefault(b, []).append((a, key))
+    @functools.cached_property
+    def states(self) -> np.ndarray:
+        """What the ways carry (MW), one row for each different hour."""
+        if not self.ways:
+            return np.zeros((1, 0))
+        return np.unique(np.array([w.mw for w in self.ways]), axis=1).T
 
-    def _link(self, n, name: str, row, size: float, buses, is_import) -> None:
-        a, b = str(row["bus0"]), str(row["bus1"])
-        low, high = _range(n, "links", name, "p_max_pu", self.hours)
-        back_low, back_high = _range(n, "links", name, "p_min_pu", self.hours)
-        eff = _range(n, "links", name, "efficiency", self.hours)[0]
-        if is_import:
-            # Its outages and the grid's are drawn: here it is supply at the site's end.
-            for bus in {a, b} & self.electric:
-                share = min(eff, 1.0) if bus == b else 1.0
-                if low > 0 and size > 0:
-                    _add(self.firm, bus, size * low * share)
-                if high > 0:
-                    _add(self.most, bus, (size or math.inf) * high * share)
-            return
-        key = ("links", name)
-        if eff > 0:
-            self._way(key, a, b, size, low * eff, high * eff, buses)
-            fuel = a in buses and a not in self.electric and b in self.electric
-            if fuel and high > 0 and size > 0:
-                self.fuelled.append((a, b, size * max(low, 0.0) * eff, size * high * eff))  # fmt: skip
-        self._way(key, b, a, size, -back_high, -back_low, buses)
+    def _short(self, mw, buses) -> set[str]:
+        """Those of ``buses`` that firm supply over the ways (``mw`` each) can leave short at the highest demand; all of
+        them where losses or a ring leave open which."""
+        short = self._flow(mw, self.firm, self.peak)[0]
+        found = {bus for bus in buses if short[self.at[bus]]}
+        if not found or not self._is_linear(mw):
+            return found
+        last = np.zeros(len(self.at), dtype=bool)
+        last[[self.at[bus] for bus in buses]] = True
+        return found if self._flow(mw, self.firm, self.peak, last)[0].any() else set()
 
-    def _flow(self, ways, supply, demand) -> tuple[np.ndarray, int, csr_matrix]:
-        """Send the most from ``supply`` (MW per bus) over ``ways`` (MW per way) to ``demand``. Returns the buses that
-        stay short, or could in place of one that does, what is served (in ``_UNITS``), and the flow between buses."""
-        n, total = len(self.at), float(demand.sum())
+    def _is_linear(self, mw) -> bool:
+        """Whether losses or a ring of lines need more than a maximum flow."""
+        is_open = mw > 0
+        return bool(np.any(self.gain[is_open] != 1.0)) or self._ring(
+            is_open & self.passive
+        )
+
+    def _flow(
+        self, mw, supply, demand, last=None
+    ) -> tuple[np.ndarray, float, np.ndarray]:
+        """Send the most from ``supply`` (MW per bus) over the ways (``mw`` each) to ``demand``. Returns the buses that
+        can stay short, the share of the demand that is served, and the ways that carry something. ``last``: the loads
+        that are served after all others, where the problem is linear."""
+        total = float(demand.sum())
         if total <= 0:
-            return np.zeros(n, dtype=bool), _UNITS, csr_matrix((n, n), dtype=np.int32)
+            return np.zeros(len(self.at), dtype=bool), 1.0, np.zeros(0, dtype=int)
+        self.flows += 1
+        if self._is_linear(mw):
+            return self._linear(np.minimum(mw, total), np.minimum(supply, _much(total)), demand, total, last)  # fmt: skip
+        return self._maximum(mw, supply, demand, total)
+
+    def _ring(self, lines: np.ndarray) -> bool:
+        """Whether lines and transformers form a ring, two side by side included."""
+        lines = np.flatnonzero(lines)
+        if not lines.size:
+            return False
+        n = len(self.at)
+        graph = coo_matrix((np.ones(lines.size), (self.tail[lines], self.head[lines])), shape=(n, n))  # fmt: skip
+        parts = connected_components(graph, directed=False)[0]
+        return len({self.ways[i].key for i in lines}) > n - parts
+
+    def _maximum(self, mw, supply, demand, total) -> tuple[np.ndarray, float, np.ndarray]:  # fmt: skip
+        n = len(self.at)
         source, sink, each = n, n + 1, np.arange(n)
         cap = coo_matrix(
             (
-                np.minimum(np.concatenate([ways, supply, demand]), total),
+                np.minimum(np.concatenate([mw, supply, demand]), total),
                 (
                     np.concatenate([self.tail, np.full(n, source), each]),
                     np.concatenate([self.head, each, np.full(n, sink)]),
@@ -217,61 +295,117 @@ class _Plan:
         best = maximum_flow(cap, source, sink)
         left = (cap - best.flow).tocsr()
         # Rounding is no shortfall and no spare way.
-        left.data[left.data <= _ROUNDING] = 0
+        left.data[left.data <= _ROUNDING * _UNITS] = 0
         left.eliminate_zeros()
         found = breadth_first_order(
             left.T.tocsr(), sink, directed=True, return_predecessors=False
         )
         short = np.zeros(n + 2, dtype=bool)
         short[found] = True
-        return short[:n], int(best.flow_value), best.flow[:n, :n]
+        carried = np.asarray(best.flow[self.tail, self.head]).ravel() if self.ways else np.zeros(0)  # fmt: skip
+        return (
+            short[:n],
+            best.flow_value / _UNITS,
+            np.flatnonzero((carried > 0) & (mw > 0)),
+        )
+
+    def _linear(self, mw, supply, demand, total, last) -> tuple[np.ndarray, float, np.ndarray]:  # fmt: skip
+        """The same with losses and, between lines and transformers, Kirchhoff's voltage law."""
+        n, ways = len(self.at), np.flatnonzero(mw > 0)
+        k = ways.size
+        # One balance per bus: what arrives, less what leaves, plus supply, less what is served.
+        rows = [self.head[ways], self.tail[ways], np.arange(n), np.arange(n)]
+        cols = [np.arange(k), np.arange(k), k + np.arange(n), k + n + np.arange(n)]
+        data = [self.gain[ways], -np.ones(k), np.ones(n), -np.ones(n)]
+        # An angle per bus; a line's flow is the difference over its reactance.
+        pairs: dict[tuple[str, str], list[int]] = {}
+        for i in np.flatnonzero(self.passive[ways]):
+            pairs.setdefault(self.ways[ways[i]].key, []).append(int(i))
+        usual = float(np.median([self.ways[ways[i[0]]].x for i in pairs.values()] or [1.0]))  # fmt: skip
+        for row, (i, *back) in enumerate(pairs.values(), n):
+            way = ways[i]
+            slope = usual / self.ways[way].x
+            rows.append(np.full(3 + len(back), row))
+            cols.append([i, *back, k + 2 * n + self.tail[way], k + 2 * n + self.head[way]])  # fmt: skip
+            data.append([1.0, *(-1.0 for _ in back), -slope, slope])
+        cost = np.zeros(k + 3 * n)
+        cost[k + n : k + 2 * n] = -1.0
+        if last is not None:
+            cost[k + n : k + 2 * n][last] = -0.999
+        most = np.concatenate([mw[ways] / self.gain[ways], supply, demand]) / total
+        found = linprog(
+            cost,
+            A_eq=csr_matrix((np.concatenate(data), (np.concatenate(rows), np.concatenate(cols))),
+                            shape=(n + len(pairs), k + 3 * n)),
+            b_eq=np.zeros(n + len(pairs)),
+            bounds=np.column_stack([np.concatenate([np.zeros(k + 2 * n), np.full(n, -np.inf)]),
+                                    np.concatenate([most, np.full(n, np.inf)])]),
+            method="highs",
+        )  # fmt: skip
+        if found.x is None:
+            raise RuntimeError(f"the supply of a site could not be worked out: {found.message}")  # fmt: skip
+        each = found.x[k + n : k + 2 * n]
+        served = float(each.sum())
+        # Which load goes short is a choice: it can be any, or one of the last.
+        short = (demand > 0) & (served < 1.0 - _ROUNDING)
+        if last is not None:
+            short = last & (each < demand / total - _ROUNDING)
+        return short, served, ways[found.x[:k] > _ROUNDING / 100]
 
     def needed_by(self, key) -> set[str]:
         """The load buses that ``key`` brings supply to and that firm supply can't cover without it."""
         if self.carrying is not None and key not in self.carrying:
             return set()
-        short: set[str] = set()
-        others = np.array([w[2] != key for w in self.ways], dtype=bool)
-        left = None
-        for a, b, mw in self.feeds.get(key, ()):
+        ends = [(w.start, w.end) for w in self.ways if w.key == key]
+        others = np.array([w.key != key for w in self.ways], dtype=bool)
+        needed: set[str] = set()
+        mw = np.where(others, self.worst, 0.0)
+        for a, b in ends:
             behind = _reach(b, self.out, key)
-            loads = behind & self.loads
-            if not loads:
-                continue
-            if left is None:
-                ways = np.where(others, self.worst, 0.0)
-                left = self._flow(ways, self.supply, self.peak)[0]
-            found = {bus for bus in loads if left[self.at[bus]]}
-            if found and not self._replaced(a, b, mw, key, others, behind):
-                short |= found
-        return short
+            found = (
+                self._short(mw, behind & self.loads) if behind & self.loads else set()
+            )
+            # With it, firm supply covers every load, without it not: then it is the cause.
+            if found and (
+                self.carrying is not None
+                or not self._replaced(a, b, others, behind, key)
+            ):
+                needed |= found
+        return needed
 
-    def _replaced(self, a: str, b: str, mw: float, key, others, behind) -> bool:
-        """Whether the loads behind the feed get as much without it: with firm supply alone, and with all supply
-        before the feed at its most. Then its outage is no cause, however little supply there is."""
+    def _replaced(self, a: str, b: str, others, behind, key) -> bool:
+        """Whether the loads get as much without the feed from ``a`` to ``b`` in every hour: from firm supply alone,
+        and with more before the feed. Then its outage is no cause, however little supply there is."""
         before = _reach(a, self.into, key, around=b)
-        most = [bus in before for bus in self.at]
-        supplies = (self.supply, np.where(most, self._by_bus(self.most), self.supply))
-        this = np.array([w[:3] == (a, b, key) for w in self.ways], dtype=bool)
-        # A way that may be closed or not built is no replacement. One that lies behind the feed only counts as
-        # open: closed, it fails with or without.
+        far = np.array([bus in before for bus in self.at], dtype=bool)
+        supplies = [self.firm]
+        for more in (self.running, self.running + self.stored):
+            supply = np.where(far, more, self.firm)
+            if not any(np.array_equal(supply, x) for x in supplies):
+                supplies.append(supply)
+        # A way still to be built is no replacement. One that lies behind the feed only counts as built: without it, the
+        # load is short with the feed or not.
         only = behind - _reach(a, self.out, key, around=b)
-        beyond = np.array([w[0] in only for w in self.ways], dtype=bool)
-        # Together, and each alone: another load may take what the site has to give whether the feed is in or not.
-        loads = [self.at[bus] for bus in sorted(behind & self.loads)]
-        sets = [loads, *([i] for i in loads if len(loads) > 1)]
-        for members in sets:
+        beyond = np.array([w.start in only for w in self.ways], dtype=bool)
+        built = [self.chosen | beyond | ~others]
+        if not built[0].all():
+            built.append(np.ones_like(beyond))
+        # All together, those behind the feed, and each alone: another load may take what the site has to give whether
+        # the feed is in or not.
+        mine = sorted(self.at[bus] for bus in behind & self.loads)
+        sets = list(dict.fromkeys([tuple(sorted(self.at[x] for x in self.loads)), tuple(mine),
+                                   *((i,) for i in mine)]))  # fmt: skip
+        for members, supply, state, there in itertools.product(sets, supplies, self.states, built):  # fmt: skip
+            if self.flows >= _MOST_FLOWS:
+                return False
             demand = np.zeros_like(self.peak)
-            demand[members] = self.peak[members]
-            for supply in supplies:
-                for is_open in (beyond, np.ones_like(beyond)):
-                    ways = np.where(others, np.where(is_open, self.best, self.worst), 0.0)  # fmt: skip
-                    alone = self._flow(ways, supply, demand)[1]
-                    if alone >= _UNITS - _ROUNDING:
-                        continue
-                    with_it = self._flow(np.where(this, mw, ways), supply, demand)[1]
-                    if with_it - alone > _ROUNDING:
-                        return False
+            demand[list(members)] = self.peak[list(members)]
+            mw = np.where(there, state, 0.0)
+            alone = self._flow(np.where(others, mw, 0.0), supply, demand)[1]
+            if alone >= 1.0 - _ROUNDING:
+                continue
+            if self._flow(mw, supply, demand)[1] - alone > _ROUNDING:
+                return False
         return True
 
 
@@ -367,8 +501,9 @@ def read(n, scope, load) -> Feeds:
 
     found = rates(n, scope)
     site = _site(n, scope)
+    blocks = period_blocks(n.snapshots)
     plans = [
-        _Plan(n, period, slice(start, end), *site, load)
-        for period, start, end in period_blocks(n.snapshots)
+        _Plan(n, sizes, slice(start, end), *site, load)
+        for sizes, (_period, start, end) in zip(_sizes(n, blocks), blocks)
     ] if found else []  # fmt: skip
     return Feeds(plans, found, len(n.snapshots))

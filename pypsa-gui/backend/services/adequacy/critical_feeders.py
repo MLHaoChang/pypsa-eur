@@ -1672,19 +1672,20 @@ def branches_text(branches: list[Pocket], weights, years: float) -> str:
     its = "its" if len(found) == 1 else "their"
     return (
         f"Loads depend on {_hours_listed(found)}, with no second way that carries them alone. "
-        f"The simulation does not draw {its} outages, so {its} whole time out is added to the "
-        "upper end of the range"
+        f"The simulation does not draw {its} outages, so {its} whole time out counts as shortfall"
     )
 
 
-def feeds_note(feeds: dict | None, verdict: str | None) -> str | None:
+def feeds_note(feeds: dict | None, verdict: str | None, never_out=()) -> str | None:
     """What stands beside a verdict on a site with ``FleetScope.single_feeds``: that a goal met holds with these
-    outages, and which have no outage data. None beside a miss, which more outages leave a miss."""
+    outages, and which have no outage data. None beside a miss, which more outages leave a miss.
+    ``never_out``: the Links without data on a site with loads that must stay on, where the reader has no note of the
+    study's (``feeder_note``)."""
     from services.adequacy.scope_statements import quoted
 
-    if not feeds or verdict in ("miss", "fail"):
+    if verdict in ("miss", "fail"):
         return None
-    out = []
+    feeds, out = feeds or {"counted": [], "no_data": []}, []
     if verdict == "pass" and (found := feeds["counted"]):
         out.append(
             "The goal is met even with the whole time out of "
@@ -1696,6 +1697,12 @@ def feeds_note(feeds: dict | None, verdict: str | None) -> str | None:
         out.append(
             f"Not counted: loads depend on {quoted([x['name'] for x in rows])}, which {'has' if one else 'have'} no "
             f"usable outage data. Enter {'it' if one else 'them'} and run again."
+        )
+    if never_out:
+        one = len(never_out) == 1
+        out.append(
+            f"Taken as never failing: {quoted(never_out)}, without usable outage data. "
+            f"Enter {'it' if one else 'them'} and run again."
         )
     return " ".join(out) or None
 

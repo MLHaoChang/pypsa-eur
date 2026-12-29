@@ -10,9 +10,9 @@ import dataclasses
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from services.adequacy import critical_feeders as cf
 from services.adequacy import assumed_ranges as ranges
 from services.adequacy import site_shortfall
 from services.adequacy.eh_review import review_report
@@ -59,9 +59,10 @@ def _uncounted(n):
 def test_a_way_round_must_carry_the_load(size, feeds):
     n = _feed("Line")
     n.add("Transformer", "small", bus0="island", bus1="crit", s_nom=size, x=0.1)
+    n.lines.at["feed", "x"] = 0.1 / 20.0  # each carries its share of its size
     assert [f[0] for f in _uncounted(n)] == feeds
     # Two that carry the load only together: neither can be missed.
-    n.lines.at["feed", "s_nom"] = 5.0
+    n.lines.loc["feed", ["s_nom", "x"]] = 5.0, 0.1 / 5.0
     assert [f[0] for f in _uncounted(n)] == [*feeds, "small"]
 
 
@@ -325,7 +326,7 @@ def test_a_goal_stands_where_it_holds_with_the_branch_out_for_its_whole_time():
     assert (goal["verdict"], goal["confident"]) == ("not_confident", False)
     assert goal["feeder_text"] == (
         "Loads depend on “feed” (5 h/yr), with no second way that carries them alone. The simulation does not draw its "
-        "outages, so its whole time out is added to the upper end of the range, which with the other hours exceeds the "
+        "outages, so its whole time out counts as shortfall, which with the other hours exceeds the "
         "goal of 3 h/yr. A second way beside it, or equipment with fewer outages, would settle it."
     )
     assert "feeds_note" not in goal
@@ -347,6 +348,35 @@ def test_two_branches_that_only_together_break_the_goal():
     assert goal["verdict"] == "not_confident"
     assert "“feed” (0.8 h/yr) and “t” (0.7 h/yr)" in goal["feeder_text"]
     assert "A second way beside each" in goal["feeder_text"]
+
+
+@pytest.mark.parametrize("cls", ["Generator", "Link"])
+def test_what_is_built_in_a_later_period_replaces_no_branch_before_it(cls):
+    n = _feed(rate=_hours(4.0))
+    _staged(n)
+    first, last = (int(y) for y in n.investment_periods)
+    ends = {"bus": "crit"} if cls == "Generator" else {"bus0": "island", "bus1": "crit"}
+    n.add(cls, "later", **ends, p_nom_extendable=True)
+    n.c[cls].static.at["later", "p_nom_opt"] = 20.0  # all periods together
+    n.meta["vintage_results"] = {
+        cls: {"later": {"initial_capacity": 0.0,
+                        "periods": [{"build_year": last, "p_nom_opt": 20.0}]}}
+    }  # fmt: skip
+    site = _site_of(n)
+    (pocket,) = [p for p in site.critical_pockets if p.branch and p.feeders == ["feed"]]
+    spans = {int(lab): slice(s, e) for lab, s, e in site.mc_inputs.periods}
+    assert np.all(pocket.unmet[spans[first]] == _hours(4.0))
+    assert not pocket.unmet[spans[last]].any()
+
+
+def test_an_hour_without_a_value_is_sure_of_nothing():
+    n = _feed(rate=_hours(5.0))
+    n.add("Line", "second", bus0="island", bus1="crit", s_nom=20.0, x=0.1)
+    assert not _uncounted(n)
+    n.lines_t.s_max_pu = pd.DataFrame({"second": 1.0}, index=n.snapshots)
+    assert not _uncounted(n)
+    n.lines_t.s_max_pu.iloc[3, 0] = np.nan
+    assert _uncounted(n)
 
 
 def test_a_branch_that_a_load_needs_in_one_period_only():
@@ -565,3 +595,116 @@ def test_a_kept_met_from_before_the_correction_no_longer_counts(
 
 def test_a_kept_met_on_a_site_that_cannot_be_read_no_longer_counts():
     assert loop_outdated({"status": "met"}, None) is True
+
+
+# ── What makes a way round no way round ───────────────────────────────────
+
+
+def _named(n) -> dict[str, list[str]]:
+    return {f["name"]: f["buses"] for f in _feeds(n)["counted"]}
+
+
+def _neighbour(kind, own_load):
+    """Bus C with an engine of 10 MW, as much as the hospital needs."""
+    n = _feed()
+    n.add("Bus", "C", carrier="AC")
+    n.add("Load", "c", bus="C", p_set=own_load)
+    n.add("Generator", "gc", bus="C", p_nom=10.0)
+    size = {"p_nom": 10.0} if kind == "Link" else {"s_nom": 10.0, "x": 0.1}
+    n.add(kind, "nb", bus0="C", bus1="crit", **size)
+    return n
+
+
+@pytest.mark.parametrize("kind", ["Link", "Line"])
+def test_a_neighbours_supply_counts_once(kind):
+    assert "crit" in _named(_neighbour(kind, 10.0))["feed"]
+    assert "feed" not in _named(_neighbour(kind, 0.0))
+
+
+@pytest.mark.parametrize("backup, needed", [([0.0, 1.0], True), ([1.0, 0.0], False)])
+def test_ways_count_in_the_hours_they_are_open(backup, needed):
+    n = _feed()
+    n.add("Bus", "mid", carrier="AC")
+    n.lines.at["feed", "bus0"] = "mid"
+    n.add("Link", ["up", "round"], bus0="island", bus1=["mid", "crit"], p_nom=20.0)
+    _series(n, "links", "up", "p_max_pu", [1.0, 0.0])
+    _series(n, "links", "round", "p_max_pu", backup)
+    # Open whenever the feed can bring something, the way round replaces it.
+    assert ("feed" in _named(n)) is needed
+
+
+@pytest.mark.parametrize("mw, needed", [(65.0, True), (71.0, False)])
+def test_a_way_round_takes_its_losses_from_the_supply(mw, needed):
+    # 50 MW for the town and 10 MW for the hospital, which take 20 MW at 50 %.
+    n = _feed()
+    n.links.at["import_poc", "p_nom"] = 0.0
+    n.generators["p_nom"] = [mw, 0.0]
+    n.add("Link", "round", bus0="island", bus1="crit", p_nom=30.0, efficiency=0.5)
+    assert ("feed" in _named(n)) is needed
+
+
+@pytest.mark.parametrize("x, needed", [(1.0, True), (0.1, False)])
+def test_a_ring_shares_its_flow_by_reactance(x, needed):
+    # Two of 6 MW: 10 MW only where they take equal parts.
+    n = _feed()
+    n.add("Line", ["a", "b"], bus0="island", bus1="crit", s_nom=6.0, x=[0.1, x])
+    assert ("feed" in _named(n)) is needed
+
+
+def test_a_ring_reads_a_transformers_reactance_on_its_size():
+    n = _feed()
+    n.buses["v_nom"] = 10.0
+    n.add("Line", "a", bus0="island", bus1="crit", s_nom=6.0, x=10.0)  # 0.1 at 10 kV
+    n.add("Transformer", "b", bus0="island", bus1="crit", s_nom=6.0, x=0.6)
+    assert "feed" not in _named(n)
+    n.transformers.at["b", "x"] = 6.0
+    assert "feed" in _named(n)
+
+
+@pytest.mark.parametrize("limits, needed", [({}, False), ({"e_sum_max": 20.0}, True)])
+def test_a_unit_with_little_fuel_is_not_firm(limits, needed):
+    n = _feed()
+    n.add("Generator", "diesel", bus="crit", p_nom=10.0, **limits)
+    assert ("feed" in _named(n)) is needed
+
+
+@pytest.mark.parametrize("well, needed", [(1.0, True), (19.0, True), (20.0, False)])
+def test_a_plant_gives_what_its_fuel_supply_brings(well, needed):
+    n = _feed()
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Generator", "well", bus="gas", p_nom=well)
+    n.add("Link", "chp", bus0="gas", bus1="crit", p_nom=50.0, efficiency=0.5)
+    assert ("feed" in _named(n)) is needed
+
+
+def test_supply_that_only_stands_for_a_shortfall_replaces_no_branch():
+    n = _feed()
+    n.add("Generator", "load_shedding_crit", bus="crit", p_nom=1e6, carrier="load_shedding")  # fmt: skip
+    assert "feed" in _named(n)
+
+
+def test_a_check_that_takes_too_long_names_the_branch(monkeypatch):
+    from services.adequacy import single_feeds
+
+    # No firm supply at all, and a second feed that carries everything.
+    n = _feed()
+    n.links.at["import_poc", "p_nom"] = 0.0
+    _series(n, "generators", "gen_a", "p_max_pu", [1.0, 0.0])
+    _series(n, "generators", "gen_b", "p_max_pu", [0.0, 1.0])
+    n.add("Link", "round", bus0="island", bus1="crit", p_nom=20.0)
+    assert "feed" not in _named(n)
+    monkeypatch.setattr(single_feeds, "_MOST_FLOWS", 0)
+    assert "feed" in _named(n)
+
+
+def test_a_link_without_data_stands_beside_the_verdict_of_a_site_that_must_stay_on():
+    n = _hub()
+    n.links.at["crit_feeder", "outage_rate_value"] = 0.0
+    n.add("Bus", "shed", carrier="AC")
+    n.add("Load", "shed", bus="shed", p_set=1.0)
+    n.add("Link", "duct", bus0="island", bus1="shed", p_nom=9.0)
+    said = site_shortfall.noted(_site_of(n), {"verdict": "pass"})
+    assert said["feeds_note"] == (
+        "Taken as never failing: “duct”, without usable outage data. Enter it and run again."
+    )
+    assert "feeds_note" not in site_shortfall.noted(_site_of(n), {"verdict": "miss"})

@@ -233,7 +233,12 @@ def withheld(frozen, res: dict, goal_h: float | None) -> dict:
 def noted(frozen, goal: dict) -> dict:
     """``goal`` with what stands beside its verdict on branches without a second way (``critical_feeders.feeds_note``);
     again after anything that changes the verdict."""
-    note = cf.feeds_note((frozen.scope or {}).get("single_feeds"), goal["verdict"])
+    scope = frozen.scope or {}
+    note = cf.feeds_note(
+        scope.get("single_feeds"),
+        goal["verdict"],
+        (scope.get("critical_parts") or {}).get("never_out"),
+    )
     goal = {k: v for k, v in goal.items() if k != "feeds_note"}
     return {**goal, "feeds_note": note} if note else goal
 
