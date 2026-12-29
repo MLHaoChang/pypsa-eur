@@ -67,8 +67,8 @@ Method decided by GK GridSpine (29 December):
 1. **In the solve,** a row per hour and per source behind the import (engine, battery, PV, process unit that feeds in): import + output of that source <= what the import carries. Limit: the **transformer's rating** in MW at the reactive power of that hour; the load flow has the last word. No solution with the row: solve without it, and the check fails with that reason.
 2. **After the solve,** equal engines share equally over the smallest number that keeps point 1 and each one's minimum load. Equal: same bus, size, running cost, efficiency, availability in that hour and electrical data. The sum per hour is unchanged. If no number fits, the hour stays as solved. It is a set point, not droop: with the grid connected, the other engines pick up next to nothing after a loss.
 3. **One solve** for the ranking, the cost shown and the grid checks, rows and room included.
-4. The page says that the contracted power is exceeded after a loss (data centre: about 44 to 45 MW against 40). Whether it must hold then too is with the owner; GK GridSpine's rough estimate is 2 to 3 million EUR a year.
-5. **Part A applies to the design run only,** named in the PR as an exception to the owner's rule of 12 October. The site as it is today cannot hold the rows on the data centre, so its baseline is solved without them, and the result says so beside the cost difference.
+4. The page says that the contracted power is exceeded after a loss (data centre: about 44 to 45 MW against 40). **Owner, IMPORT-AFTER-LOSS-1 (29 December):** the transformer's rating holds in the minutes after a loss, not the contracted power, and the page says so.
+5. **Part A applies to the design run only,** named in the PR. Every other solve with fixed sizes is issue 48. The site as it is today cannot hold the rows on the data centre, so its baseline is solved without them, and the result says so beside the cost difference.
 6. Tests: rows and sharing together in one run on the data centre's chosen set (no failed check, still "not decided"); unequal engines; 4 MW in total with a minimum of 3 is not split; a site where room costs money shows a higher yearly cost. Mutants: rows skipped; one engine carries all; sharing below minimum load; cost from another solve.
 
 ### Where else the off-grid rows are skipped
@@ -77,7 +77,7 @@ Method decided by GK GridSpine (29 December):
 
 - **The same fault can show outside #3351:** the grid study reads the stored dispatch. Shown for the data centre with all sizes fixed: the UPS stands at 0 MWh, and the island check fails for it. That is the state of a project after a design is taken into it (45), or after a fixed-size run. Read, not run through the app.
 - The contingency re-solves count outages. They stay as they are.
-- **Proposal, needs the owner because it changes that choice:** a solve with fixed sizes holds the rows. If they cannot be held, it runs without them as today and says so beside every island result. Own small issue before 45 goes live.
+- **Owner, FIXED-RESERVES-1 (29 December):** a normal solve with all sizes fixed keeps the rows; if they can't be kept it runs as today and says so. This replaces the choice of 12 October for the normal solve. Order: issue 48.
 
 ## PR 1: the next cheapest set
 
@@ -127,7 +127,7 @@ New units go through the whole search: reliability, dispatch and all checks. Fli
 | on; 1 diesel | 4.63 | only the unit trip fails, in 11 hours: the one grid-forming battery can trip while no diesel runs |
 | on; 1 diesel and 4 batteries (GK GridSpine's run) | 3.6 | no failed check |
 
-The owner has already decided that the rules are on in both microgrids (MG-REPAIR-1, 23 December); that repair is not on master. The table of all sets follows on that basis. The loss of a unit stays open there: the outage check doesn't run on the island load flow yet.
+The owner has already decided that the rules are on in both microgrids (MG-REPAIR-1, 23 December; 29 December: both templates as measured); that repair is not on master. The table of all sets follows on that basis. The loss of a unit stays open there: the outage check doesn't run on the island load flow yet.
 
 ## Templates (ALL-TEMPLATES-1)
 
