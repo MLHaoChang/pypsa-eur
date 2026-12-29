@@ -691,6 +691,34 @@ describe('CampusElectricalPanel', () => {
     expect((await screen.findByTestId('switchgear-IT_BUS')).textContent).toContain('31.5 kA')
   })
 
+  it('Short circuit: says which minimum is for what, or that an older run has the cables at 80 °C', async () => {
+    const st = sized()
+    const row = st.results!.short_circuit[0]
+    st.results!.short_circuit = [{ ...row, ikss_min_end_ka: 6.4 }, { ...row, bus: 'B2' }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    expect((await screen.findByTestId('fault-IT_BUS-2030')).textContent).toContain('6.40 kA')
+    // one bus without the value in a new run is not an older run
+    expect(screen.getByTestId('fault-B2-2030').textContent).toContain('Not calculated')
+    const note = screen.getByTestId('fault-minima-note').textContent
+    expect(note).toContain('90 °C')
+    expect(note).toContain('Relays are judged with hot cables')
+    cleanup()
+
+    // a campus with switches: the run is current, and another one would not calculate it either
+    st.results!.short_circuit = [{ ...row, ikss_min_end_ka: null }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    expect((await screen.findByTestId('fault-minima-note')).textContent).toBe(
+      "Ik'' min has the cables at 90 °C. The minimum with hot cables is not calculated for a campus with switches.")
+    cleanup()
+
+    api.state.mockResolvedValue(sized())
+    renderPanel()
+    expect((await screen.findByTestId('fault-minima-note')).textContent).toBe(
+      "This run is from before the change: its Ik'' min has the cables at 80 °C. Run the campus study again to get both minima.")
+  })
+
   it('lets the compliance, transformer and short-circuit tables scroll sideways rather than clip', async () => {
     api.state.mockResolvedValue(sized())
     renderPanel()
@@ -1062,13 +1090,13 @@ describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
   })
 
   it('says it is running, at which stage, asks the user to wait, and aborts through the queue', async () => {
-    api.state.mockResolvedValue({ ...sized(), run_job: job({}) })
+    api.state.mockResolvedValue({ ...sized(), run_job: job({ hours_done: 120, hours_total: 504 }) })
     queue.abort.mockResolvedValue({})
     renderPanel()
     const status = await screen.findByTestId('campus-run-status')
-    expect(status.textContent).toMatch(/island checks: the frequency sweep at the island hours/)
-    expect(status.textContent).toMatch(/step 3 of 5\)/)
-    expect(status.textContent).toMatch(/please wait/i)
+    expect(status.textContent).toMatch(/island checks: the frequency check at every hour/)
+    expect(status.textContent).toMatch(/step 3 of 5, 120 of 504 hours judged \(equal hours count once\)/)
+    expect(status.textContent).toMatch(/a few hours for a plan of a whole year/)
     expect(status.textContent).toMatch(/1:1[45]/)
     const runBtn = screen.getByRole('button', { name: /Running…/ }) as HTMLButtonElement
     expect(runBtn.disabled).toBe(true)

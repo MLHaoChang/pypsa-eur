@@ -56,17 +56,26 @@ The yearly cost names the wear of battery cells as a part of its own: no payment
 ## The ends of the range
 
 - **Good end:** every battery helps whenever load is short, also while the grid connection is in service. Off the grid, where that figure counts, a battery helps as the rule of the simulation says. Each group of machines of one kind takes 8 % off, because failures that come together can also lower the hours where all of them are needed.
-- **Bad end:** the faults of known size. A source or a feeder spares a breaker only where it carries the load in every hour and is switched on.
+- **Bad end:** the faults of known size. What is left spares a breaker only where it carries all loads at once in every hour, or brings them as much as before from the same sources. A link counts by what it can bring in that direction, so one that only sells to the grid is no supply.
 
 ## The critical load
 
 It has figures of its own when the goal is about it. Value and lower end: every other load is switched off first, on the same outages. Upper end: that of the whole site, as nobody has said that the site switches the others off, or that the critical load can do without them (its cooling, for example). So a goal is reached only when the whole site keeps it, and missed only when the critical load alone does not.
 
+## The rule for running without the grid
+
+Where the project's optimisation is held to its rule for running without the grid, the dispatch of every set is too, though all sizes are fixed (`normal_operation.dispatch`). The running cost and the grid checks come from the same rule for the same units.
+
+- A set that cannot keep it, also the site as it is today, gets the dispatch without it. It breaks the rule, with the reason, and never reads as a site that does not serve its load. Where the solver gives no answer, it is "not judged".
+- Its running cost then leaves the reserve out, and the result says so.
+- Frequency limits that do not lie around the site's frequency (47.5 to 51.5 Hz at 60 Hz) prove nothing: "not decided".
+- A project that switches the rule off gets no reserve on purpose, and the check says so.
+
 ## The grid checks
 
 The campus study runs once, on the chosen set, on a private copy (`grid_checks.py`). Its electrical model is drafted from the design, so the equipment in the project's own campus file is not used. The frequency is, and so are the fault levels, R/X and voltage of the grid connection and the power factors of the loads where their source is stated. Those are kept among the result's inputs, so a later change of one shows there.
 
-- **Counted:** each row of the study's compliance table, running without the grid (chosen hours), and the loss of one unit or branch (chosen hours).
+- **Counted:** each row of the study's compliance table, running without the grid (every hour), and the loss of one unit or branch (chosen hours).
 - Also counted, where the grid code asks for it: the reactive power of each inverter against the curve of the grid code.
 - A question that the grid code does not ask is named in the reason and counts neither way.
 - The loss of the only grid connection is answered by the check of running without the grid. Without such an answer it is "not decided".

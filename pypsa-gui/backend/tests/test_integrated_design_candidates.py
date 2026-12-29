@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import project_templates.eh_templates as T
+from services.adequacy.unit_sizes import UnitSizeError
 from services.adequacy import bop
 from services.integrated_design import contracts as C
 from services.integrated_design.candidates import offer, round_size, upfront_per_mw
@@ -237,7 +238,9 @@ def test_the_yearly_cost_is_the_same_on_a_site_with_several_stages(dc):
     assert staged["genset_new_2030"].annual_cost_eur == pytest.approx(
         one.annual_cost_eur
     )
-    assert one.annual_cost_eur == pytest.approx(602_357, rel=1e-3)
+    # 10 MW of gas engine: 633,170.70 EUR/MW over 25 years at 7 % plus 1.3186 % upkeep is 62,681.69 EUR/MW a year
+    # (60,235.72 for the gas turbine's price until E5-31).
+    assert one.annual_cost_eur == pytest.approx(626_817, rel=1e-3)
     n = T.BUILDERS[DC]()
     n.snapshot_weightings *= 2
     assert by_id(n, DC)[1]["genset_new"].annual_cost_eur == pytest.approx(
@@ -285,8 +288,23 @@ def test_the_unit_size_comes_from_the_best_source_there_is():
     assert "5 MW of the limit of 40 MW is no whole unit" in (
         got["genset_new"].sources["unit_size"].text
     )
+    # The app's own order: the size the user entered, the build step, then one that the app only assumed.
+    _, got = by_id(n, DC)
+    assert got["genset_new"].unit_size == 7.0
+    n.generators["p_nom_mod"] = 0.0
     _, got = by_id(n, DC)
     assert got["genset_new"].unit_size == 10.0
+
+
+def test_a_unit_on_offer_has_the_size_the_user_entered():
+    n = T.BUILDERS[DC]()
+    cfg = SolverConfig(firm_power_unit_mw={"genset_new": 8.0})
+    c = {x.id: x for x in offer(n, cfg, island(DC)).candidates}["genset_new"]
+    assert (c.unit_size, c.max_units, c.sources["unit_size"].kind) == (8.0, 5, "user")
+    assert "the Unit size field" in c.sources["unit_size"].text
+    n.generators.loc["genset_new", "p_nom_mod"] = 7.0
+    with pytest.raises(UnitSizeError, match="Make them equal"):
+        offer(n, cfg, island(DC))
 
 
 def test_an_assumed_unit_is_never_larger_than_the_limit():

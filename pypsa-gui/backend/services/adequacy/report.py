@@ -470,7 +470,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         "assets": assets,
         "imports_without_data": list(stash.get("imports_without_data") or []),
         "derating_bases": {b: len(names) for b, names in sorted(bases.items())},
-        **({"batteries": stash["batteries"]} if stash.get("batteries") else {}),
+        **{key: stash[key] for key in ("batteries", "store_batteries") if stash.get(key)},
     }
 
 

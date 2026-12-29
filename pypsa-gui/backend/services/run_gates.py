@@ -1390,8 +1390,8 @@ def _eh_contingencies(task):
 
 
 def _mg_frequency(env):
-    """M11, B6: the island hours the run's own campus run fails the frequency
-    judge in, each (period, hour) once and named; a count of hours of the
+    """M11, B6: the hours, of all hours of the plan, that fail the frequency check of
+    the run's own campus run, each (period, hour) once and named; a count of hours of the
     campus run's year, not weighted (`run_actions.MG_FREQUENCY_BASIS`)."""
     from services import dirty_state, run_actions
     if env.project is None:
@@ -1409,6 +1409,8 @@ def _mg_frequency(env):
                for p, h in out.get("tie_open_hours", [])]
     if out.get("note"):
         detail.append(f"E1 and bridge: {out['note']}")
+    if out.get("not_judged"):
+        detail.append(out["not_judged"])
     detail += out["governor_notes"]  # where the governor model for PSS/E does worse than this check
     return Detailed(len(out["hours"]), detail, run_actions.MG_FREQUENCY_BASIS)
 

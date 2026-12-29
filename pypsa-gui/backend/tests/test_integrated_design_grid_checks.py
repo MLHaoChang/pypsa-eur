@@ -351,6 +351,16 @@ def test_no_loss_is_judged_where_the_connection_is_normally_open():
         assert got.detail.count("normally open") == 1 and "gave no result" not in got.detail  # fmt: skip
 
 
+def test_running_without_the_grid_is_judged_in_every_hour(monkeypatch, tmp_path):
+    """The verdict itself says when some hour was left out, so the check adds nothing about hours."""
+    from services import campus_island_verdict as V
+
+    found = V.Judgement(set(), [], [], [], [], 3, [])
+    monkeypatch.setattr(V, "judge", lambda _: found)
+    got = G._island(tmp_path, CAMPUS)
+    assert (got.status, got.detail) == (C.PASS, "Pass")
+
+
 @pytest.mark.parametrize("alone", [True, False])
 def test_the_moment_the_grid_is_lost_is_named_as_not_covered(alone):
     """It never reads as judged where the project has no settings for running without the grid."""
@@ -506,6 +516,11 @@ def test_the_whole_study_on_exactly_the_units_of_the_design(project, monkeypatch
         found
     )
     assert found["transformer_loading"].status == C.PASS
+    # This campus file says 60 Hz, and the limits of the project are for 50 Hz: neither a pass nor a fail. What the rule
+    # says about the rate of change is told beside.
+    alone = found[G.ISLAND]
+    assert alone.status == C.OPEN and "for another frequency" in alone.detail
+    assert "is not kept: RoCoF" in alone.detail
     named = [x for x in found[G.ISLAND].assumed if "genset_new" in x]
     assert len(named) == 4
     # An engine that trips leaves more to the import than its transformer carries, in some hour.
@@ -540,6 +555,36 @@ def test_a_stopped_run_ends_between_two_parts_of_the_study(project, monkeypatch)
     monkeypatch.setattr(ce, "run", stopped_there)
     with pytest.raises(ce.CampusRunAborted):
         run(project, FOUR, None, stop=stop)
+
+
+@pytest.mark.parametrize("skip_rule", [False, True])
+def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypatch, skip_rule):  # fmt: skip
+    """Its dispatch keeps the UPS battery charged, as the project's rule asks. Without the rule the battery stands empty,
+    and the design would seem to fail."""
+    if skip_rule:
+        solve = normal_operation.dispatch
+        monkeypatch.setattr(
+            normal_operation, "dispatch", lambda *a, island, **k: solve(*a, **k)
+        )
+    got, _ = run(project, FOUR, I.grid_code(project[3]))
+    (alone,) = [x for x in got.checks if x.id == G.ISLAND]
+    assert alone.status == (C.FAIL if skip_rule else C.PASS), alone.detail
+
+
+@pytest.mark.parametrize("on,normal,was,status,says", [
+    (True, {}, C.PASS, C.PASS, ""),
+    (True, {"without_rule": "WHY", "impossible": True}, C.PASS, C.FAIL, "is not kept: WHY"),
+    (True, {"without_rule": "WHY"}, C.PASS, C.OPEN, "is not kept: WHY"),
+    (True, {"without_rule": "WHY"}, C.FAIL, C.FAIL, "is not kept: WHY"),
+    (False, {}, C.PASS, C.PASS, "does not ask its optimisation"),
+    (False, {}, C.FAIL, C.FAIL, "does not ask its optimisation"),
+])  # fmt: skip
+def test_the_check_without_the_grid_says_whether_its_dispatch_kept_the_rule(on, normal, was, status, says):  # fmt: skip
+    judged = C.Check(G.ISLAND, G.ALONE, was, "As told", G.NAME, G._SOURCE, assumed=())
+    cfg = SolverConfig(island_constraints=on)
+    got = G._with_rule(judged, cfg, normal_operation.Normal(C.SERVED, **normal))
+    assert got.status == status and "As told" in got.detail and says in got.detail
+    assert (got == judged) == (not says)
 
 
 def test_a_stop_during_the_dispatch_ends_the_run_there(project):
@@ -580,7 +625,10 @@ def test_the_grid_code_of_the_project_is_the_one_read_for_the_run(project, monke
         return {"results": {"compliance": [], "short_circuit": []}}
 
     monkeypatch.setattr(ce, "run", study)
+    assert G.OLD_CUTS not in run(project, FOUR, code)[0].reason
+    (project[3] / "island_cuts.json").write_text('{"cuts": []}')
     got, _ = run(project, FOUR, code)
+    assert G.OLD_CUTS in got.reason
     assert seen["settings"] == {"invest": False, "profile": "ours"}
     assert seen["title"] == "Our own" and seen["known"]["ours"] == "Our own"
     assert got.grid_code.name == "ours"

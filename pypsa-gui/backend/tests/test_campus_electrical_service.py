@@ -531,18 +531,74 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
-@pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
-@pytest.mark.parametrize("text, stale", [
-    ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
-def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
-    from gridspine.static.frequency import RUNNING_RULE
+def _summary(text):
+    """A run's summary with ``text``'s rules and the others as they are now; any other ``text`` as it stands."""
+    from gridspine.static.every_hour import HOURS_RULE
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
+    from gridspine.static.island_sc import FAULT_RULE
 
+    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}
+    if "_rule" not in text:
+        return text
+    return json.dumps({**now, **{k: now[k] if v == "%s" else v for k, v in json.loads(text).items()}})
+
+
+@pytest.mark.parametrize("name, text, stale", [
+    (ce.cs.FREQ_SUMMARY_JSON, '{"hours_rule": null}', True),          # judged at the critical hours only
+    (ce.cs.ISLAND_STATIC_SUMMARY_JSON, '{"hours_rule": null}', False),  # its own hours, its own mark
+    *((name, text, stale) for name in (ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON) for text, stale in (
+        ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)))])
+def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
     ce.draft(hub)
     ce.run(hub, {"k": 1})
     assert not ce.get_state(hub)["stale"]
     path = ce.campus_dir(hub) / "run" / name
-    path.write_text(text.replace("%s", RUNNING_RULE))
+    path.write_text(_summary(text))
     assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("stored", [{}, {"event_rule": "older"}])
+def test_a_run_whose_frequency_events_were_judged_by_another_rule_is_stale(hub, stored):
+    from gridspine.static.frequency import RUNNING_RULE
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    run = ce.campus_dir(hub) / "run"
+    (run / ce.cs.ISLAND_STATIC_SUMMARY_JSON).write_text(_summary('{"running_rule": "%s"}'))
+    assert not ce.get_state(hub)["stale"]                     # the steady state has no events
+    (run / ce.cs.FREQ_SUMMARY_JSON).write_text(json.dumps({"running_rule": RUNNING_RULE, **stored}))
+    assert ce.get_state(hub)["stale"]
+
+
+@pytest.mark.parametrize("text, stale", [
+    ('{"fault_rule": "%s"}', False), ('{"fault_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(hub, text, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.ISLAND_STATIC_SUMMARY_JSON
+    path.write_text(_summary(text))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("kv, old_table, stale", [
+    (0.4, True, True), (1.0, True, True), (20.0, True, False), (0.4, False, False)])
+def test_a_run_with_the_earlier_minimum_at_low_voltage_is_stale(hub, kv, old_table, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / "run" / ce.cs.SHORT_CIRCUIT_CSV
+    table = pd.read_csv(path)
+    assert "ikss_min_end_ka" in table and not ce.get_state(hub)["stale"]
+    table.loc[0, "vn_kv"] = kv
+    (table.drop(columns="ikss_min_end_ka") if old_table else table).to_csv(path, index=False)
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("text", ["", "bus\nA\n", "vn_kv\nlow\n"])
+def test_a_fault_table_that_cannot_be_read_counts_as_the_earlier_minimum(tmp_path, text):
+    assert ce._low_voltage_pins(tmp_path) == []
+    (tmp_path / ce.cs.SHORT_CIRCUIT_CSV).write_text(text)
+    assert ce.pin_stale("low-voltage-test", ce._low_voltage_pins(tmp_path))
 
 
 @pytest.mark.parametrize("settings, match", [
@@ -1456,7 +1512,8 @@ def purchase_rows():
 
 import hashlib
 
-CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash"]
+CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash",
+                   "voltage_kv", "only_plant"]
 META_FIELDS = {"need", "library_id", "units", "length_km", "currency", "price_year", "provenance", "illustrative",
                "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source",
                "stands_for"}
@@ -1477,6 +1534,7 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
         "name": "campus:TR_132_33_63#1", "kind": "transformer", "basis": "lump", "quantity": 2.0,
         "parts": [{"name": "investment", "upfront_per_unit": 1_652_200.0, "lifetime": 40.0, "fom_share": 0.015}],
         "build_year": 2030, "source": "campus_study", "source_hash": digest,
+        "voltage_kv": None, "only_plant": False,
         "meta": {"need": "transformer GRID_IMPORT", "library_id": "TR_132_33_63", "units": 2, "length_km": None,
                  "currency": "EUR", "price_year": 2025, "provenance": "literature", "illustrative": False,
                  "study_method": "least_cost",
@@ -1484,6 +1542,12 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
                  # nor the purchase columns of plan C14: one first purchase, no lineage
                  "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None,
                  "stands_for": []}}                       # a run without its campus file names no element
+
+
+def test_a_cable_names_its_voltage_and_nothing_else_does(hub):
+    fake_investment(hub, purchase_rows())
+    kv = {a["kind"]: a["voltage_kv"] for a in ce.extra_owner_assets(hub)}
+    assert kv.pop("cable") == 33.0 and set(kv.values()) == {None}
 
 
 def test_the_top_level_keys_are_exactly_the_contract_fields_and_meta(hub):

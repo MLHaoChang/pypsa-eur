@@ -189,8 +189,19 @@ class Judge:
     def _dispatch(self, units: C.UnitSet) -> normal_operation.Normal:
         s = self.site
         return normal_operation.dispatch(
-            self._built(units), s.config, s.folder, stop=s.stop
+            self._built(units),
+            s.config,
+            s.folder,
+            island=self._without_grid(units),
+            stop=s.stop,
         )
+
+    def _without_grid(self, units: C.UnitSet) -> dict | None:
+        """The project's rule for running without the grid, for this set."""
+        s = self.site
+        if s.island is None:
+            return None
+        return normal_operation.island_of(s.island, s.offered.members, units)
 
     def _must_start(self, built, normal: normal_operation.Normal) -> list[str]:
         """The generators with failure data that stand still in some hour when nothing fails, so that a failure can need
@@ -213,9 +224,8 @@ class Judge:
         s = self.site
         normal = self.baseline if not units.counts else self._dispatch(units)
         limits = ()
-        if s.island is not None:
-            island = normal_operation.island_of(s.island, s.offered.members, units)
-            limits = (normal_operation.holds_island(normal, island),)
+        if (island := self._without_grid(units)) is not None:
+            limits = (normal_operation.holds_island(normal, island, s.folder),)
         offered = {c.id: c for c in s.offered.candidates}
         chosen = [(offered[c], k) for c, k in units.counts.items()]
         # The difference to the site without upgrades; where that one has no running cost, the cost of the site itself.
@@ -478,6 +488,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         left_out=(
             *site.left_out,
             *_no_difference(judge.baseline),
+            *_reserve_only_after(judge.baseline),
             *([_WEAR_UNREAD] if judge.wear_unread else []),
             *not_covered,
         ),
@@ -520,6 +531,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
     )
     from services.adequacy.link_supply import loop_scope
     from services.adequacy.occurrence import OutageRateError
+    from services.adequacy.unit_sizes import UnitSizeError
 
     n, cfg, folder = taken.network, taken.solver_config, pathlib.Path(folder)
     try:
@@ -539,7 +551,10 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         absent = C.Absent("electrical_model", why)
         facts = dataclasses.replace(facts, absent=(*facts.absent, absent))
 
-    offered = offers.offer(n, cfg, island)
+    try:
+        offered = offers.offer(n, cfg, island)
+    except UnitSizeError as exc:
+        raise job.Refused(str(exc)) from exc
     scope = loop_scope(offered.network)
     outside = frozenset(map(str, scope.excluded_buses))
     loads = _demand(n, cfg, outside)
@@ -786,6 +801,21 @@ def _no_difference(baseline: normal_operation.Normal) -> tuple[C.LeftOut, ...]:
     )
     return (
         dataclasses.replace(_NO_DIFFERENCE, text=_NO_DIFFERENCE.text.format(why=why)),
+    )
+
+
+def _reserve_only_after(baseline: normal_operation.Normal) -> tuple[C.LeftOut, ...]:
+    """The mark on the yearly difference where the site as it is does not keep the project's rule for running without the
+    grid."""
+    if baseline.without_rule is None:
+        return ()
+    return (
+        C.LeftOut(
+            "reserve_cost",
+            "The site as it is today does not keep the project’s rule for running without the grid, so its running cost "
+            "leaves that reserve out. What upgrades that keep it add a year includes the cost of keeping it",
+            C.EITHER,
+        ),
     )
 
 

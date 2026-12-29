@@ -42,7 +42,7 @@ const REASON = "No project is open for you now, so this run's kept results are n
 
 function fixture(storage) {
   const child = spawn(python, [path.join(frontend, 'scripts/composer-fixture.py'), '--storage', storage, '--journey', 'lc03h'],
-    { cwd: repository, stdio: ['ignore', 'pipe', 'pipe'] })
+    { cwd: repository, stdio: ['ignore', 'pipe', 'inherit'] })
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Backend startup timed out')), 120000)
     let output = ''

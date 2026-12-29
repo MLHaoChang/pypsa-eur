@@ -529,8 +529,8 @@ export default function InvestmentCaseView({ connectionMissing = false }: { conn
               ? 'Out of date: the app now solves this project more accurately. Run the solve again, then the investment case.'
             : <>Out of date: {staleness.changed.length
                 ? `${staleness.changed.map(stalePartLabel).join(', ')} changed`
-                : 'the finance inputs, the value flows, the commercial config, the solver config, the dispatch, '
-                  + "a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
+                : 'the finance inputs, the value flows, the commercial terms, the solver settings, the dispatch, '
+                  + "the tax pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
               {' '}since this report was computed. {staleness.changed.includes('solve_rules')
                 ? 'Run the solve again, then the investment case.'
                 : 'Run the investment case again for current figures.'}</>}</p>
