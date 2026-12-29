@@ -762,12 +762,27 @@ def _cfe(n, cfg) -> dict:
 
 def _availability(n, target: float | None) -> dict:
     from services.adequacy.energization import has_flat_schedule
-    from services.adequacy.rbd import period_rbds
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.rbd import PeriodDiagramError, period_rbds
     from services.study_chain import availability as AV
     from services.study_chain.record import SCHEDULE_KEY
 
+    counted = {SCHEDULE_KEY: True} if has_flat_schedule(n) else {}
     try:
         m = AV.period_metric(period_rbds(n), target=target)
+    except PeriodDiagramError as exc:
+        missed = AV.missed_beside_a_gap(exc.models, exc.causes, target)
+        if missed is None:
+            return _figure(None, f"the planned design has no availability: {exc}")
+        labels = [b[0] for b in period_blocks(n.snapshots)]
+        return _figure(
+            None,
+            f"{missed} ({exc})",
+            target=target,
+            meets_target=False,
+            **AV.undrawn_periods(labels, exc.models, exc.causes, target=target),
+            **counted,
+        )
     except (ValueError, AV.MetricInputError) as exc:
         return _figure(None, f"the planned design has no availability: {exc}")
     except Exception:  # noqa: BLE001 - a figure, never the run
@@ -784,7 +799,7 @@ def _availability(n, target: float | None) -> dict:
         note=m["note"],
         # A staged network's worst period, and every period (STAGED-OUTAGE-1).
         **{k: m[k] for k in ("period", "periods") if k in m},
-        **({SCHEDULE_KEY: True} if has_flat_schedule(n) else {}),
+        **counted,
     )
 
 
