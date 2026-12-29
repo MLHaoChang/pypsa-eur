@@ -77,3 +77,5 @@ For that plan, from the review of issue 04 slice 2 (not measured on a shipped te
 - (c) Found while measuring, not part of this issue: with the cut search out of the way, the availability figures become the limit. 298-of-300 takes 12 s, 20 units of different size 13 to 15 s, and 300 units in 4 sizes did not finish in 60 s. Recommended: a separate issue.
 
 Still to show in the PR (condition 5): whether a stored capped payload can reach a reader.
+
+**2026-12-29 · Related issues.** Issue 27 of `claude/staged-fmeca-per-period` (Guided does not say that the search was cut short) is not carried over: with this plan no search is cut short. If GK refuses the plan, it needs its own number here. Its issue 26 is now 42.
