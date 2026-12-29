@@ -75,7 +75,11 @@ def test_a_unit_that_stops_in_a_window_s_first_hour_stays_off(kind, plant):
     load = [8.0, 8.0, 8.0, 0.0, 8.0, 8.0, 8.0, 8.0, 8.0]
     for horizon in (None, 3):
         n = _net(load, {"min_down_time": 3}, kind=kind, modules=1, plant=plant)
-        assert _windows(n, horizon) == [1, 1, 1, 0, 0, 0, 1, 1, 1]
+        on = _windows(n, horizon)
+        assert _booked(n, {}) == pytest.approx(1648.0)  # two hours of 8 MW bought
+        # One solve of all hours may as well stop earlier: any three hours off with hour 4 among them cost the same.
+        assert on[3] == 0 and sum(on) == 6
+        assert horizon is None or on == [1, 1, 1, 0, 0, 0, 1, 1, 1]
 
 
 def test_a_minimum_time_longer_than_a_window_reaches_over_several():
@@ -375,14 +379,15 @@ def test_a_module_stays_off_over_the_border(load, whole, cut, ramp):
 @pytest.mark.parametrize("ramp", [None, 0.3])
 def test_a_module_that_stood_long_starts_while_another_must_stay_off(kind, ramp):
     """One of three modules stops in hour 4 and must stay off for 4 hours. The third can start in hour 5, the first of
-    the next window, and stop again before the other one may."""
-    unit = {"p_min_pu": 0.6, "min_down_time": 4}
+    the next window, and stop again before the other one may. Without a cost for starts, the third could take a turn in
+    hour 3 already, and then both must stay off."""
+    unit = {"p_min_pu": 0.6, "min_down_time": 4, "start_up_cost": 5.0}
     if ramp:
         unit |= {"ramp_limit_up": ramp, "ramp_limit_down": ramp}
     load = [20.0, 20.0, 20.0, 10.0, 20.0, 20.0, 10.0, 10.0]
     n = _net(load, unit, kind=kind, modules=3, plant="fixed")
     assert _windows(n, 4) == [2, 2, 2, 1, 2, 2, 1, 1]
-    assert _booked(n, unit) == pytest.approx(130.0)
+    assert _booked(n, unit) == pytest.approx(145.0)
 
 
 @KINDS
