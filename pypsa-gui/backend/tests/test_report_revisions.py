@@ -343,7 +343,7 @@ def test_an_unsupported_comment_stays_open_with_its_reason(pdir, anchor, reason)
 def test_no_comment_changes_the_chapter_of_the_integrated_design(
     tmp_path, block, table
 ):
-    """ "Not reached" without its "not" has every number of the original."""
+    """A "Not reached" without its "not" has every number of the original."""
     from services.reports import integrated_design_chapter
 
     doc = _doc()

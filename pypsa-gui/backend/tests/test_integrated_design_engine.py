@@ -560,7 +560,9 @@ def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
 
 
 def test_a_refused_check_without_a_reason_says_where_to_look(tmp_path, monkeypatch):
-    monkeypatch.setattr(normal_operation, "_first_refusal", lambda log: normal_operation.NO_REASON)
+    monkeypatch.setattr(
+        normal_operation, "_first_refusal", lambda log: normal_operation.NO_REASON
+    )
     n = site()
     n.add("Generator", "nothing", bus="main", p_nom=0.0, carrier="e")
     with pytest.raises(job.Refused, match="“Readiness and run” shows what is wrong"):

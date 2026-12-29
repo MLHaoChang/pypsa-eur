@@ -1,6 +1,9 @@
 # The assistant reads the stored integrated design
 
-Status: done
+Status: needs-triage
+
+Built: the tool is `get_integrated_design`. Close this issue in the same change that takes the declaration
+`assistant_route_parity_declarations.d/claude-integrated-design-answer.json` out (the sweep does); a closed issue holds none.
 
 The result page reads `GET /api/projects/{name}/integrated-design`. The assistant has no tool for it yet, so chat says
 that the result is not available there (`services/not_via_chat.d/claude-integrated-design-words.json`).
