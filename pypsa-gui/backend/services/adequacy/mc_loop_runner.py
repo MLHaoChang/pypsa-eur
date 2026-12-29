@@ -586,10 +586,13 @@ def project_outages(n, inputs, project_dir) -> tuple:
     _, windows, basis = _maintenance(n, grouped, project_dir, basis)
     said = ". ".join(b["summary"] for b in (groups, windows) if b["summary"])
     text = f" From the project's own inputs: {said}." if said else ""
-    if groups["not_in_fleet"]:
-        text += f" Not modelled: groups with a member that the MC does not sample as a unit, {quoted(groups['not_in_fleet'])}."
+    # The windows' summary comes last, and "these" is about it.
     if windows["not_in_fleet"]:
-        text += f" Windows not modelled: those of {quoted(windows['not_in_fleet'])}."
+        text += f" These are the windows of {quoted(windows['not_in_fleet'])}. So the real shortfall can be higher."
+    if groups["not_in_fleet"]:
+        names = groups["not_in_fleet"]
+        text += (f" Left out: {quoted(names)}, because not every member of {'the group' if len(names) == 1 else 'these groups'} "
+                 "is a unit whose failures are simulated. So the real shortfall can be higher.")
     # Read after ``basis``, so an edit in between makes the record out of date.
     return _ram_steps(n, project_dir), basis, text
 

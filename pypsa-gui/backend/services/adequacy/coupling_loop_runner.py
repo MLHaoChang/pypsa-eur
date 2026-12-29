@@ -749,7 +749,7 @@ def start_coupling_loop(
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
                     f"A plan meeting {target:g} h was verified at ε* = "
-                    f"{cap_text}‱, but not applied: your network was edited "
+                    f"{cap_text}‱, but not applied: your project was edited "
                     "during the run. Nothing was written to your solver "
                     "settings and nothing was re-solved. To keep it, set "
                     f"ens_cap_permyriad = {cap_text} and re-solve."
