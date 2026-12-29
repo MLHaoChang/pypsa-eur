@@ -451,6 +451,12 @@ def _notes(uses, causes) -> list[str]:
             "Batteries without an automatic control are taken to cover the planned use first, so that the others stay "
             "free for a failure."
         )
+    elif len({u.failure_on_demand for u in controlled}) > 1:
+        notes.append(
+            "The fullest battery is taken to cover the planned use first. While the automatic control of a battery has "
+            "failed to start, the batteries whose control fails more often come first, so that the others stay free "
+            "for a failure."
+        )
     notes += held[:NOTES_MAX]
     if (more := len(held) - NOTES_MAX) > 0:
         what = "1 more battery is" if more == 1 else f"{more} more batteries are"
