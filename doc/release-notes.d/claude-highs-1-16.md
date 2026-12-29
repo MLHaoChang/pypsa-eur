@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The solver HiGHS is now version 1.16.1. Version 1.14.0 could report too expensive a plan as the cheapest for a plant of several modules with a ramp limit (4 of 1,600 random test sites, up to 4.3 % too expensive). A stored plan with such a plant, or with one that has a start or stop limit, reads out of date once; run it again.

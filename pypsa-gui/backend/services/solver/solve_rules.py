@@ -235,6 +235,10 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "power_flow_with_stages": (1, _power_flow_with_stages),
     "n1_with_stages": (1, _n1_with_stages),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
+    whole_numbers.MODULES_RULE: (
+        whole_numbers.MODULES_VERSION,
+        whole_numbers.touches_modules,
+    ),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
