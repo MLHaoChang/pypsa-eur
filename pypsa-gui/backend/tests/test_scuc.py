@@ -1367,6 +1367,56 @@ def test_a_battery_built_as_a_store_is_named_as_what_does_not_count():
     assert _why(n).startswith("units built as links and batteries built as stores")
 
 
+def test_a_battery_on_the_load_side_is_said_to_hold_no_reserve():
+    n = _fleet(units=0)
+    n.add("StorageUnit", "pack", bus="site", carrier="battery", p_nom=50.0)
+    n.storage_units["eh_bess_role"] = "load_side"
+    said = _why(n)
+    assert said.startswith("a battery on the load side") and "another role" in said
+    n.add("Bus", "cells", carrier="battery")
+    n.add("Store", "store", bus="cells", carrier="battery", e_nom=100.0)
+    n.add("Link", "out", bus0="cells", bus1="site", p_nom=50.0)
+    assert ", and a battery on the load side" in _why(n)
+    n.storage_units["active"] = False
+    assert "load side" not in _why(n)
+    n.storage_units["active"], n.storage_units["eh_bess_role"] = True, "generation_side"
+    assert scuc.issues(n, SolverConfig(**ON)) == []
+
+
+def test_a_battery_role_the_app_does_not_know_is_left_to_the_run():
+    n = _fleet(units=0)
+    n.add("StorageUnit", "pack", bus="site", carrier="battery", p_nom=50.0)
+    n.storage_units["eh_bess_role"] = "lood_side"
+    cfg = SolverConfig(reserve_share_load=0.2)
+    assert operating_reserve.issues(n, cfg) == [] == scuc.issues(n, SolverConfig(**ON))
+
+
+@pytest.mark.parametrize("cfg", [ON, {"reserve_share_load": 0.2}])
+def test_a_power_flow_is_not_refused_for_a_reserve_it_does_not_hold(cfg):
+    from services.validation_service import validate_for_run
+
+    def codes(mode):
+        found = validate_for_run(n, SolverConfig(mode=mode, **cfg))
+        return {i.code for i in found} & {
+            "scuc_nothing_covers_a_loss",
+            "reserve_nothing_holds_it",
+        }
+
+    n = _fleet(units=0)
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=500.0)
+    assert len(codes("lopf")) == 1
+    assert codes("pf") == set()
+
+
+def test_a_bus_of_unknown_carrier_is_named_only_where_its_carrier_would_help():
+    n = _fleet(units=0)
+    n.add("Bus", "hall", carrier="33 kV")
+    n.add("Generator", "pv", bus="hall", carrier="solar", p_nom=50.0)
+    assert "hall" not in _why(n)
+    n.add("StorageUnit", "pack", bus="hall", carrier="battery", p_nom=50.0)
+    assert "bus “hall” (carrier “33 kV”)" in _why(n)
+
+
 def test_units_that_are_switched_off_hold_nothing():
     n = _fleet()
     cfg = SolverConfig(reserve_share_load=0.2)

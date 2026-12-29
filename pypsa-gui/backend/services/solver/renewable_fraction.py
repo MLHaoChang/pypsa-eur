@@ -720,7 +720,7 @@ def _net_coef(n, link: str, elec: set[str], snapshots) -> pd.Series:
 def _net_coefs(n, cls, snapshots) -> tuple[dict[str, pd.Series], list[dict]]:
     """`_net_coef` of every net-cluster Link, and the clusters with a non-finite one (GK B N4): one source for the
     KPI and the row (N3)."""
-    elec = _served_buses(n)
+    elec = _electrical_buses(n)  # a cluster on any other served bus stays open
     coef = {
         l: _net_coef(n, l, elec, snapshots)
         for c in cls["net_clusters"]
