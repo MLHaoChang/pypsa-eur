@@ -456,7 +456,7 @@ _STATUS_P_TOL_MW = 1e-4
 
 def _uc_options(n: pypsa.Network) -> dict:
     """HiGHS options for ``n``: with on/off units no presolve, since with it
-    HiGHS 1.14.0 can report a wrong optimum (E1-39)."""
+    HiGHS can report a wrong optimum (E1-39)."""
     switched = n.generators["committable"].any() or n.links["committable"].any()
     return {"presolve": "off"} if switched else {}
 

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { AxiosError, AxiosHeaders } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FmecaSection, { FMECA_HEADERS, FMECA_KEY, spofSentences, type FmecaRow } from './FmecaSection'
+import { groupLines } from './RamStages'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
@@ -281,6 +282,50 @@ describe('a plan built in stages (E4-55)', () => {
     expect(box.textContent).toContain('No diagram')
     expect(box.textContent).toContain('under € 1')
     expect(box.textContent).toContain('Added without discounting.')
+  })
+  describe('common-cause groups that a stage cuts', () => {
+    const cut = { common_cause_not_applied: ['Gas supply'], common_cause_partial: [{ group: 'Hall', not_in_diagram: ['genset_1', 'genset_2'] }] }
+    const text = 'Common-cause groups are not counted in full in 2027.'
+    const at2027 = { ...staged, common_cause_text: text, stages: [{ ...stages[0], ...cut }, stages[1], stages[2]] }
+
+    it.each(['guided', 'expert'] as const)('%s: the stage shown names them; another stage names the one that cuts', async mode => {
+      vi.mocked(resultsApi.getFmeca).mockResolvedValue(at2027 as never)
+      renderIt(mode)
+      const lines = () => [...screen.getByTestId('ram-groups-cut').children].map(p => p.textContent)
+      const list = await screen.findByTestId('ram-stages')
+      expect(lines()).toEqual([`${text} Choose a period to see which.`])
+      fireEvent.click(within(list).getByRole('button', { name: '2027' }))
+      expect(lines()).toEqual([
+        'Common-cause group not counted in 2027, because fewer than two members are in the period\'s reliability diagram: “Gas supply”.',
+        'In 2027, common-cause group “Hall” is counted without “Genset 1” and “Genset 2”, which are not in the period\'s reliability diagram.',
+      ])
+    })
+    it('the lead stage\'s own groups never read as another stage\'s', async () => {
+      // The payload repeats the lead stage's fields at the top, and `atStage` keeps them there.
+      vi.mocked(resultsApi.getFmeca).mockResolvedValue({ ...staged, ...cut, common_cause_text: 'In 2035 only.',
+        stages: [stages[0], stages[1], { ...stages[2], ...cut }] } as never)
+      renderIt('guided')
+      const list = await screen.findByTestId('ram-stages')
+      expect(screen.getByTestId('ram-groups-cut').textContent).not.toContain('In 2035 only.')
+      fireEvent.click(within(list).getByRole('button', { name: '2027' }))
+      expect(screen.getByTestId('ram-groups-cut').textContent).toBe('In 2035 only. Choose a period to see which.')
+    })
+    it('says nothing when no stage reports one', async () => {
+      vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
+      renderIt('guided')
+      await screen.findByTestId('ram-stages')
+      expect(screen.queryByTestId('ram-groups-cut')).toBeNull()
+    })
+    it('folds after five names and five lines', () => {
+      const six = ['a', 'b', 'c', 'd', 'e', 'f']
+      const partial = (n: number) => six.concat('g').slice(0, n).map(group => ({ group, not_in_diagram: ['x'] }))
+      const at = (extra: object) => groupLines({ stage: 2027, years: 3, ...extra })
+      expect(at({ common_cause_not_applied: six })[0]).toMatch(/^Common-cause groups .*: “a”, “b”, “c”, “d”, “e” and 1 more\.$/)
+      expect(at({ common_cause_not_applied: six.slice(0, 5) })[0]).toMatch(/: “a”, “b”, “c”, “d” and “e”\.$/)
+      expect(at({ common_cause_partial: partial(5) })).toHaveLength(5)
+      expect(at({ common_cause_partial: partial(6) })[5]).toBe('1 more group is counted without some members.')
+      expect(at({ common_cause_partial: partial(7) })[5]).toBe('2 more groups are counted without some members.')
+    })
   })
   it('a plan with one stage has no list of stages', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(two) as never)

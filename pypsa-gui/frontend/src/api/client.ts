@@ -94,13 +94,16 @@ const QUIET_MUTATION_URLS = ['/simulation/preflight']
 // bus unit (05d). Only the edit cards and the creation form send the claim, and
 // each toasts the backend's sentence itself; a second toast would repeat it.
 //
+// `stored_results_replaced` — a save that would remove stored results. The save
+// flow asks the user (StoredResultsDialog).
+//
 // `source_not_available` — the Dispatch bound view's 422 for `?source=ac_pf`
 // when no AC power flow is on record. A missing precondition, not a failed
 // read: the tab shows it as "not run yet" with the switch to the LP dispatch,
 // and retrying never helps, so a toast would only mislead.
 const QUIET_TOAST_CODES = new Set([
   'solver_in_flight', 'project_locked', 'study_in_flight', PROJECT_MISMATCH,
-  'cost_basis_mismatch', 'source_not_available',
+  'cost_basis_mismatch', 'source_not_available', 'stored_results_replaced',
 ])
 
 // `project_lookup_unavailable`: the server refused a request because it could
