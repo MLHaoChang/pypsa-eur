@@ -246,7 +246,8 @@ def _smoothing_per_period(n, cfg) -> bool:
     from services.solver.sizing_cuts import pst_leaves_out_a_period
 
     return bool(len(n.investment_periods)) and (
-        ef.left_out_somewhere(n, ef._floors(cfg)) or pst_leaves_out_a_period(n))
+        ef.left_out_somewhere(n, ef._floors(cfg)) or pst_leaves_out_a_period(n)
+    )
 
 
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
