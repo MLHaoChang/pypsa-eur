@@ -145,17 +145,20 @@ def test_the_chain_says_what_the_site_has_and_what_the_app_cannot_mark(site):
     out = site["client"].get(f"/api/projects/{site['name']}/study-chain").json()
     assert out["data_centre_load"] is has[site["id"]]
     where = {s["stage"]: s["marking"]["where"] for s in out["stages"]}
-    assert set(where) == set(R.STAGES) and "here" not in where.values()
+    assert set(where) == set(R.STAGES)
+    assert [s for s in R.STAGES if where[s] == "here"] == ["inputs"]
     err, _, told = _call(site, "get_study_chain", {})
     assert err is None, err
-    # The model gets a long answer cut to its beginning: both facts are in it, each stage by name.
+    # The model gets a long answer cut to its beginning: both facts are in it, each stage it cannot mark by name.
     assert '"spill"' in told
     assert f'"data_centre_load": {json.dumps(has[site["id"]])}' in told.replace(
         "\\", ""
     )
-    assert all(label in told for label in R.STAGE_LABELS.values())
+    assert all(R.STAGE_LABELS[s] in told for s in R.STAGES[1:])
     # A thread that is already past the first step hears it from its own stage's gate.
-    for stage in R.STAGES:
+    err, _, gate = _call(site, "study_chain_gate", {"stage": "inputs"})
+    assert err is None and '"passed": false' in gate and '"optimisation"' in gate
+    for stage in R.STAGES[1:]:
         err, _, gate = _call(site, "study_chain_gate", {"stage": stage})
         assert err is None and '"passed": false' in gate
         assert (
@@ -211,7 +214,7 @@ def test_without_a_critical_bus_the_copies_are_no_way_to_reliability(site):
     r = site["client"].get(f"/api/projects/{site['name']}/study-chain")
     reasons = {x["stage"]: x["reason"] for x in r.json()["cannot_be_finished_here"]}
     assert "“Critical bus”" in reasons[R.STAGE_LABELS["ram"]]
-    assert "Three futures" in reasons[R.STAGE_LABELS["inputs"]]
+    assert "Three futures" in reasons[R.STAGE_LABELS["planning"]]
     err, _, gate = _call(site, "study_chain_gate", {"stage": "ram"})
     assert err is None and "Critical bus" in gate and "Three futures" not in gate
 

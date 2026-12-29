@@ -1,13 +1,15 @@
 // The finance form and report mappings (IC P4 WP4.7a/b), without a DOM.
 import { describe, expect, it } from 'vitest'
 import {
-  assetLabel, projectFlagLines, projectFlagWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
+  assetLabel, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY, projectFlagLines, projectFlagWords, withoutOwnerWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
   baselineCaveats, basisStatement, cashflowPivot, cashTotals, counterfactualStatement, errorKey, errorsFor, established, financeErrors, fmtCell,
   fmtHeadline, headlines, numOrNull, parseRateOrList, perYearLists, progressFraction, progressText,
   rateOrListText, studyProgress, studyStale, toTable, waccGate, withKey,
 } from './financeModel'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
 import projectFlagKeys from './projectFlagKeys.json'
+import builtWithoutOwner from '../../../test/fixtures/builtWithoutOwner.json'
+import ASSET_LABEL_CASES from '../../../../../backend/tests/fixtures/asset_label_cases.json'
 
 describe('the form mappings', () => {
   it('an empty number is null, never 0', () => {
@@ -305,6 +307,24 @@ describe('baselineCaveats (#283 review)', () => {
   })
 })
 
+describe('a built asset without an owner (DC study chain 61)', () => {
+  const turbine = 'built_without_owner:scgt_new:EUR:11627898'
+
+  it.each(builtWithoutOwner)('says $flags in the sentence the workbooks and the report use', ({ flags, text }) => {
+    expect(withoutOwnerWords(flags)).toBe(text)
+  })
+
+  it('has its own line, so neither list of flags repeats it', () => {
+    const report = { sections: { project: { status: 'ok', payload: { flags: ['counterfactual_exceeds_connection', turbine] } } } } as never
+    expect(baselineCaveats(report)).toHaveLength(1)
+    expect(projectFlagWords([turbine])).toEqual([])
+  })
+
+  it.each([undefined, 5, turbine, { a: 1 }])('says nothing when the flags are no list: %s', flags => {
+    expect(withoutOwnerWords(flags)).toBeNull()
+  })
+})
+
 describe('baselineCaveats: the shed priced at VoLL (owner decision 2026-10-15)', () => {
   const rep = (flags: string[]) => ({ sections: { project: { status: 'ok', payload: {
     counterfactual: { present: true, flags } } } } }) as never
@@ -355,6 +375,10 @@ describe('campus wording', () => {
     expect(assetLabel('campus:TR_132_33_40#1', 'Main transformer')).toBe('Main transformer')
     expect(assetLabel('campus:TR_132_33_40#1')).toBe('TR 132 33 40 #1')
     expect(assetLabel('campus:TR_132_33_40#1', '  ')).toBe('TR 132 33 40 #1')
+  })
+
+  it.each(ASSET_LABEL_CASES)('names $input as the backend does', ({ input, expected }) => {
+    expect(assetLabel(input)).toBe(expected)
   })
 
   it('says an unreplaced life once and keeps no raw codes for the campus flags', () => {
@@ -656,6 +680,15 @@ describe('a code with no words stays out of the text, in the title (UX rule c, G
       { text: `Levelised storage cost is not established: ${UNDESCRIBED_REASON}.`, code: 'lcos_not_established:brand_new:bess' },
     ])
     for (const l of projectFlagLines(['new_flag:keep:this'])) expect(l.text).not.toMatch(SNAKE)
+  })
+
+  it('says both marks on the campus equipment cost in one sentence, the unmet needs first', () => {
+    const texts = (flags: string[]) => projectFlagLines(flags).map(l => l.text)
+    const both = CAMPUS_COST_INCOMPLETE + ' It is also preliminary: no finished joint optimisation confirms it.'
+    expect(texts(['campus_needs_unresolved', 'campus_cost_preliminary'])).toEqual([both])
+    expect(texts(['campus_cost_preliminary', 'campus_needs_unresolved'])).toEqual([both])
+    expect(texts(['campus_cost_preliminary'])).toEqual([CAMPUS_COST_PRELIMINARY])
+    expect(texts(['campus_needs_unresolved'])).toEqual([CAMPUS_COST_INCOMPLETE])
   })
   it('words every reason lcos.py gives, and an unknown one plainly with its code in the title', () => {
     const reasons = ['wacc_nominal_missing', 'degradation_missing:bess_a', 'charging_cost_not_established:bess_a',

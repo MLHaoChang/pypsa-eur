@@ -287,8 +287,10 @@ def _run_ram(r: StageRun) -> None:
     except PeriodDiagramError as exc:
         logger.info("RAM stage skipped, no reliability diagram: %s", exc)
         years = _and([str(p) for p in exc.causes])
+        missed = AV.missed_beside_a_gap(exc.models, exc.causes, target)
         return skip(
-            f"{NO_FLOOR_HELD}: there is no reliability diagram for {years}.",
+            f"{NO_FLOOR_HELD}: there is no reliability diagram for {years}."
+            + (f" {missed[0].upper()}{missed[1:]}." if missed else ""),
             AV.undrawn_periods(labels, exc.models, exc.causes, target=target),
         )
     except ValueError as exc:
@@ -426,7 +428,7 @@ def _run_planning(r: StageRun) -> None:
         from services.solver_service import run_simulation as solve
     from services.adequacy.frontier import prm_peaks
     from services.solver.adequacy import ReserveMarginError
-    from services.adequacy.coupling import with_ram_floor
+    from services.adequacy.coupling import margin_words, with_ram_floor
     from services.solver import solve_rules
 
     judged = _limits(r, "planning")
@@ -452,7 +454,7 @@ def _run_planning(r: StageRun) -> None:
         else:
             r.notes.append(
                 f"firm floor from {applied['source']}: reserve margin "
-                f"{applied['reserve_margin']:.4g}"
+                f"{margin_words(applied, 4)}"
             )
     if r.stop_event.is_set():
         raise StepAborted()
@@ -512,6 +514,7 @@ def _run_planning(r: StageRun) -> None:
         solve_rules={
             **solve_rules.touching_in(r.ctx),
             **solve_rules.touching_with_a_margin(r.ctx),
+            **solve_rules.cost_touching_in(r.ctx),
         },
     )
 
@@ -638,7 +641,10 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             is_multi_period(ctx.network),
             has_flat_schedule(ctx.network),
             start_costs=counts_starts(ctx.network),
-            solve_rules=solve_rules.touching_in(ctx),
+            solve_rules={
+                **solve_rules.touching_in(ctx),
+                **solve_rules.cost_touching_in(ctx),
+            },
             floor_rules=solve_rules.touching_with_a_margin(ctx),
         ),
     )

@@ -199,14 +199,20 @@ def _costs(t: W._Told) -> list[dict]:
 
     def yearly(x: C.Evaluated) -> str:
         """A yearly cost of nothing is not known, not free, where a price is missing."""
-        unknown = (x.unpriced or unsure) and not x.annual_cost_eur
+        unknown = x.annual_cost_eur is None or (
+            (x.unpriced or unsure) and not x.annual_cost_eur
+        )
         return "not known" if unknown else t.money(x.annual_cost_eur)
 
+    yearly_notes, worn = notes, row.annual_parts.get(C.CELL_WEAR, 0.0)
+    if abs(worn) >= 1.0:
+        said = f"{t.money(worn)} of it is the wear of battery cells: no payment, but the extra for replacing them sooner."
+        yearly_notes = " ".join(filter(None, (notes, said)))
     if row.annual_of == C.OF_DIFFERENCE:
         name, was = "Yearly cost, difference to the site without upgrades", "none"
     else:
         name, was = "Yearly cost of the site", base and yearly(base)
-    add(name, was, yearly(row), notes)
+    add(name, was, yearly(row), yearly_notes)
     if row.lifetime_cost_eur is not None:
         counted = {
             C.OUTAGES_COUNTED: "The cost of outages is in it.",
