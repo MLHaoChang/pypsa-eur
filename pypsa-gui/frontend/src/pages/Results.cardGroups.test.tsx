@@ -75,7 +75,7 @@ vi.mock('../api/flow', async (importOriginal) => {
   return { ...actual, getFlowScope: (...a: unknown[]) => getFlowScope(...a) }
 })
 
-import Results from './Results'
+import Results, { DESIGN_SUBTITLE } from './Results'
 
 const opt = (id: string) => ({ id, label: id, status: 'available' as const, reason: null })
 function registry(groups: string[]): FlowScopeRegistry {
@@ -222,8 +222,13 @@ describe('the integrated design', () => {
     expect(screen.getByTestId('design-stub')).toBeTruthy()
     expect(screen.queryByText('Horizon filter')).toBeNull()
     expect(screen.queryByTestId('results-ghead-freshness')).toBeNull()
+    expect(screen.queryByTestId('results-solve-pill')).toBeNull()
+    expect(document.body.textContent).toContain(DESIGN_SUBTITLE)
+    expect(document.body.textContent).not.toMatch(/from the last solve|window /)
     fireEvent.click(screen.getByTestId('results-cardtab-adequacy'))
     expect(screen.getByTestId('results-ghead-freshness')).toBeTruthy()
+    expect(screen.getByTestId('results-solve-pill')).toBeTruthy()
+    expect(document.body.textContent).toMatch(/from the last solve[\s\S]*window /)
   })
 })
 

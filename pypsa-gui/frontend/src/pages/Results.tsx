@@ -114,6 +114,8 @@ function loadInitialTab(): ResultsTab {
 // each new solve, then keeps the tab the user picks until the next one. A
 // solve is told apart by its condition, objective and solve time; the last
 // one seen is remembered beside the active tab.
+/** Expert's line under the title while the design is shown: nothing there is from the last solve. */
+export const DESIGN_SUBTITLE = 'The cheapest upgrades that reach your goal, from the design’s own run.'
 const SOLVE_SEEN_KEY = 'results:solve-seen'
 
 function solveSignature(s: SimulationStatus | undefined): string | null {
@@ -841,6 +843,7 @@ export default function Results() {
         title={discussedRun ? 'Retained run results' : uiMode === 'guided' ? guidedTitle : 'Optimization results'}
         subtitle={discussedRun ? `Recorded evidence for run ${discussedRun.runId}. Live inputs remain unchanged.` : uiMode === 'guided'
           ? guidedSubtitle
+          : onDesign ? DESIGN_SUBTITLE
           : 'Capacity expansion, dispatch, load flow, prices, and emissions from the last solve.'}
         actions={
           <>
@@ -848,7 +851,7 @@ export default function Results() {
                 detail"; this is the way back to the step it came from (UX
                 template audit M10, owner decision D2). */}
             {uiMode === 'guided' && !isStudy && <BackToHubResults />}
-            {status && !discussedRun && !isStudy && (
+            {status && !discussedRun && !isStudy && !onDesign && (
               <span className="font-mono text-[11px] text-muted" data-testid="results-solve-pill">
                 {status.running ? 'running' : fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
                 {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
@@ -856,7 +859,7 @@ export default function Results() {
             )}
             {/* A solve this page did not run refreshed the figures (template-e2e 51). */}
             <span role="status" className="text-[11px] text-muted" data-testid="results-refreshed-cue">
-              {!discussedRun && refreshed}
+              {!discussedRun && !onDesign && refreshed}
             </span>
           </>
         }
@@ -868,7 +871,7 @@ export default function Results() {
         <div className="mx-4 text-xs text-muted" data-testid="results-source-context">
           Current project: {currentProject ?? 'unsaved'}
           {selectedEntity && <> · selected {selectedEntity.type}: {selectedEntity.name}</>}
-          {!discussedRun && <> · window {windowWords} · {periodWords}</>}
+          {!discussedRun && !onDesign && <> · window {windowWords} · {periodWords}</>}
         </div>
       )}
       {uiMode !== 'guided' && (

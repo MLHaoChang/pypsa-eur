@@ -1147,6 +1147,18 @@ def test_a_file_with_odd_contents_never_ends_in_an_error(client, opened, which, 
     if which == "settings":
         assert not told["ready"]
         assert "The settings for running without the grid" in told["reason"]
+        assert "The check says" not in told["reason"] and SIDECAR_NAME not in told["reason"]  # fmt: skip
+
+
+def test_settings_that_do_not_hold_name_the_place_and_no_key(client, opened):
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    (pathlib.Path(ctx.storage_dir) / SIDECAR_NAME).write_text('{"units": 4}')
+    assert listed(client, name)["reason"] == (
+        "The settings for running without the grid are not valid. Fix them in the Island block of Grid study (Expert), "
+        "then use this design."
+    )
 
 
 @pytest.mark.parametrize("site", [3, None, [], {"placements": 3}, {"asset_footprints": 3}])  # fmt: skip

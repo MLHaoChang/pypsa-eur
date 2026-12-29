@@ -67,7 +67,7 @@ ROW_WORDS = {
 #: Where in the app a cause can be put right.
 PLACES = {
     "assets": "Assets & sizing",
-    "goal": "Reliability goal",
+    "goal": "Goal of the integrated design",
     "solver": "Solver settings",
 }
 

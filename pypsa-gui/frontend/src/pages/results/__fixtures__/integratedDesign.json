@@ -976,7 +976,7 @@
        },
        {
         "id": "goal",
-        "name": "Reliability goal"
+        "name": "Goal of the integrated design"
        }
       ]
      }
@@ -8411,7 +8411,7 @@
       "places": [
        {
         "id": "goal",
-        "name": "Reliability goal"
+        "name": "Goal of the integrated design"
        }
       ]
      },

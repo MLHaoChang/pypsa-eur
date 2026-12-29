@@ -535,7 +535,8 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         # Its own words name the file and the keys in it.
         logger.warning("integrated design: the island settings are not read: %s", exc)
         raise job.Refused(
-            "The settings for running without the grid are not valid. Open them, correct and save them, and start again."
+            "The settings for running without the grid are not valid. Fix them in the Island block of Grid study (Expert), "
+            "and start again."
         ) from exc
     marker = flow_service.read_template(folder)
     facts = site_facts.site(marker, n)

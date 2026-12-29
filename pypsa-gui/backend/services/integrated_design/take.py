@@ -501,8 +501,8 @@ def _island_settings(project_dir) -> dict | None:
         validate(copy.deepcopy(found))
     except ContractError as exc:
         raise Refused(
-            "The settings for running without the grid are not valid yet. Correct them first, then use this design. "
-            f"The check says: {W._sentence(exc)}"
+            "The settings for running without the grid are not valid. Fix them in the Island block of Grid study (Expert), "
+            "then use this design."
         ) from exc
     except Exception as exc:  # whatever is in the file, it is not these settings
         raise _unreadable(_ISLAND) from exc
@@ -535,8 +535,8 @@ def _island_with(island: dict, new, gone: frozenset[str]) -> dict:
         validate(copy.deepcopy(out))
     except ContractError as exc:
         raise Refused(
-            "The settings for running without the grid would not hold for the new units. Change them there first, and run "
-            f"the integrated design again. The check says: {W._sentence(exc)}"
+            "The settings for running without the grid would not hold for the new units. Change them in the Island block "
+            "of Grid study (Expert), and run the integrated design again."
         ) from exc
     return out
 
