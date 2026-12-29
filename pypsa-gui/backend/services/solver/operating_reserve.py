@@ -553,8 +553,9 @@ def _avail(n, comp: str, sns, names) -> pd.DataFrame:
 
 def _wrap_with_operating_reserve(network, user_fn, cfg, log_queue=None):
     """Chain the per-snapshot reserve rows after ``user_fn``; ``user_fn`` unchanged when the reserve is off."""
-    for attr in [k for k in network.generators_t if k.startswith(READY)]:
-        del network.generators_t[attr]  # no record of an earlier run
+    results = {} if network is None else network.generators_t
+    for attr in [k for k in results if k.startswith(READY)]:
+        del results[attr]  # no record of an earlier run
     shares = shares_of(cfg)
     if shares is None:
         return user_fn

@@ -24,6 +24,11 @@ import xarray as xr
 from services.solver.module_units import label
 
 
+#: The most modules that are counted in steps of one. Larger plants are counted in powers of two: as exact, with fewer
+#: decisions, but the solver finds a plan for a small plant several times faster in steps of one.
+ONE_BY_ONE = 10
+
+
 class Plant(NamedTuple):
     """An on/off plant of modules in the model, by hour. ``number`` is the most modules it can have, ``least`` and
     ``most`` are the limits of one in MW. ``few`` counts the modules that a start or a stop
@@ -127,31 +132,40 @@ def group_ready(x: Plant, key, cap) -> xr.DataArray:
 
 def lose_one(m, key, x: Plant, loss, gives, held=None, cap=None) -> None:
     """``loss`` is at least that of any module of ``x`` that runs: ``gives`` times its output, and its response."""
-    top = np.maximum(gives * x.least, gives * x.most).clip(min=0.0)
+    ends = gives * x.least, gives * x.most
+    least = np.minimum(*ends).clip(min=0.0)
+    most = np.maximum(*ends).clip(min=0.0)
     for i, g in enumerate(groups(m, key, x, held, cap)):
-        _at_least_the_mean(
-            m, f"{key}-mean-{i}", loss, g.out * gives + g.ready, g.on, x, top
-        )
+        total = g.out * gives + g.ready
+        _at_least_the_mean(m, f"{key}-mean-{i}", loss, total, g.on, x, least, most)
 
 
-def _at_least_the_mean(m, key, loss, total, on, x: Plant, top) -> None:
-    """``total`` ≤ ``on`` · ``loss``, with ``on`` a whole number and ``loss`` of one module at most ``top``. ``on`` is
-    written in powers of two, and ``part`` is ``loss`` where that power is in it."""
-    power = pd.RangeIndex(int(x.number).bit_length(), name="power")
-    worth = xr.DataArray(2.0 ** power.to_numpy(), coords=[power])
-    coords = [x.p.indexes["snapshot"], power]
-    mask = x.there.expand_dims(power=power, axis=-1)
-    bit = m.add_variables(binary=True, coords=coords, mask=mask, name=f"{key}-power")
+def _at_least_the_mean(m, key, loss, total, on, x: Plant, least, most) -> None:
+    """``total`` ≤ ``on`` · ``loss``, with ``on`` a whole number of modules and what one takes away between ``least``
+    and ``most``. ``on`` is a sum of steps, and ``part`` is what the loss counts in each: ``loss`` in a step that is
+    taken, at most ``most``, and 0 in the others. That is exact, whatever the steps."""
+    in_ones = x.number <= ONE_BY_ONE
+    count = int(x.number)
+    step = pd.RangeIndex(count if in_ones else count.bit_length(), name="step")
+    worth = xr.DataArray(1.0 if in_ones else 2.0 ** step.to_numpy(), coords=[step])
+    coords = [x.p.indexes["snapshot"], step]
+    mask = x.there.expand_dims(step=step, axis=-1)
+    taken = m.add_variables(binary=True, coords=coords, mask=mask, name=f"{key}-step")
     part = m.add_variables(lower=0.0, coords=coords, mask=mask, name=f"{key}-part")
-    for what, row in (
-        ("in", part - bit * top),
-        ("of", part - loss),
-        ("total", total - (part * worth).sum("power")),
-        # Not needed for the right cost: it helps the solver.
-        ("all", total - loss * float(x.number)),
-    ):
+
+    def rows(what, row):
         m.add_constraints(row <= 0, name=f"{key}-{what}")
-    m.add_constraints((bit * worth).sum("power") - on == 0, name=f"{key}-on")
+
+    rows("in", part - taken * most)
+    rows("of", part - loss)
+    rows("total", total - (part * worth).sum("step"))
+    m.add_constraints((taken * worth).sum("step") - on == 0, name=f"{key}-on")
+    # The rest is not needed for the right cost: it helps the solver.
+    if in_ones:
+        rows("in-order", (taken - taken.shift(step=1)).isel(step=slice(1, None)))
+        rows("least", taken.isel(step=0) * least - loss)
+    else:
+        rows("all", total - loss * float(count))
 
 
 def _hourly(values: pd.Series, sns) -> xr.DataArray:
