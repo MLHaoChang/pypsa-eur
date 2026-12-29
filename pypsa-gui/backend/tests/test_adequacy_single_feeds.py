@@ -738,3 +738,14 @@ def test_a_link_out_of_the_site_is_no_way_round():
     grid = n.links.at["import_poc", "bus0"]
     n.add("Link", "export", bus0="crit", bus1=grid, p_nom=50.0)
     assert _named(n) == {"feed": ["crit"]}
+
+
+def test_a_fuel_plant_is_a_unit_and_no_branch():
+    # The simulation draws its outages.
+    n = _feed()
+    n.remove("Line", "feed")
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Generator", "well", bus="gas", p_nom=100.0)
+    n.add("Link", "chp", bus0="gas", bus1="crit", p_nom=50.0, efficiency=0.5,
+          outage_rate_value=0.01, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    assert _feeds(n) == {"counted": [], "no_data": []}
