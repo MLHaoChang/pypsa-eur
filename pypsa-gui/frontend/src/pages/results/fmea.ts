@@ -13,6 +13,8 @@ export interface ModesPayload {
   // modes cannot be priced" — the worksheet says which.
   voll_eur_per_mwh?: number | null
   sweep_status?: string | null
+  /** How the sweep counts the batteries, where that differs from the reliability simulation. */
+  battery_note?: string | null
   sweep_error?: string | null
   /** template-e2e 59: the sweep solves a private copy and never touches the
    *  user's network, so there is no closing re-solve; the backend reports
@@ -36,6 +38,12 @@ export interface ModesPayload {
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */
   edited_since_sweep?: boolean | null
+  /** What an out-of-date study sized and the live rows leave out (dc-expert 02). */
+  left_out?: import('./LeftOutLine').LeftOut
+  /** dc-expert 08: the study's own failure modes are gone, so the live rows stand in; the backend's sentence. */
+  study_rows_missing?: string
+  /** The last sweep measured another solve than these rows, so its own are left out: the sentence. */
+  sweep_set_aside?: string
   /** The same reason, for the sweep's rows. */
   sweep_out_of_date_note?: string | null
 }

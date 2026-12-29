@@ -13,12 +13,14 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { BatteryNote } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, ciRange, trim } from './McPanel'
 import { signFirstEuro } from '../../utils/format'
 import { figureHint, figureName } from '../../utils/figureWords'
 import { REFERENCE_CONDITION_WORDS } from './OperationalGap'
+import { CostReasons } from './CostReasons'
 import { StepClockNote } from './StepClockNote'
 
 // ── The adequacy-coupled planning loop (Phase 7, plan §3 / spec §4) ──────────
@@ -514,7 +516,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}
+                  {payload.not_decided ? 'Not decided' : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field
@@ -566,8 +568,9 @@ export function LoopPanel() {
                     : notHeldWord(payload)}
                 </span>
               </div>
+              <BatteryNote batteries={payload.batteries} unit="h" />
               <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
-              {payload.status === 'not_confident' && (
+              {payload.status === 'not_confident' && !payload.not_decided && (
                 <p className="text-[10px] text-warn" data-testid="loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>
@@ -644,6 +647,7 @@ export function LoopPanel() {
                   ))}
                 </tbody>
               </table>
+              <CostReasons rows={rows} testId="loop-cost-reason" />
             </div>
           )}
         </div>

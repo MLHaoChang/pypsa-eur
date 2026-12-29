@@ -193,6 +193,8 @@ def _drift_flags(n, cfg: CommercialConfig) -> tuple[list[str], dict]:
     if ppa_rec is not None:
         if ppa_rec.get("hash") != _lp.ppa_dispatch_hash(cfg, _H.version_of(ppa_rec)):
             drift["ppa"] = True
+        elif _lp.ppa_priced_without_share(cfg, rec):
+            recipe("contracts", "ppa_recipe_changed")  # the old recipe charged the whole output
     elif _lp.ppa_dispatch_hash(cfg) is not None:
         if rec and int(rec.get("lp_recipe") or 1) < _lp.PPA_DISPATCH_RECIPE:
             recipe("contracts", "ppa_recipe_changed")

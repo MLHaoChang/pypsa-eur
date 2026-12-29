@@ -42,11 +42,14 @@ from services.adequacy.slack import (
 )
 from services.pypsa_service import PyPSAService
 from services.solver import dc_curtailment as _dc_curtailment
+from services.solver import line_losses as _line_losses
 from services.solver import lost_production as _lost_production
 from services.solver.candidate_start import not_running
 from services.solver.periodized_costs import fill_periodized_cost_defaults, real_rate
 from services.solver.vintage_store import _frozen_vintage_store
 from services.vintage_service import apply_vintage_bounds
+
+_line_losses.install()
 
 
 # ── Load carrier canonicalisation ────────────────────────────────────────────
@@ -71,6 +74,8 @@ _VOLL_LOAD_PREMIUM: contextvars.ContextVar[dict[str, float]] = (
 SOLVE_DISCOUNT_META = "pypsa_gui_solve_discount"
 #: `n.meta` key of the strategy the last solve ran ("full", "myopic", "rolling").
 SOLVE_STRATEGY_META = "pypsa_gui_solve_strategy"
+#: `n.meta` key: whether the last solve weighted its periods (`multi_investment_periods`).
+SOLVE_MULTI_META = "pypsa_gui_solve_multi_investment"
 #: What `solve_discount` returns for a network solved before the stamp.
 UNKNOWN = "unknown"
 
@@ -124,12 +129,20 @@ def commit_solve_basis(n, captured: dict) -> None:
         return
     n.meta[SOLVE_DISCOUNT_META] = basis["discount"]
     n.meta[SOLVE_STRATEGY_META] = basis["strategy"]
+    n.meta[SOLVE_MULTI_META] = basis["multi"]
 
 
 def solve_strategy(n) -> str | None:
     """The strategy the last solve ran, from its stamp; None when not stamped."""
     v = (getattr(n, "meta", None) or {}).get(SOLVE_STRATEGY_META)
     return v if v in ("full", "myopic", "rolling") else None
+
+
+def solve_multi_investment(n) -> bool | None:
+    """Whether the last solve gave its periods their weights, from its stamp; None when not
+    stamped. With it off PyPSA counts every period once, whatever its weights say."""
+    v = (getattr(n, "meta", None) or {}).get(SOLVE_MULTI_META)
+    return v if isinstance(v, bool) else None
 
 
 def auto_discount_factors(n, cfg) -> dict | None:
@@ -300,67 +313,6 @@ def resolve_branch_outages(n, cfg: "SolverConfig") -> "list[tuple[str, str]]":
             seen.add(("Transformer", nm))
 
     return sorted(seen)
-
-
-def _compute_loss_atol(n) -> dict | bool:
-    """
-    Build the `transmission_losses` kwarg for n.optimize() with an `atol`
-    auto-scaled to the network's smallest per-line full-flow loss.
-
-    Why: PyPSA's secant loss approximation places its first breakpoint at
-    `p_1 = 2·sqrt(atol / r_pu_eff)`. When atol (default 1 MW) is much larger
-    than the line's full-flow loss `r_pu_eff · s_nom²`, p_1 overshoots s_nom
-    by orders of magnitude, the loop exits with a single secant, and the
-    resulting lower-bound slope (∝ sqrt(atol · r_pu_eff)) collides with the
-    upper bound `r_pu_eff · s_nom²`. The LP then accepts only |flow| up to
-    ~`r_pu_eff · s_nom² / slope = sqrt(r_pu_eff · s_nom⁴ / atol)` — visibly
-    a constant tiny flow, regardless of dispatch. Surface: "I enabled losses
-    and now bus1-bus2 carries a flat 3.75 MW even though Gas 1 is idle".
-
-    Fix: pick atol = 1% of the smallest meaningful full-flow loss across all
-    passive branches, capped at PyPSA's default (1 MW) so well-conditioned
-    networks aren't slowed down. A floor of 1e-9 prevents pathological
-    sub-microwatt values that just inflate constraint counts.
-
-    Returns the dict PyPSA expects, or True if we couldn't measure a loss
-    (no lossy branches, missing v_nom) — letting PyPSA fall back to its
-    default behaviour.
-    """
-    losses = []
-    # Lines: r_pu_eff = r / v_nom² with v_nom from bus0
-    if not n.lines.empty:
-        bus_vnom = n.buses["v_nom"] if "v_nom" in n.buses.columns else None
-        for name in n.lines.index:
-            r = n.lines.at[name, "r"]
-            s_nom = n.lines.at[name, "s_nom"]
-            bus0 = str(n.lines.at[name, "bus0"])
-            if not (math.isfinite(r) and r > 0):
-                continue
-            if not (math.isfinite(s_nom) and s_nom > 0):
-                continue
-            v_nom = bus_vnom.get(bus0) if bus_vnom is not None else None
-            if v_nom is None or not math.isfinite(v_nom) or v_nom <= 0:
-                continue
-            losses.append((r / v_nom**2) * s_nom**2)
-    # Transformers: r_pu_eff = (r / s_nom) × tap_ratio
-    if not n.transformers.empty:
-        for name in n.transformers.index:
-            r = n.transformers.at[name, "r"]
-            s_nom = n.transformers.at[name, "s_nom"]
-            tap = n.transformers.at[name, "tap_ratio"] \
-                if "tap_ratio" in n.transformers.columns else 1.0
-            if not (math.isfinite(r) and r > 0):
-                continue
-            if not (math.isfinite(s_nom) and s_nom > 0):
-                continue
-            if not math.isfinite(tap) or tap == 0:
-                tap = 1.0
-            losses.append((r * tap / s_nom) * s_nom**2)
-    if not losses:
-        return True
-    min_loss = min(losses)
-    atol = max(1e-9, min(1.0, min_loss * 0.01))
-    return {"mode": "secants", "atol": atol}
 
 
 _PRESOLVE_KEYS_BY_SOLVER = {
@@ -789,27 +741,30 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    scalar + surcharge. Bumping only the scalar silently dropped the
         #    CO2 cost of every series; writing scalar + surcharge into the
         #    table overwrote the user's series.
-        from services.co2_override import co2_price_applies
+        #
+        #    With `co2_price_pays_removal`, a carrier with negative emissions is
+        #    priced the same way: its cost falls by what it removes.
+        from services.co2_override import (
+            SOLVED_PRICE, co2_price_applies, co2_price_series, pays_removal, priced_carriers, priced_intensity, prices_anything,
+            removing_plants)
+        # The kept price is that of the dispatch on the network: not this solve's before it has
+        # one (`run_simulation` records it then), and back again when it fails.
+        if SOLVED_PRICE in n.meta:
+            kept_price = n.meta.pop(SOLVED_PRICE)
+            undo_actions.append(("call", lambda: n.meta.__setitem__(SOLVED_PRICE, kept_price)))
         co2_priced, has_per_period_price = co2_price_applies(n, cfg)
-        if co2_priced and not n.generators.empty and not n.carriers.empty:
-            co2 = n.carriers["co2_emissions"] if "co2_emissions" in n.carriers.columns else pd.Series(dtype=float)
-            co2 = co2[co2 > 0]
-            if not co2.empty:
+        if co2_priced and not n.generators.empty:
+            co2 = priced_carriers(n, cfg)
+            paid = pays_removal(cfg)
+            if count := len(removing_plants(n)):
+                who = "1 plant earns" if count == 1 else f"{count} plants earn"
+                phase(f"The CO2 price is {'' if paid else 'not '}paid for removed CO2: "
+                      f"{who} {'it' if paid else 'nothing for it'}.")
+            priced_as = "generator(s)" if paid and count else "fossil generator(s)"
+            if prices_anything(n, cfg):
                 gens = n.generators
                 if has_per_period_price:
-                    # Build per-snapshot price series keyed by period.
-                    raw_dict = cfg.co2_price_per_period or {}
-                    period_price: dict[int, float] = {}
-                    for k, v in raw_dict.items():
-                        try:
-                            period_price[int(k)] = float(v)
-                        except (TypeError, ValueError):
-                            continue
-                    period_lvl = n.snapshots.get_level_values(0)
-                    price_series = pd.Series(
-                        [period_price.get(int(p), cfg.co2_price) for p in period_lvl],
-                        index=n.snapshots, dtype=float,
-                    )
+                    price_series = co2_price_series(n, cfg)
                 # A generator whose t per MWh el varies by snapshot (`services.co2_override.intensity_series`:
                 # an override, whatever its carrier says, else its hourly efficiency) is priced snapshot by
                 # snapshot, as every emissions view counts it; every other emitter keeps its carrier's
@@ -819,7 +774,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                 for g in gens.index:
                     if emitter[g] or has_override(n, g):
                         fuel_t = float(co2.get(gens.at[g, "carrier"], 0.0))
-                        series = intensity_series(n, g, fuel_t, flat_t_per_mwh(gens.loc[g], fuel_t))
+                        series = priced_intensity(
+                            cfg, intensity_series(n, g, fuel_t, flat_t_per_mwh(gens.loc[g], fuel_t)))
                         if series is not None:
                             by_snapshot[g] = series
                 mask = (emitter & (gens["efficiency"] > 0)) | gens.index.isin(list(by_snapshot))
@@ -862,12 +818,12 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                             n.generators_t.marginal_cost[g] = base_mc[g] + surcharge[g]
                         undo_actions.append(("t_marginal_cost", saved_t_mc, list(new_cols)))
                         by_period_msg = ", ".join(
-                            f"{p}: {period_price.get(p, cfg.co2_price):.1f}"
-                            for p in sorted(set(int(x) for x in period_lvl))
+                            f"{int(p)}: {v:.1f}"
+                            for p, v in price_series.groupby(level=0).first().items()
                         )
                         phase(
                             f"Applied per-period CO2 price ({by_period_msg} EUR/tCO2) to "
-                            f"{len(idx)} fossil generator(s) via time-varying marginal_cost."
+                            f"{len(idx)} {priced_as} via time-varying marginal_cost."
                         )
                     else:
                         # Single-period network OR no per-period dict: uniform price path.
@@ -901,7 +857,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                             undo_actions.append(("t_marginal_cost", saved, added))
                         phase(
                             f"Applied CO2 price {cfg.co2_price:.1f} EUR/tCO2 to {len(idx)} "
-                            f"fossil generator(s) (sum surcharge {add_per_mwh.sum():.2f} EUR/MWh)."
+                            f"{priced_as} (sum surcharge {add_per_mwh.sum():.2f} EUR/MWh)."
                         )
                 # homer-parity 02e: a curve genset's no-load fuel emits too, per committed hour, so its CO2 is
                 # priced on the stand-by term: no_load × p_nom × co2_emissions × price (EUR/h while on). No
@@ -914,7 +870,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                     },
                     dtype=float,
                 )
-                no_load_t_co2_per_h = no_load_t_co2_per_h[no_load_t_co2_per_h > 0]
+                no_load_t_co2_per_h = no_load_t_co2_per_h[no_load_t_co2_per_h.abs() > 0]
                 if not no_load_t_co2_per_h.empty:
                     nl_idx = list(no_load_t_co2_per_h.index)
                     # A curve genset never carries a stand-by cost series (`fuel_curve.guard` refuses one before
@@ -1017,7 +973,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #     the caller's resolved SCLOPF flag (None: the config's).
         if sclopf is None:
             sclopf = bool(getattr(cfg, "sclopf", False))
-        basis = {"discount": None, "strategy": dispatched_strategy(cfg, sclopf=sclopf)}
+        basis = {"discount": None, "strategy": dispatched_strategy(cfg, sclopf=sclopf),
+                 "multi": bool(getattr(cfg, "multi_investment_periods", False))}
         captured[SOLVE_BASIS_CAPTURED] = basis
         try:
             disc = auto_discount_factors(n, cfg)
@@ -1065,12 +1022,14 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         # drift (the fifteenth finding). The gate and the per-(period, carrier,
         # load) rule are that module's; the scaled copy stands in for the frame
         # until the restore.
+        from services import load_reactive
         from services.adequacy.demand import load_scale_factors, lp_demand_frame
         _factors = load_scale_factors(n, cfg)
         if _factors:
-            def _restore_p_set(orig=n.loads_t.p_set):
-                n.loads_t["p_set"] = orig
-            n.loads_t["p_set"] = lp_demand_frame(n, cfg)
+            def _restore_p_set(orig=n.loads_t.p_set, orig_q=n.loads_t["q_set"]):
+                n.loads_t["p_set"], n.loads_t["q_set"] = orig, orig_q
+            grown_q = load_reactive.grown_q_set(n, _factors)
+            n.loads_t["p_set"], n.loads_t["q_set"] = lp_demand_frame(n, cfg), grown_q
             undo_actions.append(("call", _restore_p_set))
             # Summarise — listing every (period, carrier, col) explosion in the
             # log would be noisy on networks with many loads; collapse to

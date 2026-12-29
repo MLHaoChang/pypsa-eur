@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from services.reports import store
+from tests import held_lock
 
 RID_A = "00000000000000aa"
 RID_B = "00000000000000bb"
@@ -347,25 +348,10 @@ def test_a_nested_copy_lock_does_not_wait_for_a_later_report(tmp_path, short_tim
 
 def test_a_thread_of_this_process_is_bounded_too(tmp_path, short_timeout):
     _seed(tmp_path, RID_A)
-    entered, leave = threading.Event(), threading.Event()
-
-    def writer():
-        with store.report_lock(tmp_path, RID_A):
-            entered.set()
-            leave.wait(10)
-
-    thread = threading.Thread(target=writer)
-    thread.start()
-    try:
-        assert entered.wait(5)
-        started = time.monotonic()
+    with held_lock.held_elsewhere(store.report_lock(tmp_path, RID_A)):
         with pytest.raises(store.ReportBusy):
             with store.reports_copy_lock(tmp_path):
                 pass
-        assert time.monotonic() - started < 2
-    finally:
-        leave.set()
-        thread.join(5)
 
 
 def test_the_wait_for_a_thread_comes_off_the_file_locks_budget(tmp_path, monkeypatch):
@@ -454,14 +440,12 @@ def test_a_writer_finishes_while_a_copy_holds_the_network_lock(
         assert inside.wait(5)
         with PyPSAService.get_lock():
             go.set()
-            started = time.monotonic()
             with store.reports_copy_lock(tmp_path):
-                waited = time.monotonic() - started
+                pass  # a writer stalled on the network lock would end in ReportBusy
     finally:
         go.set()
         thread.join(10)
     assert not failed, failed
-    assert waited < 3, f"the copy waited {waited:.1f}s for a writer"
 
 
 def test_a_source_report_created_after_the_lock_set_is_not_copied(

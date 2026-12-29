@@ -358,6 +358,8 @@ def _loop_converged(env, rule):
         wanted = min(wanted, MAX_LOOP_SOLVES)
         if granted < wanted:  # GK B (47) Q4: the cap, not the loop's own budget, ended it
             return NoEvidence(LOOP_BUDGET_SPENT, _capped_words(granted, wanted))
+    if loop.get("not_decided"):  # E4-60: no plan can be judged, so there is no nearest one
+        return NoEvidence(LOOP_NOT_CONFIDENT, str(loop["not_decided"]))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
@@ -1388,8 +1390,8 @@ def _eh_contingencies(task):
 
 
 def _mg_frequency(env):
-    """M11, B6: the island hours the run's own campus run fails the frequency
-    judge in, each (period, hour) once and named; a count of hours of the
+    """M11, B6: the hours, of all hours of the plan, that fail the frequency check of
+    the run's own campus run, each (period, hour) once and named; a count of hours of the
     campus run's year, not weighted (`run_actions.MG_FREQUENCY_BASIS`)."""
     from services import dirty_state, run_actions
     if env.project is None:
@@ -1407,6 +1409,8 @@ def _mg_frequency(env):
                for p, h in out.get("tie_open_hours", [])]
     if out.get("note"):
         detail.append(f"E1 and bridge: {out['note']}")
+    if out.get("not_judged"):
+        detail.append(out["not_judged"])
     detail += out["governor_notes"]  # where the governor model for PSS/E does worse than this check
     return Detailed(len(out["hours"]), detail, run_actions.MG_FREQUENCY_BASIS)
 

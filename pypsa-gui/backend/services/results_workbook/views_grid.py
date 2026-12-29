@@ -274,6 +274,8 @@ def _grid_code(run, project) -> ViewData | None:
                        "worst one.")
     elif state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
+    if res.get("not_calculated"):
+        d.notes.append(res["not_calculated"])
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
@@ -285,6 +287,9 @@ def _grid_code(run, project) -> ViewData | None:
         inv = res.get("compliance_invested") or []
         d.keys.append(Key("Checks fail with the assets (AC re-solved)", "count",
                           {HORIZON: _count(inv, "status_with_measures", "fail")}))
+        unknown = _count(inv, "status_with_measures", "unknown")
+        if unknown:
+            d.keys.append(Key("Checks unknown with the assets (AC re-solved)", "count", {HORIZON: unknown}))
     req = res.get("requirement") or {}
     d.keys.append(Key("PCC reactive band (±)", "Mvar", {HORIZON: req.get("q_limit_mvar")}))
     d.keys.append(Key("P_ref", "MW", {HORIZON: req.get("p_ref_mw")}))
@@ -298,7 +303,7 @@ def _grid_code(run, project) -> ViewData | None:
                  [{"requirement": r} if not isinstance(r, dict) else r
                   for r in res.get("reported_requirements") or []]),
     ) if t is not None]
-    if res.get("harmonic_scan"):
+    if res.get("harmonic_scan") and not res["harmonic_scan"].get("error"):
         d.notes.append("The harmonic impedance scan is shown in the tab, not in this sheet.")
     return d
 
@@ -320,6 +325,8 @@ def _electrical_design(run, project) -> ViewData | None:
                         "cost has no horizon value (EUR/a of different periods do not add)."])
     if state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
+    if res.get("not_calculated"):
+        d.notes.append(res["not_calculated"])
     cost = res.get("cost") or []
     if cost:
         periods = {str(p) for p in _periods(n)}
@@ -334,6 +341,15 @@ def _electrical_design(run, project) -> ViewData | None:
             by[HORIZON] = (_sum_or_none(per.values())
                            if unit == "EUR" and whole else None)
             d.keys.append(Key(label, unit, by if _periods(n) else {HORIZON: by[HORIZON]}))
+        open_ = [u["need"] for u in res.get("unresolved") or [] if u.get("not_judged")]
+        if open_:
+            d.notes.append(f"{run.name}: the electrical costs leave out {', '.join(open_)}: not judged, because two "
+                           "links may be one connection.")
+        if any(r.get("bays_as_drawn") for r in res.get("investment") or []):
+            d.notes.append(f"{run.name}: the electrical costs count the switchgear bays for the links as drawn; there can "
+                           "be fewer, because two links may be one connection.")
+    elif res.get("purchases"):
+        d.notes.append(f"{run.name}: the purchases are not calculated, so no cost is shown.")
     elif res.get("investment") is None:
         d.notes.append(f"{run.name}: the last run did not invest; no costs.")
     d.keys.append(Key("Unresolved needs", "count",

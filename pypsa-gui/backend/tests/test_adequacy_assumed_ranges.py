@@ -339,3 +339,10 @@ def test_a_class_reads_as_its_key_does():
     """The closed asset card names the choice from its key (``rangeName`` in AssumedRangeNote.tsx)."""
     for key, c in A.CLASSES.items():
         assert c.label == key.replace("_", " ").capitalize()
+
+
+def test_a_repair_time_typed_beside_a_range_is_not_read(mill):
+    row = _resolved("gas", outage_range="ball_mill", mttr_hours=500.0)
+    assert row["mttr_source"] == A.SOURCE
+    assert row["mttr_hours"] == 100.0
+    assert _resolved("gas", mttr_hours=500.0)["mttr_source"] == "asset"

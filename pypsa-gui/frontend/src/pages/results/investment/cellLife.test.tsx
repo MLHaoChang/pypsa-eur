@@ -69,7 +69,7 @@ describe('what the sizing counted for the wear', () => {
     expect(wearWords('bess', [wear()], undefined)).toEqual({
       line: 'With this use the cells last 9.6 years, not 25. The sizing counts €\u00a0120\u00a0k a year for this wear. '
         + 'It does not count that worn cells store less, so it expects too much from the battery in later years.',
-      warnings: [], details: ['This wear cost is not a payment. The investment case uses whole years.'],
+      warnings: [], details: ['This wear cost is not a payment. The investment case uses whole years, and counts that worn cells store less.'],
     })
   })
   it('says nothing where nothing was charged', () => {

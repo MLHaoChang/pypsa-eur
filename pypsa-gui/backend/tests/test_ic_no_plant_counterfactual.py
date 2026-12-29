@@ -234,7 +234,10 @@ MASTER_HASHES = {
 def test_every_case_hashes_as_on_master_with_or_without_a_no_load_flag(flags):
     from tests.test_bess_degradation import _case
 
+    # The case the hashes were taken from stated a loss of 0.
     case = _case(None)
+    stated = case.inputs.model_copy(update={"degradation_by_asset": {"bess": 0.0}})
+    case = dataclasses.replace(case, inputs=stated)
     assert (
         FC.finance_case_hash(dataclasses.replace(case, flags=flags))
         == MASTER_HASHES[flags]

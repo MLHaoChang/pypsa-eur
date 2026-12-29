@@ -19,6 +19,7 @@ import pandas as pd
 
 from services.adequacy.slack import slack_generator_mask
 from services.pypsa_service import PyPSAService
+from services.solver.typed_topology import bus_controls, put_back, typed_topology
 from services.solver_service import (
     _DISPATCH_FIX_ACCESSORS,
     _normalise_dynamic_indexes,
@@ -188,6 +189,52 @@ def keep_lp_tables(n, lopf_results: dict) -> None:
     _restore_result_state(n, snap)
 
 
+def without_staged_flow(n, state: dict, tables_from_flow: bool) -> dict:
+    """What to change in a loaded project's ``state`` whose stored AC power flow ran over investment periods (E3-11):
+    that flow counted every branch in every period, so it is no result, and the run says why. Its tables leave ``n``
+    too: with ``tables_from_flow``, ``n`` holds nothing else and reads as not solved; otherwise the optimisation's
+    own tables stay. Empty when there is nothing to change. The caller holds the network's lock."""
+    from services.dispatch_status import clear_dispatch
+    from services.period_utils import has_stages
+    from services.validation_service import AC_PF_NO_STAGES
+
+    if not has_stages(n) or (state.get("ac_pf_results") is None and n.buses_t.v_mag_pu.columns.empty):
+        return {}
+    flow = {key: None for key in state if str(key).startswith("ac_pf_")}
+    flow |= {"lopf_results": None, "ac_pf_error": AC_PF_NO_STAGES}
+    if tables_from_flow:
+        clear_dispatch(n)
+        return flow | {"status": "idle", "condition": None, "objective": None, "solve_time": None}
+    for key in _PF_ONLY_RESULTS:
+        accessor_name, attr = key.split(".", 1)
+        table = getattr(getattr(n, accessor_name), attr)
+        setattr(getattr(n, accessor_name), attr, table.iloc[:, :0].copy())
+    return flow
+
+
+# metadata.json key of a save whose network.nc holds the LP's tables after an
+# AC power flow (PF-SAVE-1). A save without it predates the restore (GK A 3).
+LP_DISPATCH_SAVED = "lp_dispatch_saved"
+
+
+def saved_from_flow(meta: dict) -> bool:
+    """Whether the tables of a saved ``network.nc`` are those of an AC power flow, by its ``metadata.json``: chained,
+    on its own, or the settings' power flow alone, whose condition is "ok"."""
+    condition = str(meta.get("condition") or "")
+    return meta.get(LP_DISPATCH_SAVED) is not True and ("ac_pf" in condition or condition in ("ok", ""))
+
+
+def drop_saved_staged_flow(n, meta: dict, state: dict) -> dict:
+    """`without_staged_flow` for a saved project that is read without opening it, as opening it would do: ``n`` is
+    read from its ``network.nc``, ``state`` from its ``results_state.pkl``."""
+    lp = state.get("lopf_results")
+    has_lp = isinstance(lp, dict) and bool(lp) and bool(state.get("ac_pf_results"))
+    changes = without_staged_flow(n, state, not has_lp and saved_from_flow(meta))
+    if changes and has_lp:
+        keep_lp_tables(n, lp)
+    return changes
+
+
 def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
     """
     Resolve the slack bus for the AC PF.
@@ -214,7 +261,7 @@ def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
         chosen = user_bus
     # (2) existing Slack
     if not chosen and "control" in n.buses.columns:
-        already = n.buses[n.buses["control"].astype(str).str.lower() == "slack"]
+        already = n.buses[bus_controls(n).str.lower() == "slack"]
         if not already.empty:
             chosen = str(already.index[0])
     # (3) largest aggregate p_nom
@@ -658,18 +705,20 @@ def run_ac_pf_stage(
         **_empty_pf_only(_output_tables(network, lopf_snapshot.keys())),
         **lopf_snapshot,
     }
+    typed = typed_topology(network)
     try:
         # LOAD-PF-2: a load without a stated reactive demand gets the default of its kind, for this flow only
-        with load_reactive.applied(network, ctx, phase) as loads:
-            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision, controls_before_solve),
-                    **loads}
+        with load_reactive.applied(network, ctx, phase) as (loads, drawn):
+            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision, typed, controls_before_solve,
+                                        drawn), **loads}
     finally:
+        put_back(network, typed, {})  # E2-22: a flow that failed leaves what was typed, and no answer
         _restore_result_state(network, live_lp)
 
 
-def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision,
-                      controls_before_solve: pd.Series | None = None) -> dict:
-    """Steps 2-6 of `run_ac_pf_stage`: run the flow and capture its tables.
+def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision, typed: dict,
+                      controls_before_solve: pd.Series | None = None, drawn: pd.DataFrame | None = None) -> dict:
+    """Steps 2-6 of `run_ac_pf_stage`: run the flow and capture its tables. ``drawn``: the Mvar of Links, per bus.
     Leaves the PF values in the live frames; the caller restores the LP's."""
 
     # 2. Strip VOLL slack generators (defensive — usually already removed
@@ -734,7 +783,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
                 x_tol=config.ac_pf_x_tol,
                 use_seed=False,
                 distribute_slack=False,
-            ))
+            ), drawn)
             alone = [p["bus"] for p in no_generator
                      if p["buses"] == 1 and network.buses.at[p["bus"], "carrier"] in ("", "AC")]
             fed_by_links = [p for p in no_generator if p["buses"] > 1]
@@ -755,6 +804,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         # Revert *_t.p_set so autosave writes a clean network. PyPSA's PF has
         # already consumed p_set as input by this point; the result data
         # lives in *_t.p / *_t.q / buses_t.v_mag_pu etc.
+        found = typed_topology(network)  # the flow's own controls, before the typed ones are back
         _restore_dispatch_fix_state(network, dispatch_fix_snapshot)
 
     # The slack bus the flow used on the picked bus's island. PyPSA takes it from
@@ -825,6 +875,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     ac_pf_snapshot = _snapshot_result_state(network)
     balancing = _balancing(network, lp_dispatch, oks)
     above_rating = _above_rating(network, lp_dispatch, oks)
+    put_back(network, typed, found)  # after every line that reads the flow's sub-networks
 
     return {
         "lopf_results": lopf_snapshot,

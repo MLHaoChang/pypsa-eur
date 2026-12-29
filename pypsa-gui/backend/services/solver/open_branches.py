@@ -4,13 +4,16 @@ In a ring of lines and transformers power splits by impedance, so PyPSA adds one
 their impedances add up to 0. It keeps a branch in its ring also in the hours in which it can carry nothing. Its
 flow is 0 there, so the others have to add up to 0 without it, and a ring of three then carries nothing at all.
 
+It also takes the impedance by the bus carrier's name; ``by_reactance`` says where it splits by which.
+
 ``install`` puts ``define_voltage_law`` in the place of PyPSA's own function, for every solve in the process: the
-one-year solve, periods, rolling windows, N-1 and the checks that solve a copy. Without such a branch in a ring it
-calls PyPSA's own. ``by_opening`` gives the load flow the same answer to which branches are open in which hour.
+one-year solve, periods, rolling windows, N-1 and the checks that solve a copy. Without such a branch or
+name in a ring it calls PyPSA's own. ``by_opening`` gives the load flow the same answer to which branches are open in which hour.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -36,7 +39,9 @@ def carries_nothing(n, sns: pd.Index) -> dict[str, pd.DataFrame]:
             columns=df.index
         )
         sizeable = df.s_nom_extendable.astype(bool).to_numpy()
-        size = np.where(sizeable, _numbers(df.s_nom_max), _numbers(df.s_nom))
+        # A size held at 0 has a limit of 1e-6 MW (``adequacy.sweep.freeze_capacities``).
+        most = _numbers(df.s_nom_max)
+        size = np.where(sizeable, np.where(most > 1e-5, most, 0.0), _numbers(df.s_nom))
         out[cls] = (limit <= 0) | (size <= 0)
     return out
 
@@ -45,7 +50,7 @@ def _any_shut(n) -> bool:
     """A quick look first: most networks have no such branch, and every freshness read asks."""
     for cls in LINES:
         df, limit = n.c[cls].static, n.c[cls].dynamic.get("s_max_pu")
-        if (_numbers(df[["s_max_pu", "s_nom", "s_nom_max"]].min(axis=1)) <= 0).any():
+        if (_numbers(df[["s_max_pu", "s_nom", "s_nom_max"]].min(axis=1)) <= 1e-5).any():
             return True
         if limit is not None and (limit.to_numpy(dtype=float) <= 0).any():
             return True
@@ -118,6 +123,33 @@ def _ends(n, there: dict[str, pd.Index]) -> dict[Branch, tuple[str, str]]:
     }
 
 
+#: Direct current by the bus carrier's name: "DC", "HVDC", "dc bus".
+DIRECT = re.compile(r"(?<![a-z])((uh|eh|[elmh])?v)?dc(?![a-z])", re.IGNORECASE)
+
+
+def by_reactance(n) -> pd.Series:
+    """Per bus: whether power splits by reactance on the lines there, as in the load flow, and not by resistance, as
+    direct current does. PyPSA's solve does it only where the carrier is called "AC" (E1-53)."""
+    carrier = n.c.buses.static["carrier"].fillna("").astype(str)
+    return ~carrier.str.contains(DIRECT).astype(bool)
+
+
+def renamed_rings(n, sns: pd.Index, multi: bool | None = None) -> bool:
+    """Whether a ring lies on buses that PyPSA's solve takes for direct current by their name, and aren't."""
+    carrier = n.c.buses.static["carrier"]
+    if n.has_scenarios or not (named := carrier.ne("AC") & by_reactance(n)).any():
+        return False
+    multi = isinstance(sns, pd.MultiIndex) if multi is None else multi
+    return any(
+        named[bus]
+        for period, _at in _periods(sns, multi)
+        for ends in [_ends(n, _there(n, period))]
+        for ring in rings(ends)
+        for branch in ring
+        for bus in ends[branch]
+    )
+
+
 def in_a_ring(n, sns: pd.Index, multi: bool | None = None) -> dict[Branch, np.ndarray]:
     """The branches of rings that can carry nothing in at least one of ``sns``, and in which of them.
     ``multi``: the solve counts build years and lifetimes; by default when the snapshots have periods."""
@@ -136,22 +168,6 @@ def in_a_ring(n, sns: pd.Index, multi: bool | None = None) -> dict[Branch, np.nd
                     True
                 )
     return out
-
-
-def unbuilt_in_a_ring(n) -> list[Branch]:
-    """After a solve: the sizeable branches of rings that were not built (``s_nom_opt`` 0). The solve counted
-    their impedance all the same, so the ring carried nothing (E1-42)."""
-    out = []
-    for period, _at in _periods(n.snapshots, isinstance(n.snapshots, pd.MultiIndex)):
-        for ring in rings(_ends(n, _there(n, period))):
-            for cls, name in ring:
-                branch = n.c[cls].static.loc[name]
-                if (
-                    branch.s_nom_extendable
-                    and branch.s_nom_opt < 1e-3 < branch.s_nom_max
-                ):
-                    out.append((cls, name))
-    return sorted(set(out))
 
 
 @contextmanager
@@ -180,11 +196,18 @@ def without(n, branches) -> Iterator[None]:
 
 
 def define_voltage_law(n, sns: pd.Index) -> None:
-    """PyPSA's rows, but in every hour only for the rings that are closed then."""
+    """PyPSA's rows, but in every hour only for the rings that are closed then. ``n._ring_law`` (`built_rings`):
+    the lines that the solve sizes get the impedance of their size."""
     own = define_voltage_law.pypsa_original
-    multi = bool(n._multi_invest)
-    if not in_a_ring(n, sns, multi):
+    multi, law = bool(n._multi_invest), getattr(n, "_ring_law", None)
+    if (
+        law is None
+        and not in_a_ring(n, sns, multi)
+        and not renamed_rings(n, sns, multi)
+    ):
         return own(n, sns)
+    from services.solver import built_rings
+
     import xarray as xr
     from linopy import LinearExpression
 
@@ -207,15 +230,18 @@ def define_voltage_law(n, sns: pd.Index) -> None:
             n.determine_network_topology(
                 investment_period=period, skip_isolated_buses=True
             )
-        carrier = n.c.buses.static.carrier
+        reactance = by_reactance(n)
         z = {
-            (cls, name): x if carrier[ends[cls, name][0]] == "AC" else r
+            (cls, name): x if reactance[ends[cls, name][0]] else r
             for cls, names in there.items()
             for name, x, r in n.c[cls]
             .static.loc[names, ["x_pu_eff", "r_pu_eff"]]
             .itertuples()
         }
         # As PyPSA: a transformer without a size has no finite impedance, and closes no ring.
+        if law is not None:
+            sized = built_rings.candidates(n, sns, multi) if law.bound else []
+            ends = {b: e for b, e in ends.items() if b not in sized}
         ends = {b: e for b, e in ends.items() if np.isfinite(z[b])}
         if not ends:
             continue
@@ -234,11 +260,23 @@ def define_voltage_law(n, sns: pd.Index) -> None:
         max(i for _h, i, _t in rows) + 1,
         max(len(t) for _h, _i, t in rows),
     )
+    # Around a plan's sizes each candidate has a second term, the tangent in its size (`built_rings`).
+    tangent = law.flows if law is not None and law.flows is not None else {}
+    width = size[2]
+    size = (*size[:2], width * 2 if tangent else width)
     names, factors = np.full(size, -1), np.full(size, np.nan)
+    right = np.zeros(size[:2])
     for hours, i, terms in rows:
         for k, ((cls, name), factor) in enumerate(terms):
             names[hours, i, k] = label[cls][hours, column[cls].get_loc(name)]
             factors[hours, i, k] = factor
+            if (cls, name) in tangent:
+                held = factor * tangent[cls, name][hours]
+                names[hours, i, width + k] = int(
+                    m[f"{cls}-s_nom"].labels.sel(name=name)
+                )
+                factors[hours, i, width + k] = -held / law.sizes[cls, name]
+                right[hours, i] -= held
     some = next(iter(column))
     coords = {
         "snapshot": m[f"{some}-s"].coords["snapshot"],
@@ -251,7 +289,8 @@ def define_voltage_law(n, sns: pd.Index) -> None:
     mask = xr.DataArray(
         (names >= 0).any(axis=2), dims=("snapshot", "cycle"), coords=coords
     )
-    m.add_constraints(lhs, "=", 0.0, name=ROWS, mask=mask)
+    rhs = xr.DataArray(right, dims=dims[:2], coords=coords) if tangent else 0.0
+    m.add_constraints(lhs, "=", rhs, name=ROWS, mask=mask)
     return None
 
 
