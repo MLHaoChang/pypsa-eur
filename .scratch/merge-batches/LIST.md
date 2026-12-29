@@ -38,7 +38,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 55 | #3507 | c3767560 | #3427 #3433 #3334 #3474 #3478 | **live since 08:46Z, 29 December**, master 51203623; removals checked |
 | 56 | #3511 | 6f18fbbf | #3086 | closed: its content went live with batch 57 |
 | 57 | #3512 | 4d169991 | #3086 #3475 #3492 #3509 #3510 | **live** 12:25Z as aa2b44ff; full test green on the same content; premerge ok; removals checked |
-| 58 | #3513 | a4c157d1 | #3496 | shard 7/8 failed on one timing test (3.5 s, limit 2 s); its one rerun is going since 12:25Z |
+| 58 | #3513 | a4c157d1 | #3496 | shard 7/8 red twice on one test that counts log lines (3,537 and 3,266, limit 2,000); it depends on load; the coordinator decides how it goes on |
 | 59 | #3515 | 6cfe2666 | #3444 #3454 #3472 #3488 #3501 #3479 #3480 #3486 #3502 #3471 #3514 | on 58; full test running since 12:47Z |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
