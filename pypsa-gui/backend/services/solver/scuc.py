@@ -888,7 +888,9 @@ def _at_most(n, m) -> None:
             limit = most_.reindex(labels.indexes["name"]).fillna(1.0)
             limit = limit.where(limit < NO_LIMIT, np.inf)
             limit = xr.DataArray(limit.to_numpy(), dims="name").broadcast_like(labels)
-            cover_start.at_most(m, labels.to_numpy(), limit.transpose(*labels.dims).to_numpy())
+            cover_start.at_most(
+                m, labels.to_numpy(), limit.transpose(*labels.dims).to_numpy()
+            )
 
 
 def _runs(m, comp, name, modules: _Module, sns):
