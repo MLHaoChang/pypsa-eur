@@ -22,7 +22,7 @@ export interface ScucPayload {
   /** True on every answer of an earlier run, with that run's figures or, when no reader can serve them, with none. */
   out_of_date?: boolean
   response_min?: number
-  /** `kind` is a plain noun: Unit, Battery, Storage, Energy store or Grid link. */
+  /** `kind` is a plain noun: Unit, Battery, Storage, Energy store, Grid link or One module of. */
   losses?: { kind: string; name: string }[]
   /** Everything else that gives power to the site; empty when the losses were picked by name. */
   not_covered?: { kind: string; name: string }[]

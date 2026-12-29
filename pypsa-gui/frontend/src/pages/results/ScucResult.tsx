@@ -97,6 +97,14 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
             <Fold open={allLosses} onToggle={() => setAllLosses(a => !a)}
               closed={`(${more} more) Show all`} testId="scuc-losses-more" />
           )}
+          {losses.some(l => l.kind === 'One module of') && (
+            <p className="text-[11px] text-muted" data-testid="scuc-modules">
+              For a unit of several modules, the loss of one running module is covered, not the loss of the whole unit
+              at once. Its other running modules help to make up the loss, but not in a fuel cell or turbine built as a
+              link. In such a link, and in any unit with a ramp limit, the lost module counts at its full output.
+              Then more stays online than needed, and the plan can cost noticeably more.
+            </p>
+          )}
           {notCovered.length > 0 && (
             <p className="text-[11px] text-muted" data-testid="scuc-not-covered">
               Not covered: {notCovered.slice(0, SHOWN_AT_FIRST).map(l => `${l.kind} ${l.name}`).join(', ')}

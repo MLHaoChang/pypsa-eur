@@ -1536,3 +1536,174 @@ def test_what_stands_behind_an_import_is_not_the_sites():
     assert listed == ["g1", "g2", "g3", "bess", "poc"] and scuc.not_covered(n) == []
     n.add("Link", "cable", bus0="grid", bus1="site", p_nom=5.0)  # a way round
     assert "far" in operating_reserve.assets(n)["dispatchable"]
+
+
+def _plant(modules=3, *, sized=False, ramp=float("nan"), load=(52.0,) * 4):
+    """Issue 33: a plant of 20 MW modules beside two dear units of 20 MW."""
+    n = _fleet(units=2)
+    n.remove("Load", n.loads.index)
+    n.add("Load", "load", bus="site", p_set=list(load))
+    n.generators.loc[["g1", "g2"], ["p_nom", "marginal_cost"]] = [20.0, 200.0]
+    n.generators["ramp_limit_up"] = float("nan")
+    n.add(
+        "Generator",
+        "plant",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        marginal_cost=20.0,
+        p_nom=0.0 if sized else 20.0 * modules,
+        p_nom_mod=20.0,
+        p_nom_extendable=sized,
+        p_nom_max=20.0 * modules,
+        capital_cost=1.0 if sized else 0.0,
+        ramp_limit_up=ramp,
+    )
+    return n
+
+
+def _outputs(total: float, runs: int, evenly: bool) -> list[float]:
+    """What each module that runs gives: the same, or as many as possible full."""
+    if evenly:
+        return [total / runs] * runs if runs else []
+    return [min(20.0, max(0.0, total - 20.0 * k)) for k in range(runs)]
+
+
+def _in_time(outputs, ramp, minutes=10.0) -> float:
+    most = ramp * 20.0 * minutes / 60.0 if np.isfinite(ramp) else 20.0
+    return sum(min(20.0 - x, most) for x in outputs)
+
+
+def _uncovered(n) -> float:
+    """By hand, the most that is missing after any one loss, however a slow plant shares its output."""
+    g, p, s = n.generators, n.generators_t.p, n.generators_t.status.round()
+    units = [u for u in g.index if u != "plant"]
+    ramp = g.ramp_limit_up["plant"]
+    missing = []
+    for t in n.snapshots:
+        spare = {u: s.at[t, u] * g.p_nom[u] - p.at[t, u] for u in units}
+        for evenly in (True, False) if np.isfinite(ramp) else (True,):
+            out = _outputs(p.at[t, "plant"], int(s.at[t, "plant"]), evenly)
+            for k, lost in enumerate(out):
+                rest = _in_time(out[:k] + out[k + 1 :], ramp)
+                missing.append(lost - rest - sum(spare.values()))
+            for u in units:
+                others = sum(spare[v] for v in units if v != u)
+                missing.append(p.at[t, u] - others - _in_time(out, ramp))
+    return max(missing)
+
+
+@pytest.mark.parametrize("sized", [False, True])
+@pytest.mark.parametrize("ramp", [float("nan"), 0.6])
+@pytest.mark.parametrize("modules", [1, 2, 3, 4])
+def test_the_loss_of_a_plant_is_one_module_and_its_others_respond(modules, ramp, sized):
+    load = (min(52.0, 20.0 * modules),) * 4
+    n = _plant(modules, sized=sized, ramp=ramp, load=load)
+    _solve(n, ON)
+    assert _uncovered(n) <= 1e-5
+    kinds = {x["name"]: x.get("kind") for x in n.meta["scuc"]["contingencies"]}
+    assert kinds["plant"] == ("One module of" if modules > 1 else None)
+
+
+def test_a_plant_covers_itself_only_with_the_modules_that_run():
+    """52 MW from three modules leave 8 MW: the loss of one needs a fourth, or a dear unit."""
+    four = _plant(4)
+    _solve(four, ON)
+    assert (four.generators_t.status["plant"] == 4).all()
+    assert four.generators_t.p["plant"].to_numpy() == pytest.approx(52.0)
+    three = _plant(3)
+    _solve(three, ON)
+    assert (three.generators_t.status[["g1", "g2"]].sum(axis=1) >= 1).all()
+
+
+def test_a_plant_that_is_off_asks_for_nothing():
+    n = _plant(3, load=(14.0,) * 4)
+    n.generators.loc["plant", ["marginal_cost", "stand_by_cost"]] = [900.0, 1e3]
+    _solve(n, ON)
+    assert (n.generators_t.status["plant"] == 0).all()
+    assert _uncovered(n) <= 1e-5
+
+
+def test_a_plant_of_modules_in_two_periods():
+    n = _plant(3)
+    n.set_investment_periods([2030, 2035])
+    n.generators["lifetime"] = 40.0
+    n.generators["build_year"] = 2030
+    n.generators.loc["plant", "build_year"] = 2035
+    n.add("Generator", "early", bus="site", p_nom=200.0, marginal_cost=999.0)
+    _solve(n, ON, multi_investment_periods=True)
+    s = n.generators_t.status["plant"]
+    assert (s.loc[2030].fillna(0.0) == 0).all() and (s.loc[2035] > 0).any()
+
+
+@pytest.mark.parametrize("ramp", [float("nan"), 0.6])
+@pytest.mark.parametrize("sized", [False, True])
+def test_the_operating_reserve_counts_the_modules_that_run(sized, ramp):
+    from services.solver.operating_reserve import (
+        _wrap_with_operating_reserve,
+        operating_reserve_result,
+    )
+
+    n = _plant(4, sized=sized, ramp=ramp)
+    cfg = SolverConfig(reserve_share_load=0.5)
+    fn = _wrap_with_operating_reserve(n, None, cfg, queue.SimpleQueue())
+    assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
+    p, s = n.generators_t.p, n.generators_t.status
+    size = pd.Series({"g1": 20.0, "g2": 20.0, "plant": 20.0})
+    room = s[size.index] * size - p[size.index]
+    if ramp == ramp:  # 2 of 20 MW in 10 minutes
+        room["plant"] *= ramp / 6.0
+    assert (room.sum(axis=1) >= 26.0 - 1e-5).all()
+    held = operating_reserve_result(n, (0.5, 0.0, 0.0), cfg)["per_snapshot"]
+    assert [x["held_mw"] for x in held] == pytest.approx(room.sum(axis=1).tolist())
+
+
+def test_the_loss_of_a_plant_of_fuel_cells_is_one_of_them():
+    n = _fleet()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Generator", "tank", bus="h2", p_nom=500.0, marginal_cost=1.0)
+    cells = {"p_nom": 60.0, "p_nom_mod": 20.0, "efficiency": 0.5, "committable": True}
+    n.add("Link", "cells", bus0="h2", bus1="site", **cells)
+    _solve(n, ON)
+    units = ["g1", "g2", "g3"]
+    on = (n.generators_t.status[units] * n.generators.p_nom[units]).sum(axis=1)
+    spare = on - n.generators_t.p[units].sum(axis=1)
+    lost = np.minimum(10.0, -n.links_t.p1["cells"])
+    assert (lost > 0).any() and (spare >= lost - 1e-6).all()
+
+
+@pytest.mark.parametrize("hourly", [False, True])
+def test_the_loss_of_reversible_fuel_cells_is_what_one_gives_run_backwards(hourly):
+    """GK A: the site stands at bus0, so a module gives the most at the least of its output."""
+    n = _fleet(load=30.0)
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Generator", "tank", bus="h2", p_nom=500.0, marginal_cost=1.0)
+    cells = {"p_nom": 30.0, "p_nom_mod": 10.0, "committable": True, "p_min_pu": -1.0}
+    n.add("Link", "cells", bus0="site", bus1="h2", **cells)
+    if hourly:
+        n.links_t.p_min_pu["cells"] = [-1.0, -0.5, -1.0, -0.5]
+    _solve(n, {**ON, "scuc_contingencies": ["cells"]})
+    gives = -n.links_t.p0["cells"]
+    one = pd.Series([10.0, 5.0, 10.0, 5.0] if hourly else 10.0, index=n.snapshots)
+    units = ["g1", "g2", "g3"]
+    on = (n.generators_t.status[units] * n.generators.p_nom[units]).sum(axis=1)
+    spare = on - n.generators_t.p[units].sum(axis=1)
+    assert gives.min() > 1.0 and (spare >= np.minimum(one, gives) - 1e-6).all()
+
+
+def test_plans_with_a_plant_of_modules_read_out_of_date():
+    cover, reserve = SolverConfig(**ON), SolverConfig(reserve_share_load=0.1)
+    for cfg in (cover, reserve):
+        assert scuc.module_response(_plant(3), cfg)
+        assert scuc.module_response(_plant(3, sized=True), cfg)
+        assert not scuc.module_response(_plant(1), cfg)
+        assert not scuc.module_response(_fleet(), cfg)
+    assert not scuc.module_response(_plant(3), SolverConfig())
+
+
+def test_only_a_plant_whose_ramp_can_hold_its_modules_apart_is_counted_at_the_least():
+    names = ["g1", "plant"]
+    held = operating_reserve.held_apart
+    assert held(_plant(3), names) == [] and held(_plant(1, ramp=0.6), names) == []
+    assert held(_plant(3, ramp=1.0), names) == []  # full within the hour
+    assert held(_plant(3, ramp=0.6), names) == ["plant"]

@@ -165,6 +165,20 @@ describe('Cover the loss of a unit card', () => {
     expect(screen.queryByTestId('scuc-runtime')).toBeNull()
   })
 
+  it('says how the loss of one module counts, only where there is one', async () => {
+    api.get.mockResolvedValue(payload({ losses: [{ kind: 'One module of', name: 'Engines' }] }))
+    renderIt()
+    expect(text(await screen.findByTestId('scuc-losses'))).toBe('One module of Engines')
+    expect(text(screen.getByTestId('scuc-modules'))).toContain('not the loss of the whole unit at once.')
+    expect(text(screen.getByTestId('scuc-modules'))).toContain('but not in a fuel cell or turbine built as a link.')
+    expect(text(screen.getByTestId('scuc-modules'))).toContain('and the plan can cost noticeably more.')
+    cleanup()
+    api.get.mockResolvedValue(payload())
+    renderIt()
+    await screen.findByTestId('scuc-losses')
+    expect(screen.queryByTestId('scuc-modules')).toBeNull()
+  })
+
   it('says so when there was nothing to cover', async () => {
     api.get.mockResolvedValue(payload({ losses: [] }))
     renderIt()
