@@ -52,6 +52,7 @@ FILES = (
     f"{TESTS}/__init__.py",
     f"{TESTS}/_shard.py",
     f"{TESTS}/_source_watch.py",
+    f"{TESTS}/netcdf_guard.py",
     f"{TESTS}/assurance_acceptance/__init__.py",
     f"{TESTS}/assurance_acceptance/support.py",
     "pypsa-gui/backend/tools/check_shards.py",
