@@ -1,0 +1,33 @@
+# The cover of a plant of modules costs more than it has to
+
+Status: ready-for-agent
+Severity: major
+Rank: A
+Review: GK A
+Area: solver (follow-up of issue 33, found in its review)
+
+## Evidence
+
+GK A solved the same small random sites twice: with a plant of modules, and with every module as an on/off unit of its own, which is exact.
+
+| Case | Sites solved | Too dear on average | At most |
+|---|---|---|---|
+| No ramp limit, cover or reserve | 80 | 0 % | 0 % |
+| Ramp limit, cover | 64 | 7.6 % | 43 % |
+| Ramp limit, reserve | 72 | 0.7 % | 6 % |
+| Plant built as a link, no ramp limit, cover | 34 | 3.6 % | 20 % |
+| Plant built as a link, no ramp limit, reserve | 40 | 0 % | 0 % |
+
+The percentages are of the whole cost of the plan. No plan was cheaper than the exact one.
+
+## What is wrong
+
+With a ramp limit the lost module counts at its full output, and what the others can add in time is counted at the least. For a plant built as a link the lost module always counts at its full output. ACCURACY-FIRST-1 allows a simplification only where data is missing or the full model takes too long.
+
+## Wanted
+
+- Exact rows where the modules have outputs of their own (stages 2 and 3, `module_units.add`): each module's response is at most its own room and its own ramp, they add up to the plant's, and the loss is that module's output.
+- The same for a plant built as a link.
+- Stage 1 never asks for more than the exact rows, or its bound is no bound.
+- A full year is measured.
+- The sentences about the extra cost go from the results page and the guide.

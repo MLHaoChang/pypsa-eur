@@ -179,7 +179,7 @@ def test_a_bundle_of_an_older_run_is_listed_and_served_as_stale(island_run):
     from services import out_of_date
 
     said = zipfile.ZipFile(io.BytesIO(data)).read(f"{name}/{out_of_date.NOTE_FILE}")
-    assert said.decode() == out_of_date.note("DC Grid study")
+    assert said.decode() == out_of_date.note("grid study")
 
 
 def test_a_lookup_outside_the_listing_is_refused(island_run, tmp_path):

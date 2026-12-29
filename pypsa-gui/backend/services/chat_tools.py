@@ -5687,7 +5687,9 @@ def activate_project(project_id: str) -> dict:
     return _route(_h, project_id)
 
 
-def save_project(name: str, force: bool = False, expect: str | None = None) -> dict:
+def save_project(
+    name: str, force: bool = False, expect: str | None = None, replace_results: bool = False,
+) -> dict:
     """
     DESTRUCTIVE — overwrites projects/<name>/. The v6 F1 backend guard inside
     `with ctx.mutation_lock:` (projects.py:976-992) catches cross-project
@@ -5695,7 +5697,7 @@ def save_project(name: str, force: bool = False, expect: str | None = None) -> d
     asserting same-name autosave / first-save semantics).
     """
     from routers.projects import save_project as _h
-    return _route(_h, name, force=force, expect=expect)
+    return _route(_h, name, force=force, expect=expect, replace_results=replace_results)
 
 
 def save_project_as(name: str) -> dict:
