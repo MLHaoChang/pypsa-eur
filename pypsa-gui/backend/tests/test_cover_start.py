@@ -58,11 +58,13 @@ def test_the_exact_solve_takes_the_first_plan_and_costs_no_more(
         n.optimize(
             solver_name="highs", extra_functionality=fn, io_api=io_api, mip_rel_gap=1e-7
         )
-        # A plant with a slow ramp has more solves after these two (`module_stages`).
-        assert [r[2] for r in runs[:2]] == ["off", "off"]
+        # A plant with a slow ramp has more solves after these three (`module_stages`).
+        assert {r[2] for r in runs[:3]} == {"off"}
         if said()[-1].startswith(STARTS):
             taken += 1
-            assert runs[1][1] <= runs[0][1] + 1e-4
+            first, same_modules, exact = (r[1] for r in runs[:3])
+            assert exact <= same_modules + 1e-4 and same_modules <= first + 1e-4
+            assert float(said()[-1][len(STARTS) :]) == pytest.approx(same_modules)
     assert taken >= 2
     assert not [x for x in said() if "without it" in x]
 
@@ -112,16 +114,16 @@ def test_only_the_exact_rule_says_that_there_is_no_plan(runs, said):
     assert status[1] in ("infeasible", "infeasible_or_unbounded")
 
 
-def test_both_solves_share_the_time_limit(runs, monkeypatch):
+def test_the_solves_share_the_time_limit(runs, monkeypatch):
     _cost(_site(178, "ramp", split=False), "cover", time_limit=60.0)
-    assert runs[0][0] == 30.0 and 30.0 < runs[1][0] < 60.0
+    assert runs[0][0] == 30.0 and 15.0 < runs[1][0] < 30.0 < runs[2][0] < 60.0
     runs.clear()
     with run_deadline.one_run(100.0):
         _cost(_site(178, "ramp", split=False), "cover")
-    assert 40.0 < runs[0][0] <= 50.0 and 50.0 < runs[1][0] < 100.0
+    assert 40.0 < runs[0][0] <= 50.0 and 25.0 < runs[1][0] < 50.0 < runs[2][0] < 100.0
     runs.clear()
     _cost(_site(178, "ramp", split=False), "cover")
-    assert [r[0] for r in runs[:2]] == [np.inf, np.inf]
+    assert [r[0] for r in runs[:3]] == [np.inf] * 3
 
 
 def test_bound_and_gap_are_those_of_the_exact_solve(monkeypatch):
@@ -135,7 +137,7 @@ def test_bound_and_gap_are_those_of_the_exact_solve(monkeypatch):
     monkeypatch.setattr(solvers, "_run_highs_with_keyboard_interrupt", run)
     n = _site(52, "link", split=False)
     _cost(n, "cover")
-    first, exact = (h.getInfo() for h in kept)
+    first, _, exact = (h.getInfo() for h in kept)
     report = n.model.solver.report
     assert report.dual_bound == exact.mip_dual_bound != first.mip_dual_bound
     assert report.mip_gap == exact.mip_gap
@@ -155,17 +157,39 @@ def test_a_first_plan_that_does_not_hold_is_left_out_and_said(monkeypatch, said)
     assert "does not hold for the exact rule" in said()[-1]
 
 
-def test_a_stop_in_the_first_solve_ends_the_whole_solve(monkeypatch):
+def test_a_plan_with_the_same_modules_that_is_no_better_is_left_out(monkeypatch, said):
+    want = _cost(_site(178, "ramp", split=False), "cover")
+    start = said()[-1]
+    breaks = cover_start._breaks
+    seen = []
+
+    def second_does_not_hold(h, x):
+        seen.append(x)
+        return 1.0 if len(seen) == 2 else breaks(h, x)
+
+    monkeypatch.setattr(cover_start, "_breaks", second_does_not_hold)
+    assert _cost(_site(178, "ramp", split=False), "cover") == pytest.approx(want)
+    assert len(seen) == 2 and said()[-1].startswith(STARTS)
+    assert float(said()[-1][len(STARTS) :]) > float(start[len(STARTS) :])
+
+
+@pytest.mark.parametrize("before", [0, 1])
+def test_a_stop_in_a_solve_before_the_exact_one_ends_the_whole_solve(
+    monkeypatch, before
+):
     runs = []
+    plain = solvers._run_highs_with_keyboard_interrupt
 
     def stopped(h):
         runs.append(h)
+        if len(runs) <= before:
+            return plain(h)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(solvers, "_run_highs_with_keyboard_interrupt", stopped)
     with pytest.raises(KeyboardInterrupt):
         _cost(_site(178, "ramp", split=False), "cover")
-    assert len(runs) == 1
+    assert len(runs) == before + 1
 
 
 def test_other_models_are_solved_once(runs):

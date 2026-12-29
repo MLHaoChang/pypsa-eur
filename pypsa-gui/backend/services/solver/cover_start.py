@@ -3,11 +3,12 @@
 `module_shares` states what the loss of a module takes away with many whole-number decisions. HiGHS finds a first plan
 for them only late, for a year of hours often not within the time limit. A plan that covers the most a module can give,
 not what it gives, needs one such decision per plant and hour, is found several times faster and always fits the exact
-rule too. So HiGHS looks for one first and starts the exact solve from it.
+rule too. So HiGHS looks for one first. Then it improves that plan under the exact rule with the number of modules per
+hour kept, which leaves few decisions, and starts the exact solve from the result.
 
-The first solve takes at most half the time that the solve has, the exact one the rest. Status, cost, bound and gap are
-those of the exact solve: the first one can neither say that there is no plan nor prove one. A model without such
-plants, or with another solver, is solved once.
+The first solve takes at most half the time that the solve has, the second half of what is left, the exact one the rest.
+Status, cost, bound and gap are those of the exact solve: the others can neither say that there is no plan nor prove one.
+A model without such plants, or with another solver, is solved once.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from services.solver import run_deadline
 
 logger = logging.getLogger(__name__)
 
-#: Of the time that a solve has, the part that the first one may take.
+#: Of the time that is left, the part that each solve before the exact one may take.
 SHARE = 0.5
 
 
@@ -75,7 +76,9 @@ def install() -> None:
     @functools.wraps(plain)
     def solve(self, h, solution_fn=None, warmstart_fn=None, *args, **kwargs):
         m = getattr(self, "model", None)
-        losses, limits = (_losses.pop(m, None), _limits.pop(m, [])) if m is not None else (None, [])
+        losses, limits = (
+            (_losses.pop(m, None), _limits.pop(m, [])) if m is not None else (None, [])
+        )
         if losses and warmstart_fn is None:
             _start(self, h, losses, limits)
         return plain(self, h, solution_fn, warmstart_fn, *args, **kwargs)
@@ -121,21 +124,49 @@ def _start(solver, h, losses, limits) -> None:
     x[kept] = np.asarray(first.getSolution().col_value)
     for c in cols:
         c.fill(x)
-    solution = highspy.HighsSolution()
-    solution.col_value = x
     if _breaks(h, x) > h.getOptionValue("mip_feasibility_tolerance")[1]:
         logger.warning(
             "The first plan does not hold for the exact rule: the exact solve starts without it"
         )
-    elif h.setSolution(solution) == highspy.HighsStatus.kError:
+        return
+    x, cost = _same_modules(h, cols, x, first.getObjectiveValue())
+    if np.isfinite(limit):
+        h.setOptionValue("time_limit", max(limit - (time.monotonic() - began), 1.0))
+    if h.setSolution(_solution(x)) == highspy.HighsStatus.kError:
         logger.warning(
             "HiGHS did not take the first plan: the exact solve starts without it"
         )
     else:
-        logger.info(
-            "The exact solve starts from a plan that costs %s",
-            first.getObjectiveValue(),
-        )
+        logger.info("The exact solve starts from a plan that costs %s", cost)
+
+
+def _solution(x) -> highspy.HighsSolution:
+    solution = highspy.HighsSolution()
+    solution.col_value = x
+    return solution
+
+
+def _same_modules(h, cols, x, cost) -> tuple[np.ndarray, float]:
+    """A cheaper plan under the exact rule in which as many modules run each hour as in ``x``, and its cost."""
+    near = highspy.Highs()
+    near.passOptions(h.getOptions())
+    near.passModel(h.getModel())
+    at = np.unique(np.concatenate([c.step.ravel() for c in cols])).astype(np.int32)
+    near.changeColsBounds(len(at), at, x[at], x[at])
+    near.setSolution(_solution(x))
+    near.setOptionValue(
+        "time_limit", max(h.getOptionValue("time_limit")[1] * SHARE, 1.0)
+    )
+    solvers._run_highs_with_keyboard_interrupt(near)
+    better = np.asarray(near.getSolution().col_value)
+    if (
+        near.getInfo().primal_solution_status
+        != highspy.SolutionStatus.kSolutionStatusFeasible
+        or near.getObjectiveValue() >= cost
+        or _breaks(h, better) > h.getOptionValue("mip_feasibility_tolerance")[1]
+    ):
+        return x, cost
+    return better, near.getObjectiveValue()
 
 
 def _hold(h, lp, at, limit) -> None:
