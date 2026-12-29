@@ -64,6 +64,43 @@ def _goal(cert: dict) -> dict:
     }
 
 
+def _section(sections: dict, name: str) -> dict:
+    """A section of a stored study; ``{}`` when it is none."""
+    section = sections.get(name)
+    return section if isinstance(section, dict) else {}
+
+
+def _payload(sections: dict, name: str) -> dict:
+    payload = _section(sections, name).get("payload")
+    return payload if isinstance(payload, dict) else {}
+
+
+#: The most products left short that are read from a stored study.
+_MAX_UNMET = 100
+
+
+def _unmet_products(stored) -> tuple[list[dict], bool]:
+    """The study's ``unmet_products`` as far as they can be read, and whether a part cannot. ``share`` is None
+    when how much ran short is not known, never 0."""
+    if not isinstance(stored, list):
+        return [], bool(stored)
+    out = []
+    for u in stored[:_MAX_UNMET]:
+        u = u if isinstance(u, dict) else {}
+        product, bus = _stored_text(u.get("product"), 80), _stored_text(u.get("bus"), 200)
+        if not product or not bus:
+            continue
+        loads = u.get("loads")
+        loads = [_stored_text(x, 80) for x in loads[:200]] if isinstance(loads, list) else []
+        unmet, share = _num(u.get("unmet")), _num(u.get("share"))
+        if unmet is None or share is None or share < 0:
+            unmet = share = None
+        out.append({"product": product, "bus": bus, "name": _stored_text(u.get("name"), 200) or product,
+                    "loads": _stored_text(", ".join(x for x in loads if x), 2000), "unmet": unmet,
+                    "demand": _num(u.get("demand")), "share": share, "unit": _stored_text(u.get("unit"), 20)})
+    return out, len(out) < len(stored)
+
+
 def _rare_held(cert: dict) -> dict | None:
     """The certification's ``rare_outages_held`` as far as it can be read; None without its sentence. A study can
     come from an imported project."""
@@ -497,11 +534,18 @@ def review_report(report: dict, record: dict | None = None,
             "candidate set: raise candidates' p_nom_max or add firm / storage "
             "candidates.")
 
+    # Why a solved study has no cost (a `solve_basis` code); "" otherwise.
+    cost_sec = _section(sections, "cost")
+    cost_reason = (_stored_text(_payload(sections, "cost").get("reason"), 300)
+                   if cost_sec.get("status") == "not_established" else "")
+
     # ── not-established sections ───────────────────────────────────────
     for sec, status in completeness.items():
         if status != "not_established" or sec == "certification":
             continue
-        note = str((sections.get(sec) or {}).get("note") or "")
+        if cost_reason and sec in ("cost", "tea"):
+            continue  # said once below, as the cost's own finding
+        note = str(_section(sections, sec).get("note") or "")
         low = note.lower()
         acts: list[dict] = []
         rec = f"The {sec} section was requested but could not be established."
@@ -521,7 +565,8 @@ def review_report(report: dict, record: dict | None = None,
         elif "eh_critical" in low or "critical bus" in low or "no critical" in low:
             rec = ("Tag the bus(es) whose demand must survive islanding as "
                    "critical (Properties → Energy Hub → Critical bus, or "
-                   "update_component Bus attrs {eh_critical: true}).")
+                   "update_component Bus attrs {eh_critical: true}). A single "
+                   "load elsewhere can be marked on its own card.")
         elif "eh_sk_mva" in low or "scr" in low:
             rec = ("Enter the grid short-circuit level (eh_sk_mva) and the "
                    "inverter capacity (eh_ibr_mva) on the PoC bus(es) named in "
@@ -656,7 +701,7 @@ def review_report(report: dict, record: dict | None = None,
                 {"lossy_links": stress.get("priority_caveat_links"),
                  "line_losses": stress.get("priority_caveat_line_losses")},
                 "Critical Loads behind the named lossy Links may be shed first; "
-                "read their per-Load numbers with that caveat.")
+                "their unserved energy is then too high, never too low.")
     if planning:
         solved = [c for c in planning.get("contingencies") or []
                   if c.get("status") in ("ok", "optimal")]
@@ -671,6 +716,42 @@ def review_report(report: dict, record: dict | None = None,
                     "This is the extra capacity the islanded, critical-only "
                     "plan builds — compare its cost with the value of keeping "
                     "critical demand on.")
+
+    # ── cost not established ───────────────────────────────────────────
+    if cost_reason:
+        from services.adequacy.solve_basis import MYOPIC, ROLLING
+        add("cost_not_established", "medium",
+            (_stored_text(cost_sec.get("note"), 500) or "Study cost not established").rstrip("."),
+            {},  # the title is the reason
+            "The study shows no cost and no cost per MWh. "
+            + ("Solve the whole plan at once (full horizon), then run the study again."
+               if cost_reason in (MYOPIC, ROLLING) else "Run the study again."))
+
+    # ── product deliveries left short ──────────────────────────────────
+    unmet, unreadable = _unmet_products(_payload(sections, "multi_energy").get("unmet_products"))
+    not_known = "The solve did not record whether this product ran short. Run the study again."
+    if unreadable:
+        add("unmet_product_unreadable", "medium", "Product delivery not known", {}, not_known)
+    for u in unmet:
+        name = u["name"]
+        # The bus too: a product can run short in two places.
+        fid = f"unmet_product_{u['product']}_{u['bus']}"
+        if u["share"] is None:
+            add(fid, "medium",
+                f"{name} delivery not known",
+                {"product": name, "loads": u["loads"]}, not_known)
+            continue
+        share = 100.0 * u["share"]
+        shown = f"{share:.1f} %" if share >= 0.1 else "under 0.1 %"
+        add(fid, "high" if share >= 1.0 else "medium" if share >= 0.1 else "low",
+            f"{name} delivery not met: {_fmt(u['unmet'], u['unit'], 0)} "
+            f"short over the horizon ({shown} of demand)",
+            {**{k: v for k, v in u.items() if k != "name"}, "product": name},
+            "The reliability target covers electricity only, so it can read as "
+            "met while this product runs short. The study's cost leaves out what "
+            "the plan did not deliver, so do not compare it with a plan that "
+            "delivers in full. The quantity is undiscounted. Add production or "
+            "storage, or lower the demand.")
 
     # ── levers ─────────────────────────────────────────────────────────
     lev = (sections.get("levers") or {}).get("payload") or {}

@@ -75,6 +75,7 @@ ISSUE_TITLES: dict[str, str] = {
     "generator_fuel_no_efficiency": "Fuel unit without an efficiency",
     "carrier_co2_nan": "Carrier CO₂ emissions missing under a CO₂ limit",
     "co2_price_no_fossil": "CO₂ price set, but no carrier emits CO₂",
+    "co2_removal_not_paid": "Removed CO₂ earns nothing at this CO₂ price",
 
     # Investment and horizon
     "real_rate_unusable": "Discount rate and inflation leave no usable rate",
@@ -239,6 +240,8 @@ ISSUE_TITLES: dict[str, str] = {
     # Cover the loss of a unit (DC study chain 22)
     "scuc_contingency_switched_off": "Losses to cover names something that is switched off",
     "scuc_contingency_unknown": "Losses to cover names something that is not in the network",
+    "scuc_nothing_covers_a_loss": "Nothing on the site can cover the loss of a unit",
+    "reserve_nothing_holds_it": "Nothing on the site can hold the operating reserve",
     "scuc_response_time": "Response time is not a positive number of minutes",
     "operational_still_sizeable": "A rolling run on fixed sizes found a size left open",
     "fixed_sizes_no_capacity_run": "Sizing off needs a capacity run of this network first",

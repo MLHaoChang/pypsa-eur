@@ -529,8 +529,8 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
             continue
         lines = [sum(getattr(r, field)[k] for r in rare) for k in range(len(blocks))]
         if paired:
-            # Each period's own upper end first; the total's is their sum, as ``bound_undrawn`` takes it, and never
-            # below the simulation's own.
+            # Each period's own upper end first; the total's is at most their sum, and never below the
+            # simulation's own.
             total = 0.0
             for (lab, sl), line in zip(blocks, lines):
                 lo, hi = (float(x) for x in by_period[lab][ci])

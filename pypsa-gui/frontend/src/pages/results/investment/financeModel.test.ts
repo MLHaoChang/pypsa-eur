@@ -1,13 +1,15 @@
 // The finance form and report mappings (IC P4 WP4.7a/b), without a DOM.
 import { describe, expect, it } from 'vitest'
 import {
-  assetLabel, projectFlagLines, projectFlagWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
+  assetLabel, projectFlagLines, projectFlagWords, withoutOwnerWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
   baselineCaveats, basisStatement, cashflowPivot, cashTotals, counterfactualStatement, errorKey, errorsFor, established, financeErrors, fmtCell,
   fmtHeadline, headlines, numOrNull, parseRateOrList, perYearLists, progressFraction, progressText,
   rateOrListText, studyProgress, studyStale, toTable, waccGate, withKey,
 } from './financeModel'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
 import projectFlagKeys from './projectFlagKeys.json'
+import builtWithoutOwner from '../../../test/fixtures/builtWithoutOwner.json'
+import ASSET_LABEL_CASES from '../../../../../backend/tests/fixtures/asset_label_cases.json'
 
 describe('the form mappings', () => {
   it('an empty number is null, never 0', () => {
@@ -305,6 +307,24 @@ describe('baselineCaveats (#283 review)', () => {
   })
 })
 
+describe('a built asset without an owner (DC study chain 61)', () => {
+  const turbine = 'built_without_owner:scgt_new:EUR:11627898'
+
+  it.each(builtWithoutOwner)('says $flags in the sentence the workbooks and the report use', ({ flags, text }) => {
+    expect(withoutOwnerWords(flags)).toBe(text)
+  })
+
+  it('has its own line, so neither list of flags repeats it', () => {
+    const report = { sections: { project: { status: 'ok', payload: { flags: ['counterfactual_exceeds_connection', turbine] } } } } as never
+    expect(baselineCaveats(report)).toHaveLength(1)
+    expect(projectFlagWords([turbine])).toEqual([])
+  })
+
+  it.each([undefined, 5, turbine, { a: 1 }])('says nothing when the flags are no list: %s', flags => {
+    expect(withoutOwnerWords(flags)).toBeNull()
+  })
+})
+
 describe('baselineCaveats: the shed priced at VoLL (owner decision 2026-10-15)', () => {
   const rep = (flags: string[]) => ({ sections: { project: { status: 'ok', payload: {
     counterfactual: { present: true, flags } } } } }) as never
@@ -355,6 +375,10 @@ describe('campus wording', () => {
     expect(assetLabel('campus:TR_132_33_40#1', 'Main transformer')).toBe('Main transformer')
     expect(assetLabel('campus:TR_132_33_40#1')).toBe('TR 132 33 40 #1')
     expect(assetLabel('campus:TR_132_33_40#1', '  ')).toBe('TR 132 33 40 #1')
+  })
+
+  it.each(ASSET_LABEL_CASES)('names $input as the backend does', ({ input, expected }) => {
+    expect(assetLabel(input)).toBe(expected)
   })
 
   it('says an unreplaced life once and keeps no raw codes for the campus flags', () => {
@@ -458,6 +482,20 @@ it('says which write-off a later purchase takes when its own is closed (E5-07)',
   ])
 })
 
+it('says every assumed write-off of campus equipment in one sentence', () => {
+  const said = (names: string[]) => projectFlagWords(names.map(n => `depreciation_class_assumed:${n}:20`))
+  expect(said(['T1'])).toEqual(['The tax write-off of “T1” (20 years) is assumed from the German table for public energy supply, '
+    + 'by analogy: set its depreciation class to replace it. Equipment that serves only one plant follows that plant\'s life instead.'])
+  expect(projectFlagWords(['depreciation_class_assumed:T1:macrs_15'])).toEqual(['The tax write-off of “T1” (15 years) is assumed '
+    + 'from IRS asset class 00.4, a plant\'s own power distribution above 500 kW, by analogy: set its depreciation class to replace it, '
+    + 'for example for a smaller system. In this class the whole cost can be written off in the first year; as part of a building '
+    + '(39 years) it cannot. Equipment that serves only one plant follows that plant\'s class instead.'])
+  const [many, ...rest] = said(['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'])
+  expect(rest).toEqual([])
+  expect(many).toContain('“T5” (20 years) and 2 more is assumed')
+  expect(many).toContain('set their depreciation classes')
+})
+
 it('says that the German declining balance was taken as a default, and how to change it', () => {
   const said = (names: string[]) => projectFlagWords(names.map(n => `degressive_afa_elected:${n}`))
   expect(said(['rooftop_pv'])).toEqual(['“rooftop pv” has no depreciation class of its own, so it is written off on the German '
@@ -486,6 +524,12 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'Corporate income tax (KSt): the tax value not yet depreciated is deducted in the last year of the case.',
     ])
     for (const line of out) expect(line).not.toMatch(SNAKE)
+  })
+  it('names the loads the two models mark differently, unless the notes already do', () => {
+    const flag = 'critical_loads_differ:“cooling”'
+    expect(projectFlagWords([flag])).toEqual([expect.stringMatching(/don't mark the same loads as critical: “cooling”\. .*Mark the same loads in both\.$/)])
+    const project = { payload: { counterfactual: { basis: 'site_today', notes: ['x'] }, flags: [flag] } }
+    expect(projectFlagWords([flag], statedFlags({ sections: { project } } as never))).toEqual([])
   })
   it('says a single asset of unknown lifetime in the singular', () => {
     expect(projectFlagWords(['asset_lifetime_unknown:genset_1'])).toEqual([

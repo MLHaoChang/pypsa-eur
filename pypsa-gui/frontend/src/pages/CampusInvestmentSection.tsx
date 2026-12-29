@@ -196,9 +196,10 @@ function CostBasisLine({ basis }: { basis: CostBasis }) {
         (from {yearFrom}).
       </p>
       {mismatch && (
-        <p data-testid="invest-price-year-mismatch" role="alert" className="text-[11.5px] text-warn mb-2">
+        <p data-testid="invest-price-year-mismatch" className="text-[11.5px] text-muted mb-2">
           The project's finance inputs state {basis.price_year} money, but the library's costs are in{' '}
-          {basis.library_price_year} money. No escalation is applied.
+          {basis.library_price_year} money. This study uses them as they are.
+          {basis.case_converts && ' The investment case converts them at its capex escalation.'}
         </p>
       )}
     </>
@@ -261,7 +262,13 @@ function hubFor(hub: HubCost | null, period: number, periods: number): number | 
 
 export default function CampusInvestmentSection({ state }: { state: CampusState }) {
   const r = state.results!
-  if (r.investment == null) return null
+  if (r.investment == null) {
+    return r.purchases?.error ? (
+      <PageSection title="Investment">
+        <p data-testid="campus-purchases-closed" className="text-[12px] text-muted">{r.purchases.error}</p>
+      </PageSection>
+    ) : null
+  }
   const cost = r.cost ?? []
   const unresolved = (r.unresolved ?? []).filter(u => !u.not_judged)
   const open = (r.unresolved ?? []).filter(u => u.not_judged)

@@ -242,3 +242,20 @@ def test_the_business_case_runs_for_the_owner_the_case_ran_for(ipp):  # noqa: F8
     r = client.post(BC_URL)
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["code"] == "investment_case_missing"
+
+
+@pytest.mark.live_solve
+def test_results_from_before_the_conversion_go_out_of_date(ipp, monkeypatch):  # noqa: F811
+    """MONEY-YEAR-2, -3 (GK finance, condition 4): a case stored without the `money_years` part gave its figures
+    on 2025 costs. It, its business case and its sensitivities read out of date, and the case names the part."""
+    from services.results import case_money
+
+    client, _report, _root = ipp
+    with monkeypatch.context() as m:
+        m.setattr(case_money, "money_years_digest", lambda *_a: None)
+        _run_case(client)
+        assert _run_business_case(client)["status"] == "done"
+        _start_sensitivities(client)
+        assert _verdicts(client) == _all(False)
+    assert _verdicts(client) == _all(True)
+    assert "money_years" in client.get(IC).json()["report"]["changed"]

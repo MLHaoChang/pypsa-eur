@@ -228,10 +228,12 @@ from services.finance.cashflow import REFERENCE_CLASS, esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.finance.without_owner import without_owner_flag
 from services.results import battery_fade as _fade
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
+from services.results.case_money import extras_to_case_money, to_case_money, worth_naming
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -2003,22 +2005,16 @@ class _Side:
 
 
 def _island_critical_load(n) -> list[str]:
-    """`island_critical_load_mw:<mw>`: the mean critical load (`eh_critical`
-    buses) the island capability carries, for the break-even per MWh (the
+    """`island_critical_load_mw:<mw>`: the mean critical load (`critical_load`)
+    the island capability carries, for the break-even per MWh (the
     outage hours are the user's, `FinanceInputs.island_outage`). Nothing when
-    the network marks no critical bus."""
-    crit = set(n.buses.index[n.buses["eh_critical"].astype(bool)]) \
-        if "eh_critical" in n.buses.columns else set()
-    loads = [ld for ld in in_the_run(n.loads).index if str(n.loads.at[ld, "bus"]) in crit]
+    the network marks no critical load that is in the run."""
+    from services.adequacy import critical_load
+
+    loads = critical_load.critical_loads(n) & set(in_the_run(n.loads).index.astype(str))
     if not loads:
         return []
-    mw = 0.0
-    for ld in loads:
-        if ld in n.loads_t.p_set.columns:
-            mw += float(n.loads_t.p_set[ld].mean())
-        else:
-            mw += float(n.loads.at[ld, "p_set"])
-    return [f"island_critical_load_mw:{mw:g}"]
+    return [f"island_critical_load_mw:{critical_load.load_mw(n, loads).mean():g}"]
 
 
 def _shed_mwh(n, lost_load, loads: list[str], mask) -> float:
@@ -2392,14 +2388,17 @@ def owner_assets_digest(n, commercial) -> str:
     them, read without model parsing. Raw columns, not computed parts: the
     parts read the config `discount_rate`, which `solver_config` already names.
     An asset absent from the network is digested as `missing`, a malformed
-    entry as `invalid`; never raises. The caller holds the network lock."""
+    entry as `invalid`; never raises. The caller holds the network lock.
+    A built asset without an owner (`_built_without_owner`), which the case
+    names with its cost, is digested too; a network without one keeps its digest."""
     from services.finance.investment_case_runner import json_digest
 
     try:
         vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
         out = []
-        for o in entries if isinstance(entries, list) else ():
+        entries = entries if isinstance(entries, list) else []
+        for o in (*entries, *_unowned_entries(n, commercial)):
             comp = o.get("component") if isinstance(o, dict) else None
             name = o.get("asset_id") if isinstance(o, dict) else None
             frame = _frame_of(comp) if isinstance(comp, str) else None
@@ -2982,6 +2981,65 @@ def _extra_assets(extras: tuple[ExtraOwnerAsset, ...], owned_list, invest_list
     return tuple(out), flags
 
 
+def _built_without_owner(n, parsed, vf) -> list[tuple[str, str]]:
+    """The built assets with a purchase cost that no `asset_owners` entry names, on the site's side of the meter:
+    the case reads an owner's investments from those entries, so it leaves these out while the ledger books their
+    running costs on the site party. Not named: a grid-side asset, which cannot be owned; the plant of a PPA whose
+    seller is outside the site, which is the seller's; a meter Link without a cost of its own, which is no investment
+    (`_uncosted_meter_links`); an asset in service in no period."""
+    owned = {(o.component, o.asset_id) for o in vf.asset_owners}
+    owned |= {("Generator", a) for c in parsed.contracts if c.type == "ppa"
+              and any(same_party(c.seller, e) for e in vf.externals) for a in c.asset_ids}
+    owned |= {("Link", m) for m in _uncosted_meter_links(n, parsed, [("Link", str(m)) for m in n.links.index])}
+    sides = None
+    out = []
+    for comp, col in _CAPACITY_COLS.items():
+        df = getattr(n, _frame_of(comp))
+        cost = [c for c in ("overnight_cost", "capital_cost", *_schema.part_columns(comp))
+                if c in df.columns and not c.endswith(("_lifetime", "_fom_share"))]
+        priced = df.index[(df[cost].apply(pd.to_numeric, errors="coerce") > 0.0).any(axis=1)] if cost else ()
+        for name in priced:
+            if (comp, str(name)) in owned or not (_built_capacity(n, comp, name) or 0.0) > _RESIDUE_MW \
+                    or not _in_service(n, comp, name):
+                continue
+            sides = sides or P.classify_buses(n, parsed)
+            if P.asset_side(n, comp, str(name), sides)[0] != "grid":
+                out.append((comp, str(name)))
+    return out
+
+
+def _in_service(n, comp: str, name: str) -> bool:
+    """Whether the solve could run the asset in at least one period."""
+    periods = _periods(n)
+    if periods[0] is not None:
+        return any(_active_periods(n, comp, name, periods))
+    df = getattr(n, _frame_of(comp))
+    return bool(df.at[name, "active"]) if "active" in df.columns else True
+
+
+def _without_owner_flags(n, parsed, vf, fin, extras: tuple[ExtraOwnerAsset, ...],
+                         discount_rate: float | None, *, compared: bool) -> list[str]:
+    """A `without_owner_flag` per asset of `_built_without_owner`. An element a study's extra asset stands for is in
+    the case under that asset."""
+    counted = {el for e in extras for name in e.stands_for for el in _drawn_from(n, e.kind, name)}
+    left_out = [key for key in _built_without_owner(n, parsed, vf) if key not in counted]
+    assets, _rates, _flags = _assets(n, left_out, discount_rate=discount_rate)
+    return [without_owner_flag(a.name, fin.currency, a.overnight_cost, compared=compared)
+            for a in assets if a.overnight_cost != 0.0]
+
+
+def _unowned_entries(n, commercial) -> list[dict]:
+    """`_built_without_owner` of the raw commercial config, each as an entry; none when it does not parse or has no
+    value flows (the case is refused then, so it names no asset)."""
+    try:
+        parsed = _lp._parse(commercial)
+        vf = P.parse_value_flows(parsed.value_flows)
+        found = _built_without_owner(n, parsed, vf) if vf is not None else []
+    except Exception:                               # noqa: BLE001 — a digest never raises
+        return []
+    return [{"component": comp, "asset_id": name} for comp, name in found]
+
+
 def _drawn_from(n, kind: str, name: str) -> list[tuple[str, str]]:
     """The network components a study asset of ``kind`` can be drawn from under ``name`` (components may share
     one): the campus draft makes its transformers from Links alone, its cables from Lines and from Links."""
@@ -3258,8 +3316,6 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         # resolved COD (`cod_mismatch`), a refusal `not_built` must not cause.
         fin = fin.model_copy(update={"cod_by_asset": {
             k: v for k, v in fin.cod_by_asset.items() if k not in dropped}})
-    extras = tuple(extra_assets)
-    extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
 
     # C3: the template must be a year.
     info: dict[str, tuple[int, float]] = {}
@@ -3282,6 +3338,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     contracts = {c.id: c for c in parsed.contracts}
     owned_names = {name for _c, name in owned_list}
     base_year = info[_key(periods[0])][0]
+    extras, conversions = extras_to_case_money(tuple(extra_assets), fin, base_year)
+    extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
     site_gens = [g for g in _lp.site_generators(n, parsed) if not _switched_off(n, "Generator", g)]
     gen_links = _lp.site_generating_links(n, parsed)
     gens: dict[str, dict[str, float | None]] = {}
@@ -3447,7 +3505,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         flags.append("ledger_conservation_failed")
     elif conservation.ok is None:
         flags.append("ledger_conservation_not_established")
-    flags += list(ledger.flags) + list(conservation.flags)
+    # Battery wear is disclosed beside the value flows and is no cash flow: not a case flag, so no case hash moves.
+    flags += [f for f in ledger.flags if not f.startswith("battery_wear_")] + list(conservation.flags)
 
     lp_rate = _fin(getattr(cfg, "discount_rate", None))
     assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate)
@@ -3468,6 +3527,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     _stage_rules(n, periods, info[_key(periods[0])][0], invest_list, dates, extras,
                  extra_dates, cod)
     flags += asset_flags + cod_flags + extra_flags + extra_cod_flags
+    flags += _without_owner_flags(n, parsed, vf, fin, extras, lp_rate,
+                                  compared=same_party(owner, inputs.site_party))
     # P5c: `asset_cod` names every invested asset only when they differ, so an
     # unstaged case keeps its hash. A later extra's fixed O&M starts in its period.
     asset_cod = {**dates, **extra_dates} if len({*dates.values(), *extra_dates.values()}) > 1 \
@@ -3482,18 +3543,21 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # H2e: the CO2 lines priced per operating year, now that the COD is known.
     templates, counterfactual = _price_co2(templates, counterfactual,
                                            getattr(parsed, "co2_price", None), cod.year, flags)
+    # MONEY-YEAR-2, -3: the costs the network records in another money year, in the case's.
+    money = to_case_money(n, owned_list, assets, templates, counterfactual, fin, base_year)
+    conversions = worth_naming(money.conversions + conversions)
     lp = LpBasis(discount_rate=lp_rate,
                  inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
                  auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
                  asset_discount_rates=rates,
                  annuity_rate_basis=basis_in_force(cfg))
     case = FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
-                       templates=tuple(templates), assets=assets + extra_finance,
+                       templates=money.templates, assets=money.assets + extra_finance,
                        flags=tuple(dict.fromkeys(flags)),
-                       counterfactual=tuple(counterfactual), lp_basis=lp,
+                       counterfactual=money.counterfactual, lp_basis=lp,
                        counterfactual_hash=cf_hash, conservation_ok=conservation.ok,
                        extra_assets=extras, asset_cod=asset_cod,
-                       product_shortfall=shortfall,
+                       product_shortfall=shortfall, money_conversions=conversions,
                        unknown_output=(_unknown_output(baseline.network, parsed, cf_electricity.values())
                                        if cf_electricity else {})
                        | _unknown_output(n, parsed, electricity.values()),
@@ -3543,8 +3607,12 @@ def _canon(o):
                 del out["service_to"]
             if o.existing_renewal is False:
                 del out["existing_renewal"]
+            # CAMPUS-DEPR-1: read from the study's library and campus file, which `source_hash` covers.
+            del out["voltage_kv"], out["only_plant"]
             if o.stands_for == ():
                 del out["stands_for"]
+            if o.money_year is None:            # MONEY-YEAR-2: in the case's money
+                del out["money_year"]
         # P5 (staged builds) likewise: a case without stages, at the default
         # lead, keeps its pre-P5 hash.
         if isinstance(o, FinanceCase):
@@ -3560,6 +3628,12 @@ def _canon(o):
             # them it enters the hash, since the report reads it.
             if not o.party_scope:
                 del out["party_scope"]
+            # MONEY-YEAR-2: only a converted cost changes a figure, so only it enters
+            # the hash; a case that converts nothing keeps its hash.
+            out["money_conversions"] = [_canon(c) for c in o.money_conversions
+                                        if c.converted is not None]
+            if not out["money_conversions"]:
+                del out["money_conversions"]
             if o.inputs.stage_capex_lead_years == 1 and isinstance(out.get("inputs"), dict):
                 out["inputs"].pop("stage_capex_lead_years", None)
             # The island-capability break-even's outage hours (2026-10-15): not stated, the

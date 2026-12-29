@@ -589,7 +589,7 @@ class _Problem:
                                          self.lib_by_id, self.cables)
                   if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in self.skip] if converged
                  else [(None, "load_flow", "the re-solve did not converge", 0)])
-        return _Eval(point, spec, added, study, converged, g, self._sens if linearise else {},
+        return _Eval(point, spec, added, study, converged, g, self._sens if linearise and converged else {},
                      self.cost(point, spec), compliance, converged and not fails, fails, ref_r)
 
     def reference(self, campus, hours=None):
@@ -1054,7 +1054,7 @@ def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=
         obj.append((xr.DataArray(coef, dims=["r", "q"]) * w).sum())
     obj.append(penalty * sig.sum())
     m.add_objective(sum(obj[1:], obj[0]))
-    # E1-39: with presolve HiGHS 1.14.0 can report a wrong optimum where decisions are whole numbers.
+    # E1-39: with presolve HiGHS can report a wrong optimum where decisions are whole numbers.
     status, cond = m.solve(solver_name="highs", io_api="direct", output_flag=False, mip_rel_gap=1e-9,
                            mip_abs_gap=1e-6, presolve="off")
     if status != "ok":

@@ -37,6 +37,7 @@ from services.adequacy.range_text import (
     sizing_note,
     without_data,
 )
+from services.adequacy.solve_basis import reason_text
 from services.network_lengths import active_project_dir
 from services.pypsa_service import PyPSAService
 
@@ -467,6 +468,7 @@ def start_coupling_loop(
                 if rep["cost"].get("total_system_cost_eur") is None
                 else float(rep["cost"]["total_system_cost_eur"])
             ),
+            cost_reason=reason_text(rep["cost"].get("total_system_cost_reason")),
             ens_mwh=float(sysblk["achieved_ens_mwh"]),
             cap_mwh=float(sysblk["cap_mwh"]),
             binding=rep["target"]["binding"],

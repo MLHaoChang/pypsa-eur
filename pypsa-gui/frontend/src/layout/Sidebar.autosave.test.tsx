@@ -103,6 +103,26 @@ describe('autosave while the tab and the backend disagree', () => {
     await waitFor(() => expect(projectsApi.save).toHaveBeenCalledTimes(1))
   })
 
+  it('a save refused for stored results shows on the card until one goes through', async () => {
+    await import('../pages/TopologyCanvas') // loaded on demand after a save; slow on a busy machine
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.mocked(projectsApi.save).mockRejectedValueOnce(reject409({
+      error_kind: 'stored_results_replaced', message: 'Project “demo” has stored results.', results: ['lost load'] }))
+    renderSidebar()
+    await waitFor(() => expect(networkApi.getMeta).toHaveBeenCalled())
+    // The answer, not only the call: it restarts the autosave interval.
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    const words = 'Not saved: saving would remove stored results. Choose Save to decide.'
+    expect(screen.queryByText(words)).toBeNull()
+    await tickAutosave()
+    expect(await screen.findByText(words)).toBeTruthy()
+    // A time seeded from the projects list is not a save.
+    act(() => useUIStore.getState().markProjectSaved('demo', new Date().toISOString()))
+    expect(screen.getByText(words)).toBeTruthy()
+    await tickAutosave()
+    await waitFor(() => expect(screen.queryByText(words)).toBeNull())
+  })
+
   it('posts nothing while a queue job or Guided study is solving the project (the 409 source)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     renderSidebar()

@@ -204,6 +204,22 @@ def test_a_cuts_file_of_an_earlier_run_is_read_and_its_cuts_can_be_taken_back(sa
 # ── the loop (owner QA) ─────────────────────────────────────────────────────
 
 
+def test_a_rerun_without_a_frequency_check_is_no_pass(saved):
+    """The campus file lost its island data since: the rerun writes none of the frequency check's files."""
+    _propose(saved, [_row()])
+    script = Script(saved, proposals=[])
+    script.objectives = [2000.0]
+
+    def rerun(project):
+        for path in (ce.campus_dir(project) / "run").glob("campus_freq*"):
+            path.unlink()
+
+    script.rerun = rerun
+    out = _loop(saved, script)
+    assert out["trials"][0]["verdict"] == "not judged. This campus run has no frequency check"
+    assert out["stopped"] == "this campus run has no frequency check"
+
+
 def test_a_case_that_fails_once_passes_after_one_cut(saved):
     _propose(saved, [_row()])
     script = Script(saved, proposals=[[]], objectives=[2000.0])
@@ -1469,6 +1485,24 @@ def test_a_failed_solve_fails_the_job_with_its_reason(saved, monkeypatch):
     cic.start_apply_job(saved, user_id=None)
     rec = _wait_done(saved)
     assert rec["state"] == "failed" and "infeasible" in rec["error"]
+
+
+@pytest.mark.parametrize("refusal, words", [
+    ({"error_kind": "k", "message": "The saved results are out of date."}, "The saved results are out of date."),
+    ({"error_kind": "k"}, "{'error_kind': 'k'}"),
+])
+def test_a_refused_study_fails_the_job_in_words(saved, monkeypatch, refusal, words):
+
+    _propose(saved, [_row()])
+    _ready(saved)
+
+    def refuse(project, user_id, stop):
+        raise HTTPException(409, refusal)
+
+    monkeypatch.setattr(cic, "_queue_solve", refuse)
+    cic.start_apply_job(saved, user_id=None)
+    rec = _wait_done(saved)
+    assert rec["state"] == "failed" and rec["error"] == words
 
 
 def test_the_solve_goes_through_the_queue_with_the_projects_config(saved, monkeypatch):
