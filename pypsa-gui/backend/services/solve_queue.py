@@ -28,6 +28,8 @@ public `save_project` is a thin active-ctx wrapper over it). The netCDF I/O lock
 stays GLOBAL — it guards process-global HDF5 state, so a background save and a
 foreground save can't race on the file even though their mutation locks differ.
 
+The integrated design is not in this order: it has a thread and a queue of its own.
+
 Serialization: `PYPSA_GUI_MAX_CONCURRENT_SOLVES` (default 1) dispatcher threads
 share one `queue.Queue` of job ids and pop it strictly FIFO. At the default the
 behaviour is exactly what it always was — one job runs to completion (or abort)
@@ -175,12 +177,19 @@ KIND_MIX_COMPARISON = "mix_comparison"
 # converges, its planning record. The run id, the request and the bound input
 # fingerprint ride as `solver_config_json`. One job is the whole run.
 KIND_CHAIN_FEEDBACK = "chain_feedback"
+# The integrated design of a project (P0): `integrated_design/run.py` works on
+# a private copy of the SAVED project and writes only the study chain's
+# `design` part. One job is the whole run.
+KIND_INTEGRATED_DESIGN = "integrated_design"
 KINDS = (KIND_SOLVE, KIND_GRIDSPINE, KIND_CAMPUS, KIND_PROFILE_GEN, KIND_BLENDER_SCENE,
-         KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK)
+         KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK,
+         KIND_INTEGRATED_DESIGN)
 # Kinds that are steps of a chained run, not runs of their project: they
 # record no run evidence (business-case 20, GK B (80) C1). The feedback loop
-# writes no run of the project either: its solves are private copies.
-CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK)
+# and the integrated design write no run of the project either: their solves
+# are private copies.
+CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK,
+                 KIND_INTEGRATED_DESIGN)
 
 # Any other kind is refused, never run as a solve (SC-00 N, decision D04): a
 # kind added by a later build, or a corrupt row, must not fall through to
@@ -349,6 +358,19 @@ def _enqueuer_may_not_write(job: "SolveJob") -> bool:
     return project_write_gate.requester_may_not_write(requester, key.split(":", 1)[1])
 
 
+def has_own_lane(kind: str | None) -> bool:
+    """Whether jobs of this kind run beside the others: on a private copy, so they hold nothing of their project."""
+    return kind == KIND_INTEGRATED_DESIGN
+
+
+def _tell_stopped_while_waiting(job: SolveJob) -> None:
+    """A design that is stopped before it runs never reaches its runner, so its page is told here. Outside `_lock`."""
+    if job.kind == KIND_INTEGRATED_DESIGN:
+        from services.integrated_design import run as design
+
+        design.stopped_while_waiting(job)
+
+
 class SolveQueue:
     """FIFO dispatcher: enqueue saved projects, solve them one at a time."""
 
@@ -366,6 +388,11 @@ class SolveQueue:
         # docstring says it exists to prevent.
         self._running_ids: set = set()
         self._dispatchers: list[threading.Thread] = []
+        # The integrated design has a lane of its own (owner decision DESIGN-QUEUE-1): one design at a time, and every
+        # other job goes on beside it, also one of the same project.
+        self._design_q: queue.Queue[uuid.UUID] = queue.Queue()
+        self._design_ids: set = set()
+        self._design_dispatcher: threading.Thread | None = None
         # Live admission control, wrapping `_lock` (NOT a second lock — a
         # `Condition` bound to an existing lock shares it, so every plain
         # `with self._lock:` critical section elsewhere is still exclusive
@@ -425,7 +452,7 @@ class SolveQueue:
             )
             self._jobs[jid] = job
             self._order.append(jid)
-            self._q.put(jid)
+            self._lane(kind).put(jid)
             self._ensure_dispatcher_locked()
         logger.info("solve_queue: enqueued job %s for project %r", jid, project_id)
         return job
@@ -514,7 +541,7 @@ class SolveQueue:
         """
         check_kind(kind)
         with self._lock:
-            existing = self._active_job_locked(project_id, project_key)
+            existing = self._active_job_locked(project_id, project_key, kind)
             if existing is not None:
                 if (
                     refuse_config_conflict
@@ -558,16 +585,16 @@ class SolveQueue:
                     self._order.remove(jid)
             raise
         with self._lock:
-            self._q.put(jid)
+            self._lane(kind).put(jid)
             self._ensure_dispatcher_locked()
         logger.info("solve_queue: enqueued job %s for project %r", jid, project_id)
         return job, True
 
     def _active_job_locked(
-        self, project_id: str, project_key: str | None
+        self, project_id: str, project_key: str | None, kind: str
     ) -> SolveJob | None:
         """
-        The queued-or-running job for this project, if any. Caller holds _lock.
+        The queued-or-running job for this project in the lane of `kind`, if any. Caller holds _lock.
 
         The check and the append must be ONE critical section or two concurrent
         enqueues both find nothing and both append — which is the exact race the
@@ -576,6 +603,8 @@ class SolveQueue:
         for jid in self._order:
             job = self._jobs.get(jid)
             if job is None or job.status not in ("queued", "running"):
+                continue
+            if has_own_lane(job.kind) != has_own_lane(kind):
                 continue
             if project_key is not None:
                 if job.project_key == project_key:
@@ -653,6 +682,7 @@ class SolveQueue:
             job = self._jobs.get(job_id)
             if job is None:
                 return None
+            waited = job.status == "queued"
             if job.status == "running":
                 ev = job.stop_event
             elif job.status == "queued":
@@ -698,6 +728,8 @@ class SolveQueue:
                 ev.set()
             except Exception:
                 pass
+        if waited:
+            _tell_stopped_while_waiting(job)
         return pub
 
     def cancel_if_queued(self, job_id: uuid.UUID) -> bool:
@@ -743,6 +775,7 @@ class SolveQueue:
                 "(row missing, terminal-regression guard, or a DB error) — "
                 "status may read stale until the next mirror", job.id,
             )
+        _tell_stopped_while_waiting(job)
         return True
 
     def pause(self) -> None:
@@ -921,19 +954,21 @@ class SolveQueue:
         events = []
         with self._lock:
             in_flight_ids = [str(jid) for jid in self._running_ids]
-            for jid in self._running_ids:
+            for jid in (*self._running_ids, *self._design_ids):
                 job = self._jobs.get(jid)
                 if job is not None and job.stop_event is not None:
                     events.append(job.stop_event)
-            try:
-                while True:
-                    self._q.get_nowait()
-                    self._q.task_done()
-            except queue.Empty:
-                pass
+            for q in (self._q, self._design_q):
+                try:
+                    while True:
+                        q.get_nowait()
+                        q.task_done()
+                except queue.Empty:
+                    pass
             self._jobs.clear()
             self._order.clear()
             self._running_ids.clear()
+            self._design_ids.clear()
             # Wake any worker parked on the cap: the set just emptied, so every
             # slot is free. `notify_all`, not `notify` — a reset can free
             # several slots at once, and leaving extras parked would strand
@@ -951,20 +986,21 @@ class SolveQueue:
         # every in-flight job has finished its finally-block writes. Several
         # tests swap `_q` for a stand-in that swallows work; nothing is
         # dispatched from one, so there is nothing to wait for.
-        all_done = getattr(self._q, "all_tasks_done", None)
-        if all_done is None:
-            return
         deadline = time.monotonic() + _RESET_JOIN_TIMEOUT_S
-        with all_done:
-            while self._q.unfinished_tasks:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    logger.warning(
-                        "solve_queue.reset_for_tests: %d job(s) still unwinding after %ss",
-                        self._q.unfinished_tasks, _RESET_JOIN_TIMEOUT_S,
-                    )
-                    break
-                all_done.wait(remaining)
+        for q in (self._q, self._design_q):
+            all_done = getattr(q, "all_tasks_done", None)
+            if all_done is None:
+                continue
+            with all_done:
+                while q.unfinished_tasks:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        logger.warning(
+                            "solve_queue.reset_for_tests: %d job(s) still unwinding after %ss",
+                            q.unfinished_tasks, _RESET_JOIN_TIMEOUT_S,
+                        )
+                        break
+                    all_done.wait(remaining)
         self._retire_surplus_dispatchers_for_tests(in_flight_ids)
 
     def _retire_surplus_dispatchers_for_tests(self, in_flight_ids=()) -> None:
@@ -1055,7 +1091,8 @@ class SolveQueue:
                     row["id"],
                 )
                 return existing, False
-            active = self._active_job_locked(row["project_id"], row.get("project_key"))
+            active = self._active_job_locked(
+                row["project_id"], row.get("project_key"), row.get("kind") or KIND_SOLVE)
             if active is not None:
                 logger.warning(
                     "solve_queue: not restoring job %s for project %r — job %s "
@@ -1076,7 +1113,7 @@ class SolveQueue:
             )
             self._jobs[job.id] = job
             self._order.append(job.id)
-            self._q.put(job.id)
+            self._lane(job.kind).put(job.id)
             self._ensure_dispatcher_locked()
         logger.info("solve_queue: restored job %s for project %r", job.id, job.project_id)
         return job, True
@@ -1100,10 +1137,19 @@ class SolveQueue:
             )
             self._dispatchers.append(t)
             t.start()
+        if self._design_dispatcher is None or not self._design_dispatcher.is_alive():
+            self._design_dispatcher = threading.Thread(
+                target=self._dispatch_loop, args=(True,),
+                name="solve-queue-design-dispatcher", daemon=True,
+            )
+            self._design_dispatcher.start()
+
+    def _lane(self, kind: str) -> queue.Queue:
+        return self._design_q if has_own_lane(kind) else self._q
 
     def _position_locked(self, job_id: uuid.UUID) -> int | None:
         """
-        1-based position among not-yet-finished jobs in FIFO order. None for
+        1-based position among the lane's not-yet-finished jobs in FIFO order. None for
         a running/terminal job (only queued jobs have a meaningful position).
         """
         job = self._jobs.get(job_id)
@@ -1112,19 +1158,21 @@ class SolveQueue:
         pos = 1
         for jid in self._order:
             j = self._jobs.get(jid)
-            if j is None or j.status in _TERMINAL:
+            if j is None or j.status in _TERMINAL or has_own_lane(j.kind) != has_own_lane(job.kind):
                 continue
             if jid == job_id:
                 return pos
             pos += 1
         return pos
 
-    def _dispatch_loop(self) -> None:
+    def _dispatch_loop(self, designs: bool = False) -> None:
+        running = self._design_ids if designs else self._running_ids
         while True:
-            jid = self._q.get()
+            q = self._design_q if designs else self._q
+            jid = q.get()
             if jid is _RETIRE:
                 # `reset_for_tests` retiring a surplus dispatcher.
-                self._q.task_done()
+                q.task_done()
                 return
             try:
                 # Honour a pause here — after the pop, before the claim. This
@@ -1139,12 +1187,12 @@ class SolveQueue:
                     # holds on the normal ramp-up path (`_ensure_dispatcher_locked`
                     # only ever tops threads UP) but not if `MAX_CONCURRENT_SOLVES`
                     # is ever lowered at runtime with extra threads still alive.
-                    while len(self._running_ids) >= max(1, MAX_CONCURRENT_SOLVES):
+                    while not designs and len(running) >= max(1, MAX_CONCURRENT_SOLVES):
                         self._slot_free.wait()
                     job = self._jobs.get(jid)
                     if job is None or job.cancelled or job.status in _TERMINAL:
                         continue
-                    self._running_ids.add(jid)
+                    running.add(jid)
                 self._run_job(job)
             except BaseException:
                 # A job failure is recorded inside _run_job; this only catches a
@@ -1169,15 +1217,16 @@ class SolveQueue:
                 # the wait. `_slot_free` wraps `self._lock`, so this acquires
                 # the same lock the discard always took; no lock-order change.
                 with self._slot_free:
-                    self._running_ids.discard(jid)
+                    running.discard(jid)
                     self._slot_free.notify()
-                self._q.task_done()
+                q.task_done()
 
     def _run_job(self, job: SolveJob) -> None:
         """Dispatch on the job's kind. Everything else about a job — claiming
         it, the log queue, the stop event, the persisted status — is the same
         whichever runner takes it."""
-        if _enqueuer_may_not_write(job):
+        # The integrated design asks this itself and leaves the reason in the project (`integrated_design.job`).
+        if job.kind != KIND_INTEGRATED_DESIGN and _enqueuer_may_not_write(job):
             # The role is read again here, at execution: a person made a
             # viewer, or removed, after queueing does not get the solve saved
             # (project-viewer-role 01, GK B R3).
@@ -1199,6 +1248,8 @@ class SolveQueue:
             self._run_scenario_bundle_job(job)
         elif job.kind == KIND_CHAIN_FEEDBACK:
             self._run_chain_feedback_job(job)
+        elif job.kind == KIND_INTEGRATED_DESIGN:
+            self._run_integrated_design_job(job)
         elif job.kind == KIND_SOLVE:
             self._run_solve_job(job)
         else:
@@ -1546,6 +1597,44 @@ class SolveQueue:
                     fr.settle(job.storage_dir)
             except Exception:  # noqa: BLE001 - the next read settles it
                 logger.exception("solve_queue: chain_feedback log of %s not settled", job.id)
+
+    def _run_integrated_design_job(self, job: SolveJob) -> None:
+        """Run the integrated design (`integrated_design.run.run_queued`) as
+        one job. A cancel before it runs writes nothing. Whether the person who
+        queued it may still write the project is asked again before the result
+        is stored: a design can take long."""
+        from routers import simulation as sim
+        from services.integrated_design import run as design
+
+        stop_event = threading.Event()
+        log_queue = sim.BufferedLogQueue()
+        claim = self._claim(job, stop_event, log_queue)
+        if claim == "parked":
+            return
+        if claim == "cancelled":
+            self._finish(job, "aborted")
+            return
+        status, error = "failed", None
+        try:
+            if not job.storage_dir:
+                error = "integrated design job has no authorized storage directory"
+                return
+            log_queue.put(f"integrated design: starting on {job.project_id}")
+            status, error = design.run_queued(job, stop_event, lambda: not _enqueuer_may_not_write(job))
+            log_queue.put(f"integrated design: {job.project_id} {status}")
+        except BaseException:  # noqa: BLE001 - recorded, never re-raised
+            # The kind of the failure is in the log: its text can hold a piece of the project's files.
+            error = design.job.CRASHED
+            logger.exception("solve_queue: integrated_design job %s failed", job.id)
+        finally:
+            log_queue.put(None)
+            self._finish(job, status, error=error)
+            try:
+                # An end the run could not write (a busy metadata lock): the job is over, so its steps are too.
+                if job.storage_dir:
+                    design.settle(job.storage_dir, job.project_key)
+            except Exception:  # noqa: BLE001 - the next start of the app settles it
+                logger.exception("solve_queue: integrated_design steps of %s not settled", job.id)
 
     def _run_blender_scene_job(self, job: SolveJob) -> None:
         """Run one site-scene Blender job (`site_scene.blender_job.run_queued`).
