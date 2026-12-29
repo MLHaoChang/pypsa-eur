@@ -543,3 +543,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **The merge check asked for a security review only on gate files, so whether other code needed one was a judgement someone had to remember, and several changes landed before it was made.**
   - Fix: a change at a trust boundary (by path, or by the words on added and removed lines; unreadable counts) blocks without a SECURITY verdict; "no review needed" is a verdict only Security writes. Replay the rule on your own past verdicts before turning it on, and measure how many PRs it names. It finds places, not data flow. Set your own paths and words in `boundary.py`.
   - Lives in: `boundary.py`, `gate_files.py`, `gates.py`, steward "Report green", `session-brief.md`.
+
+## 29 Dec 2026: batches waited for each other (two side by side)
+
+- **A batch had to hold the current base branch, so each one waited about 1.5 hours for the full run of the one before.**
+  - Fix: a batch built on the head of an earlier batch passes once that one has landed, if a merge base has the base branch's tree and every first-parent commit of the base branch the batch does not hold merges into it as its own tree. The last condition covers a run that started before a commit and its revert. Git errors block, and so does a shallow clone that lacks a commit since that base: the merge script's own shallow fetch makes every clone shallow, and a batch often has two bases with the same content, so neither may block by itself. Decide it from git alone: no lookup of which PR landed is needed.
+  - Lives in: `batch_check.py`; the base branch's own run is checked by hand before the second landing.
