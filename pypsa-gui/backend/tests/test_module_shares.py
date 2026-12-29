@@ -135,6 +135,17 @@ def test_a_plant_that_the_plan_sizes_costs_what_its_modules_cost(what):
     assert costs[1] == pytest.approx(costs[0], rel=1e-5)
 
 
+@pytest.mark.parametrize("seed", [16, 52])
+def test_links_with_losses_cost_what_their_modules_cost(seed):
+    """The site loses what a module delivers, not what it takes in."""
+    costs = []
+    for split in (True, False):
+        n = _site(seed, "link", split)
+        n.links["efficiency"] = 0.8
+        costs.append(_cost(n, "cover"))
+    assert costs[1] == pytest.approx(costs[0], rel=1e-5)
+
+
 def test_links_that_run_both_ways_cost_what_their_modules_cost():
     """The loss is what a module gives the site: nothing in an hour in which it takes from it."""
     costs = []
