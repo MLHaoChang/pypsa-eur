@@ -389,12 +389,10 @@ def touching_with_a_margin(ctx) -> dict[str, int]:
 
     # E4-61: the floor set one margin for every period, the highest ratio of any. A margin of
     # the project's own is one for all still, so this is no rule of `RULES`.
-    own = (
-        {"floor_margin_per_period": 1}
-        if ctx.network is not None and has_stages(ctx.network)
-        else {}
-    )
-    return {**touching(ctx.network, cfg), **own}
+    own = {
+        "floor_margin_per_period": (1, lambda n, _cfg: n is not None and has_stages(n))
+    }
+    return {**touching(ctx.network, cfg), **_reached(own, ctx.network, cfg)}
 
 
 def outdated_in(ctx) -> tuple[str, ...]:

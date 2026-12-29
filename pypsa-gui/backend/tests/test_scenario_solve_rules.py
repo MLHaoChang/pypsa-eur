@@ -246,6 +246,11 @@ def test_a_plan_under_one_margin_for_every_period_reads_out_of_date():
     assert rule not in solve_rules.touching_in(staged)
     one = SimpleNamespace(network=T.BUILDERS["eh_datacenter"](), solver_state={})
     assert rule not in solve_rules.touching_with_a_margin(one)
+    # A network that can't be read counts as one it reaches, and never ends the run.
+    unread = SimpleNamespace(network=SimpleNamespace(), solver_state={})
+    assert solve_rules.touching_with_a_margin(unread)[rule] == 1
+    none = SimpleNamespace(network=None, solver_state={})
+    assert rule not in solve_rules.touching_with_a_margin(none)
 
 
 def test_the_report_says_the_same_as_the_stepper():
