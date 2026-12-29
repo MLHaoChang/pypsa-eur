@@ -5,6 +5,7 @@
 the worst stage's figures lead."""
 
 import io
+import pathlib
 from types import SimpleNamespace
 
 import openpyxl
@@ -13,11 +14,13 @@ import pypsa
 import pytest
 
 from project_templates import eh_templates as T
+from services.adequacy import ram_inputs as RI
 from services.adequacy import rbd
 from services.adequacy.common_cause import CommonCauseGroup
 from services.adequacy.fmea_sweep_runner import (
     FmecaRefusal,
     build_fmeca_payload,
+    common_cause_text,
     fmeca_workbook,
     stage_lines,
 )
@@ -152,6 +155,159 @@ def test_a_group_and_a_window_count_only_where_their_equipment_stands():
     assert p["stages"][0]["maintenance"]["windows"] == 1
 
 
+CUT = ("common_cause_not_applied", "common_cause_partial")
+
+
+def _three_engines(ends):
+    """``_site`` with a third unit; ``ends``: ``{unit: the first stage without it}``."""
+    n = _site({2027: 8.0, 2030: 8.0, 2035: 15.0})
+    n.add("Generator", "g3", bus="mv", p_nom=10.0, carrier="gas")
+    n.generators.loc["g3", ["outage_rate_value", "mttr_hours"]] = [0.1, 24.0]
+    n.generators.loc["g3", "outage_rate_basis"] = "FOR"
+    for unit, end in ends.items():
+        n.generators.loc[unit, ["build_year", "lifetime"]] = [2020, end - 2020]
+    return n
+
+
+def _cut(stage):
+    return {k: stage[k] for k in CUT if k in stage}
+
+
+ENGINES = CommonCauseGroup("Gas engines", "gas_supply", ("old", "g2", "g3"), 0.1)
+
+
+def test_a_group_with_three_two_and_one_member_left_is_whole_named_and_not_counted():
+    """GK S8 (gridspine-coherence 04): never cut in silence, and never in both lists."""
+    n = _three_engines({"old": 2030, "g2": 2035})
+    p = _payload(n, groups=(ENGINES,))
+    assert [_cut(s) for s in p["stages"]] == [
+        {},
+        {"common_cause_partial": [{"group": "Gas engines", "not_in_diagram": ["old"]}]},
+        {"common_cause_not_applied": ["Gas engines"]},
+    ]
+    lead = next(s for s in p["stages"] if s["stage"] == p["stage"])
+    assert _cut(p) == _cut(lead)
+    text = "Common-cause groups are not counted in full in 2030 and 2035."
+    assert p["common_cause_text"] == text
+    # The files: each period's line, and the sheet's own first line.
+    lines = dict(stage_lines(p))
+    assert "ommon-cause" not in lines["Period 2027, 3 years"]
+    assert lines["Period 2030, 5 years"].endswith(
+        ". Common-cause group “Gas engines” is counted without “old”, which is not in "
+        "the period's reliability diagram"
+    )
+    assert lines["Period 2035, 10 years"].endswith(
+        ". Common-cause group not counted, because fewer than two members are in the "
+        "period's reliability diagram: “Gas engines”"
+    )
+    wb = openpyxl.load_workbook(io.BytesIO(fmeca_workbook(p)))
+    assert wb["FMECA"]["A1"].value.endswith(text)
+    about = {r[0].value: r[1].value for r in wb["About"].iter_rows()}
+    assert {k: about[k] for k in lines} == lines
+    for kind in C.RAM_CHAPTERS:
+        said = C.study_ram_disclosures(_report(p, kind))
+        assert all(f"{k}: {v}." in said for k, v in lines.items())
+
+
+def test_a_member_that_stands_but_is_not_credited_is_named_too():
+    """The connection is built, with 0 MW energized in 2027: it is in no diagram then."""
+    n = _three_engines({})
+    n.links_t["eh_energization_mw"] = pd.DataFrame(
+        {"import": [0.0, 0.0, 30.0, 30.0, 30.0, 30.0]}, index=n.snapshots
+    )
+    group = CommonCauseGroup("Yard", "gas_supply", ("import", "old", "g2"), 0.1)
+    stages = _payload(n, groups=(group,))["stages"]
+    assert [_cut(s) for s in stages] == [
+        {"common_cause_partial": [{"group": "Yard", "not_in_diagram": ["import"]}]},
+        {},
+        {},
+    ]
+
+
+def test_a_stage_without_a_diagram_names_no_group():
+    n = _three_engines({"old": 2030})
+    n.loads_t.p_set.loc[2030, "servers"] = 0.0
+    p = _payload(n, groups=(ENGINES,))
+    assert "refused" in p["stages"][1] and not _cut(p["stages"][1])
+    assert p["common_cause_text"].endswith("in full in 2035.")
+
+
+def test_groups_counted_in_full_leave_no_word():
+    p = _payload(_three_engines({}), groups=(ENGINES,))
+    assert not {*CUT, "common_cause_text"} & set(p)
+    assert not any(_cut(s) for s in p["stages"])
+    assert "ommon-cause" not in str(stage_lines(p))
+    flat = _payload(
+        T.BUILDERS["eh_datacenter"](),
+        groups=(CommonCauseGroup("G", "gas_supply", ("genset_1", "genset_2"), 0.1),),
+    )
+    assert not {*CUT, "common_cause_text"} & set(flat)
+
+
+def test_chat_and_the_results_workbook_give_the_cut_groups(monkeypatch):
+    import contextlib
+
+    from services import chat_tools
+    from services.chat_dispatchers import study_chain_reads as D
+    from services.results_workbook import views_adequacy as V
+    from services.study_chain import chat_scope
+
+    p = _payload(_three_engines({"old": 2030, "g2": 2035}), groups=(ENGINES,))
+    monkeypatch.setattr(chat_scope, "active_project", lambda: None)
+    monkeypatch.setattr(chat_tools, "_route", lambda _h: p)
+    got = D.get_fmeca()
+    assert [_cut(s) for s in got["stages"]] == [_cut(s) for s in p["stages"]]
+    assert got["common_cause_text"] == p["common_cause_text"]
+    monkeypatch.setattr(V, "_run_project_dir", lambda _run: "project")
+    monkeypatch.setattr(RI, "maintenance_note", lambda _dir: None)
+    monkeypatch.setattr(
+        RI, "load_groups", lambda _d: SimpleNamespace(groups=(ENGINES,))
+    )
+    run = SimpleNamespace(
+        network=_three_engines({"old": 2030, "g2": 2035}),
+        cfg=SimpleNamespace(voll=VOLL),
+    )
+    _table, note = V._fmeca(run, {}, contextlib.nullcontext)
+    assert all(f"{k}: {v}." in note for k, v in stage_lines(p))
+
+
+def test_every_name_is_given_and_the_page_words_it_the_same():
+    left = {"stage": 2030, "common_cause_not_applied": ["A", "B", "C"]}
+    gone = [{"group": "D", "not_in_diagram": ["x", "y"]}]
+    said = str(
+        stage_lines(
+            {
+                "stage": 2027,
+                "stages": [
+                    {
+                        **left,
+                        "common_cause_partial": gone,
+                        "years": 5,
+                        "downtime_h_per_year": 1.0,
+                        "critical_peak_mw": 1.0,
+                        "spofs": [],
+                    }
+                ],
+            }
+        )
+    )
+    page = (
+        pathlib.Path(__file__).parents[2] / "frontend/src/pages/results/RamStages.tsx"
+    ).read_text(encoding="utf-8")
+    assert "groups not counted, because" in said and "“A”, “B” and “C”" in said
+    assert "“x” and “y”, which are not in" in said
+    for clause in (
+        "because fewer than two members ",
+        "are in the period's reliability diagram: ",
+        " is counted without ",
+        "not in the period's reliability diagram",
+    ):
+        assert clause in said and clause in page, clause
+    assert common_cause_text([left]) == (
+        "Common-cause groups are not counted in full in 2030."
+    )
+
+
 def test_a_stage_without_a_diagram_says_why():
     n = _site({2027: 0.0, 2030: 15.0, 2035: 15.0})
     p = _payload(n)
@@ -267,10 +423,38 @@ def test_a_period_without_a_diagram_leaves_no_figure_at_all():
     for goal in (0.5, 0.999999):
         got = mix._availability(n, goal)
         assert got["value"] is None and "in 2027, " in got["reason"]
-        assert "2030" not in got["reason"]
+        # What 2030 gives is said only where it misses the goal (E4-62).
+        assert ("2030" in got["reason"]) is (goal == 0.999999)
     me = SimpleNamespace(network=n, caps={}, run_id="r", target=0.5)
     row = FT.Template.ram(me, {}, {"round": 1})
     assert row["ok"] is False and row["evaluated"] == 0 and "2027" in row["skipped"]
+
+
+def test_a_missed_goal_is_said_beside_a_period_without_a_diagram():
+    """E4-62: by hand 0.99 or less in 2030, whatever 2027 would give."""
+    from services.study_chain import feedback_template as FT, mix
+
+    n = _site({2027: 25.0, 2030: 35.0})
+    n.generators.loc[["old", "g2"], "active"] = False
+    n.links.loc["import", ["build_year", "lifetime"]] = [2030, 20]
+    n.links.loc["import", "p_nom"] = 40.0
+    said = "the availability goal is missed in 2030 and not judged in 2027"
+    fig = mix._availability(n, 0.999999)
+    assert fig["value"] is None and fig["meets_target"] is False
+    assert fig["reason"].startswith(said)
+    assert [p["meets_target"] for p in fig["periods"]] == [None, False]
+    me = SimpleNamespace(network=n, caps={}, run_id="r", target=0.999999)
+    assert FT.Template.ram(me, {}, {"round": 1})["skipped"].startswith(said)
+    # A goal that 2030 meets says nothing about the plan: 2027 is open.
+    for goal in (0.5, None):
+        fig = mix._availability(n, goal)
+        assert "missed" not in fig["reason"] and "meets_target" not in fig
+
+
+def test_periods_with_the_same_reason_say_it_once():
+    assert rbd.reasons_by_period({2027: "A.", 2030: "A.", 2035: "B."}) == (
+        "In 2027 and 2030: A. In 2035: B."
+    )
 
 
 def test_cooling_that_runs_without_servers_is_not_a_period_without_load():
@@ -300,7 +484,7 @@ def test_a_plan_without_a_diagram_in_any_period_is_refused_with_each_reason():
     n.links.loc["import", ["build_year", "lifetime"]] = [2040, 20]
     with pytest.raises(FmecaRefusal) as exc:
         _payload(n)
-    assert "In 2027: " in exc.value.plain and "In 2030: " in exc.value.plain
+    assert str(exc.value).startswith("In 2027 and 2030: ")
 
 
 def test_a_unit_that_grows_counts_at_its_size_in_each_period():

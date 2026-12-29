@@ -65,7 +65,7 @@ export default function ProjectMismatchBanner() {
       if (r?.status === 'switched' || r?.status === 'noop') {
         useUIStore.getState().setProjectMismatch(null)
         appLog('INFO', `Switched this tab to '${backend}' (the backend's project)`)
-      } else {
+      } else if (r?.status !== 'stayed') {
         setSwitchError(r?.status === 'busy-study' ? r.message
           : `Could not switch to ${backend} (${r?.status ?? 'error'}).`)
         if (r?.status === 'busy-study' && r.label) setStudyLabel(r.label)
