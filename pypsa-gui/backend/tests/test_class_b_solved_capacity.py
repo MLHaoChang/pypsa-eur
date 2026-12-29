@@ -645,9 +645,7 @@ def test_a_study_run_now_reads_current_on_a_project_with_a_sized_link(
     ctx = session_ctx(client)
     n = ctx.network
     first, second = n.buses.index[:2]
-    n.add(
-        "Link", "sized_tie", bus0=first, bus1=second, p_nom_extendable=True, **OUTAGE
-    )
+    n.add("Link", "sized_tie", bus0=first, bus1=second, p_nom_extendable=True, **OUTAGE)
     n.links.at["sized_tie", "p_nom_opt"] = 20.0
     record = session_state(client)["eh_study"]
     # A finished ranking on the record, as `_stage_fmea_top` leaves one.

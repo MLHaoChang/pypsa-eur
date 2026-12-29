@@ -48,7 +48,9 @@ def link_ranking_may_differ(record: dict, network) -> bool:
     from services.adequacy import sweep
 
     try:
-        if not isinstance(record["report"]["sections"]["fmea_top"]["payload"]["rows"], list):
+        if not isinstance(
+            record["report"]["sections"]["fmea_top"]["payload"]["rows"], list
+        ):
             return False
         return any(
             reason == sweep.LEFT_OUT_INACTIVE
