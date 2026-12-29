@@ -59,9 +59,9 @@ def fixed_prices(n) -> dict:
 @pytest.fixture
 def opened(client, monkeypatch):
     """A project from a template, open and saved, with a design in it that adds ``counts``. ``engines``: what one of
-    them has today, and what it has at least."""
+    them has today, and what it has at least. ``sizes``: the unit sizes the user entered before the design."""
 
-    def made(tid, counts, unpriced=None, **engines):
+    def made(tid, counts, unpriced=None, sizes=None, **engines):
         r = client.post(f"/api/projects/from_template/{tid}", params={"name": tid})
         assert r.status_code == 200, r.text
         ctx = project(tid)
@@ -70,6 +70,9 @@ def opened(client, monkeypatch):
             ctx.network.generators.loc[unpriced, ["overnight_cost", "capital_cost"]] = 0.0  # fmt: skip
         for engine, (now, least) in engines.items():
             ctx.network.generators.loc[engine, ["p_nom", "p_nom_min"]] = [now, least]
+        if sizes:
+            cfg = ctx.solver_state["solver_config"]
+            ctx.solver_state["solver_config"] = dataclasses.replace(cfg, firm_power_unit_mw=sizes)  # fmt: skip
         found = offers.offer(
             ctx.network,
             ctx.solver_state["solver_config"],
@@ -747,10 +750,8 @@ def test_the_investment_case_runs_with_a_second_transformer(client, opened, coun
 
 def test_an_entered_unit_size_goes_with_the_units_and_undo_brings_it_back(client, opened):  # fmt: skip
     """Two parts of the undo step hold it: the sizes of the plants' forms and the settings the design changed."""
-    name, ctx, _ = opened("eh_datacenter", {"genset_new": 2})
-    cfg = ctx.solver_state["solver_config"]
     own = {"genset_new": 2.5, "site_transformer": 40.0}
-    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, firm_power_unit_mw=own)
+    name, *_ = opened("eh_datacenter", {"genset_new": 2}, sizes=own)
     assert use(client, name, listed(client, name)["seen"]).status_code == 200
     after = project(name).solver_state["solver_config"].firm_power_unit_mw
     assert after == {"genset_new (unit 1)": 2.5, "genset_new (unit 2)": 2.5, "site_transformer": 40.0}  # fmt: skip
