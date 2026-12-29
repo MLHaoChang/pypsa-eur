@@ -152,6 +152,7 @@ def test_no_merge_drops_a_rule():
         "schedule_on_sized_link",
         "electric_by_bus",
         "converter_period_weights",
+        "earlier_results_stay_whole",
         "unit_loss_cover",
         "reserve_buses",
         "module_response",
