@@ -425,6 +425,11 @@ def review_report(report: dict, record: dict | None = None,
             "Certification inconclusive: the goal is met by only one of the two "
             "results, with and without the batteries' help",
             ev, f"Not a failure: {' '.join(notes)}" if notes else "Not a failure.")
+    elif verdict == "inconclusive" and isinstance(cert.get("undecided_by_start"), str):
+        # The repair time or a second run settles it, not draws.
+        add("certification_inconclusive", "medium",
+            f"Certification inconclusive: {cert['undecided_by_start']}",
+            ev, "Not a failure.")
     elif verdict == "inconclusive":
         draws = int(cert.get("draws") or 500)
         more = min(_MC_MAX_DRAWS, max(draws * 2, draws + 1))
@@ -716,6 +721,8 @@ def review_report(report: dict, record: dict | None = None,
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"undecided_by_battery": True} if cert.get("undecided_by_battery") is True else {}),
+        **({"undecided_by_start": cert["undecided_by_start"]}
+           if isinstance(cert.get("undecided_by_start"), str) else {}),
         # BATTERY-RELIEF-2: how that figure counts the batteries, and the
         # figure the other way; None without a battery.
         "batteries": (cert.get("batteries")

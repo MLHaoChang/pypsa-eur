@@ -201,6 +201,7 @@ def _mc_block(metrics: dict) -> dict:
                     else float(metrics["event_h"])),
         "by_period": dict(metrics.get("by_period") or {}),
         **({"rare_outages": metrics["rare_outages"]} if metrics.get("rare_outages") else {}),
+        **({"from_full": metrics["from_full"]} if metrics.get("from_full") else {}),
         # BATTERY-RELIEF-2: a plan can hold other batteries than the one before.
         **({"batteries": metrics["batteries"]} if metrics.get("batteries") else {}),
     }
@@ -425,7 +426,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         # iterate's `mc` block, so every reader of a row reads the same word.
         mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
                                   mc["event_h"], mc["n_samples"], MAX_DRAWS,
-                                  mc.get("rare_outages"))
+                                  mc.get("rare_outages"),
+                                  from_full=mc.get("from_full"))
         row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
@@ -570,10 +572,15 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         # solves, would settle it: neither "unreachable" nor a spent budget.
         verdict = "not_confident"
     nearest = min(
-        unsure,
+        [r for r in unsure if not r["mc"]["goal"].get("undecided_by_start")]
+        or unsure,
         key=lambda r: (r["cost_eur"] if r["cost_eur"] is not None
                        else math.inf, -r["eps_permyriad"]),
     ) if verdict == "not_confident" and not not_decided else None
+    if nearest is not None and nearest["mc"]["goal"].get("undecided_by_start"):
+        # Its estimate is not at or below the goal, so it is no nearest plan.
+        why = nearest["mc"]["goal"]["settle_reason"]
+        nearest, not_decided = None, f"{why[0].upper()}{why[1:]}."
 
     return {
         "status": verdict,

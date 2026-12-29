@@ -30,6 +30,7 @@ COMPONENTS = ("generators", "links", "storage_units", "stores")
 _REASONS = (
     "rare_outages",
     "rare_outages_held",
+    "undecided_by_start",
     "feeder_bound",
     "below_floor",
     "min_draws",
@@ -458,7 +459,7 @@ def _certify(st, once, fixed_plan) -> None:
         payload.update({k: case[k] for k in _REASONS if k in case})
         note = note if case is payload else good["_note"]
     elif verdict == "inconclusive":
-        for key in _REASONS[:3]:
+        for key in _REASONS[:4]:
             payload.pop(key, None)
         payload.update(feeder_bound=None, below_floor=False, min_draws=None)
         note = None

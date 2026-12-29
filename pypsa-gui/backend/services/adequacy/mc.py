@@ -2784,10 +2784,18 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``stop_event`` is read after each batch and in every step of one. A batch
     stopped on the way is dropped; ``BatchStopped`` if it was the first.
     """
-    from services.adequacy.run_up import disclosure, raised
+    from services.adequacy.run_up import (disclosure, draws_at_once,
+                                          over_both_starts, raised)
 
     refuse_unknown_order(inputs)
     simulate_blocks = _simulate_blocks if blocks_fn is None else blocks_fn
+    # A ``blocks_fn`` has a run-up of its own (``mc_zonal``) and says which.
+    plan_of = (partial(run_up_plan, inputs) if blocks_fn is None
+               else getattr(blocks_fn, "run_up_plan", lambda **_kw: None))
+    # Without what ELCC takes out, so that its runs have the same batches.
+    at_once = draws_at_once(inputs, plan_of(stop_event=stop_event, **{
+        k: v for k, v in _run_up_kw(sim_kwargs).items()
+        if k not in ("exclude", "extra_firm_mw", "exclude_storage")}))
     seq = seed if isinstance(seed, np.random.SeedSequence) \
         else np.random.SeedSequence(seed)
     labels = [b[0] for b in inputs.periods]
@@ -2796,7 +2804,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     eue_parts: list = []
 
     cap = int(max_draws) if max_draws and max_draws > 0 else int(draws)
-    size = min(max(int(draws), 1), cap)
+    size = min(max(int(draws), 1), cap, at_once)
     n_total = 0
     converged = False
     lole_all = np.zeros(0)
@@ -2874,15 +2882,21 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # `/mc` worker's own baseline passes the flag.
         if stop_event is not None and stop_event.is_set():
             break
-        size = min(int(batch), cap - n_total)
+        size = min(int(batch), cap - n_total, at_once)
         if size <= 0:
             break
 
-    # A ``blocks_fn`` has a run-up of its own (``mc_zonal``) and says which.
-    plan_of = (partial(run_up_plan, inputs) if blocks_fn is None
-               else getattr(blocks_fn, "run_up_plan", lambda **_kw: None))
+    def with_run_up(res, kw):
+        """``res`` of the ``batches`` under ``kw``, with what their run-up leaves open."""
+        plan = plan_of(**_run_up_kw(kw))
+        if plan is None or not plan.shortened:
+            return raised(res, plan)
+        full = {"battery_help": None, **kw, "initial_soc_frac": 1.0}
+        return over_both_starts(res, _replay(inputs, batches, simulate_blocks,
+                                             stop_event, full), plan, inputs)
+
     plan = plan_of(**_run_up_kw(sim_kwargs))
-    figures = raised(_figures(inputs, lole_all, eue_all, parts), plan)
+    figures = with_run_up(_figures(inputs, lole_all, eue_all, parts), sim_kwargs)
     if batteries is not None:
         if takes:
             batteries["matters"] = bool(seen.get("matters"))
@@ -2891,7 +2905,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
             kw = {**sim_kwargs, "battery_help": beside_helps(batteries)}
             other = _replay(inputs, batches, simulate_blocks, stop_event, kw)
             if other is not None:  # None: stopped
-                other = raised(other, plan_of(**_run_up_kw(kw)))
+                other = with_run_up(other, kw)
                 if all(np.array_equal(other[k], figures[k]) for k in
                        ("lole_hours", "eue_mwh", "lole_ci", "eue_ci")):
                     batteries["matters"] = False

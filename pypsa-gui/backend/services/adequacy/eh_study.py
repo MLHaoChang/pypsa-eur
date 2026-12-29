@@ -583,11 +583,11 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
                    weights, frozen, feeders, *, other_h=None) -> dict:
     """The certification's rule on one block of modelled hours, the whole
     horizon or one stage (E4-11): ``{verdict, note, feeder_bound, below_floor,
-    min_draws, rare_held, by_battery}``. All hours are over the block, whose snapshots
+    min_draws, rare_held, by_battery, by_start}``. All hours are over the block, whose snapshots
     carry ``weights`` (horizon-long, zero outside the block). ``other_h``: the LOLE of
     the second result where either may be the right one (``either_h``)."""
     from services.adequacy import critical_feeders as cf
-    from services.adequacy.lole_verdict import deciding_outages
+    from services.adequacy.lole_verdict import deciding_outages, undecided_by_start
     from services.adequacy.mc import MAX_DRAWS
     from services.adequacy.rare_outages import rare_text
 
@@ -606,8 +606,14 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
     if by_battery:
         note = ("the goal is met by only one of the two results, with and "
                 "without the batteries' help")
+    by_start = None
+    if (verdict == "inconclusive" and not by_battery
+            and not below_floor(target_h, floor)):
+        by_start = undecided_by_start(
+            float(res["lole_hours"]), res.get("from_full"), target_h)
+        note = by_start or note
     rare_held = None
-    if (verdict == "inconclusive" and res.get("rare_outages")
+    if (verdict == "inconclusive" and not by_start and res.get("rare_outages")
             and rule(res["drawn_lole_ci"])[0] == "pass"):
         held = deciding_outages(
             res["rare_outages"], float(res["lole_ci"][1]) - target_h)
@@ -628,6 +634,7 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
                           weights, years))
     return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound,
             "below_floor": is_below, "rare_held": rare_held, "by_battery": by_battery,
+            "by_start": by_start,
             "min_draws": (min_draws_to_resolve(floor, n_samples, target_h)
                           if is_below else None)}
 
@@ -670,8 +677,9 @@ def _certify_stages(st: _Study, res: dict, target, inputs, frozen, feeders) -> d
     out = stage_verdicts(by_period, target, judge)
     if out is None:
         return None
-    # The stages that meet the goal by only one of the two battery results.
-    out["by_battery"] = {s["period"] for s in out["stages"] if s["judged"]["by_battery"]}
+    # The stages that meet the goal by only one of two results.
+    out["by_one"] = {s["period"] for s in out["stages"]
+                     if s["judged"]["by_battery"] or s["judged"]["by_start"]}
     for stage in out["stages"]:
         if stage is not out["worst"]:
             stage.pop("judged")
@@ -906,7 +914,7 @@ def _stage_mc_certify(st: _Study) -> None:
     judged = _certify_block(
         st, {**res, "drawn_lole_ci": drawn_ci}, target_h, floor, horizon_years,
         inputs.weights, frozen, feeders, other_h=either_h(res))
-    if judged["by_battery"]:
+    if judged["by_battery"] or judged["by_start"]:
         met = None
     # E4-11: a staged plan reaches the goal in every stage, or it does not.
     staged = _certify_stages(st, res, target, inputs, frozen, feeders)
@@ -919,11 +927,11 @@ def _stage_mc_certify(st: _Study) -> None:
     if worst is not None:
         judged = worst.pop("judged")
     if worst is not None and target is not None:
-        # None where a stage meets it by only one of the two battery results
+        # None where a stage meets it by only one of two results
         # and no other stage misses it.
         met = (False if any(s["lole_h_per_year"] > float(target) for s in staged["stages"]
-                            if s["period"] not in staged["by_battery"])
-               else None if staged["by_battery"] else True)
+                            if s["period"] not in staged["by_one"])
+               else None if staged["by_one"] else True)
         confident = all(s["lole_ci_h_per_year"][1] <= float(target)
                         for s in staged["stages"])
     verdict, note, feeder_bound = judged["verdict"], judged["note"], judged["feeder_bound"]
@@ -980,6 +988,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # B5: only one of the two results meets the goal; no draw count and no
         # tighter plan settles it, the connection's data does.
         **({"undecided_by_battery": True} if judged["by_battery"] else {}),
+        # The same for how full the stores start (``run_up.over_both_starts``).
+        **({"undecided_by_start": judged["by_start"]} if judged["by_start"] else {}),
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),

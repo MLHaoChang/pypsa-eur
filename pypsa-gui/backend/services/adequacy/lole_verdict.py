@@ -99,6 +99,27 @@ def deciding_outages(lines, excess_h) -> list[dict]:
     return out
 
 
+def undecided_by_start(lole, from_full: dict | None, target) -> str | None:
+    """Why the goal is not decided where it depends on how full the stores start
+    (``run_up.over_both_starts``): only one of the two runs meets it, or the
+    second was stopped. None where they agree or there is one run."""
+    if not from_full:
+        return None
+    if from_full["lole_hours"] is None:
+        return (
+            "the simulation was stopped before its second run, with full storage at "
+            "the start; run the study again"
+        )
+    met = lole <= target
+    if met == (float(from_full["lole_hours"]) <= target):
+        return None
+    empty, full = ("met", "missed") if met else ("missed", "met")
+    return (
+        f"with empty storage at the start the goal is {empty}, with full storage it "
+        f"is {full}, and {from_full['why']} to tell which is right"
+    )
+
+
 def lole_verdict(
     lole_h,
     lole_ci,
@@ -109,6 +130,7 @@ def lole_verdict(
     rare_outages=None,
     *,
     other_h=None,
+    from_full=None,
 ) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
     estimate against one goal (module docstring). All hours per horizon.
@@ -118,7 +140,9 @@ def lole_verdict(
     an outage that was not drawn, so their hours count on that arm too.
 
     ``other_h``: a second estimate that may be the right one as well
-    (BATTERY-RELIEF-2, B5): the goal is reached or missed only when both agree."""
+    (BATTERY-RELIEF-2, B5): the goal is reached or missed only when both agree.
+    ``from_full``: the result from full stores where the run-up was cut
+    (``run_up.over_both_starts``); the same holds for it (``undecided_by_start``)."""
     lole = float(lole_h)
     target = float(target_h)
     if other_h is not None and (lole > target) != (float(other_h) > target):
@@ -131,8 +155,19 @@ def lole_verdict(
             "undecided_by_battery": True,
             "verdict": "not_confident",
         }
+    if why := undecided_by_start(lole, from_full, target):
+        return {
+            "confident": False,
+            "event_h": event_h,
+            "settle_draws": None,
+            "settle_reason": why,
+            "undecided_by_start": True,
+            "verdict": "not_confident",
+        }
     if other_h is not None:
         lole = max(lole, float(other_h))
+    if from_full:
+        lole = max(lole, float(from_full["lole_hours"]))
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan
     confident = math.isfinite(hi) and hi <= target
     out = {
@@ -361,6 +396,16 @@ def plan_verdict(metrics: dict, target_h, max_draws, *, both=False) -> dict:
     by_period = metrics.get("by_period") or {}
     label = {id(row): period for period, row in by_period.items()}
 
+    def from_full(row: dict, target: float) -> dict | None:
+        """That of the result beside where it may be right as well and leaves the goal open."""
+        found, period = row.get("from_full"), label.get(id(row))
+        if not both or not found or either_h(metrics, period) is None:
+            return found
+        beside = metrics["batteries"]["beside"]
+        other = beside if period is None else beside["by_period"][period]
+        open_ = undecided_by_start(other["lole_hours"], other.get("from_full"), target)
+        return other["from_full"] if open_ else found
+
     def judge(row: dict, target: float) -> dict:
         return lole_verdict(
             row["lole_hours"],
@@ -371,6 +416,7 @@ def plan_verdict(metrics: dict, target_h, max_draws, *, both=False) -> dict:
             max_draws,
             row.get("rare_outages"),
             other_h=either_h(metrics, label.get(id(row))) if both else None,
+            from_full=from_full(row, target),
         )
 
     whole = judge(metrics, float(target_h))

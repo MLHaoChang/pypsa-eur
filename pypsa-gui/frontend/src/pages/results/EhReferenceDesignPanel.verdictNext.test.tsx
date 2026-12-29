@@ -60,6 +60,13 @@ describe('certificationHeadline.next', () => {
     expect(next).toBe('It would take 3,585 runs.')
   })
 
+  it('inconclusive because of how full the storage starts → that reason, not more draws', () => {
+    expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+      undecided_by_start: 'the goal is open' }))!.next).toBe('Not decided: the goal is open.')
+    expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+      undecided_by_start: { a: 1 } }))!.next).toBe(INCONCLUSIVE_NEXT)
+  })
+
   it('a damaged reason of an imported study → the usual next step, never an object on the page', () => {
     for (const held of [{}, { text: { a: 1 } }, 'x', 3]) {
       expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,

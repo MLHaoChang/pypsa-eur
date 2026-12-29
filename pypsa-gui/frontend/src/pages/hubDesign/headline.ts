@@ -149,6 +149,8 @@ function sentence(review: OkReview, report: EhReferenceDesignReport | null): str
   if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target, where)
   // An outage too rare for the runs: the study's own sentence says what it may add and whether more runs help.
   if (verdict === 'inconclusive' && s.rare_outages_held) return `${verdictWord('inconclusive')}: ${s.rare_outages_held.text}`
+  // The repair time settles it, not more runs.
+  if (verdict === 'inconclusive' && s.undecided_by_start) return `${verdictWord('inconclusive')}${where}: ${s.undecided_by_start}.`
   // The connection's data settles it, not more runs (BATTERY-RELIEF-2).
   if (verdict === 'inconclusive' && s.undecided_by_battery && target != null) {
     const other = besideLole(s.batteries, s.worst_stage)
