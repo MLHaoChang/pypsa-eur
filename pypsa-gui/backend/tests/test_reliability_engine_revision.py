@@ -525,7 +525,7 @@ def test_every_revision_has_its_rule(monkeypatch):
         28: (passed("ALL"), rated),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
-    # and 11 mark no study alone any more. 13 to 26 come with other changes.
+    # and 11 mark no study alone any more. 13 to 27 come with other changes.
     others = {3, 4, 6, 11, *range(13, 28)}
     assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - others
     # Each rule names its own number: a later revision marks no study again.
