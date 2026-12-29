@@ -7,6 +7,7 @@ from __future__ import annotations
 import multiprocessing
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -639,6 +640,65 @@ def test_a_missing_price_leaves_the_cost_open():
     x = found["products"]["h2"]["bought_in"]
     assert x["amount"] > 0.0 and x["cost"] is None and x["by"]["a"]["cost"] is None
     assert not any("delivery connection" in y for y in found["notes"])
+
+
+def test_the_years_of_a_look_and_the_offers_of_a_product_are_its_own():
+    """Two products, 20 years of which a look takes 5."""
+    n = _with_offers(_hub(0.0), a=(50.0, 100.0))
+    n.add("Bus", "b", carrier="H2")
+    n.add("Link", "other", bus0="hub", bus1="b", p_nom=10.0)
+    n.add("Load", "b", bus="b", p_set=5.0)
+    n.add("Generator", "c", bus="b", p_nom=5.0, process_role="buy_in")
+    with Crew(1) as crew:
+        years = R.Years(read_system(n), crew, seed=5)
+    rng = np.random.default_rng(1)
+    held, bought = rng.random((1, 20)), rng.random((2, 20, 2))
+    years.batches = [
+        (None, held[:, k : k + 10], bought[:, k : k + 10]) for k in (0, 10)
+    ]
+    a, c = (years.bought_in(p, 5) for p in ("h2", "b"))
+    assert list(a["by"]) == ["a"] and list(c["by"]) == ["c"]
+    for i, x in enumerate((a, c)):
+        assert (x["amount"], x["cost"]) == pytest.approx(
+            tuple(bought[i, :5].mean(axis=0))
+        )
+        assert x["most_in_a_year"]["amount"] == pytest.approx(bought[i, :5, 0].max())
+
+
+def test_a_batch_holds_every_unit_and_every_offer_per_year():
+    system = read_system(_with_offers(_hub(0.0), a=(50.0, 100.0)))
+
+    class Two:
+        def __init__(self):
+            self.system, self.runs = system, 0
+
+        def run(self, _out, hours):
+            self.runs += 1
+            none, held = np.zeros(hours.size), np.zeros(hours.size, dtype=bool)
+            held[: self.runs] = True
+            return SimpleNamespace(
+                short={"h2": none},
+                made_up={"h2": none},
+                held_back={"u": held, "v": ~held},
+            )
+
+    hours, seed = system.year, np.random.SeedSequence(1)
+    _found, held, bought = R._years((), (), seed, hours, slice(None), Two(), 0)
+    np.testing.assert_array_equal(held[0], np.arange(1, 11))
+    np.testing.assert_array_equal(held[1], hours.size - np.arange(1, 11))
+    assert bought.shape == (1, 10, 2)
+
+
+@pytest.mark.parametrize(
+    "make_up, limit, named", [(48, None, True), (48, 40.0, False), (0, None, False)]
+)
+def test_an_unknown_delivery_connection_is_named_where_something_can_come_late(
+    make_up, limit, named
+):
+    terms = [ProductTerms("h2", make_up_hours=make_up, delivery_limit=limit)]
+    n = _with_offers(_hub(0.0), a=(50.0, 100.0))
+    notes = _study(n, 5, terms=terms)["periods"]["ALL"]["notes"]
+    assert any("delivery connection" in x for x in notes) == named
 
 
 def test_the_range_allows_for_every_look():
