@@ -247,6 +247,21 @@ def test_a_chance_outside_0_to_1_is_refused(client, install_network, bad):
     assert r.status_code == 422 and "start_failure_rate" in r.text
 
 
+def test_the_first_chance_entered_on_the_form_is_kept(client, install_network):
+    """The row "Chance to fail at a start" opens this field; the network has no such column yet."""
+    live = install_network(_net())
+    assert "start_failure_rate" not in live.generators.columns
+    [one] = [
+        g for g in client.get("/api/network/generators").json() if g["name"] == "one"
+    ]
+    r = client.put(
+        "/api/network/generators/one", json={**one, "start_failure_rate": 0.02}
+    )
+    assert r.status_code == 200, r.text
+    assert live.generators.at["one", "start_failure_rate"] == 0.02
+    assert pd.isna(live.generators.at["two", "start_failure_rate"])
+
+
 def test_the_assumed_values_are_listed():
     chance, shared = start_rows(_net())
     assert "0.13 % per start; a pass must also hold at 1.88 %" in chance["shown"]
@@ -553,6 +568,9 @@ def test_a_pass_needs_the_goal_at_the_worst_values_too(usual, worst, verdict, he
     if top:
         said = undecided_text({**a, "goal": goal}, 2.0, 1.0)
         assert "The upper end counts generators that fail to start as often" in said
+        assert "where 1.9 h/yr are expected" in said
+        near = undecided_text({**a, "goal": goal}, 1.901, 1.0)
+        assert "where about 1.9 h/yr are expected" in near
         assert f"where {worst[1]:g} h/yr are expected" in said
         assert "Enter the chance your generators have, plan a little more" in said
     if held:

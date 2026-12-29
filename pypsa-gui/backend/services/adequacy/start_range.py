@@ -440,14 +440,17 @@ UNSURE = (
 )
 
 
-def top_text(goal: dict) -> str:
-    """What the upper end counts where the result at the worst values sets it and neither is decided."""
+def top_text(goal: dict, target: float) -> str:
+    """What the upper end counts where the result at the worst values sets it and neither is decided; ``target`` in
+    h/yr."""
     from services.adequacy.start_failures import START_FAILURE_HIGH
 
+    hours = f"{goal['top_starts']['h_per_year']:.3g}"
+    if hours == f"{target:.3g}":
+        hours = f"about {hours}"
     return (
         "The upper end counts generators that fail to start as often as the worst ones measured "
-        f"({100 * START_FAILURE_HIGH:.3g} % of the starts), where {goal['top_starts']['h_per_year']:.3g} h/yr are "
-        "expected. "
+        f"({100 * START_FAILURE_HIGH:.3g} % of the starts), where {hours} h/yr are expected. "
     )
 
 
