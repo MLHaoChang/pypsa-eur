@@ -10,7 +10,7 @@ them there and solves that snapshot again, until no bus is beyond a limit. A bus
 hold it within the limits: at the maximum with a voltage above the set point, or at the minimum with one below it.
 
 Two things stay as they were, and the caller names them: the bus that balances the grid, which has to hold its
-voltage, and a snapshot that has no settled answer with the limits, which keeps the flow without them.
+voltage, and a snapshot for which no answer with the limits was found, which keeps the flow without them.
 """
 
 from __future__ import annotations
@@ -145,24 +145,45 @@ class _Fixed:
         self.n.generators_t["q_set"] = self.dynamic
 
 
-def run(n, pf) -> tuple[object, dict]:
+def nothing_kept() -> dict:
+    """What the limits did, before any flow; `pf_seed.run_pf` adds to it.
+
+    ``at_limit`` ``{snapshot: {bus: side}}``; ``unsettled``, the snapshots that keep the flow without limits;
+    ``holds``, the machines that held a voltage; ``slacks``, the buses that balanced a part of the grid."""
+    return {"at_limit": {}, "unsettled": [], "holds": set(), "slacks": set()}
+
+
+def add(kept: dict, more: dict) -> None:
+    kept["at_limit"].update(more["at_limit"])
+    kept["unsettled"] += more["unsettled"]
+    kept["holds"] |= more["holds"]
+    kept["slacks"] |= more["slacks"]
+
+
+def drop(kept: dict, snapshots) -> None:
+    """Forget what the limits did in ``snapshots``: their flow turned out not to count."""
+    gone = set(snapshots)
+    kept["at_limit"] = {sn: p for sn, p in kept["at_limit"].items() if sn not in gone}
+    kept["unsettled"] = [sn for sn in kept["unsettled"] if sn not in gone]
+
+
+def run(n, pf, snapshots=None) -> tuple[object, dict]:
     """
-    ``pf(snapshots)`` on all snapshots of ``n``, then again where a bus is beyond its limit.
+    ``pf(snapshots)`` on ``snapshots`` (all by default), then again where a bus is beyond its limit. The same lines
+    have to be in the grid in all of them.
 
     ``pf`` returns ``(result, seeded_by)`` and writes the flow into ``n``. The returned pair is that of the first run,
-    with the figures of the later ones in their snapshots. The dict says what the limits did: ``at_limit``
-    ``{snapshot: {bus: side}}``, and ``unsettled``, the snapshots that keep the flow without limits.
+    with the figures of the later ones in their snapshots. The dict is `nothing_kept`'s, filled in.
     """
-    result, seeded_by = pf(n.snapshots)
-    said = {"at_limit": {}, "unsettled": []}
-    if all(s.isna().all() for s in limits(n).values()):
-        return (result, seeded_by), said
-    solved = _solved(result, n.snapshots)
-    open_ = n.snapshots[solved.to_numpy()]
-    if open_.empty:
-        return (result, seeded_by), said
+    snapshots = n.snapshots if snapshots is None else snapshots
+    result, seeded_by = pf(snapshots)
+    said = nothing_kept()
+    open_ = snapshots[_solved(result, snapshots).to_numpy()]
     # Which machines hold a voltage is settled by the run without limits; the slack buses are part of that.
     holds = holders(n, open_)
+    said["holds"], said["slacks"] = set(holds.index[holds]), slack_buses(n)
+    if open_.empty or all(s.isna().all() for s in limits(n).values()):
+        return (result, seeded_by), said
     buses = sorted(set(n.generators["bus"][holds]) - slack_buses(n))
     holds &= n.generators["bus"].isin(buses)
     if not holds.any():
@@ -214,7 +235,7 @@ def run(n, pf) -> tuple[object, dict]:
             result[key].loc[rows] = first[key].loc[rows].to_numpy()
     said["unsettled"] = failed
     said["at_limit"] = {
-        sn: pins[sn] for sn in n.snapshots if pins.get(sn) and sn not in set(failed)
+        sn: pins[sn] for sn in snapshots if pins.get(sn) and sn not in set(failed)
     }
     return (result, seeded_by), said
 
@@ -229,8 +250,8 @@ def say(kept: dict, phase) -> None:
         )
     if kept["unsettled"]:
         phase(
-            f"AC PF: no flow keeps every machine within its reactive limits in {len(kept['unsettled'])} "
-            "snapshot(s); they are solved without the limits."
+            "AC PF: found no flow that keeps every machine within its reactive limits in "
+            f"{len(kept['unsettled'])} snapshot(s); they are solved without the limits."
         )
 
 

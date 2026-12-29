@@ -439,7 +439,7 @@ describe('AC PF figures that leave something out', () => {
     renderPage()
     expect(await screen.findByText("The voltage at “North” can't be held in 2 snapshots: “Gen 1” would have to give 113 Mvar at worst, and its maximum is 40 Mvar, so the real voltage there is lower than shown.")).toBeTruthy()
     expect(screen.getByText(/“Gen 2” and “Gen 3” would have to take in 16\.5 Mvar, and their minimum is −6 Mvar, .* higher than shown\.$/)).toBeTruthy()
-    expect(screen.getByText("In 1 snapshot no flow keeps every machine within its reactive limits, so it is shown without the limits. The bus that balances the grid always holds its voltage, whatever its limits. If a voltage moves too far: correct the machine's limits if it can do more, or add equipment for reactive power there, a capacitor where the voltage falls, a reactor where it rises.")).toBeTruthy()
+    expect(screen.getByText("In 1 snapshot the app found no flow that keeps every machine within its reactive limits, so it is shown without the limits. The bus that balances the grid always holds its voltage, whatever its limits. If a voltage moves too far: correct the machine's limits if it can do more, or add equipment for reactive power there, a capacitor where the voltage falls, a reactor where it rises.")).toBeTruthy()
     expect(screen.getByText('The voltage at “B1” falls to 0.961 p.u. at worst instead of 1.01 in 3 snapshots: “Gen 4” stands at its maximum of 20 Mvar.')).toBeTruthy()
     expect(screen.getByText(/^No full reactive limits are stated for “A”, “B”, “C”, “D”, “E” and 1 more\./)).toBeTruthy()
     cleanup()

@@ -200,8 +200,8 @@ def _shipped_line_types() -> frozenset[str]:
 
 def _line_types() -> frozenset[str]:
     """The line types of the network being edited (``n.line_types``, which a project may extend); PyPSA's
-    shipped list when no network is open. A transformer's unknown ``type`` is a GUI preset label, which
-    ``transformer_rules._sanitise_transformer_type`` drops instead of refusing."""
+    shipped list when no network is open. A transformer's ``type`` is judged by
+    ``transformer_rules._sanitise_transformer_type``, which drops a GUI preset's label and refuses another unknown one."""
     try:
         from services.pypsa_service import PyPSAService
 

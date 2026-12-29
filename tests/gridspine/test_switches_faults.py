@@ -124,7 +124,7 @@ def test_a_bus_without_supply_has_no_figure_even_with_a_machine_on_it():
 
 
 def test_the_island_calculation_still_refuses_switches():
-    with pytest.raises(ContractError, match="switches are not supported yet"):
+    with pytest.raises(ContractError, match="does not support switches yet"):
         campus_fault_levels(_campus(boards()), set(), island=True)
 
 
@@ -146,16 +146,17 @@ def test_the_highest_position_is_named_and_judged():
         None,
         False,
     )
+    # the text is that of the position named, not of the normal one, which is within the rating
+    assert "above the" in row["detail"] and "within" not in row["detail"]
     assert bus(levels(boards(rated=40.0)))["adequate"] == True  # noqa: E712
 
 
 def test_the_minimum_is_that_of_the_normal_position():
-    normal = (
-        campus_fault_levels(_campus(boards()), set())
-        .set_index("bus")
-        .at["M1", "ikss_min_ka"]
-    )
-    assert bus(levels(boards()))["ikss_min_ka"] == pytest.approx(normal, rel=1e-12)
+    normal = campus_fault_levels(_campus(boards()), set()).set_index("bus").loc["M1"]
+    row = bus(levels(boards()))
+    assert row["ikss_min_ka"] == pytest.approx(normal["ikss_min_ka"], rel=1e-12)
+    # 2000 MVA and c = 1.0 against 3000 MVA and c = 1.1, behind the same transformer
+    assert 0.8 < normal["ikss_min_ka"] / normal["ikss_max_ka"] < 0.95
 
 
 def main_tie_main(rated):
@@ -191,24 +192,28 @@ def test_a_position_that_needs_a_transformer_out_counts_with_that_transformer_ou
     assert (judged["adequate"], judged["out"]) == (False, "TA")
 
 
-def test_figures_of_two_positions_are_judged_like_each_position(monkeypatch):
-    """The highest Ik'' and the highest peak may come from two positions."""
+@pytest.mark.parametrize("peak, judged", [(12.0, {"BC": "closed"}), (10.5, {})])
+def test_figures_of_two_positions_are_judged_like_each_position(
+    monkeypatch, peak, judged
+):
+    """
+    The highest Ik'' and the highest peak may come from two positions; the
+    one that uses more of a rating is judged.
+    """
     real = CS.campus_fault_levels
 
     def fake(campus, installed, **kw):
         found = real(campus, installed, **kw)
         closed = bool(campus.net.switch["closed"].iloc[0])
         found[["ikss_max_ka", "ip_max_ka"]] = (
-            (10.0, 10.0 * F * 1.2) if closed else (11.0, 11.0)
+            (10.0, peak * F) if closed else (11.0, 11.0)
         )
         return found
 
     monkeypatch.setattr(CS, "campus_fault_levels", fake)
     row = bus(levels(boards()))
-    assert tuple(row[["ikss_max_ka", "ip_max_ka"]]) == (11.0, 12.0 * F)
-    assert json.loads(row["moved"]) == {
-        "BC": "closed"
-    }  # the peak uses more of a rating than Ik''
+    assert tuple(row[["ikss_max_ka", "ip_max_ka"]]) == (11.0, peak * F)
+    assert json.loads(row["moved"]) == judged
 
 
 def test_a_bus_counts_only_where_it_has_supply(monkeypatch):
@@ -251,10 +256,10 @@ def test_all_positions_up_to_the_limit_and_one_operation_above_it(monkeypatch):
     monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", 7)
     row = bus(levels(many(2)))
     assert (row["positions"], row["positions_total"], row["adequate"]) == (4, 8, None)
-    assert (
-        row["detail"]
-        == "4 of 8 switch positions are not calculated, so this is not judged"
-    )
+    assert row["detail"] == "Not judged: 4 of 8 switch positions are not calculated"
+    spec = many(2)
+    spec["campus"]["buses"]["M1"].pop("ik_rated_ka")
+    assert bus(levels(spec))["detail"] == "no switchgear rating given"
     spec = many(2)
     spec["campus"]["buses"]["M1"]["ik_rated_ka"] = t(5.0)
     assert bus(levels(spec))["adequate"] == False  # over in one position stays over
@@ -384,6 +389,20 @@ def test_beside_another_closed_way_the_full_fault_current_counts(make):
     assert json.loads(row["moved"]) == {}
 
 
+def test_no_share_is_read_beside_another_closed_way_even_when_it_adds_up(monkeypatch):
+    real = CS.VF.calc_sc
+
+    def adds_up(net, **kw):
+        real(net, **kw)
+        if kw.get("branch_results"):
+            net.res_switch_sc["ikss_ka"] = float(net.res_bus_sc["ikss_ka"].iloc[1]) / 2
+            net.res_switch_sc["ip_ka"] = 1.0
+
+    monkeypatch.setattr(CS.VF, "calc_sc", adds_up)
+    assert CS._shares(_campus(boards(normal="closed")), set())
+    assert CS._shares(_campus(second_coupler()), set()) == {}
+
+
 def test_two_switches_in_series_carry_the_same():
     spec = boards(n=3, normal="closed")
     c = spec["campus"]
@@ -398,14 +417,14 @@ def test_two_switches_in_series_carry_the_same():
 
 @pytest.mark.parametrize("wrong", [0.0, math.nan, 0.97])
 def test_shares_that_do_not_add_up_are_not_used(monkeypatch, wrong):
-    real = sc.calc_sc
+    real = CS.VF.calc_sc
 
     def spoiled(net, **kw):
         real(net, **kw)
         if kw.get("branch_results"):
             net.res_switch_sc["ikss_ka"] *= wrong
 
-    monkeypatch.setattr(CS.sc, "calc_sc", spoiled)
+    monkeypatch.setattr(CS.VF, "calc_sc", spoiled)
     row = switch(levels(boards(normal="closed", switch={"ik_rated_ka": t(12.0)})))
     assert (row["basis"], row["adequate"]) == ("share_unknown", False)
 
@@ -470,6 +489,19 @@ def test_without_room_for_the_outages_a_share_does_not_pass(monkeypatch):
     # a switch that takes the full fault current needs none of them
     monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", ways)
     assert weak(25.0).switches.iloc[0]["adequate"]
+
+
+@pytest.mark.parametrize("rated, before, after", [(25.0, True, None), (8.0, False, False)])  # fmt: skip
+def test_a_switch_over_its_rating_stays_so_when_positions_are_left_out(
+    monkeypatch, rated, before, after
+):
+    spec = many(2)
+    spec["campus"]["switches"]["BC"]["ik_rated_ka"] = t(rated)
+    whole = switch(levels(spec))
+    monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", 7)
+    some = switch(levels(spec))
+    assert (whole["adequate"], some["adequate"]) == (before, after)
+    assert some["ikss_max_ka"] == pytest.approx(whole["ikss_max_ka"])
 
 
 def test_only_the_normal_position_has_a_minimum():

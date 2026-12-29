@@ -157,15 +157,13 @@ def test_call_sites_use_run_pf():
     from services import ac_pf_service, solver_service
 
     acpf = inspect.getsource(ac_pf_service)
-    call = "pf_parts.solve(network, lambda m: pf_reactive.run("
+    call = "pf_parts.solve(network, lambda m: run_pf("
     assert (
-        call in acpf
-        and "lambda snapshots: run_pf(" in acpf
-        and "network.pf(" not in acpf
+        call in acpf and "kept=kept_limits" in acpf and "network.pf(" not in acpf
     )
     solver = inspect.getsource(solver_service.run_simulation)
-    inner = "lambda snapshots: _run_pf(m, phase, snapshots=snapshots)))"
-    assert call in solver and inner in solver and "network.pf(" not in solver
+    call = "pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))"
+    assert call in solver and "network.pf(" not in solver
     assert pf_seed.run_pf is run_pf
 
 

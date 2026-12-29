@@ -251,9 +251,8 @@ def test_the_plain_power_flow_keeps_to_the_limits_too():
     n = _held([110.0], q_max=30.0)
     n.generators_t.p_set["g"] = 110.0
     said = []
-    (_, kept), _ = pf_parts.solve(
-        n, lambda m: pf_reactive.run(m, lambda sns: run_pf(m, None, snapshots=sns))
-    )
+    kept = pf_reactive.nothing_kept()
+    pf_parts.solve(n, lambda m: run_pf(m, None, kept=kept))
     pf_reactive.say(kept, said.append)
     assert n.generators_t.q["h"].iloc[0] == pytest.approx(30.0)
     assert n.buses.at["b", "control"] == "PV"

@@ -19,6 +19,7 @@ from fastapi import HTTPException
 
 from services import chat_tools as T
 from services.adequacy import campaign as C
+from services.adequacy import study_rules
 
 
 @pytest.fixture(autouse=True)
@@ -112,6 +113,8 @@ def test_status_is_inactive_before_and_after():
 def test_ending_returns_the_log_and_clears_the_server():
     C.start("x", 10)
     C.record("frontier", 4)
+    entry = C._get(C._context()).entries[0]
+    assert entry[study_rules.KEY] == study_rules.mark()[study_rules.KEY]
     final = C.end(note="done")
     assert final["active"] is False
     assert final["spent_solves"] == 4

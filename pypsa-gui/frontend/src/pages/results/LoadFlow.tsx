@@ -1552,7 +1552,7 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
   const unsettled = notes.reactive?.unsettled ?? 0
   const sides = new Set([...beyond, ...atLimit].map(r => r.side))
   const reactiveRemedy = sides.size === 0 ? null
-    : (unsettled > 0 ? `In ${snapshotsText(unsettled)} no flow keeps every machine within its reactive limits, so ${unsettled === 1 ? 'it is' : 'they are'} shown without the limits. ` : '')
+    : (unsettled > 0 ? `In ${snapshotsText(unsettled)} the app found no flow that keeps every machine within its reactive limits, so ${unsettled === 1 ? 'it is' : 'they are'} shown without the limits. ` : '')
       + (beyond.some(r => r.balances) ? 'The bus that balances the grid always holds its voltage, whatever its limits. ' : '')
       + (atLimit.length > 0 ? "If a voltage moves too far: correct the machine's limits if it can do more, or add equipment for reactive power there, "
         : 'If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: ')

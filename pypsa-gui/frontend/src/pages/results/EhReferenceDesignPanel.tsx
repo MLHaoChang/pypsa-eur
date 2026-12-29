@@ -3,6 +3,7 @@ import { AssumedDataLines } from './AssumedDataLines'
 import { readAssumedData, stagesNote } from './assumedData'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
+import { BatteryNote } from './BatteryNote'
 import { SizedDesignTable } from './SizedDesignTable'
 import { hasNoVerdict, NoVerdictNote } from '../hubDesign/noVerdict'
 import { CompletenessChips, statusTone as sharedStatusTone } from '../../components/CompletenessChips'
@@ -428,7 +429,7 @@ export function importModelLabel(payload: EhCertificationPayload | null): string
     case 'zonal':
       if (firmness === 'grid_limited' || firmness === 'outage_and_grid_limited') {
         return `${firmness === 'grid_limited' ? 'Links firm' : 'Link outages sampled'}; `
-          + `the grid gives no more than its generators have left, and has no outage data${capText}`
+          + `the grid gives no more than its generators have left after the grid's own loads, and has no outage data${capText}`
       }
       return firmness === 'grid_sampled'
         ? `grid-side surplus sampled; Links firm at their planning cap (two-area MC)${capText}`
@@ -465,7 +466,7 @@ export function gridAreasSummary(scope: EhFleetScope | null | undefined): string
   const parts = [`${areas.length} grid area${areas.length === 1 ? '' : 's'}, ${sampled.length} sampled`]
   const limited = areas.filter(a => a.limited)
   for (const a of limited) {
-    parts.push(`${a.links.join(', ')}: no more than the grid's generators have left (no outage data, so none fails)`)
+    parts.push(`${a.links.join(', ')}: no more than the grid's generators have left after the grid's own loads (no outage data, so none fails)`)
   }
   const stores = [...sampled, ...limited].flatMap(a => (a.storage_dispatched ? a.storage : []))
   if (stores.length > 0) parts.push(`grid storage dispatched: ${stores.join(', ')}`)
@@ -764,6 +765,48 @@ const NOT_PERMITTED = 'the pack does not permit this plan'
  *  "Meets, but above the connection's current 40 MW rating: the pack does
  *  not permit this plan." The engine's `autonomy_note` names the limit. */
 export function leverNote(o: EhLeverOption): string {
+  if (o.refusal) return `Not solved: ${o.refusal.replace(/\.$/, '')}.`
+  const verdict = leverVerdict(o)
+  if (o.kind === 'import_cap' && o.value <= 0) {
+    return [verdict, noImportWords(o.solved_sizes_mw)].filter(Boolean).join(' · ')
+  }
+  const sizes = solvedSizeWords(o.solved_sizes_mw)
+  // After a sentence the sizes are one too.
+  if (sizes && verdict.endsWith('.')) {
+    return `${verdict} ${sizes.replace(/^solved size /, 'solved size: ').replace(/^s/, 'S')}.`
+  }
+  return [verdict, noEffectWords(o.cap_without_effect_mw), sizes].filter(Boolean).join(' · ')
+}
+
+const mwWords = (mw: number) => `${Number(mw.toPrecision(4))} MW`
+
+/** "solved size 30 MW", or of several connections "solved sizes: “A” 30 MW, “B” 20 MW". */
+function solvedSizeWords(sizes: EhLeverOption['solved_sizes_mw']): string {
+  const each = Object.entries(sizes ?? {})
+  if (!each.length) return ''
+  if (each.length === 1) return `solved size ${mwWords(each[0][1])}`
+  return `solved sizes: ${each.map(([name, mw]) => `“${name}” ${mwWords(mw)}`).join(', ')}`
+}
+
+/** What a cap of 0 MW leaves: the connection carries nothing, but the size it has still counts in the cost. */
+function noImportWords(sizes: EhLeverOption['solved_sizes_mw']): string {
+  const each = Object.entries(sizes ?? {})
+  if (!each.length) return ''
+  if (each.length === 1) return `no import, but the connection keeps its size of ${mwWords(each[0][1])} and its cost`
+  return `no import, but the connections keep their sizes and their costs: ${each.map(([name, mw]) => `“${name}” ${mwWords(mw)}`).join(', ')}`
+}
+
+/** Why a cap above the largest size of every connection the solve sizes changes nothing. */
+function noEffectWords(largest: EhLeverOption['cap_without_effect_mw']): string {
+  const each = Object.entries(largest ?? {})
+  if (!each.length) return ''
+  const may = each.length === 1
+    ? `the connection may be ${mwWords(each[0][1])}`
+    : each.map(([name, mw], i) => `“${name}” ${i ? '' : 'may be '}${mwWords(mw)}`).join(' and ')
+  return `this cap has no effect: ${may} at most`
+}
+
+function leverVerdict(o: EhLeverOption): string {
   const limit = o.exceeds_pack_cap ? (o.autonomy_note || null) : null
   if (o.ineffective) {
     const reason = o.ineffective_reason ?? 'ineffective'
@@ -782,9 +825,10 @@ export function leverNote(o: EhLeverOption): string {
 }
 
 /** The levers CSV's note: the table's Note on an ineffective row or one
- *  the pack does not permit, else empty (meets_target has its own column). */
+ *  the pack does not permit or that was not solved; else what the table's Note
+ *  adds to the verdict, if anything (meets_target has its own column). */
 export function leverCsvNote(o: EhLeverOption): string {
-  return o.ineffective || o.exceeds_pack_cap ? leverNote(o) : ''
+  return leverNote(o.refusal || o.ineffective || o.exceeds_pack_cap ? o : { ...o, meets_target: null })
 }
 
 const LEVERS_STALE = 'From the last study run, before the latest solve.'
@@ -832,12 +876,13 @@ export function dtcPriorityCaveat(t: EhDtcStressTable): string | null {
   if (t.priority_caveat_line_losses) parts.push('line losses')
   return 'Critical Loads are shed last only on loss-free paths — ' +
     `${parts.join(' and ') || 'a lossy path'} can invert the priority, ` +
-    'so a critical Load behind them may be shed first.'
+    'so a critical Load behind them may be shed first. ' +
+    'The critical unserved energy is then too high, never too low.'
 }
 
-/** The attribution chip: the raw mode, plus the disclosed premium. */
+/** The attribution chip: how the study counts, plus the disclosed premium. */
 export function dtcAttributionLabel(t: EhDtcStressTable): string {
-  const base = t.attribution ?? ''
+  const base = t.attribution === 'per_load' ? 'counted load by load' : t.attribution ?? ''
   if (t.attribution === 'per_load' && t.voll_premium_eps != null) {
     return `${base} · critical VOLL +${+(t.voll_premium_eps * 100).toFixed(2)}% priority`
   }
@@ -1817,6 +1862,7 @@ export function EhReferenceDesignPanel() {
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
+              <BatteryNote batteries={certification?.batteries} unit="h/yr" perYear stage={certification?.worst_stage} />
               <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
@@ -1851,6 +1897,7 @@ export function EhReferenceDesignPanel() {
                     className={`text-[10px] ${studyOutOfDate(exportMeta) ? 'text-warn' : 'text-muted'}`}>
                     {studyCorrected(exportMeta)
                       ? forStudy(exportMeta, CORRECTED_EXPORT_TEXT)
+                      : exportMeta.out_of_date_note ? `Out of date. ${exportMeta.out_of_date_note}`
                       : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}
@@ -2434,7 +2481,7 @@ export function EhReferenceDesignPanel() {
                         <td className="py-0.5 pr-3 text-right">
                           {o.cost_at_target_eur != null ? eur(o.cost_at_target_eur) : '—'}
                         </td>
-                        <td className={`py-0.5 font-sans ${o.exceeds_pack_cap ? 'text-warn' : 'text-muted'}`}
+                        <td className={`py-0.5 font-sans ${o.refusal || o.exceeds_pack_cap ? 'text-warn' : 'text-muted'}`}
                           data-testid={`eh-lever-note-${i}`}>
                           {leverNote(o)}
                         </td>
@@ -2472,6 +2519,11 @@ export function EhReferenceDesignPanel() {
                   <span className="text-[10px] text-warn w-full"
                         data-testid="eh-dtc-priority-caveat">
                     {dtcPriorityCaveat(dtcTable)}
+                  </span>
+                )}
+                {study?.critical_load_note && (
+                  <span className="text-[10px] text-warn w-full" data-testid="eh-dtc-critical-load-note">
+                    {study.critical_load_note}
                   </span>
                 )}
                 {dtcTable.refused && (

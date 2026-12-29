@@ -126,7 +126,8 @@ def test_the_docs_stay_compact():
     # 5200 (owner EC10-DOCCAP, expert-catalogue 10): room for the load-flow inputs of Bus, Line and Transformer.
     # 5500 (owner ASSUMED-RANGE-DOCCAP): the good and bad case of a missing outage rate,
     # written once for four classes.
-    assert len(attrs_doc()) < 5500
+    # 6000 (owner DOCCAP-6000): room for a battery's automatic control (relief_*) and the changes beside it.
+    assert len(attrs_doc()) < 6000
 
 
 def test_a_long_option_list_is_printed_once_and_the_others_name_that_class():

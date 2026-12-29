@@ -37,6 +37,33 @@ def is_multi_period(n) -> bool:
     return isinstance(getattr(n, "snapshots", None), pd.MultiIndex)
 
 
+def has_stages(n) -> bool:
+    """
+    True when the network's investment periods change what is in service, whatever the
+    solver settings say: more than one period, or a single one in which some part that is
+    switched on is not in service.
+    """
+    periods = list(n.investment_periods)
+    if len(periods) != 1:
+        return bool(periods) or is_multi_period(n)
+    for name in ("Generator", "Line", "Link", "Transformer", "StorageUnit", "Store"):
+        c = n.c[name]
+        if not c.static.empty and (c.get_active_assets() & ~c.get_active_assets(periods[0])).any():
+            return True
+    return False
+
+
+def branches_change(n) -> bool:
+    """Whether a line or transformer is in service in one investment period and not in another."""
+    for name in ("Line", "Transformer"):
+        if n.c[name].static.empty:
+            continue
+        per_period = [n.get_active_assets(name, period) for period in n.investment_periods]
+        if any((now != per_period[0]).any() for now in per_period[1:]):
+            return True
+    return False
+
+
 def period_years_map(n) -> dict:
     """
     `{period -> investment_period_weightings.years}` for a multi-period network.
@@ -145,6 +172,29 @@ def is_period_only(x: Any) -> bool:
     """
     s = str(x).strip()
     return s.isdigit() and 1900 <= int(s) <= 2200
+
+
+def in_the_run(static: pd.DataFrame) -> pd.DataFrame:
+    """
+    The rows of a component table the solve takes in: a part switched off
+    (``active`` False) carries nothing and costs nothing, so no total counts it.
+    A table without the column, or a blank in it, is in the run.
+    """
+    if "active" not in static.columns:
+        return static
+    return static[static["active"].fillna(True).astype(bool)]
+
+
+def years_in_service(n, component_class: str) -> pd.Series:
+    """
+    Years each asset pays its fixed cost for over the horizon: the sum of
+    `active_period_years`; on a flat network 1, and 0 for a switched-off part.
+    """
+    table = active_period_years(n, component_class)
+    if table is not None:
+        return table.sum(axis=1)
+    static = n.c[component_class].static
+    return pd.Series(static.index.isin(in_the_run(static).index).astype(float), index=static.index)
 
 
 def active_period_years(n, component_class: str) -> pd.DataFrame | None:

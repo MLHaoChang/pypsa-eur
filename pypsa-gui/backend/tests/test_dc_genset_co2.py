@@ -3,11 +3,11 @@
 """DC template review issue 03: genset CO2 is per MWh of electricity.
 
 Hand check: gas carries 0.20 t per MWh of fuel. With no genset in the load spec
-the template reads the defaults pack's ``gas-genset.investment.efficiency``, 0.41
-(the row the backup costing reads too), so a genset emits 0.20 / 0.41 =
-0.487805 t per MWh el: 10 MW for one hour is 4.87805 t. With the default
-efficiency of 1 it was 2.0 t. A CO2 price of 50 EUR/t adds 50 * 0.20 / 0.41 =
-24.39 EUR per MWh el to the 165 EUR/MWh el marginal cost, once.
+the template reads the defaults pack's ``gas-genset.investment.efficiency``, 0.48
+(the row the backup costing reads too), so a genset emits 0.20 / 0.48 =
+0.416667 t per MWh el: 10 MW for one hour is 4.16667 t. With the default
+efficiency of 1 it was 2.0 t. A CO2 price of 50 EUR/t adds 50 * 0.20 / 0.48 =
+20.83 EUR per MWh el to the 148.95 EUR/MWh el marginal cost, once.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from models.flex_archetypes import GensetSpec  # noqa: E402
 from services.compare.emissions import _compute_emissions_summary  # noqa: E402
 from services.compare.support import _build_snapshot_weights  # noqa: E402
 
-PACK_EFFICIENCY = 0.41  # defaults pack 2026-10-26, gas-genset.investment.efficiency
+PACK_EFFICIENCY = 0.48  # defaults pack 2026-12-25, gas-genset.investment.efficiency (a gas engine, E5-31)
 GAS_T_PER_MWH_FUEL = 0.20
 
 
@@ -104,7 +104,9 @@ def test_a_co2_price_adds_its_euro_per_mwh_el_once():
         assert n.generators.at["genset_1", "marginal_cost"] == pytest.approx(
             before + 50.0 * GAS_T_PER_MWH_FUEL / PACK_EFFICIENCY
         )
-        assert before == 165.0
+        assert before == pytest.approx(
+            67.65 / PACK_EFFICIENCY + 8.0148, abs=1e-3
+        )  # gas price / efficiency + upkeep
     finally:
         restore()
     assert n.generators.at["genset_1", "marginal_cost"] == before
@@ -177,11 +179,19 @@ def test_the_pinned_digests_move_only_by_the_gas_efficiency(monkeypatch):
     since for the DC chain 04 battery roles and smoothing unit)."""
     import project_templates.eh_templates as P
     from tests.test_energization_per_period import _fps
-    from tests.test_energy_hub_template_staged import at_the_nominal_rate
+    from tests.test_energy_hub_template_staged import (
+        at_the_nominal_rate,
+        before_the_smoothing_mark,
+    )
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch, T)
 
     for m in (T, P):
         monkeypatch.setattr(m, "_genset_efficiency", lambda load_spec: 1.0)
-    assert _fps(at_the_nominal_rate(T.build_eh_datacenter())) == (
+    assert _fps(
+        before_the_smoothing_mark(at_the_nominal_rate(T.build_eh_datacenter()))
+    ) == (
         "261a43a33485960fb15d3d7d4656975cb9e3e5267a6cf1c83f54da2b4333a404",
         "98d060e8464324caef6d637b4b90e7514ed7783ba9708c4970b788797fb2813a",
     )
@@ -400,7 +410,11 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
         _digest,
         _without_technology,
         at_the_nominal_rate,
+        before_the_smoothing_mark,
     )
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch, T)
 
     for m in (T, P):
         monkeypatch.setattr(m, "_genset_efficiency", lambda load_spec: 1.0)
@@ -415,11 +429,11 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
         "daf0de9bd8ff682324272b6a1af2615c3a8c31f3a9d23c7c41bb117930fab15f",
     )
     RA.test_b3_without_an_attestation_the_floors_digest_and_fingerprints_are_masters(
-        tmp_path
+        tmp_path, monkeypatch
     )
     import numpy as np
 
-    n = at_the_nominal_rate(T.build_eh_datacenter())
+    n = before_the_smoothing_mark(at_the_nominal_rate(T.build_eh_datacenter()))
     for frame in ("generators", "storage_units", "links"):
         df = getattr(n, frame)
         rows = [a for a in T.DC_EXISTING if a in df.index]
@@ -562,7 +576,7 @@ def test_the_lp_price_of_an_overridden_generator_without_a_cost_series_is_transi
     assert (
         "genset_1" not in n.generators_t.marginal_cost.columns
     )  # dropped again on restore
-    assert n.generators.at["genset_1", "marginal_cost"] == 165.0
+    assert n.generators.at["genset_1", "marginal_cost"] == T.genset_marginal_cost()
 
 
 def test_a_zero_efficiency_emitter_is_not_priced(monkeypatch):

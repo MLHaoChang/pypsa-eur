@@ -17,6 +17,7 @@ from db.models import User
 from services import campus_electrical_service as ce
 from services import project_registry
 from services.compare import chosen_sheet as C
+from services.compare.intent_table import LOAD_RULE
 from tests import test_campus_electrical_service as _ces
 from tests.test_chosen_sheet import FP, _record
 
@@ -299,7 +300,7 @@ def test_both_refuse_a_project_of_another_kind(study, action):
 OLD_PICK = Path(__file__).parent / "fixtures" / "chosen_sheet_before_e8_01"
 
 
-def _old_pick(row, *, same_network=True, **link):
+def _old_pick(row, *, same_network=True, load=None, electrolyser=False, **link):
     """The project's saved network with link `trafo` as given, and the old pick made on it."""
     import pypsa
 
@@ -315,6 +316,11 @@ def _old_pick(row, *, same_network=True, **link):
         bus1="mv",
         **{"p_nom_extendable": True, "p_nom_max": 125.0, **link},
     )
+    if load is not None:
+        n.add("Load", "dc", bus="mv", p_set=10.0, q_set=load)
+    if electrolyser:
+        n.add("Bus", "h2", carrier="H2")
+        n.add("Link", "electrolyser", bus0="mv", bus1="h2", p_nom=5.0)
     n.export_to_netcdf(str(d / ce.NETWORK_FILE))
     sha = hashlib.sha256((d / ce.NETWORK_FILE).read_bytes()).hexdigest()
     shutil.copytree(OLD_PICK, C.sheet_dir(d))
@@ -477,3 +483,66 @@ def test_a_row_without_one_grid_link_names_none():
         C.grid_link({"row": {"assets": {"a": {}, "charger:b": {}, "e_sm": {}}}}) == "a"
     )
     assert C.grid_link({}) is None
+
+
+def test_an_old_pick_that_counted_a_load_at_power_factor_1_is_out_of_date(hub):
+    """LOAD-PF-2: a comparison from before the rule sized the converters for 0 Mvar of a load nobody gave one."""
+    _old_pick(hub, load=0.0)
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.STALE, "load_power_factor")
+    path = C.sheet_dir(_pdir(hub)) / C.CHOSEN_FILE
+    chosen = json.loads(path.read_text())
+    chosen["row"]["load_rule"] = LOAD_RULE  # a pick made since
+    path.write_text(json.dumps(chosen))
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.FRESH, None)
+
+
+@pytest.mark.parametrize("electrolyser", [True, False])
+def test_a_pick_that_counted_a_link_at_power_factor_1_is_out_of_date(hub, electrolyser):
+    """The comparison counted the open load already, but not what the electrolyser draws."""
+    _old_pick(hub, load=0.0, electrolyser=electrolyser)
+    path = C.sheet_dir(_pdir(hub)) / C.CHOSEN_FILE
+    chosen = json.loads(path.read_text())
+    chosen["row"]["load_rule"] = "power_factor"
+    path.write_text(json.dumps(chosen))
+    s = ce.control_settings_sheet(hub)
+    want = (C.STALE, "load_power_factor") if electrolyser else (C.FRESH, None)
+    assert (s["state"], s["state_reason"]) == want
+
+
+def test_an_old_pick_with_a_stated_reactive_demand_keeps_its_state(hub):
+    _old_pick(hub, load=3.0)
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.FRESH, None)
+
+
+@pytest.mark.parametrize("why", ["edited", "unreadable"])
+def test_an_old_pick_whose_loads_cannot_be_read_now_is_not_called_fresh(
+    hub, monkeypatch, why
+):
+    _old_pick(hub, load=3.0)
+    monkeypatch.setattr(C, "cost_left_out", lambda *a: False)
+    if why == "edited":  # the network on disk is no longer the compared one
+        monkeypatch.setattr(ce, "_file_digest", lambda path: "another")
+    else:
+        monkeypatch.setattr(ce, "_read_sized_at_pf_one", _raise_os_error)
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.UNKNOWN, "load_power_factor")
+
+
+@pytest.mark.parametrize(
+    "row",
+    [{"cost_rule": 1, "assets": 5}, {"cost_rule": 1, "assets": [1]}, ["cost_rule"]],
+)
+def test_a_damaged_row_is_unknown_and_never_an_error(hub, row):
+    _old_pick(hub, load=3.0)
+    path = C.sheet_dir(_pdir(hub)) / C.CHOSEN_FILE
+    chosen = json.loads(path.read_text())
+    path.write_text(json.dumps({**chosen, "row": row}))
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.UNKNOWN, "load_power_factor")
+
+
+def _raise_os_error(*a):
+    raise OSError("gone")
