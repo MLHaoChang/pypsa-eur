@@ -1681,8 +1681,10 @@ def after_colon(text: str) -> str:
 
 
 #: Said where ``single_feeds`` ran out of time.
-UNFINISHED = ("The check for second supply paths stopped at its time limit of 10 minutes. "
-              "So a branch named here may have one after all, and its outages would then count for less.")
+UNFINISHED = (
+    "The check for second supply paths stopped at its time limit of 10 minutes. "
+    "So a branch named here may have one after all, and its outages would then count for less."
+)
 
 
 def feeds_note(feeds: dict | None, verdict: str | None, never_out=()) -> str | None:
