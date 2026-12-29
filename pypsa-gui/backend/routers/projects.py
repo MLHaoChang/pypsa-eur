@@ -11,8 +11,10 @@ import re
 import shutil
 import stat
 import sys
+import threading
 import time
 import uuid
+import weakref
 import zipfile
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -39,6 +41,7 @@ from services import active_project, change_log_service
 from services import project_contents as PC
 from services import project_meta, saved_solve
 from services.ac_pf_service import LP_DISPATCH_SAVED
+from services.adequacy import old_study_costs
 from services.atomic_io import (
     atomic_copy,
     atomic_write_bytes,
@@ -594,26 +597,37 @@ def _unwrap_results_state(raw: object) -> dict | None:
     Return the side-results dict from a loaded results_state.pkl payload,
     accepting BOTH the versioned envelope (`{"__schema__": N, "data": {...}}`)
     and the legacy bare dict (pre-versioning saves), with the IRR notes an older
-    investment or business case lacks (`add_irr_notes`). Returns None when the
+    investment or business case lacks (`add_irr_notes`) and only readable costs
+    of another money year (`money_text.check_stored`). Returns None when the
     payload isn't a dict, or carries a schema version this build doesn't
     understand (forward-incompat) — callers skip rather than misread.
+
+    Study costs saved before their definition was corrected are withheld here, once
+    for every reader of the file (`old_study_costs`).
     """
-    from services.finance import business_case, report
+    from services.finance import business_case, money_text, report
 
     if not isinstance(raw, dict):
         return None
     if "__schema__" in raw:
         try:
             ver = int(raw["__schema__"])
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         if ver != _RESULTS_STATE_SCHEMA:
             return None  # unknown / newer version — skip, don't guess
-        raw = raw.get("data")
-        if not isinstance(raw, dict):
+        data = raw.get("data")
+        if not isinstance(data, dict):
             return None
-    # Legacy bare dict (pre-versioning): the result keys ARE the top level.
+        basis = raw.get(old_study_costs.BASIS_KEY)  # from a file: an array's != is no bool
+        if type(basis) is not int or basis != old_study_costs.BASIS:
+            old_study_costs.withhold(data)
+        raw = data
+    else:
+        # Legacy bare dict (pre-versioning): the result keys ARE the top level.
+        old_study_costs.withhold(raw)
     report.add_irr_notes(raw.get("investment_case_report"))
+    money_text.check_stored(raw.get("investment_case_report"))
     business_case.add_irr_notes(raw.get("business_case_report"))
     return raw
 
@@ -2889,6 +2903,7 @@ def save_project(
     clear_undo: bool = True,
     expect: str | None = None,
     rebind: bool = False,
+    replace_results: bool = False,
     *,
     parent_project_override: str | None = None,
     scenario_description_override: str | None = None,
@@ -2967,6 +2982,8 @@ def save_project(
         force=force,
         expect=expect,
         rebind=rebind,
+        replace_results=replace_results,
+        save_wait=5,  # a request holds a worker thread and can be repeated
         parent_project_override=parent_project_override,
         scenario_description_override=scenario_description_override,
         apply_overrides=apply_overrides,
@@ -3327,6 +3344,75 @@ def _carried_study_chain(existing_meta: dict, bound_dir, loaded: str | None, nam
     return {key: source_meta[key]} if key in source_meta else {}
 
 
+# What `results_state.pkl` holds, in the words of the question before it is removed.
+# A key without a word is counted under "other result tables".
+_STORED_RESULT_WORDS = {
+    "last_lost_load": "lost load",
+    "adequacy_report": "adequacy",
+    "last_reserve_margin": "reserve margin",
+    "last_solve_settings": "solve settings",
+    "ac_pf_results": "AC power flow",
+    "investment_case_report": "investment case",
+    "business_case_report": "business case",
+    "eh_study_record": "finished study",
+}
+
+
+def _results_to_save(ctx) -> dict:
+    """What a save of ``ctx`` puts into ``results_state.pkl``."""
+    # P33b D-1: the finished EH study record's mirror, derived from the LIVE
+    # record (never from the always-None mirror key), compared against the
+    # `network_revision` written to metadata.json when it is restored.
+    from services.study_state import finished_study_record
+    state = {k: ctx.solver_state.get(k) for k in _RESULTS_STATE_KEYS}
+    state["eh_study_record"] = finished_study_record(ctx.solver_state.get("eh_study"))
+    return state
+
+
+def _results_a_save_drops(ctx, dest: pathlib.Path) -> list[str]:
+    """The kinds of result tables stored in ``dest`` that a save of ``ctx`` would
+    remove without putting any in their place."""
+    if not (dest / "results_state.pkl").exists():
+        return []
+    if any(v is not None for v in _results_to_save(ctx).values()):
+        return []
+    kept = [k for k, v in _saved_results_state(dest).items() if v is not None]
+    if not kept:  # a file that cannot be read may still hold some
+        return ["stored results"]
+    words = [w for k, w in _STORED_RESULT_WORDS.items() if k in kept]
+    return words + ["other result tables"] * bool(set(kept) - set(_STORED_RESULT_WORDS))
+
+
+def results_a_save_drops(name: str, *, db: DBSession, user: User) -> list[str]:
+    """`_results_a_save_drops` for the open network saved as ``name``, for the
+    assistant's confirmation card. Empty for a project the user may not open."""
+    from services import project_acl, project_registry
+
+    project = project_registry.find_project(db, user, name)
+    if project is None or not project_acl.can_access_project(db, user, project):
+        return []
+    ctx = PyPSAService.get_active_context()
+    if ctx.loaded_project == project.name:
+        return []
+    return _results_a_save_drops(ctx, project_registry.project_dir(project))
+
+
+def _refuse_dropping_stored_results(ctx, name: str, dest: pathlib.Path) -> None:
+    """409 `stored_results_replaced` when this save would remove the result tables
+    stored with ``name`` and has none to put in their place."""
+    words = _results_a_save_drops(ctx, dest)
+    if not words:
+        return
+    named = "" if words == ["stored results"] else f": {', '.join(words)}"
+    raise HTTPException(409, {
+        "error_kind": "stored_results_replaced",
+        "message": f"Project “{name}” has stored results that the open network does not have{named}. "
+                   "Saving under this name removes them. "
+                   "To keep them, save under another name.",
+        "results": words,
+    })
+
+
 def _check_save_allowed(
     ctx,
     name: str,
@@ -3337,11 +3423,12 @@ def _check_save_allowed(
     rebind: bool,
     nc_path: pathlib.Path,
     dest: pathlib.Path,
+    replace_results: bool = False,
 ):
     """
     Refuse a save that would destroy data. Returns the network to write.
 
-    Three guards, in this order, and the order is the point — `ctx.network` is
+    Four guards, in this order, and the order is the point — `ctx.network` is
     read BETWEEN the second and third exactly as it was inline, so no guard sees
     a network it did not see before.
 
@@ -3355,6 +3442,10 @@ def _check_save_allowed(
     3. **empty network** — never overwrite a project that had buses with a blank
        one. This is what stops autosave wiping a project after a server restart,
        when the browser still holds `currentProject` but the backend is empty.
+    4. **stored results**: the network is not the one this project has open (an
+       import unbinds it, and the undo of the import does not bind it again) and
+       carries no results, while the project has some stored. `replace_results`
+       is the user's yes to this one question; `force` covers it too.
 
     MUST be called INSIDE `ctx.mutation_lock`, after `loaded` has been read
     there. Both halves are a TOCTOU requirement, not a style: reading the
@@ -3437,6 +3528,8 @@ def _check_save_allowed(
                 f"({existing_meta['bus_count']} buses) with an empty network. "
                 "Load the project first or reset it explicitly.",
             )
+    if not force and not replace_results and loaded != name:
+        _refuse_dropping_stored_results(ctx, name, dest)
     return n
 
 
@@ -3452,6 +3545,27 @@ def _meta_locked_or_409(project_dir, message: str | None = None):
             yield
     except project_meta.MetadataBusy as exc:
         raise HTTPException(409, project_meta.busy_detail(message)) from exc
+
+
+_SAVE_LOCKS: weakref.WeakValueDictionary[str, threading.RLock] = weakref.WeakValueDictionary()
+_SAVE_LOCKS_GUARD = threading.Lock()
+
+
+@contextlib.contextmanager
+def _one_save_at_a_time(dest: pathlib.Path, *, timeout: float):
+    """One writer of ``dest``'s network and results files in this process. Take it
+    after `ctx.mutation_lock`; nothing takes that lock while holding this one. An
+    entry goes with its last holder. Still busy after ``timeout`` → 409, nothing written;
+    -1 waits until it is free: an evicted network or a finished solve has no second try."""
+    with _SAVE_LOCKS_GUARD:
+        lock = _SAVE_LOCKS.setdefault(str(dest.resolve()), threading.RLock())
+    if not lock.acquire(timeout=timeout):
+        raise HTTPException(409, project_meta.busy_detail(
+            "Another save of this project is still running; nothing was saved. Retry in a moment."))
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def _save_context(ctx, name: str, *args, **kwargs):
@@ -3489,6 +3603,7 @@ def _write_context(
     force: bool = False,
     expect: str | None = None,
     rebind: bool = False,
+    replace_results: bool = False,
     *,
     parent_project_override: str | None = None,
     scenario_description_override: str | None = None,
@@ -3499,6 +3614,7 @@ def _write_context(
     user: User | None = None,
     project_row=None,
     solver_config_override=None,
+    save_wait: float = -1,
 ):
     """
     Persist `ctx`'s in-memory network to ``projects/<name>/``.
@@ -3535,6 +3651,9 @@ def _write_context(
     network stays bound to the ORIGINAL project (the only valid autosave
     target); without this the post-Save-As autosave/Ctrl+S would 409 forever
     against the stale old binding until the user reloaded.
+
+    Stored results (``replace_results``): the caller has asked the user and may
+    remove the result tables stored under ``name`` (`stored_results_replaced`).
 
     Scenario-tree fields: when ``apply_overrides=True`` the two `*_override`
     kwargs replace the values that would otherwise round-trip from existing
@@ -3594,7 +3713,9 @@ def _write_context(
     # client/tab. The netcdf I/O lock nests INSIDE (pypsa_lock OUTER,
     # netcdf_io_lock INNER — the documented order) to keep the HDF5 write
     # serialised against concurrent compare-state / results-summary reads.
-    with ctx.mutation_lock:
+    # `_one_save_at_a_time`: another context can save the same project. Its network
+    # and results files must not mix with these, nor come between the guard and them.
+    with ctx.mutation_lock, _one_save_at_a_time(dest, timeout=save_wait):
         # Fix review, F2: re-checked INSIDE the lock the export holds. The
         # gate above is the cheap early refusal; `_publish_study` takes this
         # same lock to publish, so a study that was not live here cannot
@@ -3615,7 +3736,7 @@ def _write_context(
         n = _check_save_allowed(
             ctx, name,
             loaded=loaded, expect=expect, force=force, rebind=rebind,
-            nc_path=nc_path, dest=dest,
+            nc_path=nc_path, dest=dest, replace_results=replace_results,
         )
 
         # Ensure time series round-trip correctly:
@@ -3642,11 +3763,52 @@ def _write_context(
             _backup_network_ts_to_user_ts(n, store=ctx.user_ts)
             _reapply_user_ts_to_network(n, store=ctx.user_ts)
 
-        # Atomic replace so a crash mid-save leaves the previous file intact.
-        with PyPSAService.get_netcdf_io_lock():
-            _atomic_write_with(
-                nc_path,
-                lambda p: PyPSAService.export_network_to_netcdf(n, p))
+        # Persist solve-time _state fields that n.export_to_netcdf doesn't
+        # capture. Without these, after reload:
+        #   • `?source=lopf` falls back to the live network — which is the
+        #     AC-PF state when both stages ran (Stage 2 mutates lines_t.p0
+        #     / buses_t.v_mag_pu in-place), corrupting the LP/PF toggle.
+        #   • `last_lost_load` (VOLL slack dispatch, captured before the
+        #     slack generators are removed) is gone forever — the Lost Load
+        #     panel reports "no data" even though the original solve shed load.
+        #   • AC PF convergence list, slack-bus pick, and stripped-VOLL list
+        #     reset — the LoadFlow tab's per-snapshot badges go blank.
+        # Pickle is lossless for pandas DataFrames (preserves MultiIndex,
+        # dtypes, _t-schema). The DataFrame dicts here are bounded by the
+        # number of snapshots × component count, same order of magnitude as
+        # the .nc itself, so disk overhead is acceptable.
+        results_state = _results_to_save(ctx)
+        results_path = dest / "results_state.pkl"
+
+        def _write_network() -> None:
+            # Atomic replace so a crash mid-save leaves the previous file intact.
+            with PyPSAService.get_netcdf_io_lock():
+                _atomic_write_with(
+                    nc_path,
+                    lambda p: PyPSAService.export_network_to_netcdf(n, p))
+
+        def _write_results(p: pathlib.Path) -> None:
+            # The network goes in once the results are safely beside it: a write
+            # that fails leaves the earlier network with its earlier results.
+            p.write_bytes(payload)
+            _write_network()
+
+        if any(v is not None for v in results_state.values()):
+            # Versioned envelope so a future shape change can be detected on load
+            # (see `_unwrap_results_state`). Legacy bare-dict bundles still load.
+            payload = pickle.dumps({
+                "__schema__": _RESULTS_STATE_SCHEMA, "data": results_state,
+                old_study_costs.BASIS_KEY: old_study_costs.BASIS})
+            _atomic_write_with(results_path, _write_results)
+        else:
+            _write_network()
+            # A run that produced no result-side data (e.g. a fresh import
+            # before any solve, or a save after Reset) shouldn't leave a stale
+            # pickle around to confuse the next load.
+            try:
+                results_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
         # Bind/claim — atomic with the export, keyed off the binding read at the
         # top of THIS lock block (it can't have changed; we hold the lock
@@ -3716,43 +3878,6 @@ def _write_context(
             else getattr(ctx, "org_id", None),
             dest,
         )
-
-    # Persist solve-time _state fields that n.export_to_netcdf doesn't
-    # capture. Without these, after reload:
-    #   • `?source=lopf` falls back to the live network — which is the
-    #     AC-PF state when both stages ran (Stage 2 mutates lines_t.p0
-    #     / buses_t.v_mag_pu in-place), corrupting the LP/PF toggle.
-    #   • `last_lost_load` (VOLL slack dispatch, captured before the
-    #     slack generators are removed) is gone forever — the Lost Load
-    #     panel reports "no data" even though the original solve shed load.
-    #   • AC PF convergence list, slack-bus pick, and stripped-VOLL list
-    #     reset — the LoadFlow tab's per-snapshot badges go blank.
-    # Pickle is lossless for pandas DataFrames (preserves MultiIndex,
-    # dtypes, _t-schema). The DataFrame dicts here are bounded by the
-    # number of snapshots × component count, same order of magnitude as
-    # the .nc itself, so disk overhead is acceptable.
-    import pickle
-    results_state = {k: ctx.solver_state.get(k) for k in _RESULTS_STATE_KEYS}
-    # P33b D-1: the finished EH study record's mirror, derived from the LIVE
-    # record (never from the always-None mirror key), compared against the
-    # `network_revision` written to metadata.json below when it is restored.
-    from services.study_state import finished_study_record
-    results_state["eh_study_record"] = finished_study_record(
-        ctx.solver_state.get("eh_study"))
-    results_path = dest / "results_state.pkl"
-    if any(v is not None for v in results_state.values()):
-        # Versioned envelope so a future shape change can be detected on load
-        # (see `_unwrap_results_state`). Legacy bare-dict bundles still load.
-        payload = {"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state}
-        _atomic_write_with(results_path, lambda p: p.write_bytes(pickle.dumps(payload)))
-    elif results_path.exists():
-        # A run that produced no result-side data (e.g. a fresh import
-        # before any solve, or a save after Reset) shouldn't leave a stale
-        # pickle around to confuse the next load.
-        try:
-            results_path.unlink()
-        except OSError:
-            pass
 
     # The network the last solve solved, so the run still serves its own figures after an edit
     # (provenance-graph 14); no copy held removes an earlier save's file.
@@ -6318,9 +6443,11 @@ def download_bundle(
     project_registry.require_user(user)
     project = project_registry.resolve_project(db, user, name)
     src = project_registry.project_dir(project)
-    name = project.name
+    name, project_kind = project.name, project.project_kind
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
     return StreamingResponse(
-        io.BytesIO(_project_bundle_bytes(name, src, project_kind=project.project_kind)),
+        io.BytesIO(_project_bundle_bytes(name, src, project_kind=project_kind)),
         media_type="application/zip",
         headers={"Content-Disposition": content_disposition(f"{name}.pypsaproj.zip")},
     )
@@ -6337,16 +6464,20 @@ def download_workbook(
 
     project_registry.require_user(user)
     project = project_registry.resolve_project(db, user, name)
-    data = excel_workbook.export_bytes(project_registry.project_dir(project), project.name)
+    src = project_registry.project_dir(project)
+    name, org_id = project.name, str(project.org_id)
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
+    data = excel_workbook.export_bytes(src, name)
     change_log_service.log(
-        "export", "Project", project.name,
-        f"Downloaded the Excel input workbook of '{project.name}' (as last saved)",
-        org_id=str(project.org_id),
+        "export", "Project", name,
+        f"Downloaded the Excel input workbook of '{name}' (as last saved)",
+        org_id=org_id,
     )
     return StreamingResponse(
         io.BytesIO(data),
         media_type=excel_workbook.MIME,
-        headers={"Content-Disposition": content_disposition(f"{project.name}.xlsx")},
+        headers={"Content-Disposition": content_disposition(f"{name}.xlsx")},
     )
 
 

@@ -32,7 +32,7 @@
 #   PREMERGE_BASE    base branch (default: master)
 #   PREMERGE_MAIN_WORKFLOW  workflow that must have a run on the head
 #                    (default: Test; empty skips that check)
-#   PREMERGE_WAIVE   "GK: <reason>", "UX: ..." or "SECOND PASS: ..."
+#   PREMERGE_WAIVE   "GK: <reason>", "UX: ...", "SECOND PASS: ..." or "SECURITY: ..."
 #                    (";"-separated) to waive a required review; the waiver is
 #                    printed. On a batch each one names its member: "#<pr> GK:
 #                    <reason>". On a PR that changes a gate file only UX can be

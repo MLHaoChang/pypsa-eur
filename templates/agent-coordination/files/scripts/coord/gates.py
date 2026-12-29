@@ -29,9 +29,17 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
+from batch_check import BASE, own_comparison
+from boundary import asks
 from carries import batch_waits, carries
 from ci_required import check_name, label_skip, missing
-from gate_files import is_code, is_gate_file, is_partly_gate, required
+from gate_files import (
+    asks_security,
+    is_code,
+    is_gate_file,
+    is_partly_gate,
+    required,
+)
 from verdicts import UNKNOWN, verdicts
 
 REPO = "{{REPO}}"
@@ -77,9 +85,9 @@ def ci_state(runs):
     return "ok"
 
 
-def needs(files, states, ci, waits=()):
+def needs(files, states, ci, waits=(), asked=None):
     """What still stands between this head and premerge, as short phrases."""
-    need = required(files)  # as premerge.sh
+    need = required(files, asked=asked)  # as premerge.sh
     out = []
     for who in REVIEWS:
         state = states[who]
@@ -90,12 +98,15 @@ def needs(files, states, ci, waits=()):
         elif state.startswith("old"):
             out.append(f"{who}: re-check this head")
         elif state == "-" and who in need:
-            out.append(f"{who}: first review")
+            why = f" ({need[who]})" if who == "SECURITY" and asked else ""
+            out.append(f"{who}: first review{why}")
     if UNKNOWN in states:
         out.append("unreadable NOT OK: edit that comment")
     if any(is_code(f) for f in files) and "SECURITY" not in need:
         if states["SECURITY"] == "-":
-            out.append("SECURITY: settle whether it is needed")
+            out.append(
+                "SECURITY: not named by the rule; ask by hand if it is at a trust boundary"
+            )
     if "SECURITY" not in need and any(is_partly_gate(f) for f in files):
         # premerge.sh compares the contents; the names alone cannot show it.
         out.append("SECURITY: needed if test settings or package sources changed")
@@ -188,6 +199,20 @@ def carried(states, markers, files, number, head, branch, base):
     return out
 
 
+def boundary_of(number, head, files):
+    """``(file, why)`` as premerge.sh finds it: its two sides, against ``BASE``."""
+    if any(is_gate_file(f) for f in files):
+        return None  # the gate rule asks
+    unread = ("the changed lines", "not read")
+    if not (fetch_targets(BASE) and commits_here(number, [head])):
+        return unread
+    try:
+        sides = own_comparison(head, f"refs/remotes/origin/{BASE}")
+        return asks(*sides, asks_security)
+    except (SystemExit, OSError, subprocess.CalledProcessError):
+        return unread
+
+
 def gh(path):
     done = subprocess.run(["gh", "api", path], capture_output=True, text=True)
     if done.returncode:
@@ -260,7 +285,8 @@ def main():
                 names = pr["head"]["ref"], pr["base"]["ref"]
                 states = carried(states, markers, files, pr["number"], head, *names)
                 waits = waiting(pr["number"], head, *names)
-                left = needs(files, states, ci, waits)
+                asked = boundary_of(pr["number"], head, files)
+                left = needs(files, states, ci, waits, asked)
             except (RuntimeError, KeyError, ValueError) as exc:
                 failed = 1
                 print(f"  NOT READ: {exc}")

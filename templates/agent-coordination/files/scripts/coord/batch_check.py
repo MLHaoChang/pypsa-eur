@@ -19,7 +19,13 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
 - a member's merge changes only files that the member's own comparison with master
   shows, because its reviews are for those. Lines it removes there and not in that
   comparison are listed as a NOTICE, which does not change the result;
-- it holds current master, so the tree its full run tested is the tree that lands;
+- the tree its full run tested is the tree that lands: it holds current master, or
+  it was built on the head of an earlier batch that has landed since, and nothing
+  about the content differs (SAME-TREE-1). Then all of: a merge base with master
+  whose tree is master's tree; and every first-parent commit of master it does not
+  hold merges into its head as the head's own tree, so a run started while master
+  stood there tested the same content. A shallow clone that lacks a commit since
+  that merge base blocks;
 - every gate file that lands was changed by a member, exactly as on that member's reviewed
   head: two members, or a member and master, cannot combine into an unreviewed version;
 - the batch PR's own latest run of the Test workflow ran every shard, the QA job and
@@ -298,6 +304,31 @@ def ci_problems(runs, jobs_of, branch):
     return [f"{name} did not run and pass" for name in missing]
 
 
+def not_tested_as_landed(master, head):
+    """Why a head without current master may not land, or "" when it may."""
+    bases = git("merge-base", "--all", master, head).stdout.split()
+    if not bases:
+        return "(a) no merge base with it"
+    trees = git("rev-parse", *(f"{c}^{{tree}}" for c in [master, *bases])).stdout
+    top, *of_bases = trees.split()
+    same = next((c for c, tree in zip(bases, of_bases) if tree == top), None)
+    if not same:
+        return f"(b) no merge base has {BASE}'s content"
+    # premerge.sh's own fetch cuts history off too; that is harmless below ``same``.
+    # The other bases count: git joins them for (c) from the history between them.
+    cut = Path(git("rev-parse", "--git-path", "shallow").stdout.strip())
+    newer = set(git("rev-list", master, head, "--not", same).stdout.split())
+    if cut.exists() and newer & set(cut.read_text().split()):
+        return "(a) the clone lacks history since the merge base"
+    tree = git("rev-parse", f"{head}^{{tree}}").stdout.strip()
+    since = git("rev-list", "--first-parent", master, "--not", head).stdout.split()
+    for commit in since:
+        merged = git("merge-tree", "--write-tree", commit, head, check=False)
+        if merged.returncode or merged.stdout.split("\n")[0] != tree:
+            return f"(c) with {BASE} at {commit} the tested content was another"
+    return ""
+
+
 def check(number):
     git("fetch", "-q", REMOTE, f"+refs/heads/{BASE}:refs/remotes/{REMOTE}/{BASE}")
     master = git("rev-parse", f"refs/remotes/{REMOTE}/{BASE}").stdout.strip()
@@ -314,10 +345,16 @@ def check(number):
     print("== batch members")
     holds = git("merge-base", "--is-ancestor", master, head, check=False)
     members, problems = read_history(head, master)
-    if holds.returncode:
+    why = holds.returncode and not_tested_as_landed(master, head)
+    if why:
         problems.append(
-            f"it does not hold current {BASE}: merge {BASE} into the batch and let "
-            "the full run finish"
+            f"it does not hold current {BASE} {why}: merge {BASE} into the batch and "
+            "let the full run finish"
+        )
+    elif holds.returncode:
+        print(
+            f"  {head} does not hold {BASE} {master}, but its content is the same "
+            "and was tested"
         )
     problems += unreviewed_gate_files(members, head, master)
     numbers = {pr["number"] for pr in members}

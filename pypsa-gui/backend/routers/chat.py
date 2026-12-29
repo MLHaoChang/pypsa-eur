@@ -1927,10 +1927,7 @@ def _acting_session_id(request: Request, db: DBSession = Depends(get_db)) -> Any
     The acting session's id, after which the request holds no DB connection.
 
     The close is explicit because FastAPI ends a `yield` dependency only once
-    the response has been sent. `Depends(get_db, scope="function")` here would not be
-    enough: `bind_active_project` and the other app-level dependencies share
-    this same `db` and keep theirs for the whole request. They have finished
-    by now, because FastAPI resolves them before a route's own dependencies.
+    the response has been sent.
 
     Only the id leaves: the row is detached by the close. Nothing later in the
     request may use `db`; a closed SQLAlchemy session silently takes a new

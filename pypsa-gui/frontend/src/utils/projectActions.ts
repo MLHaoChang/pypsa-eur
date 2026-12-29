@@ -9,6 +9,7 @@ import { useUIStore } from '../store/uiStore'
 import { authEnabled } from '../auth/config'
 import { lockStateFromAcquire, WRITABLE, type LockInfo, type LockAcquireOutcome } from './lockState'
 import { nk } from './queryKeys'
+import { askLeaveUnsaved, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
 import { flushPendingEdgeDeletes } from './pendingEdgeDeletes'
 import { flushPendingSitesToServer } from '../site3d/sitesStore'
 import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
@@ -355,6 +356,8 @@ export async function deleteProjectStoppingItsRun(
 export type SwitchResult =
   | { status: 'switched' }
   | { status: 'noop' }
+  /** The outgoing project was not saved and the user chose to stay with it. */
+  | { status: 'stayed' }
   | { status: 'abort-failed' }
   | { status: 'busy-solve' }
   | { status: 'busy-study'; message: string; label?: string }
@@ -588,11 +591,13 @@ async function studyFor(ref: string | null, qc: QueryClient): Promise<ProjectInf
  * those (set before / clear in `finally`) plus their own toasts. This helper is
  * the network + store core they all share.
  */
-export async function switchToProject(target: string, qc: QueryClient): Promise<SwitchResult> {
+export async function switchToProject(
+  target: string, qc: QueryClient, opts: { leaveUnsaved?: Left } = {},
+): Promise<SwitchResult> {
   if (target === useUIStore.getState().currentProject) return { status: 'noop' }
   useUIStore.getState().setOpeningProject(target)
   try {
-    return await switchToProjectInner(target, qc)
+    return await switchToProjectInner(target, qc, opts.leaveUnsaved ?? false)
   } finally {
     // Only clear our own marker: a newer switch may already have replaced it.
     if (useUIStore.getState().openingProject === target) useUIStore.getState().setOpeningProject(null)
@@ -627,7 +632,7 @@ async function studyBlockingSwitch(currentProject: string | null): Promise<Switc
   }
 }
 
-async function switchToProjectInner(target: string, qc: QueryClient): Promise<SwitchResult> {
+async function switchToProjectInner(target: string, qc: QueryClient, leaveUnsaved: Left): Promise<SwitchResult> {
   const ui = useUIStore.getState()
   const currentProject = ui.currentProject
   if (target === currentProject) return { status: 'noop' }
@@ -664,7 +669,7 @@ async function switchToProjectInner(target: string, qc: QueryClient): Promise<Sw
       // same durability save an ordinary switch gives them.
       const stopped = await abortRunningSim()
       if (!stopped) return { status: 'abort-failed' }
-      await saveProjectQuietly(currentProject)
+      if (!(await saveBeforeLeaving(currentProject, leaveUnsaved))) return { status: 'stayed' }
     }
     try {
       const res = await projectsApi.activate(targetStudy.id ?? targetStudy.name)
@@ -696,7 +701,7 @@ async function switchToProjectInner(target: string, qc: QueryClient): Promise<Sw
     //    SKIPPED when a queue solve is in flight — the network carries transient
     //    LP transforms mid-solve and the backend would 409 the save anyway; the
     //    dispatcher saves the project itself when the solve completes.
-    if (currentProject) await saveProjectQuietly(currentProject)
+    if (currentProject && !(await saveBeforeLeaving(currentProject, leaveUnsaved))) return { status: 'stayed' }
   }
 
   // 3. Activate the target backend-side (instant pointer swap when resident).
@@ -782,6 +787,37 @@ export async function moveProjectLock(from: string | null, to: string | null): P
 // `clearUndo` defaults to false here because background/automatic saves should
 // not erase the user's revert history — only explicit Save clicks do that.
 export async function saveProjectQuietly(name: string, clearUndo = false): Promise<boolean> {
+  return (await trySave(name, clearUndo)) === true
+}
+
+/** How a flow left the open network: false, it did not (or has not asked). */
+export type Left = boolean | 'saved-as'
+
+/**
+ * `saveProjectQuietly` for a flow that then replaces or leaves the open network.
+ * A save refused because it would remove stored results leaves that network
+ * nowhere but in memory, so the user is asked, unless `leaveUnsaved` says they
+ * already agreed. False: stay, change nothing. 'saved-as': the open network now
+ * belongs to another project, so a later step of the same flow, given this
+ * answer as `leaveUnsaved`, does not save it as `name` again.
+ */
+export async function saveBeforeLeaving(name: string, leaveUnsaved: Left = false): Promise<Left> {
+  if (leaveUnsaved === 'saved-as') return leaveUnsaved
+  const saved = await trySave(name, false)
+  if (leaveUnsaved || typeof saved === 'boolean') return true
+  for (;;) {
+    const answer = await askLeaveUnsaved(saved)
+    if (typeof answer === 'string') return answer === 'leave'
+    if (await trySave(answer.saveAs, false, name) === true) {
+      toast.success(`Saved as project “${answer.saveAs}”`)
+      return 'saved-as'
+    }
+    toast.error(`Could not save as ‘${answer.saveAs}’.`)
+  }
+}
+
+// The one save behind both: true, false, or the question that refused it.
+async function trySave(name: string, clearUndo: boolean, previousProject = name): Promise<boolean | StoredResultsQuestion> {
   // Mid-solve the worker thread holds the PyPSA lock; save_project would
   // block on metadata-write lock acquisition until either the solve
   // finishes or axios times out at 30s. Project-switch flows call
@@ -836,7 +872,7 @@ export async function saveProjectQuietly(name: string, clearUndo = false): Promi
     // The 3D site sidecar flushes beside the layout, same reasons, same
     // debounce: a Save-As re-homes the pending document to the new name.
     try {
-      const sr = await flushPendingSitesToServer(name, { previousProject: name })
+      const sr = await flushPendingSitesToServer(name, { previousProject })
       if (sr.status === 'local') appLog('WARN', 'Sites server write failed — kept the site document in localStorage')
     } catch (e) {
       appLog('WARN', `Sites flush failed: ${e instanceof Error ? e.message : String(e)}`)
@@ -845,7 +881,7 @@ export async function saveProjectQuietly(name: string, clearUndo = false): Promi
     // same reason: a drag inside its debounce window must not be lost when
     // the tab closes right after an autosave.
     try {
-      const mr = await flushPendingMapLayoutToServer(name)
+      const mr = await flushPendingMapLayoutToServer(name, { previousProject })
       if (mr.status === 'local') appLog('WARN', 'Map layout server write failed — kept the routes in localStorage')
     } catch (e) {
       appLog('WARN', `Map layout flush failed for '${name}': ${e instanceof Error ? e.message : String(e)}`)
@@ -870,8 +906,10 @@ export async function saveProjectQuietly(name: string, clearUndo = false): Promi
       _applyLock({ ok: false, lock: _lockFromErrorDetail(e) })
       stopLockHeartbeat()
     }
-    appLog('WARN', `Could not save '${name}': ${String((e as Error)?.message ?? e)}`)
-    return false
+    const question = storedResultsQuestion(e, name)
+    if (question) useUIStore.getState().noteSaveHeldForResults(name)
+    appLog('WARN', `Could not save '${name}': ${question?.message ?? String((e as Error)?.message ?? e)}`)
+    return question ?? false
   }
 }
 

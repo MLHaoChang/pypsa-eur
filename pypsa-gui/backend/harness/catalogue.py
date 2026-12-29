@@ -1710,12 +1710,15 @@ TOOLS: list[dict[str, Any]] = [
         "force or rebind. force=true over a project that is not the open one "
         "also replaces that project's chat history: tell the user before you "
         "ask for it. After a network import no project is open; to save back "
-        "under the same name and keep its chat, leave force out. "
+        "under the same name and keep its chat, leave force out. A 409 "
+        "stored_results_replaced names stored results this save would remove: "
+        "ask the user, and only on their yes retry with replace_results=true. "
         "Safety: destructive.",
         {
             "name": {"type": "string"},
             "force": {"type": "boolean"},
             "expect": {"type": "string"},
+            "replace_results": {"type": "boolean"},
         },
         ["name"],
     ),
@@ -2055,7 +2058,7 @@ TOOLS: list[dict[str, Any]] = [
         "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
         "that so many generators without a fixed output are set to half of what they can deliver, which is "
         "not a result; if `loads_without_figure` is not 0, that so many loads have a gap in that hour, "
-        "where the missing MW or Mvar count as 0; if `extendable`, that sizes are the entered ones, not those a solve chose. "
+        "where the missing MW or Mvar count as 0; if `extendable`, whose sizes it has: with `solved_sizes` those the last run chose, and `not_built` parts it did not build are switched off; else the entered ones, because there is no up-to-date run. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
