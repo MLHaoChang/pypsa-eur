@@ -4,7 +4,9 @@ PR #3416 rests until 4 January, 17:00Z: the owner's priorities for this week (US
 
 Contains master 21fe9b3ec. The nine examples were measured on both sides (tables in `pr.md`); that master changes none of them with the old method.
 
-**Reviews.** 474cfde3 went to GK A, GK finance, second pass, UX and Security on 29 December. Only UX answered: not OK, five small points (comment 8176559001 on the PR). They are built after that head: the MIP gap can be typed digit by digit (tried in Chromium), next steps on the warnings, "Solver settings › Dispatch (Expert)", names in quotes, steps of unknown precision in their own sentence.
+**Reviews.** 474cfde3 went to GK A, GK finance, second pass, UX and Security on 29 December. UX: not OK, five small points (comment 8176559001 on the PR). They are built after that head: the MIP gap can be typed digit by digit (tried in Chromium), next steps on the warnings, "Solver settings › Dispatch (Expert)", names in quotes, steps of unknown precision in their own sentence.
+
+GK finance: OK at 474cfde3 (29 December). UX's points came after it, so ask GK finance to confirm the new head; no figure changed. If #3496 (HiGHS 1.16.1) is on master first, solve ammonia and the concentrator again.
 
 **Next, in this order**
 

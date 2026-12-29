@@ -29,7 +29,7 @@ solve a plan with process units
 
 Before: master 8f0f1df47. After: this branch with that master. Seven are the same to the cent: plan, comparison site, sizes, NPV, IRR and every yearly cash line.
 
-| | Plan cost, EUR | Site as it stands, EUR | NPV, EUR | IRR | LCOE, EUR/MWh |
+| | Plan cost, EUR | Site as it stands, EUR | NPV, EUR | IRR | LCOE (real), EUR/MWh |
 | --- | --- | --- | --- | --- | --- |
 | `eh_datacenter` | 48,127,671 | 46,190,439 | -20,924,962 | -5.4 % | none |
 | `eh_datacenter_staged` | 470,630,806 | 461,553,864 | -7,566,699 | -4.5 % | none |
