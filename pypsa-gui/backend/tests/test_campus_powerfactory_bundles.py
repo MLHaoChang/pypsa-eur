@@ -331,4 +331,4 @@ def test_a_bundle_of_an_older_run_says_so_in_the_zip(island_run, monkeypatch):
     data, stale = ce.powerfactory_bundle_zip(project, name)
     assert stale is True
     said = zipfile.ZipFile(io.BytesIO(data)).read(f"{name}/{out_of_date.NOTE_FILE}")
-    assert said.decode() == out_of_date.note("DC Grid study")
+    assert said.decode() == out_of_date.note("grid study")

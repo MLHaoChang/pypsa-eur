@@ -22,6 +22,7 @@ import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
 import { invalidateNetworkQueries, formatRelativeTime } from '../utils/projectActions'
 import { nk } from '../utils/queryKeys'
+import { DETAILS_UNREADABLE, detailsText } from '../utils/projectDetails'
 import { showImportNotes } from '../utils/importNotes'
 import { appLog } from '../store/simulationStore'
 import { Dialog } from '../components/Dialog'
@@ -174,6 +175,13 @@ function TabBtn({ active, onClick, icon, label }: {
   )
 }
 
+/** Ends "A project named X already exists": what an overwrite would replace. */
+function existingHolds(project: ProjectInfo): string {
+  return project.details_unreadable
+    ? `. ${DETAILS_UNREADABLE}, so it may hold data.`
+    : ` with ${project.bus_count} buses.`
+}
+
 // ── Tab 1: Blank — direct port of the legacy NewProjectModal body ─────────
 
 function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjectWizardProps) {
@@ -252,7 +260,7 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
         <div className="flex items-start gap-2 px-3 py-2 bg-warn/10 border border-warn/30 rounded text-xs text-warn">
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
-            A project named <strong>{trimmed}</strong> already exists with {existing.bus_count} buses.
+            A project named <strong>{trimmed}</strong> already exists{existingHolds(existing)}
             Creating a new project here will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>
@@ -706,7 +714,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
                 <FolderOpen size={11} className="shrink-0" />
                 <span className="flex-1 truncate font-mono">{p.name}</span>
                 <span className="text-[10px] text-muted shrink-0">
-                  {p.bus_count} buses · {formatRelativeTime(p.created_at) ?? '—'}
+                  {detailsText(p, `${p.bus_count} buses · ${formatRelativeTime(p.created_at) ?? '—'}`)}
                 </span>
               </button>
             ))
@@ -741,7 +749,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
         <div className="flex items-start gap-2 px-3 py-2 bg-warn/10 border border-warn/30 rounded text-xs text-warn">
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
-            A project named <strong>{trimmed}</strong> already exists with {destExisting!.bus_count} buses.
+            A project named <strong>{trimmed}</strong> already exists{existingHolds(destExisting!)}
             Cloning will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>

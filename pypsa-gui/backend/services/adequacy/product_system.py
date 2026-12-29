@@ -16,8 +16,8 @@ is demanded and in which order it is served. It draws nothing and solves nothing
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -33,6 +33,9 @@ __all__ = [
     "ProductSystem",
     "SystemRefusal",
     "Store",
+    "Unit",
+    "at_ends",
+    "ranges_of",
     "read_system",
 ]
 
@@ -58,22 +61,40 @@ class ProductTerms:
 
 @dataclass(frozen=True)
 class Machine:
-    """What can fail: ``name`` as the simulation draws it. ``q`` None: no failure data, so it never fails here."""
+    """What can fail: ``name`` as the simulation draws it. ``q`` None: no failure data, so it never fails here.
+    ``range``: the ``assumed_ranges.Range`` its data come from; ``q`` and ``mttr_hours`` are then its bad end."""
 
     name: str
     q: float | None
     mttr_hours: float
     source: str
+    range: object = None
+
+
+@dataclass(frozen=True)
+class Unit:
+    """How a link may run that is either off or above a minimum load. Shares are of its full size."""
+
+    load: float  # MW at ``ports[0]`` it takes at least while it runs
+    size: float  # MW
+    least_on: int  # hours it runs at least once started
+    least_off: int  # hours from a stop to the next start
+    up: float  # share by which it can rise in an hour
+    down: float
+    start: float  # share it can reach in the hour it starts
+    stop: float  # share from which it can stop on purpose
 
 
 @dataclass(frozen=True)
 class Flow:
-    """A generator or link: MW at ``ports[0]`` between ``low`` and ``high``, and what it gives (+) or takes (-)."""
+    """A generator or link: MW at ``ports[0]`` between ``low`` and ``high``, and what it gives (+) or takes (-).
+    ``unit``: None for one that can run at any load."""
 
     machine: str
     ports: tuple  # ((bus index, factor per hour (H,)), ...)
     low: np.ndarray
     high: np.ndarray
+    unit: Unit | None = None
 
 
 @dataclass(frozen=True)
@@ -228,20 +249,58 @@ def _failure(params, component: str, name: str, drawn_as: str) -> Machine:
         q = 0.0  # its availability series already holds them
     if q > 0.0 and not (math.isfinite(mttr) and mttr > 0.0):
         raise OutageRateError(f"“{name}” has an outage rate but no repair time.")
-    return Machine(drawn_as, q, mttr if q > 0.0 else 1.0, source)
+    known = None if bool(row["outages_in_availability"]) else row["range"]
+    return Machine(drawn_as, q, mttr if q > 0.0 else 1.0, source, known)
 
 
-def _ramps(n, component: str, name: str) -> bool:
-    """Whether a ramp limit below the full size per hour holds ``name`` back."""
+def _ramps(n, component: str, name: str) -> tuple:
+    """The share of its size by which ``name`` can rise and fall from one step to the next, at least; 1 is no limit."""
+    out = []
     for attr in ("ramp_limit_up", "ramp_limit_down"):
         over_time = getattr(n, f"{component}_t").get(attr)
         if over_time is not None and name in over_time.columns:
             limit = over_time[name].min()
         else:
             limit = getattr(n, component)[attr].get(name, math.nan)
-        if limit < 1.0:
-            return True
-    return False
+        out.append(min(1.0, limit) if limit == limit else 1.0)
+    return tuple(out)
+
+
+def _unit(row, size: float, load: np.ndarray, ramps: tuple, steps) -> Unit | None:
+    """``row``'s limits per hour: PyPSA counts its times and ramps in steps. None when nothing holds it back."""
+    fixed = bool(row["committable"])
+    up, down = ramps
+    if not fixed and min(up, down) >= 1.0 and not np.any(load > 0.0):
+        return None
+    lasts = np.unique(np.bincount(steps)[steps])
+    if lasts.size > 1:
+        raise SystemRefusal(
+            f"“{row.name}” has a minimum load or a ramp limit, which the product simulation cannot follow in steps of "
+            "different length."
+        )
+    if np.ptp(load) > 0.0:
+        raise SystemRefusal(
+            f"The minimum load of “{row.name}” changes over time, which the product simulation cannot follow yet."
+        )
+    hours = int(lasts[0])
+    # A link without on/off states rises from nothing at its ramp, as in the plan, and never stops on purpose. No start
+    # stays below the minimum.
+    start, stop = up / hours, 0.0
+    if fixed:
+        start, stop = (
+            1.0 if math.isnan(x := float(row[f"ramp_limit_{end}"])) else x
+            for end in ("start_up", "shut_down")
+        )
+    return Unit(
+        load=float(load.max()),
+        size=size,
+        least_on=hours * int(row["min_up_time"]) if fixed else 0,
+        least_off=hours * int(row["min_down_time"]) if fixed else 0,
+        up=min(1.0, up / hours),
+        down=min(1.0, down / hours),
+        start=min(1.0, max(start, load.max() / size)),
+        stop=min(1.0, stop),
+    )
 
 
 def _connections(n, machines: dict) -> dict:
@@ -258,9 +317,10 @@ def _connections(n, machines: dict) -> dict:
         first = machines[links[0]]
         for link in links:
             other = machines[link]
-            if (first.q, first.q and first.mttr_hours) != (
+            if (first.q, first.q and first.mttr_hours, first.range) != (
                 other.q,
                 other.q and other.mttr_hours,
+                other.range,
             ):
                 raise SystemRefusal(
                     f"“{first.name.removeprefix('link:')}” and “{link.removeprefix('link:')}” are one connection "
@@ -362,7 +422,7 @@ def read_system(
         if (
             bool(gens.at[g, "committable"])
             or series("Generator", "p_min_pu", g).max() > 0.0
-            or _ramps(n, "generators", g)
+            or min(_ramps(n, "generators", g)) < 1.0
         ):
             notes.append(
                 f"The minimum load, start-up and ramp limits of “{g}” are not counted, as in the electricity simulation."
@@ -397,13 +457,13 @@ def read_system(
         )[steps]
         numbers(high, x, "available power")
         low = numbers(size * series("Link", "p_min_pu", x), x, "minimum load")
-        if bool(links.at[x, "committable"]) or np.any(low > 0.0):
+        unit = _unit(
+            links.loc[x], size, np.clip(low, 0.0, None), _ramps(n, "links", x), steps
+        )
+        if unit and np.any(low < 0.0):
             raise SystemRefusal(
-                f"“{x}” has a minimum load, which the product simulation cannot follow yet."
-            )
-        if _ramps(n, "links", x):
-            raise SystemRefusal(
-                f"“{x}” has a ramp limit, which the product simulation cannot follow yet."
+                f"“{x}” runs in both directions and has on/off states or a ramp limit, which the product simulation "
+                "cannot follow."
             )
         there = [(index[str(links.at[x, "bus0"])], -np.ones(steps.size))]
         for p in ports:
@@ -418,6 +478,7 @@ def read_system(
                 tuple(there),
                 np.minimum(low, 0.0),
                 np.clip(high, 0.0, None),
+                unit,
             )
         )
 
@@ -513,9 +574,7 @@ def read_system(
         )
 
     stands = _connections(n, machines)
-    flows = [
-        Flow(stands.get(f.machine, f.machine), f.ports, f.low, f.high) for f in flows
-    ]
+    flows = [replace(f, machine=stands.get(f.machine, f.machine)) for f in flows]
     kept = tuple(m for name, m in machines.items() if stands.get(name, name) == name)
     return ProductSystem(
         buses,
@@ -527,6 +586,43 @@ def read_system(
         kept,
         year,
         tuple(notes),
+    )
+
+
+def ranges_of(system: ProductSystem) -> dict:
+    """``{name: Range}`` of the machines and batteries whose failure data come from an assumed range."""
+    batteries = (s.reduced_by for s in system.stores if s.reduced_by is not None)
+    return {m.name: m.range for m in (*system.machines, *batteries) if m.range}
+
+
+def at_ends(system: ProductSystem, ends: Mapping) -> ProductSystem:
+    """``system`` with every machine and battery in ``ends`` at that ``assumed_ranges.End``; None: it never fails."""
+
+    def at(m: Machine) -> Machine:
+        if m.name not in ends:
+            return m
+        end = ends[m.name]
+        if end is None or end.out <= 0.0:
+            return replace(m, q=0.0)
+        return replace(m, q=end.out, mttr_hours=end.hours_to_repair)
+
+    def resized(s: Store) -> Store:
+        if s.reduced_by is None or s.reduced_by.name not in ends:
+            return s
+        m = at(s.reduced_by)
+        by = (1.0 - m.q) / (1.0 - (s.reduced_by.q or 0.0))
+        return replace(
+            s,
+            size=s.size * by,
+            power_in=s.power_in * by,
+            power_out=s.power_out * by,
+            reduced_by=m,
+        )
+
+    return replace(
+        system,
+        machines=tuple(at(m) for m in system.machines),
+        stores=tuple(resized(s) for s in system.stores),
     )
 
 
@@ -627,6 +723,7 @@ def _batteries(n, cfg, steps, index, electric, params, notes: list) -> tuple[lis
                     None if s.source == "missing" else s.q,
                     float(row["mttr_hours"]),
                     s.source,
+                    row["range"],
                 ),
             )
         )

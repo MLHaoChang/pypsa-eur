@@ -297,7 +297,7 @@ export interface SolverConfig {
   reserve_spinning_duration_min?: number | null
   /** Cover the loss of a unit (DC chain 22, `services/solver/scuc.py`): off by default. */
   scuc?: boolean
-  /** Generator, StorageUnit or Link names whose loss is covered; empty = the largest of each. */
+  /** Generator, StorageUnit or Link names whose loss is covered; empty = every on/off unit, battery and grid import. */
   scuc_contingencies?: string[]
   /** Minutes the rest of the fleet has to make up the loss; null = 10. */
   scuc_response_min?: number | null
@@ -821,6 +821,8 @@ export interface ProjectInfo {
   // this the card is indistinguishable from a real empty project and Open
   // project 404s. Never true in the web deployment; nobody has the disk.
   missing?: boolean
+  // Its files gave no usable details: the counts and the date are not the project's.
+  details_unreadable?: boolean
   // Phase 8 scenario-tree fields. `parent_project` is non-null when this
   // project is a scenario branched off another; the scenario tree is the
   // graph reconstructed by walking these pointers across the list.

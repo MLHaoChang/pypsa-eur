@@ -25,7 +25,9 @@ from services.solver import (
     candidate_start,
     committable_ramp,
     module_units,
+    operating_reserve,
     ramp_limits,
+    scuc,
     stopped_solves,
     whole_numbers,
 )
@@ -195,6 +197,14 @@ def _sized_line_gets_its_impedance(n, cfg) -> bool:
     return changes_a_plan(n, cfg)
 
 
+def _typed_transformer_impedance(n, cfg) -> bool:
+    """E1-64: a sized transformer with a type had the impedance of its entered size, and held at its size it carried
+    its type's rating."""
+    from services.solver.built_rings import typed_transformer_changes_a_plan
+
+    return typed_transformer_changes_a_plan(n, cfg)
+
+
 def _line_losses_leave_the_rating(n, cfg) -> bool:
     """E1-50: with line losses a line stopped at about 95 % of its rating."""
     from services.solver.line_losses import touches
@@ -249,6 +259,10 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "power_flow_with_stages": (1, _power_flow_with_stages),
     "n1_with_stages": (1, _n1_with_stages),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
+    whole_numbers.MODULES_RULE: (
+        whole_numbers.MODULES_VERSION,
+        whole_numbers.touches_modules,
+    ),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
@@ -261,11 +275,18 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
+    "unit_loss_cover": (1, scuc.cover_grew),
+    # Issue 34: the reserve, the cover and the renewable target read electric buses by a fixed list of names.
+    "reserve_buses": (1, operating_reserve.reserve_changed),
+    # Issue 33: the response of a plant of modules counted the whole plant for each module that runs.
+    "module_response": (1, scuc.module_response),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "electric_rings_split_by_reactance": (1, _electric_rings_split_by_reactance),
     "sized_line_gets_its_impedance": (1, _sized_line_gets_its_impedance),
+    "typed_transformer_impedance": (1, _typed_transformer_impedance),
     "line_losses_leave_the_rating": (1, _line_losses_leave_the_rating),
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
