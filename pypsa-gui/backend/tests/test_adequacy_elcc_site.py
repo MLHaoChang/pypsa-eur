@@ -144,7 +144,8 @@ def test_the_blocks_place_follows_the_assets():
     site = _in_pocket(stores=stores)
     # "a" (10 MW) and the battery (6 MW) are behind the feeder, "b" is not.
     assert E._places(site, frozenset({1}), frozenset(), 10.0) == {}
-    assert E._places(site, frozenset(), frozenset({"battery"}), 6.0) == {"p": 1.0}
+    for battery in ("battery", 0):
+        assert E._places(site, frozenset(), frozenset({battery}), 6.0) == {"p": 1.0}
     assert E._places(site, frozenset({0, 1}), frozenset(), 20.0) == {"p": 0.5}
     half = E._with_firm(site, 8.0, {"p": 0.5})
     assert half.pockets[0].firm == 4.0
@@ -278,8 +279,35 @@ def test_a_baseline_of_another_grid_side_is_refused():
         E.elcc_of_removal(hub, baseline_key=E.baseline_key(hub, **run), **ask)
     pocketed = _in_pocket()
     firm = E._with_firm(pocketed, 2.0, {"p": 1.0})
-    level = replace(firm, pockets=pocketed.pockets)
-    assert E.baseline_key(firm, **run) != E.baseline_key(level, **run)
+    others = [pocketed.pockets, E._with_firm(pocketed, 3.0, {"p": 1.0}).pockets]
+    levels = [firm, *(replace(firm, pockets=x) for x in others)]
+    assert len({E.baseline_key(x, **run) for x in levels}) == 3
+
+
+def test_the_key_reads_every_hour_of_the_grid_side():
+    """One hour in the middle of a long series, which a printed array leaves out."""
+    hub = _inputs(np.full(3000, 5.0), units=(_unit("a", 10.0, 0.1),))
+    run = dict(seed=3, draws=50, max_draws=50, cov_target=0.0, batch=250)
+
+    def key(hour=None, name=None):
+        series = {
+            "residual": np.full(3000, 2.0),
+            "delivery_ratio": np.ones(3000),
+            "profile": np.ones(3000),
+        }
+        if name:
+            series[name][hour] += 1e-12
+        grid = _inputs(
+            series["residual"],
+            units=(replace(_unit("g", 10.0, 0.2), profile=series["profile"]),),
+        )
+        area = GridArea(grid=grid, import_idx=(), firm_import_mw=np.zeros(3000),
+                        delivery_ratio=series["delivery_ratio"])  # fmt: skip
+        return E.baseline_key(hub, areas=(area,), **run)
+
+    assert key() == key()
+    changed = ("residual", "delivery_ratio", "profile")
+    assert len({key(), *(key(1500, x) for x in changed)}) == 4
 
 
 # ── The tab ─────────────────────────────────────────────────────────────────

@@ -428,10 +428,6 @@ def _area_bytes(x) -> bytes:
         return b"\x15".join(f.name.encode() + b"\x1f" + _area_bytes(getattr(x, f.name)) for f in fields(x))
     if isinstance(x, (tuple, list)):
         return b"(" + b"\x1e".join(map(_area_bytes, x)) + b")"
-    if isinstance(x, (set, frozenset)):
-        return _area_bytes(sorted(x, key=repr))
-    if isinstance(x, dict):
-        return _area_bytes(sorted(x.items(), key=repr))
     return repr(x).encode()  # repr-ok: hash key material
 
 
