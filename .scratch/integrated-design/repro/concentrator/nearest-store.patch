@@ -1,0 +1,99 @@
+diff --git a/pypsa-gui/backend/services/adequacy/product_dispatch.py b/pypsa-gui/backend/services/adequacy/product_dispatch.py
+index db00538623..b158eed402 100644
+--- a/pypsa-gui/backend/services/adequacy/product_dispatch.py
++++ b/pypsa-gui/backend/services/adequacy/product_dispatch.py
+@@ -59,6 +59,9 @@ STEP = 24
+ # The prices of the first and the last step, per unit of value. The first one's plan is final when nothing is missed
+ # and nothing is open; else the steps decide, and these prices only fill the stores.
+ _LOSS, _GONE, _MAKE_UP, _DRAW, _KEEP = 100.0, 2.0, 1.0, 3.0, 0.2
++#: How much more a full store is worth for every store it comes after: content moves on to the one nearest to the
++#: delivery.
++_NEARER = 0.1
+ #: How much more the first hour of the window counts than the one after its last.
+ _EARLY, _EARLY_MAKE_UP = 0.1, 0.5
+ #: The smallest load is one unit of value, unless the largest is more than this many times as large.
+@@ -147,6 +150,39 @@ def _unit_values(system: ProductSystem) -> np.ndarray:
+     return value / min(1.0, max(min(sizes), max(sizes) / _SPREAD))
+ 
+ 
++def _steps_to_the_last(system: ProductSystem) -> list[int]:
++    """Per store, how many product stores its content can still move on to. A later one takes over when it serves every
++    load that the earlier one serves and keeps its content as well: then nothing speaks for holding it back."""
++    n = range(len(system.buses))
++    serves = [{b} & system.demand.keys() for b in n]
++    leads = [{b} for b in n]
++    for _ in n:
++        for f in system.flows:
++            for b, k in f.ports:
++                if k.max() < 0.0:
++                    for o, given in f.ports:
++                        if given.max() > 0.0:
++                            serves[b] |= serves[o]
++                            leads[b] |= leads[o]
++    later = {
++        i: [
++            j
++            for j, t in enumerate(system.stores)
++            if not (s.battery or t.battery)
++            and t.bus in leads[s.bus]
++            and s.bus not in leads[t.bus]
++            and serves[t.bus] == serves[s.bus]
++            and t.keeps >= s.keeps
++        ]
++        for i, s in enumerate(system.stores)
++    }
++
++    def steps(i: int) -> int:
++        return max((1 + steps(j) for j in later[i]), default=0)
++
++    return [steps(i) for i in later]
++
++
+ class NotDecided(RuntimeError):
+     """No plan was proven to be the best one. What was simulated so far says nothing about the period."""
+ 
+@@ -225,7 +261,7 @@ class _Model:
+             for cs, k in d.order
+         ]
+         # What a step has reached, so that the next ones keep it: free until then.
+-        draws = [s.draw for s in d.stores if not s.of.battery]
++        draws = d.reserves
+         self.drawn = row(
+             -math.inf, math.inf, [(t, c, 1.0) for t in range(hours) for c in draws]
+         )
+@@ -452,6 +488,12 @@ class Dispatch:
+             )
+             for s in system.stores
+         ]
++        steps = _steps_to_the_last(system)
++        # Draws that only the losses may ask for: a store whose content moves on to a later one is none of them.
++        self.reserves = [
++            s.draw for s, k in zip(self.stores, steps) if not s.of.battery and not k
++        ]
++        self.nearer = [1.0 + _NEARER * (max(steps, default=0) - k) for k in steps]
+         self.short = {
+             b: column(b, system.demand[b], [(b, 1.0)])
+             for group in system.ranks
+@@ -539,10 +581,9 @@ class Dispatch:
+         for p in self.products:
+             cost[:, p.late] = -_MAKE_UP * (1.0 + _EARLY_MAKE_UP * sooner)
+             cost[:, p.gone] = _GONE
+-        for s in self.stores:
+-            cost[:, s.level] = -_KEEP / hours
+-            if not s.of.battery:
+-                cost[:, s.draw] = _DRAW
++        for s, nearer in zip(self.stores, self.nearer):
++            cost[:, s.level] = -_KEEP / hours * (1.0 if s.of.battery else nearer)
++        cost[:, self.reserves] = _DRAW
+         for u in self.units.of:
+             cost[:, u.start], cost[:, u.on] = _START, -_ON
+             cost[:, u.trip] = _TRIP
+@@ -682,7 +723,7 @@ class Dispatch:
+             hold(np.arange(m.hours), shorts)
+         late = [p for p in self.products if p.terms.make_up_hours]
+         if late:
+-            draws = [s.draw for s in self.stores if not s.of.battery]
++            draws = self.reserves
+             if draws:
+                 x = terms(draws)
+                 m.keep(m.drawn, x, m.solve(x + kept), most=True)
