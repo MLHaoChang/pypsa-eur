@@ -183,6 +183,7 @@ jobs:
       with:
         name: gridspine-shard-${{ matrix.shard }}-of-2
         path: test-results/gridspine/
+        overwrite: true # a re-run of a failed shard uploads under the same name
         if-no-files-found: warn
 
   gridspine:
