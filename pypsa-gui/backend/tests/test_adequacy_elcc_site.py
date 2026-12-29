@@ -161,7 +161,13 @@ def test_a_groups_block_stands_where_its_members_are_in_that_period():
         capacity_series=np.r_[np.zeros(200), np.full(200, 10.0)],
     )
     pocket = M.PocketSpec(
-        "p", (("feeder", 0.1, 8.0),), np.full(HOURS, 4.0), units=("late",)
+        "p",
+        (("feeder", 0.1, 8.0),),
+        np.full(HOURS, 1.0),
+        units=("late",),
+        feeder_mw=(np.full(HOURS, 9.0),),
+        back_mw=(np.zeros(HOURS),),
+        back_eff=(np.ones(HOURS),),
     )
     site = replace(
         _inputs(_load(14, 21, 17), units=(_unit("hub", 10.0, 0.1), late, _unit("c", 15.0, 0.1)),
