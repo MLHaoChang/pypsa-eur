@@ -90,13 +90,37 @@ def resolve(task: dict[str, Any]) -> Any:
         raise ModelUnusableError(UNUSABLE, f"{subject}: {why}") from None
 
 
-def price_known(profile: Any) -> bool:
-    """For the model and for the one it switches to when it is overloaded."""
+def _rate_of(profile: Any, model: Any) -> dict[str, float]:
     from harness import runner
 
+    price = getattr(profile, "input_price_eur", None)
+    if price is None or model != profile.model:
+        return runner._rate(model)
+    return {
+        "input_tokens": price,
+        # Reads count as input. A write to Anthropic's 5-minute cache, the only
+        # one the app asks for, costs 1.25 times the input.
+        "cache_read_tokens": price,
+        "cache_create_tokens": 1.25 * price,
+        "output_tokens": profile.output_price_eur,
+    }
+
+
+def rate(task: dict[str, Any], model: Any) -> dict[str, float]:
+    """EUR per million tokens for `model` in this run: the price in the run's
+    own profile, else the server's table. ValueError when neither has one."""
+    try:
+        profile = resolve(task)
+    except ModelUnusableError:
+        profile = None
+    return _rate_of(profile, model)
+
+
+def price_known(profile: Any) -> bool:
+    """For the model and for the one it switches to when it is overloaded."""
     try:
         for model in filter(None, (profile.model, profile.fallback_model)):
-            runner._rate(model)
+            _rate_of(profile, model)
     except ValueError:
         return False
     return True

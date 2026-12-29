@@ -150,7 +150,7 @@ describe('InvestmentCaseView', () => {
     renderView()
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
-      .toMatch(/a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
+      .toMatch(/the tax pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
   })
 
   it('names the IC G3 staleness parts as the fallback text does', async () => {
@@ -263,7 +263,7 @@ describe('InvestmentCaseView', () => {
     api.getReport.mockResolvedValue(structuredClone(REPORT))
     const { container } = renderView()
     await screen.findByTestId('ic-report')
-    expect(screen.getByTestId('ic-stale').textContent).toMatch(/Out of date: finance, value flows changed/)
+    expect(screen.getByTestId('ic-stale').textContent).toMatch(/Out of date: the finance inputs, the value flows changed/)
 
     const h = (id: string) => screen.getByTestId(`ic-headline-${id}`).textContent ?? ''
     expect(h('project_irr_pre_tax')).toBe('8.50 %')

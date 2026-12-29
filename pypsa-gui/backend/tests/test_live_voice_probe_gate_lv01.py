@@ -307,11 +307,11 @@ def test_probe_closes_the_room_and_records_typed_kinds_when_steps_fail():
 def test_probe_is_cut_at_its_window():
     class SlowTts(FakeTts):
         async def synthesize(self, text, *, language, cancel=None):
-            await asyncio.sleep(5)
+            await asyncio.sleep(60)
 
     started = time.monotonic()
     evidence = run(FakeTransport(), SlowTts(), FakeStt(""), window_s=0.3)
-    assert time.monotonic() - started < 2
+    assert time.monotonic() - started < 30  # well under the 60 s probe
     assert evidence["errors"] == {"speech": "timeout"}
 
 

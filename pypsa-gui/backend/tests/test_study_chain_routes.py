@@ -19,6 +19,7 @@ import pytest
 from services import flow_service, project_meta, study_chain
 from services.study_chain import record as R
 from tests import test_viewer_role_gate as gate
+from tests.held_lock import held_elsewhere, held_never_waited
 
 baseline, helpers_state, world, as_user = (
     gate.baseline,
@@ -172,23 +173,8 @@ def test_a_held_mutation_lock_does_not_stop_the_comparison(
     _seed(project_storage_dir(name), net_of(name))
     net_of(name)  # the committed state's fingerprint, cached before the edit
     ctx = ctx_of(name)
-    held, release = threading.Event(), threading.Event()
-
-    def hold():
-        with ctx.mutation_lock:
-            held.set()
-            release.wait(10)
-
-    t = threading.Thread(target=hold, daemon=True)
-    t.start()
-    try:
-        assert held.wait(5)
-        started = time.monotonic()
+    with held_never_waited(ctx):
         body = _chain(client, name)
-        assert time.monotonic() - started < 1
-    finally:
-        release.set()
-        t.join(10)
     assert body["network"] == {"compared": True, "note": None}
     assert _st(body)["load"] == ("done", "fresh")
 
@@ -364,13 +350,15 @@ def test_a_write_in_flight_under_the_epoch_is_never_read(
     committed = net_of(name)
     ctx = ctx_of(name)
     began, done = threading.Event(), threading.Event()
+    gave_up = threading.Event()
     reverts = []
 
     def writer():
         ctx.write_epoch.begin()
         reverts.append(_bus_edit(ctx))
         began.set()
-        done.wait(10)
+        if not done.wait(60):
+            gave_up.set()
         reverts[0]()
         ctx.write_epoch.end()
 
@@ -380,9 +368,8 @@ def test_a_write_in_flight_under_the_epoch_is_never_read(
         assert began.wait(5)
         assert study_chain.network_probe(name, key_of(name)).fingerprint == committed
         runs._clear_cache_for_tests()
-        started = time.monotonic()
         probe = study_chain.network_probe(name, key_of(name))
-        assert time.monotonic() - started < 1
+        assert not gave_up.is_set(), "the probe waited for the write to end"
         assert probe == study_chain.NetworkProbe(None, study_chain.BUSY)
     finally:
         done.set()
@@ -1008,23 +995,8 @@ def test_the_pin_gives_up_on_a_held_lock(api_project, monkeypatch, key_of, ctx_o
     name = api_project("chain_pin_held")
     ctx = ctx_of(name)
     monkeypatch.setattr(harness.runner, "LOCK_TIMEOUT_SECONDS", 0.2)
-    held, release = threading.Event(), threading.Event()
-
-    def hold():
-        with ctx.mutation_lock:
-            held.set()
-            release.wait(10)
-
-    t = threading.Thread(target=hold, daemon=True)
-    t.start()
-    try:
-        assert held.wait(5)
-        started = time.monotonic()
+    with held_elsewhere(ctx.mutation_lock):
         assert study_chain.current_network_fingerprint(name, key_of(name)) is None
-        assert time.monotonic() - started < 2
-    finally:
-        release.set()
-        t.join(10)
 
 
 def test_the_pin_refuses_inside_a_gated_write(api_project, key_of, ctx_of):

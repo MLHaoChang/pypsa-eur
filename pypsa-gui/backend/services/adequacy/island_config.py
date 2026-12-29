@@ -27,6 +27,7 @@ try:
         CONVERTER_KINDS,
         GFM_CONTROLS,
         ISLAND_HOURLY_CSV,
+        ISLAND_RESERVE_JSON,
         ISLAND_UNIT_HOURLY_COLUMNS,
         ISLAND_UNIT_HOURLY_CSV,
         PRESETS,
@@ -69,6 +70,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     # The I3a hourly tables (plan I3a): without gridspine there are none to write.
     ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"
     ISLAND_HOURLY_CSV = "island_hourly.csv"
+    ISLAND_RESERVE_JSON = "island_reserve.json"
     ISLAND_UNIT_HOURLY_COLUMNS = ()
 
     def validate_island_unit_hourly(df):

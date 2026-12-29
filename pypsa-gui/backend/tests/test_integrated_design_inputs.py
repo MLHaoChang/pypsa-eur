@@ -56,6 +56,7 @@ RULE_MODULES = {
     "services.adequacy.mc",
     "services.adequacy.copt",
     "services.adequacy.critical_feeders",
+    "services.adequacy.critical_load",
     "services.adequacy.link_supply",
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
@@ -110,6 +111,9 @@ CHANGES_NO_FIGURE = {
     },
     "services.adequacy.grid_readiness": {"SCENARIO_WORDS": "the words for a case"},
     "services.atomic_io": {"atomic_write_text": "writes a file"},
+    "services.campus_served": {
+        "serving_only_plant": "says who owns bought equipment; the grid checks buy none"
+    },
     "services.dc_load_profile": {"META_KEY": "the name of an entry of the network"},
     "services.dispatch_status": {"dispatch_status": "whether a stored solve is there"},
     "services.equipment_schedule": {"RATINGS_LIBRARY_FILE": _OWN_STUDY},
@@ -138,7 +142,15 @@ CHANGES_NO_FIGURE = {
     "services.study_chain.record": {"PROVENANCES": "the kinds of a source"},
     "services.workflow_tools": {"solve_freshness": _OWN_STUDY},
     "models.schemas": {"FIRM_POWER_K_MAX": "the limit of a sizing setting"},
+    "services.adequacy.dc_backup": {
+        "critical_loads": "the electrical model's marks, for a sentence beside a figure"
+    },
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
+    "services.adequacy.island_config": {
+        "ContractError": "the electrical model's file, for that sentence",
+        "SIDECAR_NAME": "the electrical model's file, for that sentence",
+        "load_island_config": "the electrical model's file, for that sentence",
+    },
     "services.adequacy.ram_exchange": {
         "RamExchangeError": "a refusal",
         "floor_row": "the reserve of a sizing run, which no design runs",
