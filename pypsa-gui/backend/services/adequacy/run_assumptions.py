@@ -412,7 +412,11 @@ def start_rows(n, cfg: Any = None, island: dict | None = None) -> list[dict]:
     from services.adequacy import start_failures as sf
     from services.adequacy.joint_unit_failures import joint_shares
 
-    from services.adequacy.rare_outages import quoted
+    from services.adequacy import rare_outages
+    from services.adequacy.scope_statements import shown_name
+
+    def quoted(names) -> str:
+        return rare_outages.quoted([shown_name(x) for x in names])
 
     def percent(x: float) -> str:
         return f"{_number(round(100 * x, 2))} %"

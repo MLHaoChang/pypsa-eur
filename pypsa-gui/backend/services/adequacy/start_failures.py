@@ -57,7 +57,7 @@ def entered(n, name: str) -> float | None:
         return None
     try:
         p = float(n.generators.at[name, COLUMN])
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         return None
     return p if math.isfinite(p) else None
 
@@ -132,6 +132,7 @@ def _with_groups(inputs, groups: list[tuple]):
 
 def _refuse_impossible(n, units) -> None:
     from services.adequacy.occurrence import OutageRateError
+    from services.adequacy.scope_statements import shown_name
 
     chances = {
         u.name: entered(n, u.name) for u in units if u.name in n.generators.index
@@ -140,7 +141,9 @@ def _refuse_impossible(n, units) -> None:
         name: p for name, p in chances.items() if p is not None and not 0.0 <= p < 1.0
     }
     if bad:
-        named = ", ".join(f"“{name}” ({p:g})" for name, p in list(bad.items())[:10])
+        named = ", ".join(
+            f"“{shown_name(name)}” ({p:g})" for name, p in list(bad.items())[:10]
+        )
         if len(bad) > 10:
             named += " and others"
         raise OutageRateError(

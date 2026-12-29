@@ -66,7 +66,9 @@ def test_an_entered_value_counts_at_both_ends():
     assert _names(start_range.worst(fleet)) == {"one": 0.01, "two": 0.0188}
 
 
-@pytest.mark.parametrize("value", ["", None, float("nan"), "often", float("inf")])
+@pytest.mark.parametrize(
+    "value", ["", None, float("nan"), "often", float("inf"), [0.1], 10**400]
+)
 def test_a_value_that_is_no_number_is_an_empty_one(value):
     n = _net()
     n.generators["start_failure_rate"] = pd.Series(
@@ -829,3 +831,25 @@ def test_a_shared_cause_that_a_run_brings_about_is_not_measured_either():
     marked = replace(plain, common_cause=(mc.with_certain_outage(event),))
     marked = replace(marked, starts=replace(fleet.starts, measured={}))
     assert starts.settled(marked).units[0].q == starts.settled(plain).units[0].q
+
+
+@pytest.mark.parametrize(
+    "name, shown", [("x" * 200_000, "x" * 79 + "…"), ("a\ud800b", "a?b")]
+)
+def test_the_texts_hold_a_name_of_any_kind(name, shown):
+    from services.adequacy.occurrence import OutageRateError
+
+    row = start_rows(_net((name,)))[0]
+    assert f"“{shown}”" in row["label"] and len(row["label"]) < 300
+    with pytest.raises(OutageRateError, match="fail at a start") as said:
+        sampled_fleet(_net((name,), start_failure_rate={name: 1.5}))
+    assert f"“{shown}” (1.5)" in str(said.value) and len(str(said.value)) < 400
+
+
+@pytest.mark.parametrize("bad", BAD)
+def test_the_reliability_tab_refuses_such_a_chance_from_a_file(
+    client, install_network, bad
+):
+    install_network(_net(start_failure_rate={"one": bad}))
+    r = client.post("/api/results/mc", json={"draws": 500, "seed": 1})
+    assert r.status_code == 422 and "“one”" in str(r.json()["detail"])
