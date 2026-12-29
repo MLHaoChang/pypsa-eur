@@ -313,6 +313,35 @@ def test_a_relaxed_state_beside_a_whole_number_is_that_number():
     assert on["u0"].tolist() == [1.0, 0.0, 0.5, 1.0]
 
 
+@pytest.mark.parametrize(
+    "least, status, on",
+    [(0.0, [1.0, 0.9999999999, 0.0], [1.0, 1.0, 0.0]), (0.4, [1.0] * 3, [0.0] * 3)],
+)
+def test_a_unit_at_no_output_is_on_only_without_a_minimum_load(least, status, on):
+    """Its status says so there, also one just below 1."""
+    n = _net([5.0] * 3, {}, kind="Link", modules=1)
+    n.links.loc["u0", "p_min_pu"] = least
+    n.links_t.p0["u0"], n.links_t.status["u0"] = 0.0, status
+    found = window_state.on_and_output(n, n.c.links, "p0", n.links.index, slice(0, 3))
+    assert found[0]["u0"].tolist() == on
+
+
+def test_a_module_may_start_after_exactly_its_minimum_down_time():
+    off = np.zeros(2, dtype=bool)
+    assert window_state.Carried.of(off, None, np.array([2, 3]), 3).held == 1
+
+
+@pytest.mark.parametrize("ran, stood", [(0, 1), (1, 0)])
+def test_the_last_move_before_the_study_is_a_stop_or_a_start(ran, stood):
+    """Hour 0 is the second hour since then."""
+    n = _net([5.0] * 2, {}, kind="Link", modules=1)
+    n.links.loc["u0", ["up_time_before", "down_time_before"]] = ran, stood
+    n.links_t.p0["u0"] = n.links_t.status["u0"] = float(ran)
+    n.links.loc["u0", "p_min_pu"] = 0.0
+    moves = window_state._moves(n, n.c.links, "p0", n.links.index, 0, 3)
+    assert [m["u0"].tolist() for m in moves] == [[0, ran, 0], [0, stood, 0]]
+
+
 @pytest.mark.parametrize("status", [True, False])  # a plain plan has none
 @pytest.mark.parametrize("seed", range(12))
 def test_whole_units_can_go_on_from_any_state_of_a_relaxed_plan(seed, status):
@@ -536,6 +565,7 @@ def test_which_stored_plans_read_out_of_date(kind, unit, cfg, reached):
     for key, value in unit.items():
         n.c[kind].static.loc["u0", key] = value
     assert window_state.touches(n, cfg) is reached
+    assert window_state.touches(n) is False  # no settings, nothing to judge by
 
 
 @pytest.mark.parametrize(
