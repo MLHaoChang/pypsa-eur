@@ -1431,3 +1431,77 @@ def test_the_torsional_bands_count_where_the_largest_phase_runs(monkeypatch, lat
     }
     out = SLR._torsional(n, inp, {"p_sm": 40.0})
     assert (out["ok"], out["value"]) == (ok, late)
+
+
+def test_a_period_with_too_little_energy_fails_the_smoothing_check(monkeypatch):
+    """Enough power in both periods; 2035 holds 1 of the 16.7 MWh that its two ramps of 100 MW take."""
+    n = _staged(2027, 2035)
+    _candidate(n, "one", False, 2027, p_nom_max=500.0, max_hours=4.0)
+    SLR = _held(monkeypatch, {2027: 100.0, 2035: 100.0})
+    assert SLR._smoothing(n, _two_swings(), {"p_sm": 0.0, "e_sm": 0.0})["ok"]
+    monkeypatch.setattr(
+        SLR,
+        "smoothing_held",
+        lambda _n, var: {2027: 100.0, 2035: 100.0 if var.endswith("p_smooth") else 1.0},
+    )
+    out = SLR._smoothing(n, _two_swings(), {"p_sm": 0.0, "e_sm": 0.0})
+    assert not out["ok"] and out["cut"]["e_floor_mwh"] == pytest.approx(100 / 6)
+
+
+@pytest.mark.parametrize(
+    "sizes, ok",
+    [((40.0, 2.7), True), ((39.0, 2.7), False), ((40.0, 2.6), False)],
+)
+def test_a_plan_with_one_need_takes_both_its_power_and_its_energy(sizes, ok):
+    """40 MW at 10 MW a minute: two ramps take 2.67 MWh."""
+    from services.adequacy import sizing_loop_runner as SLR
+
+    n = _staged(2027, 2035)
+    _candidate(n, "one", False, 2027, p_nom_max=500.0, max_hours=4.0)
+    inp = _two_swings(_phase("2027-01-01", 40.0))
+    out = SLR._smoothing(n, inp, dict(zip(("p_sm", "e_sm"), sizes)))
+    assert out["ok"] is ok
+
+
+def test_a_period_in_which_the_load_does_not_swing_has_no_need(monkeypatch):
+    n = _staged(2027, 2035)
+    _candidate(n, "one", False, 2027, p_nom_max=500.0, max_hours=4.0)
+    SLR = _held(monkeypatch, {2035: 100.0})
+    out = SLR._smoothing(n, _two_swings(), {"p_sm": 0.0, "e_sm": 0.0})
+    assert out["ok"] and "2027" not in out["note"]
+
+
+def test_a_phase_counts_with_its_own_oscillation():
+    """30 MW of swing with 15 of oscillation is more than 40 with none: the simulation was made for that one."""
+    from services.adequacy import sizing_loop_runner as SLR
+
+    n = _staged(2027, 2035)
+    inp = _two_swings(
+        _phase("2027-01-01", 30.0, 15.0),
+        _phase("2035-01-01", 40.0),
+        simulated={"power_floor_mw": 200.0, "energy_floor_mwh": 1.0},
+    )
+    needs = SLR._phase_needs(n, inp)
+    assert {p: need["simulated"] for p, need in needs.items()} == {
+        2027: True,
+        2035: False,
+    }
+    assert [need["swing_mw"] for need in needs.values()] == [45.0, 40.0]
+    inp.envelope = {}  # an envelope without phases
+    assert SLR._phase_needs(n, inp) == {}
+
+
+def test_a_torsional_need_out_of_reach_names_the_period_it_is_for(monkeypatch):
+    """The bands are judged in 2035 only, where the batteries reach 100 MW; the 50 MW of 2027 are no reason."""
+    n = _staged(2027, 2035)
+    _candidate(n, "first", False, 2027, p_nom_max=50.0)
+    _candidate(n, "second", False, 2035, p_nom_max=50.0)
+    SLR = _held(monkeypatch, {2027: 40.0, 2035: 60.0})
+    out = _torsional(SLR, n, _two_swings(), 90.0)
+    assert out["verdict"] == "fail" and out["cut"] == {"p_floor_mw": 90.0}
+    out = _torsional(SLR, n, _two_swings(), 120.0)
+    assert out["lever"] == "none"
+    assert (
+        "120 MW is needed, but the smoothing batteries reach 100 MW at most in 2035."
+        in out["note"]
+    )
