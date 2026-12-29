@@ -13,3 +13,11 @@ Still to do: the last part of the finance tests, all frontend tests, prepush, th
 - Merged with master f3af7ee1. Finance backend tests: 3,962 passed, 1 skipped. All frontend tests: 14,001 passed.
 - The pre-push check was stopped part way. Its one failure so far: `ruff format` on `services/finance/business_case.py`, `tests/test_battery_wear.py`, `tests/test_business_case_engine.py`.
 - Next: format those three, mutants on the changed finance lines (`scripts/coord/mutants.py`), pre-push check, then the PR with `end-value-pr.md` as its text. Reviews: GK finance, GK A, second pass, UX.
+
+## 29 December: rests until 4 January, 17:00Z, with #3416 (owner's priorities, told by the coordinator)
+
+- Merged with master 21fe9b3ec. Master now pays the first investment in the prices of the year it is paid (E5-24); the end value still starts from the cost in the case's money and moves it once, to the last study year. The pins hold both changes and were checked by hand.
+- Nine examples measured again: table in `end-value-pr.md`. 7 % WACC, as shipped.
+- Finance backend tests: 4,040 passed, 1 skipped (master 8f0f1df47). All frontend tests: 14,434 passed (master 21fe9b3ec). Mutants done.
+- The pre-push check was stopped part way with no failure so far.
+- Next: merge master, finance tests and pre-push check again, push to a PR branch, open the PR with `end-value-pr.md` as its text. Reviews: GK finance, GK A, second pass, UX. Both hydrogen hubs again after HUB-FC-1.
