@@ -193,15 +193,15 @@ def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named
     assert path.read_text() == text
 
 
-@pytest.mark.parametrize("beside", [False, True])
-def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+@pytest.mark.parametrize("beside, says", [(False, "unknown bus 'A'"), (True, "switches stand beside “campus”")])
+def test_a_campus_with_wrong_switches_is_not_saved_and_not_run(hub, beside, says):
     path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
     if beside:
         path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
     for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
         with pytest.raises(HTTPException) as exc:
             action()
-        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
+        assert exc.value.status_code == 422 and says in str(exc.value.detail)
     assert path.read_text() == text
     assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
     assert ce.get_state(hub)["campus_yaml"] == text
@@ -1512,7 +1512,8 @@ def purchase_rows():
 
 import hashlib
 
-CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash"]
+CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash",
+                   "voltage_kv", "only_plant"]
 META_FIELDS = {"need", "library_id", "units", "length_km", "currency", "price_year", "provenance", "illustrative",
                "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source",
                "stands_for"}
@@ -1533,6 +1534,7 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
         "name": "campus:TR_132_33_63#1", "kind": "transformer", "basis": "lump", "quantity": 2.0,
         "parts": [{"name": "investment", "upfront_per_unit": 1_652_200.0, "lifetime": 40.0, "fom_share": 0.015}],
         "build_year": 2030, "source": "campus_study", "source_hash": digest,
+        "voltage_kv": None, "only_plant": False,
         "meta": {"need": "transformer GRID_IMPORT", "library_id": "TR_132_33_63", "units": 2, "length_km": None,
                  "currency": "EUR", "price_year": 2025, "provenance": "literature", "illustrative": False,
                  "study_method": "least_cost",
@@ -1540,6 +1542,12 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
                  # nor the purchase columns of plan C14: one first purchase, no lineage
                  "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None,
                  "stands_for": []}}                       # a run without its campus file names no element
+
+
+def test_a_cable_names_its_voltage_and_nothing_else_does(hub):
+    fake_investment(hub, purchase_rows())
+    kv = {a["kind"]: a["voltage_kv"] for a in ce.extra_owner_assets(hub)}
+    assert kv.pop("cable") == 33.0 and set(kv.values()) == {None}
 
 
 def test_the_top_level_keys_are_exactly_the_contract_fields_and_meta(hub):
@@ -2129,6 +2137,18 @@ def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_p
     assert got("N-1:TR1", True, "worst at MV", first) == {"out": True, "older": False}
     (tmp_path / ce.cs.LF_PCC_CSV).unlink()
     assert ce._unsolved(tmp_path) == {"out": True, "older": False}
+
+
+def test_a_new_run_with_an_hour_cut_off_by_a_switch_does_not_read_as_an_old_one(tmp_path):
+    def got(converged, no_supply):
+        pd.DataFrame({"case": "intact", "converged": converged, "no_supply": no_supply}).to_csv(
+            tmp_path / ce.cs.LF_PCC_CSV, index=False)
+        pd.DataFrame({"check": ["campus_voltage"], "detail": ["worst at MV"]}).to_csv(
+            tmp_path / ce.cs.COMPLIANCE_CSV, index=False)
+        return ce._unsolved(tmp_path)
+
+    assert got([True, False], ["", "DC_LOAD"]) is None
+    assert got([False, False], ["", "DC_LOAD"]) == {"out": False, "older": True}    # one hour has no solution
 
 
 def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():

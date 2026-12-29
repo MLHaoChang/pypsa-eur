@@ -231,7 +231,8 @@ function gridPlan({ campus, notHub, count, countRead }: ChapterInputs['grid']): 
     unit: 'checks pass',
     caveat: left.join(' · ') || undefined,
     state: after.state === 'stale' ? 'stale' : 'ready',
-    basis: 'Grid checks, with the proposed measures',
+    basis: campus?.results?.not_calculated ? 'Grid checks only. Some studies do not support switches yet.'
+      : 'Grid checks, with the proposed measures',
     reason: after.state === 'stale' ? 'The network changed since the checks ran.' : undefined,
   }
 }
