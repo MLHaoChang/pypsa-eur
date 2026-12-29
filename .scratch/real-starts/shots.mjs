@@ -94,11 +94,7 @@ try {
     await page.reload(); await L.chooseMode(ctx, 'Expert')
     await page.getByTestId('results-group-reliability').click().catch(() => {})
     await page.waitForTimeout(3000); await pic('reliability', null)
-    await page.getByTestId('eh-reference-design-toggle').click(); await page.waitForTimeout(4000)
-    const panel = page.getByTestId('eh-reference-design-toggle').locator('xpath=ancestor::*[2]')
-    await pic('study-report', panel)
+    // The report itself: card-shots.mjs draws it from study.json.
     await pic('expert-readiness', page.getByTestId('eh-readiness'))
-    if (await page.getByTestId('eh-redundancy-undecided').count()) await pic('undecided', page.getByTestId('eh-redundancy-undecided').locator('xpath=..'), true)
-    else log('no redundancy table in this study')
   })
 } finally { await browser.close(); await L.stopBackend(backend.child) }

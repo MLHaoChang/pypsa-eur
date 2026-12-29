@@ -61,7 +61,7 @@ Measured on four cores. On the concentrator a target of 0.01 % took its whole ho
 
 ## Evidence
 
-- Pictures from the real app on the ammonia template: `.scratch/real-starts/shots/`.
+- Pictures from the real app on the ammonia template: `.scratch/real-starts/shots/`. The study report is drawn from the answer of a real study (9 solves, 17 min 34 s on a busy machine); its redundancy table and the supply systems card are examples.
 - **Before:** the ammonia plan runs its synthesis below the minimum load in some hours and costs 124.5 million EUR.
   **After:** it runs at or above its minimum load or not at all, and costs 126.6 million EUR. `test_a_unit_below_its_minimum_stays_off_and_the_relaxed_method_is_a_setting` shows both on a small site.
 - Pre-push check passes on 37a6d666 (two long backend steps were cut at 10 minutes without a failure).
