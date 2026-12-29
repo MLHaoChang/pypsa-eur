@@ -1,4 +1,8 @@
-# Where this stands, 24 December
+# Where this stands, 29 December
+
+PR #3416. Contains master 8f0f1df47 and all review asks (GK A, GK finance, UX). The nine examples were measured again on both sides: tables in `pr.md`. Still to do: wide tests, mutants, prepush, push, the new head to the reviewers. The rest of this file is the history.
+
+## 24 December
 
 Contains master 4f40cbb7 (with #3259) and #3213 at 2c4bef9275 (its later head d9fee0ad is not merged here). No PR. The rules are in `plan.md`.
 
