@@ -31,6 +31,7 @@ from services.solver import (
     scuc,
     stopped_solves,
     whole_numbers,
+    window_state,
 )
 from services.solver.cfe_constraint import converters_reach
 
@@ -267,6 +268,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    window_state.RULE: (window_state.VERSION, window_state.touches),
     ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
     always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.

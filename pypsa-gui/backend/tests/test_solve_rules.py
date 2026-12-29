@@ -144,6 +144,7 @@ def test_no_merge_drops_a_rule():
         "ramp_start_stop",
         "module_units",
         "candidate_start",
+        "state_over_windows",
         "ramp_limit_on_its_own_asset",
         "always_on_before_a_window",
         "clean_energy_converter",
