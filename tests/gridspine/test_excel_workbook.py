@@ -2482,13 +2482,17 @@ def _golden_cases():
 def stock_link_ports(monkeypatch):
     """PyPSA 1.1 adds a Link's bus2, efficiency2, ... to a table every later Network shares: take them out."""
     links = pypsa.components.types.get("Link")
-    extra = links.defaults.filter(regex=r"^(bus|efficiency|p)([2-9]|\d\d+)$", axis=0).index
+    extra = links.defaults.filter(
+        regex=r"^(bus|efficiency|p)([2-9]|\d\d+)$", axis=0
+    ).index
     stock = dataclasses.replace(links, defaults=links.defaults.drop(extra))
     monkeypatch.setitem(pypsa.components.types.all_components, links.list_name, stock)
 
 
 @pytest.mark.parametrize("case", _golden_cases())
-def test_a_valid_workbook_reads_byte_for_byte_as_the_golden(tmp_path, case, stock_link_ports):
+def test_a_valid_workbook_reads_byte_for_byte_as_the_golden(
+    tmp_path, case, stock_link_ports
+):
     """T5: every frame, dtype, index and sidecar as the reader on the golden's commit read it."""
     from tests.gridspine import excel_golden
 
