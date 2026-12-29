@@ -3,7 +3,7 @@
 
 # 47 A failed grid check leads back into the search
 
-Status: plan of 28 December; waits for the GO of GK A2 and GK GridSpine, nobody builds before
+Status: GO with conditions from GK A2 and GK GridSpine (28 December, on 6bcf41b5f2); their conditions are in the text below. Nobody builds before #3351 is on master
 Size: PR 0 (S to M), PR 1 (M), PR 2 (cut after both measurements)
 Review: GK A2 (search, confirmation, words), GK GridSpine (checks, needs), GK app (stored record), UX
 Blocked by: #3351 on master; PR 2 also by 06
@@ -56,35 +56,49 @@ Only the seven sets with 4 generators and the second transformer may still reach
 
 Scripts: `repro/grid_checks_every_set.py`, `grid_checks_own_rows.py`, `grid_checks_shared_load.py`.
 
-## PR 0: the checks get a dispatch the site would really run (S to M)
+## PR 0: the checks get a dispatch the site would really run
 
-Before PR 1, which would otherwise try dearer sets for nothing. GK GridSpine decides the method.
+**Part A, the off-grid rows, belongs to #3351** (GK GridSpine's NOT OK of 28 December there): held with all sizes fixed; a set that cannot hold them fails this check or is "not decided" with the solver's reason, never "does not serve its load"; where the project has the rows switched off, the page says so.
 
-1. The dispatch for the grid checks holds the project's off-grid rows with all sizes fixed, as `island_survival` does already. A set that cannot hold them is said by name, not as an error.
-2. Equal engines that run share their output, as their droop makes them. How: GK GridSpine. It must not change the energy or the yearly cost.
-3. The yearly cost shown and the dispatch checked belong to one solve.
-4. Test: the data centre's chosen set fails no check; the switchgear stays open, so the design still reads "not decided". Mutants: rows skipped; one engine carries all.
+**Part B, room on the import (S to M), is PR 0:**
+
+1. In every hour, for every running unit: import plus that unit's output stays within what the import can carry. The limit is in MVA, so the load flow checks it afterwards and it is tightened if needed. On the data centre two engines at 4.5 MW instead of one at 9: about 95 %, same cost.
+2. Which limit: the **transformer's rating**. The page says that the contracted 40 MW are exceeded after a loss. Whether they must hold too is a question for the owner (GK GridSpine's rough estimate: 2 to 3 million EUR a year).
+3. **One dispatch:** the running cost that ranks the sets, the cost shown and the grid checks come from the same solve, rows and room included.
+4. Test: the data centre's chosen set fails no check, and still reads "not decided" (switchgear, range of the hours). Mutants: rows skipped; one engine carries all; cost from another solve.
+
+### Where else the off-grid rows are skipped
+
+`solver/island.py`, `dispatch_only`: when nothing the rows can size is extendable, in a fixed-size run ("sizing off", `_fixed_design`) and in the contingency re-solves (`_ic_operational`). The owner chose this on 12 October: the rows are a sizing standard and could only make an as-built dispatch infeasible.
+
+- **The same fault can show outside #3351:** the grid study reads the stored dispatch. Shown for the data centre with all sizes fixed: the UPS stands at 0 MWh, and the island check fails for it. That is the state of a project after a design is taken into it (45), or after a fixed-size run. Read, not run through the app.
+- The contingency re-solves count outages. They stay as they are.
+- **Proposal, needs the owner because it changes that choice:** a solve with fixed sizes holds the rows. If they cannot be held, it runs without them as today and says so beside every island result. Own small issue before 45 goes live.
 
 ## PR 1: the next cheapest set
 
 1. **Order of a run:** search as today, then the grid checks on its choice, then the confirmation on fresh draws. The confirmation comes last and once, on the set that is proposed; so its draws never help to choose.
-2. A set with a **failed** check is ruled out, that set only. The next is what the search's own rule picks from the rows that are left. Nothing is simulated again. No larger set is ruled out with it, and no cheaper one is passed over unchecked.
-3. The rule holds with a goal that is "not decided", which is the usual first answer: sets that may reach the goal are tried; a set that misses it is never proposed because it passes the grid checks.
+2. A set with a **failed** check is ruled out, that set only, also when another of its checks is open. Three failures hold for more sets (GK GridSpine), each with a test: the loss of the only transformer in front of a load, for every set without the second one; a fault level above a rating, for every set that contains the failed one; the voltage at the grid connection, for all, so the loop ends. The next is what the search's own rule picks from the rows that are left. Nothing is simulated again. Apart from these, no larger set is ruled out with it, and no cheaper one is passed over unchecked. No set is ruled out on a dispatch that was not asked to keep the rows and the room (PR 0).
+3. The rule holds with a goal that is "not decided", which is the usual first answer: sets that may reach the goal are tried; a set that misses it is never proposed because it passes the grid checks. While no set surely reaches the goal, the search picks the closest to it, so the page does not say "the cheapest".
 4. An **open** check rules nothing out and is no pass: the set stays the proposal, "not decided", with the check named.
 5. **Three ends, each with its own words** (UX):
    - a set without a failed check: the proposal;
-   - all sets that may reach the goal fail: "None of the designs on offer passes the grid checks", with the search's first choice, its failed checks and how many sets were checked;
-   - time is up: "n of m checked". Never "proven", never "not reachable".
+   - all sets that may reach the goal fail, and none was left out for time: "None of the designs on offer passes the grid checks", with the search's first choice, its failed checks and how many sets were checked;
+   - time is up: "n of m checked". Never "proven", never "not reachable". The same when the search itself left sets out for time.
 6. The time for the checks is measured on the first one and counted in the run's limit, which stays under 24 h. Stop works between and inside checks, as today.
-7. **"Proven" needs more:** every cheaper set either misses the goal for certain or has a failed check on record. A failed check that rests on an assumed value still rules the set out, but then the outcome is not "proven", and the page names the value.
+7. **"Proven" needs more:** every cheaper set either misses the goal for certain or has a failed check on record. A failed check that rests on an assumed value still rules the set out, but then the outcome is not "proven", and the page names the value and the cost of the set. An assumed **range**: failing at both ends is failed, at one end open, at neither passed. `search_outcome` decides "proven" from the stored rows, not the loop.
 8. Stored: for each set ruled out its units, cost, and the failed checks with value and limit. This changes the record's schema version; a record of the old version is refused as today.
 9. A grid check that crashes or was not run rules nothing out and ends the loop.
+10. The site reaches the goal without a purchase but fails a check: the loop may propose equipment, the outcome is not "not needed", and the page says the purchase is for the grid check. Without a goal the loop doesn't run; the failed checks are shown.
+11. The confirmation runs once, with its own seed; if it disagrees, "not decided" and no next set. No grid check may read a drawn figure.
+12. "No failed check" is not "passes", and "judged in chosen hours only" stands beside the result until every hour is judged (#3291, #3465).
 
 **Tests, each with a mutant that fails it**
 
 - A made-up site with four sets that reach the goal, checks replaced by a table: cheapest fails, second open, third passes. The second is the proposal. Second fails too: the third.
 - A larger set fails and a dearer, smaller one passes: found. Mutant: larger sets ruled out.
 - All fail; time is up after two; a stop during the second check: three different ends.
+- A cheaper set with an open check, or one that failed on an assumed value, is no proof. Goal reached without purchase but a check fails; no goal: one test each.
 - The confirmation runs once, on the proposal. Mutant: before the checks.
 - One set whose first choice passes gives today's result to the last digit.
 - The data centre for real: the result agrees with step 0.
@@ -95,16 +109,21 @@ Cut after step 0, with GK GridSpine. For each check that no set passes, one of t
 
 | Need | Answer | Known today |
 |---|---|---|
-| more or larger equipment | a unit on offer (06): transformer by number or rating, smoothing battery; reactive power through 09 | the translation from check to need in `study_chain/feedback*.py` and `adequacy/sizing_loop*.py` can be reused, its free sizes cannot |
-| another way of running | dispatch that keeps room, with its yearly cost; no purchase | the data centre's two failures are this one: PR 0 |
+| more or larger equipment | a unit on offer (06): second grid-forming unit (microgrid), transformer by number or rating, smoothing battery; reactive power through 09 | the translation from check to need in `study_chain/feedback*.py` and `adequacy/sizing_loop*.py` can be reused, its free sizes cannot |
+| another way of running | dispatch that keeps room, with its yearly cost; no purchase | the data centre's import and its UPS are this one: PR 0. Its cost counts before sets are compared |
 | neither | named: "nothing on offer cures this" | - |
 
 New units go through the whole search: reliability, dispatch and all checks. Flicker and load swing become checks of the run where the site has such a load; without its data they are open.
 
-## Questions to the gatekeepers
+## Microgrid: what is known
 
-- **GK A2, 1:** is condition 7 right about assumed values? **2:** is it sound that grid checks choose among sets on the drawn figures, with one confirmation at the end?
-- **GK GridSpine, 1:** import at 104 % after the loss of a generator: a fault of the design, or of a dispatch that leaves no room? If the second, should the run judge the set on a dispatch that keeps room? **2:** the UPS battery's stored energy: does any unit on offer change it, or does the UPS itself have to be on offer? **3:** is there a check whose failure holds for every other set too, so the loop can end early?
+| One year, off-grid rules | Running cost, EUR million a year | Without the grid |
+|---|---|---|
+| off, as shipped; 1 diesel | 3.85 | unit trip, load step and PV loss fail in 9 hours |
+| on; 1 diesel | 4.63 | only the unit trip fails, in 11 hours: the one grid-forming battery can trip while no diesel runs |
+| on; 1 diesel and 4 batteries (GK GridSpine's run) | 3.6 | no failed check |
+
+The owner has already decided that the rules are on in both microgrids (MG-REPAIR-1, 23 December); that repair is not on master. The table of all sets follows on that basis. The loss of a unit stays open there: the outage check doesn't run on the island load flow yet.
 
 ## Templates (ALL-TEMPLATES-1)
 
