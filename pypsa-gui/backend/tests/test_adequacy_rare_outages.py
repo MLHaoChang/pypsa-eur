@@ -697,6 +697,12 @@ def test_stores_built_in_different_years_are_not_alike():
     )
     assert R._stores_alike([early, early]) is True
     assert R._stores_alike([early, late]) is False
+    # Nor are two that differ in their energy per period alone.
+    small, large = (
+        dataclasses.replace(early, energy_series=np.array(mwh, dtype=float))
+        for mwh in ([10, 20], [20, 20])
+    )
+    assert R._stores_alike([small, large]) is False
 
 
 def test_a_pockets_expected_joint_outages_follow_the_period_with_the_fewest():
