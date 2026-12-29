@@ -1,0 +1,1 @@
+* Change(pypsa-gui): The two island microgrid examples pass their island frequency check in every hour again. The single-year one now plans with the island limits on. Both hold 0.025 MW for losses and 60 s in each battery, and the staged one's batteries have a droop of 1.5 % (was 2 %). Projects made from these examples before keep their settings.
