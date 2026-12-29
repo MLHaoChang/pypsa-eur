@@ -136,8 +136,8 @@ def test_the_chats_check_sees_a_lost_voltage_control_or_state():
 
     assert holds(text) is True
     grid, off = (
-        "\t1  50.0  0  999  -999  1.05  100  1  ",
-        "\t2  25.0  0  999  -999  1.0  100  0  ",
+        "\t1  50.0  0  Inf  -Inf  1.05  100  1  ",
+        "\t2  25.0  0  Inf  -Inf  1.0  100  0  ",
     )
     end = "\t4  1  0.0"
     for old, new in (
