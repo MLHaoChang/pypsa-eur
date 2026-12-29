@@ -203,7 +203,7 @@ def test_the_results_show_the_reserve_that_the_modules_hold(tmp_path):
 
 
 def test_the_results_count_modules_that_just_started_as_held_down():
-    n = _site(12, "start", split=False)
+    n = _site(13, "start", split=False)
     _cost(n, "reserve")
     kept = n.generators_t[reserve.READY]["m"]
     g = n.generators.loc["m"]
