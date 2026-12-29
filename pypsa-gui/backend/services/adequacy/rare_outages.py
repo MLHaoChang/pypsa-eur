@@ -100,10 +100,9 @@ def _stores_alike(stores) -> bool:
     outage can change which of them empties first, and so shorten a later one."""
 
     def shape(s):
-        series = (
-            None
-            if s.capacity_series is None
-            else np.asarray(s.capacity_series).tobytes()
+        series = tuple(
+            None if x is None else np.asarray(x).tobytes()
+            for x in (s.capacity_series, s.energy_series)
         )
         return s.p_nom_mw, s.e_nom_mwh, s.eff_store, s.eff_dispatch, series
 

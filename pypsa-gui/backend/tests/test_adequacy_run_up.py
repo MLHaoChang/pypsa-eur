@@ -930,7 +930,7 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
         weights=np.array([2000.0] * 3 + [1.0] * 3),
         periods=(("x", 0, 3), ("y", 3, 6)),
         storage=(
-            replace(_store(5.0, 20.0), capacity_series=size),
+            replace(_store(5.0, 20.0), capacity_series=size, energy_series=4 * size),
             _store(5.0, 20.0, "plain"),
         ),
         planned_out=((2, np.array([True] + [False] * 5)),),
@@ -947,6 +947,7 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
     assert np.array_equal(x.units[1].capacity_series, size[index])
     assert x.units[2] is unit and x.storage[1] is inputs.storage[1]
     assert np.array_equal(x.storage[0].capacity_series, size[index])
+    assert np.array_equal(x.storage[0].energy_series, 4 * size[index])
     [(name, mw)] = x.import_firm
     assert name == "cable" and np.array_equal(mw, index + 1.0)
     # Each repeat has the windows of its own copy, the counted hours theirs.
@@ -956,6 +957,28 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
     assert run_up.counted(inputs).all()
     plan = run_up.plan_of(replace(inputs, planned_out=()))
     assert np.array_equal(plan.start["y"][0], [7 * 4.0, 20.0])
+
+
+@pytest.mark.parametrize("sizes", [(20.0, 2000.0), (2000.0, 20.0)])
+def test_a_battery_with_a_size_per_period_enters_each_week_with_its_own(sizes):
+    """Its energy does not follow its power, so ``energy_series`` says it for each hour."""
+
+    def hours(*mwh):
+        store = replace(
+            _store(10.0, max(mwh)),
+            capacity_series=np.full(336, 10.0),
+            energy_series=np.repeat(mwh, 168),
+        )
+        periods = (("x", 0, 168), ("y", 168, 336))
+        week = _week([_unit("a", 10.0, 0.05)], [store], 8.0, 336, periods=periods)
+        res = mc.mc_adequacy(week, draws=400, max_draws=400, seed=3)
+        return [res["by_period"][p]["lole_hours"] for p in ("x", "y")]
+
+    x, y = hours(*sizes)
+    assert (x > 2 * y) if sizes[0] < sizes[1] else (y > 2 * x)
+    # As with one size in both periods, but for the run-up: the larger battery's is longer.
+    assert x == pytest.approx(hours(sizes[0], sizes[0])[0], rel=0.01)
+    assert y == pytest.approx(hours(sizes[1], sizes[1])[1], rel=0.01)
 
 
 def test_the_copies_without_a_place_in_the_year_have_no_windows_before_them():
