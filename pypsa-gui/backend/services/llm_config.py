@@ -1102,7 +1102,7 @@ def resolve_role(role: str) -> LLMProfile:
         return resolve_active()
     if pid in by_id:
         return by_id[pid]
-    raise ProfileNotConfiguredError(f"the profile marked for {role} was deleted or does not load: {pid!r}")
+    raise ProfileNotConfiguredError(f"the profile marked for {role} was deleted or does not load")
 
 
 def load_presets() -> list[dict]:
