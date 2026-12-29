@@ -321,10 +321,12 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
                 "without its breakdown",
             )
     # Per battery: the life the sizing charged its cells for. Also where there is no single LP total.
-    from services.solver.battery_wear import charged, not_charged, out_of_range, unreadable
+    from services.solver.battery_wear import by_asset, charged, not_charged, out_of_range, unreadable
 
     if worn := charged(n):
         out["battery_wear"] = worn
+        # On the cost totals' basis (undiscounted, over each period's years), unlike `battery_wear_eur`.
+        out["battery_wear_total_eur"] = sum(v for years in by_asset(n).values() for v in years.values())
     if unreadable(n):
         out["battery_wear_unreadable"] = True
     if missing := not_charged(n, cfg):

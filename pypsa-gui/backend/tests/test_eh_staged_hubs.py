@@ -201,13 +201,13 @@ def test_from_template_creates_both_with_their_blocks(client, tmp_path, monkeypa
 
 # ── the plan solves ─────────────────────────────────────────────────────────
 
-def _solve(tid, monkeypatch, tmp_path):
+def _open(tid, monkeypatch, tmp_path):
+    """The template as a project of the app: its own solver settings and island file. ``(network, settings)``."""
     import routers.simulation as sim_router
     from routers.projects import _solver_config_from_dict
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
     from services.pypsa_service import PyPSAService
     from services.solver import island as I
-    from services.solver_service import run_simulation
     from tests.conftest import install_network_into_backend
 
     if tid in T.ISLAND_CONFIG:
@@ -216,9 +216,19 @@ def _solve(tid, monkeypatch, tmp_path):
         isl["cuts"] = []
         monkeypatch.setattr(I, "load_project_island", lambda: isl)
     install_network_into_backend(T.BUILDERS[tid]())
+    if tid in T.ISLAND_CONFIG:
+        # Solved from a project folder, as the app does: the solve records the island settings it read.
+        monkeypatch.setattr(PyPSAService.get_active_context(), "storage_dir", str(tmp_path))
     cfg = _solver_config_from_dict(T.solver_config(tid))
     sim_router._state["solver_config"] = cfg
-    n = PyPSAService.get_network()
+    return PyPSAService.get_network(), cfg
+
+
+def _solve(tid, monkeypatch, tmp_path):
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    n, cfg = _open(tid, monkeypatch, tmp_path)
     state: dict = {}
     status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
                                   queue.SimpleQueue(), state_update=lambda **k: state.update(k))

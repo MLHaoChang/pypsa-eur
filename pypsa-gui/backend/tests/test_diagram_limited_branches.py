@@ -720,3 +720,18 @@ def test_a_limit_shows_four_digits_as_the_capacity_column_does():
     m = rbd.template_rbd(n, period="ALL")
     (link,) = [c for c in rbd.components(m.root) if c.name == IMPORT]
     assert link.note == "limited to 16.67 MW in some hours: counted at that"
+
+
+def test_a_project_without_a_stored_study_says_that_it_is_limited(
+    monkeypatch, tmp_path
+):
+    """The Guided flow asks this probe, which compares no fingerprint, on every solved project."""
+    from types import SimpleNamespace
+
+    from services import study_chain
+
+    n = site()
+    monkeypatch.setattr(study_chain, "_resident", lambda *a: SimpleNamespace(network=n))
+    assert study_chain.stored_probe(tmp_path, "p", "k").limited is False
+    n.links.loc[IMPORT, "p_max_pu"] = 0.5
+    assert study_chain.stored_probe(tmp_path, "p", "k").limited is True

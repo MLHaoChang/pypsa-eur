@@ -251,9 +251,8 @@ SETTINGS: tuple[Setting, ...] = (
         _s(
             "eh_critical",
             "Critical load",
-            "This load must not be lost, wherever it is connected. Mark also what a critical "
-            "load cannot run without, such as the cooling of servers. Every load on a critical "
-            "bus counts as critical without this mark.",
+            "This load must not be lost, wherever it is connected. Mark also what it cannot "
+            "run without, such as the cooling of servers.",
             kind="bool",
         ),
         "reliability",
@@ -497,6 +496,22 @@ SETTINGS: tuple[Setting, ...] = (
         _DISPATCH,
         writes=(f"{SOLVER_CONFIG} dsr_price_eur_per_mwh",),
         default=0.0,
+    ),
+    # Paid removal (CO2-REMOVAL-1, services/co2_override.py).
+    Setting(
+        "emissions",
+        _s(
+            "co2_price_pays_removal",
+            "Pay for removed CO₂ at this price",
+            "A plant that removes CO₂ earns the CO₂ price for each tonne. Off: it earns nothing for it.",
+            kind="bool",
+            depth="advanced",
+            aliases=("negative emissions", "carbon removal", "BECCS", "CDR"),
+        ),
+        "running_cost",
+        _DISPATCH,
+        writes=(f"{SOLVER_CONFIG} co2_price_pays_removal",),
+        default=False,
     ),
     # Optimisation levers (models/energy_hub.py OptimizationLevers): per-run overrides of the archetype pack.
     Setting(

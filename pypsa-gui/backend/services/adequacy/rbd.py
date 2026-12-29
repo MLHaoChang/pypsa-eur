@@ -732,7 +732,11 @@ def _with_outage_data(name: str, params: pd.DataFrame, cap: float) -> Component:
             f"assumed failed: outage-rate {why} is not FOR or EFORd "
             "(refused; fails closed)",
         )
-    return Component(name, float(row["rate"]), float(row["mttr_hours"]), cap, source)
+    own = source == "carrier_default" and row["mttr_source"] == "asset"
+    note = "the repair time is the asset's own" if own else ""
+    return Component(
+        name, float(row["rate"]), float(row["mttr_hours"]), cap, source, note
+    )
 
 
 def _left_out(branch) -> str:

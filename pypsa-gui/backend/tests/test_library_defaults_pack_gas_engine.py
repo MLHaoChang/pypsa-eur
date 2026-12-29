@@ -119,6 +119,23 @@ def test_the_data_centres_gensets_run_at_the_gas_price(name):
     ).tolist() == pytest.approx([67.65] * len(gas), abs=1e-3)
 
 
+@pytest.mark.parametrize("name", ["eh_datacenter", "eh_datacenter_staged"])
+def test_a_typed_heat_rate_prices_every_genset_of_the_data_centres(name):
+    from models.flex_archetypes import DataCentreLoadSpec
+
+    spec = DataCentreLoadSpec.model_validate(
+        {
+            **eh_templates.dc_load_preset(name),
+            "gensets": [{"fuel": "gas", "heat_rate_mwh_fuel_per_mwh_el": 2.5}],
+        }
+    )
+    g = eh_templates.BUILDERS[name](load_spec=spec).generators
+    gas = g[g.carrier == "gas"]
+    # 67.65 x 2.5 + 8.0148 of upkeep, for the existing gensets and the new ones of every stage.
+    assert gas.p_nom_extendable.any() and not gas.p_nom_extendable.all()
+    assert gas.marginal_cost.tolist() == pytest.approx([177.1398] * len(gas), abs=1e-3)
+
+
 def test_a_sites_gas_gensets_cost_the_same_as_the_data_centres():
     n = eh_site.build_eh_site({"site_type": "industrial"})
     gas = n.generators[n.generators.carrier == "gas"]

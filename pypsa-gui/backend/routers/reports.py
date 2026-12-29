@@ -212,8 +212,11 @@ def get_report_version(report_id: str, version: int,
 
 @router.get("/{name}/reports/{report_id}/figures/{figure_id}")
 def get_report_figure(report_id: str, figure_id: str,
-                      project: AuthorizedProject = ProjectAccessDep) -> FileResponse:
+                      project: AuthorizedProject = ProjectAccessDep,
+                      db: DBSession = Depends(get_db)) -> FileResponse:
     """The figure PNG, inline — the viewer's `<img src>` and nothing else."""
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
     try:
         path = store.figure_path(project.directory, report_id, figure_id)
     except store.ReportStoreError as exc:
@@ -585,13 +588,10 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
     row = SimpleNamespace(name=project.name, storage_path=str(d), project_kind=None,
                           org_id=project.org_id, id=project.uuid)
     try:
-        ramp = connection_ramp(row)
+        out["dc_load"] = campus_electrical._quiet_read(
+            ctx, lambda n, tz: v.state_view(d, n, connection_ramp(row), timezone=tz))
     except RampUnreadable as exc:
         out["dc_load"] = {"message": f"The load run was not checked. {exc}"}
-        return out
-    try:
-        out["dc_load"] = campus_electrical._quiet_read(
-            ctx, lambda n, tz: v.state_view(d, n, ramp, timezone=tz))
     except CoolingPlantUnreadable as exc:
         logger.warning("reports: load run not read, cooling plant unreadable: %s", exc, exc_info=True)
         out["dc_load"] = {"message": "The load run could not be checked: the cooling plant's figures "
@@ -683,6 +683,8 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         # The Study chain's stages, as GET /study-chain returns them (DC chain 33); a chain that cannot be
         # read is a chapter stated not established.
         from services import study_chain
+        from routers.study_chain import draws_diagram
+        from services.study_chain import marking
 
         try:
             out["study_chain"] = study_chain.chain_state(
@@ -692,6 +694,9 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
             # not established, with its cause in the log. Any other error is a bug and surfaces.
             logger.warning("reports: study chain not read", exc_info=True)
             out["study_chain"] = {}
+        else:
+            out["study_chain"]["stages"] = marking.shown(
+                d, out["study_chain"]["stages"], draws_diagram(project))
         out.update(_study_load_sources(project, d))
         out.update(_study_time_base_source(project))
         out.update(_study_ram_source(project))

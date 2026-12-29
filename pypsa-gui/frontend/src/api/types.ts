@@ -3,6 +3,9 @@ import type { ReserveDirection, ReserveKind } from './reserves'
 export interface Bus {
   name: string; v_nom: number; carrier: string; x: number; y: number
   country: string; unit: string; control: string; sub_network: string
+  /** What the last solve found (absent before one); `control` and `sub_network` stay as typed. */
+  control_solved?: string | null
+  sub_network_solved?: string | null
   // Energy Hub tags (P14, custom columns — absent until first set).
   eh_poc?: boolean | null
   eh_critical?: boolean | null
@@ -85,6 +88,8 @@ export interface Generator {
   p_nom_opt?: number
   // PyPSA AC control mode. Consumed by n.pf() in Stage 2; defaults to 'PQ'.
   control: 'PQ' | 'PV' | 'Slack'
+  /** What the last solve found; `control` stays as typed. */
+  control_solved?: string | null
   marginal_cost: number; capital_cost: number; fom_cost: number
   overnight_cost: number | null
   discount_rate: number | null
@@ -249,6 +254,8 @@ export interface SolverConfig {
   // snapshot uses the period's price; periods missing from the dict fall
   // back to the scalar `co2_price`. Ignored on flat (single-period) networks.
   co2_price_per_period?: Record<string, number>
+  // Pay the CO₂ price for removed CO₂ too (CO2-REMOVAL-1). Missing or false: it earns nothing.
+  co2_price_pays_removal?: boolean
   // The CO₂ limit goal (DC review 02, `services/solver/co2_cap.py`): t CO₂ per
   // year, one cap row per investment period. null = off; 0 = no emissions.
   co2_limit_t_per_yr?: number | null
@@ -910,6 +917,8 @@ export interface CompareStudy {
   state: 'current' | 'out_of_date'
   // EUR, excluding shed load; per year when period_basis is single_period.
   cost_at_target_eur: number | null
+  // Why the study has no cost, in words; null when it has one.
+  cost_reason?: string | null
   // The cost is withheld: an older rule worked it out.
   cost_out_of_date?: boolean
   period_basis: string | null
@@ -1529,6 +1538,8 @@ export interface FinanceState {
   digest: string
   status: string
   message?: string
+  /** The template's assumed inputs; `current` while the stored value is still the shipped one. */
+  assumed?: Record<string, { value: unknown; source: string; source_year?: number | null; note?: string | null; current: boolean }>
 }
 
 /** One broken edge of a report's or the investment case's verdict (`provenance_graph.studies.verdict_wire`, PG-05):

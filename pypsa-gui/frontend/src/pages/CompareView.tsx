@@ -3143,9 +3143,13 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
           {p.eh_study.battery_notes.map(note => <p key={note} className="mt-1">{note}</p>)}
         </details>
       ))}
-      {[a, b].map((p, i) => p.eh_study?.cost_out_of_date && (
+      {[[a, sa] as const, [b, sb] as const].map(([p, s], i) => s.cost_out_of_date ? (
         <p key={i} className="text-[11px] text-muted" data-testid="compare-study-cost-old">
           “{p.name}”: the cost comes from an older rule. Run the study again.
+        </p>
+      ) : s.cost_reason && (
+        <p key={i} className="text-[11px] text-warn">
+          “{p.name}” has no study cost: {s.cost_reason}.
         </p>
       ))}
     </Section>

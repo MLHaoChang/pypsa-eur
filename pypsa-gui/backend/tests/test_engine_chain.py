@@ -220,8 +220,10 @@ def test_power_producer_the_solve_pays_into_the_investment_case(
     spent = _spent(
         client, lines, lambda line: line["asset"] in (None, "not_established")
     )
+    # The library's 2025 prices, in the case's 2030 money (MONEY-YEAR-2).
+    in_2030 = (1 + fin["escalation"]["capex"]) ** 5
     assert spent == pytest.approx(
-        _overnight(n) * (1 + fin["contingency_share"]), rel=1e-6
+        _overnight(n) * in_2030 * (1 + fin["contingency_share"]), rel=1e-6
     )
 
     # The objective is yearly equipment cost + variable cost - what the grid paid net.

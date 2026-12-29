@@ -94,6 +94,7 @@ from __future__ import annotations
 import logging
 import math
 
+from services.adequacy.battery_relief import BatteryOrderUnknown
 from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.mc import MAX_DRAWS
 
@@ -135,7 +136,7 @@ ENERGY_FLOOR_MWH = 1.0
 _OPTIMAL = ("ok", "optimal")
 
 _ROW_KEYS = ("eps_permyriad", "solve_status", "condition", "cost_eur",
-             "ens_mwh", "cap_mwh", "binding", "plateau", "mc")
+             "cost_reason", "ens_mwh", "cap_mwh", "binding", "plateau", "mc")
 
 
 def _f(v) -> float | None:
@@ -222,12 +223,15 @@ def _warn_if_crn_broke(plan_hash, reused: dict, fresh: dict) -> None:
             plan_hash)
 
 
-def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc) -> dict:
+def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc,
+         cost_reason=None) -> dict:
     return {
         "eps_permyriad": float(eps),
         "solve_status": str(status) if status is not None else "failed",
         "condition": condition,
         "cost_eur": cost,
+        # Why a solved iterate has no cost, in words; None when it has one.
+        "cost_reason": cost_reason,
         "ens_mwh": ens,
         "cap_mwh": cap,
         "binding": binding,
@@ -351,6 +355,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         status = res.get("status")
         condition = res.get("condition")
         cost = _f(res.get("cost_eur"))
+        why = res.get("cost_reason")
         ens = _f(res.get("ens_mwh"))
         cap = _f(res.get("cap_mwh"))
         binding = res.get("binding")
@@ -359,7 +364,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # NEVER evaluated: `p_nom_opt` still holds the previous plan, so
             # an MC here would score the wrong iterate against this ε.
             row = _row(e, status, condition, cost, ens, cap, binding,
-                       False, None)
+                       False, None, why)
             _emit(row)
             return row, ("infeasible" if _is_infeasible(status, condition)
                          else "failed"), None
@@ -385,10 +390,14 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if metrics is None:
             try:
                 plan_hash, fresh = evaluate()
+            except BatteryOrderUnknown as exc:
+                row = _row(e, status, str(exc), cost, ens, cap, binding, False, None)
+                _emit(row)
+                return row, "undecided", None
             except Exception as exc:                          # noqa: BLE001
                 logger.exception("coupling loop: evaluate raised at eps=%r", e)
                 row = _row(e, status, f"evaluate failed: {exc}",
-                           cost, ens, cap, binding, False, None)
+                           cost, ens, cap, binding, False, None, why)
                 _emit(row)
                 return row, "error", None
             if reusable and plan_hash is not None \
@@ -413,7 +422,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # route's record running for ever with no iterates on it.
             logger.exception("coupling loop: unusable metrics at eps=%r", e)
             row = _row(e, status, f"evaluate returned unusable metrics: {exc}",
-                       cost, ens, cap, binding, False, None)
+                       cost, ens, cap, binding, False, None, why)
             _emit(row)
             return row, "error", None
         # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
@@ -421,7 +430,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
                                   mc["event_h"], mc["n_samples"], MAX_DRAWS,
                                   mc.get("rare_outages"))
-        row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
+        row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc, why)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
                 "not_confident": "not_confident"}[mc["goal"]["verdict"]]
@@ -435,6 +444,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
 
     # ── tightening ────────────────────────────────────────────────────────
     verdict: str | None = None
+    not_decided: str | None = None  # why no plan can be judged (E4-60)
     met_eps: float | None = None
     met_hash = None
     miss_eps: float | None = None
@@ -449,6 +459,9 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
 
         if kind == "error":
             verdict = "failed"
+            break
+        if kind == "undecided":
+            verdict, not_decided = "not_confident", row["condition"]
             break
         if kind == "infeasible":
             # Nested feasibility: every tighter ε is infeasible too. No met
@@ -526,7 +539,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if kind == "error":
             verdict = "failed"
             break
-        if kind in ("infeasible", "failed"):
+        if kind in ("infeasible", "failed", "undecided"):
             # Neither half of the bracket is now trustworthy and the answer in
             # hand is already valid; stop rather than guess a direction.
             break
@@ -564,13 +577,14 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         unsure,
         key=lambda r: (r["cost_eur"] if r["cost_eur"] is not None
                        else math.inf, -r["eps_permyriad"]),
-    ) if verdict == "not_confident" else None
+    ) if verdict == "not_confident" and not not_decided else None
 
     return {
         "status": verdict,
         "iterations": iterations,
         "final": final,
         "nearest": nearest,
+        "not_decided": not_decided,
         # Reported, never iterated for: the interval's width is a DRAWS
         # decision, and tightening the cap to buy confidence spends solves on
         # a question more draws answer (plan §1, the stopping band).
