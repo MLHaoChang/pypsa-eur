@@ -3,7 +3,7 @@
 
 # 38 An element beside a capped block claims a lowest cut-set order of ">3"
 
-Status: ready-for-agent
+Status: done (#3505)
 Numbered 28 on `claude/staged-fmeca-per-period`; that number is taken on master.
 Size: S
 Review: GK A and second pass; UX only if a new wording appears
@@ -21,9 +21,9 @@ Single points of failure are not affected: a capped search finds every one.
 
 `fmeca_table` takes the elements in doubt from `_names_under(root, t.capped, ...)`, which only goes down from a capped block. In a capped search, any element without a cut set found could be in one that was missed.
 
-- [ ] In the example, `x` does not read `">3"`
-- [ ] An order found by the search still shows, unless a smaller one may have been missed
-- [ ] The capped case in `tests/fixtures/flat_fmeca_pins.json` moves only where this changes a row
+- [x] In the example, `x` does not read `">3"`: it reads 3
+- [x] An order found by the search still shows, unless a smaller one may have been missed: every order is exact now
+- Does not apply: `tests/fixtures/flat_fmeca_pins.json` never reached master. The comparison of whole tables with master (GK condition 1 below) takes its place.
 
 ## Files
 
