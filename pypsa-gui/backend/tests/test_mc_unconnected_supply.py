@@ -1117,3 +1117,27 @@ def test_the_screening_says_which_load_a_supply_does_not_reach():
     )
     out = build_copt_payload(n, SolverConfig(), get_lock=contextlib.nullcontext)
     assert "leads from “pv” to “load a”" in str(out["assumptions"])
+
+
+@pytest.mark.parametrize("buses", [4, 12])
+def test_the_question_reads_each_branch_once_however_many_loads_there_are(
+    buses, monkeypatch
+):
+    """The screens ask it for every older study, and each read goes over all hours."""
+    from services.adequacy import connected
+    from services.adequacy.link_supply import reach_matters
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=24, freq="h"))
+    for i in range(buses):
+        n.add("Bus", f"b{i}", carrier="AC")
+        n.add("Load", f"l{i}", bus=f"b{i}", p_set=1.0)
+        if i:
+            n.add("Line", f"w{i}", bus0=f"b{i - 1}", bus1=f"b{i}", s_nom=99.0, x=0.1)
+    n.add("Generator", "g", bus="b0", p_nom=99.0, carrier="diesel")
+    read, real = [], connected.way_mw
+    monkeypatch.setattr(
+        connected, "way_mw", lambda n, c, x, **k: read.append(x) or real(n, c, x, **k)
+    )
+    assert not reach_matters(n)
+    assert sorted(read) == sorted(n.lines.index)
