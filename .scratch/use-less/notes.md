@@ -23,3 +23,11 @@
 - #3492 still waits for batch claude/batch-1222-93; then `ready for batch <sha>` to the merge
   lead and DONE to the coordinator (notes on claude/use-less-renew). Push nothing to it.
 - Report DONE for this package to the coordinator; write otherwise only for a decision.
+- Second pass: GO with changes (in my transcript): added AND removed lines, both names on rename;
+  when in doubt it hits (binary, link, mode, patch missing or cut); printed as SECURITY, never GATE;
+  wider paths (db, desktop, main.py, api/auth, one list) and words (permission, escape, resolve,
+  network); batch hand commits judged too, waiver void on batch; gates.py = premerge.sh, one test
+  on both; keep "settle whether it is needed"; listed tests; before build replay SECURITY NOT OK
+  PRs; before landing list open PRs it names (to Security and merge lead, and in the PR text).
+- Replay done (widened rule): 53 PRs with SECURITY NOT OK since 15 Dec, 51 named by the rule,
+  #3044 and #3492 by the gate rule, none missed. Waiting: GK and Security.
