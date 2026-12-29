@@ -78,4 +78,4 @@ For that plan, from the review of issue 04 slice 2 (not measured on a shipped te
 
 Still to show in the PR (condition 5): whether a stored capped payload can reach a reader.
 
-**2026-12-29 · Related issues.** Issue 27 of `claude/staged-fmeca-per-period` (Guided does not say that the search was cut short) is not carried over: with this plan no search is cut short. If GK refuses the plan, it needs its own number here. Its issue 26 is now 42.
+**2026-12-29 · Related issues.** Issue 27 of `claude/staged-fmeca-per-period` (Guided does not say that the search was cut short) is not carried over: with this plan no search is cut short. If GK refuses the plan, it needs its own number here. Its issue 26 (assumptions refused while another read runs) is not carried over either: `study_chain.quiet_read` on master now waits up to 1 s for the lock.
