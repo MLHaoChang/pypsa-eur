@@ -175,6 +175,7 @@ CHANGES_NO_FIGURE = {
     },
     "services.process_products": {"bus_unit": "refuses a grid side not in MW"},
     "services.solver": {"firm_power": "a sizing setting, which no design runs"},
+    "services.solver.dc_curtailment": {"IT_LOAD": "the name of a load of the network"},
     "services.solver.partial_dispatch": {
         "FINGERPRINTS": "the names of a solve's record of its project, which is no figure"
     },
