@@ -18,3 +18,7 @@ PR 2 needs Security's verdict on its exact head. GK and second pass GO still pen
 ## PR 1 update
 - GK NOT OK @30ecaf37e (3 asks) fixed, head 5d9e97b80; all three reviewers asked again.
 - For the final report to the coordinator (GK's note): after #3492 lands, sessions already open need one message to update their main checkout (notes file current first; one above ~165k may compact at once).
+
+## 29 Dec ~02:45Z
+- PR 1 head 21c24001d (GK + second-pass asks). Second pass ask 3 (red conftest test) waits for #3086's new head (was 0a7532f3); merge it into PR 1 then.
+- PR 2: GK and second pass GO with changes (all taken; their messages of 02:35Z). UX asked for its part (GK change 1/3); Security's GO covers its part. Before building the script: replay on real re-reviews of the last two weeks (savings; no NOT OK skipped); tell second pass first if savings are small.
