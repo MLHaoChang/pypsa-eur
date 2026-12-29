@@ -838,6 +838,8 @@ ISLAND_HOURLY_CSV = "island_hourly.csv"
 #: What the plan held for the losses and in each battery, beside the hourly tables:
 #: ``{seconds, needed_s, for, loss_mw: {period: MW}, loss_assumed}``; no file where it held nothing.
 ISLAND_RESERVE_JSON = "island_reserve.json"
+#: The sections of the boards the design has in two (``section_loss.read_sections``); no file without one.
+BOARD_SECTIONS_JSON = "board_sections.json"
 
 
 def _empty(v) -> bool:

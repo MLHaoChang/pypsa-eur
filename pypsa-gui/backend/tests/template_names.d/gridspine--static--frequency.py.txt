@@ -33,6 +33,7 @@ ups[r["unit_id"]] = {"it_mw": r["p_ups_it_mw"]}
 for _, r in ih[ih["scenario"] == "ups_bridged"].iterrows()}
 elif scenario == "ups_bridged":
 res = e4_ups_bridged(gens, rv["pickup_blocks"], feeds, rv["bridge_s"], rv["genset_redundancy_n"],
+for scenario in dict.fromkeys([first, *(["ups_bridged"] if "ups_bridged" in req["scenarios"] and not tie_open else [])]):
 (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS))))
 ups_fails = ups_findings(trace)[0]
 out = [(fail, "what the UPS was asked for",

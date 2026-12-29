@@ -56,7 +56,7 @@ _STATIC_TITLES = {
     "earth_relays": "Earth-fault relay sensitivity",
 }
 _FREQ_TITLES = {
-    "events": "Frequency events at every hour (E1–E6)",
+    "events": "Frequency events at every hour (E1–E7)",
     "losses": "Network losses against the lossless islanding step",
     "bridge": "Bridge energy of the UPS and grid-forming units",
     "planned": "Planned islanding",
@@ -359,11 +359,32 @@ KEEP_NONE_TEXT = "keeping a single genset running is not enough, whatever the nu
 KEEP_NOTE = "Only this check was run again with these units."
 
 
+def _sections_text(block) -> str:
+    """The loss of each section of a board in two: where it fails, what is not checked, and what no result covers."""
+    from services.campus_island_verdict import section_loss
+
+    if block["rule"] != section_loss.SECTION_RULE:
+        return OLD_RULE_TEXT
+    said = [f"{block['hours_judged']} of {block['hours_total']} hours judged."]
+    for item in block["list"]:
+        name = f"The loss of section “{item['section']}”"
+        fails, open_ = (block[key].get(item["section"], {}) for key in ("failing_hours", "not_checked"))
+        if fails:
+            said.append(f"{name} fails in {len(fails)} hour{'' if len(fails) == 1 else 's'} ({_hours_text(fails)}).")
+        said += [f"{name} is not checked in {n} hour{'' if n == 1 else 's'}, because {why}." for why, n in open_.items()]
+        if not (fails or open_):
+            said.append(f"{name} fails in no hour.")
+        if item["apart"]:
+            said.append(f"{section_loss.quoted(item['apart'])} would then run on a source of its own, which is not checked.")
+    return " ".join([*said, *map(str, block["beside"])])
+
+
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
     "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "hours_rule": _hours_rule_text,
                   "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text,
-                  "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text, "after_the_battery": _entries},
+                  "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text, "after_the_battery": _entries,
+                  "sections": _sections_text},
     "static": {"running_rule": _static_rule_text},
 }
 
@@ -426,7 +447,9 @@ def _read(path, columns, missing, notes=None, note_column=None):
     rows, and its distinct texts go in ``notes[note_column]`` in first-seen
     order. An empty or whitespace-only cell holds no text; any other value is
     one, read as a string."""
-    df = pd.read_csv(path)
+    from services.campus_island_verdict import read_rows
+
+    df = read_rows(path)
     if note_column is not None and list(df.columns)[-1:] == [note_column]:
         text = list(dict.fromkeys(str(v) for v in df.pop(note_column) if pd.notna(v) and str(v).strip()))
         if text and notes is not None:
@@ -533,7 +556,7 @@ def _freq_tables(run_dir, missing) -> list:
         summary = {}
     model = summary.get("label") or F.LABEL
     tables = [_summary_table("freq_summary", "Island frequency: what fails", summary,
-                             (*cs.FREQ_SUMMARY_KEYS, *cs.FREQ_TWO_VALUES_KEYS), "frequency")]
+                             (*cs.FREQ_SUMMARY_KEYS, *cs.FREQ_TWO_VALUES_KEYS, *cs.FREQ_SECTIONS_KEYS), "frequency")]
     keep = summary.get("keep_running")
     if any(isinstance(e, list) and len(e) > 2 and e[2] is not None for e in (keep if isinstance(keep, list) else ())):
         tables[0]["note"] = KEEP_NOTE
