@@ -162,3 +162,7 @@ With the 50 t tank, measured by GK A on the whole case: NPV before tax 55.5 m EU
 - The IRR note for a small first payment is built by another session, not here (coordinator, 23 December). The existing tank lands before real starts become the default.
 - GK A, 23 December: #3259 also corrects the ramp rows of relaxed plans, which the fallback and the comparison use (ammonia, relaxed: 115,678,228 to 115,672,441 EUR). Final figures only after #3259 has landed. With its present rows the ammonia plan with real starts and sizes chosen again costs 117,873,543 EUR at a gap of 0.01 %.
 - #3266 (the existing tank) sets the ramp limits aside in `test_the_site_as_it_stands_runs_the_plant_in_2027_only_with_its_tank`: take that line out here. Whichever of #3266 and #3259 lands second runs `test_sized_design_solved.py` again.
+
+## The 24 hours (29 December)
+
+One clock: `run_deadline.one_run` (#3396). `process_uc.one_study` joins it and counts the solves that can still come. The main plan has its hour, the others an equal share of the rest.
