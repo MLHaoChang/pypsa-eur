@@ -320,7 +320,9 @@ describe('a built asset without an owner (DC study chain 61)', () => {
     expect(projectFlagWords([turbine])).toEqual([])
   })
 
-  it('says nothing without flags', () => { expect(withoutOwnerWords(undefined)).toBeNull() })
+  it.each([undefined, 5, turbine, { a: 1 }])('says nothing when the flags are no list: %s', flags => {
+    expect(withoutOwnerWords(flags)).toBeNull()
+  })
 })
 
 describe('baselineCaveats: the shed priced at VoLL (owner decision 2026-10-15)', () => {

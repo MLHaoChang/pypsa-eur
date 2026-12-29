@@ -9,13 +9,22 @@ project and equity figures. The lifecycle-cost NPV is on the total cash: it hold
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import math
+import re
+
+from services.finance.irr_note import is_writable
 
 BUILT_WITHOUT_OWNER = "built_without_owner"
 #: The same in a case that compares with no site (its owner is not the site party): the savings are not on two sides.
 BUILT_WITHOUT_OWNER_TOTAL = "built_without_owner_total"
 #: Assets one sentence names before "and N more".
 _NAMED = 5
+#: What the sentence keeps of a name and of a currency.
+_MAX_NAME, _MAX_CURRENCY = 80, 10
+#: The amounts `without_owner_flag` writes, up to what a page and a workbook print in full.
+_COST = re.compile(r"-?[0-9]{1,18}")
+#: What a Word file cannot hold.
+_CONTROL = re.compile("[\x00-\x1f\x7f\ufffe\uffff]")
 
 
 def without_owner_flag(
@@ -24,26 +33,37 @@ def without_owner_flag(
     """`built_without_owner:<asset>:<currency>:<purchase cost>`; the cost is empty when it is not established.
     ``compared``: the case compares with the site without the investment."""
     code = BUILT_WITHOUT_OWNER if compared else BUILT_WITHOUT_OWNER_TOTAL
-    return f"{code}:{name}:{currency or ''}:{'' if cost is None else round(cost)}"
+    return f"{code}:{name}:{currency or ''}:{round(cost) if cost is not None and math.isfinite(cost) else ''}"
 
 
-def without_owner_words(flags: Iterable[str] | None) -> str | None:
-    """One sentence for all of them and what to set; None when no flag says one."""
+def _cut(text: str, limit: int) -> str:
+    return f"{text[:limit]}…" if len(text) > limit else text
+
+
+def without_owner_words(flags) -> str | None:
+    """One sentence for all of them and what to set; None when no flag says one. The flags of a stored report can come
+    from a file: only a list and its texts count, a cost that is no whole amount reads as not entered, and names are
+    cut."""
     from services.reports.chapters import fmt_money_short
 
     items, compared = [], True
-    for f in dict.fromkeys(flags or ()):
-        code, _, rest = str(f).partition(":")
+    kept = flags if isinstance(flags, list) else []
+    for f in dict.fromkeys(f for f in kept if is_writable(f)):
+        code, _, rest = f.partition(":")
         if (
             code in (BUILT_WITHOUT_OWNER, BUILT_WITHOUT_OWNER_TOTAL)
             and rest.count(":") >= 2
         ):
-            name, currency, cost = rest.rsplit(":", 2)  # an asset name may contain ':'
+            # an asset name may contain ':'
+            name, currency, cost = _CONTROL.sub(" ", rest).rsplit(":", 2)
             compared = compared and code == BUILT_WITHOUT_OWNER
             label = name.removeprefix("campus:").replace("_", " ").replace("#", " #")
-            items.append(
-                (f"“{label}”", fmt_money_short(float(cost), currency) if cost else None)
+            amount = (
+                fmt_money_short(float(cost), currency[:_MAX_CURRENCY])
+                if _COST.fullmatch(cost)
+                else None
             )
+            items.append((f"“{_cut(label, _MAX_NAME)}”", amount))
     if not items:
         return None
     if len(items) == 1:

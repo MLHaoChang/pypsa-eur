@@ -559,14 +559,29 @@ export function baselineCaveats(report: InvestmentCaseReportPayload): string[] {
 /** `built_without_owner:<asset>:<currency>:<purchase cost>`; an asset name may contain ':'. With `_total` the case
  *  compares with no site, so the savings are not on two sides. */
 const WITHOUT_OWNER_KEYS = ['built_without_owner', 'built_without_owner_total']
-const WITHOUT_OWNER = /^built_without_owner(_total)?:(.*):([^:]*):([^:]*)$/
+const WITHOUT_OWNER = /^built_without_owner(_total)?:(.*):([^:]*):([^:]*)$/s
+/** Half of a surrogate pair, which no file can carry, and the characters a Word file cannot hold. */
+const UNWRITABLE = /\p{Surrogate}/u
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\x00-\x1f\x7f\ufffe\uffff]/g
+/** The first `max` characters, counted as the backend counts them. */
+const cutText = (text: string, max: number, more = '') => {
+  const all = [...text]
+  return all.length > max ? all.slice(0, max).join('') + more : text
+}
 
 /** The built assets no owner entry names, whose purchase cost the case leaves out, in one sentence; null when there is
  *  none. The workbooks, the Word report and the assistant say the same (backend services/finance/without_owner.py;
- *  `builtWithoutOwner.json` pins both). */
+ *  `builtWithoutOwner.json` pins both). A stored report can come from a file, so its flags are read as there: only
+ *  texts, a cost that is no whole amount as not entered, names cut. */
 export function withoutOwnerWords(flags: unknown): string | null {
-  const items = [...new Set(Array.isArray(flags) ? flags as string[] : [])].map(f => WITHOUT_OWNER.exec(f)).filter(m => m !== null)
-    .map(([, total, asset, currency, cost]) => ({ total, name: `“${assetLabel(asset)}”`, cost: cost ? money(Number(cost), currency) : null }))
+  const texts = (Array.isArray(flags) ? flags : []).filter((f): f is string => typeof f === 'string' && !UNWRITABLE.test(f))
+  const items = [...new Set(texts)].map(f => WITHOUT_OWNER.exec(f)).filter(m => m !== null)
+    .map(m => [m[1], ...m.slice(2).map(part => part.replace(CONTROL, ' '))])
+    .map(([total, asset, currency, cost]) => ({
+      total, name: `“${cutText(assetLabel(asset), 80, '…')}”`,
+      cost: /^-?[0-9]{1,18}$/.test(cost) ? money(Number(cost), cutText(currency, 10)) : null,
+    }))
   if (items.length === 0) return null
   const [{ name, cost }] = items
   const many = items.length > 1, its = many ? 'their' : 'its'
