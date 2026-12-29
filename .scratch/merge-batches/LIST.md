@@ -42,7 +42,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 59 | #3515 | 6cfe2666 | #3496 #3444 #3454 #3472 #3488 #3501 #3479 #3480 #3486 #3502 #3471 #3514 | **live** 14:16Z as ea7245f6; full test green at the first run on the same content; premerge ok; removals checked and confirmed on the PR |
 | 60 | #3518 | e684c56f | #3312 #3320 #3422 #3490 #3504 #3505 | closed: #3504 breaks 44 tests of test_chain_feedback_run.py together with master |
 | 67 | #3533 | a2b3ed6a | #3516 #3528 #3443 #3419 #3469 #3532 | on batch 66 (e39461ca); full test running since 22:42Z |
-| 66 | #3531 | e39461ca | #3351 | on batch 65 (aef68b05); full test running since 20:49Z |
+| 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
 | 63 | #3527 | 383a4b0c | #3420 #3482 #3504 #3419 #3469 #3431 | **closed, never land**: #3420 (#3482) and #3419 (#3469) each break an existing test |
