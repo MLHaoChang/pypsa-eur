@@ -25,6 +25,9 @@ def _sent_mvar(p, q=20.0, r=6.0, x=40.0, v=110.0):
     return q + x * (p**2 + q**2) / v2
 
 
+NONE = {"beyond": [], "at_limit": [], "unsettled": 0, "not_stated": []}
+
+
 def _reactive(n):
     return _solve(n)["ac_pf_notes"]["reactive"]
 
@@ -61,7 +64,7 @@ def test_a_limit_that_is_not_stated_is_said_and_not_assumed(stated):
     n = _two_buses([100], 1)
     for col in stated:
         n.generators.loc["g", col] = 500.0 if col == "q_max_mvar" else -500.0
-    assert _reactive(n) == {"beyond": [], "not_stated": ["g"]}
+    assert _reactive(n) == {**NONE, "not_stated": ["g"]}
 
 
 def test_two_machines_on_one_bus_are_judged_together():
@@ -90,7 +93,7 @@ def test_a_machine_that_is_off_or_holds_no_voltage_is_not_named():
     n.add("Generator", "off", bus="b", p_nom=5, control="PV", active=False)
     n.add("Generator", "fixed", bus="b", p_nom=5, marginal_cost=9, control="PQ")
     n.generators.loc["g", ["q_min_mvar", "q_max_mvar"]] = [-500.0, 500.0]
-    assert _reactive(n) == {"beyond": [], "not_stated": []}
+    assert _reactive(n) == NONE
 
 
 def test_the_stored_notes_come_back_and_an_older_flow_has_none():
@@ -103,8 +106,11 @@ def test_the_stored_notes_come_back_and_an_older_flow_has_none():
     for damaged in (
         "x",
         {"beyond": []},
-        {"beyond": [{}], "not_stated": []},
-        {"beyond": [], "not_stated": [3]},
+        {"beyond": [], "not_stated": []},
+        {**NONE, "beyond": [{}]},
+        {**NONE, "at_limit": [{}]},
+        {**NONE, "unsettled": -1},
+        {**NONE, "not_stated": [3]},
     ):
         assert stored_flow.notes(notes | {"reactive": damaged})["reactive"] is None
 
