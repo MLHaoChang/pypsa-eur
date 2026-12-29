@@ -528,3 +528,12 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **The merge check ran from a checkout that test runs share.**
   - Fix: it takes its scripts from the base branch into a folder of their own, and the tests run in their own repository and home folder, without the caller's environment.
   - Lives in: `premerge.sh`.
+
+## 29 Dec 2026: history and wake-ups were most of the cost (COMPACT-ALL-1, QUIET-NEWS-1, SONNET-NEXT-1)
+
+- **Rereading history was about 45 % of the cost and writing it into the cache 36 %, against 19 % for answers (about 8 hours, 28 to 29 December).**
+  - Fix: every model in use compacts at 200k, and the context guard asks for the notes file from 130k. A builder on the stronger model ends after its open PRs, and the next package opens fresh on the cheaper one.
+  - Lives in: `.claude/settings.json`, `.claude/hooks/context-guard.sh`, steward "Compaction" and "Finishing a package", coordinator "Opening a session".
+- **The coordinator sent 98 messages, 77 of them saying no answer was needed, and each woke a session.**
+  - Fix: a message only when the receiver has to act now; the rest is a dated line in one news file that a session reads when it next has work.
+  - Lives in: steward "Messages", coordinator "Wakes", `session-brief.md`.
