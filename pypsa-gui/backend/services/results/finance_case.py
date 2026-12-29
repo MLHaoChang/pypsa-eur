@@ -3450,7 +3450,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         flags.append("ledger_conservation_failed")
     elif conservation.ok is None:
         flags.append("ledger_conservation_not_established")
-    flags += list(ledger.flags) + list(conservation.flags)
+    # Battery wear is disclosed beside the value flows and is no cash flow: not a case flag, so no case hash moves.
+    flags += [f for f in ledger.flags if not f.startswith("battery_wear_")] + list(conservation.flags)
 
     lp_rate = _fin(getattr(cfg, "discount_rate", None))
     assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate)

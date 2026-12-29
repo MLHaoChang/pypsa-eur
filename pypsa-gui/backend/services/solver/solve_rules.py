@@ -188,6 +188,13 @@ def _shut_branch_opens_its_ring(n, cfg) -> bool:
     return bool(in_a_ring(n, n.snapshots))
 
 
+def _electric_rings_split_by_reactance(n, cfg) -> bool:
+    """E1-53: in a ring on buses not called "AC", power split by resistance, not only for direct current."""
+    from services.solver.open_branches import renamed_rings
+
+    return renamed_rings(n, n.snapshots)
+
+
 def _sized_line_gets_its_impedance(n, cfg) -> bool:
     """E1-42: a line that the solve sized kept the impedance of the size it had before."""
     from services.solver.built_rings import changes_a_plan
@@ -230,6 +237,13 @@ def _margin_battery_control(n, cfg) -> bool:
     return batteries_change_the_margin(n, cfg)
 
 
+def _hourly_removal_unpaid(n, cfg) -> bool:
+    """E1-13: with the switch off, a plant with an hourly CO2 figure below 0 was paid for it."""
+    from services.co2_override import hourly_removal_was_paid
+
+    return hourly_removal_was_paid(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -257,6 +271,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
+    "electric_rings_split_by_reactance": (1, _electric_rings_split_by_reactance),
     "sized_line_gets_its_impedance": (1, _sized_line_gets_its_impedance),
     "line_losses_leave_the_rating": (1, _line_losses_leave_the_rating),
     "margin_counts_reach": (1, _margin_counts_reach),
@@ -264,14 +279,46 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),
     "margin_battery_control": (1, _margin_battery_control),
+    "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
+}
+
+
+def _co2_in_the_total(n, cfg) -> bool:
+    """E1-05: the total cost holds what a CO2 price costs; a cost a study kept from before left it out."""
+    from services.co2_override import co2_price_applies
+
+    return co2_price_applies(n, cfg)[0]
+
+
+#: Rules about a cost that a study keeps, the lifecycle cost of a scenario or mix planning record. The plan and its
+#: Results are as they were (Results work the cost out when read), so these are not in `RULES`. The architecture
+#: comparison and the system type map need none: their cost is the solve's own objective, the CO2 price included.
+#: A scenario holds a CO2 price only in its fork's settings, which is what is asked.
+COST_RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    "co2_in_total": (1, _co2_in_the_total),
 }
 
 
 def touching(n, cfg) -> dict[str, int]:
     """The rules that reach this network under these solver settings. A rule that cannot be read counts
     as reaching it: the plan then reads out of date, never wrongly current."""
+    return _reached(RULES, n, cfg)
+
+
+def cost_touching(n, cfg) -> dict[str, int]:
+    """`touching` for `COST_RULES`."""
+    return _reached(COST_RULES, n, cfg)
+
+
+def cost_touching_in(ctx) -> dict[str, int]:
+    """`cost_touching` for a project context and its own solver settings."""
+    state = getattr(ctx, "solver_state", None) or {}
+    return cost_touching(ctx.network, state.get("solver_config"))
+
+
+def _reached(rules, n, cfg) -> dict[str, int]:
     out = {}
-    for name, (version, touches) in RULES.items():
+    for name, (version, touches) in rules.items():
         try:
             reached = bool(touches(n, cfg))
         except Exception:  # noqa: BLE001

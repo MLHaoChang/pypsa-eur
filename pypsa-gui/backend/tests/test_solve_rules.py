@@ -154,6 +154,7 @@ def test_no_merge_drops_a_rule():
         "stopped_solve_needs_a_valid_plan",
         "battery_wear",
         "shut_branch_opens_its_ring",
+        "electric_rings_split_by_reactance",
         "sized_line_gets_its_impedance",
         "line_losses_leave_the_rating",
         "margin_counts_reach",
@@ -161,4 +162,5 @@ def test_no_merge_drops_a_rule():
         "margin_branch_limits",
         "margin_rings",
         "margin_battery_control",
+        "hourly_removal_unpaid",
     ]
