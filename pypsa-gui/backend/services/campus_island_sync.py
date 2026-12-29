@@ -685,7 +685,9 @@ def notes(project) -> list[dict]:
     if not kept:
         return []
     try:
-        campus = ce._read_once(_campus_spec, ce.campus_dir(project) / ce.CAMPUS_FILE)["campus"]
+        campus = ce._read_once(_campus_spec, ce.campus_dir(project) / ce.CAMPUS_FILE)[
+            "campus"
+        ]
         held: dict[str, list[dict]] = {
             REQUIREMENTS: [dict(_leaves(campus.get("island") or {}))]
         }

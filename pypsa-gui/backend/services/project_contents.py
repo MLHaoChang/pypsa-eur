@@ -438,7 +438,11 @@ def screen_members(
                     "message": f"The bundle unpacks to more than {cap // 1024**2} MB. Nothing was imported.",
                 }
             )
-        if folded.startswith("campus_electrical/") and folded.endswith(".yaml") and info.file_size > MAX_YAML_BYTES:
+        if (
+            folded.startswith("campus_electrical/")
+            and folded.endswith(".yaml")
+            and info.file_size > MAX_YAML_BYTES
+        ):
             raise BundleRefused(
                 {
                     "error_kind": "bundle_too_large",

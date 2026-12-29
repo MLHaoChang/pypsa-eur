@@ -308,23 +308,33 @@ def readable_report(report) -> bool:
 
     if not isinstance(report, dict):
         return False
-    if not all(none_or_object(report.get(key)) for key in ("sections", "pipeline", "completeness")):
+    if not all(
+        none_or_object(report.get(key))
+        for key in ("sections", "pipeline", "completeness")
+    ):
         return False
     sections = (report.get("sections") or {}).values()
-    if not all(none_or_object(s) and none_or_object((s or {}).get("payload")) for s in sections):
+    if not all(
+        none_or_object(s) and none_or_object((s or {}).get("payload")) for s in sections
+    ):
         return False
 
     def none_or_number(x) -> bool:
         return x is None or finite(x) is not None
 
-    cert = ((report.get("sections") or {}).get("certification") or {}).get("payload") or {}
+    cert = ((report.get("sections") or {}).get("certification") or {}).get(
+        "payload"
+    ) or {}
     ci, word = cert.get("lole_ci") or (), cert.get("verdict")
     return (
         (word is None or word in ("pass", "inconclusive", "fail"))
         and isinstance(ci, (list, tuple))
         and len(ci) in (0, 2)
         and all(map(none_or_number, ci))
-        and all(none_or_number(cert.get(key)) for key in ("lole_h_per_year", "target_lole_h", "horizon_years"))
+        and all(
+            none_or_number(cert.get(key))
+            for key in ("lole_h_per_year", "target_lole_h", "horizon_years")
+        )
     )
 
 
