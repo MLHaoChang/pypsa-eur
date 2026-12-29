@@ -18,7 +18,7 @@ whole-number decisions (`whole_numbers`, E1-39), the rows of a model keep to the
 (`label_order`, E1-54), an asset that is always on counts as running in the hour before a window or a stage
 (`always_on`, E1-57), a plant whose modules must be planned one by one is planned in stages (`module_stages`,
 E1-40), a solve that stops at a limit is a plan only with a valid point in hand (`stopped_solves`, E1-56), and
-HiGHS leaves its regularization out where a model has a quadratic cost (`quadratic_costs`).
+HiGHS first leaves its regularization out where a model has a quadratic cost (`quadratic_costs`).
 """
 
 from services.solver import (
