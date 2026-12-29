@@ -62,10 +62,14 @@ Scripts: `repro/grid_checks_every_set.py`, `grid_checks_own_rows.py`, `grid_chec
 
 **Part B, room on the import (S to M), is PR 0:**
 
-1. In every hour, for every running unit: import plus that unit's output stays within what the import can carry. The limit is in MVA, so the load flow checks it afterwards and it is tightened if needed. On the data centre two engines at 4.5 MW instead of one at 9: about 95 %, same cost.
-2. Which limit: the **transformer's rating**. The page says that the contracted 40 MW are exceeded after a loss. Whether they must hold too is a question for the owner (GK GridSpine's rough estimate: 2 to 3 million EUR a year).
-3. **One dispatch:** the running cost that ranks the sets, the cost shown and the grid checks come from the same solve, rows and room included.
-4. Test: the data centre's chosen set fails no check, and still reads "not decided" (switchgear, range of the hours). Mutants: rows skipped; one engine carries all; cost from another solve.
+Method decided by GK GridSpine (29 December):
+
+1. **In the solve,** a row per hour and per source behind the import (engine, battery, PV, process unit that feeds in): import + output of that source <= what the import carries. Limit: the **transformer's rating** in MW at the reactive power of that hour; the load flow has the last word. No solution with the row: solve without it, and the check fails with that reason.
+2. **After the solve,** equal engines share equally over the smallest number that keeps point 1 and each one's minimum load. Equal: same bus, size, running cost, efficiency, availability in that hour and electrical data. The sum per hour is unchanged. If no number fits, the hour stays as solved. It is a set point, not droop: with the grid connected, the other engines pick up next to nothing after a loss.
+3. **One solve** for the ranking, the cost shown and the grid checks, rows and room included.
+4. The page says that the contracted power is exceeded after a loss (data centre: about 44 to 45 MW against 40). Whether it must hold then too is with the owner; GK GridSpine's rough estimate is 2 to 3 million EUR a year.
+5. **Part A applies to the design run only,** named in the PR as an exception to the owner's rule of 12 October. The site as it is today cannot hold the rows on the data centre, so its baseline is solved without them, and the result says so beside the cost difference.
+6. Tests: rows and sharing together in one run on the data centre's chosen set (no failed check, still "not decided"); unequal engines; 4 MW in total with a minimum of 3 is not split; a site where room costs money shows a higher yearly cost. Mutants: rows skipped; one engine carries all; sharing below minimum load; cost from another solve.
 
 ### Where else the off-grid rows are skipped
 
