@@ -213,6 +213,33 @@ def test_the_grid_checks_get_the_settings_without_the_grid_as_they_were_written(
     validate(island)
 
 
+@pytest.mark.parametrize("on", [True, False])
+def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
+    """So the running cost of a set is that of the dispatch which the grid checks judge."""
+    theirs = Path(T.__file__).parent / "eh_datacenter" / SIDECAR_NAME
+    theirs = json.loads(theirs.read_text())
+    units = {"spare": theirs["units"]["genset_1"], "plant": theirs["units"]["cooling"]}
+    needs = theirs["requirements"]
+    del needs["ride_through_storage"]
+    needs["genset_redundancy_n"]["value"] = 0
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps({"units": units, "requirements": needs}))  # fmt: skip
+    asked, dispatch = {}, normal_operation.dispatch
+
+    def seen(n, *a, island=None, stop=None):
+        there = {x for x in n.generators.index if "spare" in x}
+        asked[len(there)] = island and set(island["units"]) == there | {"plant"}
+        why = None if there or not on else "WHY"
+        found = dispatch(n, *a, stop=stop)
+        return dataclasses.replace(found, without_rule=why, impossible=bool(why))
+
+    monkeypatch.setattr(normal_operation, "dispatch", seen)
+    r = design(tmp_path, site(), cfg=config(island_constraints=on)).result
+    # The site of today keeps no reserve, and the yearly difference says so.
+    assert ("reserve_cost" in {x.id for x in r.left_out}) is on
+    assert bool(r.baseline.result.breaks) is on
+    assert asked == dict.fromkeys(asked, True if on else None) and {0, 1} <= set(asked)
+
+
 @pytest.mark.parametrize(
     "status,reason",
     [(C.FAIL, "At least one grid check fails"), (C.OPEN, "Not every grid check")],
@@ -611,6 +638,15 @@ def test_the_machines_of_a_row_are_drawn_one_by_one(tmp_path, monkeypatch):
     assert figure(split).low == pytest.approx(raw * 0.92)
 
 
+def test_two_sizes_of_a_unit_on_offer_are_refused(tmp_path):
+    n = site()
+    n.generators.loc["spare", "p_nom_mod"] = 5.0
+    cfg = config()
+    cfg.firm_power_unit_mw = {"spare": 4.0}
+    with pytest.raises(job.Refused, match="Make them equal"):
+        design(tmp_path, n, cfg=cfg)
+
+
 def test_a_size_that_cannot_be_used_is_refused_in_its_own_words(tmp_path):
     n = site()
     own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
@@ -919,8 +955,103 @@ def test_the_rule_for_running_without_the_grid_is_checked_on_each_set(tmp_path):
         assert normal.state == C.SERVED
         own = normal_operation.island_of(island, offered.members, units)
         assert not set(own["units"]) & set(offered.members)
-        found[k] = normal_operation.holds_island(normal, own)
+        found[k] = normal_operation.holds_island(normal, own, folder)
     assert (found[0].state, found[4].state) == (C.BROKEN, C.HELD)
     assert found[0].reason
-    unsolved = normal_operation.holds_island(dataclasses.replace(normal, solved=None), own)  # fmt: skip
+    unsolved = normal_operation.holds_island(dataclasses.replace(normal, solved=None), own, folder)  # fmt: skip
     assert unsolved.state == C.NOT_JUDGED
+
+
+def _rule_site(tmp_path, k: int, template="eh_datacenter"):
+    """The site with ``k`` of the generators on offer, its rule for running without the grid, and its folder."""
+    folder = tmp_path / template
+    shutil.copytree(Path(T.__file__).parent / template, folder)
+    island = load_island_config(folder / "island_config.json")
+    offered = candidates.offer(T.BUILDERS[template](), SolverConfig(), island)
+    kind = {c.id: c.component for c in offered.candidates}
+    (gen,) = [c for c, x in kind.items() if x == "Generator"]
+    units = C.UnitSet({gen: k} if k else {})
+    n = offered.network.copy()
+    for cid, names in offered.members.items():
+        for x in names[units.counts.get(cid, 0) :]:
+            n.remove(kind[cid], x)
+    return n, normal_operation.island_of(island, offered.members, units), folder
+
+
+RULE_ON = SolverConfig(island_constraints=True)
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_dispatch_of_a_set_keeps_the_projects_rule_for_running_without_the_grid(tmp_path, on):  # fmt: skip
+    """Every size is fixed, so the project's own solve would skip the rule: the UPS battery would stand empty, and the
+    grid checks would find that the design cannot run alone."""
+    n, own, folder = _rule_site(tmp_path, 4)
+    cfg = dataclasses.replace(RULE_ON, island_constraints=on)
+    got = normal_operation.dispatch(n, cfg, folder, island=own)
+    assert (got.state, got.without_rule, got.impossible) == (C.SERVED, None, False)
+    ups = got.solved.storage_units_t.state_of_charge["ups_battery"]
+    load = got.solved.loads_t.p["it_load"]
+    bridge_h = own["requirements"]["values"]["bridge_s"] / 3600
+    assert bool((ups >= load * bridge_h - 1e-3).all()) is on
+    # The mark is gone, so nothing solved later is held to it by accident.
+    assert not hasattr(got.solved, "_island_held")
+
+
+@pytest.mark.parametrize(
+    "template,k,why",
+    [("eh_datacenter", 3, "inertia"), ("eh_microgrid", 0, "no way to run serves every load")],
+)  # fmt: skip
+def test_a_set_that_cannot_keep_the_rule_still_serves_its_load_and_says_why(tmp_path, template, k, why):  # fmt: skip
+    n, own, folder = _rule_site(tmp_path, k, template)
+    got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
+    assert got.state == C.SERVED and got.running_eur > 0
+    assert got.impossible and why in got.without_rule
+    assert "size" not in got.without_rule
+
+
+def test_the_rule_is_that_of_the_frequency_of_the_site(tmp_path):
+    """At 60 Hz the same four generators change their speed too fast at a load step."""
+    n, own, folder = _rule_site(tmp_path, 4)
+    file = grid_checks.own_model(folder)
+    file.parent.mkdir(exist_ok=True)
+    file.write_text("campus: {f_hz: 60}")
+    got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
+    assert got.impossible and "inertia" in got.without_rule
+    limit = normal_operation.holds_island(got, own, folder)
+    # The limits of the project, 47.5 to 51.5 Hz, prove nothing about a site of 60 Hz.
+    assert limit.state == C.NOT_JUDGED
+    assert "47.5 to 51.5 Hz, are for another frequency than the 60 Hz" in limit.reason
+    for limits in own["requirements"]["frequency_limits"].values():
+        limits["values"].update(f_min_hz=57.0, f_max_hz=61.8)
+    limit = normal_operation.holds_island(got, own, folder)
+    assert limit.state == C.BROKEN and "inertia" in limit.reason
+    assert normal_operation.NO_RESERVE in limit.reason
+
+
+def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp_path, monkeypatch):  # fmt: skip
+    from services.solver import island as rows
+
+    n, own, folder = _rule_site(tmp_path, 4)
+    solve = normal_operation._dispatch
+
+    def slow(n, cfg, folder, rule, stop):
+        if rule:
+            return normal_operation.Normal(C.NOT_SOLVED, "x", ended="ok; time_limit")
+        return solve(n, cfg, folder, rule, stop)
+
+    monkeypatch.setattr(normal_operation, "_dispatch", slow)
+    got = normal_operation.dispatch(n.copy(), RULE_ON, folder, island=own)
+    assert (got.state, got.impossible) == (C.SERVED, False)
+    assert "without an answer" in got.without_rule
+    # Its cost has no reserve, so it is not taken as a set that holds the rule.
+    limit = normal_operation.holds_island(got, own, folder)
+    assert limit.state == C.NOT_JUDGED and normal_operation.NO_RESERVE in limit.reason
+
+    def unreadable(folder):
+        raise rows.IslandRefusal("campus.yaml is not valid YAML")
+
+    monkeypatch.setattr(rows, "campus_f_hz", unreadable)
+    limit = normal_operation.holds_island(got, own, folder)
+    assert (limit.state, limit.reason) == (C.NOT_JUDGED, "campus.yaml is not valid YAML")  # fmt: skip
+    got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
+    assert (got.impossible, got.without_rule) == (False, "campus.yaml is not valid YAML")  # fmt: skip

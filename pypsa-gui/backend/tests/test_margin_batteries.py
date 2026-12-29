@@ -570,3 +570,112 @@ def test_a_battery_that_carries_the_load_for_minutes_is_not_listed():
         u["battery"]
         for u in reserve_margin_facts(n, _cfg())["stash"]["batteries"]["uses"]
     ] == ["bat"]
+
+
+# ── a battery drawn as a store ────────────────────────────────────────────
+
+
+def _as_store(n, name="bat"):
+    """``name`` as a store with a charger and a discharger, as the app migrates one."""
+    from services.solver.split_storage import migrate_storage_unit
+
+    unset = [c for c in n.storage_units if c.startswith("relief_")]
+    n.storage_units = n.storage_units.drop(columns=unset)
+    migrate_storage_unit(n, name)
+    return n
+
+
+def test_a_battery_drawn_as_a_store_is_named_and_counts_for_nothing():
+    drawn, none = _as_store(_hub()), _hub()
+    none.remove("StorageUnit", "bat")
+    facts = reserve_margin_facts(drawn, _cfg())
+    assert facts["stash"]["store_batteries"] == ["bat"]
+    assert (
+        _per(facts)["firm_fixed_mw"]
+        == _per(reserve_margin_facts(none, _cfg()))["firm_fixed_mw"]
+    )
+    payload = reserve_margin_payload(drawn, facts["stash"])
+    assert payload["store_batteries"] == ["bat"] and "batteries" not in payload
+
+
+@pytest.mark.parametrize(
+    "carrier, named", [("battery", True), ("Li-ion", True), ("H2", False)]
+)
+def test_only_a_battery_drawn_by_hand_is_named(carrier, named):
+    from services.solver.split_storage import STORE_COLUMNS
+
+    n = _as_store(_hub())
+    n.stores = n.stores.drop(columns=[c for c in n.stores if c in STORE_COLUMNS])
+    n.stores.at["bat", "carrier"] = carrier
+    stash = reserve_margin_facts(n, _cfg())["stash"]
+    assert stash.get("store_batteries", []) == (["bat"] if named else [])
+
+
+def test_a_battery_that_feeds_another_bus_than_it_charges_from_is_named():
+    n = _as_store(_hub())
+    n.add("Bus", "ups", carrier="AC")
+    (out,) = n.links.index[n.links.bus0 == n.stores.at["bat", "bus"]]
+    n.links.at[out, "bus1"] = "ups"
+    assert reserve_margin_facts(n, _cfg())["stash"]["store_batteries"] == ["bat"]
+
+
+@pytest.mark.parametrize("change", [{"active": False}, {"e_nom": 0.0}])
+def test_a_store_that_is_not_there_is_not_named(change):
+    n = _as_store(_hub())
+    for column, value in {"e_nom_extendable": False, **change}.items():
+        n.stores.at["bat", column] = value
+    assert "store_batteries" not in reserve_margin_facts(n, _cfg())["stash"]
+
+
+def test_the_stages_of_a_store_are_one_battery():
+    from services.vintage_service import apply_vintage_bounds
+
+    def named():
+        return reserve_margin_facts(n, _cfg())["stash"]["store_batteries"]
+
+    n = _as_store(_hub())
+    n.set_investment_periods([2030, 2040])
+    n.stores.at["bat", "e_nom_extendable"] = True
+    limits = {"p_nom_min": 0.0, "p_nom_max": 50.0}
+    n.meta["vintage_bounds"] = {"Store": {"bat": {"2030": limits, "2040": limits}}}
+    assert named() == ["bat"]
+    apply_vintage_bounds(n, [], lambda _text: None)
+    assert "bat@2040" in n.stores.index and named() == ["bat"]
+
+
+@pytest.mark.parametrize("of", ["charger", "discharger"])
+def test_a_store_that_can_never_deliver_is_not_named(of):
+    from services.solver.storage_inventory import list_storages
+
+    n = _as_store(_hub())
+    (entry,) = list_storages(n)
+    n.links.at[getattr(entry, of), "active"] = False
+    assert "store_batteries" not in reserve_margin_facts(n, _cfg())["stash"]
+
+
+def test_other_stores_and_load_side_ones_are_not_named():
+    n = _as_store(_hub())
+    n.stores.at["bat", "eh_bess_role"] = "load_side"
+    assert "store_batteries" not in reserve_margin_facts(n, _cfg())["stash"]
+    n.stores.at["bat", "eh_bess_role"] = "not a role"  # the solve refuses it
+    assert reserve_margin_facts(n, _cfg())["stash"]["store_batteries"] == ["bat"]
+    n = _hub()
+    n.add("Carrier", "heat")
+    n.add("Bus", "tank", carrier="heat")
+    n.add("Store", "tank", bus="tank", carrier="heat", e_nom=10.0)
+    assert "store_batteries" not in reserve_margin_facts(n, _cfg())["stash"]
+
+
+def test_a_margin_out_of_reach_says_what_to_do_only_where_a_control_would_help():
+    todo = "State an automatic control, or add other supply."
+
+    def said(n, **kw):
+        return not_counted_text(reserve_margin_facts(n, _cfg())["stash"], **kw)
+
+    assert said(_hub(), unreached=True).endswith(todo)
+    assert "“bat”" in said(_hub()) and todo not in said(_hub())
+    other = said(_hub(control=STATED | {"relief_protects": '["old"]'}), unreached=True)
+    assert "“bat”" in other and todo not in other
+    issues = _check_reserve_margin(_hub(load=300.0), _cfg())
+    (issue,) = [i for i in issues if i.code == "reserve_margin_unreachable"]
+    assert issue.message.endswith(todo)

@@ -20,6 +20,7 @@ def test_a_plant_only_edit_clears_the_solve_and_reads_not_run(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
     from services.flow_service import _run_states
+    from services.pypsa_service import PyPSAService
     from services.workflow_tools import _record_solve_inputs
 
     name = _make(
@@ -28,7 +29,9 @@ def test_a_plant_only_edit_clears_the_solve_and_reads_not_run(
     ctx = session_ctx(client)
     status, _ = ctx.network.optimize(solver_name="highs", log_to_console=False)
     assert status == "ok"
-    _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
+    # As the app does: the fingerprint reads the project's island settings.
+    with PyPSAService.solving_context(ctx):
+        _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
     assert _get(client, name).json()["run_state"] == "fresh"
 
     r = client.put(

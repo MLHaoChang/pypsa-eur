@@ -327,7 +327,10 @@ def test_the_groups_kinds_and_words_are_unchanged(tmp_path):
 def dc_network():
     from project_templates import eh_templates as T
 
-    return T.BUILDERS["eh_datacenter"]()
+    n = T.BUILDERS["eh_datacenter"]()
+    # The servers alone, as pinned; the template marks its cooling too (``test_critical_load``).
+    n.loads["eh_critical"] = False
+    return n
 
 
 @pytest.fixture(scope="module")

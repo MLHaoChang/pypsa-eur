@@ -386,6 +386,12 @@ describe('project finance flags in plain words', () => {
       'bess charges from 4.50 MWh of surplus generation, valued at the export price.',
     ])
   })
+  it('says what a contract at a market price needs, and what of it grows (E5-08)', () => {
+    expect(projectFlagWords(['contract_market_growth_missing:ppa_1', 'ppa_bounds_not_indexed:ppa_1'])).toEqual([
+      'Contract “ppa_1” pays a market price, but no growth rate is stated for export prices, so its later years have no amount. Set “Escalation export” in the finance inputs (0 is allowed) and run the case again.',
+      "The floor and cap of contract “ppa_1” stay as typed in every year. Its market price grows with the export price, and its premium with the contract's own indexation.",
+    ])
+  })
   it('words the battery degradation flags, naming the asset and what is not applied or costed', () => {
     expect(projectFlagWords([
       'degradation_dispatch_not_established:bess_new',
@@ -452,6 +458,20 @@ it('says which write-off a later purchase takes when its own is closed (E5-07)',
   ])
 })
 
+it('says every assumed write-off of campus equipment in one sentence', () => {
+  const said = (names: string[]) => projectFlagWords(names.map(n => `depreciation_class_assumed:${n}:20`))
+  expect(said(['T1'])).toEqual(['The tax write-off of “T1” (20 years) is assumed from the German table for public energy supply, '
+    + 'by analogy: set its depreciation class to replace it. Equipment that serves only one plant follows that plant\'s life instead.'])
+  expect(projectFlagWords(['depreciation_class_assumed:T1:macrs_15'])).toEqual(['The tax write-off of “T1” (15 years) is assumed '
+    + 'from IRS asset class 00.4, a plant\'s own power distribution above 500 kW, by analogy: set its depreciation class to replace it, '
+    + 'for example for a smaller system. In this class the whole cost can be written off in the first year; as part of a building '
+    + '(39 years) it cannot. Equipment that serves only one plant follows that plant\'s class instead.'])
+  const [many, ...rest] = said(['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'])
+  expect(rest).toEqual([])
+  expect(many).toContain('“T5” (20 years) and 2 more is assumed')
+  expect(many).toContain('set their depreciation classes')
+})
+
 it('says that the German declining balance was taken as a default, and how to change it', () => {
   const said = (names: string[]) => projectFlagWords(names.map(n => `degressive_afa_elected:${n}`))
   expect(said(['rooftop_pv'])).toEqual(['“rooftop pv” has no depreciation class of its own, so it is written off on the German '
@@ -480,6 +500,12 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'Corporate income tax (KSt): the tax value not yet depreciated is deducted in the last year of the case.',
     ])
     for (const line of out) expect(line).not.toMatch(SNAKE)
+  })
+  it('names the loads the two models mark differently, unless the notes already do', () => {
+    const flag = 'critical_loads_differ:“cooling”'
+    expect(projectFlagWords([flag])).toEqual([expect.stringMatching(/don't mark the same loads as critical: “cooling”\. .*Mark the same loads in both\.$/)])
+    const project = { payload: { counterfactual: { basis: 'site_today', notes: ['x'] }, flags: [flag] } }
+    expect(projectFlagWords([flag], statedFlags({ sections: { project } } as never))).toEqual([])
   })
   it('says a single asset of unknown lifetime in the singular', () => {
     expect(projectFlagWords(['asset_lifetime_unknown:genset_1'])).toEqual([
@@ -536,7 +562,7 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'lcos_charge_from_surplus_at_export_price:bess:47832.74',
     ])
     expect(words).toEqual([
-      "Contract ppa pv pays until 2039, inside the case's horizon: its revenue stops after that year.",
+      "Contract “ppa_pv” pays until 2039, inside the case's horizon: its revenue stops after that year.",
       'The cash flow behind the solved PPA price changes sign more than once, so the price that reaches the target IRR is not unique.',
       'The bill value attributed to degradation is negative.',
       'The bill value attributed to degradation is negative in period 2031.',
@@ -544,7 +570,53 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       "Export revenue on the export price degrades in proportion to each owner's generator output.",
       'bess charges from 47.83 GWh of surplus generation, valued at the export price.',
     ])
-    expect(words.join(' ')).not.toMatch(/_|bill:/)
+    expect(words.slice(1).join(' ')).not.toMatch(/_|bill:/)
+  })
+
+  it('names a contract as its form does in every sentence on its years', () => {
+    expect(projectFlagWords(['contract_never_paid:ppa_pv', 'contract_cut_by_horizon:ppa_pv:2049',
+      'contract_years_before_plant:ppa_pv:1']).every(t => t.startsWith('Contract “ppa_pv” '))).toBe(true)
+  })
+
+  it('names the first and last paid year of a contract', () => {
+    expect(projectFlagWords(['contract_paid:ppa_pv:2035:2044', 'contract_paid:lease:2030:2030'])).toEqual([
+      'Contract “ppa_pv” is paid from 2035 to 2044.', 'Contract “lease” is paid in 2030 only.',
+    ])
+    // One line for each contract: how it ends, with no second line. A stored case without the paid years keeps its own.
+    expect(projectFlagWords(['contract_paid:a:2033:2042', 'contract_ends:a:2042', 'contract_paid:b:2033:2049', 'contract_cut_by_horizon:b:2049',
+      'contract_ends:old:2039'])).toEqual([
+      'Contract “a” is paid from 2033 to 2042. The case runs on after that without it.',
+      'Contract “b” is paid from 2033 to 2049, the last year of the case. Its later years are not counted.',
+      "Contract “old” pays until 2039, inside the case's horizon: its revenue stops after that year.",
+    ])
+  })
+
+  it('says where the wear of a battery is not counted, and why (E5-23)', () => {
+    expect(projectFlagWords([
+      'battery_fade_losing_years:2034',
+      'battery_fade_losing_years:2034+2035+2036',
+      'battery_fade_losing_years:2030+2034',
+      'battery_fade_not_established:bess:supply_price:several_priced_generators',
+      'battery_fade_other_owner:bess',
+      'battery_fade_site_needs_it:bess:1460.2',
+      'battery_fade_straight_line:resale',
+      'battery_fade_straight_line:energy',
+    ])).toEqual([
+      'In 2034 the batteries cost this owner more than they bring in, so their wear is not counted in that year: a smaller battery would lose less.',
+      'From 2034 to 2036 the batteries cost this owner more than they bring in, so their wear is not counted in those years: a smaller battery would lose less.',
+      'In 2030, 2034 the batteries cost this owner more than they bring in, so their wear is not counted in those years: a smaller battery would lose less.',
+      'The wear of bess is not counted, because a price or a flow without it is not known, so later years are optimistic.',
+      "Bess belongs to another owner. Its wear is not counted in this owner's figures.",
+      "The site's connection cannot replace 1.46 GWh a year from bess. That part is not reduced as it loses capacity, so later years are optimistic.",
+      'In some hours the battery turns the site from buying to selling at a price above the import price. There the value of a worn battery is an estimate and can be a little high.',
+      'The tariff item “energy” gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.',
+    ])
+  })
+
+  it('tells the seller why its market sales are lower', () => {
+    expect(projectFlagWords(['market_sales_less_contract:ppa_pv'])).toEqual([
+      "Market sales leave out the energy sold under contract “ppa_pv”: it earns the contract's price only.",
+    ])
   })
 
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {

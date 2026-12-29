@@ -142,6 +142,19 @@ def test_a_feeder_left_out_takes_its_size_with_it():
     assert f.look(C.UnitSet({"f2": 1}), 1).hours.held.value == 0
 
 
+def test_a_feeder_left_out_takes_its_way_back_with_it():
+    size = (np.full(HOURS, 9.0), np.full(HOURS, 8.0))
+    back = (np.full(HOURS, 5.0), np.full(HOURS, 2.0))
+    eff = (np.full(HOURS, 0.97), np.full(HOURS, 0.9))
+    pair = behind(("f", 0.0, 1.0), ("f2", 0.0, 1.0), feeder_mw=size, back_mw=back, back_eff=eff)  # fmt: skip
+    f = fleet(pockets=[pair], members={"f2": ("f2",)})
+    (alone,) = [f._without(p, frozenset({"f2"}), False) for p in f.inputs.pockets]
+    assert [x[0] for x in alone.feeders] == ["f"]
+    lists = alone.feeder_mw, alone.back_mw, alone.back_eff
+    assert [[x[0] for x in found] for found in lists] == [[9.0], [5.0], [0.97]]
+    assert f.look(NONE, 1).hours.held.value == 0
+
+
 def test_a_unit_left_out_does_not_change_the_draws_of_the_others():
     three = [unit(f"g{k}", 0.1) for k in range(3)]
     f = fleet(three, members={"g": ("g1", "g2")})
