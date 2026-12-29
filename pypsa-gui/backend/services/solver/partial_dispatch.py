@@ -54,7 +54,7 @@ _OWN_RECORDS = (operational_gap.GAP_KEY,)
 #: What to tell the user of the results after a run without a plan.
 KEPT = "The results shown are still those of the earlier run."
 NONE = "There are no results yet."
-UNFINISHED = "The results shown are from a run that did not finish. Run it again."
+UNFINISHED = "The results here are incomplete, so do not use them. Run it again."
 
 #: ``id(network)`` of each solve that holds its network's lock now. Not an attribute of the network, which a
 #: save would export. The ``Watch`` holds the network, so its id is not reused meanwhile.
