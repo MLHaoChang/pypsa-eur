@@ -1,6 +1,6 @@
 # 01 Shard the Gridspine CI suite
 
-Status: ready-for-agent
+Status: done (#3417)
 
 ## Problem
 

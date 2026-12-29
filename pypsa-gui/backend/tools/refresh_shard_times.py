@@ -8,7 +8,7 @@ refresh_shard_times.py — rebuild tests/shard_times.json from CI's own reports.
 The file holds the median seconds per backend test file, or with
 `--suite gridspine` per file of tests/gridspine (tests/gridspine/shard_times.json
 at the repository root). tests/_shard.py packs the CI shards with it. Times only decide which shard a file goes to, so an old
-file costs balance, never a test. Refresh it when the "GUI backend" job warns
+file costs balance, never a test. Refresh it when the "GUI backend" or "Gridspine" job warns
 that the shards are uneven, and commit the result.
 
 Needs an authenticated `gh`. Reads the JUnit reports the shards of the "Test"
