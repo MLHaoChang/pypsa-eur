@@ -319,7 +319,8 @@ class PlanDraws:
         return verdict
 
     def close(self) -> None:
-        """The run was stopped: what outages together may add belongs on the last look's range too, decided or not."""
+        """The run was stopped: what outages together may add belongs on the last look's range too, decided or not.
+        After the stop that is the most there can be (``joint_outages.figures``)."""
         if self.verdict is None and self.target is not None and self.looked:
             self._joint_h = self._joint(self._hours)
 
@@ -364,7 +365,7 @@ class PlanDraws:
         look = {"n_samples": n, "lole_ci": [low, high], "eue_ci": [0.0, float(mwh.sum())], "by_period": by_period,
                 "short_draws": {"per_period": counts, "looks": len(self.counts)}}  # fmt: skip
         raised = ro.with_joint_line(
-            look, self.inputs, self.areas, error=self.joint_error
+            look, self.inputs, self.areas, error=self.joint_error, stop_event=self._stop
         )
         if len(self._only) < len(hours):
             label = self.inputs.periods[self._only[0]][0]
@@ -824,7 +825,9 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
             lab: row | ({"drawn_lole_ci": row["lole_ci"], **row, "rare_outages": lines[lab]} if lab in lines else {})
             for lab, row in usual.items()}}  # fmt: skip
     res = lined
-    res = ro.with_joint_line(res, inputs, areas, error=plan.joint_error)
+    res = ro.with_joint_line(
+        res, inputs, areas, error=plan.joint_error, stop_event=stop_event
+    )
     goal = plan.goal(res)
     if (
         every_stage

@@ -1009,7 +1009,7 @@ def test_few_short_draws_count_what_rare_joint_outages_may_add(monkeypatch):
     hub = dataclasses.replace(_hub_only(), periods=(("a", 0, 84), ("b", 84, 168)))
     a, b, seen = _hours(500, 60, 1.0), _hours(500, 2, 1.0), []
 
-    def line(res, inputs, areas, *, error):
+    def line(res, inputs, areas, *, error, stop_event):
         seen.append((res, error))
         return {**res, "lole_ci": [0.0, res["lole_ci"][1] + 5.0]}
 
@@ -1115,6 +1115,27 @@ def test_a_stopped_runs_range_holds_what_units_out_together_may_add():
     low, high = got["goal"]["range_h"]
     assert low <= exact <= high
     assert got["lole_ci"] == got["goal"]["range_h"]
+    # Nothing more is worked out after the stop, so the end is above that of a run that ended there by itself.
+    whole = _draw(plan, 1.05 * exact, limit=1000)
+    assert whole["n_samples"] == 1000 and whole["goal"]["range_h"][1] < high
+
+
+@pytest.mark.parametrize("stages", [False, True])
+def test_the_stop_reaches_what_outages_together_may_add(monkeypatch, stages):
+    """At each look, on closing and for the result: that step can take minutes."""
+    heard, whole = [], ro.with_joint_line
+    monkeypatch.setattr(
+        ro,
+        "with_joint_line",
+        lambda *a, stop_event, **k: (
+            heard.append(stop_event) or whole(*a, stop_event=stop_event, **k)
+        ),
+    )
+    plan = _plan(units=((10.0, 0.004), (10.0, 0.004)), feeders=())
+    if stages:
+        plan = dataclasses.replace(plan, periods=(("a", 0, 84), ("b", 84, 168)))
+    _stopped_at(1000, plan, 1.05 * 168 * 0.004**2, every_stage=stages)
+    assert len(heard) > 1 and all(x is not None and x.is_set() for x in heard)
 
 
 def test_a_stop_after_one_period_missed_is_marked():
