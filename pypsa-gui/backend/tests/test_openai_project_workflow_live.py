@@ -30,6 +30,11 @@ def workflow_environment(client, session_ctx, _auth_db, tmp_path, monkeypatch):
     assert template is not None
     path = tmp_path / "templates" / "ieee39"
     path.mkdir(parents=True)
+    # The phases give every generator one price, so any dispatch is optimal: also one with four units on, at which the
+    # load flow of the study doesn't converge (HiGHS 1.16.1, hour 23). The units stay on, so every pick is one it can solve.
+    on_off = template.generators.index[template.generators["committable"]]
+    template.generators.loc[on_off, "min_up_time"] = 48
+    template.generators.loc[on_off, "up_time_before"] = 1
     template.export_to_netcdf(path / "network.nc")
     # The two costs are compared to the unit, and the units switch on and off: at the default gap of 1 % either solve
     # may stop at a plan with starts the other has not (3,000 of 1.2 million apart, E1-39).
