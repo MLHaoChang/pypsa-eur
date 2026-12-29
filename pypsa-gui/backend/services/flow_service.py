@@ -1298,13 +1298,15 @@ def study_chain_items(project_dir, *, name: str | None = None,
     all is that warning alone. The rows read ``study_chain.chain_state``
     with the probe the Expert route uses, so Guided and Expert show the same
     status and freshness. A project with nothing stored, or a store that
-    cannot be read, is never probed (the flow is polled). They never block."""
+    cannot be read, is never probed, nor is one whose stored stages read no
+    network (the flow is polled). They never block."""
     from services import study_chain
+    from services.study_chain import marking
 
     stored = study_chain.stored_state(project_dir)
     if stored == "none":
         return []
-    probe = (study_chain.network_probe(name, cache_key)
+    probe = (study_chain.stored_probe(project_dir, name, cache_key)
              if stored == "readable" and name and cache_key
              else study_chain.NetworkProbe())
     state = study_chain.chain_state(project_dir, probe)
@@ -1318,11 +1320,15 @@ def study_chain_items(project_dir, *, name: str | None = None,
                          "study_chain", "readiness", value="|".join(state["problems"])))
     if not state["readable"]:
         return out
-    for i, row in enumerate(state["stages"], start=1):
+    for i, row in enumerate(marking.shown(project_dir, state["stages"]), start=1):
         status = row["status"]
         severity, words = _STAGE_WORDS[status]
         reason = ((row["attempt"] or {}).get("reason")
                   or (row["record"] or {}).get("reason") or "")
+        if row["state"]:  # a step the app does not track is not one the user forgot
+            words = f"{row['state'][0].lower()}{row['state'][1:]}."
+        elif marking.needs_optimisation(row):
+            words = words.replace("Run it again.", marking.RUN_AGAIN)
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
         if row["freshness"] == "unknown":
             if probe.note:
