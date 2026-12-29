@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 
 from services.adequacy import assumed_ranges as ranges
-from services.adequacy import site_shortfall
+from services.adequacy import ram_inputs, site_shortfall
 from services.adequacy.eh_review import review_report
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION, loop_outdated
 from tests.test_adequacy_mc_endpoint import _set_goal
@@ -392,6 +392,9 @@ def test_a_branch_that_a_load_needs_in_one_period_only():
     assert not pocket.unmet[spans[last]].any()
     w = np.asarray(site.mc_inputs.weights, dtype=float)
     years = {y: w[s].sum() / 8760.0 for y, s in spans.items()}
+    # The hours that are said are a year's, over the whole horizon.
+    (said,) = site.scope["single_feeds"]["counted"]
+    assert said["lole_h"] == pytest.approx(4.0 * years[first] / sum(years.values()))
     stages = [
         {
             "period": str(y),
@@ -516,10 +519,10 @@ def test_the_draws_go_on_while_they_can_make_room_for_the_branch(monkeypatch):
     years = float(site.mc_inputs.nyears)
     goal_h = 6.0 * years
 
-    def drawn(branch_h):
+    def drawn(branch_h, **most):
         pockets = [dataclasses.replace(p, unmet=np.full_like(p.unmet, _hours(branch_h))) for p in site.critical_pockets]  # fmt: skip
         case = dataclasses.replace(site, critical_pockets=pockets)
-        res = site_shortfall.draw(case, goal_h, first=500, seed=3)
+        res = site_shortfall.draw(case, goal_h, first=500, seed=3, **most)
         return res, site_shortfall.withheld(case, res, goal_h)["goal"]
 
     alone, goal = drawn(1e-6)
@@ -529,6 +532,10 @@ def test_the_draws_go_on_while_they_can_make_room_for_the_branch(monkeypatch):
     more, goal = drawn(between)
     assert goal["verdict"] == "pass"
     assert more["n_samples"] > alone["n_samples"]
+    # With no more draws to come the branch is what is left to settle, and is named.
+    most, goal = drawn(between, limit=alone["n_samples"])
+    assert most["goal"]["verdict"] == "pass"
+    assert (goal["verdict"], "“feed”" in goal["feeder_text"]) == ("not_confident", True)
     # Over the goal with the estimate itself: the same draws, and the branch is named.
     same, goal = drawn(6.0 - 0.5 * mean)
     assert same["n_samples"] == alone["n_samples"]
@@ -591,6 +598,15 @@ def test_a_kept_met_from_before_the_correction_no_longer_counts(
     ctx = SimpleNamespace(network=_feed(rate=rate), storage_dir=str(tmp_path))
     loop = {"status": status} | ({} if made is None else {ENGINE_KEY: made})
     assert loop_outdated(loop, ctx) is old
+
+
+@pytest.mark.parametrize("file", [ram_inputs.CC_FILE, ram_inputs.MW_FILE])
+def test_a_kept_met_ends_for_stored_groups_and_windows(tmp_path, file):
+    ctx = SimpleNamespace(network=_feed(rate=0.0), storage_dir=str(tmp_path))
+    old = {"status": "met", ENGINE_KEY: 26}
+    assert loop_outdated(old, ctx) is False
+    (tmp_path / file).write_text("not to be read")
+    assert loop_outdated(old, ctx) is True
 
 
 @pytest.mark.parametrize("site", [_hub, _grid_site])
