@@ -3,7 +3,7 @@
 
 # E4-22: Both sizing loops ignore the project's common-cause groups and maintenance windows
 
-Status: ready-for-agent
+Status: done (#3484)
 Rank: A
 Area: E4, sizing loops
 

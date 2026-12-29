@@ -272,7 +272,7 @@ export function restoreSentence(
       + `solver settings (${lever.field} = ${v}) and your network is re-solved `
       + 'at that value, so the network you are left holding IS the plan '
       + 'the verdict is about. Applied only on a met verdict, and only if the '
-      + 'network was not edited during the run. Anything else leaves your '
+      + 'project was not edited during the run. Anything else leaves your '
       + 'network unchanged.'
   }
   return 'Leave your settings alone: the study runs on a copy, so your original '
@@ -284,7 +284,7 @@ export function restoreSentence(
  * The restore chip's text when `base_restored` is true (template-e2e 59): the
  * loops solve a private copy, so there is usually nothing to restore
  * (`not_needed (private copy)`), and a `restore="final"` apply is withheld
- * when the network was edited during the run (`withheld (…)`). Any other word
+ * when the project was edited during the run (`withheld (…)`). Any other word
  * is a closing re-solve that ran.
  */
 export function restoredWord(
@@ -295,7 +295,7 @@ export function restoredWord(
     return 'Your network is unchanged: the study ran on a copy.'
   }
   if (word.startsWith('withheld')) {
-    return 'Final not applied: your network was edited during the run, so '
+    return 'Final not applied: your project was edited during the run, so '
       + 'nothing was written or re-solved.'
   }
   return `restored (${payload.restore})`

@@ -945,7 +945,7 @@ def start_margin_loop(
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
                     f"A plan meeting {target:g} h was verified at a reserve "
-                    f"margin of {m_star:.1%}, but not applied: your network "
+                    f"margin of {m_star:.1%}, but not applied: your project "
                     "was edited during the run. Nothing was written to your "
                     "solver settings and nothing was re-solved. To keep it, set "
                     f"reserve_margin = {format_lever_value(m_star)} and "

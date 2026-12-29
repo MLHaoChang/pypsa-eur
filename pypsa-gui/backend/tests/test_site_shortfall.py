@@ -329,15 +329,24 @@ def test_a_loop_names_the_groups_and_windows_it_can_not_draw(tmp_path, monkeypat
         ],
     )
     assert say() == (
-        " From the project's own inputs: 1 of 2 common-cause groups modelled. Not modelled: groups with a member that "
-        "the MC does not sample as a unit, “gas”."
+        " From the project's own inputs: 1 of 2 common-cause groups modelled. Left out: “gas”, because not every member "
+        "of the group is a unit whose failures are simulated. So the real shortfall can be higher."
     )
     _save_windows(tmp_path, [_w("board", 0, 5)])
     assert (
         "groups modelled. 0 of 1 maintenance windows modelled. Windows on elements"
         in say()
     )
-    assert say().endswith(" Windows not modelled: those of “board”.")
+    assert (
+        " These are the windows of “board”. So the real shortfall can be higher. Left out: “gas”, because"
+        in say()
+    )
+    (both := tmp_path / "both").mkdir()
+    _save(both, [_g(members=["engine_0", "board"]), _g("oil", members=["engine_1", "board"])])  # fmt: skip
+    text = mc_loop_runner.project_outages(n, fleet, both)[2]
+    assert (
+        "Left out: “gas” and “oil”, because not every member of these groups is" in text
+    )
 
 
 @pytest.mark.parametrize("groups, windows", [(True, False), (False, True)])
