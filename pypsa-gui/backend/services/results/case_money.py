@@ -21,6 +21,7 @@ named. The case is refused, and gives no figure, when a conversion is due and ca
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass
 
 from services.asset_schema import provenance
@@ -67,18 +68,19 @@ class CaseMoney:
 
 
 def _stamp_money(entry: dict | None) -> _Money:
+    """The stamp can come from a file: a year or a currency that cannot be one is not recorded."""
     if not entry or _hand_typed(entry):
         return _UNKNOWN
-    year = entry.get("currency_year")
-    if not isinstance(year, int) or isinstance(year, bool):
-        year = None
-    currency = entry.get("currency")
-    pack = str(entry.get("source") or "").partition("#")[0]
+    currency, source = entry.get("currency"), entry.get("source")
+    pack = source.partition("#")[0] if isinstance(source, str) else ""
     if (
-        not currency and pack.startswith(_PACK_SOURCE) and "+" not in pack
+        currency in (None, "") and pack.startswith(_PACK_SOURCE) and "+" not in pack
     ):  # "+uk": a regional pack
         currency = "EUR"
-    return _Money(year, str(currency).upper() if currency else None)
+    currency = money_text.short(currency, money_text.MAX_CURRENCY)
+    return _Money(
+        money_text.year(entry.get("currency_year")), currency and currency.upper()
+    )
 
 
 def _part_field(comp: str, part: str) -> str:
@@ -130,7 +132,16 @@ def _rate(fin) -> float | None:
 
 
 def _convert(v: float, m: _Money, fin) -> float | None:
-    return in_money_of(v, m.year, fin.currency_year, _rate(fin))
+    try:
+        new = in_money_of(v, m.year, fin.currency_year, _rate(fin))
+    except OverflowError:
+        new = math.inf
+    if new is not None and not math.isfinite(new):
+        raise FinanceRefused(
+            "money_year_rate_too_high",
+            money_text.refuse_rate_too_high(m.year, fin.currency_year, _rate(fin)),
+        )
+    return new
 
 
 def _entry(asset: str, item: str, amount: float, m: _Money, fin, why: str | None,

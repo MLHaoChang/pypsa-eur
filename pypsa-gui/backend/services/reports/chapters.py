@@ -116,7 +116,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
     be = p.get("island_breakeven") if isinstance(p.get("island_breakeven"), dict) else {}
     irr_pre = report.get("project_irr_pre_tax", p.get("project_pre_tax_irr"))
     irr_post = report.get("project_irr_post_tax", p.get("project_post_tax_irr"))
-    warning = MT.other_currency(p["money_conversion"], every=True) if p.get("money_conversion") else None
+    money = MT.stored_block(p)
+    warning = MT.other_currency(money, every=True) if money else None
     return {
         "currency": p.get("currency"),
         "owner": p.get("owner"),
