@@ -6,7 +6,7 @@ Contains master 21fe9b3ec. The nine examples were measured on both sides (tables
 
 **Reviews.** 474cfde3 went to GK A, GK finance, second pass, UX and Security on 29 December. UX: not OK, five small points (comment 8176559001 on the PR). They are built after that head: the MIP gap can be typed digit by digit (tried in Chromium), next steps on the warnings, "Solver settings › Dispatch (Expert)", names in quotes, steps of unknown precision in their own sentence.
 
-GK finance: OK at 474cfde3 (29 December). UX's points came after it, so ask GK finance to confirm the new head; no figure changed. If #3496 (HiGHS 1.16.1) is on master first, solve ammonia and the concentrator again.
+GK finance: OK at 6de7a992 (29 December), with UX's points in. It carries only across a clean merge of master. If #3496 (HiGHS 1.16.1) is on master first, solve ammonia and the concentrator again.
 
 **Next, in this order**
 
