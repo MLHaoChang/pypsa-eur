@@ -189,7 +189,6 @@ class Watch:
         n = self._n
         if self._back:
             return
-        note_write(n)  # until the end: an error on the way leaves the mark
         for name, now in output_series(n).items():
             if name not in self._series:
                 continue  # the sub-networks PyPSA found while it built the model
