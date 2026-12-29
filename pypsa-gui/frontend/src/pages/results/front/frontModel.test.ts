@@ -19,6 +19,14 @@ describe('frontModel', () => {
     expect(frontWords(rows[0])).toBe('on the front')
   })
 
+  it('carries why a solved point has no cost', () => {
+    const rec = record()
+    Object.assign(rec.result!.points![0].point!, { total_eur_per_yr: null, cost_reason: 'why' })
+    const rows = frontRows(rec)
+    expect(rows[0]).toMatchObject({ ok: true, cost: null, costReason: 'why' })
+    expect(rows[1].costReason).toBeNull()
+  })
+
   it('sizes built capacities in the unit the backend sent, and none when it sent none', () => {
     const b = frontRows(record())[0].built
     expect(b.map(x => `${x.name} ${x.size}`)).toEqual(['gas_turbine 10 MW', 'bess 4 MW', 'h2_tank 20 MWh'])
@@ -76,6 +84,8 @@ describe('frontModel', () => {
     expect(frontNotices(base)).toEqual([DEGENERATE_TEXT])
     const range_note = 'Rare outages are not in the simulated ranges of #1, so their upper ends can be too low.'
     expect(frontNotices({ ...base, result: { ...base.result!, range_note } })).toEqual([DEGENERATE_TEXT, range_note])
+    const cost_note = "Cost per year is the average over the plan's years, in constant money."
+    expect(frontNotices({ ...base, result: { ...base.result!, cost_note } })).toEqual([DEGENERATE_TEXT, cost_note])
     const [, one] = frontNotices(withNote('1 maintenance window stored, not modelled here'))
     expect(one).toMatch(/^This front ignored the maintenance window saved with the project/)
     expect(frontNotices(withNote('3 maintenance windows stored, not modelled here'))[1]).toContain('3 maintenance windows')

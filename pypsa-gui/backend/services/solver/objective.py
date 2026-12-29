@@ -761,6 +761,13 @@ def _wrap_with_objective_scale(network: "pypsa.Network", user_fn, cfg, log_queue
     return wrapper
 
 
+def _stopped(condition) -> str:
+    """The log line of a stop without a plan; it keeps the solver's own word for the failure card."""
+    at = {"time_limit": "its time limit", "iteration_limit": "its iteration limit"}
+    where = at.get(str(condition), "a limit" if "limit" in str(condition) else "an early point")
+    return f"The solver stopped at {where} without a valid plan ({condition}). There is no result."
+
+
 def _no_solution_is_a_failure(network: "pypsa.Network", status: str, condition: str,
                               phase) -> tuple[str, str]:
     """A solver can stop on a limit (time, iterations) before it has a plan.
@@ -770,7 +777,7 @@ def _no_solution_is_a_failure(network: "pypsa.Network", status: str, condition: 
     and never reads as completed. A stop WITH a valid plan keeps its status and
     its condition, so the record still says it is not proven optimal."""
     if status == "warning" and "limit" in str(condition):
-        phase(f"Solver stopped ({condition}) without a feasible solution — there is no result.")
+        phase(_stopped(condition))
         return status, condition
     if status not in ("ok", "optimal") or str(condition) in ("ok", "optimal"):
         return status, condition
@@ -780,7 +787,7 @@ def _no_solution_is_a_failure(network: "pypsa.Network", status: str, condition: 
         objective = math.nan
     if math.isfinite(objective):
         return status, condition
-    phase(f"Solver stopped ({condition}) without a feasible solution — there is no result.")
+    phase(_stopped(condition))
     return "warning", condition
 
 

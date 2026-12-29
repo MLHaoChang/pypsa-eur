@@ -21,6 +21,11 @@ vi.mock('../../api/simulation', async (importOriginal) => {
   }
 })
 
+const decompositionRead = vi.hoisted(() => vi.fn())
+vi.mock('../../api/results', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../api/results')>(), getObjectiveDecomposition: decompositionRead,
+}))
+
 // The tab reads the cost breakdown and economics as one bound view (A5.2 S3b);
 // it carries what the two mocked routes return.
 vi.mock('../../api/displayedResults', async () => {
@@ -81,6 +86,7 @@ beforeEach(() => {
   vi.mocked(resultsApi.getEconomicsByCarrier).mockReset().mockResolvedValue({})
   vi.mocked(simulationApi.getAssetCosts).mockReset().mockResolvedValue({})
   vi.mocked(simulationApi.getStatus).mockReset().mockResolvedValue(SOLVED)
+  decompositionRead.mockReset().mockResolvedValue(null)
   vi.mocked(networkApi.getGenerators).mockReset().mockResolvedValue([])
   vi.mocked(networkApi.getStorageUnits).mockReset().mockResolvedValue([])
   vi.mocked(networkApi.getStores).mockReset().mockResolvedValue([])
@@ -129,6 +135,18 @@ function renderPage() {
     </QueryClientProvider>,
   )
 }
+
+it('says what the plan counts for lines it sized in a ring, and nothing without one', async () => {
+  const { unmount } = renderPage()
+  await screen.findByTestId('results-view-capex')
+  expect(screen.queryByTestId('ring-notes')).toBeNull()
+  unmount()
+  const cost = (await resultsApi.getCostBreakdown())!
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...cost, ring_notes: ['“ab” is in a ring.', '“cd” has no size today.'] })
+  renderPage()
+  expect((await screen.findByTestId('ring-notes')).textContent).toBe(
+    'Sizes in rings“ab” is in a ring.“cd” has no size today.')
+})
 
 it('renders a distinctive optimal line sizing value sourced from the mocked network API', async () => {
   renderPage()
@@ -551,6 +569,86 @@ it('splits the cost build-up into existing and new build when the split was comp
   const rows = await waterfallRows()
   expect(rows.map(r => r[0])).toEqual(['Existing CAPEX', 'New-build CAPEX', 'OPEX', 'Total'])
   expect(rows[1][1]).toBe(1_000)
+})
+
+it('shows the CO₂ price inside the total and the unserved penalty beside it (CO2-TOTAL-1)', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...unavailablePayload(), co2_cost: 200_000 })
+  vi.mocked(resultsApi.getEconomicsByCarrier).mockResolvedValue({
+    available: true, unavailable_reason: null,
+    by_carrier: { AC: { lost_load_cost_meur: { total: 3, by_period: {} } } },
+  } as never)
+  renderPage()
+  const rows = await waterfallRows()
+  expect(rows.map(r => r[0])).toEqual(['Existing CAPEX', 'New-build CAPEX', 'Other OPEX', 'CO₂ price', 'Total'])
+  expect([rows[2][1], rows[3][1]]).toEqual([300_000, 200_000])
+  // The sentence names the steps in the order of the bars.
+  expect(document.body.textContent).toContain('new-build CAPEX, other OPEX and the CO₂ price stack up to the optimised')
+  expect(kpiCard('Cost of the CO₂ price').textContent).toContain('in the total')
+  expect(kpiCard('Penalty for unserved energy').textContent).toContain('not in the total')
+})
+
+it('steps the CO₂ removal credit down on its own, never netted with the cost (CO2-REMOVAL-1)', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
+    ...unavailablePayload(), co2_cost: 200_000, co2_removal_credit: -50_000 })
+  renderPage()
+  const rows = await waterfallRows()
+  expect(rows.map(r => r[0])).toEqual(
+    ['Existing CAPEX', 'New-build CAPEX', 'Other OPEX', 'CO₂ price', 'CO₂ removal credit', 'Total'])
+  expect([rows[2][1], rows[3][1], rows[4][1]]).toEqual([350_000, 200_000, -50_000])
+  expect(kpiCard('CO₂ removal credit').textContent).toContain('in the total')
+  expect(document.body.textContent).toContain('Existing-capacity CAPEX, new-build CAPEX, other OPEX and the CO₂ price stack up; '
+    + 'the CO₂ removal credit takes off its part. What is left is the optimised Total annual system cost.')
+})
+
+it('names the credit in the short sentence too, when the CAPEX split is unknown and no plant emits', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
+    ...unavailablePayload(), capex_expansion: null, co2_cost: 0, co2_removal_credit: -50_000 } as never)
+  renderPage()
+  await waterfallRows()
+  expect(document.body.textContent).toContain('CAPEX and other OPEX stack up; the CO₂ removal credit takes off its part.')
+})
+
+it('says that the credit is missing too when it cannot be read', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...unavailablePayload(), co2_cost: null, co2_removal_credit: null })
+  renderPage()
+  await waterfallRows()
+  expect(kpiCard('Cost of the CO₂ price').textContent).toContain('what it costs, and what it pays for removed CO₂, is missing from the total')
+})
+
+it('keeps the tile of a CO₂ price it cannot read, with the reason', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...unavailablePayload(), co2_cost: null })
+  renderPage()
+  await waterfallRows()
+  expect(kpiCard('Cost of the CO₂ price').textContent).toContain('its cost is missing from the total')
+})
+
+// Battery wear is in what the solve minimised and in no cost total, so the build-up says so.
+it('names the battery wear the solve charged, outside the Total it stacks to', async () => {
+  decompositionRead.mockResolvedValue({ battery_wear_total_eur: 250_000 })
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
+  renderPage()
+  await waterfallRows()
+  await waitFor(() => expect(document.body.textContent).toContain(
+    'The solve also charged €250.00 k for the wear of battery cells. That is not a payment and is not part of Total.'))
+})
+
+it('keeps the tile of a penalty the solve did not record', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
+  vi.mocked(resultsApi.getEconomicsByCarrier).mockResolvedValue({ available: true, by_carrier: {}, lost_load_cost_unknown: true } as never)
+  renderPage()
+  await waterfallRows()
+  expect(kpiCard('Penalty for unserved energy').textContent).toContain('—')
+  expect(screen.getByTestId('not-recorded-note')).toBeTruthy()
+  expect(document.body.textContent).toContain('The penalty for unserved energy, not recorded by this solve, is not part of Total.')
+})
+
+it('shows neither tile without a CO₂ price and without unserved energy', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
+  renderPage()
+  await waterfallRows()
+  expect(screen.queryByText('Cost of the CO₂ price')).toBeNull()
+  expect(screen.queryByText('Penalty for unserved energy')).toBeNull()
+  expect(screen.queryByText('CO₂ removal credit', { ignore: '#recharts_measurement_span' })).toBeNull()
 })
 
 it('shows the Fuel & run hours section only when the cost breakdown carries a fuel-curve generator', async () => {

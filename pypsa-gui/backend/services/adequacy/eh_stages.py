@@ -130,11 +130,16 @@ class ImportLinkModel:
     # The Link whose unit samples this one too: both are one cable or
     # transformer (``physical_connection``).
     drawn_with: str | None = None
+    #: Where the repair time comes from (``resolve_outage_params``).
+    mttr_source: str = ""
 
     def as_payload(self) -> dict:
+        """``mttr_source`` only where the repair time is the asset's own beside the library's rate."""
         out = dataclasses.asdict(self)
         if self.drawn_with is None:
             del out["drawn_with"]
+        if not (self.source == "carrier_default" and self.mttr_source == "asset"):
+            del out["mttr_source"]
         return out
 
 
@@ -196,6 +201,11 @@ class FleetScope:
     site_assumed: list | None = None
     # E4-06: what each carries per snapshot, for ``pocket_series``; not payload.
     critical_feeder_mw: dict = field(default_factory=dict)
+    critical_back_mw: dict = field(default_factory=dict)
+    critical_net: object | None = None
+    #: E4-29 (``_hub_parts``): ``{"short": [{buses, links, lole_h}],
+    #: "not_checked": why, or None, "never_out": [Links]}``; empty with none.
+    critical_parts: dict = field(default_factory=dict)
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
 
@@ -312,6 +322,8 @@ class FleetScope:
             "grid_areas": list(self.grid_areas),
             "copt_import_model": self.copt_import_model(),
             "copt_import_note": self.copt_import_note(),
+            **({"critical_parts": dict(self.critical_parts)}
+               if self.critical_parts else {}),
             "critical_feeders": [dict(r) for r in self.critical_feeders],
             **({"site_assumed": [dict(a) for a in self.site_assumed]}
                if self.site_assumed else {}),
@@ -494,7 +506,8 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                              boundary=boundary,
                              keep_zero_capacity=keep_zero_capacity)
     ex = set(scope.excluded_buses)
-    scope.critical_feeders, scope.critical_feeder_mw = critical_feeders(
+    (scope.critical_feeders, scope.critical_feeder_mw,
+     scope.critical_back_mw, scope.critical_net) = critical_feeders(
         n, hub_buses=[str(b) for b in n.buses.index if str(b) not in ex],
         import_links=list(scope.import_links))
     return scope
@@ -679,12 +692,12 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             import_units.append(CoptUnit(
                 name=f"link:{lk}", capacity_mw=0.0, q=float(occ["rate"]),
                 basis=str(occ["basis"] or "FOR"), mttr_hours=mttr0,
-                source=src))
+                source=src, mttr_source=str(occ["mttr_source"])))
             models.append(ImportLinkModel(
                 name=str(lk), model="sampled_unit", cap_mw_max=0.0,
                 q=float(occ["rate"]), mttr_hours=mttr0,
                 basis=str(occ["basis"] or "FOR"), source=src,
-                reason=only_away))
+                mttr_source=str(occ["mttr_source"]), reason=only_away))
             continue
         if cap_max <= 0.0:
             models.append(ImportLinkModel(name=str(lk), model="islanded",
@@ -716,13 +729,14 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 unit = CoptUnit(
                     name=f"link:{lk}", capacity_mw=cap_max, q=float(occ["rate"]),
                     basis=str(occ["basis"] or "FOR"), mttr_hours=mttr,
-                    source=src,
+                    source=src, mttr_source=str(occ["mttr_source"]),
                     capacity_series=None if constant else delivered.copy())
                 import_units.append(unit)
                 models.append(ImportLinkModel(
                     name=str(lk), model="sampled_unit", cap_mw_max=cap_max,
                     q=float(occ["rate"]), mttr_hours=mttr,
-                    basis=str(occ["basis"] or "FOR"), source=src))
+                    basis=str(occ["basis"] or "FOR"), source=src,
+                    mttr_source=str(occ["mttr_source"])))
                 continue
             reason = "outage rate resolved but no finite MTTR — cannot build a chain"
         elif src == "missing":
@@ -1521,6 +1535,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             from services.adequacy import critical_feeders as cf
             snap.mc_pockets = cf.mc_pocket_specs(
                 network, scope.critical_feeders, snap.critical_pockets, inputs)
+            hub = _hub_read(network, scope, inputs, cfg=cfg,
+                            zonal=snap.zonal_inputs)
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
@@ -1528,6 +1544,12 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         said = scope_statements(
             network, scope, snap.zonal_inputs,
             cf.left_out_feeders(scope.critical_feeders, snap.critical_pockets, inputs))
+    try:  # E4-29: can take a minute, so not under the lock
+        snap.critical_pockets += _hub_parts(hub, scope, snap.critical_pockets, inputs)
+    except Exception as exc:  # noqa: BLE001 — as above
+        snap.mc_error = f"MC snapshot refused: {exc}"
+        snap.copt_error = snap.mc_error
+        return snap
     snap.scope = scope.as_payload()
     if not inputs.units and something_fails(snap.zonal_inputs):
         # Nothing sampled on the hub side, but the grid behind a firm Link
@@ -1584,7 +1606,8 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
     from services.adequacy import critical_feeders as cf
 
     pockets = cf.pocket_series(network, scope.critical_feeders, cfg=cfg,
-                               feeder_mw=scope.critical_feeder_mw)
+                               feeder_mw=scope.critical_feeder_mw,
+                               back=scope.critical_back_mw)
     cf.name_partial_feeders(scope.critical_feeders, pockets)
     years = float(getattr(inputs, "nyears", 0.0) or 0.0)
     w = np.asarray(getattr(inputs, "weights", ()), dtype=float)
@@ -1595,6 +1618,47 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
                 r["lole_h"] = hours / years if years > 0 else None
                 r["eue_mwh"] = energy / years if years > 0 else None
     return pockets
+
+
+def _hub_read(network, scope: FleetScope, inputs, *, cfg, zonal=None):
+    """What ``_hub_parts`` needs of the network, read under the lock. None where
+    a must-stay-on bus has no bound anyway: its row withholds the pass."""
+    from services.adequacy.demand import load_by_bus
+    from services.adequacy.hub_parts import _Hub
+
+    rows = scope.critical_feeders
+    if scope.critical_net is None or any(
+            r.get("chained") or r.get("too_many") for r in rows):
+        return None
+    firm = {m.name: scope.link_grid[m.name]["delivered"]
+            for m in scope.link_models if m.model == "firm_block"}
+    areas = [(a, e["links"], sum(scope.link_grid[x]["delivered"] for x in e["links"]))
+             for a, e in zip(zonal.areas, scope.grid_areas)] if zonal else []
+    return _Hub(network, scope.critical_net, inputs, load_by_bus(network, cfg),
+                firm, areas)
+
+
+def _hub_parts(hub, scope: FleetScope, pockets: list, inputs) -> list:
+    """E4-29: the parts of the hub that the Links inside it can leave short,
+    each a bound on top (``hub_parts``); ``scope.critical_parts`` says them."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.hub_parts import parts_of
+
+    if hub is None:
+        return []
+    found, why_not = parts_of(hub, scope.critical_net, pockets)
+    years = float(getattr(inputs, "nyears", 0.0) or 0.0) or 1.0
+    w = np.asarray(inputs.weights, dtype=float)
+    never_out = scope.critical_net.never_out
+    if not found and not why_not and not never_out:
+        return []
+    scope.critical_parts = {
+        "short": [{"buses": p.buses, "links": p.feeders, "no_data": p.no_data,
+                   "lole_h": cf.pocket_terms([p], w)[0] / years} for p in found],
+        "not_checked": why_not,
+        "never_out": never_out,
+    }
+    return found
 
 
 def _flatten_mode(row: dict, *, rank: int) -> dict:

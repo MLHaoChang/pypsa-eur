@@ -89,7 +89,8 @@ assembles the PCC compliance report (``campus_compliance.csv``,
 ``invest_campus`` then buys the electrical assets (plan C8,
 ``gridspine.static.campus_invest``): least cost from the asset library (the
 shipped one, or a project's copy), every choice re-checked by AC load flow at
-every hour of ``campus_study_hours.csv`` and case. It recomputes part one's sizing from the
+every hour of the solved network and every case (E9-01). A run whose tables
+lack an hour is refused. It recomputes part one's sizing from the
 prepared and ranked run, with the same profile and power factor as
 ``size_campus``; without the sizing's table it takes the ranked hours of
 ``campus_selected.csv`` alone. It writes:
@@ -121,7 +122,7 @@ prepared and ranked run, with the same profile and power factor as
 ``campus_invest_history.csv``
     Every escalation: iteration, need, from, to, the failing check.
 ``campus_invest_dispatch.csv``
-    The reactive dispatch per selected hour: inverters, STATCOMs, steps.
+    The reactive dispatch per hour: inverters, STATCOMs, steps.
 ``campus_invest_scope.json``
     Who buys the PCC switchgear (``pcc_switchgear``), the rules a unit
     added next to existing transformers had to meet (``parallel``,
@@ -130,9 +131,11 @@ prepared and ranked run, with the same profile and power factor as
     horizon (``horizon``, plan C14: the span of each period, where it came
     from, the horizon's end and the notes: assumed spans and commissioning
     years, overdue and unpriced replacements, and that replacements are
-    reported, not ranked).
+    reported, not ranked). ``hours_total`` and
+    ``hours_judged`` are the hours due and judged and ``hours_rule`` the mark of a result judged at every hour; one without
+    it is from before and reads as out of date.
 ``campus_invest_taps.csv``
-    The tap of every transformer with tap data, per selected hour and case
+    The tap of every transformer with tap data, per hour and case
     of the re-check (plan C15, ``gridspine.static.campus_taps``): ``period,
     hour, case, transformer, group, tap_pos, ratio_pct, moved_by``. The
     study moves the on-load taps where a campus voltage is out of its band,
@@ -143,7 +146,10 @@ prepared and ranked run, with the same profile and power factor as
 
 ``invest_campus(..., method="milp")`` chooses the assets jointly instead
 (plan C11, ``gridspine.static.campus_milp``), warm-started from the
-least-cost pick, and writes the same files, plus:
+least-cost pick, and writes the same files, plus those below. It optimises
+over some of the hours and checks its choice at every one; the worst failing
+hours join and it chooses again (``gridspine.static.campus_joint``). Where no
+round holds at every hour, the least-cost choice is kept.
 
 ``campus_milp_history.csv``
     One row per iteration of the loop: cost, AC feasibility, worst
@@ -204,7 +210,7 @@ from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import load_yaml
 from gridspine.schema.sources import is_assumed
-from gridspine.schema.switches import refuse_built, refuse_switches
+from gridspine.schema.switches import refuse_beside_island, refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
@@ -213,14 +219,15 @@ from gridspine.static.campus_flow import (
     held_transformers,
     size_transformers,
     solve_cases,
+    trafo_groups,
 )
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved
-from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
+from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
+from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_load_pf import COLUMNS as LOAD_PF_COLUMNS
-from gridspine.static.campus_load_pf import demand_table, load_pf_cases, withhold_leading
-from gridspine.static.campus_milp import select_assets_milp
+from gridspine.static.campus_load_pf import demand_table, leading_left_out, load_pf_cases, withhold_leading
 from gridspine.static import every_hour
 from gridspine.static.campus_ratings import (
     CableAssumptions,
@@ -229,9 +236,13 @@ from gridspine.static.campus_ratings import (
     choose_cable,
     choose_switchgear,
     join_flags,
-    thermal_current,
+    bus_thermal_currents,
+    cable_ith_ka,
 )
 from gridspine.static.campus_sc import NO_SUPPLY_ANYWHERE, campus_fault_levels, position_fault_levels
+from gridspine.static.every_hour import HOURS_RULE, alike_hours, judge_hours
+from gridspine.static.parallel import used
+from gridspine.static.planning_hours import FAIL, INTACT_UNSOLVED, LOAD_LOST_TOL_MW, PASS, not_judged_table, outage_table, period_hours
 from gridspine.static.switches import SWITCH_COLUMNS, at_connection_point, switched_over
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
@@ -256,12 +267,18 @@ CAMPUS_MANIFEST = "campus_manifest.json"
 UNSTATED = "unstated_connections"
 #: The compliance checks whose result rests on how the flow splits over the two links of such a pair.
 SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor", "switch_loading",
-                "cable_loading")
+                "cable_loading", "q_v_droop", "poc_pq_band")
 #: The checks of a fault level, which two links in parallel make higher, never lower.
 SPLIT_FAULT_CHECKS = ("switchgear", "switch_fault_level")
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
 UNJUDGED_NOTE = "Not judged: "
 SPLIT_FAIL_NOTE = "The split of the flow over two links may be the only cause: "
+#: The same on compensation that is bought: as one connection the site can need more or less of it.
+SPLIT_SIZE_NOTE = "Sized for the flow over the links as drawn; the size can go up or down once this is stated: "
+#: The same on a row of a screen that reads impedances and fault levels: a clear that does not count, and the rest.
+SPLIT_BAYS_NOTE = "Bays are counted for the links as drawn; there can be fewer once this is stated: "
+SCREEN_UNJUDGED_NOTE = "Not judged: links that may be one connection count as two"
+SCREEN_SPLIT_NOTE = "Links that may be one connection count as two here, which may be the only cause"
 SPLIT_FAULT_NOTE = "Links that may be one connection count as two here, which gives the higher fault level."
 #: Between the reason and a row's own figures.
 AS_DRAWN = " As drawn: "
@@ -293,6 +310,8 @@ CABLE_DESIGN_BASIS = ("Every hour of the study, intact and every N-1 transformer
                       "The study has no cable-outage case.")
 SIZING_TRAFO_CSV = "campus_sizing_trafo.csv"
 REACTIVE_CSV = "campus_reactive.csv"
+#: Each selected hour's reactive dispatch (steps and Mvar), which the hand-off files of the hour are written with.
+REACTIVE_DISPATCH_JSON = "campus_reactive_dispatch.json"
 SIZING_COMP_CSV = "campus_sizing_compensation.csv"
 REQUIREMENT_JSON = "campus_requirement.json"
 SHORT_CIRCUIT_CSV = "campus_short_circuit.csv"
@@ -399,8 +418,8 @@ def draft_from_project(network_path, island=None, f_hz=None, layout=None) -> Cam
 
 
 def check_campus(spec: dict) -> None:
-    """Refuse a campus description that does not build (ContractError)."""
-    build_campus(spec)
+    """Refuse a campus description that does not build, or that no run can study (ContractError)."""
+    refuse_beside_island(build_campus(spec, _reader(check_campus)))
 
 
 def grid_code_profiles(extra_dirs=()) -> dict:
@@ -414,7 +433,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     the run (see the module docstring). Returns a summary: ``periods``,
     ``units``, ``hours_per_period``."""
     network_path = Path(network_path)
-    build_campus(campus)                                   # refuse before writing
+    refuse_beside_island(build_campus(campus, _reader(prepare_campus)))  # refuse before writing
     given = yaml.safe_dump(campus, sort_keys=False)        # what the run is held to: the file as it is stored
     n = load_solved_network(network_path)
     refuse_unusable_demand(n)
@@ -490,9 +509,46 @@ def run_unstated(run_dir) -> dict:
     return unstated_connections(n, _run_campus_spec(run_dir, run_unstated))
 
 
+def _sizing_not_judged(campus, sizing: pd.DataFrame, unstated: dict) -> pd.DataFrame:
+    """The sizing table with no group called adequate that has a transformer
+    of ``unstated`` (``run_unstated``): ``adequate`` is empty and the added
+    ``note`` says why. A group that is too small stays so, with the note; one
+    that is only short of a result (an hour without a solution or without
+    supply) is not. No unit size is recommended for either."""
+    if not unstated or sizing.empty:
+        return sizing
+    out = sizing.assign(adequate=sizing["adequate"].astype(object), note="")
+    for i, group in out["group"].items():
+        pair = {m: unstated[m] for m in trafo_groups(campus)[group] if m in unstated}
+        if pair:
+            fits = not sizing.at[i, "utilisation"] > 1.0 + 1e-9
+            out.at[i, "note"] = f"{UNJUDGED_NOTE if fits else SPLIT_FAIL_NOTE}{unstated_reason(pair)}"
+            out.at[i, "recommended_unit_mva"] = math.nan
+            if fits:
+                out.at[i, "adequate"] = None
+    return out
+
+
 def _unstated_summary(unstated: dict) -> dict:
     """What a stage's summary says of ``run_unstated``: the reason and the first pair's links; {} without a pair."""
     return {UNSTATED: {"reason": unstated_reason(unstated), "links": list(next(iter(unstated.values())))}} if unstated else {}
+
+
+def _unjudged_note(unstated: dict) -> str:
+    """The reason among a screen's notes, which are joined into sentences: without its full stop."""
+    return f"{UNJUDGED_NOTE}{unstated_reason(unstated)}".rstrip(".")
+
+
+def _screen_not_judged(rows: pd.DataFrame) -> pd.DataFrame:
+    """A screen's rows on a run with ``run_unstated``: a "clear" reads "not evaluated", any other verdict
+    stays, each with its note. The figures stay, calculated with the links as drawn."""
+    out, clear = rows.copy(), rows["verdict"] == "clear"
+    said = clear | rows["verdict"].isin(("flag", "check"))
+    out["note"] = out["note"].astype(object)
+    out.loc[said, "note"] = [_join_note(SCREEN_UNJUDGED_NOTE if v != "flag" else SCREEN_SPLIT_NOTE, n)
+                             for v, n in zip(out.loc[said, "verdict"], out.loc[said, "note"])]
+    out.loc[clear, "verdict"] = "not evaluated"
+    return out
 
 
 def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
@@ -529,6 +585,62 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
                 out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why}" + (f"{AS_DRAWN}{said}" if said else "")
     out.loc[judged, both] = out.loc[judged, both].replace("pass", "unknown")
     return out
+
+
+def _reactive_not_judged(run_dir, out: dict) -> None:
+    """The investment's reactive need under the same rule (``out`` is
+    changed): "not needed" is a pass and becomes an open need with the
+    reason; what is bought stays, with the reason added. What stays
+    unresolved, and a load flow that does not solve, says that the split may
+    be the cause."""
+    unstated = run_unstated(run_dir)
+    if not unstated:
+        return
+    table, why = out["investment"], unstated_reason(unstated)
+    of = table["need"] == "reactive"
+    idle, bought = of & (table["status"] == "not_needed"), of & (table["status"] == "chosen")
+    if idle.any():
+        table.loc[idle, ["status", "reason"]] = ["unresolved", f"{UNJUDGED_NOTE}{why}"]
+        out["unresolved"] = [*out["unresolved"], {"need": "reactive", "reason": f"{UNJUDGED_NOTE}{why}"}]
+    table.loc[bought, "reason"] = [_join_note(f"{SPLIT_SIZE_NOTE}{why}", r) for r in table.loc[bought, "reason"]]
+    open_ = table["need"].isin(_SPLIT_NEEDS) & (table["status"] == "unresolved") & ~idle
+    table.loc[open_, "reason"] = [_split_cause(r, why) for r in table.loc[open_, "reason"]]
+    out["unresolved"] = [{**u, "reason": _split_cause(u["reason"], why)} if u["need"] in _SPLIT_NEEDS else u
+                         for u in out["unresolved"]]
+
+
+#: The needs that rest on the voltages and the reactive power of the whole campus.
+_SPLIT_NEEDS = ("reactive", "load flow")
+
+
+def _split_cause(reason, why: str) -> str:
+    """An unresolved ``reason`` with the open question before the parts it can cause: the PCC voltage is the grid's
+    own, and a reason that already carries the question is left as it is."""
+    parts = reason.split(" | ")
+    grid = [p for p in parts if p.startswith("pcc_voltage:")]
+    rest = " | ".join(p for p in parts if p not in grid)
+    if not rest or why in rest:
+        return reason
+    return " | ".join([*grid, _join_note(f"{SPLIT_FAIL_NOTE}{why}", rest)])
+
+
+def split_buses(spec: dict, unstated: dict) -> set:
+    """The buses at the ends of the elements of ``unstated`` (``run_unstated``) in a campus file's ``campus``:
+    each has a switchgear bay for every link as drawn."""
+    ends = ("hv_bus", "lv_bus", "from_bus", "to_bus")
+    return {str(e[k]) for section in ("transformers", "cables") for eid, e in (spec.get(section) or {}).items()
+            if str(eid) in unstated for k in ends if k in e}
+
+
+def _bays_as_drawn(run_dir, table: pd.DataFrame) -> None:
+    """The switchgear bought at the ends of a connection that is not stated says that its bays count both links
+    (``table`` is changed). The rating stays: it is chosen for the fault level, which is the higher side as drawn."""
+    unstated = run_unstated(run_dir)
+    if unstated:
+        at = {f"switchgear {b}" for b in split_buses(_run_campus_spec(run_dir)["campus"], unstated)}
+        bought = table["need"].isin(at) & (table["status"] == "chosen")
+        table.loc[bought, "reason"] = [_join_note(f"{SPLIT_BAYS_NOTE}{unstated_reason(unstated)}", r)
+                                       for r in table.loc[bought, "reason"]]
 
 
 def _require(run_dir: Path, name: str) -> Path:
@@ -942,6 +1054,54 @@ def _settings_hold(c, item):
 MAX_SETTINGS_CHECKS = 150_000
 
 
+def _failing_left_out(stored, bridge, summary, not_viable, plan) -> list:
+    """The failing events that no grid-forming setting is searched for, as
+    ``[{event, hours, of, first, why, judged}]``: E4 and E6, the energy a
+    battery or UPS lacks (``bridge_failing_hours``) and the hours without an
+    island (``not_viable``). How many hours, of how many that were checked, the
+    first one and what it breaks there. ``judged`` False: an E4 or E6 that is
+    neither a pass nor a failure. A search without them is no pass of the island;
+    the rules are those of ``frequency.hour_verdicts``."""
+    from gridspine.static import frequency as F
+
+    def at(r):
+        return int(r["period"]), int(r["hour"])
+
+    planned = {(int(p), int(h)): "it cannot be done" for p, h in summary.get("planned_infeasible_hours") or ()}
+    found = {"island": dict.fromkeys(not_viable, "the running units cannot form the island"), "E4": {}, "bridge": {},
+             "E6": dict(planned)}
+    ran = {"island": set(plan), "E4": set(), "bridge": set(plan), "E6": set(planned)}
+    outside, open_ = stored[stored["event"].isin(["E4", "E6"])].to_dict("records"), {"E4": {}, "E6": {}}
+    for r in outside:
+        ran[r["event"]].add(at(r))
+        why = r["binding"] if isinstance(r["binding"], str) and r["binding"] else ""
+        if F.failed(r["ok"]):
+            found[r["event"]].setdefault(at(r), why or "it fails")
+        elif not F.passed(r["ok"]) and why != F.TIE_OPEN_NA:
+            open_[r["event"]].setdefault(at(r), why or "it has no result")
+    for r in outside:                                # a pickup that never settles fails its hour, and ends there
+        if F.failed(r.get("pickup_complete")):
+            found["E4"].setdefault(at(r), "it does not settle after the last block it picked up")
+    # what a battery or UPS lacks at the opening of a seamless island is a case of the search where its event fails
+    in_search = {at(r) for r in stored[stored["event"].isin(["E1", "E2", "E3", "E5"])].to_dict("records") if F.failed(r["ok"])}
+    short = {}
+    for r in bridge.to_dict("records"):
+        if F.failed(r["ok"]) and not F.failed(r["pickup_complete"]):
+            ups = r["scenario"] == "ups_bridged"
+            if ups:
+                in_search.discard(at(r))
+            short.setdefault(at(r), f"{r['unit']} lasts {r['autonomy_s']:.3g} s, {r['needed_s']:.3g} s are needed" if ups
+                             else f"{r['unit']} runs empty")
+    for hour in sorted((int(p), int(h)) for p, h in summary.get("bridge_failing_hours") or ()):
+        if hour not in in_search:
+            found["bridge"][hour] = short.get(hour, "it runs empty")
+
+    def said(hours_of, judged):
+        return [{"event": event, "hours": len(hours), "of": len(ran[event]), "first": list(min(hours)),
+                 "why": hours[min(hours)], "judged": judged} for event, hours in hours_of.items() if hours]
+    return said(found, True) + said({e: {h: w for h, w in hours.items() if h not in found[e]} for e, hours in open_.items()}, False)
+
+
 def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 400, margin=None,
                         should_stop=None, workers=1, max_checks: int = MAX_SETTINGS_CHECKS, progress=None) -> dict:
     """Recommended grid-forming settings for a run whose frequency check has
@@ -951,7 +1111,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     does, the capacity I7 would buy. The search's cases are the E1, E2, E3 and
     E5 rows that come nearest to each limit, passing or failing
     (``frequency.worst_events``), each rebuilt as the study ran it; E4 has no
-    GFM in it and E6 is not rebuilt, so neither is a case. What the search
+    GFM in it and E6 is not rebuilt, so neither is a case; where one fails,
+    ``failing_left_out`` names it. Without any case the status is
+    ``nothing_checked``, never a pass (E8-20). What the search
     finds is then run on every event of every hour, over ``workers``
     processes: where one fails, the worst of them join the cases and the
     search goes on. Events with the same inputs are run once. ``max_sims``
@@ -1043,6 +1205,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
                              "events outside the search")
             rec.achievable, rec.status = None, "incomplete"
             break
+    summary = run_dir / FREQ_SUMMARY_JSON
     said = [f"{p} h{h}" for p, h in not_viable]
     # the hours without a load step, unit trip and PV loss have no row to check
     ran = {(int(p), int(h)) for p, h, e in stored[["period", "hour", "event"]].itertuples(index=False) if e == "E2"}
@@ -1055,6 +1218,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
            "simulations": sims, "max_simulations": max_sims, "events": len(events), "events_checked": checked,
            "hours_total": len(plan), "hours_checked": len(seen),
+           "failing_left_out": _failing_left_out(stored, pd.read_csv(run_dir / FREQ_BRIDGE_CSV),
+                                                json.loads(summary.read_text()) if summary.is_file() else {},
+                                                not_viable, plan),
            "margin": margin, "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",
@@ -1100,6 +1266,29 @@ def _cited_spec(run_dir, model_set, variant):
         raise ContractError(f"{who} does not describe this run's campus (model hash {found[:12]}, "
                             f"the model set's {model_set.model_hashes[variant][:12]})")
     return spec
+
+
+def _rows_key(rows) -> str:
+    """A hash of one hour's dispatch: the reactive correction holds for this dispatch alone."""
+    table = rows[["unit_id", "p_mw", "status"]].sort_values("unit_id")
+    return hashlib.sha256(table.to_csv(index=False, float_format="%.9g").encode()).hexdigest()
+
+
+def hour_reactive(run_dir, period, hour, rows):
+    """The stored reactive dispatch of one hour (``HourReactive``), or why the hour is handed over without one."""
+    from gridspine.handoff.hour_reactive import HourReactive
+
+    path = Path(run_dir) / REACTIVE_DISPATCH_JSON
+    if not path.is_file():
+        return HourReactive(why="This study was stored before the app kept the corrected hour. Run the study again.")
+    campus_sha256 = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text()).get("campus_sha256")
+    found = [d for d in json.loads(path.read_text()) if (d["period"], d["hour"]) == (period, hour)]
+    if (not found or campus_sha256 is None      # a manifest that does not name its campus file proves nothing
+            or (found[0]["campus_sha256"], found[0]["rows"]) != (campus_sha256, _rows_key(rows))):
+        return HourReactive(why="The study's reactive check does not cover this hour. Run the study again.")
+    if not found[0]["converged"]:
+        return HourReactive(why="The study's reactive check found no solution for this hour.")
+    return HourReactive(found[0]["setpoints"], float(found[0]["not_installed_mvar"]))
 
 
 def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=(),
@@ -1152,7 +1341,8 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
                                                 ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
                                                 ratings=ratings, filter_branches=filter_branches,
                                                 chain_fingerprint=chain_fingerprint, chain_stage=chain_stage,
-                                                playback=playback, load_kinds=load_kinds))
+                                                playback=playback, load_kinds=load_kinds,
+                                                reactive=hour_reactive(run_dir, period, hour, rows)))
         if bundles:
             _swap_in(stage, out)
     finally:
@@ -1325,7 +1515,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         [{"period": p, "hour": h, **r} for (p, h), part in parts.items() for r in part[k]]
         for k in ("trafo", "bus", "pcc", "q", "line", "cap"))
     cases = [(p, h, case, f) for (p, h), of_hour in flows.items() for case, f in of_hour.items()]
-    require_solved(pd.DataFrame(pcc_rows), [c[:3] for c in Supply(cases).cut()])  # before anything is written
+    require_solved(pd.DataFrame(pcc_rows), {c[:3] for c in Supply(cases).cut()})  # before anything is written
     _record_workers(run_dir, "size", parallel.used(workers, ran[1]))
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
@@ -1407,12 +1597,21 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             _write_text_atomic(run_dir / name, table().to_csv(index=False))
         else:
             (run_dir / name).unlink(missing_ok=True)
-    _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / REACTIVE_CSV, q.to_csv(index=False))
+    by_hour = {(int(p), int(h)): rows for (p, h), rows in hourly.groupby(["period", "hour"])}
+    campus_sha256 = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text()).get("campus_sha256")
+    dispatch = [{"period": p, "hour": h, "campus_sha256": campus_sha256, "rows": _rows_key(by_hour[p, h]),
+                 "converged": reactive[p, h].converged,
+                 "setpoints": reactive[p, h].setpoints, "not_installed_mvar": reactive[p, h].q_comp_mvar}
+                for p, h in study[["period", "hour"]].itertuples(index=False) if (p, h) in by_hour]
+    _write_text_atomic(run_dir / REACTIVE_DISPATCH_JSON, json.dumps(dispatch, indent=2))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
     _write_text_atomic(run_dir / REQUIREMENT_JSON, json.dumps(requirement, indent=2))
     _write_text_atomic(run_dir / SHORT_CIRCUIT_CSV, short_circuit.to_csv(index=False))
-    compliance = _compliance_not_judged(run_dir, compliance)
+    if run_unstated(run_dir):
+        compliance = _compliance_not_judged(run_dir, compliance)
+        sizing = _sizing_not_judged(campus, sizing, run_unstated(run_dir))
+    _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1449,16 +1648,10 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     campus = load_run_campus(run_dir, rate_campus)
     net = campus.net
     f_hz = int(round(float(net.f_hz)))
-    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
+    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})  # a name may be digits only
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
-    ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent
-    for r in short_circuit.itertuples(index=False):
-        ikss, ip = pd.to_numeric(pd.Series([r.ikss_max_ka, r.ip_max_ka]), errors="coerce")
-        if not (math.isfinite(ikss) and math.isfinite(ip)):
-            continue                                # not evaluated there: never 0, never nan-poisoned
-        x = thermal_current(float(ikss), float(ip), f_hz, cables.t_clear_s, switchgear.n)
-        ith[str(r.bus)] = max(x, ith.get(str(r.bus), x))
+    ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, switchgear.n)
     names = net.bus["name"].astype(str)
     # with switches: fault levels of some positions only, and hours that a cut-off board leaves without a current
     some_positions = some_hours = None
@@ -1477,12 +1670,11 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                "declared_i_ka": float(ln.max_i_ka) * int(ln.parallel), "design_basis": CABLE_DESIGN_BASIS}
         if mine.empty or mine["i_ka"].isna().all():
             rows.append({**row, "design_i_ka": math.nan, "design_case": None, "ith_ka": math.nan, "chosen_id": None,
-                         "governing": ("no supply in any studied hour" if some_hours
+                         "governing": ("no load flow result in any studied hour" if campus.switches
                                                              else "no load flow reached this cable"), "flag": "not_rated"})
             continue
         top = mine.loc[mine["i_ka"].idxmax()]
-        # the larger end governs; either end unknown leaves the withstand not evaluated
-        ith_ka = max(ith[fb], ith[tb]) if fb in ith and tb in ith else math.nan
+        ith_ka = cable_ith_ka(ith, fb, tb)
         c = choose_cable(lib, vn_kv=row["vn_kv"], length_km=row["length_km"], i_ka=float(top.i_ka), ith_ka=ith_ka,
                          margin=criteria.margin, a=cables, f_hz=f_hz)
         flag = ("no_library_cable" if c["chosen_id"] is None
@@ -1519,24 +1711,33 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
 def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
                   pf: float | None = None, profile_dirs=(), pcc_switchgear: bool = True,
                   method: str = "least_cost", progress=None, should_stop=None,
-                  parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus") -> dict:
-    """Least-cost electrical assets for a ranked run, AC-checked (module
-    docstring). ``library`` is a path, or None for the shipped library;
+                  parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus", workers=1,
+                  limit: JointLimit = JointLimit(), on_hours=None, due=None,
+                  cables: CableAssumptions = CableAssumptions()) -> dict:
+    """Least-cost electrical assets for a ranked run, AC-checked at every hour
+    of the solved project (module docstring). ``library`` is a path, or None for the shipped library;
     ``profile`` may be a project profile in ``profile_dirs``, as for
     ``size_campus``. ``pcc_switchgear`` False leaves the PCC's switchgear to
     the grid operator (``select_assets``); the choice is written with the
-    results.
+    results. ``cables`` are the assumptions of ``rate_campus``: a bought cable
+    passes the same checks.
     Writes the investment files and returns ``{"investment", "cost",
     "compliance", "history", "dispatch", "spec", "unresolved", "scope"}``.
 
-    ``method="milp"`` chooses jointly (plan C11, ``campus_milp``), starting
-    from the least-cost pick, and also writes ``campus_milp_history.csv``
-    and ``campus_milp_comparison.csv``; its result adds ``milp_history``,
-    ``comparison``, ``summary`` and ``fallback``. ``progress`` and
-    ``should_stop`` go to the MILP's loop (``select_assets_milp``): one call
-    per iteration, and a cancel that ends the loop with
-    ``summary["stop"] == "cancelled"``, its best point still written; the
-    least-cost pick takes neither.
+    ``method="milp"`` chooses jointly (plan C11, ``campus_joint``) over a set
+    of hours, starting from the selected ones, until the purchase holds at
+    every hour or ``limit`` is reached; then the least-cost choice stands. It
+    also writes ``campus_milp_history.csv`` and ``campus_milp_comparison.csv``;
+    its result adds ``milp_history``, ``comparison``, ``summary`` and
+    ``fallback``. ``progress`` is told once per iteration of its loop.
+
+    The hours are those of the solved project, read from it unless ``due``
+    (``due_hours`` of this run) gives them: a caller that must not read the
+    project then. They run over ``workers`` processes; ``on_hours(done, total)`` is
+    told as they finish and ``should_stop()`` is asked between them. A stop
+    raises ``parallel.Stopped`` and writes nothing, but for the joint choice
+    once the least-cost one is made: that one is then written, with
+    ``summary["stop"] == "cancelled"``.
 
     ``parallel`` are the rules for adding units next to existing
     transformers (plan C13, ``campus_invest.ParallelRules``); the defaults
@@ -1550,8 +1751,8 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     ``campus_invest_taps.csv``."""
     if method not in METHODS:
         raise ContractError(f"unknown investment method {method!r}; allowed {list(METHODS)}")
-    if method != "milp" and (progress is not None or should_stop is not None):
-        raise ContractError("progress and should_stop belong to method='milp'; the least-cost pick takes neither")
+    if method != "milp" and progress is not None:
+        raise ContractError("progress belongs to method='milp'; the least-cost pick has no iterations to tell")
     run_dir = Path(run_dir)
     hourly, pcc = campus_tables(run_dir)
     selection = study_hours(run_dir)
@@ -1559,19 +1760,41 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     lib = load_asset_library(library)
     grid_code = load_grid_code(profile, extra_dirs=profile_dirs)
     req, _, _ = _requirement(grid_code, build_campus(spec), pcc, pf)
-    choose = select_assets_milp if method == "milp" else select_assets
-    hooks = {"progress": progress, "should_stop": should_stop} if method == "milp" else {}
-    manifest = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())
-    out = choose(spec, hourly, selection, lib, req, grid_code, criteria,
-                 pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
-                 period_years=manifest.get("period_weightings"), hours_of_run=len(pcc[["period", "hour"]].drop_duplicates()),
-                 **hooks)
+    # YAML reads the name ``1:`` as a number; every table of the study has names as text
+    spec["campus"].update({k: {str(name): e for name, e in spec["campus"][k].items()}
+                           for k in ("buses", "transformers", "cables", "units") if spec["campus"].get(k)})
+    hours, missing = _every_hour(run_dir, hourly, due)
+    if missing:
+        raise ContractError(f"the run's tables lack {len(missing)} of the {len(hours) + len(missing)} hours of the solved "
+                            f"project (first: period {missing[0][0]}, hour {missing[0][1]}), so a purchase cannot be "
+                            "judged at every hour; prepare the run again")
+    how = HourRun(workers, alike_hours(hours, [hourly]), should_stop, on_hours)
+    kw = {"pcc_switchgear": pcc_switchgear, "pcc_tap_control": pcc_tap_control, "run": how, "cables": cables,
+          "not_judged": {eid: f"{UNJUDGED_NOTE}{unstated_reason({eid: pair})}" for eid, pair in run_unstated(run_dir).items()},
+          "period_years": json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text()).get("period_weightings")}
+    if method == "milp":
+        start = [(int(p), int(h)) for p, h in selection[["period", "hour"]].itertuples(index=False)]
+        out = select_joint(spec, hourly, hours, start, lib, req, grid_code, criteria, parallel_rules=parallel,
+                           limit=limit, progress=progress, **kw)
+    else:
+        out = select_assets(spec, hourly, pd.DataFrame(hours, columns=["period", "hour"]), lib, req, grid_code, criteria,
+                            parallel=parallel, **kw)
+    _record_workers(run_dir, "invest", used(workers, len(hours)))
+    out["scope"] = {**out["scope"], "hours_rule": HOURS_RULE, "hours_total": len(hours),
+                    "hours_judged": out["summary"]["hours_judged"] if method == "milp"
+                    else len(hours) - len(unsolved_hours(out["state"].study))}
     build_campus(out["spec"])                                # the invested file must build before it is written
     out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
+    _reactive_not_judged(run_dir, out)
+    _bays_as_drawn(run_dir, out["investment"])
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
-    out["compliance"] = withhold_leading(out["compliance"], _load_demands(run_dir))
+    demands = _load_demands(run_dir)
+    out["compliance"] = withhold_leading(out["compliance"], demands)
+    if left := leading_left_out(demands):
+        # Beside ``band_distance``: it was measured without these loads' reactive power.
+        out["scope"]["leading_left_out"] = left
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
@@ -2004,7 +2227,9 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     The orders that count are 6k +- 1 and every order a harmonic source's
     spectrum injects (vendor or demo default, as the harmonic screen takes
     them), read from the project network, which must be unchanged since the
-    run was prepared. Returns the ``ScanStudy``."""
+    run was prepared. While two links may be one connection (``run_unstated``)
+    no resonance reads "clear" (``_screen_not_judged``) and the notes say why.
+    Returns the ``ScanStudy``."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
 
@@ -2028,6 +2253,10 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
                      "orders and the known spectra only")
     study = hs.impedance_scan(campus.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
                               limit_h=limit, limit_assumed=not_code, notes=notes)
+    unstated = run_unstated(run_dir)
+    if unstated:
+        study = dataclasses.replace(study, resonance=_screen_not_judged(study.resonance),
+                                    notes=[_unjudged_note(unstated), *study.notes])
     for name, df in ((HARMONIC_SCAN_CSV, study.scan), (HARMONIC_ENVELOPE_CSV, study.envelope),
                      (HARMONIC_RESONANCE_CSV, study.resonance)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
@@ -2079,10 +2308,11 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
             continue
         for w, r in zip(need, pair):
             need[w].append(r.q_comp_mvar)
+    left_out = {"hours_left_out": failed, "hours_sized": len(selection)} if failed else {}   # for the page
     if not need[False]:
-        return {"balance_note": f"reactive balance not evaluated: no load flow converged in the "
+        return {**left_out, "balance_note": f"reactive balance not evaluated: no load flow converged in the "
                                 f"{len(selection)} sized hours"}
-    out = {}
+    out = dict(left_out)
     for with_filter, key in ((False, "without"), (True, "with")):
         q = need[with_filter]
         out[f"q_cap_{key}_mvar"] = max([0.0, *q])
@@ -2125,11 +2355,12 @@ def _filter_site(run_dir, profile, profile_dirs):
             notes.append(f"no transformer from {poc} to {mv} is in service, so no filter is tried at {mv}")
         else:
             buses.append((mv, int(hit[0]), float(net.bus.at[int(hit[0]), "vn_kv"]), z_tr))
-    background = load_background(run_dir)
+    background, unstated = load_background(run_dir), run_unstated(run_dir)
     site = hf.Site(units=harmonic_units(n, poc, ups=_ups_names(spec)), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
                    basis=(hf.EACH_LEVEL, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {},
+                   not_judged=_unjudged_note(unstated) if unstated else "",
                    generation=synchronous_generation(n), sk_max_mva=_stated_sk_max(pcc),
                    sk_min_stated=_is_stated(pcc["sk_min_mva"]),
                    limits=hm.limits_from_profile(code)[0])
@@ -2317,6 +2548,8 @@ class SstiScreens:
     #: DC study-chain 08: one band per torsional mode with its power-oscillation limit (``ssti_uif.band_limits``);
     #: empty when the campus gives no torsional modes.
     bands: list = dataclasses.field(default_factory=list)
+    #: ``_unstated_summary``: why no row reads clear; {} when every connection is stated.
+    unstated: dict = dataclasses.field(default_factory=dict)
 
 
 def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> SstiScreens:
@@ -2346,6 +2579,11 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     band (``subsync_scan.out_of_band_note``) is never judged by the scan: every
     series row and the screen's notes name it, and no series row reads
     ``clear`` while one is given (GC-08d).
+
+    While two links may be one connection (``run_unstated``) both screens rest
+    on a grid that may be drawn too strong: no row and no verdict reads
+    ``clear`` (``_screen_not_judged``), a series row left so shows no margin,
+    no torsional band gets a limit, and ``unstated`` says why.
     Screening only: the binding answer is the EMT study."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import series_caps as SC
@@ -2390,6 +2628,18 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
                 for b, _ in studies[1:] if name[b] not in crossed for v, n in [no_resonance(b)] for case in cases]
     if far_rows:
         resonance = pd.concat([resonance, pd.DataFrame(far_rows)], ignore_index=True)
+    unstated, band_rows = run_unstated(run_dir), uif.rows
+    if unstated:
+        was_clear = resonance["verdict"] == "clear"
+        resonance = _screen_not_judged(resonance)
+        resonance.loc[was_clear, "margin_hz"] = math.nan        # not judged, so no margin shown for it, as in _mode_coverage
+        worst = {k: "not evaluated" if getattr(uif, k) == "clear" else getattr(uif, k)
+                 for k in ("verdict", "island_verdict")}
+        uif = dataclasses.replace(uif, rows=_screen_not_judged(uif.rows), notes=[_unjudged_note(unstated), *uif.notes], **worst)
+        band_rows = uif.rows.assign(verdict="not evaluated")
+    bands = _bands(su, band_rows, modes, clearance, c_cited, code, resonance)
+    if unstated:
+        bands = [{**b, "not_judged": _unjudged_note(unstated)} for b in bands]
     sub = ss.SubsyncStudy(scan=scan, resonance=resonance, notes=studies[0][1].notes)
     series = sub.resonance[sub.resonance["kind"] == ss.SERIES]["verdict"]
     verdict = next(v for v in SUBSYNC_VERDICT_ORDER if v in set(series)) if len(series) else "not evaluated"
@@ -2398,8 +2648,7 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     return SstiScreens(uif=uif, subsync=sub, subsync_verdict=verdict,
                        threshold=su.DEFAULT_THRESHOLD if threshold is None else threshold, uif_threshold=t_cited,
                        clearance_hz=ss.DEFAULT_CLEARANCE_HZ if clearance is None else clearance,
-                       subsync_clearance=c_cited, bands=_bands(su, uif.rows, modes, clearance, c_cited, code,
-                                                               sub.resonance))
+                       subsync_clearance=c_cited, bands=bands, unstated=_unstated_summary(unstated))
 
 
 def _bands(su, rows, modes, clearance, c_cited, code, resonance) -> list:
@@ -2538,7 +2787,11 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
     without a load flow solution (``_imports``), at the max-import
     hour's lagging power factor; the source EMF is the lowest converged PCC
     voltage of the period when below 1.0 pu. ``profile`` is accepted with the
-    other screens' signature; the limits are the readiness rows'."""
+    other screens' signature; the limits are the readiness rows'.
+
+    The power factor and the voltage come from the load flow, so while two
+    links may be one connection the summary has ``unstated_connections``
+    (``_unstated_summary``) and a margin above its limit is not a pass."""
     from gridspine.static.island_sc_seq import c_factor
     from gridspine.static.voltage_stability import (
         SCREENING_BASIS,
@@ -2605,8 +2858,11 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
               "expansion's import in hours without a load flow solution; "
               "power factor from the max-import hour (lagging), else the default",
               "source EMF: 1.0 pu, or the period's lowest converged PCC voltage when lower"]
+    unstated = run_unstated(run_dir)
+    if unstated:
+        notes.insert(0, _unjudged_note(unstated))
     return {"ledger": ledger, "notes": notes, "basis": SCREENING_BASIS, "sk_min_mva": sk, "rx_min": rx,
-            "c": c, "vn_kv": vn}
+            "c": c, "vn_kv": vn, **_unstated_summary(unstated)}
 
 
 def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> dict:
@@ -2617,7 +2873,9 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     equivalents (``campus_voltage_control_lf.csv``), and the scorecard rows
     (``campus_voltage_control.csv``). A setting the profile does not state
     makes its row "unknown"; a normally open tie or a PCC without S_k''
-    leaves the droop unrun, with the reason in its row."""
+    leaves the droop unrun, with the reason in its row. While two links may
+    be one connection (``run_unstated``) no row and no point of the chart
+    reads "pass" (``_compliance_not_judged``)."""
     import copy
 
     from gridspine.static.voltage_control import (
@@ -2663,11 +2921,16 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
                  f"{C_BRACKET_NOTE}")
     if float(eg["s_sc_max_mva"]) == float(eg["s_sc_min_mva"]):
         grid_note += ": no separate S_k''max entered, so the strong grid differs from the weak one only by c"
-    card = scorecard_rows(code, chart, outcomes, why, grid_note=grid_note)
+    card = _compliance_not_judged(run_dir, scorecard_rows(code, chart, outcomes, why, grid_note=grid_note))
     words = _chosen_hours_only(run_dir, outcomes[["period", "hour"]]) if len(outcomes) else ""
     if words:
         droop = card["check"] == "q_v_droop"
         card.loc[droop, "detail"] = card.loc[droop, "detail"] + f". {words}"
+    unstated = run_unstated(run_dir)
+    if unstated:
+        passed = chart["status"] == "pass"
+        chart.loc[passed, "detail"] = [f"{_unjudged_note(unstated)}. {d}" for d in chart.loc[passed, "detail"].fillna("")]
+        chart.loc[passed, "status"] = "unknown"
     _write_text_atomic(run_dir / POC_PQ_CSV, with_basis(chart, campus.net).to_csv(index=False))  # LG-05 (GK A R3)
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_LF_CSV, with_basis(outcomes, campus.net).to_csv(index=False))
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_CSV, card.to_csv(index=False))
@@ -2686,17 +2949,21 @@ STRENGTH_JUDGED = ("sk_", "scr_", "escr_", "wscr_", "band_")
 #: PoCs of the SCR screen. A genset is not a converter, so not a PoC (GENSET_SK_NOTE).
 IBR_KINDS = ("pv", "wind", "fuel_cell", "bess", "ups")
 #: Per-case verdicts in ``campus_planning.csv``.
-PLANNING_CASE_FAIL, PLANNING_CASE_PASS = "fail", "pass"
+PLANNING_CASE_FAIL, PLANNING_CASE_PASS = FAIL, PASS
 #: A case that would pass on a campus with two links that may be one
-#: connection (``run_unstated``): neither a pass nor a fail.
+#: connection (``run_unstated``), and every case of a normally open
+#: connection: neither a pass nor a fail.
 PLANNING_CASE_NOT_JUDGED = "not_judged"
 #: Summary verdicts: "not_evaluated" when nothing was screened, and
-#: "incomplete" when a contingency was left out or not judged; neither is a pass.
+#: "incomplete" when a contingency was left out or not judged or an hour of the
+#: project is missing; neither is a pass.
 PLANNING_VERDICTS = ("pass", "fail", "incomplete", "not_evaluated")
+#: Why no case of a campus whose connection is normally open is judged (``pcc.tie_normally_open``).
+OPEN_TIE_PLANNING = ("the connection to the grid is normally open, and the outage check does not run on the island "
+                     "load flow yet.")
 NO_EMERGENCY_NOTE = "Judged on normal ratings: no emergency rating given"
 UNIT_Q_NOTE = ("converter Q held at 0 (unity power factor), as in the campus load flow: "
                "the campus spec gives no unit Q; load Q from each load's power factor")
-_LOAD_LOST_TOL_MW = 1e-3
 
 
 def _gc03_hour_net(campus, rows, hour: int):
@@ -2714,6 +2981,9 @@ def _gc03_hour_net(campus, rows, hour: int):
     work = copy.deepcopy(campus)
     apply_hour(work, rows)
     net = work.net
+    if net.load.empty:  # a plant that only exports: the tables below need one row to say that no load draws anything
+        import pandapower as pp
+        pp.create_load(net, int(net.bus.index[0]), p_mw=0.0, q_mvar=0.0, name="no load")
     # An out-of-service load draws nothing: zero it and keep it in, so the
     # per-bus loads table and the net agree. Same for an idle converter.
     off = ~net.load["in_service"].astype(bool)
@@ -2740,36 +3010,87 @@ def _gc03_hour_net(campus, rows, hour: int):
     return net, dispatch, loads, registry
 
 
-def _gc03_hours(run_dir, periods):
-    """Per period, the max-import and max-export intact converged hours of
-    the sized run (``LF_PCC_CSV``, ``p_mw`` > 0 imports), or the reason none.
-    A period that never exports labels its second hour "min_import".
+def _due_hours(n) -> dict:
+    """``{period: [hours]}`` of the solved project ``n``: the hours a check over every hour has to judge."""
+    from gridspine.producers.campus import _periods
 
-    An hour without a solution that imports or exports more than every hour
-    with one, both by the capacity expansion (``_imports``), comes first: it
-    is screened too, and one whose base case does not converge there fails
-    the screen."""
-    pcc = pd.read_csv(_require(Path(run_dir), LF_PCC_CSV))
-    model = pd.read_csv(_require(Path(run_dir), PCC_CSV)) if not pcc["converged"].astype(bool).all() else None
-    out = {}
-    for period in periods:
-        rows = pcc[(pcc["period"] == period) & (pcc["case"] == "intact") & pcc["converged"].astype(bool)]
-        if rows.empty:
-            out[period] = "no converged intact hour in the period"
-            continue
-        p = rows["p_mw"].astype(float)
-        imp, exp = int(rows.loc[p.idxmax(), "hour"]), int(rows.loc[p.idxmin(), "hour"])
-        # A period that never exports has no export hour: its least-import hour is named so.
-        low = "max_export" if float(p.min()) < 0 else "min_import"
-        out[period] = [("max_import", imp)] + ([] if exp == imp else [(low, exp)])
-        found = _Imports({}, {}, 0.0) if model is None else _imports(pcc, model, period)
-        if found.unsolved:
-            lost, solved = found.unsolved, found.solved.values()
-            most, least = max(lost, key=lost.get), min(lost, key=lost.get)
-            above = [("max_import", most)] if lost[most] > max(solved) else []
-            below = [("max_export" if lost[least] < 0 else low, least)] if lost[least] < min(solved) else []
-            out[period] = above + below + out[period]
-    return out
+    return {int(p): list(range(len(sns))) for p, sns in _periods(n)}
+
+
+def due_hours(run_dir) -> dict:
+    """``{period: [hours]}`` of the project the run was prepared from, refused when it changed since."""
+    return _due_hours(_unchanged_project(Path(run_dir)))
+
+
+def _every_hour(run_dir, hourly, due=None) -> tuple:
+    """``(hours, missing)``: every ``(period, hour)`` of the solved project (``due``, read from it when None)
+    that the run's tables have, and those they lack. Hours of the tables that the project does not have are refused."""
+    in_tables = {(int(p), int(h)) for p, h in hourly[["period", "hour"]].drop_duplicates().itertuples(index=False)}
+    due = [(p, h) for p, hs in (due_hours(run_dir) if due is None else due).items() for h in hs]
+    if left := in_tables - set(due):
+        raise ContractError(f"the run's tables have {len(left)} hours the solved project has not; prepare the run again")
+    return [h for h in due if h in in_tables], [h for h in due if h not in in_tables]
+
+
+class _PlanningHour(NamedTuple):
+    """One hour of the planning screen: a result row per outage, whether its net has an emergency rating, and why
+    its load flow has no solution before any outage ("" when it has one)."""
+    rows: list
+    emergency: bool
+    intact: str
+
+
+def _planning_context(run_dir, profile, profile_dirs, contingencies, unsolved):
+    """What every hour of the screen reads, built once per process."""
+    campus = load_run_campus(run_dir)
+    hourly, _ = campus_tables(run_dir)
+    slices = {(int(p), int(h)): g[["unit_id", "p_mw", "status"]].reset_index(drop=True)
+              for (p, h), g in hourly.groupby(["period", "hour"])}
+    return campus, slices, load_grid_code(profile, extra_dirs=profile_dirs), contingencies, unsolved
+
+
+def _planning_hour(context, at) -> _PlanningHour:
+    """The outages of one hour. An hour whose load flow has no solution before any outage, here or in the sizing
+    (``unsolved``), fails every outage. Any other error ends the screen and names the hour."""
+    from gridspine.static.contingency import BaseCaseNotConverged
+    from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
+    from gridspine.static.planning_criteria import screen_planning
+
+    campus, slices, grid_code, cset, unsolved = context
+    refuse_built(campus)
+    period, hour = at
+    try:
+        net, dispatch, loads, registry = _gc03_hour_net(campus, slices[at], hour)
+        emergency = any(c in t.columns and t[c].notna().any()
+                        for t, c in ((net.line, "max_i_ka_emergency"), (net.trafo, "sn_mva_emergency")))
+        if cset is None:
+            parts = [p for p in (branch_contingencies(net), unit_contingencies(registry)) if len(p)]
+            cset = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+        intact = "the sizing found no load flow solution" if at in unsolved and not campus.tie_normally_open else ""
+        if not len(cset):
+            return _PlanningHour([], emergency, intact)
+        if campus.tie_normally_open:                   # listed, not judged
+            return _PlanningHour(cset[["contingency_id", "kind"]].to_dict("records"), emergency, "")
+        if not intact:
+            try:
+                res, _report = screen_planning(net, cset, dispatch, loads, hour, registry, profile=grid_code)
+            except BaseCaseNotConverged as exc:
+                intact = str(exc)
+        if intact:
+            return _PlanningHour([{"contingency_id": c, "kind": k, "intact": True, "verdict": PLANNING_CASE_FAIL,
+                                   "converged": False, "islanded": False, "load_lost_mw": 0.0, "stage2_branch": "",
+                                   "stage1_verdict": "not_solved", "stage2_verdict": "not_solved",
+                                   "angle_verdict": "not_solved", "note": f"{INTACT_UNSOLVED} ({intact})"}
+                                  for c, k in zip(cset["contingency_id"], cset["kind"])], emergency, intact)
+        if not emergency:
+            res["note"] = ["; ".join(x for x in (t if isinstance(t, str) else "", NO_EMERGENCY_NOTE) if x)
+                           for t in res["note"]]
+        rows = res.drop(columns="hour").to_dict("records")
+        return _PlanningHour([{**r, "verdict": _gc03_case_verdict(r)} for r in rows], emergency, "")
+    except ContractError as exc:
+        raise ContractError(f"planning screen, period {period} hour {hour}: {exc}") from exc
+    except Exception as exc:
+        raise RuntimeError(f"planning screen, period {period} hour {hour}: {type(exc).__name__}: {exc}") from exc
 
 
 def _chosen_hours_only(run_dir, hours: pd.DataFrame) -> str:
@@ -2786,16 +3107,17 @@ def _gc03_case_verdict(r) -> str:
     converge, or islands the load, is a violation, never a skip."""
     if r["stage2_verdict"] != "pass" or r["angle_verdict"] == "fail":
         return PLANNING_CASE_FAIL
-    if float(r["load_lost_mw"]) > _LOAD_LOST_TOL_MW:
+    if float(r["load_lost_mw"]) > LOAD_LOST_TOL_MW:
         return PLANNING_CASE_FAIL
     return PLANNING_CASE_PASS
 
 
 def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), contingencies=None,
-                    source: str | None = None) -> dict:
+                    source: str | None = None, workers=1, should_stop=None, progress=None) -> dict:
     """The planning-criteria screen (``static/planning_criteria.screen_planning``)
-    of a sized run at each period's max-import and max-export hour, written
-    to ``campus_planning.csv``. Returns the summary.
+    of a sized run at every hour of the solved project, one row per period
+    and outage in ``campus_planning.csv`` (``static/planning_hours``).
+    Returns the summary.
 
     ``contingencies`` is the screened set: the campus N-1 (every in-service
     branch and converter or genset unit) when None, or the TSO's list
@@ -2807,24 +3129,35 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     verdict is then never "pass" (fail closed). ``source`` names the list in
     the summary's ``source``. While the project does not say whether opposite
     links are one connection (``run_unstated``), the flow splits over the two
-    in every case: a case that would pass reads "not_judged" with the reason
+    in every case: an outage that would pass reads "not_judged" with the reason
     in its note (their count is the summary's ``not_judged``), a fail stays a
     fail with the reason added, and the summary's ``unstated_connections``
-    holds the ``reason`` and the first pair's ``links``."""
-    from gridspine.ingest.contingency_list import read_contingency_list
-    from gridspine.static.contingency import BaseCaseNotConverged
-    from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
-    from gridspine.static.planning_criteria import screen_planning
+    holds the ``reason`` and the first pair's ``links``.
 
+    A campus whose connection is normally open (``pcc.tie_normally_open``)
+    does not run on the load flow this screens: its cases are listed, each
+    "not_judged" and without a result, nothing is solved, and the summary's
+    ``not_judged_reason`` says why, also with no case to list. The verdict is
+    then "incomplete", or "not_evaluated" without a case.
+
+    The hours due come from the solved project and are held against the run's
+    tables: an hour the tables lack is not judged, and the verdict is then
+    never "pass". The hours run over ``workers`` processes (default 1, this
+    one); ``should_stop()`` and ``progress(done, total)`` are
+    ``parallel.ordered_map``'s, and a stop or an error writes nothing."""
+    from gridspine.ingest.contingency_list import read_contingency_list
     run_dir = Path(run_dir)
-    grid_code = load_grid_code(profile, extra_dirs=profile_dirs)
-    _unchanged_project(run_dir)
+    load_grid_code(profile, extra_dirs=profile_dirs)      # refuse an unknown profile before any hour
     unstated = run_unstated(run_dir)
     why = unstated_reason(unstated) if unstated else ""
-    campus = load_run_campus(run_dir)
+    open_tie = load_run_campus(run_dir).tie_normally_open   # refuses a campus with switches, which the screen can't judge yet
     hourly, _ = campus_tables(run_dir)
+    hours, lacking = _every_hour(run_dir, hourly)
+    due = {}
+    for p, h in sorted([*hours, *lacking]):
+        due.setdefault(p, []).append(h)
     if isinstance(contingencies, Path):
-        contingencies = read_contingency_list(contingencies, campus.net)
+        contingencies = read_contingency_list(contingencies, load_run_campus(run_dir).net)
     imported = contingencies is not None
     unmatched = getattr(contingencies, "unmatched", None)
     unmatched = [] if unmatched is None else [  # the elements left out, each by its line in the list
@@ -2832,55 +3165,34 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
          "reason": str(r["reason"])} for r in unmatched.to_dict("records")]
     cset = getattr(contingencies, "contingencies", contingencies)
     excluded = list(getattr(contingencies, "excluded", []) or [])
-    periods = sorted(int(x) for x in hourly["period"].unique())
-    rows, notes, not_converged, unscreened = [], [], [], []
-    emergency = False
-    lf_pcc, model = pd.read_csv(_require(run_dir, LF_PCC_CSV)), campus_tables(run_dir)[1]
-    for period, hours in _gc03_hours(run_dir, periods).items():
-        if left := _unsolved_note(_imports(lf_pcc, model, period)):
-            notes.append(f"period {period}: {left}")
-        if isinstance(hours, str):
-            # the intact load flow failed at every hour: a violation, never a skip
-            notes.append(f"period {period}: {hours}; not screened")
-            not_converged.append(f"period {period}")
-            continue
-        for which, hour in hours:
-            sl = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)][["unit_id", "p_mw", "status"]]
-            net, dispatch, loads, registry = _gc03_hour_net(campus, sl.reset_index(drop=True), hour)
-            emergency_h = any(
-                c in t.columns and t[c].notna().any()
-                for t, c in ((net.line, "max_i_ka_emergency"), (net.trafo, "sn_mva_emergency")))
-            emergency = emergency or emergency_h
-            if not imported:
-                parts = [p for p in (branch_contingencies(net), unit_contingencies(registry)) if len(p)]
-                cset_h = pd.concat(parts, ignore_index=True) if parts else None
-            else:
-                cset_h = cset
-            if cset_h is None or len(cset_h) == 0:
-                notes.append(f"period {period} hour {hour}: no contingency to screen")
-                unscreened.append(f"period {period} hour {hour}")
-                continue
-            try:
-                res, _report = screen_planning(net, cset_h, dispatch, loads, hour, registry, profile=grid_code)
-            except BaseCaseNotConverged as exc:
-                notes.append(f"period {period} hour {hour} ({which}): {exc}")
-                not_converged.append(f"period {period} hour {hour} ({which})")
-                continue
-            res = res.assign(period=period, hour_kind=which)
-            if not emergency_h:
-                res["note"] = ["; ".join(x for x in (t if isinstance(t, str) else "", NO_EMERGENCY_NOTE) if x)
-                               for t in res["note"]]
-            res["verdict"] = [_gc03_case_verdict(r) for r in res.to_dict("records")]
-            if why:
-                failed = res["verdict"] == PLANNING_CASE_FAIL
-                res["note"] = [f"{SPLIT_FAIL_NOTE if f else UNJUDGED_NOTE}{why} {t}".strip()
-                               for f, t in zip(failed, res["note"].fillna(""))]
-                res.loc[~failed, "verdict"] = PLANNING_CASE_NOT_JUDGED
-            rows.append(res)
-    table = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(
-        columns=["period", "hour_kind", "contingency_id", "kind", "hour", "verdict"])
-    lead = ["period", "hour_kind", "contingency_id", "kind", "hour", "verdict"]
-    table = table[lead + [c for c in table.columns if c not in lead]]
+    lf = pd.read_csv(_require(run_dir, LF_PCC_CSV))
+    lf = lf[(lf["case"] == "intact") & ~lf["converged"].astype(bool)]
+    unsolved = frozenset((int(p), int(h)) for p, h in zip(lf["period"], lf["hour"]))
+    ran = judge_hours(hours, _planning_hour, _planning_context, (run_dir, profile, tuple(profile_dirs), cset, unsolved),
+                      alike=alike_hours(hours, [hourly], unsolved), n_workers=workers, should_stop=should_stop,
+                      progress=progress)
+    rows = [{**r, "period": p, "hour": h} for (p, h), found in ran.items() for r in found.rows]
+    table = not_judged_table(rows, due, UNJUDGED_NOTE + OPEN_TIE_PLANNING) if open_tie else outage_table(rows, due)
+    notes, not_converged, unscreened, missing = [], [], [], []
+    for period, hs in due.items():
+        found = {h: ran[(period, h)] for h in hs if (period, h) in ran}
+        for out, picked, text in (
+                (not_converged, [h for h, f in found.items() if f.intact], "no load flow solution before any outage"),
+                (unscreened, [h for h, f in found.items() if not f.rows], "no contingency to screen"),
+                (missing, [h for h in hs if h not in found], "not in the run's tables, so not judged")):
+            if picked:
+                name = period_hours(period, picked)
+                out.append(name)
+                notes.append(f"{name}: {text}")
+        if open_tie and (lost := [h for p, h in unsolved if p == period]):
+            notes.append(f"The load flow with the connection closed found no solution in {period_hours(period, lost)}; "
+                         "the site does not run that way.")
+    _record_workers(run_dir, "planning", used(workers, len(hours)))
+    if why and len(table) and not open_tie:
+        failed = table["verdict"] == PLANNING_CASE_FAIL
+        table["note"] = [f"{SPLIT_FAIL_NOTE if f else UNJUDGED_NOTE}{why} {t}".strip()
+                         for f, t in zip(failed, table["note"].fillna(""))]
+        table.loc[~failed, "verdict"] = PLANNING_CASE_NOT_JUDGED
     _write_text_atomic(run_dir / PLANNING_CSV, table.to_csv(index=False))
     cases = int(len(table))
     failures = int((table["verdict"] == PLANNING_CASE_FAIL).sum()) if cases else 0
@@ -2889,24 +3201,26 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         verdict = "fail"
     elif cases == 0:
         verdict = "not_evaluated"
-    elif excluded or unscreened or not_judged:
+    elif excluded or unscreened or missing or (table["verdict"] != PLANNING_CASE_PASS).any():
         verdict = "incomplete"
     else:
         verdict = "pass"
-    if not emergency:
-        notes.append(NO_EMERGENCY_NOTE)
-    notes.append(UNIT_Q_NOTE)
-    words = _chosen_hours_only(run_dir, table[["period", "hour"]])
-    if words:
-        notes.append(words)
+    if not open_tie:                          # what the figures rest on: an open connection has none
+        if not any(f.emergency for f in ran.values()):
+            notes.append(NO_EMERGENCY_NOTE)
+        notes.append(UNIT_Q_NOTE)
     label = ("TSO list" + (f" {source}" if source else "")) if imported else "campus N-1 (branches and units)"
-    out = {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
-           "not_converged": not_converged, "unscreened": unscreened, "source": label,
-           "profile": grid_code.get("name"), "notes": notes, "rules": JUDGING_RULES}
+    out = {"verdict": verdict, "hours_rule": HOURS_RULE, "cases": cases, "failures": failures, "excluded": excluded,
+           "not_converged": not_converged, "unscreened": unscreened, "hours_missing": missing,
+           "hours_total": sum(map(len, due.values())), "hours_judged": 0 if open_tie else len(hours), "source": label,
+           "profile": load_grid_code(profile, extra_dirs=profile_dirs).get("name"), "notes": notes,
+           "rules": JUDGING_RULES}
     if imported:
         out["unmatched"] = unmatched
     if why:
         out.update({"not_judged": not_judged, **_unstated_summary(unstated)})
+    if open_tie:
+        out.update({"not_judged": not_judged, "not_judged_reason": OPEN_TIE_PLANNING})
     return out
 
 
@@ -3302,8 +3616,9 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
     from gridspine.handoff import converter_controls as CC
     from gridspine.handoff.dgs_writer import HARMONIC_COLUMNS, NOT_WRITTEN_COLUMNS, PENDING_VERIFICATION, write_dgs
     from gridspine.handoff.harmonic_filter_export import with_filter_shunts
+    from gridspine.handoff.hour_reactive import reactive_manifest
     from gridspine.readback.results import DGS_NAMES_CSV
-    from gridspine.static.campus_flow import apply_hour
+    from gridspine.static.campus_flow import apply_hour, apply_setpoints
     from gridspine.static.loadflow import run_lf
 
     run_dir = Path(run_dir)
@@ -3323,7 +3638,9 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
         out.mkdir(parents=True, exist_ok=True)
         hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
         apply_hour(hour_campus, rows.reset_index(drop=True))
+        reactive = hour_reactive(run_dir, period, hour, rows)
         net = hour_campus.net
+        apply_setpoints(net, reactive.setpoints or {})
         exp = write_dgs(net, out / f"{case}.dgs", title=f"{campus.name} p{period} h{hour}",
                         harmonics=harmonics, converters=converters, filters=filter_branches)
         exp.names.to_csv(out / DGS_NAMES_CSV, index=False)
@@ -3342,7 +3659,8 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
                                           "verified for ElmGenstat; dgs_name joins each row to its element.",
                     "no_spectrum": sorted(sources.loc[sources["status"] != "spectrum", "pp_name"]),
                     "not_written": _json_ready(exp.not_written[list(NOT_WRITTEN_COLUMNS)].to_dict("records")),
-                    "pending_verification": [PENDING_VERIFICATION]}
+                    "pending_verification": [PENDING_VERIFICATION],
+                    **reactive_manifest(f"p{period}_h{hour}", reactive, filter_branches)}
         if exp.notes:  # only then, so a case without one keeps its bytes
             manifest["notes"] = list(exp.notes)
         if filter_branches:  # likewise only with a chosen set

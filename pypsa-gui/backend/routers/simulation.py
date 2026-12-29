@@ -1074,10 +1074,17 @@ def put_unit_size(
     `PUT /solver_config`, so its checks and the edit counter apply."""
     from services.adequacy import unit_size_entry
 
-    _unit_size_asset(component, name)
+    from services.adequacy.unit_sizes import UnitSizeError
+
+    n = _unit_size_asset(component, name)
+    if body.unit_mw is not None:
+        try:
+            unit_size_entry.check(n, component, name, body.unit_mw)
+        except UnitSizeError as exc:
+            raise HTTPException(422, {"code": "unit_size_unusable", "message": str(exc)}) from exc
     with PyPSAService.get_solver_state_lock():
         cfg = _state["solver_config"]
-        if (getattr(cfg, unit_size_entry.FIELD, None) or {}).get(name) != body.was:
+        if unit_size_entry.stored(cfg).get(name) != body.was:
             raise HTTPException(409, {
                 "code": "unit_size_changed",
                 "message": "The unit size was changed elsewhere. Reload to see it before saving."})
@@ -1751,8 +1758,11 @@ def run():
         # writes lost-load / AC-PF results into THIS (foreground) project's
         # state without importing the module global. A future multi-project
         # dispatcher passes the solving project's own state_update instead.
+        from services.study_chain.run_record import RunRecord
+
+        study_record = RunRecord(PyPSAService.get_active_context().storage_dir, config, log_queue)
         status, condition = run_simulation(
-            config, n, lock, stop_event, log_queue, state_update=_state_update
+            config, n, lock, stop_event, log_queue, state_update=study_record.through(_state_update)
         )
         # Results now live in the in-memory network and are NOT on disk: this
         # path, unlike the queue's, does not persist. They are unsaved work,
@@ -1788,6 +1798,7 @@ def run():
             final_status = "aborted"
         elif status in ("ok", "optimal"):
             final_status = "completed"
+            study_record.write()  # before the status: the log stream ends with it
         else:
             final_status = "failed"
         _state_update(

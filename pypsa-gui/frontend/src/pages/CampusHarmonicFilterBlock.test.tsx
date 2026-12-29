@@ -45,6 +45,15 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(screen.queryByTestId('filter-rows')).toBeNull()
   })
 
+  it('says how many hours the reactive balance of the chosen set leaves out', () => {
+    const { unmount } = render(<CampusHarmonicFilterBlock filter={filter({ rows: [row({ hours_left_out: 1, hours_sized: 4 })] })} />)
+    expect(screen.getByTestId('filter-hours-left-out').textContent)
+      .toBe('The reactive balance with this filter leaves out 1 of 4 studied hours: the load flow found no solution there.')
+    unmount()
+    render(<CampusHarmonicFilterBlock filter={filter()} />)
+    expect(screen.queryByTestId('filter-hours-left-out')).toBeNull()
+  })
+
   it('shows a chosen set with a ✓ marker, its key and the Assumed key; Guided hides the branch detail', () => {
     mode('guided')
     render(<CampusHarmonicFilterBlock filter={filter()} />)
@@ -82,6 +91,14 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(screen.getByTestId('filter-row-note')).toBeTruthy()
     expect(container.textContent).not.toMatch(/✓|chosen/i)
     expect(screen.queryByTestId('filter-branches')).toBeNull()
+  })
+
+  it('links that may be one connection: says no filter is designed, and leaves the reason to the scan above', () => {
+    render(<CampusHarmonicFilterBlock filter={filter({
+      state: 'not evaluated', rows: [row({ verdict: 'not evaluated', kind: null })], branches: [], scan: [], envelope: [],
+      open_links: [['a', 'b'], ['c', 'd']],
+    })} />)
+    expect(screen.getByTestId('filter-line').textContent).toBe('Not judged: two links may be one connection, so no filter is designed.')
   })
 
   it.each([['highest', FILTER_NO_SK_MAX], ['lowest', FILTER_NO_SK_MIN], ['lowest and highest', FILTER_NO_SK_BOTH]])('asks by name for a missing %s fault level where the filter is chosen, wherever an answer can change the result', (_, note) => {

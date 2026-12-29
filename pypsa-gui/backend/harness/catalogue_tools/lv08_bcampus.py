@@ -57,7 +57,7 @@ TOOLS = [
     ),
     _t(
         "campus_milp_status",
-        "The joint optimisation (MILP) background job of a hub project's campus study, as the panel polls it: {job: {state running|done|cancelled|failed, iteration, max_iter, best_cost and c8_cost (EUR per year), message, error}, or null when no job ran since the backend started}. campus_get_milp reads the result. Safety: read.",
+        "The joint optimisation (MILP) background job of a hub project's campus study, as the panel polls it: {job: {state running|done|cancelled|failed, iteration, max_iter, best_cost and c8_cost (EUR per year), message, error}, or null when no job ran since the backend started}. A cost here is preliminary: campus_get_milp reads the result and says whether it is confirmed. Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],
     ),
@@ -74,12 +74,13 @@ TOOLS = [
             "invest": {"type": "boolean"},
             "pcc_switchgear_by_operator": {"type": "boolean"},
             "pcc_tap_control": {"type": "string", "enum": ["campus", "grid_operator"]},
+            "cable_derating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
         },
         ["project_id"],
     ),
     _t(
         "campus_cancel_milp",
-        "Ask a hub project's running joint optimisation (MILP) to stop; it keeps the best choice found so far. Returns {state, cancelling}; 404 when no job ran since the backend started. Safety: write.",
+        "Ask a hub project's running joint optimisation (MILP) to stop; it keeps the least-cost choice. Returns {state, cancelling}; 404 when no job ran since the backend started. Safety: write.",
         {"project_id": {"type": "string"}},
         ["project_id"],
     ),

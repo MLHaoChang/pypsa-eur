@@ -19,6 +19,7 @@ import openpyxl
 import pypsa
 import pytest
 import yaml
+from gridspine.drivers import campus_study
 from scipy.optimize import brentq
 
 pytestmark = [pytest.mark.live_solve, pytest.mark.slow]
@@ -169,6 +170,20 @@ def _yearly(n: pypsa.Network, inflation: float) -> float:
     )
 
 
+def _spent(client, lines, of=lambda line: True) -> float:
+    """The investment lines in the money of the first year of operation, in which the costs are
+    stated: each payment is in the money of its own year (E5-24)."""
+    growth = _ok(client.get("/api/simulation/finance"))["finance"]["escalation"][
+        "capex"
+    ]
+    first = min(x["year"] for x in lines if x["value_stream"] != "capex")
+    return -sum(
+        x["amount"] * (1 + growth) ** (first - x["year"])
+        for x in lines
+        if x["value_stream"] == "capex" and of(x)
+    )
+
+
 def _irr(lines: list[dict]) -> float:
     cash = Counter()
     for line in lines:
@@ -185,8 +200,17 @@ def _irr(lines: list[dict]) -> float:
 
 
 def test_power_producer_the_solve_pays_into_the_investment_case(
-    client, project_storage_dir
+    client, project_storage_dir, monkeypatch
 ):
+    # The outage screen of all 8,760 hours takes up to an hour and has its own tests
+    # (tests/gridspine/test_planning_every_hour.py). Nothing here reads it, so it screens one day.
+    every_hour = campus_study._every_hour
+
+    def first_day(*args):
+        hours, lacking = every_hour(*args)
+        return hours[:24], lacking
+
+    monkeypatch.setattr(campus_study, "_every_hour", first_day)
     name = "Chain power producer"
     _new(client, "eh_ipp_hybrid", name)
     _solve(client, name)
@@ -203,14 +227,13 @@ def test_power_producer_the_solve_pays_into_the_investment_case(
     for line in lines:
         stream[line["value_stream"], line["year"]] += line["amount"]
     fin = _ok(client.get("/api/simulation/finance"))["finance"]
-    spent = -sum(
-        line["amount"]
-        for line in lines
-        if line["value_stream"] == "capex"
-        and line["asset"] in (None, "not_established")
+    spent = _spent(
+        client, lines, lambda line: line["asset"] in (None, "not_established")
     )
+    # The library's 2025 prices, in the case's 2030 money (MONEY-YEAR-2).
+    in_2030 = (1 + fin["escalation"]["capex"]) ** 5
     assert spent == pytest.approx(
-        _overnight(n) * (1 + fin["contingency_share"]), rel=1e-6
+        _overnight(n) * in_2030 * (1 + fin["contingency_share"]), rel=1e-6
     )
 
     # The objective is yearly equipment cost + variable cost - what the grid paid net.
@@ -263,9 +286,7 @@ def test_data_centre_the_grid_equipment_reaches_the_investment_case(
 
     def spent() -> float:
         _study(client, "investment_case")
-        return -sum(
-            x["amount"] for x in _case_lines(client) if x["value_stream"] == "capex"
-        )
+        return _spent(client, _case_lines(client))
 
     without = spent()
     fin = _ok(client.get("/api/simulation/finance"))["finance"]

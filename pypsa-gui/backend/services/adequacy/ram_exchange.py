@@ -252,6 +252,11 @@ def _rows(floor: Mapping, derates: Mapping, run: str) -> list[dict]:
                 "run": run,
             }
         )
+        if floor.get("periods"):  # each period's own (E4-57)
+            rows[0]["by_period"] = [
+                {"period": r["period"], "value": r["cover_mw"], "k": r["k"]}
+                for r in floor["periods"]
+            ]
     for g, d in derates.items():
         rows.append(
             {
@@ -359,8 +364,15 @@ def constraints_out_by_period(
     derates = dict(sorted(derates.items()))
     check = AV.period_metric(models, target=_target(target_availability))
     check["lever"] = R.FIRM_FLOOR
+    rows = _rows(floor, derates, str(run_id))
+    if (held := floor_row(rows)) is not None:
+        # A period without critical load asks for no cover (E4-61).
+        own = {r["period"]: r for r in held["by_period"]}
+        held["by_period"] = [
+            own.get(p) or {"period": p, "value": 0.0, "k": 0} for p in models
+        ]
     return {
-        "rows": _rows(floor, derates, str(run_id)),
+        "rows": rows,
         "floor": floor,
         "check": check,
         "derates": derates,

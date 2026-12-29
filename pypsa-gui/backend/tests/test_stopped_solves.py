@@ -91,7 +91,7 @@ def test_a_finished_solve_is_as_before(place):
 
 def test_the_log_says_that_there_is_no_result():
     _result, said = _run(_net(), solver_options=STOP)
-    assert any("without a feasible solution" in line for line in said)
+    assert any("without a valid plan" in line for line in said)
     card = classify_failure("warning", "iteration_limit")
     assert card["title"] == "Solver iteration limit reached"
 
@@ -168,6 +168,48 @@ def _model():
 )
 def test_which_points_hold(point, valid):
     assert stopped_solves.holds(_model(), np.array(point, dtype=float)) is valid
+
+
+def test_a_row_of_the_kind_at_least_is_checked():
+    """No other row and no bound of the point 1 is missed."""
+    m = linopy.Model()
+    x = m.add_variables(lower=0, upper=10, name="x")
+    m.add_constraints(x >= 2, name="least")
+    m.add_objective(1 * x)
+    held = [stopped_solves.holds(m, np.array([v])) for v in (1.0, 2.0, 3.0)]
+    assert held == [False, True, True]
+
+
+def test_an_on_off_size_is_0_or_at_least_its_minimum():
+    m = linopy.Model()
+    m.add_variables(lower=4, upper=10, semi_continuous=True, name="size")
+    m.add_objective(1 * m["size"])
+    held = [stopped_solves.holds(m, np.array([v])) for v in (0.0, 2.0, 4.0, 10.0, 11.0)]
+    assert held == [True, False, True, True, False]
+
+
+def test_a_model_with_rows_on_a_condition_is_not_taken_as_met():
+    """An indicator row is not read, so its point counts as no plan."""
+    m = linopy.Model()
+    on = m.add_variables(binary=True, name="on")
+    x = m.add_variables(lower=0, upper=10, name="x")
+    m.add_objective(1 * x)
+    assert stopped_solves.holds(m, np.array([1.0, 5.0]))
+    m.add_indicator_constraints(on, 1, x, "<=", 3, name="cap")
+    assert not stopped_solves.holds(m, np.array([1.0, 2.0]))
+
+
+@pytest.mark.parametrize("cost", [np.nan, np.inf, -np.inf])
+def test_a_cost_that_is_no_number_is_no_plan(cost):
+    from linopy.constants import Result, Solution, Status
+
+    m, point = _model(), np.array([6.0, 6.0, 2.0])
+    result = Result(
+        Status.from_termination_condition("time_limit"),
+        Solution(point, np.full(3, np.nan), cost),
+        solver_model=object(),
+    )
+    assert m.assign_result(result) == ("warning", "time_limit")
 
 
 @pytest.mark.parametrize("valid", [True, False])

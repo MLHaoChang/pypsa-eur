@@ -91,6 +91,8 @@ class CoptUnit:
     # P7: citation from CARRIER_DEFAULTS when ``source == "carrier_default"``.
     # Empty for asset overrides / missing — never invent a library line.
     library_citation: str = ""
+    #: Where the repair time comes from: "asset", "carrier_default" or "missing" (E4-30).
+    mttr_source: str = ""
     # Availability fraction per modelled hour, ``(H,)``, or None for a plain
     # two-state unit. Excluded from equality and hashing: an ndarray has no
     # scalar truth value, and the identity of a unit is its name and numbers.
@@ -261,7 +263,7 @@ def unit_levels(u) -> list[tuple[float, float]]:
         return [(0.0, float(u.q)), (1.0, 1.0 - float(u.q))]
     from services.adequacy import plant_chain
 
-    return plant_chain.levels(u.shares, plant_chain.unit_law(u).stationary)
+    return list(plant_chain.levels_of(u.shares, plant_chain.unit_law(u)))
 
 
 def _on_grid(capacity_mw: float, p: float, delta_mw: float) -> list[tuple[int, float]]:
@@ -1025,6 +1027,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 q=float(row["rate"]),
                 basis=str(row["basis"]), mttr_hours=float(row["mttr_hours"]),
                 source=str(row["source"]),
+                mttr_source=str(row["mttr_source"]),
                 library_citation=cite,
                 profile=_occurrence_profile(p_max_pu_t, g, snapshots),
                 capacity_series=(series if cf is None or series is None
@@ -1404,6 +1407,8 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         }
         if u.source == "carrier_default" and u.library_citation:
             fm["library_citation"] = u.library_citation
+        if u.source == "carrier_default" and u.mttr_source == "asset":
+            fm["mttr_source"] = u.mttr_source  # the occurrence rests on it
         # P29 (B3): why a €0 row is €0 — additive, no number changes.
         fm["zero_reason"] = zero_reason(
             severity_eur=severity, delta_eue_mwh=delta_eue,

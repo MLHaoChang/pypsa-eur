@@ -43,6 +43,7 @@ dc_cooling.water_price
 dc_cooling.wet_bulb_below_air_temperature_by
 demand_response.demand_response_price
 demand_response.demand_response_volume
+emissions.pay_for_removed_co2_at_this_price
 generator.ac_control
 generator.availability
 generator.availability_includes_outages
@@ -69,16 +70,19 @@ generator.let_the_optimiser_size_it
 generator.lifetime
 generator.lifetime_in_running_hours
 generator.maximum_energy
+generator.maximum_reactive_power
 generator.maximum_short_circuit_power
 generator.mean_time_to_repair
 generator.minimum_down_time
 generator.minimum_energy
 generator.minimum_output
+generator.minimum_reactive_power
 generator.minimum_short_circuit_power
 generator.minimum_up_time
 generator.must_start_and_stop_unit_commitment
 generator.name
 generator.no_load_fuel
+generator.o_and_m_per_mwh
 generator.o_and_m_per_running_hour
 generator.outage_rate_basis
 generator.overnight_cost
@@ -106,6 +110,7 @@ grid_code.grid_code
 grid_code.grid_code_document
 grid_study.control_mode
 grid_study.island_scenarios
+grid_study.usable_cable_current
 levers.battery_duration
 levers.import_capacity
 levers.import_energy
@@ -198,6 +203,7 @@ link.without_failure_data_assume
 link.yearly_capital_cost
 load.carrier
 load.connected_to
+load.critical_load
 load.demand
 load.harmonic_source
 load.harmonic_spectrum
