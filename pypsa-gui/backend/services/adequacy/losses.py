@@ -32,7 +32,8 @@ share is that of the way that loses least; ``Part.worst`` has that of the open
 way that loses most, for the upper end of a result. In a loop of more than
 ``MOST_IN_A_LOOP`` parts the ways can't all be gone through. The share is then 1,
 as if nothing were lost in it, and ``worst`` that of the best way left with any
-one of its branches out; ``Losses.meshes`` says so.
+one of its branches out; ``Losses.meshes`` says so. Where that would take too long,
+``worst`` is a share that no way falls below (``Losses.wide``).
 """
 
 from __future__ import annotations
@@ -46,6 +47,10 @@ from services.adequacy.supply_reach import BRANCHES, _number, _per_hour, way_mw
 
 #: Parts in a loop up to which every way through it is gone through.
 MOST_IN_A_LOOP = 8
+#: Up to which effort (about a microsecond each, over all larger loops of a site)
+#: the poorest way with one branch out is looked for; past it every way counts as
+#: that poor.
+MOST_EFFORT = 5e6
 
 __all__ = [
     "MOST_IN_A_LOOP",
@@ -80,6 +85,9 @@ class Losses:
     resistive: tuple[str, ...] = ()
     #: Buses of each mesh whose losses only ``worst`` counts.
     meshes: tuple[int, ...] = ()
+    #: Buses of each mesh too large for that (``MOST_EFFORT``): ``worst`` is a
+    #: share that no way through it falls below.
+    wide: tuple[int, ...] = ()
 
 
 def resistance(n, comp: str, name) -> float:
@@ -138,20 +146,43 @@ def branch_shares(n, electric, behind) -> dict:
 def _best(nodes, edges: Mapping, start, steps: int) -> dict:
     """The largest share that arrives at each of ``nodes`` from ``start``, per
     step, over ``edges`` ``{(from, to): shares of the branches between them}``."""
-    best = {b: np.zeros(steps) for b in nodes}
+    share = np.array([np.max(x, axis=0) for x in edges.values()])
+    return _walk(nodes, list(edges), share.reshape(len(edges), steps), start)
+
+
+def _walk(nodes, ways, share, start) -> dict:
+    """``_best`` over ``ways`` with ``share`` (way x step), all steps at once."""
+    best = {b: np.zeros(share.shape[1]) for b in nodes}
     out: dict = {}
-    for (a, b), shares in edges.items():
-        out.setdefault(a, []).append((b, np.max(shares, axis=0)))
-    best[start] = np.ones(steps)
+    for (a, b), x in zip(ways, share):
+        out.setdefault(a, []).append((b, x))
+    best[start] = np.ones(share.shape[1])
     queue = [start]
     while queue:
-        a = queue.pop()
-        for b, share in out.get(a, ()):
-            more = np.maximum(best[b], best[a] * share)
+        a = queue.pop(0)  # the newest would go the same ways again and again
+        for b, x in out.get(a, ()):
+            more = np.maximum(best[b], best[a] * x)
             if (more > best[b] + 1e-15).any():
                 best[b] = more
                 queue.append(b)
     return best
+
+
+def _walk_by_step(nodes, ways, share, start) -> dict:
+    """What ``_walk`` gives, one step after the other: quicker in a wide grid."""
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    at = {b: k for k, b in enumerate(nodes)}
+    ends = [at[a] for a, _ in ways], [at[b] for _, b in ways]
+    with np.errstate(divide="ignore"):  # a way that is shut is endless
+        far = -np.log(share)
+    size = len(at), len(at)
+    found = [
+        dijkstra(csr_matrix((x, ends), shape=size), indices=at[start]) for x in far.T
+    ]
+    arrives = np.exp(-np.array(found))
+    return {b: arrives[:, k] for b, k in at.items()}
 
 
 def _longest(nodes, edges: Mapping, start, steps: int) -> dict:
@@ -176,20 +207,49 @@ def _longest(nodes, edges: Mapping, start, steps: int) -> dict:
     return out
 
 
-def _one_out(nodes, edges: Mapping, start, steps: int) -> dict:
-    """The largest share that arrives with any one branch out, the smallest
-    of those over all branches; one that leaves no way says nothing."""
-    out = {b: np.full(steps, np.inf) for b in nodes}
-    every = {name for shares in edges.values() for name in shares}
-    for gone in (None, *sorted(every)):
-        left = {
-            way: kept
-            for way, shares in edges.items()
-            if (kept := [s for name, s in shares.items() if name != gone])
-        }
-        for b, share in _best(nodes, left, start, steps).items():
-            out[b] = np.minimum(out[b], np.where(share > 0.0, share, np.inf))
-    return {b: np.where(np.isfinite(s), s, 0.0) for b, s in out.items()}
+def _one_out(nodes, edges: Mapping, start, steps: int, effort: float) -> tuple:
+    """``(shares, effort left)``: the largest share that arrives with any one
+    branch out, the smallest of those over all branches; one that leaves no way
+    says nothing. None where that takes more than ``effort``."""
+    rows = [(k, x) for k, shares in enumerate(edges.values()) for x in shares]
+    every = np.array([x for shares in edges.values() for x in shares.values()])
+    # Most steps are alike: each kind is gone through once.
+    kinds, kind = every[:, :1], np.zeros(steps, dtype=int)
+    if (every != kinds).any():
+        kinds, kind = np.unique(every, axis=1, return_inverse=True)
+    beside: dict = {}  # the rows of each way, and those of each branch
+    of: dict = {None: []}
+    for row, (k, name) in enumerate(rows):
+        beside.setdefault(k, []).append(row)
+        of.setdefault(name, []).append((k, row))
+
+    many, runs = kinds.shape[1], len(of)
+    at_once = runs * len(edges) * len(nodes) ** 0.5 * (4 + 0.003 * many)
+    by_step = runs * (0.6 * len(edges) + many * (250 + 0.2 * len(edges)))
+    effort -= min(at_once, by_step)
+    if effort < 0:
+        return None, effort
+    walk = _walk if at_once <= by_step else _walk_by_step
+    whole = np.array([kinds[beside[k]].max(axis=0) for k in range(len(edges))])
+    out = {b: np.full(many, np.inf) for b in nodes}
+    for gone in of.values():
+        share = whole.copy()
+        for k, row in gone:
+            share[k] = kinds[[r for r in beside[k] if r != row]].max(axis=0, initial=0)
+        for b, x in walk(nodes, list(edges), share, start).items():
+            out[b] = np.minimum(out[b], np.where(x > 0.0, x, np.inf))
+    return {b: np.where(np.isfinite(s), s, 0.0)[kind] for b, s in out.items()}, effort
+
+
+def _least_of_any_way(nodes, edges: Mapping, start, steps: int) -> dict:
+    """No way from ``start`` loses more: none enters a part twice, so its share
+    is at least the product of the poorest open way into each part."""
+    into = {b: np.ones(steps) for b in nodes}
+    for (_, b), shares in edges.items():
+        open_ = [np.where(s > 0.0, s, 1.0) for s in shares.values()]
+        into[b] = np.minimum(into[b], np.min(open_, axis=0))
+    least = np.prod([s for b, s in into.items() if b != start], axis=0)
+    return dict.fromkeys(nodes, least)
 
 
 def _turned(edges: Mapping) -> dict:
@@ -329,6 +389,7 @@ def _found(n, buses, supply, demand, stores, plain, apart) -> tuple:
 
     shares = branch_shares(n, set(buses), lambda _comp, _name, way: behind(way))
     into, back, worst, parent, meshes = {}, {}, {}, {}, []
+    effort, wide = MOST_EFFORT, []
     for loop in loops:
         edges: dict = {}
         for branch, ways in shares.items():
@@ -338,18 +399,24 @@ def _found(n, buses, supply, demand, stores, plain, apart) -> tuple:
                     edges.setdefault(way, {})[branch] = share
         kinds = [(edges, into), (_turned(edges), back)]
         large = len(loop.nodes) > MOST_IN_A_LOOP
-        if large and any(loses(s) for x in edges.values() for s in x.values()):
-            meshes.append(sum(len(groups[p]) for p in loop.nodes))
-        ends = []
+        ends, bound = [], False
         for found, out in kinds:
             lists = {way: list(x.values()) for way, x in found.items()}
             best = _best(loop.nodes, lists, loop.start, steps)
             if large:
-                ends.append(_one_out(loop.nodes, found, loop.start, steps))
+                least, effort = _one_out(loop.nodes, found, loop.start, steps, effort)
+                if least is None:
+                    bound = True
+                    least = _least_of_any_way(loop.nodes, found, loop.start, steps)
+                    least = {b: s * (best[b] > 0.0) for b, s in least.items()}
+                ends.append(least)
                 best = {b: (s > 0.0) * 1.0 for b, s in best.items()}
             else:
                 ends.append(_longest(loop.nodes, lists, loop.start, steps))
             out.update({b: s for b, s in best.items() if b != loop.start})
+        if large and any(loses(s) for x in edges.values() for s in x.values()):
+            size = sum(len(groups[p]) for p in loop.nodes)
+            (wide if bound else meshes).append(size)
         for b in loop.nodes - {loop.start}:
             parent[b] = loop.start
             two = ends[0][b], ends[1][b]
@@ -390,7 +457,11 @@ def _found(n, buses, supply, demand, stores, plain, apart) -> tuple:
         if comp != "links" and any(loses(s) for s in ways.values())
     )
     found = Losses(
-        frozenset(groups[reference]), parts, resistive, tuple(sorted(meshes))
+        frozenset(groups[reference]),
+        parts,
+        resistive,
+        tuple(sorted(meshes)),
+        tuple(sorted(wide)),
     )
     return found, behind
 

@@ -248,3 +248,62 @@ def test_a_way_without_loss_that_is_too_small_does_not_hide_the_poorer_one(mw, h
     assert any(p.worst is not None for p in parts) is hides
     if hides:
         assert np.allclose(parts[-1].worst[0], 0.9)
+
+
+def _grid(side, hours, changing=False):
+    """``side`` x ``side`` buses, each joined to its neighbours; supply and load in opposite corners."""
+    n = pypsa.Network(snapshots=pd.date_range("2030-01-01", periods=hours, freq="h"))
+    at = [(i, j) for i in range(side) for j in range(side)]
+    n.add("Bus", [f"{i}/{j}" for i, j in at], carrier="AC", v_nom=10.0)
+    ends = [(f"{i}/{j}", f"{i + 1}/{j}") for i, j in at if i + 1 < side]
+    ends += [(f"{i}/{j}", f"{i}/{j + 1}") for i, j in at if j + 1 < side]
+    names = [f"w{k}" for k in range(len(ends))]
+    a, b = zip(*ends)
+    if changing:
+        n.add("Link", names, bus0=a, bus1=b, p_nom=100.0, p_min_pu=-1.0)
+        eff = np.random.default_rng(1).uniform(0.97, 0.99, (hours, len(names)))
+        n.links_t["efficiency"] = pd.DataFrame(eff, n.snapshots, names)
+    else:
+        n.add("Line", names, bus0=a, bus1=b, s_nom=100.0, r=0.01, x=0.1)
+    return n, {"0/0": 10.0}, {f"{side - 1}/{side - 1}": 5.0}
+
+
+@pytest.mark.parametrize("changing", [False, True])
+def test_a_grid_of_400_buses_with_a_year_of_hours_takes_seconds(changing):
+    """The figures are read under the lock on the network. Before, this took hours."""
+    import time
+
+    n, supply, demand = _grid(20, 8760, changing)
+    start = time.perf_counter()
+    found = site_losses(n, list(n.buses.index), supply, demand)
+    assert time.perf_counter() - start < 30.0  # 3 s here; room for a busy machine
+    assert (found.meshes, found.wide) == (((), (400,)) if changing else ((400,), ()))
+
+
+def test_past_the_limit_the_upper_end_counts_at_least_as_much(monkeypatch):
+    from services.adequacy import losses
+    from services.adequacy.lossy_run import loss_notes
+
+    n, supply, demand = _grid(4, 6, changing=True)
+    [exact] = site_losses(n, list(n.buses.index), supply, demand).parts
+    monkeypatch.setattr(losses, "MOST_EFFORT", 0.0)
+    found = site_losses(n, list(n.buses.index), supply, demand)
+    [bound] = found.parts
+    assert (found.meshes, found.wide) == ((), (16,))
+    for less, more in zip(bound.worst, exact.worst):
+        assert np.all((0.0 < less) & (less < more))
+    [said] = [x for x in loss_notes(found, None) if "a grid of 16 buses" in x]
+    assert "at least as much as any way can lose" in said
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_both_ways_through_a_grid_find_the_same(seed):
+    from services.adequacy.losses import _walk, _walk_by_step
+
+    rng = np.random.default_rng(seed)
+    parts = [f"p{k}" for k in range(12)]
+    ways = [(a, b) for a in parts for b in parts if a != b and rng.random() < 0.3]
+    share = rng.uniform(0.9, 1.0, (len(ways), 5)) * (rng.random((len(ways), 5)) < 0.7)
+    one = _walk(parts, ways, share, "p0")
+    other = _walk_by_step(parts, ways, share, "p0")
+    assert all(np.allclose(one[b], other[b], atol=1e-12) for b in parts)

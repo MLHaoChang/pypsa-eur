@@ -374,6 +374,13 @@ def loss_notes(found, cfg) -> list[str]:
             "upper end of the range counts them with any one cable or transformer out; two that are out there at once "
             "can lose more."
         )
+    if found.wide:
+        grids = " and ".join(f"a grid of {k} buses" for k in found.wide)
+        out.append(
+            f"The losses inside {grids} depend on the way the power takes, and there are too many ways to go through "
+            "them all. The expected hours count none of these losses. The upper end of the range counts at least as "
+            "much as any way can lose, so a goal can stay undecided here."
+        )
     if found.resistive and not getattr(cfg, "transmission_losses", 0):
         out.append(
             "The study counts what cables and transformers lose, but the plan was sized without these losses. Switch on "
