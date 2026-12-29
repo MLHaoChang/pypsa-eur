@@ -57,7 +57,7 @@ def test_the_plan_is_the_one_by_hand(io_api, values):
 def test_a_network_is_solved_at_its_lowest_cost(name, tmp_path):
     path = tmp_path / f"{name}.lp"
     path.write_bytes(gzip.decompress((DATA / f"{name}.lp.gz").read_bytes()))
-    got = solvers.Highs(output_flag=False).solve_problem(problem_fn=path)
+    got = solvers.Highs(options={"output_flag": False}).solve_problem(problem_fn=path)
     assert got.status.is_ok
     assert got.solution.objective == pytest.approx(NETWORKS[name], rel=1e-6)
 
