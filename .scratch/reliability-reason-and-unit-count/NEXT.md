@@ -25,3 +25,10 @@ This head is E6-22 + E6-23 merged onto #3359 @`a8fa85b8` (the diagrams per perio
    shares (`joint_unit_failures.py`, `joint_ends.py`) can replace `availability.JOINT_FAILURES`.
 3. Planted faults on the merged `rbd.py`, `ram_exchange.py`, `availability.py`.
 4. Style and pre-push check, release note, PR; reviews by GK A2, the second pass and UX.
+
+## All test files have run on this base (29 Dec); left to fix
+
+- `test_tool_error_kind_manifest`: `unit_size` (routers/results.py) needs a fragment in `pypsa-gui/tool-error-kinds.d/`.
+- `test_integrated_design_inputs`: `rbd` now imports `services.solver.adequacy._link_value`: add it to the engine's rules there.
+- `test_scenario_bundle_ram_periods` (13 tests): the stand-ins have no `solver_state` / `config`, which `bundle_chain` and `feedback_template` now read for the unit sizes. Extend the stand-ins, not the code.
+- `test_scenario_solve_rules::test_a_rule_about_the_reserve_margin_reaches_a_scenario_with_a_firm_floor`: a scenario reads "stale" right after its own run with a firm floor. Not explained yet; may be a real fault. Look at `stale_because` first, and whether the base fails too.
