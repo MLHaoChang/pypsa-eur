@@ -842,8 +842,15 @@ n = _without_technology(T.BUILDERS["eh_datacenter"]())
 def before(data):
     heads = _heads(data)
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
+    for label in ("Maximum reactive power", "Minimum reactive power"):  # E2-21: two generator fields added since
+        heads["Generators"].remove(label)
     heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: a field added since
     return heads
+def payload():
+    p = schema_payload("Generator")
+    left = [{**g, "fields": [f for f in g["fields"] if f["key"] not in ("q_max_mvar", "q_min_mvar")]} for g in p["groups"]]
+    assert sum(len(g["fields"]) for g in left) == sum(len(g["fields"]) for g in p["groups"]) - 2
+    return {**p, "groups": left}
 before_the_smoothing_mark(n)
 blank = before(X.template_bytes())
 for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), ("Storage", "Smoothing tier")):
@@ -851,7 +858,7 @@ for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), 
 blank["Loads"].remove("Eh critical")  # E4-54: without the critical-load mark, master's sheet
 print(json.dumps([_h(blank),
                   _h(before(X._write(n, None, template=False))),
-                  _h(schema_payload("Generator"))]))
+                  _h(payload())]))
 """
 
 

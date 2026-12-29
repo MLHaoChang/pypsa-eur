@@ -1463,22 +1463,45 @@ def cut(hub, commit):
     (hub.clone / ".git/shallow").write_text(f"{commit}\n")
 
 
-def test_history_cut_below_the_merge_base_does_not_block(either_hub):
+def complete(hub):
+    return not (hub.clone / ".git/shallow").exists()
+
+
+@pytest.mark.parametrize("where", ["below the merge base", "since the merge base"])
+def test_cut_history_is_fetched(either_hub, where):
     hub = either_hub
     a, _ = side_by_side(hub)
     land(hub, a)
-    cut(hub, git(hub.remote, "rev-list", "--max-parents=0", "master"))
+    if where == "below the merge base":
+        cut(hub, git(hub.remote, "rev-list", "--max-parents=0", "master"))
+    else:
+        cut(hub, hub.api["pulls/2"]["head"]["sha"])
     res = hub.premerge()
     assert res.returncode == 0, res.stdout + res.stderr
-    assert SIDE in res.stdout
+    assert SIDE in res.stdout and complete(hub)
 
 
-def test_history_cut_since_the_merge_base_blocks(either_hub):
+@pytest.mark.parametrize("remote_cut", ["the batch's history", "another branch"])
+def test_history_that_cannot_be_fetched_blocks_if_it_matters(either_hub, remote_cut):
     hub = either_hub
     a, _ = side_by_side(hub)
     land(hub, a)
-    cut(hub, hub.api["pulls/2"]["head"]["sha"])
-    hub.blocked(NOT_HELD + "(a) the clone lacks history")
+    if remote_cut == "the batch's history":
+        lost = hub.api["pulls/2"]["head"]["sha"]
+    else:
+        git(hub.remote, "checkout", "-q", "-b", "aside", "master")
+        hub.commit({})
+        lost = hub.commit({})
+        git(hub.remote, "checkout", "-q", "master")
+    git(hub.clone, "fetch", "-q", "origin")
+    for repo in (hub.remote, hub.clone):
+        (repo / ".git/shallow").write_text(f"{lost}\n")
+    if remote_cut == "the batch's history":
+        hub.blocked(NOT_HELD + "(a) the clone lacks history")
+    else:
+        res = hub.premerge()
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert SIDE in res.stdout
 
 
 def test_premerge_s_own_shallow_fetch_does_not_block(hub):
@@ -1494,8 +1517,9 @@ def test_premerge_s_own_shallow_fetch_does_not_block(hub):
     # A clone over the file protocol, so that --depth=1 cuts as it does from GitHub.
     git(hub.clone, "remote", "set-url", "origin", f"file://{hub.remote}")
     res = hub.premerge()
-    assert (hub.clone / ".git/shallow").read_text().split() == [old]
     assert res.returncode == 0, res.stdout + res.stderr
+    # Each member's own premerge.sh run cuts again, after the history was read.
+    assert (hub.clone / ".git/shallow").read_text().split() == [old]
     assert SIDE in res.stdout
 
 
@@ -1518,10 +1542,47 @@ def test_one_of_two_merge_bases_with_master_s_content_is_enough(either_hub):
     assert SIDE in res.stdout
 
 
-def test_history_cut_at_the_other_merge_base_blocks(either_hub):
+def test_a_cut_at_the_other_merge_base_is_fetched(either_hub):
     hub = either_hub
     cut(hub, third_batch_whose_member_took_master_in(hub))
-    hub.blocked(NOT_HELD + "(a) the clone lacks history")
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert SIDE in res.stdout and complete(hub)
+
+
+def batch_check_in(clone, monkeypatch):
+    monkeypatch.chdir(clone)
+    spec = importlib.util.spec_from_file_location(
+        "batch_check", ROOT / "scripts/coord/batch_check.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_cut_that_would_change_git_s_answer_is_undone(hub, monkeypatch):
+    """With the cut, git joins the two merge bases from an older commit and passes."""
+
+    def on(branch, start, files):
+        git(hub.remote, "checkout", "-q", "-B", branch, start)
+        return hub.commit(files)
+
+    def merged(branch, first, second, files):
+        git(hub.remote, "checkout", "-q", "-B", branch, first)
+        git(hub.remote, "merge", "-q", "--no-ff", "--no-commit", second)
+        return hub.commit(files)
+
+    old = hub.commit({"f": "0\n"})
+    changed = on("r", old, {"f": "1\n"})
+    taken_back = on("q", changed, {"f": "0\n"})
+    middle = on("m", changed, {"m": "m\n"})
+    other = on("t", old, {"t": "t\n"})
+    kept = merged("p", middle, other, {})
+    head = merged("claude/batch-x", taken_back, kept, {"f": "0\n"})
+    master = merged("master", kept, taken_back, {"f": "1\n"})
+    cut(hub, middle)
+    why = batch_check_in(hub.clone, monkeypatch).not_tested_as_landed(master, head)
+    assert why.startswith("(c)"), why
 
 
 def test_a_git_error_in_the_rule_stops_the_check(hub, monkeypatch):
