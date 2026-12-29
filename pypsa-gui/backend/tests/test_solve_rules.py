@@ -157,6 +157,7 @@ def test_no_merge_drops_a_rule():
         "sized_line_gets_its_impedance",
         "line_losses_leave_the_rating",
         "margin_counts_reach",
+        "real_starts",
         "margin_branch_limits",
         "margin_rings",
         "margin_battery_control",
