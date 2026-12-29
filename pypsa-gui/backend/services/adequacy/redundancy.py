@@ -137,7 +137,7 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
     ]
     feasible = [o for o in meeting if o.get("cost_at_target_eur") is not None]
     if not feasible:
-        why = next((o["cost_reason"] for o in meeting if o.get("cost_reason")), None)
+        why = next((w for o in meeting if (w := reason_text(o.get("cost_reason")))), None)
         if why:
             raise RedundancyScenarioError(
                 f"no option can be picked by cost. Cost not established: {why}")

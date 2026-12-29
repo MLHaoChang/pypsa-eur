@@ -132,11 +132,10 @@ def _adequacy(run) -> ViewData | None:
              "lp_proxy: a deterministic proxy, not comparable to a statutory standard). "
              "ENS per period sums to the horizon; MW and the margin are per period only.",
              _horizon_note(run.network)]
-    if cost.get("total_system_cost_reason"):
+    from services.adequacy.solve_basis import reason_text
+    if why := reason_text(cost.get("total_system_cost_reason")):
         # AA 21: the cell reads not established; the note says why, never 0.
-        from services.adequacy.solve_basis import reason_text
-        notes.append("System cost excluding shed is not established: "
-                     f"{reason_text(cost['total_system_cost_reason'])}.")
+        notes.append(f"System cost excluding shed is not established: {why}.")
     if cost.get("period_basis") != "npv_multi_period":
         notes.append("System cost excluding shed is the objective less the shed cost: "
                      "annualised capex plus the horizon's opex. It is per year only when "
