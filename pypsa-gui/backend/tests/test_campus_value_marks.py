@@ -211,8 +211,13 @@ def test_the_state_names_what_the_project_states_as_infinite(hub):  # noqa: F811
         ),
     ],
 )
-def test_nothing_divided_by_an_infinite_value_is_compared(  # noqa: F811
-    hub, table, name, col, what, left
+def test_nothing_divided_by_an_infinite_value_is_compared(
+    hub,  # noqa: F811
+    table,
+    name,
+    col,
+    what,
+    left,
 ):
     """It would read 0, as if the project stated that."""
 

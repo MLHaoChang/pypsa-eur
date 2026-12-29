@@ -134,8 +134,9 @@ def test_the_voltage_of_the_connection_bus_and_of_the_buses_of_the_file(n):
 def test_the_efficiency_counts_for_a_link_from_another_carrier_only(n):
     n.add("Link", "fc", bus0="h2", bus1="site", p_nom=1.0)
     n.add("Link", "ely", bus0="site", bus1="h2", p_nom=1.0)
+    n.add("Link", "tank_to_tank", bus0="h2", bus1="h2", p_nom=1.0)
     n.links["efficiency"] = math.inf
-    units = {x: {"pypsa_name": x} for x in ("fc", "ely")}
+    units = {x: {"pypsa_name": x} for x in ("fc", "ely", "tank_to_tank")}
     file = {"campus": {**FILE["campus"], "units": units}}
     assert infinite_values(n, file) == [{"what": "efficiency", "name": "fc"}]
 
@@ -149,6 +150,9 @@ def test_the_lowest_limit_counts_for_links_drawn_as_one(n, series):
     else:
         n.links.loc["out", "p_min_pu"] = -math.inf
     assert found(n) == [("lowest_limit", "out")]
+    drawn = {"T": {"pypsa_names": ["in", "out", "left the project"]}}
+    file = {"campus": {**FILE["campus"], "transformers": drawn}}
+    assert infinite_values(n, file) == [{"what": "lowest_limit", "name": "out"}]
     alone = {"campus": {**FILE["campus"], "transformers": {"T": {"pypsa_name": "out"}}}}
     assert infinite_values(n, alone) == []
 
