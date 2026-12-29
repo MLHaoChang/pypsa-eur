@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor, wait
 from dataclasses import replace
 
-from services.adequacy.product_dispatch import Dispatch
+from services.adequacy.product_dispatch import Dispatch, one_thread
 from services.adequacy.product_system import ProductSystem
 
 __all__ = ["Crew", "cores"]
@@ -71,7 +71,9 @@ class Crew:
     def __enter__(self) -> Crew:
         if self.workers > 1:
             self.pool = ProcessPoolExecutor(
-                self.workers, mp_context=multiprocessing.get_context("spawn")
+                self.workers,
+                mp_context=multiprocessing.get_context("spawn"),
+                initializer=one_thread,
             )
         return self
 
@@ -111,8 +113,13 @@ class Crew:
             while pending:
                 _check_stop(self.stop_event)
                 done, pending = wait(pending, timeout=1.0)
-                for future in done:
-                    future.result()  # a fault ends the work at once
+                try:
+                    for future in done:
+                        future.result()  # a fault ends the work at once
+                except Exception:
+                    for future in pending:
+                        future.cancel()  # another system may still use the pool
+                    raise
             return [future.result() for future in futures]
 
         return spread

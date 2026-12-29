@@ -625,10 +625,11 @@ def test_the_worst_state_owes_every_contract_in_the_order_it_was_missed(monkeypa
     system = read_system(n, terms=[ProductTerms("h2", make_up_hours=50)])
     dispatch, seen = P.Dispatch(system), []
 
-    def run(down, hours, *, full, owed):
+    def run(down, hours, *, full, owed, stopped):
+        assert stopped  # every unit waits for its supply
         seen.append((hours, full, owed))
         zero = {"h2": np.zeros(hours.size)}
-        return P.Account(zero, zero, zero, np.zeros(0))
+        return P.Account(zero, zero, zero, np.zeros(0), {}, {})
 
     monkeypatch.setattr(dispatch, "run", run)
     G._worst_year([], np.random.SeedSequence(1), 50, dispatch, (5, 0, frozenset()))
