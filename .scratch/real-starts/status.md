@@ -1,6 +1,23 @@
 # Where this stands, 29 December
 
-PR #3416. Contains master 21fe9b3ec and all review asks (GK A, GK finance, UX). The nine examples were measured again on both sides: tables in `pr.md`. Wide tests, mutants and prepush are done. Next: the reviewers' OKs and CI on the head, then `ready for batch` to the merge lead. The rest of this file is the history.
+PR #3416 rests until 4 January, 17:00Z: the owner's priorities for this week (USAGE-PRIO-1, told by the coordinator). No reviews before that. Then go on here.
+
+Contains master 21fe9b3ec. The nine examples were measured on both sides (tables in `pr.md`); that master changes none of them with the old method.
+
+**Reviews.** 474cfde3 went to GK A, GK finance, second pass, UX and Security on 29 December. Only UX answered: not OK, five small points (comment 8176559001 on the PR). They are built after that head: the MIP gap can be typed digit by digit (tried in Chromium), next steps on the warnings, "Solver settings › Dispatch (Expert)", names in quotes, steps of unknown precision in their own sentence.
+
+**Next, in this order**
+
+1. Merge master.
+2. Wide backend tests on the new head: before UX's points 7,904 passed (master 8f0f1df47); on 1bb8353d stopped at 26 % of its first part without a failure. All frontend tests again (14,429 passed before UX's points and before master 21fe9b3ec).
+3. Mutants. `real_starts.py` was not run again after the merges. The seven that survive in `ic_sensitivity.py` were tried only against `test_starts_flags.py`, which does not cover those lines: run them against `test_not_compared.py`. Nine survive in `process_plan.py` against `test_process_plan_words.py`, before UX's points: read them.
+4. `prepush.sh`, push, PR text (`pr.md`), then send the full sha to the five reviewers.
+5. The PR carries `lands-in-batch`: its own full test is skipped and the batch runs it. A green list of checks here is only the small guards.
+6. All OKs: `ready for batch <full sha>` to the merge lead. On master: tell the planning lead.
+
+Whichever of #3416 and END-VALUE-1 (`claude/wip-end-value-real-rate`) lands second measures ammonia and the concentrator again.
+
+The rest of this file is the history.
 
 ## 24 December
 
