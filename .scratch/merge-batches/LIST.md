@@ -45,8 +45,8 @@ State of 29 December, 02:08Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 54 | 98-1 | (new) | #3396 #3428 #3453 #3456 #3060 #3463 | built again with a correction in #3060; #3499 (c80f52fd) will not land |
-| 55 | 99-2 | (new) | #3427 #3433 #3334 #3474 #3478 | built again with corrections in #3427 and #3474; #3503 (191293b8) will not land; the base of #3474 goes to master before landing |
+| 54 | 98-1 | #3506 (7f16fc6a) | #3396 #3428 #3453 #3456 #3060 #3463 | built again with a correction in #3060; #3499 (c80f52fd) will not land |
+| 55 | 99-2 | #3507 (c3767560) | #3427 #3433 #3334 #3474 #3478 | built again with corrections in #3427 and #3474; #3503 (191293b8) will not land; the base of #3474 goes to master before landing |
 
 ## Next steps, in order
 
