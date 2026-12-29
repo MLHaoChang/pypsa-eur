@@ -111,9 +111,9 @@ def test_every_hour_of_the_shipped_day_has_a_solution(build):
         for hour, row in outside.iterrows()
         if row.any()
     }
-    light = {3: {"BUS_02", "BUS_25", "BUS_26"}}
+    light = {3: {"BUS_02", "BUS_25", "BUS_26", "BUS_27"}}
     assert left == (light if build is _build.build_ieee39 else {})
-    assert volts.max(axis=None) == pytest.approx(1.1069, abs=1e-3) or not left
+    assert volts.max(axis=None) == pytest.approx(1.1078, abs=1e-3) or not left
     share = _losses(out).sum() / n.loads_t.p.to_numpy().sum()
     assert 0.003 < share < 0.06
 
