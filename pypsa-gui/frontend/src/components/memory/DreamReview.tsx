@@ -91,8 +91,10 @@ function AutomaticReviews() {
         After {s?.sessions_needed ?? 10} new chats
       </label>
       <span>
-        {s?.nightly || s?.after_sessions ? 'A review sends' : 'Off unless you turn them on: a review sends'}
-        {' '}your past chats to{s?.analyzer ? ` ${s.analyzer}` : ' the configured model'}.
+        {s?.analyzer === null ? 'No past chats are reviewed until a model is chosen for them in Settings.' : <>
+          {s?.nightly || s?.after_sessions ? 'A review sends' : 'Off unless you turn them on: a review sends'}
+          {' '}your past chats to{s?.analyzer ? ` ${s.analyzer}` : ' the configured model'}.
+        </>}
         {' '}The nightly review runs only while the app is running at {at}; a night it is off is skipped.
       </span>
       {(settingsQ.error || save.error) && (

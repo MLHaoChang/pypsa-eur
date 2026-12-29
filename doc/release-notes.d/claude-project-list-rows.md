@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The project list shows every project, also when the details of one cannot be read. That project says so in its row, instead of showing 0 buses, and the warning before it is overwritten says that it may hold data.

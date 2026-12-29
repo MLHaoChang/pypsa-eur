@@ -821,6 +821,8 @@ export interface ProjectInfo {
   // this the card is indistinguishable from a real empty project and Open
   // project 404s. Never true in the web deployment; nobody has the disk.
   missing?: boolean
+  // Its files gave no usable details: the counts and the date are not the project's.
+  details_unreadable?: boolean
   // Phase 8 scenario-tree fields. `parent_project` is non-null when this
   // project is a scenario branched off another; the scenario tree is the
   // graph reconstructed by walking these pointers across the list.

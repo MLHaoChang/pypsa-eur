@@ -17,7 +17,9 @@ const project = (name: string, bus_count: number): ProjectInfo => ({
   id: `id-${name}`, name, created_at: '2026-01-01T00:00:00',
   has_solver_config: true, bus_count, snapshot_count: 24, objective: null,
 })
-const PROJECTS = [project('source', 5), project('empty', 0)]
+const PROJECTS = [
+  project('source', 5), project('empty', 0), { ...project('worn', 0), details_unreadable: true },
+]
 const onConfirm = vi.fn()
 
 function renderTab(initialTab: 'blank' | 'clone') {
@@ -63,4 +65,18 @@ it.each([
   expect(screen.queryByText(/including its chat history/) !== null).toBe(overwrite)
   await userEvent.click(screen.getByRole('button', { name: button }))
   await waitFor(() => expect(projectsApi.save).toHaveBeenCalledWith(name, overwrite, true, undefined, true))
+})
+
+it.each(['blank', 'clone'] as const)('%s onto a project that cannot be read says it may hold data', async tab => {
+  renderTab(tab)
+  if (tab === 'clone') {
+    expect((await screen.findByRole('button', { name: /^worn/ })).textContent).toBe('wornIts details cannot be read')
+    await userEvent.click(screen.getByRole('button', { name: /^source/ }))
+  }
+  typeName('worn')
+  const warning = screen.getByText(/including its chat history/).textContent
+  expect(warning).toContain('A project named worn already exists. Its details cannot be read, so it may hold data.')
+  expect(warning).not.toContain('0 buses')
+  typeName('empty')
+  expect(screen.getByText(/including its chat history/).textContent).toContain('already exists with 0 buses.')
 })
