@@ -487,9 +487,10 @@ def test_a_site_with_diesels_names_the_store_the_study_does_not_count():
 def test_a_site_on_a_gas_line_names_the_line_and_no_store():
     (row,) = fuel_supply_rows(_site("gas"))
     assert row["label"] == "Shared gas supply line of “g0”"
+    # 0.0064 + 1/32 failures a year; 0.0064 of 176.1 min and 1/32 of 128 min (4 min a year).
     assert row["reason"] == (
         "A failure of the gas supply line would stop this unit. The reliability "
-        "diagram counts it, with 0.0014 failures a year of 72 h each (assumed). This "
+        "diagram counts it, with 0.0377 failures a year of 2.27 h each (assumed). This "
         "study does not, so its shortfall can be too low."
     )
     both = fuel_supply_rows(_site("gas", "diesel"))
@@ -613,10 +614,10 @@ def test_the_report_lists_what_the_run_assumed():
     payload = ev.sections[C.TEMPLATE_LEDGER].payload
     table = C.template_ledger_table(payload, "/x")
     labels = [r[0] for r in table.rows]
-    assert any("Simulation runs" in label for label in labels)
+    assert any("Draws at the first look" in label for label in labels)
     assert any("battery" in label.lower() for label in labels)
-    run = [r for r in table.rows if "Simulation runs" in r[0]][0]
-    assert run[1] == "500 runs" and "assumed by the run" in run[3].lower()
+    run = [r for r in table.rows if "Draws at the first look" in r[0]][0]
+    assert run[1] == "500 draws" and "assumed by the run" in run[3].lower()
     # Without a run, the payload is as before (the evidence hash unchanged).
     plain = collect_evidence(
         study_report=None, eh_report=None, worksheet=None, template_ledger=meta

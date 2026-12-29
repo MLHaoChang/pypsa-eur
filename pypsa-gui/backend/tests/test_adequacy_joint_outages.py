@@ -734,17 +734,17 @@ def test_the_words():
     }
     text = rare_outages.rare_text([line], 200, 20_000)
     assert text == (
-        "Several units rarely fail together: none of the 200 runs has a shortfall. "
+        "Several units rarely fail together: none of the 200 draws has a shortfall. "
         "What outages of “sun” do can't be worked out exactly, so they count at their worst, "
         "which can be too much. "
         "The upper end of the range therefore counts what it may add: up to 0.876 h/yr, "
         "or more if the fuel runs out during an outage. "
-        "Run the study again to the end: at least 6,000 runs can settle it."
+        "Run the study again to the end: at least 6,000 draws can settle it."
     )
     other = {**line, "name": "poc", "expected_draws": 0.2}
     text = rare_outages.rare_text([other, {**line, "expected_draws": 3.0}], 200, 2000)
     assert (
-        "outage of “poc” is so rare" in text and "only 3 of the 200 runs have" in text
+        "outage of “poc” is so rare" in text and "only 3 of the 200 draws have" in text
     )
     assert "Check the outage data of the units" in text
     assert "fuel" not in rare_outages.rare_text([other], 200, 2000)

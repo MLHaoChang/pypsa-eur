@@ -43,13 +43,12 @@ def test_the_offer_reads_generator_battery_and_second_transformer(dc):
     assert (by["genset_new"].unit_size, by["genset_new"].max_units) == (10.0, 4)
     assert (by["bess_new"].unit_size, by["bess_new"].max_units) == (5.0, 6)
     assert by[TR2].kind == "transformer" and by[TR2].max_units == 1
-    first = T.BUILDERS[DC]().links.loc["site_transformer"]
-    assert by[TR2].unavailability == first.outage_rate_value > 0
-    assert by[TR2].repair_h == first.mttr_hours and by[TR2].failures_per_year is None
-    assert by[TR2].sources["repair_h"].text == "outage data of the project"
-    assert by["genset_new"].unavailability == pytest.approx(
-        T.BUILDERS[DC]().generators.at["genset_new", "outage_rate_value"]
-    )
+    # The bad cases: 0.0283 failures a year of 3,311 h, and 2.26 of 478 h.
+    assert by[TR2].unavailability == pytest.approx(0.0283 * 3311.0 / 8760.0)
+    assert by[TR2].repair_h == 3311.0 and by[TR2].failures_per_year is None
+    assert by[TR2].sources["repair_h"].kind == C.ASSUMED
+    assert by[TR2].sources["repair_h"].text == "bad case of the assumed failure data"
+    assert by["genset_new"].unavailability == pytest.approx(2.26 * 478.0 / 8760.0)
     assert by[TR2].sources["capex_eur"].kind == C.ASSUMED
     assert "stops at 40 MVA" in by[TR2].sources["capex_eur"].text
     assert by[TR2].capex_eur == pytest.approx(1_034_500 * 2)
@@ -86,7 +85,7 @@ def test_the_second_transformer_equals_the_first_and_the_offer_says_so(dc):
 def test_a_unit_without_outage_data_is_offered_and_has_none():
     """It is no unit that never fails: the records hold back every set with it."""
     n = T.BUILDERS[DC]()
-    n.generators.loc["genset_new", ["outage_rate_value", "mttr_hours"]] = math.nan
+    n.generators.loc["genset_new", "outage_range"] = ""
     n.generators["carrier"] = n.generators.carrier.where(
         n.generators.index != "genset_new", "a carrier without a default"
     )
@@ -97,7 +96,7 @@ def test_a_unit_without_outage_data_is_offered_and_has_none():
 
 def bare_transformer():
     n = T.BUILDERS[DC]()
-    n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]] = math.nan
+    n.links.loc["site_transformer", "outage_range"] = ""
     return n
 
 
@@ -111,12 +110,16 @@ def test_the_library_gives_the_outage_data_only_when_the_first_transformer_has_n
     assert link.outage_rate_value == pytest.approx(0.0020655, rel=1e-3)
     assert link.mttr_hours == 1178.5 and link.outage_rate_basis == "FOR"
     row = bop.BopDefault("t", 1 / 7, 100.0, "another survey", "the same survey")
-    own = offer(T.BUILDERS[DC](), SolverConfig(), island(DC), transformer=row)
+    typed = bare_transformer()
+    typed.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]] = (
+        0.01,
+        90.0,
+    )
+    own = offer(typed, SolverConfig(), island(DC), transformer=row)
     c = next(c for c in own.candidates if c.id == TR2)
-    first = T.BUILDERS[DC]().links.loc["site_transformer"]
-    assert (c.unavailability, c.repair_h) == (first.outage_rate_value, first.mttr_hours)
-    assert c.failures_per_year is None
-    assert own.network.links.at[TR2, "outage_rate_value"] == first.outage_rate_value
+    assert (c.unavailability, c.repair_h, c.failures_per_year) == (0.01, 90.0, None)
+    assert c.sources["repair_h"].text == "outage data of the project"
+    assert own.network.links.at[TR2, "outage_rate_value"] == 0.01
 
 
 def test_the_shipped_library_row_is_the_default():

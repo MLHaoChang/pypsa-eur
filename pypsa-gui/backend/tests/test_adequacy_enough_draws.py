@@ -127,7 +127,8 @@ def test_the_limit_ends_undecided_and_says_what_it_would_take(monkeypatch):
     week = lv.not_confident_copy({**res, "goal": goal}, 1.0, "x", years=168 / 8760)
     assert "at most 1 h of shortfall over the 168 hours modelled. Its" in week
     assert "h, almost surely between" in text and "95%" not in text
-    assert "after 2,000 draws" in text and f"{goal['settle_draws']:,} draws" in text
+    assert "after 2,000 draws" in text and f"{goal['settle_draws']:,}" not in text
+    assert "More draws than the app can make would be needed." in text
 
 
 def test_a_batch_ends_at_the_next_look():

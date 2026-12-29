@@ -313,22 +313,20 @@ def _not_offered(n, df: str, name: str, kind: str, row) -> str | None:
 
 
 def _outage(n, df: str, name: str) -> tuple[float | None, float | None, C.Source]:
+    from services.adequacy.assumed_ranges import SOURCE
     from services.adequacy.occurrence import rate_is_usable, resolve_outage_params
 
     occ = resolve_outage_params(n, df).loc[name]
     if occ["source"] == "missing" or not rate_is_usable(occ["rate"]):
         return None, None, C.Source(C.ASSUMED, "no outage data")
-    own = occ["source"] != "carrier_default"
     mttr = _finite(occ["mttr_hours"])
     if mttr is None:
         return None, None, C.Source(C.ASSUMED, "no repair time")
-    return (
-        float(occ["rate"]),
-        mttr,
-        C.Source("user", "outage data of the project")
-        if own
-        else C.Source("library", "default of its technology"),
-    )
+    source = {
+        "carrier_default": C.Source("library", "default of its technology"),
+        SOURCE: C.Source(C.ASSUMED, "bad case of the assumed failure data"),
+    }.get(occ["source"], C.Source("user", "outage data of the project"))
+    return float(occ["rate"]), mttr, source
 
 
 def _add(big, component: str, df: str, source: str, names, size: float) -> None:

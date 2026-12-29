@@ -558,7 +558,7 @@ describe('drawsNote', () => {
     settle_draws: null, settle_reason: null, range_h: [5, null] as [number, null] }
   it('says what ended the drawing, once', () => {
     expect(drawsNote({ ...m, converged: true, precise: true })).toBeNull()
-    expect(drawsNote({ ...m, precise: false })).toBe('Not more precise after 4,000 draws, the most there are')
+    expect(drawsNote({ ...m, precise: false })).toBe('The figure is less precise than asked: 4,000 draws are the most there are')
     expect(drawsNote({ ...m, precise: false, stopped: true })).toBe('Stopped after 4,000 draws')
     expect(drawsNote(m, { ...g, stopped: true })).toBe('Stopped after 4,000 draws')
     // The goal's own words say it already.
@@ -661,7 +661,7 @@ describe('McPanel goal verdict', () => {
 
   it('an undecided run says why in the study\'s words, a missed one has no upper end (E4-32)', async () => {
     const goal = { target_lole_h: 3, target_source: 'stored' as const, confident: false, settle_draws: null, settle_reason: null }
-    expect(mcGoalText({ ...goal, verdict: 'not_confident', undecided: 'Not decided: too few draws.' })).toBe('Not decided: too few draws.')
+    expect(mcGoalText({ ...goal, verdict: 'not_confident', undecided: 'Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.' })).toBe('Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.')
     expect(ciRange([12, null], 'h/yr')).toBe('above 12 h/yr')
     vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!, elcc_draws: 2000 } })
     await openPanel()

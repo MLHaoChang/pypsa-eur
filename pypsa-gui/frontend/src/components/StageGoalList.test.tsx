@@ -51,7 +51,7 @@ describe('a staged plan against its goal (E4-11)', () => {
   })
 
   it('gives the study\'s own reason for an undecided period', () => {
-    const undecided = 'Not decided: in the 2035 period, too few draws.'
+    const undecided = 'Not decided: in the 2035 period, after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.'
     expect(mcGoalText({ target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false, settle_draws: null,
       settle_reason: null, stages, worst_stage: stages[1], undecided })).toBe(undecided)
   })

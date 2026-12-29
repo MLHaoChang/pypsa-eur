@@ -690,24 +690,22 @@ def test_a_rare_outage_before_the_counted_week_is_in_its_line():
 # ── in every template with storage ──────────────────────────────────────────
 
 
-def _simulated(name) -> list:
-    """What the reliability stage of a template simulates."""
+def _simulated(name):
+    """What the reliability stage of a template simulates first. It ends there: only what it is given counts here."""
     from project_templates import eh_templates as T
     from tests.test_energy_hub_critical_feeder import _dc_pack, _pack, _run
 
     seen = []
-    hub, zonal = mc._simulate_blocks, mc_zonal.simulate_zonal_blocks
+
+    def stop(inputs, **_sampling):
+        seen.append(inputs)
+        raise RuntimeError("seen enough")
+
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(
-            mc, "_simulate_blocks", lambda i, **k: seen.append(i) or hub(i, **k)
-        )
-        patch.setattr(
-            mc_zonal,
-            "simulate_zonal_blocks",
-            lambda z, **k: seen.append(z) or zonal(z, **k),
-        )
+        patch.setattr(mc, "_simulate_blocks", stop)
+        patch.setattr(mc_zonal, "simulate_zonal_blocks", stop)
         _run(T.BUILDERS[name](), _dc_pack() if "datacenter" in name else _pack())
-    return seen
+    return seen[0]
 
 
 @pytest.mark.parametrize(
@@ -716,7 +714,7 @@ def _simulated(name) -> list:
 )
 def test_the_templates_forget_where_their_run_up_began(name):
     # The other five have nothing to sample, or no figure at all.
-    [x, *_] = _simulated(name)
+    x = _simulated(name)
     z = x if isinstance(x, mc_zonal.ZonalInputs) else mc_zonal.ZonalInputs(x, ())
     if run_up.plan_of(z.hub, z.areas) is None:
         assert not z.hub.storage or not any(run_up.repeated(z.hub))

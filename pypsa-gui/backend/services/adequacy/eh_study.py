@@ -478,7 +478,7 @@ def draws_short_for(weight: tuple[float, float] | None, pack,
         return None
     return (f"Reliability goal: the {float(target):g} h/yr goal "
             "cannot be decided. A check that finds no shortfall cannot show "
-            f"it is met. With {MAX_LOOP_DRAWS:,} runs, the most there are, one full "
+            f"it is met. With {MAX_LOOP_DRAWS:,} draws, the most there are, one full "
             "time step without supply still counts as "
             f"{w_min / MAX_LOOP_DRAWS / years:.3g} h/yr. Allow more shortfall in "
             "the goal.")
@@ -502,7 +502,7 @@ def study_verdict(res: dict, target_h: float | None, *, years: float,
         if res.get("stopped"):
             note += f"; stopped after {ran}"
         elif not res.get("precise"):
-            note += f"; not more precise after {ran}, the most there are"
+            note += f"; the figure is less precise than asked, since {ran} are the most there are"
         return None, note
     verdict = STUDY_VERDICT[res["goal"]["verdict"]]
     if verdict == "inconclusive":
@@ -596,11 +596,13 @@ def _judged_block(st: _Study, res: dict, target_h, years: float, weights, frozen
             verdict, note, hi=hi, pockets=pockets, rows=feeders, weights=weights, target_h=target_h, years=years,
             short=cf.parts_in((frozen.scope or {}).get("critical_parts"), pockets, weights, years))
 
-    if not (goal.get("held_by") or "joint" in goal.get("held_by_also", ())):
+    lines = res.get("rare_outages") or []
+    held = []
+    if goal.get("held_by") or "joint" in goal.get("held_by_also", ()):
+        held = deciding_outages(lines, hi - target_h)
+    if not held:
         verdict, note, feeder_bound = bounded(verdict, note, hi)
         return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound, "rare_held": None}
-    lines = res["rare_outages"]
-    held = deciding_outages(lines, hi - target_h)
     note = rare_text(held, int(res["n_samples"]), int(goal["limit_draws"]))
     if goal.get("stopped"):
         note = f"Stopped after {int(res['n_samples']):,} simulated draws. {note}"

@@ -114,7 +114,7 @@ def _goal_rows(cfg: Any, template: dict | None) -> list[dict]:
     goal = effective_goal(cfg if cfg is not None else {}, template)
     out: list[dict] = []
     for key, label in (
-        ("mc_draws", "Simulation runs at the first look"),
+        ("mc_draws", "Draws at the first look"),
         ("site_archetype", "Site type"),
     ):
         g = goal[key]
@@ -126,7 +126,7 @@ def _goal_rows(cfg: Any, template: dict | None) -> list[dict]:
             if g["source"] == TEMPLATE
             else "the engine default"
         )
-        shown = f"{value} runs" if key == "mc_draws" else _plain(value)
+        shown = f"{value} draws" if key == "mc_draws" else _plain(value)
         out.append(
             _row(key, label, value, shown, g["source"], reason, GOAL_SECTION, field=key)
         )
@@ -452,8 +452,8 @@ def fuel_supply_rows(n) -> list[dict]:
                 "not counted",
                 "not_modelled",
                 f"{does} would stop {stops}. The reliability diagram counts it, "
-                f"with {row.failure_rate_per_year:g} failures a year of "
-                f"{row.mttr_hours:g} h each (assumed). This study does not, so its "
+                f"with {row.failure_rate_per_year:.3g} failures a year of "
+                f"{row.mttr_hours:.3g} h each (assumed). This study does not, so its "
                 "shortfall can be too low.",
                 "",
             )

@@ -1003,7 +1003,7 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
 
     single = [x for x in lines if x["name"] != SEVERAL]
     joint = [x for x in lines if x["name"] == SEVERAL]
-    runs = f"the {n_samples:,} runs"
+    runs = f"the {n_samples:,} draws"
     said = []
     if single:
         names = quoted(x["name"] for x in single)
@@ -1040,9 +1040,9 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     need = max(int(x["draws_needed"]) for x in lines)
     of = quoted(x["name"] for x in single) if single and not joint else "the units"
     settle = (
-        f"Run the study again to the end: at least {need:,} runs can settle it."
+        f"Run the study again to the end: at least {need:,} draws can settle it."
         if need <= max_draws
-        else f"More runs can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Check the outage "
+        else "More draws than the app can make would be needed. Check the outage "
         f"data of {of}, or plan enough supply on the site for such an outage."
     )
     return (
