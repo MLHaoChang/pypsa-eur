@@ -665,21 +665,26 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
         f"The estimate is {float(res['lole_hours']) / years:.3g} h/yr without supply, {where}/yr, "
         f"and the goal is {target_h / years:.3g} h/yr. "
     )
+    ways_on = "Plan a little more supply, or allow more shortfall."
+    if goal.get("top_starts"):
+        from services.adequacy.start_range import top_text
+
+        head += top_text(goal)
+        ways_on = "Enter the chance your generators have, plan a little more supply, or allow more shortfall."
     if goal.get("settle_draws") is not None:
         head += _draws_wanted(goal)
         return head + (
-            "Run the study again to the end."
-            if goal.get("stopped")
-            else "Plan a little more supply, or allow more shortfall."
+            "Run the study again to the end." if goal.get("stopped") else ways_on
         )
     if goal.get("held_by_also") or goal.get("held_by"):
         head += _held_by_also({"held_by_also": (), **goal}).rstrip()
         if goal.get("stopped") and "joint" in goal.get("held_by_also", ()):
             head += " Or run the study again to the end: more draws can show it."
+        if goal.get("top_starts"):
+            head += " Entering the chance your generators have can help too."
         return head
     return head + (
-        "The estimate lies on the goal itself, so more draws would not decide it. "
-        "Plan a little more supply, or allow more shortfall."
+        f"The estimate lies on the goal itself, so more draws would not decide it. {ways_on}"
     )
 
 

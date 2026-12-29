@@ -968,7 +968,8 @@ def _of_both_starts(
     if "stages" in a:
         out = {**out, "stages": a["stages"], "worst_stage": a["worst_stage"]}
     out = {**out, "verdict": said, "range_h": spread, "confident": said == "pass"}
-    held = at_worst / years
+    usual, held = hours / years, at_worst / years
+    still = {a["verdict"], b["verdict"]} == {"not_confident"}
     if "stages" in a and "stages" in b:
         rows = []
         for x, y in zip(a["stages"], b["stages"]):
@@ -984,7 +985,11 @@ def _of_both_starts(
         words = [r["verdict"] for r in rows]
         out["verdict"] = "miss" if "miss" in words else "pass" if set(words) == {"pass"} else "not_confident"  # fmt: skip
         out["confident"] = out["verdict"] == "pass"
-        held = next(y["lole_h_per_year"] for y in b["stages"] if y["period"] == at)
+        mine, there = (
+            next(x for x in s["stages"] if x["period"] == at) for s in (a, b)
+        )
+        usual, held = mine["lole_h_per_year"], there["lole_h_per_year"]
+        still = {mine["verdict"], there["verdict"]} == {"not_confident"}
         if at != about:
             # The reasons are those of another period.
             out = {k: v for k, v in out.items() if k not in _HELD_BY}
@@ -1005,6 +1010,9 @@ def _of_both_starts(
                 "why": out["settle_reason"] if missed else why,
                 "missed": missed,
             }
+    elif key == "held_starts" and still and held >= usual:
+        # Neither result is decided, and the upper end is the one at the worst.
+        out["top_starts"] = {"h_per_year": held}
     return out
 
 
@@ -1122,13 +1130,17 @@ def _draw_plan(simulate, inputs, target_h, *, areas, first, seed, stop_event, pr
         }
     lined = ro.raise_upper_end(res, plan.lines, inputs)
     if bound is not None:
-        # ``bound`` has the feeders on the periods' ranges already, which stay the usual 95 % ones.
-        lined = {
-            **lined,
-            "by_period": ro.raise_upper_end(bound(res), plan.rare, inputs).get(
-                "by_period"
-            ),
+        # ``bound`` has the feeders on the periods' ranges already, which stay the usual 95 % ones. The lines are all
+        # there, as the goal can name any of them.
+        ranges = ro.raise_upper_end(bound(res), plan.rare, inputs).get("by_period")
+        lines = {
+            lab: row["rare_outages"]
+            for lab, row in (lined.get("by_period") or {}).items()
+            if "rare_outages" in row
         }
+        lined = {**lined, "by_period": ranges and {
+            lab: row | ({"drawn_lole_ci": row["lole_ci"], **row, "rare_outages": lines[lab]} if lab in lines else {})
+            for lab, row in ranges.items()}}  # fmt: skip
     res = lined
     res = ro.with_joint_line(res, inputs, areas, error=plan.joint_error)
     goal = plan.goal(res)

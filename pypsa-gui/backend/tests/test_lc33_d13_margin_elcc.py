@@ -175,6 +175,7 @@ def loop_network(load: float) -> pypsa.Network:
     gas_unit(n, 'F', ML_Q, p_nom=ML_F_MW, marginal_cost=10.0)
     gas_unit(n, 'X', ML_Q, p_nom=0.0, p_nom_extendable=True, p_nom_max=150.0,
              capital_cost=ML_CAPEX, marginal_cost=50.0)
+    n.generators['start_failure_rate'] = 0.0  # the COPT is for units that fail apart (E4-40)
     return n
 
 

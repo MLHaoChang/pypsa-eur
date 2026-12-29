@@ -1164,13 +1164,13 @@ def _starts_text(line: dict, n_samples: int, max_draws: int) -> str:
 
     need = int(line["draws_needed"])
     return (
-        f"{PLAIN[0].upper()}{PLAIN[1:]} are so rare that the {n_samples:,} runs hold too few of them. A simulation "
+        f"{PLAIN[0].upper()}{PLAIN[1:]} are so rare that the {n_samples:,} draws hold too few of them. A simulation "
         f"with more of them shows that they may add up to {line['upper_h_per_year']:.3g} h/yr, and the upper end of "
         "the range counts that. "
         + (
-            f"Run the study again to the end: at least {need:,} runs can settle it."
+            f"Run the study again to the end: at least {need:,} draws can settle it."
             if need <= max_draws
-            else f"More runs can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Plan supply "
+            else f"More draws can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Plan supply "
             "for several generators out at once."
         )
     )
@@ -1278,7 +1278,7 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     settle = (
         f"Run the study again to the end: at least {need:,} draws can settle it."
         if need <= max_draws
-        else f"More draws can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Check the outage "
+        else "More draws than the app can make would be needed. Check the outage "
         f"data of {of}, or plan enough supply on the site for such an outage."
     )
     return (

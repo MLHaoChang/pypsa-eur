@@ -427,12 +427,14 @@ def test_a_miss_with_unlike_batteries_names_their_order(kind):
     fleet = sampled_fleet(_two_batteries(kind))
     same = kind == "alike"
     assert fleet.stores_differ is not same
+    # E4-32: the drawing has decided the goal by itself.
     metrics = {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 100}
     goal = {"value": 3.0, "source": "stored"}
-    missed = _goal_block(metrics, goal, 3.0, fleet)
+    missed = _goal_block({**metrics, "goal": {"verdict": "miss"}}, goal, 3.0, fleet)
     assert missed["verdict"] == "miss"
     assert missed.get("store_order") == (None if same else STORE_ORDER)
-    assert "store_order" not in _goal_block(metrics, goal, 30.0, fleet)
+    met = {**metrics, "goal": {"verdict": "pass"}}
+    assert "store_order" not in _goal_block(met, goal, 30.0, fleet)
     assert sampled_fleet(_site()).stores_differ is False
 
 

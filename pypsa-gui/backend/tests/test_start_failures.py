@@ -448,7 +448,7 @@ def test_only_ranges_that_meet_are_called_chance(low, says):
     site = sampled_fleet(_net())
 
     def run(hours, ci):
-        block = {"lole_hours": hours, "lole_ci": ci, "eue_ci": ci}
+        block = {"lole_hours": hours, "lole_ci": ci, "eue_mwh": hours, "eue_ci": ci}
         return {
             **block,
             "by_period": {lab: dict(block) for lab, _s, _e in site.periods},
@@ -456,6 +456,24 @@ def test_only_ranges_that_meet_are_called_chance(low, says):
 
     out = start_range.raised_by(run(3.5, [low, 4.0]), run(2.8, [2.6, 3.0]), site)
     assert says in out["worst_starts"]["text"]
+
+
+def test_more_hours_with_less_energy_by_chance_keep_each_range_the_right_way_round():
+    """The upper end of each figure comes from its own comparison, not from the hours'."""
+    site = sampled_fleet(_net())
+
+    def run(hours, mwh):
+        block = {
+            "lole_hours": hours, "lole_ci": [hours - 1.0, hours + 1.0],
+            "eue_mwh": mwh, "eue_ci": [mwh - 5.0, mwh + 5.0],
+        }  # fmt: skip
+        periods = {lab: dict(block) for lab, _s, _e in site.periods}
+        return {**block, "by_period": periods}
+
+    out = start_range.raised_by(run(20.0, 60.0), run(20.5, 40.0), site)
+    for block in (out, *out["by_period"].values()):
+        assert block["lole_ci"] == [19.0, 21.5]
+        assert block["eue_ci"] == [55.0, 65.0]
 
 
 def test_the_standing_note_does_not_call_shared_failures_independent():
@@ -530,6 +548,13 @@ def test_a_pass_needs_the_goal_at_the_worst_values_too(usual, worst, verdict, he
     else:
         assert goal["range_h"][1] == max(tops)
     assert ("held_starts" in goal) is held
+    top = usual[0] == worst[0] == "not_confident"
+    assert ("top_starts" in goal) is top
+    if top:
+        said = undecided_text({**a, "goal": goal}, 2.0, 1.0)
+        assert "The upper end counts generators that fail to start as often" in said
+        assert f"where {worst[1]:g} h/yr are expected" in said
+        assert "Enter the chance your generators have, plan a little more" in said
     if held:
         said = undecided_text({**a, "goal": goal}, 2.0, 1.0)
         assert f"{worst[1]:g} h/yr without electricity are expected" in said
@@ -550,7 +575,11 @@ def test_what_a_goal_names_is_among_the_lines_of_its_result(worst):
     lines = [{"name": "cable", "upper_h": 0.6}]
     for x, rare in ((usual, lines), (high, None)):
         block = {"lole_hours": x["lole_hours"], "lole_ci": x["goal"]["range_h"]}
-        block |= {"eue_ci": [0.0, 9.0], **({"rare_outages": rare} if rare else {})}
+        block |= {
+            "eue_mwh": 4.0,
+            "eue_ci": [0.0, 9.0],
+            **({"rare_outages": rare} if rare else {}),
+        }
         x |= {
             **block,
             "by_period": {lab: dict(block) for lab, _s, _e in fleet.periods},
@@ -564,6 +593,17 @@ def test_what_a_goal_names_is_among_the_lines_of_its_result(worst):
     else:
         assert out["goal"]["held_by"] == ["cable"] and out["rare_outages"] == lines
         assert all(x["rare_outages"] == lines for x in out["by_period"].values())
+
+
+def test_hours_that_print_like_the_goal_are_told_apart_from_it():
+    for why, said in (
+        (start_range.HELD, "a little more than 3 h/yr without"),
+        (None, "about 3 h/yr without"),
+    ):
+        goal = {"held_starts": {"h_per_year": 3.001}, "settle_reason": why}
+        assert said in start_range.held_text(goal, 3.0)
+        more = {**goal, "held_starts": {"h_per_year": 3.2}}
+        assert ", 3.2 h/yr without" in start_range.held_text(more, 3.0)
 
 
 def test_each_stage_needs_the_goal_at_the_worst_values_too():

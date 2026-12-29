@@ -527,8 +527,8 @@ def _line(name="grid_import", drawn=0.558, need=3585, hours=18.404):
 def test_the_reason_says_what_settles_it():
     assert R.rare_text([_line()], 200, 2000) == (
         "An outage of “grid_import” is so rare that, on average, fewer than one of the 200 draws holds one. The "
-        "upper end of the range therefore counts what it may add: up to 18.4 h/yr. More draws can't settle it: it "
-        "would take 3,585, and the limit is 2,000. Check the outage data of “grid_import”, or plan enough supply "
+        "upper end of the range therefore counts what it may add: up to 18.4 h/yr. More draws than the app "
+        "can make would be needed. Check the outage data of “grid_import”, or plan enough supply "
         "on the site for such an outage."
     )
     text = R.rare_text([_line(drawn=5.58, need=2000)], 2000, 2000)
