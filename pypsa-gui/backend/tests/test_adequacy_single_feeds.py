@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 
 from services.adequacy import assumed_ranges as ranges
-from services.adequacy import ram_inputs, site_shortfall
+from services.adequacy import critical_feeders, ram_inputs, site_shortfall
 from services.adequacy.eh_review import review_report
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION, loop_outdated
 from tests.test_adequacy_mc_endpoint import _set_goal
@@ -783,3 +783,17 @@ def test_a_way_round_carries_its_size_less_its_losses(mw, needed):
 def test_a_rate_no_branch_can_have_is_no_data():
     said = _feeds(_feed(rate=7.0))
     assert ([], ["feed"]) == (said["counted"], [f["name"] for f in said["no_data"]])
+
+
+def test_a_note_goes_when_the_verdict_it_stands_beside_does():
+    site = _site_of(_feed(rate=None))
+    goal = site_shortfall.noted(site, {"verdict": "pass"})
+    assert "“feed”" in goal["feeds_note"]
+    assert site_shortfall.noted(site, {**goal, "verdict": "miss"}) == {
+        "verdict": "miss"
+    }
+
+
+def test_the_branches_that_are_out_longest_are_named_first():
+    said = critical_feeders._hours_listed([(1.0, "a"), (3.0, "b"), (0.5, "e"), (2.0, "d"), (2.0, "c")])  # fmt: skip
+    assert said == "“b” (3 h/yr), “c” (2 h/yr), “d” (2 h/yr) and 2 more (1.5 h/yr)"
