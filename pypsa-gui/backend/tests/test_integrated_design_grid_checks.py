@@ -516,6 +516,9 @@ def test_the_whole_study_on_exactly_the_units_of_the_design(project, monkeypatch
         found
     )
     assert found["transformer_loading"].status == C.PASS
+    # At the 60 Hz of this campus file no dispatch of these generators keeps the project's rule.
+    assert found[G.ISLAND].status == C.FAIL
+    assert "is not kept" in found[G.ISLAND].detail
     named = [x for x in found[G.ISLAND].assumed if "genset_new" in x]
     assert len(named) == 4
     # An engine that trips leaves more to the import than its transformer carries, in some hour.
@@ -550,6 +553,36 @@ def test_a_stopped_run_ends_between_two_parts_of_the_study(project, monkeypatch)
     monkeypatch.setattr(ce, "run", stopped_there)
     with pytest.raises(ce.CampusRunAborted):
         run(project, FOUR, None, stop=stop)
+
+
+@pytest.mark.parametrize("skip_rule", [False, True])
+def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypatch, skip_rule):  # fmt: skip
+    """Its dispatch keeps the UPS battery charged, as the project's rule asks. Without the rule the battery stands empty,
+    and the design would seem to fail."""
+    if skip_rule:
+        solve = normal_operation.dispatch
+        monkeypatch.setattr(
+            normal_operation, "dispatch", lambda *a, island, **k: solve(*a, **k)
+        )
+    got, _ = run(project, FOUR, I.grid_code(project[3]))
+    (alone,) = [x for x in got.checks if x.id == G.ISLAND]
+    assert alone.status == (C.FAIL if skip_rule else C.PASS), alone.detail
+
+
+@pytest.mark.parametrize("on,normal,was,status,says", [
+    (True, {}, C.PASS, C.PASS, ""),
+    (True, {"without_rule": "WHY", "impossible": True}, C.PASS, C.FAIL, "is not kept: WHY"),
+    (True, {"without_rule": "WHY"}, C.PASS, C.OPEN, "is not kept: WHY"),
+    (True, {"without_rule": "WHY"}, C.FAIL, C.FAIL, "is not kept: WHY"),
+    (False, {}, C.PASS, C.PASS, "does not ask its optimisation"),
+    (False, {}, C.FAIL, C.FAIL, "does not ask its optimisation"),
+])  # fmt: skip
+def test_the_check_without_the_grid_says_whether_its_dispatch_kept_the_rule(on, normal, was, status, says):  # fmt: skip
+    judged = C.Check(G.ISLAND, G.ALONE, was, "As told", G.NAME, G._SOURCE, assumed=())
+    cfg = SolverConfig(island_constraints=on)
+    got = G._with_rule(judged, cfg, normal_operation.Normal(C.SERVED, **normal))
+    assert got.status == status and "As told" in got.detail and says in got.detail
+    assert (got == judged) == (not says)
 
 
 def test_a_stop_during_the_dispatch_ends_the_run_there(project):

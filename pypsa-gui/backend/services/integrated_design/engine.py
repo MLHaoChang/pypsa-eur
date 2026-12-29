@@ -189,8 +189,19 @@ class Judge:
     def _dispatch(self, units: C.UnitSet) -> normal_operation.Normal:
         s = self.site
         return normal_operation.dispatch(
-            self._built(units), s.config, s.folder, stop=s.stop
+            self._built(units),
+            s.config,
+            s.folder,
+            island=self._without_grid(units),
+            stop=s.stop,
         )
+
+    def _without_grid(self, units: C.UnitSet) -> dict | None:
+        """The project's rule for running without the grid, for this set."""
+        s = self.site
+        if s.island is None:
+            return None
+        return normal_operation.island_of(s.island, s.offered.members, units)
 
     def _must_start(self, built, normal: normal_operation.Normal) -> list[str]:
         """The generators with failure data that stand still in some hour when nothing fails, so that a failure can need
@@ -213,9 +224,8 @@ class Judge:
         s = self.site
         normal = self.baseline if not units.counts else self._dispatch(units)
         limits = ()
-        if s.island is not None:
-            island = normal_operation.island_of(s.island, s.offered.members, units)
-            limits = (normal_operation.holds_island(normal, island),)
+        if (island := self._without_grid(units)) is not None:
+            limits = (normal_operation.holds_island(normal, island, s.folder),)
         offered = {c.id: c for c in s.offered.candidates}
         chosen = [(offered[c], k) for c, k in units.counts.items()]
         # The difference to the site without upgrades; where that one has no running cost, the cost of the site itself.

@@ -117,20 +117,23 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
             (ce.campus_dir(project) / ce.CAMPUS_FILE).write_text(
                 yaml.safe_dump({"campus": {"f_hz": typed.f_hz}}), encoding="utf-8"
             )
+        rule = None
         if island is not None:
-            from services.adequacy.island_config import SIDECAR_NAME
+            from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
             (own / SIDECAR_NAME).write_text(
                 json.dumps(_of_units(n, island)), encoding="utf-8"
             )
+            if cfg.island_constraints:
+                rule = load_island_config(own / SIDECAR_NAME)
         # Found for the site as it was, not for this design: its own study says whether it needs any.
         (own / CUTS_FILE).unlink(missing_ok=True)
-        normal = normal_operation.dispatch(n, cfg, own, island=True, stop=stop)
+        normal = normal_operation.dispatch(n, cfg, own, island=rule, stop=stop)
         if normal.solved is None:
             why = f"The grid checks need a dispatch of this design, and there is none: {normal.reason}"
             return C.Compliance(design, C.OPEN, (), grid_code, strategy, reason=why), ()
         with ce._netcdf_lock():
-            n.export_to_netcdf(own / ce.NETWORK_FILE)
+            normal.solved.export_to_netcdf(own / ce.NETWORK_FILE)
         settings = dict(SETTINGS)
         if code:
             settings["profile"] = code["id"]
@@ -157,6 +160,7 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         alone = None
         if island is not None:
             alone = _island(own / ce.SUBDIR / "run", campus)
+            alone = _with_rule(alone, cfg, normal)
             checks.append(alone)
         elif code is None:
             checks.append(_made(C.OPEN, id=ISLAND, label=ALONE, detail=NOT_ALONE, engine=NAME, source=_SOURCE, assumed=None))  # fmt: skip
@@ -390,6 +394,25 @@ def _island(study: pathlib.Path, campus: Mapping) -> C.Check:
         _SOURCE,
         assumed=_assumed(campus, _ALONE),
     )
+
+
+def _with_rule(alone: C.Check, cfg, normal: normal_operation.Normal) -> C.Check:
+    """``alone`` with what the dispatch it was judged on kept in reserve: the project's rule for running without the
+    grid, or not, and why."""
+    if not cfg.island_constraints:
+        told = (
+            "The project does not ask its optimisation to keep a reserve for running without the grid, so none was kept "
+            "on purpose in the hours judged here. “Island limits in the optimisation” in the solver settings switches that on"
+        )
+        return dataclasses.replace(alone, detail=f"{alone.detail}. {told}")
+    if normal.without_rule is None:
+        return alone
+    told = (
+        f"The project's rule for running without the grid is not kept: {normal.without_rule}. The hours judged here are "
+        "without it"
+    )
+    worst = C.FAIL if normal.impossible or alone.status == C.FAIL else C.OPEN
+    return dataclasses.replace(alone, status=worst, detail=f"{told}. {alone.detail}")
 
 
 def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.Check:
