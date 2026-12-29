@@ -247,6 +247,23 @@ def test_a_closed_batch_s_own_merge_blocks(repo):
     assert repo.waits() == [HELD.format("claude/batch-a")]
 
 
+def test_a_batch_chain_cut_by_a_shallow_clone_waits(repo):
+    repo.branch("claude/batch-a")
+    first = repo.commit("first.py")
+    repo.branch("member")
+    repo.commit("member.py")
+    repo.branch("claude/batch-a", first)
+    second = repo.commit("second.py")
+    repo.merge("member")
+    repo.branch("pr")
+    repo.commit("mine.py")
+    repo.merge("member")
+    repo.pr("claude/batch-a")
+    # The head holds `first` through the member; the chain now ends above it.
+    (repo.path / ".git" / "shallow").write_text(second + "\n")
+    assert repo.waits() != []
+
+
 def test_a_merge_of_the_lower_of_two_stacked_closed_batches_blocks(repo):
     repo.branch("claude/batch-a")
     lower = repo.commit("lower.py")

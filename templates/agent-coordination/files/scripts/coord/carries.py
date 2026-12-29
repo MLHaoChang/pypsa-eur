@@ -177,8 +177,12 @@ def closed(repo, branch, tip):
 def has_own_commit(cwd, tip, base, head):
     """True when ``head`` holds a commit that the batch at ``tip`` made itself."""
     chain = git(cwd, "rev-list", "--first-parent", f"{base}..{tip}").split()
-    # The oldest of the chain: a head with any later one holds it too.
-    return not chain or is_ancestor(cwd, chain[-1], head)
+    # The oldest of the chain: a head with any later one holds it too. A chain
+    # whose start is not on the base was cut short, so it proves nothing.
+    start = git(cwd, "rev-list", "--parents", "-n1", chain[-1]).split() if chain else []
+    if len(start) < 2 or not is_ancestor(cwd, start[1], base):
+        return True
+    return is_ancestor(cwd, chain[-1], head)
 
 
 def live_batch(cwd, side, head, patterns, repo):
@@ -192,12 +196,10 @@ def live_batch(cwd, side, head, patterns, repo):
 def batch_wait(cwd, side, head, base, patterns, repo):
     """The line that holds ``head`` for a batch with ``side``, or None."""
     holders = batch_holders(cwd, side, head, patterns)
-    given_up = []
     for name, tip in holders:
         if closed(repo, name, tip) is not True:
             return f"waits for batch {name} to land"
-        given_up.append((name, tip))
-    for name, tip in given_up:
+    for name, tip in holders:
         if has_own_commit(cwd, tip, base, head):
             return f"holds commits of batch {name}, which was closed"
     return None
