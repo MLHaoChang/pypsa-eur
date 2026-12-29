@@ -537,7 +537,8 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
 
 
 def validate_attempt(raw: Any) -> dict:
-    """A running or failed attempt; a failed one names its reason."""
+    """A running or failed attempt; a failed one names its reason. Whether an answer can carry the reason is not checked
+    here: who sends it out must see to that (``evaluate`` checks it, ``job._clean`` of the design cleans it)."""
     _need(isinstance(raw, Mapping), "an attempt must be an object")
     status = raw.get("status")
     _need(
@@ -642,7 +643,9 @@ def build_record(
 def build_attempt(
     status: str, *, reason: str | None = None, now: _dt.datetime | None = None
 ) -> dict:
-    return validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+    return _shown(
+        validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+    )
 
 
 def _row(
