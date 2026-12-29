@@ -815,7 +815,8 @@ def _mg_meta(T, planning=None) -> dict:
             "unit's trip and the PV lost.",
             f"They hold {MG_LOSS_MW:g} MW for the island's losses, and each battery can last "
             f"{MG_BATTERY_RESERVE_S:g} s at its rating; the check asks for 20 s. The example passes its island "
-            "frequency check in all 504 hours.",
+            "frequency check in all 504 hours. The moment the tie to the grid opens is not judged, "
+            "because the tie is open in every hour.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it and hold the loss of the PV ({MG_STAGED_GFM_DROOP_PCT:g} % droop, tau_f {MG_STAGED_GFM_TAU_F_S:g} s, retuned "

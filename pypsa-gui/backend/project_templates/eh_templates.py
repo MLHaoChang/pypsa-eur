@@ -2299,7 +2299,10 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "preloaded for the FMEA sweep.",
             "The island rows hold the largest load step, any one unit's trip and the PV lost in every "
             "hour, with 0.025 MW for the island's losses. Each battery can last 60 s at its rating; the "
-            "check asks for 20 s. The example passes its island frequency check in all 168 hours.",
+            "check asks for 20 s. The example passes its island frequency check in all 168 hours. "
+            "It passes narrowly: the frequency settles up to 0.996 Hz off, and 1 Hz is allowed. After a "
+            "change of costs or inputs an hour can fail, so run the check again. The moment the tie to the "
+            "grid opens is not judged, because the tie is open in every hour.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "
