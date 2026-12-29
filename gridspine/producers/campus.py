@@ -1353,7 +1353,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
 
     alike = {}
     for uid, u in spec["units"].items():
-        if u.get("pypsa_name") and PYPSA_SHARE not in u:
+        if PYPSA_SHARE not in u:
             alike.setdefault(u["pypsa_name"], []).append(uid)
     skipped += [f"units {' and '.join(uids)} are both {name} in the project: the study cannot tell them apart, so rename "
                 "one of the two elements there and draft again" for name, uids in alike.items() if len(uids) > 1]

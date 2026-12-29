@@ -249,9 +249,10 @@ def test_a_link_into_another_carrier_draws_mvar_with_its_solved_mw():
 def test_a_link_reads_the_power_factor_typed_in_the_campus_file():
     n = linked()
     link(n, "electrolyser", [20.0, 0.0, 10.0])
-    typed = lambda pf, source="user": campus_load_pf(
-        spec(unit("electrolyser", 20, pf, source))
-    )  # noqa: E731
+
+    def typed(pf, source="user"):
+        return campus_load_pf(spec(unit("electrolyser", 20, pf, source)))
+
     assert drawn(n, typed(0.8)) == (
         {"ac": [15.0, 0.0, 7.5]},
         {"electrolyser": [0.8, "campus file"]},
@@ -358,11 +359,13 @@ def test_after_the_link_has_another_name_each_has_its_own_number():
     assert row(link_mvar(n, campus)[1], "ely")["pf"] == 0.8
 
 
-@pytest.mark.parametrize("why", ["off", "hydrogen", "fuel cell"])
+@pytest.mark.parametrize("why", ["off", "hydrogen", "fuel cell", "backwards"])
 def test_a_link_that_does_not_draw_leaves_the_load_its_number(why):
     n = _shared(active=why != "off")
     if why == "hydrogen":
         n.links.loc["e", "bus0"] = "h2"
+    if why == "backwards":  # its limits let it deliver only
+        n.links.loc["e", ["p_min_pu", "p_max_pu"]] = [-1.0, 0.0]
     if why == "fuel cell":
         n.links.loc["e", ["bus0", "bus1"]] = n.links.loc[
             "e", ["bus1", "bus0"]
