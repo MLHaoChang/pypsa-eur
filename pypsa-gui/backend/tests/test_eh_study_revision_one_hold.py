@@ -281,3 +281,16 @@ def test_the_copy_hold_captures_from_the_study_context(
     assert len(calls) == 2, calls  # the early capture, then the copy's hold
     assert all(c is ctx for c, _ in calls), calls
     assert calls[1][1] is False  # inside the hold: no lock= of its own
+
+
+@pytest.mark.parametrize("via", ["route"])
+def test_a_study_keeps_the_ends_its_network_used(make, via, client, session_state):
+    from services.adequacy.assumed_ranges import RECORD_KEY, ends_used
+    from tests.test_eh_study_import_cap import _network
+
+    n = _network(45.0)
+    n.generators["outage_range"] = "battery"
+    s = make(via, n)
+    assert s.start(stages=STAGES["stages"]) is None
+    kept = session_state(client)["eh_study"][RECORD_KEY]
+    assert set(kept) == {"battery"} and kept == ends_used(n)

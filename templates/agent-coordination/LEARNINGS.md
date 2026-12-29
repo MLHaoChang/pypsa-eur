@@ -507,3 +507,24 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Every push to a batch member queued a full test that the batch's test repeats, and the coordinator cancelled those runs by hand.**
   - Fix: the label `lands-in-batch` skips the main test workflow at its first job (batch branches `claude/batch-*`, master, scheduled and manual runs never skip); putting it on ends the run a push just started, taking it off starts one. A skipped check reads as green, so `premerge.sh` blocks with "own tests skipped, needs the batch's full test" and `ciwait.sh` prints UNTESTED; a skipped run never stands in for one that ran, a failure stays a failure, and a cancelled run that was later run again and passed counts no more.
   - Lives in: reference repo `.github/workflows/test.yaml`, `scripts/coord/premerge.sh`, `ciwait.sh`.
+
+## 22 Dec 2026: one full test run per batch (BATCH-TEST-1, CI-FULL-1, GATE-FILES-1)
+
+- **Every push ran the full suite, and most runs were cancelled by the next push.**
+  - Fix: a push runs the tests its files affect. Approved PRs are merged onto one batch branch, and the full suite runs once there.
+  - Lives in: `batches_only` in `premerge.sh`, `batch_check.py`, coordinator "Merging".
+- **The members of a batch were checked by hand, under one waiver for the whole batch.** Nothing would have caught a head that moved or an OK that was withdrawn.
+  - Fix: a script reads each member's verdicts on the exact SHA in the batch, and a waiver names one member.
+  - Lives in: `batch_check.py`.
+- **The list of files that decide what may merge stood in two scripts, and they differed.**
+  - Fix: one list, used by both. It covers the agent settings, the hooks and the template copies as well.
+  - Lives in: `gate_files.py`.
+- **A PR that changed only tests needed no review, although its tests decide what later PRs pass** (TEST-REVIEW-1).
+  - Fix: a test file or `pixi.lock` needs the gatekeeper's OK, also on its own.
+  - Lives in: `gate_files.py`.
+- **The rule named the folders that need a review, so a file anywhere else needed none.**
+  - Fix: every file needs the gatekeeper and a second pass, and the exceptions are named: tests in the test folders, and notes by file type.
+  - Lives in: `gate_files.py`.
+- **The merge check ran from a checkout that test runs share.**
+  - Fix: it takes its scripts from the base branch into a folder of their own, and the tests run in their own repository and home folder, without the caller's environment.
+  - Lives in: `premerge.sh`.

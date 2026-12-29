@@ -409,16 +409,16 @@ def _parametric_mutate(scenario: dict):
     lm, rm = _multipliers(scenario)
 
     def mutate(n):
-        from services.adequacy.metrics import electrical_columns
+        from services.carrier_kind import electric_buses, electric_loads
 
         undo_ops = []
-        elec = set(electrical_columns(n, list(n.buses.index)))
+        elec = electric_buses(n)
 
         # Electrical loads × lm — static p_set and time-varying columns.
         loads = n.loads
         if loads is not None and not loads.empty and "bus" in loads.columns:
-            elec_loads = [l for l in loads.index
-                          if str(loads.at[l, "bus"]) in elec]
+            electric = set(electric_loads(n))
+            elec_loads = [l for l in loads.index if str(l) in electric]
             if lm != 1.0 and elec_loads:
                 orig_static = loads.loc[elec_loads, "p_set"].copy()
                 loads.loc[elec_loads, "p_set"] = orig_static * lm
@@ -500,7 +500,7 @@ def _profiles_mutate(scenario: dict):
     def mutate(n):
         import pandas as pd
 
-        from services.adequacy.metrics import electrical_columns
+        from services.carrier_kind import electric_buses, electric_loads
         from services.adequacy.occurrence import resolve_outage_params
 
         h = len(n.snapshots)
@@ -516,16 +516,17 @@ def _profiles_mutate(scenario: dict):
                     f"must equal snapshots ({h}); bad: {bad}")
 
         undo_ops = []
-        elec = set(electrical_columns(n, list(n.buses.index)))
+        elec = electric_buses(n)
         idx = n.snapshots
 
         if loads_map:
             loads = n.loads
             if loads is not None and not loads.empty and "bus" in loads.columns:
+                electric = set(electric_loads(n))
                 for name, series in loads_map.items():
                     if name not in loads.index:
                         continue
-                    if str(loads.at[name, "bus"]) not in elec:
+                    if str(name) not in electric:
                         continue
                     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
                     had_col = (

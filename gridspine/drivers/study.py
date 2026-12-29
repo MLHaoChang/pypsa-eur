@@ -159,7 +159,7 @@ def _clear_stale_errors(outdir) -> None:
         path.unlink(missing_ok=True)
 
 
-def run_study(config: StudyConfig, progress=None, stop_event=None):
+def run_study(config: StudyConfig, progress=None, stop_event=None, project_file=None):
     """Run `config` to a `StudyResult`, reporting progress and honouring a stop.
 
     `progress(stage, done, total)` is called at every stage boundary and inside
@@ -173,6 +173,9 @@ def run_study(config: StudyConfig, progress=None, stop_event=None):
     study's tables), `from_network` (a solved PyPSA network — D3),
     `from_external` (the client's own tables — increment 7), else the rolling
     unit commitment on case39.
+
+    `project_file` is the project behind a `from_dispatch` run's tables, as the
+    caller knows it (`drivers.freshness.project_now`).
     """
     if not isinstance(config, StudyConfig):
         raise ContractError(f"run_study takes a StudyConfig, got {type(config).__name__}")
@@ -184,14 +187,14 @@ def run_study(config: StudyConfig, progress=None, stop_event=None):
     begin_run(config.outdir, config)
     bus = Progress(progress, stop_event, record=Path(config.outdir) / PROGRESS_RECORD)
     try:
-        return _run(config, bus)
+        return _run(config, bus, project_file)
     finally:
         # The record is a live view of THIS run; once it ends, done or failed,
         # the run directory keeps only its artifacts (GK P6).
         bus.close()
 
 
-def _run(config: StudyConfig, bus: Progress):
+def _run(config: StudyConfig, bus: Progress, project_file=None):
     common = dict(
         k=config.k, screen=config.screen,
         n2_prune_threshold_pct=config.n2_prune_threshold_pct,
@@ -199,7 +202,7 @@ def _run(config: StudyConfig, bus: Progress):
         templates_overlay=config.templates_overlay,
     )
     if config.from_dispatch is not None:
-        return resume_from_dispatch(config.from_dispatch, config.outdir, **common)
+        return resume_from_dispatch(config.from_dispatch, config.outdir, project_file=project_file, **common)
     if config.from_network is not None:
         net, registry, dispatch, loads, source = dispatch_from_network(
             config.from_network, config.outdir, progress=bus,

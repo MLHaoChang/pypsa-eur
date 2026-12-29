@@ -251,6 +251,29 @@ def test_a_failure_without_a_figure_is_a_failure_and_the_worst_hour():
     assert (found.worst_hour, found.worst_value) == ((2030, 1), None)
 
 
+def test_the_worst_hour_is_one_that_fails_when_any_does():
+    ran = {
+        (2030, 0): {"loading": 49.0, "fails": False},
+        (2030, 1): {"loading": 49.9, "fails": True},
+        (2035, 0): {"loading": 49.8, "fails": True},
+    }
+    found = E.summarise(ran, list(ran), value, verdict, worst=min)
+    assert (found.worst_hour, found.worst_value) == ((2035, 0), 49.8)
+
+
+@pytest.mark.parametrize("stored", [None, [], "text", 4])
+def test_a_stored_result_that_is_no_summary_is_out_of_date(stored):
+    assert E.out_of_date(stored) and not E.judged_every_hour(stored)
+
+
+@pytest.mark.parametrize(
+    "due, judged", [("4", "4"), (True, True), (4.5, 4.5), (-1, -1), (4, None), (4, 5)]
+)
+def test_odd_counts_in_a_stored_result_are_never_complete(due, judged):
+    odd = {"hours_rule": E.HOURS_RULE, "hours_total": due, "hours_judged": judged}
+    assert not E.judged_every_hour(odd)
+
+
 def test_a_verdict_that_is_no_verdict_is_refused():
     with pytest.raises(ValueError, match="True, False or None"):
         E.summarise(
