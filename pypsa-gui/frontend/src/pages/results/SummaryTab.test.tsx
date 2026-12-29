@@ -57,6 +57,7 @@ vi.mock('../../components/gridReadiness/GridReadinessScorecard', async (orig) =>
   } }
 })
 
+import { networkApi } from '../../api/network'
 import SummaryTab from './SummaryTab'
 import { displayedResultsApi } from '../../api/displayedResults'
 
@@ -338,6 +339,30 @@ describe('the Summary under the headline strip (ui-modern 03)', () => {
     expect(screen.getByTestId('summary-cost').querySelector('[data-kpi-value]')?.getAttribute('data-kpi-value')).toBe('€4.50 M')
   })
 
+  it('capital cost over several periods is named as their sum, never per year', async () => {
+    const period = (p: number) => ({ period: p, capex: 4e6, opex: 5e5, total: 4.5e6 })
+    api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [period(2030), period(2040)] })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('Capital cost, all periods'))
+    expect(cost.textContent).not.toContain('Capital cost per year')
+  })
+
+  it.each([
+    ['one period of 18 years', [2030], 18, null, 'Capital cost, whole period'],
+    ['one period picked of two', [2030, 2040], 10, 2030, 'Capital cost, whole period'],
+    ['a period of one year', [2030], 1, null, 'Capital cost per year'],
+    ['several periods, none picked', [2030, 2040], 10, null, 'Capital cost, all periods'],
+  ])('capital cost with %s is named for what it sums', async (_, years, length, picked, label) => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST,
+      by_period: years.map(period => ({ period, capex: 4e6, opex: 5e5, total: 4.5e6 })) })
+    vi.spyOn(networkApi, 'getInvestmentPeriods').mockResolvedValue(
+      { periods: years, weightings: years.map(period => ({ period, years: length })) })
+    renderTab(vi.fn(), picked)
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain(label))
+  })
+
   it('says "solved" on the status line, never the solver term', async () => {
     renderTab()
     const status = await screen.findByTestId('summary-status')
@@ -438,6 +463,19 @@ describe('the Summary card rows (W10 R1)', () => {
     expect(text()).toContain('from the study')
     expect(text()).not.toMatch(/null|solve:|·/)
   })
+
+  it.each([['failed', () => Promise.reject(new Error('boom')), "The study's verdict could not be read"],
+    ['pending', () => new Promise(() => {}), "Reading the study's verdict…"]])(
+    'while the review read is %s the row says so before the solve\'s unserved energy', async (_, read, words) => {
+      flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+      api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'off_grid', report: null, edited_since_study: false })
+      api.getEhReview.mockImplementation(read)
+      api.getAdequacy.mockResolvedValue(CAP)
+      renderTab()
+      const rows = await screen.findByTestId('summary-card-rows')
+      await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+        .toMatch(new RegExp(`${words} · .*unserved of`)))
+    })
 
   it('names the study\'s solve when that is the one that answered', async () => {
     const text = await row('fail', { served: { served_from: 'study' } })

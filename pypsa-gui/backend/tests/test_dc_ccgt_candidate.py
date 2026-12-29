@@ -171,7 +171,9 @@ def test_two_segment_heat_rate_and_co2_follow_the_efficiency():
     assert t_per_mwh_el(0.4) == pytest.approx(
         GAS_CO2 / 0.50
     )  # min load: co2 / part-load efficiency
-    assert g.marginal_cost == pytest.approx(slope * T.ccgt_fuel_price())
+    # The slope's gas plus the pack's variable O&M: 1.54023 x 67.65 + 5.6104.
+    assert g.marginal_cost == pytest.approx(slope * T.ccgt_fuel_price() + 5.6104)
+    assert g.marginal_cost == pytest.approx(109.807, abs=1e-3)
     assert g.stand_by_cost == pytest.approx(no_load * size * T.ccgt_fuel_price())
 
 
