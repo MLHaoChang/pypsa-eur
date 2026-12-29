@@ -802,3 +802,17 @@ def test_only_a_job_that_holds_the_project_blocks_the_settings(monkeypatch, kind
     jobs = [{"id": "j", "project_id": "A", "status": status, "kind": kind}]
     monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: jobs)
     assert (gs._active_job_for(SimpleNamespace(name="A")) is not None) is blocks
+
+
+def test_the_bundle_of_a_study_out_of_date_says_so(ran, monkeypatch):
+    import zipfile
+
+    from services import out_of_date
+
+    _db, row = ran
+    hour = gs.get_stage_status(row)["selected_hours"][0]
+    note = f"bundle_h{hour}/{out_of_date.NOTE_FILE}"
+    assert note not in zipfile.ZipFile(gs.export_handoff_bundle(row, hour)).namelist()
+    monkeypatch.setattr(gs, "stage_status_for_dir", lambda d: {"freshness": "stale"})
+    said = zipfile.ZipFile(gs.export_handoff_bundle(row, hour)).read(note).decode()
+    assert said == out_of_date.note("study")

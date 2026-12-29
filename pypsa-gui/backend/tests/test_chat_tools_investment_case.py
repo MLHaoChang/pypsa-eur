@@ -210,6 +210,23 @@ def test_the_summary_says_what_the_case_is_compared_with(solved, store):
     assert "island_breakeven" not in _tool("get_investment_case")
 
 
+def test_the_summary_says_which_costs_were_converted_or_are_in_another_currency(solved, store):
+    """MONEY-YEAR-2: the assistant reads the page's own sentences."""
+    def money(**block):
+        def put(rep):
+            rep["sections"]["project"]["payload"]["money_conversion"] = {
+                "title": "Costs used as recorded", "lead": None, "warning": None, **block}
+        return put
+    store(_report(mutate=money(lead="These costs were converted.", warning="“G1” has its cost in GBP.")))
+    out = _tool("get_investment_case")
+    assert out["money"] == {"lead": "These costs were converted.", "warning": "“G1” has its cost in GBP."}
+    assert _size(out) < _CAP
+    store(_report(mutate=money()))
+    assert _tool("get_investment_case")["money"] == {"lead": "Costs used as recorded"}
+    store(_report())
+    assert "money" not in _tool("get_investment_case")
+
+
 def test_the_summary_stays_under_the_cap_with_long_user_text(solved, store):
     def bloat(rep):
         p = rep["sections"]["project"]["payload"]

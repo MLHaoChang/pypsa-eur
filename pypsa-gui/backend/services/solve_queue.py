@@ -1338,7 +1338,7 @@ class SolveQueue:
         authorize anything.
         """
         from routers import simulation as sim
-        from services import gridspine_service
+        from services import gridspine_service, saved_solve
 
         stop_event = threading.Event()
         log_queue = sim.BufferedLogQueue()
@@ -1380,7 +1380,7 @@ class SolveQueue:
                 status = "aborted"
                 log_queue.put("gridspine study aborted")
             else:
-                error = f"{type(exc).__name__}: {exc}"
+                error = saved_solve.sentence(exc)
                 log_queue.put(f"gridspine study failed: {error}")
                 logger.exception("solve_queue: gridspine job %s failed", job.id)
         finally:
@@ -1394,6 +1394,7 @@ class SolveQueue:
         stop event is read between the run's stages."""
         from routers import simulation as sim
         from services import campus_electrical_service as ce
+        from services import saved_solve
 
         stop_event = threading.Event()
         log_queue = sim.BufferedLogQueue()
@@ -1421,8 +1422,7 @@ class SolveQueue:
                 status = "aborted"
                 log_queue.put("campus electrical study aborted")
             else:
-                detail = getattr(exc, "detail", None)
-                error = f"{type(exc).__name__}: {detail if detail is not None else exc}"
+                error = saved_solve.sentence(exc)
                 log_queue.put(f"campus electrical study failed: {error}")
                 logger.exception("solve_queue: campus job %s failed", job.id)
         finally:
@@ -2062,9 +2062,17 @@ class SolveQueue:
             #    registry to THIS ctx so the VOLL-slack / vintage-clone marks (and
             #    the restore-time clear) land on the solving ctx, not the
             #    foreground — the core B4.3 isolation guarantee.
+            from services.study_chain.run_record import RunRecord
+
+            # A captured solve runs on the capture's own files, the assumption rows included.
+            study_record = RunRecord(
+                job.storage_dir, config, log_queue,
+                read_from=job.capture["dir"] if manifest is not None else None,
+            )
             with PyPSAService.solving_context(ctx):
                 status, condition = run_simulation(
-                    config, n, lock, stop_event, log_queue, state_update=ctx_state_update
+                    config, n, lock, stop_event, log_queue,
+                    state_update=study_record.through(ctx_state_update),
                 )
             solve_time = round(time.time() - t0, 2)
             # Price with THIS job's config, not the foreground's — the myopic
@@ -2126,6 +2134,8 @@ class SolveQueue:
                 with _owning_org(job.project_key):
                     if manifest is not None:
                         self._apply_capture(job, ctx, manifest, final_status)
+                        if job.capture.get("applied"):  # only then is it a run of the project
+                            study_record.write()
                     elif final_status == "completed":
                         _save_context(
                             ctx, project_id, expect=project_id,
@@ -2140,6 +2150,7 @@ class SolveQueue:
                                 pathlib.Path(job.storage_dir) if job.storage_dir else None
                             ),
                         )
+                        study_record.write()
         except Exception as exc:  # noqa: BLE001 — record + continue draining
             final_status = "failed"
             error = f"{type(exc).__name__}: {exc}"

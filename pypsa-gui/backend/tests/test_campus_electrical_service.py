@@ -193,15 +193,15 @@ def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named
     assert path.read_text() == text
 
 
-@pytest.mark.parametrize("beside", [False, True])
-def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+@pytest.mark.parametrize("beside, says", [(False, "unknown bus 'A'"), (True, "switches stand beside “campus”")])
+def test_a_campus_with_wrong_switches_is_not_saved_and_not_run(hub, beside, says):
     path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
     if beside:
         path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
     for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
         with pytest.raises(HTTPException) as exc:
             action()
-        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
+        assert exc.value.status_code == 422 and says in str(exc.value.detail)
     assert path.read_text() == text
     assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
     assert ce.get_state(hub)["campus_yaml"] == text
@@ -1203,6 +1203,52 @@ def test_settings_that_cannot_be_saved_leave_the_study_as_it_was(tmp_path, monke
     assert not (tmp_path / ce._RUN_BACKUP).exists()
 
 
+def test_a_leftover_backup_beside_a_published_study_is_dropped(tmp_path):
+    """A publish that finished its renames and died while deleting ``run.bak``
+    leaves the new study in ``run`` and the old one beside it. The next open
+    must keep the new study. Restoring the backup would throw the sizing away."""
+    published = tmp_path / "run"
+    published.mkdir()
+    (published / "kept.txt").write_text("current")
+    backup = tmp_path / ce._RUN_BACKUP
+    backup.mkdir()
+    (backup / "kept.txt").write_text("stale")
+    ce._recover_run(published)
+    assert (published / "kept.txt").read_text() == "current"
+    assert not backup.exists()
+
+
+def test_a_symlinked_study_is_replaced_without_deleting_its_target(tmp_path):
+    """``run`` and ``run.partial`` can be links planted in the project directory.
+    Removing one unlinks the link. It must not walk into the target and delete
+    whatever that directory holds."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("keep")
+    partial = tmp_path / ce._RUN_PARTIAL
+    partial.symlink_to(outside, target_is_directory=True)
+    ce._remove_tree(partial)
+    assert not partial.exists() and not partial.is_symlink()
+    assert (outside / "secret.txt").read_text() == "keep"
+
+    dangling = tmp_path / "dangling"
+    dangling.symlink_to(tmp_path / "missing-target")
+    ce._remove_tree(dangling)
+    assert not dangling.is_symlink()
+
+    published = tmp_path / "run"
+    published.symlink_to(outside, target_is_directory=True)
+    work = tmp_path / "next-study"
+    work.mkdir()
+    (work / "new.txt").write_text("next")
+    ce._publish_run(work, published, {})
+    assert (published / "new.txt").read_text() == "next"
+    assert not published.is_symlink()
+    assert (outside / "secret.txt").read_text() == "keep"
+    assert not (tmp_path / ce._RUN_BACKUP).exists()
+    assert not work.exists()
+
+
 def test_an_abort_before_sizing_keeps_the_previous_study(hub, monkeypatch):
     """Aborting during the island checks used to leave the new critical hours
     beside the previous sizing and purchases, and the study still read as
@@ -1353,7 +1399,18 @@ def test_the_price_year_is_the_projects_when_it_has_finance_inputs(hub):
     basis = ce.run(hub, {"k": 1})["results"]["cost_basis"]
     assert basis["price_year"] == 2024 and basis["price_year_from"] == "project finance inputs"
     assert basis["library_price_year"] == 2025
-    assert basis["price_year_mismatch"] is True                       # flagged; no money is converted
+    assert basis["price_year_mismatch"] is True                       # flagged; the study converts no money
+    # Whether the investment case can convert them is read with the results, never kept with the run.
+    kept = ce.campus_dir(hub) / "run" / ce.COST_BASIS_FILE
+    assert "case_converts" not in json.loads(kept.read_text())
+    assert basis["case_converts"] is False                            # no capex escalation is stated
+    nominal = {**finance_with(2024), "escalation": {"capex": 0.02}}
+    for finance, converts in ((nominal, True), ({**nominal, "price_basis": "real"}, False),
+                              ({**nominal, "currency": "GBP"}, False)):
+        save_solver_config(hub, discount_rate=0.07, finance=finance)
+        state = ce.get_state(hub)
+        assert state["results"]["cost_basis"]["case_converts"] is converts
+        assert state["stale"] is False
 
 
 def test_a_project_in_2026_money_is_a_mismatch_with_the_2025_library(hub):
@@ -2137,6 +2194,18 @@ def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_p
     assert got("N-1:TR1", True, "worst at MV", first) == {"out": True, "older": False}
     (tmp_path / ce.cs.LF_PCC_CSV).unlink()
     assert ce._unsolved(tmp_path) == {"out": True, "older": False}
+
+
+def test_a_new_run_with_an_hour_cut_off_by_a_switch_does_not_read_as_an_old_one(tmp_path):
+    def got(converged, no_supply):
+        pd.DataFrame({"case": "intact", "converged": converged, "no_supply": no_supply}).to_csv(
+            tmp_path / ce.cs.LF_PCC_CSV, index=False)
+        pd.DataFrame({"check": ["campus_voltage"], "detail": ["worst at MV"]}).to_csv(
+            tmp_path / ce.cs.COMPLIANCE_CSV, index=False)
+        return ce._unsolved(tmp_path)
+
+    assert got([True, False], ["", "DC_LOAD"]) is None
+    assert got([False, False], ["", "DC_LOAD"]) == {"out": False, "older": True}    # one hour has no solution
 
 
 def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():

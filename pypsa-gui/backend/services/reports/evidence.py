@@ -485,7 +485,9 @@ def _headline_shortfall(headline: dict[str, Any], certification: dict) -> str:
     return f"{hours} in the {worst['period']} period, the worst ({average} on average over the plan)"
 
 
-def _t_headline(headline: dict[str, Any], certification: dict | None = None) -> EvidenceTable:
+def _t_headline(headline: dict[str, Any], certification: dict | None = None,
+                cost_note: str | None = None) -> EvidenceTable:
+    """``cost_note``: the cost section's note, why it has no figure."""
     tea = headline.get("tea") or {}
     cost = F.fmt_number(headline.get("cost_at_target_eur"), unit="€")
     if cost != F.NOT_ESTABLISHED:
@@ -496,6 +498,8 @@ def _t_headline(headline: dict[str, Any], certification: dict | None = None) -> 
                      "cells, not a payment")
     elif headline.get("cost_note"):
         cost = headline["cost_note"].removeprefix("The cost at target is ")
+    elif cost_note:
+        cost = cost_note
     lcoh = F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)
     if lcoh == F.NOT_ESTABLISHED and tea.get("lcoh_note"):
         lcoh = f"{F.NOT_ESTABLISHED} — {tea['lcoh_note']}"
@@ -644,7 +648,8 @@ def _t_frontier(payload: dict) -> EvidenceTable:
         rows.append([
             F.fmt_number(pt.get("target_permyriad"), digits=2),
             status,
-            F.fmt_number(point.get("total_system_cost_eur"), unit="€"),
+            (f"Not established: {pt['cost_reason']}" if pt.get("cost_reason")
+             else F.fmt_number(point.get("total_system_cost_eur"), unit="€")),
             F.fmt_number(point.get("achieved_ens_mwh")),
             F.fmt_number(point.get("achieved_shed_hours"), digits=1),
         ])
@@ -763,19 +768,21 @@ def _breach_words(b: dict) -> str:
 def _slack_rows(payload: dict) -> list[list[str]]:
     """A product's shortfall or buy-in that delivered energy: its own row,
     never in the total and never hidden (GK A 33 S3). Its size and energy in
-    their bus's units, and the horizon the energy is over."""
+    their bus's units, and the horizon the energy is over (never discounted,
+    unlike the cost)."""
     words = {"shortfall": "Shortfall", "buy_in": "Bought in"}
     horizon = payload.get("horizon")
-    over = f"over the horizon ({horizon})" if horizon else "over the horizon"
+    over = (f"over the horizon ({horizon})" if horizon else "over the horizon") + ", undiscounted"
     rows = []
     for s in payload.get("product_slacks") or []:
-        energy = s.get("energy")
-        if energy is None or abs(energy) < 1e-9:
+        energy, note = s.get("energy"), s.get("energy_note")
+        if not note and (energy is None or abs(energy) < 1e-9):
             continue
         rows.append([f"{words.get(s.get('process_role'), s.get('process_role'))}, "
                      f"{s.get('carrier') or s.get('name')} (not counted)",
                      f"{F.fmt_number(s.get('p_nom'), unit=s.get('unit'), digits=1)} · "
-                     f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}"])
+                     + (str(note) if note else
+                        f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}")])
     for line in payload.get("grid_supply_counted") or []:
         rows.append(["Grid supply counted", str(line)])
     return rows
@@ -1045,6 +1052,10 @@ def _t_pipeline(pipeline: dict) -> EvidenceTable:
 
 def _t_generic(section_id: str, payload: dict) -> EvidenceTable:
     rows = [(str(k), _cell(v)) for k, v in payload.items()]
+    # The options cell is cut short, so why an option has no cost gets a row.
+    reasons = [o["cost_reason"] for v in payload.values() if isinstance(v, list)
+               for o in v if isinstance(o, dict) and o.get("cost_reason")]
+    rows += [("Cost not established", why) for why in dict.fromkeys(reasons)]
     return _kv(section_id, rows, SECTION_TITLES.get(section_id, section_id),
                f"/sections/{section_id}/payload")
 
@@ -1060,7 +1071,10 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
             is not None else None
 
     if has_eh:
-        out["headline"] = _t_headline(headline, ok("certification"))
+        cost = sections.get("cost")
+        out["headline"] = _t_headline(
+            headline, ok("certification"),
+            cost.note if cost is not None and cost.status == "not_established" else None)
         out["completeness"] = _t_completeness(sections)
     if has_study:
         out["adequacy_sections"] = _t_adequacy_sections(sections)
@@ -1513,6 +1527,13 @@ def evidence_hash(evidence: Evidence) -> str:
             "sections": shown,
             "tables": {t: v for t, v in evidence.tables.items() if t not in DISPLAY_ONLY_KINDS}})
     payload = _canonical(evidence.model_dump(mode="python"))
+    # A Monte Carlo run from before it named its solve says so (dc-expert 02), but that is no change of
+    # the evidence: a report stored before that sentence existed stays current.
+    mc = (payload["sections"].get("mc") or {}).get("payload") or {}
+    if mc.get("solve_match") == "unknown":
+        del mc["solve_match"]
+        note = mc.pop("solve_note")
+        payload["required_disclosures"] = [d for d in payload["required_disclosures"] if d != note]
     # Only when set (GK B3 P2): every other report's hash stays byte-equal.
     if evidence.no_reliability:
         payload["no_reliability"] = True
@@ -1626,6 +1647,9 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
     headline = {k: copy.deepcopy(v) for k, v in evidence.headline.items()
                 if k not in _BLOCK_SECTIONS or k == section_id}
     own_path = f"/sections/{section_id}"
+    own = section.payload or {}  # its own sentences name the section in words, not by id
+    left_out = own.get("left_out")  # the findings chapter keeps a count under this name
+    own_notes = (own.get("solve_note"), left_out.get("text") if isinstance(left_out, dict) else None)
     table_ids = [t.table_id for t in evidence.tables.values()
                  if t.source_path == own_path
                  or t.source_path.startswith(own_path + "/")
@@ -1641,7 +1665,7 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
         "payload": copy.deepcopy(section.payload),
         "headline": headline,
         "required_disclosures": [d for d in evidence.required_disclosures
-                                 if _mentions(d, section)],
+                                 if d in own_notes or _mentions(d, section)],
         "not_established": [d for d in evidence.not_established
                             if _mentions(d, section)],
         "table_ids": table_ids,
