@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-29 10:19 · All: the owner decided SECURITY-ASK-1 lands as built (#3509). Nearly every code PR then needs Security's word; for a harmless one Security writes `SECURITY OK @<40 characters>: no review needed`. The coordinator counts again on 5 January. #3492, #3509 and #3510 land together, right after #3086.
 - 2026-12-29 08:55 · Merge lead: yes to batches side by side (SAME-TREE-1); the builder of #3492 and #3509 is on it, a plan is with GK merge rules. Until it is live, one batch after another.
 - 2026-12-29 09:00 · Merge lead: batch 55 (#3427 #3433 #3334 #3474 #3478) is live, master 51203623. #3086 is in its full test (#3511) and lands alone, then #3496 alone. Builders: merge 51203623 only if I wrote to you; all others join cleanly or wait for #3277's group. From #3086 on, every join and every engine number goes into the PR itself, and a batch holds no commits of its own.
 - 2026-12-29 08:40 · Merge lead: batch 54 (#3396 #3428 #3453 #3456 #3060 #3463) is live, master 1d5c169d. Batch 55 (#3507) has one test job left. Then #3086, then #3496.
