@@ -833,6 +833,8 @@ def add_rows(
             ),
         )
         added += int(on.sum())
+    if shared:
+        _at_most(n, m)
     write = functools.partial(_write_modules, sns, holders, shared, ramp_factor)
     module_stages.beside(n, m, write)
     _safe_log(
@@ -867,6 +869,24 @@ def _modules(n, comp: str) -> dict[str, _Module]:
     size = g["p_nom_mod"].astype(float)
     number = counts(g, size).clip(upper=1e4)  # a plant without a largest size
     return {str(x): _Module(size[x], number[x]) for x in g.index}
+
+
+def _at_most(n, m) -> None:
+    """State how many modules of an on/off plant can run, start or stop in an hour, 1 for a single unit. PyPSA's rows
+    hold the numbers, but its variables have no limit, and HiGHS builds tables over all their values as soon as it has
+    a plan (`cover_start` gives it one): gigabytes for a year of hours."""
+    for comp in ("Generator", "Link"):
+        most_ = pd.Series({x: float(v.most) for x, v in _modules(n, comp).items()})
+        for what in ("status", "start_up", "shut_down"):
+            key = f"{comp}-{what}"
+            if key not in m.variables:
+                continue
+            var = m.variables[key]
+            names = var.indexes["name"]
+            limit = most_.reindex(names).fillna(1.0).to_numpy()
+            var.upper = np.minimum(
+                var.upper, xr.DataArray(limit, coords={"name": names})
+            )
 
 
 def _runs(m, comp, name, modules: _Module, sns):

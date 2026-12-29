@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from services.solver import cover_start
 from services.solver.module_units import label
 
 
@@ -160,6 +161,7 @@ def _at_least_the_mean(m, key, loss, total, on, x: Plant, least, most) -> None:
     rows("of", part - loss)
     rows("total", total - (part * worth).sum("step"))
     m.add_constraints((taken * worth).sum("step") - on == 0, name=f"{key}-on")
+    cover_start.note(m, key, on, loss, worth, x.number, most)
     # The rest is not needed for the right cost: it helps the solver.
     if in_ones:
         rows("in-order", (taken - taken.shift(step=1)).isel(step=slice(1, None)))

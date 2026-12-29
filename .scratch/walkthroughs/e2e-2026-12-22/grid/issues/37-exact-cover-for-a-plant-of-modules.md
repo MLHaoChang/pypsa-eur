@@ -39,3 +39,15 @@ A start-up or shut-down limit holds some modules lower than the others. The simp
 ## Done
 
 Equal modules share the output evenly at best, so the loss is what they give and add together over how many run. Modules that start or are about to stop are a group of their own. This is exact for any number of modules. Where a ramp limit makes the outputs hang together from hour to hour, the rows read the modules' own outputs.
+
+## Two solves
+
+HiGHS finds a first plan for the exact rule late: for a year of hours, none within an hour. So a solve with the cover first looks for a plan that covers the most a module can give (`cover_start`). That plan always fits the exact rule. The exact solve starts from it.
+
+- The first solve takes at most half of the time limit. Without a limit it is half of what the run has left (`run_deadline`).
+- Status, cost, bound and gap are those of the exact solve. If the first solve finds no plan, the exact one runs without a start.
+- A start that does not fit the exact rule is left out, and the log says so.
+- Other models, and other solvers, are solved once.
+- A second solve as a check (E1-39, part 2) repeats the exact solve only. It needs no start of its own: it can start from the exact plan.
+
+PyPSA's whole-number variables have no upper limit. HiGHS then fills gigabytes of memory as soon as it has a plan. The cover states how many modules can run, start or stop.
