@@ -1,0 +1,38 @@
+Issue 28 measurements, 29 Dec 2026, 4 cores, 15 GB. "exact" is the prototype, "now" is master, stopped after 60 s.
+
+eh_ammonia_staged 2027                       units   11 exact   0.002 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+eh_ammonia_staged 2030                       units   11 exact   0.002 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+eh_ammonia_staged 2035                       units   11 exact   0.001 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+eh_concentrator_staged 2027                  units   11 exact   0.002 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+eh_concentrator_staged 2030                  units   11 exact   0.002 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+eh_concentrator_staged 2035                  units   11 exact   0.002 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+eh_datacenter                                units   20 exact   0.003 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+  with 4 generators in one group             units   20 exact   0.006 s     0.0 MB | now   0.001 s capped False same True
+eh_datacenter_staged 2027                    units   20 exact   0.002 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+  with 4 generators in one group             units   20 exact   0.005 s     0.0 MB | now   0.001 s capped False same True
+eh_datacenter_staged 2030                    units   20 exact   0.003 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+  with 4 generators in one group             units   20 exact   0.005 s     0.0 MB | now   0.000 s capped False same True
+eh_datacenter_staged 2035                    units   20 exact   0.003 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+  with 4 generators in one group             units   20 exact   0.006 s     0.0 MB | now   0.000 s capped False same True
+eh_h2_hub                                    units   11 exact   0.001 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+eh_h2_hub_staged 2027: no diagram: template RBD supports one source bus feeding the critical bus, found ['grid', 'h2']
+eh_h2_hub_staged 2030: no diagram: template RBD supports one source bus feeding the critical bus, found ['grid', 'h2']
+eh_h2_hub_staged 2035: no diagram: template RBD supports one source bus feeding the critical bus, found ['grid', 'h2']
+eh_ipp_hybrid None: no diagram: template RBD needs exactly one bus tagged eh_critical, found []
+eh_microgrid                                 units   18 exact   0.003 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+  with 4 generators in one group             units   18 exact   0.004 s     0.0 MB | now   0.000 s capped False same True
+eh_microgrid_staged 2027                     units   18 exact   0.002 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+  with 4 generators in one group             units   18 exact   0.003 s     0.0 MB | now   0.000 s capped False same True
+eh_microgrid_staged 2030                     units   18 exact   0.002 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+  with 4 generators in one group             units   18 exact   0.003 s     0.0 MB | now   0.000 s capped False same True
+eh_microgrid_staged 2035                     units   18 exact   0.002 s     0.0 MB | now   0.000 s capped False same True | whole table 0.00 s
+  with 4 generators in one group             units   18 exact   0.004 s     0.0 MB | now   0.000 s capped False same True
+58-of-60                                     units   60 exact   0.001 s     0.0 MB | now   0.000 s capped True same False
+298-of-300                                   units  300 exact   0.014 s     0.0 MB | now   0.001 s capped True same False
+3 parallel strings of 40                     units  120 exact   0.004 s     0.0 MB | now  54.293 s capped False same True
+47-of-49                                     units   49 exact   0.001 s     0.0 MB | now   6.091 s capped False same True
+60 units, all of different size              units   60 exact   0.014 s     0.7 MB
+120 units, all of different size             units  120 exact   0.061 s     3.9 MB
+300 units, all of different size             units  300 exact   0.824 s    21.4 MB
+300 units, 4 sizes                           units  300 exact   0.021 s     0.0 MB
+300 units, 4 sizes, 8 groups                 units  300 exact   0.041 s     0.2 MB
