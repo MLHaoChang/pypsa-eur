@@ -514,8 +514,8 @@ def test_the_check_of_a_shipped_template_solves_every_week(
         ({}, {"min_down_time": 30}, 1.0, True),
         ({}, {"min_up_time": 30}, 200.0, False),
         # Planned one by one, for their ramp limit.
-        ({"ramp_limit_up": 0.9}, {"min_up_time": 30, "min_down_time": 30}, 1.0, True),
-        ({"ramp_limit_up": 0.9}, {"min_down_time": 30}, 1.0, True),
+        ({"ramp_limit_up": 0.3}, {"min_up_time": 30, "min_down_time": 30}, 1.0, True),
+        ({"ramp_limit_up": 0.3}, {"min_down_time": 30}, 1.0, True),
     ],
 )
 @KINDS
@@ -540,5 +540,25 @@ def test_a_unit_built_in_a_later_period_has_no_hours_before_it(
         ended = n.optimize(sns, multi_investment_periods=True, **how)
         assert ended[1] == "optimal"
     on = _of(n).status.sum(axis=1).loc[2040]
-    # A start may need its first hour within a ramp limit; none waits for a stop that never was.
+    # None waits for a stop that never was.
     assert on.round().tolist() == [modules * runs] * 24
+
+
+@KINDS
+def test_a_first_window_that_reaches_the_later_period_books_no_stop(kind):
+    """The modules planned one by one hand their hours on: here 6 off hours in service, and none before it."""
+    unit = {"min_down_time": 35, "ramp_limit_up": 0.3, "build_year": 2040}
+    unit |= {"up_time_before": 1}
+    n = _net(
+        [0.0] * 30 + [24.0] * 18,
+        unit,
+        kind=kind,
+        modules=3,
+        plant="fixed",
+        periods=True,
+    )
+    how = {**OPTIONS, "extra_functionality": R.wrap_lp(n, None)}
+    for sns in (n.snapshots[:30], n.snapshots[30:]):
+        ended = n.optimize(sns, multi_investment_periods=True, **how)
+        assert ended[1] == "optimal"
+    assert _of(n).status["u"].round().tolist() == [0] * 30 + [3] * 18

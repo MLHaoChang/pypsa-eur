@@ -198,8 +198,7 @@ def before_study(c, names) -> pd.DataFrame:
 
 def _moves(n, c, attr, names, i: int, back: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The starts and the stops in the ``back`` hours up to hour ``i``, the last one last, those before the study
-    from ``up_time_before`` and ``down_time_before``."""
-    g = c.static.loc[names]
+    as in `before_study`."""
     have = min(back, i + 1)
     on = on_and_output(n, c, attr, names, slice(max(i - have, 0), i + 1))[0]
     on = on.reset_index(drop=True)

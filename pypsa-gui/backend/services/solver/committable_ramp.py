@@ -508,7 +508,7 @@ def _modules_apart(
         before=before,
         limits=limits,
         times={"up": g["min_up_time"], "down": g["min_down_time"]},
-        initial=window_state.before_study(c, names),
+        initial=window_state.before_study(n.c[comp], names),
         carried=carried,
     )
 
