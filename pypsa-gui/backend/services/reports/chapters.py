@@ -21,8 +21,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services import figure_words as FW
+from services.finance import money_text as MT
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.irr_note import note_of, stored_notes
+from services.finance.without_owner import without_owner_words
 from services.reports import formatting as F
 from services.study_chain import marking
 from services.study_chain.record import NEW_ROW
@@ -117,6 +119,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
     be = p.get("island_breakeven") if isinstance(p.get("island_breakeven"), dict) else {}
     irr_pre = report.get("project_irr_pre_tax", p.get("project_pre_tax_irr"))
     irr_post = report.get("project_irr_post_tax", p.get("project_post_tax_irr"))
+    money = MT.stored_block(p)
+    warning = MT.other_currency(money, every=True) if money else None
     return {
         "currency": p.get("currency"),
         "owner": p.get("owner"),
@@ -131,8 +135,12 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         # Only when there is a reason, so a report stored without one keeps its evidence hash.
         **({"lcoe_not_established": why} if (why := p.get("lcoe_not_established")) else {}),
         **({"irr_notes": marked} if (marked := stored_notes(p)) else {}),
+        **({"without_owner": left_out} if (left_out := without_owner_words(p.get("flags"))) else {}),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
+        # Costs in another currency than the case's, all named (MONEY-YEAR-2). The key is there only with a
+        # warning: the evidence hash covers this payload, and stored reports have none.
+        **({"currency_warning": warning} if warning else {}),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
         "no_counterfactual": cf.get("basis") if cf and not cf.get("present", True) else None,
         "counterfactual_notes": [str(n) for n in cf.get("notes") or []],
@@ -176,6 +184,8 @@ def investment_table(payload: dict, source_path: str):
          else F.fmt_text(None)),
         ("Price basis", F.fmt_text(payload.get("basis_statement"))),
     ]
+    if payload.get("currency_warning"):
+        rows.append(("Costs in another currency", F.fmt_text(payload["currency_warning"])))
     cod, years = payload.get("cod_year"), _num(payload.get("analysis_years"))
     if isinstance(cod, int) and years is not None and years > 0:
         # Issue 28 (owner option A): the valuation runs from commissioning for the analysis years, which can
@@ -192,6 +202,8 @@ def investment_disclosures(payload: dict) -> list[str]:
     if payload.get("stale"):
         out.append("Investment case — out of date: its inputs or the app's calculation changed since "
                    "the case ran. Its figures are the last run's. Run the investment case again.")
+    if payload.get("without_owner"):
+        out.append(f"Investment case: {payload['without_owner']}")
     if payload.get("compared_with"):
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
     elif payload.get("no_counterfactual"):
