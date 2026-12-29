@@ -7,8 +7,12 @@ function mpc = network
 {% if gaps %}%% Loads without a figure for this snapshot, the missing part is 0: {{ gaps }}
 {% endif %}{% if assumed %}%% Branches whose rating the app assumed, written as no limit (rateA 0): {{ assumed }}
 {% endif %}{% if unrated %}%% Lines with a rating of 0 in the network. Here rateA 0 is "no limit", so they are not limited: {{ unrated }}
-{% endif %}%% Sizes are the ones entered in the network, not the ones a solve chose.
-%% It is the project's network, without the capacitor banks and corrections of a campus grid study.
+{% endif %}{% if solved_sizes %}%% Sizes are the ones the last run chose, where it had a choice. A branch has the impedance of its size.
+{% if not_built %}%% The run did not build these{% if by_period is not none %} by {{ by_period }}{% endif %}, so they are switched off here: {{ not_built }}
+{% endif %}{% if entered_ohms %}%% These lines were entered with size 0, so they keep the entered impedance: {{ entered_ohms }}
+{% endif %}{% elif extendable %}%% Sizes are the ones entered in the network: there is no up-to-date run that chose others.
+{% else %}%% Sizes are the ones entered in the network.
+{% endif %}%% It is the project's network, without the capacitor banks and corrections of a campus grid study.
 
 mpc.version = '2';
 mpc.baseMVA = {{ baseMVA }};

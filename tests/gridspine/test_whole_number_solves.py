@@ -1,4 +1,4 @@
-"""E1-39: with presolve HiGHS 1.14.0 can report a wrong optimum where decisions are whole numbers."""
+"""E1-39: with presolve HiGHS can report a wrong optimum where decisions are whole numbers."""
 
 import ast
 from pathlib import Path

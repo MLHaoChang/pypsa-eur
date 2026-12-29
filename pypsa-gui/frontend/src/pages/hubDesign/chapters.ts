@@ -12,7 +12,7 @@ import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/gr
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { headlines, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
+import { headlines, costConversion, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { FROM_EARLIER_SOLVE } from './flow'
@@ -47,6 +47,8 @@ export interface ChapterTile {
   state: ResultStateKind
   reason?: string
   open: ChapterOpen
+  /** A caveat that stands beside the figure, in the warning colour (a cost counted in the wrong currency). */
+  warning?: string
   /** The operation tile's control line (GFM-b): the grid-forming settings, and
    *  the re-solve an applied recommendation needs (owner decision 2026-10-15). */
   control?: { text: string; state: ResultStateKind; resolve?: boolean }
@@ -93,6 +95,8 @@ export interface ChapterInputs {
     solving?: boolean
     /** The dispatch is current by the net revenue's rule (`useDispatchRun`); false marks a solved one out of date. */
     current?: boolean
+    /** The study's cost above is not established, so no line points at it. */
+    noCost?: boolean
     /** Why it is out of date (`useOutOfDateReasons`); an edit when not given. */
     staleReason?: string
   }
@@ -168,7 +172,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   const blocker = blockerOf(null, study)
   if (blocker) {
     const reason = blocker.kind === 'needs'
-      ? `${NEEDS_LEAD} ${blocker.needs.map(n => NEED_TEXT[n].item.charAt(0).toLowerCase() + NEED_TEXT[n].item.slice(1)).join('; ')}.`
+      ? blocker.detail ?? `${NEEDS_LEAD} ${blocker.needs.map(n => NEED_TEXT[n].item.charAt(0).toLowerCase() + NEED_TEXT[n].item.slice(1)).join('; ')}.`
       : couldNotFinish('guided', blocker.kind === 'unknown' ? blocker.detail : null, blocker.kind === 'unknown' && !!blocker.internal)
     return { lead, label, value: '', state: 'unavailable', reason, open }
   }
@@ -192,6 +196,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
     value: signedMoney(figure, currency), state: stale ? 'stale' : 'ready', open,
     basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity, currency)}` : npvBasis,
     reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
+    warning: costConversion(report)?.warning ?? undefined,
   }
 }
 
@@ -327,12 +332,12 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
   return { state: 'ready', text: `Grid-forming settings (heuristic screening): ${text}.${leftOut}` }
 }
 
-function operation({ status, gfm, noLoad = false, solving = false, current, staleReason }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
-  return { ...dispatch(status, noLoad, solving, current, staleReason), control: control(gfm) }
+function operation({ status, gfm, noLoad = false, solving = false, current, staleReason, noCost = false }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
+  return { ...dispatch(status, noLoad, solving, current, staleReason, noCost), control: control(gfm) }
 }
 
 function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = false, current?: boolean,
-  staleReason = OUT_OF_DATE_FIGURES_REASON): Omit<ChapterTile, 'id' | 'group'> {
+  staleReason = OUT_OF_DATE_FIGURES_REASON, noCost = false): Omit<ChapterTile, 'id' | 'group'> {
   const open: ChapterOpen = { panel: 'results', tab: 'dispatch' }
   const label = 'Hour-by-hour operation'
   if (status?.running || solving) {
@@ -349,6 +354,7 @@ function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = fa
     // Not the cost again (UX audit M9): the Results card's cost tile shows it.
     label, value: 'Solved', state: stale ? 'stale' : 'ready', open,
     basis: noLoad ? 'Every modelled hour dispatched; its net revenue is in the figure above'
+      : noCost ? 'Every modelled hour dispatched'
       : 'Every modelled hour dispatched; its cost is in the yearly cost above',
     reason: stale ? staleReason : undefined,
   }

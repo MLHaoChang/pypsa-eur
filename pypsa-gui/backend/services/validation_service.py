@@ -276,7 +276,8 @@ def _check_bus_carriers(n) -> list[Issue]:
         out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
             f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses, 20)}. To be safe, "
             "it counts a load there as electric unless the load's own carrier names another energy, and nothing there "
-            f"as electric supply. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
+            "as electric supply. A generator there that isn't renewable counts against a renewable target where its "
+            f"power can reach an electric load. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
             f"If not, set it to what {'the bus carries' if one else 'they carry'}, for example H2, heat or gas."))
     return out
 
@@ -2990,6 +2991,9 @@ def _check_outage_params(n) -> list[Issue]:
     so the UI can group them.
     """
     from services.adequacy.occurrence import (
+        NOT_A_REPAIR_TIME,
+        STORAGES,
+        is_entered,
         resolve_outage_params,
         validate_outage_params,
     )
@@ -3001,15 +3005,25 @@ def _check_outage_params(n) -> list[Issue]:
     ):
         df = getattr(n, component, None)
         issues += _check_assumed_ranges(df, cls)
-        if df is None or df.empty or "outage_rate_value" not in df.columns:
+        if df is None or df.empty or not (
+                {"outage_rate_value", "mttr_hours"} & set(df.columns)):
             # Only networks where someone actually entered outage data get
             # validated — carrier defaults alone are library values and
             # already plausible by construction.
             continue
         try:
             all_params = resolve_outage_params(n, component)
-            params = all_params[all_params["source"] == "asset"]
-            for msg in validate_outage_params(params):
+            own_time = component not in STORAGES and "mttr_hours" in df.columns
+            params = all_params[(all_params["source"] == "asset")
+                                | (own_time & (all_params["mttr_source"] == "asset"))]
+            messages = validate_outage_params(params)
+            if own_time:
+                messages += [
+                    f"“{name}”: the repair time is not used, because {NOT_A_REPAIR_TIME}; the library's "
+                    f"{all_params.at[name, 'mttr_hours']:g} h is used instead."
+                    for name in df.index[all_params["mttr_source"] == "carrier_default"]
+                    if is_entered(df.at[name, "mttr_hours"])]
+            for msg in messages:
                 issues.append(_warn("outage_params_implausible", cls, "", msg))
         except Exception:
             continue
@@ -3076,6 +3090,10 @@ def validate_for_run(n, solver_config) -> list[Issue]:
 
     issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
                for sev, code, name, msg in _scuc.issues(n, solver_config)]
+    from services.solver import operating_reserve as _reserve
+
+    issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
+               for sev, code, name, msg in _reserve.issues(n, solver_config)]
 
     mode = solver_config.mode
     if mode == "pf":

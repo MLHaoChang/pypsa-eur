@@ -205,8 +205,9 @@ def test_an_unknown_bus_counts_its_load_and_not_its_supply_and_is_named():
     assert [(i.severity, i.name) for i in said] == [("warning", "well")]
     assert said[0].message == (
         "The app doesn't know the carrier “brine” of bus “well”. To be safe, it counts a load there as electric "
-        "unless the load's own carrier names another energy, and nothing there as electric supply. If the bus carries "
-        "electricity, set the carrier to AC. If not, set it to what the bus carries, for example H2, heat or gas."
+        "unless the load's own carrier names another energy, and nothing there as electric supply. A generator "
+        "there that isn't renewable counts against a renewable target where its power can reach an electric load. "
+        "If the bus carries electricity, set the carrier to AC. If not, set it to what the bus carries, for example H2, heat or gas."
     )
     n.add("Bus", "second", carrier="brine")
     n.add("Bus", "vat", carrier="must", unit="t")  # a product bus is known by its unit

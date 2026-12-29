@@ -203,6 +203,8 @@ export interface RateProvenanceEntry {
   name: string
   rate_source: RateSource | string
   library_citation?: string | null
+  /** "asset": your own repair time beside a rate from the library. */
+  mttr_source?: string | null
 }
 
 /** "2 inactive in 2030, 1 partial in 2040" — the chip text for an activity
@@ -308,6 +310,14 @@ export function ramChipTitle(
   const lines: string[] = []
   const fmt = (e: RateProvenanceEntry) => {
     const cite = e.library_citation ? ` (${e.library_citation})` : ''
+    if (e.rate_source === 'carrier_default') {
+      return e.mttr_source === 'asset'
+        ? `${e.name}: rate from the library${cite}, repair time from the asset`
+        : `${e.name}: from the library${cite}`
+    }
+    if (e.rate_source === 'asset') return `${e.name}: from the asset${cite}`
+    if (e.rate_source === 'assumed_range') return `${e.name}: from the assumed range`
+    if (e.rate_source === 'missing') return `${e.name}: no outage rate`
     return `${e.name}: ${e.rate_source}${cite}`
   }
   const units = p?.units_provenance ?? []
@@ -424,9 +434,11 @@ export function ScopeStatements({ lines, testId, ranking = false }: {
   )
 }
 
-export function CoptChips({ copt, proxyEnsMwh }: {
+export function CoptChips({ copt, proxyEnsMwh, besideVerdict = false }: {
   copt: CoptPayload | null
   proxyEnsMwh: number | null
+  /** A study's verdict is shown on the same page: say this is not it. */
+  besideVerdict?: boolean
 }) {
   if (!copt) return null
   const tip =
@@ -445,6 +457,11 @@ export function CoptChips({ copt, proxyEnsMwh }: {
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted" title={tip}>
         screening, no storage
       </span>
+      {besideVerdict && (
+        <span className="text-[10px] text-muted" data-testid="copt-not-verdict">
+          This is not the study's verdict.
+        </span>
+      )}
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
         LOLE {yearlyAverage(copt.metrics.lole_hours, 'h', copt.metrics)
           ?? `${figure(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`}

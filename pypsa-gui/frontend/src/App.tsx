@@ -52,6 +52,7 @@ import { DispatchLimitsEditor, isDispatchLimitTarget } from './pages/hubDesign/c
 import CommandPalette from './components/CommandPalette'
 import ShortcutsHelp from './components/ShortcutsHelp'
 import RescaleDialogHost from './components/RescaleDialogHost'
+import { LeaveUnsavedHost } from './components/StoredResultsDialog'
 import { WorkbookImportHost } from './components/workbook/WorkbookImportDialog'
 import { ModelImportHost } from './components/workbook/ModelImportDialog'
 import { GuidedTourHost } from './components/GuidedTour'
@@ -856,6 +857,7 @@ export default function App() {
             asks about it. See store/rescaleStore.ts for why this moved out of
             MapCanvasInner. */}
         <RescaleDialogHost />
+        <LeaveUnsavedHost />
         {/* The Excel input workbook import (Start tile, wizard From file, Import redirect). */}
         <WorkbookImportHost />
         <ModelImportHost />
