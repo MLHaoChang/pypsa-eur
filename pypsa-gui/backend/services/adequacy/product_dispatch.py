@@ -257,7 +257,9 @@ class _Model:
         self.solver = highspy.Highs()
         for key, value in (
             ("output_flag", False),
-            ("threads", 1),
+            # Not "threads": HiGHS refuses a number that differs from the one of an earlier solve in the same thread of
+            # the app, and gives no answer then. One after the other, the figures don't depend on that number.
+            ("parallel", "off"),
             ("random_seed", 0),
             ("primal_feasibility_tolerance", _EXACT),
             ("dual_feasibility_tolerance", _EXACT),
