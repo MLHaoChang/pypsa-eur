@@ -46,7 +46,7 @@ Only the seven sets with 4 generators and the second transformer may still reach
 | Change in the dispatch given to the checks | UPS energy | Import after loss of a generator |
 |---|---|---|
 | none | fails: the UPS is **empty** all year (0 MWh) | fails, 104.3 % |
-| the UPS four times as large | fails, still empty | fails |
+| the UPS four times as large | fails, still empty | not tried alone |
 | the project's own off-grid rows held (`island.py`, `check=True`) | **passes**, the UPS stays at 6.59 MWh | fails |
 | no engine above half load, so two share the 9 MW (4 + 5) at the critical hour | fails | **passes** |
 | UPS full (set by hand) and the engines sharing | **passes** | **passes** |
