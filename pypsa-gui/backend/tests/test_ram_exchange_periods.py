@@ -333,3 +333,31 @@ def test_the_periods_reach_the_next_solve_and_the_record():
         {"round": 1, "held": {"firm": firm}}, "run"
     )
     assert R._constraint(stored)["by_period"] == firm["by_period"]
+
+
+def test_the_infeasible_hint_gives_each_periods_own_margin():
+    """The highest margin of all periods beside another period's MW is a wrong sum."""
+    import queue
+
+    from services.solver.diagnostics import _diagnose_infeasibility
+
+    def per(peak, required):
+        return {"peak_mw": peak, "required_mw": required, "max_achievable_mw": 1e6}
+
+    stash = {
+        "margin": 2.0,
+        "periods": {
+            "2027": per(20.0, 0.0),
+            "2030": per(10.0, 30.0),
+            "2035": per(20.0, 30.0),
+        },
+    }
+    said: queue.SimpleQueue = queue.SimpleQueue()
+    _diagnose_infeasibility(
+        _site({2030: 20.0}), SolverConfig(), said, margin_targets=stash
+    )
+    lines = [str(said.get()) for _ in range(said.qsize())]
+    hints = [x for x in lines if "reserve margin requires" in x]
+    assert len(hints) == 2
+    assert "in period 2030 (200.0% above a 10.0 MW peak)" in hints[0]
+    assert "in period 2035 (50.0% above a 20.0 MW peak)" in hints[1]

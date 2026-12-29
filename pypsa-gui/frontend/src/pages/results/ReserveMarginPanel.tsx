@@ -10,6 +10,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { BatteryLine, BatteryNote } from './BatteryNote'
 import { RESERVE_MARGIN_CAVEAT } from './adequacy'
+import { noMarginAsked } from './summary'
 
 // ── The firm-capacity (planning reserve margin) readout — Phase 8 §6 ────────
 //
@@ -75,11 +76,6 @@ export function metText(row: Pick<ReserveMarginPeriod, 'met' | 'peak_mw' | 'requ
 }
 
 type PeriodNeed = Pick<ReserveMarginPeriod, 'peak_mw' | 'required_mw'>
-
-/** A plan built in stages: a period without critical load asks for no margin. */
-function noMarginAsked(row: PeriodNeed): boolean {
-  return row.required_mw === 0 && (row.peak_mw ?? 0) > 0
-}
 
 /** Whether the periods hold different margins: a firm floor sets each period's own. */
 export function marginsDiffer(rows: PeriodNeed[]): boolean {
