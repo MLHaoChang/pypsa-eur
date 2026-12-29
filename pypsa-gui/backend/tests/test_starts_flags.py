@@ -63,7 +63,7 @@ def test_the_words():
     assert "about 20,000 EUR" in precise and "at most" not in precise
     assert "does not decide" not in precise
     assert plant.startswith(
-        "The site as it stands does not run hb in 2027: on average the delivery"
+        "The site as it stands does not run “hb” in 2027: on average the delivery"
     )
     for near_zero in (15000.0, -15000.0):
         assert (

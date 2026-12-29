@@ -217,8 +217,10 @@ def _with_sizes(n, sizes: dict, *, solver_name: str, options: dict) -> bool:
             m.variables[name].lower, m.variables[name].upper = lower, upper
 
 
-#: What the user can do when no plan with real starts was found in time.
-MORE_TIME = "A longer time limit for whole-number solves can help"
+#: What the user can do when no plan with real starts was found in time, or none close to the best one.
+_WHERE = "(Solver settings › Dispatch, in Expert)"
+MORE_TIME = f"A longer time limit can help {_WHERE}"
+BETTER_PLAN = f"A longer time limit can bring a better plan {_WHERE}."
 
 
 def not_solved_reason(condition) -> str:

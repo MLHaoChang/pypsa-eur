@@ -116,19 +116,24 @@ export function precisionNote(rec: SensitivitiesPayload, currency: string): stri
   const base = rec.base
   if (base.precision == null || base.npv == null) return null
   const open: string[] = []
+  const unknown: string[] = []
   let widest = base.precision
   for (const d of rec.drivers) {
     for (const side of ['low', 'high'] as const) {
       const s = rec.steps[`${d.key}:${side}`]
       if (s?.status !== 'done' || s.npv == null) continue
-      const reach = s.precision == null ? Infinity : base.precision + s.precision
-      if (Number.isFinite(reach)) widest = Math.max(widest, reach)
-      if (Math.abs(s.npv - base.npv) <= reach) open.push(`${d.label} ${stepText(d, side === 'low' ? MINUS : '+')}`)
+      const name = `${d.label} ${stepText(d, side === 'low' ? MINUS : '+')}`
+      if (s.precision == null) { unknown.push(name); continue }
+      const reach = base.precision + s.precision
+      widest = Math.max(widest, reach)
+      if (Math.abs(s.npv - base.npv) <= reach) open.push(name)
     }
   }
   const rough = signedMoney(Number(widest.toPrecision(2)), currency)
   const said = `The base case and each step are solved to a small remaining gap. Together the gaps can move an NPV difference by about ${rough}.`
-  return open.length ? `${said} These steps move the NPV by less, so they decide nothing: ${open.join(', ')}.` : said
+  return [said,
+    open.length && `These steps move the NPV by less, so they decide nothing: ${open.join(', ')}.`,
+    unknown.length && `How far these steps can be trusted is not known: ${unknown.join(', ')}.`].filter(Boolean).join(' ')
 }
 
 export const finishedSteps = (rec: SensitivitiesPayload) =>

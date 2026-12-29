@@ -34,6 +34,8 @@ def summary(n, check: dict | None) -> dict | None:
         gap, eur = rec.get("reached_gap"), real_starts.gap_eur(n)
         return {"state": REAL, "gap": gap, "gap_eur": eur, "text": _real(rec, gap, eur)}
     state, words = _checked(n, check)
+    if rec.get("plan_why") == "infeasible" and state != FLAGGED:
+        words = []  # no plan with real starts exists: that is the check's answer
     return {
         "state": state,
         "gap": None,
@@ -60,6 +62,10 @@ def _real(rec: dict, gap: float | None, eur: float | None) -> str:
             " Its first sizes come from a plan without them, because that search was stopped before it "
             "found a better one."
         )
+    if rec.get("plan_method") == real_starts.RELAXED_SIZES or (
+        gap is not None and gap > real_starts.COMPARE_ABOVE
+    ):
+        text += f" {real_starts.BETTER_PLAN}"
     return text
 
 
@@ -76,8 +82,12 @@ def _relaxed(n, rec: dict) -> str:
         else ""
     )
     text = f"This plan lets process units run below their minimum load{because}."
-    if why:
+    if rec.get("plan_why") == "infeasible":
+        text += " So the site can't be run as planned. Check the minimum loads and the demand for the product."
+    elif why:
         text += " How much more real starts would cost is not known."
+        if rec.get("plan_why") == "time_limit":
+            text += f" {real_starts.BETTER_PLAN}"
     if rec.get("process_uc_mode") == "plain":
         text += " Their starts and stops were looked at in sample weeks only."
     return text

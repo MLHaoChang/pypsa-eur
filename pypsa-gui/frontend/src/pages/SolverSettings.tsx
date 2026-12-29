@@ -1617,6 +1617,9 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
   const relaxedStarts = draft.process_uc === 'relaxed' || draft.process_uc === 'linearised'
   // Untouched, the gap follows the plan: the stored 0.01 is not what a plan with process units uses.
   const automaticGap = !draft.mip_gap_chosen && (draft.mip_gap ?? 0.01) === 0.01
+  const automatic = { mip_gap: 0.01, mip_gap_chosen: false }
+  // What is typed, until the field is left: "0" and "0." are on the way to 0.005, not a value.
+  const [typedGap, setTypedGap] = useState<string | null>(null)
   return (
     <section>
       <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Unit Commitment (MIP)</h3>
@@ -1628,14 +1631,17 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
             step="0.001"
             min={0}
             max={1}
-            value={automaticGap ? '' : draft.mip_gap}
+            value={typedGap ?? (automaticGap ? '' : draft.mip_gap)}
             placeholder="Automatic"
             aria-label="MIP gap"
             onChange={e => {
+              setTypedGap(e.target.value)
               const typed = parseFloat(e.target.value)
-              patch(Number.isFinite(typed)
-                ? { mip_gap: Math.max(0, Math.min(1, typed)) || 0.01, mip_gap_chosen: true }
-                : { mip_gap: 0.01, mip_gap_chosen: false })
+              if (typed > 0) patch({ mip_gap: Math.min(1, typed), mip_gap_chosen: true })
+            }}
+            onBlur={() => {
+              if (typedGap !== null && !(parseFloat(typedGap) > 0)) patch(automatic)
+              setTypedGap(null)
             }}
             className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
           />
@@ -1643,7 +1649,7 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
             ? 'automatic: 0.01 or 0.1 % with process units, 1 % otherwise'
             : 'relative tolerance (0.01 = 1 % of optimal)'}</span>
           {!automaticGap && (
-            <button type="button" onClick={() => patch({ mip_gap: 0.01, mip_gap_chosen: false })}
+            <button type="button" onClick={() => patch(automatic)}
               className="text-[10px] text-accent hover:underline">Use automatic</button>
           )}
         </div>

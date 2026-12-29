@@ -22,6 +22,7 @@ import threading
 from typing import Any, Callable, Iterable
 
 from models.energy_hub import AvailabilityTarget, ImportOverlaySpec
+from services.adequacy.critical_load import quoted
 from services.solver.real_starts import MORE_TIME, left_open, reached_gap, too_close
 
 logger = logging.getLogger("pypsa_gui.redundancy")
@@ -131,7 +132,7 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
     options = list(table.get("options") or [])
     if open_ := [str(o.get("scenario_id")) for o in options if left_open(o)]:
         raise RedundancyScenarioError(
-            f"no option is chosen, because {', '.join(open_)} could not be compared: "
+            f"No option is chosen, because {quoted(open_)} could not be compared: "
             f"no plan was found in time. {MORE_TIME}.")
     feasible = [
         o for o in options
@@ -142,7 +143,7 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
     ]
     if not feasible:
         raise RedundancyScenarioError(
-            "no feasible redundancy option meets the ENS target")
+            "No feasible redundancy option meets the ENS target")
     selected = min(feasible, key=lambda o: float(o["cost_at_target_eur"]))
     selected_id = selected.get("scenario_id")
     losers = [

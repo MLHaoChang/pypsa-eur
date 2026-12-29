@@ -1,6 +1,8 @@
 // The precision of a plan with on/off units (E1-30): 0.01 % with process units until somebody sets it.
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { SolverConfig } from '../api/types'
 import { UnitCommitment } from './SolverSettings'
 
@@ -32,7 +34,41 @@ describe('Solver settings: the MIP gap', () => {
     view.rerender(<UnitCommitment draft={draft({ mip_gap: 0.02 })} patch={patch} />)
     expect(field().value).toBe('0.02')
     fireEvent.change(field(), { target: { value: '' } })
+    fireEvent.blur(field())
     expect(patch).toHaveBeenLastCalledWith({ mip_gap: 0.01, mip_gap_chosen: false })
+  })
+
+  it('takes 0.005 typed one character at a time, and a 0 or nothing back to automatic', async () => {
+    const user = userEvent.setup()
+    let now = draft()
+    const Settings = () => {
+      const [d, setD] = useState(now)
+      now = d
+      return <UnitCommitment draft={d} patch={p => setD(old => ({ ...old, ...p }))} />
+    }
+    render(<Settings />)
+    const field = () => screen.getByLabelText('MIP gap') as HTMLInputElement
+    // The values Chromium reports for 0, 0.0, 0.00: the test library drops a "0." on the way.
+    await user.click(field())
+    for (const value of ['0', '0.0', '0.00']) {
+      fireEvent.change(field(), { target: { value } })
+      expect([field().value, now.mip_gap_chosen]).toEqual([value, undefined])
+    }
+    fireEvent.change(field(), { target: { value: '0.005' } })
+    expect([field().value, now.mip_gap, now.mip_gap_chosen]).toEqual(['0.005', 0.005, true])
+    await user.tab()
+    expect(field().value).toBe('0.005')
+    for (const left of ['0', '']) {
+      await user.clear(field())
+      if (left) await user.type(field(), left)
+      await user.tab()
+      expect([field().value, now.mip_gap, now.mip_gap_chosen]).toEqual(['', 0.01, false])
+      fireEvent.change(field(), { target: { value: '0.02' } })
+    }
+    await user.clear(field())
+    await user.type(field(), '7')
+    await user.tab()
+    expect([field().value, now.mip_gap]).toEqual(['1', 1])
   })
 
   it('can turn real starts off, says what that means, and turns them back on', () => {

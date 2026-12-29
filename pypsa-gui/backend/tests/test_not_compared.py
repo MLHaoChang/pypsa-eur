@@ -57,7 +57,7 @@ def test_redundancy_chooses_none_while_one_is_open():
     good = [_option("base", 2.0), _option("n1", 1.0)]
     assert redundancy.select_redundancy_option({"options": good})["selected_id"] == "n1"
     with pytest.raises(
-        redundancy.RedundancyScenarioError, match="parallel could not be compared"
+        redundancy.RedundancyScenarioError, match="“parallel” could not be compared"
     ):
         redundancy.select_redundancy_option(
             {"options": [*good, _open(scenario_id="parallel")]}

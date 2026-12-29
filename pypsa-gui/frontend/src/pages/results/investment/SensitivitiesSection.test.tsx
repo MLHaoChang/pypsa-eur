@@ -144,7 +144,7 @@ describe('the figures', () => {
     const step = (npv: number, precision: number | null) => ({ status: 'done' as const, npv, irr: 0.07, precision })
     const steps = { 'ppa_price:low': step(1_040_000, 20_000), 'ppa_price:high': step(1_060_000, 20_000), 'capex:low': step(5_000_000, null) }
     const said = precisionNote(payload(steps, { base }), 'EUR')!
-    expect(said).toMatch(/about €\s?47\s?k\. These steps move the NPV by less, so they decide nothing: PPA price −10\s%, .*−/)
+    expect(said).toMatch(/about €\s?47\s?k\. These steps move the NPV by less, so they decide nothing: PPA price −10\s%\. How far these steps can be trusted is not known: .*−/)
     expect(said).not.toContain('PPA price +')
     expect(precisionNote(payload({ 'ppa_price:high': step(2_000_000, 0) }, { base }), 'EUR')).not.toContain('decide nothing')
     expect(precisionNote(payload(steps, { base: { ...base, precision: null } }), 'EUR')).toBeNull()

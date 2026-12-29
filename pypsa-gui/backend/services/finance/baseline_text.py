@@ -91,10 +91,10 @@ def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
         elif code == "site_starts_check":
             out.append(_SITE_CHECK[rest])
         elif code == "site_plant_below_minimum":
-            out.append(f"The site as it stands does not run {plant}{when}: on average the delivery is below what the "
+            out.append(f"The site as it stands does not run “{plant}”{when}: on average the delivery is below what the "
                        "unit makes at its minimum load. The savings of this case include that.")
         elif code == "site_plant_not_run":
-            out.append(f"The site as it stands does not run {plant}{when}: with what it has today, buying the product "
+            out.append(f"The site as it stands does not run “{plant}”{when}: with what it has today, buying the product "
                        "costs less or the unit cannot keep running. The savings of this case include that.")
     return out
 

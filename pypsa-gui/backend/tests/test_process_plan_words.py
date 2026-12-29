@@ -68,10 +68,24 @@ def test_an_unknown_precision_is_said_and_never_a_zero():
 
 
 def test_sizes_from_the_relaxed_plan_are_said():
-    assert (
-        "Its first sizes come from"
-        in P.summary(_plan(gap=1e-3, method=RS.RELAXED_SIZES), None)["text"]
+    text = P.summary(_plan(gap=1e-3, method=RS.RELAXED_SIZES), None)["text"]
+    assert "Its first sizes come from" in text and text.endswith(RS.BETTER_PLAN)
+
+
+def test_a_plan_far_from_the_best_one_names_the_next_step():
+    assert P.summary(_plan(gap=0.03), None)["text"].endswith(RS.BETTER_PLAN)
+    assert RS.BETTER_PLAN not in P.summary(_plan(gap=0.02), None)["text"]
+
+
+def test_a_site_no_plan_can_run_says_so_and_no_cost_of_it():
+    n = _plan("linearised", why="infeasible")
+    got = P.summary(n, None)
+    assert got["state"] == P.NOT_VERIFIED and got["text"] == (
+        "This plan lets process units run below their minimum load, because no plan with real starts exists for this "
+        "site. So the site can't be run as planned. Check the minimum loads and the demand for the product."
     )
+    flagged = P.summary(n, _check(_row(2027, flagged=True, delta=1.25e6, t=340.0)))
+    assert "In 2027, real starts and stops add" in flagged["text"]
 
 
 def test_a_flag_names_the_period_with_eur_and_tonnes_first():
@@ -150,7 +164,8 @@ def test_a_gap_without_a_plan_cost_is_no_amount():
     ],
 )
 def test_a_relaxed_plan_says_why(why, words):
-    assert words in P.summary(_plan("linearised", why=why), None)["text"]
+    text = P.summary(_plan("linearised", why=why), None)["text"]
+    assert words in text and (RS.BETTER_PLAN in text) == (why == "time_limit")
 
 
 def test_a_check_that_broke_off_is_never_the_whole_story():

@@ -1111,10 +1111,10 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
     } as never)
     vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({
-      ...RED, selection: null, selection_error: 'no option is chosen, because n1 could not be compared',
+      ...RED, selection: null, selection_error: 'No option is chosen, because “n1” could not be compared',
     } as never)
     await openPanel()
-    expect((await screen.findByTestId('eh-redundancy-none')).textContent).toContain('n1 could not be compared')
+    expect((await screen.findByTestId('eh-redundancy-none')).textContent).toContain('“n1” could not be compared')
     expect(screen.queryByTestId('eh-redundancy-selected')).toBeNull()
   })
 
