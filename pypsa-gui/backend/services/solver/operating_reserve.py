@@ -454,11 +454,23 @@ def nothing_holds(n) -> str | None:
             "count. If they carry electricity, set their carrier to AC. If not, set it to what they carry, for "
             "example gas."
         )
+    out = []
     if supply_links(n) or _on(n, "Store", sel["not_counted"]):
+        out.append(
+            "units built as links and batteries built as stores don't count here"
+        )
+    # What is left there after the checks above: batteries whose role takes no reserve.
+    at = in_service(n, "StorageUnit")["bus"].astype(str)
+    load_side = at.isin(_electrical_buses(n) - behind_imports(n)).any()
+    if load_side:
+        out.append(
+            "a battery on the load side (smoothing, ride-through) holds no reserve"
+        )
+    if out:
+        role = " or give the battery another role" if load_side else ""
         return (
-            "units built as links and batteries built as stores don't count here, and no other unit that can be "
-            "controlled and no other battery is in service on the site's own electric buses. Add one as a generator "
-            "or a storage unit, or switch this setting off."
+            f"{', and '.join(out)}. No other unit that can be controlled and no other battery is in service on the "
+            f"site's own electric buses. Add one as a generator or a storage unit{role}, or switch this setting off."
         )
     return (
         "no unit that can be controlled and no battery is in service on the site's own electric buses. "
@@ -466,18 +478,28 @@ def nothing_holds(n) -> str | None:
     )
 
 
+def refusal(n, cfg) -> str | None:
+    """`nothing_holds` for a run that has the rows: a power flow enforces nothing, so a setting left on must not stop
+    it. A battery role the app doesn't know is left to the run, which names it."""
+    if (_read(cfg, "mode") or "lopf") != "lopf":
+        return None
+    try:
+        return nothing_holds(n)
+    except ValueError:
+        return None
+
+
 def issues(n, cfg) -> list[tuple[str, str, str, str]]:
     """``(severity, code, name, message)`` for the preflight."""
     shares = shares_of(cfg)
     if shares is None:
         return []
+    if (why := refusal(n, cfg)) is None:
+        return []
     sel = assets(n)
     asks = zip(shares, ("loads", "pv", "wind"), strict=True)
     comps = {"loads": "Load", "pv": "Generator", "wind": "Generator"}
     if not any(share and _on(n, comps[part], sel[part]) for share, part in asks):
-        return []
-    why = nothing_holds(n)
-    if why is None:
         return []
     return [("error", "reserve_nothing_holds_it", "", f"{LABEL}: {why}")]
 
