@@ -198,6 +198,46 @@ def test_the_state_names_what_the_project_states_as_infinite(hub):  # noqa: F811
     json.dumps(state, allow_nan=False)
 
 
+@pytest.mark.parametrize(
+    "table, name, col, what, left",
+    [
+        ("lines", "feeder", "length", "length", {"max_i_ka"}),
+        (
+            "buses",
+            "far",
+            "v_nom",
+            "voltage",
+            {"length_km", "r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km"},
+        ),
+    ],
+)
+def test_nothing_divided_by_an_infinite_value_is_compared(  # noqa: F811
+    hub, table, name, col, what, left
+):
+    """It would read 0, as if the project stated that."""
+
+    def feeder(n):
+        poc = n.buses.index[n.buses["eh_poc"].fillna(False).astype(bool)][0]
+        n.add("Bus", "far", carrier="AC", v_nom=n.buses.at[poc, "v_nom"])
+        n.add("Line", "feeder", bus0="far", bus1=poc, s_nom=5.0, length=2.0)
+        n.lines[["r", "x", "b"]] = [0.1, 0.2, 1e-5]
+
+    _edit_network(hub, feeder)
+    ce.draft(hub)
+    before = ce.get_state(hub)["site_values"]["cables"]["feeder"]
+    assert set(before) == {
+        "length_km",
+        "r_ohm_per_km",
+        "x_ohm_per_km",
+        "c_nf_per_km",
+        "max_i_ka",
+    }
+    _edit_network(hub, lambda n: getattr(n, table).__setitem__(col, math.inf))
+    state = ce.get_state(hub)
+    assert {"what": what, "name": name} in state["site_infinite"]
+    assert set(state["site_values"]["cables"]["feeder"]) == left
+
+
 def test_an_infinite_value_is_named_also_where_no_draft_can_be_made(hub):  # noqa: F811
     """The draft refuses both, and then the page has no value of the project at all."""
     ce.draft(hub)

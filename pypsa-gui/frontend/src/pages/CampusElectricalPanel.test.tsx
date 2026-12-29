@@ -866,6 +866,12 @@ describe('CampusElectricalPanel', () => {
     ])
     cleanup()
     expect((await lines(values.slice(0, 6))).at(-1)).toBe('and 1 more infinite value is not used here.')
+    cleanup()
+    expect(await lines([{ what: 'efficiency', name: 'fc' }, { what: 'lowest_limit', name: 'out' }, { what: 'voltage', name: 'site' }])).toEqual([
+      'The efficiency of “fc” is infinite, so it is not used here. Correct it in the project.',
+      'The lowest power limit (p_min_pu) of “out” is infinite, so it is not used here. Correct it in the project.',
+      'The voltage of bus “site” is infinite, so it is not used here. Correct it in the project.',
+    ])
   })
 
   it('names what the island settings and the campus file hold differently, and why a run is out of date', async () => {

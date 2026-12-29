@@ -9,7 +9,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from gridspine.producers.campus import infinite_values
+from gridspine.producers.campus import draft_campus, infinite_values
 
 FILE = {
     "campus": {
@@ -111,3 +111,106 @@ def test_only_infinite_storage_hours_count(n):
 def test_a_file_whose_connection_bus_left_the_project(n):
     n.buses["eh_sk_mva"] = math.inf
     assert infinite_values(n, {"campus": {"pcc": {"pypsa_name": "old"}}}) == []
+
+
+def test_the_size_a_line_is_entered_with_counts_beside_the_solved_one(n):
+    n.lines.loc["line", ["s_nom", "s_nom_extendable", "s_nom_opt"]] = [
+        math.inf,
+        True,
+        6.0,
+    ]
+    assert found(n) == [("size", "line")]
+
+
+def test_the_voltage_of_the_connection_bus_and_of_the_buses_of_the_file(n):
+    n.buses["v_nom"] = math.inf  # also the hydrogen bus, which the file does not hold
+    buses = {"SITE": {"pypsa_name": "site"}, "OLD": {"pypsa_name": "gone"}, "X": None}
+    file = {"campus": {**FILE["campus"], "buses": buses}}
+    assert infinite_values(n, file) == [
+        {"what": "voltage", "name": x} for x in ("grid", "site")
+    ]
+
+
+def test_the_efficiency_counts_for_a_link_from_another_carrier_only(n):
+    n.add("Link", "fc", bus0="h2", bus1="site", p_nom=1.0)
+    n.add("Link", "ely", bus0="site", bus1="h2", p_nom=1.0)
+    n.links["efficiency"] = math.inf
+    units = {x: {"pypsa_name": x} for x in ("fc", "ely")}
+    file = {"campus": {**FILE["campus"], "units": units}}
+    assert infinite_values(n, file) == [{"what": "efficiency", "name": "fc"}]
+
+
+@pytest.mark.parametrize("series", [False, True])
+def test_the_lowest_limit_counts_for_links_drawn_as_one(n, series):
+    if series:
+        n.links_t.p_min_pu = pd.DataFrame(
+            {"out": [0.0, -math.inf], "in": [0.0, math.inf]}, index=n.snapshots
+        )
+    else:
+        n.links.loc["out", "p_min_pu"] = -math.inf
+    assert found(n) == [("lowest_limit", "out")]
+    alone = {"campus": {**FILE["campus"], "transformers": {"T": {"pypsa_name": "out"}}}}
+    assert infinite_values(n, alone) == []
+
+
+@pytest.fixture
+def site():
+    """A site with one element of each kind that a draft reads."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.add("Bus", "grid", carrier="AC", v_nom=110.0)
+    n.add("Bus", ["site", "far"], carrier="AC", v_nom=20.0)
+    n.add("Bus", "h2", carrier="H2")
+    n.buses["eh_poc"] = [True, False, False, False]
+    n.buses["eh_sk_mva"] = [2000.0, math.nan, math.nan, math.nan]
+    n.add("Link", ["in", "out"], bus0=["grid", "site"], bus1=["site", "grid"], p_nom=9)
+    n.add("Link", "tie", bus0="site", bus1="far", p_nom=5.0)
+    n.add("Link", "fc", bus0="h2", bus1="site", carrier="fuel cell", p_nom=4.0)
+    n.links["efficiency"] = [1.0, 1.0, 1.0, 0.5]
+    n.links["eh_role"] = [None, None, None, "fuel_cell"]
+    n.links["physical_connection"] = ["T1", "T1", "", ""]
+    n.add("Link", "ely", bus0="site", bus1="h2", carrier="ely", p_nom=3.0)
+    n.add("Line", "line", bus0="site", bus1="far", s_nom=5.0, length=2.0)
+    n.lines[["r", "x", "b"]] = [0.1, 0.2, 1e-5]
+    n.add("Line", "solved", bus0="site", bus1="far", s_nom=5.0, length=2.0)
+    n.lines.loc["solved", ["r", "x", "b"]] = [0.1, 0.2, 1e-5]
+    n.lines.loc["solved", ["s_nom_extendable", "s_nom_opt"]] = [True, 6.0]
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=5.0)
+    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=2, max_hours=2)
+    n.add("Load", "mill", bus="far", p_set=3.0, q_set=1.0)
+    return n
+
+
+TABLES = ("buses", "links", "lines", "generators", "storage_units", "loads")
+
+
+def test_an_infinite_number_is_named_or_leaves_the_draft_as_it_was(site):
+    """Each number of each element in turn, so a number that a draft starts to read cannot be forgotten."""
+    file = draft_campus(site)
+    assert infinite_values(site, file.spec) == []
+    missed, named = [], set()
+    for table in TABLES:
+        df = getattr(site, table)
+        for col in df.select_dtypes("float").columns:
+            for name in df.index:
+                for value in (math.inf, -math.inf):
+                    before = df.at[name, col]
+                    df.at[name, col] = value
+                    if any(v["name"] == name for v in infinite_values(site, file.spec)):
+                        named.add((table, col))
+                    else:
+                        try:
+                            same = draft_campus(site).spec == file.spec
+                        except (ArithmeticError, ValueError):
+                            same = False
+                        if not same:
+                            missed.append((table, name, col, value))
+                    df.at[name, col] = before
+    # a fault level that is not above 0 counts as not stated, so the draft takes a typical one and says so
+    assert missed == [("buses", "grid", "eh_sk_mva", -math.inf)]
+    assert {
+        ("buses", "v_nom"),
+        ("lines", "s_nom"),
+        ("links", "efficiency"),
+        ("links", "p_min_pu"),
+    } <= named

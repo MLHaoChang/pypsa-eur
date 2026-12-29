@@ -3402,6 +3402,14 @@ def _site_loads_open(project) -> list[str]:
 def _read_site_values(nc_key: tuple, f_hz: float | None) -> dict:
     with _netcdf_lock():
         spec = cs.draft_from_project(nc_key[0], f_hz=f_hz).spec["campus"]
+    # what is divided by an infinite length or voltage reads 0, which the project does not state
+    endless = {bus for bus, b in (*(spec.get("buses") or {}).items(), (spec["pcc"]["bus"], spec["pcc"])) if math.isinf(b["vn_kv"])}
+    for cable in (spec.get("cables") or {}).values():
+        gone = ["max_i_ka"] if endless & {cable["from_bus"], cable["to_bus"]} else []
+        if math.isinf(cable["length_km"]["value"]):
+            gone += ["r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km"]
+        for field in gone:
+            del cable[field]
     out = {}
     for section, items in (*((s, spec.get(s) or {}) for s in ("units", "transformers", "cables")), ("pcc", {"": spec["pcc"]})):
         for item in items.values():
