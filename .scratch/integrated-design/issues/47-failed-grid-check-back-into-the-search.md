@@ -148,7 +148,7 @@ New units go through the whole search: reliability, dispatch and all checks. Fli
 | 2 new batteries, 2 more hours | the solve charges one of them at its full 1 MW and leaves the others at 0 or almost 0; it is overloaded | not cured by the row or by a larger loss reserve; sharing between batteries not tried, now in PR 0 |
 | "the plan reserves too little" (2 batteries) | losses 0.026 MW, 0.025 entered | 0.03: the message is gone, the failing hours stay |
 
-- **1 battery and 1 diesel are a candidate: EUR 2.35 million** instead of 5.84, no failed check with PV held at 97 % of the gain. Not the answer before 49 is built and this set is judged with it, running cost 4.95 million a year, 1.96 (1.06 to 8.51) hours short, to be counted again with the row. One battery alone passes too (0.97 million), at 5.31 (3.80 to 14.1) hours, so it misses the goal. Order of the row: issue 49.
+- **1 battery and 1 diesel are a candidate: EUR 2.35 million** instead of 5.84, no failed check with PV held at 97 % of the gain. It is not the answer before 49 is built and this set is judged with it. Running cost 4.95 million a year, 1.96 (1.06 to 8.51) hours short. One battery alone passes too (0.97 million), at 5.31 (3.80 to 14.1) hours, so it misses the goal. Order of the row: issue 49.
 - Droop (2 %) and the limit of 1 Hz are assumed values in the template (PARAM-REVIEW-1).
 - **Cheapest to buy is not cheapest to run:** 6 batteries cost EUR 3.5 million more than 1 battery and 1 diesel and save 1.8 million a year in running cost. Battery wear and fixed O&M of the new units aren't checked in this difference.
 
