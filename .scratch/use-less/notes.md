@@ -36,3 +36,7 @@ PR 2 needs Security's verdict on its exact head. GK and second pass GO still pen
 ## 29 Dec ~03:30Z
 - Coord tests green except the known red one from #3086 (two "other_two" test edits re-run). Steward, decision row, release note, LEARNINGS done. Still uncommitted.
 - Replay of renewals 22-28 Dec (scratchpad replay/replay.py): UX 35 of 435 re-reviews would carry, Security 9 of 170, GK 1 of 429; NOT OK skipped: 0. Main blocker: hand-merged master (UX 160, GK 159). Second pass asked to be told if savings are small: tell them before commit goes to review.
+
+## 29 Dec ~03:45Z
+- #3492 head bbdbd657f (has #3086 7e727aee). PR 2 = #3498, head 5c5cd9156, subscribed. Head bbdbd657f/5c5cd9156 sent to GK, second pass (with replay numbers), Security.
+- Next: CI, verdicts, premerge 3492 and 3498, `ready for batch <sha>` to merge lead; coordinator only when both approved (include: open sessions need one message to update the main checkout after #3492 lands). Notes commit stays local until a push is needed (a push voids OKs).
