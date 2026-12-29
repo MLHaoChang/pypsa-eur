@@ -22,6 +22,7 @@ import main
 from db.models import Session as SessionRow
 from routers import simulation as sim
 from services import gridspine_service as gs
+from services.log_stream import log_events
 from services.solve_queue import SolveJob, solve_queue
 from services.stream_access import DRAFT
 from tests import test_gridspine_router as gridspine
@@ -359,30 +360,87 @@ def test_the_progress_stream(
 
 @pytest.mark.parametrize("which", ["simulation", "job"])
 def test_a_long_log_does_not_keep_others_waiting(client, job, session_run, which):
-    """A page read during a burst of lines is answered long before the last line."""
+    """
+    A page asked for at the first line is answered while the stream is open.
+
+    The client reads no further than line 2,000 until then, so a page that needs
+    the stream to end is never answered. How many lines pass before it is
+    answered depends on the machine, so that is not measured.
+    """
     log, url = session_run[0], "/api/simulation/log_stream"
     if which == "job":
         log, url = job.log_queue, f"/api/simulation/queue/{job.id}/log_stream"
     for i in range(4000):
         log.put(f"line {i}")
-    lines, at = [], []
+    lines, in_time = [], []
 
     async def both() -> None:
+        answered = anyio.Event()
         async with anyio.create_task_group() as group:
 
             async def page() -> None:
                 assert (
                     await request_app(client, "/api/simulation/status")
                 ).status == 200
-                at.append(len(lines))
+                answered.set()
 
             def line(_n) -> None:
                 if not lines:
                     group.start_soon(page)
                 lines.append(1)
 
-            await request_app(client, url, parts=4000, on_part=line)
+            async def hold(_answer) -> None:
+                if len(lines) == 2000:
+                    # Not `fail_after`: a page stuck in a thread cannot be
+                    # cancelled, and the stream must go on to let it go.
+                    with anyio.move_on_after(10):
+                        await answered.wait()
+                    in_time.append(answered.is_set())
+
+            await request_app(client, url, parts=4000, on_part=line, on_read=hold)
 
     client.portal.call(both)
-    assert len(lines) >= 4000
-    assert at and at[0] < 2000
+    assert len(lines) == 4000
+    assert in_time == [True]
+
+
+def test_a_long_replay_gives_others_a_turn_between_lines():
+    """
+    Read without the app around it: the app's middleware gives the loop a turn
+    for every line by itself, which would hide a replay that gives none.
+    """
+    log = sim.BufferedLogQueue()
+    for i in range(100):
+        log.put(f"line {i}")
+    turn, turn_of_line = 0, []
+
+    class Request:
+        async def is_disconnected(self) -> bool:
+            return False
+
+    async def may_send() -> bool:
+        return True
+
+    async def both() -> None:
+        async with anyio.create_task_group() as group:
+
+            async def other_work() -> None:
+                nonlocal turn
+                while True:
+                    turn += 1
+                    await anyio.sleep(0)
+
+            group.start_soon(other_work)
+            async for _frame in log_events(
+                Request(),
+                log,
+                may_send=may_send,
+                has_ended=lambda: True,
+                done=lambda: None,
+            ):
+                turn_of_line.append(turn)
+            group.cancel_scope.cancel()
+
+    anyio.run(both)
+    assert len(turn_of_line) == 100
+    assert all(a < b for a, b in zip(turn_of_line, turn_of_line[1:]))
