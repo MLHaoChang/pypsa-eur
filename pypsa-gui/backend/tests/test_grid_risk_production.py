@@ -265,10 +265,10 @@ def test_n_1_is_expected_outage_loss_of_the_site_transformer(net):
     assert want > 0
 
 
-def test_n_1_names_a_minimum_down_time_that_is_too_long(net):
-    n = net.copy()
-    n.links["min_down_time"] = 10**9
-    line = _line(G.grid_risk_production(n), "n_1")
+def test_n_1_names_a_minimum_down_time_that_is_too_long(net, monkeypatch):
+    too_long = net.links.assign(min_down_time=10**9)
+    monkeypatch.setattr(net.c.links, "static", too_long)
+    line = _line(G.grid_risk_production(net), "n_1")
     assert line["status"] == "missing" and "Enter at most 8,760." in line["missing"][0]
 
 
