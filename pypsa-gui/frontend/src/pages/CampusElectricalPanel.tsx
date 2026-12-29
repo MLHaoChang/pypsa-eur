@@ -937,7 +937,9 @@ const PF_NOTICE_MS = 8000
 const NOTES_SHOWN = 5
 
 const INFINITE: Record<InfiniteValue['what'], string> = {
-  reactive_demand: 'The reactive demand of', size: 'The size of', hours: 'The storage hours of', fault_level: 'The grid’s fault level at',
+  reactive_demand: 'The reactive demand of', demand: 'The power demand of', size: 'The size of', hours: 'The storage hours of',
+  length: 'The length of', resistance: 'The resistance of', reactance: 'The reactance of', susceptance: 'The susceptance of',
+  fault_level: 'The grid’s fault level at',
 }
 function InfiniteValues({ values }: { values: InfiniteValue[] }) {
   if (!values.length) return null

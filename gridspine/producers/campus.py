@@ -912,28 +912,31 @@ def links_of(element) -> tuple:
     return tuple(x for x in names if x)
 
 
-#: Where a project network holds the size of an element, by table.
-_SIZES = {"generators": "p_nom", "storage_units": "p_nom", "links": "p_nom", "stores": "e_nom", "lines": "s_nom",
-          "transformers": "s_nom"}
+#: What ``infinite_values`` reads of an element: its word, the table and the column. A size is the solve's where it set one.
+_READ = (*(("size", table, "p_nom") for table in ("generators", "storage_units", "links")), ("size", "stores", "e_nom"),
+         *(("size", table, "s_nom") for table in ("lines", "transformers")), ("hours", "storage_units", "max_hours"),
+         ("length", "lines", "length"), ("resistance", "lines", "r"), ("reactance", "lines", "x"),
+         ("susceptance", "lines", "b"))
 
 
 def infinite_values(n, campus) -> list[dict]:
-    """What the project states as infinite for an element of the campus file, ``[{what, name}]``: ``size``, ``hours``
-    (of storage) and ``fault_level`` (of the grid's bus); and the ``reactive_demand`` of any load a draft reads. No
-    study can use one, and a draft either holds it as it is or refuses."""
+    """What the project states as infinite, ``[{what, name}]``: the ``reactive_demand`` of any load a draft reads, and
+    of the elements of the campus file the ``demand`` (MW), what ``_READ`` names and the ``fault_level`` of the grid's
+    bus. No study can use one: a draft either holds it as it is or refuses."""
     c = campus["campus"]
     named = [x for s in ("units", "transformers", "cables") for e in (c.get(s) or {}).values() for x in links_of(e)]
-    out = [{"what": "reactive_demand", "name": str(x)} for x in endless_demand(n)]
-    for table, col in _SIZES.items():
+    found = [("reactive_demand", x) for x in endless_demand(n)]
+    endless = np.isinf(n.get_switchable_as_dense("Load", "p_set").astype(float)).any()
+    found += [("demand", x) for x in named if x in endless.index and endless[x]]
+    for what, table, col in _READ:
         df = getattr(n, table)
-        out += [{"what": "size", "name": str(x)} for x in dict.fromkeys(named)
-                if x in df.index and math.isinf(_rating(df, x, col))]
-    hours = n.storage_units["max_hours"].astype(float)
-    out += [{"what": "hours", "name": str(x)} for x in dict.fromkeys(named) if x in hours.index and math.isinf(hours[x])]
+        found += [(what, x) for x in named
+                  if x in df.index and math.isinf(_rating(df, x, col) if what == "size" else float(df.at[x, col]))]
     pcc = c["pcc"].get("pypsa_name")
+    # a fault level that is not above 0 counts as not stated, so minus infinity is none
     if pcc in n.buses.index and "eh_sk_mva" in n.buses and n.buses.at[pcc, "eh_sk_mva"] == math.inf:
-        out.append({"what": "fault_level", "name": str(pcc)})
-    return out
+        found.append(("fault_level", pcc))
+    return [{"what": what, "name": str(name)} for what, name in dict.fromkeys(found)]
 
 
 def _branches(n, campus) -> dict:

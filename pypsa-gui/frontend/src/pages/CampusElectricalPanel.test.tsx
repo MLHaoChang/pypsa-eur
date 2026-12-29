@@ -783,7 +783,7 @@ describe('CampusElectricalPanel', () => {
   it('names the values of the project that are infinite and so not used, five at most', async () => {
     const values: InfiniteValue[] = [
       { what: 'reactive_demand', name: 'odd' }, { what: 'size', name: 'pv' }, { what: 'hours', name: 'bess' },
-      { what: 'fault_level', name: 'grid' }, { what: 'size', name: 'chp' }, { what: 'size', name: 'g1' }, { what: 'size', name: 'g2' },
+      { what: 'fault_level', name: 'grid' }, { what: 'demand', name: 'cooling' }, { what: 'reactance', name: 'ln' }, { what: 'size', name: 'g2' },
     ]
     const lines = async (site_infinite: InfiniteValue[]) => {
       api.state.mockResolvedValue({ ...sized(), site_infinite })
@@ -795,7 +795,7 @@ describe('CampusElectricalPanel', () => {
       'The size of “pv” is infinite, so it is not used here. Correct it in the project.',
       'The storage hours of “bess” are infinite, so they are not used here. Correct them in the project.',
       'The grid’s fault level at “grid” is infinite, so it is not used here. Correct it in the project.',
-      'The size of “chp” is infinite, so it is not used here. Correct it in the project.',
+      'The power demand of “cooling” is infinite, so it is not used here. Correct it in the project.',
       'and 2 more infinite values are not used here.',
     ])
     cleanup()

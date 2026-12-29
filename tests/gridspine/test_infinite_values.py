@@ -54,6 +54,25 @@ def test_only_elements_of_the_file_are_named_and_each_once(n):
     assert found(n) == [("size", x) for x in ("pv", "out", "tank", "line")]
 
 
+def test_each_field_of_a_line_and_the_mw_of_a_load_have_their_own_word(n):
+    n.lines.loc["line", ["length", "r", "x", "b"]] = math.inf
+    n.loads_t.p_set = pd.DataFrame(
+        {"mill": [1.0, math.inf], "gas": math.inf}, index=n.snapshots
+    )
+    units = {x: {"pypsa_name": x} for x in ("mill", "tank")}
+    file = {"campus": {**FILE["campus"], "units": units}}
+    assert [(v["what"], v["name"]) for v in infinite_values(n, file)] == [
+        ("demand", "mill"),
+        *((x, "line") for x in ("length", "resistance", "reactance", "susceptance")),
+    ]
+
+
+def test_one_name_in_two_tables_is_named_once(n):
+    n.add("Link", "pv", bus0="grid", bus1="site", p_nom=math.inf)
+    n.generators.loc["pv", "p_nom"] = math.inf
+    assert found(n) == [("size", "pv")]
+
+
 def test_the_size_the_solve_chose_counts_not_the_one_before_it(n):
     n.generators.loc["pv", ["p_nom", "p_nom_extendable", "p_nom_opt"]] = [
         math.inf,

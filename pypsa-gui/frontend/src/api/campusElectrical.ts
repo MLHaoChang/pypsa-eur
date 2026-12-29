@@ -886,7 +886,7 @@ export interface IslandNote {
 
 /** A value that the project states as infinite, so that the campus page leaves it out. */
 export interface InfiniteValue {
-  what: 'reactive_demand' | 'size' | 'hours' | 'fault_level'
+  what: 'reactive_demand' | 'demand' | 'size' | 'hours' | 'length' | 'resistance' | 'reactance' | 'susceptance' | 'fault_level'
   name: string
 }
 
