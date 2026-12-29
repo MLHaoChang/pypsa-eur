@@ -136,6 +136,19 @@ TYPED = {
 ANSWER = ["Slack", "PQ", "PQ", "PV"]
 
 
+def test_an_infeasible_solve_of_buses_joined_by_links_only_keeps_what_was_typed():
+    """PyPSA labels a bus on its own but adds no ``SubNetwork`` for it."""
+    n = _two_regions()
+    n.remove("Line", list(n.lines.index))
+    for a, b in ("ab", "bc", "cd"):
+        n.add("Link", a + b, bus0=a, bus1=b, p_nom=100.0)
+    n.loads.loc["town", "p_set"] = 4000.0
+    typed = T.typed_topology(n)
+    assert "infeasible" in _run(n, voll=0.0)[1]
+    for table, old in typed.items():
+        assert getattr(n, table)[old.columns].equals(old)
+
+
 def _keeps_both(n):
     assert {c: n.buses[c].tolist() for c in TYPED} == TYPED
     assert n.generators["control"].tolist() == ["PQ", "PV"]
@@ -166,7 +179,7 @@ def test_a_separate_ac_flow_keeps_both():
 def test_an_ac_flow_that_fails_keeps_what_was_typed_and_the_last_answer(monkeypatch):
     n = _solve(_two_regions())
 
-    def fails(m, flow):
+    def fails(m, flow, *_):
         m.determine_network_topology()
         for part in m.sub_networks.obj:
             part.find_bus_controls()

@@ -423,6 +423,7 @@ def _run_planning(r: StageRun) -> None:
         solve_rules={
             **solve_rules.touching_in(r.ctx),
             **solve_rules.touching_with_a_margin(r.ctx),
+            **solve_rules.cost_touching_in(r.ctx),
         },
     )
 
@@ -551,7 +552,10 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             has_flat_schedule(ctx.network),
             start_costs=counts_starts(ctx.network),
             still=ctx.network,
-            solve_rules=solve_rules.touching_in(ctx),
+            solve_rules={
+                **solve_rules.touching_in(ctx),
+                **solve_rules.cost_touching_in(ctx),
+            },
             floor_rules=lambda: solve_rules.touching_with_a_margin(ctx),
         ),
     )

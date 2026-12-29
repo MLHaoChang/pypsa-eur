@@ -224,9 +224,13 @@ def test_adding_a_protection_block_changes_availability_as_its_closed_form():
 
 @pytest.fixture(scope="module")
 def dc_network():
+    """The servers alone critical, so the gas units can carry the demand without the
+    grid; the template marks its cooling too (``test_critical_load``)."""
     from project_templates import eh_templates as T
 
-    return T.BUILDERS["eh_datacenter"]()
+    n = T.BUILDERS["eh_datacenter"]()
+    n.loads["eh_critical"] = False
+    return n
 
 
 def test_template_gains_the_balance_of_plant(dc_network):

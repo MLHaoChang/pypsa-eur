@@ -44,7 +44,7 @@ def test_the_feedback_run_records_the_stage_it_names(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(study_chain, "record_stage", lambda d, stage, **kw: seen.append(stage))  # fmt: skip
     monkeypatch.setattr(feedback_store, "constraints_out", lambda *a: [])
-    feedback_store._write_planning(tmp_path, "r1", 1, {}, "net", None, None)
+    feedback_store._write_planning(tmp_path, "r1", 1, {}, "net", {}, None, None)
     assert seen == [feedback_store.STAGE]
 
 

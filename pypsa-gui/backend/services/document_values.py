@@ -477,7 +477,8 @@ def plan(n, doc: dict, component_class: str, citations: list, *, decimal_mark: s
                           "money_year": verdict["money_year"], "source": lineage, "notes": notes})
             if verdict["money_year"] is not None:
                 years.setdefault(verdict["money_year"], verdict["currency"])
-    needs, notes = T.money_needs(years, base_year, said="the document states")
+    needs, notes = T.money_needs(years, base_year, said="the document states",
+                                 fields=[c["field"] for c in cells if c["money_year"] is not None])
     return {"component_class": component_class, "source": src, "targets": {k: v for k, v in targets.items() if v},
             "cells": cells, "unmapped": unmapped, "needs": needs,
             "missing": [x["confirmation"] for x in needs if x["confirmation"] not in set(confirm or ())],

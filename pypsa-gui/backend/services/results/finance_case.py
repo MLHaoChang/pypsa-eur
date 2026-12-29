@@ -232,6 +232,7 @@ from services.results import battery_fade as _fade
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
+from services.results.case_money import extras_to_case_money, to_case_money, worth_naming
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -2003,22 +2004,16 @@ class _Side:
 
 
 def _island_critical_load(n) -> list[str]:
-    """`island_critical_load_mw:<mw>`: the mean critical load (`eh_critical`
-    buses) the island capability carries, for the break-even per MWh (the
+    """`island_critical_load_mw:<mw>`: the mean critical load (`critical_load`)
+    the island capability carries, for the break-even per MWh (the
     outage hours are the user's, `FinanceInputs.island_outage`). Nothing when
-    the network marks no critical bus."""
-    crit = set(n.buses.index[n.buses["eh_critical"].astype(bool)]) \
-        if "eh_critical" in n.buses.columns else set()
-    loads = [ld for ld in in_the_run(n.loads).index if str(n.loads.at[ld, "bus"]) in crit]
+    the network marks no critical load that is in the run."""
+    from services.adequacy import critical_load
+
+    loads = critical_load.critical_loads(n) & set(in_the_run(n.loads).index.astype(str))
     if not loads:
         return []
-    mw = 0.0
-    for ld in loads:
-        if ld in n.loads_t.p_set.columns:
-            mw += float(n.loads_t.p_set[ld].mean())
-        else:
-            mw += float(n.loads.at[ld, "p_set"])
-    return [f"island_critical_load_mw:{mw:g}"]
+    return [f"island_critical_load_mw:{critical_load.load_mw(n, loads).mean():g}"]
 
 
 def _shed_mwh(n, lost_load, loads: list[str], mask) -> float:
@@ -3258,8 +3253,6 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         # resolved COD (`cod_mismatch`), a refusal `not_built` must not cause.
         fin = fin.model_copy(update={"cod_by_asset": {
             k: v for k, v in fin.cod_by_asset.items() if k not in dropped}})
-    extras = tuple(extra_assets)
-    extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
 
     # C3: the template must be a year.
     info: dict[str, tuple[int, float]] = {}
@@ -3282,6 +3275,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     contracts = {c.id: c for c in parsed.contracts}
     owned_names = {name for _c, name in owned_list}
     base_year = info[_key(periods[0])][0]
+    extras, conversions = extras_to_case_money(tuple(extra_assets), fin, base_year)
+    extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
     site_gens = [g for g in _lp.site_generators(n, parsed) if not _switched_off(n, "Generator", g)]
     gen_links = _lp.site_generating_links(n, parsed)
     gens: dict[str, dict[str, float | None]] = {}
@@ -3447,7 +3442,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         flags.append("ledger_conservation_failed")
     elif conservation.ok is None:
         flags.append("ledger_conservation_not_established")
-    flags += list(ledger.flags) + list(conservation.flags)
+    # Battery wear is disclosed beside the value flows and is no cash flow: not a case flag, so no case hash moves.
+    flags += [f for f in ledger.flags if not f.startswith("battery_wear_")] + list(conservation.flags)
 
     lp_rate = _fin(getattr(cfg, "discount_rate", None))
     assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate)
@@ -3482,18 +3478,21 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # H2e: the CO2 lines priced per operating year, now that the COD is known.
     templates, counterfactual = _price_co2(templates, counterfactual,
                                            getattr(parsed, "co2_price", None), cod.year, flags)
+    # MONEY-YEAR-2, -3: the costs the network records in another money year, in the case's.
+    money = to_case_money(n, owned_list, assets, templates, counterfactual, fin, base_year)
+    conversions = worth_naming(money.conversions + conversions)
     lp = LpBasis(discount_rate=lp_rate,
                  inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
                  auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
                  asset_discount_rates=rates,
                  annuity_rate_basis=basis_in_force(cfg))
     case = FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
-                       templates=tuple(templates), assets=assets + extra_finance,
+                       templates=money.templates, assets=money.assets + extra_finance,
                        flags=tuple(dict.fromkeys(flags)),
-                       counterfactual=tuple(counterfactual), lp_basis=lp,
+                       counterfactual=money.counterfactual, lp_basis=lp,
                        counterfactual_hash=cf_hash, conservation_ok=conservation.ok,
                        extra_assets=extras, asset_cod=asset_cod,
-                       product_shortfall=shortfall,
+                       product_shortfall=shortfall, money_conversions=conversions,
                        unknown_output=(_unknown_output(baseline.network, parsed, cf_electricity.values())
                                        if cf_electricity else {})
                        | _unknown_output(n, parsed, electricity.values()),
@@ -3543,8 +3542,12 @@ def _canon(o):
                 del out["service_to"]
             if o.existing_renewal is False:
                 del out["existing_renewal"]
+            # CAMPUS-DEPR-1: read from the study's library and campus file, which `source_hash` covers.
+            del out["voltage_kv"], out["only_plant"]
             if o.stands_for == ():
                 del out["stands_for"]
+            if o.money_year is None:            # MONEY-YEAR-2: in the case's money
+                del out["money_year"]
         # P5 (staged builds) likewise: a case without stages, at the default
         # lead, keeps its pre-P5 hash.
         if isinstance(o, FinanceCase):
@@ -3560,6 +3563,12 @@ def _canon(o):
             # them it enters the hash, since the report reads it.
             if not o.party_scope:
                 del out["party_scope"]
+            # MONEY-YEAR-2: only a converted cost changes a figure, so only it enters
+            # the hash; a case that converts nothing keeps its hash.
+            out["money_conversions"] = [_canon(c) for c in o.money_conversions
+                                        if c.converted is not None]
+            if not out["money_conversions"]:
+                del out["money_conversions"]
             if o.inputs.stage_capex_lead_years == 1 and isinstance(out.get("inputs"), dict):
                 out["inputs"].pop("stage_capex_lead_years", None)
             # The island-capability break-even's outage hours (2026-10-15): not stated, the
