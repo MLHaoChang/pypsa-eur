@@ -731,3 +731,10 @@ def test_the_size_a_branch_counts_with(chosen, typed, solved, want):
 
     row = {"s_nom_extendable": chosen, "s_nom": typed, "s_nom_opt": solved}
     assert _size(row, "s_nom") == want
+
+
+def test_a_link_out_of_the_site_is_no_way_round():
+    n = _feed()
+    grid = n.links.at["import_poc", "bus0"]
+    n.add("Link", "export", bus0="crit", bus1=grid, p_nom=50.0)
+    assert _named(n) == {"feed": ["crit"]}
