@@ -10,7 +10,7 @@ import math
 import re
 from collections.abc import Iterable
 
-from services.finance.irr_note import _is_writable
+from services.finance.irr_note import is_writable
 
 #: Names a sentence lists before it says "and N more" (the files list them all).
 MAX_NAMES = 5
@@ -192,7 +192,7 @@ def year(v) -> int | None:
 
 def short(v, limit: int) -> str | None:
     """A text that every answer and file can carry and is no longer than `limit`, else None."""
-    ok = isinstance(v, str) and len(v) <= limit and _is_writable(v)
+    ok = isinstance(v, str) and len(v) <= limit and is_writable(v)
     return v if ok and not _CONTROL.search(v) else None
 
 
