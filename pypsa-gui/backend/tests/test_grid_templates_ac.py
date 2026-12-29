@@ -111,8 +111,9 @@ def test_every_hour_of_the_shipped_day_has_a_solution(build):
     }
     if build is _build.build_ieee39:
         # With the published limits kept (E2-21), the lightest hour leaves the band, with machines at their minimum of
-        # 140 and 150 Mvar. Several unit commitments cost nearly the same, and the solver's version, build and seed
-        # decide between them. So BUS_27 is just above or just below 1.1; the rest holds for all of them.
+        # 140 and 150 Mvar. Two unit commitments, 2,060,069 and 2,060,146, lie within the solver's gap of 0.01 %, and
+        # the number of threads decides between them (HiGHS 1.16.1: 2,060,146 with one or two). BUS_27 is at 1.1011 in
+        # the first and at 1.0997 in the second; the rest holds for both.
         assert set(left) == {3} and {"BUS_02", "BUS_25", "BUS_26"} <= left[3]
         assert volts.min(axis=None) > 0.9 and volts.max(axis=None) < 1.11
     else:
