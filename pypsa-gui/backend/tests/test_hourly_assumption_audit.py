@@ -125,6 +125,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "solver/load_smoothing.py": (1, "DC chain 07: each 06 high-res window covers one hour (len × resolution "
                                     "= 3600 s is checked beside it), so windows one hour apart are adjacent "
                                     "and the controller runs through the boundary"),
+    "solver/minimum_times.py": (1, "MOST: the largest minimum up or down time that is accepted. PyPSA counts it in "
+                                   "steps; the bound is a year of hourly steps and enters no calculation"),
     "solver/myopic.py": (1, "prose: nyears = Σ hours / 8760"),
     "solver/process_uc.py": (1, "YEAR_HOURS: the year time base is 8,760 hourly snapshots per period by "
                                 "construction (eh_site.stage_network); is_year_base counts snapshots, so a "
@@ -233,6 +235,7 @@ def test_the_inventory_is_pinned():
     # REAL-RATE-1: results/finance_case.py +1, cycles a year for the note on short-lived cells.
     # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
-    assert sum(c for c, _ in ALLOWED.values()) == 126
-    assert len(ALLOWED) == 66
+    # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
+    assert sum(c for c, _ in ALLOWED.values()) == 127
+    assert len(ALLOWED) == 67
     assert all(reason for _, reason in ALLOWED.values())

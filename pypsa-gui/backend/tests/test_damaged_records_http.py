@@ -3,6 +3,7 @@
 import io
 import json
 import zipfile
+from datetime import datetime
 
 import openpyxl
 import pytest
@@ -100,17 +101,24 @@ def test_the_lever_table_answers_with_what_a_file_can_hold(client, unit, session
 
 
 @pytest.mark.parametrize("stored", [5, "yesterday", HALF, None, ["x"]], ids=repr)
-def test_a_project_row_shows_a_date_when_the_stored_one_is_none(tmp_path, stored):
-    from datetime import datetime
+def test_a_project_row_shows_a_date_and_says_when_the_stored_one_is_none(
+    client, api_project, project_storage_dir, stored
+):
+    name = api_project("p")
+    path = project_storage_dir(name) / "metadata.json"
 
-    from routers.projects import _project_info
+    def row(created_at):
+        meta = json.loads(path.read_text()) | {"created_at": created_at}
+        path.write_text(json.dumps(meta))
+        (said,) = (p for p in client.get("/api/projects/").json() if p["name"] == name)
+        return said
 
-    (tmp_path / "metadata.json").write_text(json.dumps({"created_at": stored}))
-    assert datetime.fromisoformat(_project_info(tmp_path).created_at)
-    (tmp_path / "metadata.json").write_text(
-        json.dumps({"created_at": "2030-01-02T03:04:05+00:00"})
-    )
-    assert _project_info(tmp_path).created_at == "2030-01-02T03:04:05+00:00"
+    said = row(stored)
+    assert datetime.fromisoformat(said["created_at"])
+    assert said["details_unreadable"] is True
+    said = row("2030-01-02T03:04:05+00:00")
+    assert said["created_at"] == "2030-01-02T03:04:05+00:00"
+    assert said["details_unreadable"] is False
 
 
 def _csv(value):
