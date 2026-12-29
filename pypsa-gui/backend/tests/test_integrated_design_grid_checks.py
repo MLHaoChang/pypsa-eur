@@ -289,6 +289,8 @@ def test_an_hour_without_a_solution_hides_no_overload_in_another(unsolved, told)
     assert "import at 104 % of its rating" in got.detail
     assert told.replace(" (2 of 3 hours do not pass)", "") in got.detail
     assert got.detail.count("2 of 3 hours do not pass") == 1
+    # Without a solution before any loss, no single loss is to blame.
+    assert ("Loss of engine at hour 3" in got.detail) == (unsolved is NO_FIGURES)
 
 
 def test_each_kind_of_failure_has_its_own_hour():
