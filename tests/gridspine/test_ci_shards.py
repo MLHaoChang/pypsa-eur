@@ -187,6 +187,6 @@ def test_the_gridspine_check_waits_for_every_shard_and_checks_what_ran():
 
 def test_a_change_to_the_split_or_its_check_runs_the_suite():
     wanted = WORKFLOW.split("\n          gridspine:\n", 1)[1]
-    wanted = wanted.split("\n          gui_frontend:\n", 1)[0]
+    wanted = wanted.split("\n          gui_frontend:\n", 1)[0] + "\n"
     for name in ("tests/_shard.py", "tools/check_shards.py"):
         assert f"- 'pypsa-gui/backend/{name}'\n" in wanted
