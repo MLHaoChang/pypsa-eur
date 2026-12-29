@@ -3,31 +3,35 @@
 
 # 49 The off-grid plan keeps the frequency after a loss
 
-Status: draft, waits for GK GridSpine's OK
-Size: S
+Status: GO from GK GridSpine (29 December, on 3e5283bb61), with an exact row; its conditions are in the text
+Size: S to M
 Review: GK GridSpine
 Builder: the microgrid session (7), decided by the coordinator on 29 December; after its MG-REPAIR-1 PR
-Blocked by: GK GridSpine's OK, #3351 on master, the MG-REPAIR-1 PR
+Blocked by: #3351 on master, the MG-REPAIR-1 PR
 
 **Fault:** the plan keeps enough power for the loss of the PV, a unit or a load step, but not enough droop. The grid check then fails on the settled frequency. Microgrid, 5 new batteries, hour 110: 11.35 MW of PV lost, 11 MW per Hz of droop gain, 1.03 Hz off, limit 1 Hz. Without the row the search has to buy 6 batteries (EUR 5.84 million); with it 1 battery and 1 diesel have no failed check (2.35 million). Table: issue 47, Microgrid.
 
 **What is there already** (`services/solver/island.py`): the droop gain `k_sum`, the limit `qss_band_hz` of the steady island, and the row for the pickup blocks (`Island-qss-block`). `_event_rows` builds the power rows for load step (E2), loss of a unit (E3) and loss of the PV (E5), without the frequency.
 
-## Condition
+## Conditions
 
-1. Each event row of E2, E3 and E5 gets a second row: droop gain that remains x allowed deviation >= the step + the site's losses. For E3 the gain without the lost unit. Same scenario, same limit and same units as the check judges with (`gridspine` `frequency.campus_frequency_study`).
-2. Gain of a battery that reaches its limit during the event is less than its droop says. Say in the docstring how this is covered: a margin, or a row that is exact. The measurement held PV at 97 % of the full gain and passed with 1, 3, 4 and 5 new batteries; that is no proof of the margin.
-3. A genset counts only as the check counts it (online, droop governor).
-4. A site that cannot hold the row says which event and by how much, as the other rows do. It doesn't become a silent skip.
+1. **Exact row, no margin.** A unit gives the smaller of its headroom and gain x deviation. Per grid-forming battery and hour a variable c with c <= headroom and c <= K x B; the row: sum of c >= step + the site's losses. A larger c only helps, so c settles at the minimum, as `Island-genset-credit` does. The check's `_settled_hz` works the same way.
+2. **It replaces the power row of the same event,** which it implies. One c per unit, hour and direction serves E2, E3 and E5; E3 leaves out the lost unit's c.
+3. **B, the allowed deviation:** upward min(`qss_band_hz`, f0 - `f_min_hz`), downward min(`qss_band_hz`, `f_max_hz` - f0), from the steady island's limits. A limit stated with two values isn't judged by the check: the row invents none, and the facts say so.
+4. **Both directions:** the loss of a charging battery (`Island-n1-down`) too.
+   **Loss of the grid (E1):** its settled row counts the full gain of a battery near its limit. Same c there, in this PR.
+   **Gensets:** with a droop governor c is also limited by K x B, on top of today's credit; an isochronous one keeps today's credit; not running, no c.
+   A site that can't hold the row says which event and by how much, as the other rows do. No silent skip.
 5. Rows off or skipped: nothing changes, to the last digit. The staged microgrid keeps no failing hour; its cost before and after is in the PR.
-6. Stored results that the row changes read out of date.
+6. Bought sizes change: stored results of projects with these rows read out of date, and the frequency cuts found for them count as old.
 
 ## Tests, each with a mutant that fails it
 
 - Made-up site: battery 10 MW, droop 2 %, 50 Hz, limit 1 Hz, charging at 5 MW, PV 12 MW: the power row holds it, the frequency row limits PV to 10 MW less the losses. Mutant: the row is missing.
+- Two batteries of 10 MW, droop 2 %, band 1 Hz, one discharging at 8 MW, one charging at 8 MW: they give 2 + 10 = 12 MW, so a loss of 12 MW less the site's losses is allowed. Mutants: sum of the headrooms (20 MW); sum of the gains (20 MW).
 - Droop 4 % on the same site: 5 MW. Mutant: droop left out of the gain.
 - Loss of one of two equal batteries: gain of the other only. Mutant: full gain.
 - One-year microgrid with 5 new batteries and all sizes fixed: no failing hour (today 1); yearly cost within EUR 0.02 million of 3.358 million.
-- The check's settled frequency and the row agree on an hour in which no battery is at its limit, within 0.01 Hz.
+- The check's settled frequency and the row agree on an hour in which no battery is at its limit, within 0.01 Hz. The same in an hour with a battery at its limit.
 
-**Not in it:** sharing between equal batteries (2 new batteries, hours 40 and 136: one charges at full rating while the others stand at 0 and is overloaded). GK GridSpine decides whether that joins PR 0 of issue 47.
+**Not in it:** sharing between equal batteries: PR 0 of issue 47.
