@@ -814,8 +814,8 @@ export default function AssistantModelSettings() {
 
       {active_profile_problem && (
         <p role="alert" className="text-xs text-warn" data-testid="assistant-model-active-problem">
-          {active_profile_problem}. New chats get no answer until you choose another
-          model below.
+          {active_profile_problem}. Chats without their own model get no answer until you choose
+          another one below.
         </p>
       )}
 

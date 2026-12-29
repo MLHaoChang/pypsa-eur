@@ -775,7 +775,7 @@ describe('a chosen model that cannot be read', () => {
     renderSection()
     const line = await screen.findByTestId('assistant-model-active-problem')
     expect(line.textContent).toBe('The chosen model profile “My server” can\'t be used: its saved settings are damaged. '
-      + 'New chats get no answer until you choose another model below.')
+      + 'Chats without their own model get no answer until you choose another one below.')
     for (const radio of screen.getAllByRole('radio')) {
       expect((radio as HTMLInputElement).checked).toBe(false)
     }
