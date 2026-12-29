@@ -643,11 +643,11 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
 
 def goal_fields(nearest, final) -> dict:
     """A finished loop record's ``event_h`` / ``settle_draws`` /
-    ``settle_reason`` / ``range_h`` / ``feeder_text``: the nearest iterate's goal verdict when the loop ended
+    ``settle_reason`` / ``range_h`` / ``feeder_text`` / ``feeds_note``: the nearest iterate's goal verdict when the loop ended
     not confident, else the final iterate's, else all None."""
     row = nearest if nearest is not None else final
     goal = ((row or {}).get("mc") or {}).get("goal") or {}
     return {
         k: goal.get(k)
-        for k in ("event_h", "settle_draws", "settle_reason", "range_h", "feeder_text")
+        for k in ("event_h", "settle_draws", "settle_reason", "range_h", "feeder_text", "feeds_note")
     }

@@ -426,6 +426,8 @@ def start_mc(
                 except BatchStopped:
                     metrics, goal = range_certificate.stopped_short(metrics, shown, goal_of)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
+            if goal is not None:
+                goal = site_shortfall.noted(whole, goal)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

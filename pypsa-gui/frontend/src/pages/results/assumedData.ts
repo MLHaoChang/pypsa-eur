@@ -42,6 +42,8 @@ export function readAssumedData(payload: Record<string, unknown> | null | undefi
   said: EhAssumedRanges | null; noData: string | null
   /** Supply without failure data holds back a reached goal: the verdict in words, in place of `noData`. */
   holds: string | null
+  /** Branches that loads depend on without a second way (E4-13). */
+  feeds: string | null
 } {
   const raw = payload?.assumed_ranges
   const notes = field(raw, 'notes')
@@ -54,5 +56,6 @@ export function readAssumedData(payload: Record<string, unknown> | null | undefi
     },
     noData: holds ? null : missing,
     holds: holds ? missing : null,
+    feeds: text(payload?.feeds_note),
   }
 }

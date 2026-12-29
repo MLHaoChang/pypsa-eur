@@ -633,6 +633,19 @@ describe('McPanel goal verdict', () => {
     expect(screen.getByTestId('mc-assumed-data').textContent).toBe('“Solar” has no failure data.A note.')
   })
 
+  it('a branch without a second way stands under the verdict (E4-13)', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'pass', confident: true,
+          settle_draws: null, settle_reason: null, feeds_note: 'The goal is met even with “t1” out.' },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-assumed-data-feeds')).textContent).toBe('The goal is met even with “t1” out.')
+  })
+
   it('supply without failure data holds the goal back: said once, as the verdict', async () => {
     const text = 'Not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
     vi.mocked(resultsApi.getMc).mockResolvedValue({

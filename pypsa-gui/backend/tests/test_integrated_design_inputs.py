@@ -64,6 +64,7 @@ RULE_MODULES = {
     "services.adequacy.unit_sizes",
     "services.adequacy.one_unit",
     "services.adequacy.hub_parts",
+    "services.adequacy.single_feeds",
     "services.adequacy.run_up",
     "services.adequacy.joint_outages",
     "services.adequacy.assumed_ranges",

@@ -132,6 +132,9 @@ class Pocket:
     unmet: np.ndarray | None = None
     # Only these combinations count (``bound_undrawn``); None: all.
     only_out: list[tuple[str, ...]] | None = None
+    # E4-13, a branch without a second way (``single_feeds``): its table. Its
+    # ``unmet`` is its share of time out, ``buses`` the loads that need it.
+    branch: str | None = None
 
 
 @dataclass
@@ -1307,7 +1310,7 @@ def parts_in(
     if not (parts or {}).get("short"):
         return parts
     w = np.asarray(weights, dtype=float)
-    bounds = [p for p in pockets if p.unmet is not None]
+    bounds = [p for p in pockets if p.unmet is not None and p.branch is None]
     short = [
         {**x, "lole_h": pocket_terms([p], w)[0] / (years or 1.0)}
         for x, p in zip(parts["short"], bounds, strict=True)
@@ -1391,6 +1394,7 @@ def bounded_verdict(
     held: dict = {"pockets": [], "chained": no_bound}
     p_h = bound_hours(bounded, weights)
     over = p_h is not None and hi + p_h > target_h
+    branches = [p for p in bounded if p.branch is not None]
     # E4-29: a part of the hub is no must-stay-on bus behind its own feeder.
     bounded = [p for p in bounded if p.unmet is None]
     if over and (short or {}).get("short"):
@@ -1405,7 +1409,7 @@ def bounded_verdict(
         p_h = bound_hours(bounded, weights) or 0.0
         if said and hi + p_h <= target_h:
             bounded = []  # not what breaks the goal
-        elif not said and not bounded:
+        elif not said and not bounded and not branches:
             # Each too small to name: the sum is over the goal all the same.
             total = sum(x["lole_h"] for x in short["short"])
             most = max(short["short"], key=lambda x: x["lole_h"])
@@ -1415,6 +1419,16 @@ def bounded_verdict(
                 f"{target_h / per_year:g} h/yr. The largest is "
                 f"{_quoted(most['buses'])}{' together' if len(most['buses']) > 1 else ''}"
             )
+    if over and branches:
+        held["branches"] = sorted(p.feeders[0] for p in branches)
+        unbounded.append(
+            f"{branches_text(branches, weights, per_year)}, which with the other hours "
+            f"exceeds the goal of {target_h / per_year:g} h/yr. A second way beside "
+            f"{'it' if len(branches) == 1 else 'each'}, or equipment with fewer outages, "
+            "would settle it"
+        )
+        if hi + (bound_hours(bounded, weights) or 0.0) <= target_h:
+            bounded = []  # not what breaks the goal
     if unbounded:
         held["unbounded"] = unbounded
     if over and bounded:
@@ -1634,6 +1648,56 @@ def certification_note(
     if not sampled and parts:
         parts = ["; ".join(parts)]
     return "Must-stay-on feeders: " + ". ".join(parts + said) + "."
+
+
+def _hours_listed(found: list[tuple[float, str]]) -> str:
+    """The branches with the hours a year each is out, the most first."""
+    from services.adequacy.scope_statements import shown_name
+
+    def said(h: float) -> str:
+        return f"{h:.3g} h/yr" if h >= 0.01 else "less than 0.01 h/yr"
+
+    found = sorted(found, key=lambda x: (-x[0], x[1]))
+    names = [f"“{shown_name(name)}” ({said(h)})" for h, name in found[:3]]
+    if len(found) > 3:
+        names.append(f"{len(found) - 3} more ({said(sum(h for h, _ in found[3:]))})")
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def branches_text(branches: list[Pocket], weights, years: float) -> str:
+    """Why ``single_feeds`` branches keep a goal open; no full stop."""
+    w = np.asarray(weights, dtype=float)
+    hours = [(pocket_terms([p], w)[0] / (years or 1.0), p.feeders[0]) for p in branches]
+    found = [x for x in hours if x[0] > 0.0]
+    its = "its" if len(found) == 1 else "their"
+    return (
+        f"Loads depend on {_hours_listed(found)}, with no second way that carries them alone. "
+        f"The simulation does not draw {its} outages, so {its} whole time out is added to the "
+        "upper end of the range"
+    )
+
+
+def feeds_note(feeds: dict | None, verdict: str | None) -> str | None:
+    """What stands beside a verdict on a site with ``FleetScope.single_feeds``: that a goal met holds with these
+    outages, and which have no outage data. None beside a miss, which more outages leave a miss."""
+    from services.adequacy.scope_statements import quoted
+
+    if not feeds or verdict in ("miss", "fail"):
+        return None
+    out = []
+    if verdict == "pass" and (found := feeds["counted"]):
+        out.append(
+            "The goal is met even with the whole time out of "
+            f"{_hours_listed([(x['lole_h'], x['name']) for x in found])} counted as shortfall. Loads depend on "
+            f"{'it' if len(found) == 1 else 'them'}, with no second way that carries them alone."
+        )
+    if rows := feeds["no_data"]:
+        one = len(rows) == 1
+        out.append(
+            f"Not counted: loads depend on {quoted([x['name'] for x in rows])}, which {'has' if one else 'have'} no "
+            f"usable outage data. Enter {'it' if one else 'them'} and run again."
+        )
+    return " ".join(out) or None
 
 
 def left_out_feeders(rows: list[dict], pockets: list[Pocket], inputs) -> list[dict]:

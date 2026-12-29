@@ -81,6 +81,7 @@ RULE_MODULES = (
             "unit_sizes",
             "one_unit",
             "hub_parts",
+            "single_feeds",
             "run_up",
             "joint_outages",
             "assumed_ranges",

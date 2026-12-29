@@ -711,3 +711,20 @@ def test_a_study_whose_table_took_plants_at_their_average_is_marked():
     n = _net()
     n.generators["outage_rate_value"] = 7.0
     assert R._table_averaged(n)
+
+
+def test_a_pass_from_before_a_branch_counted_is_marked_where_one_can_fail():
+    """E4-13: only a pass can be lost, and only where a branch inside the site has outage data."""
+
+    def said(verdict):
+        cert = {"certification": {"payload": {"verdict": verdict}}}
+        return _record(report={"mc_lole_h": 1.0, "sections": cert}, **{R.ENGINE_KEY: 26})  # fmt: skip
+
+    n = _net()
+    n.add("Line", "cable", bus0="b", bus1="c", s_nom=9.0, x=0.1)
+    assert not R.outdated(said("pass"), n)
+    n.lines["outage_rate_value"], n.lines["outage_rate_basis"] = 0.01, "FOR"
+    assert R.outdated(said("pass"), n)
+    assert R.outdated(said("pass"), None)
+    assert not R.outdated(said("fail"), n)
+    assert not R.outdated({**said("pass"), R.ENGINE_KEY: 27}, n)

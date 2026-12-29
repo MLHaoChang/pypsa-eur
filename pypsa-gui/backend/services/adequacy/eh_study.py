@@ -611,6 +611,16 @@ def _judged_block(st: _Study, res: dict, target_h, years: float, weights, frozen
                           "draws_needed": max(x["draws_needed"] for x in held)}}
 
 
+def _note_feeds(st: _Study) -> None:
+    """E4-13: what stands beside the final verdict on branches without a second way."""
+    from services.adequacy.critical_feeders import feeds_note
+
+    status, payload, _note = st.sections.get("certification") or (None, None, None)
+    if status == "ok" and payload["verdict"] is not None:
+        if note := feeds_note((payload["fleet_scope"] or {}).get("single_feeds"), payload["verdict"]):
+            payload["feeds_note"] = note
+
+
 def _stage_mc_certify(st: _Study) -> None:
     """MC LOLE certification of the ENS plan (spec decisions 1–2, §4 P11).
 
@@ -859,6 +869,7 @@ def _stage_mc_certify_ranges(st: _Study) -> None:
     from services.adequacy.range_certificate import certify
 
     certify(st, _stage_mc_certify, _fixed_plan)
+    _note_feeds(st)
 
 
 def _private_copy(network):

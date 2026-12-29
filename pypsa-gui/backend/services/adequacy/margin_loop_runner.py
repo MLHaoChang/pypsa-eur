@@ -24,6 +24,7 @@ from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy import site_shortfall
 from services.adequacy.mc_loop_runner import project_outages
 from services.adequacy.enough_draws import MAX_LOOP_DRAWS
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.lole_verdict import (
     LOOP_JUDGES_THE_AVERAGE,
     goal_fields,
@@ -392,8 +393,13 @@ def start_margin_loop(
         with lock:
             return site_shortfall.read_loop(n, base_cfg, island, outages)
 
+    # The site of the last solve: its hash and its judging read the same plan.
+    kept: list = []
+
     def _ready():
-        return site_shortfall.ready(*_read())
+        if not kept:
+            kept.append(site_shortfall.ready(*_read()))
+        return kept[0]
 
     def _hash(site) -> str:
         """sha256 over exactly what the MC reads: units, storage and residual
@@ -474,6 +480,7 @@ def start_margin_loop(
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
     def solve_at(x: float) -> dict:
+        kept.clear()
         _last_at_ceiling[0] = False
         """One capacity-expansion solve at the margin ``x`` stands for, read
         out exactly as ``run_frontier_sweep`` reads its points. Solve failures
@@ -815,6 +822,7 @@ def start_margin_loop(
         "finished_at": None,
         # LC-37: the edit counter when the loop STARTED, as the EH study
         # keeps it; `edited_since_study` compares it.
+        ENGINE_KEY: ENGINE_REVISION,
         "network_revision": preflight_revision,
         "thread": None,
         "stop_event": stop_event,
@@ -1089,6 +1097,7 @@ def start_margin_loop(
             if staged:
                 warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MARGIN_MULTI_PERIOD_WARNING_V1
             share = site_shortfall.feeders_share_text(last_site[0], status, target)
+            beside = goal_fields(nearest_out, final_out)
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -1104,7 +1113,7 @@ def start_margin_loop(
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
-                **goal_fields(nearest_out, final_out),
+                **beside,
                 **plan_batteries_field(record, nearest_out, final_out),
                 lever_star=m_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
@@ -1117,6 +1126,7 @@ def start_margin_loop(
                                  base_restored=bool(base_restored))
                 + met_range_text(final_out, nyears)
                 + share
+                + (f" {told_note}" if (told_note := beside.get("feeds_note")) else "")
                 + met_condition(status, missing),
                 feeders_share=share.strip() or None,
                 no_failure_data=missing,

@@ -254,6 +254,7 @@ def test_goal_fields_prefer_the_nearest_iterate():
         "settle_reason": None,
         "range_h": None,
         "feeder_text": None,
+        "feeds_note": None,
     }
     assert goal_fields(None, final)["event_h"] == 0.1
     assert goal_fields(None, None) == {
@@ -262,6 +263,7 @@ def test_goal_fields_prefer_the_nearest_iterate():
         "settle_reason": None,
         "range_h": None,
         "feeder_text": None,
+        "feeds_note": None,
     }
 
 
