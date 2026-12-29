@@ -8,3 +8,9 @@
 ## Where I am (29 Dec)
 - PR 1 = #3492 head 30ecaf37e: Security OK on that head (any new commit needs a new one). GK merge rules and second pass pending. Plan of PR 2 also sent to Security.
 - PR 2: plan sent to GK merge rules and second pass (part rule in carries.py, limit 30 lines); build after GO, on a branch claude/use-less-renew stacked on PR 1.
+
+## Security's conditions for PR 2 (GO as given, 29 Dec 02:32Z; I agree with all)
+SECURITY carries only if every file changed since its OK is (a) a test or a note per gate_files.py, or (b) .ts/.tsx/.css under pypsa-gui/frontend/src/ outside api/ and auth/, old AND new content free (case-insensitive) of: innerHTML outerHTML insertAdjacentHTML document.write DOMParser srcDoc iframe <object <embed rehype href={ src={ url( @import window.location location.href|assign|replace window.open createObjectURL fetch axios XMLHttpRequest EventSource WebSocket sendBeacon serviceWorker localStorage sessionStorage indexedDB document.cookie postMessage eval "new Function" import(
+Lines: added test lines not counted, removed ones counted, deleted test file always a hit; sum commit by commit from the OK sha (no net diff). Nothing carries if that reviewer's newest verdict is NOT OK.
+Must-NOT-carry tests: line in project_acl.py; service reading n.meta; new dangerouslySetInnerHTML; risky word removed; file moved api/ -> pages/; deleted test; 16+16 lines; partly-gate file; NOT OK after OK; git/parser failing.
+PR 2 needs Security's verdict on its exact head. GK and second pass GO still pending.
