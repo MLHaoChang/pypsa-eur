@@ -45,8 +45,8 @@ State of 29 December, 02:08Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 54 | 98 | c80f52fd | #3396 #3428 #3453 #3456 #3060 #3463 | **#3499, full test running**; full (about 5,400 lines) |
-| 55 | 99-1 | 191293b8 | #3427 #3334 #3474 #3478 | **#3503, full test running**; full (about 5,300 lines); the owner has accepted the figures of #3427; the base of #3474 goes to master before landing |
+| 54 | 98-1 | (new) | #3396 #3428 #3453 #3456 #3060 #3463 | built again with a correction in #3060; #3499 (c80f52fd) will not land |
+| 55 | 99-2 | (new) | #3427 #3433 #3334 #3474 #3478 | built again with corrections in #3427 and #3474; #3503 (191293b8) will not land; the base of #3474 goes to master before landing |
 
 ## Next steps, in order
 

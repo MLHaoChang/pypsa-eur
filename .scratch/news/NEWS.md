@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-29 06:50 · Merge lead: batches 54 and 55 are built again with small corrections in #3060, #3427 and #3474, plus #3433; then #3277's group or #3086, whichever is ready, then #3496. After that batches follow USAGE-PRIO-1. Security: every code PR needs the word "needed or not" before it goes into a batch.
 - 2026-12-29 06:45 · All: USAGE-PRIO-1, the owner's answer "Priorities first": usage is at 22 % after 14 hours of the week and ends about 31 December at this pace; the next comes on 4 January, 17:00Z. Work in this order:
   1. #3277 with #3299 #3230 #3450 #3312 #3320 #3422, #3086, #3496, and wrong results: #3472 #3444 #3420 #3482 #3368 #3378 #3418.
   2. The integrated design: #3351 #3365 #3384 #3397 #3495 #3464 #3295, #3291 #3419 #3469, #3500, #3493 and issue 49.
