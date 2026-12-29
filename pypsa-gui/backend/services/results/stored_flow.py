@@ -148,15 +148,21 @@ def _pf(value) -> float | None:
 
 def _load_row(r) -> dict:
     source = _optional(r["source"], text, False)
+    # next to no MW beside its Mvar: the table is written with ten digits, so the number became 0
+    pf = None if number(r["pf"]) == 0 else r["pf"]
     out = {
         "load": _optional(r["load"], text, False),
         "source": source,
-        "pf": _optional(r["pf"], _pf, not _SOURCES[source]),
+        "pf": _optional(pf, _pf, not _SOURCES[source]),
         "pf_campus_file": _optional(r["pf_campus_file"], _pf),
         "kind": reason(_optional(r["kind"], text)),
     }
     if "pf_load" in r:  # both came later
         out["pf_load"] = _optional(r["pf_load"], _pf)
+    if "component" in r:  # a Link that draws power; a load's row has none
+        if r["component"] != "Link":
+            raise ValueError
+        out["component"] = "Link"
     if "file_zero" in r:
         out["file_zero"] = _optional(r["file_zero"], _ok, False)
     return out
@@ -175,6 +181,7 @@ def load_table(value) -> dict | None:
             "error": reason(_optional(value["error"], text)),
             "campus_file": _optional(value["campus_file"], _ok, False),
             "links": [_optional(x, text, False) for x in links],
+            "links_counted": value.get("links_counted") is True,
         }
     except (KeyError, TypeError, ValueError):
         return None

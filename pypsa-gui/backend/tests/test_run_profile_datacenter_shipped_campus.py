@@ -12,19 +12,21 @@ from services import campus_electrical_service as ce
 from services import run_actions, run_gates
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 from tests.test_campus_scan_and_grid_code_since_run import _publish
-from tests.test_run_profile_datacenter_staged import T, _cases, _contingency, _settle
+from tests.test_eh_staged_hubs import _solve
+from tests.test_run_profile_datacenter_staged import _cases, _contingency, _settle
 
 
 # CT-5: what the shipped templates read, check by check, with the generic code published.
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
-def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(hub, tid):
+def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
+    hub, tid, monkeypatch, tmp_path
+):
     from services import project_registry
 
-    n = T.BUILDERS[tid]()
-    n.optimize(
-        solver_name="highs",
-        **({"multi_investment_periods": True} if len(n.investment_periods) else {}),
-    )
+    # Solved as the app does, with the template's own settings and island rows. A bare `n.optimize` leaves the UPS
+    # battery free to recharge at any hour of equal cost, and one such plan puts IT_BUS at 0.9492 pu with a
+    # transformer out, against 0.95 (.scratch/engine-prices/issues/03-equal-cost-battery-hours.md).
+    n, _cfg, _state = _solve(tid, monkeypatch, tmp_path)
     n.export_to_netcdf(str(project_registry.ensure_project_dir(hub) / "network.nc"))
     _publish(hub, "sagc_dc")
     ce.draft(hub)
