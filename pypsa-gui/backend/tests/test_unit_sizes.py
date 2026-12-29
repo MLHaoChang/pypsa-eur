@@ -120,6 +120,13 @@ def test_an_entered_size_that_is_no_size_is_refused(bad):
         split(c=cfg(g=bad))
 
 
+def test_a_whole_number_too_large_for_the_calculation_is_named_as_such():
+    with pytest.raises(UnitSizeError, match="got a number that is too large"):
+        split(c=cfg(g=10**400))
+    with pytest.raises(UnitSizeError, match="got -5"):
+        split(c=cfg(g=-5.0))
+
+
 def test_a_size_that_gives_too_many_units_is_refused():
     assert len(split(float(MAX_UNITS), c=cfg(g=1.0)).sizes_mw) == MAX_UNITS
     with pytest.raises(UnitSizeError, match="g"):

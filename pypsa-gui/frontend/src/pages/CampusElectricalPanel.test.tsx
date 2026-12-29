@@ -11,6 +11,7 @@ import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { parse } from 'yaml'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import type { CampusRunJob, CampusState, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
 import CampusElectricalPanel from './campusTestParts'
 import OnePart, { CampusResultsPanel as ResultsOnly, CampusStudyPanel as StudyOnly } from './CampusElectricalPanel'
@@ -274,7 +275,7 @@ describe('CampusElectricalPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
     await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', {
       k: 2, pf: 0.95, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true,
-      invest: true, pcc_switchgear_by_operator: false, pcc_tap_control: 'campus',
+      invest: true, pcc_switchgear_by_operator: false, pcc_tap_control: 'campus', cable_derating: 0.8,
     }))
   })
 
@@ -298,6 +299,36 @@ describe('CampusElectricalPanel', () => {
     await userEvent.click(box)
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
     await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', expect.objectContaining({ invest: false })))
+  })
+
+  it('takes 80 % of a library cable\'s rated current unless the user types another share', async () => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
+    api.run.mockResolvedValue(sized())
+    renderPanel()
+    const share = (await screen.findByLabelText('Usable cable current (% of rated)')) as HTMLInputElement
+    expect(share.value).toBe('80')
+    await userEvent.clear(share)
+    await userEvent.type(share, '72.5')
+    await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
+    await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', expect.objectContaining({ cable_derating: 0.725 })))
+  })
+
+  it.each(['0', '', '120', 'abc'])('does not start a run with "%s" as the usable cable current, and says why at the field', async typed => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
+    renderPanel()
+    const share = (await screen.findByLabelText('Usable cable current (% of rated)')) as HTMLInputElement
+    expect(share.getAttribute('aria-invalid')).toBeNull()
+    await userEvent.clear(share)
+    if (typed) await userEvent.type(share, typed)
+    const why = document.getElementById(share.getAttribute('aria-describedby')!)!
+    expect(why.textContent).toBe('Usable cable current must be above 0 and at most 100 %.')
+    expect(share.getAttribute('aria-invalid')).toBe('true')
+    const run = screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement
+    expect(run.disabled).toBe(true)
+    await userEvent.clear(share)
+    await userEvent.type(share, '100')
+    expect(screen.queryByText(/must be above 0/)).toBeNull()
+    expect(run.disabled).toBe(false)
   })
 
   it('leaves the PCC switchgear to the campus by default, and sends the operator setting when it is ticked', async () => {
@@ -494,6 +525,21 @@ describe('CampusElectricalPanel', () => {
     expect(screen.queryByTestId('compliance-rms')).toBeNull()
   })
 
+  it('a transformer that may be half of one connection reads not judged with the reason, and an undersized one keeps its verdict', async () => {
+    const s = sized()
+    const why = 'the project does not say whether the links “a” and “b” are one connection.'
+    const half = { ...s.results!.transformers[0], recommended_unit_mva: null }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, links_reason: why, transformers: [
+      { ...half, group: 'A', adequate: null, note: `Not judged: ${why}`, not_judged: why },
+      { ...half, group: 'B', adequate: false, note: `The split of the flow over two links may be the only cause: ${why}` }] } })
+    renderPanel()
+    const a = await screen.findByTestId('trafo-verdict-A')
+    expect(a.textContent).toBe('not judged Two links may be one connection.')
+    expect(a.closest('tr')!.textContent).toContain('51.78 MVA—not judged')
+    expect(screen.getByTestId('trafo-verdict-B').textContent).toBe('undersized The split of the flow over two links may be the only cause.')
+    expect(screen.getByTestId('trafo-links-reason').textContent).toBe('The project does not say whether the links “a” and “b” are one connection.')
+  })
+
   it('labels a transformer group the investment buys as planned, not as a bare verdict', async () => {
     // A drafted rating can pass while the investment still buys the group
     // (a placeholder 1 x 100 MVA beside 3 x 25 MVA bought for N-1): the verdict
@@ -569,6 +615,71 @@ describe('CampusElectricalPanel', () => {
     renderPanel()
     const bought = (await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent
     expect(bought).toContain('drafted rating not confirmed')
+  })
+
+  it('says once which studies a campus with switches does not get, and each says so in its place', async () => {
+    const s = sized()
+    const all = 'This campus has switches. Not calculated yet: harmonics, purchases, equipment schedule.'
+    const closed = { error: NOT_CALCULATED }
+    api.state.mockResolvedValue({ ...s, owner_assets_not_calculated: true, results: { ...s.results!, not_calculated: all,
+      investment: null, compliance_invested: null, purchases: closed, harmonic_scan: closed as never,
+      harmonic_emission: closed as never, dips_restart: closed as never } })
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('campus-not-calculated')).textContent).toBe(all)
+    for (const id of ['campus-purchases-closed', 'scan-error', 'emission-error', 'dips-error', 'campus-cases-closed'])
+      expect(screen.getByTestId(id).textContent).toBe(NOT_CALCULATED)
+    expect(screen.getByTestId('switchgear-closed').textContent).toContain(NOT_CALCULATED)
+    expect(screen.getByText(/do not support switches yet\.$/)).toBeTruthy()
+    expect(screen.queryByText(/needs a least-cost run first/)).toBeNull()
+    unmount()
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    await screen.findByTestId('comp-capacitive')
+    for (const id of ['campus-not-calculated', 'campus-purchases-closed', 'campus-cases-closed', 'switchgear-closed'])
+      expect(screen.queryByTestId(id)).toBeNull()
+  })
+
+  it('says why hours have no result shortly in each row and whole once', async () => {
+    const s = sized()
+    const why = 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact. No supply: “DC_LOAD”.'
+    const row = { ...s.results!.compliance[0], no_result: why, no_result_short: 'No result in 1 of the 2 studied hours.', detail: `${why} At -5.2 Mvar.` }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, compliance_invested: null,
+      compliance: [row, { ...row, check: 'switch_loading', value: null, limit: null, limit_min: null, limit_max: null, detail: `${why} “BC”: 0.2 kA.` }] } })
+    renderPanel()
+    expect((await screen.findByTestId('compliance-no-supply')).textContent).toBe(why)
+    const shown = screen.getByTestId('compliance-switch_loading').textContent!
+    expect(shown).toContain('Current through switches')
+    expect(shown).toContain('No result in 1 of the 2 studied hours. “BC”: 0.2 kA.')
+    expect(shown).not.toContain('First one')
+    // a limit exists, it is only not known here
+    expect(screen.getByTestId('compliance-limit-switch_loading').textContent).toBe('—')
+  })
+
+  it('names the switch position of the highest fault current, and a bus without supply', async () => {
+    const s = sized()
+    const f = s.results!.short_circuit[0]
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, short_circuit: [
+      { ...f, bus: 'A', position: 'with “BC” closed and “TR1” out' }, { ...f, bus: 'B', position: '' },
+      { ...f, bus: 'C', position: '', ikss_max_ka: null as never, rated_ka: null, adequate: null },
+      { ...f, bus: 'D', position: '', rated_ka: 25, adequate: null, detail: 'Not judged: 4 of 8 switch positions are not calculated' }] } })
+    renderPanel()
+    const text = async (bus: string) => (await screen.findByTestId(`fault-${bus}-${f.period}`)).textContent!
+    expect(await text('A')).toContain('Highest with “BC” closed and “TR1” out')
+    expect(await text('B')).not.toContain('Highest')
+    expect(await text('C')).toContain('No supply')
+    expect(await text('D')).toContain('not checkedNot judged: 4 of 8 switch positions are not calculated')
+  })
+
+  it('does not call a transformer undersized that switches cut off', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], adequate: false, utilisation: null as never,
+      not_judged: 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact.',
+      not_judged_short: 'No result in 1 of the 2 studied hours.' }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t, { ...t, group: 'OVER', utilisation: 1.2 }] } })
+    renderPanel()
+    expect((await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent)
+      .toBe('not confirmedNo result in 1 of the 2 studied hours.')
+    expect(screen.getByTestId('trafo-verdict-OVER').textContent).toContain('undersized')
   })
 
   it('says when the compensation is sized without some of the hours', async () => {
@@ -810,7 +921,7 @@ describe('CampusElectricalPanel', () => {
   describe('a run that gets no answer (it timed out or the connection dropped)', () => {
     const TIMEOUT = { code: 'ECONNABORTED', message: 'timeout of 900000ms exceeded' }
     const asked = { k: 3, pf: 0.95, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true, invest: false,
-                    pcc_switchgear_by_operator: false, pcc_tap_control: 'campus' as const }
+                    pcc_switchgear_by_operator: false, pcc_tap_control: 'campus' as const, cable_derating: 0.8 }
 
     it('re-reads the state and never shows the previous results as the new run while the backend runs it', async () => {
       api.state.mockResolvedValue(sized())
@@ -863,7 +974,7 @@ describe('CampusElectricalPanel', () => {
       expect(screen.getByTestId('campus-run-pending')).toBeTruthy()
       api.state.mockResolvedValue({ ...sized(), settings: asked })
       expect((await screen.findByTestId('campus-run-outcome', {}, { timeout: 5000 })).textContent).toMatch(/finished the run/)
-    })
+    }, 15000)  // it waits for three real reads, 4.5 s
 
     it('keeps a refusal the backend answered as a refusal, without re-reading', async () => {
       api.state.mockResolvedValue(sized())
@@ -921,7 +1032,7 @@ describe('CampusElectricalPanel', () => {
       await userEvent.click(btn)
       await waitFor(() => expect(api.startMilp).toHaveBeenCalledWith('Hub A', {
         k: 3, pf: 0.95, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true, invest: false,
-        pcc_switchgear_by_operator: false, pcc_tap_control: 'campus',
+        pcc_switchgear_by_operator: false, pcc_tap_control: 'campus', cable_derating: 0.8,
       }))
       const line = await screen.findByTestId('milp-progress')
       await waitFor(() => expect(line.textContent).toContain('Iteration 2 of 20 · best €80,000/a vs least cost €95,000/a'))
@@ -949,6 +1060,17 @@ describe('CampusElectricalPanel', () => {
         expect(line.textContent).not.toMatch(/shown under/)
         view.unmount()
       }
+    })
+
+    it('does not start with a usable cable current that is not a share', async () => {
+      api.state.mockResolvedValue(leastCost())
+      renderPanel()
+      const start = (await screen.findByRole('button', { name: MILP })) as HTMLButtonElement
+      await waitFor(() => expect(start.disabled).toBe(false))
+      const share = screen.getByLabelText('Usable cable current (% of rated)')
+      await userEvent.clear(share)
+      await userEvent.type(share, '120')
+      expect(start.disabled).toBe(true)
     })
 
     it('says where a fresh result is shown', async () => {

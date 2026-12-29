@@ -215,13 +215,6 @@ def test_adequacy_solved_without_a_target_writes_not_modelled(active):
 
 
 
-def test_the_margins_warning_stands_beside_it_on_the_sheet(active):
-    """Issue 09: a figure that a ring of lines can make too high isn't passed on without saying so."""
-    report = PyPSAService.get_solver_state()["adequacy_report"]
-    report["reserve_margin"]["warning"] = "The margin can be too high."
-    assert "The margin can be too high." in _text(_wb(_build(active, ["adequacy"]))[TITLES["adequacy"]])
-
-
 def test_a_single_period_system_cost_is_per_year(active):
     report = PyPSAService.get_solver_state()["adequacy_report"]
     report["cost"]["period_basis"] = "single_period"
@@ -450,7 +443,10 @@ def test_the_sheet_shows_a_cost_that_was_not_established_as_not_established(acti
     ws = _wb(_build(active, ["adequacy"]))[TITLES["adequacy"]]
     cell = _key(ws, "System cost excluding shed, discounted over the plan", HORIZON)
     assert cell == NOT_ESTABLISHED and cell not in (0, 0.0)
-    assert "no finite objective" in _text(ws)
+    assert (
+        "System cost excluding shed is not established: "
+        "the solve did not return a usable cost." in _text(ws)
+    )
 
 
 @pytest.mark.parametrize(

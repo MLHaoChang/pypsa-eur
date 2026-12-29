@@ -193,15 +193,15 @@ def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named
     assert path.read_text() == text
 
 
-@pytest.mark.parametrize("beside", [False, True])
-def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+@pytest.mark.parametrize("beside, says", [(False, "unknown bus 'A'"), (True, "switches stand beside “campus”")])
+def test_a_campus_with_wrong_switches_is_not_saved_and_not_run(hub, beside, says):
     path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
     if beside:
         path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
     for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
         with pytest.raises(HTTPException) as exc:
             action()
-        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
+        assert exc.value.status_code == 422 and says in str(exc.value.detail)
     assert path.read_text() == text
     assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
     assert ce.get_state(hub)["campus_yaml"] == text
@@ -346,6 +346,103 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     (run / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps({**m, ce.cs.UNSTATED: pair}))
     assert not ce.get_state(hub)["stale"]                     # it says so itself: its passes are already "not judged"
     ce._unstated_in_run.cache_clear()
+
+
+def _older_run(hub, edit):
+    """A run whose own campus file is ``edit``-ed, as an earlier version of the app may have left it."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML
+    spec = yaml.safe_load(path.read_text())
+    edit(spec["campus"])
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    ce._unstated_in_run.cache_clear()
+    ce._unbuilt_in_run.cache_clear()
+    return path.parent
+
+
+def _name_no_text(campus):
+    for block in ("transformers", "cables"):
+        for element in (campus.get(block) or {}).values():
+            element["pypsa_name"] = ["grid_import"]
+
+
+def _unit_no_mapping(campus):
+    campus["units"] = {uid: None for uid in campus["units"]}
+
+
+def test_an_older_run_the_connection_check_cannot_read_is_out_of_date_and_the_page_opens(hub, monkeypatch):
+    n = hub_network(priced=True)
+    n.add("Link", "grid_export", bus0="mv", bus1="grid", p_nom=60.0)
+    n.links_t.p0["grid_export"] = n.links_t.p1["grid_export"] = 0.0
+    n.export_to_netcdf(str(project_registry.ensure_project_dir(hub) / "network.nc"))
+    run = _older_run(hub, _name_no_text)
+    path = run / ce.cs.CAMPUS_MANIFEST
+    m = json.loads(path.read_text())
+    m.pop(ce.cs.UNSTATED, None)
+    path.write_text(json.dumps(m))
+    monkeypatch.setattr(ce, "_counted_unbuilt", lambda run: False)     # this check alone
+    with pytest.raises(TypeError):
+        ce.cs.run_unstated(run)
+    assert ce.unstated_not_recorded(run) is True
+    state = ce.get_state(hub)
+    assert state["stale"] and state["results"] is not None
+
+
+def test_an_older_run_the_unbuilt_check_cannot_read_is_out_of_date_and_the_page_opens(hub, monkeypatch):
+    run = _older_run(hub, _unit_no_mapping)
+    table = pd.read_csv(run / ce.cs.HOURLY_CSV)
+    table.assign(status=1, p_mw=0.0).to_csv(run / ce.cs.HOURLY_CSV, index=False)
+    monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: False)     # this check alone
+    with pytest.raises(AttributeError):
+        ce.cs.counted_unbuilt(run)
+    assert ce._counted_unbuilt(run) is True
+    state = ce.get_state(hub)
+    assert state["stale"] and state["results"] is not None
+
+
+@pytest.mark.parametrize("name, check", [("run_unstated", "unstated_not_recorded"), ("counted_unbuilt", "_counted_unbuilt")])
+def test_a_check_that_cannot_read_a_run_is_asked_once_and_says_out_of_date(tmp_path, monkeypatch, name, check):
+    """The page asks at every poll; the project is not read again each time."""
+    asked = []
+
+    def broken(run):
+        asked.append(run)
+        raise KeyError("any")
+
+    monkeypatch.setattr(ce.cs, name, broken)
+    nc = tmp_path / "network.nc"
+    nc.write_bytes(b"as the run read it")
+    manifest = tmp_path / ce.cs.CAMPUS_MANIFEST
+    manifest.write_text(json.dumps({"network_path": str(nc), "network_sha256": ce._file_digest(nc)}))
+    for file in (ce.cs.CAMPUS_YAML, ce.cs.HOURLY_CSV):
+        (tmp_path / file).write_text("")
+    assert getattr(ce, check)(tmp_path) is True and getattr(ce, check)(tmp_path) is True
+    assert asked == [tmp_path]
+    manifest.write_text("cut off")
+    assert getattr(ce, check)(tmp_path) is True
+
+
+def test_the_unbuilt_check_follows_the_run_s_own_campus_file(hub, monkeypatch):
+    """Without the file no stage reads the run; a changed one is read again."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML
+    asked = []
+    monkeypatch.setattr(ce.cs, "counted_unbuilt", lambda run: asked.append(run))
+    ce._unbuilt_in_run.cache_clear()
+    assert not ce._counted_unbuilt(path.parent) and not ce._counted_unbuilt(path.parent)
+    assert len(asked) == 1
+    text = path.read_text()
+    path.write_text(text + "# changed\n")
+    assert not ce._counted_unbuilt(path.parent) and len(asked) == 2
+    path.unlink()
+    monkeypatch.setattr(ce.cs, "counted_unbuilt", lambda run: ["bess"])
+    assert ce._counted_unbuilt(path.parent) is False
+    path.write_text(text + "# back\n")
+    assert ce._counted_unbuilt(path.parent) is True
+    ce._unbuilt_in_run.cache_clear()
 
 
 def test_results_that_counted_a_unit_the_solve_did_not_build_are_stale_until_the_next_run(hub):
@@ -509,6 +606,10 @@ def test_a_fault_table_that_cannot_be_read_counts_as_the_earlier_minimum(tmp_pat
     ({"pf": 1.5}, "pf"),
     ({"margin": -0.1}, "margin"),
     ({"profile": "nowhere"}, "nowhere"),
+    ({"cable_derating": 0}, "cable_derating"),
+    ({"cable_derating": 80}, "cable_derating"),
+    ({"cable_derating": True}, "cable_derating"),
+    ({"cable_derating": "0.8"}, "cable_derating"),
 ])
 def test_bad_settings_are_refused(hub, settings, match):
     ce.draft(hub)
@@ -737,6 +838,55 @@ def test_who_moves_the_pcc_taps_reaches_the_engine_and_is_saved_with_the_setting
         ce.run(hub, {"k": 1, "pcc_tap_control": "operator"})
     assert e.value.status_code == 422 and "pcc_tap_control" in e.value.detail
     assert seen == ["campus", "grid_operator"]
+
+
+def test_the_usable_cable_current_reaches_both_tools_and_is_saved_with_the_settings(hub, monkeypatch):
+    """CABLE-80-1: one share for the investment and the equipment schedule, 80 % unless the user types another."""
+    from services import equipment_schedule
+
+    assert ce.DEFAULTS["cable_derating"] == ce.cs.CableAssumptions().derating == 0.8
+    ce.draft(hub)
+    seen = []
+    for name in ("invest_campus", "rate_campus"):
+        real = getattr(ce.cs, name)
+        monkeypatch.setattr(ce.cs, name, lambda *a, _n=name, _r=real, **kw: seen.append((_n, kw["cables"].derating)) or _r(*a, **kw))
+
+    def shown():
+        rows = equipment_schedule.for_project(hub)["assumptions"]
+        return next((a["value"], a["unit"], a["source"]) for a in rows if a["name"] == "derating")
+
+    assert ce.run(hub, {"k": 1})["settings"]["cable_derating"] == 0.8
+    assert shown() == (80.0, "% of rated", "assumed")
+    assert ce.run(hub, {"k": 1, "cable_derating": 0.7})["settings"]["cable_derating"] == 0.7
+    assert shown() == (70.0, "% of rated", "declared")
+    assert sorted(seen) == [("invest_campus", 0.7), ("invest_campus", 0.8), ("rate_campus", 0.7), ("rate_campus", 0.8)]
+
+
+def test_a_study_that_bought_a_cable_at_its_full_current_is_out_of_date(hub):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    d = ce.campus_dir(hub)
+    saved = d / ce.SETTINGS_FILE
+    old = {k: v for k, v in json.loads(saved.read_text()).items() if k != "cable_derating"}
+    path = d / "run" / ce.cs.INVESTMENT_CSV
+    bought = pd.read_csv(path)
+    saved.write_text(json.dumps(old))
+    assert not ce._stale(hub, d)                          # it bought no cable: nothing changes for it
+    bought.loc[0, ["kind", "status"]] = ["cable", "unresolved"]
+    bought.to_csv(path, index=False)
+    assert not ce._stale(hub, d)
+    bought.loc[0, "status"] = "chosen"
+    bought.to_csv(path, index=False)
+    assert ce._stale(hub, d)
+    chosen = ce._settings({"k": 1, "cable_derating": 1.0}, ce.profiles(hub), hub)
+    assert chosen["cable_derating"] == 1.0
+    saved.write_text(json.dumps(chosen))                            # chosen by the user: up to date
+    assert not ce._stale(hub, d)
+    saved.write_text(json.dumps(old))
+    path.unlink()                                                   # sized without an investment
+    assert not ce._stale(hub, d)
+    saved.unlink()
+    assert not ce._stale(hub, d)
 
 
 def test_the_hours_that_moved_a_tap_are_counted_once_each():
@@ -1053,6 +1203,52 @@ def test_settings_that_cannot_be_saved_leave_the_study_as_it_was(tmp_path, monke
     assert not (tmp_path / ce._RUN_BACKUP).exists()
 
 
+def test_a_leftover_backup_beside_a_published_study_is_dropped(tmp_path):
+    """A publish that finished its renames and died while deleting ``run.bak``
+    leaves the new study in ``run`` and the old one beside it. The next open
+    must keep the new study. Restoring the backup would throw the sizing away."""
+    published = tmp_path / "run"
+    published.mkdir()
+    (published / "kept.txt").write_text("current")
+    backup = tmp_path / ce._RUN_BACKUP
+    backup.mkdir()
+    (backup / "kept.txt").write_text("stale")
+    ce._recover_run(published)
+    assert (published / "kept.txt").read_text() == "current"
+    assert not backup.exists()
+
+
+def test_a_symlinked_study_is_replaced_without_deleting_its_target(tmp_path):
+    """``run`` and ``run.partial`` can be links planted in the project directory.
+    Removing one unlinks the link. It must not walk into the target and delete
+    whatever that directory holds."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("keep")
+    partial = tmp_path / ce._RUN_PARTIAL
+    partial.symlink_to(outside, target_is_directory=True)
+    ce._remove_tree(partial)
+    assert not partial.exists() and not partial.is_symlink()
+    assert (outside / "secret.txt").read_text() == "keep"
+
+    dangling = tmp_path / "dangling"
+    dangling.symlink_to(tmp_path / "missing-target")
+    ce._remove_tree(dangling)
+    assert not dangling.is_symlink()
+
+    published = tmp_path / "run"
+    published.symlink_to(outside, target_is_directory=True)
+    work = tmp_path / "next-study"
+    work.mkdir()
+    (work / "new.txt").write_text("next")
+    ce._publish_run(work, published, {})
+    assert (published / "new.txt").read_text() == "next"
+    assert not published.is_symlink()
+    assert (outside / "secret.txt").read_text() == "keep"
+    assert not (tmp_path / ce._RUN_BACKUP).exists()
+    assert not work.exists()
+
+
 def test_an_abort_before_sizing_keeps_the_previous_study(hub, monkeypatch):
     """Aborting during the island checks used to leave the new critical hours
     beside the previous sizing and purchases, and the study still read as
@@ -1203,7 +1399,18 @@ def test_the_price_year_is_the_projects_when_it_has_finance_inputs(hub):
     basis = ce.run(hub, {"k": 1})["results"]["cost_basis"]
     assert basis["price_year"] == 2024 and basis["price_year_from"] == "project finance inputs"
     assert basis["library_price_year"] == 2025
-    assert basis["price_year_mismatch"] is True                       # flagged; no money is converted
+    assert basis["price_year_mismatch"] is True                       # flagged; the study converts no money
+    # Whether the investment case can convert them is read with the results, never kept with the run.
+    kept = ce.campus_dir(hub) / "run" / ce.COST_BASIS_FILE
+    assert "case_converts" not in json.loads(kept.read_text())
+    assert basis["case_converts"] is False                            # no capex escalation is stated
+    nominal = {**finance_with(2024), "escalation": {"capex": 0.02}}
+    for finance, converts in ((nominal, True), ({**nominal, "price_basis": "real"}, False),
+                              ({**nominal, "currency": "GBP"}, False)):
+        save_solver_config(hub, discount_rate=0.07, finance=finance)
+        state = ce.get_state(hub)
+        assert state["results"]["cost_basis"]["case_converts"] is converts
+        assert state["stale"] is False
 
 
 def test_a_project_in_2026_money_is_a_mismatch_with_the_2025_library(hub):
@@ -1362,7 +1569,8 @@ def purchase_rows():
 
 import hashlib
 
-CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash"]
+CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash",
+                   "voltage_kv", "only_plant"]
 META_FIELDS = {"need", "library_id", "units", "length_km", "currency", "price_year", "provenance", "illustrative",
                "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source",
                "stands_for"}
@@ -1383,6 +1591,7 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
         "name": "campus:TR_132_33_63#1", "kind": "transformer", "basis": "lump", "quantity": 2.0,
         "parts": [{"name": "investment", "upfront_per_unit": 1_652_200.0, "lifetime": 40.0, "fom_share": 0.015}],
         "build_year": 2030, "source": "campus_study", "source_hash": digest,
+        "voltage_kv": None, "only_plant": False,
         "meta": {"need": "transformer GRID_IMPORT", "library_id": "TR_132_33_63", "units": 2, "length_km": None,
                  "currency": "EUR", "price_year": 2025, "provenance": "literature", "illustrative": False,
                  "study_method": "least_cost",
@@ -1390,6 +1599,12 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
                  # nor the purchase columns of plan C14: one first purchase, no lineage
                  "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None,
                  "stands_for": []}}                       # a run without its campus file names no element
+
+
+def test_a_cable_names_its_voltage_and_nothing_else_does(hub):
+    fake_investment(hub, purchase_rows())
+    kv = {a["kind"]: a["voltage_kv"] for a in ce.extra_owner_assets(hub)}
+    assert kv.pop("cable") == 33.0 and set(kv.values()) == {None}
 
 
 def test_the_top_level_keys_are_exactly_the_contract_fields_and_meta(hub):
@@ -1979,6 +2194,18 @@ def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_p
     assert got("N-1:TR1", True, "worst at MV", first) == {"out": True, "older": False}
     (tmp_path / ce.cs.LF_PCC_CSV).unlink()
     assert ce._unsolved(tmp_path) == {"out": True, "older": False}
+
+
+def test_a_new_run_with_an_hour_cut_off_by_a_switch_does_not_read_as_an_old_one(tmp_path):
+    def got(converged, no_supply):
+        pd.DataFrame({"case": "intact", "converged": converged, "no_supply": no_supply}).to_csv(
+            tmp_path / ce.cs.LF_PCC_CSV, index=False)
+        pd.DataFrame({"check": ["campus_voltage"], "detail": ["worst at MV"]}).to_csv(
+            tmp_path / ce.cs.COMPLIANCE_CSV, index=False)
+        return ce._unsolved(tmp_path)
+
+    assert got([True, False], ["", "DC_LOAD"]) is None
+    assert got([False, False], ["", "DC_LOAD"]) == {"out": False, "older": True}    # one hour has no solution
 
 
 def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():

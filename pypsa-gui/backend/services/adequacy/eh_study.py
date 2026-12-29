@@ -300,6 +300,8 @@ def _stage_ens_solve(st: _Study) -> None:
     st.adequacy_report = adequacy_report
     if not isinstance(adequacy_report, dict):
         return
+    from services.adequacy.solve_basis import reason_text, unmet_products
+
     network, cfg = st.network, st.cfg
     tgt = adequacy_report.get("target") or {}
     system = tgt.get("system") or {}
@@ -329,24 +331,27 @@ def _stage_ens_solve(st: _Study) -> None:
     st.valued_to_year = cost.get("valued_to_year")
     cost_payload = {"total_system_cost_eur": st.cost_at_target,
                     "period_basis": st.period_basis,
-                    "excludes_shed_cost": True}
+                    "excludes_shed_cost": True,
+                    "reason": cost.get("total_system_cost_reason")}
     if st.battery_wear:
         cost_payload["battery_wear_eur"] = st.battery_wear
     if st.cost_at_target is None:
         # AA 21: no established cost is never an "ok" section at 0.
-        # The report's only reason today is `objective_not_finite` (CostBlock).
+        cost_why = reason_text(cost.get("total_system_cost_reason"))
         st.sections["cost"] = (
             "not_established", cost_payload,
-            "Total system cost not established: the solve recorded no finite objective")
+            f"Study cost not established: {cost_why or 'no reason recorded'}")
     else:
         st.sections["cost"] = ("ok", cost_payload, None)
     # P5: sizing from the solved network (installed p_nom). The study's own
     # request picks the import Links, as its pack did (template-e2e 61).
     st.sections["sizing"] = (
         "ok", report_mod.sizing_summary_from_network(network, st.request), None)
+    capture = sink.get("last_lost_load")
+    if not isinstance(capture, dict):
+        capture = {}
     # P5: the cost per MWh from cost ÷ (demand − ENS).
-    served, no_energy = report_mod.served_electricity_mwh(
-        network, cfg, captured=sink.get("last_lost_load"))
+    served, no_energy = report_mod.served_electricity_mwh(network, cfg, captured=capture)
     # LCOH (master PR #53): priced on the solved private copy, flagged —
     # never zeroed — when there is no electrolyser or it never ran.
     tea_block = report_mod.compute_tea(
@@ -362,11 +367,10 @@ def _stage_ens_solve(st: _Study) -> None:
                               tea_block.notes)
     # P6(a): dedicated-bus multi-energy ENS disclosure.
     from services.adequacy import multi_energy as ME
-    capture = sink.get("last_lost_load")
-    if not isinstance(capture, dict):
-        capture = {}
-    st.sections["multi_energy"] = ME.multi_energy_section_from_capture(
-        network, capture)
+    status, payload, note = ME.multi_energy_section_from_capture(network, capture)
+    if payload is not None:
+        payload["unmet_products"] = unmet_products(network, capture)
+    st.sections["multi_energy"] = (status, payload, note)
 
 
 def _fixed_plan(st: _Study):
@@ -629,10 +633,12 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
     is_below = below_floor(target_h, floor)
     # GK A F6': pockets with units of their own (or chained) can still break
     # a pass this run cannot see; their upper bound decides.
+    pockets = list(frozen.critical_pockets or [])
     verdict, note, feeder_bound = cf.bounded_verdict(
-        verdict, note, hi=float(res["lole_ci"][1]),
-        pockets=list(frozen.critical_pockets or []),
-        rows=feeders, weights=weights, target_h=target_h, years=years)
+        verdict, note, hi=float(res["lole_ci"][1]), pockets=pockets,
+        rows=feeders, weights=weights, target_h=target_h, years=years,
+        short=cf.parts_in((frozen.scope or {}).get("critical_parts"), pockets,
+                          weights, years))
     return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound,
             "below_floor": is_below, "rare_held": rare_held, "by_battery": by_battery,
             "min_draws": (min_draws_to_resolve(floor, n_samples, target_h)
@@ -710,6 +716,7 @@ def _stage_mc_certify(st: _Study) -> None:
     """
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal as zonal_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
     from services.adequacy.grid_connection import either_h, span_both
 
     pack = st.pack
@@ -794,6 +801,8 @@ def _stage_mc_certify(st: _Study) -> None:
                 beside=True)
     except mc_mod.BatchStopped:
         pass  # no figures; the stop itself is recorded below
+    except BatteryOrderUnknown as exc:
+        return _not_established(str(exc), dict(disclosure))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",
@@ -820,6 +829,7 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
         expected_state_outages,
+        lines_of_pockets,
         with_rare_outages,
     )
 
@@ -829,6 +839,10 @@ def _stage_mc_certify(st: _Study) -> None:
     # E4-06: the same per combination of feeders out, where their MW are known.
     state_draws = expected_state_outages(
         sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
+    # E4-37: outages with a line of their own, added below by `with_rare_outages`.
+    pocket_lines = lines_of_pockets(
+        sampled_hub, res.get("n_samples") or 0,
+        areas=() if zonal is None else zonal.areas)
     try:
         def with_pockets(figures):
             out = cf.compose(figures, list(frozen.critical_pockets or []),
@@ -838,7 +852,7 @@ def _stage_mc_certify(st: _Study) -> None:
             return cf.bound_undrawn(out, list(frozen.critical_pockets or []), feeders,
                                     weights=inputs.weights, periods=inputs.periods,
                                     years=horizon_years, expected=pocket_draws,
-                                    expected_states=state_draws)
+                                    expected_states=state_draws, lines=pocket_lines)
 
         res_mc, res = res, with_pockets(res)
         # BATTERY-RELIEF-2: the figure beside is of the same site, so it carries
@@ -868,7 +882,7 @@ def _stage_mc_certify(st: _Study) -> None:
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
                                 years=horizon_years, expected=pocket_draws,
-                                expected_states=state_draws)
+                                expected_states=state_draws, lines=pocket_lines)
 
     def _passes(r):
         def judge(row, target_h):
@@ -1000,7 +1014,11 @@ def _stage_mc_certify(st: _Study) -> None:
             u for area in (getattr(zonal, "areas", None) or ())
             if area.grid is not None for u in area.grid.units))),
         "critical_feeders": feeders,
-        "critical_feeder_note": cf.certification_note(feeders),
+        # E4-29: only when a part of the hub can be short or was not checked.
+        **({"critical_parts": dict(scope["critical_parts"])}
+           if scope.get("critical_parts") else {}),
+        "critical_feeder_note": cf.certification_note(
+            feeders, scope.get("critical_parts"), res.get("rare_outages") or ()),
         # Why a pass was withheld (F6'), or None: read by the review and the
         # Guided headline so they name the feeder, not "more draws".
         "feeder_bound": feeder_bound,
@@ -1440,11 +1458,10 @@ def _stage_fmea_top(st: _Study) -> None:
 
 def critical_buses(network) -> list[str]:
     """Buses tagged ``eh_critical``."""
-    if network.buses is None or "eh_critical" not in getattr(
-            network.buses, "columns", []):
-        return []
-    return [str(b) for b in network.buses.index
-            if arch._truthy(network.buses.at[b, "eh_critical"])]
+    from services.adequacy import critical_load
+
+    marked = critical_load.critical_buses(network)
+    return [str(b) for b in network.buses.index if str(b) in marked]
 
 
 def derive_dtc_config(network, pack: ArchetypePack, *,
@@ -1452,15 +1469,18 @@ def derive_dtc_config(network, pack: ArchetypePack, *,
     """Minimal DtcConfig from import Links + ``eh_critical`` bus tags, or
     None when either is missing (shared by the driver and readiness).
     ``attribution`` (P18) lets a caller choose ``per_load`` without writing
-    a whole dtc_config."""
+    a whole dtc_config; a marked load off the critical buses needs it."""
     from models.energy_hub import DtcConfig
+    from services.adequacy import critical_load
 
     links = arch.select_import_links(network, pack.import_overlay)
     crit = critical_buses(network)
-    if not links or not crit:
+    marked = sorted(critical_load.loads_beside(network))
+    if not links or not (crit or marked):
         return None
-    return DtcConfig(critical_bus_ids=crit, islanding_contingencies=list(links),
-                     attribution=attribution)
+    return DtcConfig(critical_bus_ids=crit, critical_load_ids=marked,
+                     islanding_contingencies=list(links),
+                     attribution="per_load" if marked else attribution)
 
 
 def frontier_point_count(remaining: int, budget_solves: int) -> int:

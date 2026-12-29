@@ -464,7 +464,9 @@ only: no runner, no envelope, no loops.
   `solver_state_lock`), once (CAS), as the lease holder, under
   `runner._file_lock`; the charge is `solves_used + probe_solves` + 1 when the
   closing re-solve ran. At settle, under the mutation lock, an edit since the
-  harness started the loop (beyond the loop's own hold) settles it not
+  harness started the loop (beyond the loop's own hold), a save of a settings
+  file the loop read, or a study rule newer than the loop
+  (`study_state.edited_since` on the loop's whole record) settles it not
   applied (`inputs_changed`); a met `final` hold joins the chain with a ledger
   row naming the engine rule. A step past its wall-clock `deadline_at` (set at
   start, `MAX_ENGINE_FOLLOW_SECONDS`) settles `timed_out` and its loop is
