@@ -98,24 +98,35 @@ def on_and_output(n, c, attr, names, hours: slice):
     return on, p.where(on > 0, 0.0)
 
 
-def whole_before(n, c, attr, names, sns) -> None:
-    """Write the state of these units before ``sns`` as whole units. The check of a relaxed plan solves a week twice,
+def whole_before(n, c, attr, names, i: int) -> None:
+    """Write the state of these units before hour ``i`` as whole units. The check of a relaxed plan solves a week twice,
     relaxed and with whole units, and compares the two: both start from the same
     state. That state is assumed, not planned: a unit that the plan has partly on counts as on or off here, by its output.
-    Without it the difference would hold a part of a start, and not only the cost of the on/off decision."""
-    i = n.snapshots.get_loc(sns[0])
-    status = c.dynamic["status"]
-    names = names.intersection(status.columns)
+    Without it the difference would hold a part of a start, and not only the cost of the on/off decision.
+
+    Read hour by hour, a unit near its minimum load would start and stop within its own minimum times, and no whole unit
+    could go on from there. So only the last start or stop of each module counts: before it, the module stood or ran."""
     if i == 0 or names.empty:
         return
+    g = c.static.loc[names]
+    module = modules_of(g)
+    size = module.where(module > 0, g["p_nom"])
+    number = (g["p_nom"] / size).round().fillna(1.0)
     relaxed, n._linearized_uc = getattr(n, "_linearized_uc", False), False
     try:
-        on = on_and_output(n, c, attr, names, slice(0, i))[0]
+        state = modules_before(n, c, attr, names, i - 1, number)
+        last = on_and_output(n, c, attr, names, slice(i - 1, i))[1].iloc[0]
     finally:
         n._linearized_uc = relaxed
-    status = status.astype(float)
-    status.loc[on.index, names] = on
-    c.dynamic["status"] = status
+    status, before = c.dynamic["status"], n.snapshots[:i]
+    status = status.reindex(index=n.snapshots, columns=status.columns.union(names))
+    status, output = status.astype(float), c.dynamic[attr].copy()
+    ago = np.arange(i)[::-1, None]  # 0 for the last hour
+    for u in names:
+        on = (state[u].on == (state[u].hours > ago)).sum(axis=1)
+        status.loc[before, u], output.loc[before, u] = on, on * size[u]
+    output.loc[before[-1], names] = last
+    c.dynamic["status"], c.dynamic[attr] = status, output
 
 
 #: The hours of a module that has not moved as far back as anyone looks.
@@ -149,9 +160,12 @@ class Carried:
         )
 
 
-def modules_before(n, c, attr, names, i: int) -> dict[str, Carried]:
+def modules_before(
+    n, c, attr, names, i: int, number: pd.Series | None = None
+) -> dict[str, Carried]:
     """The modules of these plants after hour ``i``, from the number of them on: the one that ran longest stops, the
-    one that stood longest starts, as in `module_stages._by_module`."""
+    one that stood longest starts, as in `module_stages._by_module`. Without their ``number``, any that starts may be one
+    that stood for long."""
     g = c.static.loc[names]
     down = pd.to_numeric(g["min_down_time"]).fillna(0).astype(int)
     back = max(int(g[["min_up_time", "min_down_time"]].max(axis=None)), 1)
@@ -160,7 +174,8 @@ def modules_before(n, c, attr, names, i: int) -> dict[str, Carried]:
     found = {}
     for u in names:
         ran = int(now[u] - starts[u].sum() + stops[u].sum())
-        on = np.arange(max(ran, 0) + int(starts[u].sum())) < ran
+        most = max(ran, 0) + int(starts[u].sum())
+        on = np.arange(most if number is None else int(number[u])) < ran
         hours = np.full(len(on), LONG)
         for t in range(back):
             up, off = int(starts[u][t]), int(stops[u][t])

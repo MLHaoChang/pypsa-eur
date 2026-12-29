@@ -286,8 +286,48 @@ def test_the_check_of_a_relaxed_plan_starts_both_solves_alike(p, on):
     """A whole unit cannot be at 0.5: below its minimum load of 4 MW it is off, else on."""
     n = _net([5.0] * 4, {}, kind="Link", modules=1)
     n.links_t.p0["u0"], n.links_t.status["u0"] = p, 0.5
-    window_state.whole_before(n, n.c.links, "p0", n.links.index, n.snapshots[2:])
+    window_state.whole_before(n, n.c.links, "p0", n.links.index, 2)
     assert n.links_t.status["u0"].tolist() == [on, on, 0.5, 0.5]
+
+
+@pytest.mark.parametrize("status", [True, False])  # a plain plan has none
+@pytest.mark.parametrize("seed", range(12))
+def test_whole_units_can_go_on_from_any_state_of_a_relaxed_plan(seed, status):
+    """The output of a relaxed plan crosses the minimum load at any hour, also within the minimum times."""
+    pick = random.Random(seed)
+    unit = {"min_up_time": pick.randint(0, 5), "min_down_time": pick.randint(0, 5)}
+    n = _net([5.0] * 16, unit, kind="Link", modules=1)
+    n.add("Generator", "beside", bus="b", p_nom=1e3, marginal_cost=50.0)
+    n.add("Generator", "dump", bus="b", p_nom=1e3, marginal_cost=-50.0)
+    n.generators.loc["dump", ["p_min_pu", "p_max_pu"]] = [-1.0, 0.0]
+    part = [pick.random() for _ in range(8)] + [0.0] * 8
+    n.links_t.p0["u0"] = np.multiply(part, 10.0)
+    if status:
+        n.links_t.status["u0"] = part
+    window_state.whole_before(n, n.c.links, "p0", n.links.index, 8)
+    on = n.links_t.status["u0"][:8]
+    assert on.iloc[-1] == (part[7] >= 0.4)
+    assert (on.diff().iloc[1:] != 0).sum() <= 1
+    later = n.snapshots[8:]
+    for relaxed in (True, False):
+        rows = R.wrap_lp(n, None)
+        given = {"linearized_unit_commitment": True} if relaxed else {}
+        ended = n.optimize(later, extra_functionality=rows, **given, **OPTIONS)
+        assert ended[1] == "optimal"
+
+
+def test_the_check_of_a_later_period_s_first_week_has_the_network_s_own_start():
+    """As in the first period: neither its stores nor its units go on from the years before."""
+    from services.solver import process_uc
+
+    n = _net([5.0] * 4, {}, kind="Link", modules=1, periods=True)
+    n.links["eh_process"] = True
+    n.links_t.p0["u0"], n.links_t.status["u0"] = 5.0, 1.0
+    for period in n.investment_periods:
+        m = process_uc.window_copy(n, period, 0)
+        assert m.snapshots[0] == n.snapshots[n.snapshots.get_loc(period)][0]
+        later = process_uc.window_copy(n, period, 1)
+        assert later.snapshots.equals(n.snapshots)
 
 
 @pytest.mark.parametrize("ramp", [None, 0.3])
@@ -434,3 +474,33 @@ def test_which_stored_checks_of_process_units_read_out_of_date(
     assert not window_state.touches(n, cfg)
     n.links.loc["u0", "start_up_cost"] = 1.0
     assert window_state.touches(n, cfg) is reached
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("template", ["eh_ammonia_staged", "eh_concentrator_staged"])
+def test_the_check_of_a_shipped_template_solves_every_week(
+    template, client, session_state, monkeypatch
+):
+    import time
+
+    from services import site_location
+
+    monkeypatch.setattr(site_location, "active_refusal", lambda *a, **k: None)
+    monkeypatch.setattr(site_location, "refusal", lambda *a, **k: None)
+    for call, given in (
+        (f"projects/from_template/{template}", {"params": {"name": "Shipped"}}),
+        ("projects/Shipped", {}),
+        ("simulation/run", {}),
+    ):
+        answer = client.post(f"/api/{call}", **given)
+        assert answer.status_code < 300, answer.text
+    until = time.monotonic() + 600
+    while client.get("/api/simulation/status").json()["status"] in (
+        "running",
+        "queued",
+    ):
+        assert time.monotonic() < until
+        time.sleep(0.2)
+    check = session_state(client)["last_process_uc_check"]
+    assert check["status"] == "ok", check["message"]
+    assert all(row["status"] == "ok" for row in check["periods"])

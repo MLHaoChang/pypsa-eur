@@ -690,8 +690,11 @@ def window_copy(n, period, first: int):
     not_running(m)   # E1-38: what the plan built started from standstill, also with its size fixed here
     _fix_capacities(m)
     _start_from_plan(m, n, period, first)
-    sns = m.snapshots if period is None else m.snapshots[m.snapshots.get_level_values(0) == period]
-    window_state.whole_before(m, m.c.links, "p0", process_committable(m), sns[first:])
+    start = first if period is None else first + int(np.argmax(m.snapshots.get_level_values(0) == period))
+    if first > 0:
+        window_state.whole_before(m, m.c.links, "p0", process_committable(m), start)
+    elif start > 0:
+        m.set_snapshots(m.snapshots[start:])   # the network's own start, as in the first period: no hour before it
     return m
 
 
