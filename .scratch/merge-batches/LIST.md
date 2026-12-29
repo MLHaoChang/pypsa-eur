@@ -35,6 +35,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 52 | #3487 | 06c6370d | #3081 | **live since 05:10Z, 29 December**, master b527a39d; removals checked |
 | 53 | #3491 | 9eb4b4b1 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | **live since 05:13Z, 29 December**, master 21fe9b3e; removals checked; #3267 closed by hand (its last commit was only a merge of master) |
 | 54 | #3506 | 7f16fc6a | #3396 #3428 #3453 #3456 #3060 #3463 | **live since 08:37Z, 29 December**, master 1d5c169d; removals checked |
+| 55 | #3507 | c3767560 | #3427 #3433 #3334 #3474 #3478 | **live since 08:46Z, 29 December**, master 51203623; removals checked |
+| 56 | #3511 | 6f18fbbf | #3086 | alone; full test running since 08:55Z |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -46,7 +48,6 @@ State of 29 December, 02:08Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 55 | 99-2 | #3507 (c3767560) | #3427 #3433 #3334 #3474 #3478 | built again with corrections in #3427 and #3474; #3503 (191293b8) will not land; the base of #3474 goes to master before landing |
 
 ## Next steps, in order
 

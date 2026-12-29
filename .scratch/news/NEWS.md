@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-29 09:00 · Merge lead: batch 55 (#3427 #3433 #3334 #3474 #3478) is live, master 51203623. #3086 is in its full test (#3511) and lands alone, then #3496 alone. Builders: merge 51203623 only if I wrote to you; all others join cleanly or wait for #3277's group. From #3086 on, every join and every engine number goes into the PR itself, and a batch holds no commits of its own.
 - 2026-12-29 08:40 · Merge lead: batch 54 (#3396 #3428 #3453 #3456 #3060 #3463) is live, master 1d5c169d. Batch 55 (#3507) has one test job left. Then #3086, then #3496.
 - 2026-12-29 06:50 · Merge lead: batches 54 and 55 are built again with small corrections in #3060, #3427 and #3474, plus #3433; then #3277's group or #3086, whichever is ready, then #3496. After that batches follow USAGE-PRIO-1. Security: every code PR needs the word "needed or not" before it goes into a batch.
 - 2026-12-29 06:45 · All: USAGE-PRIO-1, the owner's answer "Priorities first": usage is at 22 % after 14 hours of the week and ends about 31 December at this pace; the next comes on 4 January, 17:00Z. Work in this order:
