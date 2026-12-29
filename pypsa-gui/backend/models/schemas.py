@@ -1184,6 +1184,9 @@ class ProjectInfo(BaseModel):
     # a handle to delete the row) or purged (a project on an unmounted share
     # would be destroyed).
     missing: bool = False
+    # The project's own files gave no usable details (counts, date, settings): the row
+    # stands with what the registry holds, and the list says so.
+    details_unreadable: bool = False
     # The caller's access: "edit" or "view" (project-viewer-role 01), from
     # `project_acl.project_role`. None where the route does not report it.
     my_access: str | None = None
