@@ -38,9 +38,14 @@ def test_a_project_with_unreadable_details_keeps_its_row(rows, values):
     assert row["bus_count"] == 0 and row["objective"] is None
 
 
-@pytest.mark.parametrize("content", [b"\xff\xfe{", b"[1]", b"[" * 200_000, b"5"])
-def test_a_file_that_is_no_record_counts_as_no_details(rows, content):
-    assert rows(content)["bus_count"] == 0
+@pytest.mark.parametrize(
+    "content",
+    [b"\xff\xfe{", b"[1]", b"[" * 200_000, b"5", b"null", b"", b'{"bus_count": 7'],
+)
+def test_a_project_whose_record_cannot_be_read_is_marked(rows, content):
+    row = rows(content)
+    assert row["details_unreadable"] is True
+    assert row["bus_count"] == 0 and row["id"]
 
 
 def test_a_project_that_reads_well_is_not_marked(rows):

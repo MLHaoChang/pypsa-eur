@@ -1075,6 +1075,9 @@ def _info_from_files(project, parent, created_at: str) -> ProjectInfo:
     # `GET /api/projects/`, and it must neither resolve against the CWD once
     # paths go relative nor create the directory of a deleted project.
     d = project_registry.project_dir(project)
+    record = _meta_path(d)
+    if record.exists() and not isinstance(json.loads(record.read_text()), dict):
+        raise ValueError("metadata.json holds no record")
     if (d / "network.nc").exists():
         info = _project_info(d)
     else:
