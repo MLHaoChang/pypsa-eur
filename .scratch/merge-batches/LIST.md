@@ -31,6 +31,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 48 | #3476 | 694bf5aa | #3143 #3166 #3168 #3192 #3193 #3194 #3195 #3446 #3461 #3467 #3065 | **live since 23:58Z, 28 December**, master 5a0e1ec4; removals checked |
 | 49 | #3477 | b8e759c7 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 | **live since 00:23Z, 29 December**, master 3aaf50a5; removals checked |
 | 50 | #3481 | 546f78aa | #3180 #3344 #3353 #3359 #3413 #3457 #3460 | **live since 01:11Z, 29 December**, master 751a493a; removals checked |
+| 51 | #3483 | 1db38461 | #3085 #3188 #3395 #3414 | **live since 02:06Z, 29 December**, master 8f0f1df4; removals checked |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -38,13 +39,12 @@ A batch lands when its full test is green on exactly the content that goes live:
 
 The older branches claude/batch-1222-93 to 99 are out of use: they hold #3475. The first batch after #3086 takes #3475, #3479, #3480 (tests, GK app open) and #3471 (merges master itself first). Batches 48 to 55 land as built, then #3086 alone. From then on nobody joins by hand in a batch: a PR with a conflict merges master itself.
 
-State of 29 December, 01:15Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
+State of 29 December, 02:08Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 51 | 95 | 1db38461 | #3085 #3188 #3395 #3414 | complete; **#3483, full test running** ahead of batch 50 |
 | 52 | 96 | 06c6370d | #3081 | complete; **#3487, full test running** ahead of batch 51 |
-| 53 | 97 | 9eb4b4b1 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete |
+| 53 | 97 | 9eb4b4b1 | #3218 #3247 #3267 #3382 #3389 #3426 #3429 | complete; **#3491, full test running** ahead of batch 52 |
 | 54 | 98 | c80f52fd | #3396 #3428 #3453 #3456 #3060 #3463 | full (about 5,400 lines); #3463's base to master before landing |
 | 55 | 99 | 191293b8 | #3427 #3334 #3474 #3478 | full (about 5,300 lines); the owner has accepted the figures of #3427; #3474: Security says whether it needs a look, and its base goes to master before landing |
 
