@@ -1,6 +1,8 @@
 """A plan with process units is made with real starts and stops, priced by a second solve, and falls back only
 when no such plan is found (E1-30, part 2)."""
 
+from dataclasses import replace
+
 import pytest
 
 from harness import solve_validity as V
@@ -406,3 +408,33 @@ def test_the_switch_in_solver_settings_keeps_the_method_of_the_horizon(client):
     n = T.BUILDERS["eh_concentrator_staged"]()
     assert PU.planning_uc_mode(n, SolverConfig()) == "binary"
     assert PU.planning_uc_mode(n, SolverConfig(process_uc="relaxed")) == "plain"
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_line_sized_in_a_ring_is_found_with_real_starts(
+    reset_backend, monkeypatch, stopped
+):
+    """The search in a ring solves the plan again and again: each time with real starts, and a stopped one proves
+    nothing."""
+    n = _process_net()
+    n.add("Bus", ["a", "c"], v_nom=110.0, carrier="AC")
+    n.buses.loc["el", "v_nom"] = 110.0
+    n.generators.loc["grid", "bus"] = "a"
+    n.add("Line", ["ac", "cel"], bus0=["a", "c"], bus1=["c", "el"], x=10.0, s_nom=3.0)
+    size = {"s_nom": 2.0, "s_nom_max": 50.0, "capital_cost": 20.0}
+    n.add("Line", "new", bus0="a", bus1="el", x=10.0, s_nom_extendable=True, **size)
+    if stopped:
+        whole = RS.solve_plan_of
+        monkeypatch.setattr(
+            RS,
+            "solve_plan_of",
+            lambda *a, **kw: replace(whole(*a, **kw), why="time_limit"),
+        )
+    n, (status, condition), _, lines = _run(n)
+    assert status == "ok" and any("sized in a ring" in ln for ln in lines)
+    assert condition == ("time_limit" if stopped else "optimal")
+    assert _record(n)["process_uc_mode"] == "binary"
+    flow = n.links_t.p0["hb"]
+    assert not flow.between(1e-3, 4.0 - 1e-3).any()  # off, or at its minimum load
+    assert (n.lines_t.p0.abs() <= n.lines.s_nom_opt + 1e-3).all().all()
