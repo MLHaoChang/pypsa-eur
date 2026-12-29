@@ -52,7 +52,11 @@ function pct(v: number | null | undefined): string {
  * every period but the peak one — and announcing it as per-period would be a
  * claim the constraint does not support.
  */
-export function scopeSentence(horizonWide: boolean): string {
+export function scopeSentence(horizonWide: boolean, differ = false): string {
+  if (horizonWide && differ) {
+    return 'Each period has its own requirement. A generator’s capacity is one size for '
+      + 'the whole horizon, so the period that needs the most firm capacity sets it.'
+  }
   if (horizonWide) {
     return 'ONE horizon-wide standard at the maximum peak, not a per-period '
       + 'one: a generator’s capacity is a single variable for the whole horizon, so '
@@ -317,6 +321,7 @@ export function forOptimisticNote(
 
 /** The per-period achieved-vs-required table. */
 function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
+  const differ = marginsDiffer(rows)
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[10px]" data-testid="reserve-margin-periods">
@@ -346,7 +351,7 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
                 {mw(r.peak_mw)}
               </td>
               <td className="py-1 pr-3 font-mono" data-testid={`rm-required-${r.period}`}>
-                {mw(r.required_mw)}
+                {mw(r.required_mw)}{differ && !noMarginAsked(r) && r.peak_mw && r.required_mw != null ? ` (${pct(r.required_mw / r.peak_mw - 1)})` : ''}
               </td>
               <td className="py-1 pr-3 font-mono" data-testid={`rm-firm-${r.period}`}>
                 {mw(r.firm_mw)}
@@ -519,6 +524,7 @@ export function ReserveMarginPanel() {
   const settingsNotKept = useSettingsNotKept()
   const bases = Object.entries(payload?.derating_bases ?? {})
   const forNote = forOptimisticNote(payload?.derating_bases)
+  const differ = marginsDiffer(payload?.by_period ?? [])
 
   // The Adequacy tab says it once, above this panel.
   if (!payload && settingsNotKept) return null
@@ -547,13 +553,13 @@ export function ReserveMarginPanel() {
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px] font-semibold"
                 data-testid="reserve-margin-headline"
               >
-                standard: {marginsDiffer(payload.by_period) ? 'up to ' : ''}{pct(payload.margin)} over peak
+                standard: {differ ? 'up to ' : ''}{pct(payload.margin)} over peak
               </span>
               <span
                 className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]"
                 data-testid="reserve-margin-scope-chip"
               >
-                {payload.horizon_wide ? 'horizon-wide' : 'per period'} ·{' '}
+                {payload.horizon_wide && !differ ? 'horizon-wide' : 'per period'} ·{' '}
                 {payload.by_period.length} period
                 {payload.by_period.length === 1 ? '' : 's'}
               </span>
@@ -561,7 +567,7 @@ export function ReserveMarginPanel() {
 
             {/* ★ What the constraint actually is, in words. */}
             <p className="text-[10px] text-muted" data-testid="reserve-margin-scope">
-              {scopeSentence(payload.horizon_wide)}
+              {scopeSentence(payload.horizon_wide, differ)}
             </p>
 
             {payload.judged_by_average && (

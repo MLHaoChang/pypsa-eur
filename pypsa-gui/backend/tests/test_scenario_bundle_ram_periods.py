@@ -96,8 +96,7 @@ def test_periods_without_a_diagram_skip_the_stage_by_name(made, monkeypatch):
     rec, _ = run_ram(made, monkeypatch, _unsupplied(staged(), 2030, 2035), 0.99999)
     assert rec["reason"] == (
         "No firm floor is held: there is no reliability diagram for 2030 and 2035. The "
-        "availability goal is missed, in 2027; not judged in 2030 and 2035, for want of a "
-        "reliability diagram."
+        "availability goal is missed in 2027 and not judged in 2030 and 2035."
     )
 
 

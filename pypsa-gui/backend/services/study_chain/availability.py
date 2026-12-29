@@ -253,7 +253,8 @@ def missed_beside_a_gap(
     models: Mapping, no_diagram, target: float | None
 ) -> str | None:
     """The verdict on a staged network with periods in ``no_diagram`` when one of the
-    others, ``models``, misses ``target``: which periods miss it and which are not judged.
+    others, ``models``, misses ``target``: which periods miss it and which are not judged
+    (the caller says why).
     None when no judged period misses it: what the others would give is not known."""
     from services.reports.evidence import _and
 
@@ -265,8 +266,8 @@ def missed_beside_a_gap(
     if not missed:
         return None
     return (
-        f"the availability goal is missed, in {_and(missed)}; not judged in "
-        f"{_and([str(p) for p in no_diagram])}, for want of a reliability diagram"
+        f"the availability goal is missed in {_and(missed)} and not judged in "
+        f"{_and([str(p) for p in no_diagram])}"
     )
 
 

@@ -282,7 +282,7 @@ def test_a_missed_goal_is_said_beside_a_period_without_a_diagram():
     n.generators.loc[["old", "g2"], "active"] = False
     n.links.loc["import", ["build_year", "lifetime"]] = [2030, 20]
     n.links.loc["import", "p_nom"] = 40.0
-    said = "the availability goal is missed, in 2030; not judged in 2027"
+    said = "the availability goal is missed in 2030 and not judged in 2027"
     fig = mix._availability(n, 0.999999)
     assert fig["value"] is None and fig["meets_target"] is False
     assert fig["reason"].startswith(said)
