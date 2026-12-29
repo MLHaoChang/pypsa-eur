@@ -616,7 +616,8 @@ def _unwrap_results_state(raw: object) -> dict | None:
         data = raw.get("data")
         if not isinstance(data, dict):
             return None
-        if raw.get(old_study_costs.BASIS_KEY) != old_study_costs.BASIS:
+        basis = raw.get(old_study_costs.BASIS_KEY)  # from a file: an array's != is no bool
+        if type(basis) is not int or basis != old_study_costs.BASIS:
             old_study_costs.withhold(data)
         raw = data
     else:
