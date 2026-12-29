@@ -17,7 +17,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
-import { BatteryNote, batteryUndecidedText } from './BatteryNote'
+import { BatteryNote, undecidedText } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { StepClockNote } from './StepClockNote'
 import { LoopDrawing } from './LoopDrawing'
@@ -144,7 +144,7 @@ function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
  *  01): the loops' words for met and not confident (`NATIVE_OUTCOME_WORDS`).
  *  A goal nobody set is marked beside it with the shared AssumedChip. */
 export function mcGoalText(g: McGoalVerdict): string {
-  if (g.undecided_by_battery && !g.undecided) return batteryUndecidedText(g)
+  if ((g.undecided_by_battery || g.undecided_by_start) && !g.undecided) return undecidedText(g)
   if (g.worst_stage) return stagedGoalText(g, g.worst_stage)
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`

@@ -255,7 +255,8 @@ def review_report(report: dict, record: dict | None = None,
         lole = _num(worst.get("lole_h_per_year"))
     where = f" in the {worst['period']} period" if worst else ""
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
-          "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
+          "lole_ci_per_horizon": ci, "horizon_years": cert.get("horizon_years"),
+          "draws": cert.get("draws"),
           "converged": cert.get("converged")}
     if worst is not None:
         ev["stages"] = stages
@@ -447,6 +448,11 @@ def review_report(report: dict, record: dict | None = None,
             "Certification inconclusive: the goal is met by only one of the two "
             "results, with and without the batteries' help",
             ev, f"Not a failure: {' '.join(notes)}" if notes else "Not a failure.")
+    elif verdict == "inconclusive" and isinstance(cert.get("undecided_by_start"), str):
+        # The repair time or a second run settles it, not draws.
+        add("certification_inconclusive", "medium",
+            f"Certification inconclusive: {cert['undecided_by_start']}",
+            ev, "Not a failure.")
     elif verdict == "inconclusive":
         acts = [_action("run_eh_study", rerun.with_(), _DRAWS_ON)]
         add("certification_inconclusive", "medium",
@@ -732,6 +738,8 @@ def review_report(report: dict, record: dict | None = None,
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"undecided_by_battery": True} if cert.get("undecided_by_battery") is True else {}),
+        **({"undecided_by_start": cert["undecided_by_start"]}
+           if isinstance(cert.get("undecided_by_start"), str) else {}),
         # BATTERY-RELIEF-2: how that figure counts the batteries, and the
         # figure the other way; None without a battery.
         "batteries": (cert.get("batteries")

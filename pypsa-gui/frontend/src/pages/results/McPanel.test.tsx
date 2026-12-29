@@ -540,6 +540,11 @@ describe('mcGoalText', () => {
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason, undecided_by_battery: true }))
       .toBe(`Not decided: ${settle_reason}.`)
   })
+  it('says that the goal depends on how full the storage starts, never "at or under"', () => {
+    const settle_reason = 'with empty storage at the start the goal is missed, with full storage it is met, and the repair time of “big” is too long to tell which is right'
+    expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason, undecided_by_start: true }))
+      .toBe(`Not decided: ${settle_reason}.`)
+  })
   it('names the verdict against the goal in the loops\' words', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')

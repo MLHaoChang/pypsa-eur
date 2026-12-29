@@ -413,3 +413,31 @@ def test_several_batteries_with_a_control_get_a_reason_and_no_hours():
         "Not decided: this site has more than one battery, and at least one (“bess”)"
     )
     assert "mc_lole_h" not in (cert or {}) and "verdict" not in (cert or {})
+
+
+def test_a_goal_that_only_a_full_start_reaches_is_not_decided(monkeypatch):
+    """With one repeat of two weeks before it, the battery's level at the start still counts: about 1,680 h from
+    empty and 1,545 h from full. More draws would not tell which is right, so nothing asks for them."""
+    from services.adequacy import run_up
+
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    n = _hub(link_data=True, link_mw=62.0)
+    n.storage_units["max_hours"] = 48.0
+    n.links["mttr_hours"], n.links["outage_rate_value"] = 300.0, 0.2
+    n.generators.loc["genset", "p_nom"] = 1.0
+    report, cert = _certificate(n, 1600.0)
+    why = (
+        "with empty storage at the start the goal is missed, with full storage it is "
+        "met, and the simulation is too short to tell which is right"
+    )
+    assert cert["verdict"] == "inconclusive" and cert["met_on_mean"] is None
+    assert report.sections["certification"].note == cert["undecided_by_start"] == why
+    out = review_report(report.model_dump(mode="json"))
+    assert out["summary"]["undecided_by_start"] == why
+    [found] = [f for f in out["findings"] if f["id"] == "certification_inconclusive"]
+    assert why in found["title"] and not found.get("actions")
+    [note] = [x for x in cert["clock"]["notes"] if "ran twice" in x]
+    assert "after 1 repeat of" in note and "link:" not in note
+    # 1,200 h are out of reach from either start, and that is the lower end's word too.
+    _report, cert = _certificate(n, 1200.0)
+    assert cert["verdict"] == "fail" and "undecided_by_start" not in cert

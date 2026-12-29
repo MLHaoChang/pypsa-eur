@@ -356,6 +356,8 @@ export interface McGoalVerdict {
   range_h?: [number, number | null]
   /** A stop ended the drawing before everything was decided. */
   stopped?: boolean
+  /** The goal depends on how full the storage starts, or the run stopped before the second one: see `settle_reason`. */
+  undecided_by_start?: boolean
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
@@ -1109,6 +1111,8 @@ export interface EhCertificationPayload {
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
   rare_outages_held?: EhRareOutagesHeld | null
+  /** Why the goal is open where it depends on how full the storage starts. */
+  undecided_by_start?: string
   metric?: string
   target_lole_h?: number | null
   /** LOLE per YEAR (the report headline). */
@@ -1394,6 +1398,7 @@ export type EhReview =
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
         undecided_by_battery?: boolean
+        undecided_by_start?: string
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
         /** Plants counted as one unit because no unit size was entered: ", if the 40 MW of … (assumed)". */

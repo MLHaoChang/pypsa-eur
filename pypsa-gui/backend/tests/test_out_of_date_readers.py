@@ -66,6 +66,7 @@ def _finance_edit(client, years=30):
 
 @pytest.fixture
 def solved_dc(client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx):
+    from services.pypsa_service import PyPSAService
     from services.workflow_tools import _record_solve_inputs
 
     name = _make(
@@ -76,7 +77,9 @@ def solved_dc(client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx):
     _finance_edit(client, years=25)
     status, _ = ctx.network.optimize(solver_name="highs", log_to_console=False)
     assert status == "ok"
-    _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
+    # As the app does: the fingerprint reads the project's island settings.
+    with PyPSAService.solving_context(ctx):
+        _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
     return name
 
 

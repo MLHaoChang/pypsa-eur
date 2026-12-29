@@ -372,6 +372,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
           ? (payload.rare_outages_held as EhRareOutagesHeld).text
         : typeof payload.undecided === 'string' ? payload.undecided
+        : typeof payload.undecided_by_start === 'string' ? `Not decided: ${payload.undecided_by_start}.`
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null

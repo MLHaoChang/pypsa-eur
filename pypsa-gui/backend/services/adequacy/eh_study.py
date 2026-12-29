@@ -777,11 +777,13 @@ def _stage_mc_certify(st: _Study) -> None:
     verdict, note, feeder_bound = judged["verdict"], judged["note"], judged["feeder_bound"]
     rare_held = judged["rare_held"]
     by_battery = goal.get("settle_reason") == ONE_OF_TWO
+    by_start = (goal["settle_reason"]
+                if verdict == "inconclusive" and goal.get("undecided_by_start") else None)
     if goal_h is not None:
         confident = verdict == "pass"
         if stages:
             met = all(s["lole_h_per_year"] <= float(target) for s in stages)
-        if by_battery:
+        if by_battery or by_start:
             met = None
     pocket_bound_h = cf.bound_hours(pockets, inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
@@ -837,6 +839,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # B5: only one of the two results meets the goal; no draw count and no
         # tighter plan settles it, the connection's data does.
         **({"undecided_by_battery": True} if by_battery else {}),
+        # The same for how full the stores start (``run_up.over_both_starts``).
+        **({"undecided_by_start": by_start} if by_start else {}),
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),
