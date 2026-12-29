@@ -27,15 +27,16 @@ def _digests(project, last_run):
         )
     card = G.grid_readiness_for(project, source="saved")
     payload = chapters.grid_readiness_payload(card)
+    settings = ce._settings(
+        {"k": 1}, ce.profiles(project), *([project] if _takes_project() else [])
+    )
+    # E2-10 added the usable cable current; every other setting is still master's, byte for byte.
+    assert settings.pop("cable_derating") == 0.8
     return {
         # Coherence 07 added the card's one `count`; every other key is still master's, byte for byte.
         "scorecard": _sha({k: v for k, v in card.items() if k != "count"}),
         "chapter": _sha(payload),
-        "settings": _sha(
-            ce._settings(
-                {"k": 1}, ce.profiles(project), *([project] if _takes_project() else [])
-            )
-        ),
+        "settings": _sha(settings),
     }
 
 

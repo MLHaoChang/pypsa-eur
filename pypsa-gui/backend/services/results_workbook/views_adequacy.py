@@ -132,8 +132,6 @@ def _adequacy(run) -> ViewData | None:
              "lp_proxy: a deterministic proxy, not comparable to a statutory standard). "
              "ENS per period sums to the horizon; MW and the margin are per period only.",
              _horizon_note(run.network)]
-    if margin.get("warning"):
-        notes.append(str(margin["warning"]))
     if cost.get("total_system_cost_reason"):
         # AA 21: the cell reads not established; the note says why, never 0.
         notes.append("System cost excluding shed is not established: the solve recorded "
@@ -350,7 +348,7 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     from services.adequacy import fmeca
     from services.adequacy.common_cause import CommonCauseError
     from services import study_solve
-    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
+    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload, stage_lines
     from services.adequacy.ram_inputs import RamInputError, load_groups, maintenance_note
     # DC chain 72: the run's own project's common-cause groups, as GET /fmeca
     # reads them; a groups file or group the network refuses is a named note.
@@ -366,17 +364,22 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
                                     groups=groups,
                                     sweep_other_solve=study_solve.sweep_of_another_solve(state))
     except FmecaRefusal as exc:
-        return None, f"FMECA: no reliability-block diagram for this network ({exc}).{mw_tail}"
+        return None, f"FMECA: no reliability-block diagram for this network. {exc.plain}{mw_tail}"
     except (CommonCauseError, RamInputError) as exc:
         return None, f"FMECA: not shown, the common-cause groups are refused ({exc}).{mw_tail}"
     frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],
                          columns=[label for _key, label in fmeca.COLUMNS])
+    stages = " ".join(f"{k}: {v}." for k, v in stage_lines(p))
+    if stages:
+        total = {m["mode_id"]: m["total_eur"] for m in p["damage_by_stage"]}
+        frame["Criticality over the plan (€)"] = [total[r["mode_id"]] for r in p["rows"]]
+        stages = f" {stages} {p['damage_text']}"
     return (Table("FMECA", "", frame, labels=6),
             "FMECA: the site's reliability-block diagram, one row per failure mode, ranked by "
             f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: "
             f"{fmeca.CRITICALITY_FORMULA_TEXT}); a single point of failure is a minimal cut "
             "set of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
-                            if p["truncated"] else "") + "." + mw_tail)
+                            if p["truncated"] else "") + "." + stages + mw_tail)
 
 
 _view("adequacy", "Adequacy", _adequacy)

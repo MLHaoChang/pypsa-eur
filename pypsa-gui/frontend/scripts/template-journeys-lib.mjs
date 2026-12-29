@@ -25,7 +25,7 @@ export async function tmpdir(prefix) { return fs.mkdtemp(path.join(os.tmpdir(), 
 
 export function startBackend(storage) {
   const child = spawn(python, [path.join(frontend, 'scripts/composer-fixture.py'), '--storage', storage, '--no-model'],
-    { cwd: repository, stdio: ['ignore', 'pipe', 'pipe'] })
+    { cwd: repository, stdio: ['ignore', 'pipe', 'inherit'] })
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Backend startup timed out')), 180000)
     let output = ''

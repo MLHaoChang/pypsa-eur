@@ -90,10 +90,14 @@ export interface CostBreakdown {
   // component class. Optional because a response cached from a backend older
   // than this field has no opinion; read it as `!== false`, never `=== true`.
   capex_lifetime_available?: boolean
+  /** What the plan counts for lines it sized in a ring (E1-42), one text each. */
+  ring_notes?: string[]
   // Σ curtailment_t × curtailment_cost over renewables that opted in.
   // Already weighting-aware (snapshot × period years). Zero unless the
   // user set curtailment_cost > 0 on a renewable generator.
   curtailment_cost: number
+  /** What the converter (PCS) and STATCOM sizes rest on; empty without them. */
+  pcs_statcom_notes?: string[]
   // CAPEX-expansion bucket for StorageUnit + Store only — quick "how much
   // of the new investment goes into storage" KPI for the cost overview.
   fuel?: Array<{
@@ -485,6 +489,8 @@ export interface McStatus {
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'
   result: McResult | null
+  /** Why a finished study states no hours; `result` is then null. */
+  not_decided?: string | null
   error: string | null
   started_at?: number
   finished_at?: number
@@ -615,6 +621,8 @@ export interface CouplingLoopPayload {
   final: CouplingIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: CouplingIteration | null
+  /** Why no plan can be judged at all: the study then has no nearest one. */
+  not_decided?: string | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
@@ -754,6 +762,8 @@ export interface MarginLoopPayload {
   final: MarginIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: MarginIteration | null
+  /** Why no plan can be judged at all: the study then has no nearest one. */
+  not_decided?: string | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
@@ -1437,6 +1447,8 @@ export interface EhStudyPayload {
   corrected_since_study?: boolean
   /** The cause in words. */
   corrected_since_text?: string
+  /** The electrical model marks other loads as critical than the network does; absent otherwise. */
+  critical_load_note?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }
@@ -1591,6 +1603,8 @@ export interface ReserveMarginAsset {
   derate_net?: number | null
   /** In how many of the period's peak hours it reaches the site (E1-31). Absent on an older result. */
   peak_hours_reached?: number | null
+  /** Why a battery counts for less than in full: how the margin treats it after a failure. */
+  battery_reason?: string
 }
 
 /** Phase 12b — the net-load window for one period. ALWAYS present on a
@@ -1630,8 +1644,6 @@ export interface DecidingHour {
   at_limit: string[]
   /** Those at their limit that hold back their ring, because power splits by impedance there. */
   split_by?: string[]
-  /** Lines of rings that were built at another size, where the margin is missed. */
-  resized?: string[]
   uncounted: string[]
   /** The lowest hour with another cause. */
   next: { hour: string; firm_mw: number; shut: string[]; at_limit: string[]; split_by?: string[] } | null
@@ -1690,14 +1702,16 @@ export interface ReserveMarginPayload {
   assets: ReserveMarginAsset[]
   /** basis → how many credited assets carried it. */
   derating_bases: Record<string, number>
-  /** How the margin counts the batteries, where that differs from the reliability simulation. */
+  /** How the margin counts each battery. Absent without one, and on a result from before the rule. */
+  batteries?: BatteryResult
+  /** On such an older result: that it still counted the batteries in full. */
   battery_note?: string
+  /** Batteries drawn as a store with a charger and a discharger, which the margin leaves out. Absent on an older result. */
+  store_batteries?: string[]
   /** Grid imports without outage data, counted as always available. Absent on an older result. */
   imports_without_data?: string[]
   /** Judged by an older rule: the average over the peak hours, not the lowest one. */
   judged_by_average?: boolean
-  /** What the figure can't show: lines in a ring can make it too high. */
-  warning?: string | null
 }
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */
@@ -1761,7 +1775,7 @@ export interface HeadlineCard {
   detail: string | null
   /** LCOE card only (guided-results 04): the year whose money the real LCOE is in; null when not stated. */
   money_year?: number | null
-  /** LCOE card only: its basis line, e.g. "investment case · real basis, 2024 EUR". */
+  /** LCOE card only: its basis line, e.g. "investment case · per MWh generated, after tax · real basis, 2024 EUR". */
   basis?: string
   /** LCOE card only (te-24, LCOE-CAVEAT-1): one sentence when the figure is above the owner's
    *  bound, e.g. "Above € 300/MWh, high for a hospital: …"; null at or below it. */
@@ -1836,22 +1850,28 @@ export function isPricesWithheld(x: unknown): x is PricesWithheld {
   return !!x && typeof x === 'object' && (x as { status?: unknown }).status === 'unavailable'
 }
 
-/** The reactive demand the AC power flow gave each load, and where it came from (LOAD-PF-2). */
+/** The reactive demand the AC power flow gave each load and each link that draws power, and where it came from (LOAD-PF-2). */
 export interface LoadPfRow {
   load: string
-  source: 'project' | 'campus file' | 'assumed'
+  /** Only on a link that draws power (an electrolyser). */
+  component?: 'Link'
+  source: 'project' | 'load' | 'campus file' | 'assumed'
   /** At the load's peak MW; negative = leading; null = the load never draws power. */
   pf: number | null
   /** What the campus file says where the project's own number won over it. */
   pf_campus_file: number | null
+  /** The number typed on the load where its own reactive demand counts first. */
+  pf_load?: number | null
+  /** The number typed on the load counts, not the grid file's 0 Mvar. */
+  file_zero?: boolean
   kind: string | null
 }
 export interface LoadPfStatus {
   /** null = a run from before the loads' power factors were recorded. */
-  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, links?: string[] } | null
+  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, /** An older run: counted at power factor 1. */ links?: string[] } | null
   /** Loads whose power factor in the campus file changed since the run. */
   load_pf_changed?: string[]
-  /** Loads an older run counted at power factor 1, because nothing gave one. */
+  /** Loads, or beside a table the links, that an older run counted at power factor 1, because nothing gave one. */
   loads_at_pf_one?: string[]
   /** "Assumes a power factor for 3 of 5 loads.", for the places that show a figure of the flow elsewhere. */
   load_pf_assumed?: string | null

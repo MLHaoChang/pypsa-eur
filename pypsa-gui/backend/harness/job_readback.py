@@ -139,6 +139,7 @@ def _queue_want(tool: str, args: dict, project) -> dict:
             "invest",
             "pcc_switchgear_by_operator",
             "pcc_tap_control",
+            "cable_derating",
         )
         if args.get(k) is not None
     }
@@ -207,6 +208,7 @@ def _file_plan(tool: str, args: dict, project) -> dict:
             "invest",
             "pcc_switchgear_by_operator",
             "pcc_tap_control",
+            "cable_derating",
         )
         if args.get(k) is not None
     }

@@ -265,15 +265,40 @@ def test_delete_profile_clears_its_namespaced_key_slot(super_admin_client):
     assert "my-custom" not in [p["id"] for p in listing["profiles"]]
 
 
-def test_delete_active_profile_resets_active_to_builtin_sonnet(super_admin_client):
-    super_admin_client.put(
-        "/api/chat/settings/llm/profiles/my-custom", json=_custom_profile_body()
-    )
+def test_deleting_the_active_profile_leaves_none_chosen(super_admin_client):
+    from services import llm_config
+
+    url = "/api/chat/settings/llm/profiles/my-custom"
+    super_admin_client.put(url, json=_custom_profile_body())
     super_admin_client.post(
         "/api/chat/settings/llm/active", json={"profile_id": "my-custom"}
     )
-    del_resp = super_admin_client.delete("/api/chat/settings/llm/profiles/my-custom")
+    del_resp = super_admin_client.delete(url)
     assert del_resp.status_code == 200, del_resp.text
+    assert del_resp.json()["active_profile_id"] is None
+
+    def none_is_chosen():
+        listing = super_admin_client.get("/api/chat/settings/llm").json()
+        with pytest.raises(llm_config.ActiveProfileUnusableError):
+            llm_config.resolve_active()
+        return listing["active_profile_id"] is None and listing[
+            "active_profile_problem"
+        ].endswith("it was deleted")
+
+    assert none_is_chosen()
+    # Adding a model of the same name, or saving another one, chooses nothing.
+    assert super_admin_client.put(url, json=_custom_profile_body()).status_code == 200
+    assert none_is_chosen()
+    super_admin_client.post(
+        "/api/chat/settings/llm/active", json={"profile_id": "my-custom"}
+    )
+    assert llm_config.resolve_active().id == "my-custom"
+
+
+def test_deleting_another_profile_keeps_the_choice(super_admin_client):
+    url = "/api/chat/settings/llm/profiles/my-custom"
+    super_admin_client.put(url, json=_custom_profile_body())
+    del_resp = super_admin_client.delete(url)
     assert del_resp.json()["active_profile_id"] == "anthropic-sonnet"
 
 
@@ -1032,6 +1057,36 @@ def test_a_nonsense_output_token_budget_is_refused(super_admin_client, value):
     )
     assert resp.status_code == 422, resp.text
     assert "max_output_tokens" in resp.text
+
+
+@pytest.mark.parametrize(
+    "prices",
+    [
+        {"input_price_eur": 1.0},
+        {"output_price_eur": 1.0},
+        {"input_price_eur": -1, "output_price_eur": 1},
+        {"input_price_eur": 1, "output_price_eur": 10**400},
+        {"input_price_eur": "a lot", "output_price_eur": 1},
+    ],
+)
+def test_an_unusable_price_is_refused(super_admin_client, prices):
+    resp = super_admin_client.put(
+        "/api/chat/settings/llm/profiles/priced",
+        json=_custom_profile_body(**prices),
+    )
+    assert resp.status_code == 422, resp.text
+
+
+def test_a_price_is_kept_and_makes_it_known(super_admin_client):
+    url = "/api/chat/settings/llm/profiles/priced"
+    without = super_admin_client.put(url, json=_custom_profile_body()).json()
+    assert (without["input_price_eur"], without["price_known"]) == (None, False)
+    free = _custom_profile_body(input_price_eur=0, output_price_eur=0)
+    assert super_admin_client.put(url, json=free).status_code == 200
+    listed = super_admin_client.get("/api/chat/settings/llm").json()["profiles"]
+    [stored] = [p for p in listed if p["id"] == "priced"]
+    assert (stored["input_price_eur"], stored["output_price_eur"]) == (0, 0)
+    assert stored["price_known"] is True
 
 
 def test_a_real_output_token_budget_is_still_accepted(super_admin_client):

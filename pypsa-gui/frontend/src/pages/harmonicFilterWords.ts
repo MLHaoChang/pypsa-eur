@@ -24,6 +24,9 @@ const NOT_EVALUATED_WORDS: ReadonlyArray<[RegExp, string]> = [
   [/did not complete/i, 'the harmonic scan of this run did not complete, so no filter is designed'],
 ]
 
+/** The line for a run without a filter because two links may be one connection; the scan above it gives the reason. */
+export const FILTER_OPEN_CONNECTION = 'Not judged: two links may be one connection, so no filter is designed.'
+
 /** The engine's own sentences (`harmonic_filter.NO_SK_MAX` and so on), so the schedule and this block ask alike. */
 export const FILTER_NO_SK_MAX = "The highest fault level is not known: the number in the Campus file is only assumed. Enter your grid operator's figure there, under “Maximum short-circuit power (MVA)”."
 export const FILTER_NO_SK_MIN = "The lowest fault level is not known: the number in the Campus file is only assumed. Enter your grid operator's figure there, under “Minimum short-circuit power (MVA)”."
