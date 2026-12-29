@@ -224,14 +224,45 @@ def test_only_feeders_with_a_figure_of_their_own_take_hours_away():
     at_most = _feeder(0.5, _load(1), bound=True)
     on, _areas, cut_off = site_shortfall.for_credits(_frozen(hub, drawn, at_most))
     assert on is hub and cut_off == {}
+    # Each step stands for two hours.
     two = _inputs(
-        _load(10, 6), units=FLEET, periods=((2030, 0, 100), (2040, 100, HOURS))
+        _load(10, 6),
+        units=FLEET,
+        weight=2.0,
+        periods=((2030, 0, 100), (2040, 100, HOURS)),
     )
     on, _areas, cut_off = site_shortfall.for_credits(
         _frozen(two, _feeder(0.25, _load(1, 0)), drawn)
     )
-    assert cut_off == {2030: 12.5, 2040: 37.5, None: 50.0}
-    np.testing.assert_array_equal(on.weights, _load(0.75, 1))
+    assert cut_off == {2030: 25.0, 2040: 75.0, None: 100.0}
+    np.testing.assert_array_equal(on.weights, _load(1.5, 2))
+
+
+def test_a_period_without_the_group_still_shows_the_feeders_hours():
+    later = replace(
+        _unit("y", 10.0, 0.2), capacity_series=np.r_[np.zeros(200), np.full(200, 10.0)]
+    )
+    hub = _inputs(
+        _load(10, 6),
+        units=(_unit("x", 10.0, 0.5), later),
+        periods=((2030, 0, 200), (2040, 200, HOURS)),
+    )
+    on, _areas, cut_off = site_shortfall.for_credits(
+        _frozen(hub, _feeder(0.25, _load(1)))
+    )
+
+    def of(**kw):
+        run = dict(seed=3, draws=100, max_draws=100, cov_target=0.0)
+        return P.elcc_of_portfolio(on, [P.Member("generator", "y", 10.0)], **run, **kw)[
+            0
+        ]
+
+    row, bare = of(cut_off=cut_off), of()
+    assert row["status"] == bare["status"] == "no_contribution"
+    assert row["baseline_lole_h"] == pytest.approx(bare["baseline_lole_h"] + 50.0)
+    assert row["baseline_lole_ci"] == pytest.approx(
+        [x + 50.0 for x in bare["baseline_lole_ci"]]
+    )
 
 
 def test_a_drawn_feeder_is_in_the_credit():
@@ -335,3 +366,5 @@ def test_the_tab_names_what_no_credit_counts(client, install_network):
     n.add("Generator", "ward_solar", bus="crit", p_nom=5.0, p_max_pu=0.5)
     res = _tab(client, install_network, n, elcc_assets=[{"kind": "generator", "name": "gen_a"}])  # fmt: skip
     assert "The capacity credits leave out the outages of “crit_feeder”: only an upper limit of their hours is known." in res["warning"]  # fmt: skip
+    # A run without credits says nothing of them.
+    assert "apacity credits" not in _tab(client, install_network, n)["warning"]

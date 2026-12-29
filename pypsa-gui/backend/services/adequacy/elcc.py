@@ -27,16 +27,20 @@ baseline".
 two different places.**
 
 1. *At the sampler.* ``mc.sample_capacity`` keys every unit's RNG substream to
-   its POSITION IN THE FULL FLEET and generates-and-discards an excluded
-   unit's path, so removing an asset does not move any other asset's draws by
-   a bit. That is what makes ``LOLE_reduced(Δ)`` monotone rather than
+   its POSITION IN THE FULL FLEET, and a removed unit keeps its place with
+   0 MW (``_without``), so removing an asset does not move any other asset's
+   draws by a bit. That is what makes ``LOLE_reduced(Δ)`` monotone rather than
    monotone-plus-noise, and it is pinned by T-CRN in ``test_adequacy_mc.py``.
 2. *At the aggregator.* **[v1.1]** ``mc.mc_adequacy``'s adaptive batching is
    CRN-HOSTILE: two evaluations that stop at different ``n_samples`` are
    averages over different sample sets, and the difference between them is
    noise of order ``1.96·sem`` — on the fixtures in the test module, several
    MW of Δ. So the baseline may adapt, and then EVERY candidate evaluation is
-   pinned to the baseline's final ``n_samples`` at the same seed.
+   pinned to the baseline's final ``n_samples`` at the same seed. The run
+   with a grid side (``mc_zonal.zonal_mc_adequacy``) batches the same way.
+
+**The site (E4-13).** Baseline and candidates run the site of the Monte Carlo
+run: ``site_shortfall.for_credits`` gives it, ``site_run`` simulates it.
 
 **Deviation from the letter of §3 [v1.1], recorded (spec > plan, and a
 deviation needs a reason, not a silent fix).** The spec writes the pinned
@@ -499,8 +503,8 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     100.00; with six units instead of five, 100 + 100 = 200 against 100.
     ``elcc_for_asset`` is this function plus name resolution.
 
-    ``sim_kwargs`` (e.g. ``initial_soc_frac``) reaches ``mc.simulate`` through
-    ``mc_adequacy`` and is applied IDENTICALLY to the baseline and to every
+    ``sim_kwargs`` (e.g. ``initial_soc_frac``) reaches the simulation through
+    ``site_run`` and is applied IDENTICALLY to the baseline and to every
     candidate — an ELCC run at a different initial SoC than its own baseline
     would price the free initial cycle rather than the asset (plan review
     finding 5).
@@ -512,8 +516,7 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     and SoC restart at the boundary), and CRN holds per period, so
     ``LOLE_P(Δ)`` is the same monotone step function the horizon predicate
     rests on. ``baseline`` / ``baseline_key``: a caller that already ran the
-    identical ``mc_adequacy`` (the ``/mc`` worker, whose headline metrics
-    ARE this baseline) passes it in with ``baseline_key(...)``; the key is
+    identical ``site_run`` (the ``/mc`` worker, once for all assets) passes it in with ``baseline_key(...)``; the key is
     recomputed here and a mismatch raises, so the CRN replay can never run
     against a baseline from another sample set. ``_zero_probe``: the
     Δ = 0 evaluation, shareable across periods since one call returns every
@@ -683,10 +686,9 @@ def _resolve(inputs, kind: str, name: str):
     statement about how the asset entered the model in the first place:
 
     * ``generator`` — an occurrence-bearing unit in the sampled fleet. Removal
-      is EXCLUSION BY POSITION, so its substream is still consumed and every
-      other unit's draws are untouched (mc §2.3).
-    * ``storage_unit`` — removal from the dispatch, by name (``mc.simulate``
-      accepts names or indices for exactly this reason).
+      is BY POSITION: ``_without`` leaves it there with 0 MW, so every other
+      unit's draws are untouched (mc §2.3).
+    * ``storage_unit`` — removal from the dispatch, by name.
     * ``vre`` — must-take, already NETTED OUT of the residual by
       ``fleet_and_residual``. Removal is un-netting: ``residual += profile``,
       where the profile is the contribution (profile × capacity) that

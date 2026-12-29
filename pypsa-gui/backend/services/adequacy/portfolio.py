@@ -13,7 +13,7 @@ Populations, capacity rules and refusals are the load-bearing part:
 * **One population** (A3): the generators the membership walk admits whose
   ``p_max_pu`` COLUMN is informative (``copt.series_is_informative``), for
   BOTH halves — must-take farms (``kind="vre"``, un-netted from the residual)
-  and profiled occurrence units (``kind="generator"``, excluded by position).
+  and profiled occurrence units (``kind="generator"``, set to 0 MW in place).
   A must-take with only a static value or no column stays an ELCC candidate
   on its own but is not in the portfolio; storage is out of scope.
 * **Two capacity rules, and the rule for their disagreement** (A4): the
