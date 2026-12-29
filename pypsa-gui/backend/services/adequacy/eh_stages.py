@@ -1537,7 +1537,7 @@ def add_parts(snap: FixedPlanSnapshot, hub, scope: FleetScope, *, stop_event=Non
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                       import_model: str = "auto",
                       boundary: dict | None = None,
-                      island: dict | None = None,
+                      island: dict | None = None, single_feeds: bool = True,
                       stop_event=None) -> FixedPlanSnapshot:
     """
     Snapshot the MC inputs and screen the fleet, ONCE, under ``lock``.
@@ -1561,6 +1561,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     ``island``: the project's island settings, which name a genset's unit size.
+    ``single_feeds``: False leaves out the check for second supply paths, which
+    can take minutes, where nothing reads its result.
     ``stop_event``: set, it raises ``mc.BatchStopped``.
     """
     from services.adequacy.mc import BatchStopped
@@ -1592,7 +1594,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             cf.left_out_feeders(scope.critical_feeders, snap.critical_pockets, inputs))
     try:  # E4-29: can take a minute, so not under the lock
         snap.critical_pockets += _hub_parts(hub, scope, snap.critical_pockets, inputs)
-        _add_feeds(snap, scope, inputs, stop_event)
+        if single_feeds:
+            _add_feeds(snap, scope, inputs, stop_event)
+        snap.feeds = None
     except BatchStopped:
         raise
     except Exception as exc:  # noqa: BLE001 — as above

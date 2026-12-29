@@ -1057,3 +1057,19 @@ def test_a_type_nobody_knows_leaves_the_typed_figures():
     n = _feed("Transformer")
     n.transformers.at["feed", "type"] = "no such type"
     assert "feed" in _named(n)
+
+
+@pytest.mark.parametrize("with_pack", [False, True])
+def test_a_point_of_the_front_leaves_the_check_out(monkeypatch, with_pack):
+    """Its record doesn't read the result, and on a meshed site the check takes minutes for each point."""
+    from services.adequacy import front, single_feeds
+
+    n = _feed()
+    ran = []
+    pockets = single_feeds.Feeds.pockets
+    monkeypatch.setattr(single_feeds.Feeds, "pockets", lambda self, *a: ran.append(1) or pockets(self, *a))  # fmt: skip
+    record, error = front._mc_point(n, None, threading.RLock(), _pack() if with_pack else None, 50, 1)  # fmt: skip
+    assert error is None and record["lole_hours"] is not None
+    assert not ran
+    _site_of(n)
+    assert ran
