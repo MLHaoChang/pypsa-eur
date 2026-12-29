@@ -510,6 +510,10 @@ def test_every_revision_has_its_rule(monkeypatch):
     linked = _net()
     linked.add("Bus", "grid side")
     linked.add("Link", "tie", bus0="grid side", bus1=linked.buses.index[0])
+    rated = _net()
+    rated.add("Bus", "far")
+    rated.add("Line", "feed", bus0=rated.buses.index[0], bus1="far", s_nom=20.0, x=0.1)
+    rated.lines["outage_rate_value"], rated.lines["outage_rate_basis"] = 0.01, "FOR"
     marked_by = {
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
         5: ({"mc_lole_h": 1.0}, linked),
@@ -518,10 +522,12 @@ def test_every_revision_has_its_rule(monkeypatch):
         9: ({"mc_lole_h": 1.0, "sections": fed}, _net()),
         10: ({"mc_lole_h": 1.0}, week),
         12: (passed("ALL"), _net()),
+        27: (passed("ALL"), rated),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
-    # and 11 mark no study alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6, 11}
+    # and 11 mark no study alone any more. 13 to 26 come with other changes.
+    others = {3, 4, 6, 11, *range(13, 27)}
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - others
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():

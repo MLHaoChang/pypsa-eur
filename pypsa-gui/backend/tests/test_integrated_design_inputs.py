@@ -103,6 +103,7 @@ CHANGES_NO_FIGURE = {
         "_detach_solver_model": "frees the solver's memory before a copy"
     },
     "services.adequacy.scope_statements": {
+        "quoted": "how a sentence lists names from the project",
         "shown_name": "how a sentence shows a name from the project",
         "scope_statements": "the sentences beside a figure on what it leaves out",
         "with_rounding": "the sentence on the step the import is counted in",
