@@ -1376,20 +1376,35 @@ def test_a_batch_may_take_the_first_one_in_by_a_merge(either_hub):
     assert SIDE in res.stdout
 
 
-def test_two_merge_bases_block(either_hub):
-    hub = either_hub  # empty commits: every tree is equal, only the bases differ
-    x, y = (hub.batch(start="master", branch=f"claude/{n}") for n in "xy")
-    for name in "xy":
-        git(hub.remote, "checkout", "-q", f"claude/{name}")
-        hub.commit({}, name)
+def two_bases(hub, x_files, y_files, on_master=None):
+    """A batch with two merge bases with master: each side merged the other."""
+    for name, files in (("x", x_files), ("y", y_files)):
+        git(hub.remote, "checkout", "-q", "-b", f"claude/{name}", "master")
+        hub.commit(files, name)
     x, y = (git(hub.remote, "rev-parse", f"claude/{n}") for n in "xy")
+    git(hub.remote, "checkout", "-q", "master")
     two = hub.member(2, {"gridspine/y.py": "y\n"})  # from before the two merges
     for branch, first, second in (("claude/batch-x", y, x), ("master", x, y)):
         git(hub.remote, "checkout", "-q", "-B", branch, first)
         git(hub.remote, "merge", "-q", "--no-ff", "-m", "both", second)
     git(hub.remote, "checkout", "-q", "master")
+    if on_master:
+        hub.commit(on_master)
     hub.batch(two, start="claude/batch-x")
-    hub.blocked(NOT_HELD + "(a) 2 merge bases")
+
+
+def test_two_merge_bases_with_master_s_content_may_land(either_hub):
+    hub = either_hub  # empty commits: both bases have master's tree
+    two_bases(hub, {}, {})
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert SIDE in res.stdout
+
+
+def test_merge_bases_none_of_which_has_master_s_content_block(either_hub):
+    hub = either_hub
+    two_bases(hub, {"docs/a.md": "a\n"}, {"docs/b.md": "b\n"})
+    hub.blocked(NOT_HELD + "(b) no merge base")
 
 
 def test_master_holding_the_batch_s_change_by_another_way_blocks(either_hub):
@@ -1442,13 +1457,46 @@ def test_a_commit_on_the_first_batch_after_it_landed_needs_a_member(either_hub):
     hub.blocked("is a direct commit, not a merge of a member")
 
 
-def test_a_shallow_clone_blocks_a_batch_without_master(either_hub):
+def cut(hub, commit):
+    """Make the clone lack the history before ``commit``."""
+    git(hub.clone, "fetch", "-q", "origin")
+    (hub.clone / ".git/shallow").write_text(f"{commit}\n")
+
+
+def test_history_cut_below_the_merge_base_does_not_block(either_hub):
     hub = either_hub
     a, _ = side_by_side(hub)
     land(hub, a)
-    root = git(hub.clone, "rev-list", "--max-parents=0", "HEAD")
-    (hub.clone / ".git/shallow").write_text(f"{root}\n")
-    hub.blocked(NOT_HELD + "(a) a shallow clone")
+    cut(hub, git(hub.remote, "rev-list", "--max-parents=0", "master"))
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert SIDE in res.stdout
+
+
+def test_history_cut_since_the_merge_base_blocks(either_hub):
+    hub = either_hub
+    a, _ = side_by_side(hub)
+    land(hub, a)
+    cut(hub, hub.api["pulls/2"]["head"]["sha"])
+    hub.blocked(NOT_HELD + "(a) the clone lacks history")
+
+
+def test_premerge_s_own_shallow_fetch_does_not_block(hub):
+    old = git(hub.remote, "rev-parse", "HEAD")
+    script = hub.remote / "scripts/coord/premerge.sh"
+    text = script.read_text()
+    frozen = "e4195e828ed50c4c1bd1b814f2eddbf6a2e4377c"
+    assert text.count(f'"$remote" {frozen}') == 1
+    script.write_text(text.replace(f'"$remote" {frozen}', f'"$remote" {old}'))
+    hub.commit({})
+    a, _ = side_by_side(hub)
+    land(hub, a)
+    # A clone over the file protocol, so that --depth=1 cuts as it does from GitHub.
+    git(hub.clone, "remote", "set-url", "origin", f"file://{hub.remote}")
+    res = hub.premerge()
+    assert (hub.clone / ".git/shallow").read_text().split() == [old]
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert SIDE in res.stdout
 
 
 def test_a_git_error_in_the_rule_stops_the_check(hub, monkeypatch):

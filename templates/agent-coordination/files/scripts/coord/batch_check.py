@@ -21,10 +21,11 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
   comparison are listed as a NOTICE, which does not change the result;
 - the tree its full run tested is the tree that lands: it holds current master, or
   it was built on the head of an earlier batch that has landed since, and nothing
-  about the content differs (SAME-TREE-1). Then all of: one merge base with master;
-  that base's tree is master's tree; and every first-parent commit of master it does
-  not hold merges into its head as the head's own tree, so a run started while
-  master stood there tested the same content. A shallow clone blocks;
+  about the content differs (SAME-TREE-1). Then all of: a merge base with master
+  whose tree is master's tree; and every first-parent commit of master it does not
+  hold merges into its head as the head's own tree, so a run started while master
+  stood there tested the same content. A shallow clone that lacks a commit since
+  the merge bases blocks;
 - every gate file that lands was changed by a member, exactly as on that member's reviewed
   head: two members, or a member and master, cannot combine into an unreviewed version;
 - the batch PR's own latest run of the Test workflow ran every shard, the QA job and
@@ -305,14 +306,17 @@ def ci_problems(runs, jobs_of, branch):
 
 def not_tested_as_landed(master, head):
     """Why a head without current master may not land, or "" when it may."""
-    if git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
-        return "(a) a shallow clone can hide a merge base"
     bases = git("merge-base", "--all", master, head).stdout.split()
-    if len(bases) != 1:
-        return f"(a) {len(bases)} merge bases with it"
-    trees = git("rev-parse", f"{bases[0]}^{{tree}}", f"{master}^{{tree}}").stdout
-    if len(set(trees.split())) != 1:
-        return f"(b) the content of the merge base {bases[0]} is not {BASE}'s"
+    if not bases:
+        return "(a) no merge base with it"
+    # premerge.sh's own fetch cuts history off too; that is harmless below the bases.
+    cut = Path(git("rev-parse", "--git-path", "shallow").stdout.strip())
+    newer = set(git("rev-list", master, head, "--not", *bases).stdout.split())
+    if cut.exists() and newer & set(cut.read_text().split()):
+        return "(a) the clone lacks history since the merge base"
+    trees = git("rev-parse", *(f"{c}^{{tree}}" for c in [master, *bases])).stdout
+    if trees.split()[0] not in trees.split()[1:]:
+        return f"(b) no merge base has {BASE}'s content"
     tree = git("rev-parse", f"{head}^{{tree}}").stdout.strip()
     since = git("rev-list", "--first-parent", master, "--not", head).stdout.split()
     for commit in since:
