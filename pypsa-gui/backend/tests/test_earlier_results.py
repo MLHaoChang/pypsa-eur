@@ -6,6 +6,7 @@ and runs `g` at 10 MW. In the second run the load is 20 MW, and the last of thre
 
 from __future__ import annotations
 
+import contextlib
 import json
 import queue
 import threading
@@ -202,9 +203,20 @@ def test_a_first_run_without_a_plan_leaves_no_results(
     assert not n.is_solved
     assert n.generators_t.p.empty and n.buses_t.marginal_price.empty
     assert n.generators.at["x", "p_nom_opt"] == 0
-    assert partial_dispatch.NONE in log
+    assert partial_dispatch.NONE in log and "Stored: " not in log
     _same(before[0], _shown(n))
     assert _attributes(n) == before[1]
+
+
+def test_the_results_go_back_after_the_changes_of_the_run_are_undone():
+    """Undoing them writes sizes too, those of the vintages for example, with a plan or without."""
+    n = _net("one go")
+    n.generators["p_nom_opt"] = 7.0
+    before = _shown(n)
+    with contextlib.suppress(RuntimeError), partial_dispatch.Watch(n) as watch:
+        watch.undo = lambda: n.generators.__setitem__("p_nom_opt", 9.0)
+        raise RuntimeError
+    _same(before, _shown(n))
 
 
 def test_what_a_failed_run_added_goes():
@@ -431,6 +443,22 @@ def test_the_pages_show_nothing_of_a_first_run_that_failed(
         assert client.get("/api/results/generators").status_code == 204
         assert client.get("/api/results/headline_kpis").status_code == 204
         assert _reopen(client)[0] == "idle"
+
+
+def test_a_project_opened_with_marked_results_says_that_their_run_did_not_finish(
+    client, project
+):
+    """A failed run put them back with their mark; they are no whole earlier run."""
+    ctx = project("one go")
+    assert _run(client)[0] == "completed"
+    partial_dispatch.note_write(ctx.network)
+    _load(client, 5000.0)
+    assert _run(client)[0] == "failed"
+    for _ in range(2):
+        assert _note(client) == f"The last run failed. {partial_dispatch.UNFINISHED}"
+        failure = client.get("/api/simulation/status").json()["failure"]
+        assert failure["hint"].endswith(partial_dispatch.UNFINISHED)
+        assert _reopen(client)[0] == "failed"
 
 
 def _note(client):

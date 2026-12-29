@@ -251,7 +251,8 @@ def opened_run(network, meta: dict, has_results: bool) -> dict:
         out["status"] = saved_run_status(out["condition"], out["objective"])
         if out["status"] == "failed" and (card := classify_failure("failed", out["condition"])):
             out["last_failure"] = card
-            if earlier_results.RULE in solve_rules.recorded(network):  # else they may be a mix from before the rule
+            # Without the rule or a mark they may be a mix from before the rule: nothing is said of them.
+            if earlier_results.RULE in solve_rules.recorded(network) or partial_dispatch.is_partial(network):
                 card["hint"] = f"{card['hint']} {partial_dispatch.shown(network)}"
     return out
 
