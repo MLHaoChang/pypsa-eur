@@ -187,6 +187,11 @@ def in_every_period(
     if len({state for _, (state, _) in found}) == 1:
         return min(found, key=lambda f: f[0].usable)[1]
     size, (_, line) = next(f for f in found if f[1][0] != REACHED)
+    if size.power == 0:
+        return NOT_DECIDED, (
+            f"The battery “{name}” is not in service in {size.period}: it is built later, or at the end of its life. Check "
+            "its build year and lifetime"
+        )
     return NOT_DECIDED, (
         f"The battery “{name}” is not large enough in every period. In {size.period}: {line}. The load profile is made for "
         f"one load, and the app can't tell whether the load of {size.period} needs as much"
@@ -209,11 +214,13 @@ def torsional(
     power: float | None,
     *,
     least: float | None = None,
+    whole: float | None = None,
     optimised: bool = False,
 ) -> list[tuple[str, str]]:
     """``(state, sentence)`` for the machines' shaft-oscillation limits, ``found`` being ``load_smoothing_store``'s answer: None
     where the grid study gives none, and then nothing is said. ``power``: the battery's, None when it is not known.
     ``least``: what it has in the plan's period with the least, when that is less.
+    ``whole``: its size, when it can use only ``power`` of it in every hour.
     ``optimised``: as in ``battery``."""
     from services.solver.load_smoothing import NOT_SHAPED
     from services.solver.load_smoothing_store import below
@@ -270,8 +277,13 @@ def torsional(
             state = NOT_DECIDED
             line = f"{line}. The battery has less in a part of the plan: {least:.4g} MW"
         if short:
+            size = power if whole is None else whole
             step = RAISE if optimised else ENLARGE
-            line = f"{line}, and the battery has {power:.4g} MW. {step}"
+            has = f"the battery has {size:.4g} MW"
+            if power < size:
+                has = f"{has} (only {power:.4g} MW of it can be used in every hour)"
+                step = step if below(size, need) else LET_IT_WORK
+            line = f"{line}, and {has}. {step}"
         out.append((state, line))
     judged = [r for r in passed if r["limit_mw"] is not None]
     if judged:
@@ -382,8 +394,14 @@ class Now:
         state, line = in_every_period(self._manifest, name, sizes, optimised=chosen)
         if state == REACHED and _bridges(self._dir, name):
             line = f"{line}. {BRIDGES}"
-        usable = [s.usable for s in sizes]
-        limits = torsional(bands, max(usable), least=min(usable), optimised=chosen)
+        most, least = (f(sizes, key=lambda s: s.usable) for f in (max, min))
+        limits = torsional(
+            bands,
+            most.usable,
+            least=least.usable,
+            whole=most.power,
+            optimised=chosen,
+        )
         return [(state, line), *limits]
 
 

@@ -475,7 +475,8 @@ def test_a_battery_that_is_built_later_has_nothing_before(ran):
     sizes = L._sizes(n, ran.unit, "p_nom")
     assert [s.power for s in sizes] == [0.0, 40.0]
     found, line = L.in_every_period(ran.manifest(), "b1", sizes)
-    assert found == "not_decided" and "In 2030: " in line and "has 0 MW" in line
+    assert found == "not_decided" and "not in service in 2030" in line
+    assert "build year and lifetime" in line and L.ENLARGE not in line
 
 
 def test_a_shaft_oscillation_limit_kept_in_a_part_of_the_plan_is_open():
@@ -663,6 +664,16 @@ def test_a_missed_shaft_oscillation_limit_says_what_to_do():
     short = line(_row("pass_shaped"))
     assert "the battery has 5 MW" in short and short.endswith(L.ENLARGE)
     assert line(_row("pass_shaped"), optimised=True).endswith(L.RAISE)
+
+
+@pytest.mark.parametrize("whole, step", [(40.0, L.LET_IT_WORK), (4.0, L.ENLARGE)])
+def test_both_sentences_give_the_same_size_and_step(whole, step):
+    battery = L.battery(_needs(), "b1", L.Size(whole, 4.0, 2.0))[1]
+    found = L.torsional(_bands(_row("pass_shaped")), 2.0, whole=whole)
+    limits = " ".join(line for _, line in found)
+    for line in (battery, limits):
+        assert f"has {whole:g} MW (only 2 MW of it can be used in every hour)" in line
+        assert step in line
 
 
 def test_the_assumed_inputs_are_named_as_on_the_card():
