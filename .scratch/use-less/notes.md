@@ -8,3 +8,18 @@
 ## Where I am (29 Dec)
 - PR 1 = #3492 (head 69a0844ce, merge base commit cca08743e): review requests sent to GK merge rules, second pass, Security. Waiting on verdicts + CI.
 - PR 2: plan sent to GK merge rules and second pass (part rule in carries.py, limit 30 lines); build after GO, on a branch claude/use-less-renew stacked on PR 1.
+
+## SECURITY-ASK-1 (branch claude/security-ask, on #3492's head bbdbd657)
+
+- Coordinator's package, 29 December: a trust-boundary change can't land without a SECURITY
+  verdict (premerge.sh, batch_check.py, gates.py, templates, LEARNINGS, decision row; tests first).
+- Plan sent to GK merge rules, second pass and Security; build after their GO.
+  Rule: `boundary()` in gate_files.py, by path (routers, models, import and file reading,
+  passwords and keys, harness and prompts, stored records) and by changed line (process, file,
+  password or key, markup or link, eval, network meta or stored stamp).
+  "Not needed" is `SECURITY OK @<sha>: no review needed`.
+- Count: names #3247 #3267 #3382 #3389 #3427 #3428 #3060; 36 of the last 100 merged code PRs
+  would be named with no SECURITY comment (30 without the file-call lines).
+- #3492 still waits for batch claude/batch-1222-93; then `ready for batch <sha>` to the merge
+  lead and DONE to the coordinator (notes on claude/use-less-renew). Push nothing to it.
+- Report DONE for this package to the coordinator; write otherwise only for a decision.
