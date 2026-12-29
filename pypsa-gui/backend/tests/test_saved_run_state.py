@@ -497,11 +497,15 @@ def test_a_first_solve_that_fails_part_way_leaves_no_results(
 
 
 def test_an_abort_after_a_settings_change_shows_the_run_before(
-    client, hub, monkeypatch
+    client, hub, monkeypatch, session_ctx
 ):
     before = client.get("/api/results/generators")
     assert before.status_code == 200
+    loads = session_ctx(client).network.loads
+    load = loads.at["dc_load", "p_set"]
+    loads.at["dc_load", "p_set"] = 30.0  # the stopped run writes another dispatch
     abort_between_windows(client, monkeypatch)
+    loads.at["dc_load", "p_set"] = load
     after = client.get("/api/results/generators")
     assert (after.status_code, after.json()) == (200, before.json())
 
