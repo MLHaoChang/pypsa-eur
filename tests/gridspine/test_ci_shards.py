@@ -135,6 +135,9 @@ ONE = "test_the_job_matrix_has_one_job_per_shard"
 
 
 def test_xdist_workers_get_the_shard_options(tmp_path):
+    # A session opened before its start hook installed it has no xdist. CI cannot
+    # skip unnoticed: the shards themselves run with `-n`.
+    pytest.importorskip("xdist")
     record = tmp_path / "shard-record.json"
     done = _pytest(
         "tests/gridspine",
@@ -180,3 +183,10 @@ def test_the_gridspine_check_waits_for_every_shard_and_checks_what_ran():
     assert "pattern: gridspine-shard-*\n" in job
     assert 'check_shards.py "$RUNNER_TEMP/shards" --tests tests/gridspine' in job
     assert "continue-on-error" not in job + SHARDS
+
+
+def test_a_change_to_the_split_or_its_check_runs_the_suite():
+    wanted = WORKFLOW.split("\n          gridspine:\n", 1)[1]
+    wanted = wanted.split("\n          gui_frontend:\n", 1)[0]
+    for name in ("tests/_shard.py", "tools/check_shards.py"):
+        assert f"- 'pypsa-gui/backend/{name}'\n" in wanted
