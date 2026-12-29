@@ -40,3 +40,8 @@ PR 2 needs Security's verdict on its exact head. GK and second pass GO still pen
 ## 29 Dec ~03:45Z
 - #3492 head bbdbd657f (has #3086 7e727aee). PR 2 = #3498, head 5c5cd9156, subscribed. Head bbdbd657f/5c5cd9156 sent to GK, second pass (with replay numbers), Security.
 - Next: CI, verdicts, premerge 3492 and 3498, `ready for batch <sha>` to merge lead; coordinator only when both approved (include: open sessions need one message to update the main checkout after #3492 lands). Notes commit stays local until a push is needed (a push voids OKs).
+
+## Hand-off, 29 Dec ~03:40Z
+- RENEW-PART-1: the owner chose "No, keep it aside" after the replay (UX 35/435, Security 9/170, GK 1/429, no NOT OK skipped). #3498 closed, branch claude/use-less-renew kept. Do not land it. The coordinator corrects the decision row in its next docs PR.
+- #3492: head bbdbd657. SECOND PASS OK posted. Open: GK OK, SECURITY OK, CI, scripts/coord/premerge.sh 3492, then `ready for batch <full sha>` to the merge lead (session_01G7qCujeeqpxzhbrTjaevGt). Do not push it for RENEW-PART-1. Then report DONE to the coordinator, with GK's note: after #3492 lands, open sessions need one message to update the main checkout.
+- If the rule is taken up again: hand-resolved master merges are what blocks most renewals.
