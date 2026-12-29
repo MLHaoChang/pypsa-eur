@@ -24,6 +24,7 @@ from services import figure_words as FW
 from services.finance import money_text as MT
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.irr_note import note_of, stored_notes
+from services.finance.without_owner import without_owner_words
 from services.reports import formatting as F
 from services.study_chain import marking
 from services.study_chain.record import NEW_ROW
@@ -134,6 +135,7 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         # Only when there is a reason, so a report stored without one keeps its evidence hash.
         **({"lcoe_not_established": why} if (why := p.get("lcoe_not_established")) else {}),
         **({"irr_notes": marked} if (marked := stored_notes(p)) else {}),
+        **({"without_owner": left_out} if (left_out := without_owner_words(p.get("flags"))) else {}),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
         # Costs in another currency than the case's, all named (MONEY-YEAR-2). The key is there only with a
@@ -200,6 +202,8 @@ def investment_disclosures(payload: dict) -> list[str]:
     if payload.get("stale"):
         out.append("Investment case — out of date: its inputs or the app's calculation changed since "
                    "the case ran. Its figures are the last run's. Run the investment case again.")
+    if payload.get("without_owner"):
+        out.append(f"Investment case: {payload['without_owner']}")
     if payload.get("compared_with"):
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
     elif payload.get("no_counterfactual"):
