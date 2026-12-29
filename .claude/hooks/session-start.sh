@@ -35,7 +35,7 @@ if [ ! -x "${VENV}/bin/python" ]; then
 fi
 
 PKGS=(
-  "pypsa==1.1.2" "linopy==0.8.0" "highspy==1.14.0" "xarray<2025.7"
+  "pypsa==1.1.2" "linopy==0.8.0" "highspy==1.16.1" "xarray<2025.7"
   # pandas 3.x breaks network.copy() / frozen re-solves (StringDtype).
   "pandas==2.3.3" "numpy==2.4.6" "scipy==1.17.1"
   netcdf4 openpyxl geopandas pytest pytest-asyncio python-dotenv ruff

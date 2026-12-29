@@ -8,6 +8,7 @@ import pathlib
 import re
 import tempfile
 import zipfile
+from typing import NamedTuple
 
 from db.models import Session as SessionRow
 from db.session import get_db
@@ -317,6 +318,8 @@ def _export_matpower(snapshot: str | None = None, period: int | None = None) -> 
 
     def read(n):
         at, hour = _matpower_hour(n, snapshot, period)
+        n = _at_chosen_sizes(n, at)
+        hour |= _sizes_said(n)
         text, left_out = _matpower_text(n, at), _matpower_left_out(n)
         return text, left_out, hour, _unrated(n)
 
@@ -326,6 +329,75 @@ def _export_matpower(snapshot: str | None = None, period: int | None = None) -> 
                            + (f". Not limited in the file, since their rating is 0: {_names(unrated)}"
                               if unrated else ""))
     return text, left_out, hour
+
+
+#: The parts a solve may size that the case holds, with the column of the size.
+_SIZED = (("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom"))
+
+
+def _chosen(n, cls: str, size: str):
+    """The sizes that a solve chose for the ``cls`` it may size."""
+    table = n.static(cls)
+    return table.loc[table[f"{size}_extendable"].astype(bool), f"{size}_opt"].astype(float)
+
+
+class _Sizes(NamedTuple):
+    """What a solve chose, by class, for the period of a case."""
+
+    built: dict  # {class: sizes}
+    not_built: dict[str, list[str]]
+    entered_ohms: list[str]  # the lines whose impedance does not follow their size
+
+
+def _at_chosen_sizes(n, at):
+    """``n`` as its solve built it by the snapshot ``at``, on a copy that shares the time series: the sizes, a branch's
+    impedance at its size, and switched off what was not built, since a rating of 0 is no limit in the format. ``n``
+    itself where nothing is sized, or where no run is up to date: sizes of an earlier run never leave in the file."""
+    import numpy as np
+
+    from routers.results import _dispatch_ready
+    from services.adequacy.activity import period_capacities
+    from services.solver import built_rings
+    from services.solver.periodized_costs import _static_private_copy
+
+    chosen = {cls: _chosen(n, cls, size) for cls, size in _SIZED}
+    if not any(len(c) for c in chosen.values()) or not _dispatch_ready(n):
+        return n
+    if not all(np.isfinite(c).all() for c in chosen.values()):
+        return n
+    m = _static_private_copy(n)
+    if isinstance(at, tuple):
+        for cls, size in _SIZED:
+            # What is built in steps: `p_nom_opt` is the sum of all of them, also of the later ones.
+            steps = period_capacities(n, n.components[cls].list_name, cls, size, int(at[0]))
+            steps = {name: mw for name, mw in steps.items() if name in chosen[cls].index}
+            chosen[cls].loc[list(steps)] = list(steps.values())
+            # The size of the period says whether it is there, not the first step's own years.
+            m.static(cls).loc[list(steps), ["build_year", "lifetime"]] = [0, float("inf")]
+    built = {cls: c[c > built_rings.HELD] for cls, c in chosen.items()}
+    lines = {("Line", name): mva for name, mva in built["Line"].items()}
+    entered_ohms = [name for cls, name in lines if built_rings.keeps_its_ohms(m, (cls, name))]
+    built_rings.fix(m, lines)
+    # A type's impedance belongs to its own rating, whatever size was entered.
+    rating = m.transformers["type"].map(m.transformer_types["s_nom"])[built["Transformer"].index].dropna()
+    m.transformers.loc[rating.index, "num_parallel"] = built["Transformer"][rating.index] / rating
+    not_built = {}
+    for cls, size in _SIZED:
+        off = chosen[cls].index.difference(built[cls].index, sort=False)
+        m.static(cls).loc[built[cls].index, size] = built[cls]
+        m.static(cls).loc[off, "active"] = False
+        not_built[cls] = off.tolist()
+    m._matpower_sizes = _Sizes(built, not_built, entered_ohms)
+    return m
+
+
+def _sizes(n) -> _Sizes | None:
+    """What the solve chose, where ``n`` has that; None where it has the entered sizes."""
+    return getattr(n, "_matpower_sizes", None)
+
+
+def _not_built(n) -> dict[str, list[str]]:
+    return found.not_built if (found := _sizes(n)) else {}
 
 
 def _one_line(text, limit: int = 100) -> str:
@@ -368,6 +440,8 @@ def _per_unit(n):
     for cls in ("Line", "Transformer"):
         # 0 is "no limit" in the format: what an assumed or infinite rating means, and all that one of 0 can be.
         size = m.static(cls)["s_nom"]
+        if _sizes(n):  # a type brings its own rating, which is not the size that the solve chose
+            size = _sizes(n).built[cls].reindex(size.index).fillna(size)
         m.static(cls)["limit"] = size.where((size > 0) & (size < float("inf")) & ~_assumed(n, cls), 0.0)
     return m
 
@@ -396,8 +470,10 @@ def _assumed_ratings(n) -> int:
 
 
 def _unrated(n) -> list[str]:
-    """The lines with a rating of 0, or none: the file reads its 0 as no limit. A transformer without one is left out."""
-    return n.lines.index[~(n.lines["s_nom"] > 0) & ~_assumed(n, "Line")].tolist()
+    """The lines with a rating of 0, or none: the file reads its 0 as no limit. A transformer without one is left out.
+    A line that the solve did not build is off."""
+    lines = n.lines.index[~(n.lines["s_nom"] > 0) & ~_assumed(n, "Line")]
+    return lines.difference(_not_built(n).get("Line", []), sort=False).tolist()
 
 
 def _names(names: list[str]) -> str:
@@ -531,9 +607,14 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
                 "assumed_output": _without_figure(n, "Generator", at, "p_set"),
                 "loads_without_figure": _without_figure(n, "Load", at, "p_set", "q_set"),
                 "assumed_ratings": _assumed_ratings(n),
-                "unrated": len(_unrated(n)),
-                "extendable": any(bool(n.static(cls)[f"{size}_extendable"].any()) for cls, size in
-                                  (("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom")))}
+                "extendable": any(bool(n.static(cls)[f"{size}_extendable"].any()) for cls, size in _SIZED),
+                **_sizes_said(n)}
+
+
+def _sizes_said(n) -> dict:
+    """What the export's answer says of the sizes in the case."""
+    return {"unrated": len(_unrated(n)), "solved_sizes": _sizes(n) is not None,
+            "not_built": sum(map(len, _not_built(n).values()))}
 
 
 def _reactive_limit(value, none: str) -> str:
@@ -603,6 +684,11 @@ def _matpower_text(n, at=None) -> str:
         gaps=_without_figure(n, "Load", at, "p_set", "q_set"),
         assumed=_assumed_ratings(n),
         unrated=_names(_unrated(n)),
+        solved_sizes=_sizes(n) is not None,
+        not_built=_names([name for names in _not_built(n).values() for name in names]),
+        entered_ohms=_names(_sizes(n).entered_ohms if _sizes(n) else []),
+        by_period=at[0] if isinstance(at, tuple) else None,
+        extendable=any(len(_chosen(n, cls, size)) for cls, size in _SIZED),
         hour=_one_line(" ".join(str(x) for x in (at if isinstance(at, tuple) else (at,)))),
     )
     return content
