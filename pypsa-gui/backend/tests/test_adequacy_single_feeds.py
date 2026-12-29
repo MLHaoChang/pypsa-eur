@@ -574,6 +574,10 @@ def test_no_search_for_a_goal_that_a_branch_keeps_out_of_reach():
     assert _no_search(n, goal_h) is None
     n.lines.loc["second", "s_nom_extendable"] = False
     assert _no_search(n, goal_h) is not None
+    # What a solve may build before the branch comes over the branch itself.
+    n.remove("Line", "second")
+    n.add("Generator", "before", bus="island", p_nom_extendable=True)
+    assert _no_search(n, goal_h) is not None
 
 
 @pytest.mark.parametrize("loop", LOOPS)
