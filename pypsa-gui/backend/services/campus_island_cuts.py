@@ -24,7 +24,6 @@ neither is a certificate. What never gets a cut is in ``LIMIT``.
 """
 from __future__ import annotations
 
-import functools
 import json
 import math
 
@@ -227,7 +226,7 @@ def _idle_growth(project, cuts, proposed, refreshed) -> dict:
     from services import campus_electrical_service as ce
 
     before = {r["unit"]: 0.0 for r in refreshed if r.get("added")}
-    before |= {r["unit"]: float(r["from"] or 0.0) for r in refreshed if r.get("field") == "p_mw"}
+    before |= {r["unit"]: float(r["from"] or 0.0) for r in refreshed if r.get("field") == "p_mw" and "from" in r}
     again = sorted({_key(c) for c in cuts} & {_key(c) for c in proposed if c["applicable"]})
     if not before or not again:
         return {}
@@ -242,14 +241,9 @@ def _idle_growth(project, cuts, proposed, refreshed) -> dict:
 
 
 def _trial_files(project) -> list:
-    """The files a trial changes that a refused trial puts back: the cuts
-    file, the campus YAML and the record of what the app wrote in it
-    (project-viewer-role 02)."""
-    from services import campus_electrical_service as ce
-    from services import campus_follow
-
-    d = ce.campus_dir(project)
-    return [_cuts_path(project), d / ce.CAMPUS_FILE, d / campus_follow.RECORD_FILE]
+    """What a trial writes before its solve, which a refused trial puts back: the cuts file (project-viewer-role
+    02). The campus file changes only with a published study, which stays."""
+    return [_cuts_path(project)]
 
 
 def _snapshot(paths) -> dict:

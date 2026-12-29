@@ -523,7 +523,7 @@ def apply_settings(project) -> dict:
     written atomically, then the campus file (temp and rename), and the old
     sidecar is put back if that fails; the island study made with the old
     inputs goes only after both are written. The campus file is re-dumped as
-    YAML, so its comments go (as the cuts loop's refresh does).
+    YAML, so its comments go (as when it follows a solve).
 
     The busy check shares no lock with ``enqueue_settings`` or the queue: a
     job enqueued in the milliseconds between the check and the writes can

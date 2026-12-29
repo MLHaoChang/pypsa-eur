@@ -787,8 +787,7 @@ def _plan(project) -> dict:
         raise HTTPException(
             status_code=422, detail="the project has no island sidecar to write into"
         )
-    spec = yaml.safe_load(campus_path.read_text())
-    config = json.loads(old_sidecar)
+    spec, config = _spec(project), json.loads(old_sidecar)
     units = spec["campus"]["units"]
     used = ce._profile_used(_run(project)) or {}
     _, code = _profile(project, used.get("profile"))

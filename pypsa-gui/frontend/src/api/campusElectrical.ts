@@ -906,8 +906,7 @@ export interface IslandNote {
 }
 
 /** One sentence on what the campus file took from the latest solve or kept
- *  (GridSpine coherence 02); `check`: the user should look at it. */
-/** `all`: every name of a sentence that names five and counts the rest; `values`: how many values an
+ *  (GridSpine coherence 02); `check`: the user should look at it. `all`: every name of a sentence that names five and counts the rest; `values`: how many values an
  *  `updated` line tells of. */
 export interface CampusFollowLine { kind: string; check: boolean; text: string; all?: string[]; values?: number }
 

@@ -371,7 +371,7 @@ def test_refreshing_the_ratings_refuses_a_split_the_layout_no_longer_draws(
         refresh(du_project)
     assert exc.value.status_code == 422
     words = exc.value.detail["message"]
-    assert "draft the campus again" in words and gone in words
+    assert "Draft the campus file again" in words and gone in words
     assert yaml.safe_load(path.read_text()) == spec
 
 
@@ -389,7 +389,7 @@ def test_refreshing_the_ratings_refuses_a_split_at_other_shares(du_project):
     with pytest.raises(HTTPException) as exc:
         refresh(du_project)
     assert exc.value.status_code == 422
-    assert "draft the campus again" in exc.value.detail["message"]
+    assert "Draft the campus file again" in exc.value.detail["message"]
     assert path.read_text() == text
 
 

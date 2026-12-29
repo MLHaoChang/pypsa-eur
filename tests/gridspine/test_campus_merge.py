@@ -1021,7 +1021,7 @@ def test_a_split_the_draft_draws_otherwise_is_refused():
     _check_splits(two, two, copy.deepcopy(two))
     _check_splits(one, two, one)  # the user's own drawing
     for record, mine, new in ((one, one, two), (two, two, even)):
-        with pytest.raises(SplitMoved, match="draft the campus again"):
+        with pytest.raises(SplitMoved, match="Draft the campus file again"):
             _check_splits(record, mine, new)
 
 
@@ -1502,7 +1502,10 @@ def test_two_elements_that_became_one_connection_leave_one():
     assert out.campus == both and [n["id"] for n in out.notes if n["what"] == "removed"] == ["T2"]  # fmt: skip
     mine = copy.deepcopy(two)
     mine["cables"]["T2"]["length_km"] = typed(0.4)
-    with pytest.raises(CampusMergeRefused, match="t2.*you typed data"):
+    with pytest.raises(
+        CampusMergeRefused,
+        match="“t1, t2” as one connection.*typed data for the cable “t2”",
+    ):
         merge_campus(two, mine, both)
 
 
@@ -1711,3 +1714,109 @@ def test_the_solved_project_says_which_units_it_does_not_build():
     mine["units"]["BESS"]["k_sc"] = typed(1.4)
     out = follow_solve(n, draft(), mine)
     assert what(out, "not_built") == {("bess", None)}
+
+
+# ── what an earlier merge must not forget ───────────────────────────────────
+
+
+def test_a_typed_power_factor_with_the_apps_tag_survives_the_next_merges():
+    old, mine = draft(), draft()
+    mine["units"]["IT"]["pf"] = a(0.9)
+    out = merge_campus(old, mine, draft())
+    assert out.campus == mine and out.record["units"]["IT"]["pf"] == a(0.95)
+    new = draft()
+    new["units"]["IT"]["pf"] = a(0.99, "project")
+    out = merge_campus(out.record, out.campus, new)
+    assert out.campus["units"]["IT"]["pf"] == a(0.9)
+    assert ("it", "pf") in what(out, "kept")
+
+
+PROJECT = frozenset({"poc", "mv", "far", "tie", "feeder", "gen", "bess", "pv", "it"})
+
+
+def test_a_unit_left_out_stays_so_through_a_solve_that_does_not_build_it():
+    mine = draft()
+    del mine["units"]["GEN"]
+    names = {"left_out": {"units": ["gen", "never"]}, "restored": {}}
+    record = copy.deepcopy(mine)
+    gone = merge_campus(record, mine, draft(gen=0.0), names=names, project=PROJECT)
+    assert gone.names["left_out"] == {"units": ["gen"]}
+    back = merge_campus(
+        gone.record, gone.campus, draft(), names=gone.names, project=PROJECT
+    )
+    assert back.campus == mine and left(back) == {("units", "gen", 10.0)}
+    # the project has it no longer, or the file has it again: the name goes
+    out = merge_campus(record, mine, draft(gen=0.0), names=names, project={"mv"})
+    assert out.names["left_out"] == {}
+    out = merge_campus(draft(), draft(), draft(), names=names, project=PROJECT)
+    assert out.names["left_out"] == {}
+
+
+def test_a_removed_unit_is_refused_also_after_a_solve_that_did_not_build_it():
+    mine = draft()
+    del mine["units"]["GEN"]
+    gone = merge_campus(draft(), mine, draft(gen=0.0), project=PROJECT)
+    assert gone.campus == {**mine} and gone.notes == []
+    with pytest.raises(CampusMergeRefused, match="“gen”.*removed from the campus"):
+        merge_campus(gone.record, gone.campus, draft(), project=PROJECT)
+    out = merge_campus(draft(), mine, draft(gen=0.0), project=PROJECT - {"gen"})
+    assert "GEN" not in out.record["units"]
+
+
+def test_a_unit_that_went_with_the_solve_comes_back_without_a_refusal():
+    gone = merge_campus(draft(), draft(), draft(gen=0.0), project=PROJECT)
+    back = merge_campus(gone.record, gone.campus, draft(), project=PROJECT)
+    assert back.campus["units"].keys() == draft()["units"].keys()
+
+
+def test_the_solved_project_gives_the_names():
+    mine = draft()
+    del mine["units"]["GEN"]
+    names = {"left_out": {"units": ["gen"]}, "restored": {}}
+    n = solved(gen=0.0)
+    n.generators_t.p["gen"] = 0.0
+    n.storage_units_t.p["bess"] = [15.0, 3.0]
+    n.links_t.p0["tie"], n.links_t.p1["tie"] = [10.0, -2.0], [-10.0, 2.0]
+    out = follow_solve(n, copy.deepcopy(mine), mine, names=names)
+    assert out.names["left_out"] == {"units": ["gen"]}
+
+
+def test_a_load_and_a_generator_of_one_name_follow_each_their_own():
+    extra = {"extra": [("Load", "gen", dict(bus="far", p_set=2.0))]}
+    old, new = draft(**extra), draft(gen=20.0, **extra)
+    out = merge_campus(old, old, new)
+    assert out.campus == new and not what(out, "kept")
+    _check_splits(old, old, new)
+    # the generator goes: the load is not taken for it
+    out = merge_campus(old, old, draft(gen=0.0, **extra))
+    assert {u["kind"] for u in out.campus["units"].values() if u["pypsa_name"] == "gen"} == {"load"}  # fmt: skip
+
+
+def test_a_line_and_a_link_of_one_name_are_not_one_element_drawn_twice():
+    extra = {
+        "extra": [("Link", "feeder", dict(bus0="mv", bus1="far", p_nom=9.0))],
+    }
+    old, new = draft(**extra), draft(line=80.0, **extra)
+    out = merge_campus(old, old, new)
+    assert out.campus == new and not what(out, "kept")
+
+
+def test_a_file_written_by_hand_gets_no_field_it_lacks():
+    mine = draft()
+    for unit in mine["units"].values():
+        unit["p_mw"] = typed(unit["p_mw"]["value"])
+    del mine["units"]["GEN"]["xd_pp"]
+    mine["units"]["GEN"].update(kind="pv", k_sc=typed(1.2))
+    assert written_by_hand(mine)
+    out = merge_campus(None, mine, draft())
+    assert out.campus == mine
+    again = merge_campus(out.record, out.campus, draft())
+    assert again.campus == mine
+
+
+def test_the_removed_element_of_one_connection_names_what_it_is_now():
+    two = tied("t1")
+    two["cables"]["T2"] = {**tied("t2")["cables"]["T2"]}
+    out = merge_campus(two, two, tied("t1", "t2"))
+    (note,) = [n for n in out.notes if n["what"] == "removed"]
+    assert (note["name"], note["to"]) == ("t2", "t1, t2")

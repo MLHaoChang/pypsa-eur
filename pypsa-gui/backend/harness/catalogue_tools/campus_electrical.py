@@ -22,7 +22,7 @@ TOOLS = [
         "skipped (what the draft left out), profiles (grid codes a study can use), "
         "settings, results, campus_follow, stale}. campus_follow is what the "
         "campus file took from the latest solve at the last run and what it kept "
-        "of the user's typed values ([{kind, check, text}]): give the user every "
+        "of the user's typed values ([{kind, check, text, all: every name when the text only counts some}]): give the user every "
         "text with check true before you quote a verdict. results is null before a run, else "
         "{selection (critical hours per investment period with their reasons), "
         "transformers (per group: unit rating now, peak S intact and N-1, "

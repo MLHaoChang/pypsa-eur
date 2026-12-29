@@ -107,6 +107,17 @@ def _junked(value):
                 yield {**value, k: v}
 
 
+def test_a_record_with_a_misshapen_list_of_links_counts_as_none(tmp_path):
+    campus = {"pcc": {"bus": "A"}, "cables": {"C": {"pypsa_names": ["a", "b"]}}}
+    path = tmp_path / cf.RECORD_FILE
+    path.write_text(json.dumps({"campus": campus}))
+    assert cf._read(tmp_path)[0]["campus"] == campus
+    for bad in (5, "ab", [1], {"a": 1}):
+        campus["cables"]["C"]["pypsa_names"] = bad
+        path.write_text(json.dumps({"campus": campus}))
+        assert cf._read(tmp_path) == (None, True)
+
+
 def test_no_record_ends_in_a_server_error(tmp_path):
     """Whatever one node of the record holds: no record, merged, or refused."""
     from gridspine.producers import campus_merge as cm
@@ -658,6 +669,10 @@ def test_a_unit_out_of_service_and_a_changed_connection_read_as_sentences():
             note("updated", "cables", "t1, t2", "pypsa_names", "t1", "t1, t2"),
             note("kept", "cables", "t1, t2", "pypsa_names", "t1, other", "t1, t2"),
         ]
+    )
+    (gone,) = told_by([{**note("removed", "cables", "t2"), "to": "t1, t2"}])
+    assert gone["text"] == (
+        "Removed: the cable “t2”, because “t1, t2” is now one connection in the project."
     )
     assert {x["kind"]: (x["text"], x["check"]) for x in out} == {
         "not_built": (

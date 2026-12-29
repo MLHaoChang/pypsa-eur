@@ -2093,7 +2093,8 @@ def get_state(project) -> dict:
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
         "results": results,
-        # What the campus file took from the solve, and what it kept (``campus_follow``): [{kind, check, text}].
+        # What the campus file took from the solve, and what it kept (``campus_follow``): [{kind, check, text}],
+        # with ``all`` (every name) where the text counts some and ``values`` where it tells of several.
         "campus_follow": campus_follow.read_lines(d / "run") if results else [],
         "stale": stale,
         "chosen_hours_only": bool(results) and _judged_chosen_hours_only(d),
@@ -2509,11 +2510,6 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     return text, skipped
 
 
-def _campus_exists() -> HTTPException:
-    return HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to "
-                                                 "replace your edits")
-
-
 def state_load_kinds(project, units: dict) -> None:
     """The site's kinds written into a draft's ``units`` (``site_facts.state_kinds``), and the default power factor that
     follows each kind (LOAD-PF-1). Kinds that cannot be read never cost the draft: it then states none, and the log
@@ -2579,7 +2575,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     nc = _network(project)
     d = project_registry.project_dir(project) / SUBDIR
     if (d / CAMPUS_FILE).is_file() and not overwrite:
-        raise _campus_exists()
+        raise HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to replace your edits")
     _refuse_dropping_switches(d / CAMPUS_FILE)
     solve = checked_solve(project, nc)
     with _netcdf_lock():

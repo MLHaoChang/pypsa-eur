@@ -103,7 +103,6 @@ from gridspine.schema.sources import ASSUMED, PROJECT, WRITTEN_BY_DRAFT
 from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
 
 SECTIONS = ("buses", "transformers", "cables", "units")
-#: What one element of a section is called in a message.
 #: The unit kinds in the app's words (``equipment_schedule.KIND_LABELS``).
 KIND_WORDS = {
     "genset": "genset",
@@ -255,9 +254,54 @@ def _by_key(section, splits) -> dict:
     return out
 
 
-def _drawn_as_several(section, splits) -> set:
-    """The ids of ``section`` that share a name of the project with another one there."""
-    return {i for ids in _by_key(section, splits).values() if len(ids) > 1 for i in ids}
+def _is_load(el) -> bool:
+    return el.get("kind") == "load"
+
+
+def _drawn_as_several(section, drafted) -> set:
+    """
+    The ids of ``section`` that share a name of the project, where the draft's
+    section ``drafted`` has fewer of it: a load and a generator, or a line and
+    a link, may have one name.
+    """
+    splits = _splits(drafted)
+
+    def named(elements):
+        parts = [
+            {i: x for i, x in elements.items() if _is_load(x) is y}
+            for y in (True, False)
+        ]
+        return [_by_key(part, splits) for part in parts]
+
+    return {
+        i
+        for mine, new in zip(named(section), named(drafted))
+        for key, ids in mine.items()
+        if len(ids) > max(1, len(new.get(key, ())))
+        for i in ids
+    }
+
+
+def _matched(elements, have, splits) -> dict:
+    """
+    ``{id in elements: id in have}`` of the elements the two share, each once:
+    a load with a load first, and of several the one with the same id.
+    """
+    keys, out = _by_key(have, splits), {}
+    for loads_apart in (True, False):
+        for eid, el in elements.items():
+            if eid in out:
+                continue
+            ids = [
+                i
+                for k in _keys(eid, el, splits)
+                for i in keys.get(k, ())
+                if i not in out.values()
+                and (not loads_apart or _is_load(have[i]) == _is_load(el))
+            ]
+            if ids:
+                out[eid] = eid if eid in ids else ids[0]
+    return out
 
 
 def _elements(campus, section) -> dict:
@@ -281,20 +325,12 @@ def _relabel(campus, mine) -> dict:
     }
     for section in SECTIONS:
         splits = _splits(_elements(out, section))
-        have = _by_key(_elements(mine, section), splits)
         used = taken["buses" if section == "buses" else "branch"]
-        idmap, claimed = {}, set()
-        for eid, el in _elements(out, section).items():
-            ids = [
-                i
-                for k in _keys(eid, el, splits)
-                for i in have.get(k, ())
-                if i not in claimed
-            ]
-            if ids:
-                idmap[eid] = ids[0]
-                claimed.add(ids[0])  # a second element of the same links is another one
-            elif eid in used:
+        idmap = _matched(_elements(out, section), _elements(mine, section), splits)
+        for eid in _elements(out, section):
+            if eid in idmap:
+                continue
+            if eid in used:
                 idmap[eid] = short_names([eid], used)[0]
                 used.add(idmap[eid])
             else:
@@ -320,11 +356,14 @@ def _relabel(campus, mine) -> dict:
     return out
 
 
-def _merge_fields(mine, base, new, groups, note):
+def _merge_fields(mine, base, new, groups, note, by_hand=False):
     """
     Merge one element's fields into ``mine``. A group follows only when
-    none of its values was typed.
+    none of its values was typed. A file written ``by_hand`` gets no field that
+    it lacks.
     """
+    if by_hand:
+        new = {f: v for f, v in new.items() if f in mine}
     grouped = {f for g in groups for f in g}
     singles = [(f,) for f in dict.fromkeys([*new, *base]) if f not in grouped]
     for group in [*groups, *singles]:
@@ -493,12 +532,16 @@ def merge_campus(
     open_ties=frozenset(),
     names=None,
     unbuilt=frozenset(),
+    project=frozenset(),
 ) -> CampusMerge:
     """
     See the module docstring. ``open_ties`` are the project's branches that
     never conduct (``campus._never_conducts``); ``names`` are the last merge's,
     which go with ``record``; ``unbuilt`` are the names of the units the project
-    has and the solve did not build. The inputs are not changed. Raises
+    has and the solve did not build; ``project`` are the names of all its
+    elements, so that one the user removed, or the merge left out, is still
+    known when a solve that did not draft it is followed by one that does. The
+    inputs are not changed. Raises
     ``CampusMergeRefused`` naming every element that stands in the way.
     """
     out = copy.deepcopy(mine)
@@ -538,7 +581,7 @@ def merge_campus(
 
     note = noter("pcc", mine["pcc"]["bus"], _name(mine["pcc"]["bus"], mine["pcc"]))
     pcc = [_without(c["pcc"], *_IDENTITY) for c in (base, new)]
-    _merge_fields(out["pcc"], *pcc, GROUPS["pcc"], note)
+    _merge_fields(out["pcc"], *pcc, GROUPS["pcc"], note, by_hand)
 
     # What went, first: a removed bus must not take a new element.
     switched, stays = _named_by_switches(mine), {}
@@ -547,11 +590,36 @@ def merge_campus(
         for eid, el in list(_elements(out, section).items()):
             if eid in news:
                 continue
-            unused = section == "units" and el.get("pypsa_name") in unbuilt
+            links = set(links_of(el))
+            joined = [
+                x
+                for s in _BRANCHES
+                for x in _elements(new, s).values()
+                if links & set(links_of(x))
+            ]
+            if section in _BRANCHES and eid in bases and joined and eid not in switched:
+                # the project now counts its links and another element's as one connection
+                one = _name(eid, joined[0])
+                if _untouched(el, bases[eid]):
+                    del out[section][eid]
+                    removed.add((section, eid))
+                    noter(section, eid, _name(eid, el))("removed", None, _MISSING, one)
+                else:
+                    refusals.append(
+                        f"The project now counts “{one}” as one connection, so one element of the campus file stands "
+                        f"for it. You typed data for the {WORD[section]} “{_name(eid, el)}”, which is a second one. "
+                        "Enter what you need in the first, and remove the second there."
+                    )
+                continue
+            unused = (
+                section == "units"
+                and not _is_load(el)
+                and el.get("pypsa_name") in unbuilt
+            )
             if unused and not (eid in bases and _untouched(el, bases[eid])):
                 noter(section, eid, _name(eid, el))("not_built", None, el.get("kind"))
                 if eid in bases:
-                    stays[eid] = bases[
+                    stays[section, eid] = bases[
                         eid
                     ]  # what is the app's in it follows once it is built
                 continue
@@ -572,13 +640,22 @@ def merge_campus(
                     f"The latest solve no longer builds the {WORD[section]} “{_name(eid, el)}”, but you typed data "
                     "for it in the campus file. Remove it there."
                 )
+        for eid, el in bases.items():
+            # removed by the user, and not in this draft: still removed when a later draft has it
+            if (
+                eid not in news
+                and eid not in _elements(mine, section)
+                and set(links_of(el)) & set(project)
+                and not (section in _BRANCHES and known & set(links_of(el)))
+            ):
+                stays[section, eid] = el
     if record is None:
         leave = _unrecorded(new, by_hand, out, known, open_ties)
     else:
         leave = _still_left_out(new, base, out, names)
     for section in SECTIONS:
         news, bases = _elements(new, section), _elements(base, section)
-        shared = _drawn_as_several(_elements(mine, section), _splits(news))
+        shared = _drawn_as_several(_elements(mine, section), news)
         for eid, el in news.items():
             note = noter(section, eid, _name(eid, el))
             target = _elements(out, section).get(eid)
@@ -647,14 +724,15 @@ def merge_campus(
             drop = (*_IDENTITY, "island", LOAD_KIND)
             if section == "units" and not _users_kind(target):
                 _put(el, LOAD_KIND, _get(target, LOAD_KIND))
-            if _assumed_pf(target) and _assumed_pf(el):  # each the default of its kind
-                el["pf"] = dict(target["pf"])
+            if _assumed_pf(was) and _assumed_pf(el):  # each the default of its kind
+                el["pf"] = dict(was["pf"])
             _merge_fields(
                 target,
                 _without(was, *drop),
                 _without(el, *drop),
                 GROUPS.get(section, ()),
                 note,
+                by_hand,
             )
             if not _same(before, _get(target, "s_mva")):
                 for f in ON_RATING:
@@ -707,9 +785,12 @@ def merge_campus(
     }
     kept = {
         what: {
-            s: sorted({_name(i, new[s][i]) for x, i in ids if x == s})
+            s: sorted(held)
             for s in SECTIONS
-            if any(x == s for x, _ in ids)
+            if (
+                held := {_name(i, new[s][i]) for x, i in ids if x == s}
+                | _undrafted(names, what, s, new, out, project)
+            )
         }
         for what, ids in (
             ("left_out", leave),
@@ -718,7 +799,8 @@ def merge_campus(
     }
     for section, eid in [*left_open, *leave]:
         del new[section][eid]
-    new.setdefault("units", {}).update(copy.deepcopy(stays))
+    for (section, eid), el in stays.items():
+        new.setdefault(section, {}).setdefault(eid, copy.deepcopy(el))
     if refusals:
         raise CampusMergeRefused(" ".join(refusals))
     for section in SECTIONS:
@@ -805,6 +887,23 @@ def _unrecorded(new, by_hand, out, known, open_ties) -> set:
 
 def _names(names, what, section):
     return names.get(what, {}).get(section, ())
+
+
+def _undrafted(names, what, section, new, out, project) -> set:
+    """
+    The names of the last merge's list ``what`` that the project has and this
+    draft does not. One that the file has again is no longer left out.
+    """
+    have = list(_elements(new, section).items())
+    if what == "left_out":
+        have += _elements(out, section).items()
+    drafted = {x for i, el in have for x in (_name(i, el), *links_of(el))}
+    return {
+        x
+        for x in _names(names, what, section)
+        if x not in drafted
+        and any(y in project and y not in drafted for y in (x, *x.split(", ")))
+    }
 
 
 def _is_named(eid, el, names) -> bool:
@@ -992,7 +1091,7 @@ def legacy_record(mine: dict, new: dict) -> dict:
     for section in SECTIONS:
         out[section] = {}
         have = _elements(mine, section)
-        shared = _drawn_as_several(have, _splits(_elements(new, section)))
+        shared = _drawn_as_several(have, _elements(new, section))
         for eid, el in have.items():
             if eid in shared:
                 continue  # the user drew one element as several
@@ -1042,7 +1141,10 @@ def _check_splits(record, mine, new) -> None:
     have, drafted = (
         {
             name: dict(ids)
-            for name, ids in units_by_pypsa_name(_elements(c, "units")).items()
+            for loads in (True, False)  # a load and a generator may have one name
+            for name, ids in units_by_pypsa_name(
+                {i: u for i, u in _elements(c, "units").items() if _is_load(u) is loads}
+            ).items()
         }
         for c in (mine, new)
     )
@@ -1061,8 +1163,8 @@ def _check_splits(record, mine, new) -> None:
             for u in ids
         ):
             raise SplitMoved(
-                f"the campus file splits {name} as {words(have[name])}, but the project's layout drafts "
-                f"{words(ids)}; draft the campus again"
+                f"The campus file splits {name} as {words(have[name])}, but the project's layout drafts "
+                f"{words(ids)}. Draft the campus file again, which replaces your edits."
             )
 
 
@@ -1079,6 +1181,11 @@ class Followed(CampusMerge):
 
     above: list
     balance: list
+
+
+def _project_names(n) -> set:
+    tables = (n.buses, n.lines, n.links, n.transformers, n.generators, n.storage_units)
+    return {str(x) for tbl in (*tables, n.loads) for x in tbl.index}
 
 
 def _draw(n, f_hz) -> dict:
@@ -1136,7 +1243,13 @@ def follow_solve(
         if (name := u.get("pypsa_name")) and not_built(n, name)
     }
     merge = merge_campus(
-        record, mine, new, open_ties=ties, names=names, unbuilt=unbuilt
+        record,
+        mine,
+        new,
+        open_ties=ties,
+        names=names,
+        unbuilt=unbuilt,
+        project=_project_names(n),
     )
     if not by_hand:
         _check_tables(n, merge)

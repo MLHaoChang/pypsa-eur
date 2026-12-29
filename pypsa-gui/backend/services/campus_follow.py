@@ -127,6 +127,7 @@ def _well_formed(campus) -> bool:
             ]
             if any(x is not None and not isinstance(x, str) for x in names):
                 return False
+            lists.append(el.get("pypsa_names", []))
             lists.append(el.get("island", {}).get("it_load", []))
     return all(map(_names, lists))
 
@@ -531,6 +532,8 @@ def _removed_name(x) -> str:
 
 
 def _removed(x) -> str:
+    if x["to"]:
+        return f"Removed: {_removed_name(x)}, because “{x['to']}” is now one connection in the project."
     if x["section"] == "units" and x["from"] != "load":
         return f"Removed, because the latest solve no longer builds it: “{x['name']}”."
     return f"Removed, because the project no longer has it: {_removed_name(x)}."
@@ -719,7 +722,7 @@ def _lines(done, *, no_record, unreadable, changed, spec) -> list:
             )
     for text in done.balance:
         line("balance", f"{text[0].upper()}{text[1:]}.", True)
-    for what, text in ties:  # needs no action, so after the others
+    for what, text in ties:  # the least pressing of the lines to check, so the last
         if what == "left_open":
             line(what, text, True)
     for group in updated:
