@@ -259,6 +259,20 @@ def test_a_dynamic_floor_counts_per_period():
     assert min(free.values()) == free[EARLY] == pytest.approx(spare(60), rel=1e-6)
 
 
+def _envelope(swing, **by_year):
+    """A swing for the whole plan, or one a load phase: ``y2030=40.0``."""
+    return {
+        "max": {
+            "swing_mw": swing,
+            "oscillation_amplitude_mw": 0.0,
+            "oscillation_period_s": 1.0,
+        },
+        "phases": [
+            {"cod": f"{year[1:]}-01-01", "swing_mw": mw} for year, mw in by_year.items()
+        ],
+    }
+
+
 def _flicker_site(it_load=None):
     """A swing of 10 MW and 4 Mvar at the grid Link, of which only the 10 MW may stay: 4 Mvar of dynamic power."""
     from services.solver import sizing_cuts as SC
@@ -307,29 +321,26 @@ def test_flicker_counts_the_dynamic_power_that_stands_in_each_period_the_load_sw
     assert at == {EARLY: pytest.approx(early, abs=1e-6), LATE: pytest.approx(4.0)}
     _, free = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
     assert set(free) == {EARLY, LATE} and free[LATE] >= 4.0
-    assert [p for p, *_ in slr._pst_pairs(n, _inputs(), {}, free)] == (
+    inp = _inputs(envelope=_envelope(10.0))
+    assert [p for p, *_ in slr._pst_pairs(n, inp, {}, free)] == (
         [EARLY, LATE] if early else [LATE]
     )
 
 
-def _pst_of(n, swing, tan_phi, xr, limit_mva, free):
-    """The runner's flicker check with a limit of ``limit_mva``, at one step a minute's rate of the envelope."""
+def _pst_of(n, envelope, tan_phi, xr, limit_mva, free):
+    """The runner's flicker check with a limit of ``limit_mva``, at the envelope's 60 steps a minute."""
     from services.solver import sizing_cuts as SC
 
-    envelope = {
-        "swing_mw": swing,
-        "oscillation_amplitude_mw": 0.0,
-        "oscillation_period_s": 1.0,
-    }
     rate = slr._gridspine()[1].changes_per_min(60.0)
     inp = _inputs(
-        envelope=None,
+        envelope=envelope,
+        ramp_mw_per_min=10.0,
+        simulated_floors=None,
         xr=xr,
         pst_limit=limit_mva / SC.pst_rhs_mva(1.0, rate, 200.0),
         xr_source=slr.XR_SOURCE_PROJECT,
     )
     with pytest.MonkeyPatch.context() as m:
-        m.setattr(slr, "_envelope_max", lambda e: envelope)
         m.setattr(slr, "_tan_phi", lambda inp: tan_phi)
         return slr._pst(n, inp, STATE, {}, free)
 
@@ -349,10 +360,60 @@ def test_what_one_period_lacks_is_not_added_to_what_another_lacks(
         slr, "standing", lambda n, p: {"q_dyn": {EARLY: 0.0, LATE: 50.0}[p]}
     )
     monkeypatch.setattr(slr, "has_smoothing_battery", lambda n: True)
-    monkeypatch.setattr(slr, "_least_reach", lambda n, k: (100.0, ""))
-    out = _pst_of(n, 100.0, 0.5, 1.0, limit, {EARLY: 0.0, LATE: 50.0})
+    monkeypatch.setattr(slr, "smoothing_reaches", lambda n: {EARLY: (100.0, 0.0)})
+    out = _pst_of(n, _envelope(100.0), 0.5, 1.0, limit, {EARLY: 0.0, LATE: 50.0})
     assert out["ok"] is ok
     assert out["value"] / out["limit"] == pytest.approx(100.0 / math.sqrt(2) / limit)
+
+
+@pytest.mark.parametrize("limit, ok", [(29.0, True), (28.0, False)])
+def test_flicker_reads_the_swing_of_each_periods_load_phase(monkeypatch, limit, ok):
+    """GK A2: 40 MW from 2030, 100 MW from 2035, X/R 1. Without a battery 2030 leaves 40 / √2 = 28.3 MVA; 2035 has 100 MW
+    of batteries and leaves nothing. With 100 MW in 2030 too, it read 70.7."""
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    monkeypatch.setattr(slr, "smoothing_held", lambda n, s: {EARLY: 0.0, LATE: 100.0})
+    monkeypatch.setattr(slr, "_slices", lambda n, var: {})
+    monkeypatch.setattr(slr, "standing", lambda n, p: {"q_dyn": 0.0})
+    monkeypatch.setattr(slr, "has_smoothing_battery", lambda n: True)
+    monkeypatch.setattr(slr, "_none_in_service", lambda n: None)
+    monkeypatch.setattr(
+        slr, "smoothing_reaches", lambda n: {EARLY: (5.0, 0.0), LATE: (100.0, 0.0)}
+    )
+    envelope = _envelope(100.0, y2030=40.0, y2035=100.0)
+    out = _pst_of(n, envelope, 0.0, 1.0, limit, {EARLY: 0.0, LATE: 0.0})
+    assert out["ok"] is ok
+    assert out["value"] / out["limit"] == pytest.approx(40.0 / math.sqrt(2) / limit)
+    if not ok:  # 5 MW help in 2030, so a cut is handed on, down to what that leaves
+        assert out["cut"]["pst_rhs_mva"] >= 35.0 / math.sqrt(2)
+    out = _pst_of(n, envelope, 0.0, 1.0, 20.0, {EARLY: 0.0, LATE: 0.0})
+    assert out["lever"] == "none" and out["note"].startswith(
+        "The load's swing of 40 MW leaves a step of at least 24.75 MVA, and the limit allows 20 MVA. "
+        "The smoothing batteries reach 5 MW at most in 2030."
+    )
+
+
+def test_the_flicker_row_takes_the_swing_of_each_period():
+    """40 MW and 20 Mvar in 2030, 100 MW and 50 Mvar in 2035, no battery and no active part allowed for: each period's
+    STATCOM covers what its own swing leaves above the limit."""
+    from services.solver import sizing_cuts as SC
+
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    SC.tag_cuts(
+        n,
+        "trafo",
+        {"pst_rhs_mva": 80.0},
+        swing_mw=100.0,
+        tan_phi_swing=2.0,
+        xr=1.0,
+        swing_by_period={EARLY: 40.0},
+    )
+    _solve(n, lambda n, sns: SC._add_rows(n, sns, *SC._check(n), lambda said: None))
+    # 0.7071 (P + Q - q) <= 80, so q >= 3 P - 113.14: 6.9 Mvar in 2030 and 186.9 in 2035
+    room = 80.0 * math.sqrt(2)
+    assert standing(n, EARLY)["q_dyn"] == pytest.approx(3 * 40.0 - room)
+    assert standing(n, LATE)["q_dyn"] == pytest.approx(3 * 100.0 - room)
+    SC.tag_cuts(n, "trafo", {}, swing_mw=100.0)
+    assert SC.pst_swing(n, EARLY, 100.0) == 100.0  # the next round starts afresh
 
 
 def test_the_flicker_row_pairs_what_each_period_has():
@@ -420,12 +481,6 @@ def test_the_period_with_the_least_dynamic_power_sets_the_step_the_next_cut_star
     real = SC.pst_step_mva
     with pytest.MonkeyPatch.context() as m:
         m.setattr(SC, "pst_step_mva", lambda *a: seen.append(a[2]) or real(*a))
-        envelope = {
-            "swing_mw": 10.0,
-            "oscillation_amplitude_mw": 0.0,
-            "oscillation_period_s": 1.0,
-        }
-        m.setattr(slr, "_envelope_max", lambda e: envelope)
         m.setattr(slr, "_tan_phi", lambda inp: 0.4)
         # A limit just above what 10 MW alone would cause, so that a tighter row can help.
         rate = slr._gridspine()[1].changes_per_min(60.0)
@@ -433,7 +488,10 @@ def test_the_period_with_the_least_dynamic_power_sets_the_step_the_next_cut_star
             1.0, rate, 200.0
         )
         inp = _inputs(
-            envelope=None, xr=4.0, pst_limit=limit, xr_source=slr.XR_SOURCE_PROJECT
+            envelope=_envelope(10.0),
+            xr=4.0,
+            pst_limit=limit,
+            xr_source=slr.XR_SOURCE_PROJECT,
         )
         out = slr._pst(
             n, inp, STATE, {"p_sm": 0.0, "q_dyn": 8.0}, {EARLY: 1.0, LATE: 5.0}
