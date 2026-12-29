@@ -22,7 +22,7 @@ from services import (
     project_contents as pc,
 )
 from services.solver import island
-from tests.test_campus_island_service import _config  # noqa: E402
+from tests.test_campus_island_service import _config
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 
 ODD = {
@@ -147,6 +147,24 @@ def test_saving_island_settings_replaces_the_ones_that_cannot_be_read(
     saved = ce.save_island(hub, valid)
     assert saved["config"] == valid and saved["config_unreadable"] is None
     assert ce.get_island(hub)["config"] == valid
+
+
+@pytest.mark.parametrize("odd", ODD)
+def test_a_solve_refuses_island_settings_that_cannot_be_read(
+    tmp_path, monkeypatch, odd
+):
+    from types import SimpleNamespace
+
+    from services.pypsa_service import PyPSAService
+
+    _put(tmp_path / "island_config.json", ODD[odd])
+    here = SimpleNamespace(storage_dir=tmp_path)
+    monkeypatch.setattr(PyPSAService, "solve_target_context", lambda: here)
+    with pytest.raises(island.IslandRefusal) as said:
+        island.load_project_island()
+    assert "island_config.json" in str(said.value)
+    on = SimpleNamespace(island_constraints=True, mode="lopf")
+    assert isinstance(island.fingerprint_part(on, tmp_path), str)
 
 
 @pytest.mark.parametrize("odd", ODD)

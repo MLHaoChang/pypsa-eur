@@ -266,7 +266,7 @@ CUTS_FILE = "island_cuts.json"
 
 def load_applied_cuts(storage_dir) -> list[dict]:
     """The applied cuts of the project at ``storage_dir`` (``[]`` without
-    ``island_cuts.json``); a file that holds anything else is refused by name."""
+    ``island_cuts.json``), each with the five values of a cut; a file that holds anything else is refused by name."""
     path = pathlib.Path(storage_dir) / CUTS_FILE
     if not path.is_file():
         return []
@@ -276,13 +276,16 @@ def load_applied_cuts(storage_dir) -> list[dict]:
         cuts = None
     if not isinstance(cuts, list) or not all(map(_is_cut, cuts)):
         raise IslandRefusal(CUTS_UNREADABLE)
-    return cuts
+    return [{key: cut[key] for key in _CUT_KEYS} for cut in cuts]
 
 
 CUTS_UNREADABLE = (
     "The applied frequency cuts of this project cannot be read, so a run with the island requirements cannot start. "
     "Clear all cuts, then propose them again."
 )
+
+
+_CUT_KEYS = ("period", "hour", "scenario", "kind", "required")
 
 
 def _is_cut(cut) -> bool:
@@ -314,7 +317,7 @@ def fingerprint_part(cfg, storage_dir) -> str | None:
     try:
         inputs = {"island": json.loads(sidecar.read_text()) if sidecar.is_file() else None,
                   "cuts": load_applied_cuts(storage_dir), "f_hz": campus_f_hz(storage_dir)}
-    except (ValueError, OSError, IslandRefusal) as exc:
+    except (ValueError, OSError, RecursionError, IslandRefusal) as exc:
         return json.dumps({"invalid": str(exc)})
     return json.dumps(inputs, sort_keys=True)
 

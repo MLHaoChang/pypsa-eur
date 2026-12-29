@@ -265,6 +265,12 @@ def test_n_1_is_expected_outage_loss_of_the_site_transformer(net):
     assert want > 0
 
 
+def test_n_1_names_a_minimum_down_time_that_is_too_long(net):
+    net.links["min_down_time"] = 10**9
+    line = _line(G.grid_risk_production(net), "n_1")
+    assert line["status"] == "missing" and "Enter at most 8,760." in line["missing"][0]
+
+
 def test_n_1_without_a_site_transformer_is_missing():
     n1 = _line(G.grid_risk_production(_network(trafo=False)), "n_1")
     assert n1["status"] == "missing" and "site transformer" in n1["missing"][0]

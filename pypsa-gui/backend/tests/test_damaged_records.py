@@ -361,13 +361,9 @@ def test_the_page_of_the_cuts_refuses_a_damaged_file_and_reads_odd_trials(
     _put(tmp_path / CUTS_FILE, json.dumps({"cuts": [CUT], "trials": 7}))
     out = cic.get_cuts(None)
     assert out["applied"] == [CUT] and out["trials"] == []
-    _put(
-        tmp_path / CUTS_FILE,
-        json.dumps({"cuts": [CUT | {"note": "a\ud800", "event": {"mw": 10**400}}]}),
-    )
-    assert cic.get_cuts(None)["applied"] == [
-        CUT | {"note": "a?", "event": {"mw": None}}
-    ]
+    more = {"note": "a\ud800", "event": {"mw": 10**400}}
+    _put(tmp_path / CUTS_FILE, json.dumps({"cuts": [CUT | more]}))
+    assert cic.get_cuts(None)["applied"] == [CUT]
     _put(
         tmp_path / CUTS_FILE,
         json.dumps(

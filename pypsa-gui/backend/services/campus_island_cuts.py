@@ -64,7 +64,7 @@ def _state(project) -> dict:
     except IslandRefusal as exc:
         raise HTTPException(422, {"error_kind": "island_cuts_unreadable", "message": str(exc)}) from None
     trials = json.loads(path.read_text(encoding="utf-8")).get("trials")
-    return {"cuts": sendable(cuts), "trials": sendable(trials) if isinstance(trials, list) else []}
+    return {"cuts": cuts, "trials": sendable(trials) if isinstance(trials, list) else []}
 
 
 def _write(project, state) -> None:

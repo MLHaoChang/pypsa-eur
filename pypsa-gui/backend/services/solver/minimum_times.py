@@ -11,6 +11,28 @@ MOST = 8760
 FIELDS = {"min_up_time": "minimum up time", "min_down_time": "minimum down time"}
 
 
+class MinimumTime(ValueError):
+    """A minimum time that nothing may calculate with."""
+
+
+def sentence(field: str, unit, value: float) -> str:
+    """What is wrong with ``value`` hours, and what to enter."""
+    name = str(unit)[:80].encode(errors="replace").decode()
+    if pd.isna(value):
+        return f"The {FIELDS[field]} of “{name}” is not a number of hours. Enter at most {MOST:,}."
+    stated = f" ({value:,.0f} h)" if value < 1e9 else ""
+    return f"The {FIELDS[field]} of “{name}”{stated} is longer than {MOST:,} hours, a year. Enter at most {MOST:,}."
+
+
+def snapshots(df: pd.DataFrame, unit, field: str) -> int:
+    """The minimum time of one unit; one that is longer than a year or no number is refused."""
+    held = df.at[unit, field]
+    value = pd.to_numeric(0 if held is None else held, errors="coerce")
+    if pd.isna(value) or value > MOST:
+        raise MinimumTime(sentence(field, unit, value))
+    return int(value)
+
+
 def too_long(c) -> list[tuple[str, str]]:
     """``(unit, sentence)`` for each on/off unit of the component ``c`` with a longer one."""
     df = c.static
@@ -18,19 +40,12 @@ def too_long(c) -> list[tuple[str, str]]:
         return []
     on_off = df[df["committable"].fillna(False).astype(bool)]
     found = []
-    for field, words in FIELDS.items():
+    for field in FIELDS:
         if field not in on_off:
             continue
         hours = pd.to_numeric(on_off[field], errors="coerce")
         for unit, value in hours[hours > MOST].items():
-            name = str(unit)[:80].encode(errors="replace").decode()
-            stated = f" ({value:,.0f} h)" if value < 1e9 else ""
-            found.append(
-                (
-                    str(unit),
-                    f"The {words} of “{name}”{stated} is longer than {MOST:,} hours, a year. Enter at most {MOST:,}.",
-                )
-            )
+            found.append((str(unit), sentence(field, unit, value)))
     return found
 
 
