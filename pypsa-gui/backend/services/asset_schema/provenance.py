@@ -36,11 +36,12 @@ def _prune(n, component_class: str, name: str) -> None:
 
 
 def get(n, component_class: str, name: str) -> dict[str, dict[str, Any]]:
-    """Every recorded field of one asset, `{field: entry}`; `{}` when nothing is recorded."""
-    meta = getattr(n, "meta", None)
-    if not isinstance(meta, dict):
-        return {}
-    return {k: dict(v) for k, v in meta.get(_KEY, {}).get(component_class, {}).get(name, {}).items()}
+    """Every recorded field of one asset, `{field: entry}`; `{}` when nothing is recorded. The network can come from
+    a file: a level that is no mapping holds nothing."""
+    at = getattr(n, "meta", None)
+    for key in (_KEY, component_class, name):
+        at = at.get(key) if isinstance(at, dict) else None
+    return {k: dict(v) for k, v in at.items() if isinstance(v, dict)} if isinstance(at, dict) else {}
 
 
 def assumed_fields(n) -> dict[str, dict[str, list[str]]]:

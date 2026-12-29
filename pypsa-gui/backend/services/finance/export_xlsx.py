@@ -158,9 +158,10 @@ def _currency_year(payload: dict) -> Any:
     return "not stated" if v is None else v
 
 
-def _money_conversion_rows(block: dict | None) -> list[list[Any]]:
+def _money_conversion_rows(payload: dict) -> list[list[Any]]:
     """The costs recorded in another money year or currency (MONEY-YEAR-2, -3), one row each, in
     `money_text`'s words."""
+    block = T.stored_block(payload)
     if not block:
         return []
 
@@ -249,7 +250,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
         rows.append(["Extra asset", f"{e.get('name')}: {e.get('kind')}, {e.get('quantity')} "
                      f"{e.get('basis')}, overnight {e.get('overnight_cost')}, built "
                      f"{e.get('build_year')}, source {e.get('source')} ({e.get('source_hash')})"])
-    rows += _money_conversion_rows(project_payload.get("money_conversion"))
+    rows += _money_conversion_rows(project_payload)
     for jur, h in sorted(report.packs.items()):
         rows.append([f"Pack {jur}", h])
     for name in IC_REPORT_SECTIONS:
