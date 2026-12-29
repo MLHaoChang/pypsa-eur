@@ -48,9 +48,6 @@ RESULT_ATTRS = (
     "_pypsa_gui_objective_scale",
     "_solved_network_revision",
 )
-#: What a run without a plan keeps of its own in ``n.meta``: which window failed.
-_OWN_RECORDS = (operational_gap.GAP_KEY,)
-
 #: What to tell the user of the results after a run without a plan.
 KEPT = "The results shown are still those of the earlier run."
 NONE = "There are no results yet."
@@ -206,9 +203,12 @@ class Watch:
         for key in RESULT_ATTRS:
             vars(n).pop(key, None)
         vars(n).update(self._attrs)
-        own = {k: n.meta[k] for k in _OWN_RECORDS if k in n.meta}
+        gap = n.meta.get(operational_gap.GAP_KEY)
         n.meta.clear()
-        n.meta.update({**self._meta, **own})
+        n.meta.update(self._meta)
+        # Which window failed stays, but not in place of the comparison that belongs to the earlier results.
+        if gap and gap["windows"]["failed"]:
+            n.meta.setdefault(operational_gap.GAP_KEY, gap)
         self._back = True
 
     def complete(self) -> None:

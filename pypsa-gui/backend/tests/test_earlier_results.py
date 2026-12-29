@@ -37,7 +37,6 @@ from services.solver import (
     solve_rules,
     unsolved_hours,
 )
-from services.solver.operational_gap import GAP_KEY
 from services.solver_service import run_simulation
 from tests.test_battery_wear import cfg as battery_cfg
 from tests.test_battery_wear import net as battery_net
@@ -105,7 +104,7 @@ def _shown(n):
     """Every table, asset column and total on the network, inputs included."""
     totals = {k: v for k, v in vars(n).items() if isinstance(v, int | float | list)}
     out = {("total", a): v for a, v in totals.items()}
-    out |= {("record", k): repr(v) for k, v in n.meta.items() if k != GAP_KEY}
+    out |= {("record", k): repr(v) for k, v in n.meta.items()}
     for c in n.components:
         if c.name == "SubNetwork":  # worked out anew from the inputs by every solve
             continue

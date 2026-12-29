@@ -396,8 +396,7 @@ def the_run_before_comes_back(client, row, edit, undo, fail):
     save(client)
     after = saved_values(nc)
     changed = {k for k in before | after if before.get(k) != after.get(k)}
-    # Which window failed is the failed run's own record.
-    assert not changed - MAY_DIFFER - {"meta.operational_gap"}, sorted(changed)
+    assert not changed - MAY_DIFFER, sorted(changed)
     assert (judged(row).state, judged(row).reason) == ("current", None)
 
 

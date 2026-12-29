@@ -214,6 +214,34 @@ def test_a_failed_window_is_counted_and_survives_its_own_run(reset_backend):
     assert out["windows"]["failed_index"] == 1 and out["metrics"] is None
 
 
+@pytest.mark.parametrize("end", ["stopped after its last window", "window fails"])
+def test_the_gap_beside_the_earlier_results_is_theirs(reset_backend, monkeypatch, end):
+    """The second run ends without a plan. Its own figures, or its failed window, would read as those of the first."""
+    from services import solver_service
+
+    n = _install(_net())
+    assert _op_solve()[0] in ("ok", "optimal")
+    first, record = _read(n), copy.deepcopy(n.meta[G.GAP_KEY])
+    assert first["flag"] == G.FRESH
+    load = n.loads_t.p_set.copy()
+    n.loads_t.p_set *= 1.5 if end.startswith("stopped") else 1e3
+    real = solver_service._check_stop
+
+    def stop_after_the_last_window(event, phase, where):
+        if where == "after LP, before AC PF auto-chain":
+            event.set()
+        return real(event, phase, where)
+
+    with monkeypatch.context() as m:
+        if end.startswith("stopped"):
+            m.setattr(solver_service, "_check_stop", stop_after_the_last_window)
+        assert _op_solve()[0] not in ("ok", "optimal")
+    assert _read(n)["flag"] == G.STALE  # the edit stands
+    n.loads_t.p_set[:] = load
+    assert n.meta[G.GAP_KEY] == record
+    assert _read(n) == first
+
+
 def test_a_later_full_solve_leaves_no_gap(reset_backend):
     """C25: the record is cleared at every solve start."""
     n = _install(_net())
