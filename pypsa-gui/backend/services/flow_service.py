@@ -1063,7 +1063,7 @@ def _readiness_items(r: dict | Exception, *, voll_noted: bool,
                          scr.get("note") or "The grid strength (SCR) at the point of "
                          "connection could not be established.", "eh_readiness",
                          "connection", component="Bus", fld="eh_sk_mva"))
-    if not r.get("critical_buses"):
+    if not r.get("critical_buses") and not (r.get("dtc") or {}).get("critical_loads"):
         out.append(_item("eh_no_critical_load", "warning",
                          "No load is marked must-stay-on: tag the critical bus "
                          "(eh_critical).", "eh_readiness", "loads", component="Bus",
@@ -1984,6 +1984,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
     by_id["results"].update(freshness_by_kind=by_kind, **rules_only)
+    if by_kind["optimisation"] == "uncompared":
+        from services.provenance_graph import runs
+
+        if runs.read(cached=True).island_unrecorded:
+            by_id["results"]["unchecked_reason"] = runs.ISLAND_UNRECORDED
 
     # Flow order: the rows are already in it. Islanded connection items are
     # still listed on their row but do not become notes.

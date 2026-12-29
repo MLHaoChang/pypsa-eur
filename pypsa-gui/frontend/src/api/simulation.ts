@@ -1438,6 +1438,8 @@ export interface EhStudyPayload {
   corrected_since_study?: boolean
   /** The cause in words. */
   corrected_since_text?: string
+  /** The electrical model marks other loads as critical than the network does; absent otherwise. */
+  critical_load_note?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }
@@ -1695,6 +1697,8 @@ export interface ReserveMarginPayload {
   batteries?: BatteryResult
   /** On such an older result: that it still counted the batteries in full. */
   battery_note?: string
+  /** Batteries drawn as a store with a charger and a discharger, which the margin leaves out. Absent on an older result. */
+  store_batteries?: string[]
   /** Grid imports without outage data, counted as always available. Absent on an older result. */
   imports_without_data?: string[]
   /** Judged by an older rule: the average over the peak hours, not the lowest one. */
@@ -1762,7 +1766,7 @@ export interface HeadlineCard {
   detail: string | null
   /** LCOE card only (guided-results 04): the year whose money the real LCOE is in; null when not stated. */
   money_year?: number | null
-  /** LCOE card only: its basis line, e.g. "investment case · real basis, 2024 EUR". */
+  /** LCOE card only: its basis line, e.g. "investment case · per MWh generated, after tax · real basis, 2024 EUR". */
   basis?: string
   /** LCOE card only (te-24, LCOE-CAVEAT-1): one sentence when the figure is above the owner's
    *  bound, e.g. "Above € 300/MWh, high for a hospital: …"; null at or below it. */
