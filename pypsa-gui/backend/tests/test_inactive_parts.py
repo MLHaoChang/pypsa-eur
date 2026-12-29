@@ -424,6 +424,7 @@ SOLVE_FUNCTIONS = {
     ("services/solver/inactive_parts.py", "pypsa_topology"),
     ("services/solver/island.py", "_default_solve"),
     ("services/solver/myopic.py", "_run_myopic_foresight"),
+    ("services/solver/myopic.py", "secured_solve"),
     ("services/solver/myopic.py", "_solve_once"),
     ("services/solver/open_branches.py", "define_voltage_law"),
     ("services/solver/operational.py", "run_windows"),
@@ -1247,7 +1248,7 @@ def test_the_ac_stage_names_the_slack_bus_the_flow_used(picked):
     out = ac_pf_service.run_ac_pf_stage(n, SolverConfig(), log)
     lines = [str(line) for line in log.queue]
     assert any(f"Slack bus = '{picked}'" in line for line in lines)
-    assert n.sub_networks.at["0", "slack_bus"] == "a"
+    assert n.buses.index[n.buses["control_solved"] == "Slack"].tolist() == ["a"]
     assert out["ac_pf_slack_bus_used"] == "a"
     said = [line for line in lines if "The flow used slack bus" in line]
     assert len(said) == (picked == "b")

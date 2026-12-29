@@ -28,6 +28,7 @@ from models.energy_hub import (
     default_strong_grid_pack,
     default_weak_flexible_pack,
 )
+from services.adequacy import study_rules
 from services.adequacy.assumed_ranges import RECORD_KEY, ends_used
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
@@ -325,6 +326,7 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
     study solves, with the project's template. A failure leaves the key
     absent ("not recorded"), never an empty list ("none assumed")."""
     from services import network_lengths
+    from services.adequacy.island_config import project_island
     from services.adequacy.run_assumptions import (
         fuel_supply_rows, run_assumptions, study_assumptions)
     from services.flow_service import read_template
@@ -337,7 +339,7 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
     def record_from(network) -> None:
         try:
             rows = fuel_supply_rows(network) + study_assumptions(
-                run_assumptions(network, cfg, template), goal_sources, requested)
+                run_assumptions(network, cfg, template, project_island(project_dir)), goal_sources, requested)
         except Exception:
             logger.exception("eh_study: the run's assumed inputs could not be read")
             return
@@ -621,6 +623,7 @@ def start_eh_study(
         # template-e2e 59 (2): the marker every study record carrying that
         # basis has (the EH study's own rule, a record with a "report", stays).
         FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+        **study_rules.mark(),
         "thread": None,
         "stop_event": stop_event,
     }

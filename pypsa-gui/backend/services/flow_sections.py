@@ -118,6 +118,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "storage_max_hours_invalid": "assets",
     "storage_soc_oob": "assets",
     "split_storage_sizes": "assets",
+    "split_storage_stages": "assets",
     "uc_start_cost_unweighted": "assets",
     # Per-class value checks (`{class}_…` in validation_service, and the
     # non-finite input categories): filed by the issue's component class.
@@ -150,6 +151,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "solver_unavailable": "scenarios",
     "unknown_mode": "scenarios",
     "co2_price_no_fossil": "scenarios",
+    "co2_removal_not_paid": "scenarios",
     "voll_no_loads": "scenarios",
     # Grid-to-process ticket 08 (design §5 table): the lost-production value lives
     # in 8 beside VoLL; the criticality tier on the demand, in 4.
@@ -218,6 +220,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "sclopf_large_contingency_set": "scenarios",
     "sclopf_no_branches": "scenarios",
     "sclopf_shut_by_the_hour": "scenarios",
+    "sclopf_grid_changes": "scenarios",
     "sclopf_sizes_in_a_ring": "scenarios",
     "sclopf_radial_subnet": "scenarios",
     "sclopf_scope_current_with_lf": "scenarios",

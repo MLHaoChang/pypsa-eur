@@ -165,6 +165,9 @@ def test_a_link_known_by_its_carrier_only_is_not_trusted():
     inp = link_supply.assemble_fleet(n, hub_fleet_scope(n, ImportOverlaySpec()))
     assert inp.connection_unknown == (("carrier_only", ("a",), ""),)
     assert _words(inp)[1].endswith("If it is, set its role to “Grid import”.")
+    # The page folds the first ``rule_notes`` sentences: here they say what the user has to settle.
+    assert battery_field(inp)["batteries"]["rule_notes"] == 0
+    assert battery_field(_fleet(_site()))["batteries"]["rule_notes"] == 2
 
 
 def test_an_import_link_left_out_for_its_data_is_named_beside_a_usable_one():
@@ -269,7 +272,8 @@ def test_the_result_says_which_links_count_as_separate_connections():
     """Without the text that joins two Links, the user has to see that each one counts by itself."""
     note = (
         "The study counts “a” and “b” as separate connections, so one can fail while the other still works. If they "
-        "are one cable or transformer, the supply is less reliable than this result says."
+        "are one cable or transformer, the supply is less reliable than this result says. If so, enter the same "
+        "text as “Physical connection” on each of them and run the study again."
     )
     n = _site()
     assert _words(_fleet(n)).count(note) == 1
@@ -446,6 +450,19 @@ def test_a_control_on_a_connection_out_of_use_is_read(links, watches, use):
         )
 
 
+def test_a_battery_names_the_class_that_holds_its_fields():
+    """The page opens the battery's form from it."""
+    from services.solver.split_storage import migrate_storage_unit
+
+    def component(n):
+        (use,) = battery_field(_fleet(n))["batteries"]["uses"]
+        return use["component"]
+
+    split = _site()
+    migrate_storage_unit(split, "bess")
+    assert component(_site()) == "StorageUnit" and component(split) == "Store"
+
+
 def test_a_connection_without_capacity_is_named():
     inp = _fleet(_site(links=(("a", 0.0),)))
     (note,) = battery_field(inp)["batteries"]["notes"]
@@ -494,6 +511,7 @@ def test_a_stopped_run_without_the_other_result_decides_no_goal():
     del run["batteries"]["beside"]
     got = _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)
     assert got["verdict"] == "not_confident" and "stopped" in got["settle_reason"]
+    assert got["undecided_by_battery"] is True
     run["batteries"]["matters"] = False
     assert (
         _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)["verdict"] == "miss"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -74,6 +75,7 @@ from services.network_geometry import (  # noqa: F401
     _recompute_lengths_for_bus,
 )
 from services.transformer_rules import (  # noqa: F401
+    _TRANSFORMER_PRESETS,
     _VNOM_TOL_KV,
     _enrich_transformer_voltage,
     _sanitise_transformer_type,
@@ -511,26 +513,6 @@ def delete_load(name: str):
 
 # ── Transformers ──────────────────────────────────────────────────────────────
 
-# ── Transformer presets ────────────────────────────────────────────────────────
-# Common voltage steps used across European/North-American transmission. Any
-# entry can be selected from the GUI dropdown to pre-fill v_nom_0/v_nom_1 (the
-# expected bus voltages) plus a typical s_nom and per-unit reactance. The
-# GUI's "Custom" option bypasses this list entirely.
-_TRANSFORMER_PRESETS = [
-    {"label": "380/220 kV",  "v_nom_0": 380.0, "v_nom_1": 220.0,  "s_nom": 600.0, "x": 0.08},
-    {"label": "380/110 kV",  "v_nom_0": 380.0, "v_nom_1": 110.0,  "s_nom": 600.0, "x": 0.10},
-    {"label": "380/132 kV",  "v_nom_0": 380.0, "v_nom_1": 132.0,  "s_nom": 600.0, "x": 0.10},
-    {"label": "220/110 kV",  "v_nom_0": 220.0, "v_nom_1": 110.0,  "s_nom": 300.0, "x": 0.10},
-    {"label": "220/132 kV",  "v_nom_0": 220.0, "v_nom_1": 132.0,  "s_nom": 300.0, "x": 0.10},
-    {"label": "132/33 kV",   "v_nom_0": 132.0, "v_nom_1": 33.0,   "s_nom": 100.0, "x": 0.12},
-    {"label": "132/20 kV",   "v_nom_0": 132.0, "v_nom_1": 20.0,   "s_nom": 60.0,  "x": 0.12},
-    {"label": "110/33 kV",   "v_nom_0": 110.0, "v_nom_1": 33.0,   "s_nom": 80.0,  "x": 0.12},
-    {"label": "110/20 kV",   "v_nom_0": 110.0, "v_nom_1": 20.0,   "s_nom": 60.0,  "x": 0.12},
-    {"label": "33/11 kV",    "v_nom_0": 33.0,  "v_nom_1": 11.0,   "s_nom": 25.0,  "x": 0.10},
-    {"label": "20/0.4 kV",   "v_nom_0": 20.0,  "v_nom_1": 0.4,    "s_nom": 1.0,   "x": 0.06},
-]
-
-
 @router.get("/transformers/types")
 def list_transformer_types():
     """Return the catalogue of common voltage-step presets for the GUI."""
@@ -559,7 +541,8 @@ def update_transformer(name: str, tr: TransformerCreate):
     n = PyPSAService.get_network()
     _validate_transformer_voltage(n, tr.bus0, tr.bus1, tr.v_nom_0, tr.v_nom_1)
     payload = tr.model_dump(exclude={"v_nom_0", "v_nom_1"}, exclude_unset=True)
-    payload = _sanitise_transformer_type(n, payload)
+    stored = [n.transformers.at[name, "type"]] if name in n.transformers.index else []
+    payload = _sanitise_transformer_type(n, payload, stored)
     return _update_component("Transformer", "transformers", name, payload)
 
 
@@ -674,8 +657,6 @@ def _range_flags_payload(ctx) -> dict:
     With no lock, an edit can also remove a row mid-sweep. A sweep that
     raises is logged and gives ``flags: None``, meaning "read again"; the
     read never becomes a 500."""
-    import logging
-
     from services import dirty_state
     from services.asset_schema import ranges
 
@@ -846,7 +827,8 @@ def get_assumed_ranges() -> dict:
 def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
     """The fields whose unit follows this asset's bus (t/h, t and per-tonne costs on a tonne bus); the rest keep
     the class-level unit from `asset_schema/{component}`. With `bus` the asset need not exist: the creation form
-    asks what a new asset attached to that bus would read (`name` is then only a label)."""
+    asks what a new asset attached to that bus would read (`name` is then only a label). For a Load also
+    ``reactive``: what counts while its power factor is empty (`load_reactive.card_basis`)."""
     if component not in CLASS_ATTR:
         raise HTTPException(400, f"No asset schema for '{component}'.")
     n = PyPSAService.get_network()
@@ -857,8 +839,18 @@ def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
             raise HTTPException(400, "bus must not be empty.")
         if bus not in n.buses.index:
             raise HTTPException(404, f"Bus '{bus}' not found")
-    return {"component": component, "name": name, "units": asset_fields.size_units(n, component, name, bus),
-            "costs": asset_fields.cost_units(n, component, name, bus)}
+    out = {"component": component, "name": name, "units": asset_fields.size_units(n, component, name, bus),
+           "costs": asset_fields.cost_units(n, component, name, bus)}
+    if component == "Load" and bus is None:
+        from services import load_reactive
+
+        with PyPSAService.get_lock():
+            try:
+                out["reactive"] = load_reactive.card_basis(PyPSAService.get_active_context(), name)
+            except Exception:  # noqa: BLE001 - the card keeps its units; the field then says nothing
+                logging.getLogger(__name__).warning("reactive demand not read for the load card", exc_info=True)
+                out["reactive"] = None
+    return out
 
 
 @router.get("/asset_schema/{component}/table_units")

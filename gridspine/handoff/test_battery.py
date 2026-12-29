@@ -28,7 +28,7 @@ factor c, ``|Z1| = c * Un**2 / sk_mva``. A source names which c it takes
 voltage the impedance is taken at, since c_min depends on Un. The battery uses
 a conservative bracket (GK A2 ruling GC-02 V1), not the IEC 60909 pairing:
 ``"c_max"`` (:data:`C_MAX`) on the Sk-min corners (weak grid, larger Z) and
-``"c_min"`` (:func:`c_min`: 1.0 above 1 kV, 0.95 at or below) on the Sk-max
+``"c_min"`` (:func:`c_min`: 1.0 above 1 kV, 0.90 at or below) on the Sk-max
 corners (strong grid, smaller Z); ``"unity"`` is c = 1 for a source that is no
 IEC 60909 case. Each case names its ``c_kind`` in the frame and the JSON. A
 source with ``c_kind=None`` has no c applied (c = 1): a battery written before
@@ -113,6 +113,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
+from gridspine.static.voltage_factor import c_factor
 
 #: IEC 60909-0 Table 1 voltage factor c_max.
 C_MAX = 1.1
@@ -127,10 +128,10 @@ C_BRACKET_NOTE = (
 
 
 def c_min(vn_kv) -> float:
-    """IEC 60909-0 Table 1 c_min at nominal voltage ``vn_kv``: 0.95 at or below 1 kV, else 1.0."""
+    """IEC 60909-0 Table 1 c_min at nominal voltage ``vn_kv``: 0.90 at or below 1 kV, else 1.0."""
     if not _finite(vn_kv) or vn_kv <= 0:
         raise ContractError(f"vn_kv={vn_kv!r} must be a finite number > 0")
-    return 1.0 if vn_kv > 1.0 else 0.95
+    return c_factor(vn_kv, "min")
 
 
 #: The version a writer uses unless it passes another (see "Contract versions").

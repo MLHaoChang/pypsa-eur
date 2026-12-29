@@ -719,12 +719,20 @@ def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:
     return inputs, block
 
 
-def missing_components(windows, known) -> None:
+def missing_components(windows, known, refused=None) -> None:
     """``MaintenanceError`` ``mw_component_not_in_diagram`` naming every
     window component not in ``known`` (renamed or deleted since the save):
-    never a smaller calendar (GK A (55) E6)."""
+    never a smaller calendar (GK A (55) E6). ``refused``
+    (``common_cause.diagram_root``) maps a component the network holds but the
+    diagram does not credit to why: ``mw_component_refused`` says that instead."""
     from services.adequacy.maintenance import MaintenanceError
 
+    for name in sorted({w.component for w in windows} - set(known)):
+        if name in (refused or {}):
+            raise MaintenanceError(
+                "mw_component_refused",
+                f"Component: “{name}” {refused[name]}, so it cannot have a maintenance window.",
+            )
     missing = sorted({w.component for w in windows} - set(known))
     if missing:
         raise MaintenanceError(

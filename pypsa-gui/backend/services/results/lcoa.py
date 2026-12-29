@@ -23,6 +23,7 @@ from services.period_utils import (
     years_in_service,
 )
 from services.results.load_frames import corrected_marginal_prices
+from services.solver.process_uc import commitment_cost_t
 
 #: PyPSA-Eur's ``MWh_NH3_per_tNH3`` (config.default.yaml), used for an MWh bus with no ``mwh_per_t``.
 DEFAULT_MWH_PER_T = 5.166
@@ -250,6 +251,9 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         years = float(active_years.loc[name])
         fixed = (cc + fom) * p_nom * years
         vom = float((disp.abs() * mc * weights).sum())
+        committed = commitment_cost_t(n, "Link", name)
+        if committed is not None:
+            vom += float((committed.reindex(sns) * weights).sum())
         electricity = float(
             (consume * _bus_price(links.at[name, "bus0"], name) * weights).sum()
         )

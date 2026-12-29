@@ -255,7 +255,7 @@ def _recorded_grid_template(project_dir) -> dict | None:
     marker, so ``has_template`` stays False (issue 51)."""
     try:
         meta = json.loads((pathlib.Path(project_dir) / "metadata.json").read_text("utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+    except (OSError, ValueError, RecursionError):
         return None
     tid = meta.get("template_id") if isinstance(meta, dict) else None
     if tid not in GRID_TEMPLATES:

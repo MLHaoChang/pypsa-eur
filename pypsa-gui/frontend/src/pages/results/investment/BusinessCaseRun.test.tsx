@@ -68,6 +68,14 @@ function mount(study: BusinessCaseStudy | null, props: Partial<BusinessCaseRunPr
 beforeEach(() => { vi.clearAllMocks() })
 afterEach(() => cleanup())
 
+it('says when a built asset has no owner and is left out (DC study chain 61)', () => {
+  mount({ ...DONE, report: { ...REPORT, flags: ['built_without_owner:scgt_new:EUR:11627898'] } })
+  expect(screen.getByTestId('bc-without-owner').textContent).toMatch(/^“scgt new” is built but has no owner/)
+  cleanup()
+  mount(DONE)
+  expect(screen.queryByTestId('bc-without-owner')).toBeNull()
+})
+
 it('says when the write-off set for a line is not open to its purchase (E5-07)', () => {
   mount({ ...DONE, report: { ...REPORT, flags: ['depreciation_class_closed:plant:2031:afa_8', 'zinsschranke_simplified'] } })
   expect(screen.getAllByTestId('bc-write-off').map(e => e.textContent)).toEqual([
@@ -275,6 +283,13 @@ describe('the run', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByTestId('bc-out-of-date').textContent)
       .toContain('Out of date: the business-case lines and the investment case changed')
+  })
+
+  it('names an app update as the cause when nothing in the project changed', () => {
+    mount({ ...DONE, staleness: { stale: true, changed: ['app_update'] } })
+    const text = screen.getByTestId('bc-out-of-date').textContent
+    expect(text).toContain('Out of date: an app update now counts links built in stages from their own build year')
+    expect(text).toContain('Run the business case again')
   })
 
   it('the break-even select stores through the caller', () => {

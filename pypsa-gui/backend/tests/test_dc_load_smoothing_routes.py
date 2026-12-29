@@ -3,6 +3,7 @@
 # ruff: noqa: F811
 from __future__ import annotations
 
+import itertools
 from types import SimpleNamespace
 
 import pytest
@@ -159,11 +160,11 @@ def test_a_viewer_reads_all_three(world, as_user, monkeypatch):
     ] == [200] * 3
 
 
-def test_a_write_in_flight_is_retried_once_then_network_busy(
+def test_a_write_in_flight_is_retried_then_network_busy(
     client, hub, served, monkeypatch
 ):
-    """GK B (98) 5: the network is read under the write epoch; a busy epoch twice is a 409, nothing served."""
-    _open(monkeypatch, epochs=[None, None])
+    """GK B (98) 5: the network is read under the write epoch; busy to the end of the wait is a 409, nothing served."""
+    _open(monkeypatch, epochs=itertools.repeat(None))
     r = client.get(BASE)
     assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "network_busy"
     assert served == []
@@ -210,3 +211,26 @@ def test_a_read_that_raises_on_a_still_network_is_its_own_refusal(
         r.status_code == 409
         and r.json()["detail"]["error_kind"] == "smoothing_run_none"
     )
+
+
+def test_a_ramp_changed_during_the_wait_is_the_one_used(
+    client, hub, served, monkeypatch
+):
+    """The first try finds the network busy and the ramp is edited meanwhile."""
+    from services import study_chain
+    from services.adequacy import grid_readiness as G
+
+    ramp = [3.0]
+    monkeypatch.setattr(G, "connection_ramp", lambda project: ramp[0])
+    looks = []
+
+    def quiet(ctx):
+        looks.append(1)
+        if len(looks) == 1:
+            ramp[0] = 9.0
+            return None
+        return 0
+
+    monkeypatch.setattr(study_chain, "_quiet", quiet)
+    assert client.get(BASE).status_code == 200
+    assert served == [("state", "net", 9.0)]

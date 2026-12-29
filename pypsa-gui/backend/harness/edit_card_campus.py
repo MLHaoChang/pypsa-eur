@@ -198,6 +198,8 @@ def _config_preview(args: dict) -> list[dict]:
     def run(project, db, user):
         with _as_card_refusal():
             old, new = gs.planned_config_update(project, patch, db=db, user=user)
+            if patch.get("from_dispatch"):
+                gs.check_dispatch_source(new)
         before, after = old.to_json(), new.to_json()
         rows = []
         for key in patch:
@@ -237,7 +239,7 @@ def _dispatch_preview(args: dict) -> list[dict]:
 
     def run(project, db, user):
         with _as_card_refusal():
-            old, new = gs.planned_dispatch_source(db, project, source, user)
+            old, new = gs.checked_dispatch_source(db, project, source, user)
         before, after = old.to_json(), new.to_json()
         if _source_unchanged(before, after):
             _refuse("empty_edit", "The study already uses this dispatch source.")
@@ -384,6 +386,8 @@ _ISLAND_WORDS = {
     "bridge_s": ("UPS bridge", "s"),
     "fuel_autonomy_h": ("Fuel autonomy", "h"),
     "genset_redundancy_n": ("Genset redundancy (N+k)", ""),
+    "island_loss_mw": ("Losses of the island", "MW"),
+    "battery_reserve_s": ("Battery must last after an outage", "s"),
     "gfm_margin": ("Grid-forming margin", ""),
     "i_max_sensitivity_pu": ("Current limits tried", "pu"),
     "relay_sensitivity": ("Relay sensitivity", ""),

@@ -1028,6 +1028,72 @@ def apply_market_pack(
     return {**out, "plan_digest": body.plan_digest, "changed": len(plan["changes"])}
 
 
+class UnitSizeIn(BaseModel):
+    # Required: an empty body must be a 422, never a size taken out unasked.
+    model_config = ConfigDict(extra="forbid")
+    unit_mw: float | None = Field(..., gt=0, allow_inf_nan=False)
+    # The size the form showed: a size changed elsewhere since then is refused, never written over.
+    was: float | None = Field(...)
+
+
+def _unit_size_asset(component: str, name: str):
+    from services.adequacy.unit_size_entry import CLASSES
+
+    if component not in CLASSES:
+        raise HTTPException(400, f"A {component} has no unit size.")
+    n = PyPSAService.get_network()
+    if name not in getattr(n, CLASSES[component]).index:
+        raise HTTPException(404, f"{component} “{name}” not found")
+    return n
+
+
+@router.get("/unit_size/{component}/{name}")
+def get_unit_size(component: str, name: str) -> dict:
+    """The size of one unit of this plant, the units it gives, and every other place that names a size (E4-56)."""
+    from services.adequacy.island_config import ContractError, project_island
+    from services.adequacy.unit_size_entry import entry
+
+    n = _unit_size_asset(component, name)
+    storage = getattr(PyPSAService.get_active_context(), "storage_dir", None)
+    try:
+        island = project_island(storage)
+    except ContractError as exc:
+        raise HTTPException(422, {"code": "island_config_invalid", "message": str(exc)}) from exc
+    return entry(n, component, name, _state["solver_config"], island)
+
+
+@router.put("/unit_size/{component}/{name}")
+def put_unit_size(
+    component: str,
+    name: str,
+    body: UnitSizeIn,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    """Set the size of one unit of this plant, or take it out with null. An ordinary settings edit: it goes through
+    `PUT /solver_config`, so its checks and the edit counter apply."""
+    from services.adequacy import unit_size_entry
+
+    from services.adequacy.unit_sizes import UnitSizeError
+
+    n = _unit_size_asset(component, name)
+    if body.unit_mw is not None:
+        try:
+            unit_size_entry.check(n, component, name, body.unit_mw)
+        except UnitSizeError as exc:
+            raise HTTPException(422, {"code": "unit_size_unusable", "message": str(exc)}) from exc
+    with PyPSAService.get_solver_state_lock():
+        cfg = _state["solver_config"]
+        if unit_size_entry.stored(cfg).get(name) != body.was:
+            raise HTTPException(409, {
+                "code": "unit_size_changed",
+                "message": "The unit size was changed elsewhere. Reload to see it before saving."})
+        sizes = unit_size_entry.with_size(cfg, name, body.unit_mw)
+        update_solver_config(SolverConfigSchema.model_validate(
+            {unit_size_entry.FIELD: sizes}), db, user)
+    return get_unit_size(component, name)
+
+
 class ValueFlowsIn(BaseModel):
     # Required and closed: an unwrapped config or an empty body must be a 422,
     # never a default `null` that clears the stored value (WP3.0 review #1).
@@ -1692,8 +1758,11 @@ def run():
         # writes lost-load / AC-PF results into THIS (foreground) project's
         # state without importing the module global. A future multi-project
         # dispatcher passes the solving project's own state_update instead.
+        from services.study_chain.run_record import RunRecord
+
+        study_record = RunRecord(PyPSAService.get_active_context().storage_dir, config, log_queue)
         status, condition = run_simulation(
-            config, n, lock, stop_event, log_queue, state_update=_state_update
+            config, n, lock, stop_event, log_queue, state_update=study_record.through(_state_update)
         )
         # Results now live in the in-memory network and are NOT on disk: this
         # path, unlike the queue's, does not persist. They are unsaved work,
@@ -1729,6 +1798,7 @@ def run():
             final_status = "aborted"
         elif status in ("ok", "optimal"):
             final_status = "completed"
+            study_record.write()  # before the status: the log stream ends with it
         else:
             final_status = "failed"
         _state_update(
