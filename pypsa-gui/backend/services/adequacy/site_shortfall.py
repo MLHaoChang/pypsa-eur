@@ -97,6 +97,26 @@ def draw(frozen, goal_h: float | None, *, rows=None, **sampling) -> dict:
     return res
 
 
+def for_credits(frozen) -> tuple:
+    """What the capacity credits (``elcc``, ``portfolio``) compare plans on, the site as ``draw`` simulates it:
+    ``(inputs, areas, cut_off)``. Feeders counted in closed form cut a load off whatever the fleet does, so the fleet's
+    shortfall counts only for the share of each hour in which they are in; ``cut_off`` is the rest, hours per period and
+    in all under None. Feeders whose hours have only an upper limit are in no credit (``counted_text``)."""
+    hub = _hub(frozen)
+    closed = [p for p in frozen.critical_pockets if not p.bound and not p.sampled]
+    if not closed:
+        return hub, _areas(frozen), {}
+    weights = np.asarray(hub.weights, dtype=float)
+    share, _energy = cf.cut_share(closed, weights)
+    hours = weights * share
+    cut_off = {label: float(hours[s:e].sum()) for label, s, e in hub.periods}
+    return (
+        dataclasses.replace(hub, weights=weights * (1.0 - share)),
+        _areas(frozen),
+        {**cut_off, None: float(hours.sum())},
+    )
+
+
 def _margin(frozen, pockets, inputs) -> list[float] | None:
     """Per period the hours that ``withheld`` adds to a plan's range; None without any, or where something else
     withholds the pass whatever is drawn."""
@@ -445,7 +465,7 @@ def out_of_reach(n, frozen, goal_h: float, branches=()) -> dict | None:
 
 def counted_text(frozen, *, credits: bool = False) -> str:
     """What a run on this site counts besides its own fleet, for its warning, with a leading space; "" for neither.
-    ``credits``: the run also gives capacity credits, which are worked out on the fleet alone."""
+    ``credits``: the run also gives capacity credits, which leave out what only has an upper limit."""
     from services.adequacy.eh_stages import something_fails
     from services.adequacy.scope_statements import quoted
 
@@ -466,8 +486,12 @@ def counted_text(frozen, *, credits: bool = False) -> str:
     )
     if something_fails(frozen.zonal_inputs):
         said += " The grid behind the import link is counted with its own outages."
-    if said and credits:
-        said += " The capacity credits do not count this."
+    bounded = [f for p in frozen.critical_pockets if p.bound for f in p.feeders]
+    if credits and bounded:
+        said += (
+            f" The capacity credits leave out the outages of {quoted(list(dict.fromkeys(bounded)))}: only an upper "
+            "limit of their hours is known."
+        )
     return said
 
 
