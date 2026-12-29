@@ -1351,6 +1351,13 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     if tree is not None:
         _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_q)
 
+    alike = {}
+    for uid, u in spec["units"].items():
+        if u.get("pypsa_name") and PYPSA_SHARE not in u:
+            alike.setdefault(u["pypsa_name"], []).append(uid)
+    skipped += [f"units {' and '.join(uids)} are both {name} in the project: the study cannot tell them apart, so rename "
+                "one of the two elements there and draft again" for name, uids in alike.items() if len(uids) > 1]
+
     p_conn = _open_tie_rating(n, pcc)
     if p_conn:
         spec["pcc"]["p_connection_mw"] = _t(p_conn, RESULT if any(

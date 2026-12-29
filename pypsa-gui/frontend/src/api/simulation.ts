@@ -1867,7 +1867,7 @@ export interface LoadPfRow {
 }
 export interface LoadPfStatus {
   /** null = a run from before the loads' power factors were recorded. */
-  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, /** An older run: counted at power factor 1. */ links?: string[] } | null
+  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, /** An older run: counted at power factor 1. */ links?: string[], /** A load and a link share them, so their number in the campus file was not used. */ shared_names?: string[] } | null
   /** Loads whose power factor in the campus file changed since the run. */
   load_pf_changed?: string[]
   /** Loads, or beside a table the links, that an older run counted at power factor 1, because nothing gave one. */

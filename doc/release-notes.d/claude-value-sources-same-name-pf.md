@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Where a load and a link have the same name, the campus file's power factor for that name no longer counts for both of them in the load flow and the converter sizing. Both take their next source, and the result says that one of the two needs another name. A new draft of the campus file says so too.

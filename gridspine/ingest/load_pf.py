@@ -17,7 +17,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import IT_LOAD
+from gridspine.ingest.campus import IT_LOAD, PYPSA_SHARE
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import clip
 from gridspine.schema.sources import ASSUMED, PROJECT, WRITTEN_BY_DRAFT, is_assumed
@@ -47,7 +47,7 @@ FROM_FILE = "file"
 RAW_LOAD = "p_constant_power_mw"
 #: Where ``load_mvar`` took a load's Mvar from.
 STATED, CARD, CAMPUS_FILE, DEFAULT = "project", "load", "campus file", "assumed"
-CAMPUS_COLUMNS = ("pf", "typed", "kind")
+CAMPUS_COLUMNS = ("pf", "typed", "kind", "given", "one")
 MVAR_TABLE = ("load", "source", "pf", "pf_campus_file", "pf_load", "file_zero", "kind")
 DEMAND_COLUMNS = ["p_mw", "q_mvar", "pf", "pf_lowest", "q_leading_mvar"]
 
@@ -87,7 +87,7 @@ def demand_sources(n, campus=None, imported=(), card=True) -> pd.Series:
     1. ``STATED``: the project's Mvar, where any hour has some;
     2. ``CARD``: the power factor typed on the load, also over a 0 Mvar that a grid file gave (LOAD-PF-4);
     3. ``STATED``: the project's 0 Mvar with a source (``stated_loads``);
-    4. ``CAMPUS_FILE``: the power factor typed in the campus file (``campus``, from ``campus_load_pf``), so the
+    4. ``CAMPUS_FILE``: the power factor typed in the campus file (``campus``, from ``campus_pf_of``), so the
        number on the load counts before it (LOAD-PF-5);
     5. ``DEFAULT``: the default of the load's kind.
 
@@ -109,7 +109,8 @@ def campus_load_pf(spec) -> pd.DataFrame:
     ``kind``. Only a number someone put into the file counts; the draft's own come from the project or are assumed, and
     then the default of the kind the file names applies. A load split over several units: their MW and Mvar added up,
     and typed only when every one of them is. A load with neither a typed number nor a kind is left out. A typed
-    number no load can have is refused: the file was changed outside the app."""
+    number no load can have is refused: the file was changed outside the app. For ``campus_pf_of``: ``given``, a number
+    is typed on any of its units; ``one``, its units are one load for certain (a single one, or a share on each)."""
     parts = {}
     for u in spec["campus"]["units"].values():
         if u.get("kind") == "load" and u.get("pypsa_name") is not None:
@@ -122,15 +123,31 @@ def campus_load_pf(spec) -> pd.DataFrame:
                 raise ContractError(f"the power factor of load {clip(str(u['pypsa_name']))} in the campus file must be "
                                     "above 0 and up to 1")
             p = float(u["p_mw"]["value"])
-            parts.setdefault(str(u["pypsa_name"]), []).append((p, p * math.tan(math.acos(float(pf))), float(pf), typed, kind))
+            parts.setdefault(str(u["pypsa_name"]), []).append(
+                (p, p * math.tan(math.acos(float(pf))), float(pf), typed, kind, PYPSA_SHARE in u))
     rows = {}
     for name, units in parts.items():
         typed, kinds = [u[3] for u in units], {u[4] for u in units}
         if any(typed) or kinds != {None}:
             p, q = sum(u[0] for u in units), sum(u[1] for u in units)
             rows[name] = {"pf": p / math.hypot(p, q) if p > 0 and len(units) > 1 else units[0][2],
-                          "typed": all(typed), "kind": kinds.pop() if len(kinds) == 1 else None}
+                          "typed": all(typed), "kind": kinds.pop() if len(kinds) == 1 else None,
+                          "given": any(typed), "one": len(units) == 1 or all(u[5] for u in units)}
     return pd.DataFrame.from_dict(rows, orient="index", columns=list(CAMPUS_COLUMNS))
+
+
+def campus_pf_of(n, campus) -> tuple[pd.DataFrame | None, list[str]]:
+    """What of ``campus`` (``campus_load_pf``) counts in the project ``n``, and the names whose typed number does not.
+
+    The file names an element by its name alone. A name that a load and a Link share takes nothing from it, neither the
+    load nor the Link, where both draw from an AC bus, or where the file has two loads of that name without shares."""
+    both = [] if campus is None else [x for x in campus.index if x in n.loads.index and x in n.links.index]
+    if not both:
+        return campus, []
+    ac, links = _ac(n), drawing_links(n)
+    draws = {x for x in both if x in links and n.loads.at[x, "active"] and ac.get(n.loads.at[x, "bus"], True)}
+    unsure = [x for x in both if x in draws or not campus.at[x, "one"]]
+    return campus.drop(index=unsure), [x for x in unsure if campus.at[x, "given"]]
 
 
 def refuse_unusable_demand(n) -> None:
@@ -213,8 +230,18 @@ def link_draws(n) -> dict[str, list[tuple[str, pd.Series]]]:
     return out
 
 
+def drawing_links(n) -> dict[str, list[tuple[str, pd.Series]]]:
+    """``link_draws`` of the ports where the Link's limits let it draw: not a fuel cell's."""
+    low, high = (n.get_switchable_as_dense("Link", c) for c in ("p_min_pu", "p_max_pu"))
+    out = {}
+    for name, ports in link_draws(n).items():
+        if can := [(bus, share) for bus, share in ports if max((share * x[name]).max() for x in (low, high)) > 0]:
+            out[name] = can
+    return out
+
+
 def link_pf(name, campus=None) -> tuple[float, str]:
-    """The power factor a drawing Link counts at and its source: typed in the campus file (``campus_load_pf``), else
+    """The power factor a drawing Link counts at and its source: typed in the campus file (``campus_pf_of``), else
     ``LOAD_PF``, at which the campus study drafts it."""
     if campus is not None and name in campus.index:
         return float(campus.at[name, "pf"]), CAMPUS_FILE if campus.at[name, "typed"] else DEFAULT

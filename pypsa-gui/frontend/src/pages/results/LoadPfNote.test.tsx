@@ -123,3 +123,12 @@ it('says when the number typed on the load counts, and what it counts before or 
   fireEvent.click(screen.getByRole('button', { name: 'Fan' }))
   expect(openComponentField).toHaveBeenLastCalledWith(expect.objectContaining({ field: 'q_set' }))
 })
+
+it('says that a number in the campus file is not used because a load and a link share the name', () => {
+  show([row('e', 'assumed', 0.95), row('e', 'assumed', 0.95, { component: 'Link' })], {}, { shared_names: ['e'] })
+  expect(text()).toContain('This run did not use the campus file\'s power factor for “e”, because a load and a link have that name. Rename one of the two in the project, then run again.')
+  expect(text()).toContain('because the project gives none')
+  cleanup()
+  show([row('e', 'assumed', 0.95)], {}, { shared_names: ['e', 'f'] })
+  expect(text()).toContain('power factors for “e” and “f”, because a load and a link have each of these names.')
+})
