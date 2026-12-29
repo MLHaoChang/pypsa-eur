@@ -179,7 +179,7 @@ def _refuse(due: list[tuple[str, int]], fin, base_year: int) -> None:
         )
 
 
-def _price(n, comp: str, name: str, field: str) -> tuple[float, str] | None:
+def _stated_price(n, comp: str, name: str, field: str) -> tuple[float, str] | None:
     """What the asset's cost field shows: the unit price and what it is per ("per kW"); None when the
     asset has no such field (its cost is then an amount the page cannot name per unit)."""
     v = number(getattr(n, CLASS_ATTR[comp]).loc[name].get(field))
@@ -211,7 +211,7 @@ def _converted_asset(n, a: AssetFinance, fin, due: list) -> tuple[AssetFinance, 
                 new = _convert(cost, m, fin)
                 p = dataclasses.replace(p, overnight_cost=new)
             records += _entry(a.name, p.name, cost, m, fin, why, new,
-                              price=_price(n, a.component, a.name, field))  # fmt: skip
+                              price=_stated_price(n, a.component, a.name, field))  # fmt: skip
         parts.append(p)
     if tuple(parts) == a.parts:
         return a, records
@@ -315,7 +315,7 @@ def to_case_money(
         if up.why == _DUE:
             due.append((name, up.money.year))
         records += _upkeep_records(
-            name, key, up, templates, fin, _price(n, comp, name, "fom_cost")
+            name, key, up, templates, fin, _stated_price(n, comp, name, "fom_cost")
         )
     _refuse(due, fin, base_year)
     return CaseMoney(tuple(out), tuple(_upkeep_lines(t, plan) for t in templates),
