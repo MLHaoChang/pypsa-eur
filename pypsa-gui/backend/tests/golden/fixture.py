@@ -171,6 +171,8 @@ def solve_golden_network() -> pypsa.Network:
     """
     Build + solve once per process. HiGHS on 48 snapshots is sub-second.
 
+    Every call returns a copy of its own, so a test may change the network.
+
     Wraps the solve in `with_periodized_cost_defaults` — the SAME mechanism
     `run_simulation` uses in production (services/solver_service.py) to fill
     per-asset `discount_rate` from the config for the duration of the solve
@@ -191,8 +193,9 @@ def solve_golden_network() -> pypsa.Network:
         )
         with with_periodized_cost_defaults(n, cfg):
             n.optimize(solver_name="highs", multi_investment_periods=True)
+        n.model.solver_model = None  # HiGHS' own object can't be copied
         _SOLVED = n
-    return _SOLVED
+    return _SOLVED.copy()
 
 
 def install_golden(network: pypsa.Network) -> None:

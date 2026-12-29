@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections import deque
 from dataclasses import replace
 
@@ -163,6 +164,30 @@ def test_charging_stays_within_the_link():
     account = _run(_hub(2000.0), {"link:electrolyser": _out(1200, (100, 140))})
     gained = np.diff(account.levels[:, 0])
     assert gained.max() == pytest.approx(MAKES - CONTRACT, abs=1e-3)
+
+
+@pytest.mark.parametrize("threads", [1, 2])
+def test_another_solve_before_it_changes_nothing(threads):
+    """HiGHS keeps the number of threads of the first solve, and refuses another number after it."""
+    import highspy
+
+    down = {"link:electrolyser": _out(240, (20, 40))}
+    found = []
+
+    def work():
+        first = highspy.Highs()
+        first.setOptionValue("output_flag", False)
+        first.setOptionValue("threads", threads)
+        first.addVar(0.0, 1.0)
+        first.run()
+        found.append(first.getModelStatus() == highspy.HighsModelStatus.kOptimal)
+        found.append(_run(_hub(0.0), down, 240).short["h2"])
+
+    thread = threading.Thread(target=work)  # it has a number of its own
+    thread.start()
+    thread.join()
+    assert len(found) == 2 and found[0]
+    np.testing.assert_array_equal(found[1], _run(_hub(0.0), down, 240).short["h2"])
 
 
 def test_a_connection_gives_no_more_than_its_schedule():

@@ -51,6 +51,7 @@ __all__ = [
     "Account",
     "Dispatch",
     "NotDecided",
+    "one_thread",
 ]
 
 #: Hours after which a plan is made again at the latest.
@@ -114,6 +115,17 @@ class Account:
 
 
 # ── the plan ──────────────────────────────────────────────────────────────
+
+
+def one_thread() -> None:
+    """Starts HiGHS with one thread in a process where nothing else solves: more of them would only wait."""
+    import highspy
+
+    solver = highspy.Highs()
+    solver.setOptionValue("output_flag", False)
+    solver.setOptionValue("threads", 1)
+    solver.addVar(0.0, 1.0)
+    solver.run()
 
 
 def _best_yield(system: ProductSystem, worth: np.ndarray) -> np.ndarray:
@@ -257,7 +269,9 @@ class _Model:
         self.solver = highspy.Highs()
         for key, value in (
             ("output_flag", False),
-            ("threads", 1),
+            # Not "threads": HiGHS refuses a number that differs from the one of an earlier solve in the same thread of
+            # the app, and gives no answer then. One after the other, the figures don't depend on that number.
+            ("parallel", "off"),
             ("random_seed", 0),
             ("primal_feasibility_tolerance", _EXACT),
             ("dual_feasibility_tolerance", _EXACT),

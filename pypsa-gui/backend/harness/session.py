@@ -304,6 +304,10 @@ class ChatSession:
     # Issue 02 — the turn in flight's "superseded by a rebind" check (a
     # callable), read again after a confirmation wait; None outside a turn.
     turn_obsolete: Any = None
+    # The turn in flight's `stream_access.TurnAccess`: whether the person it
+    # runs for may still use it. None outside a turn, and in a turn that no
+    # signed-in person or account stands behind.
+    turn_access: Any = None
     # W10 H2a — the task cap of the turn in flight (budget.task_cap), decided
     # once at its start; None outside a bounded task.
     turn_task_cap: Any = None

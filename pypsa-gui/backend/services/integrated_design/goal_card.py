@@ -34,6 +34,7 @@ _FIELDS = {
     "make_up_days": "made up within",
     "make_up_confirmed": "make-up days confirmed",
     "confirmed": "confirmed",
+    "chosen": "counts beside a looser value for all load",
 }
 _SOURCES = {"source": "source", "make_up_source": "source of the make-up days"}
 

@@ -27,7 +27,8 @@ def _reset_admission():
     ua._reset_for_tests()
 
 
-def _hold_solver_running(install_network, monkeypatch, hold_seconds: float = 1.5):
+def _hold_solver_running(install_network, monkeypatch, hold_seconds: float = 1.5,
+                         release=None):
     """Start path returns started; status stays running until a delayed flip.
 
     Installs a real BufferedLogQueue so solver_log_bridge does not short-circuit
@@ -60,7 +61,10 @@ def _hold_solver_running(install_network, monkeypatch, hold_seconds: float = 1.5
     done = threading.Event()
 
     def finish_later():
-        time.sleep(hold_seconds)
+        if release is None:
+            time.sleep(hold_seconds)
+        else:
+            release.wait(60)
         with ctx.solver_state_lock:
             ctx.solver_state['status'] = 'completed'
             ctx.solver_state['objective'] = 1.0
@@ -79,17 +83,18 @@ def test_run_simulation_tool_result_is_started_not_completed(
     monkeypatch.setattr(
         harness_confirm, 'AUTO_APPROVE_TIERS', frozenset({'execution'}),
     )
-    ctx, worker, done = _hold_solver_running(install_network, monkeypatch)
+    release = threading.Event()
+    ctx, worker, done = _hold_solver_running(
+        install_network, monkeypatch, release=release,
+    )
     session = chat_service.ChatSession()
     collector: list = []
-    t0 = time.monotonic()
     frames = list(chat_service._dispatch_real_tool_call(
         session,
         {'id': 'tu-sim', 'name': 'run_simulation', 'input': {}},
         collector,
     ))
-    elapsed = time.monotonic() - t0
-    assert elapsed < 1.0, f'dispatch waited on solver ({elapsed:.2f}s)'
+    assert not done.is_set(), 'dispatch waited on the solver'
     results = [p for ev, p in frames if ev == 'tool_result']
     assert results
     payload = results[0]
@@ -104,7 +109,8 @@ def test_run_simulation_tool_result_is_started_not_completed(
         assert 'final_status' not in str(result)
     with ctx.solver_state_lock:
         assert ctx.solver_state['status'] == 'running'
-    worker.join(timeout=3)
+    release.set()
+    worker.join(timeout=60)
     assert done.is_set()
 
 

@@ -15,6 +15,8 @@ export interface CampusDraft {
   invest: boolean
   byOperator: boolean
   tapsByOperator: boolean
+  /** Usable share of a library cable's rated current, in percent. */
+  cableShare: string
 }
 
 export function draftFromSettings(s: CampusSettings): CampusDraft {
@@ -23,6 +25,7 @@ export function draftFromSettings(s: CampusSettings): CampusDraft {
     margin: String(Math.round(s.margin * 100)), n1: s.n_minus_1, invest: s.invest ?? true,
     // A run saved before these settings existed has neither: the defaults.
     byOperator: s.pcc_switchgear_by_operator ?? false, tapsByOperator: s.pcc_tap_control === 'grid_operator',
+    cableShare: String(Math.round((s.cable_derating ?? 0.8) * 1000) / 10),
   }
 }
 
@@ -30,8 +33,14 @@ export function settingsFromDraft(d: CampusDraft): CampusSettings {
   return {
     k: Number(d.k), pf: d.pf.trim() === '' ? null : Number(d.pf), profile: d.profile, margin: Number(d.margin) / 100,
     n_minus_1: d.n1, invest: d.invest, pcc_switchgear_by_operator: d.byOperator,
-    pcc_tap_control: d.tapsByOperator ? 'grid_operator' : 'campus',
+    pcc_tap_control: d.tapsByOperator ? 'grid_operator' : 'campus', cable_derating: Number(d.cableShare) / 100,
   }
+}
+
+/** What is wrong with the draft's usable cable current, or null. */
+export function cableShareError(d: CampusDraft): string | null {
+  const share = Number(d.cableShare)            // empty reads 0
+  return share > 0 && share <= 100 ? null : 'Usable cable current must be above 0 and at most 100 %.'
 }
 
 interface DraftStore {

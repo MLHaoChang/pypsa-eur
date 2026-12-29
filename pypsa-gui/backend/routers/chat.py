@@ -362,6 +362,8 @@ class ProfileIn(BaseModel):
     auth: str
     fallback_model: str | None = None
     max_output_tokens: int | None = None
+    input_price_eur: float | None = None
+    output_price_eur: float | None = None
 
 
 class ProfileKeyRequest(BaseModel):
@@ -437,6 +439,9 @@ def _profile_out(profile: llm_config.LLMProfile) -> dict[str, Any]:
         "auth": profile.auth,
         "fallback_model": profile.fallback_model,
         "max_output_tokens": profile.max_output_tokens,
+        "input_price_eur": profile.input_price_eur,
+        "output_price_eur": profile.output_price_eur,
+        "price_known": run_model.price_known(profile),
         "key_required": profile.auth == "bearer",
         "key_present": key_present,
         "key_hint": key_hint,
@@ -532,6 +537,8 @@ def put_llm_profile(
         auth=body.auth,
         fallback_model=body.fallback_model,
         max_output_tokens=body.max_output_tokens,
+        input_price_eur=body.input_price_eur,
+        output_price_eur=body.output_price_eur,
     )
     problem = llm_config.endpoint_problem(profile)
     if problem is not None:
@@ -566,9 +573,8 @@ def delete_llm_profile(
     Delete a custom profile and clear its key slot.
 
     Refused (409) for a built-in id — same reasoning as the PUT route above.
-    404s for an id that names nothing. If the deleted profile was active,
-    active resets to `anthropic-sonnet` (the one profile guaranteed to
-    always exist) rather than leaving `active_profile_id` dangling.
+    404s for an id that names nothing. If the deleted profile was active, no
+    profile is chosen afterwards: chats without their own ask for one.
 
     Key-slot cleanup is scoped to the NAMESPACED slot
     (`PYPSA_GUI_LLM_KEY__<SLUG>`) only — never a shared provider key
@@ -600,15 +606,13 @@ def delete_llm_profile(
             status_code=404, detail=f"no LLM profile named {profile_id!r}"
         )
     file_profiles = _file_profiles_excluding(profiles, profile_id)
-    new_active = (
-        active_id if active_id != profile_id else llm_config.BUILTIN_SONNET_ID
-    )
+    new_active = active_id if active_id != profile_id else llm_config.NONE_CHOSEN
     try:
         llm_config.save_profiles(file_profiles, new_active)
     except llm_config.ChoiceUnreadableError as exc:
         raise HTTPException(status_code=409, detail=f"{exc}.") from exc
     _clear_namespaced_slot(profile_id)
-    return {"ok": True, "active_profile_id": new_active}
+    return {"ok": True, "active_profile_id": new_active or None}
 
 
 @router.put("/settings/llm/profiles/{profile_id}/key")
@@ -1120,15 +1124,15 @@ def get_chat_workflows(
     LLM profile or a key: the menu renders with no key configured, like the
     launch greeting. Gated on "authenticated" like `/profiles`.
 
-    `project` is the open project; a workflow bound to templates (the
-    data-centre study chain) is offered only when that project's own
-    template, read here, is one of them.
+    `project` is the open project; a workflow that needs one (the study
+    chain) is offered only when this user may open it and its template
+    marker, if it has one, can be read.
     """
     if user is None:
         raise HTTPException(status_code=401, detail="Authentication required")
     from harness import workflows
 
-    template = _menu_template(db, user, project) if project else None
+    project_open = _menu_project_open(db, user, project) if project else False
     return {
         "context": context,
         "workflows": [
@@ -1139,23 +1143,24 @@ def get_chat_workflows(
                 "opening_request": wf.opening_request,
                 "steps": [{"id": s.id, "title": s.title} for s in wf.steps],
             }
-            for wf in workflows.menu(context, project_kind, template)
+            for wf in workflows.menu(context, project_kind, project_open)
         ],
     }
 
 
-def _menu_template(db: DBSession, user: User, project: str) -> str | None:
-    """The open project's template id, resolved here so the client never
-    decides what it is offered (DC study chain 35). An unknown project, one
-    the user cannot open and an unreadable marker all read as None: the menu
-    is the same for each, so it reveals no project's existence."""
-    from services import flow_service, project_registry
+def _menu_project_open(db: DBSession, user: User, project: str) -> bool:
+    """Whether the open project can be studied, resolved here so the client
+    never decides what it is offered (DC study chain 35). An unknown project,
+    one the user cannot open and an unreadable marker all read as False: the
+    menu is the same for each, so it reveals no project's existence."""
+    from services import project_registry, template_marker
 
     try:
         row = project_registry.resolve_project(db, user, project)
-        return (flow_service.read_template(project_registry.project_dir(row)) or {}).get("id")
-    except Exception:  # noqa: BLE001 — a 404, a denied project or an unreadable marker: no template
-        return None
+        folder = project_registry.project_dir(row)
+        return template_marker.read_marker(folder) is not None or not template_marker.present(folder)
+    except Exception:  # noqa: BLE001 — a 404 or a denied project: not open
+        return False
 
 
 def _skills_listing() -> dict[str, Any]:
@@ -1922,10 +1927,7 @@ def _acting_session_id(request: Request, db: DBSession = Depends(get_db)) -> Any
     The acting session's id, after which the request holds no DB connection.
 
     The close is explicit because FastAPI ends a `yield` dependency only once
-    the response has been sent. `Depends(get_db, scope="function")` here would not be
-    enough: `bind_active_project` and the other app-level dependencies share
-    this same `db` and keep theirs for the whole request. They have finished
-    by now, because FastAPI resolves them before a route's own dependencies.
+    the response has been sent.
 
     Only the id leaves: the row is detached by the close. Nothing later in the
     request may use `db`; a closed SQLAlchemy session silently takes a new
@@ -2274,12 +2276,23 @@ async def _start_turn(
     watcher = _DisconnectWatcher(request, session)
     watcher.arm()
 
+    # The turn outlives this request, so it checks the sign-in, the account and
+    # the project itself.
+    access = stream_access.TurnAccess(
+        stream_access.Reader(
+            user_id=getattr(getattr(request.state, "auth_user", None), "id", None),
+            session_id=UUID(str(acting_session_id)) if acting_session_id else None,
+            local=local_mode.is_local_mode(),
+        )
+    )
+
     def _gen():
         try:
             if profile_unusable is not None:
                 events = chat_service.run_turn(
                     session, body.message or "",
                     profile_unusable=profile_unusable,
+                    access=access,
                 )
             elif unknown_profile_id is not None:
                 # Never the stub, even with a script — the profile is refused
@@ -2287,12 +2300,14 @@ async def _start_turn(
                 events = chat_service.run_turn(
                     session, body.message or "",
                     unknown_profile_id=unknown_profile_id,
+                    access=access,
                 )
             elif wire_conflict:
                 # Never the stub, even if the caller also sent a script — a
                 # wire switch is refused before either path would run.
                 events = chat_service.run_turn(
                     session, body.message or "", wire_conflict=True,
+                    access=access,
                 )
             elif has_explicit_script:
                 events = chat_service.agent_loop_stub(session, list(body.script))
@@ -2313,6 +2328,7 @@ async def _start_turn(
                     continue_task_id=body.continue_task_id,
                     envelope_decision=(body.envelope_decision.model_dump()
                                        if body.envelope_decision is not None else None),
+                    access=access,
                 )
             for event_name, payload in events:
                 yield chat_service.sse_frame(event_name, payload)
@@ -2771,9 +2787,9 @@ async def chat_progress(
     ``PROGRESS_KEEPALIVE_SECONDS``, and every close the server makes itself
     (monitor end, app shutdown, a fault) sends ``progress_end`` last, so a
     client resumes only a close that arrives without it (and a ``shutdown``
-    end, since the quit can still be cancelled). The reader's sign-in, and the
-    access to the project each item came from, are checked while it runs; the
-    ``closed`` end follows when one has ended.
+    end, since the quit can still be cancelled). While it runs, the reader's
+    sign-in is checked (``closed`` when it has ended), and an item goes out only
+    if the reader may read the project it came from.
     """
     try:
         session = _resolve_owned_session(session_id, actor)
@@ -2833,7 +2849,33 @@ async def chat_progress(
     def _may_send(project_uuid=None):
         return gate.holds(stream_access.may_read_project(project_uuid), key=project_uuid)
 
-    def _framed(payload, may_read_job=True):
+    skipped: dict[object, float] = {}
+
+    async def _sends(project) -> bool | None:
+        """Whether an item of `project` goes out; None ends the stream.
+
+        An item of a project the reader may not read is left out, and so is one
+        that does not say where it comes from. The stream ends when the sign-in
+        has ended or a check cannot answer.
+        """
+        if not await _may_send():
+            return None
+        if project == stream_access.DRAFT:
+            return True
+        if project is None:
+            return False
+        since = skipped.get(project)
+        if since is not None and time.monotonic() - since < stream_access.CHECK_SECONDS:
+            return False
+        if await _may_send(project):
+            return True
+        # Read again: the no above may be about the sign-in, or no answer at all.
+        if not await gate.holds(stream_access.may_read_project(None), now=True):
+            return None
+        skipped[project] = time.monotonic()
+        return False
+
+    def _framed(payload):
         # Every logged item carries its cursor; one without (a hand-fed payload)
         # is framed without an id rather than failing the stream.
         cursor_of = payload.get("cursor")
@@ -2850,11 +2892,7 @@ async def chat_progress(
             {
                 "job_id": payload["job_id"],
                 "tool_use_id": payload.get("tool_use_id"),
-                "job": (
-                    _progress_job_view(payload["job_id"], actor_id, session)
-                    if may_read_job
-                    else None
-                ),
+                "job": _progress_job_view(payload["job_id"], actor_id, session),
                 "cursor": cursor_of,
             },
             event_id=event_id,
@@ -2897,10 +2935,12 @@ async def chat_progress(
         if resume is not None:
             point, pending, follow = resume
             if point == "snapshot":
-                if not await _may_send(_progress_project_id()):
+                sends = await _sends(_progress_project_id() or stream_access.DRAFT)
+                if sends is None:
                     yield _end("closed")
                     return
-                yield await _snapshot_frame(follow)
+                if sends:
+                    yield await _snapshot_frame(follow)
         last_sent = time.monotonic()
         while True:
             if await request.is_disconnected():
@@ -2912,12 +2952,16 @@ async def chat_progress(
                 if pending is None:
                     point, pending, head = session.progress_since(epoch_now, follow)
                     if point != "replay":
-                        if not await _may_send(_progress_project_id()):
+                        sends = await _sends(
+                            _progress_project_id() or stream_access.DRAFT
+                        )
+                        if sends is None:
                             yield _end("closed")
                             return
                         follow = head
-                        yield await _snapshot_frame(follow)
-                        last_sent = time.monotonic()
+                        if sends:
+                            yield await _snapshot_frame(follow)
+                            last_sent = time.monotonic()
                 payloads, pending = pending, None
             elif resume_cursor is not None:
                 payloads = session.drain_detached_progress(
@@ -2927,18 +2971,16 @@ async def chat_progress(
             else:
                 payloads = session.drain_detached_progress()
             for payload in payloads:
-                may_read_job = True
-                if payload.get("frame") == "job_terminal":
-                    # The end itself names the job only; its view is the open
-                    # project's.
-                    may_read_job = await _may_send(_progress_project_id())
-                elif not await _may_send(payload.get("project_uuid")):
+                sends = await _sends(payload.get("project_uuid"))
+                if sends is None:
                     yield _end("closed")
                     return
-                yield await run_in_threadpool(_framed, payload, may_read_job)
-                last_sent = time.monotonic()
                 if follow is not None:
                     follow = int(payload["cursor"])
+                if not sends:
+                    continue
+                yield await run_in_threadpool(_framed, payload)
+                last_sent = time.monotonic()
             if shutdown_service.mutations_gated():
                 # The app is shutting down: its monitors end with it.
                 yield _end("shutdown")

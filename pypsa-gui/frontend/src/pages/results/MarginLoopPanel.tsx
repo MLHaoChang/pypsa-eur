@@ -12,6 +12,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { BatteryNote } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
@@ -22,6 +23,7 @@ import {
   restoredWord,
   targetEcho, type LeverCopy,
 } from './LoopPanel'
+import { CostReasons } from './CostReasons'
 
 // ── The margin-driven planning loop (Phase 9, margin-loop spec §3) ──────────
 //
@@ -353,7 +355,7 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}
+                  {payload.not_decided ? 'Not decided' : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -413,8 +415,9 @@ export function MarginLoopPanel() {
                     : notHeldWord(payload)}
                 </span>
               </div>
+              <BatteryNote batteries={payload.batteries} unit="h" />
               <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
-              {payload.status === 'not_confident' && (
+              {payload.status === 'not_confident' && !payload.not_decided && (
                 <p className="text-[10px] text-warn" data-testid="margin-loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>
@@ -512,6 +515,7 @@ export function MarginLoopPanel() {
                   ))}
                 </tbody>
               </table>
+              <CostReasons rows={rows} testId="margin-loop-cost-reason" />
             </div>
           )}
         </div>

@@ -14,8 +14,8 @@ snapshot of each Berlin day), and writes <dir>/daily.json and
 A session's usage is cumulative. Its consumption on a day is its total at the
 day's last snapshot minus the total at the previous day's last snapshot. Before
 the first snapshot there is no history, so a session's whole total is credited
-to the Berlin day of its last update (backfill; sessions here rarely live past
-a day because they rotate at 200k context).
+to the Berlin day of its last update (backfill; for a session that lived longer
+than a day this overstates that day).
 """
 
 import datetime as dt

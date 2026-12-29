@@ -167,19 +167,17 @@ describe('CoptChips — the screening row', () => {
     expect(screen.queryByText(/storage\/network carry the adequacy/)).toBeNull()
   })
   // Phase 12c-pre: a unit that carries both a series and outage data is now
-  // MODELLED on its series; the chip says how many, and how many were netted
-  // beyond the exact cap, with the payload's sentence as its tooltip.
-  it('names the profiled units and the netted remainder when the payload says so', () => {
+  // MODELLED on its series; the chip says how many, with the payload's sentence as its tooltip.
+  it('names the profiled units when the payload says so', () => {
     render(<CoptChips copt={coptPayload({
       fleet: { units: 12, must_take: 1, delta_mw: 1,
-               profile_units: ['h1', 'h2', 'h3'], netted_beyond_cap: ['h3'], k_exact: 2 },
+               profile_units: ['h1', 'h2', 'h3'] },
       fidelity_note: '3 unit(s) carry both an availability series and outage data (h1, h2, h3): '
         + 'outages are sampled on the series and the COPT mixes them exactly per hour over their '
-        + 'outage states. 1 more beyond the exact cap of 2 (h3) are netted at expected output; '
-        + 'their criticality rows understate their outages.',
+        + 'outage states.',
     })} proxyEnsMwh={null} />)
     const chip = screen.getByTestId('copt-fidelity-note')
-    expect(chip.textContent).toBe('3 on a profile, 1 netted beyond the cap')
+    expect(chip.textContent).toBe('3 on a profile')
     expect(chip.getAttribute('title')).toMatch(/mixes them exactly per hour/)
   })
   // Phase 12h disclosures (whole-branch review, M9): the two lists were on
@@ -246,7 +244,7 @@ describe('CoptChips — the screening row', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)
     expect(screen.queryByTestId('copt-fidelity-note')).toBeNull()
     render(<CoptChips copt={coptPayload({ fidelity_note: null,
-      fleet: { units: 2, must_take: 1, delta_mw: 1, profile_units: [], netted_beyond_cap: [] } })}
+      fleet: { units: 2, must_take: 1, delta_mw: 1, profile_units: [] } })}
       proxyEnsMwh={null} />)
     expect(screen.queryByTestId('copt-fidelity-note')).toBeNull()
   })
@@ -369,9 +367,9 @@ describe('CoptChips — P7 RAM provenance', () => {
     })} proxyEnsMwh={null} />)
     const chip = screen.getByTestId('copt-ram-note')
     expect(chip.textContent).toBe('1 library · 1 asset')
-    expect(chip.getAttribute('title')).toMatch(/lib_gas: carrier_default/)
+    expect(chip.getAttribute('title')).toMatch(/lib_gas: from the library \(NERC/)
     expect(chip.getAttribute('title')).toMatch(/NERC/)
-    expect(chip.getAttribute('title')).toMatch(/typed_gas: asset/)
+    expect(chip.getAttribute('title')).toMatch(/typed_gas: from the asset/)
     expect(chip.getAttribute('title')).toMatch(/not full RAM\/CMMS/)
   })
 
@@ -395,6 +393,19 @@ describe('ramChipText / ramChipTitle', () => {
     expect(ramChipText(p)).toBe('1 library · storage 1 library · 1 asset')
     expect(ramChipTitle(p, 'not full RAM/CMMS')).toMatch(/Storage rate provenance/)
     expect(ramChipTitle(p, 'not full RAM/CMMS')).toMatch(/not full RAM\/CMMS/)
+  })
+
+  it('says when the repair time beside a library rate is your own', () => {
+    const p = { units_provenance: [
+      { name: 'g', rate_source: 'carrier_default', library_citation: 'NERC', mttr_source: 'asset' },
+      { name: 'h', rate_source: 'carrier_default' },
+      { name: 'i', rate_source: 'asset' },
+      { name: 'j', rate_source: 'missing' },
+      { name: 'k', rate_source: 'assumed_range' },
+    ] }
+    expect(ramChipTitle(p)).toBe(
+      'Outage-rate provenance: g: rate from the library (NERC), repair time from the asset; '
+      + 'h: from the library; i: from the asset; j: no outage rate; k: from the assumed range')
   })
 
   it('is empty without provenance lists', () => {
