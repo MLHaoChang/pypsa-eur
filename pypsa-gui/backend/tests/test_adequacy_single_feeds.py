@@ -782,7 +782,7 @@ def test_a_check_that_takes_too_long_names_the_branch(monkeypatch):
     monkeypatch.setattr(single_feeds, "_MOST_SECONDS", 0.0)
     assert "feed" in _named(n)
     # And whoever reads the branch reads that it isn't settled.
-    unsettled = "The check for second supply paths stopped at its time limit of 10 minutes, so a branch named here can have one."  # fmt: skip
+    unsettled = "The check for second supply paths stopped at its time limit of 10 minutes. So a branch named here may have one after all, and its outages would then count for less."  # fmt: skip
     for verdict in ("pass", "not_confident"):
         assert critical_feeders.feeds_note(_feeds(n), verdict).endswith(unsettled)
     assert _no_search(n, 3.0)["not_decided"].endswith(f"fewer outages. {unsettled}")
