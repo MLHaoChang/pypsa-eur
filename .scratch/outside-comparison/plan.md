@@ -12,19 +12,22 @@
 
 ## What is compared where
 
+Each site goes from sizing to net present value. A step is left out only where it cannot apply.
+
 | Step | Island microgrid | Data centre | Hybrid plant |
 |---|---|---|---|
-| Sizing, dispatch | compared | compared: the integrated design's sets | compared (battery only) |
-| Load flow | compared | compared | not compared |
-| Short circuit | not compared | compared (weak) | not compared |
-| Hours short | not compared | compared | doesn't apply: no load |
-| Net present value | compared (yearly discounting only) | not compared | compared (SAM) |
+| Integrated run (the search users start) | compared with our count of all sets | compared, all 70 sets | doesn't apply: it searches for a reliability goal, and the plant has no load (to confirm in package 6) |
+| Sizing, dispatch | compared | compared | compared (battery; wind and solar are fixed) |
+| Load flow | compared | compared | compared |
+| Short circuit | compared (weak) | compared (weak) | compared (weak) |
+| Reliability (hours short) | compared | compared | doesn't apply: no load |
+| Net present value | compared | compared (of cost) | compared (SAM) |
 
-Grid-code verdicts, the integrated design's grid checks and the control strategy are not compared. No client data, nothing from the confidential data-centre issues.
+The app's finance engine is what is compared, not only its discounting function. Ouessant has no published network or outage rates: we write a data sheet with sourced typical values (not yet searched). Grid-code verdicts, the integrated run's own grid checks and the control strategy are not compared. No client data, nothing from the confidential data-centre issues.
 
-## Data centre: what users run
+## The integrated run
 
-The integrated design (#3351, on master) searches sets of whole units for the cheapest that reaches the reliability goal. Outside, we count **all 70 sets** on offer (0–4 generators, 0–6 batteries, one or two transformers): cost of each with the outside solver, hours short by exact enumeration, then the cheapest set reaching 3 h a year. The search is compared with that list. The app's hours short are sampled, with a range (the chosen set: 0.05, range 0 to 5.98): the exact figure must lie inside it, and a longer check run must bring the sampling error to 2 % of the value (whether it can is not tried). Issue 47 is changing the dispatch rows, so this package pins a commit.
+The integrated run (#3351, on master since 29 December) searches sets of whole units for the cheapest that reaches the reliability goal. Outside, we count **every set on offer** (data centre: 70 = 0–4 generators, 0–6 batteries, one or two transformers): cost of each with the outside solver, hours short by exact enumeration, then the cheapest set reaching the goal (3 h a year at the data centre). The island gets its own sets and goal, fixed in its data sheet. The app's hours short are sampled, with a range (data centre's chosen set: 0.05, range 0 to 5.98): the exact figure must lie inside it, and a longer check run must bring the sampling error to 2 % of the value (whether it can is not tried). Issue 47 is changing the dispatch rows, so these packages pin a commit.
 
 ## Sources per step
 
@@ -34,7 +37,7 @@ The integrated design (#3351, on master) searches sets of whole units for the ch
 | Load flow | pandapower, PyPSA | OpenDSS | solver separate |
 | Short circuit | pandapower, IEC 60909 | OpenDSS with the standard's equivalent voltage source and corrected impedances (not tried) | network solution separate; correction factors from free descriptions of the sold standard: **weak** |
 | Hours short | sampling engine | exact enumeration | fair: we write it |
-| Money | own engine | PySAM (hybrid); plain sum (island) | good / fair |
+| Money | own finance engine | PySAM (hybrid); our yearly sum (others) | good / fair |
 
 The campus layout is drafted by the app. The outside side starts from a written data sheet (ratings, lengths, uk, impedances). Where a sheet value could only be copied from the draft, only the solver is independent, and the page says so.
 
@@ -70,17 +73,19 @@ Tests in `pypsa-gui/backend/tests/outside_comparison/`, and one page: the site-b
 | # | Content | Lines, estimate |
 |---|---|---|
 | 1 | Harness; published anchors: IEC 60909-4 network, TM 5-698-1 (if the app can express it) | 600 |
-| 2 | Data centre: the 70 sets, sizing and hours short | 1,500 |
-| 3 | Data centre: data sheet, load flow, short circuit | 1,200 |
-| 4 | Island: sizing, dispatch, fuel check, load flow, NPV | 1,200 |
-| 5 | Hybrid: dispatch, battery size, SAM | 1,200 |
-| 6 | Export folders (part B, `appendix.md`) | 1,000 |
-| 7 | The page | 200 |
+| 2 | Data centre: integrated run against the 70 sets; sizing, hours short | 1,500 |
+| 3 | Data centre: data sheet, load flow, short circuit, NPV | 1,400 |
+| 4 | Island: sizing, dispatch, fuel check, NPV | 1,200 |
+| 5 | Island: data sheet, load flow, short circuit, reliability, integrated run | 1,500 |
+| 6 | Hybrid: dispatch, battery size, SAM | 1,200 |
+| 7 | Hybrid: data sheet, load flow, short circuit | 800 |
+| 8 | Export folders (part B, `appendix.md`) | 1,000 |
+| 9 | The page | 200 |
 
-The 60909-4 network passes by construction (the test is pandapower's own): it says nothing about the app and is not bank evidence until compared with the report. A second session reviews each package and recalculates one figure; you read the page. Test time: try-out 5 s, one full-year island solve 39 s; 2–4 minutes for all is a guess, and the 70 sets are not timed.
+The 60909-4 network passes by construction (the test is pandapower's own): it says nothing about the app and is not bank evidence until compared with the report. A second session reviews each package and recalculates one figure; you read the page. Test time: try-out 5 s, one full-year island solve 39 s; The sets are not timed, and they set the test time: the microgrid template's 80 sets over one year did not all finish within the run's time limit (issue 47). Stored outside figures avoid that on the outside side only; the tests may need a smaller set list or a slow-test mark.
 
 ## Try-out (done, `tryout/`)
 
 Made-up feeder, 6 hours, app against our equations in GLPK and OpenDSS: yearly cost 269,006.22 EUR and sizes 1.600 / 0.166 / 0.680 MW on both; NPV of cost −2,641,143 EUR on both; load voltage 0.985723 pu (3e-10 apart); losses 3.920 kW on both; diesel busbar 170.40295 against 170.40300 kW. All within the try-out's limits. It shows the way works, not that the app is right on real sites; the finance engine, short circuit, reliability and oemof on a site were not tried. Changes after the outside figures were committed are listed in `tryout/README.md`; limits unchanged.
 
-**Not checked:** REopt.jl; HOMER and SAM file formats; whether PySAM covers the hybrid's contract; the TM 5-698-1 drawing.
+**Not checked:** whether the app can draft a campus layout for the hybrid plant and the island, or run the integrated run on the island; REopt.jl; HOMER and SAM file formats; whether PySAM covers the hybrid's contract; the TM 5-698-1 drawing.
