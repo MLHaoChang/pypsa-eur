@@ -73,7 +73,7 @@ DOCX_MIME = (
 
 SECTION_TITLES: dict[str, str] = {
     "target": "Availability target and achieved adequacy",
-    "certification": "Certification (sequential Monte Carlo)",
+    "certification": "Reliability check (sequential Monte Carlo)",
     "cost": "Cost at target",
     "frontier": "Cost-vs-availability frontier",
     "sizing": "Sizing of the least-cost plan",
