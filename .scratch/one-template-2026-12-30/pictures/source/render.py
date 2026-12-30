@@ -3,8 +3,9 @@ from mathutils import Vector,noise
 import warnings;warnings.simplefilter('ignore')
 k,out,w,spp=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4])
 D='./'
+k0=k;k={'port':'nh3','plant':'dc','depot':'dc'}.get(k,k)
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=D+f'glb/{k}.glb')
+bpy.ops.import_scene.gltf(filepath=D+f'glb/{k0}.glb')
 sc=bpy.context.scene;random.seed(4)
 def nodes(name):
     m=bpy.data.materials.new(name);m.use_nodes=True;return m,m.node_tree.nodes,m.node_tree.links,m.node_tree.nodes['Principled BSDF']
@@ -69,6 +70,8 @@ def tree(p,s):
     for m in(random.choice(TM),trunk):
         o=bpy.data.objects.new('t',m);sc.collection.objects.link(o);o.location=p if m is not trunk else p+Vector((0,0,1.4*s));o.scale=(s,s,s*random.uniform(.9,1.2)) if m is not trunk else (s,s,s);o.rotation_euler[2]=random.uniform(0,6.3)
 for p,s in trees: tree(p,s*1.15)
+def cube(loc):
+    v=[(x,y,z) for x in(-.5,.5) for y in(-.5,.5) for z in(-.5,.5)];m=bpy.data.meshes.new('q');m.from_pydata(v,[],[(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)]);o=bpy.data.objects.new('q',m);sc.collection.objects.link(o);o.location=loc;return o
 # surroundings
 def plane(name,mat,z,x0,x1,y0,y1,n=1,amp=0,sc_=.004,keep=None):
     v=[];f=[]
@@ -99,7 +102,7 @@ if k in('dc','own','ipp','nh3'):
         gm=[MP['f4f5f6'],MP['e1e4e7'],plain('bld',(.35,.33,.3),.6)]
         for i in range(70):
             x=random.choice([-1,1])*random.uniform(110,520);y=random.uniform(40,620)
-            bpy.ops.mesh.primitive_cube_add(size=1,location=(x,y,0));o=bpy.context.object;H=random.uniform(5,11);o.scale=(random.uniform(18,50),random.uniform(14,40),H);o.location.z=H/2;o.data.materials.append(random.choice(gm))
+            o=cube((x,y,0));H=random.uniform(5,11);o.scale=(random.uniform(18,50),random.uniform(14,40),H);o.location.z=H/2;o.data.materials.append(random.choice(gm))
 if k=='mg':
     for _ in range(420):
         a=random.uniform(0,6.28);q=random.uniform(.2,1)**.5;x=math.cos(a)*47*q;y=4+math.sin(a)*27*q
@@ -109,13 +112,14 @@ if k=='mg':
 for o in list(bpy.data.objects):
     if o.name.startswith('c9aa1a6') and o.dimensions.x>60:
         yy=o.matrix_world.translation.y;wd_=min(o.dimensions[1:])if 0 else 5.5
-        bpy.ops.mesh.primitive_cube_add(size=1,location=(0,yy,.07));q=bpy.context.object;q.scale=(900,wd_,.09);q.data.materials.append(road);bpy.data.objects.remove(o)
+        q=cube((0,yy,.07));q.scale=(900,wd_,.09);q.data.materials.append(road);bpy.data.objects.remove(o)
         for i in range(-60,60):
-            bpy.ops.mesh.primitive_cube_add(size=1,location=(i*5+1,yy,.12));q=bpy.context.object;q.scale=(2,.22,.02);q.data.materials.append(MP['f4f5f6'])
+            q=cube((i*5+1,yy,.12));q.scale=(2,.22,.02);q.data.materials.append(MP['f4f5f6'])
         break
 wd=bpy.data.worlds.new('w');sc.world=wd;wd.use_nodes=True;n=wd.node_tree.nodes;l=wd.node_tree.links;e=n.new('ShaderNodeTexEnvironment');e.image=bpy.data.images.load(D+'tex/sky.hdr');mp=n.new('ShaderNodeMapping');tc=n.new('ShaderNodeTexCoord');mp.inputs['Rotation'].default_value[2]=math.radians(200);l.new(tc.outputs['Generated'],mp.inputs[0]);l.new(mp.outputs[0],e.inputs[0]);l.new(e.outputs[0],n['Background'].inputs[0]);n['Background'].inputs[1].default_value=.55
 sun=bpy.data.lights.new('s','SUN');sun.energy=4.2;sun.angle=.009;sun.color=(1,.93,.82);so=bpy.data.objects.new('s',sun);sc.collection.objects.link(so);so.rotation_euler=(math.radians(52),0,math.radians(-52))
-C={'dc':((92,-104,52),(3,-3,0),36),'nh3':((78,-118,46),(0,-2,5),35),'mg':((80,-112,50),(0,2,3),36),'cc':((70,-104,50),(-6,3,1),34),'ipp':((86,-112,40),(-4,8,9),35),'own':((80,-100,50),(0,-2,2),36)}[k]
+C={'dc':((92,-104,52),(3,-3,0),36),'nh3':((78,-118,46),(0,-2,5),35),'mg':((80,-112,50),(0,2,3),36),'cc':((70,-104,50),(-6,3,1),34),'ipp':((86,-112,40),(-4,8,9),35),'x':((80,-100,50),(0,-2,2),36),'own':((80,-100,50),(0,-2,2),36)}[k]
+if k0 in('plant','depot'): C=((84,-100,46),(3,0,3),42)
 cam=bpy.data.cameras.new('c');co=bpy.data.objects.new('c',cam);sc.collection.objects.link(co);sc.camera=co;co.location=C[0];co.rotation_euler=(Vector(C[1])-Vector(C[0])).to_track_quat('-Z','Y').to_euler();cam.lens=C[2];cam.clip_end=9000
 sc.render.engine='CYCLES';cy=sc.cycles;cy.device='CPU';cy.samples=spp;cy.use_adaptive_sampling=True;cy.adaptive_threshold=.03;cy.max_bounces=5;cy.use_denoising=True;cy.denoiser='OPENIMAGEDENOISE'
 sc.render.resolution_x=w;sc.render.resolution_y=int(w*.625);sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=.15

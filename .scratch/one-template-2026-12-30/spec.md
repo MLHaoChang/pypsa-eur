@@ -108,3 +108,19 @@ The columns are a proposal; PARAM-REVIEW-1 settles the fields.
 Read on master 87926ac9: the own-site template has electrical loads only (`project_templates/eh_site.py:623-624`); the data centre's cooling is an electrical load (`eh_templates.py:844`), and its need for cold is not modelled; load growth already works per type (`services/solver/load_growth.py`); missed hydrogen and heat can be reported per load (`services/adequacy/multi_energy.py`); delivered share of a product under failures exists (`services/adequacy/product_reliability.py`) but is not shown yet. Reuse all of these.
 
 Acceptance: a hospital on "your own site" with electricity and heat, and a data centre with added hydrogen backup, run the whole chain; failing the unit that serves the added type lowers that type's result.
+
+## Three new templates (PORT-TEMPLATE-2, NEW-TEMPLATES-1)
+
+Built after the merge, as data on the shared calculation, in this order. That makes them the test of the merge: a new template that needs its own calculation code shows a gap in it. With "your own site" the page then has nine cards.
+
+| | Needs | Supply and equipment | Delivers by default | Can be added |
+|---|---|---|---|---|
+| **Port** | cranes, refrigerated containers, buildings, trucks and handling vehicles (charging), ships at the quay (by calls and hours in port) | grid connection, solar, wind, batteries, backup; electrolyser, bought CO2, methanol synthesis, tanks | shore power to ships; e-methanol as ship fuel | ammonia, hydrogen, LNG or bio-fuel trade, cooling, heat |
+| **Industrial plant** | electricity and process heat (temperature level, steam) around the clock, cooling | grid, boilers (gas, electric), heat pump, combined heat and power, heat store, batteries, waste heat | the plant's own supply | hydrogen as fuel or feedstock, heat or power sold, CO2 captured |
+| **Truck charging depot** | charging by arrivals, energy per stop and stay time; offices | limited grid connection, solar, batteries, backup | charging energy | hydrogen refuelling, managed charging, power sold |
+
+- **Goals:** port and depot: energy delivered to ships and trucks in time; e-methanol: 99 % of the contracted year, make-up within a month (PRODUCT-GOAL-1, LATE-DELIVERY-1); industrial plant: electricity and heat each with their own goal.
+- **e-methanol** needs a CO2 source with price and origin; its CO2 counts under the same switch as removed CO2 (off at first).
+- **Load figures first:** arrivals, crane, refrigeration, shore-power and steam figures with a public source, before anything is built. Assumed figures are marked.
+- **Growth** as in every template: more berths, a larger share of electric trucks or new production lines over the years.
+- **Places** for the three examples: not chosen; ask the owner. Pictures: `pictures/realistic/port.webp`, `plant.webp`, `depot.webp`.
