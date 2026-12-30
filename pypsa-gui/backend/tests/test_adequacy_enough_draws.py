@@ -156,7 +156,7 @@ def test_a_batch_counts_the_steps_of_the_run_up(monkeypatch):
     most of what is held in memory."""
     week = _plan()
     hours = len(week.weights)
-    unit, year = 250 * 8760, 8760
+    unit, year = 2_500 * 8760, 8760
     ends = (("a", 0, hours - 24), ("b", hours - 24, hours))
     two = dataclasses.replace(
         week, periods=ends, weights=np.r_[np.full(hours - 24, 2.0), np.ones(24)]
@@ -175,16 +175,15 @@ def test_a_batch_counts_the_steps_of_the_run_up(monkeypatch):
     assert after(9) == unit // (10 * hours)
     # Only the period that is repeated counts again.
     assert after(9, two) == unit // (hours + 9 * (hours - 24))
-    # 250 at a time, as long as ten years of steps hold them; then fewer, at last one by one.
-    assert after(5 * year // hours) == 250
-    assert after(20 * year // hours) == 10 * unit // ((1 + 20 * year // hours) * hours)
+    # The memory stays the same however long the run-up is; at last the draws come one by one.
+    assert after(20 * year // hours) == unit // ((1 + 20 * year // hours) * hours)
     assert after(10**8) == 1
     monkeypatch.setattr(E, "plan_of", lambda *a, **k: None)
     assert E._batch(week) == unit // hours
 
 
 def test_every_run_of_a_plan_keeps_to_the_batch(monkeypatch):
-    """The runs with a rare outage in every draw too, which take 250 at a time at most."""
+    """The runs with a rare outage in every draw too."""
     seen = []
 
     def simulate(inputs, areas, *, batch, draws, **k):
@@ -203,7 +202,7 @@ def test_every_run_of_a_plan_keeps_to_the_batch(monkeypatch):
         monkeypatch.setattr(E.PlanDraws, "line_h", 1.0)
         monkeypatch.setattr(E.PlanDraws, "_with_joint", lambda self, hours, v: "pass")
         E.draw_plan(simulate, _plan(), EXACT, limit=500)
-        assert seen == [(500, size), (40, min(size, 250))]
+        assert seen == [(500, size), (40, size)]
 
 
 @pytest.mark.parametrize(
