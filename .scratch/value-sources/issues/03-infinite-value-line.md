@@ -1,6 +1,6 @@
 # Say on the campus page when an infinite value is left out
 
-Status: ready-for-agent
+Status: done (#3494; what is left is in handoff.md)
 
 Asked by UX on #3281 and #3297. A value of the project that is not finite is left out of `site_load_demands` and
 `site_values` without a word (`campus_electrical_service._as_json`).
