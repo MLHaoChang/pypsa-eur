@@ -435,3 +435,34 @@ def test_a_miss_with_unlike_batteries_names_their_order(kind):
     met = {**metrics, "goal": {"verdict": "pass"}}
     assert "store_order" not in _goal_block(met, goal, 30.0, fleet)
     assert sampled_fleet(_site()).stores_differ is False
+
+
+@pytest.mark.parametrize(
+    "power, energy, unlike",
+    [
+        ([5.0, 5.0], [21.0, 21.0], False),
+        ([5.0, 5.0], [10.0, 21.0], True),  # as much in all, less in the first period
+        ([5.0, 2.5], None, False),  # the energy follows the power
+        ([5.0, 2.5], [21.0, 21.0], True),
+        ([0.0, 5.0], [0.0, 21.0], False),  # not there yet
+        ([0.0, 0.0], [0.0, 0.0], False),
+    ],
+)
+def test_batteries_are_unlike_by_what_they_last_in_each_period(power, energy, unlike):
+    """The same size in all, while one has its own in each period (``energy_series``)."""
+    from services.adequacy import connected
+
+    n = _two_batteries("alike")
+    fleet = sampled_fleet(n)
+    one, two = fleet.storage
+    half = np.arange(H) < H // 2
+
+    def series(values):
+        return None if values is None else np.where(half, *values)
+
+    two = dataclasses.replace(
+        two, capacity_series=series(power), energy_series=series(energy)
+    )
+    seen = connected.connected(n)
+    stores = [(one, "next door"), (two, "next door")]
+    assert connected.stores_differ(n, seen, stores) is unlike
