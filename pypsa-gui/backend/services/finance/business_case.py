@@ -1264,7 +1264,8 @@ def _missing(result, sections: tuple[str, ...]) -> str:
     for s in sections:
         if result.sections.get(s) != "ok":
             why = result.reasons.get(s) or []
-            if s == "operating" and not why:  # its end value alone is missing (END-VALUE-1)
+            # Its end value alone is missing (END-VALUE-1).
+            if s == "operating" and not why:
                 why = result.op.reasons.get("terminal") or []
             return f"{s}_not_established" + (f": {', '.join(why)}" if why else "")
     return "not_established"

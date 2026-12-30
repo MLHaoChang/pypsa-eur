@@ -4,7 +4,8 @@ The value that equipment still has at the end of a study is now calculated the w
 
 - **Rate and prices:** the remaining years are valued at the real rate, and the cost is raised to the prices of the last study year. Until now it was the nominal rate on the first purchase in the prices of the first year, which undervalued equipment with a long life.
 - **Beside it, always:** the NPV without any end value. It stands next to the NPV in Results, on the hub cards, in the study report, in the Excel workbook and in what the assistant reads.
-- An investment case without a stated inflation says that the inflation is missing. It no longer takes 0 for this value.
+- An investment case without a stated inflation no longer takes 0 for this value: it has no NPV until the inflation is filled in. Every place says so in one sentence that names the field. The same holds for an inflation above a discount rate and for a missing price increase for investment costs.
+- Where only the end value makes the NPV positive, a line under the NPV says it.
 - An investment case stored before this change keeps its old figure until it is run again, and then shows both.
 - The cost of electricity (LCOE) and of storage (LCOS) credit the same end value, so they fall a little.
 
@@ -32,7 +33,7 @@ Two templates quote such figures in their notes, so those are measured again too
 
 ## Evidence
 
-- **Before:** one NPV, with the end value at the nominal rate. **After:** both figures: `.scratch/claude-real-rate-1/shots/npv-guided-light.small.png`, `npv-expert-dark.small.png`.
+- **Before:** one NPV, with the end value at the nominal rate. **After:** both figures: `.scratch/claude-real-rate-1/shots/npv-guided-light.small.png`, `npv-expert-dark.small.png` (older figures). The hydrogen hub, where the two have different signs: `npv-signs-guided-light.small.png`, `npv-signs-guided-dark.small.png`, `npv-signs-expert.small.png`. Without an inflation: `npv-no-inflation-expert.small.png`.
 - Hand calculations of the end value, a later purchase, an asset with its own rate, real money and a missing inflation: `test_finance_terminal_remaining_life.py`.
 - The data centre's NPV after tax was worked out apart from the app: -17,412,192.89 against -17,412,192.87.
 - Backend: 9,386 passed on this branch with master ac4f72b3: every test of finance, money, templates, island, reports and workbooks, and the ones the branch changes. The wider run before it (523 files, 20,466 passed) had 28 failures outside this change: 11 weather tests need `atlite`, which this machine lacks (master fails them too), and 17 are `test_live_runner_location_gate.py`, which fails only in that order of tests and passes alone here and on master. The cause of that order effect is not known.
