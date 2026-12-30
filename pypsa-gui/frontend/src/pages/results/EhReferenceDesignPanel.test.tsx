@@ -354,7 +354,7 @@ describe('EhReferenceDesignPanel', () => {
     // The goal, read-only, with "›" links to its editors (W3b-R).
     await waitFor(() => expect(screen.getByTestId('eh-goal-values').textContent)
       .toBe('grid connection: strong Assumed · allowed shortfall not set · '
-        + 'ENS target off · MC draws 500 Assumed'))
+        + 'ENS target off · first look at 500 draws Assumed'))
     expect(screen.getByTestId('eh-archetype').textContent).toMatch(/^Strong grid: /)
     expect(screen.queryByRole('combobox', { name: /archetype/i })).toBeNull()
     expect(screen.getByTestId('eh-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
@@ -1097,6 +1097,17 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       cost_at_target_eur: 2e6, built_p_nom_mw: 40,
     }],
   }
+
+  it('shows beside the selected option and the levers that only some plans keep the reserves', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({ ...RED, reserves_note: 'Note one.' } as never)
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({ ...LEV, reserves_note: 'Note two.' } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-reserves')).textContent).toBe('Note one.')
+    expect(screen.getByTestId('eh-levers-reserves').textContent).toBe('Note two.')
+  })
 
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({

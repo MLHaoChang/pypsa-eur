@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -11,10 +12,11 @@ import pypsa
 import pytest
 
 import project_templates.eh_templates as T
-from services.adequacy import mc
+from services.adequacy import mc, run_up
 from services.adequacy.copt import CoptUnit
 from services.integrated_design import contracts as C
 from services.integrated_design import reliability as R
+from services.integrated_design import search as S
 from services.integrated_design.candidates import offer
 from services.integrated_design.search import Stopped
 from services.solver_service import SolverConfig
@@ -179,7 +181,8 @@ def test_a_park_that_is_not_there_gives_the_load_back():
 
 
 def test_a_battery_is_held_and_its_help_stands_beside():
-    f = fleet([unit("g1", 0.1)], stores=[battery(mw=10.0)], members={"b": ("b",)})
+    # The 2 MW that the engine has to spare refill the battery.
+    f = fleet([unit("g1", 0.1)], load=8.0, stores=[battery(mw=10.0)], members={"b": ("b",)})  # fmt: skip
     without, with_it = f.look(NONE, 1).hours, f.look(C.UnitSet({"b": 1}), 1).hours
     assert with_it.held == without.held
     assert with_it.matters and not without.matters
@@ -189,10 +192,10 @@ def test_a_battery_is_held_and_its_help_stands_beside():
 
 @pytest.mark.parametrize("best", [True, False])
 def test_the_full_help_of_a_battery_does_not_wait_for_a_control(best):
-    """5 MW of grid and a 5 MW engine serve 10 MW. With a battery that helps whenever load is short, the site is short
+    """5 MW of grid and an 8 MW engine serve 10 MW, and the 3 MW to spare refill the battery. With a battery that helps whenever load is short, the site is short
     only when both are out: 0.001 × 0.2 of the year. Without a control it helps no grid connection in service."""
     f = fleet(
-        [unit("grid", 0.001, mw=5.0), unit("engine", 0.2, mw=5.0, mttr=6.0)],
+        [unit("grid", 0.001, mw=5.0), unit("engine", 0.2, mw=8.0, mttr=6.0)],
         stores=[battery(mw=5.0, mwh=500.0)],
         imports=(0,),
         full_help=best,
@@ -203,6 +206,99 @@ def test_the_full_help_of_a_battery_does_not_wait_for_a_control(best):
         assert 0.5 < got.helped.value < 5
     else:
         assert got.helped.value > 1_500
+
+
+def test_a_battery_that_nothing_refills_does_not_help():
+    """The week follows itself all year. Without anything to spare, the first outage empties the battery for good."""
+    got = fleet([unit("g1", 0.1)], stores=[battery(mw=10.0)]).look(NONE, 1).hours
+    assert not got.matters and got.helped.value == got.held.value
+
+
+def a_long_repair(**kw):
+    """The engine is out a tenth of the time, for a year on average. A full battery serves the load for 250 h."""
+    return fleet([unit("g1", 0.1, mttr=8760.0)], load=8.0, stores=[battery(mw=10.0, mwh=2000.0)], a_look=200, **kw)  # fmt: skip
+
+
+def test_where_the_run_up_is_cut_the_range_covers_empty_and_full_storage(monkeypatch):
+    monkeypatch.setattr(run_up, "STEPS_MAX", 168)
+    seen, real = [], mc.simulate
+
+    def simulate(inputs, **kw):
+        seen.append(kw["initial_soc_frac"])
+        return real(inputs, **kw)
+
+    monkeypatch.setattr(mc, "simulate", simulate)
+    f = a_long_repair()
+    got = f.look(NONE, 1)
+    assert seen == [None, None, 1.0]
+    out, part = frozenset(), (0, 0)
+    for k, figure in enumerate((got.hours, got.energy)):
+        empty, full = (f._a_year(f._part(out, part, 200, False, x)[k], f.most[k], R.AT_A_LOOK) for x in (False, True))  # fmt: skip
+        assert full.value < empty.value and full.low < empty.low
+        assert figure.helped == R.Range(empty.value, full.low, empty.high)
+
+
+@pytest.mark.parametrize("cut, refills, both", [(True, True, True), (False, False, True), (False, True, False)])  # fmt: skip
+def test_a_store_that_does_not_settle_runs_from_both_starts_too(monkeypatch, cut, refills, both):  # fmt: skip
+    f = fleet([unit("g1", 0.1)], load=8.0, stores=[battery(mw=10.0)], a_look=50)
+    plan = dataclasses.replace(f._plan(frozenset(), False), shortened=cut, refills=refills)  # fmt: skip
+    monkeypatch.setattr(f, "_plan", lambda *_: plan)
+    f.look(NONE, 1)
+    assert any(full for *_, full in f._found) is both
+
+
+def test_the_reason_can_come_from_the_critical_load_alone(monkeypatch):
+    others = {"": np.full(HOURS, 4.0)}
+    f = fleet([unit("g1", 0.1)], load=8.0, stores=[battery(mw=10.0)], a_look=50, others=others, critical_mwh=4.0 * 8760)  # fmt: skip
+    assert f.look(NONE, 1).start_unknown is None and f.start_unknown() is None
+    sure = f._plan(frozenset(), False)
+    cut = dataclasses.replace(sure, shortened=True)
+    open_ = dataclasses.replace(sure, refills=False)
+    for plans, named in (((sure, cut), cut), ((cut, open_), open_), ((open_, cut), open_)):  # fmt: skip
+        monkeypatch.setattr(f, "_plan", lambda _out, critical, plans=plans: plans[critical])  # fmt: skip
+        assert f.look(NONE, 1).start_unknown is named and f.start_unknown() is named
+
+
+def test_what_the_start_can_still_change_is_on_the_upper_end(monkeypatch):
+    f = fleet([unit("g1", 0.1)], load=8.0, stores=[battery(mw=10.0)], a_look=500)
+    plain = f.look(NONE, 1)
+    plan = f._plan(frozenset(), False)
+    more = dataclasses.replace(plan, left={"ALL": (3.0, 7.0)})
+    monkeypatch.setattr(f, "_plan", lambda *_: more)
+    raised = f.look(NONE, 1)
+    was = plan.left.get("ALL", (0.0, 0.0))
+    for a, b, old, new in zip((plain.hours, plain.energy), (raised.hours, raised.energy), was, (3.0, 7.0), strict=True):  # fmt: skip
+        assert b.helped.high == pytest.approx(a.helped.high + new - old)
+        assert (b.held, b.helped.low) == (a.held, a.helped.low)
+
+
+def test_a_batch_has_room_for_the_longest_run_up_of_any_set(monkeypatch):
+    """168 h with a repair of 336 h: 10 repeats for five repair times, and 53 for a year."""
+    units = [unit("g1", 0.1), unit("g2", 0.1, mttr=336.0)]
+    assert run_up.most_repeats(fleet(units).inputs) == 0
+    stores = [battery()]
+    f = fleet(units, load=8.0, stores=stores)
+    assert run_up.most_repeats(f.inputs) == 63
+    for out in (frozenset(), frozenset({"g2"})):
+        assert f._plan(out, False).repeats <= 63
+    monkeypatch.setattr(run_up, "CELLS_MAX", 64 * 168 * 100)
+    assert fleet(units, load=8.0, stores=stores)._batch == 100
+    assert fleet(units, load=8.0)._batch == 64 * 100
+
+
+def test_a_stop_inside_the_simulation_ends_the_search():
+    asked = []
+
+    def stopped():
+        asked.append(1)
+        return len(asked) > 20
+
+    f = fleet([unit("g1", 0.1)], load=8.0, stores=[battery()], stopped=stopped)
+    with pytest.raises(S.Stopped):
+        f.look(NONE, 1)
+    assert len(asked) == 21
+    with pytest.raises(S.Stopped):
+        f._plan(frozenset(), False)
 
 
 def test_the_help_of_a_battery_behind_a_feeder_against_the_chain():

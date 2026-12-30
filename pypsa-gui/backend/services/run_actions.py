@@ -2212,6 +2212,7 @@ def mg_frequency(project, task, revision) -> dict:
             raise TypeError(governor)
         judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
         short = [str(s["text"]) for s in summary["reserve_short"]]
+        scenarios = list(summary.get("scenarios") or ())
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return {
             "state": "unreadable",
@@ -2244,8 +2245,14 @@ def mg_frequency(project, task, revision) -> dict:
             if 0 < n <= total
             else left["not_judged"],
         }
-    if short:  # the check counted losses, or a time, the plan never held
-        said = f"The plan reserves too little: {'; '.join(short)}"
+    from services.solver.held_reserves import time_unchecked
+
+    # the check counted losses, or a time, the plan never held
+    open_words = [f"The plan reserves too little: {'; '.join(short)}"] if short else []
+    if open_time := time_unchecked(run, scenarios):
+        open_words.append(f"{open_time[:1].upper()}{open_time[1:]}")
+    if open_words:
+        said = ". ".join(open_words)
         if not hours:
             return {"state": "not_judged", "reason": said}
         left["not_judged"] = ". ".join(filter(None, [left.get("not_judged"), said]))

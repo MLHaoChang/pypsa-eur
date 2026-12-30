@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -11,6 +13,7 @@ import pytest
 from services.adequacy import mc as MC
 from services.adequacy.lole_verdict import stage_verdicts
 from tests.test_energy_hub_critical_feeder import (
+    _with_backup,
     _hub_with_one_critical_feeder,
     _mixed_paths,
     _pack,
@@ -132,7 +135,7 @@ def test_a_pass_needs_every_stage_reported(monkeypatch):
         return res
 
     monkeypatch.setattr(MC, "mc_adequacy", last_stage_missing)
-    section = _late_failure()
+    section = _late_failure(goal=5.0)
     assert section.payload["verdict"] == "inconclusive"
     assert "did not report every period" in section.note
 
@@ -166,6 +169,64 @@ def test_a_bus_that_could_send_more_withholds_the_pass_of_that_stage_only():
     assert [s["verdict"] for s in p["stages"]] == ["pass", "pass"]
 
 
+def test_what_the_start_of_the_storage_can_change_counts_in_its_stage(monkeypatch):
+    """E4-35 with E4-11: 40 h over the 10 years of 2035 are 4 h/yr there, above
+    the goal of 3; on the average of the 15 years they would be 2.7."""
+    from services.adequacy import run_up
+
+    n = _staged(_hub_with_one_critical_feeder(feeder_rate=1e-6))
+    n.add("StorageUnit", "bat", bus="island", p_nom=5.0, max_hours=2.0)
+    n.storage_units[["outage_rate_value", "mttr_hours"]] = 1e-9, 8.0
+    p = _run(n, _pack(3.0)).sections["certification"].payload
+    assert [s["verdict"] for s in p["stages"]] == ["pass", "pass"]
+    make = run_up.make_plan
+
+    def unsettled(*args, **kw):
+        plan = make(*args, **kw)
+        return dataclasses.replace(plan, left={2035: (40.0, 1.0)})
+
+    monkeypatch.setattr(run_up, "make_plan", unsettled)
+    sec = _run(n, _pack(3.0)).sections["certification"]
+    assert [s["verdict"] for s in sec.payload["stages"]] == ["pass", "inconclusive"]
+    assert sec.payload["verdict"] == "inconclusive"
+    assert sec.note.startswith("Reliability goal not decided: in the 2035 period, ")
+    assert sec.payload["undecided"] == sec.note
+
+
+PAIR = "crit_feeder and crit_feeder_2"
+
+
+@pytest.mark.parametrize("rare_unit", [False, True])
+def test_feeders_that_rarely_fail_together_hold_a_stage(monkeypatch, rare_unit):
+    """Second pass on E4-32: the goal named the pair of feeders, but the period that decides had no line of it. The
+    study ended with an error, and with another rare unit in the hub the note blamed that one."""
+    from services.adequacy import enough_draws
+
+    monkeypatch.setattr(enough_draws, "MAX_LOOP_DRAWS", 16_000)
+    # Whether the pair alone holds the period is chance (one seed in four at this goal). These batches draw such a case.
+    monkeypatch.setattr(enough_draws, "BATCH_CELLS", 250 * 8760)
+    n = _with_backup(_hub_with_one_critical_feeder(feeder_rate=0.002))
+    n.add("Link", "crit_feeder_2", **n.links.loc["crit_feeder"].dropna().to_dict())
+    data = ["outage_rate_value", "mttr_hours"]
+    n.generators.loc[["gen_a", "gen_b"], data] = 0.02, 8.0
+    for name in ("gen_c", "gen_d", "gen_e"):
+        n.add("Generator", name, **n.generators.loc["gen_a"].dropna().to_dict())
+    if rare_unit:
+        n.generators.loc["gen_e", "outage_rate_value"] = 1e-5
+    sec = _run(_staged(n), _pack(0.32)).sections["certification"]
+    p = sec.payload
+    assert (p["verdict"], p["goal"]["held_by"]) == ("inconclusive", [PAIR])
+    assert p["rare_outages_held"]["names"] == [PAIR]
+    assert sec.note.startswith(f"In the 2035 period: An outage of “{PAIR}” is so rare")
+    late = p["by_period"][2035]
+    [line] = [x for x in late["rare_outages"] if x["name"] == PAIR]
+    # By hand: both are out 0.002² of 87,600 h.
+    assert line["upper_h"] == pytest.approx(0.002**2 * 87_600)
+    # Those hours are on the period's range already, and not twice: a line may add no more than its own rare unit.
+    beside = sum(x["upper_h"] for x in late["rare_outages"] if x is not line)
+    assert late["lole_ci"][1] - late["drawn_lole_ci"][1] <= beside + 1e-9
+
+
 def test_a_plan_with_one_stage_reads_as_before():
     p = (
         _run(_hub_with_one_critical_feeder(feeder_rate=0.0005), _pack(3.0))
@@ -182,40 +243,6 @@ def test_the_start_check_counts_draws_for_the_stage_hardest_to_resolve():
 
     weight, years = resolution_weight(_staged(_hub_with_one_critical_feeder()))
     assert weight / years == pytest.approx(8760 / 168)
-
-
-def _mc_goal(by_period, target=3.0):
-    from services.adequacy.mc_loop_runner import _goal_block
-
-    metrics = {
-        "lole_hours": sum(r["lole_hours"] for r in by_period.values()),
-        "lole_ci": [sum(r["lole_ci"][i] for r in by_period.values()) for i in (0, 1)],
-        "event_h": 0.1,
-        "n_samples": 500,
-        "by_period": by_period,
-    }
-    years = sum(r["years"] for r in by_period.values())
-    return _goal_block(metrics, {"value": target, "source": "user"}, target * years)
-
-
-def test_the_monte_carlo_goal_reads_every_stage():
-    goal = _mc_goal({"2030": _stage(5, 0.0), "2035": _stage(10, 4.38)})
-    assert goal["verdict"] == "miss" and goal["worst_stage"]["period"] == "2035"
-    assert [(s["period"], s["verdict"]) for s in goal["stages"]] == [
-        ("2030", "pass"),
-        ("2035", "miss"),
-    ]
-
-
-def test_the_monte_carlo_goal_of_one_stage_is_unchanged():
-    goal = _mc_goal({"ALL": _stage(1, 1.0)})
-    assert goal["verdict"] == "pass" and "stages" not in goal
-
-
-def test_a_stage_without_load_reaches_the_goal():
-    goal = _mc_goal({"2030": _stage(5, 0.0), "2035": _stage(10, 1.0)})
-    assert goal["verdict"] == "pass"
-    assert goal["stages"][0]["lole_h_per_year"] == 0.0
 
 
 def test_the_stages_add_up_to_the_plan():
@@ -298,6 +325,9 @@ def test_the_report_lists_every_period():
     assert "4.38 h/yr" in rows["Period 2035 (worst, gives the verdict)"]
     assert rows["Period 2030"].endswith(": goal reached")
     assert rows["Period 2035 (worst, gives the verdict)"].endswith(": goal not reached")
+    # A missed period's range has no upper end (E4-32), nor has the one over the plan.
+    assert ", above " in rows["Period 2035 (worst, gives the verdict)"]
+    assert rows["LOLE interval"].startswith("above ")
 
 
 def test_the_report_s_first_table_gives_the_worst_period():
@@ -367,7 +397,7 @@ def test_the_verdict_of_one_stage_is_not_held_back():
     assert _run(n, _pack(30.0)).sections["certification"].payload["verdict"] == "pass"
 
 
-def test_stages_of_unknown_length_hold_back_a_pass_and_no_failure(monkeypatch):
+def test_the_length_of_a_stage_comes_from_the_model_not_from_the_result(monkeypatch):
     real = MC.mc_adequacy
 
     def no_years(*a, **k):
@@ -378,36 +408,22 @@ def test_stages_of_unknown_length_hold_back_a_pass_and_no_failure(monkeypatch):
 
     monkeypatch.setattr(MC, "mc_adequacy", no_years)
     p = _late_failure().payload
-    assert p["verdict"] == "inconclusive" and p["stages"] is None
-    assert _late_failure(goal=1.0).payload["verdict"] == "fail"
+    assert p["verdict"] == "fail"
+    assert [(s["years"], s["verdict"]) for s in p["stages"]] == [
+        (pytest.approx(5.0), "pass"),
+        (pytest.approx(10.0), "fail"),
+    ]
 
 
 def test_the_note_names_the_worst_period_and_why(monkeypatch):
     from services.adequacy import eh_study as ES
 
     assert _late_failure().note.startswith("In the 2035 period: LOLE fails the target")
-    real = ES.certification_verdict
-    monkeypatch.setattr(ES, "certification_verdict", lambda **k: (real(**k)[0], None))
+    real = ES.study_verdict
+    monkeypatch.setattr(ES, "study_verdict", lambda *a, **k: (real(*a, **k)[0], None))
     assert (
         _late_failure().note == "In the 2035 period: 4.38 h/yr against a goal of 3 h/yr"
     )
-
-
-def test_rare_outages_are_simulated_again_until_every_stage_passes(monkeypatch):
-    """The average passes at 2.92 h/yr; 2035 does not, so its lines are worth sharpening."""
-    from services.adequacy import rare_outages as RO
-
-    words = []
-    real = RO.with_rare_outages
-
-    def spy(res, *a, passes, **k):
-        words.append(passes(res))
-        return real(res, *a, passes=passes, **k)
-
-    monkeypatch.setattr(RO, "with_rare_outages", spy)
-    _late_failure(goal=3.0)
-    _late_failure(goal=5.0)
-    assert words == [False, True]
 
 
 def test_the_start_check_skips_hours_of_no_weight():
@@ -421,7 +437,7 @@ def test_the_start_check_skips_hours_of_no_weight():
 
 @pytest.mark.parametrize("years", [(5, None), (0, 0)])
 def test_the_monte_carlo_goal_never_passes_stages_of_unknown_length(years):
-    from services.adequacy.lole_verdict import plan_verdict
+    from tests._against_goal import plan_verdict
 
     def goal(hours):
         rows = {
@@ -455,6 +471,7 @@ def test_a_rare_outage_s_line_needs_no_years():
                 "kind": "unit",
                 "chance": (0.01,),
                 "hours": (4.0,),
+                "least": 10.0,
             }
         ),
         0,
@@ -464,20 +481,11 @@ def test_a_rare_outage_s_line_needs_no_years():
     assert line["upper_h_per_year"] == line["upper_h"] == 4.0
 
 
-def test_a_stage_keeps_its_own_resolution_floor(monkeypatch):
-    """A floor of 100 h over the 5 years of 2030 is 20 h/yr: its draws cannot show a goal of 5 h/yr."""
-    real = MC.mc_adequacy
-
-    def coarse_2030(*a, **k):
-        res = real(*a, **k)
-        next(iter(res["by_period"].values()))["resolution_floor_h"] = 100.0
-        return res
-
-    monkeypatch.setattr(MC, "mc_adequacy", coarse_2030)
+def test_a_stage_keeps_its_own_resolution_floor():
+    """One step of 2030 is over the 5 years what one of 2035 is over its 10: the same per year of the stage."""
     p = _late_failure(goal=5.0).payload
-    assert [s["verdict"] for s in p["stages"]] == ["inconclusive", "pass"]
-    assert p["verdict"] == "inconclusive"
-    assert p["stages"][0]["resolution_floor_h_per_year"] == pytest.approx(20.0)
+    floors = [s["resolution_floor_h_per_year"] for s in p["stages"]]
+    assert floors == pytest.approx([8760 / 168 / p["n_samples"]] * 2)
 
 
 def test_a_stage_keeps_its_own_outages_the_simulation_does_not_draw():

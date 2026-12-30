@@ -13,6 +13,8 @@ const small = (v: number): boolean => v > 0 && v < 0.01
 const hours = (v: number): string =>
   v === 0 ? '0 h/yr' : small(v) ? 'under 0.01 h/yr' : `${v.toFixed(2)} h/yr`
 const bound = (v: number): string => small(v) ? 'under 0.01' : v.toFixed(2)
+const range = ([low, high]: [number, number | null]): string =>
+  high === null ? ` (above ${small(low) ? Number(low.toPrecision(2)) : low.toFixed(2)})` : ` [${bound(low)}–${bound(high)}]`
 
 /** Every period of a staged plan against the goal, the worst one marked (E4-11). Nothing for a plan with one period. */
 export function StageGoalList({ stages, worst, goal, note }: {
@@ -33,7 +35,7 @@ export function StageGoalList({ stages, worst, goal, note }: {
           <span className="text-text">{s.period}</span>
           {` (${Number(s.years.toPrecision(3))} ${s.years === 1 ? 'year' : 'years'}): `}
           <span className="text-text">{hours(s.lole_h_per_year)}</span>
-          {` [${s.lole_ci_h_per_year.map(bound).join('–')}]`}
+          {range(s.lole_ci_h_per_year)}
           {goal ? `, ${WORDS[s.verdict ?? ''] ?? 'not checked'}` : ''}
           {s === read.worst ? ' (worst)' : ''}
         </li>

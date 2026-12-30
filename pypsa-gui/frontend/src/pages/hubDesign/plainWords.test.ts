@@ -39,7 +39,7 @@ describe('plainWords', () => {
   // interval" — "draws" and "confidence interval" are statistics jargon.
   it('the inconclusive re-run effect (MC draws, confidence interval)', () => {
     expect(plainWords('re-run the MC with 1000 draws (was 500) to narrow the confidence interval'))
-      .toBe('re-run the simulation with 1000 runs (was 500) to narrow the range of the estimate')
+      .toBe('re-run the simulation with 1000 draws (was 500) to narrow the range of the estimate')
   })
 
   // P26 gate friction 3: finding titles end in "— outage-driven".

@@ -313,6 +313,11 @@ describe('loleCell', () => {
     expect(s).not.toContain('±')
   })
 
+  it('gives a plan that misses no upper end', () => {
+    expect(loleCell({ ...mc, lole_hours: 3.4, lole_ci: [2.9, null] }, 'h/yr', 0.002, true)).toBe('3.4 (above 2.9) h/yr')
+    expect(loleCell({ ...mc, lole_hours: 1.98, lole_ci: [1.94, 2.02] }, 'h/yr', 0.002, true)).toBe('1.98 (1.94–2.02) h/yr')
+  })
+
   it('renders a dash for an iterate that was never evaluated', () => {
     expect(loleCell(null, 'h/yr', 0.002)).toBe('—')
   })
@@ -392,7 +397,7 @@ describe('LoopPanel target entry', () => {
     await waitFor(() => expect(screen.getByTestId('loop-target-echo').textContent)
       .toBe('3 h/yr = 0.058 h / 168 h horizon'))
     expect(screen.getByTestId('loop-goal-values').textContent)
-      .toBe('allowed shortfall 3 h/yr · MC draws 500 Assumed')
+      .toBe('allowed shortfall 3 h/yr · first look at 500 draws Assumed')
     expect(screen.getByTestId('loop-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
     await user.click(screen.getByRole('button', { name: /run loop/i }))
     await waitFor(() => expect(resultsApi.startCouplingLoop).toHaveBeenCalled())
@@ -750,6 +755,38 @@ describe('LoopPanel run controls', () => {
     const { user } = await openPanel()
     await user.click(await screen.findByTestId('loop-abort'))
     await waitFor(() => expect(resultsApi.abortCouplingLoop).toHaveBeenCalled())
+  })
+
+  it('says where the draws for the plan in work stand, and what a stop does', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...RUNNING_1, drawing: {
+      draws: 4000, expected_draws: 16_000, limit_draws: 256_000, seconds_left: 30, seconds_left_at_most: 600,
+    } })
+    await openPanel()
+    expect((await screen.findByTestId('loop-drawing')).textContent).toContain('4,000 draws so far')
+    expect(screen.getByTestId('loop-abort').title).toContain('while outages are drawn, the plan in work is dropped')
+  })
+
+  it('shows the estimate with the range that decides, and calls only an old loop\'s range 95 %', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, draws_limit: 256_000 })
+    await openPanel()
+    const table = await screen.findByTestId('loop-iterations')
+    expect(table.textContent).toContain('(almost surely)')
+    expect(table.textContent).not.toContain('95% CI')
+    expect(screen.getByTestId('loop-final-lole').textContent).toMatch(/^[\d.]+ \([\d.]+–[\d.]+\) h/)
+  })
+
+  it('says "Reliability goal not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, status: 'not_confident', final: null, draws_limit: 256_000 })
+    await openPanel()
+    expect(await screen.findByText('Reliability goal not decided')).toBeTruthy()
+    expect(screen.queryByTestId('loop-not-confident-key')).toBeNull()
+  })
+
+  it('claims no failed re-solve while the loop runs', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...RUNNING_1, base_restored: false })
+    await openPanel()
+    await screen.findByTestId('loop-abort')
+    expect(screen.queryByTestId('loop-restored')).toBeNull()
   })
 
   it('hides the abort once the study has finished', async () => {

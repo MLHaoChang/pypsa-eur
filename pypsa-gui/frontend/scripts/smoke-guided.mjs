@@ -989,7 +989,7 @@ function expectedHeadline(review, report) {
         if (Array.isArray(raw)) { ci = raw; break }
       }
     }
-    if (ci) return `Reliability goal not decided: the shortfall estimate (${ci[0].toFixed(0)}–${ci[1].toFixed(0)} h/yr) straddles the ${g(target)} h/yr goal — more simulation runs would settle it.`
+    if (ci) return `Reliability goal not decided: the shortfall estimate (${ci[0].toFixed(0)}–${ci[1].toFixed(0)} h/yr) straddles the ${g(target)} h/yr goal. Run the study again: it now draws outages until the goal is decided.`
   }
   if (verdict === 'pass' && lole != null && target != null) {
     return lole < 0.05 ? `Reliability goal reached: no shortfall expected, under the ${g(target)} h/yr goal.`

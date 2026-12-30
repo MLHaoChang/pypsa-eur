@@ -222,19 +222,6 @@ def island_of(island: Mapping, members: Mapping[str, tuple[str, ...]], units: C.
     return out
 
 
-def other_frequency(island: Mapping, f_hz: float) -> str | None:
-    """Why nothing can be judged against the frequency limits in ``island``: they do not lie around the frequency of the
-    site. None where they do."""
-    for limits in island["requirements"]["frequency_limits"].values():
-        low, high = limits["values"]["f_min_hz"], limits["values"]["f_max_hz"]
-        if not low < f_hz < high:
-            return (
-                f"the frequency limits for running without the grid, {low:g} to {high:g} Hz, are for another frequency than "
-                f"the {f_hz:g} Hz of the site. Enter limits for {f_hz:g} Hz"
-            )
-    return None
-
-
 #: What the running cost of a set that does not keep the rule leaves out.
 NO_RESERVE = (
     "The running cost of this set leaves the reserve for running without the grid out"
@@ -245,7 +232,7 @@ def holds_island(normal: Normal, island: Mapping, folder) -> C.LimitCheck:
     """Whether the set can run without the grid as the project asks. ``folder``: the project's, whose campus file says at
     which frequency."""
     from services.adequacy.island_survival import FAILS, SURVIVES, survival
-    from services.solver.island import IslandRefusal, campus_f_hz
+    from services.solver.island import IslandRefusal, campus_f_hz, other_frequency
 
     if normal.solved is None:
         return C.LimitCheck(

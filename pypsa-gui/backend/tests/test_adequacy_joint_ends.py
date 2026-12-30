@@ -308,6 +308,32 @@ def test_behind_a_store_the_loop_takes_the_end_that_is_worse_there():
     assert joint_ends.worse_end(stored, run)[0] is stored
 
 
+@pytest.mark.parametrize(
+    "bad, other, taken",
+    [
+        # Fewer hours at a miss or an open goal than at a "reached" by chance of the draws.
+        ((2.9, "pass"), (2.8, "not_confident"), "low"),
+        ((3.1, "miss"), (3.2, "not_confident"), "high"),
+        ((2.0, "pass"), (2.1, "pass"), "low"),
+        ((4.1, "miss"), (4.0, "miss"), "high"),
+    ],
+)
+def test_a_plan_reaches_its_goal_only_at_both_ends(bad, other, taken):
+    """Each end is drawn until it is decided, so their hours alone do not tell which one holds the plan back."""
+    stored = dataclasses.replace(
+        joint_ends.at_bad_ends(_inputs(30.0)), storage=("a store",)
+    )
+    found = {"high": bad, "low": other}
+
+    def run(x):
+        hours, verdict = found[x.units[0].joint]
+        return {"lole_hours": hours, "goal": {"verdict": verdict}}
+
+    fleet, got = joint_ends.worse_end(stored, run)
+    assert fleet.units[0].joint == taken
+    assert (got["lole_hours"], got["goal"]["verdict"]) == found[taken]
+
+
 def test_without_a_plant_of_several_units_one_run_is_enough():
     inputs = _inputs(30.0)
     single = dataclasses.replace(inputs.units[0], shares=(), joint="")

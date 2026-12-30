@@ -11,7 +11,7 @@ import { useUIStore } from '../../store/uiStore'
 import { dropUserScopedQueries } from '../../auth/AuthProvider'
 import fixture from './__fixtures__/ehReviewActions.json'
 import {
-  SHOWN_FIELDS, UNSHOWN_WORDS, improvePlan, openImproveInExpert, takeImprovePrefill,
+  SHOWN_FIELDS, UNSHOWN_WORDS, improvePlan, planFromRerun, openImproveInExpert, takeImprovePrefill,
   useImprovePrefillStore,
 } from './improvePrefill'
 
@@ -93,12 +93,18 @@ describe('improvePlan on the real actions', () => {
     expect(plan.unshown).toEqual([])
   })
 
-  it('more MC draws go to the goal’s draws; a goal change hands over no study form', () => {
+  it('another run of an undecided study opens the study form, with no draws to set (E4-32)', () => {
     const f = finding('certification_inconclusive')
     const plan = improvePlan(f, ARCH)
-    const mc = f.actions[0].args.mc as Record<string, number>
+    expect(f.actions[0].args.mc).toEqual({ seed: 7 })
+    expect(plan).toMatchObject({ dest: 'study', pack: { seed: '7' }, unshown: [] })
+    expect(plan.goal).toBeUndefined()
+  })
+
+  it('a number of draws goes to the goal, and hands over no study form', () => {
+    const plan = planFromRerun({ mc: { draws: 1000, seed: 7 } }, ARCH)
     expect(plan.dest).toBe('goal')
-    expect(plan.goal).toEqual({ mc_draws: String(mc.draws) })
+    expect(plan.goal).toEqual({ mc_draws: '1000' })
     expect(plan.pack).toBeUndefined()
   })
 

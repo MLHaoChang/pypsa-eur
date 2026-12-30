@@ -710,7 +710,7 @@ describe('MarginLoopPanel run controls', () => {
     await waitFor(() => expect(screen.getByTestId('margin-loop-target-echo').textContent)
       .toBe('3 h/yr = 0.058 h / 168 h horizon'))
     expect(screen.getByTestId('margin-loop-goal-values').textContent)
-      .toBe('allowed shortfall 3 h/yr · MC draws 500 Assumed')
+      .toBe('allowed shortfall 3 h/yr · first look at 500 draws Assumed')
     expect(screen.getByTestId('margin-loop-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
     await user.click(screen.getByRole('button', { name: /run loop/i }))
     await waitFor(() => expect(resultsApi.startMarginLoop).toHaveBeenCalled())
@@ -782,6 +782,38 @@ describe('MarginLoopPanel run controls', () => {
     const { user } = await openPanel()
     await user.click(await screen.findByTestId('margin-loop-abort'))
     await waitFor(() => expect(resultsApi.abortMarginLoop).toHaveBeenCalled())
+  })
+
+  it('says where the draws for the plan in work stand, and what a stop does', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...RUNNING_1, drawing: {
+      draws: 4000, expected_draws: 16_000, limit_draws: 256_000, seconds_left: 30, seconds_left_at_most: 600,
+    } })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-drawing')).textContent).toContain('4,000 draws so far')
+    expect(screen.getByTestId('margin-loop-abort').title).toContain('while outages are drawn, the plan in work is dropped')
+  })
+
+  it('shows the estimate with the range that decides, and calls only an old loop\'s range 95 %', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, draws_limit: 256_000 })
+    await openPanel()
+    const table = await screen.findByTestId('margin-loop-iterations')
+    expect(table.textContent).toContain('(almost surely)')
+    expect(table.textContent).not.toContain('95% CI')
+    expect(screen.getByTestId('margin-loop-final-lole').textContent).toMatch(/^[\d.]+ \([\d.]+–[\d.]+\) h/)
+  })
+
+  it('says "Reliability goal not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, status: 'not_confident', final: null, draws_limit: 256_000 })
+    await openPanel()
+    expect(await screen.findByText('Reliability goal not decided')).toBeTruthy()
+    expect(screen.queryByTestId('margin-loop-not-confident-key')).toBeNull()
+  })
+
+  it('claims no failed re-solve while the loop runs', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...RUNNING_1, base_restored: false })
+    await openPanel()
+    await screen.findByTestId('margin-loop-abort')
+    expect(screen.queryByTestId('margin-loop-restored')).toBeNull()
   })
 
   it('hides the abort once the study has finished', async () => {
