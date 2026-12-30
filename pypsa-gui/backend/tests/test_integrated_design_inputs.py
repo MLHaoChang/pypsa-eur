@@ -176,6 +176,7 @@ CHANGES_NO_FIGURE = {
     },
     "services.adequacy.scope_statements": {
         "scope_statements": "the sentences beside a figure on what it leaves out",
+        "shown_name": "a name as a sentence can hold it",
         "with_rounding": "the sentence on the step the import is counted in",
     },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
