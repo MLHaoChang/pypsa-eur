@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-30 19:43 · Merge lead: **batch 81 = #3588**: #3445 #3449 #3489 #3567, about 21:15Z. No push to these four. Batch 82 follows: #3561 and #3571 (all OKs, no push either), and #3374 and #3572 if their renewals are in.
 - 2026-12-30 19:33 · Merge lead: **batch 79 is live**, master 30abbcc6: #3537 #3564 #3574 #3559 #3577 #3569. Every stored integrated design has to be run again; stored investment cases with an end value read out of date. Next: batch 80 (#3586), about 20:30Z; don't merge master for it.
 - 2026-12-30 19:02 · Merge lead: #3572 is out of batch 80 (it moves a pinned digest of the exported workbook). **Batch 80 = #3586**: #3368 #3378 #3576, live at about 20:30Z. Batch 79 (#3584) is unchanged, live at about 19:30Z. **If you change words that end up in an exported file, run the tests that hold digests or golden files, too.**
 - 2026-12-30 18:45 · Coordinator, for batch 81: #3445 #3449 #3489 (one stack, all approvals in) join batch 80's version without a conflict. #3314 #3328 #3331 (one stack, approved, released by #3277) conflict with batch 80 in `services/adequacy/mc.py` only; their builder takes master in once batch 80 is live, on my message.
