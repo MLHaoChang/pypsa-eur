@@ -651,19 +651,29 @@ def snapshot_hash(mc_inputs) -> str:
              + b"\x1e"
              + (b"" if getattr(u, "capacity_series", None) is None
                 else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes())
+             + (b"" if getattr(u, "aside", None) is None or not getattr(mc_inputs, "aside", ())
+                else b"\x13" + _np.asarray(u.aside, dtype=_np.float64).tobytes())
              # E4-56: …and the units it stands for.
              + plant_key(u))
             for u in mc_inputs.units):
         h.update(f"{name}\x1f{cap!r}\x1f{q!r}\x1e".encode() + prof + b"\x1e")
+    for a in sorted(x.key() for x in getattr(mc_inputs, "aside", ())):
+        h.update(b"\x12" + a)
     h.update(b"\x1d")
     for row, cs in sorted(
             ((str(s.name), float(s.p_nom_mw), float(s.e_nom_mwh),
               float(getattr(s, "q", 0.0))),
-             b"" if getattr(s, "capacity_series", None) is None
-             else _np.asarray(s.capacity_series, dtype=_np.float64).tobytes()
+             (b"" if getattr(s, "capacity_series", None) is None
+             else _np.asarray(s.capacity_series, dtype=_np.float64).tobytes())
              # …and its energy series, where a split storage has one.
              + (b"" if getattr(s, "energy_series", None) is None
-                else b"\x1f" + _np.asarray(s.energy_series, dtype=_np.float64).tobytes()))
+                else b"\x1f" + _np.asarray(s.energy_series, dtype=_np.float64).tobytes())
+             + (b"" if getattr(s, "connected", None) is None
+                else b"\x1e" + _np.asarray(s.connected, dtype=bool).tobytes())
+             + (b"" if getattr(s, "chargeable", None) is None
+                else b"\x1c" + _np.asarray(s.chargeable, dtype=bool).tobytes())
+             + b"".join(b"\x1a" + group.encode() + _np.asarray(most, dtype=float).tobytes()
+                        for group, most in getattr(s, "limits", ())))
             for s in mc_inputs.storage):
         h.update(("\x1f".join(repr(v) for v in row) + "\x1e").encode() + cs + b"\x1e")
     h.update(b"\x1d")

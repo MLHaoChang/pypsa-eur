@@ -189,7 +189,7 @@ def test_what_the_start_of_the_storage_can_change_counts_in_its_stage(monkeypatc
     sec = _run(n, _pack(3.0)).sections["certification"]
     assert [s["verdict"] for s in sec.payload["stages"]] == ["pass", "inconclusive"]
     assert sec.payload["verdict"] == "inconclusive"
-    assert sec.note.startswith("Not decided: in the 2035 period, ")
+    assert sec.note.startswith("Reliability goal not decided: in the 2035 period, ")
     assert sec.payload["undecided"] == sec.note
 
 
@@ -324,7 +324,7 @@ def test_the_report_lists_every_period():
     rows = dict(_t_certification(_late_failure().payload).rows)
     assert "4.38 h/yr" in rows["Period 2035 (worst, gives the verdict)"]
     assert rows["Period 2030"].endswith(": goal reached")
-    assert rows["Period 2035 (worst, gives the verdict)"].endswith(": goal missed")
+    assert rows["Period 2035 (worst, gives the verdict)"].endswith(": goal not reached")
     # A missed period's range has no upper end (E4-32), nor has the one over the plan.
     assert ", above " in rows["Period 2035 (worst, gives the verdict)"]
     assert rows["LOLE interval"].startswith("above ")
@@ -564,7 +564,9 @@ def test_the_pages_say_the_same_words_as_the_report():
     util = (src / "utils/stageGoal.ts").read_text(encoding="utf-8")
     listed = (src / "components/StageGoalList.tsx").read_text(encoding="utf-8")
     assert f'export const STAGES_UNREADABLE = "{LV.STAGES_UNREADABLE}"' in util
-    words = dict(re.findall(r"(\w+): '(goal reached|goal missed|not decided)'", listed))
+    words = dict(
+        re.findall(r"(\w+): '(goal reached|goal not reached|not decided)'", listed)
+    )
     assert {k: words.get(k) for k in evidence._GOAL_WORDS} == evidence._GOAL_WORDS
     assert set(
         re.findall(r"'(\w+)'", util.split("const VERDICTS = ")[1].split("]")[0])
@@ -584,3 +586,29 @@ def test_a_period_of_one_year_is_one_year_in_the_report():
     other = {**stage, "period": "2035", "years": 10.0}
     rows = evidence._stage_rows({"stages": [stage, other], "worst_stage": other})
     assert "over 1 year:" in rows[0][1] and "over 10 years:" in rows[1][1]
+
+
+def test_no_number_of_runs_settles_a_stage_whose_loads_lie_apart():
+    # E4-38: added up, the town's supply covers the camp in 2035; the stage says so, never "50 runs settle it".
+    n = _staged(_hub_with_one_critical_feeder(feeder_rate=0.0))
+    n.add("Bus", "camp", carrier="AC")
+    n.add("Generator", "camp set", bus="camp", carrier="OCGT", p_nom=500.0)
+    n.generators.loc["camp set", ["outage_rate_value", "mttr_hours"]] = 0.0, 24.0
+    n.add("Load", "camp", bus="camp", p_set=1.0)
+    n.add(
+        "Link",
+        "cable",
+        bus0="camp",
+        bus1="island",
+        p_nom=600.0,
+        carrier="AC",
+        outage_rate_value=0.0,
+    )
+    n.links_t.p_max_pu["cable"] = np.r_[np.ones(168), np.zeros(168)]
+    n.links_t.p_min_pu["cable"] = -n.links_t.p_max_pu["cable"]
+    p = _run(n, _pack(3.0)).sections["certification"].payload
+    assert p["verdict"] == "inconclusive"
+    assert [s["verdict"] for s in p["stages"]] == ["pass", "inconclusive"]
+    held = p["rare_outages_held"]
+    assert held["apart"] is True and held["draws_needed"] is None
+    assert "More draws can't settle it" in held["text"]

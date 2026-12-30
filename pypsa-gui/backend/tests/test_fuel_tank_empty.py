@@ -13,6 +13,7 @@ import pytest
 
 from services.adequacy import joint_outages as J  # noqa: N812
 from services.adequacy import mc, mc_zonal, run_up
+from services.adequacy.aside import Aside
 from services.adequacy.copt import CoptUnit
 from services.adequacy.fuel_tank import Tank, TankRun
 
@@ -517,6 +518,37 @@ def test_a_stop_ends_the_figures_with_a_tank_too():
     named = set()
     ends = J.figures(inputs, roughly=named, stop_event=stop)
     assert J.EVERYTHING in named and ends[0][0] == 12.0
+
+
+@pytest.mark.parametrize("step_h", [None, 2.0])
+@pytest.mark.parametrize("zonal", [False, True])
+def test_a_unit_on_the_tank_fills_no_battery_behind_a_shut_connection(zonal, step_h):
+    """E4-38 fills it without counting fuel, so the tank would hold too much. A
+    unit without a tank still does."""
+    shut = np.arange(12) < 6
+    genset = dataclasses.replace(
+        _unit(GENSET, 10.0),
+        capacity_series=np.zeros(12),
+        aside=np.where(shut, 10.0, 0.0),
+    )
+    battery = mc.StorageSpec("s", 10.0, 60.0, 1.0, 1.0, connected=~shut * 1.0)
+    # The grid carries the site until the battery's connection opens, then only
+    # the battery does: the genset's own connection stays shut.
+    grid = dataclasses.replace(_unit(GRID, 10.0), profile=shut * 1.0)
+    inputs = _site(
+        H=12,
+        units=(grid, genset),
+        storage=(battery,),
+        aside=(Aside((GENSET,), (), {"s": shut}),),
+        step_h=None if step_h is None else np.full(12, step_h),
+    )
+
+    def short(x):
+        run, kw = (_zonal, {}) if zonal else (mc.simulate, {"seed": 3})
+        return float(run(x, draws=2, initial_soc_frac=0.0, **kw)[0].max())
+
+    assert short(inputs) == (0.0 if step_h is None else 3.0)
+    assert short(dataclasses.replace(inputs, tank=_tank())) == 6.0
 
 
 def test_each_period_starts_with_a_full_tank():

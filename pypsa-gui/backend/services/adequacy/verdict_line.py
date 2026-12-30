@@ -17,11 +17,14 @@ from services.adequacy.fuel_tank import IF_LASTS
 from services.adequacy.lole_verdict import finite
 
 # `frontend/src/pages/hubDesign/verdictWords.ts`
-_WORD = {"pass": "Certified", "inconclusive": "Not decided"}
+_WORD = {
+    "pass": "Reliability goal reached",
+    "inconclusive": "Reliability goal not decided",
+}
 
 
 def _word(verdict: str) -> str:
-    return _WORD.get(verdict, "Not certified")
+    return _WORD.get(verdict, "Reliability goal not reached")
 
 
 def _num(v: Any) -> float | None:
@@ -38,8 +41,10 @@ def verdict_line(summary: dict | None) -> str | None:
     if not isinstance(summary, dict):
         return None
     line, undecided, units = _lead(summary), _word("inconclusive"), _units(summary)
-    if units and units not in line and line.startswith(undecided):
-        return f"{undecided}{units}{line[len(undecided) :]}"
+    # A study saved before the marks were renamed still opens with "Not decided".
+    for opening in (undecided, "Not decided"):
+        if units and units not in line and line.startswith(opening):
+            return f"{opening}{units}{line[len(opening) :]}"
     return line
 
 
@@ -85,10 +90,8 @@ def _lead(summary: dict) -> str:
         return f"{_word('pass')}{units}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal{fuel}."
     if lole is not None and target is None:
         if lole < 0.05:
-            return "No reliability goal was set: the study expects no shortfall. Set a goal to certify."
-        return f"No reliability goal was set: the study reports {lole:.1f} h/yr of shortfall{f'{where}, the highest' if where else ''}. Set a goal to certify."
+            return "No reliability goal set: the study expects no shortfall. Set a goal to get a verdict."
+        return f"No reliability goal set: the study reports {lole:.1f} h/yr of shortfall{f'{where}, the highest' if where else ''}. Set a goal to get a verdict."
     if lole is None and target is None:
-        return (
-            "No reliability goal is set for this site, so the study did not certify it"
-        )
-    return "The study could not certify reliability"
+        return "No reliability goal set for this site, so the study gave no verdict"
+    return "Reliability goal not decided"

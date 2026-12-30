@@ -42,20 +42,20 @@ describe('chapterTiles', () => {
     const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 12.38,
                                              target: 3, verdict: 'fail', horizonYears: 1 } })
     expect(t.reliability).toMatchObject({ state: 'ready', value: '12.38', unit: 'h/yr',
-      basis: 'Not certified: the goal is 3 h/yr · Monte Carlo, 8 760 h', open: { panel: 'results', tab: 'adequacy' } })
+      basis: 'Reliability goal not reached: the goal is 3 h/yr · Monte Carlo, 8 760 h', open: { panel: 'results', tab: 'adequacy' } })
   })
 
   it('says what a certified figure rests on: the fuel is taken as endless (E4-43)', () => {
     const basis = (verdict: 'pass' | 'fail') => byId({ ...NONE, reliability: {
       hasResults: true, running: false, lole: 1, target: 3, verdict, fuelAssumed: true } }).reliability.basis
-    expect(basis('pass')).toContain('Certified if the fuel lasts through every outage: the goal is 3 h/yr')
-    expect(basis('fail')).toContain('Not certified: the goal is 3 h/yr')
+    expect(basis('pass')).toContain('Reliability goal reached, if the fuel lasts through every outage: the goal is 3 h/yr')
+    expect(basis('fail')).toContain('Reliability goal not reached: the goal is 3 h/yr')
   })
 
   it.each([
-    ['pass', '41', 'In the bad case. Certified: the goal is 25 h/yr · Monte Carlo'],
-    ['fail', '3.2', 'Even in the good case. Not certified: the goal is 25 h/yr · Monte Carlo'],
-    ['inconclusive', '3.2–41.0', 'Good to bad case. Not decided: the goal is 25 h/yr · Monte Carlo'],
+    ['pass', '41', 'In the bad case. Reliability goal reached: the goal is 25 h/yr · Monte Carlo'],
+    ['fail', '3.2', 'Even in the good case. Reliability goal not reached: the goal is 25 h/yr · Monte Carlo'],
+    ['inconclusive', '3.2–41.0', 'Good to bad case. Reliability goal not decided: the goal is 25 h/yr · Monte Carlo'],
   ] as const)('reliability on assumed failure data, %s: the figure of the case that decides', (verdict, value, basis) => {
     const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 41, target: 25, verdict,
       assumed: { good: 3.2, bad: 41, verdict } } })
@@ -65,16 +65,16 @@ describe('chapterTiles', () => {
   it('reliability on assumed failure data without a bad case: the good case, named as the only one', () => {
     const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 3.2, target: 25, verdict: 'inconclusive',
       assumed: { good: 3.2, bad: null, verdict: 'inconclusive' } } })
-    expect(t.reliability).toMatchObject({ value: '3.2', basis: 'Good case only. Not decided: the goal is 25 h/yr · Monte Carlo' })
+    expect(t.reliability).toMatchObject({ value: '3.2', basis: 'Good case only. Reliability goal not decided: the goal is 25 h/yr · Monte Carlo' })
   })
 
   it('reliability: the basis names the hours the study modelled (N10)', () => {
     const basis = (horizonYears?: number | null) => byId({ ...NONE, reliability: {
       hasResults: true, running: false, lole: 1, target: 3, verdict: 'pass', horizonYears } }).reliability.basis
-    expect(basis(2)).toBe('Certified: the goal is 3 h/yr · Monte Carlo, 17 520 h')
-    expect(basis(0.5)).toBe('Certified: the goal is 3 h/yr · Monte Carlo, 4 380 h')
-    expect(basis(undefined)).toBe('Certified: the goal is 3 h/yr · Monte Carlo')
-    expect(basis(null)).toBe('Certified: the goal is 3 h/yr · Monte Carlo')
+    expect(basis(2)).toBe('Reliability goal reached: the goal is 3 h/yr · Monte Carlo, 17 520 h')
+    expect(basis(0.5)).toBe('Reliability goal reached: the goal is 3 h/yr · Monte Carlo, 4 380 h')
+    expect(basis(undefined)).toBe('Reliability goal reached: the goal is 3 h/yr · Monte Carlo')
+    expect(basis(null)).toBe('Reliability goal reached: the goal is 3 h/yr · Monte Carlo')
   })
 
   it('reliability: a stale study dims the figure and says why (UX review N4)', () => {

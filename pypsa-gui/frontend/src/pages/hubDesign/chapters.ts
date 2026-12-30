@@ -3,6 +3,7 @@
 // the whole picture at its own density, not only the reliability study. Each
 // tile is a figure when one was computed, else a state in words (ResultState),
 // and says where its detail lives. Pure: the hooks are in ChaptersSection.
+import { verdictWord } from './verdictWords'
 import type { EhStage } from '../../api/simulation'
 import { decidingCase, type AssumedCases } from '../results/assumedData'
 import type { ResultStateKind } from '../../components/ResultState'
@@ -260,7 +261,7 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
       reason: 'The reliability study has not run. Set a goal and run it.' }
   }
   const open: ChapterOpen = { panel: 'results', tab: 'adequacy' }
-  // No goal, so the study certified nothing: the cause is known and the fix is a step (UX review N13).
+  // No goal, so the study judged nothing: the cause is known and the fix is a step (UX review N13).
   if (r.lole == null && r.target == null) {
     return { label, value: '', state: 'not_modelled', open: { step: 'goal' },
       reason: 'No reliability goal is set, so the study gave no shortfall figure. Set an allowed shortfall in Goal and run it again.' }
@@ -269,11 +270,11 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
     return { label, value: '', state: 'unavailable', open,
       reason: 'The study ran, but its shortfall figure is not established.' }
   }
-  const verdict = r.verdict === 'pass' ? (r.fuelAssumed ? 'Certified if the fuel lasts through every outage' : 'Certified') : r.verdict === 'fail' ? 'Not certified'
-    : r.verdict === 'inconclusive' ? 'Not decided' : null
+  const verdict = r.verdict === 'pass' || r.verdict === 'fail' || r.verdict === 'inconclusive'
+    ? `${verdictWord(r.verdict)}${r.verdict === 'pass' && r.fuelAssumed ? ', if the fuel lasts through every outage' : ''}` : null
   // Both cases miss the goal in different periods: the figure is the good case's, so its period is too.
   const period = r.assumed?.missedIn?.[0] ?? r.period
-  const basis = r.target == null ? 'No goal set'
+  const basis = r.target == null ? 'No reliability goal set'
     : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr${period
       ? ` in every period. This is the ${period} period${r.verdict === 'pass' ? ', the highest' : ', the worst one'}` : ''}`
   // Which engine made the figure (UX review N10): Expert's other panels name theirs.
