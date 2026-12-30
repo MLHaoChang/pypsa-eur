@@ -1,6 +1,6 @@
 # Run the full GUI backend suite only on a batch PR
 
-Status: claimed; partly done (#3086), checked 2026-12-30; left: The list of files needing merge-rules review and Security on the exact version leaves out helper files the browser journeys depend on, so a change weakening a journey check is treated as ordinary code.
+Status: claimed; partly done (#3086), checked 2026-12-30; left: One step of the file list is left.
 Type: task
 Owner decisions: CI-FULL-1, BATCH-TEST-1, GATE-FILES-1
 

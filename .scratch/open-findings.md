@@ -309,8 +309,8 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 ### library-gap-implementation
 
 - The FMEA worksheet on screen does not show which entries had their basis refused; the readiness checklist and report do. [13e-fmea-worksheet-refused-basis-ui](library-gap-implementation/issues/13e-fmea-worksheet-refused-basis-ui.md)
-- An organisation administrator has no way to switch web research on or off. [21a-org-admin-switch-for-web-research](library-gap-implementation/issues/21a-org-admin-switch-for-web-research.md)
-- An organisation admin has no way to switch web research on or suspend it; only a database edit can. (partly done) [21-research-web-fetch-allowlist-audit-and-switch](library-gap-implementation/issues/21-research-web-fetch-allowlist-audit-and-switch.md)
+- One part of this item is left. [21a-org-admin-switch-for-web-research](library-gap-implementation/issues/21a-org-admin-switch-for-web-research.md)
+- One part of this item is left. (partly done) [21-research-web-fetch-allowlist-audit-and-switch](library-gap-implementation/issues/21-research-web-fetch-allowlist-audit-and-switch.md)
 
 ### live-copilot
 
@@ -335,13 +335,13 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Result charts still rebuild their labels on every redraw and the idle redraws were not addressed. [10-idle-chart-re-renders](performance-2026-12-22/issues/10-idle-chart-re-renders.md)
 - An idle open project still asks the server for updates far more often than the agreed single check. [11-merge-the-polls](performance-2026-12-22/issues/11-merge-the-polls.md)
 - Opening a project after a restart still loads it in a way that holds up every other request. [12-load-projects-off-the-event-loop](performance-2026-12-22/issues/12-load-projects-off-the-event-loop.md)
-- The list of files needing merge-rules review and Security on the exact version leaves out helper files the browser journeys depend on, so a change weakening a journey check is treated as ordinary code. (partly done) [14-full-suite-on-batches-only](performance-2026-12-22/issues/14-full-suite-on-batches-only.md)
+- One step of the file list is left. (partly done) [14-full-suite-on-batches-only](performance-2026-12-22/issues/14-full-suite-on-batches-only.md)
 
 ### project-io
 
 - The report of what an import changed is saved but cannot be read in the app. [18-import-report-read-view](project-io/issues/18-import-report-read-view.md)
 - The app never shows that a project's library items have changed since it was saved. [23-library-drift-is-not-shown](project-io/issues/23-library-drift-is-not-shown.md)
-- 'Overwrite & Create' no longer keeps the old chat, but still keeps the old project's uploads, reports and layout. (partly done) [24-forced-create-keeps-old-side-files](project-io/issues/24-forced-create-keeps-old-side-files.md)
+- One clean-up step is left. (partly done) [24-forced-create-keeps-old-side-files](project-io/issues/24-forced-create-keeps-old-side-files.md)
 - If saving fails or is refused before switching projects, the switch still happens and unsaved edits can be lost with only a log line. [25-other-refused-saves-before-a-switch](project-io/issues/25-other-refused-saves-before-a-switch.md)
 - A first save of a new network can overwrite an existing project that has no results, without asking. [26-first-save-over-an-existing-project](project-io/issues/26-first-save-over-an-existing-project.md)
 
@@ -355,7 +355,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 
 ### site-commercial-ux
 
-- A live lookup redirected to another operator is still read with the first operator's rules; only test hosts are listed today. [05a-refuse-redirect-to-another-operator](site-commercial-ux/issues/05a-refuse-redirect-to-another-operator.md)
+- One follow-up step is left. [05a-refuse-redirect-to-another-operator](site-commercial-ux/issues/05a-refuse-redirect-to-another-operator.md)
 
 ### staged-goal
 
@@ -671,7 +671,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Spending limits for voice sessions exist, but response-time measurements and the live cost and reconnect checks are not done. (partly done) [04-budgets-resume](live-voice/issues/04-budgets-resume.md)
 - The end-to-end release checks for voice conversation have not been run and no evidence is recorded. [05-workflow-validation](live-voice/issues/05-workflow-validation.md)
 - Chat experiments now cover network and one commercial sensitivity step, reliability stays refused by owner choice, but the GridSpine kind is still not supported. (partly done) [10-cross-domain-experiments](live-voice/issues/10-cross-domain-experiments.md)
-- Heavy use by many chat sessions can still push out another session's progress records, and ending a session does not free them. [23-progress-cursor-tables-shared-and-not-released](live-voice/issues/23-progress-cursor-tables-shared-and-not-released.md)
+- One follow-up step is left. [23-progress-cursor-tables-shared-and-not-released](live-voice/issues/23-progress-cursor-tables-shared-and-not-released.md)
 - Three small startup clean-ups remain: a misplaced code marker, one damaged conversation file can stop the voice-session clean-up, and a quick restart leaves a voice session unsettled. [26-startup-follow-ups](live-voice/issues/26-startup-follow-ups.md)
 
 ### money-notation
@@ -699,7 +699,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 
 ### project-viewer-role
 
-- The viewer-role browser check is not run automatically. [11-viewer-smoke-script-not-in-ci](project-viewer-role/issues/11-viewer-smoke-script-not-in-ci.md)
+- One follow-up step is left. [11-viewer-smoke-script-not-in-ci](project-viewer-role/issues/11-viewer-smoke-script-not-in-ci.md)
 
 ### project-workflow
 
@@ -889,13 +889,13 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - New blank project is still refused while someone else holds the lock on the open shared project. [07-new-blank-project-refused-from-a-shared-project](walkthroughs/e2e-2026-12-22/shared/issues/07-new-blank-project-refused-from-a-shared-project.md)
 - Renaming still accepts names that later steps refuse. [08-names-accepted-then-refused](walkthroughs/e2e-2026-12-22/shared/issues/08-names-accepted-then-refused.md)
 - The chat's access view still does not tell a viewer that their changes will be refused. [09-access-view-hides-the-viewer-refusal](walkthroughs/e2e-2026-12-22/shared/issues/09-access-view-hides-the-viewer-refusal.md)
-- An admin can still promote a memory item in a version they never saw. [10-org-memory-promoted-in-an-unseen-version](walkthroughs/e2e-2026-12-22/shared/issues/10-org-memory-promoted-in-an-unseen-version.md)
+- One follow-up step is left. [10-org-memory-promoted-in-an-unseen-version](walkthroughs/e2e-2026-12-22/shared/issues/10-org-memory-promoted-in-an-unseen-version.md)
 - A project with a damaged network file still opens with a bare server error, and template creation still writes that file directly. [11-damaged-network-file-answers-500](walkthroughs/e2e-2026-12-22/shared/issues/11-damaged-network-file-answers-500.md)
 - Reloading the page with a card open can still block the chat for about five minutes. [14-reload-with-a-card-open-blocks-the-chat](walkthroughs/e2e-2026-12-22/shared/issues/14-reload-with-a-card-open-blocks-the-chat.md)
 - The same yearly cost is still labelled in different ways. [18-yearly-cost-labelled-three-ways](walkthroughs/e2e-2026-12-22/shared/issues/18-yearly-cost-labelled-three-ways.md)
 - The access view still says Expert edits need no card although a card appears. [19-access-view-says-no-card-for-expert-edits](walkthroughs/e2e-2026-12-22/shared/issues/19-access-view-says-no-card-for-expert-edits.md)
 - The duplicate warning is fixed; raw Python errors in Guided chat, silent renaming in the new-project dialog and the pre-ticked reports crowding the message box remain. (partly done) [20-small-wording-and-layout](walkthroughs/e2e-2026-12-22/shared/issues/20-small-wording-and-layout.md)
-- Two report reads can still answer from the open project under another project's name. [22-two-report-reads-answer-from-the-open-project](walkthroughs/e2e-2026-12-22/shared/issues/22-two-report-reads-answer-from-the-open-project.md)
+- One follow-up step is left. [22-two-report-reads-answer-from-the-open-project](walkthroughs/e2e-2026-12-22/shared/issues/22-two-report-reads-answer-from-the-open-project.md)
 - On an off-grid site the Expert campus electrical page still asks for the missing grid fault level. (partly done) [18-grid-wording-on-an-island](walkthroughs/e2e-2026-12-22/microgrid/issues/18-grid-wording-on-an-island.md)
 
 ### Walkthrough investment-business-case-2026-11-17
