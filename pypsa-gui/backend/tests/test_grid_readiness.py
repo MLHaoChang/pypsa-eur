@@ -523,8 +523,9 @@ def test_a_retired_battery_shaves_only_the_periods_it_is_still_in_service():
     """Built in 2030 with a 5-year life: in service from 2030 through 2034, and
     out in 2035, the year it reaches build + life. The peak check asks each
     period on its own, so a 10 MW shortfall (50 MW load on a 40 MW import) is
-    shaved in 2030 and stands in 2035. A build year of 0 stays in service
-    after that same life."""
+    shaved in 2030 and stands in 2035. Without a build
+    year the same life counts from the plan's first period, as in the solve,
+    and the battery is there before the plan too."""
     periods = [2030, 2035]
     steps = pd.date_range("2030-01-01", periods=4, freq="h")
     idx = pd.MultiIndex.from_product([periods, steps], names=["period", "timestep"])
@@ -560,8 +561,8 @@ def test_a_retired_battery_shaves_only_the_periods_it_is_still_in_service():
     assert rows["2035"]["firm"][1]["rule"] == "no committed ride-through battery"
 
     n.storage_units.at["rt", "build_year"] = 0
-    still = SP.ride_through_batteries(n, island, 2099)
-    assert still["names"] == ["rt"] and still["p_mw"] == 20.0
+    for year, names in ((2029, ["rt"]), (2030, ["rt"]), (2034, ["rt"]), (2035, []), (2099, [])):
+        assert SP.ride_through_batteries(n, island, year)["names"] == names
 
 
 @pytest.mark.parametrize("tid, product", [("eh_h2_hub", "h2_offtake"), ("eh_h2_hub_staged", "h2_offtake"),

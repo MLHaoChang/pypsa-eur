@@ -348,6 +348,39 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     ce._unstated_in_run.cache_clear()
 
 
+@pytest.mark.parametrize("periods, build_year, life, moved", [
+    ([2030, 2040], 0, 25.0, True),
+    ([2030, 2040], 2030, 25.0, False),
+    ([2030, 2040], 0, float("inf"), False),
+    ([2030], 0, 25.0, True),
+    ([], 0, 25.0, False),
+])
+def test_a_run_that_read_other_years_than_the_solve_is_stale(hub, tmp_path, periods, build_year, life, moved):
+    n = hub_network(priced=True)
+    if periods:
+        n.set_investment_periods(periods)
+    n.generators.loc["pv", ["build_year", "lifetime"]] = [build_year, life]
+    n.export_to_netcdf(str(project_registry.project_dir(hub) / "network.nc"))
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert ce.run_changes(hub) == ()
+    path = ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_MANIFEST
+    m = json.loads(path.read_text())
+    assert m.pop("years_rule") == 1
+    path.write_text(json.dumps(m))                            # as a run from before the rule
+    assert ce.run_changes(hub) == ((ce.RUN_OTHER_YEARS,) if moved else ())
+    assert ce.get_state(hub)["stale"] is moved
+    # the project's folder moved, and the file at the old place is gone or another one since
+    stray = tmp_path / "network.nc"
+    stray.write_bytes(b"another")
+    for old in ("/old/place/network.nc", str(stray)):
+        path.write_text(json.dumps({**m, "network_path": old}))
+        assert ce.run_changes(hub) == ((ce.RUN_OTHER_YEARS,) if moved else ())
+    network = project_registry.project_dir(hub) / "network.nc"
+    network.write_bytes(b"saved again")                       # no file as the run read it: the other checks answer
+    assert ce.run_changes(hub) == (ce.RUN_INPUTS_CHANGED,)
+
+
 def _older_run(hub, edit):
     """A run whose own campus file is ``edit``-ed, as an earlier version of the app may have left it."""
     ce.draft(hub)

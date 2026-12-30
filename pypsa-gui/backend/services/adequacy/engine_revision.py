@@ -79,6 +79,16 @@ one on a part of the site with an import of its own, used to drop out of the
 certification. An older study is marked when its network has one
 (``archetypes.unconnected_refusal``) or is not at hand.
 
+Revision 15 (E1-47, E1-49): a unit is in service in the periods the solve has it
+in. One without a build year and with a lifetime was in none, and one without a
+lifetime never ended. An older study of a staged plan is marked, whatever it
+says, unless its network shows that no unit is in other periods now.
+
+Revision 16 (E4-60): of several batteries the one more likely to be no help in a
+failure covers the planned use first. An older study of a site with more than
+one battery, at least one of them with an automatic control, is marked: it has
+no hours, or hours from another order.
+
 Revision 17 (E4-40): a generator that burns a fuel has to start when it is
 called, and may fail to, alone or with others. An older study is spared only
 when its network has none that can.
@@ -176,10 +186,29 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         or (made < 10 and not _proved(_no_run_up, n))
         or (made < 13 and not _proved(_reach_does_not_matter, n))
         or (made < 14 and not _proved(_every_load_is_connected, n))
+        # The one place beside `ENGINE_REVISION` that holds this correction's number.
+        or (made < 15 and _units_moved(report, n))
+        or (made < 16 and n is not None and _battery_order_may_matter(n))
         or (made < 17 and not _proved(_every_set_starts, n))
         or (made < 18 and not _proved(_nothing_is_lost, n))
         or (made < 18 and not _proved(_no_section_beside_sets, n))
     )
+
+
+def _units_moved(report, n) -> bool:
+    """Whether the plan has a unit that an older study had in other periods than the solve. Without the network,
+    whether the study may be of a plan with several periods."""
+    if n is None:
+        return (
+            not isinstance(report, dict)
+            or report.get("period_basis") != "single_period"
+        ) and _stage_count(report) != 1
+    from services.period_utils import reads_otherwise
+
+    try:
+        return reads_otherwise(n)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
 
 
 def battery_cause(record, n) -> str:
@@ -292,6 +321,20 @@ def _battery_rule_may_matter(n) -> bool:
         return True
 
 
+def _battery_order_may_matter(n) -> bool:
+    """Whether the site has several batteries that serve hours, one of them with a control, and a connection."""
+    try:
+        named = [
+            str(x).strip().casefold() == "automatic"
+            for frame in (n.storage_units, n.stores)
+            if "relief_control" in frame
+            for x in frame["relief_control"]
+        ]
+        return any(named) and _batteries(n) > 1 and _has_a_connection(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+
+
 def _joins_links(n) -> bool:
     """Whether several Links are one connection, which fail together from revision 7 on."""
     from services.adequacy.grid_connection import connection_groups
@@ -301,11 +344,16 @@ def _joins_links(n) -> bool:
 
 
 def _counts_a_battery(n) -> bool:
+    return _batteries(n) > 0
+
+
+def _batteries(n) -> int:
+    """How many storages serve hours."""
     from services.solver import bess_roles
     from services.solver.storage_inventory import SPLIT, list_storages
 
     n.storage_units, n.stores  # noqa: B018  an unreadable network raises here
-    return any(
+    return sum(
         bess_roles.hourly_credit(
             bess_roles.store_role(n.stores, e.name)
             if e.layout == SPLIT

@@ -25,10 +25,12 @@ import numpy as np
 
 from services.adequacy.mc import (
     _block_store_names,
+    _discharge_by_power,
     _dispatch,
     _fullest_first,
-    _passes,
+    _now_by_power,
     _PocketRun,
+    _served,
     _store_mw,
     _within_room,
 )
@@ -795,36 +797,54 @@ class PartRun(_PocketRun):
     ):
         left = np.repeat(p_nom[:, None], deficit.size, axis=1)
         self._alone_first(h, soc, left, p_nom, e_nom, eff_s, eff_d, order)
-        work = self._work(soc, e_nom, eff_s, eff_d, order=order)
+        work = self._work(soc, e_nom, eff_s, eff_d, order=order, p_nom=p_nom)
         rest, _slope = self._in_order(h, deficit, soc, left, eff_s, eff_d, work, split)
         return rest
 
     def flow(
         self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d, split=None, busy=None
     ) -> tuple:
+        # A step asks again at every change in it, each time for all that ``split``
+        # found missing, not for what the stores left the last time.
+        asked = self.nets, self.own_def
+        self.nets, self.own_def = list(self.nets), list(self.own_def)
         power, own_slope, unserved, short = self._alone_flow(
             h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy
         )
-        work = self._work(soc, e_nom, eff_s, eff_d, busy=busy)
+        work = self._work(soc, e_nom, eff_s, eff_d, busy=busy, p_nom=p_nom)
         rest, slope = self._in_order(h, deficit, soc, power, eff_s, eff_d, work, split)
+        self.nets, self.own_def = asked
         return rest, slope + own_slope, unserved, short
 
-    def _work(self, soc, e_nom, eff_s, eff_d, *, order=None, busy=None):
+    def _work(self, soc, e_nom, eff_s, eff_d, *, order=None, busy=None, p_nom=None):
         """``_in_order``'s ``work``: over a whole step with ``order``, else the
-        slopes within one."""
+        slopes within one. ``p_nom``: the stores' power, which they share a need
+        by where ``by_power`` (E4-60)."""
 
-        def step(need, power, share, limits):
+        def size(share):
+            return np.broadcast_to((p_nom * share)[:, None], soc.shape)
+
+        def step(need, power, share, limits, by_power=False):
             before = soc.copy()
+            if by_power:
+                rest = _discharge_by_power(
+                    need, soc, power * share[:, None], size(share), eff_d * share, limits
+                )  # fmt: skip
+                return rest, soc - before
             rest = _dispatch(
                 need, soc, power * share[:, None], e_nom, eff_s / share, eff_d * share,
                 order, limits, limits,
             )  # fmt: skip
             return rest, soc - before
 
-        def slopes(need, power, share, limits):
+        def slopes(need, power, share, limits, by_power=False):
             _row, mw = limits
             args = e_nom, eff_s / share, eff_d * share, busy
             power = power * share[:, None]
+            if by_power:
+                return _now_by_power(
+                    need, soc, power, size(share), e_nom, eff_d * share, limits
+                )
             rest, slope = _fullest_first(need, soc, power, *args)
             if self.in_pocket.any():
                 rest, slope = _within_room(
@@ -886,11 +906,10 @@ class PartRun(_PocketRun):
         and with what it has left, then the reference's stores (or, with a
         surplus, all of them), then the parts' stores for what is still missing.
 
-        ``work(need, power, share, limits)`` runs some stores for ``need`` MW of
+        ``work(need, power, share, limits, by_power)`` runs some stores for ``need`` MW of
         the reference; a MW at a store's bus is ``share`` MW of the reference.
         ``left``: MW each store can still give or take, at its bus. ``split``:
-        all stores serve its ``first``, then the ``free`` ones the ``rest``
-        (``mc._passes``)."""
+        whose turn it is (``mc._served``); this order holds within each turn."""
         total = np.zeros(soc.shape)
         given = np.zeros(soc.shape)
         free = np.full(deficit.shape, np.inf)
@@ -903,12 +922,15 @@ class PartRun(_PocketRun):
 
         to_top = self._to_top()
 
+        able, by_power = np.ones((1, 1), dtype=bool), False  # of this turn
+
         def run(need, which, share, at=None):
             nonlocal left, total, given
             may = which & able
             power = self.gate(
-                h, np.where(may, np.maximum(left, 0.0), 0.0), need, soc, given
-            )
+                h, np.where(may, np.maximum(left, 0.0), 0.0), need, soc, given,
+                by_power=by_power,
+            )  # fmt: skip
             # A pocket's limit counts at its bus too; all of its stores share it.
             lack, spare = (
                 np.array([share[x][0] if x.any() else 1.0 for x in in_pocket])[:, None]
@@ -923,7 +945,7 @@ class PartRun(_PocketRun):
                     spare[k] = (share * to_top[0])[used][0]
                 lack[k] = self._drawn_over(k, at) or lack[k]
             mw = np.where(need > 0.0, give * lack, room * spare)
-            rest, slope = work(need, power, share, (self.room_of, mw))
+            rest, slope = work(need, power, share, (self.room_of, mw), by_power)
             at_bus = _store_mw(slope, eff_s, eff_d)
             left = left - np.abs(at_bus)
             given = given + np.maximum(-at_bus, 0.0)
@@ -972,9 +994,11 @@ class PartRun(_PocketRun):
             rest = run(need, which[:, None], np.where(back_top > 0.0, back_top, 1.0))
             return np.where(deficit > 0.0, rest, deficit)
 
-        out = np.zeros(deficit.shape)
-        for deficit, able in _passes(deficit, split):
-            for lack, which in ((True, ~kept), (False, one > 0.0)):
+        def once(deficit, those, shared):
+            nonlocal able, by_power
+            able, by_power = those, shared
+            # What is shared by power is a shortfall: the first turn has the surplus.
+            for lack, which in ((True, ~kept), (False, one > 0.0))[: 2 - shared]:
                 for j, mine in enumerate(self.in_part):
                     deficit = serve(j, mine & which, one, deficit, lack=lack)
                     into, back = reach[j]
@@ -1000,8 +1024,9 @@ class PartRun(_PocketRun):
                     share = np.where(there > 0.0, there, 1.0)
                     deficit = serve(j, (there > 0.0) & kept, share, deficit, lack=True)
                 deficit = last(kept & (back_top > 0.0), deficit)
-            out = out + deficit
-        return out, total
+            return deficit
+
+        return _served(deficit, split, once), total
 
     def _drawn_over(self, k: int, j) -> float | None:
         """The share of a MW that reaches part ``j`` of pocket ``k`` from where

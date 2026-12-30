@@ -1502,6 +1502,18 @@ def test_a_way_round_counts_only_where_it_is_there_in_every_period():
     assert operating_reserve.behind_imports(n) == {"grid"}
     n.links.loc["cable", "build_year"] = 2030
     assert operating_reserve.behind_imports(n) == set()
+    n.links.loc["cable", "build_year"] = 0  # none entered: from the first period on
+    assert operating_reserve.behind_imports(n) == set()
+    n.links.loc["cable", "lifetime"] = 5.0
+    assert operating_reserve.behind_imports(n) == {"grid"}
+
+
+def test_a_unit_without_a_build_year_can_give_its_power_from_the_first_period():
+    n = _fleet()
+    n.set_investment_periods([2030, 2035])
+    n.generators["build_year"], n.generators["lifetime"] = 0, 5.0
+    there = operating_reserve._avail(n, "Generator", n.snapshots, ["g1"])["g1"]
+    assert there.groupby(level=0).max().tolist() == [1.0, 0.0]
 
 
 def test_a_stored_plan_reads_out_of_date_only_where_its_reserve_was_held_elsewhere():
