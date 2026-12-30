@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { kpiText, servedReasonText } from './businessCaseReport'
 import { BOTH_SIDES_AGE, headlines, projectFlagWords, statedFlags } from './financeModel'
-import { ageingNote } from './ageingWords'
+import { AGEING_ABOVE, ageingNote, ageingOnce, seeAbove } from './ageingWords'
 
 const LEAD = 'Not established: the effect of solar and wind ageing is not known, because '
 const CODE = 'ageing_not_established:aged_solve_failed:infeasible:targets=min_renewable_fraction'
@@ -50,6 +50,16 @@ describe('ageing not known', () => {
     const kpi = { value: null, status: 'not_established', reason: `operating_not_established: line_not_established:${CODE}` }
     expect(kpiText(kpi as never, 'amount', { row_reason: { project_post_tax: items } } as never, 'project_npv')).toBe(SAID)
     expect(kpiText(kpi as never, 'amount')).toBe(SAID)
+  })
+})
+
+describe('said once', () => {
+  const said = ageingNote('ageing_not_established:no_solve_left_in_run_budget')
+  it('points back to the sentence that stands above', () => {
+    expect(seeAbove(said, said)).toBe(AGEING_ABOVE)
+    expect(seeAbove(`${said}; no P&L`, said)).toBe(`${AGEING_ABOVE}; no P&L`)
+    expect(seeAbove('no P&L', said)).toBe('no P&L')
+    expect(ageingOnce([said, 'n/a', said, undefined])).toEqual([said, 'n/a', AGEING_ABOVE, undefined])
   })
 })
 

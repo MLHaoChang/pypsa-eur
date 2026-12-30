@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { businessCaseApi } from '../../../api/businessCase'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
+import { ageingOnce } from '../../results/investment/ageingWords'
 import { kpiText, KPI_ORDER } from '../../results/investment/businessCaseReport'
 import { money } from '../../../utils/money'
 import { InputsLink } from '../../results/commercialResults'
@@ -39,6 +40,8 @@ export function BusinessCaseTile() {
   const missing = report ? SHOW.map(([key]) => report.kpis?.[key]).find(k => k && k.status !== 'ok') : undefined
   const allMissing = !!report && SHOW.every(([key]) => report.kpis?.[key]?.status !== 'ok')
   const financeFix = !!missing && FINANCE_REASONS.includes(missing.reason ?? '')
+  // E5-21: the ageing sentence once on the card.
+  const figures = ageingOnce(SHOW.map(([key, , fmt]) => figure(key, fmt)))
   return (
     <div data-testid="hub-results-business-case" className="flex flex-col gap-1.5 rounded border border-border p-3 text-[12px]">
       <span className="font-semibold text-text">Business case</span>
@@ -52,10 +55,10 @@ export function BusinessCaseTile() {
           {financeFix && <>{' '}<InputsLink block="finance" label="Finance inputs ›" backTo="Business case" testId="hub-results-bc-finance" /></>}</p>
       ) : report ? (
         <dl className="grid grid-cols-2 gap-2">
-          {SHOW.map(([key, label, fmt]) => (
+          {SHOW.map(([key, label], i) => (
             <div key={key} data-testid={`hub-results-bc-${key}`}>
               <dt className="text-muted">{label}</dt>
-              <dd className="text-text">{figure(key, fmt)}</dd>
+              <dd className="text-text">{figures[i]}</dd>
             </div>
           ))}
         </dl>

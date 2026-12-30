@@ -33,6 +33,20 @@ export function ageingWords(reason: string): string {
   return step ? `${said} ${step}` : said
 }
 
+/** What a row says where its ageing sentence already stands above it. */
+export const AGEING_ABOVE = 'Not established: ageing of solar and wind, see above'
+const LEAD = words.sentence.split('{reason}')[0]
+
+/** `note` pointing back to `above` instead of saying it again. */
+export const seeAbove = (note: string, above: string | null) =>
+  above ? note.split(above).join(AGEING_ABOVE) : note
+
+/** The texts of one card: an ageing sentence in full the first time, then pointed back to. */
+export function ageingOnce<T extends string | null | undefined>(texts: T[]): (T | string)[] {
+  const said = new Set<string>()
+  return texts.map(t => !t?.includes(LEAD) ? t : said.has(t) ? AGEING_ABOVE : (said.add(t), t))
+}
+
 /** A yearly target left out of a side's aged solve, from the flag's
  *  `<plan|today>:<target>[:<reached>:<asked>]`; the unserved-load limit in MWh a year. */
 export function ageingMissedWords(v: string): string {
