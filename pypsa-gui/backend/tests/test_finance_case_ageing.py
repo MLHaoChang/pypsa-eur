@@ -896,3 +896,24 @@ def test_only_a_case_with_an_ageing_unit_reads_out_of_date(rates, ages):
 
     before = {k: v for k, v in rules.items() if k != "ageing"}
     assert (key(rules) != key(before)) is ages
+
+
+def test_a_line_that_only_one_loss_point_has_is_read():
+    """A line can first appear at the full loss (a purchase the half never needs)."""
+    from services.finance.case import TemplateLine
+
+    bought = TemplateLine("energy:bought", "energy", -10.0, "energy")
+    lines = A._aged_lines(
+        SimpleNamespace(lines=()),
+        SimpleNamespace(lines=()),
+        [SimpleNamespace(lines=()), SimpleNamespace(lines=(bought,))],
+        ["pv"],
+        [{"pv": 1.0}, {"pv": 2.0}],
+        {"pv": 1.0},
+        {"pv": pd.Series([2.0]).to_numpy()},
+        pd.Series([2030]).to_numpy(),
+    )
+    assert [ln.key for ln in lines] == [
+        "ageing:2:energy:bought",
+        "ageing_base:2:energy:bought",
+    ]

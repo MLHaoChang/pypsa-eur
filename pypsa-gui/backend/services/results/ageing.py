@@ -546,6 +546,8 @@ def _difference(
     """The line `after − before` (a missing line is 0), or None when there is
     none. Keeps every field that steers the money over the years."""
     ref = after if after is not None else before
+    if ref is None:
+        return None  # a line only another loss point has
     if before is not None and before.amount is None:
         return None  # the case is already not established on this line
     if after is not None and after.amount is None:
