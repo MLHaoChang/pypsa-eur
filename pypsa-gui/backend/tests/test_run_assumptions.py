@@ -135,7 +135,7 @@ def test_a_typed_rate_alone_on_a_machine_with_two_cases_names_the_repair_time_us
     assert key not in _keys(run_assumptions(n, {}, None))
     n.links.loc["site_transformer", "outage_rate_value"] = 0.005
     row = _row(run_assumptions(n, {}, None), key)
-    assert (row["value"], row["shown"], row["source"]) == (3311.0, "3,311 h", RANGE_SOURCE)  # fmt: skip
+    assert (row["value"], row["shown"], row["source"]) == (3311.0, "3311 h", RANGE_SOURCE)  # fmt: skip
     found = {c.name: c for c in rbd.components(rbd.template_rbd(n).root)}
     assert found["site_transformer"].mttr_hours == 3311.0
     n.links.loc["site_transformer", "mttr_hours"] = 72.0
