@@ -97,6 +97,28 @@ def _st(body):
     return {s["stage"]: (s["status"], s["freshness"]) for s in body["stages"]}
 
 
+@pytest.mark.parametrize(
+    "reason",
+    ["half \ud800", "a long note " * 2_000, "a long note " * 300_000],
+    ids=["half", "long", "several MB"],
+)
+def test_the_page_names_a_note_that_no_answer_can_carry(
+    client, api_project, project_storage_dir, reason
+):
+    name = api_project("chain_note")
+    d = project_storage_dir(name)
+    study_chain.mark_attempt(d, "ram", "failed", reason="no data")
+    path = d / "metadata.json"
+    meta = json.loads(path.read_text())
+    meta["study_chain"]["attempts"]["ram"]["reason"] = reason
+    path.write_text(json.dumps(meta))
+    body = _chain(client, name)
+    (row,) = (s for s in body["stages"] if s["stage"] == "ram")
+    assert row["status"] == R.UNREADABLE
+    assert "the stored attempt does not fit the attempt schema" in json.dumps(row)
+    assert "a long note" not in json.dumps(body) and "half" not in json.dumps(row)
+
+
 def test_route_reads_every_stage(
     client, api_project, project_storage_dir, net_of, key_of, ctx_of
 ):

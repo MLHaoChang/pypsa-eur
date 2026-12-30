@@ -183,7 +183,7 @@ def test_fuel_autonomy_and_frequency_are_their_own_state_on_the_hand_off(hub):
     verdicts = {
         r["rule"]: (r["verdict"], r["facts"][0]["value"]) for r in gate["rules"]
     }
-    assert verdicts["mg.fuel.autonomy"] == ("not_evaluated", "not_modelled")
+    assert verdicts["mg.fuel.autonomy"] == ("not_evaluated", "not_run")
     assert verdicts["mg.island.frequency"] == ("not_evaluated", "not_run")
     run = _run_with(gate)
     checks = run_handoff.checks(run)
@@ -192,7 +192,7 @@ def test_fuel_autonomy_and_frequency_are_their_own_state_on_the_hand_off(hub):
         "mg.fuel.autonomy",
         "mg.island.frequency",
     ]
-    assert checks["not_evaluated"][0]["reason"] == run_gates.MG_NO_FUEL
+    assert checks["not_evaluated"][0]["reason"] == "the island check has not run"
     assert {c["severity"] for c in checks["not_evaluated"]} == {"warn"}
     # The stated targets are never "covered" while a rule is not evaluated.
     [targets] = [

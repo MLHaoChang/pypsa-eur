@@ -213,6 +213,11 @@ SCHEDULE_CODE = "connection_schedule"
 #: The mark, on a RAM record or file and on a mix's availability figure, that
 #: the schedule was counted.
 SCHEDULE_KEY = "connection_schedule"
+#: ``stale_because`` code of the RAM record of a network with a connection or feeder
+#: limited below its rating, written before availability counted that limit (E4-07).
+LIMITS_CODE = "branch_limits"
+#: The mark, where ``SCHEDULE_KEY`` stands, that the limits were counted.
+LIMITS_KEY = "branch_limits"
 #: The one RAM skip that reads no diagram, so it needs no periods.
 RAM_NO_TARGET = (
     "No firm floor is held: the study basis and the scenario give no "
@@ -525,7 +530,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             if raw.get("by_period") is not None
             else {}
         ),
-        **({SCHEDULE_KEY: True} if raw.get(SCHEDULE_KEY) is True else {}),
+        **{k: True for k in (SCHEDULE_KEY, LIMITS_KEY) if raw.get(k) is True},
     }
     if group.pins_inputs:
         # NaN and infinity are read from a file as numbers and have no fingerprint.
@@ -537,7 +542,8 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
 
 
 def validate_attempt(raw: Any) -> dict:
-    """A running or failed attempt; a failed one names its reason."""
+    """A running or failed attempt; a failed one names its reason. Whether an answer can carry the reason is not checked
+    here: who sends it out must see to that (``evaluate`` checks it, ``job._clean`` of the design cleans it)."""
     _need(isinstance(raw, Mapping), "an attempt must be an object")
     status = raw.get("status")
     _need(
@@ -547,13 +553,11 @@ def validate_attempt(raw: Any) -> dict:
     reason = raw.get("reason")
     if status == FAILED:
         _text(reason, "a failed stage's reason")
-    return _shown(
-        {
-            "status": status,
-            "reason": reason if status == FAILED else None,
-            "at": _when(raw.get("at"), "an attempt's time"),
-        }
-    )
+    return {
+        "status": status,
+        "reason": reason if status == FAILED else None,
+        "at": _when(raw.get("at"), "an attempt's time"),
+    }
 
 
 def record_fingerprint(record: Mapping, group: StageGroup = STUDY) -> str:
@@ -582,6 +586,7 @@ def build_record(
     criteria: Iterable[str] = (),
     by_period: Mapping | None = None,
     schedule_counted: bool = False,
+    limits_counted: bool = False,
     solve_rules: Mapping[str, int] | None = None,
     group: StageGroup = STUDY,
     files: Mapping[str, str] | None = None,
@@ -636,6 +641,7 @@ def build_record(
             "constraints_out": list(constraints_out),
             "by_period": by_period,
             SCHEDULE_KEY: schedule_counted,
+            LIMITS_KEY: limits_counted,
         },
         group,
     )
@@ -644,7 +650,9 @@ def build_record(
 def build_attempt(
     status: str, *, reason: str | None = None, now: _dt.datetime | None = None
 ) -> dict:
-    return validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+    return _shown(
+        validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+    )
 
 
 def _row(
@@ -682,6 +690,7 @@ def evaluate(
     basis: Mapping | None = None,
     staged: bool = False,
     scheduled: bool = False,
+    limited: bool = False,
     solve_rules: Mapping[str, int] | None = None,
     floor_rules: Mapping[str, int] | None = None,
     group: StageGroup = STUDY,
@@ -720,6 +729,8 @@ def evaluate(
     - ``scheduled`` (one period and a connection schedule): the same for a RAM
       record without ``SCHEDULE_KEY`` (``SCHEDULE_CODE``), written when the
       diagram left the schedule out.
+    - ``limited`` (a connection or feeder below its rating in some hour): the same
+      for a RAM record without ``LIMITS_KEY`` (``LIMITS_CODE``).
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
       ``fresh`` only when every compare was made: a pinned network with no
       current fingerprint, a pinned ledger row with no readable ledger, a
@@ -752,7 +763,8 @@ def evaluate(
         if rec is not None and rec["stage"] != stage:
             rec, problem = None, "the stored record is filed under another stage"
         try:
-            attempt = validate_attempt(raw_attempt) if raw_attempt is not None else None
+            if raw_attempt is not None:
+                attempt = _shown(validate_attempt(raw_attempt))
         except StageRecordError:
             problem = problem or "the stored attempt does not fit the attempt schema"
         if problem is not None:
@@ -822,6 +834,9 @@ def evaluate(
         if scheduled and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
             if not rec.get(SCHEDULE_KEY):
                 because.append(SCHEDULE_CODE)
+        if limited and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
+            if not rec.get(LIMITS_KEY):
+                because.append(LIMITS_CODE)
         if stage in SOLVES and rec["status"] == DONE:
             held = rec["inputs"].get("solve_rules", {})
             reached = {

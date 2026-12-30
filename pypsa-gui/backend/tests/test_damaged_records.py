@@ -286,10 +286,13 @@ def test_a_study_record_with_a_text_no_answer_can_carry_is_refused(odd):
     ):
         with pytest.raises(record.StageRecordError):
             record.validate(bad)
+    note = {"status": "failed", "reason": odd, "at": stored["ran_at"]}
+    rows = record.evaluate({}, [], attempts={"planning": note})
+    (row,) = (r for r in rows if r["stage"] == "planning")
+    assert row["status"] == record.UNREADABLE
+    json.dumps(rows, ensure_ascii=False).encode()
     with pytest.raises(record.StageRecordError):
-        record.validate_attempt(
-            {"status": "failed", "reason": odd, "at": stored["ran_at"]}
-        )
+        record.build_attempt("failed", reason=odd)
 
 
 # --- stored files that a page reads ---------------------------------------------------------------------------
