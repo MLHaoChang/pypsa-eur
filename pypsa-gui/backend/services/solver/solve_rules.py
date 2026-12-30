@@ -12,6 +12,7 @@ it is cheap and reads inputs only, never results. A rule that is changed again g
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 from collections.abc import Callable
@@ -342,6 +343,8 @@ def _asking_about(ctx):
     """A rule that reads a file of the project reads this project's, whichever is open."""
     from services.pypsa_service import PyPSAService
 
+    if PyPSAService.solve_target_context() is ctx:
+        return contextlib.nullcontext()
     return PyPSAService.solving_context(ctx)
 
 
