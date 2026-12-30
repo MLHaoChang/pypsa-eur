@@ -22,10 +22,10 @@ import { useResultsViewRequest } from './useResultsViewRequest'
 import WindowSlider, { useWindowRange } from './WindowSlider'
 import {
   CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_GRID, CHART_TOOLTIP, downloadCSV, shortStamp, yAxisLabel,
-  ChartFrame, ChartSourceProvider, useChartSource, type ChartSource, ChartActions, ChartZero, chartFigure, LABEL_PASS, CHART_LEGEND, CHART_HEIGHT, carrierColour, directLabel, bandLabelIndices, legendName, fmtPower,
+  ChartFrame, ChartSourceProvider, useChartSource, type ChartSource, ChartActions, ChartZero, chartFigure, LABEL_PASS, CHART_LEGEND, CHART_HEIGHT, directLabel, bandLabelIndices, legendName, fmtPower,
 } from './shared'
 import {
-  CSV_HEADER, csvRows, flowTotal, fmtMwh, isProcessNode, PROCESS_COLOR, periodLabel, sankeyData, share,
+  CSV_HEADER, csvRows, flowTotal, fmtMwh, isProcessNode, PROCESS_COLOR, periodLabel, sankeyData, seriesColour, share,
   type FlowNode, type FlowSankey,
 } from './energyFlows'
 import { failedReadState } from '../../components/ResultState'
@@ -59,7 +59,7 @@ function FlowLinkShape(props: {
   return (
     <path
       d={`M${sourceX},${sourceY} C${sourceControlX},${sourceY} ${targetControlX},${targetY} ${targetX},${targetY}`}
-      fill="none" stroke={payload.color} strokeWidth={Math.max(1, linkWidth)} strokeOpacity={0.4} />
+      className="ef-link" fill="none" stroke={payload.color} strokeWidth={Math.max(1, linkWidth)} strokeOpacity={0.4} />
   )
 }
 
@@ -105,8 +105,11 @@ export function FlowSankeyChart({ data, width }: {
 }) {
   const perColumn = (c: FlowNode['column']) => data.nodes.filter(n => n.column === c).length
   const height = Math.max(240, 30 * Math.max(perColumn('source'), perColumn('via'), perColumn('destination')))
+  // Recharts names a link by its two nodes and its value, so two sources with equal energy
+  // would leave a stale link behind on new data: draw the diagram afresh when the links change.
+  const drawn = data.links.map(l => `${l.source}>${l.target}:${l.value}:${l.color}`).join()
   const chart = (w?: number) => (
-    <Sankey width={w} height={height} data={data} nodePadding={16} nodeWidth={10}
+    <Sankey key={drawn} width={w} height={height} data={data} nodePadding={16} nodeWidth={10}
             margin={{ left: 160, right: 130, top: 16, bottom: 8 }}
             node={FlowNodeShape as never} link={FlowLinkShape as never}>
       <Tooltip content={<FlowTip />} />
@@ -138,10 +141,19 @@ export function seriesName(key: string): string {
   return m ? `${legendName(m[1])} ${m[2]}` : legendName(key)
 }
 
-function SeriesChart({ title, series, index }: {
-  title: string; series: Record<string, number[]>; index: string[]
+/** Fill strengths for bands that share a colour (two loads, two stores), so they read apart. */
+const SHADES = [0.65, 0.4, 0.85, 0.25]
+
+export function SeriesChart({ title, series, index }: {
+  title: 'Supply' | 'Demand'; series: Record<string, number[]>; index: string[]
 }) {
   const keys = Object.keys(series)
+  const side = title === 'Supply' ? 'supply' : 'demand'
+  const colours = keys.map((k, i) => seriesColour(side, k, i))
+  const nth = (i: number) => colours.slice(0, i).filter(c => c === colours[i]).length
+  const shade = (i: number) => SHADES[nth(i) % SHADES.length]
+  // Past the last strength they repeat, so the outline is dashed from there on.
+  const dash = (i: number) => (nth(i) >= SHADES.length ? '4 3' : undefined)
   if (!keys.length || !index.length) return null
   const full = index.map((t, i) => ({ t: shortStamp(t), ...Object.fromEntries(keys.map(k => [k, series[k][i]])) }))
   const data = thinRows(full)
@@ -161,10 +173,24 @@ function SeriesChart({ title, series, index }: {
           <XAxis dataKey="t" {...CHART_AXIS} minTickGap={40} {...timeAxis(data.length)} />
           <YAxis {...CHART_AXIS} label={yAxisLabel('MW (average)')} />
           <Tooltip {...CHART_TOOLTIP} />
-          <Legend {...CHART_LEGEND} />
+          {/* Each mark is filled as its band is, so bands that share a colour are told apart here too.
+              Drawn here: Recharts' own legend has no fill strength. */}
+          <Legend {...CHART_LEGEND} content={() => (
+            <ul className="flex flex-wrap justify-center gap-x-2.5" data-testid={`ef-legend-${side}`}>
+              {keys.map((k, i) => (
+                <li key={k} className="flex items-center gap-1" style={{ color: colours[i] }}>
+                  <svg width={11} height={11} aria-hidden="true">
+                    <rect x={1} y={1} width={9} height={9} fill={colours[i]} fillOpacity={shade(i)}
+                          stroke={colours[i]} strokeWidth={1.5} strokeDasharray={dash(i)} />
+                  </svg>
+                  {seriesName(k)}
+                </li>
+              ))}
+            </ul>
+          )} />
           {keys.map((k, i) => (
-            <Area key={k} type="monotone" dataKey={k} name={seriesName(k)} stackId="s" stroke={carrierColour(k, i)}
-                  fill={carrierColour(k, i)} fillOpacity={0.6} isAnimationActive={false} />
+            <Area key={k} type="monotone" dataKey={k} name={seriesName(k)} stackId="s" stroke={colours[i]}
+                  fill={colours[i]} fillOpacity={shade(i)} strokeDasharray={dash(i)} isAnimationActive={false} />
           ))}
           {keys.map(k => (
             <Area key={`label:${k}`} type="monotone" dataKey={k} stackId="labels" {...LABEL_PASS} label={bandLabel(k)} />
@@ -242,7 +268,7 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
   }
 
   const win = data.window!
-  const graph = sankeyData(data.rows)
+  const graph = sankeyData(data.rows, Object.keys(data.series?.supply ?? {}))
   const total = flowTotal(data.rows)
   // With "all periods" chosen above, this tab still draws ONE period (its own
   // picker, the first by default): its charts' source line names that period

@@ -15,6 +15,8 @@ describe('sankeyData', () => {
   const g = sankeyData(ROWS)
   const name = (i: number) => `${g.nodes[i].column}:${g.nodes[i].name}`
   const link = (a: string, b: string) => g.links.find(l => name(l.source) === a && name(l.target) === b)
+  /** The links between two nodes: one per source (issue 04). */
+  const between = (a: string, b: string) => g.links.filter(l => name(l.source) === a && name(l.target) === b)
 
   it('has one node per source, via and destination', () => {
     expect(g.nodes.map(n => `${n.column}:${n.name}`).sort()).toEqual([
@@ -35,16 +37,16 @@ describe('sankeyData', () => {
     }
   })
 
-  it('lists the source/via/destination rows behind a link, largest first', () => {
-    const l = link('via:Direct', 'destination:load')!
-    expect(l.rows.map(r => `${r.source}|${r.mwh}`)).toEqual(['solar|600', 'Grid import|250'])
+  it('has one link per source between two nodes, with that source\'s rows', () => {
+    expect(between('via:Direct', 'destination:load').map(l => l.rows.map(r => `${r.source}|${r.mwh}`)))
+      .toEqual([['solar|600'], ['Grid import|250']])
   })
 
-  it('colours each link by the source that supplies most of it', () => {
+  it('keeps each source\'s colour through to the load', () => {
     const color = (src: string) => g.nodes.find(n => n.column === 'source' && n.name === src)!.color
-    expect(link('via:Direct', 'destination:load')!.color).toBe(color('solar'))      // 600 solar vs 250 grid
-    expect(link('source:Grid import', 'via:Battery')!.color).toBe(color('Grid import'))
-    expect(link('via:Battery', 'destination:load')!.color).toBe(color('solar'))     // 100 vs 50
+    expect(color('solar')).not.toBe(color('Grid import'))
+    for (const [a, b] of [['via:Direct', 'destination:load'], ['via:Battery', 'destination:load']])
+      expect(between(a, b).map(l => l.color)).toEqual([color('solar'), color('Grid import')])
   })
 
   it('draws nothing for a zero-energy period', () => {

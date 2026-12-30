@@ -140,6 +140,11 @@
             "bess"
           ],
           "definition"
+        ],
+        [
+          "fuel_pipeline_holds",
+          false,
+          "definition"
         ]
       ],
       "title": "Island requirements"

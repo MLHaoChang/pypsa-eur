@@ -1,6 +1,6 @@
 # Expert > Reliability > Adequacy shows 'LOLE 0.0 h/yr' and folds the failed verdict away
 
-Status: ready-for-human
+Status: done (#3486); merged 2026-12-29, checked against master 2026-12-30
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 

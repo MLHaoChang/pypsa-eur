@@ -274,6 +274,15 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                units="MWh, MW", checked_profiles=("lost-load/1",),
                verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="operation"),
+    ResultView("integrated_design", _RESULTS, "integrated_design", "Integrated design",
+               "the least-cost upgrades that reach the goal, and what is still missing for the "
+               "word validated", "adequacy",
+               (Read("get_integrated_design", MappingProxyType({}), empty_key="answer"),),
+               guided_label="Integrated design",
+               claim_limits="The figures are those of the design's own run, not of the project as it "
+                            "is now, and not of the reliability study. Say its state first.",
+               units="EUR, h/a, %",
+               card="reliability", sub_option="goal_study", card_tab="integrated_design"),
     ResultView("adequacy", _RESULTS, "adequacy", "Adequacy",
                "loss-of-load expectation against the reliability target", "adequacy",
                (_r("get_adequacy_results", kind="adequacy"),),

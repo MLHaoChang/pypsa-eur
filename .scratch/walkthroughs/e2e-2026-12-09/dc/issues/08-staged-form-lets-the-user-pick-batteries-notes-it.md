@@ -1,6 +1,6 @@
 # Staged form lets the user pick Batteries, notes it will be refused, then refuses on Create
 
-Status: needs-triage
+Status: done (#2774); merged 2026-12-15, checked against master 2026-12-30
 Severity: polish
 Area: dc (walkthrough e2e-2026-12-09), step: Create form (staged)
 

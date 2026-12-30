@@ -45,6 +45,7 @@ import logging
 from fastapi import HTTPException
 
 from services import campus_electrical_service as ce, campus_island_sync
+from services.adequacy.lole_verdict import finite
 
 logger = logging.getLogger(__name__)
 
@@ -193,8 +194,8 @@ _LIMIT_WORDS = {"rocof_hz_per_s": ("RoCoF", "Hz/s"), "f_min_hz": ("f min", "Hz")
 
 
 def _number(v):
-    """``v`` when it is a real number (not a bool), else None."""
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    """``v`` when it is a finite number (not a bool), else None."""
+    return v if finite(v) is not None else None
 
 
 def _limit_lines(run: Path) -> list[str]:
@@ -391,7 +392,8 @@ def _project_busy(project) -> str | None:
         return "the frequency cuts are being applied to this project"
     key = project_registry.registry_key(project)
     for job in sq.solve_queue.list_jobs():
-        if job.get("project_key") == key and job.get("status") in ("queued", "running"):
+        if (job.get("project_key") == key and job.get("status") in ("queued", "running")
+                and not sq.has_own_lane(job.get("kind"))):
             return f"the project has a {job.get('kind')} job {job.get('status')}"
     return None
 

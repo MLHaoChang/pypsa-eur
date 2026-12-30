@@ -1,6 +1,6 @@
 # Axis titles clear of the legend, unit once
 
-Status: needs-triage
+Status: done
 Size: S
 Changes an owner decision: No.
 

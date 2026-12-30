@@ -3,7 +3,7 @@
 
 # Dips and restarts in IT-load words
 
-Status: needs-triage
+Status: needs-triage; partly done (#2704), checked 2026-12-30; left: The dips and restart section explains a data centre only when it has no process units; it gives no IT load figures and keeps process-plant words.
 Type: enhancement
 Model: Opus (gridspine output). Review: GK A + UX.
 Size: M

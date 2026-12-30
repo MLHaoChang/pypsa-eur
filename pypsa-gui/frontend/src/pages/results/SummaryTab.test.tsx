@@ -235,6 +235,12 @@ describe('the Summary tab (M3)', () => {
     await waitFor(() => expect(screen.getByTestId('summary-cost').textContent).toContain('of which new build'))
   })
 
+  it('says what is loading while the figures are still being read (UX-EASIER-1)', async () => {
+    for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockImplementation(() => new Promise(() => {}))
+    renderTab()
+    expect((await screen.findByTestId('summary-loading')).textContent).toContain('Loading the costs')
+  })
+
   it('before any solve it says there is nothing yet', async () => {
     for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockResolvedValue(null)
     renderTab()

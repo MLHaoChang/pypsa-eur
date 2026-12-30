@@ -48,7 +48,7 @@ import re
 import pathlib
 from typing import Any
 
-from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, STUDY_UNREADABLE, read_stages, readable_report
 
 logger = logging.getLogger(__name__)
 try:
@@ -2744,7 +2744,11 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = f"Not checked: {why}"
     elif "row" in fuels:
         verdict, value = "pass", "enough"
-        note = f"The fuel tank is large enough, when full, for the critical load's peak for {hours:g} h"
+        facts = fuels["row"]
+        note = (f"The fuel on site that an outage can use lasts the {hours:g} h asked for"
+                if any(b.get("status") in ("row", "pass") for b in facts["fuel"].get("buses", {}).values()) else
+                f"The pipeline is stated to hold for the {hours:g} h of the outage")
+        note = f"{note}. {study_rules.fuel_notes(facts)}".removesuffix(" ")
     elif not found:
         reasons = list(dict.fromkeys(study_rules.refusal_words(v.get("reason") or study_rules.no_reason_words(v))
                                      for v in variants))
@@ -2759,7 +2763,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = "Not checked: the network has none of the island's generators in service, so there is no fuel to check"
     else:
         note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
-    return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h at the critical load's peak", unit=None,
+    return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h of the critical load", unit=None,
                 source="The island requirements' fuel autonomy", project_value=value, verdict=verdict,
                 assumed=req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
                 section="assets", target=target)
@@ -2772,7 +2776,7 @@ def _sidecar_assumed(raw: dict) -> bool:
 
 def _certification(inp: _Inputs) -> dict | None:
     report = (inp.eh_study or {}).get("report")
-    cert = ((report or {}).get("sections") or {}).get("certification") if isinstance(report, dict) else None
+    cert = (report.get("sections") or {}).get("certification") if readable_report(report) else None
     payload = cert.get("payload") if isinstance(cert, dict) else None
     return payload if isinstance(payload, dict) else None
 
@@ -2814,6 +2818,9 @@ def _lole_row(inp: _Inputs) -> dict:
         return _row("lole", req, limit=limit, unit="h/yr", source=source, project_value=None,
                     verdict="unknown", assumed=assumed, note=note, section="scenarios", target=target)
 
+    report = (inp.eh_study or {}).get("report")
+    if not (report is None or readable_report(report)):
+        return unknown(STUDY_UNREADABLE)
     if payload is None or mean is None or years is None or years <= 0:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
                        else "The reliability study did not certify a Monte-Carlo LOLE")
@@ -3894,6 +3901,9 @@ def _project_inputs(project, profile: str | None, source: str):
         if nc.is_file():
             with ce._netcdf_lock():
                 n = pypsa.Network(str(nc))
+            from services.solver.earlier_results import drop_a_plan_with_gaps
+
+            drop_a_plan_with_gaps(n)  # its sizes are none either (E1-62)
     return d, n, profile, codes, unsaved
 
 
