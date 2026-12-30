@@ -429,6 +429,9 @@ def test_a_board_whose_elements_are_all_held_on_one_section_is_refused():
     held = {x: 0 for x in layout.on("main")}
     with pytest.raises(bf.LayoutError, match="cannot be split"):
         bs.best_split(layout, "main", supply, rates=RATES, fixed=held)
+    # The one choice there is was tried: the held elements are the reason, not the limit.
+    with pytest.raises(bf.LayoutError, match="cannot be split"):
+        bs.best_split(layout, "main", supply, rates=RATES, fixed=held, most=1)
 
 
 def test_a_search_that_tries_every_split_says_so():
