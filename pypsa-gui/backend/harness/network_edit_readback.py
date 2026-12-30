@@ -420,7 +420,9 @@ def _plan_cascade_delete_bus(n, args: dict) -> dict:
 
 
 def _plan_set_snapshots(n, args: dict) -> dict:
-    sns, hours = _requested_axis(args.get("start"), args.get("end"), args.get("freq", "h"))
+    sns, hours = _requested_axis(
+        args.get("start"), args.get("end"), args.get("freq", "h")
+    )
     if len(sns) == 0:  # the route refuses an empty index
         raise _Unusable("empty range")
     columns = sorted(str(c) for c in n.snapshot_weightings)

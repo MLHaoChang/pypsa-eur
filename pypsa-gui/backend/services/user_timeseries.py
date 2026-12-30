@@ -973,7 +973,7 @@ def _weigh_adopted_axis(n, blocks, was_coarse: bool) -> None:
         n.snapshot_weightings[col] = hours
 
 
-def _hold_positions(src_index, target) -> "_np.ndarray":
+def _hold_positions(src_index, target) -> _np.ndarray:
     """
     Positions of `target` timestamps in `src_index`, holding a COARSER source
     step across the finer target steps inside it.
@@ -1017,7 +1017,7 @@ def _hold_positions(src_index, target) -> "_np.ndarray":
 _POINT_IN_TIME_ATTRS = frozenset({"state_of_charge_set", "e_set"})
 
 
-def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> "_np.ndarray | None":
+def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray | None:
     """`series` averaged over each step of a week or longer, so mean power × the
     step's hours is the series' own energy. None where this does not apply (the
     axis is finer, or the series is no finer than the axis): the caller then
@@ -1052,7 +1052,7 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> "_np.ndarra
     return out
 
 
-def _average_onto(n, attr: str, series: pd.Series) -> "pd.Series | None":
+def _average_onto(n, attr: str, series: pd.Series) -> pd.Series | None:
     """`_step_means` of a stored series onto the network's snapshots, period by
     period; None where it does not apply (`_reapply_user_ts_to_network` then
     aligns label by label)."""

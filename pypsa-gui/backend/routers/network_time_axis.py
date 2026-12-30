@@ -554,7 +554,6 @@ def _apply_load_growth(periods: list[int]) -> None:
 
 @router.post("/snapshots")
 def set_snapshots(config: SnapshotConfig):
-    import pandas as pd
     n = PyPSAService.get_network()
     # Preserve existing time series BEFORE PyPSA reindexes them to the new snapshots.
     _backup_network_ts_to_user_ts(n)

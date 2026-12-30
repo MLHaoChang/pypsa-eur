@@ -279,11 +279,16 @@ def _calendar_step_weights(n, cfg) -> bool:
     weights = n.snapshot_weightings["objective"]
     if isinstance(sns, pd.MultiIndex):
         periods = sns.get_level_values(0)
-        blocks = [(sns.get_level_values(1)[periods == p], weights[periods == p]) for p in periods.unique()]
+        blocks = [
+            (sns.get_level_values(1)[periods == p], weights[periods == p])
+            for p in periods.unique()
+        ]
     else:
         blocks = [(sns, weights)]
     return any(
-        isinstance(idx, pd.DatetimeIndex) and is_coarse_axis(idx, w) and bool((w == 1.0).any())
+        isinstance(idx, pd.DatetimeIndex)
+        and is_coarse_axis(idx, w)
+        and bool((w == 1.0).any())
         for idx, w in blocks
     )
 
