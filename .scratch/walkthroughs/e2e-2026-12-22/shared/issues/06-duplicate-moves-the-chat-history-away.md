@@ -1,6 +1,6 @@
 # Shared walk 06: Duplicating a project moves its chat history to the copy, even when a viewer does it
 
-Status: ready-for-agent
+Status: done (#3058); merged 2026-12-22, checked against master 2026-12-30
 Severity: high
 Area: shared layer (e2e-2026-12-22)
 

@@ -849,13 +849,17 @@ def test_a_run_that_wrote_nothing_leaves_the_record_of_the_last(monkeypatch, fai
     assert not partial_dispatch.is_partial(n)
 
 
-def test_a_run_that_fails_after_its_first_window_keeps_no_record_of_the_last(
-    monkeypatch,
+@pytest.mark.parametrize("earlier", [True, False])
+def test_a_run_that_fails_after_its_first_window_leaves_the_record_of_the_last(
+    monkeypatch, earlier
 ):
+    """The plan before comes back whole, its record with it; without one there is no record (E1-62)."""
     n = _network()
-    status, _, _, _ = _solve(n, monkeypatch, _terms())
-    assert status in ("ok", "optimal")
-    assert C.curtailment_series(n)[0].sum() > 0
+    if earlier:
+        status, _, _, _ = _solve(n, monkeypatch, _terms())
+        assert status in ("ok", "optimal")
+        assert C.curtailment_series(n)[0].sum() > 0
+    record, series = copy.deepcopy(n.meta.get(C.META_KEY)), C.curtailment_series(n)
     p_max = pd.Series(1.0, index=n.snapshots)
     p_max.iloc[6:] = 0.05
     n.generators_t.p_max_pu["grid"] = p_max
@@ -869,9 +873,12 @@ def test_a_run_that_fails_after_its_first_window_keeps_no_record_of_the_last(
         rolling_overlap=0,
     )
     assert status not in ("ok", "optimal"), cond
-    assert partial_dispatch.is_partial(n)
-    assert C.META_KEY not in n.meta
-    assert C.curtailment_series(n) == (None, [C.NOT_ESTABLISHED])
+    assert not partial_dispatch.is_partial(n)
+    assert n.meta.get(C.META_KEY) == record
+    if earlier:
+        pd.testing.assert_series_equal(C.curtailment_series(n)[0], series[0])
+    else:
+        assert C.curtailment_series(n) == series == (None, [C.NOT_ESTABLISHED])
 
 
 def test_a_rolling_run_with_a_duration_is_refused_with_its_kind(monkeypatch):

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent; audit 2026-11-25: #694 (Codex G-a) merged, so the task is unblocked (owner decision Q5 = A; gatekeeper reviews the plan first, a harness change); nothing built yet (no `services/results/plausibility.py`)
+Status: ready-for-agent; audit 2026-11-25: #694 (Codex G-a) merged, so the task is unblocked (owner decision Q5 = A; gatekeeper reviews the plan first, a harness change); nothing built yet (no `services/results/plausibility.py`); partly done (#851), checked 2026-12-30; left: A few of the reasons a check can give for 'could not check this' have no test of their own.
 
 # Outsourced task K: The assistant checks whether solved results make sense (LC-20, first rules)
 

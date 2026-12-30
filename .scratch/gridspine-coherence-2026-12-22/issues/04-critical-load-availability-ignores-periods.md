@@ -3,7 +3,7 @@
 
 # 04 Critical-load availability counts retired and future units
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3080, #3502, #3505), checked 2026-12-30; left: On a project without investment years, the failure table still counts switched-off equipment.
 Size: M
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555

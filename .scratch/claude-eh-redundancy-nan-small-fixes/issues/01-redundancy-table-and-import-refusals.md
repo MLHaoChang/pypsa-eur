@@ -3,7 +3,7 @@
 
 # 01 — The redundancy table does not load; an import refusal names the server's folder
 
-Status: claimed
+Status: done (#3084); merged 2026-12-22, checked against master 2026-12-30
 Type: task
 
 - `GET /api/results/eh_redundancy` answers 500 for an `eh_microgrid` study that ran the redundancy stage: the defaults pack leaves `battery.energy.fom_share` blank and the price disclosure held it as NaN.

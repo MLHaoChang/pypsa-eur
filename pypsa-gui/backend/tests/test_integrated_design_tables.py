@@ -151,7 +151,7 @@ def test_first_dimensioning_and_upgrades_are_added_up():
     sets = M.rows(X.MISS, X.MISS, *[X.HIT] * 4, sizes=C.sizes_id(first))
     base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
     said = costs(M.result(sets, baseline=base))
-    one = said["Investment, first dimensioning"]
+    one = said["Investment, first sizing"]
     assert (one["before"], one["after"]) == ("€ 2 m", "€ 2 m")
     assert one["note"] == "Without “Switchboard”: no price yet."
     assert said["Investment in upgrades"]["before"] == "none"
@@ -195,7 +195,7 @@ def priced(first, upgrades, missing=()):
     said = {x["name"].removeprefix("Investment"): x for x in B._costs(t)}
     if assets:
         # Before the upgrades it is the first dimensioning alone.
-        assert said[", together"]["before"] == said[", first dimensioning"]["after"]
+        assert said[", together"]["before"] == said[", first sizing"]["after"]
     return {k: x["after"] for k, x in said.items()}
 
 
@@ -219,7 +219,7 @@ def test_a_sum_is_not_known_only_when_a_price_is_missing(
     first, upgrades, missing, one, two, together
 ):
     said = priced(first, upgrades, missing)
-    assert said[", first dimensioning"] == one
+    assert said[", first sizing"] == one
     assert said[" in upgrades"] == two
     assert said[", together"] == together
 
@@ -248,7 +248,12 @@ def test_an_income_keeps_its_minus():
 
 @pytest.mark.parametrize(
     "wear, said",
-    [(0.0, None), (0.4, None), (3e4, "€ 30 k of it"), (-3e4, "−€ 30 k of it")],
+    [
+        (0.0, None),
+        (0.4, None),
+        (3e4, "€ 30 k of it"),
+        (-3e4, "€ 30 k less wear of battery cells"),
+    ],
 )
 def test_the_wear_of_battery_cells_is_named_beside_the_yearly_cost(wear, said):
     t = X.W._Told(M.result())
@@ -440,7 +445,7 @@ def test_without_upgrades_nothing_is_added():
     r = M.result(M.rows(*[X.HIT] * 6), C.NOT_NEEDED, 0)
     said = tables(r)
     # Both are the same site: one column, and no row for upgrades.
-    assert (said["before"], said["after"]) == (None, "As first dimensioned")
+    assert (said["before"], said["after"]) == (None, "As first sized")
     assert "Investment in upgrades" not in costs(r)
     assert (said["adds"]["rows"], said["adds"]["total"]) == ([], "")
 
@@ -512,7 +517,8 @@ def test_a_check_says_on_how_many_assumed_values_it_rests():
     assert said["rows"][3]["assumed"]["rows"] == ["cable length", "transformer impedance"]  # fmt: skip
     # The reason stands where there is no pass.
     assert said["rows"][1]["detail"] == "No fault level."
-    assert said["rows"][5]["detail"] == ""
+    # A pass can hold only on an assumed value, which its detail then says.
+    assert said["rows"][5]["detail"] == "Why."
 
 
 @pytest.mark.parametrize(

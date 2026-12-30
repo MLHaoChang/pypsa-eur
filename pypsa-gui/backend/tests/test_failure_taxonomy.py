@@ -102,6 +102,7 @@ def test_setup_error(condition):
 def test_suboptimal():
     f = classify_failure("warning", "suboptimal")
     assert f["category"] == "suboptimal"
+    assert "is not used" in f["hint"]  # the results shown are of the run before
 
 
 def test_unknown_falls_back_to_solver_error():

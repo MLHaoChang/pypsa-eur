@@ -3,7 +3,7 @@
 
 # 04 — Load growth as a rate per year across the multi-year optimisation and the finance years
 
-Status: ready-for-agent; audit 2026-11-25: 04a merged (#1604, and #1795 the site fill helper); left: 04b finance per-year multiplier (no growth code in `services/finance/cashflow.py`)
+Status: ready-for-agent; audit 2026-11-25: 04a merged (#1604, and #1795 the site fill helper); left: 04b finance per-year multiplier (no growth code in `services/finance/cashflow.py`); partly done, checked 2026-12-30; left: Load growth works in the optimisation, but the finance years do not yet grow with it.
 Model: Sonnet for 04a; Opus for 04b
 Reviewer: GK B (GK A only if adequacy/demand.py changes); UX for 04a
 Blocked by: 04b blocked by 04a
