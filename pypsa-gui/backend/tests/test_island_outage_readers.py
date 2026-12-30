@@ -241,3 +241,42 @@ def test_the_summary_texts():
     assert (
         _fuel_text({"verdict": "not asked", "why": None, "hours": None}) == "not asked"
     )
+
+
+def test_a_shortage_is_why_the_loop_ends_and_is_refused(saved):
+    found = civ.judge(
+        _run(saved, PASSING, {"verdict": "fail", "why": "too small", "hours": 24.0})
+    )
+    assert "too small" in found.stopped and civ.ALL_JUDGED not in found.stopped
+    assert found.refusal.startswith(". It fails") and civ.NEXT_STEP in found.refusal
+    assert found.dead_end == civ.NO_CUT_PROPOSED
+
+
+def test_a_window_as_long_as_the_time_asked_says_nothing_of_the_period_end(saved):
+    found = civ.judge(_run(saved, PASSING))
+    assert found.passes
+    assert not any("only the time left was tried" in s for s in found.beside)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [_outage(0, "fail", mwh=1.0), _outage(1, "pass")],
+        [_outage(0, "not judged", why="unknown"), _outage(1, "pass")],
+    ],
+)
+def test_the_fuel_is_not_the_only_open_point_beside_an_hour_that_is(saved, rows):
+    fuel = {"verdict": "not judged", "why": "The gensets have no fuel bus", "hours": 24.0}
+    found = civ.judge(_run(saved, rows, fuel))
+    assert "no fuel bus" in found.verdict
+    assert "only the fuel is open" not in found.verdict
+
+
+def test_a_summary_without_the_time_asked_and_the_fuel_is_judged(saved):
+    run = _run(saved, PASSING)
+    path = run / D.FREQ_SUMMARY_JSON
+    summary = json.loads(path.read_text())
+    del summary["outage"], summary["fuel"]
+    path.write_text(json.dumps(summary))
+    found = civ.judge(run)
+    assert not any("only the time left was tried" in s for s in found.beside)
