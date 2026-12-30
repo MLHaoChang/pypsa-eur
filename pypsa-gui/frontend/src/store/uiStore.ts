@@ -14,6 +14,7 @@ import type { FlowReturn } from '../layout/flowNavigation'
 import type { LibraryItemRef } from '../api/types'
 import { PANEL_SECTION, SECTION_OPEN, sectionForComponent } from '../layout/flowSections'
 import { RAIL_MIN_W } from '../pages/results/railWidth'
+import { useDesignGoalStore } from './designGoalStore'
 import { appLog } from './simulationStore'
 import type { ProjectMismatch } from '../utils/projectMismatch'
 
@@ -218,7 +219,8 @@ function storedSidebarMode(): SidebarMode {
 }
 
 function storedProjectName(): string {
-  try { return localStorage.getItem(PROJECT_NAME_KEY) || 'Unnamed Network' } catch { return 'Unnamed Network' }
+  // An open project is shown by its own name, whatever an older session left in the name key.
+  try { return storedCurrentProject() || localStorage.getItem(PROJECT_NAME_KEY) || 'Unnamed Network' } catch { return 'Unnamed Network' }
 }
 
 function storedCurrentProject(): string | null {
@@ -578,7 +580,7 @@ interface UIStore {
   // Economics opens on this tab once (the commercial library's "Open Prices & tariffs").
   economicsTabRequest: EconomicsTab | null
   // Solver Settings opens on this block once (the lifetime and CO₂ links in Assets and Economics).
-  solverBlockRequest: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | 'basis' | null
+  solverBlockRequest: 'economic' | 'sclopf' | 'goal' | 'co2' | 'reliability' | 'design_goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | 'basis' | null
   /** Request-then-scroll to the Grid codes section of the Grid connection part (AS-10). */
   gridCodeScrollRequest: boolean
   /** "Terminal value ›" asks the finance inputs to scroll to the terminal-value field. */
@@ -821,7 +823,7 @@ interface UIStore {
   clearResultsViewRequest: () => void
   requestEconomicsTab: (tab: EconomicsTab) => void
   clearEconomicsTabRequest: () => void
-  requestSolverBlock: (block: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | 'basis') => void
+  requestSolverBlock: (block: 'economic' | 'sclopf' | 'goal' | 'co2' | 'reliability' | 'design_goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | 'basis') => void
   clearSolverBlockRequest: () => void
   requestGridReadiness: () => void
   clearGridReadinessRequest: () => void
@@ -1326,6 +1328,10 @@ export const useUIStore = create<UIStore>((set, get) => ({
   }),
   setCurrentProject: (name, preferredId) => {
     navigationChanged()
+    // The header, tab title and export file names follow the open project. A closed
+    // project's name never stays; a caller with a name of its own sets it after this.
+    const shown = name ?? (get().currentProject ? 'Untitled' : null)
+    if (shown) get().setProjectName(shown)
     try {
       if (name) {
         localStorage.setItem(CURRENT_PROJECT_KEY, name)
@@ -1434,7 +1440,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
     persistOpenTabs(next)
     return { openTabs: next }
   }),
-  renameProject: (oldName, newName) => set(s => {
+  renameProject: (oldName, newName) => { useDesignGoalStore.getState().rename(oldName, newName); set(s => {
     const wasCurrent = s.currentProject === oldName
     const nextLastProjectId = s.lastProjectId === oldName ? newName : s.lastProjectId
     // openTabs / recents — substitute the name in-place to preserve order
@@ -1477,7 +1483,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
       // refresh it too so the document title updates immediately.
       projectName: wasCurrent ? newName : s.projectName,
     }
-  }),
+  }) },
   markProjectSaved: (name, iso) => set(s => {
     const stamp = iso ?? new Date().toISOString()
     // Don't overwrite a newer in-memory stamp with an older backend value —

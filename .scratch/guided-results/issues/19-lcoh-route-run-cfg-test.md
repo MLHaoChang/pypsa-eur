@@ -3,7 +3,7 @@
 
 # 19 `GET /results/lcoh` has no test that it prices with the run's own config
 
-Status: needs-triage
+Status: needs-triage; partly done (#2611), checked 2026-12-30; left: The requested end-to-end test (solve at a non-default discount rate and show the figure differs from the default-settings figure) is not written as described.
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

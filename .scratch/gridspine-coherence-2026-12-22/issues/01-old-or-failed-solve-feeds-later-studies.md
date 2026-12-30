@@ -3,7 +3,7 @@
 
 # 01 A kept or failed solve feeds the planning and campus studies, which then read current
 
-Status: ready-for-agent (PR 1 is #3081; stays open until PR 2 and issue 29 have merged)
+Status: ready-for-agent (PR 1 is #3081; stays open until PR 2 and issue 29 have merged); partly done (#3081, #3151), checked 2026-12-30; left: A result marked "not verified" is recorded but the results pages, exports and investment case do not show it, and runs made before the change are not marked.
 Size: M
 Review: GK A + GK B
 Source: GridSpine coherence review 2026-12-22, master f11b1555
@@ -127,3 +127,7 @@ It also asked that every static result column a solve clears or rewrites is put 
 - `test_solve_validity_applied.py`: `assistant_solve_applied` stays.
 
 The other half has a new test: a rolling solve that fails after it wrote its first window drops the curtailment record and sets the partial mark. A failing test of another kind is not covered by this ruling.
+
+**2026-12-29 · Change to C1, ruling of GK A2, session_01G7qCukHXsgV2UEkGxhWdJd, on joining #3420 (E1-62) with #3081.** C1 forbids a record that can match a dispatch written only in part. A run that fails or is stopped after it wrote something now gives the earlier run's results back whole, so no such dispatch is left on the network, and the fingerprints of that run may stand again. C1's test (window 2 fails, the edit is undone and saved) changes from "refuses" to "reads current, and every table equals the earlier run". While the edit stands, the project still reads out of date.
+
+The mark `assistant_solve_partial` stays for three cases: from the first write until the run ends, when a step of undoing the run or of putting its results back raises (also when the run had written nothing), and for a file that was saved with the mark. A first run that fails leaves no results. The named exception "a standalone power flow that raises drops the last record" goes: that run too gives the earlier results back.

@@ -1,6 +1,6 @@
 # The optimiser sizes the battery on 25-year cells; the investment case replaces them every 6 years
 
-Status: needs-triage
+Status: done (#3213); merged 2026-12-25, checked against master 2026-12-30
 Severity: major
 Area: IPP and investment (e2e walkthrough 2026-12-22)
 

@@ -3,7 +3,7 @@
 
 # Issue 25, first part: the outage check of a normally open connection
 
-Status: ready-for-agent
+Status: done (#3115); merged 2026-12-25, checked against master 2026-12-30
 
 Built on `claude/open-connection-outage-check`, stacked on `claude/one-connection-checks` (issue 24, PR 1).
 

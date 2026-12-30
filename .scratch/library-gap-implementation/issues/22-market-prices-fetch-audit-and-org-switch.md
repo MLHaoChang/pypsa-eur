@@ -3,7 +3,7 @@
 
 # LG-22: ENTSO-E fetch has no audit row and no per-org switch
 
-Status: ready-for-agent
+Status: done (#3031); merged 2026-12-22, checked against master 2026-12-30
 Type: implementation
 Priority: P3
 Group: Shared

@@ -52,6 +52,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                           "frequency f = λ_cc·8760 (docstring) — 8760 h/yr, a unit"),
     "solver/battery_wear.py": (1, "issue 05: the wear charge is per year; 8760 h turns a period's "
                                   "represented hours into years — units"),
+    "solver/island_fuel.py": (1, "E4-19: steps × the axis' own step length against 8,760 h tells a full year, whose "
+                                 "outages are read one by one, from selected weeks — a unit"),
     "solver/co2_cap.py": (3, "DC review 02 CO2 limit goal: the cap's constant is "
                              "limit t/yr × years × Σ w / 8760 per period (docstring, "
                              "HOURS_PER_YEAR, year_fraction) — 8760 h/yr, a unit"),
@@ -125,6 +127,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "solver/load_smoothing.py": (1, "DC chain 07: each 06 high-res window covers one hour (len × resolution "
                                     "= 3600 s is checked beside it), so windows one hour apart are adjacent "
                                     "and the controller runs through the boundary"),
+    "solver/minimum_times.py": (1, "MOST: the largest minimum up or down time that is accepted. PyPSA counts it in "
+                                   "steps; the bound is a year of hourly steps and enters no calculation"),
     "solver/myopic.py": (1, "prose: nyears = Σ hours / 8760"),
     "solver/process_uc.py": (1, "YEAR_HOURS: the year time base is 8,760 hourly snapshots per period by "
                                 "construction (eh_site.stage_network); is_year_base counts snapshots, so a "
@@ -230,9 +234,11 @@ def test_the_inventory_is_pinned():
     # DC chain 26: solver/contingency_dispatch.py (4), π = f·D/8760 and the time-base disclosure.
     # DC chain 26 PR2: +1 there, the common-cause frequency f = λ_cc·8760 (docstring).
     # Issue 05: solver/battery_wear.py (1), years from hours.
+    # E4-19: solver/island_fuel.py (1), whether the outage windows cover a full year.
     # REAL-RATE-1: results/finance_case.py +1, cycles a year for the note on short-lived cells.
     # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
-    assert sum(c for c, _ in ALLOWED.values()) == 126
-    assert len(ALLOWED) == 66
+    # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
+    assert sum(c for c, _ in ALLOWED.values()) == 128
+    assert len(ALLOWED) == 68
     assert all(reason for _, reason in ALLOWED.values())

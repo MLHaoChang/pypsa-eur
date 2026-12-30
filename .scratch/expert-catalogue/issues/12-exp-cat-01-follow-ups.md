@@ -3,7 +3,7 @@
 
 # Catalogue follow-ups from exp-cat 01
 
-Status: needs-info
+Status: needs-info; partly done, checked 2026-12-30; left: The field-label check exists; the typed range-flag row, the untested name variants and the database search are still loose ends.
 Type: task
 Review: UX 32 + GK B
 Source: exp-cat 01 (4) hand-off; issues 10 and 11 already exist (filed 2026-11-28 from the coordinator's follow-up lists)

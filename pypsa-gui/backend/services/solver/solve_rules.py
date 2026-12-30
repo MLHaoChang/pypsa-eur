@@ -24,12 +24,14 @@ from services.solver import (
     always_on,
     candidate_start,
     committable_ramp,
+    earlier_results,
     module_units,
     operating_reserve,
     ramp_limits,
     scuc,
     stopped_solves,
     whole_numbers,
+    window_state,
 )
 from services.solver.cfe_constraint import converters_reach
 
@@ -247,6 +249,19 @@ def _hourly_removal_unpaid(n, cfg) -> bool:
     return hourly_removal_was_paid(n, cfg)
 
 
+def _smoothing_per_period(n, cfg) -> bool:
+    """E6-25: a floor, flicker limit or backup reserve was met by every battery of the plan together, and each held it in
+    every hour of the plan; now by those in service in each period, each in its own hours. The two differ where a battery
+    is out of service in some period, or where the flicker limit asked for dynamic reactive power in a period in which
+    it no longer counts."""
+    from services.solver import envelope_floors as ef
+    from services.solver.sizing_cuts import pst_leaves_out_a_period
+
+    return bool(len(n.investment_periods)) and (
+        ef.left_out_somewhere(n, ef._floors(cfg)) or pst_leaves_out_a_period(n)
+    )
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -266,6 +281,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    window_state.RULE: (window_state.VERSION, window_state.touches),
     ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
     always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
@@ -275,6 +291,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    # A failed run in parts left a mix of its own results and earlier ones (E1-62).
+    earlier_results.RULE: (earlier_results.VERSION, earlier_results.touches),
     # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
     "unit_loss_cover": (1, scuc.cover_grew),
     # Issue 34: the reserve, the cover and the renewable target read electric buses by a fixed list of names.
@@ -293,6 +311,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_rings": (1, _margin_rings),
     "margin_battery_control": (1, _margin_battery_control),
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
+    "smoothing_per_period": (1, _smoothing_per_period),
 }
 
 

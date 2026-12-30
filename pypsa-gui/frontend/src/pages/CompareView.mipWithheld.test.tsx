@@ -103,7 +103,7 @@ describe('Compare economics: LP scenario beside an integer (MIP) one', () => {
     expect(gasOpex[2]).toBe('5.00 M€')
     const [batteryLcoe, gasLcoe] = metricRows(figureName('carrier_lcoe'))
     expect(batteryLcoe[2]).toBe(WITHHELD)
-    expect(gasLcoe[2]).toMatch(/€\/MWh/)
+    expect(gasLcoe[2]).toMatch(/€\s[\d,.]+\/MWh/)
     // Its hover says what it counts (guided-results 04, UX (32)): not the investment case's LCOE.
     for (const cell of screen.getAllByText(figureName('carrier_lcoe'))) {
       expect(cell.getAttribute('title')).toBe(figureBasis('carrier_lcoe'))

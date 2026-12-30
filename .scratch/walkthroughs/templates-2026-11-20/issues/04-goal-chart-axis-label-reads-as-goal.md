@@ -3,7 +3,7 @@
 
 # 04 — Results chart: the axis maximum '3.6 h/yr' sits beside 'Goal' and reads as the goal value
 
-Status: needs-triage
+Status: done (#2642); merged 2026-12-12, checked against master 2026-12-30
 Impact: low
 Templates: DC, microgrid
 Found by: template walk, 2026-11-20 (master 1f6905e3)

@@ -3,7 +3,7 @@
 
 # 26 A campus without units stops with a KeyError
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3110), checked 2026-12-30; left: Drafting a campus for an unsolved plan with all units at 0 MW still writes an unusable file without saying so.
 Size: S
 Review: GK GridSpine
 Source: found while comparing the templates for the campus switches (#3100), 22 December 2026

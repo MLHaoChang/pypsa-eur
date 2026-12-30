@@ -295,7 +295,7 @@ def card(frozen) -> dict:
 
 # ── the microgrid island check's record (study harness 12b) ─────────────────
 
-MG_VERSION = 1  # the mg record's and its step result's shape (GK B (46) C4)
+MG_VERSION = 2  # the mg record's and its step result's shape (GK B (46) C4)
 MG_EVENT = "mg_island"  # the envelope ledger row of the check's reservation
 # The check's solve stops here, well inside the runner's 90 s lease (C3, M5):
 # the step holds the runner's one worker thread while it solves.
@@ -1276,6 +1276,7 @@ MG_RESULT = {
     "scenarios": list,
     "periods": dict,
     "critical_loads": list,
+    "fuel": dict,
     "missing": dict,
     "skipped": list,
 }
@@ -2019,7 +2020,7 @@ def _text(v):
 def _num(v):
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if f == f else None
 
