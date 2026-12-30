@@ -42,6 +42,26 @@ describe('SiteEmptyNotice', () => {
     expect(screen.getByRole('status').textContent).not.toContain('No bus')
   })
 
+  it('adds the inside buses to the site and changes nothing else', async () => {
+    flush.mockResolvedValue({ status: 'server', sites: 1 })
+    view(read([{ name: 'a', x: 8, y: 50 }, { name: 'far', x: 9, y: 50 }]))
+    fireEvent.click(screen.getByRole('button', { name: 'Add the equipment' }))
+    await waitFor(() => expect(useSiteFill.getState().adding).toBeNull())
+    expect(upsert.mock.calls).toEqual([['p', { ...site, buses: ['a'] }]])
+  })
+
+  it('is off in a read-only project, with the reason in words', () => {
+    useUIStore.setState({ readOnly: true, readOnlyReason: 'viewer' })
+    view(read([{ name: 'a', x: 8, y: 50 }]))
+    expect(screen.getByRole('button', { name: 'Add the equipment' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('status').textContent?.length).toBeGreaterThan(80)
+  })
+
+  it('offers no add button without a bus inside the boundary', () => {
+    view(read([{ name: 'far', x: 9, y: 50 }]))
+    expect(screen.queryByRole('button', { name: 'Add the equipment' })).toBeNull()
+  })
+
   it('keeps the site empty and says so when the write does not reach the server', async () => {
     flush.mockResolvedValue({ status: 'local', sites: 1 })
     view(read([{ name: 'a', x: 8, y: 50 }]))
