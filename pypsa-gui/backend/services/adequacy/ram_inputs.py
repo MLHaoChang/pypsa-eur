@@ -28,13 +28,13 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
-import math
 import pathlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from services.adequacy.common_cause import CommonCauseGroup
+from services.adequacy.lole_verdict import finite
 from services.atomic_io import atomic_write_text
 
 CC_FILE = "adequacy_common_cause.json"
@@ -91,10 +91,14 @@ def _is_version(v) -> bool:
 
 def _text(v, limit: int) -> str | None:
     """``v`` stripped when it is a non-empty string of at most ``limit``
-    characters, else None."""
+    characters, else None. Half of a surrogate pair is no character."""
     if not isinstance(v, str):
         return None
     v = v.strip()
+    try:
+        v.encode()
+    except UnicodeEncodeError:
+        return None
     return v if 0 < len(v) <= limit else None
 
 
@@ -122,7 +126,7 @@ def parse_groups(raw) -> tuple:
                 "cc_name_invalid",
                 f"Name: group {i} needs a name of 1 to {MAX_NAME} characters.",
             )
-        if not isinstance(g["kind"], str):
+        if g["kind"] != "" and _text(g["kind"], MAX_NAME) is None:
             raise RamInputError(
                 "cc_kind_unknown", f"Kind: group “{name}” needs a kind."
             )
@@ -137,12 +141,8 @@ def parse_groups(raw) -> tuple:
                 f"Members: group “{name}” takes a list of at most "
                 f"{MAX_MEMBERS} element names.",
             )
-        beta = g["beta"]
-        if (
-            isinstance(beta, bool)
-            or not isinstance(beta, (int, float))
-            or not math.isfinite(beta)
-        ):
+        beta = finite(g["beta"])
+        if beta is None:
             raise RamInputError(
                 "cc_beta_out_of_range", f"Beta: group “{name}” needs a number."
             )
@@ -151,7 +151,7 @@ def parse_groups(raw) -> tuple:
                 name=name,
                 kind=g["kind"],
                 members=tuple(m.strip() for m in members),
-                beta=float(beta),
+                beta=beta,
             )
         )
     return tuple(out)
@@ -391,9 +391,11 @@ def _load(spec: _Sidecar, project_dir):
     schema = raw.get("schema")
     # An int, never a bool or 1.0 standing in for schema 1 (GK B (98)).
     if type(schema) is not int or schema != SCHEMA:
+        stated = type(schema) is int and 0 <= schema < 1000
+        named = f"schema {schema}" if stated else "an unknown schema"
         raise RamInputError(
             spec.schema_unknown,
-            f"The saved {spec.noun} are in schema {schema}; "
+            f"The saved {spec.noun} are in {named}; "
             f"this version reads schema {SCHEMA}. Replace them to go on.",
             status=409,
         )
@@ -674,7 +676,7 @@ def recorded_maintenance_note(notes) -> str | None:
     sentence ``maintenance_note`` made when the study started), or None. A
     stored study is shown with the note it ran with, never the live file's
     (DC chain 72 PR 2d, GK B (101) item 1)."""
-    for line in notes or ():
+    for line in notes if isinstance(notes, (list, tuple)) else ():
         if isinstance(line, str) and _MW_NOTE_RE.match(line):
             return line
     return None

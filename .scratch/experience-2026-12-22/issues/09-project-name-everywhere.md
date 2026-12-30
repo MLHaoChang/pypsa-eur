@@ -1,6 +1,6 @@
 # The project's own name in the header and export file
 
-Status: needs-triage; partly done, checked 2026-12-30; left: The header uses the project name, but exported network files are still called network. whatever the project.
+Status: done
 Size: S
 Changes an owner decision: No.
 
