@@ -87,8 +87,7 @@ _SHORT = re.compile(r"^(.+?): short by ([0-9.e+-]+)", re.S)
 _MORE_OR_SMALLER = "Add a generator, or switch the load on in smaller blocks"
 _ANOTHER = "Add a generator or a battery"
 #: The start of a row, what one of its shortfall is, the unit, what happens on the site, and what helps. The row of the
-#: rate of change counts twice the inertia. What a unit gives after a loss is bound by its free power and by its droop,
-#: so those words name both.
+#: rate of change counts twice the inertia.
 _LIMITS = (
     ("RoCoF on the largest pickup block", 0.5, "MWs", "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia", _MORE_OR_SMALLER),
     ("genset pickup blocks", 1, "MW", "The generators cannot take on the largest block of load at once", _MORE_OR_SMALLER),
@@ -96,11 +95,11 @@ _LIMITS = (
     ("grid-forming MVA in the steady island", 1, "MVA", "Without the grid, the units that can hold the voltage are too small for the critical load", _ANOTHER),
     ("seamless islanding needs grid-forming MVA", 1, "MVA", "At the moment the grid is lost, the running units that can hold the voltage are too small for the critical load", _ANOTHER),
     ("battery ", 1, "MWh", "The energy stored in a battery at the start leaves too little reserve", "Change its energy at the start, or add a battery"),
-    ("Island-n1-up", 1, "MW", "When one unit fails, the others can give too little power within the frequency limits", _ANOTHER),
+    ("Island-n1-up", 1, "MW", "When one unit fails, the others have too little power in reserve", _ANOTHER),
     ("Island-n1-down", 1, "MW", "When one unit fails, the others cannot reduce their power enough", "Add a battery"),
-    ("Island-e2-up", 1, "MW", "When the largest load is switched on, the units can give too little power within the frequency limits", _ANOTHER),
-    ("Island-e5-up", 1, "MW", "When the solar output is lost, the units can give too little power within the frequency limits", _ANOTHER),
-    ("Island-headroom-up", 1, "MW", "When the grid is lost, the units can give too little power within the frequency limits", _ANOTHER),
+    ("Island-e2-up", 1, "MW", "When the largest load is switched on, too little power is in reserve", _ANOTHER),
+    ("Island-e5-up", 1, "MW", "When the solar output is lost, too little power is in reserve", _ANOTHER),
+    ("Island-headroom-up", 1, "MW", "When the grid is lost, too little power is in reserve", _ANOTHER),
     ("Island-headroom-down", 1, "MW", "When the grid is lost, the units cannot reduce their power enough", "Add a battery"),
     ("Island-ups-bridge", 1, "MWh", "A backup battery stores too little to carry its load until the generators run", "Give it more energy"),
     ("Island-gfm-bridge", 1, "MWh", "The batteries store too little to carry the load until the generators run", "Add a battery"),
