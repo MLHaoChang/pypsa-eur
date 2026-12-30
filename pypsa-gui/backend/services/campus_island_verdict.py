@@ -441,7 +441,7 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         gaps.append("the summary of the frequency check is missing or cannot be read")
         scenarios, judged, total, whole = set(SCENARIOS), 0, 0, True  # the gap says it
-        short = []
+        short, summary = [], {}
     if only is not None and not scenarios <= set(only):
         scenarios &= set(only)
         # the count is of all scenarios; an hour that is open in one of these has a row that says so, or none
@@ -655,6 +655,7 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
                     _add(as_island, because, hour)
 
     # The time asked (``gridspine.static.outage_check``) is no event: no cut answers it.
+    # its hours are not among the ``results``, which say whether the run judged any event
     missing = []
     fuel_short, fuel_open = [], []
     if only is None:
@@ -666,7 +667,6 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
             hour = _hour(row)
             if row["verdict"] == outage_check.FAIL:
                 fails.add(hour)
-                results += 1
                 missing.append(
                     (
                         hour,
@@ -678,7 +678,6 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
             elif row["verdict"] == outage_check.NOT_JUDGED:
                 _add(unjudged, ("how long the site lasts", str(row["why"])), hour)
             elif row["verdict"] == outage_check.PASS:
-                results += 1
                 if hours_asked and row["window_h"] < hours_asked - 1e-9:
                     why = f"the period ends before the {hours_asked:g} h asked are over, so only the time left was tried"
                     _add(beside, ("how long the site lasts", why), hour)

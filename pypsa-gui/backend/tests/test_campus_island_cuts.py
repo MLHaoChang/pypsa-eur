@@ -25,6 +25,7 @@ from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
+from gridspine.static.outage_check import COLUMNS as OUTAGE_COLUMNS
 from gridspine.static.outage_check import RULE as OUTAGE_RULE
 from gridspine.drivers import campus_study as D
 from gridspine.static import frequency as F
@@ -94,6 +95,10 @@ def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_o
                                  (D.FREQ_UPS_CSV, ups, F.UPS_COLUMNS),
                                  (D.PCC_CSV, pcc, ("period", "hour", "tie_open"))):
         pd.DataFrame(table, columns=list(columns)).to_csv(run / name, index=False)
+    # the check of the time asked, which every hour here lasts
+    pd.DataFrame([{"period": p, "hour": h, "scenario": "seamless", "verdict": "pass", "mw_short": 0.0,
+                   "mwh_short": 0.0, "start_mwh": 1.0, "window_h": 4.0} for p, h in hours],
+                 columns=list(OUTAGE_COLUMNS)).to_csv(run / D.ISLAND_OUTAGE_CSV, index=False)
     (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({
         "scenarios": sorted(scenarios), "island_hours": hours[:1], "running_rule": F.RUNNING_RULE, "event_rule": F.EVENT_RULE,
         "hours_rule": F.every_hour.HOURS_RULE, "outage_rule": OUTAGE_RULE,
