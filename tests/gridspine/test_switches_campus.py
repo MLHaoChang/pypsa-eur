@@ -316,16 +316,12 @@ HOW = {
     "pypsa-gui/backend/services/equipment_schedule.py": GATE,
     "pypsa-gui/backend/services/integrated_design/engine.py": RESULT,
     "pypsa-gui/backend/services/integrated_design/grid_checks.py": OWN_DRAFT,
+    # the sizes of the network's branches; of the campus file it only asks whether there is one
+    "pypsa-gui/backend/services/integrated_design/take.py": NETWORK,
     "pypsa-gui/backend/services/results_workbook/views_grid.py": RESULT,
     "pypsa-gui/backend/services/run_gates.py": RESULT,
     "pypsa-gui/backend/services/study_chain/feedback_template.py": GRID,
 }
-
-#: "Use this design" reads the sizes of the network's lines and transformers. Of the campus file it only asks whether
-#: there is one, and it opens no net. The table names it as soon as it is there (#3384).
-TAKE = "pypsa-gui/backend/services/integrated_design/take.py"
-if (ROOT / TAKE).is_file():
-    HOW[TAKE] = NETWORK
 
 
 def _modules(folder, *words):
