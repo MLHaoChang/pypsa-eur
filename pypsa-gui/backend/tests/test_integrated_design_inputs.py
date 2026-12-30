@@ -140,6 +140,9 @@ CHANGES_NO_FIGURE = {
         "SavedRun": "whether a solve still fits its project"
     },
     "services.pypsa_service": {"PyPSAService": "holds the open network and its locks"},
+    "services.request_text": {
+        "sendable": "of a study's result only the scope of its purchases, which no design reads"
+    },
     "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
     "services.run_actions": {"_display_name": "writes a name in a sentence"},
     "services.study.findings": {"copy_network": "copies a network"},
