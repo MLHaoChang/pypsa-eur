@@ -305,6 +305,16 @@ def test_the_second_solve_that_is_kept_says_how_it_ended(monkeypatch):
     assert n.meta[H.META_KEY]["why"] == H.LESS_SHED
 
 
+def test_a_second_solve_that_fails_is_never_kept(monkeypatch):
+    """Without a plan there is no load cut to read, so it can look better."""
+    n, ends = site(), [("ok", "optimal"), ("warning", "time_limit")]
+    shed = iter([9.0, 0.0])
+    monkeypatch.setattr(rows, "load_project_island", _island)
+    monkeypatch.setattr(H, "_shed", lambda n: next(shed))
+    assert H.solve(n, ON, lambda: ends.pop(0), lambda _: None) == ("ok", "optimal")
+    assert not ends and n.meta[H.META_KEY]["state"] == H.HELD
+
+
 def test_a_plan_in_hand_at_the_time_limit_is_kept_and_starts_no_second_solve(monkeypatch):  # fmt: skip
     n, runs, said = site(), [], []
     monkeypatch.setattr(rows, "load_project_island", _island)
