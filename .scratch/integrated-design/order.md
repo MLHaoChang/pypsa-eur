@@ -40,7 +40,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | 1 | **49, the plan without the grid keeps the frequency after a loss** | order written, GO from GK GridSpine; being built by the microgrid session (7) since 30 December; #3493 and #3290 are on master | -; comes before PR 1 of 47 |
 | 1 | **50, the campus study checks that the site lasts the outage asked** | built on claude/issue50-outage-check, joined with #3352 next; no example fails on time or power, fuel reads open until a tank or pipeline is stated | #3352 |
 | PR 0 after 48; PR 1 after PR 0 and 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | PR 0: #3561 open, builder session_01G7qCunoftmTtM1dH9Vtz54; PR 1: PR 0 and 49 |
-| beside | **46, the start check names everything missing** | order written, small; session_01G7qCujS1pzRwQcdFrePppF | nothing |
+| beside | **46, the start check names everything missing** | #3583 open, in review; touches the same files as #3561 and #3564, whichever lands second merges master | reviews |
 | beside | 40, only a test of the commercial terms; its two PRs are withdrawn | small; P0 (6) | nothing |
 | next for staged sites | **39, staged plans in the run** | three PRs, GK A2's GO (30 December); PR 1 can start, GK A2 reviews from 4 January, 17:00Z; none may be built into the sizing loop | PR 1: a builder. PR 2 on: #3295, E4-49, E4-38, E4-51 |
 | after 37 | **42, the search for every site** (E4-47; assistant and Guided) | plan written | 01, 37, 02 (G1, G3); full use with 06, 08 |
