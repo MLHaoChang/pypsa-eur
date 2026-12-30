@@ -657,7 +657,10 @@ def _solve_outdated(directory: pathlib.Path, n) -> bool:
         cfg = _project_solver_config(directory)
     except HTTPException:
         cfg = None  # unreadable settings: the rules read their defaults
-    return bool(solve_rules.outdated(n, cfg))
+    ctx = PyPSAService.build_context()
+    ctx.storage_dir, ctx.network = str(directory), n
+    ctx.solver_state["solver_config"] = cfg
+    return bool(solve_rules.outdated_in(ctx))
 
 
 def _frequency_cuts_note(directory: pathlib.Path, n) -> str | None:

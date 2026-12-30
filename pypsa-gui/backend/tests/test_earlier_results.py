@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import linopy
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -24,9 +25,10 @@ from gridspine.producers import campus, pypsa_nodal
 from gridspine.producers import unsolved_hours as grid_unsolved_hours
 from services import campus_electrical_service
 from services.solver_service import SolverConfig
-from services.failure_taxonomy import saved_run_status
+from services.failure_taxonomy import opened_run, saved_run_status
 from services import saved_solve
 from services.provenance_graph import runs
+from services.pypsa_service import PyPSAService
 from services.solve_queue import solve_queue
 from services.solve_snapshot import TAG_KEY
 from services.solver import (
@@ -531,6 +533,93 @@ def test_a_first_run_saved_with_gaps_before_shows_no_results(
     assert not n.is_solved and n.generators.at["x", "p_nom_opt"] == 0
     failure = client.get("/api/simulation/status").json()["failure"]
     assert "Run it again" in failure["hint"]
+
+
+@pytest.mark.parametrize("kind", ["myopic", "rolling"])
+def test_a_project_opened_without_its_gaps_can_be_changed_saved_and_solved(
+    monkeypatch, client, project, session_ctx, kind
+):
+    ctx = project(kind)
+    _save_with_gaps(monkeypatch, client, ctx.network, kind)
+    assert client.get("/api/projects/demo").status_code == 200
+    assert client.get("/api/simulation/status").json()["status"] == "failed"
+
+    def save():
+        answer = client.post("/api/projects/demo", params={"force": True})
+        assert answer.status_code == 200, answer.text
+
+    def version(label):
+        answer = client.post("/api/projects/demo/snapshots", json={"label": label})
+        assert answer.status_code < 300, answer.text
+        return answer.json()["id"]
+
+    save()
+    assert client.get("/api/io/export/netcdf").status_code == 200
+    _load(client, 45.0)
+    assert client.post("/api/network/undo").status_code == 200
+    assert session_ctx(client).network.loads.at["l", "p_set"] == 50.0
+    _load(client, 45.0)
+    save()
+    before = version("before the run")
+    # A new run has a plan for every hour: nothing says any more that hours are missing.
+    assert _run(client)[0] == "completed"
+    n = session_ctx(client).network
+    assert not earlier_results.had_gaps(n) and not hasattr(n, "_plan_with_gaps")
+    cost = _cost(client)
+    assert cost is not None
+    save()
+    version("after the run")
+    assert _reopen(client)[0] == "completed"
+    assert _cost(client) == pytest.approx(cost)
+    restored = client.post(f"/api/projects/demo/snapshots/{before}/restore")
+    assert restored.status_code == 200, restored.text
+    assert _cost(client) is None
+    save()
+
+
+@pytest.mark.parametrize("kind", ["myopic", "rolling"])
+def test_a_copy_still_says_that_its_stored_results_had_gaps(
+    monkeypatch, client, project, session_ctx, kind
+):
+    ctx = project(kind)
+    _save_with_gaps(monkeypatch, client, ctx.network, kind)
+    assert client.get("/api/projects/demo").status_code == 200
+    n = session_ctx(client).network.copy()
+    assert earlier_results.had_gaps(n)
+    assert opened_run(n, {}, False)["condition"] == "results_for_some_hours"
+
+
+def test_only_the_app_says_that_stored_results_had_gaps(tmp_path):
+    """A CSV export of a project opened while the mark was a plain True holds it, and PyPSA sets what a file holds."""
+    n = _net("rolling")
+    n._plan_with_gaps = True
+    n.export_to_csv_folder(tmp_path)
+    read = pypsa.Network()
+    read.import_from_csv_folder(tmp_path)
+    assert read._plan_with_gaps
+    assert not earlier_results.had_gaps(read)
+    PyPSAService.export_network_to_netcdf(read, tmp_path / "n.nc")
+
+
+@pytest.mark.parametrize("value", [True, False, np.True_, np.complex128(1)], ids=repr)
+def test_a_mark_that_no_file_can_hold_does_not_stop_a_save(tmp_path, caplog, value):
+    n = _net("rolling")
+    n._some_mark, n._some_text, n._some_number = value, "text", 2.5
+    PyPSAService.export_network_to_netcdf(n, tmp_path / "n.nc")
+    read = pypsa.Network(str(tmp_path / "n.nc"))
+    assert not hasattr(read, "_some_mark")
+    assert (read._some_text, read._some_number) == ("text", 2.5)
+    assert n._some_mark is value  # the network itself keeps it
+    assert "_some_mark" in caplog.text
+
+
+@pytest.mark.parametrize("relaxed", [True, False])
+def test_a_file_says_whether_its_plan_is_relaxed(tmp_path, relaxed):
+    """PyPSA holds this one as True or False while it builds a model."""
+    n = _net("rolling")
+    n._linearized_uc = relaxed
+    PyPSAService.export_network_to_netcdf(n, tmp_path / "n.nc")
+    assert pypsa.Network(str(tmp_path / "n.nc"))._linearized_uc == relaxed
 
 
 @pytest.mark.parametrize("gaps", [True, False])
