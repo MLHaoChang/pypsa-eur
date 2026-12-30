@@ -3219,7 +3219,8 @@ def no_cut_for(trace, failed):
 
 def _event_cuts(c, r):
     """``propose_cuts``' rows for one failing event row ``r``."""
-    campus, hourly, ih, iu, f0, ctx = c["campus"], c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
+    campus = at_period(c["campus"], int(r["period"]))
+    hourly, ih, iu, f0, ctx = c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
     limits, window, eq, study, sweep_run = c["limits"], c["window"], c["eq"], c["study"], c["sweep_run"]
     period, hour, scenario, event = int(r["period"]), int(r["hour"]), str(r["scenario"]), str(r["event"])
     built_ = _event_run(campus, hourly, iu, r, ctx, study, sweep_run, f0, c["tie_open"])
