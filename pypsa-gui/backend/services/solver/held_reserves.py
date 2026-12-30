@@ -109,8 +109,13 @@ def solve(
     kept = (
         "Every size is fixed. The plan keeps the reserves for running without the grid"
     )
-    fuel = rows.fuel_shortfall(getattr(n, "_island_facts", None))
-    say(f"{kept}, but not the fuel: {fuel}." if fuel else f"{kept}.")
+    facts = getattr(n, "_island_facts", None)
+    if fuel := rows.fuel_shortfall(facts):
+        say(f"{kept}, but not the fuel: {fuel}.")
+    elif assumed := rows.fuel_if_assumed(facts):
+        say(f"{kept}. Fuel: {assumed}")
+    else:
+        say(f"{kept}.")
     return ended
 
 
