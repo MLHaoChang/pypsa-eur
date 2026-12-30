@@ -401,6 +401,22 @@ def test_the_goal_reads_both_results_in_each_period():
     assert [s["verdict"] for s in own["stages"]] == ["pass", "not_confident"]
 
 
+@pytest.mark.parametrize("control, order", [
+    (dict(relief_control="automatic", relief_protects='["grid_import"]', relief_response_s=1.0,
+          relief_failure_on_demand=0.01, relief_source="site test"), "with the order in which the batteries are used here"),
+    ({}, "with the fullest battery used first"),
+])  # fmt: skip
+def test_a_missed_goal_names_the_order_the_batteries_are_used_in(control, order):
+    """E4-60: with a control, the fullest does not always go first; the note on the order says which one does."""
+    n = _hub(link_data=True, **control)
+    n.add("StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0)  # fmt: skip
+    report, cert = _certificate(n, 0.01)
+    assert cert["verdict"] == "fail"
+    said = f"{order}; another order can give fewer hours short"
+    assert cert["store_order"] == said
+    assert f"missed {said}" in report.sections["certification"].note
+
+
 @pytest.mark.parametrize("peak", [False, True])
 def test_where_a_battery_without_a_control_runs_empty_too_early_a_reason_and_no_hours(
     peak,
