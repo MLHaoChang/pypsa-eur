@@ -1349,8 +1349,9 @@ export const legendName = (v: unknown): string =>
 // Chart standard: the legend sits top-left, with display names.
 export const CHART_LEGEND = {
   // paddingBottom leaves the axis-unit caption (yAxisLabel, drawn just above
-  // the plot) its own line under the legend instead of under the legend text.
-  wrapperStyle: { fontSize: 10.5, color: 'var(--color-legend)', paddingBottom: 14 } as CSSProperties,
+  // the plot) its own line under the legend: 14 px left it 2-3 px into the
+  // legend's last line.
+  wrapperStyle: { fontSize: 10.5, color: 'var(--color-legend)', paddingBottom: 20 } as CSSProperties,
   iconType: 'circle' as const,
   iconSize: 8,
   verticalAlign: 'top' as const,

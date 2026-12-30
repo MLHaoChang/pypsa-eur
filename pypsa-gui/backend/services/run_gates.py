@@ -259,10 +259,10 @@ def _capped_words(granted, wanted):
 # gate shows: the verdict, what it cost, how the network was left, and the
 # goal it was judged against with where each part came from.
 LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restored", "base_restore_status",
-               "target_lole_h", "horizon_years", "draws", "basis", "goal_sources", "lever_star", "eps_star", "confident",
+               "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason",
+               "event_h", "settle_draws", "settle_reason", "range_h",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
@@ -295,18 +295,25 @@ def _loop_note(loop):
     return " ".join(w for w in (average, _assumption_words(loop)) if w)
 
 
-# Adequacy loops 04 (D3, GK A (25)): a loop whose nearest plan sits at or
-# below the goal without confidence, within one more sampled draw of it.
+# Adequacy loops 04 (D3, GK A (25)); E4-27: a loop whose nearest plan could
+# not be decided against the goal.
 # Read as not evaluated with words, like the budget cut: never met, never a
 # pass.
 LOOP_NOT_CONFIDENT = "not_confident"
 
 
 def _not_confident_words(loop):
-    from services.adequacy.lole_verdict import settle_text
-    return ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
-            "more sampled draw as heavy as the heaviest seen would put it above, so the rule is not evaluated; "
-            f"it never counts as met; {settle_text(loop)}"
+    from services.adequacy.lole_verdict import range_text, settle_text
+    if loop.get("draws_limit"):
+        # E4-27: drawn up to the limit; the estimate may lie above the goal too.
+        why = (f"after {int(loop['draws_limit']):,} draws, the most for one plan, the loop couldn't decide whether "
+               "its nearest plan meets the goal")
+        where = range_text(loop, float(loop.get("horizon_years") or 1.0))
+        why += f": its shortfall is {where}" if where else ""
+    else:
+        why = ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
+               "more sampled draw as heavy as the heaviest seen would put it above")
+    return (f"{why}, so the rule is not evaluated; it never counts as met; {settle_text(loop)}"
             + (f"; {_assumption_words(loop)}" if _assumption_words(loop) else ""))
 
 
@@ -1271,11 +1278,8 @@ def _mg_settings(env):
         return NoEvidence(exc.state, str(exc))
 
 
-def _mg_survival(env):
-    """The run's own island check (12b): `survives` or `fails` (each
-    shortfall named) while it is current on the live network and island
-    settings (B4); no evidence otherwise (B5, B7, M10). The basis names each
-    step of the project's own solve the check did not take (C1)."""
+def _mg_check(env):
+    """`run_actions.mg_outcome` of the run's island check, or NoEvidence."""
     from services import dirty_state, run_actions
     island = _mg_settings(env)
     if isinstance(island, NoEvidence):
@@ -1283,15 +1287,40 @@ def _mg_survival(env):
     if not hasattr(env.ctx, "network_revision"):
         return NoEvidence("edited", "the network's edit counter cannot be read")
     out = run_actions.mg_outcome(env.task, dirty_state.revision(env.ctx), run_actions.settings_digest(island))
-    if "no_evidence" in out:
-        return NoEvidence(out["no_evidence"], out["reason"])
+    return NoEvidence(out["no_evidence"], out["reason"]) if "no_evidence" in out else out
+
+
+def _mg_survival(env):
+    """The run's own island check (12b): `survives` or `fails` (each
+    shortfall named) while it is current on the live network and island
+    settings (B4); no evidence otherwise (B5, B7, M10). The basis names each
+    step of the project's own solve the check did not take (C1)."""
+    from services import run_actions
+    out = _mg_check(env)
+    if isinstance(out, NoEvidence):
+        return out
     skipped = [run_actions.MG_SKIPPED.get(k, str(k)) for k in out["result"]["skipped"]]
     basis = ("The island check solved without " + "; ".join(skipped) + ".") if skipped else None
     return Detailed(out["state"], [f"{s['row']}: {s['sentence']}" for s in out["result"]["shortfalls"]], basis)
 
 
 def _mg_fuel(env):
-    """GK A Q5: fuel autonomy is not modelled, so the rule never reads it."""
+    """The run's own island check on the fuel (E4-19): held or short, with
+    what it counted; no evidence where no tank of the model feeds a genset
+    (GK A Q5), or where the fuel comes by pipeline."""
+    from services.solver import island as rows
+
+    out = _mg_check(env)
+    if isinstance(out, NoEvidence):
+        return out
+    facts = {"fuel": out["result"]["fuel"]}
+    fuel = facts["fuel"]
+    if short := rows.fuel_shortfall(facts):
+        return Detailed(False, [f"{rows.capital(short)}."], rows.fuel_notes(facts) or None)
+    if fuel.get("status") == "row" and not fuel.get("unchecked"):
+        return Detailed(True, [], rows.fuel_notes(facts) or None)
+    if fuel.get("status") in ("row", "pipeline"):
+        return NoEvidence("not_checked", rows.fuel_not_held(facts))
     return NoEvidence("not_modelled", MG_NO_FUEL)
 
 

@@ -121,7 +121,7 @@ def test_guided_lists_guided_tabs_first_with_their_labels(oj_grid):
     listing = chat_tools.DISPATCHERS['list_result_views']()
     ids = [v['id'] for v in listing['views']]
     # The Guided tabs in Results.tsx order; Energy flow and Load shape went live with their read tools.
-    assert ids[:5] == ['summary', 'flows', 'loadshape', 'adequacy', 'fmea']
+    assert ids[:6] == ['summary', 'flows', 'loadshape', 'integrated_design', 'adequacy', 'fmea']
     lf = next(v for v in listing['views'] if v['id'] == 'loadflow')
     assert lf['label'] == 'Load Flow (advanced)'
 

@@ -10,9 +10,9 @@ from __future__ import annotations
 #: The note's name inside a zip, beside the run's own files.
 NOTE_FILE = "OUT_OF_DATE.txt"
 
-DC_GRID_STUDY = "DC Grid study"
+DC_GRID_STUDY = "grid study"
 INTENT_COMPARISON = "intent comparison"
-STUDY = "study"
+STUDY = "dynamics study"
 
 
 def words(run: str, state: str = "stale") -> str | None:

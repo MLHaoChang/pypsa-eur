@@ -395,7 +395,7 @@ def test_a_failed_base_leaves_base_cost_none(monkeypatch):
     st = S._Study(pack=default_off_grid_pack(), network=_ups_and_candidate_network(),
                   cfg=SolverConfig(), lock=None, stop_event=threading.Event(),
                   log_queue=queue.SimpleQueue(), store={}, budget_solves=10, solves=1,
-                  cost_at_target=None, pack_h="h", sections={}, records=[])
+                  cost_at_target=None, base_reserves=None, pack_h="h", sections={}, records=[])
     S._stage_levers(st)
     assert st.store["eh_lever_comparison"]["base_cost_eur"] is None
 

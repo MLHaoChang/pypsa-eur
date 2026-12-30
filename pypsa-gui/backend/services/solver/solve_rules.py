@@ -12,6 +12,7 @@ it is cheap and reads inputs only, never results. A rule that is changed again g
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 from collections.abc import Callable
@@ -24,10 +25,14 @@ from services.solver import (
     always_on,
     candidate_start,
     committable_ramp,
+    earlier_results,
     module_units,
+    operating_reserve,
     ramp_limits,
+    scuc,
     stopped_solves,
     whole_numbers,
+    window_state,
 )
 from services.solver.cfe_constraint import converters_reach
 
@@ -208,6 +213,14 @@ def _sized_line_gets_its_impedance(n, cfg) -> bool:
     return changes_a_plan(n, cfg)
 
 
+def _typed_transformer_impedance(n, cfg) -> bool:
+    """E1-64: a sized transformer with a type had the impedance of its entered size, and held at its size it carried
+    its type's rating."""
+    from services.solver.built_rings import typed_transformer_changes_a_plan
+
+    return typed_transformer_changes_a_plan(n, cfg)
+
+
 def _line_losses_leave_the_rating(n, cfg) -> bool:
     """E1-50: with line losses a line stopped at about 95 % of its rating."""
     from services.solver.line_losses import touches
@@ -250,6 +263,26 @@ def _hourly_removal_unpaid(n, cfg) -> bool:
     return hourly_removal_was_paid(n, cfg)
 
 
+def _smoothing_per_period(n, cfg) -> bool:
+    """E6-25: a floor, flicker limit or backup reserve was met by every battery of the plan together, and each held it in
+    every hour of the plan; now by those in service in each period, each in its own hours. The two differ where a battery
+    is out of service in some period, or where the flicker limit asked for dynamic reactive power in a period in which
+    it no longer counts."""
+    from services.solver import envelope_floors as ef
+    from services.solver.sizing_cuts import pst_leaves_out_a_period
+
+    return bool(len(n.investment_periods)) and (
+        ef.left_out_somewhere(n, ef._floors(cfg)) or pst_leaves_out_a_period(n)
+    )
+
+
+def _fixed_sizes_hold_reserves(n, cfg) -> bool:
+    """FIXED-RESERVES-1: with every size fixed, the reserves for running without the grid were left out."""
+    from services.solver.held_reserves import reaches
+
+    return reaches(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -262,9 +295,14 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "power_flow_with_stages": (1, _power_flow_with_stages),
     "n1_with_stages": (1, _n1_with_stages),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
+    whole_numbers.MODULES_RULE: (
+        whole_numbers.MODULES_VERSION,
+        whole_numbers.touches_modules,
+    ),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    window_state.RULE: (window_state.VERSION, window_state.touches),
     ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
     always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
@@ -275,17 +313,28 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
     "build_years": (1, _build_years),
+    # A failed run in parts left a mix of its own results and earlier ones (E1-62).
+    earlier_results.RULE: (earlier_results.VERSION, earlier_results.touches),
+    # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
+    "unit_loss_cover": (1, scuc.cover_grew),
+    # Issue 34: the reserve, the cover and the renewable target read electric buses by a fixed list of names.
+    "reserve_buses": (1, operating_reserve.reserve_changed),
+    # Issue 33: the response of a plant of modules counted the whole plant for each module that runs.
+    "module_response": (1, scuc.module_response),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "electric_rings_split_by_reactance": (1, _electric_rings_split_by_reactance),
     "sized_line_gets_its_impedance": (1, _sized_line_gets_its_impedance),
+    "typed_transformer_impedance": (1, _typed_transformer_impedance),
     "line_losses_leave_the_rating": (1, _line_losses_leave_the_rating),
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),
     "margin_battery_control": (1, _margin_battery_control),
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
+    "smoothing_per_period": (1, _smoothing_per_period),
+    "fixed_sizes_hold_reserves": (1, _fixed_sizes_hold_reserves),
 }
 
 
@@ -319,7 +368,17 @@ def cost_touching(n, cfg) -> dict[str, int]:
 def cost_touching_in(ctx) -> dict[str, int]:
     """`cost_touching` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}
-    return cost_touching(ctx.network, state.get("solver_config"))
+    with _asking_about(ctx):
+        return cost_touching(ctx.network, state.get("solver_config"))
+
+
+def _asking_about(ctx):
+    """A rule that reads a file of the project reads this project's, whichever is open."""
+    from services.pypsa_service import PyPSAService
+
+    if PyPSAService.solve_target_context() is ctx:
+        return contextlib.nullcontext()
+    return PyPSAService.solving_context(ctx)
 
 
 def _reached(rules, n, cfg) -> dict[str, int]:
@@ -365,7 +424,8 @@ def outdated(n, cfg) -> tuple[str, ...]:
 def touching_in(ctx) -> dict[str, int]:
     """`touching` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}
-    return touching(ctx.network, state.get("solver_config"))
+    with _asking_about(ctx):
+        return touching(ctx.network, state.get("solver_config"))
 
 
 def touching_with_a_margin(ctx) -> dict[str, int]:
@@ -378,10 +438,26 @@ def touching_with_a_margin(ctx) -> dict[str, int]:
         cfg["reserve_margin"] = cfg.get("reserve_margin") or 0.1
     else:
         cfg.reserve_margin = getattr(cfg, "reserve_margin", None) or 0.1
-    return touching(ctx.network, cfg)
+    from services.period_utils import has_stages
+
+    # E4-61: the floor set one margin for every period, the highest ratio of any. A margin of
+    # the project's own is one for all still, so this is no rule of `RULES`.
+    own = {
+        "floor_margin_per_period": (1, lambda n, _cfg: n is not None and has_stages(n))
+    }
+    with _asking_about(ctx):
+        return {**touching(ctx.network, cfg), **_reached(own, ctx.network, cfg)}
+
+
+def missing_in(held, ctx) -> tuple[str, ...]:
+    """`missing` for a project context and its own solver settings."""
+    state = getattr(ctx, "solver_state", None) or {}
+    with _asking_about(ctx):
+        return missing(held, ctx.network, state.get("solver_config"))
 
 
 def outdated_in(ctx) -> tuple[str, ...]:
     """`outdated` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}
-    return outdated(ctx.network, state.get("solver_config"))
+    with _asking_about(ctx):
+        return outdated(ctx.network, state.get("solver_config"))

@@ -264,11 +264,12 @@ def _on_supply_paths(
     crit: set[str],
 ) -> dict[str, set[str]]:
     """For each no-data Link, the critical buses it lies on a simple path to
-    from a supplied bus (GK R2'). Exact: subdivide the Link with a node z,
-    join a source s* to every supplied bus, the critical bus c to a sink c*,
-    and both to t. The Link is on a simple supplied-to-c path iff z has two
-    node-disjoint paths to t (Menger): t's only neighbours are s* and c*, so
-    one path ends through each, and the paths share no bus."""
+    from a supplied bus (GK R2'). Exact: put a node z on the Link and join a
+    source s* to every supplied bus and to the critical bus c. A simple path
+    from s* to c over z closes to a simple cycle over s*-c, and one exists iff
+    z is in the biconnected component of s*-c."""
+    if not no_data:
+        return {}
     import networkx as nx
 
     from services.adequacy.eh_stages import _branch_edges
@@ -285,20 +286,19 @@ def _on_supply_paths(
         a, b = str(ldf.at[lk, "bus0"]), str(ldf.at[lk, "bus1"])
         g.add_edge(("z", lk), a)
         g.add_edge(("z", lk), b)
-    src, sink, t = ("s*",), ("c*",), ("t",)
+    src = ("s*",)
     g.add_edges_from((src, s) for s in supplied)
-    g.add_edges_from([(src, t), (sink, t)])
     out: dict[str, set[str]] = {lk: set() for lk in no_data}
     for c in sorted(crit):
-        g.add_edge(sink, c)
+        own = c not in supplied
+        if own:
+            g.add_edge(src, c)
+        around = next(b for b in nx.biconnected_components(g) if src in b and c in b)
         for lk in no_data:
-            z = ("z", lk)
-            if (
-                nx.algorithms.connectivity.local_node_connectivity(g, z, t, cutoff=2)
-                >= 2
-            ):
+            if ("z", lk) in around:
                 out[lk].add(c)
-        g.remove_edge(sink, c)
+        if own:
+            g.remove_edge(src, c)
     return out
 
 
@@ -1045,18 +1045,23 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
                 "lole_hours": res["lole_hours"],
                 "lole_ci": list(res["lole_ci"]),
                 "eue_mwh": res.get("eue_mwh"),
+                "from_full": res.get("from_full"),
             }
         }
     else:
         by_period_in = by_period
     tot_l = tot_lo = tot_hi = tot_e = tot_p = tot_pe = overlap = 0.0
     new_by: dict = {}
+    starts: list = []
     for lab, sl in blocks:
         cur = by_period_in[lab]
         p, e = pocket_terms(pockets, w, sl)
         h = float(np.sum(w[sl]))
         lole = _union(float(cur["lole_hours"]), p, h)
         lo, hi = (_union(float(x), p, h) for x in cur["lole_ci"])
+        # The hours from full stores (``run_up.over_both_starts``) hold the pocket too.
+        full = (cur.get("from_full") or {}).get("lole_hours")
+        starts.append(None if full is None else _union(float(full), p, h))
         eue = float(cur.get("eue_mwh") or 0.0) + e
         overlap += float(cur.get("eue_mwh") or 0.0) * (p / h if h > 0 else 0.0)
         tot_l += lole
@@ -1072,6 +1077,11 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
                 "lole_ci": [lo, hi],
                 "eue_mwh": eue,
             }
+            if cur.get("from_full"):
+                new_by[lab]["from_full"] = {
+                    **cur["from_full"],
+                    "lole_hours": starts[-1],
+                }
             # The interval moves with the value, as the total's does (GK R4).
             if cur.get("eue_ci"):
                 new_by[lab]["eue_ci"] = [float(x) + e for x in cur["eue_ci"]]
@@ -1083,6 +1093,11 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
         tot_hi = max(tot_l, min(hi, float(np.sum(w))))
     out["lole_hours"] = tot_l
     out["lole_ci"] = [tot_lo, tot_hi]
+    if res.get("from_full"):
+        out["from_full"] = {
+            **res["from_full"],
+            "lole_hours": None if None in starts else sum(starts),
+        }
     out["eue_mwh"] = tot_e
     if res.get("eue_ci"):
         out["eue_ci"] = [float(x) + tot_pe for x in res["eue_ci"]]
@@ -1235,8 +1250,12 @@ def bound_undrawn(
         added = pocket_terms(undrawn, w)[0]
         if by_period:
             out["by_period"] = _noted(by_period, BOUND_NOT_PER_STAGE)
-    lo, hi = (float(x) for x in res["lole_ci"])
-    out["lole_ci"] = [lo, min(hi + added, float(np.sum(w)))]
+    lo, hi = res["lole_ci"]
+    # A missed goal's range has no upper end (E4-32), and nothing raises that.
+    out["lole_ci"] = [
+        float(lo),
+        None if hi is None else min(float(hi) + added, float(np.sum(w))),
+    ]
     return out
 
 

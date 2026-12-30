@@ -1,6 +1,6 @@
 # Grid-code screening reads 'EU RfG / DCC, Continental Europe' for a site at US coordinates
 
-Status: needs-triage (the TRGC half is done: #2479, #2491, #2497 add a grid-code setting; the site-location suggestion stays open)
+Status: needs-triage (the TRGC half is done: #2479, #2491, #2497 add a grid-code setting; the site-location suggestion stays open); partly done (#2479, #2491, #2497), checked 2026-12-30; left: A grid-code setting now exists, but the site's location still neither suggests a grid code nor flags a mismatch.
 Severity: minor
 Area: dc (walkthrough e2e-2026-12-09), step: Issues (grid readiness)
 

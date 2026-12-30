@@ -96,6 +96,8 @@ def _years(v: str, cls: str) -> int:
     n = int(v)
     if n < 1:
         raise ClassRefused(f"the class “{cls}” needs at least one year")
+    if n > 100:
+        raise ClassRefused(f"the class “{cls[:40]}” can have at most 100 years")
     return n
 
 

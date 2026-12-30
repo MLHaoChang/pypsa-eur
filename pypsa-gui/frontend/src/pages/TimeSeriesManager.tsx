@@ -35,6 +35,7 @@ import { generateAndApply, notReadyReason, readyRows } from '../components/serie
 import { MissingCoordinatesBanner, ReadinessBadge, UnrecordedSourceBanner } from '../components/series/RenewableReadiness'
 import { profilesApi, seriesApi, type ReadinessRow } from '../api/profiles'
 import { SERIES_COLOURS } from '../components/charts/chartTheme'
+import { fmtPrice } from '../utils/format'
 
 const EDITOR_TITLE = { load: 'Profile', availability: 'Availability', price: 'Price', tune: 'Tune the profile' } as const
 
@@ -153,8 +154,8 @@ function fmtPu(v: number) {
 function fmtEur(v: number) {
   // €/MWh values commonly span 0-10k. Keep 2 decimals at the typical range,
   // collapse to integer above 1000 to avoid noise on extreme cells.
-  if (Math.abs(v) >= 1000) return `${v.toFixed(0)} €/MWh`
-  return `${v.toFixed(2)} €/MWh`
+  if (Math.abs(v) >= 1000) return fmtPrice(v, 0)
+  return fmtPrice(v, 2)
 }
 // Σ of a profile's values. For an MW profile (load p_set, renewables
 // p_max_pu × p_nom) the sum over hourly snapshots is energy in MWh; for a
