@@ -11,6 +11,7 @@ import pytest
 from services.solver import solve_rules
 from services.snapshot_index import snapshot_axis
 from services.user_timeseries import (
+    _average_onto,
     _ensure_snapshots_cover_user_ts,
     _reapply_user_ts_to_network,
 )
@@ -111,12 +112,15 @@ def test_a_step_cut_by_the_window_averages_only_its_hours(client, install_networ
 
 
 def test_a_reload_keeps_the_monthly_axis(client, install_network):
+    from services import user_timeseries as uts
+
     hours = pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h")
     n = _plant()
     n.set_snapshots(hours)
     n.loads_t.p_set = pd.DataFrame({"d": 7.0}, index=hours)
     install_network(n)
     _set(client, "2025-01-01T00:00", "2025-12-31T23:00", "MS")
+    uts._user_ts[("loads", "p_set", "d")] = pd.Series(7.0, index=hours)
     assert _ensure_snapshots_cover_user_ts(n) is False  # what a project load asks
     _reapply_user_ts_to_network(n)
     assert len(n.snapshots) == 12
@@ -245,3 +249,137 @@ def test_a_finer_axis_is_not_marked(freq):
     n = _plant()
     n.set_snapshots(pd.date_range("2025-01-01", periods=12, freq=freq))
     assert "calendar_step_weights" not in solve_rules.outdated(n, None)
+
+
+def _upload(series):
+    from services import user_timeseries as uts
+
+    uts._user_ts[("loads", "p_set", "d")] = series
+
+
+def _counting(hours):
+    return pd.Series(np.arange(len(hours)) % 97 + 1.0, index=hours)
+
+
+def _multi(client, *blocks):
+    r = client.post(
+        "/api/network/snapshots/multi_period",
+        json={
+            "periods": [int(start[:4]) for start, _, _ in blocks],
+            "per_period": [
+                {"start": start, "end": end, "freq": freq}
+                for start, end, freq in blocks
+            ],
+        },
+    )
+    assert r.status_code == 200, r.text
+
+
+def test_a_monthly_period_averages_beside_an_hourly_one(client, install_network):
+    hours = pd.date_range("2025-01-01", "2025-03-31 23:00", freq="h")
+    load = _counting(hours)
+    n = _plant()
+    n.set_snapshots(hours)
+    n.loads_t.p_set = load.to_frame("d")
+    install_network(n)
+    _multi(
+        client,
+        ("2025-01-01T00:00", "2025-03-31T23:00", "MS"),
+        ("2030-01-01T00:00", "2030-01-02T23:00", "h"),
+    )
+    got = n.loads_t.p_set["d"]
+    assert got.loc[2025].iloc[0] == pytest.approx(load.loc["2025-01"].mean())
+
+
+@pytest.mark.parametrize(
+    "start,hours",
+    [("2025-01-01T00:00", [96, 168, 24]), ("2025-01-04T00:00", [24, 168, 48])],
+)
+def test_a_short_weekly_axis_is_not_grown_to_hourly(
+    client, install_network, start, hours
+):
+    index = pd.date_range("2025-01-01", periods=480, freq="h")
+    load = _counting(index)
+    n = _plant()
+    n.set_snapshots(index)
+    n.loads_t.p_set = load.to_frame("d")
+    install_network(n)
+    end = "2025-01-12T23:00" if hours[0] == 96 else "2025-01-13T23:00"
+    _set(client, start, end, "W")
+    _upload(load)
+    _weights(n, hours)
+    assert _ensure_snapshots_cover_user_ts(n) is False
+    _reapply_user_ts_to_network(n)
+    first = load[start:].iloc[: hours[0]].mean()
+    assert n.loads_t.p_set["d"].iloc[0] == pytest.approx(first)
+
+
+def test_a_monthly_multi_period_axis_is_not_grown(client, install_network):
+    n = _plant()
+    install_network(n)
+    _multi(
+        client,
+        ("2025-01-01T00:00", "2025-03-31T23:00", "MS"),
+        ("2030-01-01T00:00", "2030-03-31T23:00", "MS"),
+    )
+    _upload(_counting(pd.date_range("2025-01-01", periods=2000, freq="h")))
+    assert _ensure_snapshots_cover_user_ts(n) is False
+    assert len(n.snapshots) == 6
+
+
+def test_a_multi_period_adopts_a_monthly_upload_with_its_hours(install_network):
+    n = _plant()
+    n.set_snapshots(
+        pd.MultiIndex.from_arrays(
+            [[2028, 2029], pd.date_range("2040-01-01", periods=2, freq="h")]
+        )
+    )
+    n.investment_periods = [2028, 2029]
+    install_network(n)
+    _upload(pd.Series(3.0, index=pd.date_range("2028-01-01", periods=12, freq="MS")))
+    assert _ensure_snapshots_cover_user_ts(n) is True
+    assert n.snapshot_weightings.objective.loc[2028].sum() == 8784
+
+
+def test_a_value_at_a_step_is_not_averaged():
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=3, freq="MS"))
+    n.snapshot_weightings.loc[:, :] = 720.0
+    hourly = _counting(pd.date_range("2025-01-01", periods=2000, freq="h"))
+    assert _average_onto(n, "p_set", hourly) is not None
+    for attr in ("state_of_charge_set", "e_set"):
+        assert _average_onto(n, attr, hourly) is None
+
+
+def test_one_old_weight_in_a_later_period_marks_the_result():
+    n = _plant()
+    months = pd.date_range("2025-01-01", periods=3, freq="MS")
+    n.set_snapshots(
+        pd.MultiIndex.from_arrays([[2025] * 3 + [2030] * 3, months.append(months)])
+    )
+    n.snapshot_weightings.loc[:, :] = 720.0
+    assert "calendar_step_weights" not in solve_rules.outdated(n, None)
+    n.snapshot_weightings.iloc[-1] = 1.0
+    assert "calendar_step_weights" in solve_rules.outdated(n, None)
+
+
+def test_the_assistant_expects_the_partial_first_month():
+    from harness import network_edit_readback as readback
+
+    plan = readback._plan_set_multi_period(
+        _plant(),
+        {
+            "periods": [2030],
+            "operational_from": "2025-01-15T00:00",
+            "operational_to": "2025-03-31T23:00",
+            "freq": "MS",
+        },
+    )
+    assert "('multi', ((2030, 3," in repr(plan)
+
+
+def test_a_template_has_the_network_axis_labels():
+    from services.profile_shapes import _template_snapshots
+
+    sns, _ = _template_snapshots(_plant(), "2025-01-15T00:00", "2025-03-31T23:00", "MS")
+    assert list(sns.strftime("%m-%d")) == ["01-15", "02-01", "03-01"]

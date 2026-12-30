@@ -165,10 +165,12 @@ COARSE_STEP = pd.Timedelta(days=6)
 
 
 def is_coarse_axis(idx: pd.DatetimeIndex, hours) -> bool:
-    """Whether these steps (one period's) are a week or longer each. An axis of
-    one or two steps has no typical spacing to read, so its weights say."""
+    """Whether these steps (one period's) are a week or longer each. The first
+    gap is left out, because a window starting inside a week or month makes it
+    short. An axis of one or two steps has no typical spacing to read, so its
+    weights say."""
     if len(idx) > 2:
-        return (idx[1:] - idx[:-1]).to_series().median() >= COARSE_STEP
+        return (idx[2:] - idx[1:-1]).to_series().median() >= COARSE_STEP
     if len(idx) == 2 and idx[1] - idx[0] >= COARSE_STEP:
         return True
     return len(idx) > 0 and float(max(hours)) * 3600 >= COARSE_STEP.total_seconds()

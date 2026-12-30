@@ -1069,6 +1069,7 @@ def _average_onto(n, attr: str, series: pd.Series) -> pd.Series | None:
     periods = sns.get_level_values(0)
     steps = sns.get_level_values(1)
     out = _np.full(len(sns), _np.nan, dtype=float)
+    averaged = False
     for period in periods.unique():
         rows = _np.flatnonzero(periods == period)
         own = series
@@ -1077,10 +1078,15 @@ def _average_onto(n, attr: str, series: pd.Series) -> pd.Series | None:
                 continue
             own = series.xs(period, level=0)
         means = _step_means(own, pd.DatetimeIndex(steps[rows]), weights[rows])
-        if means is None:
-            return None
+        if means is not None:
+            averaged = True
+        else:  # this period is finer: align it label by label
+            pos = (own.index.get_indexer(steps[rows]) if series_is_multi
+                   else _hold_positions(own.index, steps[rows]))
+            means = _np.full(len(rows), _np.nan, dtype=float)
+            means[pos >= 0] = own.to_numpy()[pos[pos >= 0]]
         out[rows] = means
-    return pd.Series(out, index=sns)
+    return pd.Series(out, index=sns) if averaged else None
 
 
 def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
