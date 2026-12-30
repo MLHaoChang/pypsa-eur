@@ -1,63 +1,296 @@
-# affected-tests 2026-12-24 04:57:31 61 files, 2 jobs
-tests/test_adequacy_abort.py  PASS  31p 0f  17s
-tests/test_adequacy_activity.py  PASS  26p 0f  28s
-tests/test_adequacy_benchmarks.py  PASS  4p 0f  24s
-tests/test_adequacy_common_cause.py  PASS  41p 0f  14s
-tests/test_adequacy_coupling.py  PASS  32p 0f  20s
-tests/test_adequacy_coupling_endpoint.py  PASS  47p 0f  35s
-tests/test_adequacy_demand_basis.py  PASS  11p 0f  16s
-tests/test_adequacy_elcc.py  PASS  16p 0f  11s
-tests/test_adequacy_feeder_sizes.py  PASS  69p 0f  53s
-tests/test_adequacy_feeder_cuts.py  PASS  33p 0f  102s
-tests/test_adequacy_front.py  PASS  139p 0f  141s
-tests/test_adequacy_hub_parts.py  PASS  78p 0f  160s
-tests/test_adequacy_lg13b_basis_refusal.py  PASS  80p 0f  30s
-tests/test_adequacy_joint_outages.py  PASS  54p 0f  93s
-tests/test_adequacy_lole_verdict.py  PASS  28p 0f  12s
-tests/test_adequacy_link_supply.py  PASS  83p 0f  40s
-tests/test_adequacy_maintenance_share.py  PASS  70p 0f  28s
-tests/test_adequacy_maintenance_store.py  PASS  120p 0f  51s
-tests/test_adequacy_margin_loop.py  PASS  74p 0f  49s
-tests/test_adequacy_mc.py  PASS  35p 0f  15s
-tests/test_adequacy_mc_endpoint.py  PASS  24p 0f  19s
-tests/test_adequacy_mc_pocket_drawn.py  PASS  9p 0f  10s
-tests/test_adequacy_mc_pockets_gk.py  PASS  32p 0f  13s
-tests/test_adequacy_mc_pockets.py  PASS  15p 0f  25s
-tests/test_adequacy_mc_sampled_fleet.py  PASS  40p 0f  27s
-tests/test_adequacy_mc_pockets_zonal.py  PASS  16p 0f  38s
-tests/test_adequacy_pocket_send_back.py  PASS  168p 0f  67s
-tests/test_adequacy_portfolio.py  PASS  20p 0f  34s
-tests/test_adequacy_mc_step_and_rounding.py  PASS  126p 0f  110s
-tests/test_adequacy_profiled_units.py  PASS  19p 0f  14s
-tests/test_adequacy_rare_feeder_states.py  PASS  11p 0f  11s
-tests/test_adequacy_ram_inputs.py  PASS  133p 0f  52s
-tests/test_adequacy_rbd.py  PASS  97p 0f  23s
-tests/test_adequacy_reserve_margin_acceptance.py  PASS  3p 0f  15s
-tests/test_adequacy_rare_outages.py  PASS  66p 0f  98s
-tests/test_bess_roles.py  PASS  53p 0f  34s
-tests/test_dc_fuel_cell_candidate.py  PASS  47p 0f  100s
-tests/test_adequacy_run_up.py  PASS  63p 0f  179s
-tests/test_eh_front_stage.py  PASS  38p 0f  51s
-tests/test_energy_hub_common_mode.py  PASS  24p 0f  17s
-tests/test_energy_hub_certify.py  PASS  46p 0f  80s
-tests/test_energy_hub_import_outages.py  PASS  12p 0f  20s
-tests/test_energy_hub_mc_certify.py  PASS  15p 0f  29s
-tests/test_energy_hub_pack_overrides.py  PASS  35p 0f  26s
-tests/test_energy_hub_zonal_areas.py  PASS  15p 0f  13s
-tests/test_energy_hub_zonal_mc.py  PASS  10p 0f  11s
-tests/test_energy_hub_zonal_review.py  PASS  4p 0f  13s
-tests/test_energy_hub_critical_feeder.py  PASS  45p 0f  163s
-tests/test_fuel_tank_empty.py  PASS  90p 0f  42s
-tests/test_includes_outages.py  PASS  67p 0f  28s
-tests/test_independent_benchmarks.py  PASS  27p 0f  17s
-tests/test_loads_in_service.py  PASS  100p 0f  56s
-tests/test_mc_store_role.py  PASS  28p 0f  18s
-tests/test_lc40b_reader_stale.py  PASS  10p 0f  93s
-tests/test_mc_study_facade_surface.py  PASS  4p 0f  9s
-tests/test_mcp_stdio.py  PASS  9p 0f  11s
-tests/test_mcp_settings_api.py  PASS  73p 0f  33s
-tests/test_review_minors.py  PASS  11p 0f  15s
-tests/test_provenance_graph_eh_study.py  PASS  143p 0f  49s
-tests/test_split_storage_readers.py  PASS  45p 0f  28s
-tests/test_tool_fragments.py  PASS  136p 0f  122s
-DONE 61 pass, 0 fail, 1427s
+# affected-tests of f4388faa88 on master 1111b38964, HiGHS 1.16.1: 295 files, each run on its own; layout only since
+tests/test_aa06_displayed_s6a.py exit 0 110s 
+tests/test_adequacy_abort.py exit 0 16s 
+tests/test_adequacy_activity.py exit 0 25s 
+tests/test_adequacy_assumed_ranges.py exit 0 13s 
+tests/test_adequacy_battery_relief.py exit 0 60s 
+tests/test_adequacy_benchmarks.py exit 0 21s 
+tests/test_adequacy_common_cause.py exit 0 12s 
+tests/test_adequacy_copt_endpoint.py exit 0 8s 
+tests/test_adequacy_copt_site.py exit 0 39s 
+tests/test_adequacy_coupling.py exit 0 18s 
+tests/test_adequacy_coupling_endpoint.py exit 0 39s 
+tests/test_adequacy_critical_feeders_rows.py exit 0 15s 
+tests/test_adequacy_demand_basis.py exit 0 19s 
+tests/test_adequacy_elcc.py exit 0 9s 
+tests/test_adequacy_enough_draws.py exit 0 62s 
+tests/test_adequacy_feeder_cuts.py exit 0 87s 
+tests/test_adequacy_feeder_sizes.py exit 0 53s 
+tests/test_adequacy_front.py exit 0 134s 
+tests/test_adequacy_fuel_store.py exit 0 11s 
+tests/test_adequacy_grid_connection.py exit 0 31s 
+tests/test_adequacy_grid_link_direction.py exit 0 33s 
+tests/test_adequacy_grid_supply_size.py exit 0 21s 
+tests/test_adequacy_hub_parts.py exit 0 383s 
+tests/test_adequacy_joint_ends.py exit 0 53s 
+tests/test_adequacy_joint_outages.py exit 0 183s 
+tests/test_adequacy_lg13b_basis_refusal.py exit 0 35s 
+tests/test_adequacy_link_supply.py exit 0 49s 
+tests/test_adequacy_lole_verdict.py exit 0 17s 
+tests/test_adequacy_maintenance_share.py exit 0 32s 
+tests/test_adequacy_maintenance_store.py exit 0 40s 
+tests/test_adequacy_margin_loop.py exit 0 42s 
+tests/test_adequacy_mc.py exit 0 17s 
+tests/test_adequacy_mc_endpoint.py exit 0 25s 
+tests/test_adequacy_mc_pocket_drawn.py exit 0 11s 
+tests/test_adequacy_mc_pockets.py exit 0 25s 
+tests/test_adequacy_mc_pockets_gk.py exit 0 15s 
+tests/test_adequacy_mc_pockets_zonal.py exit 0 45s 
+tests/test_adequacy_mc_sampled_fleet.py exit 0 32s 
+tests/test_adequacy_mc_step_and_rounding.py exit 0 111s 
+tests/test_adequacy_occurrence.py exit 0 26s 
+tests/test_adequacy_one_drawing_rule.py exit 0 14s 
+tests/test_adequacy_one_unit.py exit 0 11s 
+tests/test_adequacy_plant_rare.py exit 0 29s 
+tests/test_adequacy_plant_units.py exit 0 15s 
+tests/test_adequacy_plant_with_other_rules.py exit 0 66s 
+tests/test_adequacy_pocket_send_back.py exit 0 59s 
+tests/test_adequacy_portfolio.py exit 0 35s 
+tests/test_adequacy_profiled_units.py exit 0 14s 
+tests/test_adequacy_ram_inputs.py exit 0 42s 
+tests/test_adequacy_range_certificate.py exit 0 75s 
+tests/test_adequacy_range_text.py exit 0 9s 
+tests/test_adequacy_rare_feeder_states.py exit 0 16s 
+tests/test_adequacy_rare_outages.py exit 0 111s 
+tests/test_adequacy_rbd.py exit 0 23s 
+tests/test_adequacy_reads_study_solve.py exit 0 99s 
+tests/test_adequacy_reserve_margin_acceptance.py exit 0 16s 
+tests/test_adequacy_run_up.py exit 0 397s 
+tests/test_adequacy_send_back_and_relief.py exit 0 40s 
+tests/test_adequacy_staged_interval.py exit 0 14s 
+tests/test_assistant_inventory.py exit 0 10s 
+tests/test_battery_relief_fields.py exit 0 20s 
+tests/test_bess_roles.py exit 0 31s 
+tests/test_bus_flag_truthy.py exit 0 20s 
+tests/test_campus_contingency_list.py exit 0 342s 
+tests/test_campus_planning_strength_stage.py exit 0 145s 
+tests/test_campus_scan_and_grid_code_since_run.py exit 0 273s 
+tests/test_campus_switches_run.py exit 0 95s 
+tests/test_campus_voltage_stability_stage.py exit 0 215s 
+tests/test_carrier_emissions.py exit 0 10s 
+tests/test_class_b_delta_eue_basis.py exit 0 29s 
+tests/test_class_b_solved_capacity.py exit 0 40s 
+tests/test_commercial_field_tags.py exit 0 13s 
+tests/test_connection_per_period.py exit 0 8s 
+tests/test_copt_endpoint_facade_surface.py exit 0 9s 
+tests/test_critical_load.py exit 0 32s 
+tests/test_damaged_study.py exit 0 26s 
+tests/test_damaged_study_fields.py exit 0 22s 
+tests/test_dc40c_poc_ramp_source.py exit 0 114s 
+tests/test_dc72_2d_maintenance_note.py exit 0 10s 
+tests/test_dc_architecture.py exit 0 45s 
+tests/test_dc_cooling_plant_readers.py exit 0 28s 
+tests/test_dc_fuel_cell_candidate.py exit 0 113s 
+tests/test_dc_hires_settings_routes.py exit 0 34s 
+tests/test_dc_layout_readers.py exit 0 24s 
+tests/test_dc_load_smoothing_routes.py exit 0 16s 
+tests/test_diagram_limited_branches.py exit 0 70s 
+tests/test_e1_planning_staged_dc.py exit 0 85s 
+tests/test_e1_set_growth_placeholders.py exit 0 51s 
+tests/test_eh_front_stage.py exit 0 43s 
+tests/test_eh_readiness_import_cap.py exit 0 20s 
+tests/test_eh_review_actions_fixture.py exit 0 10s 
+tests/test_eh_review_route.py exit 0 23s 
+tests/test_eh_study_cost_not_established.py exit 0 11s 
+tests/test_eh_study_edited_since.py exit 0 139s 
+tests/test_eh_study_fmea_commercial.py exit 0 10s 
+tests/test_eh_study_import_cap.py exit 0 31s 
+tests/test_eh_study_live_step_count.py exit 0 36s 
+tests/test_eh_study_private_context.py exit 0 17s 
+tests/test_eh_study_record_survives_reactivation.py exit 0 32s 
+tests/test_eh_study_releases_project_lock.py exit 0 33s 
+tests/test_eh_study_revision_one_hold.py exit 0 26s 
+tests/test_eh_study_runs_floor.py exit 0 28s 
+tests/test_eh_study_sizing_request.py exit 0 16s 
+tests/test_electric_by_bus.py exit 0 54s 
+tests/test_emt_playback_service.py exit 0 282s 
+tests/test_energization_extendable.py exit 0 95s 
+tests/test_energy_hub_battery_rule.py exit 0 53s 
+tests/test_energy_hub_certify.py exit 0 73s 
+tests/test_energy_hub_certify_scope.py exit 0 15s 
+tests/test_energy_hub_common_mode.py exit 0 15s 
+tests/test_energy_hub_critical_feeder.py exit 0 416s 
+tests/test_energy_hub_dtc.py exit 0 14s 
+tests/test_energy_hub_dtc_per_load.py exit 0 29s 
+tests/test_energy_hub_dtc_planning.py exit 0 15s 
+tests/test_energy_hub_e2e_review.py exit 0 26s 
+tests/test_energy_hub_fmea_top.py exit 0 22s 
+tests/test_energy_hub_frontier_fmea.py exit 0 126s 
+tests/test_energy_hub_frontier_stage.py exit 0 30s 
+tests/test_energy_hub_import_energy_cap.py exit 0 39s 
+tests/test_energy_hub_import_outages.py exit 0 25s 
+tests/test_energy_hub_lcoh.py exit 0 15s 
+tests/test_energy_hub_levers.py exit 0 40s 
+tests/test_energy_hub_mc_certify.py exit 0 118s 
+tests/test_energy_hub_merge_master.py exit 0 27s 
+tests/test_energy_hub_multi_energy.py exit 0 13s 
+tests/test_energy_hub_multi_energy_p6b.py exit 0 12s 
+tests/test_energy_hub_multi_period_basis.py exit 0 12s 
+tests/test_energy_hub_mvp_b.py exit 0 39s 
+tests/test_energy_hub_p10_hygiene.py exit 0 26s 
+tests/test_energy_hub_p18.py exit 0 18s 
+tests/test_energy_hub_pack_overrides.py exit 0 25s 
+tests/test_energy_hub_redundancy.py exit 0 34s 
+tests/test_energy_hub_redundancy_select.py exit 0 18s 
+tests/test_energy_hub_report_p5.py exit 0 17s 
+tests/test_energy_hub_review.py exit 0 32s 
+tests/test_energy_hub_scr_gate.py exit 0 14s 
+tests/test_energy_hub_study.py exit 0 17s 
+tests/test_energy_hub_study_http.py exit 0 12s 
+tests/test_energy_hub_study_isolation.py exit 0 28s 
+tests/test_energy_hub_tagging.py exit 0 57s 
+tests/test_energy_hub_templates.py exit 0 99s 
+tests/test_energy_hub_zonal_areas.py exit 0 14s 
+tests/test_energy_hub_zonal_copt.py exit 0 16s 
+tests/test_energy_hub_zonal_mc.py exit 0 11s 
+tests/test_energy_hub_zonal_review.py exit 0 13s 
+tests/test_energy_hub_zonal_storage.py exit 0 14s 
+tests/test_figure_words.py exit 0 13s 
+tests/test_finance_irr_note.py exit 0 12s 
+tests/test_flicker_inputs.py exit 0 25s 
+tests/test_flow_assumed_connection_rows.py exit 0 10s 
+tests/test_flow_filing_complete.py exit 0 100s 
+tests/test_fmea_modes_single_source.py exit 0 13s 
+tests/test_fmea_zero_reason.py exit 0 11s 
+tests/test_fuel_tank_battery_rule.py exit 0 13s 
+tests/test_fuel_tank_empty.py exit 0 38s 
+tests/test_grid_bus_one_rule.py exit 0 14s 
+tests/test_grid_code_byte_identity.py exit 0 9s 
+tests/test_grid_code_load_variation.py exit 0 10s 
+tests/test_grid_code_setting.py exit 0 43s 
+tests/test_grid_compliance_ssti_island.py exit 0 29s 
+tests/test_grid_compliance_ssti_source.py exit 0 27s 
+tests/test_grid_readiness.py exit 0 181s 
+tests/test_grid_readiness_assurance.py exit 0 34s 
+tests/test_grid_readiness_converters.py exit 0 70s 
+tests/test_grid_readiness_count.py exit 0 11s 
+tests/test_grid_readiness_gc03.py exit 0 39s 
+tests/test_grid_readiness_limits.py exit 0 32s 
+tests/test_grid_readiness_live.py exit 0 34s 
+tests/test_grid_readiness_motor_start.py exit 0 16s 
+tests/test_grid_readiness_off_grid.py exit 0 18s 
+tests/test_grid_readiness_poc_xr.py exit 0 31s 
+tests/test_grid_readiness_rules.py exit 0 20s 
+tests/test_grid_readiness_ssti.py exit 0 59s 
+tests/test_grid_readiness_subsync_out_of_band.py exit 0 10s 
+tests/test_grid_readiness_tdd.py exit 0 13s 
+tests/test_grid_readiness_unbalance.py exit 0 11s 
+tests/test_grid_readiness_voltage_stability.py exit 0 20s 
+tests/test_grid_strength_cross_check.py exit 0 17s 
+tests/test_guides.py exit 0 19s 
+tests/test_harmonic_sources_e603.py exit 0 109s 
+tests/test_harness_l2_loop.py exit 0 99s 
+tests/test_harness_result_gate.py exit 0 11s 
+tests/test_harness_run_eh.py exit 0 41s 
+tests/test_harness_run_eh_recovery.py exit 0 12s 
+tests/test_harness_run_eh_site_v4.py exit 0 703s 
+tests/test_harness_run_eh_site_v5.py exit 0 35s 
+tests/test_harness_run_report_handoff.py exit 0 157s 
+tests/test_held_reserves_in_studies.py exit 0 31s 
+tests/test_hourly_assumption_audit.py exit 0 10s 
+tests/test_hub_cost_per_mwh.py exit 0 55s 
+tests/test_import_capacity_p_max_pu.py exit 0 14s 
+tests/test_includes_outages.py exit 0 30s 
+tests/test_independent_benchmarks.py exit 0 20s 
+tests/test_integrated_design_engine.py exit 0 367s 
+tests/test_integrated_design_goal.py exit 0 17s 
+tests/test_integrated_design_grid_checks.py exit 0 687s 
+tests/test_integrated_design_inputs.py exit 0 142s 
+tests/test_integrated_design_job.py exit 0 21s 
+tests/test_integrated_design_page_examples.py exit 0 10s 
+tests/test_integrated_design_read_route.py exit 0 64s 
+tests/test_integrated_design_reliability.py exit 0 70s 
+tests/test_integrated_design_routes.py exit 0 16s 
+tests/test_integrated_design_take.py exit 0 387s 
+tests/test_integrated_design_words.py exit 0 37s 
+tests/test_island_line_losses.py exit 0 66s 
+tests/test_island_not_checked.py exit 0 223s 
+tests/test_island_shortfall_hint.py exit 0 29s 
+tests/test_lc06_d12_zonal_mc.py exit 0 32s 
+tests/test_lc33_d13_margin_elcc.py exit 0 90s 
+tests/test_lc40b_reader_stale.py exit 0 97s 
+tests/test_lc40b_revision_capture.py exit 0 37s 
+tests/test_lg13c_refused_basis_readers.py exit 0 36s 
+tests/test_live_network_untouched.py exit 0 154s 
+tests/test_load_smoothing_view.py exit 0 30s 
+tests/test_loads_in_service.py exit 0 49s 
+tests/test_loads_off_studies.py exit 0 25s 
+tests/test_loop_solve_ceiling_parity.py exit 0 9s 
+tests/test_mc_reads_study_solve.py exit 0 27s 
+tests/test_mc_store_role.py exit 0 20s 
+tests/test_mc_study_facade_surface.py exit 0 9s 
+tests/test_mcp_settings_api.py exit 0 32s 
+tests/test_mcp_stdio.py exit 0 12s 
+tests/test_note_sentences.py exit 0 30s 
+tests/test_number_audit.py exit 0 12s 
+tests/test_old_study_costs.py exit 0 17s 
+tests/test_one_connection_readers.py exit 0 189s 
+tests/test_one_connection_screen_rows.py exit 0 17s 
+tests/test_option_ranking.py exit 0 15s 
+tests/test_planning_loop_facade_surface.py exit 0 9s 
+tests/test_product_dispatch.py exit 0 47s 
+tests/test_product_range.py exit 0 143s 
+tests/test_product_reliability.py exit 0 180s 
+tests/test_product_workers.py exit 0 56s 
+tests/test_provenance_graph_eh_study.py exit 0 46s 
+tests/test_real_rate_paths.py exit 0 46s 
+tests/test_reliability_engine_revision.py exit 0 35s 
+tests/test_reliability_goal.py exit 0 31s 
+tests/test_report_assemble.py exit 0 10s 
+tests/test_report_bess_ram_record.py exit 0 11s 
+tests/test_report_chapters.py exit 0 15s 
+tests/test_report_chart_snapshots.py exit 0 48s 
+tests/test_report_evidence.py exit 0 11s 
+tests/test_report_figures_format.py exit 0 42s 
+tests/test_report_grid_readiness.py exit 0 15s 
+tests/test_report_grid_risk.py exit 0 18s 
+tests/test_report_harness_chapter.py exit 0 7s 
+tests/test_report_integrated_design.py exit 0 36s 
+tests/test_report_job.py exit 0 8s 
+tests/test_report_network_chapters.py exit 0 22s 
+tests/test_report_no_verdict.py exit 0 20s 
+tests/test_report_ram.py exit 0 17s 
+tests/test_report_revisions.py exit 0 26s 
+tests/test_report_roundtrip.py exit 0 10s 
+tests/test_report_run_reservation.py exit 0 12s 
+tests/test_report_study_chapters.py exit 0 12s 
+tests/test_report_study_inputs_load.py exit 0 20s 
+tests/test_report_template_ledger.py exit 0 18s 
+tests/test_report_time_base.py exit 0 27s 
+tests/test_results_error_payloads_carry_no_trace.py exit 0 9s 
+tests/test_results_read_study_solve.py exit 0 132s 
+tests/test_results_workbook.py exit 0 37s 
+tests/test_results_workbook_views_adequacy.py exit 0 18s 
+tests/test_review_minors.py exit 0 13s 
+tests/test_run_assumptions.py exit 0 66s 
+tests/test_run_profile_ammonia_runs.py exit 0 293s 
+tests/test_run_profile_concentrator.py exit 0 26s 
+tests/test_run_profile_datacenter.py exit 0 90s 
+tests/test_run_profile_datacenter_staged.py exit 0 40s 
+tests/test_run_profile_ipp_runs.py exit 0 51s 
+tests/test_run_profile_microgrid.py exit 0 388s 
+tests/test_run_separability.py exit 0 67s 
+tests/test_scr_gate_callers.py exit 0 12s 
+tests/test_site_facts.py exit 0 73s 
+tests/test_sized_design_parity.py exit 0 54s 
+tests/test_sizing_poc_xr.py exit 0 24s 
+tests/test_split_storage_readers.py exit 0 25s 
+tests/test_staged_goal.py exit 0 161s 
+tests/test_staged_goal_ranges.py exit 0 (rerun after its stand-ins were fixed)
+tests/test_staged_links_and_stores.py exit 0 14s 
+tests/test_studies_off_shared_lock.py exit 0 82s 
+tests/test_study_chain_data_gaps.py exit 0 12s 
+tests/test_study_chain_data_gaps_route.py exit 0 15s 
+tests/test_study_chain_pq_view.py exit 0 27s 
+tests/test_study_chain_read_wait_routes.py exit 0 11s 
+tests/test_study_cost_basis.py exit 0 20s 
+tests/test_study_runners_facade_surface.py exit 0 10s 
+tests/test_study_solve_belongs_to_its_project.py exit 0 56s 
+tests/test_study_solve_fallback.py exit 0 68s 
+tests/test_template_marker.py exit 0 265s 
+tests/test_template_outage_data.py exit 0 42s 
+tests/test_tool_error_kind_manifest.py exit 0 45s 
+tests/test_tool_fragments.py exit 0 113s 
+tests/test_ui_copy_guard.py exit 0 8s 
+tests/test_verdict_line.py exit 0 9s 
+tests/test_voll_refusal_texts.py exit 0 8s 

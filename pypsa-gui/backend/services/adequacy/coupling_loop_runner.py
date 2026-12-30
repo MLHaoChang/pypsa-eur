@@ -542,7 +542,9 @@ def start_coupling_loop(
         "not_decided": None,
         "verdict": None,
         "warning": with_loads_off(
-            with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs) + sized_on + missing_note(no_data),
+            with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs)
+            + sized_on
+            + missing_note(no_data),
             inputs.loads_off,
         ),
         "error": None,

@@ -784,8 +784,11 @@ def sharpened(
         return (again, lines) if int(again["n_samples"]) >= enough else None
 
     runs_left = MAX_EXTRA_RUNS
-    alike = (inputs.tank is None and _stores_alike(_stores(inputs, areas))
-             and not rule_applies(inputs))
+    alike = (
+        inputs.tank is None
+        and _stores_alike(_stores(inputs, areas))
+        and not rule_applies(inputs)
+    )
     if len(rare) > 1 and alike and not settled(rare):
         together = simulated(*_all_certain(inputs, areas, rare), rare)
         if together is None:

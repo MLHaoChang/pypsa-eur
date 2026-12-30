@@ -139,7 +139,9 @@ class Relief:
         self.overload = np.zeros(self.draws, dtype=bool)
         self.failed = {name: np.zeros(self.draws, dtype=bool) for name in self.controls}
 
-    def step(self, deficit, planned, up, soc, p_nom, *, counted=True, again=False) -> Split | None:
+    def step(
+        self, deficit, planned, up, soc, p_nom, *, counted=True, again=False
+    ) -> Split | None:
         """How the batteries may serve ``deficit`` ``(draws,)`` in this step; None: as ever, in every draw.
         ``planned``: what would be missing without a failure. ``up`` ``(connections, draws)``: which are in service.
         ``counted``: not a step of a run-up. ``again``: another moment of the same step, in which a fuel tank ran empty

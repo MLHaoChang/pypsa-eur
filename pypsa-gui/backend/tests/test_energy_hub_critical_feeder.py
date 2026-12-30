@@ -23,7 +23,6 @@ import pytest
 from models.energy_hub import AvailabilityTarget, default_off_grid_pack
 from services.adequacy import eh_study as S
 from services.adequacy.fuel_tank import ENDLESS
-from services.adequacy.rare_outages import SEVERAL
 from services.adequacy import enough_draws
 from services.solver_service import SolverConfig
 
