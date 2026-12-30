@@ -438,18 +438,19 @@ def test_a_link_that_is_switched_off_converts_nothing():
 
 def test_why_there_is_no_second_transformer_is_the_real_reason():
     got, _ = by_id(T.BUILDERS["eh_microgrid"]())
-    assert any(
-        "hospital_feeder" in x.text and "on both sides" in x.text for x in got.left_out
-    )
+    assert (
+        "A second transformer beside “hospital_feeder” is not offered: “hospital_feeder” has 11 kV on both sides, "
+        "so it is no transformer; a second cable is not offered yet."
+    ) in [x.text for x in got.left_out]
     n = T.BUILDERS[DC]()
     n.links.loc["site_transformer", "p_nom_extendable"] = True
     got, by = by_id(n, DC)
     assert TR2 not in by
-    assert any("site_transformer is not decided yet" in x.text for x in got.left_out)
+    assert any("“site_transformer” is not decided yet" in x.text for x in got.left_out)
     n = T.BUILDERS[DC]()
     n.add("Transformer", "T1", bus0="dc_mv", bus1="it_bus", s_nom=80.0, x=0.1)
     got, _ = by_id(n, DC)
-    assert any("T1 is a Transformer component" in x.text for x in got.left_out)
+    assert any("“T1” is a Transformer component" in x.text for x in got.left_out)
 
 
 def test_links_and_stores_stay_at_their_minimum_and_are_named():

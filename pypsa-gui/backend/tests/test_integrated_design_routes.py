@@ -5,9 +5,12 @@ chain (P0)."""
 
 import dataclasses
 import json
+import threading
+import time
 
 import pytest
 
+from routers import integrated_design as route
 from services import study_chain
 from services.integrated_design import inputs, store
 from services.study_chain import feedback_store, pq_record
@@ -106,3 +109,57 @@ def test_every_other_writer_of_the_chain_keeps_the_design(designed, monkeypatch)
         write()
         assert _stored(d)["design"] == design
     assert study_chain.stored_state(d) == "readable"
+
+
+def _in_use(ctx, seconds):
+    """Another request holds the project's lock for ``seconds``."""
+    held = threading.Event()
+
+    def hold():
+        with ctx.mutation_lock:
+            held.set()
+            time.sleep(seconds)
+
+    t = threading.Thread(target=hold, daemon=True)
+    t.start()
+    assert held.wait(10)
+    return t
+
+
+def _read_as_the_page_does(d, ctx):
+    return store.read(d, dataclasses.replace(route._now(ctx, d), inputs=()))
+
+
+def test_another_read_at_the_same_moment_does_not_make_the_design_unknown(
+    designed, ctx_of
+):
+    name, d, _ = designed
+    t = _in_use(ctx_of(name), 0.2)
+    assert _read_as_the_page_does(d, ctx_of(name)).state == store.CURRENT
+    t.join(30)
+
+
+def test_a_project_that_stays_in_use_reads_unknown_after_the_wait(
+    designed, ctx_of, monkeypatch
+):
+    monkeypatch.setattr(study_chain, "QUIET_WAIT_S", 0.1)
+    name, d, _ = designed
+    t = _in_use(ctx_of(name), 3)
+    assert _read_as_the_page_does(d, ctx_of(name)).state == store.UNKNOWN
+    assert t.is_alive()
+    t.join(30)
+
+
+def test_a_project_replaced_during_the_wait_is_not_read_as_the_new_one(
+    designed, ctx_of, monkeypatch
+):
+    monkeypatch.setattr(study_chain, "superseded", lambda ctx, since: True)
+    name, d, _ = designed
+    t = _in_use(ctx_of(name), 0.2)
+    assert _read_as_the_page_does(d, ctx_of(name)).state == store.UNKNOWN
+    t.join(30)
+
+
+def test_a_project_that_is_not_open_is_not_waited_for(designed, monkeypatch):
+    monkeypatch.setattr(route.time, "sleep", lambda s: pytest.fail("it waited"))
+    assert _read_as_the_page_does(designed[1], None).state == store.UNKNOWN

@@ -286,13 +286,19 @@ def _settle(n, big, offered: set, named: set, left: list) -> None:
         now[f"{nom}_opt"] = now[nom]
 
 
-def _left(name: str, why: str) -> C.LeftOut:
+def _left(name: str, why: str, text: str = "") -> C.LeftOut:
+    """``text``: what a reader calls it, where that is not its name in the project."""
     return C.LeftOut(
         f"not_offered:{name}",
-        f"{name} is not offered: {why}.",
+        f"{text or f'“{name}”'} is not offered: {why}.",
         # The figures stay as they are; the cheapest upgrade could be cheaper with it.
         C.BETTER,
     )
+
+
+def _no_second(beside: str, why: str) -> C.LeftOut:
+    text = f"A second transformer beside “{beside}”"
+    return _left(f"a second transformer beside {beside}", why, text)
 
 
 def _not_offered(n, df: str, name: str, kind: str, row) -> str | None:
@@ -369,6 +375,7 @@ def _second_transformers(
 ) -> None:
     from services.adequacy.bop import BOP_LIBRARY, unavailability
     from services.adequacy.link_supply import loop_scope
+    from services.adequacy.scope_statements import quoted
     from services.solver.periodized_costs import rates_in_force
 
     try:
@@ -383,6 +390,7 @@ def _second_transformers(
                 _left(
                     "a second transformer",
                     "this build of the app has no asset library to size it from",
+                    "A second transformer",
                 )
             )
         return
@@ -395,9 +403,9 @@ def _second_transformers(
     default = transformer or BOP_LIBRARY["step_up_transformer"]
     for name in n.transformers.index:
         left.append(
-            _left(
-                f"a second transformer beside {name}",
-                f"{name} is a Transformer component, which the reliability run does not let fail",
+            _no_second(
+                name,
+                f"“{name}” is a Transformer component, which the reliability run does not let fail",
             )
         )
     for r in loop_scope(n).critical_feeders:
@@ -405,17 +413,16 @@ def _second_transformers(
         if len(r["feeders"]) != 1 or name not in n.links.index:
             continue
         link = n.links.loc[name]
-        what = f"a second transformer beside {name}"
         if bool(link.p_nom_extendable):
-            left.append(_left(what, f"the size of {name} is not decided yet"))
+            left.append(_no_second(name, f"the size of “{name}” is not decided yet"))
             continue
         kv = [float(n.buses.at[link[b], "v_nom"]) for b in ("bus0", "bus1")]
         hv, lv = max(kv), min(kv)
         if hv == lv:
             left.append(
-                _left(
-                    what,
-                    f"{name} has {hv:g} kV on both sides, so it is no transformer; a second cable is not offered yet",
+                _no_second(
+                    name,
+                    f"“{name}” has {hv:g} kV on both sides, so it is no transformer; a second cable is not offered yet",
                 )
             )
             continue
@@ -430,15 +437,15 @@ def _second_transformers(
         ]
         if others:
             left.append(
-                _left(
-                    what,
-                    f"{', '.join(others)} converts power behind it, so what it has to carry is not known",
+                _no_second(
+                    name,
+                    f"{quoted(others)} converts power behind it, so what it has to carry is not known",
                 )
             )
             continue
         stage, why = _stage(n, link.build_year)
         if why is not None:
-            left.append(_left(what, why))
+            left.append(_no_second(name, why))
             continue
         need = demand[[x for x in demand.columns if n.loads.at[x, "bus"] in inside]]
         need = need.sum(axis=1)
@@ -446,8 +453,8 @@ def _second_transformers(
         if (able < need).any():
             at = (able - need).idxmin()
             left.append(
-                _left(
-                    what,
+                _no_second(
+                    name,
                     f"one of the two carries {able[at]:.0f} MW of the {need[at]:.0f} MW behind it",
                 )
             )
@@ -460,8 +467,8 @@ def _second_transformers(
         ]
         if not rows:
             left.append(
-                _left(
-                    what,
+                _no_second(
+                    name,
                     f"the asset library has none for {hv:g}/{lv:g} kV",
                 )
             )

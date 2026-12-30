@@ -587,6 +587,18 @@ def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
     assert r.upgrade.outcome == C.PROVEN
 
 
+def test_a_connection_that_is_always_open_is_named_in_plain_words(tmp_path):
+    n = site()
+    n.add("Generator", "own", bus="main", p_nom=20.0, marginal_cost=90.0, carrier="e")
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    told = [x.text for x in design(tmp_path, n, hours(8000.0)).result.left_out]
+    assert (
+        "“tie” has no capacity in any hour, so the grid behind it is not counted"
+        in told
+    )
+    assert not [x for x in told if "import Link" in x]
+
+
 def test_a_refused_check_without_a_reason_says_where_to_look(tmp_path, monkeypatch):
     monkeypatch.setattr(
         normal_operation, "_first_refusal", lambda log: normal_operation.NO_REASON
