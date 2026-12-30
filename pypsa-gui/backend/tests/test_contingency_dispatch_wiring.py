@@ -444,7 +444,9 @@ def test_a_run_without_the_rule_keeps_its_meta_as_it_was():
     n = _site()
     n.meta["other"] = {"kept": 1}
     n.optimize(solver_name="highs", extra_functionality=build_lp_chain(n, _cfg(), None))
-    assert cd.finish(n) is None and n.meta == {"other": {"kept": 1}}
+    # Every solve says whether it holds the reserves for running without the grid (``held_reserves``).
+    off = {"island_reserves": {"state": "off", "why": None}}
+    assert cd.finish(n) is None and n.meta == {"other": {"kept": 1}, **off}
 
 
 def test_the_stored_split_sums_to_the_total_exactly(project):

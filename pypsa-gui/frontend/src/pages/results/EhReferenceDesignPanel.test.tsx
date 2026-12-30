@@ -1098,6 +1098,17 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     }],
   }
 
+  it('shows beside the selected option and the levers that only some plans keep the reserves', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({ ...RED, reserves_note: 'Note one.' } as never)
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({ ...LEV, reserves_note: 'Note two.' } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-reserves')).textContent).toBe('Note one.')
+    expect(screen.getByTestId('eh-levers-reserves').textContent).toBe('Note two.')
+  })
+
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
