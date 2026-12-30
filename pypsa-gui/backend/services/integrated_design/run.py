@@ -57,7 +57,8 @@ _progress: dict[str, job.Progress] = {}
 SETTINGS_DAMAGED = "The project's saved settings cannot be read. Restore the project from a copy, then start the run."
 NETWORK_DAMAGED = "The project's saved network cannot be read. Restore the project from a copy, then start the run."
 NOT_CHECKED = (
-    "An internal error stopped the check of this project, and it would stop a run too."
+    "An internal error stopped the check of this project, and it would stop a run too. Save the project and check again. "
+    "If it stays, restore the project from an earlier copy."
 )
 
 

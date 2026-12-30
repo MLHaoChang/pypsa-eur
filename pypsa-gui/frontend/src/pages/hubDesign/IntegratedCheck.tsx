@@ -11,7 +11,7 @@ export const CHECK_READING = 'Checking what the run needs…'
 export const CHECK_FAILED = 'The app could not check whether something is missing. The start checks it again.'
 export const CHECK_NOTHING = 'Nothing is missing for a run.'
 export const CHECK_OF_SAVED = 'The project has changes that are not saved. This check is of the project as it was saved last.'
-export const CHECK_OPEN = 'These do not stop the run, but without them the goal may stay undecided:'
+export const CHECK_OPEN = 'These do not stop the run, but because of them the goal may stay undecided:'
 export const CHECK_NOT_SAVED = 'The project could not be saved, so this check is still of the earlier one.'
 /** As many of a list at once; the rest behind a button. */
 const AT_FIRST = 5
@@ -61,12 +61,13 @@ export function IntegratedCheck({ project, openPlace }: { project: string; openP
       )}
       {data.saved === false && save.data === false && <p role="alert" className="text-[12px] text-warn">{CHECK_NOT_SAVED}</p>}
       <p role="status" className={`text-[12px] ${stops.length ? 'font-semibold text-danger' : 'text-muted'}`}>
-        {stops.length ? `The run cannot start. ${stops.length === 1 ? 'One thing is' : `${stops.length} things are`} in its way:` : open.length ? CHECK_OPEN : CHECK_NOTHING}
+        {stops.length ? `The run cannot start. ${stops.length === 1 ? 'One thing is' : `${data.more ? 'At least ' : ''}${stops.length} things are`} in its way:` : open.length ? CHECK_OPEN : CHECK_NOTHING}
       </p>
       {stops.length > 0 && <Reasons of={stops} openPlace={openPlace} />}
       {stops.length > 0 && open.length > 0 && <p className="text-[12px] text-muted">{CHECK_OPEN}</p>}
       {open.length > 0 && <Reasons of={open} openPlace={openPlace} />}
       {data.more > 0 && <p className={note}>And {data.more} more.</p>}
+      {data.saved == null && <Btn className="self-start" onClick={() => void refetch()}>Check again</Btn>}
     </section>
   )
 }

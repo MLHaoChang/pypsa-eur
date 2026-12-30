@@ -11,7 +11,7 @@ const saved = vi.hoisted(() => vi.fn(async () => true))
 vi.mock('../../utils/projectActions', () => ({ saveProjectQuietly: saved }))
 
 import { ASK_EVERY_MS } from '../../hooks/useIntegratedDesign'
-import { IntegratedRun, RUN_IN_ITS_WAY, RUN_ITS_GOAL, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_ONE_AT_A_TIME, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_UNDER_WAY, RUN_WAITS } from './IntegratedRun'
+import { IntegratedRun, RUN_IN_ITS_WAY, RUN_ITS_GOAL, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_ONE_AT_A_TIME, RUN_ONLY_IF, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_UNDER_WAY, RUN_WAITS } from './IntegratedRun'
 import { CHECK_FAILED, CHECK_NOTHING, CHECK_NOT_SAVED, CHECK_OF_SAVED, CHECK_OPEN } from './IntegratedCheck'
 
 const URL = '/projects/My%20site/integrated-design'
@@ -302,13 +302,15 @@ describe('what the run needs', () => {
 
   it('names everything at once, each with the place that puts it right', async () => {
     check = { ready: false, saved: true, more: 2, reasons: [
-      reason('Price year', true, { id: 'finance', name: 'Commercial & parties' }), reason('Campus file', true),
+      reason('Currency year', true, { id: 'finance', name: 'Commercial & parties' }), reason('Campus file', true),
       reason('Failure data', false, { id: 'assets', name: 'Assets & sizing' }),
     ] }
     show()
-    await screen.findByText('The run cannot start. 2 things are in its way:')
+    await screen.findByText('The run cannot start. At least 2 things are in its way:')
+    expect(screen.getByText(RUN_ONLY_IF)).toBeTruthy()
+    expect(start().disabled).toBe(false)
     expect(list().getAllByRole('listitem').map(x => x.textContent)).toEqual([
-      'Price year: Price year is missing. Commercial & parties ›', 'Campus file: Campus file is missing. ',
+      'Currency year: Currency year is missing. Commercial & parties ›', 'Campus file: Campus file is missing. ',
       'Failure data: Failure data is missing. Assets & sizing ›'])
     expect(list().getByText(CHECK_OPEN)).toBeTruthy()
     expect(list().getByText('And 2 more.')).toBeTruthy()
@@ -339,6 +341,16 @@ describe('what the run needs', () => {
     await screen.findByText(CHECK_NOTHING)
   })
 
+  it('can be asked again where the backend could not check', async () => {
+    check = { ready: false, saved: null, more: 0, reasons: [reason('The project', true)] }
+    show()
+    await screen.findByText('The run cannot start. One thing is in its way:')
+    check = { ready: true, saved: true, more: 0, reasons: [] }
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await screen.findByText(CHECK_NOTHING)
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull()
+  })
+
   it('is of the saved project: it says so, saves, and checks again', async () => {
     check = { ...check, saved: false }
     show()
@@ -365,8 +377,8 @@ describe('what the run needs', () => {
     await ready()
     await screen.findByText(CHECK_NOTHING)
     http.post.mockImplementationOnce(async () => {
-      check = { ready: false, saved: true, more: 0, reasons: [reason('Price year', true)] }
-      throw refused(422, 'Price year is missing.', 'integrated_design_refused')
+      check = { ready: false, saved: true, more: 0, reasons: [reason('Currency year', true)] }
+      throw refused(422, 'Currency year is missing.', 'integrated_design_refused')
     })
     fireEvent.click(start())
     await screen.findByText('The run cannot start. One thing is in its way:')

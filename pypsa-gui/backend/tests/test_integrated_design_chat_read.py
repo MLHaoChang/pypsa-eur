@@ -45,7 +45,7 @@ def test_the_parts_offered_are_the_parts_served():
 
 
 def test_the_start_check_is_that_of_the_page(world, monkeypatch):
-    said = {"ready": False, "saved": True, "reasons": [{"input": "Price year"}], "more": 0}  # fmt: skip
+    said = {"ready": False, "saved": True, "reasons": [{"input": "Currency year"}], "more": 0}  # fmt: skip
     asked = []
     monkeypatch.setattr(route.run, "can_run", lambda name, project_key, **_: asked.append(project_key) or said)  # fmt: skip
     got = reads._result(world, TOOL, {"part": chat.START_CHECK})

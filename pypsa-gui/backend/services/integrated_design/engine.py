@@ -20,6 +20,7 @@ import json
 import logging
 import math
 import pathlib
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -658,7 +659,8 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
         scope = loop_scope(offered.network)
         outside = frozenset(map(str, scope.excluded_buses))
     except OutageRateError as exc:
-        refused(job.Refused(str(exc), "Failure data", "assets"))
+        for why in _bad_rates(exc, offered):
+            refused(job.Refused(why, "Failure data", "assets"))
     loads = _demand(n, cfg, outside)
     if not loads:
         refused(job.Refused(
@@ -671,7 +673,7 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
         critical_mwh = math.fsum(loads.get(x, 0.0) for x in facts.critical_loads)
         if not critical_mwh:
             refused(job.Refused(
-                "The goal is about the critical load, and no load that takes power stands at a bus marked as critical. Mark that "
+                "The goal is about the critical load, and no load that takes power stands at a bus marked as critical. Tick “Critical bus” at that "
                 "bus, or take this goal out, and start again.",
                 "Critical load", "assets",
             ))  # fmt: skip
@@ -698,10 +700,11 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
             refused(job.Refused(why, "Supply of the loads", "assets"))
     except OutageRateError as exc:
         # The simulation passes on a size that it cannot use as an error of this kind.
-        name = (
-            "Unit size" if isinstance(exc.__cause__, UnitSizeError) else "Failure data"
-        )
-        refused(job.Refused(str(exc), name, "assets"))
+        if isinstance(exc.__cause__, UnitSizeError):
+            refused(job.Refused(str(exc), "Unit size", "assets"))
+        else:
+            for why in _bad_rates(exc, offered):
+                refused(job.Refused(why, "Failure data", "assets"))
 
     held_back, stored = [], (
         ("common_causes", ram_inputs.not_modelled_note(folder), "Common causes that the project states are not counted yet", C.EITHER),
@@ -719,6 +722,26 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
     no_data = {} if scope is None else _without_data(n, offered, outside, scope)
     held_back += [C.LeftOut(x, why, C.WORSE) for x, why in no_data.items()]
     return _Inputs(found, island, facts, offered, scope, outside, loads, critical, critical_mwh, fleet, tuple(held_back), no_data)  # fmt: skip
+
+
+def _bad_rates(exc: Exception, offered: offers.Offered) -> list[str]:
+    """What an ``OutageRateError`` says, a sentence for each element, without the terms of the reliability study. Its
+    texts on links of one connection are in the user's words already. A unit on offer has the name of its row."""
+    label = {c.id: c.label for c in offered.candidates}
+    row = {x: label[cid] for cid, names in offered.members.items() for x in names}
+    text = str(exc)
+    if pairs := getattr(exc, "refused", ()):
+        return [f"The outage rate of “{x}” is entered as {basis}, which is no rate of forced outages. Enter it as FOR or EFORd, or clear it." for x, basis in dict.fromkeys((row.get(x, x), basis) for x, basis in pairs)]  # fmt: skip
+    if not text.startswith(("outage rate outside", "common-mode data refused")):
+        return [text]
+    rates = re.findall(r"(.+?) \(rate ([^()]*)\)(?:, )?", text.partition(": ")[2])
+    return [
+        f"The outage rate of “{x}” is {q}. It must be at least 0 and below 1. Correct it or clear it."
+        for x, q in dict.fromkeys((row.get(x, x), q) for x, q in rates)
+    ] or [
+        "An outage rate or a repair time of a grid connection cannot be used. An outage rate must be at least 0 and "
+        "below 1. Correct it or clear it."
+    ]
 
 
 #: What each thing is called that leaves the answer open, by the id of its ``LeftOut``.
@@ -1144,8 +1167,8 @@ def _money_year(config) -> int:
     found = (config.finance or {}).get("currency_year")
     if not found:
         raise job.Refused(
-            "The project does not say which year its prices are of. Set the price year in the finance settings.",
-            "Price year",
+            "The project does not say which year its prices are of. Set “Currency year” in the finance inputs.",
+            "Currency year",
             "finance",
         )
     return int(found)

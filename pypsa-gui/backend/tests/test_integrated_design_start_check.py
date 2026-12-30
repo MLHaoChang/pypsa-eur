@@ -58,7 +58,7 @@ def test_three_things_missing_are_three_reasons(tmp_path):
     n.loads["p_set"] = 0.0
     found = [x for x in check(tmp_path, n, cfg=SolverConfig()) if x.blocks]
     assert [(x.input, x.place) for x in found] == [
-        ("Price year", "finance"),
+        ("Currency year", "finance"),
         ("Grid connection", "connection"),
         ("Electrical load", "loads"),
     ]
@@ -147,7 +147,7 @@ def _of(table, column, value):
 
 BROKEN = {
     "campus file": (_campus, "Campus file"),
-    "price year": (lambda n, cfg, folder: cfg.finance.clear(), "Price year"),
+    "price year": (lambda n, cfg, folder: cfg.finance.clear(), "Currency year"),
     "off the grid": (lambda n, cfg, folder: (folder / SIDECAR_NAME).write_text("{broken"), "Settings for running without the grid"),
     "grid connection": (_of("links", "eh_role", ""), "Grid connection"),
     "two sizes": (_two_sizes, "Unit size"),
@@ -157,6 +157,28 @@ BROKEN = {
     "no load": (_of("loads", "p_set", 0.0), "Electrical load"),
     "an element of the solve": (_of("generators", "p_min_pu", 2.0), "Check before a calculation"),
 }  # fmt: skip
+
+
+def test_failure_data_that_cannot_be_used_are_named_in_plain_words(tmp_path):
+    n = site()
+    n.links["outage_rate_value"] = 1.5
+    only = "The outage rate of “tie” is 1.5. It must be at least 0 and below 1. Correct it or clear it."  # fmt: skip
+    assert blocking(check(tmp_path, n)) == [only]
+    n = site(outage_rate_value=1.5)
+    n.add("Generator", "a, b (old)", bus="main", carrier="e", p_nom=5.0, outage_rate_value=2.0, outage_rate_basis="FOR", mttr_hours=24.0)  # fmt: skip
+    whys = blocking(check(tmp_path, n))
+    assert sorted(x[:42] for x in whys) == ["The outage rate of “a, b (old)” is 2. It m", "The outage rate of “spare” is 1.5. It must"]  # fmt: skip
+    (why,) = blocking(check(tmp_path, site(outage_rate_basis="EAF")))
+    assert why.startswith("The outage rate of “spare” is entered as EAF")
+
+    def say(exc):
+        return engine._bad_rates(exc, engine.offers.Offered((), n, {}, ()))
+
+    assert say(ValueError("common-mode data refused on import Link(s): x")) == [
+        "An outage rate or a repair time of a grid connection cannot be used. An outage rate must be at least 0 and "
+        "below 1. Correct it or clear it."
+    ]
+    assert say(ValueError("The links differ.")) == ["The links differ."]
 
 
 @pytest.mark.parametrize("what", BROKEN)
@@ -305,7 +327,7 @@ def test_the_goal_of_the_project_is_checked_beside_the_rest(
     config.design_goal = {"minimise": C.LIFETIME_COST}
     client.post(f"/api/projects/{name}", params={"force": True})
     found = [x["input"] for x in client.get(url(name)).json()["reasons"] if x["blocks"]]
-    assert found == ["Goal", "Price year", "Grid connection"]
+    assert found == ["Goal", "Currency year", "Grid connection"]
 
 
 def test_a_goal_that_cannot_be_used_is_a_reason_of_its_own(

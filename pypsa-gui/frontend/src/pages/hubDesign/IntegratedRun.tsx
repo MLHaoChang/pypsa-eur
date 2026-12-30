@@ -19,6 +19,7 @@ export const RUN_READ_FAILED = 'It is not known whether a design is running.'
 export const RUN_START_FAILED = 'The run was not started. Try again.'
 /** The backend names them all in one text; the list above has them with their links. */
 export const RUN_IN_ITS_WAY = 'The run was not started. What is in its way is listed above.'
+export const RUN_ONLY_IF = 'The project is saved and checked again first. The run starts only if nothing is in its way any more.'
 export const RUN_NOT_SAVED = 'The run was not started, because the app could not save the project. Save the project, then start again.'
 export const RUN_STOP_FAILED = 'The run was not stopped. Try again.'
 export const RUN_WAITS = 'Waiting for its turn'
@@ -212,7 +213,7 @@ function RunOf({ project, changeGoal, seeResult, openPlace }: Ways & { project: 
             <Btn variant="primary" disabled={readOnly || solving || !run || start.isPending} onClick={() => start.mutate()}>
               <Play size={12} aria-hidden /> {start.isPending ? 'Starting…' : 'Run the integrated design'}
             </Btn>
-            <span className={note}>{readOnly ? 'This project is read-only.' : solving ? RUN_AFTER_SOLVE : 'The project is saved first. A run can take half an hour or more; you can go on working.'}</span>
+            <span className={note}>{readOnly ? 'This project is read-only.' : solving ? RUN_AFTER_SOLVE : listed ? RUN_ONLY_IF : 'The project is saved first. A run can take half an hour or more; you can go on working.'}</span>
           </div>
           {start.isError && <p role="alert" className="text-[12px] text-warn">{unsaved.current && kind(start.error) === 'integrated_design_unsaved' ? RUN_NOT_SAVED
             : listed && kind(start.error) === 'integrated_design_refused' ? RUN_IN_ITS_WAY : said(start.error, RUN_START_FAILED)}</p>}
