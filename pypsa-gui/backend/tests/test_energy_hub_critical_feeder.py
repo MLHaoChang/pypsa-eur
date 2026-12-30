@@ -1165,6 +1165,9 @@ def _generic_site(target_h, monkeypatch, *, second_feeder=True, most=16_000):
     n = _former_machines(
         site.build_eh_site(site.site_params({"site_type": "hospital"}))
     )
+    # This template's engines had 3 % and 24 h, not the 5 % and 48 h of the other diesel engines.
+    engines = n.generators.index[n.generators.carrier == "diesel"]
+    n.generators.loc[engines, ["outage_rate_value", "mttr_hours"]] = (0.03, 24.0)
     if not second_feeder:
         n.remove("Link", "critical_feeder_2")
     return _run(_sun_never_fails(n), pack).sections["certification"].payload
