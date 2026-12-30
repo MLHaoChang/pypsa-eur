@@ -199,6 +199,9 @@ def _units(models: Mapping) -> dict[str, tuple[float, float]]:
     }
 
 
+NO_BAD_CASE = ". No bad case is known, so the floor may be too low"
+
+
 def _assumed_data(n, models: Mapping) -> list[dict]:
     """One assumption for each machine in the diagrams whose failure data are an assumed range: the floor counts one
     end of it, the bad one where the range has one (``occurrence.resolve_outage_params``)."""
@@ -223,11 +226,11 @@ def _assumed_data(n, models: Mapping) -> list[dict]:
     out = []
     for name, q in sorted(counted.items()):
         known = (ends := asked.get(name)) is None or ends.bad is not None
-        case = "bad case" if known else "good case (no bad case is known)"
+        case, note = ("bad", "") if known else ("good", NO_BAD_CASE)
         out.append(
             {
-                "item": f"Failure data of “{name}” are assumed: the firm floor counts the {case}, "
-                f"out {100 * q:.3g} % of the time",
+                "item": f"Failure data of “{name}” are assumed: the firm floor counts the {case} case, "
+                f"out {100 * q:.3g} % of the time{note}",
                 "provenance": "assumed",
                 "moves_result": True,
             }

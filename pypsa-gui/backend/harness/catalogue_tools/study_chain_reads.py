@@ -44,7 +44,7 @@ TOOLS = [
         "Readiness section shows it: {data_centre_load, cannot_be_finished_here, "
         "started, readable, problems, network, "
         "ledger, basis, stages: [{stage, label, status, freshness, "
-        "stale_because, record, attempt, problem, criteria_judged, marking, state, covers}]}. "
+        "stale_because, record, attempt, problem, criteria_judged, marking, state, covers, verdict}]}. "
         "data_centre_load is true, false, or null when the app can't tell; "
         "cannot_be_finished_here names each stage the app can't mark as done here, "
         "with the reason. state, when given, is read in place of status; covers says "

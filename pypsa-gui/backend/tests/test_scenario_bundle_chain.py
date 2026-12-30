@@ -393,6 +393,9 @@ def test_closed_forks_of_a_site_without_the_load_keep_their_cost(made, monkeypat
     for d, name in zip(made.dirs, made.names):
         rows = {s["stage"]: s for s in BC.comparison_state(d, name)["stages"]}
         assert rows["load"]["status"] == "not_applicable"
+        # a skipped stage asks the fork's own network too
+        pinned = rows["time_base"]["record"]["inputs"]["upstream"]["load"]
+        assert (rows["time_base"]["status"], pinned) == ("skipped", "not_applicable")
         assert (rows["planning"]["status"], rows["planning"]["freshness"]) == ("done", "fresh")  # fmt: skip
     assert _comparison(made) != before
     assert "was not compared" not in json.dumps(_comparison(made), default=str)

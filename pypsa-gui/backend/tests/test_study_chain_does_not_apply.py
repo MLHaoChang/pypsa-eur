@@ -69,6 +69,18 @@ def test_a_chain_without_the_load_is_whole():
     assert {(r["status"], r["freshness"]) for r in rows.values()} == {("done", "fresh")}
 
 
+def test_a_record_from_before_the_app_could_tell_says_so(tmp_path):
+    """It reads out of date as it did, and waits for no step that the site does not have."""
+    rows = _rows(_all(), {"load": R.ABSENT})
+    assert "upstream:load:not_run" in rows["planning"]["stale_because"]
+    row = {r["stage"]: r for r in marking.shown(tmp_path, list(rows.values()))}["planning"]  # fmt: skip
+    assert row["status"] == R.OUT_OF_DATE
+    assert "upstream:load:not_applicable" in row["stale_because"]
+    assert "load" not in map(R.waits_on, row["stale_because"])
+    words = chapters._because_words("upstream:load:not_applicable", R.STAGE_LABELS)
+    assert words.endswith("“Load and load-side BESS” does not apply here")
+
+
 def test_a_load_added_later_opens_the_step_and_dates_the_ones_after_it():
     rows = _rows(_all(["load"]), {})
     assert rows["load"]["status"] == R.NOT_RUN and "applies" not in rows["load"]
@@ -273,6 +285,28 @@ def test_the_gate_finds_no_evidence_unread(site, monkeypatch):  # noqa: F811
     _, _, gate = _call(site, "study_chain_gate", {"stage": "planning"})
     rules = {r["rule"]: r for r in _answer(gate)["rules"]}
     assert rules["dc.chain.planning.upstream"]["verdict"] == "fail"
+
+
+@OTHER
+def test_the_chat_names_the_cause_as_the_page_does(site):  # noqa: F811
+    """A record from before the app could tell names the load as open; no reader waits for it."""
+    study_chain.record_stage(site["folder"], "inputs")
+    study_chain.record_stage(
+        site["folder"],
+        "time_base",
+        network_fingerprint=study_chain.context_probe(site["ctx"]).fingerprint,
+        network=site["ctx"].network,
+    )
+    path = site["folder"] / "metadata.json"
+    held = json.loads(path.read_text())
+    made = held[study_chain.META_KEY]["records"]["time_base"]
+    made["inputs"]["upstream"]["load"] = R.NOT_RUN
+    path.write_text(json.dumps(held))
+    said = site["client"].get(f"/api/projects/{site['name']}/study-chain").json()
+    page = next(s for s in said["stages"] if s["stage"] == "time_base")
+    _, _, gate = _call(site, "study_chain_gate", {"stage": "time_base"})
+    assert "upstream:load:not_applicable" in page["stale_because"]
+    assert _answer(gate)["stale_because"] == page["stale_because"]
 
 
 @OTHER

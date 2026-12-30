@@ -240,6 +240,7 @@ def _chain_record(d: pathlib.Path, ctx) -> dict:
         None if fp else study_chain.NO_FINGERPRINT,
         digests,
         still=ctx.network,
+        **study_chain.live_facts(ctx),
     )
     state = study_chain.chain_state(d, probe)
     if not state["readable"]:

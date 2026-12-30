@@ -26,8 +26,9 @@ logger = logging.getLogger(__name__)
 HERE, ELSEWHERE, NOT_YET = "here", "elsewhere", "not_yet"
 FEEDBACK_RUN, SCENARIO_COPY = "feedback_run", "scenario_copy"
 OPTIMISATION, RELIABILITY_STUDY = "optimisation", "reliability_study"
+LOAD_PROFILE = "load_profile"
 #: The runs of the user's own that mark a stage on the project.
-_OWN = (OPTIMISATION, RELIABILITY_STUDY)
+_OWN = (OPTIMISATION, RELIABILITY_STUDY, LOAD_PROFILE)
 _IN_COPIES = "only in the copies that “Three futures” makes, on the Scenarios page (in Guided: on the Improve card)"
 _NOT_YET = "not possible yet"
 UNTRACKED = "Not tracked yet"
@@ -42,11 +43,17 @@ _NO_DIAGRAM = (
 )
 
 
+#: The load profile is made from the data-centre template's own form.
+LOAD_STAGE = "load"
+_NO_SETUP = "not possible yet: the load profile is made from the data-centre load's set-up, and this project has none"
+
+
 def writers(stage: str) -> list[str]:
     """What writes ``stage``'s record today."""
     from services.study_chain import (
         bundle_chain,
         feedback_store,
+        load_record,
         run_record,
         study_record,
     )
@@ -54,6 +61,7 @@ def writers(stage: str) -> list[str]:
     return (
         [OPTIMISATION] * (stage in run_record.STAGES)
         + [RELIABILITY_STUDY] * (stage == study_record.STAGE)
+        + [LOAD_PROFILE] * (stage == load_record.STAGE)
         + [FEEDBACK_RUN] * (stage == feedback_store.STAGE)
         + [SCENARIO_COPY] * (stage in bundle_chain.STAGE_RUNNERS)
     )
@@ -76,7 +84,10 @@ def shown(project_dir, rows: list[dict], diagram: bool | None = None) -> list[di
     (None once done), what it ``covers``, the ``state`` to read in place of its status, or None, and its
     ``next_run``."""
     out = []
+    absent = not_applicable(rows)
     for row in rows:
+        if absent & set(map(R.waits_on, row.get("stale_because") or ())):
+            row = {**row, "stale_because": not_waiting(row["stale_because"], absent)}
         mark = (
             None
             if row["status"] in NEEDS_NO_MARK
@@ -84,6 +95,19 @@ def shown(project_dir, rows: list[dict], diagram: bool | None = None) -> list[di
         )
         out.append({**row, **words(row, mark)})
     return out
+
+
+def not_applicable(rows) -> set[str]:
+    return {r["stage"] for r in rows if r["status"] == R.NOT_APPLICABLE}
+
+
+def not_waiting(codes: list[str], absent: set[str]) -> list[str]:
+    """``stale_because`` for a reader: a record made before the app could tell that a stage does not apply names it as
+    open, and nothing that the user can do would close it."""
+    return [
+        f"upstream:{up}:{R.NOT_APPLICABLE}" if (up := R.waits_on(c)) in absent else c
+        for c in codes
+    ]
 
 
 def words(row: dict, mark: dict | None) -> dict:
@@ -107,12 +131,15 @@ def state(row: dict, mark: dict | None) -> str | None:
     if row["status"] == R.DONE and covers(row) == NO_ROWS:
         return "Done, nothing to check"
     if row["status"] == R.DONE:
-        return _VERDICT.get(
-            ((row.get("record") or {}).get("verdict") or {}).get("state")
-        )
+        return _VERDICT.get((_verdict(row) or {}).get("state"))
     if _study_says(row):
         return "Not finished"  # the study itself has run
     return None
+
+
+def _verdict(row: dict) -> dict | None:
+    """The answer of a done stage on its goal: ``chain_state``'s, or the stored one of a record read by itself."""
+    return row.get("verdict") or (row.get("record") or {}).get("verdict")
 
 
 #: A reached goal needs no more than "Done".
@@ -122,6 +149,10 @@ STUDY_AGAIN = "Run the reliability study again."
 BOTH_AGAIN = (
     "Run the optimisation if you have not since, then the reliability study again."
 )
+
+
+PROFILE_AGAIN = "Generate the load profile again."
+SOLVE_THEN_PROFILE = "Run the optimisation, then generate the load profile again."
 
 
 def next_run(row: dict, mark: dict | None) -> dict | None:
@@ -134,6 +165,15 @@ def next_run(row: dict, mark: dict | None) -> dict | None:
         return None
     if OPTIMISATION in by and status == R.OUT_OF_DATE:
         return {"runs": [OPTIMISATION], "text": RUN_AGAIN}
+    if LOAD_PROFILE in by:
+        if status != R.OUT_OF_DATE:
+            return {"runs": [LOAD_PROFILE], "text": None}
+        waits = any(map(R.waits_on, row["stale_because"]))
+        return (
+            {"runs": [OPTIMISATION, LOAD_PROFILE], "text": SOLVE_THEN_PROFILE}
+            if waits
+            else {"runs": [LOAD_PROFILE], "text": PROFILE_AGAIN}
+        )
     if RELIABILITY_STUDY not in by:
         return None
     if status != R.OUT_OF_DATE:
@@ -158,6 +198,12 @@ FOR_PLANNING = (
 )
 
 
+RAMP_IS_INPUT = (
+    "The profile is made to keep the ramp limit of the grid connection, so that limit is an input here and not a "
+    "result."
+)
+
+
 def covers(row: dict) -> str | None:
     """What a done stage does and does not say, for the page, the chat and the report alike; None where the stage's
     name says it. Of a reliability study that left its stage open, what is missing. A line break
@@ -166,12 +212,10 @@ def covers(row: dict) -> str | None:
         return said
     if row.get("status") in (R.NOT_APPLICABLE, R.NOT_RUN) and row.get("applies"):
         return APPLIES[row["applies"]]
-    record = row.get("record") or {}
-    if row.get("status") == R.DONE and record.get("verdict"):
-        note = record["verdict"].get("note")
-        return (
-            f"{record['verdict']['line']}.\n{FOR_PLANNING}{f' {note}' if note else ''}"
-        )
+    if row.get("status") == R.DONE and (found := _verdict(row)):
+        note = found.get("note")
+        more = RAMP_IS_INPUT if row.get("stage") == LOAD_STAGE else FOR_PLANNING
+        return f"{found['line']}.\n{more}{f' {note}' if note else ''}"
     if row.get("stage") != "inputs" or row.get("status") != R.DONE:
         return None
     if not ((row.get("record") or {}).get("inputs") or {}).get("ledger"):
@@ -197,6 +241,12 @@ def draws_diagram(n) -> bool:
     return True
 
 
+def _has_setup(project_dir) -> bool:
+    from services.solver.load_smoothing_view import project_spec
+
+    return project_spec(project_dir) is not None
+
+
 def open_diagram(name: str, registry_key: str) -> bool | None:
     """``draws_diagram`` of the open project ``name``; None while it is not open or busy. It never waits."""
     from services import study_chain
@@ -220,10 +270,13 @@ def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
     by = writers(stage)
     # A scenario copy holds the values it was made with; one that cannot be read is still a copy.
     held, problem = project_meta.read_key_checked(project_dir, B.OVERRIDES_KEY)
-    if SCENARIO_COPY in by and (held is not None or problem):
+    copy = held is not None or problem
+    if SCENARIO_COPY in by and copy:
         return {"where": HERE, "by": [SCENARIO_COPY], **_MARKED}
-    own = [w for w in by if w in _OWN]
-    if own and not (stage == DIAGRAM_STAGE and diagram is False):
+    # what is run by hand on a copy marks nothing there
+    own = [] if copy else [w for w in by if w in _OWN]
+    no_setup = stage == LOAD_STAGE and own and not _has_setup(project_dir)
+    if own and not no_setup and not (stage == DIAGRAM_STAGE and diagram is False):
         return {"where": HERE, "by": own, **_MARKED}
     copies = SCENARIO_COPY in by and site_facts.ships_data_centre(
         template_marker.read_marker(project_dir)
@@ -232,6 +285,8 @@ def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
     if stage == DIAGRAM_STAGE and diagram is False:
         copies, reason, more = False, _NO_DIAGRAM, _NO_DIAGRAM.removeprefix(_NOT_YET)
         whose = ""  # the user can mark the bus
+    elif no_setup:
+        copies, reason, more = False, _NO_SETUP, _NO_SETUP.removeprefix(_NOT_YET)
     elif copies:
         reason, more = _IN_COPIES, f", {_IN_COPIES}"
     else:
