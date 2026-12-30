@@ -94,7 +94,7 @@ CAVEAT = (
 )
 LOOP_CAVEAT = (
     "this view does not sample the feeders of must-stay-on buses inside the "
-    "hub ({names}); the reliability study's certification does"
+    "hub ({names}); the reliability study's check does"
 )
 
 

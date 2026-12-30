@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { verdictWord } from '../hubDesign/verdictWords'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Repeat, ShieldCheck, Square } from 'lucide-react'
 import { MAX_LOOP_SOLVES, resultsApi } from '../../api/simulation'
@@ -252,8 +253,8 @@ export const CAP_LEVER: LeverCopy = {
  * The loop mutates the network once per iterate, so SOMETHING has to be
  * re-solved at the end, and which one is a real decision with no safe
  * default-by-omission: "base" hands back the user's own config (and the
- * certified plan is then only a number they must apply themselves), "final"
- * writes the certified value into solver settings and re-solves there.
+ * loop's plan is then only a number they must apply themselves), "final"
+ * writes the found value into solver settings and re-solves there.
  *
  * One sentence each, both shown, because the choice is made BEFORE the run
  * and a user cannot pick between two options when only the selected one is
@@ -269,7 +270,7 @@ export function restoreSentence(
   const v = leverStar != null && isFinite(leverStar)
     ? lever.format(leverStar) : lever.symbol
   if (mode === 'final') {
-    return `Keep the certified plan: ${lever.symbol} is written into your `
+    return `Keep the loop's plan: ${lever.symbol} is written into your `
       + `solver settings (${lever.field} = ${v}) and your network is re-solved `
       + 'at that value, so the network you are left holding IS the plan '
       + 'the verdict is about. Applied only on a met verdict, and only if the '
@@ -277,7 +278,7 @@ export function restoreSentence(
       + 'network unchanged.'
   }
   return 'Leave your settings alone: the study runs on a copy, so your original '
-    + 'network is left unchanged and does not hold the certified plan. '
+    + 'network is left unchanged and does not hold the loop\'s plan. '
     + `To keep that plan, set ${lever.field} = ${v} and re-solve.`
 }
 
@@ -505,7 +506,7 @@ export function LoopPanel() {
                 checked={restore === 'final'}
                 onChange={e => setRestore(e.target.checked ? 'final' : 'base')}
               />
-              Leave me holding the certified plan (restore at ε*)
+              Leave me holding the loop's plan (restore at ε*)
             </label>
             <div
               className="flex flex-col gap-0.5 text-[10px]"
@@ -547,7 +548,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {payload.not_decided ? 'Not decided' : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
+                  {payload.not_decided ? verdictWord('inconclusive') : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field

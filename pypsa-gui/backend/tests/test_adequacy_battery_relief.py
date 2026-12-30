@@ -877,7 +877,7 @@ def test_the_reason_names_the_batteries_and_the_way_out():
     with pytest.raises(BatteryOrderUnknown) as got:
         M.mc_adequacy(one, draws=2)
     assert str(got.value) == (
-        "Not decided: this site has more than one battery, and at least one (“one”) reacts to a failure by itself. The "
+        "Reliability goal not decided: this site has more than one battery, and at least one (“one”) reacts to a failure by itself. The "
         "app can't yet tell which of them covers the planned use, so it states no hours without supply. To get a "
         "result, clear “Automatic overload control” on that battery. All batteries then count for planned use only, "
         "which is on the safe side."

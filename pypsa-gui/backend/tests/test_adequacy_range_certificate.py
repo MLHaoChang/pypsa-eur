@@ -507,7 +507,7 @@ def test_a_miss_shows_the_goal_block_of_the_good_case():
 
 
 STOPPED = (
-    "Not decided: the run was stopped before every case of the assumed failure data was ready. "
+    "Reliability goal not decided: the run was stopped before every case of the assumed failure data was ready. "
     "Run the study again to the end."
 )
 
