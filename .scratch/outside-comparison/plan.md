@@ -4,7 +4,7 @@
 
 ## Choices for you (recommended first)
 
-1. **Data centre: the shipped island rules** (`island_constraints`: reserve, stored energy, frequency; they size units). (a) Write them on both sides, from the stated rules: compares what users get; larger package. (b) Switch them off on both sides: cheaper; the page says the shipped setting was not compared.
+1. **Data centre: the shipped island rules** (`island_constraints`: reserve, stored energy, frequency; they size units). (a) Write them on both sides, from the stated rules: compares what users get; larger package. (b) Switch them off on both sides: about 800 lines less; the page says the shipped setting was not compared.
 2. **Third site.** (a) Hybrid independent-producer plant (`eh_ipp_hybrid`): the value is the chain from dispatch to money. Wind and solar are fixed at 60 and 41.7 MW, so only the battery is sized. (b) Hydrogen hub: tests electrolyser sizing; no published result found.
 3. **Island data.** (a) Public Ouessant year: real load and weather, round-number costs, from a demonstration notebook, not a published design study. (b) The template's made-up week: faster, proves less.
 4. **Outside sizing tool.** (a) oemof.solph + CBC: other model builder and solver. (b) Our equations + GLPK, as in the try-out: we wrote both sides. (c) REopt.jl: a more different method; needs Julia and inline PV data (not tried).
@@ -16,18 +16,20 @@ Each site goes from sizing to net present value. A step is left out only where i
 
 | Step | Island microgrid | Data centre | Hybrid plant |
 |---|---|---|---|
-| Integrated run (the search users start) | compared with our count of all sets | compared, all 70 sets | doesn't apply: it searches for a reliability goal, and the plant has no load (to confirm in package 6) |
+| Integrated run (the search users start) | compared with our count of all sets | compared, all 70 sets | doesn't apply: it searches for a reliability goal, and the plant has no load (to confirm in package 7) |
 | Sizing, dispatch | compared | compared | compared (battery; wind and solar are fixed) |
 | Load flow | compared | compared | compared |
 | Short circuit | compared (weak) | compared (weak) | compared (weak) |
 | Reliability (hours short) | compared | compared | doesn't apply: no load |
-| Net present value | compared | compared (of cost) | compared (SAM) |
+| Net present value | compared | compared: yearly cash flows and NPV of cost, for the design the run chooses | compared (SAM) |
 
-The app's finance engine is what is compared, not only its discounting function. Ouessant has no published network or outage rates: we write a data sheet with sourced typical values (not yet searched). Grid-code verdicts, the integrated run's own grid checks and the control strategy are not compared. No client data, nothing from the confidential data-centre issues.
+Load flow and short circuit are done on the design the integrated run chooses (hybrid: the optimised one). The app's finance engine is what is compared, not only its discounting function. Ouessant has no published network or outage rates: we write a data sheet with sourced typical values (not yet searched). Grid-code verdicts, the integrated run's own grid checks and the control strategy are not compared. No client data, nothing from the confidential data-centre issues.
 
 ## The integrated run
 
-The integrated run (#3351, on master since 29 December) searches sets of whole units for the cheapest that reaches the reliability goal. Outside, we count **every set on offer** (data centre: 70 = 0–4 generators, 0–6 batteries, one or two transformers): cost of each with the outside solver, hours short by exact enumeration, then the cheapest set reaching the goal (3 h a year at the data centre). The island gets its own sets and goal, fixed in its data sheet. The app's hours short are sampled, with a range (data centre's chosen set: 0.05, range 0 to 5.98): the exact figure must lie inside it, and a longer check run must bring the sampling error to 2 % of the value (whether it can is not tried). Issue 47 is changing the dispatch rows, so these packages pin a commit.
+The integrated run (#3351, on master since 29 December) searches sets of whole units for the cheapest that reaches the reliability goal. Outside, we count **every set on offer** (data centre: 70 = 0–4 generators, 0–6 batteries, one or two transformers): cost of each with the outside solver, our own hours short, then the cheapest set reaching the goal (3 h a year at the data centre). The island gets its own sets and goal, fixed in its data sheet. These packages pin a commit; the data centre's wait for issue 47's first PR, which changes the dispatch users get.
+
+**Hours short, so that the test can fail.** Both sides get the same outage data and are run twice: on the central values and on the bad-end values. Each time the app's figure itself is compared with ours, not with the app's wide range (0.05, 0 to 5.98 would accept almost anything). With batteries or a UPS, listing states is not exact: we use an exact chain in time (as `test_independent_benchmarks.py` does with a battery) where the state count allows it, else our own separate simulation, and the page says which. One set is timed first. Where a 2 % sampling error cannot be reached (likely hardest near 0.05 h), the table says "not compared"; the limit is not widened.
 
 ## Sources per step
 
@@ -36,7 +38,7 @@ The integrated run (#3351, on master since 29 December) searches sets of whole u
 | Sizing, dispatch | PyPSA, linopy, HiGHS | choice 4 | the solver chain is separate; **the inputs and our reading of them are shared**; both are linear programmes, so a wrong method would pass |
 | Load flow | pandapower, PyPSA | OpenDSS | solver separate |
 | Short circuit | pandapower, IEC 60909 | OpenDSS with the standard's equivalent voltage source and corrected impedances (not tried) | network solution separate; correction factors from free descriptions of the sold standard: **weak** |
-| Hours short | sampling engine | exact enumeration | fair: we write it |
+| Hours short | sampling engine | our exact chain in time or own simulation | fair: we write it; outage data shared |
 | Money | own finance engine | PySAM (hybrid); our yearly sum (others) | good / fair |
 
 The campus layout is drafted by the app. The outside side starts from a written data sheet (ratings, lengths, uk, impedances). Where a sheet value could only be copied from the draft, only the solver is independent, and the page says so.
@@ -49,8 +51,8 @@ The shipped templates' results are already public in this repository. So each te
 |---|---|---|
 | Sizing, dispatch | yearly cost; size of each asset; energy by group of equal units; unserved energy | 0.01 %; larger of 0.5 % and 10 kW; 0.5 %; larger of 0.001 % of demand and 0.1 MWh |
 | Load flow (peak, lowest-load, highest-export hour; same dispatch on both sides) | voltage; flow; losses | 0.0001 pu; larger of 0.1 % and 1 kW; 0.5 % |
-| Short circuit | Ik''; peak current | 0.1 %; 0.1 %, unless a listed method difference says more |
-| Hours short, unserved energy | exact against exact; sampled against exact | 1e-6 relative; within 3 standard errors, the error at most 2 % of the value |
+| Short circuit | Ik''; peak current | 0.1 %; 0.1 %. A method difference that needs a larger limit gets its number, committed before the app runs |
+| Hours short, unserved energy | exact against exact; sampled against ours | 1e-6 relative; within 3 standard errors (both sides' combined), each error at most 2 % of the value |
 | Net present value | NPV; yearly cash flows | 0.01 % of the investment; SAM: 1e-9 relative, as the existing fixture test |
 
 - Each size is reported as between its limits, at zero or at the ceiling. Only "between" counts as tested.
@@ -73,14 +75,17 @@ Tests in `pypsa-gui/backend/tests/outside_comparison/`, and one page: the site-b
 | # | Content | Lines, estimate |
 |---|---|---|
 | 1 | Harness; published anchors: IEC 60909-4 network, TM 5-698-1 (if the app can express it) | 600 |
-| 2 | Data centre: integrated run against the 70 sets; sizing, hours short | 1,500 |
-| 3 | Data centre: data sheet, load flow, short circuit, NPV | 1,400 |
-| 4 | Island: sizing, dispatch, fuel check, NPV | 1,200 |
-| 5 | Island: data sheet, load flow, short circuit, reliability, integrated run | 1,500 |
-| 6 | Hybrid: dispatch, battery size, SAM | 1,200 |
-| 7 | Hybrid: data sheet, load flow, short circuit | 800 |
-| 8 | Export folders (part B, `appendix.md`) | 1,000 |
-| 9 | The page | 200 |
+| 2 | Island: data sheet, sizing, dispatch, fuel check, load flow | 1,300 |
+| 3 | Island: integrated run, hours short, short circuit, NPV | 1,400 |
+| 4 | Data centre: the 70 sets, sizing, hours short (after issue 47's first PR) | 1,500 |
+| 5 | Data centre: island rules on both sides (choice 1a only) | 800 |
+| 6 | Data centre, on the chosen design: data sheet, load flow, short circuit, cash flows and NPV | 1,400 |
+| 7 | Hybrid: dispatch, battery size, SAM | 1,200 |
+| 8 | Hybrid: data sheet, load flow, short circuit | 800 |
+| 9 | Export folders (part B, `appendix.md`) | 1,000 |
+| 10 | The page | 200 |
+
+Total about 10,200 lines with choice 1(a), 9,400 with 1(b). Packages 1 and 2 (with the island's load flow) go first.
 
 The 60909-4 network passes by construction (the test is pandapower's own): it says nothing about the app and is not bank evidence until compared with the report. A second session reviews each package and recalculates one figure; you read the page. Test time: try-out 5 s, one full-year island solve 39 s; The sets are not timed, and they set the test time: the microgrid template's 80 sets over one year did not all finish within the run's time limit (issue 47). Stored outside figures avoid that on the outside side only; the tests may need a smaller set list or a slow-test mark.
 
