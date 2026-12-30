@@ -3,11 +3,11 @@
 
 # 49 The off-grid plan keeps the frequency after a loss
 
-Status: GO from GK GridSpine (29 December, on 3e5283bb61), with an exact row; its conditions are in the text
+Status: being built since 30 December; GO from GK GridSpine (29 December, on 3e5283bb61), with an exact row; its conditions are in the text
 Size: S to M
 Review: GK GridSpine
 Builder: the microgrid session (7), decided by the coordinator on 29 December; after its MG-REPAIR-1 PR
-Blocked by: #3351 on master, the MG-REPAIR-1 PR
+Blocked by: nothing (#3351, #3493 and #3290 are on master)
 
 **Fault:** the plan keeps enough power for the loss of the PV, a unit or a load step, but not enough droop. The grid check then fails on the settled frequency. Microgrid, 5 new batteries, hour 110: 11.35 MW of PV lost, 11 MW per Hz of droop gain, 1.03 Hz off, limit 1 Hz. Without the row the search has to buy 6 batteries (EUR 5.84 million); with it 1 battery and 1 diesel have no failed check (2.35 million). Table: issue 47, Microgrid.
 
@@ -31,7 +31,7 @@ Blocked by: #3351 on master, the MG-REPAIR-1 PR
 - Two batteries of 10 MW, droop 2 %, band 1 Hz, one discharging at 8 MW, one charging at 8 MW: they give 2 + 10 = 12 MW, so a loss of 12 MW less the site's losses is allowed. Mutants: sum of the headrooms (20 MW); sum of the gains (20 MW).
 - Droop 4 % on the same site: 5 MW. Mutant: droop left out of the gain.
 - Loss of one of two equal batteries: gain of the other only. Mutant: full gain.
-- One-year microgrid with 5 new batteries and all sizes fixed: no failing hour (today 1); yearly cost within EUR 0.02 million of 3.358 million.
+- One-year microgrid with 5 new batteries and all sizes fixed: no failing hour (1 before); yearly cost at most EUR 0.02 million above the same run without the row. **Measure the run without the row first, on today's master:** the 1 hour and the 3.358 million come from HiGHS 1.14.0, before #3290; master has 1.16.1.
 - The check's settled frequency and the row agree on an hour in which no battery is at its limit, within 0.01 Hz. The same in an hour with a battery at its limit.
 
 **Not in it:** sharing between equal batteries: PR 0 of issue 47.

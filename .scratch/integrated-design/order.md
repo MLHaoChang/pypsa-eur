@@ -3,7 +3,7 @@
 
 # Order of the packages
 
-30 December 2026, 02:10Z, master 73d9cac8, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
+30 December 2026, 04:00Z, master ac4f72b362, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
 
 **The run itself, #3351, is on master** since 29 December, 22:48Z. What waited for it can start, in the order below. The most awaited now: the Run page #3365, so that a user can start it.
 
@@ -37,7 +37,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | the storage group live (#3277 and what stands on it) |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
 | 1 | **48, a solve with fixed sizes keeps the off-grid reserves** (FIXED-RESERVES-1) | #3541 open, P0 (6) | review by GK GridSpine |
-| after the MG-REPAIR-1 PR (#3493, open) | **49, the plan without the grid keeps the frequency after a loss** | order written, GO from GK GridSpine; microgrid session (7) builds | #3493; comes before PR 1 of 47 |
+| 1 | **49, the plan without the grid keeps the frequency after a loss** | order written, GO from GK GridSpine; being built by the microgrid session (7) since 30 December; #3493 and #3290 are on master | -; comes before PR 1 of 47 |
 | PR 0 after 48; PR 1 after PR 0 and 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | PR 0: #3541, builder session_01G7qCunoftmTtM1dH9Vtz54; PR 1: PR 0 and 49 |
 | after #3365 | **46, the start check names everything missing** | order written, small; session_01G7qCujS1pzRwQcdFrePppF | #3365, #3419, #3469 (#3291, #3351 on master) |
 | beside | 40, only a test of the commercial terms; its two PRs are withdrawn | small | the storage group live |
