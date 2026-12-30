@@ -194,7 +194,7 @@ function ResultRows({ onCloseModal }: Props) {
     || (!!studyRef && !!currentProject && studyRef.project === currentProject)
   const studyRow = (
     <SItem icon={<FlaskConical size={15} />} label="Planning → dynamics"
-      title="Rank a year's extreme hours, screen N-1/N-2 and fault levels, and export PowerFactory handoff bundles (gridspine)."
+      title="Rank a year's extreme hours, screen N-1/N-2 and fault levels, and export PowerFactory handoff bundles."
       active={activeSlidePanel === 'gridspine'} onClick={() => toggle('gridspine')} />
   )
   if (knownStudy) {

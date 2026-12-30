@@ -368,7 +368,7 @@ def _own_profile(name: str, dirs) -> str | None:
         from gridspine.schema.refusal import MAX_WRITTEN_CHARS
     except ImportError as exc:
         raise OSError(
-            "a grid code needs gridspine, which this build does not have"
+            "a grid code needs the grid study engine, which this build does not have"
         ) from exc
 
     for path in (pathlib.Path(d) / f"{name}.yaml" for d in dirs):

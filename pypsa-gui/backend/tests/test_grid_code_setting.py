@@ -371,7 +371,7 @@ def test_the_basis_names_a_build_without_the_engine(hub, monkeypatch):  # noqa: 
     monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)
     got = study_chain.study_basis(pdir)
     assert got["basis"] is None
-    assert "the grid-code profiles need gridspine" in got["problem"]
+    assert "the grid-code profiles need the grid study engine" in got["problem"]
 
 
 def test_the_basis_names_a_set_code_that_no_longer_loads(hub):  # noqa: F811

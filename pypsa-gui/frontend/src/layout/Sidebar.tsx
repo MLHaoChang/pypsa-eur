@@ -48,6 +48,7 @@ import { useOpenProjectKind, useOpenProjectKindPending } from '../hooks/useOpenP
 import { STUDY_KIND } from '../utils/projectActions'
 import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
 import { BrowserNotifyPref } from '../components/runStatus/NotifyOptIn'
+import { BrandMark } from '../components/BrandMark'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const SIDEBAR_EXPANDED_W = 240
@@ -1386,7 +1387,7 @@ export default function Sidebar() {
               className="flex items-center justify-center text-muted hover:text-text transition-colors"
               style={{ width: 32, height: 32 }}
             >
-              <span className="text-[16px] leading-none">⚡</span>
+              <BrandMark size={20} />
             </button>
           </div>
 
@@ -1451,8 +1452,8 @@ export default function Sidebar() {
         <div className="flex items-center justify-between shrink-0 border-b border-border"
           style={{ height: 44, paddingLeft: 14, paddingRight: 6 }}>
           <div className="flex items-center gap-2">
-            <span className="text-[18px] leading-none">⚡</span>
-            <span className="text-text font-bold text-[13px] tracking-tight">PyPSA Studio</span>
+            <BrandMark size={20} />
+            <span className="text-text font-bold text-[13px] tracking-tight">GridSpine</span>
           </div>
           <button aria-label="Collapse to icon strip"
             onClick={() => setSidebarMode('icon')}

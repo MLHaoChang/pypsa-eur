@@ -95,7 +95,7 @@ export function bundlePreview(file: File): Promise<ModelPreview> {
     // A bundle import takes no hash: the files are sent again and checked again.
     sha256: 'bundle',
     format: 'bundle',
-    format_label: 'a PyPSA Studio project file',
+    format_label: 'a GridSpine project file',
     suggested_name: d.name,
     files: [file.name],
     bus_count: 0,

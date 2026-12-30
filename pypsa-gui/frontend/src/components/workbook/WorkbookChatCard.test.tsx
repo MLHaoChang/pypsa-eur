@@ -80,7 +80,7 @@ it("downloads a project's workbook through the workbook route and says it is as 
 
 it('shows a failed template download in the backend words', async () => {
   template.mockRejectedValue(new Error('Authentication required'))
-  render(<WorkbookDownloadCard result={{ workbook_download: 'template', filename: 'PyPSA Studio input workbook.xlsx' }} />)
+  render(<WorkbookDownloadCard result={{ workbook_download: 'template', filename: 'GridSpine input workbook.xlsx' }} />)
   fireEvent.click(screen.getByTestId('chat-workbook-download-button'))
   await waitFor(() => expect(screen.getByTestId('chat-workbook-download-error').textContent).toBe('Authentication required'))
 })
@@ -88,7 +88,7 @@ it('shows a failed template download in the backend words', async () => {
 it.each(['Request failed with status code 500', 'Network Error', 'timeout of 180000ms exceeded'])(
   'a transport failure (%s) reads as a plain sentence, not the axios message', async (message) => {
     template.mockRejectedValue(new Error(message))
-    render(<WorkbookDownloadCard result={{ workbook_download: 'template', filename: 'PyPSA Studio input workbook.xlsx' }} />)
+    render(<WorkbookDownloadCard result={{ workbook_download: 'template', filename: 'GridSpine input workbook.xlsx' }} />)
     fireEvent.click(screen.getByTestId('chat-workbook-download-button'))
     await waitFor(() => expect(screen.getByTestId('chat-workbook-download-error').textContent).toBe(DOWNLOAD_FAILED))
     expect(screen.getByTestId('chat-workbook-download-button').textContent).toBe('Download')
