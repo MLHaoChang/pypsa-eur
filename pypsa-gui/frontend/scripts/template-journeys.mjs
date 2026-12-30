@@ -13,7 +13,7 @@
  *
  * short: the PR-CI journey, one per template, default study budget (the pack's
  *        eh_study profile: 2 solves, or the template's own budget_solves),
- *        budget under SHORT_BUDGET_S, two templates under their own (SHORT_BUDGETS_S).
+ *        budget under SHORT_BUDGET_S (or the template's own short_budget_s).
  * full:  the scheduled journey: adds the goal decision and its hand-off into a
  *        second run, and the Expert switch (ten section blocks, goal still saved
  *        in Guided afterwards). The gap predicates also edit in Guided and read
@@ -44,14 +44,11 @@ const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i 
 const mode = opt('mode', 'short')
 assert(['short', 'full'].includes(mode), '--mode must be short or full')
 const SHORT_BUDGET_S = 300
-// Their verdict lies between a good and a bad case of the assumed failure data, so the study simulates up to 24 cases,
-// after outages of up to seven weeks: 390 s and 300 s on four cores.
-const SHORT_BUDGETS_S = { eh_site: 1200, eh_microgrid_staged: 900 }
-const shortBudgetS = id => SHORT_BUDGETS_S[id] ?? SHORT_BUDGET_S
 // A wait on a UI condition (an element appears, enables, opens). It returns the moment the condition holds, so a
 // generous bound costs nothing on a fast run and stops a loaded CI runner failing a step on timing.
 const UI_WAIT_MS = 30000
-const runTimeoutMs = id => (mode === 'short' ? shortBudgetS(id) : 3000) * 1000
+const shortBudget = t => t.short_budget_s ?? SHORT_BUDGET_S
+const runTimeoutMs = t => (mode === 'short' ? shortBudget(t) : 3000) * 1000
 
 const siteForm = async page => {
   await page.getByTestId('site-type-hospital').click()
@@ -61,17 +58,21 @@ const siteForm = async page => {
 }
 const dcForm = async page => { await page.getByTestId('dc-form-create').click() }
 
-/** id, card name in the wizard, optional form, goal: the template asks for a reliability goal. */
+/** id, card name in the wizard, optional form, goal: the template asks for a reliability goal.
+ *  short_budget_s: the staged concentrator's study draws 256,000 years, all needed for each period's own answer (E4-32).
+ *  Measured 272 s, about 305 s expected on a CI runner, plus a margin of more than half.
+ *  The verdict of your own site and of the staged microgrid lies between a good and a bad case of the assumed failure
+ *  data, so their studies simulate up to 24 cases after outages of up to seven weeks: 741 s and 298 s measured. */
 const TEMPLATES = [
   { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, dc: true },
   { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, dc: true },
-  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true },
+  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true, short_budget_s: 1200 },
   { id: 'eh_microgrid', card: 'Island Microgrid', goal: true, offgrid: true },
-  { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, offgrid: true },
+  { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, offgrid: true, short_budget_s: 900 },
   { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, processes: true },
   { id: 'eh_h2_hub_staged', card: 'Industrial Hydrogen Hub (staged growth)', goal: true, processes: true },
   { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, processes: true },
-  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true },
+  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true, short_budget_s: 480 },
   { id: 'eh_ipp_hybrid', card: 'Renewables IPP with battery', goal: false, run: false },
 ]
 const only = opt('template') ? opt('template').split(',') : null
@@ -97,7 +98,7 @@ const panelText = async ctx => (await ctx.page.getByTestId('hub-design-panel').i
 // template-e2e 11: the H2 hub, ammonia and IPP templates have no verdict; the same place says so.
 const verdictOf = page => page.getByTestId('hub-results-verdict').or(page.getByTestId('hub-results-no-verdict'))
 
-async function runStudy(ctx, label) {
+async function runStudy(ctx, t, label) {
   await L.step(ctx, `${label}: run the study from section 9`, async () => {
     await L.goSection(ctx, 'Readiness and run')
     await ctx.page.getByTestId('hub-run-start').click()
@@ -105,7 +106,7 @@ async function runStudy(ctx, label) {
   const started = Date.now()
   await L.step(ctx, `${label}: wait for the verdict`, async () => {
     try {
-      await verdictOf(ctx.page).waitFor({ timeout: runTimeoutMs(ctx.template) })
+      await verdictOf(ctx.page).waitFor({ timeout: runTimeoutMs(t) })
     } catch (error) {
       const seconds = Math.round((Date.now() - started) / 1000)
       ctx.runSeconds ??= seconds
@@ -551,7 +552,7 @@ async function journey(t) {
       await page.getByRole('button', { name: 'Abort' }).click()
     })
     await L.resetOverlays(ctx)
-    const seconds = await runStudy(ctx, 'first run')
+    const seconds = await runStudy(ctx, t, 'first run')
     ctx.runSeconds = seconds
     await L.step(ctx, 'results: verdict with hours per year, a cost in euro and a biggest risk with its cost', async () => {
       const verdict = await verdictOf(page).innerText()
@@ -563,7 +564,7 @@ async function journey(t) {
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)
       assert.ok(!riskProblem, `${riskProblem}: ${text.match(/Biggest risks.{0,400}/)?.[0] ?? 'the card lists no risks'}`)
-      if (mode === 'short') assert.ok(seconds <= shortBudgetS(t.id), `study took ${seconds}s, over the ${shortBudgetS(t.id)}s short budget`)
+      if (mode === 'short') assert.ok(seconds <= shortBudget(t), `study took ${seconds}s, over the ${shortBudget(t)}s short budget`)
     })
     await L.step(ctx, 'section 10 (Results & reports) shows the same verdict the run page handed over', async () => {
       const verdict = await verdictOf(page).innerText()
@@ -661,9 +662,9 @@ async function journey(t) {
           await page.getByTestId('hub-goal-save').click()
           await page.getByTestId('hub-design-panel').getByText('Saved.', { exact: true }).waitFor()
         })
-        await runStudy(ctx, 'second run')
+        await runStudy(ctx, t, 'second run')
         await L.step(ctx, 'hand-off: the new verdict reflects the saved goal', async () => {
-          await page.getByText(/(^|[^\d.])2 h\/yr|, for a goal of 2 h a year[.,]/).first().waitFor({ timeout: runTimeoutMs(t.id) })
+          await page.getByText(/(^|[^\d.])2 h\/yr|, for a goal of 2 h a year[.,]/).first().waitFor({ timeout: runTimeoutMs(t) })
         })
       }
       await L.step(ctx, 'Expert: the same project opens with its ten section blocks', async () => {
