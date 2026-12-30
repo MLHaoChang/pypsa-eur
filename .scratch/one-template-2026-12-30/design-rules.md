@@ -61,3 +61,11 @@ One project, one set of data, the same steps, words, colours and pictures. Switc
 2. Then page by page, each PR replacing the old page, never beside it: start and projects; site and growth; goal; calculate; result; the Expert workbench area by area; reports, assistant, sign-in, settings.
 3. Each PR shows Guided and Expert pictures and counts words and controls in view before and after. The UX reviewer rejects a Guided page that breaks "simple first" and any page that leaves out an input that influences the result, also when everything works.
 4. Before the first page, list every existing function and where it goes. Nothing is dropped silently.
+
+## Review first (REVIEW-FIRST-1, 30 Dec 2026)
+
+- `feature-map.md` was sorted by file names. It is a draft until the end-to-end review of all functions is in; places are decided after that, with the owner.
+- EXISTING-SITE-1: every template can start from the existing site as a single line diagram (grid connection, line, transformer, busbars, lines to parts of the site, existing generation, battery, diesel). The plan expands, replaces or converts from there, as scenarios.
+- IMPORT-1: a workbook or a grid code (PDF or template) fills the inputs directly; every value found is shown with its place in the file and confirmed before use.
+- STEP-1: every time series can be entered hourly, daily, weekly, monthly, yearly or flat, with or without keeping the hourly shape.
+- MODES-CHECK-1: every function is in Guided and in Expert, in the right section, from the same stored value.
