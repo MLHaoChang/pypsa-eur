@@ -1,6 +1,6 @@
 # Running the grid study costs the investment case its after-tax figure
 
-Status: needs-triage
+Status: done (#3180); merged 2026-12-29, checked against master 2026-12-30
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 

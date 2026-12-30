@@ -356,9 +356,19 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
 VOLL_FIELD_LABEL = "Value of Lost Load (VOLL)"
 
 
-def _solves_publisher(record: dict, study_ctx):
-    """``on_solves`` for one study (template-e2e 69): write the live step
-    count onto THIS study's record, and only while it is still the study's
+def _with_supply_reach(rows: list, payload) -> list:
+    """The recorded assumptions plus what the certification's fleet leaves out
+    (E4-38): only the finished study knows the sizes it ran on."""
+    from services.adequacy.run_assumptions import supply_reach_rows
+
+    sections = (payload.get("sections") if isinstance(payload, dict) else None) or {}
+    cert = (sections.get("certification") or {}).get("payload") or {}
+    return [*rows, *supply_reach_rows(cert.get("supply_reach") or ())]
+
+
+def _solves_publisher(record: dict, study_ctx, key: str = "solves_consumed"):
+    """``on_solves`` for one study (template-e2e 69), and ``on_drawing`` with
+    ``key="drawing"``: write the live step count onto THIS study's record, and only while it is still the study's
     project's current record (a late call from a replaced study changes
     nothing; #1038). The slot and its lock are the ones captured when the
     study started, never re-resolved from the active project, which a
@@ -366,10 +376,10 @@ def _solves_publisher(record: dict, study_ctx):
     of its own locks, so the state lock is never taken in reverse order."""
     slot, state_lock = study_ctx.solver_state, study_ctx.solver_state_lock
 
-    def publish(n: int) -> None:
+    def publish(value) -> None:
         with state_lock:
             if slot.get("eh_study") is record:
-                record["solves_consumed"] = int(n)
+                record[key] = value
 
     return publish
 
@@ -497,6 +507,12 @@ def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
             _arch.import_energy_patch(n, pack)
         except _arch.ArchetypePackError as exc:
             raise HTTPException(422, str(exc)) from exc
+        # E4-52: the certification would drop such a load without a word.
+        from services.adequacy.eh_study import default_stages_for
+        asked = default_stages_for(pack) if stages is None else stages
+        if {"mc_certify", "fmea_top", "front"} & set(asked) and (
+                refusal := _arch.unconnected_refusal(n)):
+            raise HTTPException(422, refusal)
         # template-e2e 21: the MC's weights, for the runs check below.
         from services.adequacy.eh_study import draws_short_for, resolution_weight
         weight = resolution_weight(n)
@@ -596,6 +612,8 @@ def start_eh_study(
         # live update only overwrites this key and never adds one to the
         # record the GET copies without a lock.
         "solves_consumed": 0,
+        # E4-32: how far the certification has drawn (``enough_draws``).
+        "drawing": None,
         "pack_overrides": normalised_overrides(body.pack_overrides),
         "dtc_attribution": dtc_attribution,
         # Where each goal field came from: stored / template / default / override.
@@ -635,6 +653,7 @@ def start_eh_study(
     # project this request started on.
     record_assumptions = _assumptions_recorder(record, cfg, body, plan["goal_sources"])
     publish_solves = _solves_publisher(record, study_ctx)
+    publish_drawing = _solves_publisher(record, study_ctx, "drawing")
 
     cap_mw = pack.import_overlay.import_p_nom_mw
 
@@ -697,6 +716,7 @@ def start_eh_study(
                 dsr_buses=dsr_buses,
                 on_private_copy=record_assumptions,
                 on_solves=publish_solves,
+                on_drawing=publish_drawing,
                 on_copy_locked=take_revision,
                 source_ctx=study_ctx,
                 on_sidecars=keep_sidecars,
@@ -733,11 +753,14 @@ def start_eh_study(
                     # The report is the authority: the finished record agrees
                     # with it even if a live update was missed.
                     record["solves_consumed"] = consumed
+                if "assumptions" in record:
+                    record["assumptions"] = _with_supply_reach(record["assumptions"], payload)
                 record.update(
                     status=status,
                     report=payload,
                     error=error,
                     finished_at=time.time(),
+                    drawing=None,
                 )
         except _StaleImportCap as exc:
             fail(exc.sentence)

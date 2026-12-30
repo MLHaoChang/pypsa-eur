@@ -1,6 +1,6 @@
 # 07: The finance step wears tanks and stockpiles by the battery curve
 
-Status: needs-triage
+Status: done (#3213); merged 2026-12-25, checked against master 2026-12-30
 
 Found while measuring issue 05. On master since DC45-DEGR-ON-1, whose decision names batteries only.
 

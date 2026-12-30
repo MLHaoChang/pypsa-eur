@@ -156,7 +156,7 @@ class Relief:
                 < control.failure_on_demand
             )
             self.failed[name] = np.where(starts, fails, self.failed[name])
-        if not over.any():
+        if not self.rows or not over.any():  # no rows: a stage without a battery
             return None
         if not self.matters:
             able = ((soc > 0.0) & (np.reshape(p_nom, (len(self.rows), -1)) > 0.0)).any(

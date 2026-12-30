@@ -299,7 +299,7 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
     current = {c.id for c in _lp.dispatch_ppas(cfg)}
     committed_ids = current if ppa_rec and ppa_rec.get("hash") == _lp.ppa_dispatch_hash(
         cfg, _H.version_of(ppa_rec)) else set()
-    old_share = _lp.ppa_priced_without_share(cfg, n.meta.get(_lp.META_LINKS))
+    old_share = _lp.ppa_priced_without_share(cfg, _lp.links_record(n))
     lines: list[_K.Line] = []
     flags: list[str] = []
     for _p, sel, inputs in _settlement_periods(n, cfg, pq):

@@ -5,14 +5,20 @@
 """What a PR still needs: the cases the coordinator got wrong by hand on 2026-12-22."""
 
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "coord"))
+ROOT = Path(__file__).parents[1]
+sys.path.insert(0, str(ROOT / "scripts" / "coord"))
 
-import pytest
+import pytest  # noqa: E402
+from carries import closed  # noqa: E402
+from gate_files import is_gate_file  # noqa: E402
 from gates import (  # noqa: E402
     UNTESTED,
     carried,
@@ -20,6 +26,7 @@ from gates import (  # noqa: E402
     fetch_targets,
     names,
     needs,
+    notes,
     review_states,
     waiting,
 )
@@ -28,7 +35,7 @@ from verdicts import verdicts  # noqa: E402
 HEAD = "a" * 40
 OLD = "b" * 40
 ENGINE = ["gridspine/x.py"]
-ALL_OK = {"GK": "ok", "SECOND PASS": "ok", "SECURITY": "ok", "UX": "ok"}
+ALL_OK = {"GK": "ok", "SECOND PASS": "ok", "SECURITY": "ok", "UX": "ok", "FINANCE": "-"}
 GREEN = [
     ("completed", "success", n)
     for n in (
@@ -65,15 +72,34 @@ def test_last_verdict_counts():
 
 def test_code_without_a_security_verdict_is_never_ready():
     left = needs(ENGINE, {**ALL_OK, "SECURITY": "-"}, "ok")
-    assert left == ["SECURITY: settle whether it is needed"]
+    assert left == [
+        "SECURITY: not named by the rule; ask by hand if it is at a trust boundary"
+    ]
 
 
-def test_screens_need_ux_and_tests_need_no_review():
+def test_screens_need_ux_and_tests_need_the_gatekeeper():
     none = review_states([], HEAD)
     screen = needs(["pypsa-gui/frontend/src/App.tsx"], none, "ok")
     assert "UX: first review" in screen and "GK: first review" in screen
-    assert needs(["pypsa-gui/frontend/src/App.test.tsx"], none, "ok") == []
-    assert needs(["pypsa-gui/backend/tests/data/a.json"], none, "ok") == []
+    for path in (  # owner decision TEST-REVIEW-1
+        "pypsa-gui/frontend/src/App.test.tsx",
+        "pypsa-gui/backend/tests/data/a.json",
+        "test/test_x.py",
+        "tests/gridspine/x.py",
+        "pixi.lock",
+    ):
+        want = ["GK: first review"]
+        if path == "pixi.lock":  # its contents decide the rest
+            want.append("SECURITY: needed if test settings or package sources changed")
+        assert needs([path], none, "ok") == want
+        assert needs(["docs/a.md", path], none, "ok") == want
+
+
+@pytest.mark.parametrize(
+    "path", ["docs/a/test_x.md", "doc/test/a.md", ".scratch/a/shot.png", "README.md"]
+)
+def test_notes_need_no_review(path):
+    assert needs([path], review_states([], HEAD), "ok") == []
 
 
 def test_a_not_ok_blocks_a_docs_pr_too():
@@ -126,6 +152,73 @@ def test_a_not_ok_that_does_not_parse_puts_the_reviewer_up():
     assert states["SECURITY"] == "old NOT OK"
 
 
+def kind(line):
+    """The reviewer of the only NOT OK that ``verdicts`` reads in the comment, or None."""
+    comments = [json.dumps({"login": "x", "body": line})]
+    rows = [r for r in verdicts(comments, ["x"]) if r[1] == "NOT OK"]
+    assert len(rows) < 2
+    return rows[0][0] if rows else None
+
+
+def test_a_finance_ok_clears_its_not_ok_and_says_which_head_it_is_for():
+    no, old, now = (
+        ("FINANCE", *v) for v in (("NOT OK", HEAD), ("OK", OLD), ("OK", HEAD))
+    )
+    left = [
+        (needs(["docs/n.md"], s, "ok"), notes(s, m))
+        for m in ([no], [no, old], [no, now], [old, no], [])
+        for s in [review_states(m, HEAD)]
+    ]
+    why = ["FINANCE: builder fixes"]
+    remark = [f"FINANCE OK is for @{OLD}, not the current head"]
+    assert left == [(why, []), ([], remark), ([], []), (why, []), ([], [])]
+    carried = review_states([old], HEAD) | {"FINANCE": "carried ok"}
+    assert notes(carried, [old]) == remark
+
+
+@pytest.mark.parametrize(
+    "line, who",
+    [
+        (f"\u274c SECURITY NOT OK @{HEAD}", "SECURITY"),
+        (f"[SECURITY NOT OK @{HEAD}](link)", "SECURITY"),
+        ("1. GK NOT OK", "GK"),
+        ("SECOND-PASS NOT OK", "SECOND PASS"),
+        ("second  pass: not ok", "SECOND PASS"),
+        ("Gatekeeper NOT OK", "GK"),
+        ("Verdict: SECURITY NOT OK", "SECURITY"),
+        ("NOT OK (GK)", "GK"),
+        (f"NOT OK @{HEAD} (SECURITY)", "SECURITY"),
+        ("not ok from ux", "UX"),
+        ("NOT OK by the gatekeeper", "GK"),
+        ("Gatekeeper review, GK: this is NOT OK", "GK"),
+        ("Result of the UX review: NOT OK", "UX"),
+        ("Result: NOT-OK for UX", "UX"),
+        ("Re-check by SECURITY: NOT OK", "SECURITY"),
+        (f"FINANCE NOT OK, on the figures @{HEAD}", "FINANCE"),
+        ("Result: NOT OK", "?"),
+        ("My NOT OK (UX, SECURITY) stays", "?"),
+        ("Reviewed: **NOT** OK", "?"),
+        (f"1. Re GK NOT OK @{HEAD}: fixed", None),
+        ("RE: the NOT OK is fixed", None),
+        (f"GK OK @{HEAD}: the UX NOT OK is met", None),
+        ("GK OK: the UX NOT OK is met", None),
+        ("All OK now, the NOT OK is met", None),
+        ("UX copy is not okay yet", None),
+        ("This is not ok yet", None),
+        ("Fixed.\n\nSECURITY NOT OK was on the old head", None),
+    ],
+)
+def test_whose_not_ok_a_first_line_is(line, who):
+    assert kind(line) == who
+
+
+def test_a_not_ok_of_no_single_reviewer_stays_until_it_is_edited():
+    lines = ["Result: NOT OK", *(f"{who} OK @{HEAD}: fine" for who in ALL_OK)]
+    comments = [json.dumps({"login": "x", "body": line}) for line in lines]
+    states = review_states(verdicts(comments, ["x"]), HEAD)
+    assert needs(ENGINE, states, "ok") == ["unreadable NOT OK: edit that comment"]
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -142,13 +235,53 @@ def test_a_not_ok_that_does_not_parse_puts_the_reviewer_up():
     ],
 )
 def test_a_gate_file_needs_the_gatekeeper_and_security(path):
-    states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
-    assert needs([path], states, "ok") == ["GK: first review", "SECURITY: first review"]
+    states = review_states([], HEAD)
+    want = [f"{who}: first review" for who in ("GK", "SECOND PASS", "SECURITY")]
+    assert needs([path], states, "ok") == want
 
 
-def test_a_skill_text_is_no_gate_file():
-    states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
-    assert needs([".claude/skills/steward/SKILL.md"], states, "ok") == []
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pixi.toml",
+        "pyproject.toml",
+        "pypsa-gui/frontend/package.json",
+        "pypsa-gui/frontend/package-lock.json",
+    ],
+)
+def test_a_file_whose_contents_decide_is_never_silent(path):
+    none = review_states([], HEAD)
+    want = "SECURITY: needed if test settings or package sources changed"
+    assert want in needs([path], none, "ok")
+
+
+def test_a_gate_file_already_asks_for_what_a_toml_file_might():
+    left = needs(
+        ["scripts/coord/test_x.py", "pixi.toml"], review_states([], HEAD), "ok"
+    )
+    want = [f"{who}: first review" for who in ("GK", "SECOND PASS", "SECURITY")]
+    assert left == want
+
+
+def test_the_scripts_ci_runs_by_name_are_gate_files():
+    """The journeys and the checks, apart from the one that only writes their input."""
+    text = (ROOT / ".github/workflows/test.yaml").read_text()
+    run = re.findall(r"\b(node|python3?) ([\w./-]+\.(?:mjs|py))", text)
+    paths = {
+        f"pypsa-gui/frontend/{path}" if tool == "node" else path for tool, path in run
+    } - {"pypsa-gui/backend/scripts/dump_ui_tool_schemas.py"}
+    assert len(paths) > 10 and all((ROOT / path).is_file() for path in paths)
+    assert [path for path in sorted(paths) if not is_gate_file(path)] == []
+
+
+def test_the_scripts_the_test_tasks_run_are_gate_files():
+    tasks = tomllib.loads((ROOT / "pixi.toml").read_text())["feature"]["test"]["tasks"]
+    text = json.dumps([tasks[t] for t in ("gui-pilot-evaluation", "gui-qa-drivers")])
+    names = set(re.findall(r"\w+\.py", text))
+    assert names == {"run_pilot_evaluation.py", "run_qa_drivers.py"}
+    for name in names:
+        (path,) = (ROOT / "pypsa-gui/backend").glob(f"t*/{name}")
+        assert is_gate_file(path.relative_to(ROOT).as_posix())
 
 
 def git(cwd, *args):
@@ -172,8 +305,9 @@ def commit(repo, name, text):
         (".scratch/a.md", ["gridspine/x.py"], "carried ok"),
         ("b.py", ["gridspine/x.py"], "old ok"),
         (".scratch/a.md", ["scripts/coord/x.sh"], "old ok"),
+        (".scratch/a.md", ["pixi.toml"], "old ok"),  # premerge.sh reads its contents
     ],
-    ids=["notes", "code", "gate-file"],
+    ids=["notes", "code", "gate-file", "partly-gate-file"],
 )
 def test_an_old_ok_that_carries_is_fetched_and_named(
     tmp_path, monkeypatch, second, files, word
@@ -197,6 +331,23 @@ def test_an_old_ok_that_carries_is_fetched_and_named(
     assert carried(states, markers, files, 7, head, "claude/x", "master")["GK"] == word
 
 
+def fake_github(tmp_path, monkeypatch, closed_tip):
+    """``gh`` knows no batch PR, or one that was closed at ``closed_tip``."""
+    head = {"ref": "claude/batch-a", "sha": closed_tip}
+    head["repo"] = {"full_name": "MLHaoChang/pypsa-eur"}
+    prs = [{"state": "closed", "merged_at": None, "head": head}] if closed_tip else []
+    gh = tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text(
+        f"#!{sys.executable} -I\nimport sys\n"
+        "assert sys.argv[4] == 'repos/MLHaoChang/pypsa-eur/pulls', sys.argv\n"
+        f"print({json.dumps(prs)!r})\n"
+    )
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{gh.parent}:{os.environ['PATH']}")
+    closed.cache_clear()
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 @pytest.mark.parametrize(
     "then, branch, word, wait",
@@ -208,6 +359,7 @@ def test_an_old_ok_that_carries_is_fetched_and_named(
         ("rebuilt", "claude/x", "carried ok", "waits"),
         ("deleted", "claude/x", "old ok", "check"),
         ("in a batch with the PR", "claude/x", "old ok", "check"),
+        ("closed", "claude/x", "old ok", "held"),
     ],
 )
 def test_a_merged_batch_holds_the_head(tmp_path, monkeypatch, then, branch, word, wait):
@@ -241,6 +393,8 @@ def test_a_merged_batch_holds_the_head(tmp_path, monkeypatch, then, branch, word
         git(remote, "branch", "-q", "-D", "claude/batch-a")
         if then != "deleted":
             git(remote, "branch", "claude/batch-7", head)
+    tip = git(remote, "rev-parse", "claude/batch-a") if then == "closed" else None
+    fake_github(tmp_path, monkeypatch, tip)
     monkeypatch.chdir(clone)
     fetch_targets.cache_clear()
     markers = [("GK", "OK", old[:12])]
@@ -249,6 +403,8 @@ def test_a_merged_batch_holds_the_head(tmp_path, monkeypatch, then, branch, word
     lines = waiting(7, head, branch, "master")
     if wait == "waits":
         assert lines == ["waits for batch claude/batch-a to land"]
+    elif wait == "held":
+        assert lines == ["holds commits of batch claude/batch-a, which was closed"]
     elif wait == "check":
         assert len(lines) == 1 and "it names claude/batch-a" in lines[0]
     else:

@@ -30,10 +30,11 @@ def put_back(n, typed: dict, answer: dict | None = None) -> None:
     ``answer`` is what the solver wrote, as ``typed_topology`` copies it, for a caller that has changed the columns
     since; else it is what they hold now. An empty one records nothing: a run that failed has no answer.
 
-    Without a ``SubNetwork`` the solve did not get as far as these columns. The rows are removed: they point at the
-    solver's values, and PyPSA builds them again when it needs them.
+    With nothing changed and no ``SubNetwork`` the solve did not get as far as these columns, or they are back
+    already. PyPSA adds no ``SubNetwork`` for a bus on its own, but it writes that bus's columns. The rows are
+    removed: they point at the solver's values, and PyPSA builds them again when it needs them.
     """
-    if n.sub_networks.empty:
+    if n.sub_networks.empty and _as_typed(n, typed):
         return
     answer = typed_topology(n) if answer is None else answer
     for table, old in typed.items():
@@ -44,6 +45,15 @@ def put_back(n, typed: dict, answer: dict | None = None) -> None:
                 df[f"{col}{SOLVED}"] = answer[table][col]
             df.loc[rows, col] = old.loc[rows, col]
     n.remove("SubNetwork", list(n.sub_networks.index))
+
+
+def _as_typed(n, typed: dict) -> bool:
+    for table, old in typed.items():
+        df = getattr(n, table)
+        rows = old.index.intersection(df.index)
+        if not df.loc[rows, old.columns].equals(old.loc[rows]):
+            return False
+    return True
 
 
 def bus_controls(n) -> pd.Series:

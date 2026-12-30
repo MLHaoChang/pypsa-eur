@@ -3,7 +3,7 @@
 
 # E4-14 — A grid link drawn from the site to the grid is read from the wrong side
 
-Status: ready-for-agent
+Status: done (#3154); merged 2026-12-24, checked against master 2026-12-30
 Rank: A
 Area: E4, site boundary
 

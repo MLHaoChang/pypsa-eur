@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import project_templates.eh_templates as T
+from services.adequacy.unit_sizes import UnitSizeError
 from services.adequacy import bop
 from services.integrated_design import contracts as C
 from services.integrated_design.candidates import offer, round_size, upfront_per_mw
@@ -213,6 +214,38 @@ def by_id(n, template=None):
     return got, {c.id: c for c in got.candidates}
 
 
+@pytest.mark.parametrize("inflation", [0.0, 0.03])
+def test_the_second_transformer_costs_the_project_what_the_design_said(inflation):
+    """Its row in the project gives the same yearly cost, at a rate that is not the library's."""
+    from services.solver.periodized_costs import periodized_capital_costs
+
+    cfg = SolverConfig(discount_rate=0.10, inflation_rate=inflation, annuity_rate_basis="real")  # fmt: skip
+    got = offer(T.BUILDERS[DC](), cfg)
+    (c,) = [x for x in got.candidates if x.id == TR2]
+    row = got.network.links.loc[TR2]
+    assert row.discount_rate == 0.10
+    yearly = periodized_capital_costs(got.network, cfg)["links"][TR2]["fixed_cost"]
+    assert yearly * row.p_nom == pytest.approx(c.annual_cost_eur)
+
+
+def test_every_unit_is_annualised_at_the_rate_of_the_project():
+    """By hand: capex × annuity over the life of the transformer, plus its upkeep."""
+    from gridspine.templates.campus_assets import load_asset_library, value
+
+    n = T.BUILDERS[DC]()
+    entries = {x["id"]: x for x in load_asset_library()["transformers"]}
+    for inflation, rate in ((0.0, 0.08), (0.03, 1.08 / 1.03 - 1)):
+        cfg = SolverConfig(
+            discount_rate=0.08, inflation_rate=inflation, annuity_rate_basis="real"
+        )
+        c = next(x for x in offer(n, cfg, island(DC)).candidates if x.id == TR2)
+        pick = next(x for x in entries if x in c.sources["annual_cost_eur"].text)
+        life, upkeep = (value(entries[pick][k]) for k in ("lifetime_a", "opex_frac"))
+        share = rate / (1 - (1 + rate) ** -life) + upkeep
+        assert c.annual_cost_eur == pytest.approx(c.capex_eur * share)
+        assert f"at the project's rate of {rate:.3g}" in c.sources["annual_cost_eur"].text  # fmt: skip
+
+
 def test_the_yearly_cost_is_the_same_on_a_site_with_several_stages(dc):
     one = next(c for c in dc.candidates if c.id == "genset_new")
     _, staged = by_id(T.BUILDERS["eh_datacenter_staged"]())
@@ -269,8 +302,23 @@ def test_the_unit_size_comes_from_the_best_source_there_is():
     assert "5 MW of the limit of 40 MW is no whole unit" in (
         got["genset_new"].sources["unit_size"].text
     )
+    # The app's own order: the size the user entered, the build step, then one that the app only assumed.
+    _, got = by_id(n, DC)
+    assert got["genset_new"].unit_size == 7.0
+    n.generators["p_nom_mod"] = 0.0
     _, got = by_id(n, DC)
     assert got["genset_new"].unit_size == 10.0
+
+
+def test_a_unit_on_offer_has_the_size_the_user_entered():
+    n = T.BUILDERS[DC]()
+    cfg = SolverConfig(firm_power_unit_mw={"genset_new": 8.0})
+    c = {x.id: x for x in offer(n, cfg, island(DC)).candidates}["genset_new"]
+    assert (c.unit_size, c.max_units, c.sources["unit_size"].kind) == (8.0, 5, "user")
+    assert "the Unit size field" in c.sources["unit_size"].text
+    n.generators.loc["genset_new", "p_nom_mod"] = 7.0
+    with pytest.raises(UnitSizeError, match="Make them equal"):
+        offer(n, cfg, island(DC))
 
 
 def test_an_assumed_unit_is_never_larger_than_the_limit():
@@ -299,7 +347,7 @@ def test_no_second_transformer_with_conversion_behind_it():
     load_behind_a_link(n)
     got, by = by_id(n, DC)
     assert TR2 not in by
-    assert any("chiller converts power behind it" in x.text for x in got.left_out)
+    assert any("“chiller” converts power behind it" in x.text for x in got.left_out)
 
 
 @pytest.mark.parametrize("over_time", [False, True])
@@ -390,18 +438,19 @@ def test_a_link_that_is_switched_off_converts_nothing():
 
 def test_why_there_is_no_second_transformer_is_the_real_reason():
     got, _ = by_id(T.BUILDERS["eh_microgrid"]())
-    assert any(
-        "hospital_feeder" in x.text and "on both sides" in x.text for x in got.left_out
-    )
+    assert (
+        "A second transformer beside “hospital_feeder” is not offered: “hospital_feeder” has 11 kV on both sides, "
+        "so it is no transformer; a second cable is not offered yet."
+    ) in [x.text for x in got.left_out]
     n = T.BUILDERS[DC]()
     n.links.loc["site_transformer", "p_nom_extendable"] = True
     got, by = by_id(n, DC)
     assert TR2 not in by
-    assert any("site_transformer is not decided yet" in x.text for x in got.left_out)
+    assert any("“site_transformer” is not decided yet" in x.text for x in got.left_out)
     n = T.BUILDERS[DC]()
     n.add("Transformer", "T1", bus0="dc_mv", bus1="it_bus", s_nom=80.0, x=0.1)
     got, _ = by_id(n, DC)
-    assert any("T1 is a Transformer component" in x.text for x in got.left_out)
+    assert any("“T1” is a Transformer component" in x.text for x in got.left_out)
 
 
 def test_links_and_stores_stay_at_their_minimum_and_are_named():
@@ -411,8 +460,9 @@ def test_links_and_stores_stay_at_their_minimum_and_are_named():
     assert got.network.links.at["fuel_cell", "p_nom"] == 10.0
     (x,) = [x for x in got.left_out if x.id == "not_offered:fuel_cell"]
     assert "minimum of 10 MW" in x.text and x.effect == C.BETTER
+    assert x.text.startswith("“fuel_cell” is not offered: ")
     got, _ = by_id(T.BUILDERS["eh_ammonia_staged"]())
-    assert got.network.stores.at["nh3_tank", "e_nom"] == 0.0
+    assert "nh3_tank" not in got.network.stores.index
     assert any("nh3_tank" in x.id and "0 MWh" in x.text for x in got.left_out)
 
 

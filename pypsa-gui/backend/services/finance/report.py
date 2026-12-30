@@ -16,12 +16,14 @@ from typing import Any
 import numpy as np
 
 from models.finance import InvestmentCaseReport, export_investment_case
+from services.finance import money_text
 from services.finance.irr_note import early_income_irr, flag
 from services.finance.irr_note import notes as irr_notes
 from services.finance.irr_note import stored_notes
 from services.finance.added_energy import not_established_words, without_irr
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
+from services.finance.end_value_words import end_value_words
 from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
 
 logger = logging.getLogger(__name__)
@@ -368,7 +370,7 @@ def _project_payload(result, case) -> dict[str, Any]:
         # The price basis (GS Q6; U1 follow-up d): machine-readable and in words.
         "currency_year": fin.currency_year,
         "price_basis": fin.price_basis,
-        "basis_statement": basis_statement(fin, case.base_year),
+        "basis_statement": basis_statement(fin, case.base_year, _converted(case)),
         "years": [int(y) for y in result.tl.years],
         "cod_year": result.tl.cod_year,
         "base_year": result.tl.base_year,
@@ -378,6 +380,9 @@ def _project_payload(result, case) -> dict[str, Any]:
         "project_post_tax_irr": _num(m.get("project_post_tax_irr")),
         "project_pre_tax_npv": _num(m.get("project_pre_tax_npv")),
         "project_post_tax_npv": _num(m.get("project_post_tax_npv")),
+        # The same two without any end value (END-VALUE-1); absent when the case counts none.
+        **({k: _num(m[k]) for k in ("project_pre_tax_npv_without_end_value",
+                                    "project_post_tax_npv_without_end_value") if k in m}),
         # Equity returns at the cost of equity; SAM's "project" return is this one.
         "equity_pre_tax_irr": _num(m.get("equity_pre_tax_irr")),
         "equity_post_tax_irr": _num(m.get("equity_post_tax_irr")),
@@ -439,6 +444,10 @@ def _project_payload(result, case) -> dict[str, Any]:
         # (campus-IC 02/05); only for a case with a campus study.
         **({"campus_study": _campus_study_block(case.campus)}
            if getattr(case, "campus", None) is not None else {}),
+        # The costs recorded in another money year than the case's (MONEY-YEAR-2, -3);
+        # only for a case with one, so readers use `.get`.
+        **({"money_conversion": _money_conversion_block(case)}
+           if getattr(case, "money_conversions", ()) else {}),
         "flags": list(result.flags),
         # What the island capability would have to be worth for the case to
         # break even, beside the NPV (owner decision 2026-10-15); None when
@@ -448,11 +457,11 @@ def _project_payload(result, case) -> dict[str, Any]:
 
 
 TERMINAL_RATE_BASIS = ("each part's remaining life is valued on an annuity at the asset's own discount "
-                       "rate (else the LP's), discounted at the LP's discount rate, both as stated, with "
-                       "no inflation taken off: the LP's rates, not the WACC")
-TERMINAL_BASE_BASIS = ("a part's base is what its last purchase cost: the part's overnight cost "
-                       "for the initial purchase (no contingency), a replacement's escalated "
-                       "(nominal) cost, annuitised at the asset's own discount rate, else the "
+                       "rate (else the LP's), discounted at the LP's discount rate, both with the inflation "
+                       "taken off, as the sizing does: the LP's rates, not the WACC")
+TERMINAL_BASE_BASIS = ("a part's base is what it costs in the money of the last operating year: the "
+                       "part's overnight cost, or a replacement's, raised once at the capex "
+                       "escalation (no contingency), annuitised at the asset's own discount rate, else the "
                        "LP's. Under replacement_rule fixed, a single-part asset's last "
                        "replacement_capex entry is valued as a full re-purchase, so a partial "
                        "overhaul replaces the initial purchase's remaining value")
@@ -473,25 +482,26 @@ def _extra_assets_block(case) -> list[dict[str, Any]]:
     fin = case.inputs
     assets = {a.name: a for a in case.assets}
     if fin.currency_year is not None:
-        # IC G3 gate C3: nothing is converted; the investment-case route refuses a
-        # campus study in another currency or price year.
+        # IC G3 gate C3: the investment-case route refuses a campus study in another
+        # currency; one in another price year is converted (MONEY-YEAR-2), said per asset.
         read = (f"upfront {costs_money_words(fin, case.base_year)}, as passed"
                 if int(case.base_year) != int(fin.currency_year)
                 else f"upfront costs in the case's money, {fin.currency_year} {fin.currency}, "
                      "as passed")
-        money = (f"{read}: the investment-case route refuses a campus study in another "
-                 "currency or price year")
+        money = f"{read}: the investment-case route refuses a campus study in another currency"
     else:
         # IC G2 gate r1 note 5 (flag `extra_asset_money_year_unstated`): nothing to claim.
         money = (f"upfront costs as passed, read as {fin.currency}; the case's currency year is "
                  "not stated, so their price year is not checked against it (the "
                  "investment-case route still checks their currency)")
+    recorded = {(c.asset, c.item): c for c in _converted(case)}
     summary = getattr(case, "campus", None)          # a stand-in case may lack it, as extra_assets
     tags = {name: (prov, ill) for name, prov, ill in (summary.assets if summary else ())}
     out = []
     for e in getattr(case, "extra_assets", ()) or ():
         a = assets.get(e.name)
         scaled = {} if a is None else {p.name: p.overnight_cost for p in a.parts}
+        was = {p.name: recorded[e.name, p.name] for p in e.parts if (e.name, p.name) in recorded}
         if e.name in fin.cod_by_asset:
             cod = (f"taken at the case COD {case.cod.isoformat()}, typed in cod_by_asset "
                    f"(build year {e.build_year})")
@@ -502,12 +512,13 @@ def _extra_assets_block(case) -> list[dict[str, Any]]:
             "name": e.name, "kind": e.kind, "basis": e.basis, "quantity": e.quantity,
             "overnight_cost": None if a is None else _num(a.overnight_cost),
             "parts": [{"name": p.name,
-                       "upfront_per_unit_as_passed": _num(p.upfront_per_unit),
+                       "upfront_per_unit_as_passed": _num(
+                           was[p.name].amount / e.quantity if p.name in was else p.upfront_per_unit),
                        "overnight_cost": _num(scaled.get(p.name)),
                        "lifetime": _num(p.lifetime), "fom_share": _num(p.fom_share)}
                       for p in e.parts],
             "build_year": e.build_year, "source": e.source, "source_hash": e.source_hash,
-            "money_year": money,
+            "money_year": money_text.upfront(next(iter(was.values()))) if was else money,
             "cod": cod,
             # The campus library's cost tag (campus-IC 02): `illustrative` is true
             # for an `assumed` cost; both None when the source did not say.
@@ -516,10 +527,49 @@ def _extra_assets_block(case) -> list[dict[str, Any]]:
     return out
 
 
+def _converted(case) -> tuple:
+    return tuple(c for c in getattr(case, "money_conversions", ()) or () if c.converted is not None)
+
+
+def _money_conversion_block(case) -> dict[str, Any]:
+    """The costs recorded in another money year than the case's (MONEY-YEAR-2, -3): the
+    `converted` ones with what they were, and the `kept` ones, used as recorded, with the
+    reason (`MoneyConversion.note`). `assumed`: the rate is the case's capex escalation,
+    not a price index (owner decision). `sized_as_recorded`: the optimisation chose the
+    capacities on the recorded costs, which this conversion does not change (GK finance,
+    condition 7); false when only equipment outside the network was converted. The
+    sentences are `services.finance.money_text`'s: `warning` names a cost in another
+    currency than the case's, counted without conversion."""
+    fin = case.inputs
+    outside = {e.name for e in getattr(case, "extra_assets", ()) or ()}
+    converted = _converted(case)
+
+    def row(c):
+        out = {"asset": c.asset, "item": c.item, "period": c.period, "amount": _num(c.amount),
+               "currency": c.currency, "money_year": c.money_year}
+        return {**out, "item_text": money_text.item(out)}
+
+    def kept(c):
+        price, per = c.price or (None, None)
+        out = {**row(c), "reason": c.note, "price": _num(price), "price_per": per}
+        return {**out, "text": money_text.kept(out, fin.currency_year)}
+
+    block = {
+        "to_year": fin.currency_year, "currency": fin.currency,
+        "rate": _num(converted[0].rate) if converted else None,
+        "assumed": bool(converted),
+        "sized_as_recorded": any(c.asset not in outside for c in converted),
+        "converted": [{**row(c), "converted": _num(c.converted),
+                       "year_from_investment": c.note == "year_from_investment"} for c in converted],
+        "kept": [kept(c) for c in case.money_conversions if c.converted is None],
+    }
+    return money_text.with_sentences(block)
+
+
 def _campus_study_block(summary) -> dict[str, Any]:
     """The campus study's summary (campus-IC 02/05): its method and its unmet
     needs, as the route passed them (already cut; data, never interpreted)."""
-    return {"study_method": summary.study_method,
+    return {"study_method": summary.study_method, "preliminary": summary.preliminary,
             "unresolved": [{"need": n, "reason": r} for n, r in summary.unresolved]}
 
 
@@ -549,7 +599,7 @@ def _terminal_block(result, case) -> dict[str, Any]:
     return out
 
 
-def basis_statement(fin, base_year: int | None = None) -> str:
+def basis_statement(fin, base_year: int | None = None, converted=()) -> str:
     """The price basis in words (IC plan C4; GS Q6): "real basis, 2020 EUR",
     "nominal basis, 2024 USD", or the currency alone with "(currency year
     not stated)" — never a guessed year.
@@ -557,8 +607,15 @@ def basis_statement(fin, base_year: int | None = None) -> str:
     The engine reads the typed costs as REAL prices in the case's base-year money
     (held flat to the base year, escalated from it at the case's rates), so when
     the currency year is not the base year the statement says that: "nominal
-    basis, costs in real 2027 EUR (2020 price data)". Nothing is converted."""
-    return f"{fin.price_basis} basis, {money_words(fin.currency, fin.currency_year, base_year)}"
+    basis, costs in real 2027 EUR (2020 price data)".
+
+    `converted` (a case's converted `MoneyConversion`s, MONEY-YEAR-2) adds the years the
+    case brought to its currency year: "nominal basis, 2030 EUR. Costs in 2025 money are
+    converted at 2 % a year."."""
+    said = f"{fin.price_basis} basis, {money_words(fin.currency, fin.currency_year, base_year)}"
+    if not converted:
+        return said
+    return f"{said}. {money_text.basis((c.money_year for c in converted), converted[0].rate)}"
 
 
 def money_year(currency_year: int | None, base_year: int | None = None) -> int | None:
@@ -584,7 +641,8 @@ def money_words(currency: str, currency_year: int | None, base_year: int | None 
 def costs_money_words(fin, base_year: int) -> str:
     """"costs in real 2027 EUR (2020 price data)": how the typed upfront and
     operating costs are read — as real money of the base year, whatever year their
-    price data states (the money-year convention; no price index is applied)."""
+    price data states (the money-year convention: from the currency year to the base year
+    no price index is applied)."""
     return _costs_words(fin.currency, fin.currency_year, base_year)
 
 
@@ -777,9 +835,14 @@ def _avoided_co2(result) -> list[float] | None:
 
 def _project_reasons(result) -> list[str]:
     op = result.op
+    by = getattr(op, "reasons", {}) or {}
+    # What the end value lacks: its sentence alone, one thing to fix at a time, as the business case names its first
+    # blocker (END-VALUE-1). The codes of the rest stay in the payload and on the result.
+    if words := end_value_words(by.get("terminal", [])):
+        return [words]
     out = []
     for key in ("operating", "capex", "terminal"):
-        out += [f"{key}:{r}" for r in (getattr(op, "reasons", {}) or {}).get(key, [])]
+        out += [f"{key}:{r}" for r in by.get(key, [])]
     out += [f"counterfactual:{r}" for r in result.reasons.get("counterfactual", [])]
     out += [f"incentives:{r}" for r in result.reasons.get("incentives", [])]
     return out
@@ -966,7 +1029,7 @@ def tax_note(reasons) -> str:
         if code in _TAX_WORDS:
             words.append(_TAX_WORDS[code])
         elif code.startswith("tax_input_missing:depreciation_class:"):
-            asset, _, why = code.split(":", 2)[2].partition(":")
+            asset, _, why = code.split(":", 2)[2].partition(": ")
             words.append(f"the tax pack needs a depreciation class for “{asset}”{f' ({why})' if why else ''}: "
                          "set it in Finance inputs")
         elif code.startswith("tax_input_missing:"):

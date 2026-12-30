@@ -125,12 +125,17 @@ def _weights(n):
 
 
 def _must_take_varies(n):
-    """True when the walk gives any must-take generator a per-period capacity."""
+    """True when the walk gives any must-take generator a per-period capacity, or
+    one has no open path to a load in some hour, or a grid's demand is not all
+    counted (E4-38): the recalculation adds up plain series."""
+    from services.adequacy.connected import connected
     from services.adequacy.copt import _membership_walk
     from services.carrier_kind import electric_buses
 
-    return any(row["source"] == "missing" and series is not None
-               for _g, _cap, series, row in _membership_walk(n, electric_buses(n)))
+    seen = connected(n)
+    return any(row["source"] == "missing"
+               and (series is not None or (seen is not None and seen.at(n.generators.at[g, "bus"]) is not None))
+               for g, _cap, series, row in _membership_walk(n, electric_buses(n)))
 
 
 REFUSED_BASIS_CAP = 20  # entries a refusal forwards; the rest is only counted
@@ -149,6 +154,15 @@ def _basis_detail(refused):
 
 
 def source(ctx, entity, profile=PROFILE):
+    if entity != "network":
+        raise ValueError("network_scope_required")
+    from services import study_solve
+
+    # The solve /copt shows: after a study with no dispatch solve, the study's own (TE2E-30-1).
+    return study_solve.read_pair(ctx, lambda pair: _source(pair.network, pair.cfg, entity, profile))
+
+
+def _source(n, cfg, entity, profile):
     from services.adequacy.copt_endpoint import build_copt_payload, screened_scope
     from services.adequacy.island_config import project_island
     from services.adequacy.link_supply import fleet_side
@@ -157,9 +171,6 @@ def source(ctx, entity, profile=PROFILE):
     from services.network_lengths import active_project_dir
     from services.pypsa_service import PyPSAService
 
-    if entity != "network":
-        raise ValueError("network_scope_required")
-    n, cfg = ctx.network, ctx.solver_state.get("solver_config")
     project_dir = active_project_dir()
     try:
         with PyPSAService.get_lock():

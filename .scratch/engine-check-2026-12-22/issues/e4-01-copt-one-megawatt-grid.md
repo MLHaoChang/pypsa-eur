@@ -3,7 +3,7 @@
 
 # E4-01 — The analytic reliability screening is wrong for units whose size is not a whole number of MW
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3377), checked 2026-12-30; left: A single unit whose size is not a whole number of MW is still rounded to 1 MW steps in the capacity table; finer steps apply only to plants of several units.
 Rank: A
 Area: E4, COPT
 

@@ -29,10 +29,12 @@ PERIODS = (2027, 2030, 2035)
 def staged():
     """The staged campus with a weaker grid import, its four gensets retired
     after 2027 and one genset built for 2035 (the review's modified case, at
-    the sizes its plan built)."""
+    the sizes its plan built). Only the servers are critical, as when these figures
+    were worked out: the template marks its cooling too (E4-54)."""
     from project_templates import eh_templates as T
 
     n = T.build_eh_datacenter_staged()
+    n.loads["eh_critical"] = False
     n.links.loc["grid_import", "p_nom"] *= 0.6
     for k in range(1, 5):
         n.generators.loc[f"genset_{k}", ["build_year", "lifetime"]] = [2010, 18]
@@ -256,7 +258,9 @@ def test_an_import_without_a_schedule_for_the_period_keeps_its_capacity(monkeypa
 
     n = staged()
     eff = n.links.at["grid_import", "efficiency"]
-    monkeypatch.setattr(energization, "energized_mw_by_period", lambda n, link: None)
+    monkeypatch.setattr(
+        energization, "energized_mw_by_period", lambda n, link, **_highest: None
+    )
     got = _import_mw(rbd.template_rbd(n, period=2027))
     assert got == pytest.approx(33.0 * eff)
 
@@ -268,16 +272,19 @@ def test_a_flat_network_refuses_in_its_own_words():
     n.storage_units.loc[n.storage_units.bus == "it_bus", "active"] = False
     with pytest.raises(ValueError) as exc:
         rbd.period_rbds(n)
-    assert type(exc.value) is ValueError and "ALL" not in str(exc.value)
+    assert type(exc.value) is rbd.NoDiagram and "ALL" not in str(exc.value)
 
 
 # ── the headline ──────────────────────────────────────────────────────────
 
 
 def flat():
+    """The one-period site with only its servers critical, as ``staged``."""
     from project_templates import eh_templates as T
 
-    return T.BUILDERS["eh_datacenter"]()
+    n = T.BUILDERS["eh_datacenter"]()
+    n.loads["eh_critical"] = False
+    return n
 
 
 def test_the_headline_is_the_worst_period_and_lists_every_one():
@@ -341,6 +348,17 @@ def test_a_period_with_load_and_no_diagram_refuses_the_whole_figure():
     assert list(exc.value.causes) == [2030, 2035]
     fig = M._availability(_unsupplied(staged(), 2030), 0.98)
     assert fig["value"] is None and "in 2030, nothing supplies" in fig["reason"]
+
+
+def test_a_missed_goal_beside_a_gap_says_that_the_limit_was_counted():
+    from services.study_chain.record import LIMITS_KEY
+
+    n = _unsupplied(staged(), 2030)
+    assert LIMITS_KEY not in M._availability(n, 0.98)
+    n.links.loc["grid_import", "p_max_pu"] = 0.5
+    fig = M._availability(n, 0.98)
+    assert fig["value"] is None and fig["meets_target"] is False
+    assert fig[LIMITS_KEY] is True
 
 
 def test_the_all_periods_diagram_is_a_catalogue_never_a_figure():

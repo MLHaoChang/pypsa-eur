@@ -683,6 +683,10 @@ def test_the_system_cost_check_and_the_front_know_the_wear():
 
     worn, plain = run(net(), cfg()), run(net(), cfg("fixed"))
     assert _extra_terms(ctx(worn)) is True and _extra_terms(ctx(plain)) is False
+    plain.meta[W.META_KEY] = (
+        "damaged"  # its wear isn't known, so the check can't claim there is none
+    )
+    assert _extra_terms(ctx(plain)) is True
     assert _wear_per_year(plain) is None
     two = run(two_periods(), cfg(multi_investment_periods=True))
     total = sum(w["objective_eur"] for w in W.charged(two))
@@ -843,9 +847,35 @@ def test_only_a_plan_sized_without_the_wear_it_would_now_count_reads_out_of_date
     for column, value in (
         ("inv_energy_overnight", float("nan")),
         ("inv_energy_lifetime", 1e300),
+        ("discount_rate", 1e6),  # named, never charged
         ("carrier", "H2"),
     ):
         n = net()
         n.storage_units[column] = value
         assert W.batteries(n, cfg()) == {}
         assert solve_rules.outdated(n, cfg()) == (), column
+
+
+def test_the_value_flow_names_the_wear_beside_the_ledger_per_year():
+    """The wear is in what the solve minimised and is no payment: said beside the ledger, on the cost total's
+    basis, as the CO2 price is."""
+    from services.results.objective_decomposition import compute_objective_decomposition
+    from services.results.value_flows import _disclosures
+
+    c = cfg(multi_investment_periods=True, solve_strategy="myopic")
+    n = run(two_periods(), c)
+    got = _disclosures(n, c, None)
+    ((_, mine),) = W.by_asset(n).items()
+    for p in (2030, 2035):
+        assert got[str(p)]["battery_wear"] > 0
+        assert got[str(p)]["battery_wear"] * 5.0 == pytest.approx(mine[p])
+    out = compute_objective_decomposition(n, {}, c)
+    assert out["battery_wear_total_eur"] == pytest.approx(sum(mine.values()))
+
+    plain = solve(net(), cfg("fixed"))
+    assert "battery_wear" not in _disclosures(plain, cfg("fixed"), None)["_"]
+    assert "battery_wear_total_eur" not in compute_objective_decomposition(
+        plain, {}, cfg("fixed")
+    )
+    plain.meta[W.META_KEY] = "damaged"
+    assert _disclosures(plain, cfg("fixed"), None)["_"]["battery_wear"] is None

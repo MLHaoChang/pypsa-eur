@@ -7,8 +7,8 @@ credible contingency ``k`` (the loss of one generator, battery or grid import) a
 
 - ``loss_k(t)`` is the lost element's own output variable, so an extendable element is lost at its solved size:
   ``Generator-p`` for a generator, ``StorageUnit-p_dispatch`` for a battery (a charging battery's loss sheds load
-  and is not a supply loss), and ``Link-p × efficiency`` for a grid import. Only the import direction counts: an
-  exporting import link has ``p < 0``, its row has a negative right-hand side and binds nothing.
+  and is not a supply loss), and what a Link gives to electric buses, ``Link-p × efficiency`` summed over those
+  ports, for a grid import or a unit built as a Link. Only what it gives counts: an exporting import link has ``p < 0``, its row has a negative right-hand side and binds nothing.
 - ``R_op(t)`` is the operating-reserve requirement (`operating_reserve`: ``a·load + b·PV + c·wind``) when that
   reserve is on, else 0, so one unit of headroom never satisfies both rows (GK A S1).
 - ``r_j(t) ≥ 0`` is the post-contingency response of responder ``j``, which never includes ``k`` itself:
@@ -32,12 +32,20 @@ fast variable in `operating_reserve`) is bounded by its response here, ``fast_j 
 frames frequency containment, used here generically). The contingency list ``scuc_contingencies`` is editable:
 component names (Generator, StorageUnit or Link). Empty means the automatic list:
 
-- the largest committable Generator(s) by size: ``p_nom_max`` when extendable and finite, else ``p_nom``; every
-  unit tied at the largest size is listed;
-- the largest responding battery StorageUnit (carrier names a battery or BESS) by the same size rule;
-- every grid-import Link (``eh_role == "grid_import"``).
+- every committable Generator on an electric bus, and every committable Link that turns a fuel or another energy into
+  electricity (a fuel cell, a turbine); every responding battery StorageUnit (carrier names a battery or BESS). Each
+  only when it has or can get a size: the largest one may stay off, or stand in another period, and then says nothing
+  about the loss of those that run (E1-52). A bus whose carrier the app doesn't know counts as electric here;
+- every grid-import Link (``eh_role == "grid_import"``). What stands behind one is on no list and holds no response
+  (`operating_reserve.behind_imports`): the site loses no more by it than the import.
 
-A part that is switched off is on neither list: its loss is no loss. One that the user named gets a note.
+A loss is the whole output of one row of the network, or one module that runs of an on/off plant of modules (its other
+modules respond); a string of single units is one loss each. The module counts at what it gives
+(`module_shares`). In a plan over several periods a part has its rows in the periods it is in service.
+
+``not_covered`` names everything else that can give power to the site: units without on/off decisions, storage that
+holds no reserve, the link that discharges a battery built as a Store, a Store on an electric bus. A part
+that is switched off is on neither list: its loss is no loss. One that the user named gets a note.
 
 A name that is not exactly one Generator, StorageUnit or Link, or a response time that is not a positive finite
 number, is refused before any build (`issues`, `ValidationRefused`). Each LP build appends a record to
@@ -47,26 +55,50 @@ and solve time in seconds, so the runtime of every window is reported.
 
 from __future__ import annotations
 
+import functools
 import math
 import time
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 
+from services.adequacy.slack import LOST_SLACK_PREFIX, slack_generator_mask
+from services.carrier_kind import (
+    BATTERY,
+    carrier_kind,
+    electric_buses,
+    power_buses,
+)
+from services.solver import cover_start, module_shares, module_stages
 from services.solver.bess_roles import is_battery
 from services.solver.operating_reserve import (
     FAST_RAMPED,
     FAST_STORAGE,
+    _active,
     _avail,
     _dense,
     _load_mw,
     _sustain_bound,
     assets,
+    behind_imports,
+    by_module,
+    grid_imports,
+    hold_in_time,
+    in_service,
+    most,
+    on_size,
     products_of,
+    refusal,
     shares_of,
 )
 from services.solver.operational import _get
+from services.solver.renewable_fraction import (
+    _two_way_withdrawers,
+    _withdrawing_generators,
+    classify,
+)
 from services.solver.runtime import _safe_log
 
 ROW = "scuc_contingency"
@@ -76,6 +108,7 @@ DEFAULT_RESPONSE_MIN = 10.0
 _AUX_G = "SCUC-response-generator"
 _AUX_S = "SCUC-response-storage"
 _AUX_L = "SCUC-import-loss"
+_AUX_T = "SCUC-spare"
 # How a refusal names each component: words, never class names.
 _WORDS = {"Generator": "a unit", "StorageUnit": "a battery", "Link": "a grid link"}
 _COMPONENTS = (
@@ -114,32 +147,210 @@ def _largest(df, names) -> list[str]:
     return sorted(x for x in names if sizes[x] == top and top > 0)
 
 
-def _in_service(n, comp: str) -> pd.DataFrame:
-    """The rows of ``comp`` that are not switched off."""
-    c = n.c[comp]
-    return c.static[~c.static.index.isin(c.inactive_assets)]
+def _can_run(df, name, size="p_nom") -> bool:
+    """Whether the part has a size, or can get one."""
+    col = f"{size}_max" if bool(df.at[name, f"{size}_extendable"]) else size
+    return float(df.at[name, col]) > 0
+
+
+def _batteries(n, units) -> list[str]:
+    return [str(s) for s in units.index if is_battery(units.at[s, "carrier"])]
+
+
+def _ports(n, name: str, elec: set[str]) -> list[str]:
+    """The efficiency columns of the Link's outputs on electric buses."""
+    links = n.links
+    imports = grid_imports(links)
+    ends = [
+        c
+        for c in links.columns
+        if c.startswith("bus") and c[3:].isdigit() and c != "bus0"
+    ]
+    return [
+        "efficiency" if c == "bus1" else f"efficiency{c[3:]}"
+        for c in ends
+        if str(links.at[name, c]) in elec or (c == "bus1" and name in imports)
+    ]
+
+
+def module_response(n, cfg) -> bool:
+    """Whether a run before issue 33 credited a plant of modules with too much response, or lost it as a whole
+    (`solve_rules`)."""
+    if not enabled(cfg) and shares_of(cfg) is None:
+        return False
+    gens = n.generators
+    size = by_module(gens, assets(n)["dispatchable"])
+    whole = gens.loc[size.index, "p_nom"].where(
+        ~gens.loc[size.index, "p_nom_extendable"].astype(bool)
+    )
+    return bool((size != whole).any()) or (
+        enabled(cfg) and any(x in _modules(n, c) for c, x in contingencies(n, cfg))
+    )
+
+
+def supply_links(n) -> list[str]:
+    """The Links in service that turn a fuel or another energy into electricity, or discharge a battery built as a
+    Store: they give power to an electric bus and take none. A grid import is not one of them."""
+    links = in_service(n, "Link")
+    elec, power = electric_buses(n), power_buses(n)
+    fed = set(
+        classify(n)["source_links"]
+    )  # from a fuel bus that doesn't say what it carries
+    imports = set(grid_imports(links))
+    out = []
+    for name in sorted(map(str, links.index)):
+        if name in imports or not _can_run(links, name):
+            continue
+        ports = _ports(n, name, power)
+        bus0 = str(links.at[name, "bus0"])
+        if ports:  # not a feeder between two electric buses
+            gives = bus0 not in elec or name in fed
+            gives = gives and sum(most(n, "Link", name, p) for p in ports) > 0
+        else:  # one link for both directions, drawn from the site
+            gives = bus0 in power and most(n, "Link", name, "p_min_pu", least=True) < 0
+        if gives:
+            out.append(name)
+    return out
+
+
+def _on_off(df) -> pd.Index:
+    return df.index[df["committable"].astype(bool)]
 
 
 def auto_contingencies(n) -> list[tuple[str, str]]:
     """``(component, name)`` of the automatic list (module docstring)."""
-    gens = _in_service(n, "Generator")
-    committable = [str(g) for g in gens.index[gens["committable"].astype(bool)]]
-    out = [("Generator", g) for g in _largest(gens, committable)]
-    units = _in_service(n, "StorageUnit")
-    batteries = [
-        s
-        for s in assets(n)["storage_units"]
-        if s in units.index and is_battery(units.at[s, "carrier"])
+    gens, units, links = (
+        in_service(n, c) for c in ("Generator", "StorageUnit", "Link")
+    )
+    site = power_buses(n) - behind_imports(n)
+    responding = set(assets(n)["storage_units"])
+    on_off = set(_on_off(links))
+    return [
+        *(
+            ("Generator", str(g))
+            for g in sorted(_on_off(gens))
+            if str(gens.at[g, "bus"]) in site and _can_run(gens, g)
+        ),
+        *(
+            ("StorageUnit", s)
+            for s in sorted(_batteries(n, units))
+            if s in responding and _can_run(units, s)
+        ),
+        *(("Link", x) for x in supply_links(n) if x in on_off and _joins(n, x, site)),
+        *(("Link", x) for x in grid_imports(links)),
     ]
-    out += [("StorageUnit", s) for s in _largest(units, batteries)]
-    links = _in_service(n, "Link")
-    if "eh_role" in links.columns:
-        out += [
-            ("Link", str(i))
-            for i in sorted(links.index)
-            if str(links.at[i, "eh_role"]) == "grid_import"
+
+
+def _joins(n, link: str, buses: set[str]) -> bool:
+    """Whether the Link has a port on one of ``buses``."""
+    cols = [c for c in n.links.columns if c.startswith("bus") and c[3:].isdigit()]
+    return any(str(n.links.at[link, c]) in buses for c in cols)
+
+
+def not_covered(n) -> list[tuple[str, str]]:
+    """``(component, name)`` of everything else that can give power to the site (module docstring). A supply behind a
+    grid import is not named: the import is on the list."""
+    gens, units, stores = (
+        in_service(n, c) for c in ("Generator", "StorageUnit", "Store")
+    )
+    fuel = set(n.links.loc[classify(n)["source_links"], "bus0"].astype(str))
+    site = power_buses(n) - behind_imports(n) - fuel
+    slack = slack_generator_mask(n.generators)
+    draws = set(_withdrawing_generators(n))
+    draws -= set(_two_way_withdrawers(n, draws))
+    named = [
+        *(
+            ("Generator", str(g))
+            for g in sorted(gens.index)
+            if str(gens.at[g, "bus"]) in site
+            and g not in draws
+            and not slack[g]
+            and not str(g).startswith(LOST_SLACK_PREFIX)
+            and _can_run(gens, g)
+        ),
+        *(
+            ("StorageUnit", str(s))
+            for s in sorted(units.index)
+            if str(units.at[s, "bus"]) in site and _can_run(units, s)
+        ),
+        *(
+            ("Store", str(s))
+            for s in sorted(stores.index)
+            if str(stores.at[s, "bus"]) in site and _can_run(stores, s, "e_nom")
+        ),
+        *(("Link", x) for x in supply_links(n) if _joins(n, x, site)),
+    ]
+    listed = set(auto_contingencies(n))
+    return [x for x in named if x not in listed]
+
+
+#: The noun the page puts before a part's name; `_nouns` says where a part has another one.
+KIND = {"Generator": "Unit", "StorageUnit": "Battery", "Link": "Grid link"}
+#: The noun of a loss that is one module of a plant.
+MODULE = "One module of"
+
+
+def _nouns(n, parts) -> list[str]:
+    """The noun of each part: a fuel cell built as a Link is a unit, pumped storage no battery."""
+    supply = set(supply_links(n))
+
+    def noun(comp, name):
+        if comp == "Store":
+            return "Energy store"
+        if comp == "StorageUnit" and not is_battery(
+            n.storage_units.at[name, "carrier"]
+        ):
+            return "Storage"
+        if comp != "Link" or name not in supply:
+            return KIND[comp]
+        link = n.links.loc[name]
+        carriers = [
+            link["carrier"],
+            *(n.buses["carrier"].get(link[b]) for b in ("bus0", "bus1")),
         ]
-    return out
+        return (
+            "Battery" if any(carrier_kind(c) == BATTERY for c in carriers) else "Unit"
+        )
+
+    return [noun(comp, name) for comp, name in parts]
+
+
+def other_storage(n) -> list[str]:
+    """The StorageUnits that are no battery (pumped storage), which the picker calls Storage."""
+    batteries = _batteries(n, n.storage_units)
+    return sorted(set(map(str, n.storage_units.index)).difference(batteries))
+
+
+def pickable_links(n) -> list[dict[str, str]]:
+    """The Links the picker of Losses to cover offers, each with its noun."""
+    parts = [
+        ("Link", x) for x in [*supply_links(n), *grid_imports(in_service(n, "Link"))]
+    ]
+    return [
+        {"kind": kind, "name": x}
+        for kind, (_, x) in zip(_nouns(n, parts), parts, strict=True)
+    ]
+
+
+def cover_grew(n, cfg) -> bool:
+    """Whether a run before E1-52 covered other losses (`solve_rules`): its automatic list held the `_largest` on/off
+    generator and battery, and it read a Link's first output only, electric or not."""
+    if not enabled(cfg):
+        return False
+    listed = contingencies(n, cfg)
+    power = power_buses(n)
+    if any(c == "Link" and _ports(n, x, power) != ["efficiency"] for c, x in listed):
+        return True
+    if _get(cfg, "scuc_contingencies", None):
+        return False
+    gens = in_service(n, "Generator")
+    batteries = [x for c, x in listed if c == "StorageUnit"]
+    before = {
+        *(("Generator", str(g)) for g in _largest(gens, list(_on_off(gens)))),
+        *(("StorageUnit", s) for s in _largest(n.storage_units, batteries)),
+        *(("Link", x) for x in grid_imports(in_service(n, "Link"))),
+    }
+    return before != set(listed)
 
 
 def issues(n, cfg) -> list[tuple[str, str, str, str]]:
@@ -161,6 +372,8 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
                 f"Response time: enter a positive number of minutes ({now}).",
             )
         )
+    if (why := refusal(n, cfg)) and assets(n)["loads"]:
+        out.append(("error", "scuc_nothing_covers_a_loss", "", f"{LABEL}: {why}"))
     gone = _removed(n)
     for name in _get(cfg, "scuc_contingencies", None) or []:
         hits = [c for c, attr in _COMPONENTS if str(name) in getattr(n, attr).index]
@@ -175,7 +388,7 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
             words = [_WORDS[c] for c in hits]
             both = ", ".join(words[:-1]) + " and " + words[-1]
             msg = f"Losses to cover: \u201c{name}\u201d names both {both}. Rename one of them."
-        elif str(name) not in _in_service(n, hits[0]).index:
+        elif str(name) not in in_service(n, hits[0]).index:
             msg = (
                 f"Losses to cover: \u201c{name}\u201d is switched off, so the run doesn't cover its loss. "
                 "Switch it on or remove it from the list."
@@ -206,7 +419,7 @@ def contingencies(n, cfg) -> list[tuple[str, str]]:
         if name in gone:
             continue
         comp = next(c for c, attr in _COMPONENTS if name in getattr(n, attr).index)
-        if name in _in_service(n, comp).index:
+        if name in in_service(n, comp).index:
             out.append((comp, name))
     return out
 
@@ -271,7 +484,16 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
         # The spinning duration a battery's response is sustained for (its sustain row), read even with the
         # operating reserve off; recorded so the run states what it used.
         "spinning_duration_min": duration_h * 60.0,
-        "contingencies": [{"component": c, "name": x} for c, x in listed],
+        "contingencies": [
+            part | {"kind": MODULE}
+            if part["name"] in _modules(network, part["component"])
+            else part
+            for part in _record(network, listed)
+        ],
+        # Only where the run chose the list itself: a named list is the user's own choice.
+        "not_covered": []
+        if _get(cfg, "scuc_contingencies", None)
+        else _record(network, not_covered(network)),
         "builds": [],
     }
 
@@ -294,6 +516,13 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
         )
 
     return wrapped
+
+
+def _record(n, parts) -> list[dict[str, str]]:
+    return [
+        {"component": c, "name": x} | ({} if kind == KIND.get(c) else {"kind": kind})
+        for kind, (c, x) in zip(_nouns(n, parts), parts, strict=True)
+    ]
 
 
 def _window_index():
@@ -332,8 +561,6 @@ def add_rows(
     n, snapshots, listed, response, shares, log_queue=None, duration_h=None
 ) -> int:
     """Add one row per contingency and snapshot; returns the number of rows added."""
-    import xarray as xr
-
     m = n.model
     gvar = m.variables["Generator-p"] if "Generator-p" in m.variables else None
     svar = (
@@ -379,7 +606,7 @@ def add_rows(
         m.variables["Generator-status"] if "Generator-status" in m.variables else None
     )
     gext = m.variables["Generator-p_nom"] if "Generator-p_nom" in m.variables else None
-    ext_names = set(names_in(gext, disp))
+    ext_names = set(names_in(gext, disp)) - set(by_module(gens, disp).index)
     committed = [g for g in names_in(stat, disp) if g not in ext_names]
     both = [g for g in names_in(stat, disp) if g in ext_names]
     extendable = [g for g in disp if g in ext_names and g not in set(both)]
@@ -418,7 +645,7 @@ def add_rows(
             rows(
                 committed,
                 stat,
-                avail[committed].mul(gens.loc[committed, "p_nom"]),
+                avail[committed].mul(on_size(gens, committed)),
                 "status",
             )
         if extendable:
@@ -436,7 +663,7 @@ def add_rows(
             (
                 [g for g in ramped if g in set(committed)],
                 stat,
-                gens["p_nom"],
+                on_size(gens, committed),
                 "ramp-status",
             ),
             (
@@ -461,6 +688,18 @@ def add_rows(
             )
         for g in holders:
             responders[("Generator", g)] = r.sel(name=g)
+        hold_in_time(
+            n,
+            sns,
+            [
+                g
+                for g in ramped
+                if g in set(committed) and ("Generator", g) not in listed
+            ],
+            r,
+            rf,
+            _AUX_G,
+        )
 
     # Storage: the operating reserve's three forms (power, energy, cancelled charge).
     sus = names_in(svar, sel["storage_units"])
@@ -551,21 +790,53 @@ def add_rows(
                 term = share * gvar.sel(name=group).sum("name")
                 req_var = term if req_var is None else req_var + term
 
-    total = None
+    # What the whole fleet can still add beyond R_op, as one variable: each loss's row then has three terms, however
+    # many units there are.
+    spare = m.add_variables(coords=[sns], name=_AUX_T)
+    held = spare
     for v in responders.values():
-        total = v if total is None else total + v
+        held = held - v
+    if req_var is not None:
+        held = held + req_var
+    m.add_constraints(held == -series(req_const), name=_AUX_T)
 
+    shared: list[tuple[str, str]] = []  # the plants whose modules share
     added = 0
     for i, (comp, name) in enumerate(listed):
-        loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
-        lhs = total
-        if (comp, name) in responders:  # responders is not empty, so lhs is not None
-            lhs = lhs - responders[(comp, name)]
-        expr = -loss if lhs is None else lhs - loss
-        if req_var is not None:
-            expr = expr - req_var
-        m.add_constraints(expr >= series(req_const), name=f"{ROW}-{i}")
-        added += len(sns)
+        on = _active(n, comp, sns, [name])[name] > 0
+        if not on.any():
+            continue  # in no period of this build: no loss
+        own = responders.get((comp, name))
+        modules = _modules(n, comp).get(name)
+        ramped = comp == "Generator" and math.isfinite(
+            float(gens.at[name, "ramp_limit_up"])
+        )
+        lhs = spare
+        if modules is None:
+            lhs = lhs if own is None else lhs - own
+            loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
+        elif comp == "Generator" and own is not None and not ramped:
+            # One module at the most it can give. Exact without a ramp limit: the row counts the plant's whole headroom,
+            # and what the lost module gave below that is room the others don't have.
+            full = _avail(n, comp, sns, [name]) * modules.size
+            loss = _runs(m, comp, name, modules, sns) * da(full, [name]).isel(name=0)
+        else:
+            shared.append((comp, name))
+            loss = _loss_of_one(
+                n, comp, name, modules, sns, own, ramp_factor if ramped else None
+            )
+        m.add_constraints(
+            lhs - loss >= 0,
+            name=f"{ROW}-{i}",
+            mask=xr.DataArray(
+                on.to_numpy(), dims=["snapshot"], coords={"snapshot": coord}
+            ),
+        )
+        added += int(on.sum())
+    if shared:
+        _at_most(n, m)
+    write = functools.partial(_write_modules, sns, holders, shared, ramp_factor)
+    module_stages.beside(n, m, write)
     _safe_log(
         log_queue,
         f"{LABEL} (rows {ROW}-*, one per contingency and snapshot): {len(listed)} contingency(ies) "
@@ -576,17 +847,130 @@ def add_rows(
     return added
 
 
+_BOTH_WAYS = ("p_min_pu", "p_max_pu")
+
+
+#: As many modules as a plant without a largest size is taken to have.
+NO_LIMIT = 1e4
+
+
+class _Module(NamedTuple):
+    size: float
+    most: float  # how many the plant can have
+
+
+def _modules(n, comp: str) -> dict[str, _Module]:
+    """The on/off plants that can have more than one module. The loss of one is one module that runs (GK A, after
+    UNIT-TRIP-1)."""
+    from services.solver.module_units import counts, several
+
+    if comp not in ("Generator", "Link"):
+        return {}
+    g = n.static(comp)
+    g = g.loc[several(g)]
+    if g.empty:
+        return {}
+    size = g["p_nom_mod"].astype(float)
+    number = counts(g, size).clip(upper=NO_LIMIT)  # a plant without a largest size
+    return {str(x): _Module(size[x], number[x]) for x in g.index}
+
+
+def _at_most(n, m) -> None:
+    """Tell HiGHS how many modules of an on/off plant can run, start or stop in an hour: the most that the plan may
+    build, 1 for a single unit, and no limit where the plant has none."""
+    for comp in ("Generator", "Link"):
+        most_ = pd.Series({x: float(v.most) for x, v in _modules(n, comp).items()})
+        for what in ("status", "start_up", "shut_down"):
+            key = f"{comp}-{what}"
+            if key not in m.variables:
+                continue
+            labels = m.variables[key].labels
+            limit = most_.reindex(labels.indexes["name"]).fillna(1.0)
+            limit = limit.where(limit < NO_LIMIT, np.inf)
+            limit = xr.DataArray(limit.to_numpy(), dims="name").broadcast_like(labels)
+            cover_start.at_most(
+                m, labels.to_numpy(), limit.transpose(*labels.dims).to_numpy()
+            )
+
+
+def _runs(m, comp, name, modules: _Module, sns):
+    """1 where any module of the plant runs."""
+    status = m.variables[f"{comp}-status"]
+    whole = status.attrs.get("integer") or status.attrs.get("binary")
+    bounds = {} if whole else {"lower": 0.0, "upper": 1.0}
+    key = f"{_AUX_L}-runs-{comp}-{name}"
+    runs = m.add_variables(coords=[sns], name=key, binary=bool(whole), **bounds)
+    m.add_constraints(
+        status.sel(name=name) - modules.most * runs <= 0, name=f"{key}-any"
+    )
+    m.add_constraints(runs - status.sel(name=name) <= 0, name=f"{key}-none")
+    return runs
+
+
 def _loss(n, comp, name, gvar, svar, lvar, sns, da):
     var = {"Generator": gvar, "StorageUnit": svar, "Link": lvar}[comp]
     if comp == "Link":
-        # Only the import direction is a loss (GK A S5): loss ≥ η·p and loss ≥ 0, so an exporting link (p < 0)
-        # loses nothing and never lowers the operating-reserve requirement the row also carries.
-        eff = _dense(n, "Link", "efficiency", sns, [name])
         m = var.model
         loss = m.add_variables(lower=0.0, coords=[sns], name=f"{_AUX_L}-{name}")
-        m.add_constraints(
-            loss - (var.sel(name=[name]) * da(eff, [name])).sum("name") >= 0,
-            name=f"{_AUX_L}-{name}",
-        )
+        given = (var.sel(name=[name]) * da(_gives(n, name, sns), [name])).sum("name")
+        m.add_constraints(loss - given >= 0, name=f"{_AUX_L}-{name}")
         return loss
     return var.sel(name=name)
+
+
+def _gives(n, name, sns) -> pd.DataFrame:
+    """What the site gets per MW of the Link. Only what it gives is a loss (GK A S5): loss ≥ Σ η·p and loss ≥ 0, so an
+    exporting link (p < 0) loses nothing and never lowers the operating-reserve requirement the row also carries. A link
+    without an electric output can give power at bus0 only, run backwards."""
+    power = power_buses(n)
+    ports = _ports(n, name, power)
+    if ports:
+        return sum(_dense(n, "Link", p, sns, [name]) for p in ports)
+    back = -1.0 if str(n.links.at[name, "bus0"]) in power else 0.0
+    return pd.DataFrame(back, index=sns, columns=[name])
+
+
+def _loss_of_one(n, comp, name, modules: _Module, sns, own, ramp_factor):
+    """The loss of a module, whichever it is: what it gives and what it would have added (`module_shares`)."""
+    m = n.model
+    loss = m.add_variables(lower=0.0, coords=[sns], name=f"{_AUX_L}-{comp}-{name}")
+    x = module_shares.plant(n, comp, name, modules.most, modules.size, sns)
+    cap = None
+    if ramp_factor is not None:
+        cap = ramp_factor * float(n.generators.at[name, "ramp_limit_up"]) * modules.size
+    module_shares.lose_one(
+        m, f"{_AUX_L}-{comp}-{name}", x, loss, _per(n, comp, name, sns), own, cap
+    )
+    return loss
+
+
+def _per(n, comp, name, sns) -> xr.DataArray:
+    """What the site loses per MW of the plant's own variable."""
+    if comp == "Link":
+        return xr.DataArray(_gives(n, name, sns)[name].to_numpy(), coords=[sns])
+    return xr.DataArray(1.0, coords=[sns])
+
+
+def _write_modules(sns, holders, shared, ramp_factor, n, m) -> None:
+    """The rows of the plants whose modules have outputs of their own (`module_stages.beside`)."""
+    label = module_shares.label
+    gens = n.generators
+    names = module_shares.planned_apart(m, "Generator", holders)
+    if names:
+        most = _avail(n, "Generator", sns, names)
+        ramp = gens.loc[names, "ramp_limit_up"].astype(float)
+        ramp = ramp.where(np.isfinite(ramp))
+        cap = pd.DataFrame({g: ramp_factor * ramp[g] for g in names}, index=sns)
+        held = m.variables[_AUX_G].sel(name=names)
+        size = on_size(gens, names)
+        adds = module_shares.of_modules(
+            m, "Generator", "scuc", names, size, most, held, cap
+        )
+    for comp, name in shared:
+        if not module_shares.planned_apart(m, comp, [name]):
+            continue
+        lost = m.variables[label(comp, "p")].sel(name=name) * _per(n, comp, name, sns)
+        if comp == "Generator" and name in names:
+            lost = lost + adds.sel(name=name)
+        loss = m.variables[f"{_AUX_L}-{comp}-{name}"]
+        m.add_constraints(loss - lost >= 0, name=label(comp, f"scuc-loss-{name}"))

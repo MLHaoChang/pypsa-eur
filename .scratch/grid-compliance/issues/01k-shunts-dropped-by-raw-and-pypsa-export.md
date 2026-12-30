@@ -3,7 +3,7 @@
 
 # GC-01k Campus shunts are dropped by the RAW writer and the PyPSA nodal export
 
-Status: needs-triage
+Status: needs-triage; partly done (#3285), checked 2026-12-30; left: The PSS/E file now holds capacitor banks and reactors, but the PyPSA export still drops them without saying so.
 Review: GK A
 Blocked by: none
 Type: bug

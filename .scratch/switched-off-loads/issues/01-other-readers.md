@@ -3,7 +3,7 @@
 
 # 01 Switched-off loads still count in results outside the reliability figures
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: Many result, cost, solve and check screens still count loads that are switched off; only a few of the listed readers were changed.
 Size: L
 Review: GK A2
 
