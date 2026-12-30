@@ -7,6 +7,7 @@ A site of one load on one bus behind one transformer of 35 MVA and a Link of 40 
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import types
@@ -138,7 +139,7 @@ def test_equal_engines_share_over_as_many_as_the_room_asks_for():
 
 def test_without_room_to_keep_no_engine_is_started():
     n = solved(site(), 9.0, 0.0, 29.0)
-    sharing.share(n, {})
+    sharing.share(n, {}, parts(n))
     assert outputs(n) == [9.0, 0.0]
 
 
@@ -491,3 +492,97 @@ def test_the_drafted_campus_reaches_the_sharing_after_a_real_solve(
     n.add("Generator", "supply", bus="grid", p_nom=100.0, marginal_cost=10.0, carrier="gas")  # fmt: skip
     assert dispatch(n, tmp_path).state == C.SERVED
     assert seen["campus"] and all(seen["campus"].values())
+
+
+def test_a_dispatch_read_back_from_file_may_lack_the_flows_that_are_always_0(tmp_path):
+    n = site(load=9.0)
+    n.generators.loc[["e1", "e2"], "marginal_cost"] = 1.0  # nothing is imported
+    held = dispatch(n, tmp_path, room=parts(n, sn=9.5))
+    held.solved.export_to_netcdf(tmp_path / "kept.nc")
+    back = dataclasses.replace(held, solved=pypsa.Network(tmp_path / "kept.nc"))
+    assert "grid_import" not in back.solved.links_t.p1
+    carried = R.carried(back.solved, back.room[0])
+    assert carried.sum(axis=1).tolist() == pytest.approx([9.0] * 3)
+    row = {"contingency_id": "E1", "worst_loading_pct": 103.0, "worst_loading_branch": "PCC-MV-1", "worst_loading_hour": 0}  # fmt: skip
+    G._over_after_loss({"rows": [row]}, campus(sn=9.5)["campus"], back)
+
+
+def test_a_battery_that_charges_takes_nothing_of_the_room(tmp_path):
+    n = site(load=30.0)
+    n.remove("Generator", ["e1", "e2"])
+    n.generators_t.marginal_cost["grid"] = [1.0, 100.0, 100.0]
+    n.links.loc["grid_import", "p_nom"] = 50.0
+    n.add("StorageUnit", "b", bus="mv", p_nom=10.0, max_hours=1.0)
+    unit = {"kind": "bess", "bus": "MV", "pypsa_name": "b"}
+    load = {"kind": "load", "bus": "MV", "pypsa_name": "l", "pf": {"value": 1.0}}
+    held = dispatch(n, tmp_path, room=parts(n, units={"B": unit, "L": load}))
+    assert held.without_room is None
+    assert held.solved.storage_units_t.p_store["b"].iloc[0] == pytest.approx(10.0)
+
+
+def test_a_unit_drawn_as_several_counts_with_its_share(tmp_path):
+    n = site()
+    units = campus()["campus"]["units"]
+    del units["E2"]
+    n.remove("Generator", "e2")
+    units["E1"]["pypsa_share"] = 0.5
+    held = dispatch(n, tmp_path, room=parts(n, units=units))
+    assert held.without_room is None
+    assert held.solved.generators_t.p["e1"].iloc[0] >= 6.0 - R.TOUCH_MW
+
+
+def test_the_import_counts_with_what_arrives_at_the_site(tmp_path):
+    n = site()
+    n.links.loc["grid_import", "efficiency"] = 0.9
+    n.generators.loc["grid", "marginal_cost"] = 1.0
+    held = dispatch(n, tmp_path, room=parts(n))
+    assert outputs(held.solved) == pytest.approx([3.0, 3.0])
+
+
+def _feeder(sn=20.0, vk=10.0):
+    return {"hv_bus": "PCC", "sn_mva": {"value": sn}, "vk_percent": {"value": vk}, "vkr_percent": {"value": 0.0}}  # fmt: skip
+
+
+def _cable(start, x, ka):
+    return {"from_bus": start, "to_bus": "MV", "x_ohm_per_km": {"value": x}, "length_km": {"value": 1.0},
+            "max_i_ka": {"value": ka}}  # fmt: skip
+
+
+def test_elements_in_series_carry_the_smallest_and_add_their_impedance():
+    n = site()
+    n.add("Link", "grid_2", bus0="grid", bus1="mv", p_nom=40.0)
+    spec = campus()["campus"]
+    spec["buses"] |= {"A": {"vn_kv": 20.0}, "B": {"vn_kv": 20.0}}
+    spec["transformers"] = {
+        "T1": {**_feeder(), "lv_bus": "A", "pypsa_name": "grid_import"},
+        "T2": {**_feeder(), "lv_bus": "B", "pypsa_name": "grid_2"},
+    }
+    spec["cables"] = {"C1": _cable("A", 2.0, 2.0), "C2": _cable("B", 6.0, 2.0)}
+    (part,), untold = R.parts_of(n, {"campus": spec})
+    assert untold == ()
+    assert float(part.rating) == pytest.approx(30.0)
+    spec["cables"]["C1"] = _cable("A", 2.0, 0.5)  # now the cable is the smallest
+    (part,), _ = R.parts_of(n, {"campus": spec})
+    assert float(part.rating) == pytest.approx(math.sqrt(3) * 20.0 * 0.5 * 1.5)
+
+
+def test_an_import_whose_mw_alone_are_over_by_the_losses_lowers_the_limit_by_them():
+    (part,) = parts(site())
+    got = R.lowered(part, 0, 103.0, 36.5)
+    assert got.limit.tolist() == pytest.approx([35.0 - 0.03 * 35.0] * 3)
+
+
+def test_engines_with_different_hours_are_not_equal():
+    n = solved(site(), 9.0, 0.0, 29.0)
+    n.generators_t.p_max_pu = pd.DataFrame({"e1": [1.0] * 3, "e2": [1.0, 1.0, 0.95]}, index=HOURS)  # fmt: skip
+    sharing.share(n, {}, parts(n))
+    assert outputs(n) == [9.0, 0.0]
+
+
+def test_the_minimum_load_of_each_hour_holds_in_that_hour():
+    n = solved(site(), 9.0, 0.0, 29.0)
+    low = [0.1, 0.6, 0.1]
+    n.generators_t.p_min_pu = pd.DataFrame({"e1": low, "e2": low}, index=HOURS)
+    room = parts(n)
+    sharing.share(n, {}, room)
+    assert n.generators_t.p["e1"].tolist() == pytest.approx([4.5, 9.0, 4.5])

@@ -359,19 +359,20 @@ def _out(n, m, f: Flow, sns):
 def carried(n, part: Part) -> pd.DataFrame:
     """In the solved ``n``: import + output of each source of ``part``, one column per source, by name."""
     imported = sum(
-        (
-            -getattr(n, f"{_LISTS[f.component]}_t")[f"p{f.side}"][f.name]
-            for f in part.imports
-        ),
+        (-_solved(n, f, f"p{f.side}") for f in part.imports),
         start=pd.Series(0.0, index=n.snapshots),
     )
     out = {}
     for f in part.sources:
-        t = getattr(n, f"{_LISTS[f.component]}_t")
-        frame = t["p1"] if f.component == "Link" else t["p"]
-        if f.name in frame:
-            out[f.name] = imported + (-1.0 if f.component == "Link" else 1.0) * frame[f.name] * f.share  # fmt: skip
+        sign, attr = (-1.0, "p1") if f.component == "Link" else (1.0, "p")
+        out[f.name] = imported + sign * _solved(n, f, attr) * f.share
     return pd.DataFrame(out, index=n.snapshots)
+
+
+def _solved(n, f: Flow, attr) -> pd.Series:
+    """One flow of the solved ``n``. A network read back from a file has no column for one that is 0 in every hour."""
+    frame = getattr(n, f"{_LISTS[f.component]}_t")[attr]
+    return frame[f.name] if f.name in frame else pd.Series(0.0, index=n.snapshots)
 
 
 def reached(n, parts) -> bool:
