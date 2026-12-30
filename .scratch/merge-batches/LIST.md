@@ -44,8 +44,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 67 | #3533 | a2b3ed6a | #3516 #3528 #3443 #3419 #3469 #3532 | **closed, never land**: #3516 and #3351 disagree on a damaged note |
 | 68 | #3540 | d9174275 | #3420 #3482 #3536 | **live** 02:59Z 30 Dec, master 6bab9e3d |
 | 69 | #3542 | cca373f0 | #3290 #3493 #3466 #3538 #3494 #3539 | **live** 03:57Z 30 Dec, master ac4f72b3 |
-| 70 | #3550 | 55dee5f2 | #3365 #3384 #3397 #3495 #3399 #3092 #3534 #3543 #3544 #3548 | full test runs since 04:40Z 30 Dec |
-| 71 | #3554 | bb21403f | #3277 #3299 #3230 #3450 #3545 #3549 | on batch 70; full test runs since 05:36Z 30 Dec |
+| 70 | #3550 | 55dee5f2 | #3365 #3384 #3397 #3495 #3399 #3092 #3534 #3543 #3544 #3548 | **live 06:20Z 30 Dec, master 6d3dc7ef** |
+| 71 | #3554 | bb21403f | #3277 #3299 #3230 #3450 #3545 #3549 | red: template journeys, a study takes too long with #3450; its builder measures |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
