@@ -149,3 +149,16 @@ tests/test_dc_study_chain_gates.py  PASS  18p 0f  15s
 tests/test_dc_study_chain_read_tools.py  PASS  51p 0f  52s
 tests/test_dgs_extras_fields.py  PASS  37p 0f  33s
 tests/test_discuss_project_run.py  PASS  10p 0f  29s
+tests/test_dispatch_digest_roundtrip.py  PASS  38p 0f  83s
+tests/test_document_values_commercial.py  PASS  20p 0f  28s
+tests/test_duplicate_leaves_source.py  PASS  38p 0f  56s
+tests/test_durable_conversation_reconcile.py  PASS  22p 0f  27s
+tests/test_durable_conversation_requirements.py  PASS  23p 0f  27s
+tests/test_dc_load_update.py  PASS  86p 0f  524s
+tests/test_e1_set_growth_placeholders.py  PASS  16p 0f  82s
+tests/test_e1_planning_staged_dc.py  PASS  52p 0f  155s
+tests/test_dc_load_candidates.py  PASS  47p 0f  718s
+tests/test_e1b_planning_staged_hubs.py  PASS  33p 0f  160s
+tests/test_e1c_planning_ammonia.py  PASS  19p 0f  145s
+tests/test_economics_reading_notes.py  PASS  11p 0f  14s
+tests/test_e1d_planning_single_year_ipp.py  PASS  86p 0f  154s
