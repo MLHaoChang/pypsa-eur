@@ -3105,9 +3105,12 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         aged_contracts = {f"bought_energy_not_aged:{ln.contract_id}" for t in out.templates
                           for ln in t.lines if ln.key.startswith("ageing:")}
         out = dataclasses.replace(out, flags=tuple(f for f in out.flags if f not in aged_contracts))
+        # The figure sums the snapshots by their weights: one year's worth, or not.
+        hours = [_period_year_and_hours(n, p)[1] for p in _periods(n)]
+        over = "" if len(hours) == 1 and 8759.0 <= hours[0] <= 8785.0 else ":periods"
         more = A.unserved_mwh(aged.network, aged.lost_load) - A.unserved_mwh(n, lost_load)
         if more > 0.5:
-            flags.append(f"ageing_unserved_mwh:{_num(round(more, 1))}")
+            flags.append(f"ageing_unserved_mwh:{_num(round(more, 1))}{over}")
         if any(not _switched_off(n, comp, name)
                for comp, df in (("StorageUnit", n.storage_units), ("Store", n.stores))
                for name in df.index):
@@ -3117,7 +3120,7 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
             more = (A.unserved_mwh(aged_baseline.network, aged_baseline.lost_load)
                     - A.unserved_mwh(baseline.network, baseline.lost_load))
             if more > 0.5:
-                flags.append(f"ageing_unserved_today_mwh:{_num(round(more, 1))}")
+                flags.append(f"ageing_unserved_today_mwh:{_num(round(more, 1))}{over}")
     except A.AgeingRefused as exc:
         solves += exc.solves
         out = A.not_established(case, units, exc.reason)

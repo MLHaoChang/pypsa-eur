@@ -481,6 +481,11 @@ def test_more_unserved_load_is_named_in_mwh(reset_backend):
     ]
     # Hours 3 and 4: 50 MW of solar and 50 MW of diesel against 100 MW; the solar ages.
     assert got == [pytest.approx(2 * 50.0 * HALF, abs=0.05)]
+    # Four hours, not a year: the flag says what the figure is counted over.
+    assert any(
+        f.startswith("ageing_unserved_mwh:") and f.endswith(":periods")
+        for f in case.flags
+    )
 
 
 def test_the_up_step_of_the_sensitivity_ages_a_unit_whose_stated_rate_is_0():

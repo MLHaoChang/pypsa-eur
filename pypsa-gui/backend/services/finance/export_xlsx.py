@@ -31,6 +31,7 @@ from models.finance import (
 )
 from services.finance import irr_note
 from services.finance import money_text as T
+from services.finance.ageing_words import ageing_note
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.campus_cost import cost_marks
 from services.finance.debt import CFADS_DEFINITION
@@ -324,6 +325,13 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
                          m.get("value_stream"), None, None, None, m.get("source"), None, None,
                          None, m.get("key"), None, None])
     _rows(cf, [header] + body)
+
+    # E5-21: wherever a cell names why ageing is not known, it says the sentence.
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and "ageing_not_established:" in cell.value:
+                    cell.value = ageing_note(cell.value)
 
     buf = io.BytesIO()
     wb.save(buf)

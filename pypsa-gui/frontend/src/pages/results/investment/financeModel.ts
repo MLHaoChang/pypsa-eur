@@ -6,6 +6,7 @@
 // without edits PUTs exactly what was read. An empty input is `null` / absent —
 // "not stated" (plan C12) — never 0. The server judges every combination; its
 // 422 is mapped to the field it names (the WP3.7 pattern).
+import { ageingNote, ageingWords } from './ageingWords'
 import { listWords } from './businessCaseModel'
 import { KPI_REASON } from './businessCaseReport'
 import type {
@@ -222,7 +223,9 @@ function hasStorage(payload: Obj): boolean {
 /** The sizing leaves out tax, and its prices do not rise: neither NPV is what it maximises. */
 export const SIZED_BEFORE_TAX = 'Sized before tax: the sizing finds the lowest yearly cost before tax. It does not aim for the highest NPV.'
 
-export const BOTH_SIDES_AGE = 'Solar that stands today ages with and without the project, so ageing can raise this NPV.'
+export const BOTH_SIDES_AGE = 'Solar and wind that stand today age with and without the project, so ageing can raise this NPV.'
+
+const WITHOUT_AGEING = 'Leaves out the ageing of solar and wind, because its effect is not known. It is not the NPV.'
 
 export const HEADLINES: HeadlineSpec[] = [
   { id: 'project_irr_pre_tax', label: figureName('project_irr_pre_tax'), kind: 'pct',
@@ -233,13 +236,12 @@ export const HEADLINES: HeadlineSpec[] = [
     section: 'project', keys: ['project_pre_tax_npv'], asks: SIZED_BEFORE_TAX },
   { id: 'npv_at_wacc', label: figureName('project_npv'), kind: 'money',
     top: 'npv_at_wacc', section: 'project', keys: ['project_post_tax_npv'] },
-  { id: 'project_npv_pre_tax_without_ageing', label: 'Project NPV without ageing (pre-tax)', kind: 'money',
-    optional: true, section: 'project', keys: ['project_pre_tax_npv_without_ageing'] },
-  { id: 'npv_at_wacc_without_ageing', label: 'Project NPV without ageing (post-tax)', kind: 'money',
-    optional: true, section: 'project', keys: ['project_post_tax_npv_without_ageing'],
-    asks: 'The effect of ageing is not established, so this leaves it out entirely. It is not the NPV.' },
-  { id: 'equity_npv_without_ageing', label: 'Equity NPV without ageing', kind: 'money',
-    optional: true, section: 'project', keys: ['equity_post_tax_npv_without_ageing'] },
+  { id: 'project_npv_pre_tax_without_ageing', label: 'Project NPV before tax, without ageing', kind: 'money',
+    optional: true, section: 'project', keys: ['project_pre_tax_npv_without_ageing'], asks: WITHOUT_AGEING },
+  { id: 'npv_at_wacc_without_ageing', label: 'Project NPV after tax, without ageing', kind: 'money',
+    optional: true, section: 'project', keys: ['project_post_tax_npv_without_ageing'], asks: WITHOUT_AGEING },
+  { id: 'equity_npv_without_ageing', label: 'Equity NPV after tax, without ageing', kind: 'money',
+    optional: true, section: 'project', keys: ['equity_post_tax_npv_without_ageing'], asks: WITHOUT_AGEING },
   { id: 'equity_irr_pre_tax', label: figureName('equity_irr_pre_tax'), kind: 'pct',
     section: 'project', keys: ['equity_pre_tax_irr', 'equity_irr_pre_tax'] },
   { id: 'equity_irr_post_tax', label: figureName('equity_irr'), kind: 'pct',
@@ -305,7 +307,11 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
       && Array.isArray(payloadOf(report, 'debt').tranches) && (payloadOf(report, 'debt').tranches as unknown[]).length === 0
     // No PPA price was asked for (the engine solves one only when the finance inputs ask): nothing to establish.
     const noPpaSolve = value === null && h.id === 'ppa_price' && 'solve_ppa_status' in payload && payload.solve_ppa_status == null
-    out.push({ id: h.id, label: h.label, kind: h.kind, value, note, ...(noteCode ? { noteCode } : {}),
+    // E5-21: an NPV or IRR ageing leaves unknown says why in words; the code goes to the title.
+    const raw_note = note
+    if (note !== null) note = ageingNote(note)
+    out.push({ id: h.id, label: h.label, kind: h.kind, value, note,
+      ...(noteCode ? { noteCode } : note !== raw_note ? { noteCode: raw_note! } : {}),
       ...(h.asks ? { asks: h.asksAdded && dividesAdded(payload) ? h.asksAdded : h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })
   }
   // H2e: "of which avoided CO2 cost" beside the NPV, when the case prices CO2
@@ -329,10 +335,11 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
       && Math.abs(lc.value - eq.value) < 0.5) {
     lc.aside = SAME_AS_EQUITY_NPV
   }
-  // E5-21: the comparison site's own solar ages too, so ageing can raise an NPV: said beside it.
+  // E5-21: the comparison site's own units age too, so ageing can raise the NPV: said once, beside it.
   const flagged = payloadOf(report, 'project').flags
-  if (Array.isArray(flagged) && flagged.includes('ageing_on_both_sides')) {
-    for (const h of out) if (h.value !== null && (h.id === 'npv_at_wacc' || h.id === 'project_npv_pre_tax')) h.aside = BOTH_SIDES_AGE
+  const after = out.find(h => h.id === 'npv_at_wacc')
+  if (Array.isArray(flagged) && flagged.includes('ageing_on_both_sides') && after && after.value !== null) {
+    after.aside = after.aside ? `${after.aside} ${BOTH_SIDES_AGE}` : BOTH_SIDES_AGE
   }
   // An IRR that hangs on its early income (IRR-NOTE-1) stands with its note below the other figures, never as the headline.
   const marked = out.filter(h => h.value !== null && irrNote(report, h.id) !== null)
@@ -367,17 +374,6 @@ function lcosReason(payload: Obj, real: boolean, words: (reason: string) => stri
 
 /** What a reason with no words of its own says; its code goes to a title, never the text (UX rule c). */
 export const UNDESCRIBED_REASON = 'a reason with no description yet'
-
-function ageingReasonWords(reason: string): string {
-  const [code, detail, ...rest] = reason.split(':')
-  if (code === 'no_solve_left_in_run_budget') return 'this run had no solve left for it'
-  if (code === 'island_rule_dropped') return 'the solve with aged output dropped the island rule'
-  if (code === 'aged_solve_failed') {
-    const targets = rest.join(':').replace(/^targets=/, '')
-    return `the system with aged output did not solve (${detail})${targets ? `; a yearly target may be out of reach: ${targets.replace(/_/g, ' ')}` : ''}`
-  }
-  return 'the case could not be built from the solve with aged output'
-}
 
 /** Every reason lcos.py gives for a storage LCOS it does not establish, in words (IBA-02). */
 const LCOS_REASON_WORDS: Record<string, (tail: string) => string> = {
@@ -1043,6 +1039,13 @@ function yearsWords(when: string): string {
 
 const COST_PRELIMINARY = 'campus_cost_preliminary', COST_INCOMPLETE = 'campus_needs_unresolved'
 
+const NO_COST = 'The case counts no cost for it.'
+/** `<MWh>` or `<MWh>:periods` -> the figure and the time it is counted over (finance_case.add_ageing). */
+const unservedMwh = (v: string): [string, string] => {
+  const [mwh, over] = v.split(':')
+  return [mwh, over === 'periods' ? 'in total over the modelled periods' : 'a year']
+}
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   campus_cost_preliminary: () => CAMPUS_COST_PRELIMINARY,
   campus_needs_unresolved: () => CAMPUS_COST_INCOMPLETE,
@@ -1055,11 +1058,11 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   contract_market_growth_missing: v => `Contract “${v}” pays a market price, but no growth rate is stated for export prices, so its later years have no amount. Set “Escalation export” in the finance inputs (0 is allowed) and run the case again.`,
   difference_line_single_class: v => `The whole difference on ${v} escalates in one class because its volume could not be allocated.`,
   // E5-21: the effect of ageing comes from solving each side again with aged output.
-  ageing_not_established: v => `The effect of solar and wind ageing is not established: ${ageingReasonWords(v)}. No figure that needs it is shown.`,
+  ageing_not_established: ageingWords,
   ageing_on_both_sides: () => BOTH_SIDES_AGE,
-  ageing_battery_life_from_plan: () => 'Battery life is that of the plan’s own solve; the aged solves do not change it.',
-  ageing_unserved_mwh: v => `With aged output, ${v} MWh more load goes unserved. Its penalty price is not counted as money.`,
-  ageing_unserved_today_mwh: v => `On the site as it stands today, aged output leaves ${v} MWh more load unserved. Its penalty price is not counted as money.`,
+  ageing_battery_life_from_plan: () => 'Battery life comes from the optimisation without ageing of solar and wind.',
+  ageing_unserved_mwh: v => `With aged output, ${unservedMwh(v)[0]} MWh more load goes unserved ${unservedMwh(v)[1]}. ${NO_COST}`,
+  ageing_unserved_today_mwh: v => `On the site as it stands today, aged output leaves ${unservedMwh(v)[0]} MWh more load unserved ${unservedMwh(v)[1]}. ${NO_COST}`,
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,
   export_degrades_by_generation_share: v => `Export revenue on ${exportTargetWords(v)} degrades in proportion to each owner's generator output.`,
   degradation_bill_value_negative: v => `The bill value attributed to degradation is negative${inPeriod(v)}.`,
@@ -1280,6 +1283,8 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
   const raw = project.counterfactual
   const flags = Array.isArray(project.flags) ? project.flags as string[] : []
   return new Set([
+    // Said once, beside the after-tax NPV (E5-21).
+    ...(established(project.project_post_tax_npv) !== null ? ['ageing_on_both_sides'] : []),
     ...(typeof project.lcoe_not_established === 'string' ? flags.filter(f => f.startsWith('lcoe_not_established:')) : []),
     ...(isObj(project.irr_notes) ? flags.filter(f => f.includes(':irr_hangs_on_early_income:')) : []),
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),

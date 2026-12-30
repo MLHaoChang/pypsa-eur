@@ -48,7 +48,7 @@ export function BusinessCaseTile() {
         <p className="text-warn" data-testid="hub-results-bc-stale">{OUT_OF_DATE}</p>
       ) : report && allMissing ? (
         <p className="text-muted" data-testid="hub-results-bc-missing">
-          {kpiText(missing, 'amount', report.pnl, 'project_npv')}.
+          {`${kpiText(missing, 'amount', report.pnl, 'project_npv').replace(/\.$/, '')}.`}
           {financeFix && <>{' '}<InputsLink block="finance" label="Finance inputs ›" backTo="Business case" testId="hub-results-bc-finance" /></>}</p>
       ) : report ? (
         <dl className="grid grid-cols-2 gap-2">

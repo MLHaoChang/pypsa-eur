@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from services.finance.ageing_words import ageing_note
 from services.finance.investment_case_runner import changed_words
 from services.finance.tax_layers import write_off_notes
 from services.finance.without_owner import without_owner_words
@@ -89,6 +90,11 @@ def reason_words(code: str | None) -> str:
     if not code:
         return NOT_ESTABLISHED_WORDS
     head, sep, items = code.partition(": ")
+    listed = items.split(", ") if sep else [head]
+    if aged := [i for i in listed if "ageing_not_established:" in i]:
+        other = [_code_words(i) for i in listed if i and i not in aged]
+        said = " ".join(dict.fromkeys(ageing_note(i) for i in aged))
+        return f"{said} Also: {', '.join(other)}." if other else said
     out = _code_words(head)
     if sep:
         out += ": " + ", ".join(_code_words(i) for i in items.split(", ") if i)

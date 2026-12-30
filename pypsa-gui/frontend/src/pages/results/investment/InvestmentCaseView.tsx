@@ -23,6 +23,7 @@ import {
   type CampusLink,
   type GateState, type Table,
 } from './financeModel'
+import { ageingNote } from './ageingWords'
 import { fmtAmount } from './valueFlows'
 import RevenueByStream from './RevenueByStream'
 import CaptureTable from './CaptureTable'
@@ -129,12 +130,15 @@ function SectionBlock({ report, name, title, testId, omit }: {
 }) {
   const s = sectionOf(report, name)
   const status = s?.status ?? report.completeness?.[name] ?? null
+  const note = s?.note ? ageingNote(s.note) : null
   return (
     <section className="space-y-1" data-testid={testId} data-status={status ?? 'absent'}>
       <h3 className="text-[11px] font-semibold">{title}</h3>
       {status !== 'ok' && (
-        <p className="text-muted">
-          {status === 'skipped' ? 'Skipped' : 'Not established'}{s?.note ? `: ${s.note}` : '.'}</p>
+        note?.startsWith('Not established:')
+          ? <p className="text-muted" title={s?.note ?? undefined}>{note}</p>
+          : <p className="text-muted">
+              {status === 'skipped' ? 'Skipped' : 'Not established'}{note ? `: ${note}` : '.'}</p>
       )}
       {s?.payload && Object.keys(s.payload).length > 0 ? (
         <PayloadView value={s.payload} omit={omit} axis={reportYears(report)} />
@@ -185,7 +189,9 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
           <dt className="text-muted">{h.label}</dt>
           <dd data-testid={`ic-headline-${h.id}`} data-established={h.value !== null}
               className={h.value === null ? 'text-muted' : ''} title={h.notApplicable ? undefined : h.noteCode ?? h.note ?? undefined}>
-            {h.notApplicable ? `n/a: ${h.notApplicable}` : fmtHeadline(h.kind, h.value, currency)}{h.value === null && h.note && !h.notApplicable ? ` (${h.note})` : ''}
+            {h.notApplicable ? `n/a: ${h.notApplicable}`
+              : h.value === null && h.note?.startsWith('Not established:') ? h.note
+              : <>{fmtHeadline(h.kind, h.value, currency)}{h.value === null && h.note ? ` (${h.note})` : ''}</>}
           </dd>
           {h.asks && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-asks-${h.id}`}>{h.asks}</dd>}
           {h.aside && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-aside-${h.id}`}>{h.aside}</dd>}
@@ -437,7 +443,9 @@ function Cashflows({ report }: { report: InvestmentCaseReportPayload }) {
               supply cost the site would pay without the investment, negated (returns are on the incremental
               cash) — avoided cost, not money received</span>}
             {incomplete && <span className="text-warn" data-testid="ic-cashflows-incomplete">
-              {' '}— incomplete: {incomplete}; those totals are {NOT_ESTABLISHED}</span>}
+              {' '}{ageingNote(incomplete).startsWith('Not established:')
+                ? <>— incomplete, those totals are {NOT_ESTABLISHED}. {ageingNote(incomplete)}</>
+                : <>— incomplete: {incomplete}; those totals are {NOT_ESTABLISHED}</>}</span>}
             {mismatch.length > 0 && <span className="text-warn" data-testid="ic-cashflows-mismatch">
               {' '}— the lines do not sum to the equity cash in {mismatch.join(', ')}</span>}</caption>
           <thead><tr>

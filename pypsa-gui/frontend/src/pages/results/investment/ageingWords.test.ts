@@ -1,0 +1,63 @@
+// E5-21: what a page says where the effect of solar and wind ageing is not known.
+import { describe, expect, it } from 'vitest'
+import { kpiText, servedReasonText } from './businessCaseReport'
+import { BOTH_SIDES_AGE, headlines, projectFlagWords, statedFlags } from './financeModel'
+import { ageingNote } from './ageingWords'
+
+const LEAD = 'Not established: the effect of solar and wind ageing is not known, because '
+const CODE = 'ageing_not_established:aged_solve_failed:infeasible:targets=min_renewable_fraction'
+const SAID = `${LEAD}with less output from solar and wind, this design can't serve the load or keep its yearly targets `
+  + '(“Minimum renewable fraction”). Add capacity or lower a target, then run again.'
+type Report = Parameters<typeof headlines>[0]
+
+const report = (payload: object, status = 'ok', note: string | null = null) =>
+  ({ sections: { project: { status, note, payload } } }) as unknown as Report
+
+describe('ageing not known', () => {
+  const note = `operating:line_not_established:${CODE}`
+
+  it('says the sentence on the NPV and IRR rows, with the code in the title', () => {
+    const rows = headlines(report({ project_post_tax_npv: null, project_post_tax_irr: null,
+      project_post_tax_npv_without_ageing: 5, project_pre_tax_npv_without_ageing: 6,
+      equity_post_tax_npv_without_ageing: 7 }, 'not_established', note))
+    for (const id of ['npv_at_wacc', 'project_irr_post_tax']) {
+      expect(rows.find(h => h.id === id)).toMatchObject({ note: SAID, noteCode: note })
+    }
+    const without = rows.filter(h => h.id.endsWith('_without_ageing'))
+    expect(without.map(h => h.label)).toEqual(['Project NPV before tax, without ageing',
+      'Project NPV after tax, without ageing', 'Equity NPV after tax, without ageing'])
+    for (const h of without) {
+      expect(h.asks).toBe('Leaves out the ageing of solar and wind, because its effect is not known. It is not the NPV.')
+    }
+  })
+
+  it('says the same in the notes and on the business case', () => {
+    expect(projectFlagWords([CODE])).toEqual([SAID])
+    expect(ageingNote('operating:line_not_established:ageing_not_established:no_solve_left_in_run_budget'))
+      .toBe(`${LEAD}this run had no optimisation left for it. Run the investment case again from Results.`)
+    const items = [{ section: 'operating', code: `line_not_established:${CODE}` }]
+    expect(servedReasonText(items)).toBe(SAID)
+    const kpi = { value: null, status: 'not_established', reason: `operating_not_established: line_not_established:${CODE}` }
+    expect(kpiText(kpi as never, 'amount', { row_reason: { project_post_tax: items } } as never, 'project_npv')).toBe(SAID)
+    expect(kpiText(kpi as never, 'amount')).toBe(SAID)
+  })
+})
+
+describe('ageing on both sides', () => {
+  const both = report({ project_post_tax_npv: 1, project_pre_tax_npv: 2, flags: ['ageing_on_both_sides'] })
+
+  it('says it once, under the after-tax NPV', () => {
+    expect(BOTH_SIDES_AGE).toBe('Solar and wind that stand today age with and without the project, so ageing can raise this NPV.')
+    expect(headlines(both).filter(h => h.aside).map(h => [h.id, h.aside])).toEqual([['npv_at_wacc', BOTH_SIDES_AGE]])
+    expect(projectFlagWords(['ageing_on_both_sides'], statedFlags(both))).toEqual([])
+  })
+
+  it('says over what time the unserved load is counted', () => {
+    expect(projectFlagWords(['ageing_unserved_mwh:12'])).toEqual(
+      ['With aged output, 12 MWh more load goes unserved a year. The case counts no cost for it.'])
+    expect(projectFlagWords(['ageing_unserved_today_mwh:12:periods'])).toEqual(
+      ['On the site as it stands today, aged output leaves 12 MWh more load unserved in total over the modelled periods. The case counts no cost for it.'])
+    expect(projectFlagWords(['ageing_battery_life_from_plan'])).toEqual(
+      ['Battery life comes from the optimisation without ageing of solar and wind.'])
+  })
+})
