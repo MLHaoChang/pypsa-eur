@@ -247,6 +247,18 @@ def test_a_store_that_does_not_settle_runs_from_both_starts_too(monkeypatch, cut
     assert any(full for *_, full in f._found) is both
 
 
+def test_the_reason_can_come_from_the_critical_load_alone(monkeypatch):
+    others = {"": np.full(HOURS, 4.0)}
+    f = fleet([unit("g1", 0.1)], load=8.0, stores=[battery(mw=10.0)], a_look=50, others=others, critical_mwh=4.0 * 8760)  # fmt: skip
+    assert f.look(NONE, 1).start_unknown is None and f.start_unknown() is None
+    sure = f._plan(frozenset(), False)
+    cut = dataclasses.replace(sure, shortened=True)
+    open_ = dataclasses.replace(sure, refills=False)
+    for plans, named in (((sure, cut), cut), ((cut, open_), open_), ((open_, cut), open_)):  # fmt: skip
+        monkeypatch.setattr(f, "_plan", lambda _out, critical, plans=plans: plans[critical])  # fmt: skip
+        assert f.look(NONE, 1).start_unknown is named and f.start_unknown() is named
+
+
 def test_what_the_start_can_still_change_is_on_the_upper_end(monkeypatch):
     f = fleet([unit("g1", 0.1)], load=8.0, stores=[battery(mw=10.0)], a_look=500)
     plain = f.look(NONE, 1)

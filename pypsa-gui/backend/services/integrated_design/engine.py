@@ -71,9 +71,20 @@ _FULL_STORES = C.LeftOut(
 )
 
 
-def _storage_left_out(inputs) -> tuple[C.LeftOut, ...]:
+#: Where the range covers empty and full storage at the start (``Yearly.start_unknown``).
+_START_CUT = (
+    "The repair time of “{name}” is too long to tell how full the storage starts, so the range covers empty and full "
+    "storage. Check this repair time."
+)
+_NOT_SETTLED = (
+    "The level of the storage does not settle, so the range covers empty and full storage at the start. If the storage "
+    "should refill, check that enough supply can charge it."
+)
+
+
+def _storage_left_out(inputs, plan=None) -> tuple[C.LeftOut, ...]:
     """What the simulation says about the storage at the start: full where the modelled hours are the whole year, and
-    otherwise as the hours before leave it (``run_up``), each stretch on its own."""
+    otherwise as the hours before leave it (``run_up``), each stretch on its own. ``plan``: ``Yearly.start_unknown``."""
     out = [] if all(run_up.repeated(inputs)) else [_FULL_STORES]
     alone = max(
         len(run_up.stretches_in(inputs, *period)) if again else 1
@@ -82,6 +93,8 @@ def _storage_left_out(inputs) -> tuple[C.LeftOut, ...]:
     if alone > 1:
         text = run_up.EACH_ALONE.format(n=alone)
         out.append(C.LeftOut("stretches_alone", text, C.BETTER))
+    if plan is not None:
+        out.append(C.LeftOut("storage_start", _START_CUT.format(name=plan.longest) if plan.refills else _NOT_SETTLED, C.EITHER))  # fmt: skip
     return tuple(out)
 
 
@@ -432,7 +445,7 @@ class Judge:
             # Where a battery counts, what its simulation leaves out keeps the answer open.
             held_back=(
                 *fixed["held_back"],
-                *_storage_left_out(s.fleet.inputs),
+                *_storage_left_out(s.fleet.inputs, drawn.start_unknown),
                 _SMALLER_BATTERY,
             )
             if off_grid and matters
@@ -782,7 +795,7 @@ def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
     ]  # fmt: skip
     if fleet.inputs.storage:
         out += [
-            *_storage_left_out(fleet.inputs),
+            *_storage_left_out(fleet.inputs, fleet.start_unknown()),
             *([_SMALLER_BATTERY] if off_grid else []),
         ]
     new = {x for names in offered.members.values() for x in names}

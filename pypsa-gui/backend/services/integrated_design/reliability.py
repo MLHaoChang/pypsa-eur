@@ -136,6 +136,17 @@ class Yearly:
     draws: C.Draws
     #: The same two figures of the critical load, when every other load is switched off before it.
     critical: tuple[Figure, Figure] | None = None
+    #: The run-up where nobody can tell how full the storage starts: the ranges cover empty and full storage.
+    start_unknown: run_up.Plan | None = None
+
+
+def _unknown(plan: run_up.Plan | None) -> bool:
+    return plan is not None and (plan.shortened or not plan.refills)
+
+
+def _first_unknown(plans) -> run_up.Plan | None:
+    """The one to name: a level that does not settle before a run-up that was cut."""
+    return min(filter(_unknown, plans), key=lambda p: p.refills, default=None)
 
 
 class Fleet:
@@ -199,6 +210,8 @@ class Fleet:
             for name in names[units.counts.get(cid, 0) :]
         )
 
+        plans = []
+
         def figures(critical: bool, all_mwh: float) -> tuple[Figure, Figure]:
             held = self._summed(out | self._stores, parts, draws, critical)
             helped = self._summed(out, parts, draws, critical)
@@ -208,7 +221,8 @@ class Fleet:
                 for x, most in zip(helped, mosts, strict=True)
             ]
             plan = self._plan(out, critical)
-            if plan is not None and (plan.shortened or not plan.refills):
+            plans.append(plan)
+            if _unknown(plan):
                 # Nobody can tell how full the stores start: the range covers empty and full ones.
                 full = self._summed(out, parts, draws, critical, full=True)
                 ends = [
@@ -239,7 +253,13 @@ class Fleet:
             None
             if self.others is None
             else figures(True, self.critical_mwh * self.years),
+            _first_unknown(plans),
         )
+
+    def start_unknown(self) -> run_up.Plan | None:
+        """``Yearly.start_unknown`` with every offered unit there."""
+        loads = (False,) if self.others is None else (False, True)
+        return _first_unknown([self._plan(frozenset(), x) for x in loads])
 
     def _a_year(self, sums: Sums, most: float, chance: float) -> Range:
         got = range_of(sums, most, chance)
