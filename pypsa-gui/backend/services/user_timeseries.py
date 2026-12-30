@@ -33,6 +33,7 @@ from fastapi import HTTPException
 from services.pypsa_service import PyPSAService
 from services.snapshot_index import (
     _build_period_multiindex,
+    has_unweighed_coarse_step,
     index_step_hours,
     is_coarse_axis,
 )
@@ -899,7 +900,7 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
         no_overlap = len(per_period_idx.intersection(new_idx)) == 0
         # A weekly or monthly axis keeps its steps: a finer series is averaged
         # onto them (`_step_means`), not a reason to replace them.
-        if not no_overlap and (len(new_idx) <= per_period_now or _has_coarse_steps(n)):
+        if not no_overlap and (len(new_idx) <= per_period_now or _keeps_calendar_axis(n)):
             return False
         # Grow / realign the per-period operational range to the uploaded
         # series' extent, keeping the same periods. _t tables are MultiIndex →
@@ -924,7 +925,7 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # user gave actually drives the optimisation (see docstring).
     realign = len(cur.intersection(new_idx)) == 0
     # As above: on a weekly or monthly axis only a range elsewhere replaces it.
-    if not realign and (not grew or _has_coarse_steps(n)):
+    if not realign and (not grew or _keeps_calendar_axis(n)):
         return False
     # Preserve network-side _t tables (e.g. from a freshly imported netcdf)
     # into _user_ts before set_snapshots reindexes them — otherwise rows that
@@ -954,6 +955,13 @@ def _has_coarse_steps(n) -> bool:
         return is_coarse_axis(pd.DatetimeIndex(idx), weights.to_numpy(dtype=float))
     except (TypeError, ValueError):
         return False
+
+
+def _keeps_calendar_axis(n) -> bool:
+    """Whether a finer series must leave the axis as it is: it is one of weeks
+    or months that weigh their real hours. One that still weighs an hour is from
+    before, and grows to the series' own steps as it always has."""
+    return _has_coarse_steps(n) and not has_unweighed_coarse_step(n)
 
 
 def _weigh_adopted_axis(n, blocks, was_coarse: bool) -> None:

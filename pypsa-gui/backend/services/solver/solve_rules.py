@@ -272,25 +272,11 @@ def _fixed_sizes_hold_reserves(n, cfg) -> bool:
 
 def _calendar_step_weights(n, cfg) -> bool:
     """A weekly or monthly axis with a step that weighs one hour: it was solved with energy, fuel and emissions
-    168 or 730 times too small. A step weighs its real hours now, so such an axis is from before."""
-    from services.snapshot_index import is_coarse_axis
+    168 or 730 times too small. A step weighs its real hours now, and `validate_for_run` refuses to solve such an
+    axis again."""
+    from services.snapshot_index import has_unweighed_coarse_step
 
-    sns = n.snapshots
-    weights = n.snapshot_weightings["objective"]
-    if isinstance(sns, pd.MultiIndex):
-        periods = sns.get_level_values(0)
-        blocks = [
-            (sns.get_level_values(1)[periods == p], weights[periods == p])
-            for p in periods.unique()
-        ]
-    else:
-        blocks = [(sns, weights)]
-    return any(
-        isinstance(idx, pd.DatetimeIndex)
-        and is_coarse_axis(idx, w)
-        and bool((w == 1.0).any())
-        for idx, w in blocks
-    )
+    return has_unweighed_coarse_step(n)
 
 
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one

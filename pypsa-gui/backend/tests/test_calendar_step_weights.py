@@ -9,7 +9,7 @@ import pypsa
 import pytest
 
 from services.solver import solve_rules
-from services.snapshot_index import snapshot_axis
+from services.snapshot_index import calendar_weights_default, snapshot_axis
 from services.user_timeseries import (
     _average_onto,
     _ensure_snapshots_cover_user_ts,
@@ -383,3 +383,71 @@ def test_a_template_has_the_network_axis_labels():
 
     sns, _ = _template_snapshots(_plant(), "2025-01-15T00:00", "2025-03-31T23:00", "MS")
     assert list(sns.strftime("%m-%d")) == ["01-15", "02-01", "03-01"]
+
+
+@pytest.mark.parametrize("freq,steps", [("MS", 12), ("W", 52)])
+def test_an_old_axis_at_one_hour_still_grows_to_hourly(install_network, freq, steps):
+    hours = pd.date_range("2025-01-01", periods=8760, freq="h")
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=steps, freq=freq))
+    install_network(n)
+    _upload(pd.Series(10.0, index=hours))
+    assert _ensure_snapshots_cover_user_ts(n) is True
+    assert len(n.snapshots) == 8760
+    assert n.snapshot_weightings.objective.sum() == 8760
+
+
+def test_one_hour_month_grows_and_no_month_weight_survives(install_network):
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=3, freq="MS"))
+    n.snapshot_weightings.loc[:, :] = 744.0
+    n.snapshot_weightings.iloc[-1] = 1.0
+    install_network(n)
+    _upload(pd.Series(3.0, index=pd.date_range("2025-01-01", periods=2000, freq="h")))
+    assert _ensure_snapshots_cover_user_ts(n) is True
+    assert set(n.snapshot_weightings.objective) == {1.0}
+
+
+def test_a_gap_in_an_hourly_upload_weighs_nothing(install_network):
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=3, freq="MS"))
+    n.snapshot_weightings.loc[:, :] = 720.0
+    install_network(n)
+    first = pd.date_range("2030-01-01", periods=48, freq="h")
+    later = pd.date_range("2030-02-01", periods=48, freq="h")
+    _upload(pd.Series(3.0, index=first.append(later)))
+    assert _ensure_snapshots_cover_user_ts(n) is True
+    assert set(n.snapshot_weightings.objective) == {1.0}
+
+
+def test_a_month_at_one_hour_is_refused_before_a_solve():
+    from services.solver_service import SolverConfig
+    from services.validation_service import validate_for_run
+
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=3, freq="MS"))
+
+    def codes():
+        return [i.code for i in validate_for_run(n, SolverConfig())]
+
+    assert "calendar_step_unweighed" in codes()
+    n.snapshot_weightings.loc[:, :] = 720.0
+    assert "calendar_step_unweighed" not in codes()
+
+
+def test_a_weekly_window_that_ends_earlier_in_the_day_loses_no_hours(
+    client, install_network
+):
+    n = _plant()
+    install_network(n)
+    _set(client, "2023-12-31T20:00", "2024-03-25T00:00", "W")
+    assert n.snapshot_weightings.objective.sum() == 2021
+
+
+def test_a_last_month_heavier_than_itself_is_not_the_default(client, install_network):
+    n = _plant()
+    install_network(n)
+    _set(client, "2025-01-01T00:00", "2025-03-31T23:00", "MS")
+    assert calendar_weights_default(n, "MS") is True
+    n.snapshot_weightings.iloc[-1] = 2000.0
+    assert calendar_weights_default(n, "MS") is False

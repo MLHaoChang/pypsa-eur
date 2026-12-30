@@ -152,6 +152,10 @@ def snapshot_axis(start, end, freq) -> tuple[pd.DatetimeIndex, np.ndarray]:
                    else pd.Timedelta(hours=1))
     if first >= stop:
         return labels[:0], np.zeros(0)
+    # `date_range` drops the last label when the window starts later in the day
+    # than it ends: take one step past the window and keep what starts inside it.
+    labels = pd.date_range(start, stop + to_offset(freq), freq=freq)
+    labels = labels[labels < stop]
     if len(labels) == 0 or labels[0] != first:
         labels = pd.DatetimeIndex([first]).append(labels)
     ends = labels[1:].append(pd.DatetimeIndex([min(labels[-1] + to_offset(freq), stop)]))
@@ -174,6 +178,22 @@ def is_coarse_axis(idx: pd.DatetimeIndex, hours) -> bool:
     if len(idx) == 2 and idx[1] - idx[0] >= COARSE_STEP:
         return True
     return len(idx) > 0 and float(max(hours)) * 3600 >= COARSE_STEP.total_seconds()
+
+
+def has_unweighed_coarse_step(n) -> bool:
+    """Whether a step of a week or longer still weighs one hour, in any period:
+    an axis from before steps weighed their real hours (or an import without
+    weights), which the app does not treat as a calendar axis to keep."""
+    sns = n.snapshots
+    weights = n.snapshot_weightings["objective"]
+    if isinstance(sns, pd.MultiIndex):
+        periods = sns.get_level_values(0)
+        blocks = [(sns.get_level_values(1)[periods == p], weights[periods == p])
+                  for p in periods.unique()]
+    else:
+        blocks = [(sns, weights)]
+    return any(isinstance(idx, pd.DatetimeIndex) and is_coarse_axis(idx, w)
+               and bool((w == 1.0).any()) for idx, w in blocks)
 
 
 def calendar_weights_default(n, freq: str | None) -> bool | None:
