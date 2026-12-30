@@ -112,6 +112,13 @@ describe('ageing on both sides', () => {
     expect(projectFlagWords(['ageing_battery_life_from_plan'])).toEqual(
       ['Battery life comes from the optimisation without ageing of solar and wind.'])
   })
+
+  it('names the product made less of, and its value', () => {
+    expect(projectFlagWords(['ageing_lost_product:1200.5:600250:year:NH3:export'])).toEqual(
+      ['With aged output, the site makes 1,200.5 t less NH3:export a year, worth € 600,250 at the value of lost production. It is in the figures.'])
+    expect(projectFlagWords(['ageing_lost_product_today:3::periods:H2'])).toEqual(
+      ['With aged output, the site as it stands today makes 3 t less H2 in total over the modelled periods. No value is stated for it, so the figures do not count it.'])
+  })
 })
 
 describe('codes and names from outside', () => {

@@ -3057,6 +3057,25 @@ def build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                       extra_assets=extra_assets)
 
 
+def _ageing_lost_product(key: str, aged, before: tuple, over: str) -> list[str]:
+    """One flag per product the aged solve makes less of than `before` (network,
+    capture): the tonnes and EUR more that are lost ("" where one is not stated).
+    The EUR are in the case already."""
+    from services.adequacy.process_loss import lost_production_summary
+
+    was = {r["product"]: r for r in lost_production_summary(*before)}
+    out = []
+    for row in lost_production_summary(aged.network, aged.lost_load):
+        product = row["product"]
+        more = [None if row[k] is None or was.get(product, {}).get(k, 0.0) is None
+                else row[k] - was.get(product, {}).get(k, 0.0)
+                for k in ("lost_t", "lost_eur")]
+        if any(v is not None and v > 0.5 for v in more):
+            t, eur = ("" if v is None else _num(round(v, 1)) for v in more)
+            out.append(f"{key}:{t}:{eur}:{'periods' if over else 'year'}:{product}")
+    return out
+
+
 def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
                owner: str | None = None, extra_assets: Sequence[ExtraOwnerAsset] = (),
                solve=None, solve_budget: int | None = None,
@@ -3096,26 +3115,23 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         # A budget with no room for every solve runs none: part of the answer says nothing.
         room = solve_budget is None or solve_budget >= len(points) * (1 + stands)
 
-        def side(network, conf, full_lost):
-            nonlocal solves
-            left = None if solve_budget is None else max(solve_budget - solves, 0)
-            got = A.solve_side(network, conf, points, storage, solve=solve, room=room,
-                               budget=left, lost_load=full_lost)
-            solves += got.solves
-            return got
-
-        def today(a):
-            return dataclasses.replace(baseline, network=a.network, lost_load=a.lost_load)
-
-        plan_side = side(n, cfg, lost_load)
-        aged, today_side = plan_side.aged, None
-        aged_baselines = [baseline] * len(points)
+        solved = [(n, cfg, lost_load)]
         if stands:
             conf = B.without_contracts(cfg, baseline.plan)
             if "baseline_island_rows_relaxed" in baseline.plan.flags:
                 conf = copy.copy(conf)
                 conf.island_constraints = False
-            today_side = side(baseline.network, conf, baseline.lost_load)
+            solved.append((baseline.network, conf, baseline.lost_load))
+        got, solves = A.solve_sides(solved, points, storage, solve=solve, room=room,
+                                    budget=solve_budget)
+
+        def today(a):
+            return dataclasses.replace(baseline, network=a.network, lost_load=a.lost_load)
+
+        plan_side, today_side = got[0], got[1] if stands else None
+        aged = plan_side.aged
+        aged_baselines = [baseline] * len(points)
+        if stands:
             aged_baselines = [today(a) for a in today_side.aged]
 
         def built(network, lost, other):
@@ -3155,17 +3171,20 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         more = A.unserved_mwh(aged[-1].network, aged[-1].lost_load) - A.unserved_mwh(*before)
         if more > 0.5:
             flags.append(f"ageing_unserved_mwh:{_num(round(more, 1))}{over}")
+        flags += _ageing_lost_product("ageing_lost_product", aged[-1], before, over)
         if any(not _switched_off(n, comp, name)
                for comp, df in (("StorageUnit", n.storage_units), ("Store", n.stores))
                for name in df.index):
             flags.append("ageing_battery_life_from_plan")
         if stands:
             flags.append("ageing_on_both_sides")
-            more = (A.unserved_mwh(aged_baselines[-1].network, aged_baselines[-1].lost_load)
-                    - A.unserved_mwh((full_today or baseline).network,
-                                     (full_today or baseline).lost_load))
+            last, was = aged_baselines[-1], full_today or baseline
+            more = (A.unserved_mwh(last.network, last.lost_load)
+                    - A.unserved_mwh(was.network, was.lost_load))
             if more > 0.5:
                 flags.append(f"ageing_unserved_today_mwh:{_num(round(more, 1))}{over}")
+            flags += _ageing_lost_product("ageing_lost_product_today", last,
+                                          (was.network, was.lost_load), over)
     except A.AgeingRefused as exc:
         solves += exc.solves
         out = A.not_established(case, units, exc.reason)

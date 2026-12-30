@@ -1045,6 +1045,16 @@ function yearsWords(when: string): string {
 const COST_PRELIMINARY = 'campus_cost_preliminary', COST_INCOMPLETE = 'campus_needs_unresolved'
 
 const NO_COST = 'The case counts no cost for it.'
+
+/** `<tonnes>:<EUR>:<year|periods>:<product>`; a tonnes or EUR not stated is empty. */
+function lostProductWords(lead: string, v: string): string {
+  const [t, eur, over, ...name] = v.split(':')
+  const much = t ? `${Number(t).toLocaleString('en-US')} t` : 'some'
+  const worth = eur
+    ? `, worth € ${Number(eur).toLocaleString('en-US')} at the value of lost production. It is in the figures.`
+    : '. No value is stated for it, so the figures do not count it.'
+  return `${lead} ${much} less ${name.join(':')} ${over === 'periods' ? 'in total over the modelled periods' : 'a year'}${worth}`
+}
 /** `<MWh>` or `<MWh>:periods` -> the figure and the time it is counted over (finance_case.add_ageing). */
 const unservedMwh = (v: string): [string, string] => {
   const [mwh, over] = v.split(':')
@@ -1070,6 +1080,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   ageing_battery_life_from_plan: () => 'Battery life comes from the optimisation without ageing of solar and wind.',
   ageing_unserved_mwh: v => `With aged output, ${unservedMwh(v)[0]} MWh more load goes unserved ${unservedMwh(v)[1]}. ${NO_COST}`,
   ageing_unserved_today_mwh: v => `On the site as it stands today, aged output leaves ${unservedMwh(v)[0]} MWh more load unserved ${unservedMwh(v)[1]}. ${NO_COST}`,
+  ageing_lost_product: v => lostProductWords('With aged output, the site makes', v),
+  ageing_lost_product_today: v => lostProductWords('With aged output, the site as it stands today makes', v),
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,
   export_degrades_by_generation_share: v => `Export revenue on ${exportTargetWords(v)} degrades in proportion to each owner's generator output.`,
   degradation_bill_value_negative: v => `The bill value attributed to degradation is negative${inPeriod(v)}.`,

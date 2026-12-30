@@ -21,7 +21,7 @@ efficiency. A battery's life stays that of the plan's own solve.
 
 A yearly target (`_TARGETS`, a CO2 cap among the global constraints) the aged
 side cannot meet, or keeps only by leaving more load unserved than at full output
-(`solve_side`): that side alone is solved without its targets, aged and at full
+(`solve_sides`): both sides are then solved without their targets, aged and at full
 output, and its effect is the difference of those two, so that missing the target
 never reads as a saving. Each target missed is named.
 """
@@ -483,26 +483,26 @@ class Side:
     aged: list[Aged]  # one per loss point, in their order
     full: Aged | None = None  # at full output, when the targets were left out
     missed: tuple[str, ...] = ()  # `missed_targets`
-    solves: int = 0
 
 
-def solve_side(
-    n,
-    cfg,
+def solve_sides(
+    sides,
     points,
     storage,
     *,
     solve=None,
     room: bool = True,
     budget: int | None = None,
-    lost_load=None,
-) -> Side:
-    """One side's aged solves (`solve_aged`), one per loss point of `points`, the
-    last the full loss. Where that last one has no solution with the yearly
-    targets, or leaves more load unserved than the side's own solve (`n`, with its
-    `lost_load`), the side is solved without them (`without_targets`), at those
-    points and at full output. `room` False or `budget` new LPs spent: no more
-    solves."""
+) -> tuple[list[Side], int]:
+    """The aged solves (`solve_aged`) of each side `(n, cfg, lost_load)` (its
+    own solved network and capture), one per loss point of `points`, the last
+    the full loss.
+
+    Each side's full loss is solved first. Where one has no solution with the
+    yearly targets, or leaves more load unserved than that side's own solve,
+    every side is solved without them (`without_targets`), at those points and
+    at full output: one side held to a target and the other not would compare
+    unlike things. Also gives the new LPs run. `room` False or `budget` new LPs spent: no more solves."""
     spent = 0
 
     def one(network, conf, point) -> Aged:
@@ -519,36 +519,52 @@ def solve_side(
         spent += got.solves
         return got
 
-    def left_out(free) -> Side:
-        aged = [one(*free, p) for p in points]
-        full = one(*free, [dict.fromkeys(p, 0.0) for p in points[-1]])
-        missed = missed_targets(n, cfg, aged[-1], infeasible=refused is not None)
-        return Side(aged, full, tuple(missed), spent)
-
-    refused = None
-    try:
-        last = one(n, cfg, points[-1])
-    except AgeingRefused as exc:
-        head, _, rest = exc.reason.partition(":")
-        if head != "aged_solve_failed" or "infeasible" not in rest.split(":")[0]:
-            raise
-        free = without_targets(n, cfg)
-        if free is None:
-            raise
-        refused = exc
+    firsts = []  # (full loss, its refusal, misses a target, itself without them)
+    for n, cfg, lost_load in sides:
+        last = refused = free = None
         try:
-            return left_out(free)
-        except AgeingRefused as again:
-            if not again.reason.startswith("aged_solve_failed"):
+            last = one(n, cfg, points[-1])
+        except AgeingRefused as exc:
+            head, _, rest = exc.reason.partition(":")
+            if head != "aged_solve_failed" or "infeasible" not in rest.split(":")[0]:
                 raise
-            exc.solves = again.solves
-            raise exc from again
-    # A target kept by switching load off would read as a saving.
-    served = unserved_mwh(n, lost_load)
-    more = unserved_mwh(last.network, last.lost_load) - served
-    if more > max(1e-3, 1e-6 * served) and (free := without_targets(n, cfg)):
-        return left_out(free)
-    return Side([one(n, cfg, p) for p in points[:-1]] + [last], solves=spent)
+            free = without_targets(n, cfg)
+            if free is None:
+                raise
+            refused = exc
+        else:
+            # A target kept by switching load off would read as a saving.
+            served = unserved_mwh(n, lost_load)
+            more = unserved_mwh(last.network, last.lost_load) - served
+            if more > max(1e-3, 1e-6 * served):
+                free = without_targets(n, cfg)
+        firsts.append((last, refused, free is not None, free))
+
+    alike = any(misses for _last, _refused, misses, _free in firsts)
+    out = []
+    for (n, cfg, _lost), (last, refused, misses, free) in zip(sides, firsts):
+        if alike and not misses:
+            free = without_targets(n, cfg)
+        if not alike or free is None:  # nothing of this side's to leave out
+            aged = [one(n, cfg, p) for p in points[:-1]] + [last]
+            out.append(Side(aged))
+            continue
+        try:
+            aged = [one(*free, p) for p in points]
+            full = one(*free, [dict.fromkeys(p, 0.0) for p in points[-1]])
+        except AgeingRefused as again:
+            if refused is None or not again.reason.startswith("aged_solve_failed"):
+                raise
+            refused.solves = spent
+            raise refused from again
+        # A side that kept its targets misses none, though its twin is solved without.
+        missed = (
+            missed_targets(n, cfg, aged[-1], infeasible=refused is not None)
+            if misses
+            else []
+        )
+        out.append(Side(aged, full, tuple(missed)))
+    return out, spent
 
 
 def unserved_mwh(n, lost_load) -> float:

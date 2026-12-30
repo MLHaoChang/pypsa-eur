@@ -956,3 +956,44 @@ def test_a_line_that_only_one_loss_point_has_is_read():
         "ageing:2:energy:bought",
         "ageing_base:2:energy:bought",
     ]
+
+
+# One side cannot keep the target with aged output, the other keeps it by paying
+# more: both are solved without it, so neither is charged for the target.
+def test_both_sides_leave_the_targets_out_when_one_has_to(reset_backend):
+    cap = {"co2_limit_t_per_yr": (1.5 * GAS[0] + 0.01) * 8760 / 4}
+    loose = {"co2_limit_t_per_yr": 1.0 * 8760 / 4}  # aged, all gas is 0.77 t
+    sides = []
+    for target, gas_mw in ((cap, 1.0), (loose, 2.0)):
+        n, com = _two_emitters()
+        n.generators.loc["gas", "p_nom"] = gas_mw
+        state: dict = {}
+        n, cfg = _solve(n, com, state=state, **target)
+        sides.append((n, cfg, state.get("last_lost_load")))
+
+    (project, today), solves = A.solve_sides(
+        sides, [[{"pv": HALF}], [{"pv": 2 * HALF}]], None
+    )
+
+    assert project.missed and today.missed == ()
+    cost = today.aged[-1].network.objective - today.full.network.objective
+    assert cost == pytest.approx(2.5 * 2 * HALF * COAL[1], rel=1e-4)
+    assert solves <= 8
+
+
+def test_less_product_made_with_aged_output_is_named_with_its_value(reset_backend):
+    n, com = _site(load_mw=0.0, diesel_mw=0.5, new=False)
+    n.add("Bus", "nh3")
+    n.buses.loc["nh3", "lost_production_value"] = 500.0
+    n.buses.loc["nh3", "mwh_per_t"] = 0.005
+    n.add("Load", "delivery", bus="nh3", p_set=1.0)
+    n.add("Link", "unit", bus0="b", bus1="nh3", p_nom=1.0)
+    case = _run(n, com)
+    flag, today = [f for f in case.flags if f.startswith("ageing_lost_product")]
+    key, tonnes, eur, over, product = flag.split(":")
+    assert (key, over, product) == ("ageing_lost_product", "periods", "nh3")
+    # Only hour 3 has solar below the delivery with nothing to spare.
+    lost_mwh = 0.5 * 2 * HALF
+    assert float(tonnes) == pytest.approx(lost_mwh / 0.005, abs=0.06)
+    assert float(eur) == pytest.approx(lost_mwh * 500.0, abs=0.06)
+    assert today == flag.replace("ageing_lost_product:", "ageing_lost_product_today:")
