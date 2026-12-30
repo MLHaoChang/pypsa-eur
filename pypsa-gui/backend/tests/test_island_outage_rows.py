@@ -180,7 +180,9 @@ def test_the_deficit_holds_the_losses_where_a_live_site_opens_the_tie(
 def _touched(tmp_path, *, level, scenarios, losses=None, cfg=None):
     raw = island_file()
     raw["requirements"]["scenarios"] = list(scenarios)
-    if losses is not None:
+    if losses is None:
+        raw["requirements"].pop("island_loss_mw", None)  # not stated: the assumed share
+    else:
         raw["requirements"]["island_loss_mw"] = _a(losses)
     (tmp_path / "island_config.json").write_text(json.dumps(raw))
     ctx = PyPSAService.build_context()
