@@ -143,17 +143,35 @@ def test_an_ok_does_not_carry_over_a_closed_batch_s_merge(repo):
     assert not repo.ok_holds(ok)
 
 
+def test_own_commits_are_looked_for_in_every_closed_batch(repo):
+    """`claude/batch-a` comes first and merged the lower batch's commit."""
+    repo.branch("claude/batch-z")
+    lower = repo.commit("lower.py")
+    repo.commit("late.py")
+    repo.branch("claude/batch-a")
+    repo.commit("upper.py")
+    repo.merge("claude/batch-z")
+    repo.branch("pr")
+    repo.commit("mine.py")
+    repo.merge(lower)
+    repo.pr("claude/batch-a")
+    repo.pr("claude/batch-z")
+    assert repo.waits() == [HELD.format("claude/batch-z")]
+
+
 @pytest.mark.parametrize("closed", [True, False])
-def test_nor_when_the_tree_is_the_approved_one_merged_with_master(repo, closed):
+def test_equal_content_does_not_save_an_ok_over_a_closed_batch(repo, closed):
     repo.branch("claude/batch-a")
     side = repo.commit("member.py")
     repo.branch("master")
-    repo.commit("other.py")
+    git(repo.path, "commit", "-q", "--allow-empty", "-m", "other")
     repo.commit("member.py")  # the same content, by another road
     repo.branch("pr", "master~2")
     ok = repo.commit("mine.py")
     repo.merge(side)
     repo.pr("claude/batch-a", state="closed" if closed else "open")
+    tree = carries.merge_tree(repo.path, ok, "master")[0]
+    assert tree == git(repo.path, "rev-parse", "pr^{tree}")
     assert repo.ok_holds(ok) is not closed
 
 
