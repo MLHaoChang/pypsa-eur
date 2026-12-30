@@ -13,7 +13,7 @@ Needed before: 45 goes live
 
 **Why:** the grid study reads the stored dispatch. On the data centre with all sizes fixed the UPS stands at 0 MWh, and the island check fails for it, although the site can hold 6.59 MWh at the same yearly cost (issue 47, step 0). A project is in that state after a design is taken into it (45). Then the integrated run and the project's own page would show two different answers for one design.
 
-**30 December:** 45 went live before this issue. #3541 closes the gap and goes first. Only if its reviews are not through on 30 December, 16:00Z, does a small PR come before it, words only: the list and page of "Use this design", the solve's result and the campus island verdict say that the reserves are not held. Open with GK GridSpine: with the reserves not held, nothing found so far checks `sustained_h` on a site with only the "seamless" scenario; proposal: compare `shortfall_mwh` with `ride_through_mwh` of `island_hourly.csv`, as E4 does, so that the verdict isn't a plain "pass".
+**30 December:** 45 went live before this issue. #3541 closes the gap and goes first. Only if its reviews are not through on 30 December, 16:00Z, does a small PR come before it, words only: the list and page of "Use this design", the solve's result and the campus island verdict say that the reserves are not held. **GK GridSpine, 30 December:** with the reserves not held, not known or switched off, and no "ups_bridged", an entry in `unjudged`: "not checked whether the site can run without the grid for the <x> h asked", with the fuel store where `fuel_autonomy_h` is entered. So no plain "pass". The check itself is issue 50.
 
 ## What changes
 
