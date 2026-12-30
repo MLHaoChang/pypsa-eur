@@ -43,7 +43,7 @@ from the product's code; the product is only the thing under test.
      POST `/results/investment_case` → poll → `/report` and `detail=full` →
      `export.xlsx` read back with openpyxl (every number equal, every None
      `not_established`). The equity IRR is finite and equals the adapter
-     test's pin 0.37075 (the runner's test-only `layers` hook carries the same
+     test's pin 0.37074 (the runner's test-only `layers` hook carries the same
      25 % SL-10 layer); each year's Σ cashflow lines = `cash.equity_post_tax`;
      year 1's template = the ledger's owner net; the year-1 incremental EBITDA
      identity with the bill rated by hand; the counterfactual block in the
@@ -69,8 +69,10 @@ from the product's code; the product is only the thing under test.
      a two-part battery (power 400 k · 10 y, energy 1.2 M · 15 y) on 25
      operating years from COD 2030 under `part_lifetimes` — the power part
      re-bought in 2039 and 2049, the energy part in 2044, each escalated by
-     capex 2 % from the base year; the `remaining_life_annuity` terms (cost ×
-     crf × annuity-PV factor, 5 years left on each); the identity at 7 %
+     capex 2 % from the base year; the `remaining_life_annuity` terms (cost in
+     the last study year's prices × crf × annuity-PV factor, 5 years left on
+     each), at 7 % without inflation and at the real rate with 2 % (END-VALUE-1);
+     the identity at 7 %
      with no escalation and no tax: PV(capex + replacements − TV) =
      2,199,084.18 and the project NPV = (saving − LP annuity) × af(7 %, 25);
      `scale_capex` moves parts and total; a fixed entry for a `part_lifetimes`
@@ -130,7 +132,7 @@ STUDY_URL = "/api/results/investment_case"
 REPORT_URL = "/api/results/investment_case/report"
 XLSX_URL = "/api/results/investment_case/export.xlsx"
 NE = "not_established"
-PIN_EQUITY_IRR = 0.37075032            # tests/test_finance_case_adapter.py (HiGHS, 1e-5)
+PIN_EQUITY_IRR = 0.37073629            # tests/test_finance_case_adapter.py (HiGHS, 1e-5)
 
 
 def _step(label: str, ok: bool, msg: str = "") -> None:
@@ -716,13 +718,24 @@ def scenario_m() -> None:
     _step("M: part_lifetimes re-buys power in 2039 and 2049, energy in 2044 (the last service "
           "years), escalated by capex 2 % from 2030, no contingency",
           got.keys() == want.keys() and all(_cent(got[y], v) for y, v in want.items()), f"{got}")
-    tv_power = want[2049] * crf(0.07, 10) * apf(0.07, 5)          # serves 2050–2059
-    tv_energy = want[2044] * crf(0.07, 15) * apf(0.07, 5)         # serves 2045–2059
-    _step("M: remaining_life_annuity TV = Σ base × crf(7 %, L) × af(7 %, 5) at 2054, inside EBITDA",
-          r.op.terminal is not None and _cent(float(r.op.terminal[-1]), tv_power + tv_energy)
+
+    def end_value(rate):
+        """Each part's cost in the prices of the last study year, 2054 (END-VALUE-1)."""
+        power = 400_000.0 * 1.02 ** 24 * crf(rate, 10) * apf(rate, 5)       # serves 2050–2059
+        energy = 1_200_000.0 * 1.02 ** 24 * crf(rate, 15) * apf(rate, 5)    # serves 2045–2059
+        return power + energy
+
+    tv = end_value(0.07)     # no inflation: the real rate is the nominal one
+    _step("M: remaining_life_annuity TV = Σ cost × 1.02^24 × crf(7 %, L) × af(7 %, 5) at 2054, inside EBITDA",
+          r.op.terminal is not None and _cent(float(r.op.terminal[-1]), tv)
           and float(sum(r.op.terminal[:-1])) == 0.0,
           f"{None if r.op.terminal is None else float(r.op.terminal[-1]):.2f} vs "
-          f"{tv_power + tv_energy:.2f}")
+          f"{tv:.2f}")
+    real = run_case(case(0.02, inflation=0.02), layers=no_tax).op.terminal
+    tv_real = end_value(1.07 / 1.02 - 1.0)
+    _step("M: with 2 % inflation the same TV at the real rate, 1.07 / 1.02 − 1",
+          real is not None and _cent(float(real[-1]), tv_real) and tv_real < tv,
+          f"{None if real is None else float(real[-1]):.2f} vs {tv_real:.2f}")
     flat = run_case(case(0.0), layers=no_tax)
     pv_costs = sum((float(flat.op.capex[i]) + float(flat.op.replacement[i])
                     - float(flat.op.terminal[i])) / 1.07 ** i for i in range(flat.tl.n))
@@ -817,9 +830,9 @@ def scenario_n() -> None:
     crf = 0.07 / (1 - 1.07 ** -25)
     apf = (1 - 1.07 ** -20) / 0.07
     term = [t for t in r.op.terminal_terms if t.asset == "cap"]
-    _step("N: its purchase serves 2055–2079: 20 years left, valued 90 k × 1.02^24 × crf × af(7 %, 20)",
+    _step("N: its purchase serves 2055–2079: 20 years left, valued 90 k × 1.02^29 (2059 prices) × crf × af(7 %, 20)",
           len(term) == 1 and term[0].remaining_years == 20.0
-          and _cent(term[0].value, 90_000.0 * 1.02 ** 24 * crf * apf),
+          and _cent(term[0].value, 90_000.0 * 1.02 ** 29 * crf * apf),
           f"{[(t.remaining_years, t.value) for t in term]}")
     _step("N: a grant on every asset excludes the extras (disclosed); its basis is the battery's",
           r.incentives.established() and "incentive_excludes_extra_asset:trf" in r.flags
@@ -1227,7 +1240,7 @@ def scenario_i() -> None:
     STASH["full"], STASH["fin"] = full, fin
     p = full["sections"]["project"]["payload"]
     irr = p.get("equity_post_tax_irr")
-    _step("I: the post-tax equity IRR is finite and = the pin 0.37075 (≤ 1e-5)",
+    _step("I: the post-tax equity IRR is finite and = the pin 0.37074 (≤ 1e-5)",
           irr is not None and math.isfinite(irr) and abs(irr - PIN_EQUITY_IRR) <= 1e-5,
           f"{irr}")
     _step("I: the export view carries the same headlines as the payload",

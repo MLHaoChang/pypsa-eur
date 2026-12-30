@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services import figure_words as FW
+from services.adequacy.lole_verdict import finite
 from services.finance import money_text as MT
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.campus_cost import cost_marks
@@ -92,9 +93,7 @@ NO_ISLAND = ("no island check and no grid-forming recommendation for this projec
 
 
 def _num(v: Any) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return None
-    return float(v)
+    return finite(v)
 
 
 def _pct(v: Any) -> float | None:
@@ -129,6 +128,10 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "analysis_years": p.get("analysis_years"),
         "npv_at_wacc_eur": _num(report.get("npv_at_wacc")),
         "project_pre_tax_npv_eur": _num(p.get("project_pre_tax_npv")),
+        # Only where the case counts an end value (END-VALUE-1): other reports keep their content.
+        **{out: _num(p[key]) for out, key in (("npv_without_end_value_eur", "project_post_tax_npv_without_end_value"),
+                                              ("pre_tax_npv_without_end_value_eur", "project_pre_tax_npv_without_end_value"))
+           if key in p},
         "project_irr_pre_tax_pct": _pct(irr_pre),
         "project_irr_post_tax_pct": _pct(irr_post),
         "payback_years": _num(p.get("payback_years")),
@@ -171,7 +174,12 @@ def investment_table(payload: dict, source_path: str):
     cur = FW.unit("project_npv", payload.get("currency"))
     rows = [
         (FW.name("project_npv"), F.fmt_number(payload.get("npv_at_wacc_eur"), unit=cur)),
+        *([(FW.name("project_npv_no_end_value"), F.fmt_number(payload["npv_without_end_value_eur"], unit=cur))]
+          if "npv_without_end_value_eur" in payload else []),
         (FW.name("project_npv_pre_tax"), F.fmt_number(payload.get("project_pre_tax_npv_eur"), unit=cur)),
+        *([(FW.name("project_npv_pre_tax_no_end_value"),
+            F.fmt_number(payload["pre_tax_npv_without_end_value_eur"], unit=cur))]
+          if "pre_tax_npv_without_end_value_eur" in payload else []),
         ("Project IRR before tax", F.fmt_number(payload.get("project_irr_pre_tax_pct"), unit="%", digits=1)),
         ("Project IRR after tax", F.fmt_number(payload.get("project_irr_post_tax_pct"), unit="%", digits=1)),
         # As collected: the evidence hash of every stored report holds this label. The reader's words

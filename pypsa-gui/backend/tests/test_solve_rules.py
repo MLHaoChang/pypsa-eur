@@ -170,4 +170,6 @@ def test_no_merge_drops_a_rule():
         "margin_rings",
         "margin_battery_control",
         "hourly_removal_unpaid",
+        "smoothing_per_period",
+        "fixed_sizes_hold_reserves",
     ]

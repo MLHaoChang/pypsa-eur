@@ -637,6 +637,21 @@ def _differences(run_dir) -> list:
                    ("unit", "field", "island_settings", "campus_file"), cells)]
 
 
+def _reserves_said(tables, run_dir) -> None:
+    """Notes where the hours judged are run without the reserves, or nobody knows (``held_reserves``): in full on the
+    critical hours, or the first summary where a run has no such table, and in short on the summaries below."""
+    from services.solver.held_reserves import said_in_short, said_of_run
+
+    told = said_of_run(run_dir)
+    judged = [t for t in tables if t["id"] in ("static_summary", "freq_summary")]
+    if told is None or not judged:
+        return
+    # The page hides a table without a row.
+    first, *below = [t for t in tables if t["id"] == "island_hours" and t["rows"]] + judged
+    for table, note in [(first, told), *((t, said_in_short(told, first["title"])) for t in below)]:
+        table["note"] = " ".join(filter(None, [note, table.get("note")]))
+
+
 def _cell(value):
     return " / ".join(str(v) for v in value) if isinstance(value, list) else value
 
@@ -660,12 +675,16 @@ def island_report(project) -> dict:
 
     state = ce.get_island(project)
     tables, missing = [], []
-    if state["config"] is None:
+    try:
+        island = validate(state["config"]) if state["config"] is not None else None
+    except ce.ContractError:
+        island = None
+    if island is None:
         # The island-hours results below come from the campus's own island
         # data (I1), so they are shown without the sidecar too.
-        missing.append("island_config.json")
+        damaged = state["config"] is not None or state["config_unreadable"]
+        missing.append("island_config.json" + (" (cannot be read)" if damaged else ""))
     else:
-        island = validate(state["config"])
         tables += [_requirements(island), _units(island)]
         study = state["study"]
         if study is None:
@@ -681,7 +700,7 @@ def island_report(project) -> dict:
         tables.append(hours)
     if not closed:
         tables += _differences(run_dir)
-        tables += _static_tables(run_dir, missing)
-        tables += _freq_tables(run_dir, missing)
+        tables += _static_tables(run_dir, missing) + _freq_tables(run_dir, missing)
+        _reserves_said(tables, run_dir)
     return _finite(json.loads(json.dumps({"caveat": CAVEAT, "tables": tables, "missing": missing},
                                          default=ce._jsonable)))

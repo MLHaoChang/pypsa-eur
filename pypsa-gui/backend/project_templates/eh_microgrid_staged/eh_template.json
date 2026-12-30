@@ -66,7 +66,7 @@
     },
     {
       "item": "island rows",
-      "note": "measured 2026-12-28 on this plan, sized at the real rate and with battery wear: battery 6 (existing) + 6.00 / 5.05 / 2.13 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +40.4 M EUR; no event fails the frequency check in any of the 504 hours",
+      "note": "measured 2026-12-30 on this plan, sized at the real rate and with battery wear: battery 6 (existing) + 6.00 / 5.05 / 2.13 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +41.6 M EUR; no event fails the frequency check in any of the 504 hours",
       "source": "assumed",
       "value": "on, seamless: the islanding step and the island's own events (the largest load step, any one unit's trip, the PV lost), its losses and the energy in each battery"
     },

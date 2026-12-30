@@ -20,11 +20,11 @@ import { RUN_NAME } from '../../../utils/runStatus'
 import { figureBasis, figureName } from '../../../utils/figureWords'
 import { guidedCostWords, netRevenueBasis } from '../../results/costBasis'
 import { ageingOnce } from '../../results/investment/ageingWords'
-import { fmtHeadline, HEADLINES, headlines, costConversion, reportCurrency, studyStale } from '../../results/investment/financeModel'
+import { endValueCarries, fmtHeadline, HEADLINES, headlines, costConversion, reportCurrency, studyStale } from '../../results/investment/financeModel'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { useChapterTiles } from '../ChaptersSection'
-import { equityNpvBeside, npvFigure, preTaxBasis, REPORT_CURRENCY, type ChapterInputs } from '../chapters'
+import { equityNpvBeside, npvWithoutEndValue, npvFigure, preTaxBasis, REPORT_CURRENCY, type ChapterInputs } from '../chapters'
 import { plainReason } from '../plainWords'
 
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
@@ -92,6 +92,8 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
   const icCurrency = (icReport && reportCurrency(icReport)) ?? REPORT_CURRENCY
   const npv = icReport ? npvFigure(icReport) : null
   // FIN-10 (owner): the equity NPV beside the project NPV when the cost of equity differs from the WACC.
+  // END-VALUE-1: also beside an NPV that only its missing end value keeps from being established.
+  const bareNpv = icReport ? npvWithoutEndValue(icReport) : null
   const equityNpv = icReport && npv?.id === 'project_npv' && npv.value != null ? equityNpvBeside(icReport) : null
   // Why the NPV is not established, in the case's own words (UX 35 #4).
   const npvNote = icReport ? headlines(icReport).find(h => h.id === 'npv_at_wacc')?.note ?? null : null
@@ -132,8 +134,13 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
       <Kpi testId="hub-plant-npv" label={figureName(npv.id)}
         value={npv.value != null ? signedMoney(npv.value, icCurrency) : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
         basis={npv.id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(icReport)}
+        caveat={endValueCarries(npv.value, bareNpv?.value)}
         reason={npvReason}
         link={OPEN_CASE} />
+      {bareNpv && (
+        <Kpi testId="hub-plant-npv-no-end-value" label={figureName(bareNpv.id)}
+          value={signedMoney(bareNpv.value, icCurrency)} state="ready" basis={figureBasis(bareNpv.id)} link={OPEN_CASE} />
+      )}
       <Kpi testId="hub-plant-irr" label={irr.label}
         value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null || irr.marked ? 'ready' : 'unavailable'}
         caveat={irr.marked && `Not shown as a main figure. ${irr.marked}`}

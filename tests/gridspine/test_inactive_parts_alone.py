@@ -15,7 +15,7 @@ from gridspine.producers.pypsa_nodal import run_uc
 def ring(dead):
     n = pypsa.Network()
     n.add("Bus", ["a", "b", "c"], v_nom=110.0)
-    n.add("Generator", "ga", bus="a", p_nom=100.0, marginal_cost=1.0)
+    n.add("Generator", "ga", bus="a", p_nom=100.0, marginal_cost=1.0, marginal_cost_quadratic=0.01)
     n.add("Generator", "gb", bus="b", p_nom=100.0, marginal_cost=5.0)
     n.add("Load", "load", bus="c", p_set=60.0)
     for name, (one, other) in {"ab": "ab", "bc": "bc", "ca": "ca"}.items():
@@ -23,6 +23,7 @@ def ring(dead):
     if dead:
         n.add("Line", "off", bus0="a", bus1="c", x=1.0, s_nom=35.0, active=False)
         n.add("Store", "off", bus="c", e_nom=5.0, active=False)
+        n.add("Generator", "off", bus="c", marginal_cost_quadratic=0.5, active=False)
     return run_uc(n)
 
 without, with_off = ring(False), ring(True)

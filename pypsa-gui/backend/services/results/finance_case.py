@@ -631,7 +631,7 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, first_years: dict[str, int
              and any(a in site and same_party(c.seller, receiver[a]) for a in c.asset_ids)]
     if not twice:
         return {}
-    price = _committed_price(n, parsed.export_link, n.meta.get(_lp.META_LINKS) or {})
+    price = _committed_price(n, parsed.export_link, _lp.links_record(n) or {})
     away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
     parties = {c.id: c.seller.strip().casefold() for c in twice}
     share = {who: np.ones(len(n.snapshots)) if vf.export_revenue_to != "asset_owner" else
@@ -2426,7 +2426,7 @@ def _committed_price(n, link: str | None, solved: dict) -> np.ndarray | None:
 def _import_price(n, parsed, sides) -> tuple[np.ndarray, np.ndarray, str | None]:
     """(the site's import MW, what a MWh of it costs, why that is not one price per interval or None):
     the flow-weighted committed tariff on the import members plus the grid supply's price."""
-    solved = n.meta.get(_lp.META_LINKS) or {}
+    solved = _lp.links_record(n) or {}
     p0 = n.links_t.p0
     members = [m for m in _lp.import_links(parsed) if m in n.links.index]
     imp = np.zeros(len(n.snapshots))
@@ -2505,7 +2505,7 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
             charge_known = False
         else:
             total_charge += ch
-    solved = n.meta.get(_lp.META_LINKS) or {}
+    solved = _lp.links_record(n) or {}
     imp, import_price, imp_reason = _import_price(n, parsed, sides)
     surplus_price: np.ndarray | None
     if parsed.export_link is None or parsed.export_link not in n.links.index:
@@ -3228,7 +3228,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                              "no commercial config, no value_flows, or no solve")
     inputs, vf, ledger, conservation = got
     parsed = _lp._parse(cfg.commercial)
-    if _lp.ppa_priced_without_share(parsed, n.meta.get(_lp.META_LINKS)):
+    if _lp.ppa_priced_without_share(parsed, _lp.links_record(n)):
         # The whole site ran on a wrong price, so no owner's figures stand on it (E5-10).
         partly = ", ".join(f"“{c.id}”" for c in _lp.dispatch_ppas(parsed) if c.share != 1.0)
         raise FinanceRefused("ppa_recipe_changed",
@@ -3570,6 +3570,9 @@ def _canon(o):
             # DC chain 45: a case without degradation keeps its hash.
             if not o.degradation:
                 del out["degradation"]
+            # END-VALUE-1: a stored case valued by the older rule reads out of date.
+            if o.inputs.terminal_value.method == "remaining_life_annuity":
+                out["end_value"] = "real rate, last year's prices"
             # K4 (party board): a case without other parties keeps its hash; with
             # them it enters the hash, since the report reads it.
             if not o.party_scope:

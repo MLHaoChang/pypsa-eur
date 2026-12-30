@@ -619,7 +619,7 @@ SOLVES = {
     (
         "services/solver_service.py",
         "run_simulation",
-    ): 3,  # build_lp_chain: SCLOPF, rolling; and a power flow
+    ): 4,  # build_lp_chain: SCLOPF, rolling; a power flow; and held_reserves.solve, around _solve_once below
     (
         "services/solver_service.py",
         "_solve_once",

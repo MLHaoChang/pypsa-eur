@@ -1,0 +1,8 @@
+{
+  "kinds": {
+    "island_cuts_unreadable": {
+      "surface": "inline",
+      "why": "The applied frequency cuts of the project cannot be read. The answer says to clear them and propose them again, which the assistant or the user can do."
+    }
+  }
+}

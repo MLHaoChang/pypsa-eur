@@ -920,7 +920,7 @@ def input_stamp(ctx) -> dict[str, Any] | None:
         return None
     # "plain": the `exact=False` form, the one a stage pins (``study_chain``).
     # The study solves the network too: the solve rules that reached it (`solve_rules`), when any did.
-    rules = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
+    rules = solve_rules.touching_in(ctx)
     return {"recipe": INPUT_STAMP_RECIPE, "version": runs.vouching_versions()[0],
             "form": "plain", "digest": digest, **({"solve_rules": rules} if rules else {}),
             # Only where a rule applies: every other stamp stays as it was.
@@ -981,7 +981,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     ):
         return {"state": "stale", "reason": "study_rules"}
     held = stamp.get("solve_rules") or {}
-    today = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
+    today = solve_rules.touching_in(ctx)
     if any(held.get(name) != version for name, version in today.items()):
         return {"state": "stale", "reason": "solve_rules"}
     # The sidecar basis lives on the study record (te 59). A report with no
