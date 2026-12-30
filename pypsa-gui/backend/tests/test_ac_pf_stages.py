@@ -389,6 +389,12 @@ def test_each_period_equals_a_project_that_has_only_its_parts():
         ):
             alone = getattr(getattr(one, f"{component}_t"), attr).loc[period]
             table = getattr(getattr(n, f"{component}_t"), attr).loc[period]
+            # a balancing unit without a setpoint has no MW in a flow without stages (PyPSA adds the balance to
+            # an empty number); per period it has one, which the log names
+            table = table.where(
+                alone.reindex(columns=table.columns).notna()
+                | ~table.columns.isin(alone.columns)
+            )
             pd.testing.assert_frame_equal(
                 table[alone.columns], alone, check_names=False, rtol=0, atol=1e-6
             )
@@ -445,14 +451,44 @@ def test_after_a_solve_a_built_line_without_a_size_is_named():
 def test_an_island_keeps_its_slack_when_the_other_loses_its_own():
     n = two_lines()
     n.generators.loc["g", "lifetime"] = 10  # retired before 2040
-    n.add("Generator", "g2", bus="a", p_nom=100.0, marginal_cost=2.0, build_year=2035, lifetime=40)
+    n.add(
+        "Generator",
+        "g2",
+        bus="a",
+        p_nom=100.0,
+        marginal_cost=2.0,
+        build_year=2035,
+        lifetime=40,
+    )
     n.add("Bus", ["c", "d"], v_nom=33.0, carrier="AC", control=["Slack", "PQ"])
-    n.add("Generator", "far", bus="c", p_nom=50.0, marginal_cost=1.0, control="Slack", build_year=2025, lifetime=40)
+    n.add(
+        "Generator",
+        "far",
+        bus="c",
+        p_nom=50.0,
+        marginal_cost=1.0,
+        control="Slack",
+        build_year=2025,
+        lifetime=40,
+    )
     n.add("Load", "ld", bus="d", p_set=5.0)
-    n.add("Line", "cd", bus0="c", bus1="d", r=0.1, x=1.0, s_nom=20.0, build_year=2025, lifetime=40)
+    n.add(
+        "Line",
+        "cd",
+        bus0="c",
+        bus1="d",
+        r=0.1,
+        x=1.0,
+        s_nom=20.0,
+        build_year=2025,
+        lifetime=40,
+    )
     status, log, state = solved(n)
     assert status == ("ok", "lopf+ac_pf_ok"), log
-    by_period = {row["period"]: [s["generator"] for s in row["slacks"]] for row in state["ac_pf_notes"]["periods"]}
+    by_period = {
+        row["period"]: [s["generator"] for s in row["slacks"]]
+        for row in state["ac_pf_notes"]["periods"]
+    }
     assert sorted(by_period[2030]) == ["far", "g"]
     assert sorted(by_period[2040]) == ["far", "g2"]
 
@@ -466,6 +502,25 @@ def test_an_unstated_reactive_demand_is_filled_in_every_period():
     # the load of 40 MW has no Mvar typed: the flow gives it some, in each period the same
     assert at(state["ac_pf_results"]["buses_t.q"], 2030)["b"] < -5
     assert q.loc[2030].iloc[0] == pytest.approx(q.loc[2040].iloc[0], abs=1e-6)
+
+
+def test_each_period_names_what_balances_it_and_how_much():
+    n = two_lines()
+    n.generators.loc["g", "p_nom"] = 40.1  # 40.148 MW with one line, 40.074 MW with two
+    status, log = run(n)
+    assert status == ("ok", "ok"), log
+    assert (
+        "investment period 2030: generator “g” balances the flow at bus “a”, giving up to 40.15 MW"
+        in log
+    )
+    assert (
+        "That is more than its size of 40.1 MW."
+        in log.split("investment period 2040")[0]
+    )
+    assert (
+        "investment period 2040: generator “g” balances the flow at bus “a”, giving up to 40.07 MW"
+        in log
+    )
 
 
 def test_a_flow_alone_refuses_a_transformer_of_size_zero_by_name():

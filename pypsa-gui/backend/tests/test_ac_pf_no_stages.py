@@ -240,7 +240,9 @@ def test_stages_are_read_from_the_periods_or_the_hours():
 STORED = ("beside the plan", "over the plan", "on its own")
 
 
-def _save_with_a_flow(client, name, how, monkeypatch, install_network, session_ctx, old=True):
+def _save_with_a_flow(
+    client, name, how, monkeypatch, install_network, session_ctx, old=True
+):
     """Solve and save the staged project; with ``how`` the flow ran too, as it did before it ran per period."""
     from services.solver import pf_stages
 
@@ -474,7 +476,9 @@ def test_a_flow_that_ran_per_period_is_kept_by_save_copy_and_import(
     how, client, api_project, install_network, session_ctx, monkeypatch
 ):
     name = api_project("staged")
-    _save_with_a_flow(client, name, how, monkeypatch, install_network, session_ctx, old=False)
+    _save_with_a_flow(
+        client, name, how, monkeypatch, install_network, session_ctx, old=False
+    )
 
     def kept(project):
         loaded = client.get(f"/api/projects/{project}")
@@ -492,7 +496,9 @@ def test_a_flow_that_ran_per_period_is_kept_by_save_copy_and_import(
         assert flows.loc[2040]["new"].abs().max() > 1.0
 
     kept(name)
-    copied = client.post(f"/api/projects/{name}-copy", params={"force": True, "rebind": True})
+    copied = client.post(
+        f"/api/projects/{name}-copy", params={"force": True, "rebind": True}
+    )
     assert copied.status_code == 200, copied.text
     install_network(pypsa.Network())
     kept(f"{name}-copy")

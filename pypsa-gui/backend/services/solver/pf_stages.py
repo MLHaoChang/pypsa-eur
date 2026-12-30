@@ -145,6 +145,34 @@ def _slack_units(n) -> list[dict]:
     return out
 
 
+def _say_slacks(n, one: Period, sized_by_solve: bool, say) -> None:
+    """Name the unit that balances each part and the most it gives, in the hours that solved. Marks ``over_size``."""
+    hours = one.hours[[ok is True for ok in one.ok]]
+    for slack in one.slacks:
+        name = slack["generator"]
+        slack["over_size"] = False
+        if not len(hours):
+            continue
+        row = n.generators.loc[name]
+        size = (
+            row["p_nom_opt"]
+            if sized_by_solve and row["p_nom_extendable"]
+            else row["p_nom"]
+        )
+        p = float(n.generators_t.p[name].loc[hours].abs().max())
+        q = float(n.generators_t.q[name].loc[hours].abs().max())
+        slack["over_size"] = p > size * (1 + 1e-6)
+        say(
+            f"AC PF: investment period {one.period}: generator “{name}” balances the flow at bus “{slack['bus']}”, "
+            f"giving up to {p:.4g} MW and {q:.4g} Mvar."
+            + (
+                f" That is more than its size of {size:.4g} MW."
+                if slack["over_size"]
+                else ""
+            )
+        )
+
+
 def _idle_buses(n) -> pd.Index:
     """Buses on which nothing stands."""
     used: set = set()
@@ -218,6 +246,9 @@ def solve(
                     for name in ("Bus", "Generator")
                     if "control" in n.c[name].static
                 }
+                # PyPSA works the balancing unit's MW out from its setpoint: an empty one would leave no figure.
+                setpoints = n.generators["p_set"].copy()
+                n.generators["p_set"] = setpoints.fillna(0.0)
                 try:
                     one.refused = (
                         None if sized_by_solve else _size_zero(n)
@@ -229,12 +260,19 @@ def solve(
                             n, lambda m: pf(m, hours), drawn, hours=hours
                         )
                         one.ok = converged(result, hours)
-                        failed = [str(hour) for hour, ok in zip(hours.get_level_values(1), one.ok) if ok is False]
+                        failed = [
+                            str(hour)
+                            for hour, ok in zip(hours.get_level_values(1), one.ok)
+                            if ok is False
+                        ]
                         if failed:
-                            say(f"AC PF: investment period {period}: {len(failed)} of {len(hours)} snapshot(s) did "
-                                f"not converge, the first at {failed[0]}.")
+                            say(
+                                f"AC PF: investment period {period}: {len(failed)} of {len(hours)} snapshot(s) did "
+                                f"not converge, the first at {failed[0]}."
+                            )
                         rows.append(_rows(n, hours))
                         one.slacks = _slack_units(n)
+                        _say_slacks(n, one, sized_by_solve, say)
                         standing = n.buses.index.difference(_idle_buses(n))
                         slack_of[standing] = balanced[standing]
                         one.slack_bus = (
@@ -242,6 +280,7 @@ def solve(
                         )
                         seeded_by += [name for name in seeded if name not in seeded_by]
                 finally:
+                    n.generators["p_set"] = setpoints
                     for name, values in controls.items():
                         n.c[name].static.loc[values.index, "control"] = values
             if one.refused is not None:
