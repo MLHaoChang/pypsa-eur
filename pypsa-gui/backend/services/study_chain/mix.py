@@ -714,6 +714,12 @@ SCHEDULE_FIGURE = (
     "out of date: an app update corrected the availability, which left out the "
     "connection schedule. Run this option again."
 )
+#: The availability of a design with a limited connection or feeder, stored
+#: before it counted the limit (E4-07).
+LIMITS_FIGURE = (
+    "out of date: an app update corrected how the reliability diagram counts a "
+    "limited connection or feeder. Run this option again."
+)
 CFE_GRID_ASSUMED = "assumed: the grid counted as not carbon-free"
 
 
@@ -763,11 +769,18 @@ def _cfe(n, cfg) -> dict:
 def _availability(n, target: float | None) -> dict:
     from services.adequacy.energization import has_flat_schedule
     from services.adequacy.activity import period_blocks
-    from services.adequacy.rbd import PeriodDiagramError, period_rbds
+    from services.adequacy.rbd import (
+        PeriodDiagramError,
+        has_limited_branch,
+        period_rbds,
+    )
     from services.study_chain import availability as AV
-    from services.study_chain.record import SCHEDULE_KEY
+    from services.study_chain.record import LIMITS_KEY, SCHEDULE_KEY
 
-    counted = {SCHEDULE_KEY: True} if has_flat_schedule(n) else {}
+    counted = {
+        **({SCHEDULE_KEY: True} if has_flat_schedule(n) else {}),
+        **({LIMITS_KEY: True} if has_limited_branch(n) else {}),
+    }
     try:
         m = AV.period_metric(period_rbds(n), target=target)
     except PeriodDiagramError as exc:
