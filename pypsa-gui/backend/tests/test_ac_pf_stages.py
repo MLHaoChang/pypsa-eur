@@ -639,7 +639,47 @@ def test_only_a_project_built_in_stages_is_calculated_per_period():
 
     one = two_lines(periods=(2040,))
     assert pf_stages.periods(one) is None, "one period in which everything stands"
-    flat = two_lines(periods=(2040,))
+    flat = pypsa.Network()
     flat.set_snapshots(pd.date_range("2040-01-01", periods=1, freq="h"))
     assert pf_stages.periods(flat) is None
     assert [p for p, _ in pf_stages.periods(two_lines())] == [2030, 2040]
+
+
+def flow_of(n):
+    from services.solver import pf_stages
+
+    return pf_stages.solve(
+        n,
+        lambda m, hours: (m.pf(hours), []),
+        sized_by_solve=False,
+        converged=lambda r, h: [True] * len(h),
+    )
+
+
+def test_what_a_link_delivers_in_another_period_does_not_feed_this_one():
+    n = site_fed_by_a_link()
+    n.links.loc["feed", "build_year"] = 2030
+    n.links_t.p_set = pd.DataFrame({"feed": [0.0, 5.0]}, index=n.snapshots)
+    flow = flow_of(n)
+    assert flow.ok == [False, True]
+    assert "“site” needs up to 5 MW" in flow.periods[0].refused
+
+
+def test_a_part_that_gets_power_in_another_period_only_needs_no_stand_in_here():
+    n = site_fed_by_a_link()
+    n.links.loc["feed", "build_year"] = 2030
+    n.links_t.p_set = pd.DataFrame({"feed": [0.0, 5.0]}, index=n.snapshots)
+    n.loads_t.p_set = pd.DataFrame({"site load": [0.0, 5.0]}, index=n.snapshots)
+    n.add("Generator", "later", bus="site", p_nom=10.0, build_year=2045, lifetime=40)
+    first, second = flow_of(n).periods
+    assert first.parts == []
+    assert [part["bus"] for part in second.parts] == ["site"]
+
+
+def test_the_slack_that_a_period_chose_is_not_left_on_the_project():
+    n = two_lines()
+    n.buses["control"] = "PQ"
+    n.generators["control"] = "PQ"
+    flow_of(n)
+    assert n.generators["control"].tolist() == ["PQ"]
+    assert n.buses["control"].tolist() == ["PQ", "PQ"]
