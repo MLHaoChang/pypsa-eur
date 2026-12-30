@@ -1223,7 +1223,7 @@ def run_front_study(
             "pinned": True,
             "note": (
                 "every point is sampled with the same seed and the "
-                "same number of draws; certify the chosen point "
+                "same number of draws; check the chosen point "
                 "with the full MC"
             ),
             "unit_note": (

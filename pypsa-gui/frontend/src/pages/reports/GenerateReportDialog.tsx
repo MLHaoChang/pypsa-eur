@@ -43,7 +43,7 @@ export interface SectionChoice { id: string; title: string }
 export const DEFAULT_SECTION_CHOICES: readonly SectionChoice[] = [
   { id: 'executive_summary', title: 'Executive summary' },
   { id: 'target', title: 'Availability target and achieved adequacy' },
-  { id: 'certification', title: 'Certification (sequential Monte Carlo)' },
+  { id: 'certification', title: 'Reliability check (sequential Monte Carlo)' },
   { id: 'cost', title: 'Cost at target' },
   { id: 'frontier', title: 'Cost-vs-availability frontier' },
   { id: 'sizing', title: 'Sizing of the least-cost plan' },
