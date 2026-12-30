@@ -225,6 +225,12 @@ def load_project_island() -> dict | None:
     return island
 
 
+def _settings_of(network) -> dict | None:
+    """The settings the solve of ``network`` keeps: those it is held to, else the project's."""
+    held = getattr(network, HELD_ATTR, None)
+    return load_project_island() if held is None else held
+
+
 def campus_f_hz(project_dir) -> float:
     """The nominal frequency of the project's campus (``campus.f_hz`` in its
     campus file, gridspine's rule: 50 or 60), 50 Hz when it has no campus
@@ -274,6 +280,28 @@ def load_applied_cuts(storage_dir) -> list[dict]:
         return list(json.loads(path.read_text()).get("cuts") or [])
     except (json.JSONDecodeError, AttributeError) as exc:
         raise IslandRefusal(f"{CUTS_FILE} is not valid: {exc}") from exc
+
+
+def fingerprint_part(cfg, storage_dir) -> str | None:
+    """What the input fingerprint appends for the island rows: None while they
+    are off (every digest stays byte-identical); else what they read outside
+    the network and the config, as JSON: the sidecar and the applied cuts as
+    written, and the campus frequency. A file a solve would refuse, or that
+    cannot be read, hashes as its refusal. A solve that leaves some cuts out
+    must hash the cuts it used here, not the file."""
+    if not getattr(cfg, "island_constraints", False) or getattr(cfg, "mode", "lopf") != "lopf":
+        return None
+    if not storage_dir:
+        return json.dumps(None)             # an unsaved project has no sidecar
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    sidecar = pathlib.Path(storage_dir) / SIDECAR_NAME
+    try:
+        inputs = {"island": json.loads(sidecar.read_text()) if sidecar.is_file() else None,
+                  "cuts": load_applied_cuts(storage_dir), "f_hz": campus_f_hz(storage_dir)}
+    except (ValueError, OSError, IslandRefusal) as exc:
+        return json.dumps({"invalid": str(exc)})
+    return json.dumps(inputs, sort_keys=True)
 
 
 _UNSET = object()
@@ -365,7 +393,7 @@ def _wrap_with_island(network, user_fn, cfg, island=_UNSET, log_queue=None,
             why += "; linearised unit commitment (I2c) is refused with them"
         raise IslandRefusal(why)
     if island is _UNSET:
-        island = load_project_island()
+        island = _settings_of(network)
     if island is None:
         raise IslandRefusal(
             "island constraints are on, but the project has no island_config.json "
@@ -488,6 +516,10 @@ FIXED_DESIGN_ATTR = "_fixed_design"
 # fixed copy (``services.adequacy.island_survival``): never committed there
 # either, so the check has the own solve's rows.
 AS_SIZED_ATTR = "_island_as_sized"
+# The settings a dispatch is held to although it sizes nothing (the integrated
+# design's, whose sets have fixed sizes): the rows are added as they are, and
+# the project's own file is not read.
+HELD_ATTR = "_island_held"
 
 
 def _sizable(n, island) -> list[tuple[str, str]]:
@@ -513,6 +545,8 @@ def dispatch_only(n, island) -> str | None:
     """Why this solve cannot buy the reserve, or None for a sizing solve."""
     if getattr(n, OPERATIONAL_ATTR, False):
         return "dispatch-only: operational re-solve"
+    if getattr(n, HELD_ATTR, None) is not None:
+        return None
     if getattr(n, FIXED_DESIGN_ATTR, None):
         return "dispatch-only: sizing off (fixed sizes)"
     for frame, name in _sizable(n, island):
@@ -603,7 +637,7 @@ def solve_uc(network, cfg, island=_UNSET):
         yield {}
         return
     if island is _UNSET:
-        island = load_project_island()
+        island = _settings_of(network)
     with linearised_uc(network, island) as kw:
         yield kw
 

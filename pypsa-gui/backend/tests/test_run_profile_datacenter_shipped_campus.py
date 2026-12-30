@@ -12,7 +12,7 @@ from services import campus_electrical_service as ce
 from services import run_actions, run_gates
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 from tests.test_campus_scan_and_grid_code_since_run import _publish
-from tests.test_eh_staged_hubs import _solve
+from tests.test_eh_staged_hubs import T, _solve
 from tests.test_run_profile_datacenter_staged import _cases, _contingency, _settle
 
 
@@ -27,7 +27,10 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
     # battery free to recharge at any hour of equal cost, and one such plan puts IT_BUS at 0.9492 pu with a
     # transformer out, against 0.95 (.scratch/engine-prices/issues/03-equal-cost-battery-hours.md).
     n, _cfg, _state = _solve(tid, monkeypatch, tmp_path)
-    n.export_to_netcdf(str(project_registry.ensure_project_dir(hub) / "network.nc"))
+    project_dir = project_registry.ensure_project_dir(hub)
+    n.export_to_netcdf(str(project_dir / "network.nc"))
+    # The settings it was solved with, as the app saves them.
+    T.write_sidecars(project_dir, tid)
     _publish(hub, "sagc_dc")
     ce.draft(hub)
     frozen = run_actions.freeze(hub)
@@ -39,6 +42,14 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
         for c in run_actions.CONTINGENCY_CHECKS
     }
     assert read == {c: ("pass", "assumed") for c in run_actions.CONTINGENCY_CHECKS}
+    row = table.loc["campus_voltage"]
+    assert row["hours_judged_with_measures"] == len(n.snapshots)
+    assert (
+        row["hours_failing_with_measures"] == row["hours_unsolved_with_measures"] == 0
+    )
+    if tid == "eh_datacenter_staged":  # the lowest of all hours, with a transformer out
+        assert row["value_with_measures"] == pytest.approx(0.9545, abs=1e-4)
+        assert row["worst_case_with_measures"] == "N-1:SITE_TRANSFO"
     step = {
         "id": "solve.3",
         "tool": run_actions.CAMPUS,

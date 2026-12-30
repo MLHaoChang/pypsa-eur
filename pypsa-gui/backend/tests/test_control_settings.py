@@ -166,6 +166,16 @@ def test_a_gfm_search_that_could_not_achieve_the_limits_is_flagged_not_hidden():
     assert sheet["ok"] is False
 
 
+def test_a_gfm_search_that_checked_nothing_is_a_flagged_row_not_a_silent_one():
+    """E8-20: it has no settings, so no row said anything."""
+    rec = _recommendation("nothing_checked")
+    rec.achievable, rec.settings = None, {}
+    sheet = _sheet(gfm=rec)
+    row = _row(sheet, "gfm_tuning")
+    assert row["status"] == "flagged" and "nothing was checked" in row["note"]
+    assert sheet["ok"] is False
+
+
 def test_without_a_recommendation_the_gfm_row_says_it_was_not_run():
     r = _row(_sheet(gfm=None), "gfm_tuning")
     assert r["status"] == "flagged" and "not run" in r["note"]

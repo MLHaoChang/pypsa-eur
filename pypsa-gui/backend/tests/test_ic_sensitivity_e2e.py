@@ -9,6 +9,7 @@ the investment case's own build on a copy (GK B (80) conditions 1, 2, 7)."""
 from __future__ import annotations
 
 import hashlib
+import copy
 import json
 import time
 from pathlib import Path
@@ -233,7 +234,7 @@ def _hand_edit(client, key):
             new = {
                 **fin,
                 "degradation_by_asset": {
-                    a: max(0.0, v + sign * 0.0025)
+                    a: v if a == "bess" else max(0.0, v + sign * 0.0025)
                     for a, v in fin["degradation_by_asset"].items()
                 },
             }
@@ -293,7 +294,7 @@ def _hand_edit(client, key):
 
 
 @pytest.mark.live_solve
-def test_each_bar_equals_the_case_re_run_by_hand(ipp):
+def test_each_bar_equals_the_case_re_run_by_hand(ipp, session_ctx):
     client, report, _root = ipp
     assert client.post(SENS).status_code == 200
     body = _poll(
@@ -306,9 +307,10 @@ def test_each_bar_equals_the_case_re_run_by_hand(ipp):
     assert body["status"] == "done", (body["stale_reason"], body["steps"])
     assert body["base"]["npv"] == report["npv_at_wacc"]
     steps = body["steps"]
-    # The PPA step names the contracts it priced; the floor names bess (0 %/yr).
+    # The PPA step names the contracts it priced. bess states 0 %/yr: it follows its wear curve, and
+    # neither step gives it a rate instead (E5-23).
     assert sorted(steps["ppa_price:low"]["contracts"]) == ["ppa_pv", "ppa_wind"]
-    assert steps["degradation:low"]["floored"] == ["bess"]
+    assert steps["degradation:low"]["floored"] == []
     assert steps["degradation:high"]["floored"] == []
     # The WACC enters no network input (the LP annuitises with the solver's own
     # rate): its steps re-solve to the base dispatch, so the IRR is the base's.
@@ -316,13 +318,19 @@ def test_each_bar_equals_the_case_re_run_by_hand(ipp):
         assert steps[f"discount_rate:{side}"]["irr"] == pytest.approx(
             report["project_irr_post_tax"], rel=1e-12
         )
+    # A cost typed in the app counts as the case's own money; a step moves the library's price, which stays
+    # one of its recorded year (MONEY-YEAR-2). So the hand edit keeps where each price came from.
+    meta = session_ctx(client).network.meta
+    recorded = copy.deepcopy(meta["asset_params"])
     for key in steps:
         undo = _hand_edit(client, key)
+        session_ctx(client).network.meta["asset_params"] = copy.deepcopy(recorded)
         try:
             _solve(client)
             got = _run_case(client)
         finally:
             undo()
+            session_ctx(client).network.meta["asset_params"] = copy.deepcopy(recorded)
         assert steps[key]["npv"] == pytest.approx(got["npv_at_wacc"], rel=1e-9), key
         assert steps[key]["irr"] == pytest.approx(
             got["project_irr_post_tax"], rel=1e-9

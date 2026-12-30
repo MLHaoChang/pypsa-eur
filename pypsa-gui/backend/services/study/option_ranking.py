@@ -723,8 +723,8 @@ def mix_figures(forks: list[dict]) -> list[dict]:
                 "co2_t_per_yr": got["co2_t_per_yr"],
                 "cfe": got["cfe"],
                 "meets_target": meets,
-                "judged_availability": avail["value"] is not None
-                and avail.get("meets_target") is not None,
+                # A period that misses it settles the plan, though another has no diagram.
+                "judged_availability": avail.get("meets_target") is False or meets,
             }
         )
     return out
@@ -823,11 +823,17 @@ def rank_mixes(figures: list[dict]) -> dict:
             "first by option id."
         )
     if pick is None:
+        missed = [r for r in rows if r["judged_availability"]]
+        open_ = [r for r in rows if not r["judged_availability"]]
         no_pick = (
-            "No mix meets the availability target, so none is recommended. Not meeting it: "
-            + ", ".join(_names(rows))
-            + "."
+            "No mix is shown to meet the availability target, so none is recommended."
+            if open_
+            else "No mix meets the availability target, so none is recommended."
         )
+        if missed:
+            no_pick += f" Not meeting it: {', '.join(_names(missed))}."
+        if open_:
+            no_pick += f" Not judged: {', '.join(_names(open_))}."
     else:
         no_pick = None
     rule = (

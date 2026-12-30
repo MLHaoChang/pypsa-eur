@@ -402,6 +402,16 @@ describe('MarginLoopPanel iteration table', () => {
     const all = table.textContent ?? ''
     expect(all).not.toMatch(/NaN|undefined|null/)
     expect(all).not.toContain('—%')
+    expect(screen.queryByTestId('margin-loop-cost-reason')).toBeNull()
+  })
+
+  it('says once why the iterates have no cost', async () => {
+    const why = "the plan was solved one period at a time, so the solve's cost covers only the last period"
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({
+      ...RUNNING_3, iterations: RUNNING_3.iterations!.map(r => ({ ...r, cost_eur: null, cost_reason: why })),
+    })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-cost-reason')).textContent).toBe(`Cost not established: ${why}.`)
   })
 
   it('renders each iterate\'s MARGIN as a percentage, never as a per-myriad', async () => {
@@ -848,6 +858,15 @@ describe('adequacy loops 04: a not-confident finish', () => {
     status: 'not_confident',
     verdict: 'Not confident: no plan was confirmed to meet 2 h.',
   }
+
+  it('says "Not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
+    const reason = 'Not decided: a reason.'
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...NOT_CONFIDENT, verdict: reason, not_decided: reason })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-status')).textContent).toBe('Not decided')
+    expect((await screen.findByTestId('margin-loop-verdict')).textContent).toBe(reason)
+    expect(screen.queryByTestId('margin-loop-not-confident-key')).toBeNull()
+  })
 
   it('says "Not confident" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(NOT_CONFIDENT)
