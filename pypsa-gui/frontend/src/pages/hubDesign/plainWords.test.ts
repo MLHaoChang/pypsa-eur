@@ -39,7 +39,7 @@ describe('plainWords', () => {
   // interval" — "draws" and "confidence interval" are statistics jargon.
   it('the inconclusive re-run effect (MC draws, confidence interval)', () => {
     expect(plainWords('re-run the MC with 1000 draws (was 500) to narrow the confidence interval'))
-      .toBe('re-run the simulation with 1000 runs (was 500) to narrow the range of the estimate')
+      .toBe('re-run the simulation with 1000 draws (was 500) to narrow the range of the estimate')
   })
 
   // P26 gate friction 3: finding titles end in "— outage-driven".
@@ -168,5 +168,12 @@ describe('plainReason (issue 19, RAW-NAMES-1)', () => {
     expect(plainReason('Class-B Link sweep skipped')).toBe('link-by-link risk sweep skipped')
     // a name the reader must type stays as written
     expect(plainReason('Type `reserve_margin` or "p_nom_max" in the field')).toBe('Type `reserve_margin` or "p_nom_max" in the field')
+  })
+  it('reads the links the sweep leaves out', async () => {
+    const { plainReason } = await import('./plainWords')
+    expect(plainReason('No link outage was ranked. Left out: “grid_import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period · “spare”, no capacity entered · and 1 more.'))
+      .toBe('No link outage was ranked. Left out: “Grid import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period · “spare”, no capacity entered · and 1 more.')
+    const tooMany = 'up to 21 links with outage data if the plan builds them all, and one sweep takes at most 20'
+    expect(plainReason(tooMany)).toBe(tooMany)
   })
 })

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A project whose stored results cover only some of its hours can be saved again after it is opened. Since the last update the save, undo and the NetCDF export failed for such a project. A mark that a file cannot hold no longer stops a save.

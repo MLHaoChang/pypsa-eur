@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
+import { sharedRow, useSharedGoal } from '../hooks/useSharedGoal'
+import { useDesignGoalStore } from '../store/designGoalStore'
+import { IntegratedGoalCard } from './hubDesign/IntegratedCards'
 import { Plus, Trash2, AlertCircle, Leaf, ArrowRight, Pencil } from 'lucide-react'
 import { simulationApi } from '../api/simulation'
 import StressScenarioEditor from './results/StressScenarioEditor'
@@ -292,14 +295,32 @@ export default function SolverSettings() {
   //   • Network  — physical-network choices: transmission losses, VOLL load
   //                shedding, N-1 SCLOPF.
   //   • Add. Constraints — global LP constraints (CO2 cap, etc).
-  type Tab = 'general' | 'solver' | 'dispatch' | 'network' | 'constraints'
+  //   • Integrated design — its goal, saved by itself.
+  type Tab = 'general' | 'solver' | 'dispatch' | 'network' | 'constraints' | 'design_goal'
   const [tab, setTab] = useState<Tab>('general')
   // A link from Assets or Economics asks for the Economic assumptions block: open
   // its tab, then scroll to it once it is on screen.
   const blockRequest = useUIStore(s => s.solverBlockRequest)
   const clearBlockRequest = useUIStore(s => s.clearSolverBlockRequest)
+  const shared = useSharedGoal()
+  // Guided has that goal as a card of its own, and nothing has a goal without a project.
+  const uiMode = useUIStore(s => s.uiMode)
+  const openProject = useUIStore(s => s.currentProject)
+  const hasDesignGoal = uiMode === 'expert' && openProject != null
   useEffect(() => {
-    if (!blockRequest || !draft) return
+    const asksGoal = blockRequest === 'goal' || blockRequest === 'co2'
+    if (!blockRequest || !draft || (asksGoal && shared.reading)) return
+    // A value that the goal of the integrated design holds too is edited there.
+    // Not so with a goal that an Improve card filled in: that is still typed here.
+    const typedHere = Object.keys(goalEdits).length > 0 || !!useImprovePrefillStore.getState().prefill?.goal
+    const row = typedHere ? null : sharedRow(blockRequest, shared)
+    if (hasDesignGoal && (row || blockRequest === 'design_goal')) {
+      // The card itself shows and focuses the target it is asked for.
+      if (row) useDesignGoalStore.getState().ask(row)
+      setTab('design_goal')
+      clearBlockRequest()
+      return
+    }
     const [want, target] = blockRequest === 'sclopf'
       ? ['network', 'solver-sclopf-panel'] as const
       : blockRequest === 'offgrid'
@@ -308,7 +329,7 @@ export default function SolverSettings() {
       ? ['dispatch', 'solver-operating-reserve'] as const
       : blockRequest === 'island'
       ? ['network', 'solver-island-constraints'] as const
-      : blockRequest === 'goal'
+      : asksGoal || blockRequest === 'reliability' || blockRequest === 'design_goal'
         ? ['network', 'solver-reliability-goal'] as const
       : blockRequest === 'scuc'
         ? ['network', 'solver-scuc'] as const
@@ -326,7 +347,7 @@ export default function SolverSettings() {
     el?.scrollIntoView({ block: 'center' })
     if (blockRequest === 'island' || blockRequest === 'cfe') el?.focus()
     clearBlockRequest()
-  }, [blockRequest, draft, tab, clearBlockRequest])
+  }, [blockRequest, draft, tab, clearBlockRequest, shared.reading, shared.shortfall, shared.co2, goalEdits, hasDesignGoal])
   // "Switch it under What the Run computes › N-1 security" (or › Load flow): the
   // General tab, scrolled to that scope cards' row.
   const [showScopeRow, setShowScopeRow] = useState<'n1_sclopf' | 'load_flow' | null>(null)
@@ -401,6 +422,7 @@ export default function SolverSettings() {
     { id: 'dispatch',    label: 'Dispatch' },
     { id: 'network',     label: 'Network' },
     { id: 'constraints', label: 'Add. Constraints' },
+    ...hasDesignGoal ? [{ id: 'design_goal' as const, label: 'Integrated design' }] : [],
   ]
 
   return (
@@ -1010,7 +1032,7 @@ export default function SolverSettings() {
       </section>
 
       {/* ── Value of Lost Load (VOLL) ────────────────────────── */}
-      <ReliabilityAssumptions draft={draft} patch={patch} goal={goal} goalEdits={goalEdits}
+      <ReliabilityAssumptions draft={draft} patch={patch} goal={goal} goalEdits={goalEdits} co2Limit={shared.co2 ? cfg?.co2_limit_t_per_yr ?? null : undefined}
         studyBasis={studyChain ? <StudyBasisTable /> : undefined}
         unsaved={improveFill && !improveFill.saved ? { voll: improveFill.voll, goal: improveFill.goal } : undefined}
         onGoalEdits={e => {
@@ -1031,6 +1053,8 @@ export default function SolverSettings() {
       {/* ── N-1 Security-Constrained LOPF ────────────────────── */}
       <SclopfPanel draft={draft} patch={patch} n1On={n1On} onShowSwitch={() => setShowScopeRow('n1_sclopf')} />
       </>}
+
+      {tab === 'design_goal' && hasDesignGoal && <IntegratedGoalCard />}
 
       {tab === 'constraints' && <>
       {/* ── Global constraints ───────────────────────────────── */}
@@ -1053,7 +1077,8 @@ export default function SolverSettings() {
             className="text-link underline underline-offset-2 hover:text-accent">Results › Adequacy</button>
         </p>
       )}
-      <div className="flex gap-2 p-3 border-t border-border bg-bg">
+      {/* The goal of the integrated design has its own "Save goal". */}
+      {tab !== 'design_goal' && <div className="flex gap-2 p-3 border-t border-border bg-bg">
         <button
           onClick={() => draft && save.mutate(draft)}
           disabled={save.isPending || saveBlock !== null}
@@ -1077,7 +1102,7 @@ export default function SolverSettings() {
           }}
           className="px-3 py-1.5 border border-border rounded text-xs text-muted hover:text-text"
         >Revert</button>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -1492,6 +1517,21 @@ export function EconomicAssumptions({
         />
       </div>
 
+      <div className="px-3 pb-3">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={draft.co2_price_pays_removal === true}
+            onChange={e => patch({ co2_price_pays_removal: e.target.checked })}
+            className="accent-accent"
+          />
+          <span className="text-xs text-text">Pay for removed CO₂ at this price</span>
+        </label>
+        <p className="text-[10px] text-muted mt-1">
+          A plant that removes CO₂ (a carrier with negative CO₂ emissions, or an hourly CO₂ figure below 0) earns the CO₂ price for each tonne. Off: it earns nothing for it. Without a CO₂ price it has no effect. A period with its own price pays that price.
+        </p>
+      </div>
+
       {/* ── Per-period CO₂ price (multi-period only) ─────────────────── */}
       <Co2PricePerPeriod draft={draft} patch={patch} />
 
@@ -1639,8 +1679,10 @@ function goalFromDraft(d: SolverConfig): ReliabilityGoal {
 // tested) without mounting the whole settings page: this component is pure
 // `(draft, patch)` with no hooks of its own.
 export function ReliabilityAssumptions({
-  draft, patch, goal = null, goalEdits = {}, onGoalEdits, unsaved, studyBasis, children,
+  draft, patch, goal = null, goalEdits = {}, onGoalEdits, unsaved, studyBasis, children, co2Limit = draft.co2_limit_t_per_yr,
 }: {
+  /** The stored CO₂ limit; without it, the draft's. */
+  co2Limit?: number | null
   draft: SolverConfig
   /** The study basis table (DC chain 40b), on a study-chain template only. */
   studyBasis?: ReactNode
@@ -1698,7 +1740,7 @@ export function ReliabilityAssumptions({
             </span>
             <ReliabilityGoalEditor mode="expert"
               goal={goal ?? goalFromDraft(draft)} edits={edits} onChange={onEdits}
-              co2Limit={draft.co2_limit_t_per_yr ?? null} cfeShare={draft.min_cfe_share ?? null} />
+              co2Limit={co2Limit ?? null} cfeShare={draft.min_cfe_share ?? null} />
           </div>
           {/* DC chain 40b: the criteria the study chain judges, beside the goal they share. */}
           {ensTargetWarning(ensShown) && (

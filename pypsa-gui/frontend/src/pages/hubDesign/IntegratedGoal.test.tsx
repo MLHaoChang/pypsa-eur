@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import examples from './__fixtures__/integratedGoal.json'
 import source from './IntegratedGoal.tsx?raw'
 import type { GoalPage } from '../../api/integratedDesign'
+import { useDesignGoalStore } from '../../store/designGoalStore'
 import { useUIStore } from '../../store/uiStore'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
@@ -36,6 +37,7 @@ const sentence = () => screen.getByTestId('integrated-goal-sentence').textConten
 
 beforeEach(() => {
   vi.clearAllMocks()
+  useDesignGoalStore.setState({ edits: {}, request: null })
   useUIStore.setState({ currentProject: 'My site', uiMode: 'expert', readOnly: false })
   stored = { ...all.confirmed, stored: true, changed: false, patch: null }
   design = { state: 'none', answer: null }

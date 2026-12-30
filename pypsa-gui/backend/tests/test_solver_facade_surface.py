@@ -230,3 +230,16 @@ def test_no_call_site_was_left_behind_by_a_move():
         "undefined name(s) — a move almost certainly left a caller behind:\n  "
         + "\n  ".join(unexpected)
     )
+
+
+def test_no_merge_drops_what_the_package_sets_for_every_solve():
+    """Without one of these lines its correction is silently gone, and only for callers that import nothing else."""
+    import ast
+    import inspect
+
+    import services.solver
+
+    lines = ast.parse(inspect.getsource(services.solver)).body
+    calls = {ast.unparse(x) for x in lines if isinstance(x, ast.Expr)}
+    set_up = ("always_on", "label_order", "module_stages", "stopped_solves", "whole_numbers")
+    assert calls >= {f"{name}.install()" for name in set_up}

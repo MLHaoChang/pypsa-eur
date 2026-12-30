@@ -3,7 +3,7 @@
 
 # E4-23 — The only feed of a load is counted only when it is a link to a load that must stay on
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done, checked 2026-12-30; left: Switched-off or parallel feeder links are now read, but the size of lines and transformers feeding critical load is still not checked.
 Rank: A
 Area: E4, Monte Carlo, hub study, screening
 

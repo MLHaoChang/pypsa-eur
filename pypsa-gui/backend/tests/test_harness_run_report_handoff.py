@@ -38,6 +38,8 @@ from tests.test_harness_run_skeleton import (  # noqa: F401
     stages,
     without_eh_study,
 )
+from tests.test_harness_engine_loops import go_quickly
+from tests.test_harness_run_loops import record_of
 from tests.test_harness_runner import (  # noqa: F401
     Clicks,
     detached,
@@ -892,16 +894,26 @@ def test_b1c_a_job_that_does_not_end_done_fails_the_step_and_holds_nothing(
             return real(path_, ctx)
 
         monkeypatch.setattr(run_report, "settle", drop)
-    record = settle(
-        runner(Clicks()),
-        path,
-        task["task_id"],
-        lambda r: (
-            (r["run"]["status"] != "running" or r["run"]["stage"] == "handoff")
+
+    def ended(r):
+        return (
+            # `waiting_job` is the solve: not yet the report
+            r["run"]["status"] not in ("running", "waiting_job")
+            or r["run"]["stage"] == "handoff"
             # the budget can stop the run while the job still runs: wait for its end
-            and run_report.report_step(r)["status"] not in ("waiting", "running")
-        ),
-    )
+        ) and run_report.report_step(r)["status"] not in ("waiting", "running")
+
+    if case == "lost":
+        # Not `settle`: a tick alone settles a lost job's step, so its wait for
+        # the step to leave `waiting` only ran out its 120 s.
+        go_quickly(runner(Clicks()), path, task, timeout=120, done=ended)
+        # The job closes its hold after it publishes its end: wait for that too.
+        assert wait_until(
+            lambda: not send_reservation.has_open_holds(record_of(path)["run"]), 30
+        )
+        record = record_of(path)
+    else:
+        record = settle(runner(Clicks()), path, task["task_id"], ended)
     step = run_report.report_step(record)
     assert step["status"] == "failed" and step["job"]["outcome"] != "done", step
     assert (

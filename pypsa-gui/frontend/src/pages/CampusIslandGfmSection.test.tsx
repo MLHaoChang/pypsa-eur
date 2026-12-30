@@ -53,8 +53,8 @@ describe('CampusIslandGfmSection', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks() })
 
   it.each([
-    ['unchanged', 'The current settings pass with margin at the 96 of 168 hours that could be checked.'],
-    ['recommended', 'Settings within the bounds make every case pass with margin at the 96 of 168 hours that could be checked.'],
+    ['unchanged', 'The current settings pass with margin in every event this search covers at the 96 of 168 hours that could be checked.'],
+    ['recommended', 'Settings within the bounds make every event this search covers pass with margin at the 96 of 168 hours that could be checked.'],
   ] as const)('a pass (%s) that leaves hours out says so and is not green', async (status, words) => {
     api.gfmSettings.mockResolvedValue(ready(rec({ status, hours_limit: 'at the 96 of 168 hours that could be checked' })))
     renderSection()
@@ -148,13 +148,15 @@ describe('CampusIslandGfmSection', () => {
     expect(screen.queryByRole('button', { name: /Apply/ })).toBeNull()
   })
 
-  it('no case evaluated reads "Not applicable", not "already pass with margin" (UX review N6)', async () => {
-    api.gfmSettings.mockResolvedValue(ready(rec({ status: 'unchanged', changed: false, settings: {}, cases: [],
-      simulations: 0, notes: ['no grid-forming converter in any case: nothing to tune'] })))
+  it('nothing checked reads "Not applicable", not "already pass with margin" (UX review N6), and names what fails (E8-20)', async () => {
+    const leftOut = 'The start from a dead bus (E4) fails in 3 of 3 hours, first at hour 0 of 2030 (nadir). This search does not cover it.'
+    api.gfmSettings.mockResolvedValue(ready(rec({ status: 'nothing_checked', achievable: null, changed: false, settings: {},
+      cases: [], simulations: 0, left_out: leftOut })))
     renderSection()
     const status = await screen.findByTestId('gfm-status')
     expect(status.textContent).toMatch(/Not applicable/)
-    expect(status.textContent).toMatch(/nothing to tune/)
+    expect(status.textContent).toMatch(/Nothing was checked: this run has no event these settings can change/)
+    expect(screen.getByTestId('gfm-left-out').textContent).toBe(leftOut)
     expect(status.textContent).not.toMatch(/pass with margin|simulations/)
     expect(screen.queryByRole('button', { name: /Apply/ })).toBeNull()
   })
@@ -163,6 +165,18 @@ describe('CampusIslandGfmSection', () => {
     api.gfmSettings.mockResolvedValue(ready(rec({ status: 'unchanged', changed: false, settings: {}, simulations: 12 })))
     renderSection()
     expect((await screen.findByTestId('gfm-status')).textContent).toMatch(/already pass with margin/)
+    expect(screen.queryByTestId('gfm-left-out')).toBeNull()
+  })
+
+  it('a pass names the failing events it does not cover too', async () => {
+    api.gfmSettings.mockResolvedValue(ready(rec({ status: 'unchanged', changed: false,
+      left_out: 'Planned islanding (E6) fails in 1 of 3 hours.' })))
+    renderSection()
+    expect((await screen.findByTestId('gfm-left-out')).textContent).toMatch(/^Planned islanding \(E6\) fails/)
+    const status = screen.getByTestId('gfm-status')
+    expect(status.textContent).toMatch(/The current settings pass with margin in every event this search covers\. \(/)
+    expect(status.textContent).not.toMatch(/nothing to change/)
+    expect(status.querySelector('span')!.className).toMatch(/warn/)
   })
 
   it('a null setting reads "not stated"', async () => {

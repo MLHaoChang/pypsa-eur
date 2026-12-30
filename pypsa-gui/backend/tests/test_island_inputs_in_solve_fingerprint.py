@@ -18,7 +18,40 @@ def _network() -> pypsa.Network:
     n.set_snapshots(range(2))
     n.add("Bus", "b")
     n.add("Load", "l", bus="b", p_set=0.1)
+    # A size left free: with every size fixed, a solve from before FIXED-RESERVES-1 is out of date by itself.
+    n.add("StorageUnit", "bess", bus="b", p_nom_extendable=True)
     return n
+
+
+def _typed(**values) -> dict:
+    return {key: {"value": value, "source": "assumed"} for key, value in values.items()}
+
+
+def island_file(redundancy=1) -> dict:
+    """A valid ``island_config.json`` for a site whose battery ``bess`` forms the grid."""
+    limits = _typed(rocof_hz_per_s=1.0, f_min_hz=47.5, f_max_hz=51.5, qss_band_hz=1.0)
+    settings = _typed(
+        pf_rated=0.95,
+        droop_pct=4.0,
+        q_droop_pct=4.0,
+        tau_f_s=0.1,
+        i_max_pu=1.2,
+        k_gfm_min=1.0,
+    )
+    return {
+        "units": {"bess": {"kind": "bess", "control": "gfm_droop", **settings}},
+        "requirements": {
+            **_typed(
+                bridge_s=600.0,
+                sustained_h=4.0,
+                rocof_window_ms=500.0,
+                gfm_margin=0.0,
+                genset_redundancy_n=redundancy,
+            ),
+            "scenarios": ["planned"],
+            "frequency_limits": {"transition": limits, "steady_island": limits},
+        },
+    }
 
 
 def _digest(project, exact, **config) -> str:
@@ -34,12 +67,18 @@ def _digest(project, exact, **config) -> str:
 
 def _write(project, redundancy=1, indent=None):
     (project / "island_config.json").write_text(
-        json.dumps({"requirements": {"genset_redundancy_n": redundancy}}, indent=indent)
+        json.dumps(island_file(redundancy), indent=indent)
     )
 
 
 def _cut(project, required):
-    cut = {"period": 2027, "hour": 5, "kind": "headroom_up", "required": required}
+    cut = {
+        "period": 2027,
+        "hour": 5,
+        "scenario": "unit_loss",
+        "kind": "headroom_up",
+        "required": required,
+    }
     (project / "island_cuts.json").write_text(json.dumps({"cuts": [cut], "trials": []}))
 
 

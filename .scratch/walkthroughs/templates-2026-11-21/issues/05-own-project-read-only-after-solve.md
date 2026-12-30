@@ -3,7 +3,7 @@
 
 # 05 — After a solve the user's own project goes read-only: "Another user is editing"
 
-Status: needs-triage
+Status: needs-triage; not confirmed (checked 2026-12-30): The cause of your own project going read-only after a long solve was never found and no fix is recorded.
 Impact: medium
 Templates: Ammonia (Guided run, switch to Expert, Run LOPF) and Concentrator (reopened after an API restart)
 Found by: template walk, 2026-11-21 (master 6b421b06)

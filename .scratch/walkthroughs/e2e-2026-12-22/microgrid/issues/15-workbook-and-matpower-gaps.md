@@ -1,6 +1,6 @@
 # Workbook Opex without the tariff, yearly sums called horizon, MATPOWER without load
 
-Status: ready-for-agent
+Status: done (#3205, #3162, #3191, #3488); merged 2026-12-29, checked against master 2026-12-30
 Severity: minor
 Area: microgrid (e2e walkthrough 2026-12-22)
 

@@ -71,6 +71,15 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 const KEEPS = 'Save the project B, overwriting its saved version'
 
+it.each(['guided', 'expert'] as const)('%s: the card names the stored results the save removes', async (mode) => {
+  await turn(mode)
+  emit('tool_pending_confirmation', { tool_use_id: 'tu-0', tool_name: 'save_project',
+    args: { name: 'B', replace_results: true }, safety_tier: 'destructive', confirmation_token: 'token-1', ttl_seconds: 300,
+    open_project: null, results_dropped: ['lost load', 'adequacy'] })
+  expect(document.getElementById('chat-confirmation-title')?.textContent)
+    .toBe('Save the project B. This removes its stored results: lost load, adequacy')
+})
+
 it.each([
   ['guided', 'B', KEEPS], ['expert', 'B', KEEPS],
   ['guided', 'A', `${KEEPS} and its chat history`], ['expert', 'A', `${KEEPS} and its chat history`],

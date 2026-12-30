@@ -129,7 +129,7 @@ def test_before_the_first_window_the_tax_is_not_established(cls):
     )
     assert res.layers == () and not [f for f in res.flags if "closed" in f]
     assert res.missing == [
-        "depreciation_class:pv:the tax pack does not hold the declining-balance rule for property bought before 2020-01-01"
+        "depreciation_class:pv: the tax pack does not hold the declining-balance rule for property bought before 2020-01-01"
     ]
 
 

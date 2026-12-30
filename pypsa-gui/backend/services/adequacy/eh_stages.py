@@ -130,11 +130,16 @@ class ImportLinkModel:
     # The Link whose unit samples this one too: both are one cable or
     # transformer (``physical_connection``).
     drawn_with: str | None = None
+    #: Where the repair time comes from (``resolve_outage_params``).
+    mttr_source: str = ""
 
     def as_payload(self) -> dict:
+        """``mttr_source`` only where the repair time is the asset's own beside the library's rate."""
         out = dataclasses.asdict(self)
         if self.drawn_with is None:
             del out["drawn_with"]
+        if not (self.source == "carrier_default" and self.mttr_source == "asset"):
+            del out["mttr_source"]
         return out
 
 
@@ -165,6 +170,8 @@ class FleetScope:
     import_links: list[str] = field(default_factory=list)
     excluded_buses: list[str] = field(default_factory=list)
     excluded_units: list[str] = field(default_factory=list)
+    # E4-38: the import Links that count in some of their hours only, and why.
+    reach_notes: list[str] = field(default_factory=list)
     # The FIRM-BLOCK part only (Links without occurrence data, islanded
     # Links at 0): netted out of the hub residual. np.ndarray (H,) or None.
     import_firm_mw: Any = None
@@ -642,6 +649,10 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     common_mode: list[dict] = []
     from services.adequacy.activity import ActivityContext, period_blocks
     actx = ActivityContext(n, "links", period_blocks(n.snapshots))
+    from services.adequacy.connected import import_hours
+    imports = import_hours(n, {lk: orient[lk] for lk in links})
+    reach_notes: list[str] = []
+    from services.adequacy.rare_outages import quoted as _quoted
     for lk in links:
         g, h = orient[lk]
         cap_max_mw, cap_series = actx.capacity_series(lk, ldf.loc[lk])
@@ -658,10 +669,25 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             eff = _series(n, lk, "efficiency", LINK_EFFICIENCY_DEFAULT)
             delivered = cap * np.clip(-_series(n, lk, "p_min_pu", 0.0), 0.0, None)
             sending = delivered * eff
+        # E4-38: it brings power only while something can feed it and an open
+        # path leads on to a load.
+        counts, why_not, fills = imports[lk]
+        aside_h = np.logical_or.reduce([np.zeros(H, dtype=bool), *fills.values()])
+        aside = delivered * aside_h if (delivered * aside_h).any() else None
+        aside_sending = None if aside is None else sending * aside_h
+        if why_not and float(delivered.max(initial=0.0)) > 0.0:
+            delivered, sending = delivered * counts, sending * counts
+            if counts.any() or aside is not None:
+                reach_notes.append(f"Import link “{lk}” is not counted in {int((~counts).sum())} of {H} time steps: {why_not}." + (
+                    "" if aside is None else
+                    f" In {int((aside > 0).sum())} of them it still charges {_quoted(sorted(fills))}, with what "
+                    "its grid has left. A grid that is not simulated is taken to have enough."))
+        else:
+            why_not = None
         cap_max = float(delivered.max()) if H else 0.0
         occ = params.loc[lk]
         src = str(occ["source"])
-        cm = _common_mode_entry(ldf, str(lk), islanded=cap_max <= 0.0)
+        cm = _common_mode_entry(ldf, str(lk), islanded=cap_max <= 0.0 and aside is None)
         if cm is not None:
             why = cm.pop("_bad", None)
             if why:
@@ -687,17 +713,17 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             import_units.append(CoptUnit(
                 name=f"link:{lk}", capacity_mw=0.0, q=float(occ["rate"]),
                 basis=str(occ["basis"] or "FOR"), mttr_hours=mttr0,
-                source=src))
+                source=src, mttr_source=str(occ["mttr_source"])))
             models.append(ImportLinkModel(
                 name=str(lk), model="sampled_unit", cap_mw_max=0.0,
                 q=float(occ["rate"]), mttr_hours=mttr0,
                 basis=str(occ["basis"] or "FOR"), source=src,
-                reason=only_away))
+                mttr_source=str(occ["mttr_source"]), reason=only_away))
             continue
-        if cap_max <= 0.0:
+        if cap_max <= 0.0 and aside is None:
             models.append(ImportLinkModel(name=str(lk), model="islanded",
                                           cap_mw_max=0.0, source=src,
-                                          reason=only_away))
+                                          reason=only_away or why_not))
             continue
         if str(lk) in boundary_excluded:
             models.append(ImportLinkModel(
@@ -709,8 +735,9 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                                 + boundary_excluded[str(lk)])
             continue
         cap_total += delivered
-        link_grid[str(lk)] = {"comp": comp[g], "delivered": delivered,
-                              "sending": sending}
+        link_grid[str(lk)] = {"comp": comp[g], "bus": g, "delivered": delivered,
+                              "sending": sending, "aside": aside,
+                              "aside_sending": aside_sending}
         mttr = float(occ["mttr_hours"]) if src != "missing" else float("nan")
         if sample_links and src != "missing":
             if (why := basis_refusal(occ)) is not None:
@@ -724,13 +751,15 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 unit = CoptUnit(
                     name=f"link:{lk}", capacity_mw=cap_max, q=float(occ["rate"]),
                     basis=str(occ["basis"] or "FOR"), mttr_hours=mttr,
-                    source=src,
-                    capacity_series=None if constant else delivered.copy())
+                    source=src, mttr_source=str(occ["mttr_source"]),
+                    capacity_series=None if constant else delivered.copy(),
+                    aside=aside)
                 import_units.append(unit)
                 models.append(ImportLinkModel(
                     name=str(lk), model="sampled_unit", cap_mw_max=cap_max,
                     q=float(occ["rate"]), mttr_hours=mttr,
-                    basis=str(occ["basis"] or "FOR"), source=src))
+                    basis=str(occ["basis"] or "FOR"), source=src,
+                    mttr_source=str(occ["mttr_source"])))
                 continue
             reason = "outage rate resolved but no finite MTTR — cannot build a chain"
         elif src == "missing":
@@ -774,6 +803,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                                             common_mode)
     scope = FleetScope(mode="hub_side", note="", import_links=list(links),
                        excluded_buses=excluded, excluded_units=sorted(units),
+                       reach_notes=reach_notes,
                        import_firm_mw=firm, import_cap_mw=cap_total,
                        link_models=models, import_units=import_units,
                        link_grid=link_grid, site_assumed=assumed or None,
@@ -1121,6 +1151,13 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs, *, island=None):
     cm_seen: list[str] = []
     for k, c in enumerate(comps):
         links = [m.name for m in live if scope.link_grid[m.name]["comp"] == c]
+        # E4-38: the Links that fill a store of the hub behind a shut connection.
+        aside = []
+        for lk in links:
+            info = scope.link_grid[lk]
+            if info.get("aside") is not None:
+                takes = info["aside_sending"]
+                aside.append((lk, np.divide(info["aside"], takes, out=np.zeros(H), where=takes > 0.0)))
         firm = np.zeros(H, dtype=np.float64)
         for lk in links:
             if lk not in sampled_links:
@@ -1131,7 +1168,9 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs, *, island=None):
         try:
             side = _hub_side_copy(
                 network, [b for b in all_buses if b not in keep])
-            g = snapshot_inputs(side, cfg=cfg, island=island)
+            g = snapshot_inputs(side, cfg=cfg, island=island,
+                ports={lk: (scope.link_grid[lk]["bus"], scope.link_grid[lk]["sending"])
+                       for lk in links})
             if g.units or _grid_binds(network, side, g.residual, deliv, ratio):
                 grid = g
             else:
@@ -1165,7 +1204,8 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs, *, island=None):
             firm_import_mw=np.ascontiguousarray(firm),
             delivery_ratio=np.ascontiguousarray(ratio),
             firm_links=tuple(lk for lk in links if lk not in sampled_links),
-            stream=k))
+            stream=k,
+            aside=tuple(aside)))
         entry = {"area": k, "links": links, "buses": sorted(keep),
                  "sampled": grid is not None and bool(grid.units), "reason": why,
                  "copt_surplus_fraction_min": None}
