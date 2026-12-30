@@ -8,6 +8,7 @@ deleted, G8 one study slot, G9 schema version).
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -239,6 +240,28 @@ def test_a_map_from_before_a_solve_rule_reads_stale_until_it_runs_again(
     monkeypatch.setattr(solve_rules, "RULES", {"fix": (1, lambda n, cfg: True)})
     assert client.get(url).json()["stale"] is True
     assert run() is False and client.get(url).json()["stale"] is False
+
+
+def test_the_map_records_the_rules_of_its_own_base_whichever_project_is_open(
+    client, studies_on, install_network, arch_solver, project_storage_dir, monkeypatch
+):
+    from tests.test_island_inputs_in_solve_fingerprint import island_file
+
+    from services.adequacy.island_config import SIDECAR_NAME
+    from services.solver import solve_rules
+    from services.solver.island import load_project_island
+
+    monkeypatch.setattr(solve_rules, "RULES", {})
+    sid = _project(client, install_network, "tm-own")
+    _project(client, install_network, "tm-bare")
+    (project_storage_dir("tm-own") / SIDECAR_NAME).write_text(json.dumps(island_file()))
+    reads = {"island": (1, lambda n, cfg: load_project_island() is not None)}
+    monkeypatch.setattr(solve_rules, "RULES", reads)
+    assert client.post("/api/projects/tm-bare/activate").status_code == 200
+    axis = {"variable": "load", "values": [1, 2]}
+    fuel = {"variable": "genset_fuel_price", "values": [1, 2]}
+    client.post(_url("tm-own", sid), json=_body(architectures=["pv"], x=axis, y=fuel))
+    assert _wait(client, "tm-own", sid)["solve_rules"] == {"island": 1}
 
 
 def test_an_edited_base_reads_stale_and_an_unknown_schema_is_not_evaluated(

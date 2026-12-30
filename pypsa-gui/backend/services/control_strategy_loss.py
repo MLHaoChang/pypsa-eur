@@ -25,6 +25,7 @@ import pandas as pd
 
 from services import campus_electrical_service as ce
 from services import campus_island_verdict as civ
+from services.solver import held_reserves
 
 try:
     from gridspine.static.separation import separation
@@ -166,7 +167,9 @@ def judge_loss(run, outages) -> dict:
             return out
     if not found.passes:
         return answer("gaps")
-    return answer("passes", covers, _NOT_COVERED)
+    open_time = held_reserves.time_unchecked(run, summary["scenarios"])
+    also = f"{open_time[:1].upper()}{open_time[1:]}." if open_time else None
+    return answer("passes", covers, _NOT_COVERED, also)
 
 
 def loss(run, cut_off, changes_control: bool) -> dict | None:

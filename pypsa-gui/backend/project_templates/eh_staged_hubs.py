@@ -251,7 +251,7 @@ def _tariff(planning=None) -> dict:
 
 
 #: The staged H2 hub's island-rows ledger row, measured on the staged plan
-#: with the rows on (re-measured 2026-12-22 at the real rate; live solves); the sidecar and unit-data rows
+#: with the rows on (re-measured 2026-12-30 with the end value at the real rate; live solves); the sidecar and unit-data rows
 #: are shared with the single-year hub (``eh_templates.H2_ISLAND_LEDGER``).
 H2_ISLAND_NOTE = ("Island rows are off: the plan is not sized to island; the island checks "
                   "report what islanding would need.")
@@ -259,10 +259,10 @@ H2_ISLAND_ROWS = {
     "item": "island rows", "value": "off (island_constraints false)",
     "source": "assumed",
     "note": "the plan is not sized to island; turn them on to plan for islanding. Measured on "
-            "this plan (sized at the real rate, 2026-12-22): at 1 h "
-            "sustained they add about 45 MW of battery in 2027, hold the grid import to about "
-            "3 MW and take the demo pre-tax NPV from +0.3 M to -42.7 M EUR; at 4 h the NPV is "
-            "-53.1 M EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts "
+            "this plan (sized at the real rate, 2026-12-30): at 1 h "
+            "sustained they add about 41 MW of battery in 2027, hold the grid import to about "
+            "3 MW and take the demo pre-tax NPV from +6.5 M to -34.6 M EUR; at 4 h the NPV is "
+            "-49.1 M EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts "
             "in)"}
 
 
@@ -807,8 +807,8 @@ def _mg_meta(T, planning=None) -> dict:
              "value": "on, seamless: the islanding step and the island's own events (the largest "
                       "load step, any one unit's trip, the PV lost), its losses and the energy in each battery",
              "source": "assumed",
-             "note": _measured("measured 2026-12-28 on this plan, sized at the real rate and with battery wear: battery 6 (existing) + "
-                     "6.00 / 5.05 / 2.13 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +40.4 M EUR; no "
+             "note": _measured("measured 2026-12-30 on this plan, sized at the real rate and with battery wear: battery 6 (existing) + "
+                     "6.00 / 5.05 / 2.13 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +41.6 M EUR; no "
                      "event fails the frequency check in any of the 504 hours", plan)},
             {"item": "existing island", "value": ", ".join(a for a in MG_EXISTING)
                                                  + f": COD {y0}-01-01, overnight cost 0",

@@ -331,6 +331,8 @@ def _stage_ens_solve(st: _Study) -> None:
         "ok", {"binding": tgt.get("binding"), "system": system,
                "metrics": metrics}, None)
     st.cost_at_target = cost.get("total_system_cost_eur")
+    from services.solver.held_reserves import state
+    st.base_reserves = state(network)
     st.battery_wear = cost.get("battery_wear_eur")
     st.period_basis = cost.get("period_basis")
     st.valued_to_year = cost.get("valued_to_year")
@@ -502,7 +504,7 @@ def study_verdict(res: dict, target_h: float | None, *, years: float,
 
     ran = f"{int(res['n_samples']):,} simulated draws"
     if target_h is None:
-        note = "No reliability goal is set: the expected hours without supply are reported, not certified"
+        note = "No reliability goal is set: the expected hours without supply are reported, and there is nothing to check them against"
         if res.get("stopped"):
             note += f"; stopped after {ran}"
         elif not res.get("precise"):
@@ -602,7 +604,7 @@ def _judged_block(st: _Study, res: dict, target_h, years: float, weights, frozen
 
     lines = res.get("rare_outages") or []
     held = []
-    if goal.get("held_by") or "joint" in goal.get("held_by_also", ()):
+    if goal.get("held_by") or {"joint", "apart"} & set(goal.get("held_by_also", ())):
         held = deciding_outages(lines, hi - target_h)
     if not held:
         verdict, note, feeder_bound = bounded(verdict, note, hi)
@@ -617,7 +619,9 @@ def _judged_block(st: _Study, res: dict, target_h, years: float, weights, frozen
         note = f"{also} {note}"
     return {"verdict": verdict, "note": note, "feeder_bound": None,
             "rare_held": {"text": note, "names": [x["name"] for x in held],
-                          "draws_needed": max(x["draws_needed"] for x in held)}}
+                          "draws_needed": (None if any(x["draws_needed"] is None for x in held)
+                                           else max(x["draws_needed"] for x in held)),
+                          **({"apart": True} if any(x["draws_needed"] is None for x in held) else {})}}
 
 
 def _stage_mc_certify(st: _Study) -> None:
@@ -656,7 +660,9 @@ def _stage_mc_certify(st: _Study) -> None:
         return _not_established(str(exc))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC hub boundary failed")
-        return _not_established(f"MC certification failed: {exc}")
+        return _not_established(f"MC reliability check failed: {exc}")
+    if boundary.get("loads_left_out"):
+        st.pack_notes.extend(boundary["loads_left_out"])
     from services.adequacy.ram_inputs import mw_note_field, note_field
 
     scope = frozen.scope or {}
@@ -674,7 +680,16 @@ def _stage_mc_certify(st: _Study) -> None:
     if frozen.mc_inputs is None:
         return _not_established(
             frozen.mc_error or "MC inputs unavailable", dict(disclosure))
-    inputs = frozen.mc_inputs
+    # DC COH 28: the pockets' feeder outages are drawn in this run; every
+    # other MC reader keeps the copper plate.
+    try:
+        inputs = mc_mod.with_pockets(
+            frozen.mc_inputs, tuple(getattr(frozen, "mc_pockets", ()) or ()))
+    except ValueError as exc:
+        return _not_established(f"MC certification failed: {exc}", dict(disclosure))
+    if getattr(inputs, "reach", ()):
+        # E4-38: the supplies it leaves out and the loads that lie apart.
+        disclosure["supply_reach"] = [list(line) for line in inputs.reach]
     zonal = frozen.zonal_inputs
     sampled = list(inputs.units)
     for area in (getattr(zonal, "areas", None) or ()):
@@ -719,10 +734,6 @@ def _stage_mc_certify(st: _Study) -> None:
     # frozen plan a later stage (fmea_top) records.
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
     pockets = list(frozen.critical_pockets or [])
-    # DC COH 28: the pockets' feeder outages are drawn in this run.
-    mc_pockets = tuple(getattr(frozen, "mc_pockets", ()) or ())
-    sampled_hub = (dataclasses.replace(inputs, pockets=mc_pockets)
-                   if mc_pockets else inputs)
     areas = tuple(zonal.areas) if zonal is not None else ()
     goal_h = None if target is None else float(target) * horizon_years
 
@@ -739,12 +750,12 @@ def _stage_mc_certify(st: _Study) -> None:
         n = int(res.get("n_samples") or 0)
         return cf.bound_undrawn(
             res, pockets, rows, weights=inputs.weights, periods=inputs.periods,
-            years=horizon_years, expected=expected_pocket_outages(sampled_hub, n),
+            years=horizon_years, expected=expected_pocket_outages(inputs, n),
             # E4-06: the same per combination of feeders out, where their MW are known.
             expected_states=expected_state_outages(
-                sampled_hub, res.get("pocket_states_drawn") or {}, n),
+                inputs, res.get("pocket_states_drawn") or {}, n),
             # E4-37: outages with a line of their own (`rare_outages`).
-            lines=lines_of_pockets(sampled_hub, n, areas=areas))
+            lines=lines_of_pockets(inputs, n, areas=areas))
 
     def _stopped():
         st.aborted = True
@@ -754,10 +765,10 @@ def _stage_mc_certify(st: _Study) -> None:
 
     try:
         res = draw_plan(
-            _simulate, sampled_hub, goal_h, areas=areas, first=st.mc_draws,
+            _simulate, inputs, goal_h, areas=areas, first=st.mc_draws,
             seed=st.mc_seed, seeded=study_seed, stop_event=st.stop_event,
             closed=[p for p in pockets if not p.bound and not p.sampled],
-            bound=_missed if mc_pockets else None, keep_stopped=True,
+            bound=_missed if inputs.pockets else None, keep_stopped=True,
             cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None),
             limit=st.mc_most_draws, every_stage=True,
             miss_limit=st.mc_miss_limit, either=True)
@@ -769,8 +780,8 @@ def _stage_mc_certify(st: _Study) -> None:
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
-        logger.exception("MC certification failed")
-        return _not_established(f"MC certification failed: {exc}",
+        logger.exception("MC reliability check failed")
+        return _not_established(f"MC reliability check failed: {exc}",
                                 dict(disclosure))
 
     lole = float(res["lole_hours"])
@@ -798,12 +809,16 @@ def _stage_mc_certify(st: _Study) -> None:
     pocket_bound_h = cf.bound_hours(pockets, inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
+    from services.adequacy.connected import STORE_ORDER
     from services.adequacy.one_unit import one_unit
     from services.adequacy.range_text import not_counted, without_data
     no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
                            storage=inputs.storage)
     left_out = not_counted(st.network, storage=inputs.storage, cfg=st.cfg,
                            buses=boundary["hub_buses"])
+    store_order = verdict == "fail" and getattr(inputs, "stores_differ", False)
+    if store_order:
+        note = f"{note + '; ' if note else ''}missed {STORE_ORDER}"
     payload = {
         "metric": "mc_lole",
         "certification_metric": pack.availability.certification_metric,
@@ -867,6 +882,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"store_order": STORE_ORDER} if store_order else {}),
         **({"no_failure_data": no_data} if no_data else {}),
         **({"not_counted": left_out} if left_out else {}),
         **one_unit((*inputs.units, *(
@@ -1016,6 +1032,7 @@ def _stage_frontier(st: _Study) -> None:
         "knee_note": knee_note,
         "knee_index_basis": "ok_points",
         "warning": result.get("warning"),
+        "reserves_note": result.get("reserves_note"),
         "aborted": bool(result.get("aborted")),
         "restore_skipped_on_private_copy": True,
         "voll_eur_per_mwh": float(st.cfg.voll or 0.0),
@@ -1452,6 +1469,8 @@ def _stage_redundancy(st: _Study) -> None:
         st.mark("redundancy", "run", solves_charged=n_attempted,
                 note=sec_note or f"{n_attempted} solves")
         st.sections["redundancy"] = (sec_status, table, sec_note)
+        if table.get("reserves_note"):
+            st.pack_notes.append(f"Redundancy: {table['reserves_note']}")
         st.solves += n_attempted
     except Exception as exc:
         logger.exception("redundancy compare failed")
@@ -1522,7 +1541,9 @@ def _stage_levers(st: _Study) -> None:
         # the same basis as each option's cost_at_target_eur (objective less
         # shed cost), so the reader can reconcile the rows with the base.
         merged = {**merged, "budget_exhausted": budget_exhausted,
-                  "base_cost_eur": st.cost_at_target}
+                  "base_cost_eur": st.cost_at_target,
+                  "reserves_note": lev.reserves_note(
+                      merged["options"], [("Base design", st.base_reserves)])}
         if skipped_kinds:
             merged = {**merged, "skipped_kinds": list(skipped_kinds)}
         if st.store is not None:
@@ -1538,6 +1559,8 @@ def _stage_levers(st: _Study) -> None:
                 note = f"{note}; soft-skipped " + ", ".join(skipped_kinds)
             st.mark("levers", "run", solves_charged=attempted, note=note)
         st.sections["levers"] = (sec_status, merged, sec_note)
+        if merged["reserves_note"]:
+            st.pack_notes.append(f"Levers: {merged['reserves_note']}")
         st.solves += attempted
     except Exception as exc:
         logger.exception("lever compare failed")
@@ -1808,7 +1831,7 @@ def _run_eh_study(
         undo=lambda: None, pack_h=arch.pack_hash(pack),
         ens_cap=pack.availability.ens_cap_permyriad,
         achieved_ens_permyriad=None, achieved_shed_hours=None,
-        cost_at_target=None, battery_wear=None, period_basis=None, valued_to_year=None, adequacy_report=None,
+        cost_at_target=None, base_reserves=None, battery_wear=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
         fixed_plan=None, on_solves=on_solves, on_drawing=on_drawing,
     )
@@ -1864,10 +1887,10 @@ def _run_eh_study(
             if certification_wanted(pack):
                 sections.setdefault("certification", (
                     "not_established", None,
-                    "MC certification required by the pack but not requested"))
+                    "the pack requires the MC reliability check, but it was not requested"))
             else:
                 sections.setdefault("certification", (
-                    "skipped", None, "no LOLE target — certification not requested"))
+                    "skipped", None, "no LOLE target — reliability check not requested"))
 
         if pack.archetype == "weak_flexible":
             # P9 thin SCR warn-only gate (feasibility flag, not co-opt).

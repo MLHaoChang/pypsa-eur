@@ -303,8 +303,9 @@ export interface McMetrics {
   warning?: string
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
-  /** What outages the draws hardly hold add to the upper ends above; absent without any. */
-  rare_outages?: { name: string }[]
+  /** What outages the draws hardly hold add to the upper ends above; absent without any. The kind
+   *  `separated parts` is no outage: loads that no open connection joins (E4-38). */
+  rare_outages?: { name: string; kind?: string }[]
 }
 
 /** One ELCC row — nine keys, always all present (spec §3, [v1.2]). */
@@ -356,6 +357,8 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** On a miss whose stores reach different loads: the order they were used in. */
+  store_order?: string
   /** E4-32: why the goal stayed undecided and what to do, in words; absent when decided. */
   undecided?: string
   /** Only one of the results with and without the batteries' help meets the goal, or the run stopped before the
@@ -1121,6 +1124,8 @@ export interface EhFleetScope {
 
 /** `sections.certification.payload` from the mc_certify stage. */
 export interface EhCertificationPayload {
+  /** On a fail whose stores reach different loads: the order they were used in. */
+  store_order?: string
   batteries?: BatteryResult | null
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
@@ -1543,6 +1548,8 @@ export interface EhRedundancyTable {
   aborted?: boolean
   selection?: { selected_id?: string | null } | null
   selection_error?: string | null
+  /** Set where only some of the solved options keep the reserves for running without the grid. */
+  reserves_note?: string | null
 }
 
 export interface EhLeverOption {
@@ -1577,6 +1584,8 @@ export interface EhLeverTable {
   options?: EhLeverOption[]
   comparable_solved?: number
   skipped_kinds?: string[]
+  /** As in `EhRedundancyTable`; the base design counts too. */
+  reserves_note?: string | null
   honesty_notes?: string[]
   aborted?: boolean
   /** True when a later solve cleared the stored table and this is the kept study report's copy. */

@@ -240,6 +240,47 @@ def test_alike_is_what_the_simulation_cannot_tell_apart():
     assert alike["storage_units", "b1"] != alike["storage_units", "b3"]
 
 
+def test_stores_behind_one_cable_are_alike_and_another_cable_tells_them_apart():
+    """A store's limits hold a series each (E4-38), and the study still compares the stores."""
+    from dataclasses import replace
+
+    import numpy as np
+
+    from services.adequacy.link_supply import sampled_fleet
+
+    n = _hub(local0="wide")
+    for name in ("b1", "b2", "b3"):
+        n.add("StorageUnit", name, bus="hub", carrier="AC", p_nom=10.0, max_hours=1.0)
+    n.storage_units["outage_range"] = "wide"
+    fleet = sampled_fleet(n)
+    most = {"b1": 5.0, "b2": 5.0, "b3": 4.0}
+    held = tuple(
+        replace(s, limits=(("cable", np.full(len(fleet.residual), most[s.name])),))
+        for s in fleet.storage
+    )
+    _units, alike = R.fleet_ranges(n, replace(fleet, storage=held))
+    keys = [alike["storage_units", b] for b in ("b1", "b2", "b3")]
+    assert keys[0] == keys[1] != keys[2]
+    assert len(set(keys)) == 2
+
+
+def test_a_draw_gets_the_same_battery_power_alone_and_beside_others():
+    """What a cable lets through is worked out for the draws with a shortfall only; the others keep the power."""
+    import numpy as np
+
+    from services.adequacy.mc import StorageSpec, store_gate
+
+    stores = [
+        StorageSpec(b, 10.0, 40.0, 1.0, 1.0, limits=(("cable", np.full(1, 12.0)),))
+        for b in ("b1", "b2")
+    ]
+    gate = store_gate(stores, 0, 1, any_series=False)
+    power = np.full(2, 10.0)
+    soc = np.array([[30.0, 30.0, 5.0], [20.0, 20.0, 40.0]])
+    held = gate(0, power, np.array([15.0, -15.0, 15.0]), soc)
+    assert held.tolist() == [[10.0, 10.0, 2.0], [2.0, 10.0, 10.0]]
+
+
 def test_a_unit_whose_output_holds_its_outages_gets_none_and_is_not_named():
     from services.adequacy.link_supply import sampled_fleet
 
@@ -259,13 +300,15 @@ def test_an_import_link_without_data_is_not_said_to_never_fail():
 # ── the certificate from figures given by hand ────────────────────────────
 
 
-def _by_hand(n, figures, *, storage=(), areas=None):
+def _by_hand(n, figures, *, storage=(), areas=None, stores_differ=False):
     """``certify`` with ``figures(rates, repairs)`` in the place of the simulation; the study's state and every case."""
     from services.adequacy.copt import CoptUnit
 
     cases = []
     units = tuple(CoptUnit(g, 100.0, 0.0) for g in ("local0", "local1"))
-    side = SimpleNamespace(units=units, storage=tuple(storage))
+    side = SimpleNamespace(
+        units=units, storage=tuple(storage), stores_differ=stores_differ
+    )
     frozen = SimpleNamespace(
         mc_inputs=side,
         zonal_inputs=areas and SimpleNamespace(hub=side, areas=areas),
@@ -490,6 +533,49 @@ def test_the_check_turns_every_unit_alone_with_unlike_batteries(mwh, runs):
     assert len(calls) == runs
 
 
+ORDER = "with the fullest battery used first; another order can give fewer hours short"
+
+
+@pytest.mark.parametrize("differ, runs", [(False, 2), (True, 4)])
+def test_batteries_that_reach_unlike_loads_turn_every_unit_alone(differ, runs):
+    """E4-38: alike in size, but not in what they reach; their order can turn what an outage does."""
+    _st, cases = _by_hand(
+        _hub(local0="wide", local1="mild"),
+        lambda *_a: {"lole": 1.0, "verdict": "pass"},
+        storage=_batteries(20.0, 20.0),
+        stores_differ=differ,
+    )
+    assert len(cases) == runs
+
+
+def test_a_miss_with_unlike_batteries_says_in_which_order_they_were_used():
+    def figures(*_a):
+        return {"lole": 9.0, "verdict": "fail", "more": {"store_order": ORDER}}
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    payload = st.sections["certification"][1]
+    assert payload["store_order"] == ORDER
+    assert payload["assumed_ranges"]["text"] == (
+        "Reliability goal not reached, even in the good case of the assumed failure data. This is "
+        f"{ORDER}."
+    )
+
+
+@pytest.mark.parametrize("good", ["pass", "inconclusive"])
+def test_an_open_verdict_says_nothing_of_the_order_of_the_batteries(good):
+    """Only the bad case misses the goal, and the order is a remark on a miss."""
+
+    def figures(rates, *_a):
+        if rates["local0"] > 0.1:  # 20 failures a year of 60 h
+            return {"lole": 9.0, "verdict": "fail", "more": {"store_order": ORDER}}
+        return {"lole": 1.0, "verdict": good}
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    payload = st.sections["certification"][1]
+    assert payload["verdict"] == "inconclusive" and "store_order" not in payload
+    assert "fullest battery" not in str(payload["assumed_ranges"])
+
+
 def test_a_miss_shows_the_goal_block_of_the_good_case():
     units = {("generators", "a"): (A.CLASSES["wide"].range, "wide")}
 
@@ -509,7 +595,7 @@ def test_a_miss_shows_the_goal_block_of_the_good_case():
 
 
 STOPPED = (
-    "Not decided: the run was stopped before every case of the assumed failure data was ready. "
+    "Reliability goal not decided: the run was stopped before every case of the assumed failure data was ready. "
     "Run the study again to the end."
 )
 

@@ -253,7 +253,7 @@ describe('the study verdict row', () => {
 
   it('shows the shared line, the yearly range and a next step above everything else', async () => {
     show()
-    const line = await screen.findByText('Not certified: expected shortfall 87.6 h/yr, goal 3 h/yr, from the study')
+    const line = await screen.findByText('Reliability goal not reached: expected shortfall 87.6 h/yr, goal 3 h/yr, from the study')
     expect(line.textContent).toBe(studyVerdictLine({ review: REVIEW as never, study: STUDY as never, reading: false, failed: false })?.text)
     expect(line.className).toContain('text-danger')
     const detail = screen.getByTestId('adequacy-study-verdict-detail').textContent
@@ -265,7 +265,7 @@ describe('the study verdict row', () => {
     expect(chips.textContent).toContain("This is not the study's verdict.")
   })
 
-  it.each([['pass', 'Certified', 'text-accent'], ['inconclusive', 'Not decided', 'text-warn']])(
+  it.each([['pass', 'Reliability goal reached', 'text-accent'], ['inconclusive', 'Reliability goal not decided', 'text-warn']])(
     'a %s verdict gets the row too', async (verdict, word, tone) => {
       show(STUDY, { ...REVIEW, summary: { ...REVIEW.summary, verdict } })
       expect((await screen.findByText(new RegExp(`^${word}: expected shortfall`))).className).toContain(tone)
@@ -286,14 +286,14 @@ describe('the study verdict row', () => {
     const certification = { ...STUDY.report.sections.certification.payload, stages: [stage('2030', 55, [50, 60]), worst], worst_stage: worst }
     show({ ...STUDY, report: { sections: { certification: { payload: certification } } } },
       { ...REVIEW, summary: { ...REVIEW.summary, worst_stage: worst } })
-    expect(await screen.findByText('Not certified: expected shortfall 120.0 h/yr in the 2035 period, goal 3 h/yr, from the study')).toBeTruthy()
+    expect(await screen.findByText('Reliability goal not reached: expected shortfall 120.0 h/yr in the 2035 period, goal 3 h/yr, from the study')).toBeTruthy()
     await waitFor(() => expect(screen.getByTestId('adequacy-study-verdict-detail').textContent).toContain('Likely range 100.0–140.0 h/yr.'))
   })
 
   it('on assumed failure data the row gives the cases and their reason, not one case\'s sampling range', async () => {
     const assumed_ranges = { figure: '2 to 90 h a year', text: 'The failure data of the gas engines is assumed.' }
     show(STUDY, { ...REVIEW, summary: { ...REVIEW.summary, assumed_ranges } })
-    expect(await screen.findByText('Not certified: expected shortfall: 2 to 90 h a year, on assumed failure data, goal 3 h/yr, from the study')).toBeTruthy()
+    expect(await screen.findByText('Reliability goal not reached: expected shortfall: 2 to 90 h a year, on assumed failure data, goal 3 h/yr, from the study')).toBeTruthy()
     const detail = screen.getByTestId('adequacy-study-verdict-detail').textContent
     expect(detail).toMatch(/^The failure data of the gas engines is assumed\. Next: tighten/)
     expect(detail).not.toContain('Likely range')

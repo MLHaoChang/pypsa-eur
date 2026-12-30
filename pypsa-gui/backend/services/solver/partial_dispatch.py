@@ -221,3 +221,5 @@ class Watch:
         puts the earlier results back."""
         self._complete = True
         self._n.meta.pop(KEY, None)
+        # This plan has no gaps (`earlier_results.had_gaps`).
+        vars(self._n).pop("_plan_with_gaps", None)

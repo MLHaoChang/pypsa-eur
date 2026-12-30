@@ -219,7 +219,7 @@ def start_margin_loop(
             422,
             f"restore must be 'base' or 'final' (got {restore!r}): 'base' "
             "re-solves with your original config, 'final' leaves you holding "
-            "the certified plan at m*")
+            "the plan the loop found at m*")
 
     cfg = solver_state.get("solver_config")
     if cfg is None:
@@ -902,7 +902,7 @@ def start_margin_loop(
         return (
             f" Your energy cap (ens_cap_permyriad = {cap:g}‱) was left in "
             "force for every iterate and was never rewritten, so the "
-            "certified plan meets BOTH standards.")
+            "plan the loop verified meets BOTH standards.")
 
     def _verdict_copy(status: str, m_star, rows=None, nearest=None,
                       base_restored: bool = True) -> str:
@@ -940,7 +940,7 @@ def start_margin_loop(
                     f"APPLIED to your solver settings (reserve_margin = "
                     f"{format_lever_value(m_star)}) and re-solved — the "
                     "network you are holding "
-                    "is the certified plan." + _both_standards_clause())
+                    "is that plan." + _both_standards_clause())
             return (
                 f"A plan meeting {target:g} h was verified at a reserve "
                 f"margin of {m_star:.1%}. The study ran on a copy, so your "

@@ -11,15 +11,15 @@
 const GOAL_H = 3
 const PERIOD = ', in the {year} period'
 const missed = (hours, end = '') => ({
-  text: `Not reached, even in the good case of the assumed failure data. Shortfall: ${hours}, for a goal of 3 h a year${end}.`,
+  text: `Reliability goal not reached, even in the good case of the assumed failure data. Shortfall: ${hours}, for a goal of 3 h a year${end}.`,
   fits: ({ good, bad = Infinity, mean = good }) => good > GOAL_H && good <= mean && mean <= bad,
 })
 const open = (reason, period = '') => ({
-  text: `Not decided. ${reason} Shortfall: {good} h a year in the good case, {bad} in the bad case${period}, for a goal of 3 h a year{units}.`,
+  text: `Reliability goal not decided. ${reason} Shortfall: {good} h a year in the good case, {bad} in the bad case${period}, for a goal of 3 h a year{units}.`,
   fits: ({ good, bad }) => good <= GOAL_H && bad > GOAL_H,
 })
 const BETWEEN = '{mean} h a year ({good} in the good case, {bad} in the bad case)'
-const FEEDER = 'It depends on “hospital_feeder”: in the good case the goal is reached, in the bad case it is missed. Enter its failure rate and repair time.'
+const FEEDER = 'It depends on “hospital_feeder”: in the good case the goal is reached, in the bad case it is not reached. Enter its failure rate and repair time.'
 const ON_ASSUMED_DATA = {
   eh_datacenter: missed(BETWEEN, '{units}'),
   eh_datacenter_staged: missed(BETWEEN + PERIOD, '{units}'),
@@ -29,7 +29,7 @@ const ON_ASSUMED_DATA = {
   eh_concentrator_staged: missed(`{good} h a year even in the good case${PERIOD}`),
 }
 const UNITS = String.raw`, if [^.]*(?:\.\d[^.]*)* \(assumed\)`
-const HOURS_OR_NO_GOAL = /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type/
+const HOURS_OR_NO_GOAL = /\d+(\.\d+)? h\/yr|No reliability goal set|No reliability verdict for this site type/
 
 /** The hours in `verdict` when it is `text` word for word, else null. */
 function hoursIn(text, verdict) {

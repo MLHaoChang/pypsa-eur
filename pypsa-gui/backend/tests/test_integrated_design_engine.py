@@ -346,6 +346,27 @@ def test_what_the_start_of_the_storage_leaves_out():
     assert said(48, stretches=(24,)) == [("stretches_alone", C.BETTER)]
 
 
+@pytest.mark.parametrize("cut, refills, said", [(True, True, "too long to tell how full"), (True, False, "does not settle"), (False, False, "does not settle")])  # fmt: skip
+def test_a_range_over_empty_and_full_storage_says_why(tmp_path, monkeypatch, cut, refills, said):  # fmt: skip
+    """In the list of what is not counted, and among the reasons of a figure that the battery counts in."""
+    n = site(outage_rate_value=0.1, mttr_hours=12.0)
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
+    n.add("Generator", "main", bus="main", p_nom=12.0, carrier="e", **own)
+    n.add("StorageUnit", "pack", bus="main", carrier="battery", p_nom=100.0, max_hours=0.4, outage_rate_value=0.0, mttr_hours=1.0)  # fmt: skip
+    real = mc.run_up_plan
+
+    def plan(*args, **kw):
+        made = real(*args, **kw)
+        return made and dataclasses.replace(made, shortened=cut, refills=refills, longest="main")  # fmt: skip
+
+    monkeypatch.setattr(mc, "run_up_plan", plan)
+    r = design(tmp_path, n).result
+    for there in (r.left_out, figure(r.baseline.result).held_back):
+        (x,) = [x for x in there if x.id == "storage_start"]
+        assert said in x.text and ("“main”" in x.text) is refills
+
+
 def test_the_money_of_a_set(tmp_path):
     """The engine runs at 40 instead of 60 €/MWh for 10 MW all year, and costs 10 MW × 1000 € a year."""
     r = design(tmp_path, site(spare_cost=40.0)).result
@@ -599,6 +620,18 @@ def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
     r = design(tmp_path, n).result
     assert r.baseline.no_outage_data == ()
     assert r.upgrade.outcome == C.PROVEN
+
+
+def test_a_connection_that_is_always_open_is_named_in_plain_words(tmp_path):
+    n = site()
+    n.add("Generator", "own", bus="main", p_nom=20.0, marginal_cost=90.0, carrier="e")
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    told = [x.text for x in design(tmp_path, n, hours(8000.0)).result.left_out]
+    assert (
+        "“tie” has no capacity in any hour, so the grid behind it is not counted"
+        in told
+    )
+    assert not [x for x in told if "import Link" in x]
 
 
 def test_a_refused_check_without_a_reason_says_where_to_look(tmp_path, monkeypatch):
@@ -949,6 +982,20 @@ def test_the_inputs_say_what_changed_since(plain, tmp_path):
     assert store._changed(r, Now(inputs=input_values.of(site(), tmp_path))) == ()
 
 
+def test_assumed_repair_hours_of_the_sites_own_machine_are_told_as_assumed(tmp_path):
+    """The share is the project's; the hours are those of a gas engine's bad case."""
+    n = site()
+    n.links.loc["tie", "outage_range"] = "gas_engine"
+    n.links.loc["tie", "mttr_hours"] = float("nan")
+    shown = {i.id: i for i in input_values.of(n, tmp_path)}
+    assert shown["links:tie:rate"].source == C.Source(
+        "user", "outage data of the project"
+    )
+    assert shown["links:tie:repair"].source == C.Source(
+        C.ASSUMED, "bad case of the assumed failure data"
+    )
+
+
 # --- without the grid -----------------------------------------------------------------------------------------------
 
 
@@ -1068,7 +1115,7 @@ def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp
 
     monkeypatch.setattr(rows, "campus_f_hz", unreadable)
     limit = normal_operation.holds_island(got, own, folder)
-    cannot = "Island requirements: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
+    cannot = "Settings for running without the grid: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
     assert (limit.state, limit.reason) == (C.NOT_JUDGED, cannot)
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
     assert (got.impossible, got.without_rule) == (False, cannot)
@@ -1085,6 +1132,8 @@ def _short(row: str, much: str) -> str:
     ("grid-forming MVA in the steady island (GFM storage and gensets) below (1 + gfm_margin) × the critical load and the site's losses: short by 4.2 MVA. Without the site's losses (1 MW) it would hold. Nothing this solve can size adds to it", "(4.2 MVA short)"),
     (_short("Island-n1-up-bess_new", "1.234e+01"), "the others have too little power in reserve (12.3 MW short)"),
     (_short("Island-ups-bridge-ups_battery-2030", "2"), "(2 MWh short)"),
+    (_short("Island-energy", "1.2345e+04"), "(12,300 MWh short)"),
+    (_short("Island-energy", "1.2345e+06"), "(1,230,000 MWh short)"),
     (_short("Island-something-new-2030", "2"), "do not meet a limit for running without the grid"),
     ("island_config.json is not a valid island config: units: gfm", "Fix them in the Island block of Grid study (Expert)"),
     ("island constraints need evenly spaced snapshots; found steps of [1, 2] h", "Change the Snapshot window in Model Horizon"),
@@ -1092,7 +1141,16 @@ def _short(row: str, much: str) -> str:
 def test_why_the_rule_is_not_kept_is_told_in_plain_words(told, says):
     got = normal_operation.plain_reason(told)
     assert says in got and not got.endswith(".")
-    for own in ("Island-", "RoCoF", "N+k", "gfm", "GFM", ".json", "_"):
+    for own in (
+        "Island-",
+        "RoCoF",
+        "N+k",
+        "gfm",
+        "GFM",
+        ".json",
+        "_",
+        "Island requirements",
+    ):
         assert own not in got
 
 

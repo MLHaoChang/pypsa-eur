@@ -898,11 +898,11 @@ def test_the_copper_plate_views_say_they_leave_the_feeder_out():
 
     n = _hub_with_one_critical_feeder()
     notes = assemble_fleet(n, loop_scope(n)).fleet_notes
-    assert any("crit_feeder" in x and "certification does" in x for x in notes)
+    assert any("crit_feeder" in x and "study's check does" in x for x in notes)
     m = _hub_with_one_critical_feeder()
     m.add("Line", "crit_cable", bus0="island", bus1="crit", x=0.1, s_nom=50.0)
     assert not any(
-        "certification does" in x for x in assemble_fleet(m, loop_scope(m)).fleet_notes
+        "study's check does" in x for x in assemble_fleet(m, loop_scope(m)).fleet_notes
     )
 
 
@@ -941,7 +941,7 @@ def test_a_reliable_sampled_pocket_under_the_floor_is_never_a_pass(monkeypatch):
     assert pay["n_samples"] == 32_000
     assert pay["verdict"] == "inconclusive"
     assert pay["undecided"].startswith(
-        "Not decided: after 32,000 simulated draws, the most there are, it is not clear whether the goal is met. "
+        "Reliability goal not decided: after 32,000 simulated draws, the most there are, it is not clear whether the goal is met. "
     )
     assert "the goal is 0.001 h/yr" in pay["undecided"]
     assert "More draws than the app can make would be needed." in pay["undecided"]

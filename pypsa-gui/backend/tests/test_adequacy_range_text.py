@@ -42,24 +42,24 @@ def _said(
         (
             "pass",
             _said("Mill 1", "Crusher"),
-            "Reached even in the bad case. This rests on assumed failure data for “Mill 1” and “Crusher”.",
+            "Reliability goal reached even in the bad case. This rests on assumed failure data for “Mill 1” and “Crusher”.",
         ),
         (
             "fail",
             _said("Mill 1"),
-            "Not reached, even in the good case of the assumed failure data.",
+            "Reliability goal not reached, even in the good case of the assumed failure data.",
         ),
         (
             "inconclusive",
             _said("Mill 1", "Crusher", cause="units", deciding=[("Mill 1",)]),
-            "Not decided. It depends on “Mill 1”: in the good case the goal is reached, in the bad case it is missed. "
+            "Reliability goal not decided. It depends on “Mill 1”: in the good case the goal is reached, in the bad case it is not reached. "
             "Enter its failure rate and repair time. That can settle it.",
         ),
         (
             "inconclusive",
             _said("Mill 1", "Mill 2", cause="units", deciding=[("Mill 1", "Mill 2")]),
-            "Not decided. It depends on “Mill 1” and “Mill 2”: in the good case the goal is reached, in the bad case "
-            "it is missed. Enter their failure rates and repair times. That can settle it.",
+            "Reliability goal not decided. It depends on “Mill 1” and “Mill 2”: in the good case the goal is reached, in the bad case "
+            "it is not reached. Enter their failure rates and repair times. That can settle it.",
         ),
         (
             "inconclusive",
@@ -70,7 +70,7 @@ def _said(
                 settles=False,
                 matter_too=("Diesel 1", "Diesel 2"),
             ),
-            "Not decided. It depends on “Feeder”: in the good case the goal is reached, in the bad case it is missed. "
+            "Reliability goal not decided. It depends on “Feeder”: in the good case the goal is reached, in the bad case it is not reached. "
             "Enter its failure rate and repair time. That alone doesn't settle it: “Diesel 1” and “Diesel 2” matter too.",
         ),
         (
@@ -83,30 +83,30 @@ def _said(
                 settles=False,
             )  # fmt: skip
             | {"crossed": True},
-            "Not decided. It depends on “Battery”: some cases reach the goal and others miss it. Enter its failure rate "
+            "Reliability goal not decided. It depends on “Battery”: some cases reach the goal and others miss it. Enter its failure rate "
             "and repair time. That alone may not settle it.",
         ),
         (
             "inconclusive",
             _said("Mill 1", "Crusher", cause="several"),
-            "Not decided. It depends on the assumed failure data of “Mill 1” and “Crusher” together. Enter the failure "
+            "Reliability goal not decided. It depends on the assumed failure data of “Mill 1” and “Crusher” together. Enter the failure "
             "rates and repair times you know.",
         ),
         (
             "inconclusive",
             _said("Battery", cause="no_bad_end", deciding=[("Battery",)]),
-            "Not decided. For “Battery” no failures in operation are published, so there is no bad case. Enter its "
+            "Reliability goal not decided. For “Battery” no failures in operation are published, so there is no bad case. Enter its "
             "failure rate and repair time.",
         ),
         (
             "inconclusive",
             _said("Mill 1", cause="no_bad_end", deciding=[("Mill 1",)], cls="own"),
-            "Not decided. For “Mill 1” you entered no bad case. Enter one.",
+            "Reliability goal not decided. For “Mill 1” you entered no bad case. Enter one.",
         ),
         (
             "inconclusive",
             _said("Mill 1", cause="not_looked"),
-            "Not decided. The app could not tell which machine decides. Enter the failure rates and repair times you "
+            "Reliability goal not decided. The app could not tell which machine decides. Enter the failure rates and repair times you "
             "know.",
         ),
         ("inconclusive", _said("Mill 1", cause="draws"), None),
@@ -200,7 +200,7 @@ def _report(**cert):
 
 def test_the_review_gives_the_sentence_instead_of_more_runs():
     said = {
-        "text": "Not decided. It depends on “Mill 1”.",
+        "text": "Reliability goal not decided. It depends on “Mill 1”.",
         "figure": "3 h a year",
         "notes": ["A note."],
     }
@@ -216,7 +216,7 @@ def test_the_review_gives_the_sentence_instead_of_more_runs():
     )
     found = {f["id"]: f for f in review["findings"]}
     assert found["certification_inconclusive"]["recommendation"] == (
-        "Not decided. It depends on “Mill 1”. Shortfall: 3 h a year. A note."
+        "Reliability goal not decided. It depends on “Mill 1”. Shortfall: 3 h a year. A note."
     )
     assert found["certification_inconclusive"]["actions"] == []
     assert found["certification_no_failure_data"]["recommendation"] == "No data."
@@ -278,18 +278,23 @@ def test_a_sizing_loop_says_it_uses_the_bad_case():
 
 def test_supply_without_failure_data_holds_the_verdict_back_in_words():
     assert T.hold_text(["Solar 1"]) == (
-        "Not decided. The goal is reached if “Solar 1” never fails, but it has no failure data. Enter its failure rate "
+        "Reliability goal not decided. The goal is reached if “Solar 1” never fails, but it has no failure data. Enter its failure rate "
         "and repair time, or choose assumed failure data for it."
     )
     assert T.hold_text(["a", "b"]).endswith(
         "never fail, but they have no failure data. Enter their failure rates and repair times, or choose assumed "
         "failure data for them."
     )
-    held = {"names": ["s"], "text": "Not decided. No data.", "holds": True}
+    held = {
+        "names": ["s"],
+        "text": "Reliability goal not decided. No data.",
+        "holds": True,
+    }
     review = review_report(_report(no_failure_data=held))
     found = {f["id"]: f for f in review["findings"]}
     assert (
-        found["certification_inconclusive"]["recommendation"] == "Not decided. No data."
+        found["certification_inconclusive"]["recommendation"]
+        == "Reliability goal not decided. No data."
     )
     assert found["certification_inconclusive"]["actions"] == []
     assert "certification_no_failure_data" not in found

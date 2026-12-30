@@ -600,7 +600,13 @@ def test_a_grid_without_a_unit_to_count_brings_nothing(supply):
     else:
         n.generators.loc["grid_0", "carrier"] = "load_shedding"
     out = _copt(n)
-    assert out["scope"]["import_model"] == "zonal"
+    # E4-38 says why: nothing on the grid side can feed the Link.
+    assert out["scope"]["import_model"] == "islanded"
+    assert any(
+        "no supply on the grid side" in r.get("shown", "") for r in out["assumptions"]
+    )
+    [said] = [s for s in out["scope"]["statements"] if s["id"] == "link_open"]
+    assert said["text"].startswith("“tie” brings nothing: no supply on the grid side")
     assert out["metrics"]["lole_hours"] == pytest.approx(_counted(DIESELS)[0])
 
 
@@ -625,8 +631,8 @@ def test_left_out_feeders_are_named_with_their_hours():
     assert said["text"] == (
         "Outages of “t1” (43.8 h/yr), “a” and “b” at the same time (at most 0.25 h/yr) and “c” "
         "(hours not known here) are not counted here, although they feed loads that must "
-        "stay on. The real shortfall is higher. The energy hub study does not certify the "
-        "goal while some of these hours are not known."
+        "stay on. The real shortfall is higher. The energy hub study cannot show the goal "
+        "reached while some of these hours are not known."
     )
     assert said["names"] == ["t1", "a", "b", "c"]
     exact, limit = (
@@ -637,8 +643,8 @@ def test_left_out_feeders_are_named_with_their_hours():
         ([exact], "is higher. The energy hub study counts them."),
         ([limit], "can be higher. The energy hub study's verdict takes them into account."),
         ([exact, limit], "is higher. The energy hub study's verdict takes them into account."),
-        ([pocket("c")], "can be higher. The energy hub study does not certify the goal while they are not known."),
-        ([limit, pocket("c")], "can be higher. The energy hub study does not certify the goal while some of these hours are not known."),
+        ([pocket("c")], "can be higher. The energy hub study cannot show the goal reached while they are not known."),
+        ([limit, pocket("c")], "can be higher. The energy hub study cannot show the goal reached while some of these hours are not known."),
     ]:  # fmt: skip
         assert _feeders(left_out)[0]["text"].endswith(f"The real shortfall {ends}")
     (many,) = _feeders([pocket(f"f{i}") for i in range(7)])

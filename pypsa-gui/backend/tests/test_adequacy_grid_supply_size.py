@@ -93,6 +93,14 @@ def test_the_study_counts_what_the_grid_has_left(case):
     if by_hand is not None:
         assert hours == pytest.approx(by_hand, abs=0.1)
     frozen = _freeze(_site(**site))
+    if case == "shut at peak":
+        # E4-38: the Link itself counts only while something can feed it, and what is left then fills it.
+        assert frozen.zonal_inputs is None
+        got = frozen.copt_metrics
+        assert (got["lole_hours"], got["eue_mwh"]) == pytest.approx((hours, mwh))
+        (note,) = [x for x in frozen.mc_inputs.fleet_notes if "tie" in x]
+        assert "not counted in 3 of 6 time steps" in note
+        return
     exact = frozen.copt_metrics["import_exact"]
     assert (exact["lole_hours"], exact["eue_mwh"]) == pytest.approx((hours, mwh))
     drawn = mc_adequacy(
@@ -137,12 +145,18 @@ def test_a_grid_with_enough_changes_nothing(supply):
 
 
 def test_a_supply_whose_size_nobody_knows_is_not_taken_for_none():
+    def model():
+        frozen = _freeze(n)
+        assert frozen.zonal_inputs is None
+        return frozen.scope["import_model"]
+
     n = _site(0.0)
-    assert _freeze(n).zonal_inputs is not None  # a fixed 0 MW brings nothing
+    assert model() == "islanded"  # a fixed 0 MW brings nothing
     n.generators.loc["grid_supply", "p_nom_extendable"] = True
-    assert _freeze(n).zonal_inputs is None  # its size waits for a solve
-    n.generators_t.p["engine"] = 0.0
-    assert _freeze(n).zonal_inputs is not None  # solved, and nothing was built
+    assert model() != "islanded"  # its size waits for a solve
+    n.generators_t.p["grid_supply"] = 0.0
+    n.generators["p_nom_opt"], n._objective = [5.0, 0.0], 1.0
+    assert model() == "islanded"  # solved, and nothing was built
 
 
 def test_a_grid_fed_by_a_converter_is_not_taken_for_its_generators_alone():
@@ -191,7 +205,7 @@ def test_a_battery_beside_the_supply_does_not_lift_the_limit():
 
 def test_a_grid_with_no_supply_at_all_brings_nothing():
     # As in the solve: there is nothing there to import.
-    exact = _freeze(_site(None)).copt_metrics["import_exact"]
+    exact = _freeze(_site(None)).copt_metrics
     assert exact["lole_hours"] == pytest.approx(_counted(np.zeros(6))[0])
 
 
@@ -289,6 +303,9 @@ def test_a_study_without_a_stored_scope_is_spared_only_without_links():
     n = _site(500.0)
     assert R.outdated(rec, n) is R.outdated(rec, None) is True
     n.remove("Link", "tie")
+    n.remove(
+        "Generator", "grid_supply"
+    )  # behind no Link it would supply nothing (E4-38)
     assert R.outdated(rec, n) is False
 
 

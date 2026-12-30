@@ -307,8 +307,8 @@ export function normalisedVerdict(verdict: unknown): string | null {
 export const CERTIFICATION_NEXT = {
   fail: 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.',
   // A study from before E4-32; a newer one says why itself (`undecided`).
-  inconclusive: 'Next: run the study again: it now draws outages until the goal is decided. An inconclusive verdict is not a failure.',
-  noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
+  inconclusive: 'Next: run the study again: it now draws outages until the goal is decided. Not decided is not a failure.',
+  noTarget: 'Next: set an allowed shortfall in the reliability goal to get a verdict.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
   feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more draws would not settle this verdict.',
@@ -376,7 +376,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
           ? (payload.rare_outages_held as EhRareOutagesHeld).text
         : typeof payload.undecided === 'string' ? payload.undecided
-        : typeof payload.undecided_by_start === 'string' ? `Not decided: ${payload.undecided_by_start}.`
+        : typeof payload.undecided_by_start === 'string' ? `Reliability goal not decided: ${payload.undecided_by_start}.`
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
@@ -1495,7 +1495,7 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
           </div>
           <p className="text-[11px] text-muted">
             Runs an Energy Hub archetype pack through the reference-design
-            pipeline (apply pack → ENS solve → frontier → MC LOLE certify →
+            pipeline (apply pack → ENS solve → frontier → MC LOLE reliability check →
             FMEA top-N → assemble, plus any levers the pack enables). Produces one{' '}
             <code className="font-mono">ReferenceDesignReport</code> linking
             availability and cost. Sibling tables (redundancy, levers, DtC)
@@ -1815,11 +1815,10 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                     data-testid="eh-certification-verdict"
                     data-verdict={cert.verdict}
                     className={verdictTone(cert.verdict)}
-                    title="MC LOLE certification (decision 2): certified only when the whole range is within the target, with outages counted that are too rare to simulate"
+                    title="MC LOLE reliability check: the goal is reached only when the whole range is within the target, with outages counted that are too rare to simulate"
                   >
                     {verdictWord(cert.verdict)}
-                    {' '}({cert.verdict}
-                    {cert.target != null ? ` vs ${cert.target} h/yr` : ''})
+                    {cert.target != null ? ` (goal ${cert.target} h/yr)` : ''}
                   </span>
                 )}
                 {report.pipeline?.solves_consumed != null && (
@@ -1967,7 +1966,7 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                   data-testid="eh-certification"
                 >
                   <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                    MC LOLE certification
+                    MC LOLE reliability check
                   </h4>
                   {certification && !certificationReadable && (
                     <p data-testid="eh-certification-unreadable" className="text-[11px] text-warn">{STAGES_UNREADABLE}</p>
@@ -2445,6 +2444,9 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                 </table>
               </div>
               <CostReasons rows={redTable.options} testId="eh-redundancy-cost-reason" />
+              {redTable.reserves_note && (
+                <p className="text-[10px] text-warn" data-testid="eh-redundancy-reserves">{redTable.reserves_note}</p>
+              )}
             </div>
           )}
 
@@ -2512,6 +2514,9 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                 </table>
               </div>
               <CostReasons rows={levTable.options} testId="eh-levers-cost-reason" />
+              {levTable.reserves_note && (
+                <p className="text-[10px] text-warn" data-testid="eh-levers-reserves">{levTable.reserves_note}</p>
+              )}
               {leverBaseLine(levTable, eur) && (
                 <p className="text-[10px] text-muted" data-testid="eh-levers-base">
                   {leverBaseLine(levTable, eur)}

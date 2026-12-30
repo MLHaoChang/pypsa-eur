@@ -43,7 +43,9 @@ const args = process.argv.slice(2)
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback }
 const mode = opt('mode', 'short')
 assert(['short', 'full'].includes(mode), '--mode must be short or full')
-const SHORT_BUDGET_S = 300
+// A study draws until its goal is decided (E4-32), up to 256,000 draws: the longest template takes 211 s on a fast CI
+// runner and over 300 s on a slow one. Accuracy goes before speed here (ACCURACY-FIRST-1).
+const SHORT_BUDGET_S = 900
 // A wait on a UI condition (an element appears, enables, opens). It returns the moment the condition holds, so a
 // generous bound costs nothing on a fast run and stops a loaded CI runner failing a step on timing.
 const UI_WAIT_MS = 30000
@@ -62,11 +64,11 @@ const dcForm = async page => { await page.getByTestId('dc-form-create').click() 
  *  short_budget_s: the staged concentrator's study draws 256,000 years, all needed for each period's own answer (E4-32).
  *  Measured 272 s, about 305 s expected on a CI runner, plus a margin of more than half.
  *  The verdict of your own site and of the staged microgrid lies between a good and a bad case of the assumed failure
- *  data, so their studies simulate up to 24 cases after outages of up to seven weeks: 741 s and 298 s measured. */
+ *  data, so their studies simulate up to 24 cases after outages of up to seven weeks: 857 s and 301 s measured. */
 const TEMPLATES = [
   { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, dc: true },
   { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, dc: true },
-  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true, short_budget_s: 1200 },
+  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true, short_budget_s: 1500 },
   { id: 'eh_microgrid', card: 'Island Microgrid', goal: true, offgrid: true },
   { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, offgrid: true, short_budget_s: 900 },
   { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, processes: true },

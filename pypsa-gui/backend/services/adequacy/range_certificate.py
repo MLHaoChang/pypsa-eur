@@ -59,9 +59,12 @@ _REASONS = (
     "stopped",
     "resolution_floor_h",
     "undecided_by_battery",
+    "store_order",
 )
 
-_CASE_MISSING_TEXT = f"Not decided: {CASE_MISSING}. Run the study again to the end."
+_CASE_MISSING_TEXT = (
+    f"Reliability goal not decided: {CASE_MISSING}. Run the study again to the end."
+)
 
 
 #: What of a certificate the ends decide, whichever case's hours it shows.
@@ -151,11 +154,14 @@ _NOT_SHAPE = {
 
 def _shape(x) -> tuple:
     """What a simulation reads of a unit or store but its outages: size, energy, efficiencies, output over time."""
+
+    def plain(v):
+        if isinstance(v, np.ndarray):
+            return v.tobytes()
+        return tuple(map(plain, v)) if isinstance(v, tuple) else v
+
     return tuple(
-        v.tobytes() if isinstance(v, np.ndarray) else v
-        for f in fields(x)
-        if f.name not in _NOT_SHAPE
-        for v in [getattr(x, f.name)]
+        plain(getattr(x, f.name)) for f in fields(x) if f.name not in _NOT_SHAPE
     )
 
 
@@ -316,7 +322,8 @@ def check(
         judge=judge,
         failing_helps=dict.fromkeys(units, False),
         alike=alike.__getitem__,
-        turn_all=not _stores_alike(inputs.storage),
+        turn_all=getattr(inputs, "stores_differ", False)
+        or not _stores_alike(inputs.storage),
         time_left=lambda: not stop_event.is_set() and next(turns, None) is not None,
     )
     good = found.good
@@ -363,6 +370,7 @@ def check(
         else None,
         shared=bool(inputs.common_cause),
         parks=_machines([inputs]),
+        store_order=(at_good or {}).get("store_order"),
     )
     if shown is None:
         return found.result, goal, said
@@ -371,7 +379,14 @@ def check(
 
 def _open(goal: dict, why: str) -> dict:
     """``goal`` when ``why`` keeps it from being decided, not its draws."""
-    gone = ("held_by", "held_by_also", "undecided", "undecided_by_start")
+    gone = (
+        "held_by",
+        "held_by_also",
+        "held_apart",
+        "store_order",
+        "undecided",
+        "undecided_by_start",
+    )
     return {
         **{k: v for k, v in goal.items() if k not in gone},
         "verdict": "not_confident",
@@ -528,7 +543,8 @@ def _certify(st, once, fixed_plan) -> None:
             # Everything this simulation lets fail is supply, a feeder or a store.
             failing_helps=dict.fromkeys(units, False),
             alike=_alike(st.network, units, sides),
-            turn_all=not _stores_alike(_stores(hub, areas)),
+            turn_all=getattr(hub, "stores_differ", False)
+            or not _stores_alike(_stores(hub, areas)),
             time_left=lambda: next(turns, None) is not None,
         )
         # The hours shown are those at the average of a plant's joint failures; the ends decide.
@@ -555,6 +571,8 @@ def _certify(st, once, fixed_plan) -> None:
     note = payload.pop("_note")
     case = payload
     by_battery = payload.pop("undecided_by_battery", None)
+    if verdict == "inconclusive":
+        payload.pop("store_order", None)
     if verdict == "inconclusive" and found.cause == "draws":
         case = payload if payload["verdict"] == "inconclusive" else good
         if case is payload and by_battery:
@@ -608,6 +626,7 @@ def _certify(st, once, fixed_plan) -> None:
             # The certificate counts no stored common-cause group; an import's own event is not one of machines.
             shared=False,
             parks=_machines(sides),
+            store_order=good.get("store_order"),
         ),
     )
     if shown is not None:
@@ -681,8 +700,9 @@ def _said(
     period=None,
     good_period=None,
     parks: dict | None = None,
+    store_order: str | None = None,
 ) -> dict:
-    """What a result says of its assumed ranges, beside the verdict."""
+    """What a result says of its assumed ranges, beside the verdict. ``store_order``: how a miss used unlike stores."""
     said = {
         "units": [
             _unit(name, comp, r, key)
@@ -714,6 +734,7 @@ def _said(
         ],
         **({"period": period} if period else {}),
         **({"good_period": good_period} if good_period != period else {}),
+        **({"store_order": store_order} if store_order and verdict == "fail" else {}),
     }
     return {
         **said,

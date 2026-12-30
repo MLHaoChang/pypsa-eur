@@ -662,7 +662,7 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.getByTestId('eh-report-solves').textContent).toMatch(/1 \/ 30/)
   })
 
-  it('shows MC LOLE per year with its CI and the certification verdict', async () => {
+  it('shows MC LOLE per year with its CI and the reliability verdict', async () => {
     const certReport = {
       ...REPORT,
       mc_lole_h: 12.5,
@@ -689,7 +689,7 @@ describe('EhReferenceDesignPanel', () => {
     expect(lole.textContent).toMatch(/10\.00.15\.00/)
     const verdict = screen.getByTestId('eh-certification-verdict')
     expect(verdict.getAttribute('data-verdict')).toBe('fail')
-    expect(verdict.textContent).toMatch(/not certified/i)
+    expect(verdict.textContent).toMatch(/reliability goal not reached/i)
     expect(verdict.textContent).toMatch(/3 h\/yr/)
     expect(screen.getByTestId('eh-section-certification').getAttribute('data-status'))
       .toBe('ok')
@@ -1097,6 +1097,17 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       cost_at_target_eur: 2e6, built_p_nom_mw: 40,
     }],
   }
+
+  it('shows beside the selected option and the levers that only some plans keep the reserves', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({ ...RED, reserves_note: 'Note one.' } as never)
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({ ...LEV, reserves_note: 'Note two.' } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-reserves')).textContent).toBe('Note one.')
+    expect(screen.getByTestId('eh-levers-reserves').textContent).toBe('Note two.')
+  })
 
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({

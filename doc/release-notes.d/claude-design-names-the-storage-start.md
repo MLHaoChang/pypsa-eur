@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The integrated design now says why its range covers both empty and full storage at the start: the repair time of a unit is too long for the simulation, or the level of the storage does not settle. It names the unit, or says what to check.

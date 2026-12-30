@@ -12,6 +12,7 @@ it is cheap and reads inputs only, never results. A rule that is changed again g
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 from collections.abc import Callable
@@ -262,6 +263,13 @@ def _smoothing_per_period(n, cfg) -> bool:
     )
 
 
+def _fixed_sizes_hold_reserves(n, cfg) -> bool:
+    """FIXED-RESERVES-1: with every size fixed, the reserves for running without the grid were left out."""
+    from services.solver.held_reserves import reaches
+
+    return reaches(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -298,7 +306,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     # Issue 34: the reserve, the cover and the renewable target read electric buses by a fixed list of names.
     "reserve_buses": (1, operating_reserve.reserve_changed),
     # Issue 33: the response of a plant of modules counted the whole plant for each module that runs.
-    "module_response": (1, scuc.module_response),
+    "module_response": (2, scuc.module_response),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
@@ -312,6 +320,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_battery_control": (1, _margin_battery_control),
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
     "smoothing_per_period": (1, _smoothing_per_period),
+    "fixed_sizes_hold_reserves": (1, _fixed_sizes_hold_reserves),
 }
 
 
@@ -345,7 +354,17 @@ def cost_touching(n, cfg) -> dict[str, int]:
 def cost_touching_in(ctx) -> dict[str, int]:
     """`cost_touching` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}
-    return cost_touching(ctx.network, state.get("solver_config"))
+    with _asking_about(ctx):
+        return cost_touching(ctx.network, state.get("solver_config"))
+
+
+def _asking_about(ctx):
+    """A rule that reads a file of the project reads this project's, whichever is open."""
+    from services.pypsa_service import PyPSAService
+
+    if PyPSAService.solve_target_context() is ctx:
+        return contextlib.nullcontext()
+    return PyPSAService.solving_context(ctx)
 
 
 def _reached(rules, n, cfg) -> dict[str, int]:
@@ -391,7 +410,8 @@ def outdated(n, cfg) -> tuple[str, ...]:
 def touching_in(ctx) -> dict[str, int]:
     """`touching` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}
-    return touching(ctx.network, state.get("solver_config"))
+    with _asking_about(ctx):
+        return touching(ctx.network, state.get("solver_config"))
 
 
 def touching_with_a_margin(ctx) -> dict[str, int]:
@@ -411,10 +431,19 @@ def touching_with_a_margin(ctx) -> dict[str, int]:
     own = {
         "floor_margin_per_period": (1, lambda n, _cfg: n is not None and has_stages(n))
     }
-    return {**touching(ctx.network, cfg), **_reached(own, ctx.network, cfg)}
+    with _asking_about(ctx):
+        return {**touching(ctx.network, cfg), **_reached(own, ctx.network, cfg)}
+
+
+def missing_in(held, ctx) -> tuple[str, ...]:
+    """`missing` for a project context and its own solver settings."""
+    state = getattr(ctx, "solver_state", None) or {}
+    with _asking_about(ctx):
+        return missing(held, ctx.network, state.get("solver_config"))
 
 
 def outdated_in(ctx) -> tuple[str, ...]:
     """`outdated` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}
-    return outdated(ctx.network, state.get("solver_config"))
+    with _asking_about(ctx):
+        return outdated(ctx.network, state.get("solver_config"))

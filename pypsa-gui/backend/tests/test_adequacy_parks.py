@@ -498,3 +498,59 @@ def test_the_machines_out_are_those_of_a_chain_step_by_step(m, repair, fail, len
         before = np.bincount(got[-2], minlength=m + 1) / draws
         stay = before @ np.diag(np.array(one))
         assert same == pytest.approx(stay, abs=5 * math.sqrt(0.25 / draws))
+
+
+def _shut_by_day(n):
+    """``n``'s fleet with a store that the park alone reaches in the first half of the day, when it reaches no load."""
+    from services.adequacy.aside import Aside
+
+    shut = np.arange(H) % 24 < 12
+    inputs = sampled_fleet(n)
+    units = tuple(
+        dataclasses.replace(u, profile=1.0 - shut, aside=shut * 1.0 * u.capacity_mw)
+        if u.name == "park"
+        else u
+        for u in inputs.units
+    )
+    behind = (Aside(("park",), (), {"store": shut}),)
+    return dataclasses.replace(inputs, units=units, aside=behind), shut
+
+
+@pytest.mark.parametrize("run_up", [(), ((0, 48),)])
+def test_a_park_behind_a_shut_connection_charges_with_the_machines_that_are_up(run_up):
+    """E4-38 beside parks: what it gives the loads and the stores is what it gives with the connection open."""
+    n = _net(52.0)
+    fleet, shut = _shut_by_day(n)
+    open_ = tuple(dataclasses.replace(u, profile=None, aside=None) for u in fleet.units)
+    draws, at = 300, [u.name for u in fleet.units].index("park")
+    into = np.zeros((H, draws))
+    more = {"periods": (("ALL", 0, H),), "run_up": run_up}
+    given = mc.sample_capacity(
+        fleet.units, H, draws, 3, aside=((frozenset({at}), into),), **more
+    ).T
+    whole = mc.sample_capacity(open_, H, draws, 3, **more).T
+    assert fleet.units[at].machines == 10
+    np.testing.assert_allclose(given + into, whole, atol=1e-9)
+    assert not into[~shut].any()
+    # Now and then some of the machines are out, not all of them.
+    assert 0.0 < into[shut].min() < into[shut].max() == 52.0
+
+
+def test_the_chance_of_an_outage_that_matters_counts_every_machine_of_a_park():
+    """The hours in which it reaches nothing hold no outage that matters (E4-38), in a park as in one machine."""
+    fleet, _shut = _shut_by_day(_net(52.0))
+    fleet = dataclasses.replace(fleet, aside=())
+
+    def chance(k):
+        units = tuple(
+            dataclasses.replace(u, machines=k, q=1e-5, mttr_hours=5.0)
+            for u in fleet.units
+            if u.name == "park"
+        )
+        (line,) = rare_outages(dataclasses.replace(fleet, units=units), 500)
+        return line.chance[0]
+
+    from services.adequacy.rare_outages import touch_probability
+
+    assert chance(10) == pytest.approx(10 * chance(1))
+    assert 0.0 < chance(1) < touch_probability(1e-5, 5.0, H, None)

@@ -3103,7 +3103,7 @@ def lole_goal_row(lole: float, extra: str = "") -> dict:
     """The assumed reliability-goal row: the recommended pack's target_lole_h."""
     return _gr_row("lole_goal", "Reliability goal (LOLE)", lole, "h/yr",
                    f"assumed: the recommended pack's target_lole_h ({lole:g} h/yr); the "
-                   f"reliability study certifies the site against it{extra}", "scenarios",
+                   f"reliability study checks the site against it{extra}", "scenarios",
                    None, None, "target_lole_h", panel="simparams")
 
 

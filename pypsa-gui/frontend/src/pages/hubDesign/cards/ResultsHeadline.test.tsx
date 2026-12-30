@@ -361,7 +361,7 @@ describe('ReliabilityBullet', () => {
     expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe('Above goal')
     expect(screen.getByTestId('hub-results-reliability-bar').className).toContain('bg-danger')
     expect(screen.getByTestId('hub-results-reliability-chart').textContent!.replace(/\.0/g, ''))
-      .toContain('Goal missed in both cases, in different periods: 8 h/yr in 2035 in the good case, 9 h/yr in 2030 in the bad case')
+      .toContain('Reliability goal not reached in either case, in different periods: 8 h/yr in 2035 in the good case, 9 h/yr in 2030 in the bad case')
     expect(screen.queryByTestId('hub-results-reliability-ci')).toBeNull()
   })
   it('shows the average of joint failures while both cases decide', () => {
@@ -441,7 +441,7 @@ describe('ReliabilityBullet', () => {
   })
   it('with no goal: the bar alone, no pass or fail colour', () => {
     render(<ReliabilityBullet lole={0.4} target={null} ci={null} stale={false} />)
-    expect(screen.getByTestId('hub-results-reliability-chart').textContent).toContain('no goal set')
+    expect(screen.getByTestId('hub-results-reliability-chart').textContent).toContain('no reliability goal set')
     expect(screen.queryByTestId('hub-results-reliability-goal')).toBeNull()
     expect(screen.getByTestId('hub-results-reliability-bar').className).toContain('bg-accent')
     expect(screen.queryByTestId('hub-results-reliability-against')).toBeNull()

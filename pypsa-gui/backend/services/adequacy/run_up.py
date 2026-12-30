@@ -422,12 +422,13 @@ def extend(inputs, repeats: int, *, earlier=None):
 
         out = []
         for u in us:
-            if u.profile is not None or u.capacity_series is not None:
+            if any(x is not None for x in (u.profile, u.capacity_series, u.aside)):
                 longer = replace(
                     u,
                     profile=_series(u.profile, index),
                     capacity_series=_series(u.capacity_series, index),
                     machines_by_step=_series(u.machines_by_step, index),
+                    aside=_series(u.aside, index),
                 )
                 # The mark is no field, so ``replace`` leaves it behind.
                 certain = getattr(u, "certain_outage", False)
@@ -458,13 +459,29 @@ def extend(inputs, repeats: int, *, earlier=None):
         storage=tuple(
             s
             if s.capacity_series is None
+            and s.energy_series is None
+            and s.connected is None
+            and s.chargeable is None
+            and not s.limits
             else replace(
                 s,
                 capacity_series=_series(s.capacity_series, index),
                 energy_series=_series(s.energy_series, index),
+                connected=_series(s.connected, index),
+                chargeable=_series(s.chargeable, index),
+                limits=tuple((g, _series(most, index)) for g, most in s.limits),
             )
             for s in inputs.storage
         ),
+        hidden=None
+        if inputs.hidden is None
+        else replace(
+            inputs.hidden,
+            hours=_series(inputs.hidden.hours, index),
+            mw=_series(inputs.hidden.mw, index),
+        ),
+        aside=tuple(a.at(index) for a in inputs.aside),
+        demand=_series(inputs.demand, index),
         pockets=tuple(
             replace(
                 p,
@@ -496,6 +513,7 @@ def extend_area(area, inputs, repeats: int):
         else extend(replace(area.grid, stretches=inputs.stretches), repeats),
         firm_import_mw=_series(area.firm_import_mw, index),
         delivery_ratio=_series(area.delivery_ratio, index),
+        aside=tuple((name, _series(ratio, index)) for name, ratio in area.aside),
     )
 
 

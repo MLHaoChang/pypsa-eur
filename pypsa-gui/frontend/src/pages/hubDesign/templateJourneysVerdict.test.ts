@@ -8,13 +8,13 @@ const load = async (): Promise<Check> =>
 
 const UNITS = ', if the 10 MW of “genset_1” is one unit and the 36.67 MW of “genset_new” are 4 units: 3 × 10 MW and 1 × 6.667 MW (assumed)'
 const MISSED = (mean: string, good: string, bad: string, end = '') =>
-  `Not reached, even in the good case of the assumed failure data. Shortfall: ${mean} h a year (${good} in the good case, ${bad} in the bad case)${end}.`
+  `Reliability goal not reached, even in the good case of the assumed failure data. Shortfall: ${mean} h a year (${good} in the good case, ${bad} in the bad case)${end}.`
 const DC = (mean: string, good: string, bad: string) => MISSED(mean, good, bad, `, for a goal of 3 h a year${UNITS}`)
 const CONCENTRATOR = (good: string) =>
-  `Not reached, even in the good case of the assumed failure data. Shortfall: ${good} h a year even in the good case, in the 2027 period, for a goal of 3 h a year.`
+  `Reliability goal not reached, even in the good case of the assumed failure data. Shortfall: ${good} h a year even in the good case, in the 2027 period, for a goal of 3 h a year.`
 const SITE = (good: string, bad: string) =>
-  `Not decided. The app could not tell which machine decides. Enter the failure rates and repair times you know. Shortfall: ${good} h a year in the good case, ${bad} in the bad case, in the 2035 period, for a goal of 3 h a year${UNITS}.`
-const FEEDER = 'Not decided. It depends on “hospital_feeder”: in the good case the goal is reached, in the bad case it is missed. Enter its failure rate and repair time.'
+  `Reliability goal not decided. The app could not tell which machine decides. Enter the failure rates and repair times you know. Shortfall: ${good} h a year in the good case, ${bad} in the bad case, in the 2035 period, for a goal of 3 h a year${UNITS}.`
+const FEEDER = 'Reliability goal not decided. It depends on “hospital_feeder”: in the good case the goal is reached, in the bad case it is not reached. Enter its failure rate and repair time.'
 const STAGED_MICROGRID = `${FEEDER} That alone may not settle it. Shortfall: 1.9 h a year in the good case, 9.1 in the bad case, in the 2035 period, for a goal of 3 h a year${UNITS}.`
 const MICROGRID = `${FEEDER} That alone may not settle it. Shortfall: 1.9 h a year in the good case, 7 in the bad case, for a goal of 3 h a year${UNITS}.`
 
@@ -53,19 +53,19 @@ describe('journey verdict check', () => {
     const said = DC('93.7', '18.1', '93.7')
     expect(check('eh_datacenter', said.replace('goal of 3', 'goal of 4'))).not.toBeNull()
     expect(check('eh_datacenter', `${said} More.`)).not.toBeNull()
-    expect(check('eh_datacenter', `Certified. ${said}`)).not.toBeNull()
+    expect(check('eh_datacenter', `Reliability goal reached. ${said}`)).not.toBeNull()
   })
   it('fails the sentence of another template, and the old form on these six', async () => {
     const check = await load()
     expect(check('eh_site', CONCENTRATOR('11.1'))).not.toBeNull()
     expect(check('eh_h2_hub', CONCENTRATOR('11.1'))).not.toBeNull()
-    expect(check('eh_datacenter', 'Certified: 1.2 h/yr')).not.toBeNull()
-    expect(check('eh_microgrid', 'Certified: 1.2 h/yr')).not.toBeNull()
+    expect(check('eh_datacenter', 'Reliability goal reached: 1.2 h/yr')).not.toBeNull()
+    expect(check('eh_microgrid', 'Reliability goal reached: 1.2 h/yr')).not.toBeNull()
   })
   it('keeps the check of every other template', async () => {
     const check = await load()
-    expect(check('eh_ammonia_staged', 'Certified: 1.2 h/yr')).toBeNull()
-    expect(check('eh_h2_hub', 'No reliability goal is set')).toBeNull()
-    expect(check('eh_h2_hub', 'Certified')).not.toBeNull()
+    expect(check('eh_ammonia_staged', 'Reliability goal reached: 1.2 h/yr')).toBeNull()
+    expect(check('eh_h2_hub', 'No reliability goal set')).toBeNull()
+    expect(check('eh_h2_hub', 'Reliability goal reached')).not.toBeNull()
   })
 })

@@ -209,7 +209,7 @@ class PlanDraws:
         own = {
             (r.place[1], frozenset(r.place[2][0]))
             for r in self.rare
-            if r.place[0] == "pockets"
+            if r.place[:1] == ("pockets",)
         }
         self.rare_pockets = [
             p for p in pockets if p.draws_needed > self.limit and p.place[1:] not in own
@@ -252,6 +252,20 @@ class PlanDraws:
     def _hours_of(self, line) -> float:
         """What a line may add in the periods judged here."""
         return sum(line.hours[k] for k in self._only if self._can_be_short[k])
+
+    @property
+    def _apart(self) -> list[ro.RareOutage]:
+        """The parts that no open connection joins in the periods judged here (E4-38); no draw shows what they hide."""
+        return [r for r in self.rare if r.kind == ro.APART and self._hours_of(r) > 0.0]
+
+    @property
+    def _apart_h(self) -> float:
+        return sum(self._hours_of(r) for r in self._apart)
+
+    @property
+    def _apart_decides(self) -> bool:
+        """Whether no number of draws could settle a plan at this estimate, since those parts alone hold it back."""
+        return 0.0 < self._aim - self._at[1] <= self._apart_h
 
     @property
     def _start_h(self) -> float:
@@ -415,7 +429,7 @@ class PlanDraws:
         gap = self._aim - mean
         if gap < 0.0:
             return math.ceil(n * (self.width * sem / gap) ** 2)
-        if gap == 0.0 or self._decide(0.0) == "pass":
+        if gap == 0.0 or self._apart_decides or self._decide(0.0) == "pass":
             return None
         beside = self.line_h + self._joint_h
         gap = gap - beside if gap > beside else gap
@@ -436,10 +450,15 @@ class PlanDraws:
 
     def _held_by(self) -> tuple[list[str], list[str]]:
         """What the draws don't show and that alone keeps the plan from passing, the largest first, until the rest
-        fit: the outages too rare to draw by name, and ``"joint"`` (``_joint``) and ``"start"`` (the stores' level)."""
+        fit: the outages too rare to draw by name, and ``"apart"`` (loads and supply that no open connection joins,
+        E4-38), ``"joint"`` (``_joint``) and ``"start"`` (the stores' level)."""
         beside = [
-            (self._hours_of(r), None, r.name.removeprefix("link:")) for r in self.lines
+            (self._hours_of(r), None, r.name.removeprefix("link:"))
+            for r in self.lines
+            if r.kind != ro.APART
         ]
+        if self._apart:
+            beside.append((self._apart_h, "apart", None))
         beside += [(self._joint_h, "joint", None), (self._start_h, "start", None)]
         beside.sort(key=lambda x: -x[0])
         names, others = [], []
@@ -465,11 +484,17 @@ class PlanDraws:
                 names, others = (
                     self._held_by() if self._decide(0.0) == "pass" else ([], [])
                 )
+                if self._apart_decides and "apart" not in others:
+                    others = ["apart", *others]
                 out["held_by"] = names
                 if others:
                     out["held_by_also"] = others
+                if "apart" in others:
+                    out["held_apart"] = [r.name for r in self._apart]
                 out["settle_reason"] = (
-                    "what the draws hardly show decides"
+                    lv.APART_REASON
+                    if "apart" in others
+                    else "what the draws hardly show decides"
                     if names or others
                     else "the estimate lies on the goal itself"
                 )
@@ -741,7 +766,9 @@ def _stopped_before_the_other(res: dict) -> dict:
     if "goal" not in res:
         return {**res, "stopped": True}
     goal = {
-        k: v for k, v in res["goal"].items() if k not in ("held_by", "held_by_also")
+        k: v
+        for k, v in res["goal"].items()
+        if k not in ("held_by", "held_by_also", "held_apart")
     }
     goal |= {"verdict": "not_confident", "confident": False, "settle_draws": None, "stopped": True,
              "settle_reason": lv.OTHER_MISSING}  # fmt: skip
@@ -767,7 +794,9 @@ def _of_both(one: dict, two: dict) -> dict:
             out["of"] = {k: two[k] for k in ("n_samples", "lole_hours")}
     else:
         out = {
-            k: v for k, v in a.items() if k not in ("held_by", "held_by_also")
+            k: v
+            for k, v in a.items()
+            if k not in ("held_by", "held_by_also", "held_apart")
         } | span
         out |= {"verdict": "not_confident", "confident": False, "settle_draws": None,
                 "settle_reason": lv.ONE_OF_TWO}  # fmt: skip
