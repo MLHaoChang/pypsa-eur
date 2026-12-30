@@ -1,6 +1,7 @@
 """A plant of on/off modules against the same modules as units of their own, which are exact (issue 37)."""
 
 import functools
+import json
 import queue
 
 import numpy as np
@@ -200,6 +201,31 @@ def test_the_results_show_the_reserve_that_the_modules_hold(tmp_path):
     # A later run without a reserve leaves nothing of it behind.
     reserve._wrap_with_operating_reserve(n, None, SolverConfig())
     assert not [k for k in n.generators_t if k.startswith(reserve.READY)]
+
+
+@pytest.mark.parametrize("tag", ["", "-fast"])
+@pytest.mark.parametrize("value", [np.inf, -np.inf, 1.7e308])
+def test_a_stored_figure_that_is_no_number_gives_a_reason(tag, value):
+    n = _site(178, "ramp", split=False)
+    cfg = SolverConfig(**RESERVE, reserve_fast_share=0.2)
+    n.optimize(
+        solver_name="highs",
+        extra_functionality=reserve._wrap_with_operating_reserve(
+            n, committable_ramp.wrap_lp(n, None), cfg, queue.SimpleQueue()
+        ),
+    )
+    shares = reserve.shares_of(cfg)
+    whole = reserve.operating_reserve_result(n, shares, cfg)
+    assert whole["reason"] is None and len(whole["products"]) == 2
+    kept = n.generators_t[reserve.READY + tag]
+    kept.loc[n.snapshots[0], "m"] = value
+    n.add("Generator", "m2", **n.generators.loc["m"].to_dict())
+    for table in ("p", "status", reserve.READY, reserve.READY + "-fast"):
+        n.generators_t[table]["m2"] = n.generators_t[table]["m"]
+    odd = reserve.operating_reserve_result(n, shares, cfg)
+    json.dumps(odd, allow_nan=False)
+    assert odd["reason"] == "the dispatch has missing values (NaN)"
+    assert odd["per_snapshot"] == [] and "products" not in odd
 
 
 def test_the_results_count_modules_that_just_started_as_held_down():

@@ -1023,7 +1023,8 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
                 (str(s), "storage_unit", np.minimum(hold, sustain).clip(lower=0.0))
             )
     parts = by[SPINNING]
-    held = _held(parts, sns)
+    held_by = {pr.key: _held(by[pr.key], sns) for pr in products}
+    held = held_by[SPINNING]
     req = a * _load_mw(n, sel["loads"], sns)
     for share, names in ((b, sel["pv"]), (c, sel["wind"])):
         if not share:
@@ -1037,7 +1038,7 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
             sorted(set(map(str, unknown)))
         )
         return out
-    if not (np.isfinite(req.to_numpy()).all() and np.isfinite(held.to_numpy()).all()):
+    if not all(np.isfinite(x.to_numpy()).all() for x in (req, *held_by.values())):
         out["reason"] = "the dispatch has missing values (NaN)"
         return out
     for t in sns:
@@ -1058,9 +1059,7 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
         if binds:
             out["binding"].append(_label(t))
     if len(products) > 1:
-        out["products"] = [
-            _product_block(pr, req, _held(by[pr.key], sns)) for pr in products
-        ]
+        out["products"] = [_product_block(pr, req, held_by[pr.key]) for pr in products]
     return out
 
 
@@ -1071,7 +1070,7 @@ def _held(parts, sns) -> pd.Series:
         len(parts), len(sns)
     )
     return pd.Series(
-        [math.fsum(c) if np.isfinite(c).all() else float(c.sum()) for c in cols.T],
+        [math.fsum(c) if np.isfinite(c.sum()) else float(c.sum()) for c in cols.T],
         index=sns,
     )
 
