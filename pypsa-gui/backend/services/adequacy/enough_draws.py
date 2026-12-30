@@ -75,7 +75,7 @@ RARE_RUN_DRAWS = 2_000
 
 #: Draws times hours simulated at once: what 250 draws of a year take. A shorter time series takes more draws at
 #: once, which is much faster, in the same memory.
-BATCH_CELLS = 250 * 8760
+BATCH_CELLS = 250 * int(HOURS_PER_YEAR)
 
 #: The most of them at once. 250 draws at a time are quicker than fewer, but with a long horizon or run-up they would
 #: take gigabytes.
