@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import json
 
+import pandas as pd
 import pytest
 from tests.test_island_inputs_in_solve_fingerprint import island_file
 from tests.test_island_rows import _BESS, _genset, _island, _net, _run
@@ -61,7 +62,7 @@ def test_a_solve_with_fixed_sizes_holds_the_reserves(solved):
     assert status in ("ok", "optimal") and tries == [True]
     assert stored(n).min() >= 40.0 - 1e-4
     assert n.meta[H.META_KEY]["state"] == H.HELD and H.said(n.meta) is None
-    assert "keeps the reserves" in said and "can't keep" not in said
+    assert "plan keeps the reserves" in said and "can't keep" not in said
     assert not hasattr(n, rows.HELD_ATTR)
 
 
@@ -82,9 +83,48 @@ def test_a_row_that_no_size_can_close_is_named(solved):
     mark = n.meta[H.META_KEY]
     assert status in ("ok", "optimal") and tries == [True, False]
     assert mark["state"] == H.NOT_HELD
-    assert "short by" in mark["why"] and "can size" not in mark["why"]
+    # In the words of the integrated design, not with the row's own name.
+    assert " short). " in mark["why"] and "Island-" not in mark["why"]
     # The solve stops at the first one it finds.
     assert mark["why"].endswith(H.FIRST_FOUND)
+
+
+def with_a_tank(mwh, **kw):
+    """A genset of 25 MW at 40 % on a tank, for 24 h without the grid: 600 MWh of fuel."""
+    n = site(**kw)
+    n.add("Bus", "fuel")
+    n.add("Generator", "supply", bus="fuel", p_nom=4.0, marginal_cost=1.0)
+    n.add("Link", "g", bus0="fuel", bus1="site", p_nom=25.0, efficiency=0.4, marginal_cost=1000.0)  # fmt: skip
+    n.add("Store", "tank", bus="fuel", e_nom=mwh, e_cyclic=True)
+    return n, _island(
+        units={
+            "bess": _BESS,
+            "g": _genset(10.0),
+            "crit": {"kind": "load", "critical": True},
+        },
+        k=0,
+        fuel_h=24.0,
+    )
+
+
+def test_a_tank_that_is_too_small_is_not_called_held(solved):
+    n, island = with_a_tank(300.0)
+    status, _, tries, said = solved(n, island=island)
+    assert status in ("ok", "optimal") and tries == [True]
+    assert "running without the grid, but not the fuel: the fuel " in said
+    n, island = with_a_tank(620.0)
+    assert "but not the fuel" not in solved(n, island=island)[3]
+
+
+def test_a_tank_that_normal_operation_needs_is_named(solved):
+    """Six hours without the grid take 60 MWh. The battery gives 40; the fuel the tank can spare and what comes in
+    give 17.6."""
+    n, island = with_a_tank(620.0, grid_out=range(5, 11))
+    status, _, tries, _ = solved(n, island=island)
+    assert status in ("ok", "optimal") and tries == [True, False]
+    why = n.meta[H.META_KEY]["why"]
+    assert why.startswith(f"{H.NO_PLAN}. A possible cause: the tanks have to hold")
+    assert H.said(n.meta).endswith("A larger tank leaves room for both.")
 
 
 def test_a_site_that_cannot_run_either_way_blames_no_reserve(solved):
@@ -137,10 +177,10 @@ def test_limits_for_another_frequency_name_the_settings(solved):
     n = site()
     status, _, tries, _ = solved(n, island=island)
     assert status in ("ok", "optimal") and tries == [False]
-    assert (
-        "60 Hz" in n.meta[H.META_KEY]["why"]
-        and "sizes" not in n.meta[H.META_KEY]["why"]
-    )
+    assert n.meta[H.META_KEY]["state"] == H.WRONG_SETTINGS
+    told = H.said(n.meta)
+    assert told.startswith(f"{H.SETTINGS_TEXT} Why: The frequency limits")
+    assert told.endswith(f"Enter limits for 60 Hz{H.WHERE}.") and "sizes" not in told
 
 
 def test_a_wrong_setting_stays_a_refusal(solved):
@@ -150,6 +190,52 @@ def test_a_wrong_setting_stays_a_refusal(solved):
         status == "error" and condition.startswith("island_refused") and tries == [True]
     )
     assert H.META_KEY not in n.meta
+
+
+def test_a_refusal_says_where_to_switch_them_off(solved):
+    """Uneven time steps can't be put right in the settings of the island."""
+    n = site(hours=3)
+    n.set_snapshots(pd.to_datetime(["2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 03:00"]))  # fmt: skip
+    status, condition, tries, _ = solved(n, island=_island(sustained_h=1.0))
+    assert status == "error" and "evenly spaced" in condition and tries == [True]
+    assert condition.endswith(f"h. {H.SWITCH} switches them off.")
+
+
+def test_a_power_flow_leaves_a_dispatch_nobody_knows_about(solved, monkeypatch):
+    n = site()
+    solved(n)
+    n.meta[rows.RESERVE_META] = {"seconds": 5.0}
+    kept = {k: n.meta[k] for k in (H.META_KEY, rows.RESERVE_META)}
+    flow = SolverConfig(mode="pf")
+    with monkeypatch.context() as patch:
+        from services.solver import pf_parts
+
+        def fails(*_a, **_kw):
+            raise RuntimeError("no flow")
+
+        patch.setattr(pf_parts, "solve", fails)
+        assert solved(n, flow)[0] == "error"
+    assert {k: n.meta[k] for k in kept} == kept
+    assert solved(n, flow)[0] == "ok"
+    assert not set(kept) & set(n.meta) and H.said(n.meta) == H.UNKNOWN_TEXT
+
+
+def test_costs_side_by_side_name_the_plans_without():
+    assert H.said_of_costs([("a", H.HELD), ("b", H.HELD)]) is None
+    assert H.said_of_costs([("a", H.NOT_HELD), ("b", None)]) is None
+    assert H.said_of_costs([]) is None
+    one = H.said_of_costs([("a", H.HELD), ("b", H.NOT_HELD)])
+    assert one.endswith("Plan without the reserves: “b”. Its sizes can't keep them, so it can look too cheap.")  # fmt: skip
+    many = H.said_of_costs([("a", H.HELD), *((f"b{i}", H.NOT_HELD) for i in range(7))])
+    assert "Plans without the reserves: “b0”, “b1”, “b2”, “b3”, “b4” and 2 more. Their sizes" in many  # fmt: skip
+    five = H.said_of_costs([("a", H.HELD), *((f"b{i}", H.NOT_HELD) for i in range(5))])
+    assert "“b4”. Their sizes" in five
+
+
+@pytest.mark.parametrize("how", [H.WRONG_SETTINGS, None])
+def test_costs_side_by_side_blame_the_sizes_only_where_they_are_why(how):
+    told = H.said_of_costs([("a", H.HELD), ("b", H.NOT_HELD), ("c", how)])
+    assert told.endswith("Plans without the reserves: “b”, “c”.")
 
 
 def test_the_mark_goes_with_the_dispatch(solved):
@@ -205,6 +291,15 @@ def test_a_campus_run_keeps_a_copy(tmp_path):
     ):
         path.write_text(text)
         assert H.said_of_run(tmp_path) == says
+
+
+def test_a_reason_from_a_file_can_always_be_sent(tmp_path):
+    path = tmp_path / H.RUN_FILE
+    path.write_text(json.dumps({"state": H.NOT_HELD, "why": "a \ud800 b"}))
+    told = H.said_of_run(tmp_path)
+    assert told.encode("utf-8").decode() == f"{H.NOT_HELD_TEXT} Why: A ? b."
+    path.write_text("[" * 200_000)
+    assert H.said_of_run(tmp_path) == H.UNKNOWN_TEXT
 
 
 def test_an_older_file_says_that_nobody_knows():
@@ -293,7 +388,22 @@ def test_applied_cuts_are_named_where_no_plan_keeps_everything(monkeypatch, appl
         return ends.pop(0)
 
     H.solve(n, ON, attempt, lambda _: None)
-    assert H.said(n.meta).endswith("among them, and can be the cause.") is bool(applied)
+    assert H.said(n.meta).endswith("(Expert) to check.") is bool(applied)
+
+
+def test_a_cut_that_the_sizes_cannot_hold_is_named(monkeypatch):
+    n, ends = site(), [rows.CannotHold("Island-cut-inertia-2030-5: short by 3 with nothing this solve can size"), ("ok", "optimal")]  # fmt: skip
+    monkeypatch.setattr(rows, "load_project_island", _island)
+
+    def attempt():
+        end = ends.pop(0)
+        if isinstance(end, Exception):
+            raise end
+        return end
+
+    H.solve(n, ON, attempt, lambda _: None)
+    assert H.said(n.meta).endswith(f"{H.FIRST_FOUND[2:]}{H.CUTS_TOO}.")
+    assert "Island-cut" not in H.said(n.meta)
 
 
 def test_the_second_solve_that_is_kept_says_how_it_ended(monkeypatch):

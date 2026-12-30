@@ -353,12 +353,13 @@ def old_rule(run) -> bool:
     return isinstance(summary, dict) and F.out_of_date(summary)
 
 
-def judge(run, proposed=(), new=()) -> Judgement:
+def judge(run, proposed=(), new=(), only=None) -> Judgement:
     """The run in ``run`` judged. ``proposed`` are its cuts and ``new`` those
     still to apply: a failing event is one a cut can fix only while its hour
-    has one of those and no infeasible cut names the event."""
+    has one of those and no infeasible cut names the event. ``only`` leaves
+    the results of every other scenario out."""
     from services.campus_electrical_service import require_engine
-    from services.solver.held_reserves import said_of_run
+    from services.solver.held_reserves import said_of_run, time_unchecked
 
     require_engine()
     gaps: list = []
@@ -388,6 +389,10 @@ def judge(run, proposed=(), new=()) -> Judgement:
         gaps.append("the summary of the frequency check is missing or cannot be read")
         scenarios, judged, total, whole = set(SCENARIOS), 0, 0, True  # the gap says it
         short = []
+    if only is not None and not scenarios <= set(only):
+        scenarios &= set(only)
+        # the count is of all scenarios; an hour that is open in one of these has a row that says so, or none
+        whole = True
     seamless = "seamless" in scenarios
 
     def table(name, title, columns, expected=True):
@@ -412,6 +417,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
         cs.FREQ_UPS_CSV, "the table of what each UPS did", F.UPS_COLUMNS, seamless
     )
     pcc = table(cs.PCC_CSV, "the hourly table of the grid connection", ())
+    if only is not None:
+        events, bridge, ups = (
+            [r for r in rows if r["scenario"] in scenarios]
+            for rows in (events, bridge, ups)
+        )
     blocks = _pickup_blocks(run, gaps) if "ups_bridged" in scenarios else None
     unreadable = bool(gaps)
 
@@ -625,6 +635,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
         f"operation as an island was not judged {_at(hours)}, because {why}"
         for why, hours in as_island.items()
     ]
+    # ``only`` asks about the events of a scenario, not about the time after them
+    if only is None and (open_time := time_unchecked(run, scenarios)):
+        notes.append(open_time)
     return Judgement(
         fails=fails,
         no_cut=[f"{words} {_at(hours)}" for words, hours in no_cut.items()],

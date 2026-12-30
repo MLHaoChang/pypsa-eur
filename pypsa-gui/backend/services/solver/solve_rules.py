@@ -432,6 +432,13 @@ def touching_with_a_margin(ctx) -> dict[str, int]:
         return {**touching(ctx.network, cfg), **_reached(own, ctx.network, cfg)}
 
 
+def missing_in(held, ctx) -> tuple[str, ...]:
+    """`missing` for a project context and its own solver settings."""
+    state = getattr(ctx, "solver_state", None) or {}
+    with _asking_about(ctx):
+        return missing(held, ctx.network, state.get("solver_config"))
+
+
 def outdated_in(ctx) -> tuple[str, ...]:
     """`outdated` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}

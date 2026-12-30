@@ -938,18 +938,6 @@ def refusal_words(reason: str) -> str:
     return f"the limit \u201c{words}\u201d is short by {m[2]}{unit}, and this study can size nothing that would close it."
 
 
-_SIZED = re.compile(
-    r"(, and this study can| with nothing this solve can|\.? Nothing this solve can) size.*$",
-    re.S,
-)
-
-
-def refused_row(reason: str) -> str:
-    """``refusal_words`` for a solve in which every size is fixed: that nothing can be sized holds for each of them, so
-    it says nothing."""
-    return _SIZED.sub("", refusal_words(reason)).rstrip(". ")
-
-
 def other_frequency(island: dict, f_hz: float) -> str | None:
     """Why nothing can be judged against the frequency limits in ``island``: they do not lie around the frequency of the
     site. None where they do."""

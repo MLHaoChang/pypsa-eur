@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import shutil
 import threading
 import types
@@ -586,13 +587,30 @@ def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
     assert r.upgrade.outcome == C.PROVEN
 
 
+def test_a_refused_check_without_a_reason_says_where_to_look(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        normal_operation, "_first_refusal", lambda log: normal_operation.NO_REASON
+    )
+    n = site()
+    n.add("Generator", "nothing", bus="main", p_nom=0.0, carrier="e")
+    with pytest.raises(job.Refused, match="“Readiness and run” shows what is wrong"):
+        design(tmp_path, n)
+
+
+def test_settings_without_the_grid_that_cannot_be_read_name_no_file(tmp_path):
+    (tmp_path / SIDECAR_NAME).write_text("{broken")
+    with pytest.raises(job.Refused, match="running without the grid are not valid") as exc:  # fmt: skip
+        design(tmp_path, site())
+    assert SIDECAR_NAME not in str(exc.value) and "JSON" not in str(exc.value)
+
+
 def test_a_row_that_stands_for_several_machines_is_not_decided(tmp_path):
     n = site()
     own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
     n.add("Generator", "three", bus="main", p_nom=3.0, p_nom_mod=1.0, carrier="e", **own)  # fmt: skip
     r = design(tmp_path, n).result
     assert "several:three" in ids(r.upgrade.row)
-    assert "three stands for 3 machines" in figure(r.upgrade.row).held_back[0].text
+    assert "“three” stands for 3 machines" in figure(r.upgrade.row).held_back[0].text
     assert r.upgrade.outcome != C.PROVEN
 
 
@@ -694,7 +712,8 @@ def test_a_site_that_is_not_served_when_nothing_fails_says_so(tmp_path):
     first = r.baseline
     assert first.result.annual_cost_eur is None
     (told,) = [x.text for x in r.left_out if x.id == "running_cost"]
-    assert "it does not serve its load" in told
+    assert told.startswith("What the upgrades add or save a year is not known")
+    assert "it does not serve its load. The yearly cost shown" in told
     costs = shown(r)["answer"]["tables"]["costs"]
     (yearly,) = [x for x in costs if x["name"].startswith("Yearly")]
     assert (yearly["name"], yearly["before"]) == (
@@ -981,14 +1000,14 @@ def test_the_dispatch_of_a_set_keeps_the_projects_rule_for_running_without_the_g
 
 @pytest.mark.parametrize(
     "template,k,why",
-    [("eh_datacenter", 3, "inertia"), ("eh_microgrid", 0, "no way to run serves every load")],
+    [("eh_datacenter", 3, "inertia"), ("eh_microgrid", 0, "No way to run these units serves every load")],
 )  # fmt: skip
 def test_a_set_that_cannot_keep_the_rule_still_serves_its_load_and_says_why(tmp_path, template, k, why):  # fmt: skip
     n, own, folder = _rule_site(tmp_path, k, template)
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
     assert got.state == C.SERVED and got.running_eur > 0
     assert got.impossible and why in got.without_rule
-    assert "size" not in got.without_rule
+    assert "size" not in got.without_rule and "RoCoF" not in got.without_rule
 
 
 def test_the_rule_is_that_of_the_frequency_of_the_site(tmp_path):
@@ -1054,6 +1073,42 @@ def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp
 
     monkeypatch.setattr(rows, "campus_f_hz", unreadable)
     limit = normal_operation.holds_island(got, own, folder)
-    assert (limit.state, limit.reason) == (C.NOT_JUDGED, "campus.yaml is not valid YAML")  # fmt: skip
+    cannot = "Island requirements: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
+    assert (limit.state, limit.reason) == (C.NOT_JUDGED, cannot)
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
-    assert (got.impossible, got.without_rule) == (False, "campus.yaml is not valid YAML")  # fmt: skip
+    assert (got.impossible, got.without_rule) == (False, cannot)
+
+
+def _short(row: str, much: str) -> str:
+    return f"{row}: short by {much} with nothing this solve can size"
+
+
+@pytest.mark.parametrize("told,says", [
+    # The row counts twice the inertia: 25 there are 12.5 MWs on the site.
+    (_short("RoCoF on the largest pickup block: the gensets' inertia at N+k is too small", "25"), "too little inertia (12.5 MWs short). Add a generator, or"),
+    (_short("genset pickup blocks: the gensets' load step at N+k is below the largest pickup block", "3"), "(3 MW short)"),
+    ("grid-forming MVA in the steady island (GFM storage and gensets) below (1 + gfm_margin) × the critical load and the site's losses: short by 4.2 MVA. Without the site's losses (1 MW) it would hold. Nothing this solve can size adds to it", "(4.2 MVA short)"),
+    (_short("Island-n1-up-bess_new", "1.234e+01"), "the others have too little power in reserve (12.3 MW short)"),
+    (_short("Island-ups-bridge-ups_battery-2030", "2"), "(2 MWh short)"),
+    (_short("Island-something-new-2030", "2"), "do not meet a limit for running without the grid"),
+    ("island_config.json is not a valid island config: units: gfm", "Fix them in the Island block of Grid study (Expert)"),
+    ("island constraints need evenly spaced snapshots; found steps of [1, 2] h", "Change the Snapshot window in Model Horizon"),
+])  # fmt: skip
+def test_why_the_rule_is_not_kept_is_told_in_plain_words(told, says):
+    got = normal_operation.plain_reason(told)
+    assert says in got and not got.endswith(".")
+    for own in ("Island-", "RoCoF", "N+k", "gfm", "GFM", ".json", "_"):
+        assert own not in got
+
+
+def test_every_limit_that_can_refuse_fixed_units_has_words_of_its_own():
+    """The names are read from the rows of ``solver.island`` itself, so a new or renamed one is noticed here."""
+    from services.solver import island as rows
+
+    source = Path(rows.__file__).read_text()
+    own = re.findall(r'refuse=f?"([^"]+)"', source)
+    assert len(own) == 6
+    for text in own:
+        assert any(text.startswith(start) for start, *_ in normal_operation._LIMITS), (
+            text
+        )

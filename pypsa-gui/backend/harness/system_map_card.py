@@ -82,7 +82,8 @@ def preview(args: dict) -> dict:
     resident = PyPSAService.get_context(project_registry.registry_key(base))
     try:
         SAR._refuse_unsaved(resident)
-        network, _cfg, fingerprint = SAR._saved_base(base)
+        saved, fingerprint = SAR._saved_base(base)
+        network = saved.network
         archs = SA.select(network, args.get("architectures"))
     except study_runner.RunRefused as exc:
         _forward(exc.code, exc.message, exc.status)

@@ -3,7 +3,7 @@
 
 # E6-03 — Harmonic sources entered on loads and generators are dropped, and the check passes
 
-Status: ready-for-human
+Status: done (#3198); merged 2026-12-25, checked against master 2026-12-30
 Rank: A
 Area: E6
 

@@ -360,7 +360,7 @@ export const networkApi = {
   // accepted network edit, never by a Solve or a study. The Guided hub
   // surfaces watch it (useNetworkRevisionInvalidation) to re-read the study.
   undoInfo: () => client.get<{ depth: number; unsaved: boolean; network_revision?: number }>('/network/undo/info', { timeout: 5000 }).then(r => r.data),
-  undo: () => client.post<{ undone: boolean; remaining: number }>('/network/undo').then(r => r.data),
+  undo: () => client.post<{ undone: boolean; remaining: number; notes?: string[] }>('/network/undo').then(r => r.data),
   /** Which assets hold Assumed values (a default provenance stamp on a catalogued field), for the canvases' dot (exp-cat 04c). */
   assumedFields: () => client.get<{ assets: Record<string, Record<string, string[]>> }>('/network/assumed_fields').then(r => r.data),
 

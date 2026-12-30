@@ -1,6 +1,6 @@
 # UX-flow audit: one entry point, owning section, visible next step
 
-Status: ready-for-agent; audit 2026-11-25: #533, #535 (W3b findings 2, 3, 15), #719 (R1 finding 4 UI) and #1606 (closeout) merged; left, not verified on master: finding 20 (canvas tools twice), the lasting "Open results" header link (25), the assistant's `run_ac_pf_stage` path (4); findings 13, 14, 17, 22 look present in code (flowSections.ts:17, "Equipment library", campus panel split) but were not walked
+Status: ready-for-agent; audit 2026-11-25: #533, #535 (W3b findings 2, 3, 15), #719 (R1 finding 4 UI) and #1606 (closeout) merged; left, not verified on master: finding 20 (canvas tools twice), the lasting "Open results" header link (25), the assistant's `run_ac_pf_stage` path (4); findings 13, 14, 17, 22 look present in code (flowSections.ts:17, "Equipment library", campus panel split) but were not walked; partly done (#533, #535, #719, #722), checked 2026-12-30; left: Most audit findings are fixed; adding lines and transformers is still not offered in the network section, and network items stay listed under Assets.
 Progress: Audit document (26 findings) merged; the fix tickets it routes are not shown done.
 Type: audit, which routes into fix tickets
 Owner of the audit: UX reviewer. The coordinator routes each fix to its package.

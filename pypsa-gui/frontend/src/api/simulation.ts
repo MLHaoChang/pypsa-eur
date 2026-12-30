@@ -1300,7 +1300,8 @@ export interface EhReadiness {
   dtc: { derivable: boolean; reason: string | null }
   scr: { status: string; note: string | null; min_scr: number | null }
   storage_units: number
-  class_b: { k: number; closed_import_links: string[]; error: string | null }
+  /** `unsized`: links not swept in this plan that may be once the study sizes it; absent for none. */
+  class_b: { k: number; closed_import_links: string[]; error: string | null; unsized?: number }
   mc_boundary: { ok: boolean; error: string | null; hub_buses?: string[] }
   budget_solves: number
   estimated_solves: number
@@ -1490,6 +1491,8 @@ export interface EhRedundancyTable {
   aborted?: boolean
   selection?: { selected_id?: string | null } | null
   selection_error?: string | null
+  /** Set where only some of the solved options keep the reserves for running without the grid. */
+  reserves_note?: string | null
 }
 
 export interface EhLeverOption {
@@ -1524,6 +1527,8 @@ export interface EhLeverTable {
   options?: EhLeverOption[]
   comparable_solved?: number
   skipped_kinds?: string[]
+  /** As in `EhRedundancyTable`; the base design counts too. */
+  reserves_note?: string | null
   honesty_notes?: string[]
   aborted?: boolean
   /** True when a later solve cleared the stored table and this is the kept study report's copy. */

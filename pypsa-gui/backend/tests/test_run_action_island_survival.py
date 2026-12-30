@@ -34,6 +34,7 @@ from services import (
 )
 from services.adequacy import island_config as IC
 from services.adequacy import island_survival as S
+from services.solver import held_reserves
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -1223,7 +1224,9 @@ def test_critical_served_reads_energy_weighted_by_the_snapshot_weightings(
 # The frequency fact reads the run's own campus step and its run files.
 
 
-def _campus_step(hub, monkeypatch, summary, revision=7, files_match=True):
+def _campus_step(
+    hub, monkeypatch, summary, revision=7, files_match=True, held=held_reserves.HELD
+):
 
     run = _project_dir(hub) / ce.SUBDIR / "run"
     run.mkdir(parents=True, exist_ok=True)
@@ -1233,6 +1236,7 @@ def _campus_step(hub, monkeypatch, summary, revision=7, files_match=True):
         (run / ce.cs.FREQ_SUMMARY_JSON).write_text(
             summary if isinstance(summary, str) else json.dumps(summary)
         )
+    (run / held_reserves.RUN_FILE).write_text(json.dumps({"state": held}))
     monkeypatch.setattr(run_actions, "run_files", lambda r: {"x": "1"})
     return {
         "steps": [
@@ -1738,6 +1742,45 @@ def test_frequency_of_a_plan_that_held_too_little_is_no_pass(hub, monkeypatch):
     assert out["hours"] == [(2030, 5)]
     assert out["not_judged"].startswith("4 of 24 hours were not judged.")
     assert out["not_judged"].endswith(said)
+
+
+OPEN_TIME = "Whether the site can run without the grid for the "
+
+
+@pytest.mark.parametrize("scenarios", [["seamless"], ["planned"], []])
+@pytest.mark.parametrize("held", ["not_held", "wrong_settings", "off", None])
+def test_frequency_leaves_open_how_long_the_site_runs_without_the_grid(
+    hub, monkeypatch, held, scenarios
+):
+    """Nothing in the plan holds that time, and no event of the campus check asks for it."""
+    task = _campus_step(hub, monkeypatch, _summary(scenarios=scenarios), held=held)
+    out = run_actions.mg_frequency(hub, task, 7)
+    assert out["state"] == "not_judged" and out["reason"].startswith(OPEN_TIME)
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated"
+    # a failure stays one, with the open time beside it
+    task = _campus_step(
+        hub,
+        monkeypatch,
+        _summary(scenarios=scenarios, failing_hours=[[2030, 5]], reserve_short=[SHORT]),
+        held=held,
+    )
+    out = run_actions.mg_frequency(hub, task, 7)
+    assert out["hours"] == [(2030, 5)]
+    assert out["not_judged"].startswith("The plan reserves too little: a battery")
+    assert f". {OPEN_TIME}" in out["not_judged"]
+
+
+@pytest.mark.parametrize(
+    ("held", "scenarios"),
+    [("not_held", ["seamless", "ups_bridged"]), ("held", ["seamless"])],
+)
+def test_frequency_passes_where_the_time_without_the_grid_is_held_or_judged(
+    hub, monkeypatch, held, scenarios
+):
+    task = _campus_step(hub, monkeypatch, _summary(scenarios=scenarios), held=held)
+    out = run_actions.mg_frequency(hub, task, 7)
+    assert out["hours"] == [] and "not_judged" not in out
 
 
 @pytest.mark.parametrize("odd", [None, [5], [{"what": "x"}], {"a": 1}])

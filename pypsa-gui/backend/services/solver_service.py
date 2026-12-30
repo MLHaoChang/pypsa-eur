@@ -1951,6 +1951,7 @@ def run_simulation(
                 kept_limits = pf_reactive.nothing_kept()
                 pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))
                 pf_reactive.say(kept_limits, phase)
+                _held_reserves.flow_solved(network)
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
             phase(
