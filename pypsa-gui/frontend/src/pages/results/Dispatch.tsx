@@ -1577,7 +1577,7 @@ export default function Dispatch() {
           </>}
           rows={durationCurves.rows}
           series={durationCurves.hasVre ? [LOAD_SERIES, RESIDUAL_SERIES] : [LOAD_SERIES]}
-          unit="MW" format={v => fmtPower(v)} tickFormat={v => fmtPower(v, 1)} yWidth={64}
+          unit="MW" format={v => fmtPower(v)}
           filename="load_duration_curve" />
       )}
 

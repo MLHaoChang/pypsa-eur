@@ -19,6 +19,7 @@ import { nk } from '../../utils/queryKeys'
 import { useResultsFilter } from './filterContext'
 import { COST_UNAVAILABLE, FIGURE_NOT_COMPUTED, fmtCurrency, fmtEnergy } from './shared'
 import { joinFigure, kpiFigure, splitValueUnit } from '../../utils/format'
+import { SkeletonLines } from '../../components/Skeleton'
 import {
   capacityRows, costView, hasGridSupply, emissionsView, reserveMarginVerdict,
   type EmissionsPayload, type LostLoadPayload, type ReserveMarginSummary,
@@ -275,7 +276,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // A part that could not be read keeps the cards, which say so: never "No results yet" (GK B S1).
   if (!c && !e && !caps.length && !SUMMARY_GATES.some(unreadable)) {
     // Still reading the figures: no verdict yet, so a study's solve is never briefly called missing.
-    if (costPending) return <div className="p-6" data-testid="summary-loading" />
+    if (costPending) return <div className="p-6"><SkeletonLines what="the costs" rows={8} testId="summary-loading" /></div>
     // The whole view failed (a 500, or the run changed twice): say so, never "No results yet" (GK B S1).
     if (summaryUnreadable) {
       return <div className="p-6" data-testid="summary-unreadable"><Absent>{unreadableText('The summary')}</Absent></div>

@@ -39,6 +39,7 @@ vi.mock('../api/network', () => ({
 }))
 vi.mock('../api/results', () => ({ getObjectiveDecomposition: vi.fn(async () => decomposition.current) }))
 
+import { getObjectiveDecomposition } from '../api/results'
 import Results from './Results'
 
 async function renderResults() {
@@ -107,5 +108,15 @@ describe('the Results header names the solve (template-e2e 58)', () => {
     decomposition.current = { n_objective: 100, served_from: 'live' }
     await renderResults()
     expect(screen.getByTestId('results-solve-pill').textContent).not.toMatch(/study|not run yet/)
+  })
+})
+
+// UX-EASIER-1 (issue 06): until the source of the results is read, the pill says it is loading.
+describe('the Results header while the source is being read', () => {
+  it('says loading, not a solve status or "not run yet"', async () => {
+    status.current = { running: false, status: 'ok', condition: 'optimal', objective: 100, solve_time: 1.5 }
+    vi.mocked(getObjectiveDecomposition).mockImplementationOnce(() => new Promise(() => {}))
+    await renderResults()
+    expect(screen.getByTestId('results-solve-pill').textContent).toBe('loading…')
   })
 })
