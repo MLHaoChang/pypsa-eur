@@ -67,7 +67,8 @@ export function IntegratedCheck({ project, openPlace }: { project: string; openP
       {stops.length > 0 && open.length > 0 && <p className="text-[12px] text-muted">{CHECK_OPEN}</p>}
       {open.length > 0 && <Reasons of={open} openPlace={openPlace} />}
       {data.more > 0 && <p className={note}>And {data.more} more.</p>}
-      {data.saved == null && <Btn className="self-start" onClick={() => void refetch()}>Check again</Btn>}
+      {/* Several sentences of the list ask for it; with unsaved changes the button above saves first. */}
+      {(stops.length > 0 || data.saved == null) && (readOnly || data.saved !== false) && <Btn className="self-start" onClick={() => void refetch()}>Check again</Btn>}
     </section>
   )
 }

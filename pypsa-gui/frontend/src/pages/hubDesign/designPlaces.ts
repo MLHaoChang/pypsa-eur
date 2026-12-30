@@ -10,7 +10,7 @@ export function goToSection(id: FlowSectionId, back?: string): void {
 }
 
 const SECTION: Record<Exclude<PlaceId, 'goal'>, FlowSectionId> = {
-  assets: 'assets', solver: 'scenarios', connection: 'connection', loads: 'loads', profiles: 'profiles', finance: 'commercial',
+  assets: 'assets', solver: 'scenarios', connection: 'connection', loads: 'loads', project: 'project', finance: 'commercial',
 }
 
 export function openPlace(id: PlaceId, back?: string): void {

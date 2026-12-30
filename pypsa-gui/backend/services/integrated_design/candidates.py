@@ -214,7 +214,7 @@ def _unusable(name, repair_h, capex, yearly) -> list[tuple[str, str]]:
     if repair_h is not None and not 0 <= repair_h < math.inf:
         out.append(("Failure data", f"The repair time of “{name}” is {repair_h:g} h. It must be at least 0. Correct it or clear it."))  # fmt: skip
     if not (0 <= capex < math.inf and 0 <= yearly < math.inf):
-        out.append(("Investment cost", f"The investment cost or the yearly cost of “{name}” is negative or no number. Enter at least 0."))  # fmt: skip
+        out.append(("Investment cost", f"The investment cost or the yearly cost of “{name}” is negative or not a number. Enter at least 0."))  # fmt: skip
     return out
 
 

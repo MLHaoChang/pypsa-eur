@@ -452,4 +452,4 @@ def test_who_may_see_the_project_may_check_it_and_nobody_else(
 def test_every_place_has_a_name():
     source = json.dumps(dataclasses.asdict(engine.Reason("a", "b", "assets")))
     assert '"place": "assets"' in source
-    assert {"assets", "goal", "connection", "loads", "profiles", "finance"} <= set(words.PLACES)  # fmt: skip
+    assert {"assets", "goal", "connection", "loads", "project", "finance"} <= set(words.PLACES)  # fmt: skip

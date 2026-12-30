@@ -6,7 +6,7 @@ import { openPlace } from './designPlaces'
 
 const SECTIONS: [PlaceId, string][] = [
   ['assets', 'assets'], ['goal', 'scenarios'], ['solver', 'scenarios'], ['connection', 'connection'], ['loads', 'loads'],
-  ['profiles', 'profiles'], ['finance', 'commercial'],
+  ['project', 'project'], ['finance', 'commercial'],
 ]
 
 describe('openPlace', () => {

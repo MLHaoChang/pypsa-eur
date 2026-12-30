@@ -9,7 +9,7 @@ export type DesignState = 'none' | 'current' | 'out_of_date' | 'unknown' | 'unre
 export type GoalState = 'reached' | 'not_reached' | 'not_decided'
 export type MarkId = GoalState | 'no_goal' | 'check_fails' | 'validated' | 'not_validated'
 /** Where in the app a line can be put right. */
-export type PlaceId = 'assets' | 'goal' | 'solver' | 'connection' | 'loads' | 'profiles' | 'finance'
+export type PlaceId = 'assets' | 'goal' | 'solver' | 'connection' | 'loads' | 'project' | 'finance'
 
 export interface Rows<T> { rows: T[]; more: number }
 export interface DesignLine { text: string; places: { id: PlaceId; name: string }[] }

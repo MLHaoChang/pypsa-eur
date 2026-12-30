@@ -341,8 +341,8 @@ describe('what the run needs', () => {
     await screen.findByText(CHECK_NOTHING)
   })
 
-  it('can be asked again where the backend could not check', async () => {
-    check = { ready: false, saved: null, more: 0, reasons: [reason('The project', true)] }
+  it.each([null, true])('can be asked again while something is in the way, saved: %s', async saved => {
+    check = { ready: false, saved, more: 0, reasons: [reason('The project', true)] }
     show()
     await screen.findByText('The run cannot start. One thing is in its way:')
     check = { ready: true, saved: true, more: 0, reasons: [] }
@@ -355,6 +355,7 @@ describe('what the run needs', () => {
     check = { ...check, saved: false }
     show()
     await screen.findByText(CHECK_OF_SAVED)
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull()
     saved.mockResolvedValueOnce(false)
     fireEvent.click(screen.getByRole('button', { name: 'Save and check again' }))
     await screen.findByText(CHECK_NOT_SAVED)
@@ -370,6 +371,10 @@ describe('what the run needs', () => {
     show()
     await screen.findByText(CHECK_OF_SAVED)
     expect(screen.queryByRole('button', { name: 'Save and check again' })).toBeNull()
+    cleanup()
+    check = { ...check, ready: false, reasons: [reason('The project', true)] }
+    show()
+    await screen.findByRole('button', { name: 'Check again' })
   })
 
   it('a refused start checks again and points to the list', async () => {

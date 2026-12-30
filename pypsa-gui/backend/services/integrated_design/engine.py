@@ -655,8 +655,9 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
     offered, scope, outside = offers.Offered((), n, {}, ()), None, frozenset()
     if not horizon_years(n) > 0:
         refused(job.Refused(
-            "The weights of the time steps add up to 0 hours, so no year can be worked out. Correct them, and start again.",
-            "Hours of the model", "profiles",
+            "The weights of the time steps add up to 0 hours, so no year can be worked out. Correct them in Model Horizon › Snapshot weightings, "
+            "and start again.",
+            "Hours of the model", "project",
         ))  # fmt: skip
         return _Inputs(found, island, facts, offered, scope, outside, {}, frozenset(), 0.0, None, (), {})  # fmt: skip
     try:
@@ -1193,7 +1194,7 @@ def _hours(n, commercial, folder: pathlib.Path) -> C.TimeBasis:
         raise job.Refused(
             f"The app cannot tell which hours the model covers: {exc}",
             "Hours of the model",
-            "profiles",
+            "project",
         ) from exc
 
 
@@ -1212,7 +1213,7 @@ def _money_year(config) -> int:
     except (TypeError, ValueError, OverflowError):
         pass
     raise job.Refused(
-        "“Currency year” in the finance inputs is no whole year. Correct it, and start again.",
+        "“Currency year” in the finance inputs is not a whole year. Correct it, and start again.",
         "Currency year",
         "finance",
     )

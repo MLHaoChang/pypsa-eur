@@ -71,7 +71,7 @@ PLACES = {
     "solver": "Solver settings",
     "connection": "Connection & grid",
     "loads": "Loads & demand",
-    "profiles": "Time series & profiles",
+    "project": "Project & site",
     "finance": "Commercial & parties",
 }
 
