@@ -108,6 +108,9 @@ CHANGES_NO_FIGURE = {
         "saved_flow_only": _OWN_STUDY,
     },
     "routers.results": {"_results_run": _OWN_STUDY},
+    "services.reports.chapters": {
+        "fmt_money_short": "writes a sum of money into a sentence"
+    },
     "services": {
         "atomic_io": "writes a file",
         "emt_playback": _OWN_STUDY,
