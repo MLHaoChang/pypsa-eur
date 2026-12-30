@@ -526,9 +526,13 @@ def test_each_state_has_its_sentence_and_only_a_readable_one_an_answer():
             "text": W.STATE_WORDS[state],
             "stored_at": None,
             "because": [],
+            "taken_at": None,
             "changed": {"rows": [], "more": 0},
             "answer": None,
         }
+    out = W.view(S.Design(S.OUT_OF_DATE, M.result()), taken_at="2026-12-24T10:00:00+00:00")  # fmt: skip
+    assert (out["state"], out["text"]) == (S.OUT_OF_DATE, W.TAKEN)
+    assert out["answer"]["headline"]
 
 
 def test_what_changed_is_in_words_and_names_no_file():

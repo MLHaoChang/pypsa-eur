@@ -154,6 +154,8 @@ export interface IntegratedDesign {
   text: string
   stored_at: string | null
   because: string[]
+  /** Since when the project holds the units of this design, null when it does not. */
+  taken_at: string | null
   changed: Rows<{ name: string; before: string; now: string }>
   answer: DesignAnswer | null
 }

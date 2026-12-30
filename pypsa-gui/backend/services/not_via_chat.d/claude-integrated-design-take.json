@@ -1,0 +1,25 @@
+{
+ "entries": [
+  {
+   "id": "integrated_design_take",
+   "title": "Use an integrated design",
+   "disposition": "unbuilt",
+   "reason": "The units of an integrated design cannot be put into the project from chat yet, and its page is still being built.",
+   "page": "Integrated design",
+   "panel": null,
+   "keywords": [
+    "integrated"
+   ],
+   "routes": [
+    [
+     "GET",
+     "/api/projects/{name}/integrated-design/take"
+    ],
+    [
+     "POST",
+     "/api/network/integrated-design/take"
+    ]
+   ]
+  }
+ ]
+}
