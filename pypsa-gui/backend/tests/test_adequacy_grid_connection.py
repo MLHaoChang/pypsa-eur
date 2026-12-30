@@ -213,6 +213,7 @@ def test_two_statements_about_one_connection_are_refused_by_name():
         _fleet(n)
     n.links.loc["b", "mttr_hours"] = 6.0
     n.add("Bus", "grid 2", carrier="AC")
+    n.add("Generator", "supply 2", bus="grid 2", carrier="grid", p_nom=500.0)
     n.links.loc["b", "bus0"] = "grid 2"
     with pytest.raises(OutageRateError, match="do not join the same two buses"):
         _fleet(n)
@@ -401,6 +402,7 @@ def test_an_unknown_connection_spans_both_and_decides_only_what_both_agree_on():
     }.items():
         n.generators[c] = np.where(n.generators.index == "genset", v, None)
     n.remove("Link", ["a", "b"])
+    n.add("Line", "tie", bus0="grid", bus1="site", s_nom=500.0, x=0.1)
     n.generators.loc["supply", "carrier"] = "gas"
     n.buses["eh_poc"] = [True, False]
     n.loads.loc["it", "p_set"] = 60.0
@@ -470,6 +472,22 @@ def test_a_connection_without_capacity_is_named():
     (note,) = battery_field(inp)["batteries"]["notes"]
     assert note.startswith(
         "“a” has no capacity in any hour. The site is treated as off the grid"
+    )
+
+
+@pytest.mark.parametrize("other", [60.0, 0.0])
+def test_a_connection_that_nothing_can_feed_is_named(other):
+    """A capacity is there; what lacks is the supply behind it."""
+    n = _site(links=(("a", 60.0), ("b", other)))
+    n.remove("Generator", "supply")
+    inp = _fleet(n)
+    assert _uses(inp) == [("bess", "off_grid", "connection_not_fed")]
+    (note,) = battery_field(inp)["batteries"]["notes"]
+    why = "brings nothing: no supply on the grid side has an open connection to “grid”."
+    second = f"“b” {why}" if other else "“b” has no capacity in any hour."
+    assert note == (
+        f"“a” {why} {second} The site is treated as off the grid, so “bess” counts in full. If the grid does supply "
+        "this site, add its supply or open the connection on its way."
     )
 
 

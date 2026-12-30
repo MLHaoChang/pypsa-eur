@@ -193,7 +193,7 @@ def test_a_battery_its_links_charge_too_slowly_gives_no_pass(no_joint_line):
     assert _held(_night_shift(20.0))[1]["verdict"] == "pass"
 
 
-@pytest.mark.parametrize("back, verdict", [(0.0, "inconclusive"), (-1.0, "pass")])
+@pytest.mark.parametrize("back, verdict", [(0.0, "fail"), (-1.0, "pass")])
 def test_a_battery_that_can_only_give_gives_no_pass(back, verdict, no_joint_line):
     # 58 MW of units and a battery of 5 MW for 60 MW every other hour.
     n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
@@ -205,8 +205,10 @@ def test_a_battery_that_can_only_give_gives_no_pass(back, verdict, no_joint_line
     n.links.at["yard_link", "p_min_pu"] = back
     _, payload, note = _held(n)
     assert payload["verdict"] == verdict
-    assert ("no Link leads there. A Link to “yard” would settle it" in note) is (
-        back == 0.0
+    # E4-38: nothing fills it again, so in a week that stands for the year (E4-35) all 84 h lack 2 MW.
+    short = 84 if back == 0.0 else 0
+    assert payload["lole_h_per_year"] == pytest.approx(short * 8760 / 168, abs=0.1), (
+        note
     )
 
 
@@ -1020,11 +1022,12 @@ def test_a_part_over_several_years_gives_its_hours_per_year():
 
 
 def test_a_part_needs_what_its_load_grows_to(monkeypatch):
-    """12 MW on the way carry the 10 MW of 2030, not the 15 MW of 2035, which is
-    10 of the 15 years."""
+    """10 MW on the way carry the 10 MW of 2030, not the 15 MW of 2035, which is
+    10 of the 15 years. No MW more: a surplus there that can't reach the town
+    leaves 2030 undecided as well (E4-38)."""
     from tests import test_energy_hub_critical_feeder as hub
 
-    n = _staged(_on_the_way(12.0))
+    n = _staged(_on_the_way(10.0))
     n.links["p_nom"] = 60.0
     for x in n.loads.index:
         n.loads_t.p_set[x] = n.get_switchable_as_dense("Load", "p_set")[x]
