@@ -3,7 +3,7 @@
 
 # 66 — An assistant run's queued solve drops the hub study record, an unsaved pack pin and the common-cause groups
 
-Status: ready-for-agent
+Status: done (#3090); merged 2026-12-24, checked against master 2026-12-30
 Type: task
 Gated: the app gatekeeper (plan first)
 Likely files: pypsa-gui/backend/services/solve_queue.py (`_apply_capture`); pypsa-gui/backend/services/solve_capture.py (`sidecars`); pypsa-gui/backend/tests/test_harness_immutable_solve.py
