@@ -146,6 +146,7 @@ export const NATIVE_OUTCOME_WORDS: Record<string, string> = {
 /** The source's own state in plain words, or null when it adds nothing to the plain status word. */
 export function nativeOutcomeWord(native: string | undefined, status: string): string | null {
   if (!native || native === 'unknown' || native === status) return null
-  const word = NATIVE_OUTCOME_WORDS[native] ?? (spaced(native).charAt(0).toUpperCase() + spaced(native).slice(1))
+  // The list gets a loop's end state only, not whether supply without failure data helped: no verdict for `met`.
+  const word = native === 'met' ? 'The loop found a plan' : NATIVE_OUTCOME_WORDS[native] ?? (spaced(native).charAt(0).toUpperCase() + spaced(native).slice(1))
   return word.toLowerCase() === activityStatusWord(status).toLowerCase() ? null : word
 }
