@@ -471,6 +471,13 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     return result
 
 
+#: Every name `_npv_without_ageing` writes. A reader of a stored report asks for
+#: these and no others: an imported report can hold any key.
+NPV_WITHOUT_AGEING = tuple(f"{k}_without_ageing" for k in (
+    "project_pre_tax_npv", "project_post_tax_npv", "equity_pre_tax_npv", "equity_post_tax_npv",
+    "lifecycle_npv", "project_pre_tax_npv_without_end_value", "project_post_tax_npv_without_end_value"))
+
+
 def _npv_without_ageing(case: FinanceCase, pack, layers, m: dict) -> None:
     """E5-21: where the effect of ageing is not established, the NPVs of the same
     case without it, each under its own name (finance: never shown as the NPV),
