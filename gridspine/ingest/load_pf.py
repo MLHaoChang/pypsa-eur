@@ -8,8 +8,8 @@ replaced by the default. A default is an assumption and is tagged so by the call
 PyPSA gives every load ``q_set`` 0 and leaves an all-default column out of a saved network, so a 0 says nothing by
 itself. It is stated only where ``Q_SET_SOURCE`` has an entry for that load. Another load's demand does not count: a
 demand typed on one load must not move the others to power factor 1. An importer that reads demands from a file says so
-in that column. A Link that draws power (an electrolyser,
-a mill) has no reactive demand in PyPSA, so for it only ``default_load_pf`` applies.
+in that column. A Link that draws power (an electrolyser, a mill) has no reactive demand in PyPSA: it counts at the
+power factor typed in the campus file, else at ``LOAD_PF`` (``link_pf``).
 """
 
 import math
@@ -17,7 +17,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import IT_LOAD
+from gridspine.ingest.campus import IT_LOAD, PYPSA_SHARE
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import clip
 from gridspine.schema.sources import ASSUMED, PROJECT, WRITTEN_BY_DRAFT, is_assumed
@@ -47,7 +47,7 @@ FROM_FILE = "file"
 RAW_LOAD = "p_constant_power_mw"
 #: Where ``load_mvar`` took a load's Mvar from.
 STATED, CARD, CAMPUS_FILE, DEFAULT = "project", "load", "campus file", "assumed"
-CAMPUS_COLUMNS = ("pf", "typed", "kind")
+CAMPUS_COLUMNS = ("pf", "typed", "kind", "given", "one")
 MVAR_TABLE = ("load", "source", "pf", "pf_campus_file", "pf_load", "file_zero", "kind")
 DEMAND_COLUMNS = ["p_mw", "q_mvar", "pf", "pf_lowest", "q_leading_mvar"]
 
@@ -87,7 +87,7 @@ def demand_sources(n, campus=None, imported=(), card=True) -> pd.Series:
     1. ``STATED``: the project's Mvar, where any hour has some;
     2. ``CARD``: the power factor typed on the load, also over a 0 Mvar that a grid file gave (LOAD-PF-4);
     3. ``STATED``: the project's 0 Mvar with a source (``stated_loads``);
-    4. ``CAMPUS_FILE``: the power factor typed in the campus file (``campus``, from ``campus_load_pf``), so the
+    4. ``CAMPUS_FILE``: the power factor typed in the campus file (``campus``, from ``campus_pf_of``), so the
        number on the load counts before it (LOAD-PF-5);
     5. ``DEFAULT``: the default of the load's kind.
 
@@ -109,7 +109,8 @@ def campus_load_pf(spec) -> pd.DataFrame:
     ``kind``. Only a number someone put into the file counts; the draft's own come from the project or are assumed, and
     then the default of the kind the file names applies. A load split over several units: their MW and Mvar added up,
     and typed only when every one of them is. A load with neither a typed number nor a kind is left out. A typed
-    number no load can have is refused: the file was changed outside the app."""
+    number no load can have is refused: the file was changed outside the app. For ``campus_pf_of``: ``given``, a number
+    is typed on any of its units; ``one``, its units are one load for certain (a single one, or a share on each)."""
     parts = {}
     for u in spec["campus"]["units"].values():
         if u.get("kind") == "load" and u.get("pypsa_name") is not None:
@@ -122,25 +123,50 @@ def campus_load_pf(spec) -> pd.DataFrame:
                 raise ContractError(f"the power factor of load {clip(str(u['pypsa_name']))} in the campus file must be "
                                     "above 0 and up to 1")
             p = float(u["p_mw"]["value"])
-            parts.setdefault(str(u["pypsa_name"]), []).append((p, p * math.tan(math.acos(float(pf))), float(pf), typed, kind))
+            parts.setdefault(str(u["pypsa_name"]), []).append(
+                (p, p * math.tan(math.acos(float(pf))), float(pf), typed, kind, PYPSA_SHARE in u))
     rows = {}
     for name, units in parts.items():
         typed, kinds = [u[3] for u in units], {u[4] for u in units}
         if any(typed) or kinds != {None}:
             p, q = sum(u[0] for u in units), sum(u[1] for u in units)
             rows[name] = {"pf": p / math.hypot(p, q) if p > 0 and len(units) > 1 else units[0][2],
-                          "typed": all(typed), "kind": kinds.pop() if len(kinds) == 1 else None}
+                          "typed": all(typed), "kind": kinds.pop() if len(kinds) == 1 else None,
+                          "given": any(typed), "one": len(units) == 1 or all(u[5] for u in units)}
     return pd.DataFrame.from_dict(rows, orient="index", columns=list(CAMPUS_COLUMNS))
+
+
+def campus_pf_of(n, campus) -> tuple[pd.DataFrame | None, list[str]]:
+    """What of ``campus`` (``campus_load_pf``) counts in the project ``n``, and the names whose typed number does not.
+
+    The file names an element by its name alone. A name that a load and a Link share takes nothing from it, neither the
+    load nor the Link, where both draw from an AC bus, or where the file has two loads of that name without shares."""
+    both = [] if campus is None else [x for x in campus.index if x in n.loads.index and x in n.links.index]
+    if not both:
+        return campus, []
+    draws = set(drawing_links(n)) & set(_drawing_on_ac(n))
+    unsure = [x for x in both if x in draws or not campus.at[x, "one"]]
+    return campus.drop(index=unsure), [x for x in unsure if campus.at[x, "given"]]
+
+
+def _drawing_on_ac(n) -> pd.Index:
+    """The switched-on loads on an AC bus."""
+    on_ac = _ac(n).reindex(n.loads["bus"], fill_value=True).to_numpy()
+    return n.loads.index[on_ac & n.loads["active"].astype(bool).to_numpy()]
+
+
+def endless_demand(n) -> list[str]:
+    """The loads of ``_drawing_on_ac`` whose reactive demand is infinite in some hour."""
+    endless = np.isinf(n.get_switchable_as_dense("Load", "q_set").astype(float)).any()
+    return [name for name in _drawing_on_ac(n) if endless[name]]
 
 
 def refuse_unusable_demand(n) -> None:
     """Refuse by name a switched-on load on an AC bus whose reactive demand is infinite in some hour, or whose typed
     power factor no load can have: it states something, but nothing a study can use. Empty (NaN) is neither."""
-    on_ac = _ac(n).reindex(n.loads["bus"], fill_value=True).to_numpy() & n.loads["active"].astype(bool).to_numpy()
-    usable = card_pf(n)
-    endless = np.isinf(n.get_switchable_as_dense("Load", "q_set").astype(float)).any()
-    for name in n.loads.index[on_ac]:
-        if endless[name]:
+    usable, endless = card_pf(n), endless_demand(n)
+    for name in _drawing_on_ac(n):
+        if name in endless:
             raise ContractError(f"the reactive demand of load {clip(str(name))} is infinite; correct it in the project")
         if CARD_PF in n.loads and math.isnan(usable[name]) and n.loads.at[name, CARD_PF] not in ("", None) \
                 and pd.notna(n.loads.at[name, CARD_PF]):
@@ -188,20 +214,65 @@ def _ac(n) -> pd.Series:
     return n.buses["carrier"].fillna("").astype(str).isin(["AC", ""])
 
 
-def links_off_ac(n) -> list[str]:
-    """The Links from an AC bus to another carrier (an electrolyser, a compressor). The campus study drafts each as a
-    load at ``LOAD_PF``; PyPSA gives a Link no Mvar, so elsewhere it counts at power factor 1. The charger of a marked
-    storage is a converter, not a load."""
-    ac = _ac(n)
+def link_draws(n) -> dict[str, list[tuple[str, pd.Series]]]:
+    """
+    What each switched-on Link that joins an AC bus to another carrier (an electrolyser, a compressor) takes from AC
+    buses, by name: per port the bus and the MW there for 1 MW at its bus0, by snapshot. Above 0 times the Link's power
+    is drawn; below is delivered (a fuel cell), and what the machine can do for the voltage there is not counted.
+
+    Between two AC buses a Link carries power on: only a further port counts. The charger of a marked storage is a
+    converter, not a load.
+    """
+    ac, links = _ac(n), n.links
     chargers = set(n.stores["charger"].dropna()) if "charger" in n.stores else set()
-    return [x for x in n.links.index if x not in chargers and ac.get(n.links.at[x, "bus0"], False)
-            and not ac.get(n.links.at[x, "bus1"], True)]
+    ports = [c[3:] for c in links.columns if c.startswith("bus") and c[3:].isdigit()]
+    share = {k: -n.get_switchable_as_dense("Link", "efficiency" if k == "1" else f"efficiency{k}").astype(float).fillna(0.0)
+             for k in ports if k != "0"}
+    out = {}
+    for name in links.index[links["active"].astype(bool)]:
+        at = {k: links.at[name, f"bus{k}"] for k in ports}
+        between = ac.get(at["0"], False) and ac.get(at["1"], False)
+        mine = [(at[k], share[k][name] if k != "0" else pd.Series(1.0, n.snapshots)) for k in ports
+                if ac.get(at[k], False) and not (between and k in ("0", "1"))]
+        if mine and name not in chargers:
+            out[name] = mine
+    return out
 
 
-def links_at_pf_one(n) -> list[str]:
-    """``links_off_ac`` that draw power in the solved dispatch."""
-    p0 = n.links_t["p0"]
-    return [x for x in links_off_ac(n) if x in p0 and p0[x].max() > DRAWS_MW]
+def drawing_links(n) -> dict[str, list[tuple[str, pd.Series]]]:
+    """``link_draws`` of the ports where the Link's limits let it draw: not a fuel cell's."""
+    low, high = (n.get_switchable_as_dense("Link", c) for c in ("p_min_pu", "p_max_pu"))
+    out = {}
+    for name, ports in link_draws(n).items():
+        if can := [(bus, share) for bus, share in ports if max((share * x[name]).max() for x in (low, high)) > 0]:
+            out[name] = can
+    return out
+
+
+def link_pf(name, campus=None) -> tuple[float, str]:
+    """The power factor a drawing Link counts at and its source: typed in the campus file (``campus_pf_of``), else
+    ``LOAD_PF``, at which the campus study drafts it."""
+    if campus is not None and name in campus.index:
+        return float(campus.at[name, "pf"]), CAMPUS_FILE if campus.at[name, "typed"] else DEFAULT
+    return LOAD_PF, DEFAULT
+
+
+def link_mvar(n, campus=None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The Mvar that the Links of ``link_draws`` take from each AC bus in the solved dispatch, one column per bus, and
+    the rows of ``MVAR_TABLE`` for those that draw at all. An hour without drawn power has 0 Mvar."""
+    p0, by_bus, rows = n.links_t["p0"], {}, []
+    for name, ports in link_draws(n).items():
+        if name not in p0:
+            continue
+        pf, source = link_pf(name, campus)
+        drawn = [(bus, (share * p0[name].astype(float).fillna(0.0)).clip(lower=0.0)) for bus, share in ports]
+        if max(mw.max() for _, mw in drawn) <= DRAWS_MW:
+            continue
+        rows.append({"load": name, "source": source, "pf": pf, "file_zero": False})
+        for bus, mw in drawn:
+            by_bus[bus] = by_bus.get(bus, 0.0) + mw * math.tan(math.acos(pf))
+    return (pd.DataFrame(by_bus, index=n.snapshots, dtype=float),
+            pd.DataFrame(rows, columns=list(MVAR_TABLE)))
 
 
 def buses_behind(n, link, connections=()) -> set[str]:

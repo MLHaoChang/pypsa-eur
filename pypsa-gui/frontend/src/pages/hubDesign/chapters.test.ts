@@ -138,6 +138,23 @@ describe('chapterTiles', () => {
     expect(t.investment.basis).toBe(NO_TAX_PACK_BASIS)
   })
 
+  // END-VALUE-1 (owner): the NPV without any end value always stands beside the NPV.
+  it('investment: the NPV without end value beside the NPV, before or after tax as it is', () => {
+    const at = (npv: number | null, payload: object) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: npv, sections: { project: { status: 'ok', payload } } } as never } }).investment.basis
+    const both = { currency: 'EUR', project_pre_tax_npv: 5e6, project_pre_tax_npv_without_end_value: 2e6, project_post_tax_npv_without_end_value: -1e6 }
+    expect(at(3e6, both)).toBe(`${figureBasis('project_npv')} · Project NPV after tax, without end value: ${signedMoney(-1e6, 'EUR')}`)
+    expect(at(null, both)).toBe(`${NO_TAX_PACK_BASIS} · Project NPV before tax, without end value: ${signedMoney(2e6, 'EUR')}`)
+    expect(at(3e6, { project_pre_tax_npv: 5e6 })).toBe(figureBasis('project_npv'))
+  })
+
+  it('investment: says when only the end value makes the NPV positive', () => {
+    const at = (bare: number) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: 3e6, sections: { project: { status: 'ok', payload: { currency: 'EUR', project_post_tax_npv_without_end_value: bare } } } } as never } }).investment.caveat
+    expect(at(-17e6)).toBe('Above 0 only because equipment still has value after the last study year.')
+    expect(at(1e6)).toBeUndefined()
+  })
+
   it('investment: the case\'s own currency; one it does not record is said, never EUR (GK I5)', () => {
     const value = (currency?: string) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
       npv_at_wacc: 13e6, sections: { project: { status: 'ok', payload: { currency, equity_post_tax_npv: -11.19e6,
@@ -164,14 +181,27 @@ describe('chapterTiles', () => {
       message: 'no owner assets' } as never, report: null } })
     expect(refused.investment).toMatchObject({ state: 'unavailable' })
     expect(refused.investment.reason).toMatch(/no owner assets/)
-    // a money-year refusal (smoke 2026-10-16, issue 03) reaches the tile whole: both years and the way out
+    // a money refusal (smoke 2026-10-16, issue 03) reaches the tile whole: the reason and the way out
     const money = byId({ ...NONE, investment: { study: { status: 'refused', error_code: 'campus_assets_money_year_mismatch',
-      error: "campus_assets_money_year_mismatch: the campus assets are priced in 2026 money (the campus asset library's "
-        + "price_year), the case's price data are 2020 (the finance inputs' currency_year); no price index converts between "
-        + 'them, so a case with the campus assets needs the asset library and the finance inputs in one money year: '
-        + "reprice the campus asset library in 2020, or state the finance inputs in the library's money year" } as never,
+      error: 'campus_assets_money_year_mismatch: the campus assets are not priced in the case currency GBP; '
+        + 'no exchange rate converts between them, so a case with the campus assets needs the asset library and the '
+        + 'finance inputs in one currency: reprice the campus asset library in GBP, or state the finance inputs in '
+        + "the library's currency" } as never,
       report: null } })
-    expect(money.investment.reason).toMatch(/2026 money .* price data are 2020 .* reprice the campus asset library in 2020/)
+    expect(money.investment.reason).toMatch(/not priced in the case currency GBP; .* reprice the campus asset library in GBP/)
+    // a money-year refusal names its field and what to enter, in place of the general need (MONEY-YEAR-2)
+    const rate = byId({ ...NONE, investment: { study: { status: 'refused', error_code: 'escalation_missing:capex',
+      error: 'escalation_missing:capex: Escalation capex: enter a rate, or 0 for none.' } as never, report: null } })
+    expect(rate.investment.reason).toBe('Escalation capex: enter a rate, or 0 for none.')
+  })
+
+  it('investment: a cost in another currency is warned about beside the NPV (MONEY-YEAR-2)', () => {
+    const tile = (money_conversion?: object) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: 13e6, sections: { project: { status: 'ok', payload: { currency: 'EUR', money_conversion } } } } as never } }).investment
+    const kept = [{ asset: 'g', item: 'investment', text: 'G, investment: priced in GBP, so it is not converted to 2030 money' }]
+    expect(tile({ warning: '“g” has its cost in GBP.', converted: [], kept }).warning).toBe('“g” has its cost in GBP.')
+    expect(tile({ warning: null, converted: [], kept }).warning).toBeUndefined()
+    expect(tile().warning).toBeUndefined()
   })
 
   // E2E microgrid 2026-12-22: both read as facts the app did not know.
@@ -199,6 +229,9 @@ describe('chapterTiles', () => {
     let t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({}) } })
     expect(t.grid_plan).toMatchObject({ state: 'ready', value: '2 of 3', unit: 'checks pass',
       basis: 'Grid checks, with the proposed measures', open: { panel: 'campusResults' } })
+    const closed = { results: { compliance: [{}], not_calculated: 'This campus has switches.' }, stale: false } as never
+    t = byId({ ...NONE, grid: { campus: closed, notHub: false, count: count({}) } })
+    expect(t.grid_plan.basis).toBe('Grid checks only. Some studies do not support switches yet.')
     // an unknown check is neither passed nor counted; the tile says how many were left out and why
     t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({ pass: 1, judged: 1, without_limit: 1, not_checked: 1 }) } })
     expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass', caveat: '1 without a limit · 1 not checked' })
@@ -223,6 +256,8 @@ describe('chapterTiles', () => {
     // Not the cost again (UX audit M9): the Results cost tile already shows it.
     expect(t.operation).toMatchObject({ state: 'ready', value: 'Solved',
       basis: 'Every modelled hour dispatched; its cost is in the yearly cost above' })
+    t = byId({ ...NONE, operation: { noCost: true, status: { running: false, dispatch: 'fresh', objective: 3.2e6 } as never } })
+    expect(t.operation.basis).toBe('Every modelled hour dispatched')
     t = byId({ ...NONE, operation: { status: { running: false, dispatch: 'stale', objective: 3.2e6 } as never } })
     expect(t.operation.state).toBe('stale')
   })
@@ -272,10 +307,10 @@ describe('chapterTiles', () => {
         .not.toMatch(/island rows/)
       expect(ctl({ state: 'ready', reason: '', recommendation: na })!.text).not.toMatch(/island rows/)
     })
-    it('nothing to tune (no case evaluated) is not applicable, with the reason', () => {
-      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
-        cases: [], simulations: 0 }) })).toMatchObject(
-        { state: 'not_applicable', text: expect.stringMatching(/nothing to tune/) })
+    it('nothing checked is not applicable, with the reason and the events that fail', () => {
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'nothing_checked', changed: false, settings: {},
+        cases: [], simulations: 0, left_out: 'E4 fails.' }) })).toMatchObject({ state: 'not_applicable',
+        text: 'Grid-forming settings: nothing was checked: this run has no event these settings can change. E4 fails.' })
       // an unchanged result that evaluated cases is still a pass with margin
       expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
         simulations: 12 }) })).toMatchObject({ state: 'ready', text: expect.stringMatching(/pass with margin/) })

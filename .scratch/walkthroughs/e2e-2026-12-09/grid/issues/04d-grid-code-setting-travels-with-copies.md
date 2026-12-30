@@ -1,6 +1,6 @@
 # A fork, Save-As or snapshot drops the project's grid code
 
-Status: needs-triage
+Status: needs-triage; partly done (#3156), checked 2026-12-30; left: The grid code now travels with copies and scenarios, but saved snapshots still do not carry it.
 Severity: minor
 Area: grid (follow-up to GRID-04, #2479)
 

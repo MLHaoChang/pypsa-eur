@@ -611,6 +611,7 @@ def run_queued(
     from services.adequacy import front_runner
     from services.adequacy.sizing_loop_runner import SizingInputs
     from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
     from services.study_chain import feedback_template as FT
 
     from services import ic_sensitivity as ics
@@ -628,6 +629,13 @@ def run_queued(
         stamp0 = ics._saved_stamp(sd)
         ctx = (load or _load)(sd, job.project_id)
         fp, _ = _fingerprint(ctx)
+        # The rules this run's solves are made under, for the planning record a converged end writes (E8-42);
+        # read before the inputs' resolve tags the network.
+        rules = {
+            **solve_rules.touching_in(ctx),
+            **solve_rules.touching_with_a_margin(ctx),
+            **solve_rules.cost_touching_in(ctx),
+        }
         # The private snapshot first; the inputs are resolved from the project folder after it, and a sidecar that
         # moved in between ends the run before any round (the inputs then match the snapshot every plan reads).
         snap, sidecars0 = front_runner._snapshot_sidecars(sd)
@@ -756,6 +764,7 @@ def run_queued(
             run_id,
             driver,
             network_fingerprint=bound,
+            solve_rules=rules,
             settings=settings,
             lease=lease,
             may_replace=lambda log: _refuse_live(log, sd, clock),

@@ -91,6 +91,28 @@ def test_link_with_occurrence_data_is_a_sampled_unit_at_its_planning_cap():
     assert frozen.zonal_inputs is None
 
 
+@pytest.mark.parametrize("cap", [50.0, 0.0])
+def test_an_import_link_says_when_its_repair_time_is_its_own_beside_the_librarys_rate(cap):
+    from services.adequacy.occurrence import CARRIER_DEFAULTS
+
+    def model(**typed):
+        n = _weak_capped(cap)
+        # A library rate: a carrier of the table on the Link, no rate of its own.
+        n.links.loc["import_poc", ["carrier", "outage_rate_value"]] = ["gas", float("nan")]
+        n.links["outage_rate_basis"] = ""
+        for field in ("outage_rate_value", "mttr_hours"):
+            n.links.at["import_poc", field] = typed.get(field, float("nan"))
+        [lm] = ST.hub_fleet_scope(n, OVERLAY, keep_zero_capacity=True).link_models
+        return lm.as_payload()
+
+    own = model(mttr_hours=500.0)
+    assert (own["model"], own["mttr_hours"]) == ("sampled_unit", 500.0)
+    assert (own["source"], own["mttr_source"]) == ("carrier_default", "asset")
+    library = model()
+    assert library["mttr_hours"] == CARRIER_DEFAULTS["gas"].mttr_hours and "mttr_source" not in library
+    assert "mttr_source" not in model(mttr_hours=500.0, outage_rate_value=0.01)
+
+
 def test_sampled_link_raises_lole_against_the_firm_block_on_the_same_seed():
     sampled = _freeze(_weak_capped(), import_model="sampled_unit")
     firm = _freeze(_weak_capped(), import_model="firm_block")
@@ -256,7 +278,13 @@ def test_off_grid_islanded_hub_certification_is_unchanged():
 def test_islanded_certify_network_link_has_no_occurrence_data():
     """Premise of the off_grid fixture: nothing to sample on its PoC."""
     n = islanded_certify_network()
+    # E4-38: nothing sits behind the Link, so it brings nothing.
+    [m] = _freeze(n).scope["import_link_models"]
+    assert m["model"] == "islanded" and "no supply on the grid side" in m["reason"]
+    n.add("Generator", "grid_supply", bus="grid", carrier="custom_fuel", p_nom=500.0)
     frozen = _freeze(n)
     assert [m["model"] for m in frozen.scope["import_link_models"]] == ["firm_block"]
-    # Nothing stands behind it, so it brings nothing (E4-51).
-    assert frozen.scope["import_firmness"] == "grid_limited"
+    assert frozen.scope["import_firmness"] == "planning_limit_only"
+    # Less stands behind the 50 MW Link than it can carry (E4-51).
+    n.generators.loc["grid_supply", "p_nom"] = 20.0
+    assert _freeze(n).scope["import_firmness"] == "grid_limited"

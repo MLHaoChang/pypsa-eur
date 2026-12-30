@@ -276,3 +276,37 @@ def test_against_an_hourly_dispatch_written_for_this_test(
         hours += (bus > 1e-9 or hub > 1e-9) / parts
         mwh += bus + hub
     assert got == pytest.approx((hours, mwh), abs=1e-6 if step is None else 0.02)
+
+
+@STEPS
+@pytest.mark.parametrize("where", ["at the hub", "on the bus"])
+@pytest.mark.parametrize(
+    "seen, mwh",
+    [
+        # 24 MW of load, two connections of 10, one out: 4 planned, 14 missing. Without a limit both batteries give 14.
+        ({}, 0.0),
+        # What leads from the two to the load takes 6 MW: not 6 for the planned part and 6 for the rest.
+        ({"limits": (("both", np.full(H, 6.0)),)}, 8.0),
+        # No open path leads from the battery with the control: the other gives the 4 planned MW and no more.
+        ({"ready": {"connected": np.zeros(H, dtype=bool)}}, 10.0),
+    ],
+)
+def test_what_can_reach_the_load_holds_for_both_parts_together(
+    out_hours, step, where, seen, mwh
+):
+    """E4-38 beside BATTERY-RELIEF-2: the paths of the batteries limit all they give in a step."""
+    out_hours(a=range(2))
+    names = ("held", "ready") if where == "on the bus" else ()
+    spec = _pocket(0.0, 50.0, [50.0], stores=names)
+    units = [_unit("a", 10.0, 0.1), _unit("b", 10.0, 0.1)]
+    load = np.where(np.arange(H) < 2, 24.0, 0.0)
+    limits = seen.get("limits", ())
+    stores = [
+        replace(s, limits=limits, **seen.get(s.name, {}))
+        for s in (
+            _bat(20.0, 500.0, "held"),
+            _bat(20.0, 500.0, "ready", CONTROL),
+        )
+    ]
+    got = _hours(spec, load, units, stores, step)
+    assert got == pytest.approx((2.0 if mwh else 0.0, 2 * mwh))

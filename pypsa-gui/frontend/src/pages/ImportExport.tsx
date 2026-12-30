@@ -8,7 +8,7 @@ import { projectsApi } from '../api/projects'
 import type { ImportSummary } from '../api/types'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
-import { invalidateNetworkQueries, saveProjectQuietly } from '../utils/projectActions'
+import { invalidateNetworkQueries, saveProjectQuietly, slugify } from '../utils/projectActions'
 import toast from 'react-hot-toast'
 import { confirmToast } from '../utils/toasts'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -58,7 +58,8 @@ function ExportCard({ format }: { format: typeof EXPORT_FORMATS[number] }) {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `network${format.ext}`
+      // The file is named after the project, like the results workbook (issue 09).
+      a.download = `${slugify(useUIStore.getState().projectName)}${format.ext}`
       a.click()
       URL.revokeObjectURL(url)
     } catch {

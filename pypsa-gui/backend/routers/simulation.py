@@ -5,6 +5,7 @@ import contextvars
 import json
 import pathlib
 import logging
+import math
 import queue
 import threading
 import time
@@ -1459,7 +1460,13 @@ def asset_costs():
     n = PyPSAService.get_network()
     cfg = _state["solver_config"]
     try:
-        return periodized_capital_costs(n, cfg)
+        costs = periodized_capital_costs(n, cfg)
+        # A switched-off part may lack a cost, and JSON has no NaN.
+        return {
+            comp: {name: {k: None if isinstance(v, float) and not math.isfinite(v) else v for k, v in row.items()}
+                   for name, row in rows.items()}
+            for comp, rows in costs.items()
+        }
     except Exception:
         # Return contract is deliberately unchanged (``{}``): the frontend
         # already treats a missing asset as "no cost recorded", and changing
@@ -1758,8 +1765,18 @@ def run():
         # writes lost-load / AC-PF results into THIS (foreground) project's
         # state without importing the module global. A future multi-project
         # dispatcher passes the solving project's own state_update instead.
+        # After a reset the project can get another network (a restored version, say) while this run still ends:
+        # what this run writes would then stand beside the wrong one.
+        @_solve_snapshot.keeper  # still the project's own state: a successful solve keeps its copy
+        def _own_state_update(**kw):
+            if PyPSAService.get_network() is n:
+                _state_update(**kw)
+
+        from services.study_chain.run_record import RunRecord
+
+        study_record = RunRecord(PyPSAService.get_active_context().storage_dir, config, log_queue)
         status, condition = run_simulation(
-            config, n, lock, stop_event, log_queue, state_update=_state_update
+            config, n, lock, stop_event, log_queue, state_update=study_record.through(_own_state_update)
         )
         # Results now live in the in-memory network and are NOT on disk: this
         # path, unlike the queue's, does not persist. They are unsaved work,
@@ -1785,7 +1802,11 @@ def run():
         # If the user force-reset us, _state["thread"] has been swapped to
         # another worker (or cleared). Skip the final state write so we
         # don't clobber the new run's status.
-        if _state.get("thread") is not threading.current_thread():
+        disowned = _state.get("thread") is not threading.current_thread()
+        if status not in ("ok", "optimal") and (not disowned or _state.get("thread") is None):
+            from services.project_context import result_state_after_no_plan
+            _own_state_update(**result_state_after_no_plan(_earlier_state, _state))
+        if disowned:
             return
         # Map run_simulation's returned status to the lifecycle status the
         # frontend consumes. "aborted" is a clean user-requested exit (the
@@ -1795,6 +1816,7 @@ def run():
             final_status = "aborted"
         elif status in ("ok", "optimal"):
             final_status = "completed"
+            study_record.write()  # before the status: the log stream ends with it
         else:
             final_status = "failed"
         _state_update(
@@ -1810,6 +1832,7 @@ def run():
     # write its status, objective and results into a context nobody is reading,
     # while the caller's `/status` polls its own and sees `None` forever.
     _worker_ctx = contextvars.copy_context()
+    _earlier_state: dict = {}
     t = threading.Thread(target=lambda: _worker_ctx.run(_worker), daemon=True)
 
     # Gate + claim + start under a SINGLE _state_lock hold so two concurrent
@@ -1842,6 +1865,7 @@ def run():
         # where status="running" but thread is unset.
         from services.project_context import cleared_result_state
 
+        _earlier_state.update({key: _state.get(key) for key in cleared_result_state()})
         _state_update(
             status="running",
             condition=None,
@@ -2205,13 +2229,16 @@ def get_status():
     settings_kept = dispatch == "none" or not settings_not_kept(s)
     objective = s["objective"]
     basis_network = network
+    from services.failure_taxonomy import last_run_note
+
+    note = last_run_note(network, s["status"], s["condition"], dispatch, s.get("solver_config"))
     if dispatch == "none":
         # A finished Guided study's own solve is the latest run (template-e2e 30).
         from services import study_solve
 
         held = study_solve.fallback()
         if held is not None:
-            dispatch, objective = "fresh", held["objective"]
+            dispatch, objective, note = "fresh", held["objective"], None
             basis_network = held["network"]
     basis = (run_objective_basis(basis_network) if objective is not None and basis_network is not None
              else {"objective_basis": None, "objective_discounted_to": None})
@@ -2228,6 +2255,8 @@ def get_status():
         # success/abort or before any run). Lets a late poll / reload surface
         # the same "why it failed" card the SSE `done` event carries live.
         "failure": s.get("last_failure"),
+        # Whose results are shown after a run that was stopped or failed; None otherwise (E1-62).
+        "last_run_note": note,
         # 'fresh' | 'stale' | 'none' — see comment above.
         "dispatch": dispatch,
         "solved_at": solved_at,

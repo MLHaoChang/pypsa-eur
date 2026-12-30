@@ -170,7 +170,9 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
     `contract_paid_once` 1 (E5-09): energy sold under a physical contract earns the contract's
     price only, not the export price as well. A physical PPA at a site that can export.
     `contract_first_year` 1 (E5-20): a contract's years count from its own plant's first year. Every
-    contract with a length: a later stage, or an indexed price without a base year."""
+    contract with a length: a later stage, or an indexed price without a base year.
+    `end_value` 1 (END-VALUE-1): the value left after the last study year is counted at the real rate,
+    in that year's prices. A case with the terminal value `remaining_life_annuity`."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
     ppas = [c for c in contracts if contract_type(c) == "ppa"]
     rules = {"lcoe": 2} if commercial else {}
@@ -190,6 +192,7 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
             c.get("kind") in ("pay_as_produced", "sleeved") and c.get("settlement") != "financial"
             for c in ppas),
         "contract_first_year": any(c.get("tenor_years") for c in contracts),
+        "end_value": ((finance or {}).get("terminal_value") or {}).get("method") == "remaining_life_annuity",
     }
     return rules | {rule: 1 for rule, applies in reaches.items() if applies}
 
@@ -199,6 +202,7 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
                        owner_assets: str | None = None, extra_assets: str | None = None,
                        energization: str | None = None,
                        degradation: str | None = None,
+                       money_years: str | None = None,
                        run_source: str | None = None,
                        network_rules: dict[str, int] | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
@@ -225,6 +229,10 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     at build time (`finance_case._import_capacity`), outside the dispatch.
     A part only when the network carries one, so a key without it stays as
     it was.
+
+    `money_years` (MONEY-YEAR-2, -3) is the digest of the owner assets' costs
+    recorded in another money year than the case's (`case_money.money_years_digest`):
+    a part only when the case converts one, so every other key stays as it was.
 
     `case_rules` joins `case_rules(...)`, the app's rules the case's settings bring
     in, and `network_rules` (`finance_case.network_rules`), those its network
@@ -262,6 +270,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # with, and its source (`finance_case.degradation_digest`), only when it
         # can reach the case; a new curve marks such a report stale.
         parts["degradation"] = degradation
+    if money_years is not None:
+        parts["money_years"] = money_years
     return json_digest(parts), parts
 
 

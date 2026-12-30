@@ -832,3 +832,65 @@ def test_the_critical_load_is_read_from_the_network():
     assert of.critical_load(n, []) is None
     with pytest.raises(ValueError, match="nobody"):
         of.critical_load(n, ["nobody"])
+
+
+def test_a_genset_that_is_out_when_the_grid_fails_against_a_count_by_hand():
+    """The grid is away for 4 h and later for 3 h; a genset that is out one hour in ten
+    has to take over. It is out at the start of each time with 0.1, and in each of the
+    other five hours it can fail while it runs."""
+    q, mttr = 0.1, 8.0
+    week = _inputs([_outage((10, 14), (30, 33)), _unit("genset", 10.0, q, mttr)])
+    fails = (1.0 - q) * mc.transition_probs(q, mttr).p_fail
+    got = of.interruptions(week, draws=60_000, seed=4)
+    row = got["by_period"]["ALL"][of.ALL_LOAD]
+    assert row["per_year"] == pytest.approx((2 * q + 5 * fails) * WEEK_W, rel=0.02)
+    assert row["hours_per_year"] == pytest.approx(7 * q * WEEK_W, rel=0.02)
+    assert got["run"]["eue_mwh"] == pytest.approx(10.0 * 7 * q * WEEK_W, rel=0.02)
+
+
+@pytest.mark.parametrize(
+    "genset, battery, a_day",
+    [
+        # Per day: interruptions, hours short and MWh. The load is 60 MW.
+        ((50.0, True), None, (2, 9, 90.0)),
+        ((50.0, False), None, (2, 9, 540.0)),
+        ((60.0, True), None, (0, 0, 0.0)),
+        # Two hours of a battery beside the load shorten each time; behind the shut
+        # cable it does nothing for the load.
+        ((50.0, False), "grid", (2, 5, 300.0)),
+        ((50.0, False), "windfarm", (2, 9, 540.0)),
+    ],
+    ids=["runs", "does not start", "large", "battery at the load", "battery cut off"],
+)
+def test_a_farm_behind_a_shut_cable_and_a_genset_by_hand(genset, battery, a_day):
+    """Wind of 70 MW behind a cable that is shut for 6 h and later for 3 h a day (E4-38):
+    the genset is all the load has then."""
+    from services.adequacy.link_supply import sampled_fleet
+    from tests.test_supply_connected import HOURS, hand_case
+
+    shut = [*range(6, 12), *range(15, 18)]
+    n = hand_case(np.where(np.isin(np.arange(HOURS), shut), 0.0, 1.0))
+    size, starts = genset
+    n.generators.at["diesel", "p_nom"] = size
+    n.generators.at["diesel", "active"] = starts
+    if battery:
+        n.generators.at["wind", "p_nom"] = 130.0
+        n.links["p_nom"] = 130.0
+        n.add(
+            "StorageUnit",
+            "battery",
+            bus=battery,
+            p_nom=60.0,
+            max_hours=2.0,
+            carrier="battery",
+        )
+    for units in (n.generators, n.links, n.storage_units):
+        units["outage_rate_value"], units["outage_rate_basis"] = 0.0, "FOR"
+        units["mttr_hours"] = 24.0
+    n.snapshot_weightings.loc[:, :] = 365.0
+    got = of.interruptions(sampled_fleet(n), draws=2, seed=1)
+    row = got["by_period"]["ALL"][of.ALL_LOAD]
+    times, hours, mwh = a_day
+    assert row["per_year"] == pytest.approx(365.0 * times)
+    assert row["hours_per_year"] == pytest.approx(365.0 * hours)
+    assert got["run"]["eue_mwh"] == pytest.approx(365.0 * mwh)
