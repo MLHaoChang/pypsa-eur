@@ -1815,7 +1815,8 @@ def test_how_long_the_site_runs_without_the_grid_is_left_open_without_the_reserv
 def test_the_open_time_names_the_fuel_store(saved):
     found = _with_time(saved, None, fuel=48.0, **SEAMLESS)
     assert found.unjudged == ["whether the site can run without the grid for the 24 h asked, and whether its fuel lasts "
-                              "for the 48 h asked, is not checked. The app has no check for the fuel yet"]
+                              "for the 48 h asked, is not checked. This check does not look at the fuel; Readiness › Grid "
+                              "readiness says what is known about it"]
 
 
 def test_the_open_time_is_said_without_hours_where_the_runs_settings_cannot_be_read(saved):

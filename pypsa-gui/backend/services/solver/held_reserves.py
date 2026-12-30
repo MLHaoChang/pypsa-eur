@@ -312,7 +312,7 @@ def time_unchecked(run_dir, scenarios: Iterable[str]) -> str | None:
     if isinstance(mark, Mapping) and mark.get("state") == OFF:
         told += f". To have the time checked, switch on {SWITCH}, then run the optimisation and this check again"
     if asked.get("fuel_autonomy_h"):
-        told += ". The app has no check for the fuel yet"
+        told += ". This check does not look at the fuel; Readiness › Grid readiness says what is known about it"
     return told
 
 
