@@ -181,22 +181,22 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
 
 @pytest.mark.parametrize("by_period", [{"ALL": {}}, {"2030": {}, "2035": {}}, None])
 @pytest.mark.parametrize(
-    "made_with, old", [(None, True), (3, True), (5, True), (8, True), (9, False)]
+    "made_with, old", [(None, True), (5, True), (11, True), (12, False)]
 )
-def test_an_older_pass_is_old_on_any_network(made_with, by_period, old):
-    # Revision 3: a pass may rest on an outage the runs hardly held. Revision 5: on supply without failure data.
-    # Revision 6: on the average of several periods. Revision 9 (E4-29): on Links inside the hub that carry too little.
+def test_an_older_verdict_is_old_on_any_network(made_with, by_period, old):
+    # Revision 12 (E4-32): each verdict was taken after a fixed number of draws.
     def rec(verdict):
         payload = {"verdict": verdict, "by_period": by_period}
         sections = {"certification": {"payload": payload}}
         report = {"mc_lole_h": 1.0, "sections": sections}
         return _record(report=report, **{R.ENGINE_KEY: made_with})
 
-    assert R.outdated(rec("pass"), _net()) is old
-    for verdict in ("fail", "inconclusive", None):
-        assert R.outdated(rec(verdict), _net()) is False
-        # Revision 2's own corrections do not mark a study made with it.
-        assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
+    for verdict in ("pass", "fail", "inconclusive"):
+        assert R.outdated(rec(verdict), _net()) is old
+    # Without a goal nothing was judged.
+    assert R.outdated(rec(None), _net()) is False
+    # Revision 2's own corrections do not mark a study made with it.
+    assert R.outdated(rec(None), _net(p_nom=33.3)) is (made_with is None)
 
 
 @pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
@@ -396,16 +396,16 @@ def test_every_surface_says_the_same_sentence():
 
 
 @pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (9, False)])
-def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
+def test_an_older_study_with_must_stay_on_feeders_is_old_without_a_goal_too(
     made_with, old
 ):
     # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 9
     # (E4-28): neither does what goes back to the hub.
-    for verdict in ("fail", "inconclusive", None):
-        pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
-        report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
-        rec = _record(report=report, **{R.ENGINE_KEY: made_with})
-        assert R.outdated(rec, _net()) is old
+    # Without a goal, so that no verdict marks it (revision 12).
+    pay = {"verdict": None, "critical_feeders": [{"name": "feeder"}]}
+    report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
+    rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, _net()) is old
 
 
 def test_the_workbook_drops_the_verdict_of_a_corrected_study(open_project, monkeypatch):
@@ -466,6 +466,30 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
+@pytest.mark.parametrize("made_with, old", [(None, True), (9, True), (10, False)])
+def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, old):
+    # Revision 10 (E4-35): storage no longer starts such a week full.
+    def net(weight, store=True):
+        n = _net()
+        n.snapshot_weightings.loc[:] = weight
+        if store:
+            n.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0)
+        return n
+
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, net(1095.0)) is old
+    assert R.outdated(rec, net(1095.0, store=False)) is False
+    assert R.outdated(rec, net(1.0)) is False
+    assert R.outdated(rec, None) is old
+
+
+def test_a_store_alone_is_storage_too():
+    n = _net()
+    n.snapshot_weightings.loc[:] = 4.0
+    n.add("Store", "tank", bus="b", e_nom=20.0)
+    assert R.outdated(_record(**{R.ENGINE_KEY: 9}), n)
+
+
 def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
@@ -477,9 +501,12 @@ def test_every_revision_has_its_rule(monkeypatch):
 
     fed = {
         "certification": {
-            "payload": {"verdict": "fail", "critical_feeders": [{"name": "f"}]}
+            "payload": {"verdict": None, "critical_feeders": [{"name": "f"}]}
         }
     }
+    week = _net()
+    week.snapshot_weightings.loc[:] = 1095.0
+    week.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0)
     linked = _net()
     linked.add("Bus", "grid side")
     linked.add("Link", "tie", bus0="grid side", bus1=linked.buses.index[0])
@@ -488,17 +515,15 @@ def test_every_revision_has_its_rule(monkeypatch):
         5: ({"mc_lole_h": 1.0}, linked),
         7: ({"mc_lole_h": 1.0}, _battery_net()),
         8: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
-        9: (passed("ALL"), _net()),
+        9: ({"mc_lole_h": 1.0, "sections": fed}, _net()),
+        10: ({"mc_lole_h": 1.0}, week),
+        12: (passed("ALL"), _net()),
     }
-    # 9 marks every "pass" and every study with must-stay-on feeders, so 3, 4
-    # and 6 mark no study alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6}
+    # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
+    # and 11 mark no study alone any more.
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6, 11}
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
-    for made_with, old in ((8, True), (9, False)):
-        rec = _record(report={"mc_lole_h": 1.0, "sections": fed})
-        rec[R.ENGINE_KEY] = made_with
-        assert R.outdated(rec, _net()) is old
     for revision, (report, net) in marked_by.items():
         for made_with, old in ((revision - 1, True), (revision, False)):
             rec = _record(report=report, **{R.ENGINE_KEY: made_with})
@@ -680,8 +705,9 @@ def test_a_study_whose_table_took_plants_at_their_average_is_marked():
               p_max_pu=[0.2 + 0.6 * (h % 2) for h in range(len(n.snapshots))])  # fmt: skip
     assert R.outdated(old, n)
     assert not R.outdated({**old, R.ENGINE_KEY: 8}, n)
-    # No network at hand proves nothing; a fleet that cannot be read is in doubt, so it is marked.
-    assert not R.outdated(old, None)
+    # A fleet that cannot be read is in doubt, so it is marked; without a network at hand nothing shows that the study
+    # had no storage (revision 10).
+    assert R.outdated(old, None)
     n = _net()
     n.generators["outage_rate_value"] = 7.0
     assert R._table_averaged(n)
