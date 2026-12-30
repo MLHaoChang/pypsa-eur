@@ -150,14 +150,24 @@ def test_a_project_that_stays_in_use_reads_unknown_after_the_wait(
     t.join(30)
 
 
-def test_a_project_replaced_during_the_wait_is_not_read_as_the_new_one(
+def test_a_project_replaced_during_the_read_is_not_read_as_the_new_one(
     designed, ctx_of, monkeypatch
 ):
     monkeypatch.setattr(study_chain, "superseded", lambda ctx, since: True)
     name, d, _ = designed
-    t = _in_use(ctx_of(name), 0.2)
     assert _read_as_the_page_does(d, ctx_of(name)).state == store.UNKNOWN
+
+
+def test_a_project_in_use_is_read_again_only_once_it_is_free(
+    designed, ctx_of, monkeypatch
+):
+    name, d, _ = designed
+    reads, now = [], inputs.now
+    monkeypatch.setattr(inputs, "now", lambda *a: reads.append(a) or now(*a))
+    t = _in_use(ctx_of(name), 0.3)
+    route._now(ctx_of(name), d)
     t.join(30)
+    assert len(reads) == 2
 
 
 def test_a_project_that_is_not_open_is_not_waited_for(designed, monkeypatch):
