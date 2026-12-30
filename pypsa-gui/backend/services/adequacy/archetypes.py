@@ -486,6 +486,8 @@ def apply_archetype_pack_detailed(n, pack: ArchetypePack, *,
     }
     writes = _connection_writes(n, pack, selected,
                                 keep_connection=keep_connection)
+    before = n.meta.get(META_DRAWN)
+    n.meta[META_DRAWN] = _drawn_ends(n, selected)
     rows = _rows(n, pack, selected, writes, off_grid_chosen=True)
     for w in writes:
         name, attr = w["link"], w["attr"]
@@ -513,6 +515,9 @@ def apply_archetype_pack_detailed(n, pack: ArchetypePack, *,
                     "study may find no solution.")
 
     def undo() -> None:
+        n.meta.pop(META_DRAWN, None)
+        if before is not None:
+            n.meta[META_DRAWN] = before
         for name, vals in saved.items():
             if name in n.links.index:
                 _restore_link_power(n, name, vals)
@@ -657,6 +662,197 @@ def _import_capacity_to_hub(n, link: str, far: set[str]) -> float:
     return max(-p_nom * _pu("p_min_pu", 0.0), 0.0)
 
 
+def unconnected_loads(n) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """``(electrical, others)``, each ``(load, bus)``: the loads with demand in a
+    part of the network as drawn that neither the site nor the grid touches, when
+    ``eh_role`` marks the import Links. The boundary would take such a part for
+    the grid side, and its load would drop out of the certification (E4-52). A
+    branch that is shut or not built still connects (E4-38 counts by the hour).
+    Under the other rules such a part stays on the hub side."""
+    from services.adequacy.demand import loads_in_service
+    from services.carrier_kind import electric_loads
+
+    if n.links.empty or "eh_role" not in n.links.columns or n.loads.empty:
+        return [], []
+    imports = [str(x) for x in n.links.index[n.links["eh_role"] == "grid_import"]]
+    if not imports:
+        return [], []
+    buses = [str(b) for b in n.buses.index]
+    touched = {str(n.links.at[x, c]) for x in imports for c in ("bus0", "bus1")}
+    joined = set().union(*(c for c in _components(buses, _branch_edges(n, exclude_links=set()))
+                           if c & touched))
+    power = set(electric_loads(n))
+    out: tuple[list, list] = ([], [])
+    for load in loads_in_service(n):
+        bus = str(n.loads.at[load, "bus"])
+        if bus not in joined and _draws(n, load):
+            out[str(load) not in power].append((str(load), bus))
+    return out
+
+
+#: ``n.meta``: which ends of each import Link got power before the pack shut or
+#: capped it (``_brings_power``).
+META_DRAWN = "eh_import_ends_before_pack"
+
+
+class _DrawnEnds(dict):
+    """The type marks what the pack itself wrote: a copy of the network keeps it, while a mark from a file
+    reads as a plain dict and is ignored."""
+
+
+def _drawn_ends(n, links) -> _DrawnEnds:
+    out = _DrawnEnds()
+    for link in links:
+        try:
+            out[link] = _brings_power(n, link)
+        except _UNREADABLE:  # left out: the check of the loads then refuses
+            continue
+    return out
+
+
+#: What reading a damaged network raises: a bus that does not exist, text or a list for a number, 10**400.
+_UNREADABLE = (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError)
+UNREADABLE_COPY = ("The study can't read a load, a grid connection or the bus of one of them. Check that each stands on a "
+                   "bus that exists and has numbers for its power, then run the study again.")
+
+
+def _brings_power(n, link: str) -> list[bool]:
+    """Whether an import Link can bring power to its ``bus0`` and to its ``bus1``."""
+    b0, b1 = str(n.links.at[link, "bus0"]), str(n.links.at[link, "bus1"])
+    return [_import_capacity_to_hub(n, link, {far}) > 0 for far in (b1, b0)]
+
+
+def _role_hub(n, comps: list[set[str]], crit: set[str]) -> set[str]:
+    """The hub's component under the ``eh_role`` rule (``hub_boundary_copy``)."""
+    crit_comps = [c for c in comps if c & crit]
+    if len(crit_comps) == 1:
+        return crit_comps[0]
+    if len(crit_comps) > 1:
+        raise HubBoundaryError(
+            "hub side ambiguous: eh_critical buses lie on both sides of the "
+            "import Links — tag eh_poc on the grid-side bus")
+    loads = sorted(((_component_load(n, c), i) for i, c in enumerate(comps)), reverse=True)
+    if loads and loads[0][0] <= 0:
+        _refuse_loads_off(n, set().union(*comps))
+    if len(loads) > 1 and abs(loads[0][0] - loads[1][0]) <= 1e-9:
+        raise HubBoundaryError(
+            "hub side ambiguous: no eh_critical bus and two components "
+            "carry the same load — tag eh_poc on the grid-side bus")
+    return comps[loads[0][1]]
+
+
+def _critical_buses(n) -> set[str]:
+    if "eh_critical" not in n.buses.columns:
+        return set()
+    return {str(b) for b in n.buses.index if _truthy(n.buses.at[b, "eh_critical"])}
+
+
+def loads_on_other_parts(n) -> tuple[list[tuple[str, str]], bool]:
+    """``([(load, bus)], unsure)``: the electrical loads with demand on a part of the
+    site that has an import Link of its own and no connection to the hub, and whether
+    some of them may be the customers of a grid. ``eh_role`` marks the Links, and the
+    boundary would take such a part for the grid side. Empty where the hub itself
+    can't be told (``hub_boundary_copy`` refuses that)."""
+    from services.adequacy.demand import loads_in_service
+    from services.carrier_kind import electric_loads
+
+    if n.links.empty or "eh_role" not in n.links.columns or n.loads.empty:
+        return [], False
+    imports = [str(x) for x in n.links.index[n.links["eh_role"] == "grid_import"]]
+    if not imports:
+        return [], False
+    buses = [str(b) for b in n.buses.index]
+    comps = _components(buses, _branch_edges(n, exclude_links=set(imports)))
+    comp_of = {b: i for i, c in enumerate(comps) for b in c}
+    try:
+        hub = comps.index(_role_hub(n, comps, _critical_buses(n)))
+    except HubBoundaryError:
+        return [], False
+    ends = {x: (comp_of[str(n.links.at[x, "bus0"])], comp_of[str(n.links.at[x, "bus1"])]) for x in imports}
+    grid = {c for pair in ends.values() if hub in pair for c in pair} - {hub}
+    parts: set[int] = set()
+    either: set[int] = set()
+    marked, drawn = _poc_buses(n), n.meta.get(META_DRAWN)
+    if not isinstance(drawn, _DrawnEnds):
+        drawn = {}
+    for link, (a, b) in ends.items():
+        if hub in (a, b) or a == b:
+            continue
+        # The site is the end without the point of connection (``eh_poc``), else the
+        # end the Link can bring power to, as it was before the pack. Open both ways
+        # or shut, it may be either. The hub's own grid is never one.
+        ends_of = [c for c in (a, b) if c not in grid and not comps[c] & marked]
+        if len(ends_of) == 1 and not {a, b} & grid:
+            parts.add(ends_of[0])
+            continue
+        to_a, to_b = drawn.get(link) or _brings_power(n, link)
+        found = {c for c, brings in ((a, to_a), (b, to_b)) if c in ends_of and (brings or to_a == to_b)}
+        parts |= found
+        if to_a == to_b:
+            either |= found
+    power = set(electric_loads(n))
+    out = [(str(x), bus) for x in loads_in_service(n)
+           if str(x) in power and comp_of[bus := str(n.loads.at[x, "bus"])] in parts and _draws(n, x)]
+    return out, any(comp_of[bus] in either for _load, bus in out)
+
+
+def _draws(n, load) -> bool:
+    """Whether the load needs something in some hour."""
+    series = n.loads_t.p_set
+    mw = series[load] if load in series.columns else n.loads.loc[[load], "p_set"]
+    return bool((mw.astype(float) > 0).any())
+
+
+#: How many loads a sentence or a list of notes names; the rest are counted.
+_LOADS_NAMED = 5
+
+
+def _load_on_bus(load, bus) -> str:
+    from services.adequacy.scope_statements import shown_name
+
+    return f"“{shown_name(load)}” on bus “{shown_name(bus)}”"
+
+
+def _left_out_notes(loads, one: str, more: str) -> list[str]:
+    """A note for each of the first loads (``one`` follows its name), and one that counts the rest."""
+    notes = [f"Load {_load_on_bus(load, bus)} {one}" for load, bus in loads[:_LOADS_NAMED]]
+    if (k := len(loads) - _LOADS_NAMED) > 0:
+        notes.append(f"1 more load {one}" if k == 1 else f"{k} more loads {more}")
+    return notes
+
+
+def unconnected_refusal(n) -> str | None:
+    """Why a site with a load apart from the hub can't be certified, naming up to five of each kind:
+    those with no connection at all, and those on a part with an import of its own. A network that
+    can't be read is refused too: such a load would drop out without a word."""
+    try:
+        return _unconnected_refusal(n)
+    except _UNREADABLE:
+        return UNREADABLE_COPY
+
+
+def _unconnected_refusal(n) -> str | None:
+    def named(loads):
+        said = [_load_on_bus(load, bus) for load, bus in loads[:_LOADS_NAMED]]
+        if len(loads) > _LOADS_NAMED:
+            said.append(f"{len(loads) - _LOADS_NAMED} more")
+        return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
+
+    out = []
+    if apart := unconnected_loads(n)[0]:
+        one = len(apart) == 1
+        out.append(f"Load{'' if one else 's'} {named(apart)} {'has' if one else 'have'} no connection to the site or to "
+                   "the grid. " + ("Connect it, switch it off or delete it" if one else
+                                   "Connect them, switch them off or delete them") + ", then run the study again.")
+    parts, unsure = loads_on_other_parts(n)
+    if parts:
+        out.append(f"{f'Load {named(parts)} is' if len(parts) == 1 else f'Loads {named(parts)} are'} on a part of the "
+                   "site that no connection joins to the rest. Connect the parts, or study them as two projects." + (
+                       " If a load named here is a customer of the grid, tick “Grid point of connection (PoC)” on the "
+                       "grid's bus." if unsure else "") + " The study can only check the reliability of one connected site.")
+    return " ".join(out) or None
+
+
 def hub_boundary_copy(n, pack: ArchetypePack):
     """A copy of ``n`` holding only the hub side of the import boundary.
 
@@ -680,6 +876,9 @@ def hub_boundary_copy(n, pack: ArchetypePack):
 
     * a selected import Link whose endpoints stay connected through another
       Line/Link (it does not separate the grid from the hub);
+    * a load that no branch joins to the site or to the grid
+      (``unconnected_loads``), or one on a part of the site with an import of
+      its own (``loads_on_other_parts``);
     * an ``eh_critical`` bus beyond the boundary (tags point the wrong way);
     * a hub side that serves no load.
 
@@ -711,6 +910,12 @@ def hub_boundary_copy(n, pack: ArchetypePack):
             "established; tag the grid-side Link eh_role=grid_import or the "
             "grid-side bus eh_poc to check the goal on the hub side")
 
+    if refusal := unconnected_refusal(mc):
+        raise HubBoundaryError(refusal)
+    if others := unconnected_loads(mc)[1]:
+        info["loads_left_out"] = _left_out_notes(
+            others, "has no connection to the site or to the grid. The outage study leaves it out.",
+            "have no connection to the site or to the grid. The outage study leaves them out.")
     buses = [str(b) for b in mc.buses.index]
     comps = _components(buses, _branch_edges(mc, exclude_links=set(links)))
     comp_of = {b: i for i, c in enumerate(comps) for b in c}
@@ -728,10 +933,7 @@ def hub_boundary_copy(n, pack: ArchetypePack):
                 "grid — another Line/Link still connects both sides; tag "
                 "every grid-side connection eh_role=grid_import (or tag the "
                 "grid-side bus eh_poc) so the grid can be excluded")
-    crit = set()
-    if "eh_critical" in mc.buses.columns:
-        crit = {str(b) for b in mc.buses.index
-                if _truthy(mc.buses.at[b, "eh_critical"])}
+    crit = _critical_buses(mc)
     if rule == "eh_poc":
         poc = _poc_buses(mc)
         hub_comps = [c for c in comps if not (c & poc)]
@@ -741,23 +943,7 @@ def hub_boundary_copy(n, pack: ArchetypePack):
                 "bus — tag eh_poc on the grid-side bus only")
         hub = set().union(*hub_comps)
     else:  # eh_role
-        crit_comps = [c for c in comps if c & crit]
-        if len(crit_comps) == 1:
-            hub = crit_comps[0]
-        elif len(crit_comps) > 1:
-            raise HubBoundaryError(
-                "hub side ambiguous: eh_critical buses lie on both sides of the "
-                "import Links — tag eh_poc on the grid-side bus")
-        else:
-            loads = sorted(((_component_load(mc, c), i)
-                            for i, c in enumerate(comps)), reverse=True)
-            if loads and loads[0][0] <= 0:
-                _refuse_loads_off(mc, set(buses))
-            if len(loads) > 1 and abs(loads[0][0] - loads[1][0]) <= 1e-9:
-                raise HubBoundaryError(
-                    "hub side ambiguous: no eh_critical bus and two components "
-                    "carry the same load — tag eh_poc on the grid-side bus")
-            hub = comps[loads[0][1]]
+        hub = _role_hub(mc, comps, crit)
 
     far = set(buses) - hub
     # Sanity of the chosen side: a critical bus beyond the boundary, or a hub
@@ -775,6 +961,18 @@ def hub_boundary_copy(n, pack: ArchetypePack):
             "wrong way (eh_poc must tag the GRID-side bus)")
     info["hub_buses"] = sorted(hub)
     info["removed_buses"] = sorted(far)
+    from services.adequacy.demand import loads_in_service
+    from services.carrier_kind import electric_loads
+    power = set(electric_loads(mc))
+    try:
+        theirs = [(load, mc.loads.at[load, "bus"]) for load in loads_in_service(mc)
+                  if str(load) in power and str(mc.loads.at[load, "bus"]) in far and _draws(mc, load)]
+    except _UNREADABLE as exc:
+        raise HubBoundaryError(UNREADABLE_COPY) from exc
+    if theirs:
+        info["loads_left_out"] = info.get("loads_left_out", []) + _left_out_notes(
+            theirs, "is on the grid side of the connection and isn't counted.",
+            "are on the grid side of the connection and aren't counted.")
 
     # Import units (Q7) — computed on the pack-applied network, before removal.
     params = resolve_outage_params(mc, "links") if links else None

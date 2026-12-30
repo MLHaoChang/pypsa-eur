@@ -133,7 +133,7 @@ function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
     const more = missed.length - 5
     const years = more > 0 ? `${missed.slice(0, 5).join(', ')} and ${more} more`
       : missed.length > 1 ? `${missed.slice(0, -1).join(', ')} and ${missed[missed.length - 1]}` : worst.period
-    return `Reliability goal not reached in ${years}${missed.length > 1 ? `, worst in ${worst.period}` : ''}: ${hours}. ${goal}`
+    return `Reliability goal not reached in ${years}${missed.length > 1 ? `, worst in ${worst.period}` : ''}: ${hours}${g.store_order ? `, ${g.store_order}` : ''}. ${goal}`
   }
   if (g.undecided) return g.undecided
   const settle = g.settle_draws != null
@@ -149,7 +149,7 @@ export function mcGoalText(g: McGoalVerdict): string {
   if (g.worst_stage) return stagedGoalText(g, g.worst_stage)
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${verdictWord('pass')}: at or under the ${goal}`
-  if (g.verdict === 'miss') return `Reliability goal not reached: above the ${goal}`
+  if (g.verdict === 'miss') return `Reliability goal not reached: above the ${goal}${g.store_order ? `, ${g.store_order}` : ''}`
   if (g.undecided) return g.undecided
   const settle = g.settle_draws != null
     ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''
@@ -892,7 +892,12 @@ export function McPanel() {
                   </tbody>
                 </table>
               </div>
-              {!!m?.rare_outages?.length && (
+              {m?.rare_outages?.some(r => r.kind === 'separated parts') && (
+                <p className="text-[10px] text-muted" data-testid="elcc-loads-apart">
+                  Some supply can&apos;t reach every load, so the baseline shortfalls of this table can be too low.
+                </p>
+              )}
+              {m?.rare_outages?.some(r => r.kind !== 'separated parts') && (
                 <p className="text-[10px] text-muted" data-testid="elcc-rare-outages">
                   Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.
                 </p>

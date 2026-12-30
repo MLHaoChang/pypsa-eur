@@ -713,6 +713,11 @@ def _mc_point(
             hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
         ) or joint_line(res, hub, areas):
             rec["rare_outages_left_out"] = True
+        if any(
+            getattr(x, "hidden", None) is not None
+            for x in (hub, *(a.grid for a in areas))
+        ):
+            rec["loads_apart"] = True
         from services.adequacy.range_certificate import fleet_ranges
 
         ranged = {
@@ -1363,6 +1368,11 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
     if rare:
         notes.append(
             f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
+        )
+    apart = [f"#{p['index'] + 1}" for p in ok if (p.get("mc") or {}).get("loads_apart")]
+    if apart:
+        notes.append(
+            f"Some supply can't reach every load in {', '.join(apart)}, so their shortfall can be higher than shown."
         )
     from services.adequacy.range_text import front_note, front_note_without_data
 

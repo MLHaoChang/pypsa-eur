@@ -356,6 +356,16 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
 VOLL_FIELD_LABEL = "Value of Lost Load (VOLL)"
 
 
+def _with_supply_reach(rows: list, payload) -> list:
+    """The recorded assumptions plus what the certification's fleet leaves out
+    (E4-38): only the finished study knows the sizes it ran on."""
+    from services.adequacy.run_assumptions import supply_reach_rows
+
+    sections = (payload.get("sections") if isinstance(payload, dict) else None) or {}
+    cert = (sections.get("certification") or {}).get("payload") or {}
+    return [*rows, *supply_reach_rows(cert.get("supply_reach") or ())]
+
+
 def _solves_publisher(record: dict, study_ctx, key: str = "solves_consumed"):
     """``on_solves`` for one study (template-e2e 69), and ``on_drawing`` with
     ``key="drawing"``: write the live step count onto THIS study's record, and only while it is still the study's
@@ -497,6 +507,12 @@ def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
             _arch.import_energy_patch(n, pack)
         except _arch.ArchetypePackError as exc:
             raise HTTPException(422, str(exc)) from exc
+        # E4-52: the certification would drop such a load without a word.
+        from services.adequacy.eh_study import default_stages_for
+        asked = default_stages_for(pack) if stages is None else stages
+        if {"mc_certify", "fmea_top", "front"} & set(asked) and (
+                refusal := _arch.unconnected_refusal(n)):
+            raise HTTPException(422, refusal)
         # template-e2e 21: the MC's weights, for the runs check below.
         from services.adequacy.eh_study import draws_short_for, resolution_weight
         weight = resolution_weight(n)
@@ -737,6 +753,8 @@ def start_eh_study(
                     # The report is the authority: the finished record agrees
                     # with it even if a live update was missed.
                     record["solves_consumed"] = consumed
+                if "assumptions" in record:
+                    record["assumptions"] = _with_supply_reach(record["assumptions"], payload)
                 record.update(
                     status=status,
                     report=payload,
