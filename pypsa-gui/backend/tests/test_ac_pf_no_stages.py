@@ -84,7 +84,10 @@ def test_the_plan_itself_still_runs():
 
 #: Each function that starts an AC power flow, and what refuses a staged network before it.
 STARTS_THE_FLOW = {
-    ("routers/simulation.py", "_worker"): "ac_pf_refusal, in the route",  # no refusal of stages: per period
+    (
+        "routers/simulation.py",
+        "_worker",
+    ): "ac_pf_refusal, in the route",  # no refusal of stages: per period
     ("services/solver_service.py", "run_simulation"): "validate_for_run",
     (
         "services/ac_pf_service.py",
@@ -94,7 +97,10 @@ STARTS_THE_FLOW = {
         "services/solver/pf_parts.py",
         "solve",
     ): "runs the flow that the two before hand it",
-    ("services/solver/pf_stages.py", "solve"): "one flow per period, of what they hand it",
+    (
+        "services/solver/pf_stages.py",
+        "solve",
+    ): "one flow per period, of what they hand it",
 }
 
 
@@ -242,7 +248,9 @@ def _save_with_a_flow(client, name, how, monkeypatch, install_network, session_c
     config = {"multi_investment_periods": how != "on its own"}
     if how in STORED:
         by_period = pf_stages.periods
-        monkeypatch.setattr(pf_stages, "periods", lambda n: None)  # one flow over everything
+        monkeypatch.setattr(
+            pf_stages, "periods", lambda n: None
+        )  # one flow over everything
         config |= (
             {"mode": "pf"} if how == "on its own" else {"run_ac_pf_after_lopf": True}
         )
@@ -491,4 +499,6 @@ def test_one_period_in_which_everything_stands_has_a_flow(way):
     assert n.lines_t.p0.iloc[0].round(1).to_dict() == {"old": 20.0, "new": 20.0}
     early = _one_period(2030)
     assert _run(early, multi_investment_periods=True, **way)[0][0] == "ok"
-    assert early.meta["ac_pf_by_period"] == 1  # the flow by period, without the line of 2040
+    assert (
+        early.meta["ac_pf_by_period"] == 1
+    )  # the flow by period, without the line of 2040

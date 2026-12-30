@@ -83,7 +83,9 @@ def _named(names, limit: int = 3) -> str:
 def _size_zero(n) -> str | None:
     """A flow without a solve takes a transformer's size as typed: 0 gives no impedance."""
     t = n.transformers
-    names = list(t.index[t["active"].astype(bool) & ~(t["s_nom"] > 0) & (t["type"] == "")])
+    names = list(
+        t.index[t["active"].astype(bool) & ~(t["s_nom"] > 0) & (t["type"] == "")]
+    )
     if not names:
         return None
     return f"Transformer {_named(names)} has size 0: enter a size."
@@ -100,7 +102,11 @@ def _need(n, buses, hours) -> tuple[float, float]:
     links = n.links[n.links["active"].astype(bool)]
     drawn = links.index[links["bus0"].isin(buses)]
     if len(drawn):
-        mw += n.get_switchable_as_dense("Link", "p_set", hours)[drawn].clip(lower=0.0).sum(axis=1)
+        mw += (
+            n.get_switchable_as_dense("Link", "p_set", hours)[drawn]
+            .clip(lower=0.0)
+            .sum(axis=1)
+        )
     return float(mw.abs().max()), float(mvar.abs().max())
 
 
@@ -117,8 +123,10 @@ def _dead_part(n, hours) -> str | None:
         mw, mvar = _need(n, buses, hours)
         if max(mw, mvar) > NEED_TOL:
             figures = f"{mw:.4g} MW" if mw > NEED_TOL else f"{mvar:.4g} Mvar"
-            return (f"The part of the network around bus “{buses[0]}” needs up to {figures}, and no generator, "
-                    "storage or link in service delivers any.")
+            return (
+                f"The part of the network around bus “{buses[0]}” needs up to {figures}, and no generator, "
+                "storage or link in service delivers any."
+            )
     return None
 
 
@@ -131,7 +139,9 @@ def _slack_units(n) -> list[dict]:
             if not units["active"].astype(bool).any():
                 continue
             part.find_slack_bus()
-            out.append({"bus": str(part.slack_bus), "generator": str(part.slack_generator)})
+            out.append(
+                {"bus": str(part.slack_bus), "generator": str(part.slack_generator)}
+            )
     return out
 
 
@@ -152,7 +162,9 @@ def _tables(n):
     """``(component, attribute)`` of every table that the flow writes."""
     for c in n.components:
         d = c.defaults
-        for attr in d.index[d["status"].astype(str).str.startswith("Output") & d["varying"].astype(bool)]:
+        for attr in d.index[
+            d["status"].astype(str).str.startswith("Output") & d["varying"].astype(bool)
+        ]:
             if _FLOW_TABLE.fullmatch(attr):
                 yield c, attr
 
@@ -201,21 +213,29 @@ def solve(
             one = Period(period, hours)
             done.append(one)
             with inactive_parts.standing(n, period):
-                controls = {name: n.c[name].static["control"].copy() for name in ("Bus", "Generator")
-                            if "control" in n.c[name].static}
+                controls = {
+                    name: n.c[name].static["control"].copy()
+                    for name in ("Bus", "Generator")
+                    if "control" in n.c[name].static
+                }
                 try:
-                    one.refused = (None if sized_by_solve else _size_zero(n)) or _dead_part(n, hours)
+                    one.refused = (
+                        None if sized_by_solve else _size_zero(n)
+                    ) or _dead_part(n, hours)
                     if one.refused is None:
                         say(f"AC PF: investment period {period}.")
                         picked = None if slack is None else slack(period)
                         (result, seeded), one.parts, balanced = pf_parts.solve(
-                            n, lambda m: pf(m, hours), drawn, hours=hours)
+                            n, lambda m: pf(m, hours), drawn, hours=hours
+                        )
                         one.ok = converged(result, hours)
                         rows.append(_rows(n, hours))
                         one.slacks = _slack_units(n)
                         standing = n.buses.index.difference(_idle_buses(n))
                         slack_of[standing] = balanced[standing]
-                        one.slack_bus = None if picked is None else str(balanced[picked])
+                        one.slack_bus = (
+                            None if picked is None else str(balanced[picked])
+                        )
                         seeded_by += [name for name in seeded if name not in seeded_by]
                 finally:
                     for name, values in controls.items():
@@ -223,12 +243,20 @@ def solve(
             if one.refused is not None:
                 say(f"AC PF: investment period {period} not calculated. {one.refused}")
                 one.ok = [False] * len(hours)
-                rows.append({
-                    (c.name, attr): pd.DataFrame(np.nan, index=hours, columns=c.static.index)
-                    for c, attr in _tables(n)
-                })
+                rows.append(
+                    {
+                        (c.name, attr): pd.DataFrame(
+                            np.nan, index=hours, columns=c.static.index
+                        )
+                        for c, attr in _tables(n)
+                    }
+                )
         if all(one.refused for one in done):
-            raise ValueError(" ".join(f"Investment period {one.period}: {one.refused}" for one in done))
+            raise ValueError(
+                " ".join(
+                    f"Investment period {one.period}: {one.refused}" for one in done
+                )
+            )
     except BaseException:
         for c, attr in _tables(n):
             c.dynamic[attr] = before[c.name, attr]

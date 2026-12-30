@@ -45,9 +45,9 @@ def _delivered(n, hours=None) -> pd.Series:
     total = total.add(reverse.reindex(total.index, fill_value=0.0))
     for port in [c[3:] for c in links.columns if c.startswith("bus") and c != "bus0"]:
         attr = "efficiency" if port == "1" else f"efficiency{port}"
-        arrives = (p0 * n.get_switchable_as_dense("Link", attr, hours)[links.index]).clip(
-            lower=0.0
-        )
+        arrives = (
+            p0 * n.get_switchable_as_dense("Link", attr, hours)[links.index]
+        ).clip(lower=0.0)
         by_bus = arrives.sum().groupby(links[f"bus{port}"].astype(str)).sum()
         total = total.add(by_bus.reindex(total.index, fill_value=0.0))
     return total
