@@ -271,12 +271,13 @@ def _fixed_sizes_hold_reserves(n, cfg) -> bool:
 
 
 def _calendar_step_weights(n, cfg) -> bool:
-    """A weekly or monthly axis with a step that weighs one hour: it was solved with energy, fuel and emissions
-    168 or 730 times too small. A step weighs its real hours now, and `validate_for_run` refuses to solve such an
-    axis again."""
+    """A weekly or monthly axis: with a step that weighs one hour it was solved with energy, fuel and emissions
+    168 or 730 times too small (`validate_for_run` refuses to solve such an axis again), and with a finer series it
+    was solved from the values at each step's first hour, where the mean is taken now."""
     from services.snapshot_index import has_unweighed_coarse_step
+    from services.user_timeseries import averages_a_series
 
-    return has_unweighed_coarse_step(n)
+    return has_unweighed_coarse_step(n) or averages_a_series(n)
 
 
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one

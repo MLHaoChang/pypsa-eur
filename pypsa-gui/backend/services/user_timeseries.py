@@ -33,6 +33,8 @@ from fastapi import HTTPException
 from services.pypsa_service import PyPSAService
 from services.snapshot_index import (
     _build_period_multiindex,
+    COARSE_STEP,
+    has_coarse_step,
     has_unweighed_coarse_step,
     index_step_hours,
     is_coarse_axis,
@@ -912,7 +914,7 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
         # → silently dropped by _reapply). See _rebase_flat_user_ts.
         _rebase_flat_user_ts(new_idx)
         mi = _build_period_multiindex(periods, [new_idx] * len(periods))
-        coarse = _has_coarse_steps(n)
+        coarse = has_coarse_step(n)
         n.set_snapshots(mi)
         _weigh_adopted_axis(n, [new_idx] * len(periods), coarse)
         return True
@@ -937,31 +939,37 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # the non-uploaded columns stranded in the old year — which would reindex
     # to all-NaN and be silently dropped by _reapply. See _rebase_flat_user_ts.
     _rebase_flat_user_ts(new_idx)
-    coarse = _has_coarse_steps(n)
+    coarse = has_coarse_step(n)
     n.set_snapshots(new_idx)
     _weigh_adopted_axis(n, [new_idx], coarse)
     return True
 
 
-def _has_coarse_steps(n) -> bool:
-    """Whether the axis being replaced is one of weeks or months."""
-    sns = n.snapshots
-    if isinstance(sns, pd.MultiIndex):
-        first = sns.get_level_values(0) == sns.get_level_values(0)[0]
-        idx, weights = sns.get_level_values(1)[first], n.snapshot_weightings["objective"][first]
-    else:
-        idx, weights = sns, n.snapshot_weightings["objective"]
-    try:
-        return is_coarse_axis(pd.DatetimeIndex(idx), weights.to_numpy(dtype=float))
-    except (TypeError, ValueError):
+def averages_a_series(n) -> bool:
+    """Whether an uploaded series of this (the open) project is finer than the
+    weeks or months of its axis, so its means stand on the network."""
+    if not has_coarse_step(n) or n is not PyPSAService.get_network():
         return False
+    with _user_ts_lock:
+        items = list(_user_ts.items())
+    for (comp, attr, col), series in items:
+        frame = getattr(n, comp, None)
+        if attr in _POINT_IN_TIME_ATTRS or frame is None or col not in frame.index:
+            continue
+        idx = series.index
+        if isinstance(idx, pd.MultiIndex):
+            idx = idx.get_level_values(1)
+        idx = pd.DatetimeIndex(idx).unique().sort_values()
+        if len(idx) > 1 and (idx[1:] - idx[:-1]).to_series().median() < COARSE_STEP:
+            return True
+    return False
 
 
 def _keeps_calendar_axis(n) -> bool:
     """Whether a finer series must leave the axis as it is: it is one of weeks
     or months that weigh their real hours. One that still weighs an hour is from
     before, and grows to the series' own steps as it always has."""
-    return _has_coarse_steps(n) and not has_unweighed_coarse_step(n)
+    return has_coarse_step(n) and not has_unweighed_coarse_step(n)
 
 
 def _weigh_adopted_axis(n, blocks, was_coarse: bool) -> None:
@@ -1047,8 +1055,11 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray
         last_hours = float(hours[-1])
         # A weight that is no duration (an old project's 1.0) says nothing about
         # where the last step ends.
-        last_step = (pd.Timedelta(hours=last_hours)
-                     if pd.Timedelta(hours=last_hours) > src_step else axis_step)
+        # Nor does one longer than a leap year, which may not even be a time.
+        usable = src_step / pd.Timedelta(hours=1) < last_hours <= 366 * 24
+        calendar_step = (axis[-1] + pd.offsets.MonthBegin() - axis[-1]
+                         if axis[-2:].is_month_start.all() else axis_step)
+        last_step = pd.Timedelta(hours=last_hours) if usable else calendar_step
         stop = axis[-1] + last_step
         step_of = axis.searchsorted(src, side="right") - 1
         inside = (step_of >= 0) & (src < stop)
@@ -1212,6 +1223,7 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
         return cached is None or attr_name in cached
 
     grouped: dict[tuple[str, str], dict[str, pd.Series]] = defaultdict(dict)
+    coarse_axis = has_coarse_step(n)  # once: a finer axis skips the averaging
     for (comp, attr, col), series in store.items():
         ts_store = getattr(n, f"{comp}_t", None)
         if ts_store is None:
@@ -1224,7 +1236,7 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
             _log.debug("_reapply: skipping %s/%s/%s — component not in network", comp, attr, col)
             continue
         series_is_multi = isinstance(series.index, pd.MultiIndex)
-        averaged = _average_onto(n, attr, series)
+        averaged = _average_onto(n, attr, series) if coarse_axis else None
         if averaged is not None:
             aligned = averaged
         elif series_is_multi and is_multi:

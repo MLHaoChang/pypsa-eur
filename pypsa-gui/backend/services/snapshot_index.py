@@ -147,6 +147,8 @@ def snapshot_axis(start, end, freq) -> tuple[pd.DatetimeIndex, np.ndarray]:
     fixed = hours_per_step(freq)
     if fixed is not None:
         return labels, np.full(len(labels), fixed)
+    if to_offset(freq).n <= 0:  # no step forwards: the range is empty, and refused
+        return labels[:0], np.zeros(0)
     first, last = pd.Timestamp(start), pd.Timestamp(end)
     stop = last + (pd.Timedelta(days=1) if len(str(end).strip()) <= 10
                    else pd.Timedelta(hours=1))
@@ -180,20 +182,28 @@ def is_coarse_axis(idx: pd.DatetimeIndex, hours) -> bool:
     return len(idx) > 0 and float(max(hours)) * 3600 >= COARSE_STEP.total_seconds()
 
 
+def period_blocks(n) -> list:
+    """Each period's steps and their objective weights; one block on a flat axis."""
+    sns, weights = n.snapshots, n.snapshot_weightings["objective"]
+    if not isinstance(sns, pd.MultiIndex):
+        return [(sns, weights)]
+    periods = sns.get_level_values(0)
+    return [(sns.get_level_values(1)[periods == p], weights[periods == p])
+            for p in periods.unique()]
+
+
+def has_coarse_step(n) -> bool:
+    """Whether any period's steps are a week or longer each."""
+    return any(isinstance(idx, pd.DatetimeIndex) and is_coarse_axis(idx, w)
+               for idx, w in period_blocks(n))
+
+
 def has_unweighed_coarse_step(n) -> bool:
     """Whether a step of a week or longer still weighs one hour, in any period:
     an axis from before steps weighed their real hours (or an import without
     weights), which the app does not treat as a calendar axis to keep."""
-    sns = n.snapshots
-    weights = n.snapshot_weightings["objective"]
-    if isinstance(sns, pd.MultiIndex):
-        periods = sns.get_level_values(0)
-        blocks = [(sns.get_level_values(1)[periods == p], weights[periods == p])
-                  for p in periods.unique()]
-    else:
-        blocks = [(sns, weights)]
     return any(isinstance(idx, pd.DatetimeIndex) and is_coarse_axis(idx, w)
-               and bool((w == 1.0).any()) for idx, w in blocks)
+               and bool((w == 1.0).any()) for idx, w in period_blocks(n))
 
 
 def calendar_weights_default(n, freq: str | None) -> bool | None:
@@ -202,14 +212,7 @@ def calendar_weights_default(n, freq: str | None) -> bool | None:
     the frequency alone."""
     if freq is None or hours_per_step(freq) is not None:
         return None
-    sns, weights = n.snapshots, n.snapshot_weightings["objective"]
-    if isinstance(sns, pd.MultiIndex):
-        periods = sns.get_level_values(0)
-        blocks = [(sns.get_level_values(1)[periods == p], weights[periods == p])
-                  for p in periods.unique()]
-    else:
-        blocks = [(sns, weights)]
-    for idx, w in blocks:
+    for idx, w in period_blocks(n):
         hour = pd.Timedelta(hours=1)
         gaps = np.asarray((idx[1:] - idx[:-1]) / hour, dtype=float)
         own = (idx[-1] + to_offset(freq) - idx[-1]) / hour

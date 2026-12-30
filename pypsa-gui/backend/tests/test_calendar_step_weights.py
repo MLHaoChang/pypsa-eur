@@ -451,3 +451,67 @@ def test_a_last_month_heavier_than_itself_is_not_the_default(client, install_net
     assert calendar_weights_default(n, "MS") is True
     n.snapshot_weightings.iloc[-1] = 2000.0
     assert calendar_weights_default(n, "MS") is False
+
+
+@pytest.mark.parametrize("weight", [1e300, np.inf, np.nan, 0.0, -5.0])
+def test_a_weight_that_is_no_duration_does_not_break_the_axis(
+    client, install_network, weight
+):
+    from services import user_timeseries as uts
+
+    hours = pd.date_range("2025-01-01", "2025-03-31 23:00", freq="h")
+    load = _counting(hours)
+    n = _plant()
+    n.set_snapshots(hours)
+    n.loads_t.p_set = load.to_frame("d")
+    install_network(n)
+    _set(client, "2025-01-01T00:00", "2025-03-31T23:00", "MS")
+    uts._user_ts[("loads", "p_set", "d")] = load
+    n.snapshot_weightings.loc[:, :] = weight
+    assert _ensure_snapshots_cover_user_ts(n) is not None  # what a project load asks
+    n.set_snapshots(pd.date_range("2025-01-01", periods=3, freq="MS"))
+    n.snapshot_weightings.loc[:, :] = weight
+    _reapply_user_ts_to_network(n)
+    assert n.loads_t.p_set["d"].iloc[-1] == pytest.approx(load.loc["2025-03"].mean())
+
+
+def test_a_step_backwards_is_refused(client, install_network):
+    n = _plant()
+    install_network(n)
+    for freq in ("-1W", "-1MS"):
+        assert len(snapshot_axis("2025-01-01", "2025-03-31", freq)[0]) == 0
+        with pytest.raises(ValueError, match="must not be empty"):  # as on master
+            client.post(
+                "/api/network/snapshots",
+                json={"start": "2025-01-01", "end": "2025-03-31", "freq": freq},
+            )
+
+
+def test_an_hourly_axis_is_never_averaged(client, install_network, monkeypatch):
+    from services import user_timeseries as uts
+
+    hours = pd.date_range("2025-01-01", periods=48, freq="h")
+    n = _plant()
+    n.set_snapshots(hours)
+    install_network(n)
+    uts._user_ts[("loads", "p_set", "d")] = _counting(hours)
+
+    def never(*args):
+        raise AssertionError("averaged on an hourly axis")
+
+    monkeypatch.setattr(uts, "_average_onto", never)
+    _reapply_user_ts_to_network(n)
+    assert n.loads_t.p_set["d"].tolist() == _counting(hours).tolist()
+
+
+def test_a_monthly_result_with_weights_set_by_hand_is_out_of_date(install_network):
+    hours = pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h")
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=12, freq="MS"))
+    n.snapshot_weightings.loc[:, :] = 730.0
+    install_network(n)
+    assert "calendar_step_weights" not in solve_rules.outdated(n, None)
+    _upload(pd.Series(7.0, index=hours))
+    assert "calendar_step_weights" in solve_rules.outdated(n, None)
+    _upload(pd.Series(7.0, index=n.snapshots))  # no finer than the axis
+    assert "calendar_step_weights" not in solve_rules.outdated(n, None)
