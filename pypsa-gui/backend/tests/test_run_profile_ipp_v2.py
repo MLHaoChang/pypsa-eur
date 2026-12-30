@@ -21,6 +21,17 @@ V1, V2 = "eh_ipp_hybrid@1", "eh_ipp_hybrid@2"
 V1_SHA = "849693e2af1aaef3475546c099f627b584957e05a5d058b5cecd54d6701fcc62"
 
 
+def test_v4_differs_from_v3_only_by_the_case_solves_and_the_budget_they_need():
+    """E5-21: the case solves once more with aged solar and wind, so @4 grants it."""
+    three, four = copy.deepcopy(R.PROFILES["eh_ipp_hybrid@3"]), copy.deepcopy(R.PROFILES["eh_ipp_hybrid@4"])
+    assert (three.pop("version"), four.pop("version")) == (3, 4)
+    case = {"tool": "run_investment_case"}
+    assert four["envelope"]["runs"][1] == {**case, "baseline_solves": 4}
+    four["envelope"]["runs"][1] = case
+    assert (three["envelope"]["budget"].pop("solves"), four["envelope"]["budget"].pop("solves")) == (5, 17)
+    assert three == four
+
+
 def _sha(profile):
     return hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
 

@@ -86,16 +86,20 @@ def _case_chapter(record, root):
     return sections, gaps
 
 
-def test_a_run_solves_then_waits_on_the_case_which_spends_no_solve(
-    granted, rated, site
+def test_a_run_solves_then_waits_on_the_case_which_spends_the_aged_solve(
+    granted, rated, site, monkeypatch
 ):
     """I2 on the real runner: the queued solve, then the case step waits and
     settles completed from the case's own record; the report carries the
-    chapter; the case is not counted a solve."""
+    chapter; the case is counted the one solve with aged solar and wind (E5-21)."""
     from harness import run_report
-    from services import run_envelope
+    from services import run_envelope, run_profiles
     from services.reports.evidence import SECTION_TITLES
 
+    # @4's grant and budget on @1's stages, whose explore stage asks the user nothing.
+    four = run_profiles.PROFILES["eh_ipp_hybrid@4"]["envelope"]
+    one = run_profiles.PROFILES[REF]
+    monkeypatch.setitem(run_profiles.PROFILES, REF, {**one, "envelope": four})
     task, path, _ = granted(run={**RUN, "profile": REF})
     script = Script()  # never consulted: no L2 round on a passing gate
     record = go(harness_runner.Runner("a", agent_provider=script), path, task)
@@ -122,7 +126,7 @@ def test_a_run_solves_then_waits_on_the_case_which_spends_no_solve(
         "final_status": "completed",
         "study": run_ic.STUDY,
         "started_at": own["started_at"],
-        "solves": 0,
+        "solves": 1,
     }
     # The profile's gate read the case: the IRR rule passes on its figure, the
     # DSCR is not evaluated on the shipped no-debt case.
@@ -147,13 +151,13 @@ def test_a_run_solves_then_waits_on_the_case_which_spends_no_solve(
         g.startswith(run_report.CHAPTER_GAP + SECTION_TITLES["sizing"]) for g in gaps
     ), gaps
     assert not any(SECTION_TITLES["investment_case"] in g for g in gaps), gaps
-    # Acceptance 4: the case spent no solve: the one queued solve is the count.
+    # The queued solve, and the case's aged one out of its reservation.
     envelope = envelope_of(path)
-    assert run_envelope.solves_used(envelope) == 1
+    assert run_envelope.solves_used(envelope) == 2
     used = [(a["tool"]) for a in envelope["audit"] if a["event"] == "used"]
     assert used.count("solve_queue_enqueue") == 1 and used.count(run_ic.TOOL) == 1
-    assert not any("reserved" in a for a in envelope["audit"])
-    assert run["budget"]["used"]["solves"] == 1
+    assert [(a["reserved"], a["solves"]) for a in envelope["audit"] if "reserved" in a] == [(4, 1)]
+    assert run["budget"]["used"]["solves"] == 2
 
 
 def _ctx():

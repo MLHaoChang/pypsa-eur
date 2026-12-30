@@ -59,7 +59,7 @@ def ageing_units(n, fin) -> list[str]:
     def ages(spec) -> bool:
         return any(float(v) > 0.0 for v in (spec if isinstance(spec, list) else [spec]))
 
-    return sorted(g for g, spec in (fin.degradation_by_asset or {}).items()
+    return sorted(g for g, spec in (getattr(fin, "degradation_by_asset", None) or {}).items()
                   if g in n.generators.index and spec is not None and ages(spec))
 
 

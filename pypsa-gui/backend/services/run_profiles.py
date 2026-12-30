@@ -1342,6 +1342,27 @@ def _eh_ipp_hybrid_v3() -> dict:
 
 EH_IPP_HYBRID_V3 = _eh_ipp_hybrid_v3()
 
+# E5-21: eh_ipp_hybrid@4. The investment case solves once more with aged solar and wind, so the
+# run grants it those solves (@1 to @3 grant none: on them the ageing reads "not established").
+# The budget is the solve and two L2 rounds, each with its case, and the forks: 3 × 5 + 2 = 17.
+# @1 to @3 stay byte-equal for the runs started on them (L8).
+
+
+def _eh_ipp_hybrid_v4() -> dict:
+    from services import run_envelope
+
+    profile = copy.deepcopy(EH_IPP_HYBRID_V3)
+    profile["version"] = 4
+    envelope = profile["envelope"]
+    next(r for r in envelope["runs"] if r["tool"] == "run_investment_case")[
+        "baseline_solves"] = run_envelope.CASE_BASELINE_SOLVES
+    envelope["budget"]["solves"] = (
+        (1 + envelope["budget"]["rounds"]) * (1 + run_envelope.CASE_BASELINE_SOLVES) + IPP_SHIPPED_FORKS)
+    return profile
+
+
+EH_IPP_HYBRID_V4 = _eh_ipp_hybrid_v4()
+
 # Study harness 12c (design §9.3 "eh_microgrid"; GK B (47) G1-G9): eh_microgrid@1
 # and eh_microgrid_staged@1. The solve, the EH study with the off-grid stress
 # (`dtc_stress`, one solve per islanding contingency) and the island check of
@@ -1573,6 +1594,7 @@ PROFILES: dict[str, dict] = {"eh_site@1": EH_SITE, "eh_site@2": EH_SITE_V2, "eh_
                               "eh_concentrator_staged@2": EH_CONCENTRATOR_STAGED_V2,
                               "eh_ipp_hybrid@1": EH_IPP_HYBRID, "eh_ipp_hybrid@2": EH_IPP_HYBRID_V2,
                               "eh_ipp_hybrid@3": EH_IPP_HYBRID_V3,
+                              "eh_ipp_hybrid@4": EH_IPP_HYBRID_V4,
                               "eh_microgrid@1": EH_MICROGRID, "eh_microgrid_staged@1": EH_MICROGRID_STAGED,
                               "grid_only@1": GRID_ONLY}
 

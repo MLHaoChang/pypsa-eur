@@ -263,7 +263,8 @@ def test_a_v2_run_solves_its_case_against_the_site_today(
     envelope = envelope_of(path)
     assert not [a for a in envelope["audit"] if a["event"] == "refused"]
     row = next(a for a in envelope["audit"] if a.get("tool") == "run_investment_case")
-    assert (row["reserved"], row["solves"]) == (run_envelope.CASE_BASELINE_SOLVES, 1)
-    assert case["result"]["solves"] == 1
-    assert run_envelope.solves_used(envelope) == 2  # the plan and the baseline
-    assert run["budget"]["used"]["solves"] == 2
+    # The baseline and, E5-21, each side once more with aged solar.
+    assert (row["reserved"], row["solves"]) == (run_envelope.CASE_BASELINE_SOLVES, 3)
+    assert case["result"]["solves"] == 3
+    assert run_envelope.solves_used(envelope) == 4  # the plan, the baseline and the aged solves
+    assert run["budget"]["used"]["solves"] == 4

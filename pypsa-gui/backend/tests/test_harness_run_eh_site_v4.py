@@ -56,7 +56,7 @@ def test_v4_differs_from_v3_only_by_the_case_its_grant_its_budget_and_its_kpis()
     )  # then the report
     assert v4["envelope"].pop("runs") == [
         {"tool": "solve_queue_enqueue"},
-        {"tool": "run_investment_case", "baseline_solves": 2},
+        {"tool": "run_investment_case", "baseline_solves": 4},  # E5-21: two more, aged
         {"tool": "generate_report"},
     ]
     assert v3["envelope"].pop("runs") == [
@@ -66,7 +66,7 @@ def test_v4_differs_from_v3_only_by_the_case_its_grant_its_budget_and_its_kpis()
     assert (
         v3["envelope"]["budget"].pop("solves"),
         v4["envelope"]["budget"].pop("solves"),
-    ) == (6, 8)
+    ) == (6, 10)
     kpis = v4.pop("kpis")
     assert kpis[: len(v3["kpis"])] == v3["kpis"]
     assert [k["key"] for k in kpis[len(v3.pop("kpis")) :]] == [
@@ -96,7 +96,7 @@ def test_the_worst_case_of_solves_fits_the_v4_budget():
     assert (
         queued + loop + run_envelope.CASE_BASELINE_SOLVES
         <= v4["envelope"]["budget"]["solves"]
-        == 8
+        == 10  # E5-21: the case reserves two aged solves besides its baseline's two
     )
     assert run_profiles.resolve("eh_site@3")["envelope"]["budget"]["solves"] == 6
 
@@ -123,7 +123,7 @@ def test_the_baseline_runs_at_most_the_reserved_solves(monkeypatch):
         B.solve_baseline(SimpleNamespace(loads=None), cfg, plan, solve=solve)
     except B.BaselineRefused:
         pass
-    assert len(calls) == run_envelope.CASE_BASELINE_SOLVES == 2
+    assert len(calls) == run_envelope.BASELINE_SOLVES_BOUND == 2
     assert calls == [True, False]
 
 
@@ -265,6 +265,7 @@ def test_a_grant_without_it_keeps_the_baseline_refusal(monkeypatch):
 
 
 def test_a_case_with_no_baseline_reserves_nothing(monkeypatch):
+    monkeypatch.setattr(run_envelope, "_case_ages", lambda ctx: False)  # no unit ages either
     reason, note = _case_refusal(
         monkeypatch, runs=[{"tool": run_ic.TOOL, "baseline_solves": 2}], kept=False
     )
@@ -288,7 +289,7 @@ def _envelope(used):
 )
 def test_the_baseline_runs_only_when_its_solves_fit(used, refused):
     """A2: exactly 2 left runs it; 1 left is `ic_budget` (no LP runs)."""
-    got = run_envelope.case_budget_refusal(_envelope(used), {"case_solves": 2})
+    got = run_envelope.case_budget_refusal(_envelope(used), {"case_solves": 2, "case_needs": 2})
     assert got == (run_envelope.IC_BUDGET_KIND if refused else None)
 
 
@@ -577,6 +578,7 @@ def test_a_case_with_no_baseline_to_solve_is_admitted_reserving_nothing(
     go, admit = case_run
     task, path = go(CASE_BLOCK["budget"]["solves"])
     monkeypatch.setattr(run_envelope, "_case_solves_baseline", lambda *a: False)
+    monkeypatch.setattr(run_envelope, "_case_ages", lambda ctx: False)
     assert admit(task, path, "run-report.1-a") == "admitted"
     envelope, rows = _rows(path)
     assert [r["event"] for r in rows] == ["used"]
@@ -1838,9 +1840,12 @@ def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
     used = [
         a for a in audit if a.get("event") == "used" and a.get("tool") == run_ic.TOOL
     ]
-    assert len(used) == 1 and used[0]["reserved"] == 2
-    # issue 52: settled to the LPs the baseline ran (a miss here), no fewer
-    assert 1 <= len(spy["lps"]) == used[0]["solves"] == case["result"]["solves"] <= 2
+    assert len(used) == 1 and used[0]["reserved"] == 4
+    # issue 52: settled to the LPs the case ran (a miss here), no fewer: the baseline's
+    # and, E5-21, one per side that has ageing solar or wind.
+    aged = used[0]["solves"] - len(spy["lps"])
+    assert 1 <= len(spy["lps"]) <= 2 and 1 <= aged <= 2
+    assert used[0]["solves"] == case["result"]["solves"]
     envelope = json.loads(run_envelope.path_for(path).read_text())
     assert (
         run["budget"]["used"]["solves"]
@@ -1931,7 +1936,7 @@ def test_pilot_on_v4_with_a_failed_case_completes_with_the_chapter_gap(
     used = [
         a for a in audit if a.get("event") == "used" and a.get("tool") == run_ic.TOOL
     ]
-    assert [u["solves"] for u in used] == [2] and spy["lps"] == []
+    assert [u["solves"] for u in used] == [4] and spy["lps"] == []
     doc = run_report.saved(record, path.parent.parent)
     assert {s.section_id: s for s in doc.sections}[C.INVESTMENT].status != "ok"
     gaps = [str(r[0]) for r in doc.tables["harness_gaps"].rows if r]
