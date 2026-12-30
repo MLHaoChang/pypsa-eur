@@ -51,7 +51,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 74 | #3562 (closed) | 979b30a2 | #3541 #3552 | never lands; both are in batch 76 |
 | 75 | #3565 (closed) | 1ef80025 | #3277 #3299 #3230 #3450 #3545 #3563 | never lands: green, but a gate file would land in a version nobody reviewed; #3563 is in batch 77, the group gets new heads |
 | 76 | #3566 (closed) | 5740ccef | #3541 #3552 | never lands (stood on batch 75); run cancelled by the coordinator |
-| 77 | #3568 | f5769cf7 | #3563 #3541 #3552 | on master 87926ac9; full test runs since 12:24Z 30 Dec |
+| 77 | #3568 | f5769cf7 | #3563 #3541 #3552 | **live 14:19Z 30 Dec, master 9bb1ddb1** |
 | 78 | #3570 | 373d73e0 | #3277 #3299 #3230 #3450 #3545 | on batch 77; full test runs since 12:33Z 30 Dec |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
