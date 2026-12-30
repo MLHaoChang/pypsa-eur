@@ -201,6 +201,7 @@ def said(meta: Any) -> str | None:
     why = mark.get("why")
     if not isinstance(why, str) or not why:
         return text
+    why = why.encode("utf-8", "replace").decode()  # a project file brings it along
     return f"{text} Why: {why[:1].upper()}{why[1:400].rstrip('. ')}."
 
 
@@ -215,7 +216,7 @@ def said_of_run(run_dir) -> str | None:
     """``said`` for the campus run in ``run_dir``."""
     try:
         mark = json.loads((run_dir / RUN_FILE).read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         mark = None
     return said({META_KEY: mark})
 

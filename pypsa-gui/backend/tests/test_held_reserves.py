@@ -208,6 +208,15 @@ def test_a_campus_run_keeps_a_copy(tmp_path):
         assert H.said_of_run(tmp_path) == says
 
 
+def test_a_reason_from_a_file_can_always_be_sent(tmp_path):
+    path = tmp_path / H.RUN_FILE
+    path.write_text(json.dumps({"state": H.NOT_HELD, "why": "a \ud800 b"}))
+    told = H.said_of_run(tmp_path)
+    assert told.encode("utf-8").decode() == f"{H.NOT_HELD_TEXT} Why: A ? b."
+    path.write_text("[" * 200_000)
+    assert H.said_of_run(tmp_path) == H.UNKNOWN_TEXT
+
+
 def test_an_older_file_says_that_nobody_knows():
     for meta in (
         {},
