@@ -4,7 +4,7 @@
 
 ## Choices for you (recommended first)
 
-1. **Data centre: the shipped island rules** (`island_constraints`: reserve, stored energy, frequency; they size units). (a) Write them on both sides, from the stated rules: compares what users get; larger package. (b) Switch them off on both sides: about 800 lines less; the page says the shipped setting was not compared.
+1. **Data centre: the shipped island rules** (`island_constraints`: reserve, stored energy, frequency; they size units). (a) Write them on both sides, from the stated rules: compares what users get; about 800 more lines (a guess), the largest single addition. (b) Switch them off on both sides: about 800 lines less; the page says the shipped setting was not compared.
 2. **Third site.** (a) Hybrid independent-producer plant (`eh_ipp_hybrid`): the value is the chain from dispatch to money. Wind and solar are fixed at 60 and 41.7 MW, so only the battery is sized. (b) Hydrogen hub: tests electrolyser sizing; no published result found.
 3. **Island data.** (a) Public Ouessant year: real load and weather, round-number costs, from a demonstration notebook, not a published design study. (b) The template's made-up week: faster, proves less.
 4. **Outside sizing tool.** (a) oemof.solph + CBC: other model builder and solver. (b) Our equations + GLPK, as in the try-out: we wrote both sides. (c) REopt.jl: a more different method; needs Julia and inline PV data (not tried).
@@ -16,7 +16,7 @@ Each site goes from sizing to net present value. A step is left out only where i
 
 | Step | Island microgrid | Data centre | Hybrid plant |
 |---|---|---|---|
-| Integrated run (the search users start) | compared with our count of all sets | compared, all 70 sets | doesn't apply: it searches for a reliability goal, and the plant has no load (to confirm in package 7) |
+| Integrated run (the search users start) | compared with our count of all sets | compared, all 70 sets | not yet: its goal would be delivered energy (issue 41) |
 | Sizing, dispatch | compared | compared | compared (battery; wind and solar are fixed) |
 | Load flow | compared | compared | compared |
 | Short circuit | compared (weak) | compared (weak) | compared (weak) |
@@ -27,7 +27,7 @@ Load flow and short circuit are done on the design the integrated run chooses (h
 
 ## The integrated run
 
-The integrated run (#3351, on master since 29 December) searches sets of whole units for the cheapest that reaches the reliability goal. Outside, we count **every set on offer** (data centre: 70 = 0–4 generators, 0–6 batteries, one or two transformers): cost of each with the outside solver, our own hours short, then the cheapest set reaching the goal (3 h a year at the data centre). The island gets its own sets and goal, fixed in its data sheet. These packages pin a commit; the data centre's wait for issue 47's first PR, which changes the dispatch users get.
+The integrated run (#3351, on master since 29 December) searches sets of whole units for the cheapest that reaches the reliability goal. Outside, we count **every set on offer** (data centre: 70 = 0–4 generators, 0–6 batteries, one or two transformers): cost of each with the outside solver, our own hours short, then the cheapest set reaching the goal (3 h a year at the data centre). The island gets its own sets and goal, fixed in its data sheet. These packages pin a commit; the data centre's wait until issue 47's first PR is live (#3541 before it), because it changes the dispatch users get.
 
 **Hours short, so that the test can fail.** Both sides get the same outage data and are run twice: on the central values and on the bad-end values. Each time the app's figure itself is compared with ours, not with the app's wide range (0.05, 0 to 5.98 would accept almost anything). With batteries or a UPS, listing states is not exact: we use an exact chain in time (as `test_independent_benchmarks.py` does with a battery) where the state count allows it, else our own separate simulation, and the page says which. One set is timed first. Where a 2 % sampling error cannot be reached (likely hardest near 0.05 h), the table says "not compared"; the limit is not widened.
 
@@ -85,9 +85,9 @@ Tests in `pypsa-gui/backend/tests/outside_comparison/`, and one page: the site-b
 | 9 | Export folders (part B, `appendix.md`) | 1,000 |
 | 10 | The page | 200 |
 
-Total about 10,200 lines with choice 1(a), 9,400 with 1(b). Packages 1 and 2 (with the island's load flow) go first.
+Total about 10,200 lines with choice 1(a), 9,400 with 1(b). Packages 1 and 2 (with the island's load flow) go first; packages 4–6 start only when issue 47's first PR is live.
 
-The 60909-4 network passes by construction (the test is pandapower's own): it says nothing about the app and is not bank evidence until compared with the report. A second session reviews each package and recalculates one figure; you read the page. Test time: try-out 5 s, one full-year island solve 39 s; The sets are not timed, and they set the test time: the microgrid template's 80 sets over one year did not all finish within the run's time limit (issue 47). Stored outside figures avoid that on the outside side only; the tests may need a smaller set list or a slow-test mark.
+The 60909-4 network passes by construction (the test is pandapower's own): it says nothing about the app and is not bank evidence until compared with the report. A second session reviews each package and recalculates one figure; you read the page. Test time: try-out 5 s, one full-year island solve 39 s; Our outside count of the sets is not timed. The app's search itself, without grid checks, finished all 80 sets of the microgrid template over one year in under 50 minutes, with two other jobs running beside it (planning lead's figure, not re-run by me): too slow for every test run, so the tests may need a smaller set list or a slow-test mark.
 
 ## Try-out (done, `tryout/`)
 
