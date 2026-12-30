@@ -109,11 +109,14 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(slr, "SizingInputs", lambda **kw: kw)
     from services.pypsa_service import PyPSAService
 
+    bind = PyPSAService.solving_context
+
     @contextlib.contextmanager
     def solving(ctx):
         contexts.append(("in", ctx))
         try:
-            yield
+            with bind(ctx):
+                yield
         finally:
             contexts.append(("out", ctx))
 
@@ -226,7 +229,10 @@ def test_the_planning_record_keeps_the_solve_rules_of_its_run(env, monkeypatch, 
 def test_the_whole_driver_runs_in_the_private_context(env):
     FakeTemplate.during_plan = lambda s: env.contexts.append(("plan", s["round"]))
     _, ctx = env.run()
-    assert env.contexts == [("in", ctx), ("plan", 1), ("out", ctx)]
+    # Before it, the rules of the stored solve are asked about the same project, one at a time.
+    asked, driver = env.contexts[:-3], env.contexts[-3:]
+    assert driver == [("in", ctx), ("plan", 1), ("out", ctx)]
+    assert asked == [("in", ctx), ("out", ctx)] * (len(asked) // 2)
     assert FakeTemplate.seen["network"] is ctx.network
 
 
