@@ -548,7 +548,21 @@ def test_a_unit_on_the_tank_fills_no_battery_behind_a_shut_connection(zonal, ste
         return float(run(x, draws=2, initial_soc_frac=0.0, **kw)[0].max())
 
     assert short(inputs) == (0.0 if step_h is None else 3.0)
-    assert short(dataclasses.replace(inputs, tank=_tank())) == 6.0
+    tank = dataclasses.replace(inputs, tank=_tank())
+    assert short(tank) == 6.0
+    # What is not on the tank still fills it, alone or beside the genset.
+    other = dataclasses.replace(genset, name="other")
+    pv = (("pv", np.where(shut, 10.0, 0.0)),)
+    for units, more, netted in (
+        ((GENSET,), (), pv),
+        ((GENSET, "other"), (other,), ()),
+    ):
+        x = dataclasses.replace(
+            tank,
+            units=(*tank.units, *more),
+            aside=(Aside(units, netted, {"s": shut}),),
+        )
+        assert short(x) == short(inputs)
 
 
 def test_each_period_starts_with_a_full_tank():
