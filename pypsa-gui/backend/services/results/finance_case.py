@@ -178,6 +178,7 @@ line with its flag: the engine then reports the incremental cash
 
 Imports no router.
 """
+
 from __future__ import annotations
 
 import calendar
@@ -208,8 +209,18 @@ from services.commercial.lp_bindings import same_party
 from services.period_utils import in_the_run
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
-    CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
-    ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
+    CONTRACT_CLASS,
+    CONTRACT_MARKET_SOURCE,
+    UPFRONT_FROM_CAPITAL_COST,
+    AssetFinance,
+    AssetPart,
+    ExtraOwnerAsset,
+    FinanceCase,
+    FinanceRefused,
+    LpBasis,
+    ProductShortfall,
+    StorageYear,
+    Template,
     TemplateLine,
 )
 from services.finance.cashflow import REFERENCE_CLASS, esc_class_for
@@ -221,18 +232,31 @@ from services.results import battery_fade as _fade
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
-from services.results.case_money import extras_to_case_money, to_case_money, worth_naming
+from services.results.case_money import (
+    extras_to_case_money,
+    to_case_money,
+    worth_naming,
+)
 
-ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
-COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
-COMMODITY_REL_TOL = 1e-9                # … or relative, for a large ledger (review round 1)
+ANNUAL_TOL = 0.005  # plan C3: within 0.5 % of a year
+COMMODITY_TOL = 0.01  # plan C13: the ledger cross-check, a cent …
+COMMODITY_REL_TOL = 1e-9  # … or relative, for a large ledger (review round 1)
 _EPS_MW = 1e-6
 #: Contract MWh a year that need not have left the site in the same interval: rounding (E5-09).
 UNMATCHED_MWH = 1.0
-BUILD_YEAR_MIN, BUILD_YEAR_MAX = 1900, 2200     # a COD from build_year (S3): `currency_year`'s bounds
+BUILD_YEAR_MIN, BUILD_YEAR_MAX = (
+    1900,
+    2200,
+)  # a COD from build_year (S3): `currency_year`'s bounds
 
-_CAPACITY_COLS = {"Generator": "p_nom", "StorageUnit": "p_nom", "Store": "e_nom", "Link": "p_nom",
-                  "Line": "s_nom", "Transformer": "s_nom"}
+_CAPACITY_COLS = {
+    "Generator": "p_nom",
+    "StorageUnit": "p_nom",
+    "Store": "e_nom",
+    "Link": "p_nom",
+    "Line": "s_nom",
+    "Transformer": "s_nom",
+}
 
 
 _log = logging.getLogger(__name__)
@@ -269,7 +293,9 @@ def _mask(n, p) -> np.ndarray:
 
 def _times(n, mask) -> pd.DatetimeIndex:
     s = n.snapshots[mask]
-    return pd.DatetimeIndex(s.get_level_values(-1) if isinstance(s, pd.MultiIndex) else s)
+    return pd.DatetimeIndex(
+        s.get_level_values(-1) if isinstance(s, pd.MultiIndex) else s
+    )
 
 
 def _series(n, frame_t: str, attr: str, name: str, static, mask=None) -> np.ndarray:
@@ -289,6 +315,7 @@ def _frame_of(component: str):
 
 # ── owner ────────────────────────────────────────────────────────────────────
 
+
 def _resolve_owner(vf, owner: str | None) -> tuple[str, list[tuple[str, str]]]:
     distinct: list[str] = []
     for o in vf.asset_owners:
@@ -296,15 +323,22 @@ def _resolve_owner(vf, owner: str | None) -> tuple[str, list[tuple[str, str]]]:
             distinct.append(o.owner)
     if owner is None:
         if not distinct:
-            raise FinanceRefused("owner_has_no_assets", "value_flows.asset_owners is empty")
+            raise FinanceRefused(
+                "owner_has_no_assets", "value_flows.asset_owners is empty"
+            )
         if len(distinct) > 1:
-            raise FinanceRefused("owner_ambiguous",
-                                 f"asset_owners name several owners {sorted(distinct)}: "
-                                 "state the owner")
+            raise FinanceRefused(
+                "owner_ambiguous",
+                f"asset_owners name several owners {sorted(distinct)}: state the owner",
+            )
         owner = distinct[0]
-    assets = [(o.component, o.asset_id) for o in vf.asset_owners if same_party(o.owner, owner)]
+    assets = [
+        (o.component, o.asset_id) for o in vf.asset_owners if same_party(o.owner, owner)
+    ]
     if not assets:
-        raise FinanceRefused("owner_has_no_assets", f"{owner!r} owns no asset in asset_owners")
+        raise FinanceRefused(
+            "owner_has_no_assets", f"{owner!r} owns no asset in asset_owners"
+        )
     return P.canonical_party(owner, vf), assets
 
 
@@ -316,17 +350,25 @@ def _party_scope(ledger, vf, owner: str) -> tuple[tuple[str, str | None], ...]:
     `party_has_no_lines`, `party_lines_outside_owner_case` (a line with any
     other party, or with an unnamed one), `party_amount_unknown`."""
     if not vf.splits:
-        return ()                               # a single-owner view, as before K4
+        return ()  # a single-owner view, as before K4
     out: list[tuple[str, str | None]] = []
     every = [ln for lines in ledger.periods.values() for ln in lines]
     for part in vf.participants:
         if same_party(part.id, owner):
             continue
-        mine = [ln for ln in every if same_party(ln.payer, part.id) or same_party(ln.payee, part.id)]
+        mine = [
+            ln
+            for ln in every
+            if same_party(ln.payer, part.id) or same_party(ln.payee, part.id)
+        ]
         if not mine:
             reason = "party_has_no_lines"
-        elif any(not same_party(ln.payee if same_party(ln.payer, part.id) else ln.payer, owner)
-                 for ln in mine):
+        elif any(
+            not same_party(
+                ln.payee if same_party(ln.payer, part.id) else ln.payer, owner
+            )
+            for ln in mine
+        ):
             reason = "party_lines_outside_owner_case"
         elif any(ln.amount is None for ln in mine):
             reason = "party_amount_unknown"
@@ -337,6 +379,7 @@ def _party_scope(ledger, vf, owner: str) -> tuple[tuple[str, str | None], ...]:
 
 
 # ── C3: the annual check ─────────────────────────────────────────────────────
+
 
 def _period_year_and_hours(n, p) -> tuple[int, float, int]:
     """(the period's year, Σ objective weights, the weight-majority calendar
@@ -350,6 +393,7 @@ def _period_year_and_hours(n, p) -> tuple[int, float, int]:
 
 
 # ── the ledger → template lines ──────────────────────────────────────────────
+
 
 def _contract_stream(inputs: P.LedgerInputs, source_id: str) -> str:
     cid, _, tail = source_id.rpartition(":")
@@ -379,33 +423,45 @@ def _esc(stream: str) -> str:
     try:
         return esc_class_for(stream)
     except ValueError:
-        raise FinanceRefused(f"stream_unmapped:{stream}",
-                             "a ledger stream with no escalation class") from None
+        raise FinanceRefused(
+            f"stream_unmapped:{stream}", "a ledger stream with no escalation class"
+        ) from None
 
 
 def _indexed_price(c, year: int) -> float | None:
     """The money-year price the amount is proportional to: a fixed-price PPA
     settled on volume (pay-as-produced, as-consumed, sleeved energy)."""
-    if getattr(c, "type", None) != "ppa" or c.kind == "baseload" or \
-            getattr(c, "pricing", "fixed") != "fixed":
+    if (
+        getattr(c, "type", None) != "ppa"
+        or c.kind == "baseload"
+        or getattr(c, "pricing", "fixed") != "fixed"
+    ):
         return None
     return _K.indexed(c.price, c.indexation_pct_per_year, c.base_year, year)
 
 
 def _settles_against_market(c) -> bool:
     """A financial or baseload PPA: its energy line is (price − ref) × q."""
-    return getattr(c, "type", None) == "ppa" and (_K.is_financial_ppa(c) or c.kind == "baseload")
+    return getattr(c, "type", None) == "ppa" and (
+        _K.is_financial_ppa(c) or c.kind == "baseload"
+    )
 
 
 def _is_market_plus_premium(c) -> bool:
-    return getattr(c, "type", None) == "ppa" and getattr(c, "pricing", "fixed") == "market_plus_premium"
+    return (
+        getattr(c, "type", None) == "ppa"
+        and getattr(c, "pricing", "fixed") == "market_plus_premium"
+    )
 
 
 def _is_difference_contract(c) -> bool:
     """A contract whose lines hold the market price: it grows with the market, the rest of the
     line with the contract (IPP ticket 01; baseload and market plus premium, E5-08)."""
-    return c is not None and (getattr(c, "type", None) == "cfd" or _settles_against_market(c)
-                              or _is_market_plus_premium(c))
+    return c is not None and (
+        getattr(c, "type", None) == "cfd"
+        or _settles_against_market(c)
+        or _is_market_plus_premium(c)
+    )
 
 
 def _difference_price(c, stream_p2: str, year: int) -> float | None:
@@ -427,7 +483,11 @@ def _is_sale(c, stream_p2: str, owner: str) -> bool:
     t = getattr(c, "type", None)
     if t == "ppa" and stream_p2 == "ppa_energy":
         return same_party(c.seller, owner)
-    return t == "cfd" and stream_p2 == "cfd_difference" and same_party(c.generator_owner, owner)
+    return (
+        t == "cfd"
+        and stream_p2 == "cfd_difference"
+        and same_party(c.generator_owner, owner)
+    )
 
 
 def _contract_link(c, owner_gens: set[str]) -> tuple[bool, str | None, list[str]]:
@@ -446,12 +506,12 @@ def _contract_link(c, owner_gens: set[str]) -> tuple[bool, str | None, list[str]
     single = assets[0] if len(assets) == 1 else None
     if t == "ppa":
         if c.kind == "baseload":
-            return False, None, on_owner            # financial: a fixed MW, not the output
+            return False, None, on_owner  # financial: a fixed MW, not the output
         if c.kind in ("pay_as_produced", "sleeved", "as_consumed_btm"):
-            return True, single, on_owner           # volume = the asset's (consumed) output
+            return True, single, on_owner  # volume = the asset's (consumed) output
         return True, None, on_owner
     if t == "cfd":
-        return True, single, on_owner               # difference × generation
+        return True, single, on_owner  # difference × generation
     if t == "eaas" and getattr(c, "fee_eur_per_mwh", None) is not None:
         # Per MWh delivered: degrades with one asset when there is no fixed fee
         # beside it on the same line.
@@ -503,9 +563,16 @@ def _could_involve(ln, owner: str, contracts: dict, owned_names: set[str]) -> bo
     return True
 
 
-def _owner_lines(ledger, inputs, owner: str, k: str, flags: list[str], *,
-                 contracts: dict | None = None,
-                 owned_names: set[str] | None = None) -> dict[str, _Acc]:
+def _owner_lines(
+    ledger,
+    inputs,
+    owner: str,
+    k: str,
+    flags: list[str],
+    *,
+    contracts: dict | None = None,
+    owned_names: set[str] | None = None,
+) -> dict[str, _Acc]:
     """The owner's cash lines of period `k`, summed per key and signed from the
     owner. A line with an unknown party that could be the owner is a None
     line flagged `ledger_party_unknown:<key>` — never dropped (review B6)."""
@@ -514,28 +581,42 @@ def _owner_lines(ledger, inputs, owner: str, k: str, flags: list[str], *,
     out: dict[str, _Acc] = {}
     for ln in ledger.periods.get(k, []):
         if ln.basis != "cash":
-            continue                           # annuity / model_only: not converted (P3 pin)
+            continue  # annuity / model_only: not converted (P3 pin)
         sign = _owner_sign(ln, owner)
         key = _line_key(ln, inputs)
         if sign is None:
-            if (ln.payer is not None and ln.payee is not None) or \
-                    not _could_involve(ln, owner, contracts, owned_names):
-                continue                       # between other parties
+            if (ln.payer is not None and ln.payee is not None) or not _could_involve(
+                ln, owner, contracts, owned_names
+            ):
+                continue  # between other parties
             flags.append(f"ledger_party_unknown:{key}")
             v, other = None, (ln.payer or ln.payee or "unknown")
         else:
             v = None if ln.amount is None else sign * ln.amount
             other = ln.payer if sign > 0 else ln.payee
-        q = _settled_qty(inputs, ln.source_id, owner) if ln.source == "contract" else None
+        q = (
+            _settled_qty(inputs, ln.source_id, owner)
+            if ln.source == "contract"
+            else None
+        )
         if key in out:
             out[key].add(v, q)
             out[key].flags += [f for f in ln.flags if f not in out[key].flags]
         else:
             esc = CONTRACT_CLASS if ln.source == "contract" else _esc(ln.value_stream)
-            out[key] = _Acc(stream=ln.value_stream, esc_class=esc, amount=v, source=ln.source,
-                            source_id=ln.source_id, tariff_item=ln.tariff_item,
-                            contract_id=ln.contract_id, counterparty=other or "external",
-                            asset=ln.asset, flags=list(ln.flags), qty=q)
+            out[key] = _Acc(
+                stream=ln.value_stream,
+                esc_class=esc,
+                amount=v,
+                source=ln.source,
+                source_id=ln.source_id,
+                tariff_item=ln.tariff_item,
+                contract_id=ln.contract_id,
+                counterparty=other or "external",
+                asset=ln.asset,
+                flags=list(ln.flags),
+                qty=q,
+            )
     return out
 
 
@@ -559,14 +640,18 @@ def _settled_qty(inputs, source_id: str, owner: str) -> float | None:
     return None
 
 
-def _contract_first_years(n, parsed, dates: dict[str, date], case_start: int
-                          ) -> tuple[dict[str, int], list[str]]:
+def _contract_first_years(
+    n, parsed, dates: dict[str, date], case_start: int
+) -> tuple[dict[str, int], list[str]]:
     """({contract: the first year its length counts}, flags) (E5-20): the year typed on it, else
     the first year of its plant, else the case's: a contract without plant, or on plant that
     already stands. Plant starts in its own COD year (`dates`: what the owner invests in), else in
     its build year (leased, or a third party's); a stage that builds nothing, or is switched off, does not count."""
-    frames = {str(a): comp for comp in ("Generator", "Link", *_STORAGE_FRAMES)
-              for a in getattr(n, _frame_of(comp)).index}
+    frames = {
+        str(a): comp
+        for comp in ("Generator", "Link", *_STORAGE_FRAMES)
+        for a in getattr(n, _frame_of(comp)).index
+    }
     years: dict[str, int] = {}
     flags: list[str] = []
     for c in parsed.contracts:
@@ -575,14 +660,20 @@ def _contract_first_years(n, parsed, dates: dict[str, date], case_start: int
         built = []
         for a in getattr(c, "asset_ids", None) or ():
             size = _built_capacity(n, frames[a], a) if a in frames else None
-            if a in frames and not _switched_off(n, frames[a], a) and (size is None or size > _EPS_MW):
+            if (
+                a in frames
+                and not _switched_off(n, frames[a], a)
+                and (size is None or size > _EPS_MW)
+            ):
                 own = dates[a].year if a in dates else _build_year(n, frames[a], a)
                 built.append(own or 0)  # 0: it already stands
         plant = max(min(built, default=0), case_start)
         years[c.id] = plant if c.start_year is None else c.start_year
         # Years used up before the plant is there; plant that stood by then was used in them.
         if years[c.id] < min(built, default=0):
-            flags.append(f"contract_years_before_plant:{c.id}:{min(built) - years[c.id]}")
+            flags.append(
+                f"contract_years_before_plant:{c.id}:{min(built) - years[c.id]}"
+            )
     return years, flags
 
 
@@ -592,18 +683,36 @@ def _indexed_from_first_year(parsed, first_years: dict[str, int]):
     again in every period, and one modelled year grows it before the contract starts."""
     out = []
     for c in parsed.contracts:
-        if c.id in first_years and getattr(c, "indexation_pct_per_year", 0.0) and c.base_year is None:
+        if (
+            c.id in first_years
+            and getattr(c, "indexation_pct_per_year", 0.0)
+            and c.base_year is None
+        ):
             if getattr(c, "changes_dispatch", False):
-                raise FinanceRefused(f"contract_base_year_missing:{c.id}",
-                                     f"Contract “{c.id}” is indexed and sets the dispatch, and its first "
-                                     "year is not the only year modelled. Enter its base year (indexation).")
+                raise FinanceRefused(
+                    f"contract_base_year_missing:{c.id}",
+                    f"Contract “{c.id}” is indexed and sets the dispatch, and its first "
+                    "year is not the only year modelled. Enter its base year (indexation).",
+                )
             c = c.model_copy(update={"base_year": first_years[c.id]})
         out.append(c)
     return parsed.model_copy(update={"contracts": out})
 
 
-def _exported_under_contract(n, cfg, parsed, vf, fin, first_years: dict[str, int], *, result_df, years, base_year: int,
-                             factors: dict[str, float], refuse: bool = True) -> dict:
+def _exported_under_contract(
+    n,
+    cfg,
+    parsed,
+    vf,
+    fin,
+    first_years: dict[str, int],
+    *,
+    result_df,
+    years,
+    base_year: int,
+    factors: dict[str, float],
+    refuse: bool = True,
+) -> dict:
     """{(contract, period): {year: market revenue}} of the physical PPAs whose seller also receives
     the export revenue of the same MWh (E5-09; `billing.exported_under_contract`), grown with the
     export price. Refused when they sell a buyer outside the site energy that did not leave it in
@@ -617,62 +726,113 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, first_years: dict[str, int
 
     items = parsed.import_tariff.items if parsed.import_tariff is not None else []
     if parsed.export_link not in n.links.index or not (
-            parsed.export_price_ref is not None
-            or any(i.measured_on in ("export", "net") for i in items)):
+        parsed.export_price_ref is not None
+        or any(i.measured_on in ("export", "net") for i in items)
+    ):
         return {}
     site = {*_lp.site_generators(n, parsed), *_lp.site_generating_links(n, parsed)}
     owners = {o.asset_id: o.owner for o in vf.asset_owners}
-    receiver = {a: owners.get(a, parsed.site_party) if vf.export_revenue_to == "asset_owner"
-                else parsed.site_party for a in site}
-    twice = [c for c in parsed.contracts
-             if c.type == "ppa" and c.kind in ("pay_as_produced", "sleeved")
-             and not _K.is_financial_ppa(c)
-             and any(a in site and same_party(c.seller, receiver[a]) for a in c.asset_ids)]
+    receiver = {
+        a: owners.get(a, parsed.site_party)
+        if vf.export_revenue_to == "asset_owner"
+        else parsed.site_party
+        for a in site
+    }
+    twice = [
+        c
+        for c in parsed.contracts
+        if c.type == "ppa"
+        and c.kind in ("pay_as_produced", "sleeved")
+        and not _K.is_financial_ppa(c)
+        and any(a in site and same_party(c.seller, receiver[a]) for a in c.asset_ids)
+    ]
     if not twice:
         return {}
     price = _committed_price(n, parsed.export_link, n.meta.get(_lp.META_LINKS) or {})
     away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
     parties = {c.id: c.seller.strip().casefold() for c in twice}
-    share = {who: np.ones(len(n.snapshots)) if vf.export_revenue_to != "asset_owner" else
-             export_share(n, parsed, {a for a in site if same_party(receiver[a], who)},
-                          rest=same_party(who, parsed.site_party)) for who in set(parties.values())}
+    share = {
+        who: np.ones(len(n.snapshots))
+        if vf.export_revenue_to != "asset_owner"
+        else export_share(
+            n,
+            parsed,
+            {a for a in site if same_party(receiver[a], who)},
+            rest=same_party(who, parsed.site_party),
+        )
+        for who in set(parties.values())
+    }
     amounts, unmatched = exported_under_contract(
-        n, cfg, contracts=twice, result_df=result_df, years=years,
+        n,
+        cfg,
+        contracts=twice,
+        result_df=result_df,
+        years=years,
         price=np.zeros(len(n.snapshots)) if price is None else -price,
-        in_force=lambda c, y: 0 <= y - first_years[c.id] < c.tenor_years, outside=away,
-        sellers={i: (who, share[who]) for i, who in parties.items()})
-    gaps = {(i, p): v * factors["_" if p is None else str(p)] for (i, p), v in unmatched.items()
-            if i in away}
+        in_force=lambda c, y: 0 <= y - first_years[c.id] < c.tenor_years,
+        outside=away,
+        sellers={i: (who, share[who]) for i, who in parties.items()},
+    )
+    gaps = {
+        (i, p): v * factors["_" if p is None else str(p)]
+        for (i, p), v in unmatched.items()
+        if i in away
+    }
     for p in {p for _i, p in gaps} if refuse else ():
         if sum(v for (_i, q), v in gaps.items() if q == p) > UNMATCHED_MWH:
             named = {i: v for (i, q), v in gaps.items() if q == p and v > 0}
-            listed = [f"Contract “{i}” sells {v:,.0f} MWh a year" for i, v in sorted(named.items())[:5]]
+            listed = [
+                f"Contract “{i}” sells {v:,.0f} MWh a year"
+                for i, v in sorted(named.items())[:5]
+            ]
             if len(named) > 5:
-                listed.append("1 more contract sells energy" if len(named) == 6
-                              else f"{len(named) - 5} more contracts sell energy")
+                listed.append(
+                    "1 more contract sells energy"
+                    if len(named) == 6
+                    else f"{len(named) - 5} more contracts sell energy"
+                )
             raise FinanceRefused(
                 f"ppa_not_matched:{','.join(sorted(named))}",
                 " and ".join(listed)
                 + " that did not leave the site in the same hour, or that counts as another owner's "
-                  "export, so the case cannot say what that energy earned. Settle the contract as financial, or lower the share of the "
-                  "output it covers")
+                "export, so the case cannot say what that energy earned. Settle the contract as financial, or lower the share of the "
+                "output it covers",
+            )
     growth = fin.escalation.get(REFERENCE_CLASS)
-    return {key: {y: None if growth is None or price is None or not math.isfinite(v) else v * (1.0 + growth) ** (y - base_year)
-                  for y, v in by_year.items()} for key, by_year in amounts.items()}
+    return {
+        key: {
+            y: None
+            if growth is None or price is None or not math.isfinite(v)
+            else v * (1.0 + growth) ** (y - base_year)
+            for y, v in by_year.items()
+        }
+        for key, by_year in amounts.items()
+    }
 
 
 def _is_commodity(acc: _Acc) -> bool:
     return acc.source == "asset" and "commodity_from_grid_side_generator" in acc.flags
 
 
-def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int, inputs, vf,
-                    owner: str, owned: set[tuple[str, str]], owner_gens: set[str],
-                    contracts: dict, flags: list[str],
-                    other_output: Collection[tuple[str, str]] = (),
-                    products: Collection[str] = (),
-                    premium_years: dict | None = None,
-                    exported: dict | None = None,
-                    starts: dict[str, int] | None = None) -> list[TemplateLine]:
+def _template_lines(
+    accs: dict[str, _Acc],
+    *,
+    k: str,
+    year: int,
+    base_year: int,
+    inputs,
+    vf,
+    owner: str,
+    owned: set[tuple[str, str]],
+    owner_gens: set[str],
+    contracts: dict,
+    flags: list[str],
+    other_output: Collection[tuple[str, str]] = (),
+    products: Collection[str] = (),
+    premium_years: dict | None = None,
+    exported: dict | None = None,
+    starts: dict[str, int] | None = None,
+) -> list[TemplateLine]:
     """The owner's template lines of one period. `premium_years` is
     `billing.market_premium_years`' result, None without a market growth rate; `exported` is
     `_exported_under_contract`'s; `starts` names the contracts that do not start with the case.
@@ -684,9 +844,15 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
     owners = {(o.component, o.asset_id): o.owner for o in vf.asset_owners}
     lines: list[TemplateLine] = []
     for key, a in accs.items():
-        base = dict(stream=a.stream, esc_class=a.esc_class, tariff_item=a.tariff_item,
-                    counterparty=a.counterparty, source=a.source, source_id=a.source_id,
-                    period=k)
+        base = dict(
+            stream=a.stream,
+            esc_class=a.esc_class,
+            tariff_item=a.tariff_item,
+            counterparty=a.counterparty,
+            source=a.source,
+            source_id=a.source_id,
+            period=k,
+        )
         c = contracts.get(a.contract_id) if a.contract_id is not None else None
         if _is_difference_contract(c) and (a.source != "contract" or a.qty is None):
             # Its volume did not reach the line (an allocation split, an unknown leg): the
@@ -706,37 +872,74 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                 # scaling).
                 price, qty = (diff, a.qty) if a.qty is not None else (None, None)
             by_year: tuple[tuple[int, float], ...] = ()
-            if stream_p2 == "ppa_energy" and _is_market_plus_premium(c) and amount is not None and a.qty:
+            if (
+                stream_p2 == "ppa_energy"
+                and _is_market_plus_premium(c)
+                and amount is not None
+                and a.qty
+            ):
                 if premium_years is None:
                     flags.append(f"contract_market_growth_missing:{c.id}")
                     amount = None
                 else:
                     # Owner-signed as the settled volume is.
-                    by_year = tuple((y, math.copysign(1.0, a.qty) * v) for y, v in
-                                    sorted(premium_years.get((c.id, None if k == "_" else int(k)), {}).items()))
+                    by_year = tuple(
+                        (y, math.copysign(1.0, a.qty) * v)
+                        for y, v in sorted(
+                            premium_years.get(
+                                (c.id, None if k == "_" else int(k)), {}
+                            ).items()
+                        )
+                    )
                     if c.floor is not None or c.cap is not None:
                         flags.append(f"ppa_bounds_not_indexed:{c.id}")
                     if not by_year:
                         amount = None
-            lines.append(TemplateLine(
-                key=key, amount=amount, amount_by_year=by_year,
-                contract_id=a.contract_id, degrades_with=asset,
-                indexation=None if pct is None else float(pct) / 100.0,
-                tenor_years=getattr(c, "tenor_years", None) if c is not None else None,
-                start_year=(starts or {}).get(a.contract_id),
-                price=price, price_qty_mwh=qty, sale=_is_sale(c, stream_p2, owner),
-                changes_dispatch=bool(getattr(c, "changes_dispatch", False)), **base))
-            if stream_p2 == "ppa_energy" and not linked and c is not None and c.kind != "baseload" \
-                    and same_party(c.buyer, owner):
+            lines.append(
+                TemplateLine(
+                    key=key,
+                    amount=amount,
+                    amount_by_year=by_year,
+                    contract_id=a.contract_id,
+                    degrades_with=asset,
+                    indexation=None if pct is None else float(pct) / 100.0,
+                    tenor_years=getattr(c, "tenor_years", None)
+                    if c is not None
+                    else None,
+                    start_year=(starts or {}).get(a.contract_id),
+                    price=price,
+                    price_qty_mwh=qty,
+                    sale=_is_sale(c, stream_p2, owner),
+                    changes_dispatch=bool(getattr(c, "changes_dispatch", False)),
+                    **base,
+                )
+            )
+            if (
+                stream_p2 == "ppa_energy"
+                and not linked
+                and c is not None
+                and c.kind != "baseload"
+                and same_party(c.buyer, owner)
+            ):
                 # Someone else's plant: the payment, what the energy earns and the bill it saves all
                 # stay at the modelled year's energy.
                 flags.append(f"bought_energy_not_aged:{c.id}")
-            earned = (exported or {}).get((a.contract_id, None if k == "_" else int(k))) \
-                if stream_p2 == "ppa_energy" else None
+            earned = (
+                (exported or {}).get((a.contract_id, None if k == "_" else int(k)))
+                if stream_p2 == "ppa_energy"
+                else None
+            )
             # Off for the seller, who receives the export revenue; the site that buys the energy
             # owns it, so what it earns is the site's. A buyer outside sells it outside the case.
-            sign = 0.0 if earned is None else -1.0 if same_party(c.seller, owner) \
-                else 1.0 if same_party(c.buyer, owner) and same_party(owner, inputs.site_party) else 0.0
+            sign = (
+                0.0
+                if earned is None
+                else -1.0
+                if same_party(c.seller, owner)
+                else 1.0
+                if same_party(c.buyer, owner) and same_party(owner, inputs.site_party)
+                else 0.0
+            )
             if sign < 0:
                 flags.append(f"market_sales_less_contract:{c.id}")
             if sign:
@@ -744,14 +947,29 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                 # contract's: the market's comes off here, as long as the contract runs, from
                 # the market sales (`revenue_streams`: the market price × the rest).
                 known = amount is not None and None not in earned.values()
-                lines.append(TemplateLine(**{
-                    **base, "key": f"{key}:market", "stream": "energy_export", "esc_class": REFERENCE_CLASS,
-                    "source": CONTRACT_MARKET_SOURCE, "money_year": base_year,
-                    "amount": sign * earned[min(earned)] if known else None,
-                    "amount_by_year": tuple((y, sign * v) for y, v in sorted(earned.items())) if known else (),
-                    "contract_id": a.contract_id, "degrades_with": asset, "sale": True,
-                    "tenor_years": getattr(c, "tenor_years", None),
-                    "start_year": (starts or {}).get(a.contract_id)}))
+                lines.append(
+                    TemplateLine(
+                        **{
+                            **base,
+                            "key": f"{key}:market",
+                            "stream": "energy_export",
+                            "esc_class": REFERENCE_CLASS,
+                            "source": CONTRACT_MARKET_SOURCE,
+                            "money_year": base_year,
+                            "amount": sign * earned[min(earned)] if known else None,
+                            "amount_by_year": tuple(
+                                (y, sign * v) for y, v in sorted(earned.items())
+                            )
+                            if known
+                            else (),
+                            "contract_id": a.contract_id,
+                            "degrades_with": asset,
+                            "sale": True,
+                            "tenor_years": getattr(c, "tenor_years", None),
+                            "start_year": (starts or {}).get(a.contract_id),
+                        }
+                    )
+                )
             continue
         base["money_year"] = base_year
         sid = "export_price" if a.source == "export_price" else a.source_id
@@ -766,30 +984,50 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
             sign = 1.0 if a.source == "export_price" else -1.0
             rest = a.amount
             for akey, v in sorted(parts.items(), key=lambda kv: str(kv[0])):
-                if akey is None or tuple(akey) not in owned or \
-                        not same_party(owners.get(tuple(akey)), owner):
+                if (
+                    akey is None
+                    or tuple(akey) not in owned
+                    or not same_party(owners.get(tuple(akey)), owner)
+                ):
                     continue
                 comp, name = tuple(akey)
                 amt = sign * float(v)
                 rest -= amt
-                lines.append(TemplateLine(key=f"{key}:{name}", amount=amt,
-                                          degrades_with=name if comp == "Generator" else None,
-                                          **base))
+                lines.append(
+                    TemplateLine(
+                        key=f"{key}:{name}",
+                        amount=amt,
+                        degrades_with=name if comp == "Generator" else None,
+                        **base,
+                    )
+                )
             if abs(rest) > 1e-9:
                 lines.append(TemplateLine(key=key, amount=rest, **base))
             continue
         degrades = None
-        comp = a.source_id.split(":")[1] if a.source == "asset" and a.source_id.count(":") >= 2 else None
+        comp = (
+            a.source_id.split(":")[1]
+            if a.source == "asset" and a.source_id.count(":") >= 2
+            else None
+        )
         if a.source == "asset" and not _is_commodity(a) and a.stream in ("vom", "fuel"):
             if comp == "Generator" and a.asset in owner_gens:
-                degrades = a.asset                  # Σ w·p·mc of the asset itself
-        lines.append(TemplateLine(key=key, amount=a.amount, degrades_with=degrades,
-                                  product=a.asset in products,
-                                  other_output=(comp, a.asset) in other_output, **base))
+                degrades = a.asset  # Σ w·p·mc of the asset itself
+        lines.append(
+            TemplateLine(
+                key=key,
+                amount=a.amount,
+                degrades_with=degrades,
+                product=a.asset in products,
+                other_output=(comp, a.asset) in other_output,
+                **base,
+            )
+        )
     return lines
 
 
 # ── generation ───────────────────────────────────────────────────────────────
+
 
 def _gen_frame(n, result_df) -> pd.DataFrame | None:
     p = result_df(n, "generators_t", "p") if result_df is not None else None
@@ -818,51 +1056,94 @@ def _generation(n, result_df, names, mask) -> dict[str, float | None]:
 
 
 #: Words in a carrier's name that say it is not electricity, beside `site_peak.NON_ELECTRIC_CARRIERS`.
-_NOT_ELECTRICITY = frozenset({
-    "steam", "hydrogen", "ammonia", "methane", "biomethane", "lng", "lpg", "fuel", "cooling", "cold", "ore"})
+_NOT_ELECTRICITY = frozenset(
+    {
+        "steam",
+        "hydrogen",
+        "ammonia",
+        "methane",
+        "biomethane",
+        "lng",
+        "lpg",
+        "fuel",
+        "cooling",
+        "cold",
+        "ore",
+    }
+)
 #: Bus units that count a quantity, not energy.
-_MASS_OR_VOLUME = frozenset({"t", "t/h", "kt", "kg", "kg/h", "m3", "m3/h", "nm3", "nm3/h", "l", "l/h"})
+_MASS_OR_VOLUME = frozenset(
+    {"t", "t/h", "kt", "kg", "kg/h", "m3", "m3/h", "nm3", "nm3/h", "l", "l/h"}
+)
 
 
 def _makes_electricity(n, parsed, bus: str) -> bool | None:
     """Whether what a unit feeds into `bus` is electricity; None when the app does not know the
     bus's carrier or unit. A product bus or a carrier that names another energy is not
     (`site_peak.electric_bus`); a known electric carrier or the site bus's own is."""
-    from services.adequacy.site_peak import NON_ELECTRIC_CARRIERS, bus_carrier, electric_bus
+    from services.adequacy.site_peak import (
+        NON_ELECTRIC_CARRIERS,
+        bus_carrier,
+        electric_bus,
+    )
     from services.results.energy_flows import _is_energy_unit
 
     words = set(re.split(r"[^a-z0-9]+", bus_carrier(n, bus).casefold()))
-    if not electric_bus(n, bus) or words & (_NOT_ELECTRICITY | {c.casefold() for c in NON_ELECTRIC_CARRIERS}):
+    if not electric_bus(n, bus) or words & (
+        _NOT_ELECTRICITY | {c.casefold() for c in NON_ELECTRIC_CARRIERS}
+    ):
         return False
     unit = n.buses.at[bus, "unit"] if "unit" in n.buses.columns else ""
     unit = "" if pd.isna(unit) else str(unit).strip()
-    if unit.casefold() in _MASS_OR_VOLUME or unit.casefold().endswith("th"):    # MW_th: heat
+    if unit.casefold() in _MASS_OR_VOLUME or unit.casefold().endswith(
+        "th"
+    ):  # MW_th: heat
         return False
-    return True if _is_energy_unit(unit) and _lp._electric_bus_test(n, parsed)(bus) else None
+    return (
+        True
+        if _is_energy_unit(unit) and _lp._electric_bus_test(n, parsed)(bus)
+        else None
+    )
 
 
 def _output_buses(n, link: str) -> list[str]:
     """The buses a Link delivers to: a port with a negative efficiency in any hour draws."""
     row = n.links.loc[link]
-    return [str(row[f"bus{k}"]) for k in range(1, 5)
-            if str(row.get(f"bus{k}", "") or "") in n.buses.index
-            and not _lp.link_negative(n, "efficiency" if k == 1 else f"efficiency{k}", link)]
+    return [
+        str(row[f"bus{k}"])
+        for k in range(1, 5)
+        if str(row.get(f"bus{k}", "") or "") in n.buses.index
+        and not _lp.link_negative(n, "efficiency" if k == 1 else f"efficiency{k}", link)
+    ]
 
 
 def _other_output(n, parsed, owned) -> set[tuple[str, str]]:
     """The owned units that make something else than electricity (a boiler, an electrolyser, a
     hydrogen store), except what is part of making electricity (`TemplateLine.other_output`): the
     supply of a fuel an owned Link turns into it, and equipment whose product all returns as it (`_all_returns`)."""
-    fuel = {str(n.links.at[k, "bus0"]) for k in _lp.site_generating_links(n, parsed) if ("Link", k) in owned}
+    fuel = {
+        str(n.links.at[k, "bus0"])
+        for k in _lp.site_generating_links(n, parsed)
+        if ("Link", k) in owned
+    }
     out = set()
     for comp, name in owned:
         df = n.static(comp)
         if name not in df.index:
             continue
-        buses = _output_buses(n, name) if comp == "Link" else [str(df.at[name, "bus"])] if "bus" in df else []
-        if buses and all(_makes_electricity(n, parsed, b) is False for b in buses) and \
-                not (comp == "Generator" and buses[0] in fuel) and \
-                (comp == "Generator" or not _all_returns(n, parsed, buses)):
+        buses = (
+            _output_buses(n, name)
+            if comp == "Link"
+            else [str(df.at[name, "bus"])]
+            if "bus" in df
+            else []
+        )
+        if (
+            buses
+            and all(_makes_electricity(n, parsed, b) is False for b in buses)
+            and not (comp == "Generator" and buses[0] in fuel)
+            and (comp == "Generator" or not _all_returns(n, parsed, buses))
+        ):
             out.add((comp, name))
     return out
 
@@ -875,8 +1156,12 @@ def _all_returns(n, parsed, buses: list[str]) -> bool:
     for name in in_the_run(n.links).index:
         into = {str(n.links.at[name, "bus0"])}
         out = set(_output_buses(n, name))
-        into |= {str(n.links.at[name, f"bus{k}"]) for k in range(1, 5)
-                 if str(n.links.at[name, f"bus{k}"] if f"bus{k}" in n.links else "") in n.buses.index} - out
+        into |= {
+            str(n.links.at[name, f"bus{k}"])
+            for k in range(1, 5)
+            if str(n.links.at[name, f"bus{k}"] if f"bus{k}" in n.links else "")
+            in n.buses.index
+        } - out
         both = _lp.link_negative(n, "p_min_pu", name)
         ports[name] = (into | out, into | out) if both else (into, out)
     todo, seen, returns = list(buses), set(buses), False
@@ -896,16 +1181,27 @@ def _leaves(n, bus: str) -> bool:
     """Whether something is taken from the plant at this bus: a demand, a sale (a Generator that can
     run negative), or a Store left fuller than it began."""
     loads = in_the_run(n.loads[n.loads.bus == bus]).index
-    if (n.get_switchable_as_dense("Load", "p_set")[loads].fillna(0.0) != 0.0).any(axis=None):
+    if (n.get_switchable_as_dense("Load", "p_set")[loads].fillna(0.0) != 0.0).any(
+        axis=None
+    ):
         return True
     for g in in_the_run(n.generators[n.generators.bus == bus]).index:
-        low = n.generators_t.p_min_pu[g] if g in n.generators_t.p_min_pu else n.generators.at[g, "p_min_pu"]
+        low = (
+            n.generators_t.p_min_pu[g]
+            if g in n.generators_t.p_min_pu
+            else n.generators.at[g, "p_min_pu"]
+        )
         if n.generators.at[g, "sign"] < 0 or np.any(np.asarray(low, dtype=float) < 0):
             return True
     for s in in_the_run(n.stores[n.stores.bus == bus]).index:
-        cyclic = n.stores.at[s, "e_cyclic"] or (n.has_periods and n.stores.at[s, "e_cyclic_per_period"])
-        if not cyclic and s in n.stores_t.e and \
-                n.stores_t.e[s].iloc[-1] > n.stores.at[s, "e_initial"] + _EPS_MW:
+        cyclic = n.stores.at[s, "e_cyclic"] or (
+            n.has_periods and n.stores.at[s, "e_cyclic_per_period"]
+        )
+        if (
+            not cyclic
+            and s in n.stores_t.e
+            and n.stores_t.e[s].iloc[-1] > n.stores.at[s, "e_initial"] + _EPS_MW
+        ):
             return True
     return False
 
@@ -920,23 +1216,48 @@ def _product_equipment(n, baseline, other_output, assets) -> tuple[str, ...]:
     """The owned units of `_other_output` this case pays for, or that use more energy than on the
     comparison site (`FinanceCase.product_equipment`); the analytic site and a case without one
     (`baseline` None) have none. A unit of almost no size is not built."""
-    other_output = {(comp, k) for comp, k in other_output
-                    if (built := _built_capacity(n, comp, k)) is None or built > _RESIDUE_MW}
+    other_output = {
+        (comp, k)
+        for comp, k in other_output
+        if (built := _built_capacity(n, comp, k)) is None or built > _RESIDUE_MW
+    }
+
     def used(net) -> dict[str, float]:
         w = net.snapshot_weightings.objective.to_numpy(dtype=float)
         p0 = net.links_t.p0
-        return {k: float((w * np.clip(p0[k].to_numpy(dtype=float), 0.0, None)).sum())
-                for comp, k in other_output if comp == "Link" and k in p0}
+        return {
+            k: float((w * np.clip(p0[k].to_numpy(dtype=float), 0.0, None)).sum())
+            for comp, k in other_output
+            if comp == "Link" and k in p0
+        }
 
-    bought = {a.name for a in assets if (a.component, a.name) in other_output and a.overnight_cost != 0.0}
+    bought = {
+        a.name
+        for a in assets
+        if (a.component, a.name) in other_output and a.overnight_cost != 0.0
+    }
     here, site = used(n), used(baseline.network) if baseline is not None else {}
     # In total: a new unit that takes over an old one's work uses no more.
     more = sum(here.values()) > _MORE_ENERGY * sum(site.values()) + _EPS_MW
-    return tuple(sorted(bought | ({k for k, e in here.items() if e > _MORE_ENERGY * site.get(k, 0.0) + _EPS_MW}
-                                  if more else set())))
+    return tuple(
+        sorted(
+            bought
+            | (
+                {
+                    k
+                    for k, e in here.items()
+                    if e > _MORE_ENERGY * site.get(k, 0.0) + _EPS_MW
+                }
+                if more
+                else set()
+            )
+        )
+    )
 
 
-def _electricity(n, parsed, owned, generation: dict[str, float | None], mask) -> dict[str, float | None]:
+def _electricity(
+    n, parsed, owned, generation: dict[str, float | None], mask
+) -> dict[str, float | None]:
     """The owner's electricity per unit over the period (MWh; None = not known), which the LCOE
     divides by (E5-02): its Generators on an electric bus and its Links that turn fuel into
     electricity (`lp_bindings.site_link_generation`). Left out: heat, hydrogen, ammonia and any other
@@ -953,18 +1274,25 @@ def _electricity(n, parsed, owned, generation: dict[str, float | None], mask) ->
         if electric is not False:
             out[g] = mwh if electric else None
     ports = _lp.site_generating_ports(n, parsed)
-    links = _lp.site_link_generation(n, parsed, lambda k: getattr(n.links_t, f"p{k}", None))
+    links = _lp.site_link_generation(
+        n, parsed, lambda k: getattr(n.links_t, f"p{k}", None)
+    )
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)[mask]
     for name in links.columns:
         # Its ports are chosen by the carrier alone, so their buses' units are read here.
-        kinds = {_makes_electricity(n, parsed, str(n.links.at[name, f"bus{k}"])) for k in ports[name]}
+        kinds = {
+            _makes_electricity(n, parsed, str(n.links.at[name, f"bus{k}"]))
+            for k in ports[name]
+        }
         if ("Link", name) not in owned or kinds == {False}:
             continue
         if kinds != {True}:
             out[name] = None
         else:
             v = links[name].to_numpy(dtype=float)[mask]
-            out[name] = None if np.isnan(v).any() else float((w * np.clip(v, 0.0, None)).sum())
+            out[name] = (
+                None if np.isnan(v).any() else float((w * np.clip(v, 0.0, None)).sum())
+            )
     return out
 
 
@@ -998,7 +1326,9 @@ def _new_capacity_share(n, baseline) -> dict[str, float]:
     for comp, name, keep in baseline.plan.removed:
         built = _built_capacity(n, comp, name)
         # Almost no size: not built, so nothing of it is new.
-        out[name] = 1.0 if built is None else 1.0 - keep / built if built > _RESIDUE_MW else 0.0
+        out[name] = (
+            1.0 if built is None else 1.0 - keep / built if built > _RESIDUE_MW else 0.0
+        )
     return out
 
 
@@ -1018,7 +1348,7 @@ def _lossy_poc(n, parsed, sides, load_buses: set[str]) -> bool:
     anyway: dict[str, set[str]] = {}
 
     def edge(a, b, ok, both):
-        for g in ((anyway,) + ((lossless,) if ok else ())):
+        for g in (anyway,) + ((lossless,) if ok else ()):
             g.setdefault(a, set()).add(b)
             if both:
                 g.setdefault(b, set()).add(a)
@@ -1050,8 +1380,12 @@ def _lossy_poc(n, parsed, sides, load_buses: set[str]) -> bool:
 
 def _site_loads(n, parsed, sides) -> list[str]:
     electric = _lp._electric_bus_test(n, parsed)
-    return [str(ld) for ld in in_the_run(n.loads).index
-            if str(n.loads.at[ld, "bus"]) in sides.site and electric(str(n.loads.at[ld, "bus"]))]
+    return [
+        str(ld)
+        for ld in in_the_run(n.loads).index
+        if str(n.loads.at[ld, "bus"]) in sides.site
+        and electric(str(n.loads.at[ld, "bus"]))
+    ]
 
 
 #: The flags `_no_load_flag` adds; `_canon` leaves them out of the case hash.
@@ -1072,8 +1406,10 @@ def _no_load_flag(n, plan=None) -> str | None:
         return None
     # `plan.fixed` holds every owned extendable row at its kept size, so a removed
     # build with a size kept above zero is counted here too.
-    if plan is not None and (any(c in _SUPPLY_COMPONENTS for c, _ in plan.kept)
-                             or any(c in _SUPPLY_COMPONENTS and k > 0.0 for c, _, k in plan.fixed)):
+    if plan is not None and (
+        any(c in _SUPPLY_COMPONENTS for c, _ in plan.kept)
+        or any(c in _SUPPLY_COMPONENTS and k > 0.0 for c, _, k in plan.fixed)
+    ):
         return "counterfactual_existing_only"
     return "counterfactual_no_plant"
 
@@ -1091,17 +1427,22 @@ def _later_build_year(n, comp: str, name: str, first) -> tuple[int, float] | Non
     root = meta.get("vintage_results") if isinstance(meta, dict) else None
     by_class = root.get(comp) if isinstance(root, dict) else None
     entry = by_class.get(str(name)) if isinstance(by_class, dict) else None
-    builds = entry.get("periods") if isinstance(entry, dict) else None   # one per build year
-    for build in sorted((b for b in builds or () if isinstance(b, dict)),
-                        key=lambda b: _fin(b.get("build_year")) or 0.0):
+    builds = (
+        entry.get("periods") if isinstance(entry, dict) else None
+    )  # one per build year
+    for build in sorted(
+        (b for b in builds or () if isinstance(b, dict)),
+        key=lambda b: _fin(b.get("build_year")) or 0.0,
+    ):
         year, built = _fin(build.get("build_year")), _fin(build.get("p_nom_opt"))
         if year is not None and built is not None and year > first and built > 1e-6:
             return int(year), built
     return None
 
 
-def _served_load(n, cfg, loads: list[str], lost_load) -> tuple[np.ndarray, np.ndarray,
-                                                                  list[str]]:
+def _served_load(
+    n, cfg, loads: list[str], lost_load
+) -> tuple[np.ndarray, np.ndarray, list[str]]:
     """(served load MW, shed MW, reasons it is not established) per snapshot."""
     from services.commercial import settlement_inputs as _SI
 
@@ -1128,18 +1469,23 @@ def _served_load(n, cfg, loads: list[str], lost_load) -> tuple[np.ndarray, np.nd
             for b in dsr.columns:
                 if str(b) in buses:
                     shed += np.clip(dsr[b].to_numpy(dtype=float), 0.0, None)
-    elif float(getattr(cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0 and \
-            float(getattr(cfg, "dsr_share_of_load", 0.0) or 0.0) > 0 and \
-            buses & {str(b) for b in (getattr(cfg, "dsr_buses", None) or [])}:
-        reasons.append("dsr_shed_unknown")          # DSR configured, no committed record
+    elif (
+        float(getattr(cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
+        and float(getattr(cfg, "dsr_share_of_load", 0.0) or 0.0) > 0
+        and buses & {str(b) for b in (getattr(cfg, "dsr_buses", None) or [])}
+    ):
+        reasons.append("dsr_shed_unknown")  # DSR configured, no committed record
     ll = (lost_load or {}).get("lost_load_t") if isinstance(lost_load, dict) else None
     if ll is not None and not getattr(ll, "empty", True):
         for ld in loads:
             if ld in ll.columns:
-                shed += np.clip(ll[ld].reindex(n.snapshots).fillna(0.0).to_numpy(dtype=float),
-                                0.0, None)
+                shed += np.clip(
+                    ll[ld].reindex(n.snapshots).fillna(0.0).to_numpy(dtype=float),
+                    0.0,
+                    None,
+                )
     elif float(getattr(cfg, "voll", 0.0) or 0.0) > 0 and lost_load is None:
-        reasons.append("voll_shed_unknown")         # VoLL slacks, no capture handed in
+        reasons.append("voll_shed_unknown")  # VoLL slacks, no capture handed in
     return np.clip(demand - shed, 0.0, None), shed, reasons
 
 
@@ -1156,18 +1502,28 @@ def _is_sink(n, g: str) -> bool:
 def _supply(n, parsed, sides) -> tuple[list[str], str | None]:
     """(the priced grid-side supply generators, why the commodity price is not
     established or None)."""
-    gens = [str(g) for g in in_the_run(n.generators).index
-            if str(n.generators.at[g, "bus"]) in sides.grid and not _is_sink(n, str(g))]
+    gens = [
+        str(g)
+        for g in in_the_run(n.generators).index
+        if str(n.generators.at[g, "bus"]) in sides.grid and not _is_sink(n, str(g))
+    ]
     if not gens:
         return [], None
     quad = "marginal_cost_quadratic"
     for g in gens:
-        q = _series(n, "generators_t", quad, g, n.generators.at[g, quad]) \
-            if quad in n.generators.columns else np.zeros(1)
+        q = (
+            _series(n, "generators_t", quad, g, n.generators.at[g, quad])
+            if quad in n.generators.columns
+            else np.zeros(1)
+        )
         if np.any(q != 0.0):
             return gens, "quadratic_cost"
-    mcs = [_series(n, "generators_t", "marginal_cost", g, n.generators.at[g, "marginal_cost"])
-           for g in gens]
+    mcs = [
+        _series(
+            n, "generators_t", "marginal_cost", g, n.generators.at[g, "marginal_cost"]
+        )
+        for g in gens
+    ]
     if any(not np.allclose(m, mcs[0]) for m in mcs[1:]):
         return gens, "several_priced_generators"
     return gens, None
@@ -1178,10 +1534,15 @@ def _supply_capacity(n, gens: list[str]) -> np.ndarray:
     for g in gens:
         if _switched_off(n, "Generator", g):
             continue
-        pn = _fin(n.generators.at[g, "p_nom_opt"]) if "p_nom_opt" in n.generators.columns \
+        pn = (
+            _fin(n.generators.at[g, "p_nom_opt"])
+            if "p_nom_opt" in n.generators.columns
             else None
+        )
         pn = pn if pn is not None else float(n.generators.at[g, "p_nom"])
-        cap += pn * _series(n, "generators_t", "p_max_pu", g, n.generators.at[g, "p_max_pu"])
+        cap += pn * _series(
+            n, "generators_t", "p_max_pu", g, n.generators.at[g, "p_max_pu"]
+        )
     return cap
 
 
@@ -1189,8 +1550,11 @@ def _non_owner_site_assets(n, parsed, sides, owned: set[tuple[str, str]]) -> lis
     """Site-side generation and storage the owner does not own: the served-load
     meter removes it too, so the counterfactual would not be 'the site
     without the owner's assets'."""
-    out = [f"Generator:{g}" for g in _lp.site_generators(n, parsed)
-           if ("Generator", g) not in owned and not _switched_off(n, "Generator", g)]
+    out = [
+        f"Generator:{g}"
+        for g in _lp.site_generators(n, parsed)
+        if ("Generator", g) not in owned and not _switched_off(n, "Generator", g)
+    ]
     for comp, frame in (("StorageUnit", "storage_units"), ("Store", "stores")):
         df = in_the_run(getattr(n, frame))
         for name in df.index:
@@ -1202,7 +1566,9 @@ def _non_owner_site_assets(n, parsed, sides, owned: set[tuple[str, str]]) -> lis
     return sorted(out)
 
 
-def _conversion_draw(n, parsed, sides, owned) -> tuple[np.ndarray, list[str], list[str], bool]:
+def _conversion_draw(
+    n, parsed, sides, owned
+) -> tuple[np.ndarray, list[str], list[str], bool]:
     """Site conversion load (review B2): the electric draw of site Links that
     take site electricity into a non-electric bus (a heat pump, an
     electrolyser) — Σ over their ports on site-side electric buses of p_k
@@ -1210,7 +1576,9 @@ def _conversion_draw(n, parsed, sides, owned) -> tuple[np.ndarray, list[str], li
     per snapshot, those Links, the OWNER's such Links, whether a draw is
     unknown). Meter Links and converting (generating) Links are not load."""
     electric = _lp._electric_bus_test(n, parsed)
-    meter = set(_lp.import_links(parsed)) | ({parsed.export_link} if parsed.export_link else set())
+    meter = set(_lp.import_links(parsed)) | (
+        {parsed.export_link} if parsed.export_link else set()
+    )
     generating = set(_lp.site_generating_links(n, parsed))
     draw = np.zeros(len(n.snapshots))
     names: list[str] = []
@@ -1229,7 +1597,7 @@ def _conversion_draw(n, parsed, sides, owned) -> tuple[np.ndarray, list[str], li
                     ports.append((k, b))
         e_ports = [k for k, b in ports if b in sides.site and electric(b)]
         if not e_ports or all(electric(b) for _k, b in ports):
-            continue                              # no site electric port, or a plain branch
+            continue  # no site electric port, or a plain branch
         if ("Link", name) in owned:
             owner.append(name)
             continue
@@ -1256,9 +1624,12 @@ def _monthly_items(tariff) -> dict[str, bool]:
     bill)."""
     if tariff is None:
         return {}
-    return {it.id: any(getattr(per, "months", None) for per in it.periods)
-            for it in tariff.items
-            if it.kind == "demand" or (it.measured_on == "peak_import" and it.kind != "capacity")}
+    return {
+        it.id: any(getattr(per, "months", None) for per in it.periods)
+        for it in tariff.items
+        if it.kind == "demand"
+        or (it.measured_on == "peak_import" and it.kind != "capacity")
+    }
 
 
 def _months_present(n, parsed, mask) -> int:
@@ -1266,13 +1637,25 @@ def _months_present(n, parsed, mask) -> int:
     (as `bill_site` / `rate` see them)."""
     ts = _times(n, mask)
     idx = ts.tz_localize("UTC") if parsed.timezone and ts.tz is None else ts
-    local = idx.tz_convert(parsed.timezone) if (idx.tz is not None and parsed.timezone) else idx
+    local = (
+        idx.tz_convert(parsed.timezone)
+        if (idx.tz is not None and parsed.timezone)
+        else idx
+    )
     return len(set(local.strftime("%Y-%m")))
 
 
 def _cf_none(key: str, flag: str, k: str, base_year: int) -> TemplateLine:
-    return TemplateLine(key=key, stream="other", amount=None, esc_class="tariff",
-                        source="counterfactual", source_id=flag, period=k, money_year=base_year)
+    return TemplateLine(
+        key=key,
+        stream="other",
+        amount=None,
+        esc_class="tariff",
+        source="counterfactual",
+        source_id=flag,
+        period=k,
+        money_year=base_year,
+    )
 
 
 def _asset_of(a: _Acc) -> tuple[str, str] | None:
@@ -1295,13 +1678,20 @@ def _import_capacity(n, parsed) -> np.ndarray:
     for m in _lp.import_links(parsed):
         if m not in n.links.index or _switched_off(n, "Link", m):
             continue
-        pn = _fin(n.links.at[m, "p_nom_opt"]) if "p_nom_opt" in n.links.columns else None
+        pn = (
+            _fin(n.links.at[m, "p_nom_opt"]) if "p_nom_opt" in n.links.columns else None
+        )
         pn = pn if pn is not None else float(n.links.at[m, "p_nom"])
-        carried = _E.capped_mw(n, m, pn * _series(n, "links_t", "p_max_pu", m,
-                                                   n.links.at[m, "p_max_pu"]))
+        carried = _E.capped_mw(
+            n, m, pn * _series(n, "links_t", "p_max_pu", m, n.links.at[m, "p_max_pu"])
+        )
         if m == parsed.poc_link and parsed.connection is not None:
-            carried = np.minimum(carried, _C.agreement_import_cap_mw(
-                n, parsed.connection, poc_link=m, timezone=parsed.timezone))
+            carried = np.minimum(
+                carried,
+                _C.agreement_import_cap_mw(
+                    n, parsed.connection, poc_link=m, timezone=parsed.timezone
+                ),
+            )
         cap += carried
     return cap
 
@@ -1314,8 +1704,9 @@ def _excess_above(served: np.ndarray, capacity: np.ndarray) -> np.ndarray:
     return np.where(excess > _EPS_MW, excess, 0.0)
 
 
-def _co2_line(key: str, tonnes: float, co2, fin, k: str, source: str, source_id: str
-              ) -> TemplateLine:
+def _co2_line(
+    key: str, tonnes: float, co2, fin, k: str, source: str, source_id: str
+) -> TemplateLine:
     """A CO2 cost line (H2e), its amount −tonnes for now: `_price_co2` prices
     it per operating year once the COD is known. REAL prices in the CO2
     price's money year: a nominal case escalates them at its inflation, a
@@ -1324,9 +1715,17 @@ def _co2_line(key: str, tonnes: float, co2, fin, k: str, source: str, source_id:
     case cannot convert them: the line is not established."""
     real = getattr(fin, "price_basis", "nominal") == "real"
     rate = 0.0 if real else getattr(fin, "inflation", None)
-    return TemplateLine(key=key, stream="other", amount=None if rate is None else -tonnes,
-                        esc_class=CONTRACT_CLASS, indexation=rate, source=source,
-                        source_id=source_id, period=k, money_year=int(co2.money_year))
+    return TemplateLine(
+        key=key,
+        stream="other",
+        amount=None if rate is None else -tonnes,
+        esc_class=CONTRACT_CLASS,
+        indexation=rate,
+        source=source,
+        source_id=source_id,
+        period=k,
+        money_year=int(co2.money_year),
+    )
 
 
 def _co2_basis_flags(co2, fin, flags: list[str]) -> None:
@@ -1336,7 +1735,9 @@ def _co2_basis_flags(co2, fin, flags: list[str]) -> None:
     if getattr(fin, "price_basis", "nominal") == "real":
         cy = getattr(fin, "currency_year", None)
         if cy is not None and int(co2.money_year) != int(cy):
-            flags.append(f"co2_price_money_year_differs:{int(co2.money_year)}:{int(cy)}")
+            flags.append(
+                f"co2_price_money_year_differs:{int(co2.money_year)}:{int(cy)}"
+            )
     elif getattr(fin, "inflation", None) is None:
         flags.append("co2_price_not_established:no_inflation")
 
@@ -1349,15 +1750,18 @@ def _shed_t(n, lost_load, ld: str, voll: float) -> np.ndarray | None:
         return np.zeros(len(n.snapshots)) if voll <= 0.0 else None
     if getattr(ll, "empty", True) or ld not in ll.columns:
         return np.zeros(len(n.snapshots))
-    return np.clip(ll[ld].reindex(n.snapshots).fillna(0.0).to_numpy(dtype=float), 0.0, None)
+    return np.clip(
+        ll[ld].reindex(n.snapshots).fillna(0.0).to_numpy(dtype=float), 0.0, None
+    )
 
 
 def _is_co2(ln: TemplateLine) -> bool:
     return ln.key.startswith("co2:")
 
 
-def _price_co2(templates: list, counterfactual: list, co2, cod_year: int, flags: list[str]
-               ) -> tuple[list, list]:
+def _price_co2(
+    templates: list, counterfactual: list, co2, cod_year: int, flags: list[str]
+) -> tuple[list, list]:
     """Price the `co2:*` lines (−tonnes × the annualise factor so far) per
     operating year (H2e; gatekeeper review of #305): each year takes the price
     of the last listed year at or before it, so a template whose span crosses
@@ -1365,16 +1769,18 @@ def _price_co2(templates: list, counterfactual: list, co2, cod_year: int, flags:
     year, its CO2 lines re-priced). The first operating year (the COD year,
     or the first template's year if later) must be covered: a CO2 price that
     starts after it is refused, never extrapolated backwards."""
-    if co2 is None or not any(_is_co2(ln) for t in [*templates, *counterfactual]
-                              for ln in t.lines):
+    if co2 is None or not any(
+        _is_co2(ln) for t in [*templates, *counterfactual] for ln in t.lines
+    ):
         return templates, counterfactual
     listed = sorted(int(y) for y in co2.eur_per_t_by_year)
     starts = [t.first_year for t in [*templates, *counterfactual]]
     first_op = max(min(starts), int(cod_year))
     if first_op < listed[0]:
-        raise FinanceRefused(f"co2_price_year_uncovered:{first_op}",
-                             f"the CO2 price starts in {listed[0]}; the case operates from "
-                             f"{first_op}")
+        raise FinanceRefused(
+            f"co2_price_year_uncovered:{first_op}",
+            f"the CO2 price starts in {listed[0]}; the case operates from {first_op}",
+        )
 
     def price(y: int) -> tuple[float, int]:
         at = [x for x in listed if x <= y][-1]
@@ -1396,10 +1802,15 @@ def _price_co2(templates: list, counterfactual: list, co2, cod_year: int, flags:
             for j, y in enumerate([start] + [x for x in listed if start < x < end]):
                 pr, at = price(y)
                 flags.append(f"co2_price_period:{y}:{at}:{_num(pr)}")
-                lines = tuple(ln.scaled(pr)
-                              if _is_co2(ln) and ln.amount is not None else ln for ln in t.lines)
-                out.append(dataclasses.replace(t, lines=lines) if j == 0
-                           else dataclasses.replace(t, first_year=y, lines=lines))
+                lines = tuple(
+                    ln.scaled(pr) if _is_co2(ln) and ln.amount is not None else ln
+                    for ln in t.lines
+                )
+                out.append(
+                    dataclasses.replace(t, lines=lines)
+                    if j == 0
+                    else dataclasses.replace(t, first_year=y, lines=lines)
+                )
         return out
 
     return split(list(templates)), split(list(counterfactual))
@@ -1411,38 +1822,66 @@ def _split_recharges(vf, item_id: str, site: str) -> list[tuple[str, float]]:
     sp = P._split_for(vf, P._Source("bill", item_id, "", []))
     if sp is None:
         return []
-    return [(P.canonical_party(q, vf), v)
-            for q, v in sorted(sp.shares.items(), key=lambda x: x[0].strip().casefold())
-            if not same_party(q, site) and v != 0]
+    return [
+        (P.canonical_party(q, vf), v)
+        for q, v in sorted(sp.shares.items(), key=lambda x: x[0].strip().casefold())
+        if not same_party(q, site) and v != 0
+    ]
 
 
-def _split_counterfactual(vf, site: str, item_id: str, stream: str, v: float | None,
-                          k: str, base_year: int) -> list[TemplateLine]:
+def _split_counterfactual(
+    vf, site: str, item_id: str, stream: str, v: float | None, k: str, base_year: int
+) -> list[TemplateLine]:
     """K4: the counterfactual recharges of bill item `item_id`
     (counterfactual cost `v`, + the site pays): each split party's share of
     `v`, paid to the site (the owner here), keyed as the ledger keys its
     actual recharge so the engine nets the two. Built from the split itself,
     so an item the actual bill takes to 0 (no actual line) still has its
     counterfactual recharge; None when `v` is."""
-    return [TemplateLine(key=f"split:bill:{item_id}:{q}", stream=stream,
-                         amount=None if v is None else share * v, esc_class=_esc(stream),
-                         tariff_item=item_id, counterparty=q, source="split",
-                         source_id=f"bill:{item_id}:{q}", period=k, money_year=base_year)
-            for q, share in _split_recharges(vf, item_id, site)]
+    return [
+        TemplateLine(
+            key=f"split:bill:{item_id}:{q}",
+            stream=stream,
+            amount=None if v is None else share * v,
+            esc_class=_esc(stream),
+            tariff_item=item_id,
+            counterparty=q,
+            source="split",
+            source_id=f"bill:{item_id}:{q}",
+            period=k,
+            money_year=base_year,
+        )
+        for q, share in _split_recharges(vf, item_id, site)
+    ]
 
 
-def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, dict[str, _Acc]],
-                    templates_actual: dict[str, list[TemplateLine]], owned, contracts,
-                    lost_load, base_year: int, flags: list[str], *, fin=None
-                    ) -> tuple[dict[str, list[TemplateLine]], str]:
+def _counterfactual(
+    n,
+    cfg,
+    parsed,
+    sides,
+    inputs,
+    vf,
+    ledger_accs: dict[str, dict[str, _Acc]],
+    templates_actual: dict[str, list[TemplateLine]],
+    owned,
+    contracts,
+    lost_load,
+    base_year: int,
+    flags: list[str],
+    *,
+    fin=None,
+) -> tuple[dict[str, list[TemplateLine]], str]:
     """Per period the counterfactual lines, and the counterfactual's hash (C13)."""
     from services.commercial import hashing as _H
 
     loads = _site_loads(n, parsed, sides)
     if _lossy_poc(n, parsed, sides, {str(n.loads.at[ld, "bus"]) for ld in loads}):
-        raise FinanceRefused("counterfactual_not_established:lossy_poc",
-                             "the PoC import chain has an efficiency ≠ 1: the served load is "
-                             "not the metered import")
+        raise FinanceRefused(
+            "counterfactual_not_established:lossy_poc",
+            "the PoC import chain has an efficiency ≠ 1: the served load is "
+            "not the metered import",
+        )
     served, shed, shed_reasons = _served_load(n, cfg, loads, lost_load)
     w_all = n.snapshot_weightings.objective.to_numpy(dtype=float)
     shed_mwh = float((w_all * shed).sum())
@@ -1450,10 +1889,14 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
         flags.append(f"load_shed_excluded:{_num(shed_mwh)}")
     # Site conversion load (review B2): it exists without the investment; P4
     # does not re-dispatch, so its actual draw is the counterfactual's.
-    draw, converters, owner_conv, draw_unknown = _conversion_draw(n, parsed, sides, owned)
+    draw, converters, owner_conv, draw_unknown = _conversion_draw(
+        n, parsed, sides, owned
+    )
     if converters:
         served = np.clip(served + draw, 0.0, None)
-        flags.append(f"counterfactual_includes_conversion_load:{_num(float((w_all * draw).sum()))}")
+        flags.append(
+            f"counterfactual_includes_conversion_load:{_num(float((w_all * draw).sum()))}"
+        )
         flags.append("counterfactual_conversion_load_links:" + ",".join(converters))
     others = _non_owner_site_assets(n, parsed, sides, owned)
     blockers = [f"counterfactual_not_established:{r}" for r in shed_reasons]
@@ -1463,20 +1906,29 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     if draw_unknown:
         blockers.append("counterfactual_not_established:conversion_load_unknown")
     electric = _lp._electric_bus_test(n, parsed)
-    non_electric = [str(ld) for ld in in_the_run(n.loads).index if str(n.loads.at[ld, "bus"]) in sides.site
-                    and not electric(str(n.loads.at[ld, "bus"]))]
+    non_electric = [
+        str(ld)
+        for ld in in_the_run(n.loads).index
+        if str(n.loads.at[ld, "bus"]) in sides.site
+        and not electric(str(n.loads.at[ld, "bus"]))
+    ]
     # The non-electric buses the owner's conversion feeds: a load there has no
     # source without the investment. A load a non-owner converter feeds is in
     # the served load already (its draw), never bought as well.
-    owner_out = {str(n.links.at[lk, c]).strip() for lk in owner_conv for c in n.links.columns
-                 if c.startswith("bus") and c[3:].isdigit()
-                 and str(n.links.at[lk, c]).strip() not in ("", "nan")
-                 and not electric(str(n.links.at[lk, c]).strip())}
+    owner_out = {
+        str(n.links.at[lk, c]).strip()
+        for lk in owner_conv
+        for c in n.links.columns
+        if c.startswith("bus")
+        and c[3:].isdigit()
+        and str(n.links.at[lk, c]).strip() not in ("", "nan")
+        and not electric(str(n.links.at[lk, c]).strip())
+    }
     purchases = {r.load: r for r in getattr(parsed, "reference_purchases", None) or []}
     bought: list[str] = []
     fed = [ld for ld in non_electric if str(n.loads.at[ld, "bus"]) in owner_out]
     if owner_conv and non_electric and not fed:
-        fed = non_electric          # the owner's conversion feeds them indirectly (storage)
+        fed = non_electric  # the owner's conversion feeds them indirectly (storage)
     if owner_conv and fed:
         missing = [ld for ld in fed if ld not in purchases]
         # A product Load (its bus carries a booked shortfall) has nothing to buy
@@ -1486,15 +1938,21 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
         products = [ld for ld in missing if str(n.loads.at[ld, "bus"]) in product_buses]
         missing = [ld for ld in missing if ld not in products]
         if products:
-            blockers.append("counterfactual_not_established:product_load_needs_baseline")
+            blockers.append(
+                "counterfactual_not_established:product_load_needs_baseline"
+            )
             flags.append("counterfactual_product_loads:" + ",".join(products))
         if missing:
             # The owner's heat pump (say) serves a non-electric load: the site
             # without it has no stated source for that load.
             blockers.append("counterfactual_not_established:owner_conversion_load")
-            flags.append("counterfactual_owner_conversion_links:" + ",".join(owner_conv))
+            flags.append(
+                "counterfactual_owner_conversion_links:" + ",".join(owner_conv)
+            )
             if purchases:
-                flags.append("counterfactual_reference_purchase_missing:" + ",".join(missing))
+                flags.append(
+                    "counterfactual_reference_purchase_missing:" + ",".join(missing)
+                )
         elif not products:
             # H2e: the site without the investment buys each such load's
             # energy at its stated reference price (grey H2, say).
@@ -1506,11 +1964,24 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     # A product's buy-in and shortfall (ticket 06) on a bus whose load the
     # counterfactual buys: the purchase replaces them, never stands beside them.
     bought_buses = {str(n.loads.at[ld, "bus"]) for ld in bought}
-    captured = {_asset_of(a) for acc in ledger_accs.values() for a in acc.values() if a.source == "asset"}
-    replaced = {("Generator", g) for g in product_roles(n) if str(n.generators.at[g, "bus"]) in bought_buses} \
-        | ({("Generator", lost_slack_name(b)) for b in bought_buses} & captured)  # a captured slack (ticket 08)
+    captured = {
+        _asset_of(a)
+        for acc in ledger_accs.values()
+        for a in acc.values()
+        if a.source == "asset"
+    }
+    replaced = {
+        ("Generator", g)
+        for g in product_roles(n)
+        if str(n.generators.at[g, "bus"]) in bought_buses
+    } | (
+        {("Generator", lost_slack_name(b)) for b in bought_buses} & captured
+    )  # a captured slack (ticket 08)
     if replaced:
-        flags.append("counterfactual_purchase_replaces:" + ",".join(sorted(g for _c, g in replaced)))
+        flags.append(
+            "counterfactual_purchase_replaces:"
+            + ",".join(sorted(g for _c, g in replaced))
+        )
     co2 = getattr(parsed, "co2_price", None)
     grid_co2 = co2 is not None and co2.grid_t_per_mwh is not None
     if co2 is not None and blockers:
@@ -1525,7 +1996,9 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
         mw, _shed, why_not = _served_load(n, cfg, [ld], lost_load)
         bought_mw[ld] = None if why_not else mw
         if why_not:
-            flags += [f"counterfactual_purchase_not_established:{ld}:{r}" for r in why_not]
+            flags += [
+                f"counterfactual_purchase_not_established:{ld}:{r}" for r in why_not
+            ]
     flags += blockers
 
     # The site without the owner's assets imports at most what its connection
@@ -1541,7 +2014,10 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
         served = served - excess
         flags.append(f"counterfactual_shed_at_voll:{_num(excess_mwh)}")
     elif excess_mwh > 0.0:
-        flags += ["counterfactual_exceeds_connection", "counterfactual_shed_unpriced:no_voll"]
+        flags += [
+            "counterfactual_exceeds_connection",
+            "counterfactual_shed_unpriced:no_voll",
+        ]
 
     # The tariff bill on the served-load meter (C13; `rate_meter` = bill_site's rating).
     items = inputs.bill_items
@@ -1555,12 +2031,15 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     supply, why = _supply(n, parsed, sides)
     scratch: list[str] = []
     p0 = n.links_t.p0
-    imp_actual = np.sum([_billing._flow(p0, m, scratch) for m in _lp.import_links(parsed)],
-                        axis=0)
+    imp_actual = np.sum(
+        [_billing._flow(p0, m, scratch) for m in _lp.import_links(parsed)], axis=0
+    )
     mc = None
     if supply and why is None:
         g0 = supply[0]
-        mc = _series(n, "generators_t", "marginal_cost", g0, n.generators.at[g0, "marginal_cost"])
+        mc = _series(
+            n, "generators_t", "marginal_cost", g0, n.generators.at[g0, "marginal_cost"]
+        )
         if np.any(served > _supply_capacity(n, supply) + _EPS_MW):
             flags.append("counterfactual_exceeds_supply")
 
@@ -1572,24 +2051,39 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
         m = _mask(n, p)
         lines: list[TemplateLine] = []
         for b in blockers:
-            lines.append(_cf_none(f"counterfactual:{b.split(':', 1)[1]}", b, k, base_year))
+            lines.append(
+                _cf_none(f"counterfactual:{b.split(':', 1)[1]}", b, k, base_year)
+            )
         blocked = bool(blockers)
         if any(a.source == "allocation" for a in ledger_accs[k].values()):
             blocked = True
             flags.append("counterfactual_not_established:hub_allocation")
-            lines.append(_cf_none("counterfactual:hub_allocation",
-                                  "counterfactual_not_established:hub_allocation", k, base_year))
+            lines.append(
+                _cf_none(
+                    "counterfactual:hub_allocation",
+                    "counterfactual_not_established:hub_allocation",
+                    k,
+                    base_year,
+                )
+            )
         # The load the connection cannot carry, shed at the case's VoLL (a cost
         # to the site without the investment). It escalates as opex: VoLL is a
         # real-terms reliability value, not a tariff (#294 review). A period
         # that sheds nothing has no line.
         shed_k = float((w_all[m] * excess[m]).sum())
         if shed_priced and shed_k > 0.0:
-            lines.append(TemplateLine(
-                key="counterfactual:shed_at_voll", stream="other",
-                amount=-voll * shed_k, esc_class="opex",
-                source="counterfactual", source_id="shed_at_voll", period=k,
-                money_year=base_year))
+            lines.append(
+                TemplateLine(
+                    key="counterfactual:shed_at_voll",
+                    stream="other",
+                    amount=-voll * shed_k,
+                    esc_class="opex",
+                    source="counterfactual",
+                    source_id="shed_at_voll",
+                    period=k,
+                    money_year=base_year,
+                )
+            )
         # H2e: the reference purchases and the CO2 price. The purchase is in
         # base-year money like the tariff; the CO2 lines are real prices
         # (`_co2_line`). The CO2 cost is avoided cash the site would otherwise
@@ -1597,26 +2091,56 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
         for ld in bought:
             r = purchases[ld]
             mw = bought_mw[ld]
-            kg = None if mw is None else \
-                float((w_all[m] * mw[m]).sum()) * 1000.0 / r.lhv_kwh_per_kg
-            lines.append(TemplateLine(
-                key=f"counterfactual:purchase:{ld}", stream="fuel",
-                amount=None if kg is None else -kg * r.price_eur_per_kg,
-                esc_class="fuel", source="counterfactual", source_id=f"purchase:{ld}", period=k,
-                money_year=base_year, product=True))
+            kg = (
+                None
+                if mw is None
+                else float((w_all[m] * mw[m]).sum()) * 1000.0 / r.lhv_kwh_per_kg
+            )
+            lines.append(
+                TemplateLine(
+                    key=f"counterfactual:purchase:{ld}",
+                    stream="fuel",
+                    amount=None if kg is None else -kg * r.price_eur_per_kg,
+                    esc_class="fuel",
+                    source="counterfactual",
+                    source_id=f"purchase:{ld}",
+                    period=k,
+                    money_year=base_year,
+                    product=True,
+                )
+            )
             if co2 is not None:
-                line = _co2_line(f"co2:purchase:{ld}", 0.0 if kg is None else kg * r.co2_t_per_kg,
-                                 co2, fin, k, "counterfactual", f"co2_avoided_cash:{ld}")
-                lines.append(line if kg is not None else dataclasses.replace(line, amount=None))
+                line = _co2_line(
+                    f"co2:purchase:{ld}",
+                    0.0 if kg is None else kg * r.co2_t_per_kg,
+                    co2,
+                    fin,
+                    k,
+                    "counterfactual",
+                    f"co2_avoided_cash:{ld}",
+                )
+                lines.append(
+                    line if kg is not None else dataclasses.replace(line, amount=None)
+                )
         if grid_co2 and not blocked:
             # Both sides, so only the difference counts (gatekeeper Q2); a
             # blocked counterfactual adds neither (no cost without its counterpart).
             act_t = float((w_all[m] * imp_actual[m]).sum()) * co2.grid_t_per_mwh
             cf_t = float((w_all[m] * served[m]).sum()) * co2.grid_t_per_mwh
-            templates_actual[k].append(_co2_line("co2:grid_import", act_t, co2, fin, k, "co2",
-                                                 "grid_import"))
-            lines.append(_co2_line("co2:grid_import", cf_t, co2, fin, k, "counterfactual",
-                                   "co2_avoided_cash:grid_import"))
+            templates_actual[k].append(
+                _co2_line("co2:grid_import", act_t, co2, fin, k, "co2", "grid_import")
+            )
+            lines.append(
+                _co2_line(
+                    "co2:grid_import",
+                    cf_t,
+                    co2,
+                    fin,
+                    k,
+                    "counterfactual",
+                    "co2_avoided_cash:grid_import",
+                )
+            )
         # bill
         if bill is not None:
             res = bill.per_period.get(p)
@@ -1625,22 +2149,36 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
             for item_id, it in items.items():
                 v = None if res is None else _fin(res.per_item_sampled.get(item_id))
                 stream = P._item_stream(it, payees[item_id])
-                lines.append(TemplateLine(
-                    key=f"bill:{item_id}", stream=stream, amount=None if v is None else -v,
-                    esc_class=_esc(stream), tariff_item=item_id, counterparty=payees[item_id],
-                    source="bill", source_id=item_id, period=k, money_year=base_year))
+                lines.append(
+                    TemplateLine(
+                        key=f"bill:{item_id}",
+                        stream=stream,
+                        amount=None if v is None else -v,
+                        esc_class=_esc(stream),
+                        tariff_item=item_id,
+                        counterparty=payees[item_id],
+                        source="bill",
+                        source_id=item_id,
+                        period=k,
+                        money_year=base_year,
+                    )
+                )
                 # K4: each party's share of the item the site would still pay
                 # (the owner is the site party here), keyed like its actual
                 # recharge so the engine nets the two.
-                lines += _split_counterfactual(vf, inputs.site_party, item_id, stream, v,
-                                               k, base_year)
+                lines += _split_counterfactual(
+                    vf, inputs.site_party, item_id, stream, v, k, base_year
+                )
         # commodity — keyed like the actual commodity line(s) (review B1), so
         # the engine nets it as a saving, never an asset cost.
         commodity = [(key, a) for key, a in ledger_accs[k].items() if _is_commodity(a)]
         cf_comm: float | None = 0.0
         if commodity:
-            ledger_comm = None if any(a.amount is None for _k, a in commodity) \
-                else -sum(a.amount for _k, a in commodity)           # the site pays: > 0
+            ledger_comm = (
+                None
+                if any(a.amount is None for _k, a in commodity)
+                else -sum(a.amount for _k, a in commodity)
+            )  # the site pays: > 0
             reason = why
             if reason is None and mc is None:
                 reason = "no_priced_supply_generator"
@@ -1653,19 +2191,37 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
                 cf_comm = float((w_all[m] * served[m] * mc[m]).sum())
             else:
                 cf_comm = None
-                flags += ["counterfactual_commodity_not_established",
-                          f"counterfactual_commodity_not_established:{reason}"]
+                flags += [
+                    "counterfactual_commodity_not_established",
+                    f"counterfactual_commodity_not_established:{reason}",
+                ]
             amounts = [a.amount for _k, a in commodity]
             tot = sum(amounts) if all(x is not None for x in amounts) else None
             for key, a in commodity:
-                share = (a.amount / tot) if (tot not in (None, 0.0)) else 1.0 / len(commodity)
-                lines.append(TemplateLine(
-                    key=key, stream=a.stream, amount=None if cf_comm is None
-                    else -cf_comm * share, esc_class=a.esc_class, counterparty=a.counterparty,
-                    source="counterfactual", source_id="commodity", period=k,
-                    money_year=base_year))
-        elif supply and why is None and mc is not None and \
-                float((w_all[m] * served[m] * np.abs(mc[m])).sum()) > 0.0:
+                share = (
+                    (a.amount / tot)
+                    if (tot not in (None, 0.0))
+                    else 1.0 / len(commodity)
+                )
+                lines.append(
+                    TemplateLine(
+                        key=key,
+                        stream=a.stream,
+                        amount=None if cf_comm is None else -cf_comm * share,
+                        esc_class=a.esc_class,
+                        counterparty=a.counterparty,
+                        source="counterfactual",
+                        source_id="commodity",
+                        period=k,
+                        money_year=base_year,
+                    )
+                )
+        elif (
+            supply
+            and why is None
+            and mc is not None
+            and float((w_all[m] * served[m] * np.abs(mc[m])).sum()) > 0.0
+        ):
             # The supply is priced but the actual side imports nothing: no
             # ledger commodity line to key or cross-check the counterfactual's.
             flags.append("counterfactual_commodity_omitted:no_actual_import")
@@ -1673,12 +2229,18 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
         # connection fees, the contracts that exist without the assets, and the
         # costs of assets outside the owner's (they exist without it too —
         # review B2); the commodity is the meter's, above.
-        not_owned = {key for key, a in ledger_accs[k].items()
-                     if a.source == "asset" and not _is_commodity(a)
-                     and _asset_of(a) not in owned and _asset_of(a) not in replaced}
+        not_owned = {
+            key
+            for key, a in ledger_accs[k].items()
+            if a.source == "asset"
+            and not _is_commodity(a)
+            and _asset_of(a) not in owned
+            and _asset_of(a) not in replaced
+        }
         for ln in templates_actual[k]:
-            if ln.source == "connection" or (ln.source == "split"
-                                             and str(ln.source_id).startswith("connection:")):
+            if ln.source == "connection" or (
+                ln.source == "split" and str(ln.source_id).startswith("connection:")
+            ):
                 lines.append(ln)
                 hash_connection.setdefault(k, []).append([ln.key, ln.amount])
             elif ln.source == "asset" and ln.key in not_owned:
@@ -1686,45 +2248,81 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
             elif ln.source in ("contract", CONTRACT_MARKET_SOURCE):
                 c = contracts.get(ln.contract_id)
                 on_owner = c is not None and any(
-                    (comp, a) in owned for a in (getattr(c, "asset_ids", None) or [])
-                    for comp in ("Generator", "StorageUnit", "Store", "Link"))
+                    (comp, a) in owned
+                    for a in (getattr(c, "asset_ids", None) or [])
+                    for comp in ("Generator", "StorageUnit", "Store", "Link")
+                )
                 if c is not None and not on_owner:
                     lines.append(ln)
                     flags.append(f"counterfactual_keeps_contract:{ln.contract_id}")
         out[k] = lines
     # C13: what the counterfactual was built from.
     blob = {
-        "tariff": None if parsed.import_tariff is None else _H.digest(parsed.import_tariff),
-        "served_load": hashlib.sha256(np.ascontiguousarray(np.round(served, 9)).tobytes())
-        .hexdigest(),
-        "connection": {"agreement": None if parsed.connection is None
-                       else _H.digest(parsed.connection), "lines": hash_connection},
+        "tariff": None
+        if parsed.import_tariff is None
+        else _H.digest(parsed.import_tariff),
+        "served_load": hashlib.sha256(
+            np.ascontiguousarray(np.round(served, 9)).tobytes()
+        ).hexdigest(),
+        "connection": {
+            "agreement": None
+            if parsed.connection is None
+            else _H.digest(parsed.connection),
+            "lines": hash_connection,
+        },
         # The load shed above the connection and its price (owner decision
         # 2026-10-15); absent when nothing is shed, so earlier hashes hold.
-        **({"shed": {"voll": voll, "excess": hashlib.sha256(
-            np.ascontiguousarray(np.round(excess, 9)).tobytes()).hexdigest()}}
-           if shed_priced else {}),
+        **(
+            {
+                "shed": {
+                    "voll": voll,
+                    "excess": hashlib.sha256(
+                        np.ascontiguousarray(np.round(excess, 9)).tobytes()
+                    ).hexdigest(),
+                }
+            }
+            if shed_priced
+            else {}
+        ),
         # H2e: present only when set, so earlier hashes hold.
-        **({"purchases": {ld: purchases[ld].model_dump(mode="json") for ld in bought}}
-           if bought else {}),
-        **({"co2": co2.model_dump(mode="json")} if co2 is not None and (bought or grid_co2)
-           else {}),
-        "commodity": {"supply": supply, "why": why,
-                      "mc": None if mc is None else hashlib.sha256(
-                          np.ascontiguousarray(np.round(mc, 9)).tobytes()).hexdigest(),
-                      "amount": hash_commodity},
+        **(
+            {"purchases": {ld: purchases[ld].model_dump(mode="json") for ld in bought}}
+            if bought
+            else {}
+        ),
+        **(
+            {"co2": co2.model_dump(mode="json")}
+            if co2 is not None and (bought or grid_co2)
+            else {}
+        ),
+        "commodity": {
+            "supply": supply,
+            "why": why,
+            "mc": None
+            if mc is None
+            else hashlib.sha256(
+                np.ascontiguousarray(np.round(mc, 9)).tobytes()
+            ).hexdigest(),
+            "amount": hash_commodity,
+        },
     }
-    cf_hash = hashlib.sha256(json.dumps(blob, sort_keys=True, default=str).encode()) \
-        .hexdigest()[:16]
+    cf_hash = hashlib.sha256(
+        json.dumps(blob, sort_keys=True, default=str).encode()
+    ).hexdigest()[:16]
     return out, cf_hash
 
 
 # ── grid-to-process 11: the lost product and the connection envelope ────────
 
+
 def _per_year(n, p_t, p) -> float | None:
     """Σ p · snapshot_weights("generators") of a dispatch series over period
     `p`, ÷ the period's years: its quantity per year (None when not read)."""
-    from services.period_utils import period_years_map, snapshot_weights, years_for_period
+    from services.period_utils import (
+        period_years_map,
+        snapshot_weights,
+        years_for_period,
+    )
 
     if p_t is None:
         return None
@@ -1734,7 +2332,9 @@ def _per_year(n, p_t, p) -> float | None:
     return float((x * w).sum()) / years_for_period(period_years_map(n), p)
 
 
-def _lost_production_slacks(n, inputs, accs: dict[str, dict[str, _Acc]]) -> dict[str, str]:
+def _lost_production_slacks(
+    n, inputs, accs: dict[str, dict[str, _Acc]]
+) -> dict[str, str]:
     """{slack: product bus} of every shortfall in the ledger (ticket 06): the
     ledger's shortfall assets (`P.PRODUCT_SLACK_FLAGS`, booked or at no cost)
     and the `lost_production` lines, never the network's roles (the case
@@ -1744,15 +2344,27 @@ def _lost_production_slacks(n, inputs, accs: dict[str, dict[str, _Acc]]) -> dict
     flag = P.PRODUCT_SLACK_FLAGS["shortfall"]
     out: dict[str, str] = {}
     for a in getattr(inputs, "assets", None) or ():
-        if a.component == "Generator" and flag in a.flags and a.name in n.generators.index:
+        if (
+            a.component == "Generator"
+            and flag in a.flags
+            and a.name in n.generators.index
+        ):
             out[a.name] = str(n.generators.at[a.name, "bus"])
     for acc in accs.values():
         for a in acc.values():
-            what = _asset_of(a) if a.source == "asset" and a.stream == "lost_production" else None
+            what = (
+                _asset_of(a)
+                if a.source == "asset" and a.stream == "lost_production"
+                else None
+            )
             if what is None or what[0] != "Generator":
                 continue
             g = what[1]
-            bus = str(n.generators.at[g, "bus"]) if g in n.generators.index else slack_bus.get(g)
+            bus = (
+                str(n.generators.at[g, "bus"])
+                if g in n.generators.index
+                else slack_bus.get(g)
+            )
             if bus is not None:
                 out[g] = bus
     return out
@@ -1775,10 +2387,21 @@ def _product_shortfall(n, inputs, accs, baseline) -> tuple[ProductShortfall, ...
         u = units.get(bus) if units is not None else None
         unit = "" if u is None or pd.isna(u) else str(u).strip()
         for p in _periods(n):
-            out.append(ProductShortfall(
-                period=_key(p), generator=g, bus=bus, unit=unit, years=years_for_period(years, p),
-                project_per_year=_per_year(n, gp[g] if g in gp.columns else None, p),
-                counterfactual_per_year=_per_year(baseline.network, bp[g] if g in bp.columns else None, p)))
+            out.append(
+                ProductShortfall(
+                    period=_key(p),
+                    generator=g,
+                    bus=bus,
+                    unit=unit,
+                    years=years_for_period(years, p),
+                    project_per_year=_per_year(
+                        n, gp[g] if g in gp.columns else None, p
+                    ),
+                    counterfactual_per_year=_per_year(
+                        baseline.network, bp[g] if g in bp.columns else None, p
+                    ),
+                )
+            )
     return tuple(out)
 
 
@@ -1807,6 +2430,7 @@ def _envelope_flags(n, parsed) -> list[str]:
 
 # ── the baseline counterfactual (owner decision 2026-10-15) ──────────────────
 
+
 def baseline_plan(n, cfg, owner: str | None = None):
     """The case's `BaselinePlan` (`services.results.baseline`): the owner's
     assets from the value flows, the owner's uncosted PoC meter Links kept as
@@ -1824,7 +2448,9 @@ def baseline_plan(n, cfg, owner: str | None = None):
         _owner, owned = _resolve_owner(vf, owner)
     except (P.ValueFlowsInvalid, FinanceRefused, ValueError, TypeError):
         return None
-    return _B.plan_baseline(n, owned, meter_links=tuple(_uncosted_meter_links(n, parsed, owned)))
+    return _B.plan_baseline(
+        n, owned, meter_links=tuple(_uncosted_meter_links(n, parsed, owned))
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1835,7 +2461,9 @@ class _Side:
     inputs: object
     accs: dict
     actual: dict
-    electricity: dict = dataclasses.field(default_factory=dict)     # `_electricity` per period key
+    electricity: dict = dataclasses.field(
+        default_factory=dict
+    )  # `_electricity` per period key
 
 
 def _island_critical_load(n) -> list[str]:
@@ -1860,23 +2488,40 @@ def _shed_mwh(n, lost_load, loads: list[str], mask) -> float:
     total = 0.0
     for ld in loads:
         if ld in ll.columns:
-            s = np.clip(ll[ld].reindex(n.snapshots).fillna(0.0).to_numpy(dtype=float), 0.0, None)
+            s = np.clip(
+                ll[ld].reindex(n.snapshots).fillna(0.0).to_numpy(dtype=float), 0.0, None
+            )
             total += float((w[mask] * s[mask]).sum())
     return total
 
 
 def _has_fixed_fee(c) -> bool:
     """Whether a contract pays an amount that its plant's output does not set."""
-    return c.type == "lease" or c.type == "eaas" and c.fee_eur_per_year is not None \
-        or c.type == "ppa" and c.kind == "baseload"
+    return (
+        c.type == "lease"
+        or c.type == "eaas"
+        and c.fee_eur_per_year is not None
+        or c.type == "ppa"
+        and c.kind == "baseload"
+    )
 
 
-def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs, owner,
-                             lost_load, base_year: int, flags: list[str],
-                             actual: dict[str, list[TemplateLine]] | None = None,
-                             contract_years=None,
-                             ) -> tuple[dict[str, list[TemplateLine]], dict[str, float | None],
-                                        str]:
+def _baseline_counterfactual(
+    baseline,
+    n,
+    cfg,
+    fin,
+    parsed,
+    sides,
+    inputs,
+    accs,
+    owner,
+    lost_load,
+    base_year: int,
+    flags: list[str],
+    actual: dict[str, list[TemplateLine]] | None = None,
+    contract_years=None,
+) -> tuple[dict[str, list[TemplateLine]], dict[str, float | None], str]:
     """The counterfactual as the site stands today: the solved baseline's own
     actual side (its bill, commodity, contracts, connection and the existing
     assets' costs; the same adapter builds both sides, so a case with no new
@@ -1897,24 +2542,49 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
 
     from services.results.baseline import SUPPLY_PREFIX, without_contracts
 
-    side = _build_finance_case(baseline.network, without_contracts(cfg, baseline.plan), fin, result_df=_live_result_df,
-                               lost_load=baseline.lost_load, owner=owner, side_only=True,
-                               contract_years=contract_years)
+    side = _build_finance_case(
+        baseline.network,
+        without_contracts(cfg, baseline.plan),
+        fin,
+        result_df=_live_result_df,
+        lost_load=baseline.lost_load,
+        owner=owner,
+        side_only=True,
+        contract_years=contract_years,
+    )
     # The reference supplies only steer the baseline's dispatch (#312, option
     # 1): their LP cost is not cash. The purchase is priced below, per
     # operating year, from what they dispatch; never also as an asset line.
-    side = _Side(inputs=side.inputs,
-                 accs={k: {key: a for key, a in v.items() if SUPPLY_PREFIX not in key}
-                       for k, v in side.accs.items()},
-                 actual={k: [ln for ln in v if SUPPLY_PREFIX not in ln.key
-                             and SUPPLY_PREFIX not in str(ln.source_id)]
-                         for k, v in side.actual.items()},
-                 electricity=side.electricity)
+    side = _Side(
+        inputs=side.inputs,
+        accs={
+            k: {key: a for key, a in v.items() if SUPPLY_PREFIX not in key}
+            for k, v in side.accs.items()
+        },
+        actual={
+            k: [
+                ln
+                for ln in v
+                if SUPPLY_PREFIX not in ln.key
+                and SUPPLY_PREFIX not in str(ln.source_id)
+            ]
+            for k, v in side.actual.items()
+        },
+        electricity=side.electricity,
+    )
     flags += ["counterfactual_basis:site_today", *baseline.plan.flags]
     # E5-26: whether a contract on standing plant was signed for the project is not known.
-    paid = {ln.contract_id for v in side.actual.values() for ln in v if ln.contract_id and ln.amount != 0.0}
-    flags += [f"counterfactual_keeps_contract_fee:{c.id}" for c in parsed.contracts
-              if c.id in paid and _has_fixed_fee(c)]
+    paid = {
+        ln.contract_id
+        for v in side.actual.values()
+        for ln in v
+        if ln.contract_id and ln.amount != 0.0
+    }
+    flags += [
+        f"counterfactual_keeps_contract_fee:{c.id}"
+        for c in parsed.contracts
+        if c.id in paid and _has_fixed_fee(c)
+    ]
     if "baseline_island_rows_relaxed" in baseline.plan.flags:
         # The critical load the island capability carries (owner decision
         # 2026-10-15): with the user's outage hours, the break-even per MWh.
@@ -1950,16 +2620,28 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
     for ld in purchases:
         g = SUPPLY_PREFIX + ld
         if g in bp.columns:
-            supplied[ld] = np.clip(bp[g].reindex(baseline.network.snapshots).fillna(0.0)
-                                   .to_numpy(dtype=float), 0.0, None)
+            supplied[ld] = np.clip(
+                bp[g]
+                .reindex(baseline.network.snapshots)
+                .fillna(0.0)
+                .to_numpy(dtype=float),
+                0.0,
+                None,
+            )
     for ld in in_the_run(n.loads).index:
         bus = str(n.loads.at[ld, "bus"])
-        if bus not in sides.site or electric(bus) or ld not in baseline.network.loads.index:
+        if (
+            bus not in sides.site
+            or electric(bus)
+            or ld not in baseline.network.loads.index
+        ):
             continue
-        b_t, a_t = _shed_t(baseline.network, baseline.lost_load, str(ld), voll), \
-            _shed_t(n, lost_load, str(ld), voll)
+        b_t, a_t = (
+            _shed_t(baseline.network, baseline.lost_load, str(ld), voll),
+            _shed_t(n, lost_load, str(ld), voll),
+        )
         if b_t is None or a_t is None:
-            unknown.append(str(ld))             # VoLL on, no shed capture handed in
+            unknown.append(str(ld))  # VoLL on, no shed capture handed in
             continue
         if str(ld) in purchases:
             # The avoided purchase is what the baseline buys or sheds of the
@@ -1979,12 +2661,16 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
         blockers.append("counterfactual_not_established:owner_conversion_load")
         flags.append("counterfactual_baseline_unserved:" + ",".join(missing))
         if purchases:
-            flags.append("counterfactual_reference_purchase_missing:" + ",".join(missing))
+            flags.append(
+                "counterfactual_reference_purchase_missing:" + ",".join(missing)
+            )
     if unknown:
         # Whether the site today serves these loads is not known (no shed
         # capture): neither "cannot serve" nor zero.
         blockers.append("counterfactual_not_established:baseline_shed_unknown")
-        flags.append("counterfactual_baseline_shed_unknown:" + ",".join(sorted(unknown)))
+        flags.append(
+            "counterfactual_baseline_shed_unknown:" + ",".join(sorted(unknown))
+        )
     if bought:
         flags.append("counterfactual_buys:" + ",".join(bought))
     unused = sorted(set(purchases) - set(bought))
@@ -1999,16 +2685,25 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
     imp: dict[str, np.ndarray] = {}
     if grid_co2:
         scratch: list[str] = []
-        imports = {"actual": (n, n.links_t.p0), "baseline": (baseline.network,
-                                                             baseline.network.links_t.p0)}
-        imp = {side_: np.sum([_billing._flow(p0, m, scratch) for m in _lp.import_links(parsed)],
-                             axis=0) * np.ones(len(net.snapshots))
-               for side_, (net, p0) in imports.items()}
+        imports = {
+            "actual": (n, n.links_t.p0),
+            "baseline": (baseline.network, baseline.network.links_t.p0),
+        }
+        imp = {
+            side_: np.sum(
+                [_billing._flow(p0, m, scratch) for m in _lp.import_links(parsed)],
+                axis=0,
+            )
+            * np.ones(len(net.snapshots))
+            for side_, (net, p0) in imports.items()
+        }
     for p in _periods(n):
         k = _key(p)
         lines = list(side.actual.get(k, []))
         for b in blockers:
-            lines.append(_cf_none(f"counterfactual:{b.split(':', 1)[1]}", b, k, base_year))
+            lines.append(
+                _cf_none(f"counterfactual:{b.split(':', 1)[1]}", b, k, base_year)
+            )
         mb, ma = _mask(baseline.network, p), _mask(n, p)
         wb = baseline.network.snapshot_weightings.objective.to_numpy(dtype=float)
         wa = n.snapshot_weightings.objective.to_numpy(dtype=float)
@@ -2017,37 +2712,77 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
             mwh = float((wb[mb] * diff[mb]).sum())
             kg = mwh * 1000.0 / r.lhv_kwh_per_kg
             bought_by[f"{k}:{ld}"] = mwh
-            lines.append(TemplateLine(
-                key=f"counterfactual:purchase:{ld}", stream="fuel",
-                amount=-kg * r.price_eur_per_kg, esc_class="fuel", source="counterfactual",
-                source_id=f"purchase:{ld}", period=k, money_year=base_year, product=True))
+            lines.append(
+                TemplateLine(
+                    key=f"counterfactual:purchase:{ld}",
+                    stream="fuel",
+                    amount=-kg * r.price_eur_per_kg,
+                    esc_class="fuel",
+                    source="counterfactual",
+                    source_id=f"purchase:{ld}",
+                    period=k,
+                    money_year=base_year,
+                    product=True,
+                )
+            )
             if co2 is not None:
-                lines.append(_co2_line(f"co2:purchase:{ld}", kg * r.co2_t_per_kg, co2, fin, k,
-                                       "counterfactual", f"co2_avoided_cash:{ld}"))
+                lines.append(
+                    _co2_line(
+                        f"co2:purchase:{ld}",
+                        kg * r.co2_t_per_kg,
+                        co2,
+                        fin,
+                        k,
+                        "counterfactual",
+                        f"co2_avoided_cash:{ld}",
+                    )
+                )
         if grid_co2 and not blockers and actual is not None:
             # Both sides' metered imports, so only the difference counts.
             act_t = float((wa[ma] * imp["actual"][ma]).sum()) * co2.grid_t_per_mwh
             cf_t = float((wb[mb] * imp["baseline"][mb]).sum()) * co2.grid_t_per_mwh
-            actual[k].append(_co2_line("co2:grid_import", act_t, co2, fin, k, "co2",
-                                       "grid_import"))
-            lines.append(_co2_line("co2:grid_import", cf_t, co2, fin, k, "counterfactual",
-                                   "co2_avoided_cash:grid_import"))
-        extra = _shed_mwh(baseline.network, baseline.lost_load, loads,
-                          _mask(baseline.network, p)) - _shed_mwh(n, lost_load, loads,
-                                                                  _mask(n, p))
+            actual[k].append(
+                _co2_line("co2:grid_import", act_t, co2, fin, k, "co2", "grid_import")
+            )
+            lines.append(
+                _co2_line(
+                    "co2:grid_import",
+                    cf_t,
+                    co2,
+                    fin,
+                    k,
+                    "counterfactual",
+                    "co2_avoided_cash:grid_import",
+                )
+            )
+        extra = _shed_mwh(
+            baseline.network, baseline.lost_load, loads, _mask(baseline.network, p)
+        ) - _shed_mwh(n, lost_load, loads, _mask(n, p))
         if abs(extra) > _EPS_MW and voll > 0.0:
             shed_by[k] = extra
-            lines.append(TemplateLine(
-                key="counterfactual:shed_at_voll", stream="other", amount=-voll * extra,
-                esc_class="opex", source="counterfactual", source_id="shed_at_voll",
-                period=k, money_year=base_year))
+            lines.append(
+                TemplateLine(
+                    key="counterfactual:shed_at_voll",
+                    stream="other",
+                    amount=-voll * extra,
+                    esc_class="opex",
+                    source="counterfactual",
+                    source_id="shed_at_voll",
+                    period=k,
+                    money_year=base_year,
+                )
+            )
         elif abs(extra) > _EPS_MW:
             flags.append(f"counterfactual_shed_unpriced:no_voll:{k}")
         out[k] = lines
     if shed_by:
         flags.append("counterfactual_shed_at_voll:" + _num(sum(shed_by.values())))
-    blob = {"basis": "site_today", "baseline": baseline.digest, "voll": voll,
-            "shed": {k: round(v, 6) for k, v in sorted(shed_by.items())}}
+    blob = {
+        "basis": "site_today",
+        "baseline": baseline.digest,
+        "voll": voll,
+        "shed": {k: round(v, 6) for k, v in sorted(shed_by.items())},
+    }
     if bought_by or blockers:
         # H2e: what the baseline buys (a case without purchases keeps its hash).
         blob["bought"] = {k: round(v, 6) for k, v in sorted(bought_by.items())}
@@ -2064,6 +2799,7 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
 
 # ── assets, dates ────────────────────────────────────────────────────────────
 
+
 def _switched_off(n, comp: str, name: str) -> bool:
     df = getattr(n, _frame_of(comp) or "", None)
     return df is not None and name in df.index and in_the_run(df.loc[[name]]).empty
@@ -2071,11 +2807,18 @@ def _switched_off(n, comp: str, name: str) -> bool:
 
 def _capacity(df, name: str, col: str) -> float | None:
     opt = _fin(df.at[name, f"{col}_opt"]) if f"{col}_opt" in df.columns else None
-    return opt if opt is not None else _fin(df.at[name, col]) if col in df.columns else None
+    return (
+        opt
+        if opt is not None
+        else _fin(df.at[name, col])
+        if col in df.columns
+        else None
+    )
 
 
-def _parts(n, comp: str, name: str, df, cap: float | None, *, discount_rate: float | None
-           ) -> tuple[tuple[AssetPart, ...], list[str]]:
+def _parts(
+    n, comp: str, name: str, df, cap: float | None, *, discount_rate: float | None
+) -> tuple[tuple[AssetPart, ...], list[str]]:
     """The asset's investment parts (IC S0b plan S1, S2), each part's cost = its
     upfront per unit × the capacity (None without one), and the flags. Capex
     comes only from `asset_schema.access.upfront_parts`, except a typed
@@ -2096,13 +2839,22 @@ def _parts(n, comp: str, name: str, df, cap: float | None, *, discount_rate: flo
         return (), []
     if any(p.derived_from_capital_cost for p in got):
         return (), [f"{UPFRONT_FROM_CAPITAL_COST}:{name}"]
-    return tuple(AssetPart(p.name, None if (cap is None or not math.isfinite(p.upfront_per_unit))
-                           else p.upfront_per_unit * cap, p.lifetime, p.fom_share)
-                 for p in got), []
+    return tuple(
+        AssetPart(
+            p.name,
+            None
+            if (cap is None or not math.isfinite(p.upfront_per_unit))
+            else p.upfront_per_unit * cap,
+            p.lifetime,
+            p.fom_share,
+        )
+        for p in got
+    ), []
 
 
-def _run_hour_life(n, name: str, parts: tuple[AssetPart, ...], life: float | None
-                   ) -> tuple[tuple[AssetPart, ...], float | None, list[str]]:
+def _run_hour_life(
+    n, name: str, parts: tuple[AssetPart, ...], life: float | None
+) -> tuple[tuple[AssetPart, ...], float | None, list[str]]:
     """Generator `name`'s parts and lifetime worn by its lifetime in running hours (homer-parity 02b,
     `fuel_curve.run_hour_lifetime`): each part's lifetime and the asset's become the shorter of their own and the
     run-hour one, flagged `run_hour_lifetime:<name>` when it is shorter (an unknown or infinite calendar lifetime
@@ -2119,15 +2871,27 @@ def _run_hour_life(n, name: str, parts: tuple[AssetPart, ...], life: float | Non
     def shorter(v: float | None) -> float:
         return years if v is None or v > years else v
 
-    if life is not None and life <= years and all(
-            p.lifetime_years is not None and p.lifetime_years <= years for p in parts):
+    if (
+        life is not None
+        and life <= years
+        and all(
+            p.lifetime_years is not None and p.lifetime_years <= years for p in parts
+        )
+    ):
         return parts, life, []
-    return (tuple(dataclasses.replace(p, lifetime_years=shorter(p.lifetime_years)) for p in parts), shorter(life),
-            [f"run_hour_lifetime:{name}", *flags])
+    return (
+        tuple(
+            dataclasses.replace(p, lifetime_years=shorter(p.lifetime_years))
+            for p in parts
+        ),
+        shorter(life),
+        [f"run_hour_lifetime:{name}", *flags],
+    )
 
 
-def _assets(n, owned_list, *, discount_rate: float | None = None
-            ) -> tuple[tuple[AssetFinance, ...], dict[str, float | None], list[str]]:
+def _assets(
+    n, owned_list, *, discount_rate: float | None = None
+) -> tuple[tuple[AssetFinance, ...], dict[str, float | None], list[str]]:
     """The owner's `AssetFinance`s with their parts (S1, S2), their own
     discount rates, and the flags (`upfront_only_from_capital_cost:<a>`).
     `discount_rate` is the config's: passed so a back-calculation from
@@ -2136,21 +2900,36 @@ def _assets(n, owned_list, *, discount_rate: float | None = None
     for comp, name in owned_list:
         df = getattr(n, _frame_of(comp) or "", None)
         if df is None or name not in df.index:
-            raise FinanceRefused("owner_asset_missing", f"{comp} {name!r} is not in the network")
+            raise FinanceRefused(
+                "owner_asset_missing", f"{comp} {name!r} is not in the network"
+            )
         cap = _capacity(df, name, _CAPACITY_COLS[comp])
         parts, f = _parts(n, comp, name, df, cap, discount_rate=discount_rate)
         flags += f
         costs = [p.overnight_cost for p in parts]
-        overnight = None if (not parts or any(c is None for c in costs)) else float(sum(costs))
+        overnight = (
+            None if (not parts or any(c is None for c in costs)) else float(sum(costs))
+        )
         life = _fin(df.at[name, "lifetime"]) if "lifetime" in df.columns else None
         if comp == "Generator":
             parts, life, run_flags = _run_hour_life(n, name, parts, life)
             flags += run_flags
         carrier = str(df.at[name, "carrier"]) if "carrier" in df.columns else None
-        assets.append(AssetFinance(name=name, component=comp, overnight_cost=overnight,
-                                   lifetime_years=life, carrier=carrier or None, parts=parts))
-        rates[name] = _fin(df.at[name, "discount_rate"]) if "discount_rate" in df.columns \
+        assets.append(
+            AssetFinance(
+                name=name,
+                component=comp,
+                overnight_cost=overnight,
+                lifetime_years=life,
+                carrier=carrier or None,
+                parts=parts,
+            )
+        )
+        rates[name] = (
+            _fin(df.at[name, "discount_rate"])
+            if "discount_rate" in df.columns
             else None
+        )
     return tuple(assets), rates, flags
 
 
@@ -2160,8 +2939,15 @@ def _assets(n, owned_list, *, discount_rate: float | None = None
 # column. `max_hours` scales the energy part. The `_opt` capacities are the
 # dispatch part's (`dispatch_digest`), except a Transformer's, which it does not
 # cover.
-_INVESTMENT_COLS = ("overnight_cost", "lifetime", "capital_cost", "discount_rate", "build_year",
-                    "max_hours", "carrier")
+_INVESTMENT_COLS = (
+    "overnight_cost",
+    "lifetime",
+    "capital_cost",
+    "discount_rate",
+    "build_year",
+    "max_hours",
+    "carrier",
+)
 
 
 def _raw_value(v):
@@ -2179,7 +2965,7 @@ def investment_year_moved(n, commercial, fin) -> bool:
     if isinstance(fin, dict):
         try:
             fin = FinanceInputs.model_validate(fin) if fin else None
-        except ValueError:              # no case can be built from it either
+        except ValueError:  # no case can be built from it either
             fin = None
     vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
     entries = vf.get("asset_owners") if isinstance(vf, dict) else None
@@ -2187,8 +2973,16 @@ def investment_year_moved(n, commercial, fin) -> bool:
         return False
     years = {d.year for d in fin.cod_by_asset.values()}
     for o in entries:
-        comp, name = (o.get("component"), o.get("asset_id")) if isinstance(o, dict) else (None, None)
-        if isinstance(comp, str) and isinstance(name, str) and name not in fin.cod_by_asset:
+        comp, name = (
+            (o.get("component"), o.get("asset_id"))
+            if isinstance(o, dict)
+            else (None, None)
+        )
+        if (
+            isinstance(comp, str)
+            and isinstance(name, str)
+            and name not in fin.cod_by_asset
+        ):
             years.add(_build_year(n, comp, name))
     years.discard(None)
     return fin.financial_close.year in years
@@ -2222,23 +3016,38 @@ def owner_assets_digest(n, commercial) -> str:
             if df is None or name not in df.index:
                 out.append([comp, name, "missing"])
                 continue
-            cols = [*_INVESTMENT_COLS, *_schema.part_columns(comp), _CAPACITY_COLS[comp]]
+            cols = [
+                *_INVESTMENT_COLS,
+                *_schema.part_columns(comp),
+                _CAPACITY_COLS[comp],
+            ]
             if comp == "Generator":
-                cols.append(fuel_curve.LIFE_HOURS)      # homer-parity 02b: it wears the parts (present only if set)
+                cols.append(
+                    fuel_curve.LIFE_HOURS
+                )  # homer-parity 02b: it wears the parts (present only if set)
             if comp == "Transformer":
                 cols.append("s_nom_opt")
             row = {c: _raw_value(df.at[name, c]) for c in cols if c in df.columns}
-            if _switched_off(n, comp, name):             # present only then, so every other stored digest holds
+            if _switched_off(
+                n, comp, name
+            ):  # present only then, so every other stored digest holds
                 row["active"] = False
             out.append([comp, name, row])
         return json_digest(sorted(out, key=lambda e: (e[0], e[1])))
-    except Exception as exc:                        # noqa: BLE001 — a digest never raises
+    except Exception as exc:  # noqa: BLE001 — a digest never raises
         return json_digest({"error": type(exc).__name__})
 
 
 #: The parts whose switch the case follows beside the owner's plants (`_supply`, `_lossy_poc`, `_converting_links` …).
-_BESIDE = {"Load": "loads", "Generator": "generators", "Link": "links", "Line": "lines",
-           "Transformer": "transformers", "Store": "stores", "StorageUnit": "storage_units"}
+_BESIDE = {
+    "Load": "loads",
+    "Generator": "generators",
+    "Link": "links",
+    "Line": "lines",
+    "Transformer": "transformers",
+    "Store": "stores",
+    "StorageUnit": "storage_units",
+}
 
 
 def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
@@ -2256,19 +3065,28 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     def off() -> bool:
         vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
-        owned = {(o.get("component"), o.get("asset_id")) for o in entries or () if isinstance(o, dict)}
-        return any((comp, str(name)) not in owned
-                   for comp, frame in _BESIDE.items() for df in [getattr(n, frame)]
-                   for name in df.index.difference(in_the_run(df).index))
+        owned = {
+            (o.get("component"), o.get("asset_id"))
+            for o in entries or ()
+            if isinstance(o, dict)
+        }
+        return any(
+            (comp, str(name)) not in owned
+            for comp, frame in _BESIDE.items()
+            for df in [getattr(n, frame)]
+            for name in df.index.difference(in_the_run(df).index)
+        )
 
     out: dict[str, int] = {}
-    for rule, touches in (("switched_off_beside", off),
-                          ("running_costs", lambda: counts_starts(n) or running_costs(n)),
-                          ("investment_year", lambda: investment_year_moved(n, commercial, finance))):
+    for rule, touches in (
+        ("switched_off_beside", off),
+        ("running_costs", lambda: counts_starts(n) or running_costs(n)),
+        ("investment_year", lambda: investment_year_moved(n, commercial, finance)),
+    ):
         try:
             if touches():
                 out[rule] = 1
-        except Exception:                           # noqa: BLE001 — a key part never raises
+        except Exception:  # noqa: BLE001 — a key part never raises
             out[rule] = 0
     return out
 
@@ -2282,7 +3100,11 @@ def _build_year(n, comp: str, name: str) -> int | None:
     if df is None or name not in df.index or "build_year" not in df.columns:
         return None
     by = _fin(df.at[name, "build_year"])
-    if by is None or not float(by).is_integer() or not BUILD_YEAR_MIN <= by <= BUILD_YEAR_MAX:
+    if (
+        by is None
+        or not float(by).is_integer()
+        or not BUILD_YEAR_MIN <= by <= BUILD_YEAR_MAX
+    ):
         return None
     return int(by)
 
@@ -2314,8 +3136,10 @@ def _asset_cods(n, fin, owned_list) -> tuple[dict[str, date], list[str]]:
         dates[name] = date(by, 1, 1)
         flags.append(f"cod_from_build_year:{name}")
     if missing:
-        raise FinanceRefused("cod_missing", f"cod_by_asset names no date for {missing} and they "
-                             "have no build_year")
+        raise FinanceRefused(
+            "cod_missing",
+            f"cod_by_asset names no date for {missing} and they have no build_year",
+        )
     if not dates:
         raise FinanceRefused("owner_has_no_assets", "the owner has no invested asset")
     by_year: dict[int, set[date]] = {}
@@ -2323,13 +3147,17 @@ def _asset_cods(n, fin, owned_list) -> tuple[dict[str, date], list[str]]:
         by_year.setdefault(d.year, set()).add(d)
     for year, same in sorted(by_year.items()):
         if len(same) > 1:
-            raise FinanceRefused("cod_mismatch", f"the owner's assets have different CODs "
-                                 f"{sorted(same)} in one year {year} (the axis is annual)")
+            raise FinanceRefused(
+                "cod_mismatch",
+                f"the owner's assets have different CODs "
+                f"{sorted(same)} in one year {year} (the axis is annual)",
+            )
     return dates, flags
 
 
-def _scale(lines, f: float, monthly: dict[str, float | None] | None = None
-           ) -> tuple[TemplateLine, ...]:
+def _scale(
+    lines, f: float, monthly: dict[str, float | None] | None = None
+) -> tuple[TemplateLine, ...]:
     """Annualise (C3): every line × f, except a monthly-billed item's lines
     (`monthly`: item → 12 / the months present, or None when that cannot be
     stated) — review B5. Also on a template that represents a year (f == 1)
@@ -2346,6 +3174,7 @@ def _scale(lines, f: float, monthly: dict[str, float | None] | None = None
 
 # ── meter Links (GS Q5) ──────────────────────────────────────────────────────
 
+
 def _uncosted_meter_links(n, parsed, owned_list) -> list[str]:
     """The owner's PoC meter Links (the import members and the export Link)
     with no typed `overnight_cost` and no LP-sized cost: under `single_owner`
@@ -2355,17 +3184,28 @@ def _uncosted_meter_links(n, parsed, owned_list) -> list[str]:
     case), or an extendable one with a `capital_cost` (a connection the LP
     sized — review B2), stays an asset: the latter reads
     `overnight_cost_missing` (C12), never a silently dropped capex."""
-    meter = set(_lp.import_links(parsed)) | ({parsed.export_link} if parsed.export_link
-                                             else set())
+    meter = set(_lp.import_links(parsed)) | (
+        {parsed.export_link} if parsed.export_link else set()
+    )
     out = []
     for comp, name in owned_list:
         if comp != "Link" or name not in meter or name not in n.links.index:
             continue
-        typed = _fin(n.links.at[name, "overnight_cost"]) if "overnight_cost" in n.links.columns \
+        typed = (
+            _fin(n.links.at[name, "overnight_cost"])
+            if "overnight_cost" in n.links.columns
             else None
-        ext = bool(n.links.at[name, "p_nom_extendable"]) \
-            if "p_nom_extendable" in n.links.columns else False
-        cc = _fin(n.links.at[name, "capital_cost"]) if "capital_cost" in n.links.columns else None
+        )
+        ext = (
+            bool(n.links.at[name, "p_nom_extendable"])
+            if "p_nom_extendable" in n.links.columns
+            else False
+        )
+        cc = (
+            _fin(n.links.at[name, "capital_cost"])
+            if "capital_cost" in n.links.columns
+            else None
+        )
         if typed is None and (not ext or not cc):
             out.append(name)
     return sorted(out)
@@ -2373,8 +3213,10 @@ def _uncosted_meter_links(n, parsed, owned_list) -> list[str]:
 
 # ── storage throughput and charging cost (the LCOS; owner decision 6) ──────────
 
-_STORAGE_FRAMES = {"StorageUnit": ("storage_units", "storage_units_t"),
-                   "Store": ("stores", "stores_t")}
+_STORAGE_FRAMES = {
+    "StorageUnit": ("storage_units", "storage_units_t"),
+    "Store": ("stores", "stores_t"),
+}
 
 
 def _frame_col(n, result_df, frame_t: str, attr: str, name: str) -> np.ndarray | None:
@@ -2387,8 +3229,9 @@ def _frame_col(n, result_df, frame_t: str, attr: str, name: str) -> np.ndarray |
     return None if np.isnan(out).any() else out
 
 
-def _charge_discharge(n, result_df, comp: str, name: str
-                      ) -> tuple[np.ndarray | None, np.ndarray | None]:
+def _charge_discharge(
+    n, result_df, comp: str, name: str
+) -> tuple[np.ndarray | None, np.ndarray | None]:
     """(charge MW ≥ 0, discharge MW ≥ 0) at the asset's bus per snapshot: a
     StorageUnit's `p_store` / `p_dispatch` (else its net `p` split by sign),
     a Store's `p` split by sign; None when not solved."""
@@ -2446,16 +3289,24 @@ def _import_price(n, parsed, sides) -> tuple[np.ndarray, np.ndarray, str | None]
     supply, why = _supply(n, parsed, sides)
     if supply and why is None:
         g0 = supply[0]
-        import_price = import_price + _series(n, "generators_t", "marginal_cost", g0,
-                                              n.generators.at[g0, "marginal_cost"])
+        import_price = import_price + _series(
+            n, "generators_t", "marginal_cost", g0, n.generators.at[g0, "marginal_cost"]
+        )
     elif supply:
         imp_reason = imp_reason or f"supply_price:{why}"
     return imp, import_price, imp_reason
 
 
-def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict[str, _Acc]],
-                   flags: list[str], factors: dict[str, float] | None = None
-                   ) -> dict[str, dict[str, StorageYear]]:
+def _storage_years(
+    n,
+    parsed,
+    sides,
+    owned_list,
+    result_df,
+    accs: dict[str, dict[str, _Acc]],
+    flags: list[str],
+    factors: dict[str, float] | None = None,
+) -> dict[str, dict[str, StorageYear]]:
     """Per period and owner storage asset on a site-side electric bus: the
     year's discharge and charge and what the charged energy cost the site in
     the dispatch (`StorageYear`).
@@ -2478,7 +3329,7 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
     `lcos_charge_price_not_established:<part>:<asset>` (plan C12)."""
     factors = factors or {}
     electric = _lp._electric_bus_test(n, parsed)
-    storage = []          # every site-side electric storage (owner or not)
+    storage = []  # every site-side electric storage (owner or not)
     for comp, (frame, _t) in _STORAGE_FRAMES.items():
         df = getattr(n, frame)
         for name in df.index:
@@ -2491,11 +3342,11 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
         return out
     for c, a in owner_storage:
         if (c, a) not in storage:
-            flags.append(f"lcos_not_applicable:{a}")            # not on a site electric bus
+            flags.append(f"lcos_not_applicable:{a}")  # not on a site electric bus
     flows = {sa: _charge_discharge(n, result_df, *sa) for sa in storage}
     total_charge = np.zeros(len(n.snapshots))
     charge_known = True
-    for (ch, _di) in flows.values():
+    for ch, _di in flows.values():
         if ch is None:
             charge_known = False
         else:
@@ -2514,12 +3365,19 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
     # items with no price): the site would curtail rather than export, so the
     # surplus forgoes no revenue — floored at 0, never a negative charging
     # cost (review B1). A negative IMPORT price is real money and stays.
-    floored = np.zeros(len(n.snapshots), dtype=bool) if surplus_price is None \
+    floored = (
+        np.zeros(len(n.snapshots), dtype=bool)
+        if surplus_price is None
         else surplus_price < 0.0
+    )
     if floored.any():
         surplus_price = np.clip(surplus_price, 0.0, None)
-    share = np.divide(np.minimum(imp, total_charge), total_charge,
-                      out=np.zeros_like(total_charge), where=total_charge > 1e-12)
+    share = np.divide(
+        np.minimum(imp, total_charge),
+        total_charge,
+        out=np.zeros_like(total_charge),
+        where=total_charge > 1e-12,
+    )
     w_all = n.snapshot_weightings.objective.to_numpy(dtype=float)
     for comp, name in owner_storage:
         if (comp, name) not in storage:
@@ -2528,9 +3386,15 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
         for p in _periods(n):
             k = _key(p)
             m = _mask(n, p)
-            om = tuple(sorted(key for key, acc in accs.get(k, {}).items()
-                              if acc.source == "asset" and acc.stream in ("fom", "vom")
-                              and _asset_of(acc) == (comp, name)))
+            om = tuple(
+                sorted(
+                    key
+                    for key, acc in accs.get(k, {}).items()
+                    if acc.source == "asset"
+                    and acc.stream in ("fom", "vom")
+                    and _asset_of(acc) == (comp, name)
+                )
+            )
             if ch is None or di is None or not charge_known:
                 flags.append(f"lcos_dispatch_not_established:{name}")
                 out[k][name] = StorageYear(0.0, 0.0, None, None, om_keys=om)
@@ -2553,20 +3417,32 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
                 if float(sur[floored[m]].sum()) > 1e-9:
                     flags.append(f"lcos_surplus_price_floored:{name}")
             if sur_mwh > 1e-9:
-                flags.append(("lcos_charge_from_surplus_unpriced:" if no_export else
-                              "lcos_charge_from_surplus_at_export_price:")
-                             + f"{name}:{_num(sur_mwh * factors.get(k, 1.0))}")
+                flags.append(
+                    (
+                        "lcos_charge_from_surplus_unpriced:"
+                        if no_export
+                        else "lcos_charge_from_surplus_at_export_price:"
+                    )
+                    + f"{name}:{_num(sur_mwh * factors.get(k, 1.0))}"
+                )
             dis_mwh = float((w * di[m]).sum())
             cyc, counts = _cycling(n, comp, name, m, dis_mwh, flags)
             out[k][name] = StorageYear(
-                discharge_mwh=dis_mwh, charge_mwh=float((w * ch[m]).sum()),
-                charge_import_cost=imp_cost, charge_surplus_cost=sur_cost, om_keys=om,
-                cycles=cyc, depth_of_discharge=mean_depth(counts), cycle_counts=counts)
+                discharge_mwh=dis_mwh,
+                charge_mwh=float((w * ch[m]).sum()),
+                charge_import_cost=imp_cost,
+                charge_surplus_cost=sur_cost,
+                om_keys=om,
+                cycles=cyc,
+                depth_of_discharge=mean_depth(counts),
+                cycle_counts=counts,
+            )
     return out
 
 
-def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
-             ) -> tuple[float | None, tuple[tuple[float, float], ...]]:
+def _cycling(
+    n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
+) -> tuple[float | None, tuple[tuple[float, float], ...]]:
     """(EFC, rainflow cycles) of a storage in one period (DC chain 45): the
     weighted bus-side discharge taken back to the store side over the solved
     energy capacity E, and the period's state of charge rainflow-counted
@@ -2584,9 +3460,13 @@ def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
     st = state_of_charge(n, comp, name) if can_degrade(n, comp, name) else None
     sw = n.snapshot_weightings
     obj = float(sw["objective"].to_numpy(dtype=float)[m].sum())
-    spans = float(sw["stores"].to_numpy(dtype=float)[m].sum()) if "stores" in sw else obj
+    spans = (
+        float(sw["stores"].to_numpy(dtype=float)[m].sum()) if "stores" in sw else obj
+    )
     if st is not None and obj > 0 and spans > 0 and math.isfinite(obj / spans):
-        counts = cycle_counts(st.soc_mwh.to_numpy(dtype=float)[m], st.e_nom_mwh, obj / spans)
+        counts = cycle_counts(
+            st.soc_mwh.to_numpy(dtype=float)[m], st.e_nom_mwh, obj / spans
+        )
         return dis_mwh / st.eff_dispatch / st.e_nom_mwh, counts
     flags.append(f"degradation_dispatch_not_established:{name}")
     return None, ()
@@ -2605,7 +3485,9 @@ def can_degrade(n, comp: str, name: str) -> bool:
 
 
 def _has_cells(n, comp: str, name: str) -> bool:
-    return comp in _STORAGE_FRAMES and cells_wear(comp, getattr(n, _STORAGE_FRAMES[comp][0]).at[name, "carrier"])
+    return comp in _STORAGE_FRAMES and cells_wear(
+        comp, getattr(n, _STORAGE_FRAMES[comp][0]).at[name, "carrier"]
+    )
 
 
 def short_lived_cells(n, cfg) -> list[dict]:
@@ -2621,8 +3503,14 @@ def short_lived_cells(n, cfg) -> list[dict]:
     fin = FinanceInputs.model_validate(cfg.finance)
     vf = P.parse_value_flows(_lp._parse(cfg.commercial).value_flows)
     owner, owned = _resolve_owner(vf, None)
-    owned = [(c, a) for c, a in owned if c in _STORAGE_FRAMES and can_degrade(n, c, a)
-             and _is_extendable(n, c, a) and not _switched_off(n, c, a)]
+    owned = [
+        (c, a)
+        for c, a in owned
+        if c in _STORAGE_FRAMES
+        and can_degrade(n, c, a)
+        and _is_extendable(n, c, a)
+        and not _switched_off(n, c, a)
+    ]
     if not owned:
         return []
     templates = []
@@ -2632,29 +3520,57 @@ def short_lived_cells(n, cfg) -> list[dict]:
         storage = {}
         for c, a in owned:
             cycles, counts = _cycling(n, c, a, _mask(n, p), 0.0, [])
-            storage[a] = StorageYear(0.0, 0.0, None, None, cycles=cycles, cycle_counts=counts)
-        templates.append(Template(first_year=year, lines=(), storage=_scale_storage(storage, per_year, year)))
+            storage[a] = StorageYear(
+                0.0, 0.0, None, None, cycles=cycles, cycle_counts=counts
+            )
+        templates.append(
+            Template(
+                first_year=year,
+                lines=(),
+                storage=_scale_storage(storage, per_year, year),
+            )
+        )
     assets, _rates, _flags = _assets(n, owned, discount_rate=cfg.discount_rate)
     cods, _flags = _asset_cods(n, fin, owned)
-    case = FinanceCase(inputs=fin, owner=owner, base_year=templates[0].first_year, cod=min(cods.values()),
-                       templates=tuple(templates), assets=assets, asset_cod=cods)
+    case = FinanceCase(
+        inputs=fin,
+        owner=owner,
+        base_year=templates[0].first_year,
+        cod=min(cods.values()),
+        templates=tuple(templates),
+        assets=assets,
+        asset_cod=cods,
+    )
     charged: dict[str, float] = {}
     for w in battery_wear.charged(n):
         if w["life_years"] is not None:
-            charged[w["asset"]] = min(w["life_years"], charged.get(w["asset"], math.inf))
+            charged[w["asset"]] = min(
+                w["life_years"], charged.get(w["asset"], math.inf)
+            )
     uncounted = set(battery_wear.not_charged(n, cfg))
     out = []
     for d in apply_degradation(case)[0].degradation:
         stated = d.stated_life_years
-        sizing = stated if stated is not None and math.isfinite(stated) else float(cfg.default_lifetime)
+        sizing = (
+            stated
+            if stated is not None and math.isfinite(stated)
+            else float(cfg.default_lifetime)
+        )
         worn = d.cycling_life_years
         if d.asset in charged:
             sizing = charged[d.asset]
             if worn is not None and sizing <= worn + 1:
                 continue
         if d.scheduled and worn is not None and worn < sizing:
-            out.append({"asset": d.asset, "part": d.part, "sizing_years": sizing, "finance_years": float(worn),
-                        "sizing_can_count": d.asset not in uncounted})
+            out.append(
+                {
+                    "asset": d.asset,
+                    "part": d.part,
+                    "sizing_years": sizing,
+                    "finance_years": float(worn),
+                    "sizing_can_count": d.asset not in uncounted,
+                }
+            )
     return out
 
 
@@ -2682,27 +3598,57 @@ def degradation_digest(n, commercial) -> str | None:
             name = o.get("asset_id") if isinstance(o, dict) else None
             if comp not in _STORAGE_FRAMES or not isinstance(name, str):
                 continue
-            if name in getattr(n, _STORAGE_FRAMES[comp][0]).index and can_degrade(n, comp, name):
+            if name in getattr(n, _STORAGE_FRAMES[comp][0]).index and can_degrade(
+                n, comp, name
+            ):
                 return json_digest(dg.GENERIC_LFP.to_dict())
         return None
-    except Exception as exc:                        # noqa: BLE001 — a digest never raises
+    except Exception as exc:  # noqa: BLE001 — a digest never raises
         return json_digest({"error": type(exc).__name__})
 
 
-def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, factors: dict[str, float],
-                   kept: set[str] | None, result_df, lost_load, owner_side, actual: dict[str, list[TemplateLine]],
-                   flags: list[str]):
+def _battery_lines(
+    n,
+    cfg,
+    parsed,
+    vf,
+    owner: str,
+    owned_list,
+    storage_years,
+    factors: dict[str, float],
+    kept: set[str] | None,
+    result_df,
+    lost_load,
+    owner_side,
+    actual: dict[str, list[TemplateLine]],
+    flags: list[str],
+):
     """A function (period key, its lines) → the lines with what the case's own batteries add to each
     (E5-23, `battery_fade`), and the notes on what does not fade. A storage the site has today (`kept`)
     keeps its flows on both sides of the comparison, so it stays out."""
     kept = kept or set()
-    ran = {a for y in storage_years.values() for a, sy in y.items() if sy.discharge_mwh > 1e-6} - kept
+    ran = {
+        a
+        for y in storage_years.values()
+        for a, sy in y.items()
+        if sy.discharge_mwh > 1e-6
+    } - kept
     own = [(c, a) for c, a in owned_list if c in _STORAGE_FRAMES and a in ran]
-    fees = {a for c in parsed.contracts if c.type in ("lease", "eaas") for a in getattr(c, "asset_ids", None) or ()}
+    fees = {
+        a
+        for c in parsed.contracts
+        if c.type in ("lease", "eaas")
+        for a in getattr(c, "asset_ids", None) or ()
+    }
     sides = P.classify_buses(n, parsed)
     for o in vf.asset_owners:
-        if o.component in _STORAGE_FRAMES and not same_party(o.owner, owner) and o.asset_id not in kept \
-                and can_degrade(n, o.component, o.asset_id) and not _switched_off(n, o.component, o.asset_id):
+        if (
+            o.component in _STORAGE_FRAMES
+            and not same_party(o.owner, owner)
+            and o.asset_id not in kept
+            and can_degrade(n, o.component, o.asset_id)
+            and not _switched_off(n, o.component, o.asset_id)
+        ):
             flags.append(f"battery_fade_other_owner:{o.asset_id}")
     if not own:
         return lambda _k, lines: lines
@@ -2717,14 +3663,21 @@ def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, fa
     with _fade.in_force(n, alone.frames):
         from services.results.value_flows import value_flow_ledger
 
-        inputs, _vf, ledger, _ok = value_flow_ledger(n, cfg, result_df=_fade.live, lost_load=lost_load)
+        inputs, _vf, ledger, _ok = value_flow_ledger(
+            n, cfg, result_df=_fade.live, lost_load=lost_load
+        )
         _accs, then = owner_side(ledger, inputs, _fade.live, [], refuse=False)
     for _c, a in own:
         if stays := max(v.get(a, 0.0) * factors[k] for k, v in alone.stays.items()):
             flags.append(f"battery_fade_site_needs_it:{a}:{_num(stays)}")
-        if a in fees or any(ln.stream == "ancillary" for lines in actual.values() for ln in lines):
+        if a in fees or any(
+            ln.stream == "ancillary" for lines in actual.values() for ln in lines
+        ):
             flags.append(f"battery_fade_fee_not_faded:{a}")
-    flags.extend(f"battery_fade_straight_line:{i}" for i in _fade.falling_tiers(parsed.import_tariff))
+    flags.extend(
+        f"battery_fade_straight_line:{i}"
+        for i in _fade.falling_tiers(parsed.import_tariff)
+    )
     if alone.resale:
         flags.append("battery_fade_straight_line:resale")
     co2 = getattr(parsed, "co2_price", None)
@@ -2732,11 +3685,18 @@ def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, fa
     def lines_of(k: str, lines: list[TemplateLine]) -> list[TemplateLine]:
         was = list(then[k])
         for ln in lines:
-            if ln.key == "co2:grid_import" and ln.amount is not None:   # tonnes until `_price_co2`
-                was.append(dataclasses.replace(
-                    ln, amount=ln.amount + alone.import_mwh[k] * co2.grid_t_per_mwh))
+            if (
+                ln.key == "co2:grid_import" and ln.amount is not None
+            ):  # tonnes until `_price_co2`
+                was.append(
+                    dataclasses.replace(
+                        ln, amount=ln.amount + alone.import_mwh[k] * co2.grid_t_per_mwh
+                    )
+                )
             elif ln.key not in {x.key for x in actual[k]}:
-                was.append(ln)              # not the ledger's (a bill effect of the panels, a missing input)
+                was.append(
+                    ln
+                )  # not the ledger's (a bill effect of the panels, a missing input)
         got = _fade.parts(lines, was, alone.share[k])
         if isinstance(got, str):
             unknown(got)
@@ -2746,24 +3706,33 @@ def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, fa
     return lines_of
 
 
-def _scale_storage(years: dict[str, StorageYear], f: float, base_year: int
-                   ) -> dict[str, StorageYear]:
+def _scale_storage(
+    years: dict[str, StorageYear], f: float, base_year: int
+) -> dict[str, StorageYear]:
     def x(v):
         return None if v is None else v * f
-    return {a: dataclasses.replace(sy, discharge_mwh=sy.discharge_mwh * f,
-                                   charge_mwh=sy.charge_mwh * f,
-                                   charge_import_cost=x(sy.charge_import_cost),
-                                   charge_surplus_cost=x(sy.charge_surplus_cost),
-                                   cycles=x(sy.cycles),
-                                   cycle_counts=tuple((d, c * f) for d, c in sy.cycle_counts),
-                                   money_year=base_year)
-            for a, sy in years.items()}
+
+    return {
+        a: dataclasses.replace(
+            sy,
+            discharge_mwh=sy.discharge_mwh * f,
+            charge_mwh=sy.charge_mwh * f,
+            charge_import_cost=x(sy.charge_import_cost),
+            charge_surplus_cost=x(sy.charge_surplus_cost),
+            cycles=x(sy.cycles),
+            cycle_counts=tuple((d, c * f) for d, c in sy.cycle_counts),
+            money_year=base_year,
+        )
+        for a, sy in years.items()
+    }
 
 
 # ── extra (campus) assets, IC G2 ─────────────────────────────────────────────
 
-def _extra_assets(extras: tuple[ExtraOwnerAsset, ...], owned_list, invest_list
-                  ) -> tuple[tuple[AssetFinance, ...], list[str]]:
+
+def _extra_assets(
+    extras: tuple[ExtraOwnerAsset, ...], owned_list, invest_list
+) -> tuple[tuple[AssetFinance, ...], list[str]]:
     """Each extra asset's `AssetFinance` (plan G-5: `ExtraOwnerAsset.asset_finance`)
     and the flags; refused (G-9) when a name is an owner-owned network component
     (`extra_asset_duplicates_network_asset:<name>`), repeats among the extras
@@ -2778,16 +3747,22 @@ def _extra_assets(extras: tuple[ExtraOwnerAsset, ...], owned_list, invest_list
     network_lines = any(c in ("Transformer", "Line") for c, _a in invest_list)
     for e in extras:
         if e.name in owned_names:
-            raise FinanceRefused(f"extra_asset_duplicates_network_asset:{e.name}",
-                                 f"{e.name!r} is also an owner-owned network component")
+            raise FinanceRefused(
+                f"extra_asset_duplicates_network_asset:{e.name}",
+                f"{e.name!r} is also an owner-owned network component",
+            )
         if e.name in seen:
-            raise FinanceRefused(f"extra_asset_duplicate:{e.name}",
-                                 f"{e.name!r} is passed twice as an extra asset")
+            raise FinanceRefused(
+                f"extra_asset_duplicate:{e.name}",
+                f"{e.name!r} is passed twice as an extra asset",
+            )
         seen.add(e.name)
         if any(p.derived_from_capital_cost for p in e.parts):
-            raise FinanceRefused(f"extra_asset_derived_upfront:{e.name}",
-                                 "an upfront cost back-calculated from capital_cost is not "
-                                 "established (it can include fixed O&M); pass the typed cost")
+            raise FinanceRefused(
+                f"extra_asset_derived_upfront:{e.name}",
+                "an upfront cost back-calculated from capital_cost is not "
+                "established (it can include fixed O&M); pass the typed cost",
+            )
         if e.kind in ("transformer", "cable") and network_lines:
             flags.append(f"extra_asset_may_double_count:{e.name}")
         out.append(e.asset_finance())
@@ -2801,19 +3776,38 @@ def _built_without_owner(n, parsed, vf) -> list[tuple[str, str]]:
     seller is outside the site, which is the seller's; a meter Link without a cost of its own, which is no investment
     (`_uncosted_meter_links`); an asset in service in no period."""
     owned = {(o.component, o.asset_id) for o in vf.asset_owners}
-    owned |= {("Generator", a) for c in parsed.contracts if c.type == "ppa"
-              and any(same_party(c.seller, e) for e in vf.externals) for a in c.asset_ids}
-    owned |= {("Link", m) for m in _uncosted_meter_links(n, parsed, [("Link", str(m)) for m in n.links.index])}
+    owned |= {
+        ("Generator", a)
+        for c in parsed.contracts
+        if c.type == "ppa" and any(same_party(c.seller, e) for e in vf.externals)
+        for a in c.asset_ids
+    }
+    owned |= {
+        ("Link", m)
+        for m in _uncosted_meter_links(
+            n, parsed, [("Link", str(m)) for m in n.links.index]
+        )
+    }
     sides = None
     out = []
     for comp, col in _CAPACITY_COLS.items():
         df = getattr(n, _frame_of(comp))
-        cost = [c for c in ("overnight_cost", "capital_cost", *_schema.part_columns(comp))
-                if c in df.columns and not c.endswith(("_lifetime", "_fom_share"))]
-        priced = df.index[(df[cost].apply(pd.to_numeric, errors="coerce") > 0.0).any(axis=1)] if cost else ()
+        cost = [
+            c
+            for c in ("overnight_cost", "capital_cost", *_schema.part_columns(comp))
+            if c in df.columns and not c.endswith(("_lifetime", "_fom_share"))
+        ]
+        priced = (
+            df.index[(df[cost].apply(pd.to_numeric, errors="coerce") > 0.0).any(axis=1)]
+            if cost
+            else ()
+        )
         for name in priced:
-            if (comp, str(name)) in owned or not (_built_capacity(n, comp, name) or 0.0) > _RESIDUE_MW \
-                    or not _in_service(n, comp, name):
+            if (
+                (comp, str(name)) in owned
+                or not (_built_capacity(n, comp, name) or 0.0) > _RESIDUE_MW
+                or not _in_service(n, comp, name)
+            ):
                 continue
             sides = sides or P.classify_buses(n, parsed)
             if P.asset_side(n, comp, str(name), sides)[0] != "grid":
@@ -2830,15 +3824,33 @@ def _in_service(n, comp: str, name: str) -> bool:
     return bool(df.at[name, "active"]) if "active" in df.columns else True
 
 
-def _without_owner_flags(n, parsed, vf, fin, extras: tuple[ExtraOwnerAsset, ...],
-                         discount_rate: float | None, *, compared: bool) -> list[str]:
+def _without_owner_flags(
+    n,
+    parsed,
+    vf,
+    fin,
+    extras: tuple[ExtraOwnerAsset, ...],
+    discount_rate: float | None,
+    *,
+    compared: bool,
+) -> list[str]:
     """A `without_owner_flag` per asset of `_built_without_owner`. An element a study's extra asset stands for is in
     the case under that asset."""
-    counted = {el for e in extras for name in e.stands_for for el in _drawn_from(n, e.kind, name)}
-    left_out = [key for key in _built_without_owner(n, parsed, vf) if key not in counted]
+    counted = {
+        el
+        for e in extras
+        for name in e.stands_for
+        for el in _drawn_from(n, e.kind, name)
+    }
+    left_out = [
+        key for key in _built_without_owner(n, parsed, vf) if key not in counted
+    ]
     assets, _rates, _flags = _assets(n, left_out, discount_rate=discount_rate)
-    return [without_owner_flag(a.name, fin.currency, a.overnight_cost, compared=compared)
-            for a in assets if a.overnight_cost != 0.0]
+    return [
+        without_owner_flag(a.name, fin.currency, a.overnight_cost, compared=compared)
+        for a in assets
+        if a.overnight_cost != 0.0
+    ]
 
 
 def _unowned_entries(n, commercial) -> list[dict]:
@@ -2848,7 +3860,7 @@ def _unowned_entries(n, commercial) -> list[dict]:
         parsed = _lp._parse(commercial)
         vf = P.parse_value_flows(parsed.value_flows)
         found = _built_without_owner(n, parsed, vf) if vf is not None else []
-    except Exception:                               # noqa: BLE001 — a digest never raises
+    except Exception:  # noqa: BLE001 — a digest never raises
         return []
     return [{"component": comp, "asset_id": name} for comp, name in found]
 
@@ -2856,12 +3868,16 @@ def _unowned_entries(n, commercial) -> list[dict]:
 def _drawn_from(n, kind: str, name: str) -> list[tuple[str, str]]:
     """The network components a study asset of ``kind`` can be drawn from under ``name`` (components may share
     one): the campus draft makes its transformers from Links alone, its cables from Lines and from Links."""
-    comps = {"transformer": ("Link", "Transformer"), "cable": ("Line", "Link")}.get(kind, ())
+    comps = {"transformer": ("Link", "Transformer"), "cable": ("Line", "Link")}.get(
+        kind, ()
+    )
     found = [(c, name) for c in comps if name in getattr(n, _frame_of(c)).index]
     return found[:1] if kind == "transformer" else found
 
 
-def _drawn_twice(n, extras: tuple[ExtraOwnerAsset, ...], assets) -> dict[str, list[str]]:
+def _drawn_twice(
+    n, extras: tuple[ExtraOwnerAsset, ...], assets
+) -> dict[str, list[str]]:
     """E6-13: the network elements with a cost that an extra asset stands for, by the extra asset's name."""
     costed = {(a.component, a.name) for a in assets if a.overnight_cost}
     out = {}
@@ -2872,8 +3888,9 @@ def _drawn_twice(n, extras: tuple[ExtraOwnerAsset, ...], assets) -> dict[str, li
     return out
 
 
-def _extra_cods(fin, extras: tuple[ExtraOwnerAsset, ...], cod: date
-                ) -> tuple[dict[str, date], list[str]]:
+def _extra_cods(
+    fin, extras: tuple[ExtraOwnerAsset, ...], cod: date
+) -> tuple[dict[str, date], list[str]]:
     """G-7, P5c: each extra asset's COD and the flags, against the case COD (from
     the network owner assets, `_asset_cods`). A typed `cod_by_asset` entry equal to
     the case COD is taken; one in a later year is a stage at that date; any other
@@ -2887,13 +3904,17 @@ def _extra_cods(fin, extras: tuple[ExtraOwnerAsset, ...], cod: date
         if e.name in fin.cod_by_asset:
             typed = fin.cod_by_asset[e.name]
             if typed != cod and typed.year <= cod.year:
-                raise FinanceRefused("cod_mismatch", f"cod_by_asset[{e.name!r}] "
-                                     f"{typed} differs from the case COD {cod}")
+                raise FinanceRefused(
+                    "cod_mismatch",
+                    f"cod_by_asset[{e.name!r}] {typed} differs from the case COD {cod}",
+                )
             dates[e.name] = typed
             continue
         if e.build_year < cod.year:
-            raise FinanceRefused("cod_mismatch", f"{e.name!r} is built in {e.build_year}, "
-                                 f"before the case COD {cod}")
+            raise FinanceRefused(
+                "cod_mismatch",
+                f"{e.name!r} is built in {e.build_year}, before the case COD {cod}",
+            )
         dates[e.name] = cod if e.build_year == cod.year else date(e.build_year, 1, 1)
         flags.append(f"cod_from_build_year:{e.name}")
     return dates, flags
@@ -2907,7 +3928,11 @@ def _built_capacity(n, comp: str, name: str) -> float | None:
     col = _CAPACITY_COLS.get(comp)
     if df is None or col is None or name not in df.index:
         return None
-    ext = bool(df.at[name, f"{col}_extendable"]) if f"{col}_extendable" in df.columns else False
+    ext = (
+        bool(df.at[name, f"{col}_extendable"])
+        if f"{col}_extendable" in df.columns
+        else False
+    )
     if ext and f"{col}_opt" in df.columns:
         return _fin(df.at[name, f"{col}_opt"])
     return _fin(df.at[name, col]) if col in df.columns else None
@@ -2924,9 +3949,16 @@ def _active_periods(n, comp: str, name: str, periods: list) -> list[bool]:
     return out
 
 
-def _stage_rules(n, periods: list, period_year: int, invest_list, dates: dict[str, date],
-                 extras: tuple[ExtraOwnerAsset, ...], extra_dates: dict[str, date],
-                 cod: date) -> None:
+def _stage_rules(
+    n,
+    periods: list,
+    period_year: int,
+    invest_list,
+    dates: dict[str, date],
+    extras: tuple[ExtraOwnerAsset, ...],
+    extra_dates: dict[str, date],
+    cod: date,
+) -> None:
     """The staged-build rules (P5c; plan §7.1 items 2, 3, 7 with §7.4):
 
     - `asset_retires_in_horizon:<a>` — an invested network asset active in a
@@ -2944,10 +3976,12 @@ def _stage_rules(n, periods: list, period_year: int, invest_list, dates: dict[st
     if periods[0] is None:
         for name, d in [*dates.items(), *extra_dates.items()]:
             if d.year > cod.year:
-                raise FinanceRefused(f"staged_cod_not_active_period:{name}",
-                                     f"{name!r} has its COD in {d.year}, but the network has one "
-                                     f"period ({period_year}): a later stage needs an investment "
-                                     "period of its own")
+                raise FinanceRefused(
+                    f"staged_cod_not_active_period:{name}",
+                    f"{name!r} has its COD in {d.year}, but the network has one "
+                    f"period ({period_year}): a later stage needs an investment "
+                    "period of its own",
+                )
         return
     first = periods[0]
     for comp, name in invest_list:
@@ -2955,18 +3989,22 @@ def _stage_rules(n, periods: list, period_year: int, invest_list, dates: dict[st
         for i, on in enumerate(active):
             if on and not all(active[i:]):
                 gone = periods[i + active[i:].index(False)]
-                raise FinanceRefused(f"asset_retires_in_horizon:{name}",
-                                     f"{comp} {name!r} is active in {periods[i]} and retired by "
-                                     f"{gone}: a retirement inside the modelled periods is not "
-                                     "supported")
+                raise FinanceRefused(
+                    f"asset_retires_in_horizon:{name}",
+                    f"{comp} {name!r} is active in {periods[i]} and retired by "
+                    f"{gone}: a retirement inside the modelled periods is not "
+                    "supported",
+                )
         by = _build_year(n, comp, name)
         if dates[name].year > cod.year or (by is not None and by > first):
             first_active = periods[active.index(True)] if any(active) else None
             if first_active != dates[name].year:
-                raise FinanceRefused(f"staged_cod_not_active_period:{name}",
-                                     f"{comp} {name!r} has its COD in {dates[name].year}, but its "
-                                     f"first active investment period is "
-                                     f"{first_active if first_active is not None else 'none'}")
+                raise FinanceRefused(
+                    f"staged_cod_not_active_period:{name}",
+                    f"{comp} {name!r} has its COD in {dates[name].year}, but its "
+                    f"first active investment period is "
+                    f"{first_active if first_active is not None else 'none'}",
+                )
     for e in extras:
         d = extra_dates[e.name]
         if d.year > cod.year and not e.existing_renewal:
@@ -2975,45 +4013,70 @@ def _stage_rules(n, periods: list, period_year: int, invest_list, dates: dict[st
             # campus study places in the period that holds it.
             first_active = next((p for p in periods if p >= e.build_year), None)
             if first_active != d.year:
-                raise FinanceRefused(f"staged_cod_not_active_period:{e.name}",
-                                     f"{e.name!r} has its COD in {d.year}, but its first active "
-                                     f"investment period is "
-                                     f"{first_active if first_active is not None else 'none'}")
+                raise FinanceRefused(
+                    f"staged_cod_not_active_period:{e.name}",
+                    f"{e.name!r} has its COD in {d.year}, but its first active "
+                    f"investment period is "
+                    f"{first_active if first_active is not None else 'none'}",
+                )
     if staged and cod.year < first:
-        raise FinanceRefused("cod_mismatch",
-                             f"the case COD {cod} is before the first period {first}: an asset "
-                             "in service before the first period cannot open a staged case")
+        raise FinanceRefused(
+            "cod_mismatch",
+            f"the case COD {cod} is before the first period {first}: an asset "
+            "in service before the first period cannot open a staged case",
+        )
 
 
-def _drop_fom_before_stages(templates: tuple[Template, ...], late: dict[str, int]
-                            ) -> tuple[Template, ...]:
+def _drop_fom_before_stages(
+    templates: tuple[Template, ...], late: dict[str, int]
+) -> tuple[Template, ...]:
     """A later extra's fixed O&M line left out of each period that ends by its
     COD year `late[name]` (P5c); kept in the period holding it, where the cash
     flow starts it in that year (campus-IC 04, GK point 2: an existing asset's
     renewal in 2043 pays no FOM before 2043, and from 2043 on). A COD on a
     period keeps exactly the periods it had (and so the case hash)."""
     nxt = {t.first_year: u.first_year for t, u in zip(templates, templates[1:])}
-    return tuple(dataclasses.replace(t, lines=tuple(
-        ln for ln in t.lines
-        if not (ln.source == "extra_asset_fom" and ln.source_id in late
-                and t.first_year < late[ln.source_id]
-                and nxt.get(t.first_year, math.inf) <= late[ln.source_id])))
-        for t in templates)
+    return tuple(
+        dataclasses.replace(
+            t,
+            lines=tuple(
+                ln
+                for ln in t.lines
+                if not (
+                    ln.source == "extra_asset_fom"
+                    and ln.source_id in late
+                    and t.first_year < late[ln.source_id]
+                    and nxt.get(t.first_year, math.inf) <= late[ln.source_id]
+                )
+            ),
+        )
+        for t in templates
+    )
 
 
-def _extra_fom_lines(extra_finance: tuple[AssetFinance, ...], k: str, base_year: int
-                     ) -> tuple[TemplateLine, ...]:
+def _extra_fom_lines(
+    extra_finance: tuple[AssetFinance, ...], k: str, base_year: int
+) -> tuple[TemplateLine, ...]:
     """G-6: an extra asset has no LP cost row, so its fixed O&M (Σ fom_share ×
     overnight a year, base-year money, escalated by `opex`) is one template line
     per asset and period — `stream="fom"`, the closed `CashflowLine` stream set."""
-    return tuple(TemplateLine(key=f"extra_asset_fom:{a.name}", stream="fom",
-                              amount=-sum(p.fom_share * p.overnight_cost for p in a.parts),
-                              esc_class="opex", source="extra_asset_fom", source_id=a.name,
-                              period=k, money_year=base_year)
-                 for a in extra_finance)
+    return tuple(
+        TemplateLine(
+            key=f"extra_asset_fom:{a.name}",
+            stream="fom",
+            amount=-sum(p.fom_share * p.overnight_cost for p in a.parts),
+            esc_class="opex",
+            source="extra_asset_fom",
+            source_id=a.name,
+            period=k,
+            money_year=base_year,
+        )
+        for a in extra_finance
+    )
 
 
 # ── the entry point ──────────────────────────────────────────────────────────
+
 
 def connection_need(cfg) -> str | None:
     """The connection code a run would refuse with that the start can tell
@@ -3028,34 +4091,67 @@ def connection_need(cfg) -> str | None:
         vf = P.parse_value_flows(_lp._parse(commercial).value_flows)
     except P.ValueFlowsInvalid:
         return "value_flows_invalid"
-    except Exception as exc:                            # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         _log.debug("connection_need: not established: %r", exc)
-        return None                                     # the run says what it is
+        return None  # the run says what it is
     return "value_flows_not_configured" if vf is None else None
 
 
-def build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
-                       owner: str | None = None,
-                       extra_assets: Sequence[ExtraOwnerAsset] = (),
-                       baseline=None,
-                       degradation: DegradationParams | None = GENERIC_LFP,
-                       ageing: bool = True) -> FinanceCase:
+def build_finance_case(
+    n,
+    cfg,
+    fin,
+    *,
+    result_df,
+    lost_load=None,
+    owner: str | None = None,
+    extra_assets: Sequence[ExtraOwnerAsset] = (),
+    baseline=None,
+    degradation: DegradationParams | None = GENERIC_LFP,
+    ageing: bool = True,
+) -> FinanceCase:
     """The owner's `FinanceCase`: see `_build_finance_case`, then the ageing of
     solar and wind (`add_ageing`, E5-21), which solves. A caller that holds the
     network lock passes `ageing=False` and calls `add_ageing` on a copy."""
-    case = _build_finance_case(n, cfg, fin, result_df=result_df, lost_load=lost_load,
-                               owner=owner, extra_assets=extra_assets, baseline=baseline,
-                               degradation=degradation)
+    case = _build_finance_case(
+        n,
+        cfg,
+        fin,
+        result_df=result_df,
+        lost_load=lost_load,
+        owner=owner,
+        extra_assets=extra_assets,
+        baseline=baseline,
+        degradation=degradation,
+    )
     if not ageing:
         return case
-    return add_ageing(case, n, cfg, fin, baseline=baseline, lost_load=lost_load, owner=owner,
-                      extra_assets=extra_assets)
+    return add_ageing(
+        case,
+        n,
+        cfg,
+        fin,
+        baseline=baseline,
+        lost_load=lost_load,
+        owner=owner,
+        extra_assets=extra_assets,
+    )
 
 
-def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
-               owner: str | None = None, extra_assets: Sequence[ExtraOwnerAsset] = (),
-               solve=None, solve_budget: int | None = None,
-               stats: dict | None = None) -> FinanceCase:
+def add_ageing(
+    case: FinanceCase,
+    n,
+    cfg,
+    fin,
+    *,
+    baseline=None,
+    lost_load=None,
+    owner: str | None = None,
+    extra_assets: Sequence[ExtraOwnerAsset] = (),
+    solve=None,
+    solve_budget: int | None = None,
+    stats: dict | None = None,
+) -> FinanceCase:
     """E5-21: `case` (built from the solved `n`, `baseline` as given) with the
     effect of each unit's ageing: each side solved once more, aged
     (`services.results.ageing`). Where that cannot be established the case says
@@ -3076,10 +4172,16 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
             return case
         storage = B.project_storage()
         weights = A.available(n, units)
-        cf_weights = A.available(baseline.network, units) if baseline is not None else weights
+        cf_weights = (
+            A.available(baseline.network, units) if baseline is not None else weights
+        )
         # The comparison site's own units age too (today's solar).
+        # Over 1 kWh: a unit the comparison site leaves out may keep a solver's residue there.
         stands = baseline is not None and any(
-            h > 0.0 and w.get(u, 0.0) > 0.0 for p, w in zip(points, cf_weights) for u, h in p.items())
+            h > 0.0 and w.get(u, 0.0) > 1e-3
+            for p, w in zip(points, cf_weights)
+            for u, h in p.items()
+        )
         # A budget with no room for each side's solve runs none: one side says nothing.
         room = solve_budget is None or solve_budget >= 1 + stands
         aged = A.solve_aged(n, cfg, points, storage, solve=solve, allow_solve=room)
@@ -3090,31 +4192,51 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
             if "baseline_island_rows_relaxed" in baseline.plan.flags:
                 conf = copy.copy(conf)
                 conf.island_constraints = False
-            other = A.solve_aged(baseline.network, conf, points, storage, solve=solve,
-                                 allow_solve=room)
+            other = A.solve_aged(
+                baseline.network, conf, points, storage, solve=solve, allow_solve=room
+            )
             solves += other.solves
-            aged_baseline = dataclasses.replace(baseline, network=other.network,
-                                                lost_load=other.lost_load)
-        after = _build_finance_case(aged.network, cfg, fin, result_df=_live_result_df,
-                                    lost_load=aged.lost_load, owner=owner,
-                                    extra_assets=extra_assets, baseline=aged_baseline,
-                                    degradation=None)
+            aged_baseline = dataclasses.replace(
+                baseline, network=other.network, lost_load=other.lost_load
+            )
+        after = _build_finance_case(
+            aged.network,
+            cfg,
+            fin,
+            result_df=_live_result_df,
+            lost_load=aged.lost_load,
+            owner=owner,
+            extra_assets=extra_assets,
+            baseline=aged_baseline,
+            degradation=None,
+        )
         out = A.with_ageing(case, after, units, points, weights, cf_weights, years)
         # Bought energy the aged solve reached is aged now.
-        aged_contracts = {f"bought_energy_not_aged:{ln.contract_id}" for t in out.templates
-                          for ln in t.lines if ln.key.startswith("ageing:")}
-        out = dataclasses.replace(out, flags=tuple(f for f in out.flags if f not in aged_contracts))
-        more = A.unserved_mwh(aged.network, aged.lost_load) - A.unserved_mwh(n, lost_load)
+        aged_contracts = {
+            f"bought_energy_not_aged:{ln.contract_id}"
+            for t in out.templates
+            for ln in t.lines
+            if ln.key.startswith("ageing:")
+        }
+        out = dataclasses.replace(
+            out, flags=tuple(f for f in out.flags if f not in aged_contracts)
+        )
+        more = A.unserved_mwh(aged.network, aged.lost_load) - A.unserved_mwh(
+            n, lost_load
+        )
         if more > 0.5:
             flags.append(f"ageing_unserved_mwh:{_num(round(more, 1))}")
-        if any(not _switched_off(n, comp, name)
-               for comp, df in (("StorageUnit", n.storage_units), ("Store", n.stores))
-               for name in df.index):
+        if any(
+            not _switched_off(n, comp, name)
+            for comp, df in (("StorageUnit", n.storage_units), ("Store", n.stores))
+            for name in df.index
+        ):
             flags.append("ageing_battery_life_from_plan")
         if stands:
             flags.append("ageing_on_both_sides")
-            more = (A.unserved_mwh(aged_baseline.network, aged_baseline.lost_load)
-                    - A.unserved_mwh(baseline.network, baseline.lost_load))
+            more = A.unserved_mwh(
+                aged_baseline.network, aged_baseline.lost_load
+            ) - A.unserved_mwh(baseline.network, baseline.lost_load)
             if more > 0.5:
                 flags.append(f"ageing_unserved_today_mwh:{_num(round(more, 1))}")
     except A.AgeingRefused as exc:
@@ -3125,15 +4247,25 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
     finally:
         if stats is not None:
             stats["ageing_solves"] = solves
-    return dataclasses.replace(out, flags=tuple(dict.fromkeys(out.flags + tuple(flags))))
+    return dataclasses.replace(
+        out, flags=tuple(dict.fromkeys(out.flags + tuple(flags)))
+    )
 
 
-def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
-                        owner: str | None = None,
-                        extra_assets: Sequence[ExtraOwnerAsset] = (),
-                        baseline=None, side_only: bool = False, contract_years=None,
-                        degradation: DegradationParams | None = GENERIC_LFP
-                        ) -> FinanceCase | _Side:
+def _build_finance_case(
+    n,
+    cfg,
+    fin,
+    *,
+    result_df,
+    lost_load=None,
+    owner: str | None = None,
+    extra_assets: Sequence[ExtraOwnerAsset] = (),
+    baseline=None,
+    side_only: bool = False,
+    contract_years=None,
+    degradation: DegradationParams | None = GENERIC_LFP,
+) -> FinanceCase | _Side:
     """The owner's `FinanceCase` from the solved network `n`, its solver
     config `cfg` and the stored `FinanceInputs` `fin` (see the module
     docstring); `FinanceRefused(code)` when it cannot be stated.
@@ -3156,16 +4288,22 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     except P.ValueFlowsInvalid as exc:
         raise FinanceRefused("value_flows_invalid", str(exc)[:300]) from exc
     if got is None:
-        raise FinanceRefused("value_flows_not_configured",
-                             "no commercial config, no value_flows, or no solve")
+        raise FinanceRefused(
+            "value_flows_not_configured",
+            "no commercial config, no value_flows, or no solve",
+        )
     inputs, vf, ledger, conservation = got
     parsed = _lp._parse(cfg.commercial)
     if _lp.ppa_priced_without_share(parsed, n.meta.get(_lp.META_LINKS)):
         # The whole site ran on a wrong price, so no owner's figures stand on it (E5-10).
-        partly = ", ".join(f"“{c.id}”" for c in _lp.dispatch_ppas(parsed) if c.share != 1.0)
-        raise FinanceRefused("ppa_recipe_changed",
-                             f"A new solve. The last one charged contract {partly} on the plant's "
-                             "whole output, though it covers only a part")
+        partly = ", ".join(
+            f"“{c.id}”" for c in _lp.dispatch_ppas(parsed) if c.share != 1.0
+        )
+        raise FinanceRefused(
+            "ppa_recipe_changed",
+            f"A new solve. The last one charged contract {partly} on the plant's "
+            "whole output, though it covers only a part",
+        )
     owner, owned_list = _resolve_owner(vf, owner)
     owned = set(owned_list)
     owner_gens = {name for comp, name in owned_list if comp == "Generator"}
@@ -3175,7 +4313,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # no COD), disclosed — never an `overnight_cost_missing` on the case.
     meter_skip = _uncosted_meter_links(n, parsed, owned_list)
     flags += [f"meter_link_not_investment:{m}" for m in meter_skip]
-    invest_list = [(c, a) for c, a in owned_list if not (c == "Link" and a in meter_skip)]
+    invest_list = [
+        (c, a) for c, a in owned_list if not (c == "Link" and a in meter_skip)
+    ]
 
     # A switched-off part is in no run, so the owner buys and keeps nothing of it (`switched_off:<a>`).
     off = [(c, a) for c, a in invest_list if _switched_off(n, c, a)]
@@ -3192,8 +4332,11 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         kept = []
         for comp, name in invest_list:
             df = getattr(n, _frame_of(comp) or "", None)
-            by = _fin(df.at[name, "build_year"]) if df is not None and name in df.index \
-                and "build_year" in df.columns else None
+            by = (
+                _fin(df.at[name, "build_year"])
+                if df is not None and name in df.index and "build_year" in df.columns
+                else None
+            )
             built = _built_capacity(n, comp, name)
             if by is not None and by > first and built is not None and built <= _EPS_MW:
                 flags.append(f"not_built:{name}")
@@ -3201,17 +4344,24 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                 continue
             later = _later_build_year(n, comp, name, first)
             if later is not None:
-                raise FinanceRefused("staged_build_vintage_bounds_not_supported",
-                                     f"{comp} {name!r} builds {later[1]:g} in {later[0]}, after "
-                                     f"the first period {first}, through vintage bounds (P5)")
+                raise FinanceRefused(
+                    "staged_build_vintage_bounds_not_supported",
+                    f"{comp} {name!r} builds {later[1]:g} in {later[0]}, after "
+                    f"the first period {first}, through vintage bounds (P5)",
+                )
             kept.append((comp, name))
         invest_list = kept
     if dropped & set(fin.cod_by_asset):
         # A typed COD on a candidate that built nothing names no asset of
         # the case: passed on, the engine would check it against the
         # resolved COD (`cod_mismatch`), a refusal `not_built` must not cause.
-        fin = fin.model_copy(update={"cod_by_asset": {
-            k: v for k, v in fin.cod_by_asset.items() if k not in dropped}})
+        fin = fin.model_copy(
+            update={
+                "cod_by_asset": {
+                    k: v for k, v in fin.cod_by_asset.items() if k not in dropped
+                }
+            }
+        )
 
     # C3: the template must be a year.
     info: dict[str, tuple[int, float]] = {}
@@ -3227,9 +4377,11 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             factors[k] = 8760.0 / hours
             flags.append(f"template_annualised:{_num(factors[k])}")
         else:
-            raise FinanceRefused(f"template_not_annual:{_num(hours)}",
-                                 f"period {k} represents {hours:g} h, not a year: set "
-                                 "annualise to scale it (stated as an approximation)")
+            raise FinanceRefused(
+                f"template_not_annual:{_num(hours)}",
+                f"period {k} represents {hours:g} h, not a year: set "
+                "annualise to scale it (stated as an approximation)",
+            )
 
     contracts = {c.id: c for c in parsed.contracts}
     owned_names = {name for _c, name in owned_list}
@@ -3249,9 +4401,14 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         if any(getattr(c, "tenor_years", None) for c in parsed.contracts):
             dates, _ = _asset_cods(n, fin, invest_list)
             case_start = min(dates.values(), default=date(base_year, 1, 1)).year
-            first_years, year_flags = _contract_first_years(n, parsed, dates, case_start)
+            first_years, year_flags = _contract_first_years(
+                n, parsed, dates, case_start
+            )
             flags += year_flags
-            contract_years = first_years, {i: y for i, y in first_years.items() if y != case_start}
+            contract_years = (
+                first_years,
+                {i: y for i, y in first_years.items() if y != case_start},
+            )
     first_years, starts = contract_years
     # One modelled year: a contract that starts with the case is priced from it, as every price is.
     if undated := first_years if len(periods) > 1 else starts:
@@ -3259,7 +4416,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         if dated != parsed:
             parsed, cfg = dated, copy.copy(cfg)
             cfg.commercial = parsed.model_dump(mode="json", exclude_unset=True)
-            inputs, vf, ledger, conservation = value_flow_ledger(n, cfg, result_df=result_df, lost_load=lost_load)
+            inputs, vf, ledger, conservation = value_flow_ledger(
+                n, cfg, result_df=result_df, lost_load=lost_load
+            )
             contracts = {c.id: c for c in parsed.contracts}
     other_output = _other_output(n, parsed, owned - set(off))
     products = {x.name for x in inputs.assets if P._product_role(x) is not None}
@@ -3268,21 +4427,55 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
 
     def owner_side(led, inp, read, said: list[str], refuse: bool = True):
         """(each period's accounts, its template lines) of the owner on the flows now in `n`."""
-        premium_years = None if growth is None else market_premium_years(
-            n, cfg, result_df=read, years=range(min(base_year, fin.financial_close.year), last),
-            base_year=base_year, market_growth=growth)
+        premium_years = (
+            None
+            if growth is None
+            else market_premium_years(
+                n,
+                cfg,
+                result_df=read,
+                years=range(min(base_year, fin.financial_close.year), last),
+                base_year=base_year,
+                market_growth=growth,
+            )
+        )
         exported = _exported_under_contract(
-            n, cfg, parsed, vf, fin, first_years, result_df=read, base_year=base_year, factors=factors,
-            years=range(min(base_year, fin.financial_close.year), last), refuse=refuse)
+            n,
+            cfg,
+            parsed,
+            vf,
+            fin,
+            first_years,
+            result_df=read,
+            base_year=base_year,
+            factors=factors,
+            years=range(min(base_year, fin.financial_close.year), last),
+            refuse=refuse,
+        )
         acc, lines = {}, {}
         for p in periods:
             k = _key(p)
-            acc[k] = _owner_lines(led, inp, owner, k, said, contracts=contracts, owned_names=owned_names)
-            lines[k] = _template_lines(acc[k], k=k, year=info[k][0], base_year=base_year,
-                                       inputs=inp, vf=vf, owner=owner, owned=owned,
-                                       owner_gens=owner_gens, contracts=contracts,
-                                       other_output=other_output, products=products, flags=said,
-                                       premium_years=premium_years, exported=exported, starts=starts)
+            acc[k] = _owner_lines(
+                led, inp, owner, k, said, contracts=contracts, owned_names=owned_names
+            )
+            lines[k] = _template_lines(
+                acc[k],
+                k=k,
+                year=info[k][0],
+                base_year=base_year,
+                inputs=inp,
+                vf=vf,
+                owner=owner,
+                owned=owned,
+                owner_gens=owner_gens,
+                contracts=contracts,
+                other_output=other_output,
+                products=products,
+                flags=said,
+                premium_years=premium_years,
+                exported=exported,
+                starts=starts,
+            )
         return acc, lines
 
     accs, actual = owner_side(ledger, inputs, result_df, flags)
@@ -3298,12 +4491,38 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         sides = P.classify_buses(n, parsed)
         if baseline is not None:
             cf_lines, cf_hash, cf_electricity = _baseline_counterfactual(
-                baseline, n, cfg, fin, parsed, sides, inputs, accs, owner, lost_load,
-                base_year, flags, actual=actual, contract_years=contract_years)
+                baseline,
+                n,
+                cfg,
+                fin,
+                parsed,
+                sides,
+                inputs,
+                accs,
+                owner,
+                lost_load,
+                base_year,
+                flags,
+                actual=actual,
+                contract_years=contract_years,
+            )
         else:
-            cf_lines, cf_hash = _counterfactual(n, cfg, parsed, sides, inputs, vf,
-                                                         accs, actual, owned, contracts,
-                                                         lost_load, base_year, flags, fin=fin)
+            cf_lines, cf_hash = _counterfactual(
+                n,
+                cfg,
+                parsed,
+                sides,
+                inputs,
+                vf,
+                accs,
+                actual,
+                owned,
+                contracts,
+                lost_load,
+                base_year,
+                flags,
+                fin=fin,
+            )
         no_load = _no_load_flag(n, baseline.plan if baseline is not None else None)
         if no_load:
             flags.append(no_load)
@@ -3315,13 +4534,37 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
 
     # The storage LCOS's throughput and charging cost (owner decision 6).
     in_run = [x for x in owned_list if x not in off]
-    storage_years = _storage_years(n, parsed, P.classify_buses(n, parsed), in_run,
-                                   result_df, accs, flags, factors) \
-        if any(c in _STORAGE_FRAMES for c, _a in in_run) else {}
+    storage_years = (
+        _storage_years(
+            n,
+            parsed,
+            P.classify_buses(n, parsed),
+            in_run,
+            result_df,
+            accs,
+            flags,
+            factors,
+        )
+        if any(c in _STORAGE_FRAMES for c, _a in in_run)
+        else {}
+    )
 
-    battery_lines = _battery_lines(n, cfg, parsed, vf, owner, in_run, storage_years, factors,
-                                   None if baseline is None else {a for _c, a in baseline.plan.kept},
-                                   result_df, lost_load, owner_side, actual, flags)
+    battery_lines = _battery_lines(
+        n,
+        cfg,
+        parsed,
+        vf,
+        owner,
+        in_run,
+        storage_years,
+        factors,
+        None if baseline is None else {a for _c, a in baseline.plan.kept},
+        result_df,
+        lost_load,
+        owner_side,
+        actual,
+        flags,
+    )
 
     # P3's blocking input flags make the money of every period unknown (P3:
     # "the blocking ones make every period None"; review B3).
@@ -3336,15 +4579,33 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         gen = gens[k]
         lines = list(actual[k])
         for b in blocking:
-            lines.append(TemplateLine(key=f"ledger_input_not_established:{b}", stream="other",
-                                      amount=None, esc_class="opex", source="ledger_input",
-                                      source_id=b, period=k, money_year=base_year))
+            lines.append(
+                TemplateLine(
+                    key=f"ledger_input_not_established:{b}",
+                    stream="other",
+                    amount=None,
+                    esc_class="opex",
+                    source="ledger_input",
+                    source_id=b,
+                    period=k,
+                    money_year=base_year,
+                )
+            )
         for g in sorted(owner_gens):
             if gen[g] is None:
                 flags.append(f"generation_not_established:{g}")
-                lines.append(TemplateLine(key=f"generation_not_established:{g}", stream="other",
-                                          amount=None, esc_class="opex", source="generation",
-                                          source_id=g, period=k, money_year=base_year))
+                lines.append(
+                    TemplateLine(
+                        key=f"generation_not_established:{g}",
+                        stream="other",
+                        amount=None,
+                        esc_class="opex",
+                        source="generation",
+                        source_id=g,
+                        period=k,
+                        money_year=base_year,
+                    )
+                )
         lines = battery_lines(k, lines)
         f = factors[k]
         monthly: dict[str, float | None] = {}
@@ -3363,34 +4624,57 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                     flags.append(f"annualise_monthly_item_not_established:{item}")
                 else:
                     monthly[item] = 12.0 / months
-                    flags.append(f"template_annualised_monthly:{item}:{_num(12.0 / months)}")
+                    flags.append(
+                        f"template_annualised_monthly:{item}:{_num(12.0 / months)}"
+                    )
         # G-6: the extra assets' fixed O&M, after `_scale` (never annualised).
-        templates.append(Template(first_year=year,
-                                  lines=_scale(lines, f, monthly) + _extra_fom_lines(
-                                      extra_finance, k, base_year),
-                                  energy_mwh={g: e * f for g, e in gen.items()
-                                              if e is not None and ("Generator", g) not in off},
-                                  electricity_mwh=_annualised(electricity[k], f),
-                                  money_year=year,
-                                  storage=_scale_storage(storage_years.get(k, {}), f, base_year)))
+        templates.append(
+            Template(
+                first_year=year,
+                lines=_scale(lines, f, monthly)
+                + _extra_fom_lines(extra_finance, k, base_year),
+                energy_mwh={
+                    g: e * f
+                    for g, e in gen.items()
+                    if e is not None and ("Generator", g) not in off
+                },
+                electricity_mwh=_annualised(electricity[k], f),
+                money_year=year,
+                storage=_scale_storage(storage_years.get(k, {}), f, base_year),
+            )
+        )
         if k in cf_lines:
-            counterfactual.append(Template(first_year=year,
-                                           lines=_scale(cf_lines[k], f, monthly),
-                                           electricity_mwh=_annualised(cf_electricity.get(k, {}), f),
-                                           money_year=year))
+            counterfactual.append(
+                Template(
+                    first_year=year,
+                    lines=_scale(cf_lines[k], f, monthly),
+                    electricity_mwh=_annualised(cf_electricity.get(k, {}), f),
+                    money_year=year,
+                )
+            )
 
     if conservation.ok is False:
         flags.append("ledger_conservation_failed")
     elif conservation.ok is None:
         flags.append("ledger_conservation_not_established")
     # Battery wear is disclosed beside the value flows and is no cash flow: not a case flag, so no case hash moves.
-    flags += [f for f in ledger.flags if not f.startswith("battery_wear_")] + list(conservation.flags)
+    flags += [f for f in ledger.flags if not f.startswith("battery_wear_")] + list(
+        conservation.flags
+    )
 
     lp_rate = _fin(getattr(cfg, "discount_rate", None))
     assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate)
     twice = _drawn_twice(n, extras, assets)
-    extra_flags = [f for f in extra_flags if f.removeprefix("extra_asset_may_double_count:") not in twice]
-    extra_flags += [f"extra_asset_same_as_network_asset:{e}:{name}" for e, names in twice.items() for name in names]
+    extra_flags = [
+        f
+        for f in extra_flags
+        if f.removeprefix("extra_asset_may_double_count:") not in twice
+    ]
+    extra_flags += [
+        f"extra_asset_same_as_network_asset:{e}:{name}"
+        for e, names in twice.items()
+        for name in names
+    ]
     dates, cod_flags = _asset_cods(n, fin, invest_list)
     cod = min(dates.values())
     extra_dates, extra_cod_flags = _extra_cods(fin, extras, cod)
@@ -3400,17 +4684,38 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         by_year.setdefault(d.year, set()).add(d)
     for year, same in sorted(by_year.items()):
         if len(same) > 1:
-            raise FinanceRefused("cod_mismatch", f"the owner's assets and extras have different "
-                                 f"CODs {sorted(same)} in one year {year} (the axis is annual)")
-    _stage_rules(n, periods, info[_key(periods[0])][0], invest_list, dates, extras,
-                 extra_dates, cod)
+            raise FinanceRefused(
+                "cod_mismatch",
+                f"the owner's assets and extras have different "
+                f"CODs {sorted(same)} in one year {year} (the axis is annual)",
+            )
+    _stage_rules(
+        n,
+        periods,
+        info[_key(periods[0])][0],
+        invest_list,
+        dates,
+        extras,
+        extra_dates,
+        cod,
+    )
     flags += asset_flags + cod_flags + extra_flags + extra_cod_flags
-    flags += _without_owner_flags(n, parsed, vf, fin, extras, lp_rate,
-                                  compared=same_party(owner, inputs.site_party))
+    flags += _without_owner_flags(
+        n,
+        parsed,
+        vf,
+        fin,
+        extras,
+        lp_rate,
+        compared=same_party(owner, inputs.site_party),
+    )
     # P5c: `asset_cod` names every invested asset only when they differ, so an
     # unstaged case keeps its hash. A later extra's fixed O&M starts in its period.
-    asset_cod = {**dates, **extra_dates} if len({*dates.values(), *extra_dates.values()}) > 1 \
+    asset_cod = (
+        {**dates, **extra_dates}
+        if len({*dates.values(), *extra_dates.values()}) > 1
         else {}
+    )
     late = {name: d.year for name, d in extra_dates.items() if d.year > cod.year}
     if late:
         templates = list(_drop_fom_before_stages(tuple(templates), late))
@@ -3419,43 +4724,74 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         # nothing says whether it matches (IC G2 gate r1 note 5).
         flags.append("extra_asset_money_year_unstated")
     # H2e: the CO2 lines priced per operating year, now that the COD is known.
-    templates, counterfactual = _price_co2(templates, counterfactual,
-                                           getattr(parsed, "co2_price", None), cod.year, flags)
+    templates, counterfactual = _price_co2(
+        templates, counterfactual, getattr(parsed, "co2_price", None), cod.year, flags
+    )
     # MONEY-YEAR-2, -3: the costs the network records in another money year, in the case's.
-    money = to_case_money(n, owned_list, assets, templates, counterfactual, fin, base_year)
+    money = to_case_money(
+        n, owned_list, assets, templates, counterfactual, fin, base_year
+    )
     conversions = worth_naming(money.conversions + conversions)
-    lp = LpBasis(discount_rate=lp_rate,
-                 inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
-                 auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
-                 asset_discount_rates=rates,
-                 annuity_rate_basis=basis_in_force(cfg))
-    case = FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
-                       templates=money.templates, assets=money.assets + extra_finance,
-                       flags=tuple(dict.fromkeys(flags)),
-                       counterfactual=money.counterfactual, lp_basis=lp,
-                       counterfactual_hash=cf_hash, conservation_ok=conservation.ok,
-                       extra_assets=extras, asset_cod=asset_cod,
-                       product_shortfall=shortfall, money_conversions=conversions,
-                       unknown_output=(_unknown_output(baseline.network, parsed, cf_electricity.values())
-                                       if cf_electricity else {})
-                       | _unknown_output(n, parsed, electricity.values()),
-                       new_capacity_share=_new_capacity_share(n, baseline if cf_lines else None),
-                       product_equipment=_product_equipment(n, baseline if cf_lines else None, other_output, assets),
-                       party_scope=_party_scope(ledger, vf, owner))
+    lp = LpBasis(
+        discount_rate=lp_rate,
+        inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
+        auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
+        asset_discount_rates=rates,
+        annuity_rate_basis=basis_in_force(cfg),
+    )
+    case = FinanceCase(
+        inputs=fin,
+        owner=owner,
+        base_year=base_year,
+        cod=cod,
+        templates=money.templates,
+        assets=money.assets + extra_finance,
+        flags=tuple(dict.fromkeys(flags)),
+        counterfactual=money.counterfactual,
+        lp_basis=lp,
+        counterfactual_hash=cf_hash,
+        conservation_ok=conservation.ok,
+        extra_assets=extras,
+        asset_cod=asset_cod,
+        product_shortfall=shortfall,
+        money_conversions=conversions,
+        unknown_output=(
+            _unknown_output(baseline.network, parsed, cf_electricity.values())
+            if cf_electricity
+            else {}
+        )
+        | _unknown_output(n, parsed, electricity.values()),
+        new_capacity_share=_new_capacity_share(n, baseline if cf_lines else None),
+        product_equipment=_product_equipment(
+            n, baseline if cf_lines else None, other_output, assets
+        ),
+        party_scope=_party_scope(ledger, vf, owner),
+    )
     # DC chain 45: each cycling battery's fading part takes the life its
     # dispatch's cycling gives it, before any reader schedules a re-buy.
     if degradation is None:
         # A degradation-free basis: the cycling it was not established for
         # is not a caveat of this case.
-        return dataclasses.replace(case, flags=tuple(
-            f for f in case.flags if not f.startswith("degradation_dispatch_not_established:")))
-    case, deg_flags = apply_degradation(case, degradation)   # GENERIC_LFP: the curve `assumptions_digest` keys
+        return dataclasses.replace(
+            case,
+            flags=tuple(
+                f
+                for f in case.flags
+                if not f.startswith("degradation_dispatch_not_established:")
+            ),
+        )
+    case, deg_flags = apply_degradation(
+        case, degradation
+    )  # GENERIC_LFP: the curve `assumptions_digest` keys
     if deg_flags:
-        case = dataclasses.replace(case, flags=tuple(dict.fromkeys(case.flags + tuple(deg_flags))))
+        case = dataclasses.replace(
+            case, flags=tuple(dict.fromkeys(case.flags + tuple(deg_flags)))
+        )
     return case
 
 
 # ── the hash ─────────────────────────────────────────────────────────────────
+
 
 def _canon(o):
     if dataclasses.is_dataclass(o) and not isinstance(o, type):
@@ -3489,7 +4825,7 @@ def _canon(o):
             del out["voltage_kv"], out["only_plant"]
             if o.stands_for == ():
                 del out["stands_for"]
-            if o.money_year is None:            # MONEY-YEAR-2: in the case's money
+            if o.money_year is None:  # MONEY-YEAR-2: in the case's money
                 del out["money_year"]
         # P5 (staged builds) likewise: a case without stages, at the default
         # lead, keeps its pre-P5 hash.
@@ -3508,11 +4844,14 @@ def _canon(o):
                 del out["party_scope"]
             # MONEY-YEAR-2: only a converted cost changes a figure, so only it enters
             # the hash; a case that converts nothing keeps its hash.
-            out["money_conversions"] = [_canon(c) for c in o.money_conversions
-                                        if c.converted is not None]
+            out["money_conversions"] = [
+                _canon(c) for c in o.money_conversions if c.converted is not None
+            ]
             if not out["money_conversions"]:
                 del out["money_conversions"]
-            if o.inputs.stage_capex_lead_years == 1 and isinstance(out.get("inputs"), dict):
+            if o.inputs.stage_capex_lead_years == 1 and isinstance(
+                out.get("inputs"), dict
+            ):
                 out["inputs"].pop("stage_capex_lead_years", None)
             # The island-capability break-even's outage hours (2026-10-15): not stated, the
             # case keeps its hash; stated, the report re-runs to state its figures.
@@ -3526,7 +4865,9 @@ def _canon(o):
         if isinstance(o, AssetFinance) and o.terminal_lifetime_years is None:
             del out["terminal_lifetime_years"]
         # REAL-RATE-1: the annuity's basis is an input only where it moves the rate (`goal_free_config`).
-        if isinstance(o, LpBasis) and (o.annuity_rate_basis != "real" or not o.inflation_rate):
+        if isinstance(o, LpBasis) and (
+            o.annuity_rate_basis != "real" or not o.inflation_rate
+        ):
             del out["annuity_rate_basis"]
         # A line that is not a difference line (IPP ticket 01) keeps its hash.
         if isinstance(o, TemplateLine) and o.price_qty_mwh is None:

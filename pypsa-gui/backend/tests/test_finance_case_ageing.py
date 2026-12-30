@@ -104,9 +104,24 @@ def _site(
     return n, com
 
 
-def _run(n, com, *, rate=RATE, owner=None, ageing=True, rates=None, **solver):
+def _run(
+    n,
+    com,
+    *,
+    rate=RATE,
+    owner=None,
+    ageing=True,
+    rates=None,
+    budget=None,
+    stats=None,
+    **solver,
+):
     import routers.results as R
-    from services.results.finance_case import baseline_plan, build_finance_case
+    from services.results.finance_case import (
+        add_ageing,
+        baseline_plan,
+        build_finance_case,
+    )
 
     state: dict = {}
     n, cfg = _solve(n, com, state=state, **solver)
@@ -118,7 +133,7 @@ def _run(n, com, *, rate=RATE, owner=None, ageing=True, rates=None, **solver):
     )
     plan = baseline_plan(n, cfg, owner)
     base = B.solve_baseline(n, cfg, plan) if plan.needed else None
-    return build_finance_case(
+    case = build_finance_case(
         n,
         cfg,
         fin,
@@ -126,7 +141,21 @@ def _run(n, com, *, rate=RATE, owner=None, ageing=True, rates=None, **solver):
         baseline=base,
         owner=owner,
         lost_load=state.get("last_lost_load"),
-        ageing=ageing,
+        ageing=ageing and stats is None,
+    )
+    if stats is None:
+        return case
+    # The route's own way in: it counts and caps the solves.
+    return add_ageing(
+        case,
+        n,
+        cfg,
+        fin,
+        baseline=base,
+        lost_load=state.get("last_lost_load"),
+        owner=owner,
+        solve_budget=budget,
+        stats=stats,
     )
 
 
@@ -480,3 +509,39 @@ def test_a_battery_keeps_the_plans_life_and_the_case_says_so(reset_backend):
         {"asset_id": "bat", "component": "StorageUnit", "owner": "site"}
     )
     assert "ageing_battery_life_from_plan" in _run(n, com).flags
+
+
+@pytest.mark.parametrize("budget, solved", [(0, 0), (1, 1), (None, 1)])
+def test_the_aged_solve_is_counted_budgeted_and_cached(reset_backend, budget, solved):
+    """Off grid with new solar there is one side to solve: budget 1 is enough,
+    0 is not, and a second case takes the solve from the cache."""
+    stats: dict = {}
+    case = _run(*_site(), budget=budget, stats=stats)
+    assert stats["ageing_solves"] == solved
+    # The new solar is not on the comparison site: nothing there ages.
+    assert "ageing_on_both_sides" not in case.flags
+    said = [f for f in case.flags if "no_solve_left_in_run_budget" in f]
+    assert bool(said) is (solved == 0)
+    if solved:
+        again: dict = {}
+        assert _lines(_run(*_site(), budget=0, stats=again)) == _lines(case)
+        assert again["ageing_solves"] == 0
+
+
+def test_each_period_and_unit_gives_its_own_energy():
+    """Two investment periods: a period's energy is its own hours, weighted."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], pd.RangeIndex(2)]))
+    n.snapshot_weightings.loc[:, "generators"] = [1.0, 2.0, 3.0, 4.0]
+    n.add("Bus", "b")
+    for name, size in (("pv", 10.0), ("wind", 1.0)):
+        n.add("Generator", name, bus="b", p_nom=size)
+        n.generators.loc[name, "p_nom_opt"] = size
+    n.generators_t.p_max_pu = pd.DataFrame(
+        {"pv": [0.5, 1.0, 0.0, 0.25], "wind": [1.0, 0.0, 1.0, 1.0]},
+        index=n.snapshots,
+    )
+    assert A.available(n, ["pv", "wind"]) == [
+        {"pv": 25.0, "wind": 1.0},
+        {"pv": 10.0, "wind": 7.0},
+    ]
