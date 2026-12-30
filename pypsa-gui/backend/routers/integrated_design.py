@@ -287,4 +287,5 @@ def use_the_design(body: TakeRequest) -> dict:
     try:
         return take.put(ctx, folder, lambda: _now(ctx, folder), body.seen, idle)
     except take.Refused as exc:
-        raise _refused(run.REFUSED, str(exc)) from exc
+        said = "" if "othing was changed" in str(exc) else " Nothing was changed."
+        raise _refused(run.REFUSED, f"{exc}{said}") from exc

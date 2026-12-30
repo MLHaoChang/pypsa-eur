@@ -250,6 +250,20 @@ export interface DesignRun {
   started_at: string | null
 }
 
+/** What “Use this design” changes in the project (`backend/services/integrated_design/take.py`), or why it cannot. */
+export type TakeList = { ready: false; reason: string } | {
+  ready: true
+  headline: string
+  adds: Rows<{ name: string; units: number; size: string; together: string; year: string; price: string }>
+  /** What becomes of each unit whose size was open. */
+  holds: Rows<string>
+  /** Empty when the design keeps within the project's budget. */
+  budget: string
+  notes: string[]
+  /** Goes back with the click: only this list is put in. */
+  seen: string
+}
+
 const runUrl = (project: string) => `/projects/${encodeURIComponent(project)}/integrated-design/run`
 
 export const integratedDesignApi = {
@@ -259,6 +273,10 @@ export const integratedDesignApi = {
     client.post(runUrl(project), undefined, { skipErrorToast: true } as never).then(r => r.data),
   stopRun: (project: string): Promise<DesignRun> =>
     client.post(`${runUrl(project)}/abort`, undefined, { skipErrorToast: true } as never).then(r => r.data),
+  takeList: (project: string): Promise<TakeList> =>
+    client.get(`/projects/${encodeURIComponent(project)}/integrated-design/take`, { skipErrorToast: true } as never).then(r => r.data),
+  take: (project: string, seen: string): Promise<{ taken: boolean; units: string[] }> =>
+    client.post('/network/integrated-design/take', { project, seen }, { skipErrorToast: true } as never).then(r => r.data),
   goal: (project: string): Promise<GoalPage> =>
     client.get(`/projects/${encodeURIComponent(project)}/integrated-design/goal`, { skipErrorToast: true } as never)
       .then(r => r.data),
@@ -275,4 +293,5 @@ export const integratedDesignApi = {
 export const integratedDesignKey = (project: string | null) => nk(project, 'results', 'integrated_design')
 /** Under the design's own key: a change of the goal or the project reads both again. */
 export const designGoalKey = (project: string | null) => [...integratedDesignKey(project), 'goal'] as const
+export const designTakeKey = (project: string | null) => [...integratedDesignKey(project), 'take'] as const
 export const designRunKey = (project: string | null) => [...integratedDesignKey(project), 'run'] as const

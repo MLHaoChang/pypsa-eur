@@ -279,11 +279,11 @@ def test_the_list_says_what_comes_and_what_leaves(client, opened):
         ("Second transformer beside site_transformer", 1, "80 MW", "80 MW", "€ 2.1 m (assumed)"),
     ]  # fmt: skip
     assert told["holds"]["rows"] == [
-        "genset_new leaves the project.",
-        "bess_new leaves the project.",
-        "bess_smoothing_new leaves the project.",
+        "genset_new: the 2 units above take its place.",
+        "bess_new: the unit above takes its place.",
+        "bess_smoothing_new leaves the project: the design has none of it.",
     ]
-    assert told["notes"] == [take.UNDO]
+    assert told["notes"] == [take.NOTHING_OPEN, take.UNDO]
 
 
 def test_a_purchase_year_and_a_budget_are_told(client, opened):
@@ -306,6 +306,18 @@ def edit(client, name, **fields):
     body = {"component_class": "Generator", "names": [name], "updates": fields}
     r = client.patch("/api/network/_bulk", json=body)
     assert r.status_code == 200, r.text
+
+
+#: The lists the page's own tests show.
+EXAMPLES = pathlib.Path(__file__).parents[2] / "frontend/src/pages/results/__fixtures__/integratedDesignTake.json"  # fmt: skip
+
+
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
+def test_the_page_is_tested_with_this_list(client, opened, tid):
+    """After a change of the list: put what this says is different into the file."""
+    name, *_ = opened(tid, TEMPLATES[tid])
+    told = listed(client, name) | {"seen": "the digest"}
+    assert json.loads(EXAMPLES.read_text())[tid] == told
 
 
 def refused(r) -> str:
@@ -552,6 +564,12 @@ def test_a_file_that_undo_does_not_hold_and_names_a_unit_refuses(client, opened,
     (pathlib.Path(ctx.storage_dir) / file).write_text(text)
     told = listed(client, name)
     assert not told["ready"] and says.lower() in told["reason"].lower()
+    # In the user's words, with a way out, and nobody has clicked yet.
+    assert not {" / ", "members", "Nothing was"} & {x for x in (" / ", "members", "Nothing was") if x in told["reason"]}  # fmt: skip
+    if content is not None:
+        assert "run the integrated design again, or enter the new units by hand" in told["reason"]  # fmt: skip
+    if "groups" in (content or {}):
+        assert told["reason"].startswith("“genset_new” is also named in the common causes of failures, in “g”. The app")  # fmt: skip
 
 
 def test_a_place_in_the_3d_view_is_told(client, opened):
@@ -562,7 +580,7 @@ def test_a_place_in_the_3d_view_is_told(client, opened):
     doc = {**site_service.empty_document(), "asset_footprints": {"Generator:genset_new": size, "Generator:genset_1": size}}  # fmt: skip
     site_service.write_sites(pathlib.Path(ctx.storage_dir), doc)
     told = listed(client, name)
-    assert "The 3D view loses the place of genset_new. Undo does not bring that back." in told["notes"]  # fmt: skip
+    assert f"{take.UNDO} Only the place of genset_new in the 3D view does not come back." in told["notes"]  # fmt: skip
     assert use(client, name, told["seen"]).status_code == 200
     left = site_service.read_sites(pathlib.Path(ctx.storage_dir))["asset_footprints"]
     assert [*left] == ["Generator:genset_1"]
@@ -585,6 +603,15 @@ def test_the_campus_page_says_which_unit_of_its_file_is_gone(client, opened):
     gone = client.get(f"/api/campus-electrical/{name}").json()["site_missing"]
     assert gone == {"genset_new": "removed"}
     assert path.read_bytes() == before
+
+
+def test_the_list_is_whole_or_refused(client, opened, monkeypatch):
+    name, *_ = opened("eh_datacenter", {"genset_new": 1})
+    told = listed(client, name)
+    assert told["headline"].startswith("The design adds 1 unit for")
+    assert (told["adds"]["more"], told["holds"]["more"]) == (0, 0)
+    monkeypatch.setattr(take, "MOST_ROWS", 2)
+    assert "more than 2 rows" in listed(client, name)["reason"]
 
 
 def test_no_battery_left_to_bridge_is_told(client, opened):
@@ -634,7 +661,7 @@ def test_an_open_link_without_a_minimum_leaves_and_comes_back(client, opened):
     )
     n.add("Store", "tank", bus=a, e_nom_extendable=True, capital_cost=1.0)
     before, told = everything(ctx), listed(client, name)
-    assert {"tie leaves the project.", "tank leaves the project."} <= {*told["holds"]["rows"]}  # fmt: skip
+    assert {f"{x} leaves the project: the design has none of it." for x in ("tie", "tank")} <= {*told["holds"]["rows"]}  # fmt: skip
     assert use(client, name, told["seen"]).status_code == 200
     n = project(name).network
     assert "tie" not in n.links.index and "tank" not in n.stores.index
@@ -813,7 +840,10 @@ def test_the_budget_names_what_the_project_builds_without_a_price(client, opened
     name, ctx, _ = opened("eh_datacenter", {"bess_new": 1}, unpriced="genset_new", genset_new=(0.0, 10.0))  # fmt: skip
     cfg = ctx.solver_state["solver_config"]
     ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": 8e6})  # fmt: skip
-    assert listed(client, name)["budget"].startswith("“genset_new” has no price yet")
+    assert (
+        listed(client, name)["budget"]
+        == "“genset_new” has no price yet, so it is not known whether the design keeps to the project's budget."
+    )
 
 
 @pytest.mark.parametrize("today, grows", [(10.0, 10.0), (0.0, 10.0)])
@@ -899,8 +929,18 @@ def test_a_unit_that_stays_keeps_its_own():
     [{"rule": "a"}, {"rule": ["b"]}, {"rule": {"a": 1}}, {"o": [{"asset_id": "a", "with": "b"}]}, {"deep": {"rule": [{"unit": "a"}]}}],
 )  # fmt: skip
 def test_a_place_nobody_knows_is_refused_by_its_name(value):
-    with pytest.raises(take.Refused, match="rule|o"):
+    with pytest.raises(take.Refused, match="“[ab]” is also named in the settings"):
         take.swapped(value, NEW, GONE, "the settings")
+
+
+def test_a_setting_is_named_as_on_its_page():
+    value = {"commercial": {"contracts": [{"id": "k1", "with": "a"}]}}
+    with pytest.raises(take.Refused, match="also named in the contracts and the grid connection, in “k1”"):  # fmt: skip
+        take.swapped(value, NEW, GONE, take._SETTINGS)
+    own = {"commercial": {"poc_link": "l", "contracts": [contract("k1", "a"), contract("k2")]}}  # fmt: skip
+    held = types.SimpleNamespace(commercial={**own["commercial"], "contracts": []})
+    with pytest.raises(take.Refused, match="^The contracts and the grid connection, in “k2”: this would"):  # fmt: skip
+        take._check_settings(own, held)
 
 
 def test_a_name_inside_another_one_and_a_kind_are_no_name():
@@ -914,7 +954,7 @@ def test_a_contract_that_would_hold_nothing_is_refused_in_words():
     class Lease(pydantic.BaseModel):
         asset_ids: list[str] = pydantic.Field(min_length=1)
 
-    with pytest.raises(take.Refused, match="lease / asset_ids") as exc:
+    with pytest.raises(take.Refused, match="The settings: this would not hold") as exc:
         take.swapped({"lease": Lease(asset_ids=["b"])}, NEW, GONE, "the settings")
     assert "pydantic" not in str(exc.value)
 
@@ -1046,7 +1086,7 @@ def test_a_file_that_cannot_be_read_is_told(client, opened, which, content):
     path.mkdir() if content is None else path.write_text(content)
     before = everything(ctx) if content else None
     told = listed(client, name)
-    assert told == {"ready": False, "reason": f"{which[0].upper()}{which[1:]} cannot be read. Nothing was changed."}  # fmt: skip
+    assert told == {"ready": False, "reason": f"{which[0].upper()}{which[1:]} cannot be read."}  # fmt: skip
     assert "cannot be read. Nothing was changed." in refused(use(client, name, seen))
     if before:
         assert same(before, everything(project(name))) == []
