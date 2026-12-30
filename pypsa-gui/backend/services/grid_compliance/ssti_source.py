@@ -246,7 +246,7 @@ def _resonance_table(row: dict, frame, path: str) -> Table:
     try:
         from gridspine.static.subsync_scan import SERIES
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        raise SstiSourceUnavailable(f"The SSTI screens need gridspine ({exc})") from exc
+        raise SstiSourceUnavailable(f"The SSTI screens need the grid study engine ({exc})") from exc
 
     from services.adequacy.grid_readiness import subsync_judged
 

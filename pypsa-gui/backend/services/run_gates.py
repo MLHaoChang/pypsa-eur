@@ -1468,7 +1468,7 @@ def _grid_template_source(env):
         return NoEvidence("source_missing", f"the Belgium grid's source {source.name} is not built here")
     if importlib.util.find_spec("gridspine") is not None:
         return "available"
-    return NoEvidence("source_missing", "the IEEE 39-bus network needs gridspine, which is not installed here")
+    return NoEvidence("source_missing", "the IEEE 39-bus network needs the grid study engine, which is not installed here")
 
 
 def _grid_pf(read_fact):

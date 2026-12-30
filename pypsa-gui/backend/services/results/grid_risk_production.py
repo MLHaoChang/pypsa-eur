@@ -382,7 +382,7 @@ def _island(n, campus: CampusRun, prices: _Prices, periods) -> dict:
         return _line(
             "island",
             source_files=src,
-            missing=["the gridspine restart screen (not in this build)"],
+            missing=["the grid study restart screen (not in this build)"],
         )
     missing = []
     rows = None if campus.run_dir is None else _rows(campus.run_dir / RESTART_CSV)

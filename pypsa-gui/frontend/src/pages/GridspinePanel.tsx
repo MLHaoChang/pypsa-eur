@@ -389,7 +389,7 @@ function DispatchSourcePicker({ name, config, locked }: { name: string; config: 
     setRefusal(null)
     if (file && !READABLE.test(file.name)) {
       keep(null)
-      setRefusal(`gridspine reads ${READABLE_LIST}; ${file.name} is none of those. `
+      setRefusal(`The grid study reads ${READABLE_LIST}; ${file.name} is none of those. `
                  + 'Export the table as CSV or as an Excel workbook and try again.')
       return
     }

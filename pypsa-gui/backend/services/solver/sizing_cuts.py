@@ -92,7 +92,7 @@ def pst_rhs_mva(pst_limit: float, changes_per_min: float, sk_mva: float, c_max: 
         from gridspine.static import flicker as fl
         from gridspine.static.island_sc_seq import c_factor
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        raise SizingCutsRefusal(f"the Pst cut needs gridspine ({exc})") from exc
+        raise SizingCutsRefusal(f"the Pst cut needs the grid study engine ({exc})") from exc
 
     c = c_factor(None, "max") if c_max is None else float(c_max)
     d_lim_pct = float(pst_limit) / fl.pst(1.0, float(changes_per_min))     # Pst is linear in d

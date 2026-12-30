@@ -1,6 +1,6 @@
 ---
 name: project-refinement
-description: Create or refine a network project, check prerequisites, solve baseline and sensitivity scenarios, and interpret bounded simulation or GridSpine evidence.
+description: Create or refine a network project, check prerequisites, solve baseline and sensitivity scenarios, and interpret bounded simulation or grid study evidence.
 ---
 
 Lead the workflow using existing project and engineering tools. Keep the
@@ -19,7 +19,7 @@ baseline intact and ground every conclusion in a completed run's evidence.
    and observed constraints. Existing time-series overrides still apply to static
    edits; use the original time-series tools for profile changes. Do not claim a
    static demand change affected a time-series demand profile without checking.
-4. Use `wait_for_job` for each returned solve or GridSpine job. The wait happens
+4. Use `wait_for_job` for each returned solve or grid study job. The wait happens
    locally. If it returns pending, report the job ID and end the turn. On failed,
    aborted, or interrupted jobs, report the actual state and investigate the error;
    never read unfinished results as successful. Cancelling a wait does not stop a

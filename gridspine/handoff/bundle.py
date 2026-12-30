@@ -102,7 +102,7 @@ def write_ledger_readme(entries, templates: UnitTemplates, measurements: dict, p
     no_record = [u for u in inverters if u not in converters]
     models = templates.units["model"].value_counts()
 
-    lines = ["# gridspine handoff — assumptions ledger", ""]
+    lines = ["# GridSpine handoff — assumptions ledger", ""]
     lines += [
         "Every number in this bundle is tagged `measured`, `datasheet` or "
         "`assumed`. This file is the appendix that lets a reader tell them apart.",

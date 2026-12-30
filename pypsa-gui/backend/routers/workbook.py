@@ -32,7 +32,7 @@ def download_template():
         media_type=excel_workbook.MIME,
         headers={
             "Content-Disposition": content_disposition(
-                "PyPSA Studio input workbook.xlsx"
+                "GridSpine input workbook.xlsx"
             )
         },
     )

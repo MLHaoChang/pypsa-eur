@@ -79,7 +79,7 @@ export const TEMPLATES = [
   // Built by gridspine's own producer (project_templates/_build.py::build_ieee39),
   // so a project made from it, solved and saved, is a valid dispatch source for
   // a planning → dynamics study — its generators are the detailed grid's units.
-  { id: 'ieee39',  name: 'IEEE 39-Bus (New England)', description: 'The New England test system gridspine studies — 39 buses, 10 synchronous units (9 committable), 5 wind and solar sites, 24 h. Solve and save it, then pick it as a study\'s dispatch source.', buses: 39, lines: 35, badge: 'planning → dynamics', available: true },
+  { id: 'ieee39',  name: 'IEEE 39-Bus (New England)', description: 'The New England test system the grid study uses — 39 buses, 10 synchronous units (9 committable), 5 wind and solar sites, 24 h. Solve and save it, then pick it as a study\'s dispatch source.', buses: 39, lines: 35, badge: 'planning → dynamics', available: true },
   // P19 Energy Hub templates (project_templates/eh_templates.py): tagged,
   // with outage data, a stress-scenario registry, VOLL and a recommended
   // archetype pack — open the Energy Hub panel and press Run.

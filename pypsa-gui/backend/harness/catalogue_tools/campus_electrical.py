@@ -275,7 +275,7 @@ TOOLS = [
         "The recommended grid-forming (GFM) settings of a hub project's island "
         "and the recommend job: {state, reason, recommendation, job}. state: "
         "not_run (none for the last campus run), ready, or stale (the campus "
-        "run changed since: recommend again). recommendation (gridspine's "
+        "run changed since: recommend again). recommendation (the grid study's "
         "heuristic screening, never a certificate): status (recommended, "
         "unchanged, not_achievable, incomplete, nothing_checked: the run has no "
         "event these settings can change, which is no pass), hours_limit (when "

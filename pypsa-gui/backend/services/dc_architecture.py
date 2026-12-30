@@ -221,7 +221,7 @@ def services(architecture: str, storage: bool) -> dict[str, list[str]]:
     unknown = set(offer) - set(SERVICES)
     if SERVICES and unknown:
         raise _err(
-            f"Architecture services {', '.join(sorted(unknown))} are not gridspine services",
+            f"Architecture services {', '.join(sorted(unknown))} are not grid study services",
             "invalid",
             "architecture",
         )

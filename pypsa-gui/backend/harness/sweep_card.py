@@ -163,7 +163,7 @@ def preview(args: dict) -> dict:
     with chat_tools._acting() as (db, user):
         base = project_registry.resolve_project(db, user, str(args.get("baseline_project_id") or ""))
         if gs.kind_of(base) != gs.CAPACITY_EXPANSION:
-            _refuse("unsupported_sensitivity_project", "This sweep supports network component parameters; use GridSpine config tools for study refinement.")
+            _refuse("unsupported_sensitivity_project", "This sweep supports network component parameters; use the grid study config tools for study refinement.")
         resident = PyPSAService.get_context(project_registry.registry_key(base))
         if resident is None and str(PyPSAService.get_active_context().project_uuid) == str(base.id):
             resident = PyPSAService.get_active_context()

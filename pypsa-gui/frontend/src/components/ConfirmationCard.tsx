@@ -213,7 +213,7 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>, openProje
     `Build the network from the uploaded image ${_str(a.file_id) ?? ''} (replaces the current network)`,
   clear_uploads: () => "Delete every uploaded file of this project",
   set_active_profile: (a) => `Switch the assistant to the model profile ${_str(a.profile_id) ?? ''}`.trimEnd(),
-  gridspine_run_pipeline: (a) => `Run the GridSpine pipeline for the project ${_str(a.project_id) ?? '(current)'}`,
+  gridspine_run_pipeline: (a) => `Run the grid study pipeline for the project ${_str(a.project_id) ?? '(current)'}`,
 }
 for (const t of ['import_network_nc', 'import_csv_bundle', 'import_excel', 'import_matpower']) {
   GUIDED_CARD_SUMMARY[t] = (a) => (_str(a.filename)
