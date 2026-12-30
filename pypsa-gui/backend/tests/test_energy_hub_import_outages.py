@@ -278,7 +278,13 @@ def test_off_grid_islanded_hub_certification_is_unchanged():
 def test_islanded_certify_network_link_has_no_occurrence_data():
     """Premise of the off_grid fixture: nothing to sample on its PoC."""
     n = islanded_certify_network()
+    # E4-38: nothing sits behind the Link, so it brings nothing.
+    [m] = _freeze(n).scope["import_link_models"]
+    assert m["model"] == "islanded" and "no supply on the grid side" in m["reason"]
+    n.add("Generator", "grid_supply", bus="grid", carrier="custom_fuel", p_nom=500.0)
     frozen = _freeze(n)
     assert [m["model"] for m in frozen.scope["import_link_models"]] == ["firm_block"]
-    # Nothing stands behind it, so it brings nothing (E4-51).
-    assert frozen.scope["import_firmness"] == "grid_limited"
+    assert frozen.scope["import_firmness"] == "planning_limit_only"
+    # Less stands behind the 50 MW Link than it can carry (E4-51).
+    n.generators.loc["grid_supply", "p_nom"] = 20.0
+    assert _freeze(n).scope["import_firmness"] == "grid_limited"

@@ -91,6 +91,7 @@ def _battery_net(tie=100.0, role="grid_import", **bess):
         **bess,
     )
     if tie is not None:
+        n.add("Generator", "grid", bus="c", p_nom=500.0, carrier="grid")
         n.add("Link", "tie", bus0="c", bus1="b", p_nom=tie, carrier="AC", eh_role=role)
     return n
 
@@ -208,6 +209,26 @@ def test_a_damaged_certification_is_marked_and_raises_nothing(key, damaged):
             report = {k: report}
     rec = _record(report={"mc_lole_h": 1.0, **report}, **{R.ENGINE_KEY: 2})
     assert R.outdated(rec, _net()) is True
+
+
+@pytest.mark.parametrize("made_with", [10, 11, 12])
+def test_a_study_from_before_the_open_path_rule_is_old_only_where_it_matters(
+    made_with,
+):
+    # Revision 13 (E4-38): some supply has no open path to a load, or loads lie apart.
+    from tests.test_supply_connected import hand_case
+
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, hand_case(1.0)) is False
+    assert R.outdated(rec, hand_case(0.0)) is True
+    assert R.outdated(rec, hand_case(1.0, role=True)) is False
+    assert R.outdated(rec, hand_case(0.0, role=True)) is True
+    apart = _net()
+    apart.add("Load", "camp", bus="c", p_set=1.0)
+    assert R.outdated(rec, apart) is True
+    assert R.outdated(rec) is True  # no network at hand proves nothing
+    now = _record(**{R.ENGINE_KEY: R.ENGINE_REVISION})
+    assert R.outdated(now, hand_case(0.0)) is False
 
 
 @pytest.mark.parametrize("odd", ["text", 5, 0, True, 1.5, [1], ["text"], [None]])
@@ -480,7 +501,7 @@ def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, o
     assert R.outdated(rec, net(1095.0)) is old
     assert R.outdated(rec, net(1095.0, store=False)) is False
     assert R.outdated(rec, net(1.0)) is False
-    assert R.outdated(rec, None) is old
+    assert R.outdated(rec, None)  # revision 13 wants to see the network too
 
 
 def test_a_store_alone_is_storage_too():
@@ -510,6 +531,10 @@ def test_every_revision_has_its_rule(monkeypatch):
     linked = _net()
     linked.add("Bus", "grid side")
     linked.add("Link", "tie", bus0="grid side", bus1=linked.buses.index[0])
+    shut = _net()
+    shut.add("Bus", "far", carrier="AC")
+    shut.add("Link", "shut", bus0="far", bus1="b", p_max_pu=0.0, carrier="AC")
+    shut.generators.loc[shut.generators.index[0], "bus"] = "far"
     marked_by = {
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
         5: ({"mc_lole_h": 1.0}, linked),
@@ -518,6 +543,7 @@ def test_every_revision_has_its_rule(monkeypatch):
         9: ({"mc_lole_h": 1.0, "sections": fed}, _net()),
         10: ({"mc_lole_h": 1.0}, week),
         12: (passed("ALL"), _net()),
+        13: ({"mc_lole_h": 1.0}, shut),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
     # and 11 mark no study alone any more.
@@ -711,3 +737,15 @@ def test_a_study_whose_table_took_plants_at_their_average_is_marked():
     n = _net()
     n.generators["outage_rate_value"] = 7.0
     assert R._table_averaged(n)
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (12, True), (13, False)])
+def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
+    # Revision 13 (E4-38): the network behind a shut Link no longer feeds the load.
+    n = _net()
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert made_with is None or R.outdated(rec, n) is False
+    n.add("Bus", "far", carrier="AC")
+    n.add("Link", "shut", bus0="far", bus1="b", p_nom=20.0, p_max_pu=0.0, carrier="AC")
+    n.generators.loc[n.generators.index[0], "bus"] = "far"
+    assert R.outdated(rec, n) is old

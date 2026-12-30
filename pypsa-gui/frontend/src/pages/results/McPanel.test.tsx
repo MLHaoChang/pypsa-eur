@@ -522,6 +522,15 @@ describe('McPanel ELCC table', () => {
       .toBe('Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.')
   })
 
+  it('says that loads apart make the baseline too low, and nothing of rare outages', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, rare_outages: [{ name: 'camp / hall', kind: 'separated parts' }] } } })
+    await openPanel()
+    expect((await screen.findByTestId('elcc-loads-apart')).textContent)
+      .toBe('Some supply can\'t reach every load, so the baseline shortfalls of this table can be too low.')
+    expect(screen.queryByTestId('elcc-rare-outages')).toBeNull()
+  })
+
   it('states that credits do not add up', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
     await openPanel()
@@ -548,6 +557,11 @@ describe('mcGoalText', () => {
   it('names the verdict against the goal in the loops\' words', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')
+    expect(mcGoalText({ ...g, verdict: 'miss', store_order: 'with the fullest battery used first; another order can give fewer hours short' }))
+      .toBe('Goal missed: above the 3 h/yr goal, with the fullest battery used first; another order can give fewer hours short')
+    const late = { period: '2035', years: 5, lole_h_per_year: 4, lole_ci_h_per_year: [3.5, null] as [number, null], verdict: 'miss' as const }
+    expect(mcGoalText({ ...g, verdict: 'miss', stages: [late], worst_stage: late, store_order: 'with the fullest battery used first' }))
+      .toBe('Goal missed in 2035: 4 h/yr, with the fullest battery used first. The goal is 3 h/yr in every period.')
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_draws: 4200 }))
       .toBe('Not decided: at or under the 3 h/yr goal, but not by enough to call it a pass; '
         + 'about 4,200 draws would settle it')
