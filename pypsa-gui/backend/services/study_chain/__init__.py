@@ -76,6 +76,9 @@ class NetworkProbe:
     network: Any = field(default=None, compare=False, repr=False)
     #: The network while no write is in flight on it, for a cheap fact of the site (``applies``); else None.
     still: Any = field(default=None, compare=False, repr=False)
+    #: The clock of its snapshots, and whether an optimisation matches it now (only called for a battery it sized).
+    timezone: str | None = field(default=None, compare=False)
+    optimised: Callable[[], bool] = field(default=bool, compare=False)
     #: The solve rules that reach it today (``solve_rules.touching``).
     solve_rules: dict = field(default_factory=dict, compare=False)
     #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``), worked out
@@ -216,7 +219,10 @@ def stored_probe(project_dir, name: str, registry_key: str) -> NetworkProbe:
     stored, _problem = project_meta.read_key_checked(project_dir, META_KEY)
     records, attempts, _problem = _parse(_without_design(stored))
     # An attempt is what its stage reads as, whatever its record holds.
-    if R.READS_NETWORK & (records.keys() - attempts.keys()):
+    if any(
+        R.pins_network(records[s])
+        for s in R.READS_NETWORK & (records.keys() - attempts.keys())
+    ):
         return network_probe(name, registry_key)
     ctx = _resident(name, registry_key)
     if ctx is None:
@@ -228,8 +234,24 @@ def stored_probe(project_dir, name: str, registry_key: str) -> NetworkProbe:
         None,
         **_shape(ctx.network),
         start_costs=counts_starts(ctx.network),
-        still=_still(ctx),
+        **_now(ctx),
     )
+
+
+def _now(ctx) -> dict:
+    """What a probe holds beside the network's fingerprint."""
+    return {"still": _still(ctx), **live_facts(ctx)}
+
+
+def live_facts(ctx) -> dict:
+    """What the load stage compares beside the network, for any probe built from an open context."""
+    from services.profile_gen.apply import commercial_timezone
+    from services.workflow_tools import solve_freshness
+
+    return {
+        "timezone": commercial_timezone(ctx),
+        "optimised": lambda: solve_freshness(ctx)["results_current"],
+    }
 
 
 def _still(ctx) -> Any:
@@ -263,13 +285,13 @@ def context_probe(ctx) -> NetworkProbe:
     if not settled:
         return NetworkProbe(None, BUSY, **has)
     if not fp:
-        return NetworkProbe(None, NO_FINGERPRINT, **has, still=_still(ctx))
+        return NetworkProbe(None, NO_FINGERPRINT, **has, **_now(ctx))
     return NetworkProbe(
         fp,
         None,
         digests,
         network=ctx.network,
-        still=_still(ctx),
+        **_now(ctx),
         solve_rules={
             **solve_rules.touching_in(ctx),
             **solve_rules.cost_touching_in(ctx),
@@ -746,9 +768,10 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
     problem, a malformed entry as that stage ``unreadable``, an unreadable
     template marker as a problem with its ledger compares ``unknown``. Never
     writes."""
-    from services.study_chain import study_record
+    from services.study_chain import load_record, study_record
 
     probe = probe or NetworkProbe()
+    load = load_record.Now(project_dir, probe)
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
     stored = _without_design(stored)
     records, attempts, parse_problem = _parse(stored)
@@ -772,9 +795,13 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         solve_rules=probe.solve_rules,
         floor_rules=probe.floor_rules,
         study=lambda pinned: study_record.moved(project_dir, probe.network, pinned),
+        load=load.moved,
         lost=study_record.lost_tables(project_dir, records),
         applies=applies(project_dir, probe.still),
     )
+    for row in stages:
+        if found := _verdict_of(row, load):
+            row["verdict"] = found
     if problem:
         problems = [problem]
     else:
@@ -801,6 +828,15 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "basis": _basis_view(project_dir, basis, basis_problem, basis_default, stored),
         "stages": stages,
     }
+
+
+def _verdict_of(row: Mapping, load) -> dict | None:
+    """The answer of a done stage on its goal: stored with the reliability study, worked out now for the load."""
+    if row["status"] != R.DONE:
+        return None
+    if row["record"]["inputs"].get(R.LOAD_PINS) is not None:
+        return load.verdict()
+    return row["record"].get("verdict")
 
 
 #: ``ram_exchange``'s state when the project holds no RAM record.
@@ -932,6 +968,7 @@ def record_stage(
     all_rows: list | None = None,
     study: Mapping | None = None,
     verdict: Mapping | None = None,
+    load: Mapping | None = None,
     network=None,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
@@ -965,7 +1002,7 @@ def record_stage(
     as it is now, and a stored record that already says the same stays as it
     is, its time included, so the stages after it stay current. ``study`` is what the
     project's own reliability study read beside its network (``record.STUDY_PINS``) and
-    ``verdict`` its answer on the goal. ``network`` is the one the stage read: an upstream stage that its site does
+    ``verdict`` its answer on the goal; ``load`` names the load profile's run (``record.LOAD_PINS``). ``network`` is the one the stage read: an upstream stage that its site does
     not need is pinned as that (``applies``)."""
     absent = []
     if group is R.STUDY and set(R.MAY_NOT_APPLY) & set(group.upstream.get(stage, ())):
@@ -1004,8 +1041,8 @@ def record_stage(
             basis, problem, _ = _basis_of(project_dir, stored)
             if basis is None:
                 raise StudyChainStoreError(f"{problem}; nothing recorded")
-            if study is not None and judged is not None:
-                # What the study read at its start; a goal changed since then leaves the stage out of date.
+            if (study or load) is not None and judged is not None:
+                # What the study or the load profile read at its start; a goal changed since then leaves the stage out of date.
                 held = {
                     cid: {k: v for k, v in c.items() if k != "label"}
                     for cid, c in judged.items()
@@ -1036,6 +1073,7 @@ def record_stage(
             all_rows=all_rows is not None,
             study=study,
             verdict=verdict,
+            load=load,
             absent=absent,
         )
         held = _valid_records(records, group).get(stage)

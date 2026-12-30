@@ -1493,7 +1493,8 @@ def run_dc_hires(
     ``digest`` and ``view`` (the ``state_view``, or null when it cannot be read just now). It writes no
     settings: with none stored it runs with the seed-1 defaults (assumed), so a sensitivity case never leaves
     its base's marker.
-    Every input is read once, before anything is written. Refusals, in order, each writing nothing: 423 locked;
+    Every input is read once, before anything is written. A stored run marks the load stage of the study chain, and one
+    that fails after it began marks it as failed (`load_record`). The earlier refusals, in order, write nothing: 423 locked;
     409 ``study_running``, ``project_not_open``, ``smoothing_ramp_unknown``, ``smoothing_no_scheduled_bess``,
     ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``,
     ``dc_hires_settings_stored_invalid`` (a stored block that no longer validates is kept, never defaulted);
@@ -1506,6 +1507,8 @@ def run_dc_hires(
     from services.solver import load_smoothing_run as R
     from services.solver import load_smoothing_store as S
     from services.solver import load_smoothing_view as v
+    from services import study_chain
+    from services.study_chain import load_record
 
     _check_lock(proj, db, user)
     PyPSAService.refuse_if_study_running("generate the load profile")
@@ -1530,16 +1533,26 @@ def run_dc_hires(
     try:
         with R.single_flight(proj.directory):
             try:
-                load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
+                limits = study_chain.stage_limits(proj.directory, load_record.STAGE)
+            except Exception:  # noqa: BLE001 - said by `load_record.write`; the run needs the ramp alone
+                limits = None
+            try:
+                load, smoothing, assumed = dc_hires_settings.for_run(proj.directory)
             except dc_hires_settings.StoredSettingsInvalid as err:
                 _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": f"The stored load profile settings are no longer valid ({err}). Change them in Expert, then generate again.", "field": err.field})
             try:
                 digest = R.generate_and_store(proj.directory, spec, load, smoothing,
                                               ramp_mw_per_min=ramp, timezone=timezone, unit=params)
             except R.Unbuildable:
+                load_record.failed(proj.directory, load_record.NOT_BUILT)
                 _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": "The load profile cannot be made from these settings. Change them in Expert, then generate again."})
             except OSError:
+                load_record.failed(proj.directory, load_record.NOT_STORED)
                 _hires_refuse(500, {"error_kind": "load_profile_store_failed", "message": "The load profile could not be saved. Try again."})
+            except Exception:
+                load_record.failed(proj.directory, load_record.NOT_FINISHED)
+                raise
+            load_record.write(proj.directory, digest, limits, defaults=assumed)
     except R.RunInProgress:
         _hires_refuse(409, {"error_kind": "load_profile_run_in_progress", "message": "The load profile is already being generated. Wait for it to finish."})
     # The run is stored: a read that cannot be made now (a write in flight, the project closed, a newer run)

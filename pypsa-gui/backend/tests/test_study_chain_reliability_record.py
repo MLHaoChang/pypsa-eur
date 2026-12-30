@@ -482,11 +482,11 @@ def test_a_machine_on_assumed_failure_data_is_named_with_the_end_the_floor_count
         for c in rbd.components(rbd.template_rbd(case.ctx().network).root)
         if c.name == "genset_1"
     }
-    end = "bad case" if bad else "good case (no bad case is known)"
+    end, note = ("bad", "") if bad else ("good", SR.NO_BAD_CASE)
     assert said == [
         {
-            "item": f"Failure data of “genset_1” are assumed: the firm floor counts the {end}, "
-            f"out {100 * q:.3g} % of the time",
+            "item": f"Failure data of “genset_1” are assumed: the firm floor counts the {end} case, "
+            f"out {100 * q:.3g} % of the time{note}",
             "provenance": "assumed",
             "moves_result": True,
         }
@@ -635,6 +635,25 @@ def test_a_corrected_calculation_makes_it_out_of_date(case, study, monkeypatch):
     study()
     monkeypatch.setattr(engine_revision, "ENGINE_REVISION", 1000)
     assert _row(case)["stale_because"] == [R.STUDY_CODE]
+
+
+@CENTRE
+def test_a_corrected_solve_makes_it_out_of_date(case, study, monkeypatch):
+    from services.solver import solve_rules
+
+    study()
+    monkeypatch.setattr(solve_rules, "touching_in", lambda ctx: {"x": 1})
+    assert _row(case)["stale_because"] == ["solve_rules"]
+
+
+def test_a_size_of_minus_zero_is_zero():
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", p_nom_extendable=True)
+    n.generators["p_nom_opt"] = -0.0
+    assert str(SR.sizes(n)) == "{'Generator g': 0.0}"
 
 
 @CENTRE

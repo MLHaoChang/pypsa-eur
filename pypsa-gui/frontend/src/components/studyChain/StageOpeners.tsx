@@ -21,6 +21,9 @@ interface Props {
 export const hasSettings = (row: StageRow) =>
   !!STAGE_INPUT_HOME[row.stage] || (row.stage === 'load' && row.status !== 'not_applicable')
 
+/** A done load step was made by the load profile, which has its own card, beside Power quality, and no Results tab. */
+const hasProfile = (row: StageRow) => row.stage === 'load' && row.status === 'done' && !!row.verdict
+
 export default function StageOpeners({ row, next, mode, controlInScope, holds, part = 'all', backLabel }: Props) {
   const settings = part !== 'results'
   const results = part !== 'settings'
@@ -43,6 +46,11 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds, p
           className="text-link underline underline-offset-2">
           {first('reliability_study') ? 'Next: Reliability study' : 'Reliability study'} ›</button>
       )}
+      {results && (runs.includes('load_profile') || hasProfile(row)) && (
+        <button type="button" data-testid={`stage-${row.stage}-profile`} onClick={() => openPowerQuality(backLabel)}
+          className="text-link underline underline-offset-2">
+          {first('load_profile') ? 'Next: Load profile' : 'Load profile'} ›</button>
+      )}
       {settings && STAGE_INPUT_HOME[row.stage] && (
         <button type="button" data-testid={`stage-${row.stage}-inputs`}
           onClick={() => openStageInputs(row.stage, backLabel)}
@@ -53,7 +61,7 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds, p
         <button type="button" data-testid="stage-load-pq" onClick={() => openPowerQuality(backLabel)}
           className="text-link underline underline-offset-2">Power quality ›</button>
       )}
-      {results && row.status === 'done' && view && holds(row.stage) === true && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
+      {results && row.status === 'done' && !hasProfile(row) && view && holds(row.stage) === true && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
         <button type="button" data-testid={`stage-${row.stage}-link`}
           onClick={() => view.tab === CONTROL_CHAPTER
             ? useUIStore.getState().requestControlChapter(true)
@@ -66,7 +74,7 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds, p
 
 /** The neutral line for a Done stage whose result this project's Results tab does not hold. */
 export function StageNoResult({ row, mode, holds }: Pick<Props, 'row' | 'mode' | 'holds'>) {
-  if (!(row.status === 'done' && STAGE_VIEW[mode][row.stage] && holds(row.stage) === false)) return null
+  if (hasProfile(row) || !(row.status === 'done' && STAGE_VIEW[mode][row.stage] && holds(row.stage) === false)) return null
   return (
     <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-no-result`}>
       {resultElsewhereWords(row.record?.ran_at)}

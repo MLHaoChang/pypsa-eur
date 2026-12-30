@@ -83,6 +83,8 @@ export function becauseWords(code: string, label: (stage: string) => string): st
   if (code === 'solve_rules') return 'the app now solves this project more accurately'
   if (code.startsWith('ledger:')) return 'an assumption it read has changed'
   if (code.startsWith('basis:')) return 'a study-basis criterion it judged has changed'
+  if (code === 'load_run') return 'the load, its settings, the ramp limit or the battery has changed'
+  if (code === 'load_run_gone') return 'the load profile is not in this copy of the project'
   if (code === 'sizes') return 'the unit sizes differ from the ones the study used'
   if (code.startsWith('study_settings')) return SETTING_WORDS[code] ?? 'a reliability setting has changed'
   if (code === 'study_rules') return 'an app update changed the reliability calculation'
@@ -90,14 +92,15 @@ export function becauseWords(code: string, label: (stage: string) => string): st
   if (code === 'connection_schedule') return 'an app update corrected the availability, which left out the connection schedule. Run the RAM stage again'
   if (code === 'branch_limits') return 'an app update corrected how the reliability diagram counts a limited connection or feeder. Run the RAM stage again'
   const m = /^upstream:([^:]+):(.+)$/.exec(code)
+  if (m?.[2] === 'not_applicable') return `it ran before the app could tell that “${label(m[1])}” does not apply here`
   if (m) return m[2] === 'changed' ? `${label(m[1])} ran again` : `${label(m[1])} is not up to date`
   return 'an input it read has changed'
 }
 
-/** An upstream code that names a stage still out of date (not one that was merely run again). */
+/** An upstream code that names a stage still out of date (not one that was merely run again or does not apply). */
 function waitingOn(code: string): string | null {
   const m = /^upstream:([^:]+):(.+)$/.exec(code)
-  return m && m[2] !== 'changed' ? m[1] : null
+  return m && m[2] !== 'changed' && m[2] !== 'not_applicable' ? m[1] : null
 }
 
 const NEW_ROW = 'ledger_new:'
@@ -226,7 +229,8 @@ export function StagePill({ row }: { row: StageRow }) {
   const pill = PILL[row.status]
   if (untracked(row)) return <span className="text-[11px] text-muted whitespace-nowrap">{row.state}</span>
   if (row.status === 'done') {
-    const short = row.record?.verdict && row.record.verdict.state !== 'reached'
+    const verdict = row.verdict ?? row.record?.verdict
+    const short = verdict && verdict.state !== 'reached'
     return <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${short ? 'bg-warn/12 text-warn' : 'bg-success/12 text-success'}`}>{row.state ?? 'Done'}</span>
   }
   if (row.status === 'skipped') return <span className="text-[11px] text-muted">Skipped</span>
