@@ -42,7 +42,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | beside, not urgent | 51, a campus study of a moved project reads as current | order written (30 December), small | #3374, a builder |
 | PR 0 after 48; PR 1 after PR 0 and 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | PR 0: #3561 open, builder session_01G7qCunoftmTtM1dH9Vtz54; PR 1: PR 0 and 49 |
 | beside | **46, the start check names everything missing** | #3583 open, in review; touches the same files as #3561 and #3564, whichever lands second merges master | reviews |
-| beside | 40, only a test of the commercial terms; its two PRs are withdrawn | small; P0 (6) | nothing |
+| done | 40, a test of the commercial terms in the run | #3577 on master (30 December): same cost as the project's own optimisation, to 1e-6 | - |
 | next for staged sites | **39, staged plans in the run** | three PRs, GK A2's GO (30 December); PR 1 can start, GK A2 reviews from 4 January, 17:00Z; none may be built into the sizing loop | PR 1: a builder. PR 2 on: #3295, E4-49, E4-38, E4-51 |
 | after 37 | **42, the search for every site** (E4-47; assistant and Guided) | plan written | 01, 37, 02 (G1, G3); full use with 06, 08 |
 | after 16 part 1 | 41, delivery goals in the run (hybrid plant, products) | four slices; the first builder's plan goes to GK A2 | 16 part 1 |

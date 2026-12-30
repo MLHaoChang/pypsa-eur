@@ -3,7 +3,7 @@
 
 # 40 Commercial terms in the integrated run
 
-Status: PR 1 and PR 2 withdrawn on 28 December; a test in #3351's package takes their place
+Status: done by a test, #3577 on master (30 December); PR 1 and PR 2 withdrawn on 28 December
 Size: PR 1 S, PR 2 M
 Review: GK finance, GK A2
 Blocked by: PR 1: nothing. PR 2: PR 1, before 41
