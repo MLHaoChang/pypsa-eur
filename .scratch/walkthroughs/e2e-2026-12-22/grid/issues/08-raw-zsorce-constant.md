@@ -1,6 +1,6 @@
 # RAW ZSORCE is 0 + j0.15 for every machine
 
-Status: needs-triage
+Status: needs-triage; partly done (#3128), checked 2026-12-30; left: In the PSS/E export the grid and converter source impedances are still a fixed assumed value (gensets are fixed).
 Severity: major
 Review: GK A
 Area: grid (e2e walkthrough 2026-12-22)

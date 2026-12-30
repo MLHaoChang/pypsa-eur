@@ -406,7 +406,7 @@ def test_no_resonance_reads_clear_while_a_year_is_missing(tmp_path, monkeypatch)
 
     monkeypatch.setattr(hs, "impedance_scan", with_resonances)
     study = D.harmonic_scan_campus(prepared(tmp_path, build_year=None, lifetime=None))
-    assert list(study.resonance["verdict"]) == ["not_judged", "flag"]
+    assert list(study.resonance["verdict"]) == ["not evaluated", "flag"]
     clear, flag = study.resonance["note"]
     assert clear.startswith(
         "n. Not judged: the campus file gives no build year for “NEW”"

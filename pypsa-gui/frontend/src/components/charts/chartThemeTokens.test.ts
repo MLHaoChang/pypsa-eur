@@ -7,7 +7,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CARRIER_LINK_COLORS } from '../../pages/topologyEdges'
-import { SOURCE_COLORS } from '../../pages/results/energyFlows'
+import { destinationColor, seriesColour, sourceColor } from '../../pages/results/energyFlows'
+import { carrierColour } from './chartTheme'
 
 const css = readFileSync(resolve(__dirname, '../../index.css'), 'utf8')
 
@@ -76,8 +77,26 @@ describe('canvas and Sankey colours read the tokens', () => {
     expect(bad).toEqual([])
   })
   // Slice (c): the Sankey is greys + the red key, not carrier hues (K2).
-  it('energyFlows.SOURCE_COLORS read the chart-grey tokens', () => {
-    expect(Object.values(SOURCE_COLORS).filter(v => !/^var\(--color-chart-[1-4]\)$/.test(v))).toEqual([])
+  // Issue 04: one colour per carrier, on the diagram and the charts under it.
+  it('the energy flow colours a source as the other results charts colour its carrier', () => {
+    for (const c of ['solar', 'onwind', 'offwind-ac', 'gas', 'diesel', 'hydro'])
+      expect(sourceColor(c, 0)).toBe(carrierColour(c, 0))
+    expect(sourceColor('Grid import', 0)).toBe('var(--color-carrier-grid)')
+    expect(sourceColor('diesel', 0)).toBe('var(--color-carrier-oil)')
+    expect(sourceColor('Unattributed stored energy', 0)).toBe('var(--color-carrier-storage)')
+    expect(seriesColour('supply', 'Tank discharge', 3)).toBe('var(--color-carrier-storage)')
+  })
+  it('Dispatch draws load in the load colour, on the stack, the group and the duration curve', () => {
+    const src = readFileSync(resolve(__dirname, '../../pages/results/Dispatch.tsx'), 'utf8')
+    expect([...src.matchAll(/^\s*Load:\s*\{ color: '([^']+)'/gm)].map(m => m[1]))
+      .toEqual(['var(--color-carrier-load)', 'var(--color-carrier-load)'])
+    expect(src).toContain("const LOAD_SERIES: DurationSeries = { key: 'load', name: 'Load', colour: carrierColour('load')")
+  })
+  it('a load has one colour, whatever its name; red is for losses', () => {
+    for (const load of ['Load', 'DC hall', 'heat_load'])
+      expect(seriesColour('demand', load, 0)).toBe(carrierColour('load'))
+    expect(destinationColor('Losses')).toBe('var(--color-chart-key)')
+    expect(destinationColor('Export')).toBe('var(--color-carrier-ror)')
   })
 })
 

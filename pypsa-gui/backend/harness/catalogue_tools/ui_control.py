@@ -146,6 +146,7 @@ RESULTS_TAB_ENUM = [
     "contracts_revenue",  # guided-results 08 (Commercial & finance: Contracts & revenue)
     "adequacy",
     "fmea",
+    "integrated_design",  # integrated design (Reliability: Integrated design)
     "flows",  # site commercial UX A1 (Energy flow)
     "loadshape",  # site commercial UX A2 (Load shape)
     "grid_code",  # W10 R2 (Grid code & connection)

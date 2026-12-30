@@ -25,6 +25,8 @@ from gridspine.static import parallel
 from gridspine.static.campus_flow import SizingCriteria, size_transformers
 from gridspine.static.campus_invest import (
     COST_TOL,
+    NOT_JUDGED,
+    CableAssumptions,
     HourRun,
     ParallelRules,
     _compliance,
@@ -56,6 +58,7 @@ from gridspine.static.every_hour import HOURS_RULE, judge_hours
 CHECK_WORDS = {
     "transformer_loading": "transformer loading",
     "cable_loading": "cable loading",
+    "cable_rule": "the size of a chosen cable",
     "pcc_reactive": "PCC reactive power",
     "campus_voltage": "a voltage inside the campus",
 }
@@ -104,6 +107,7 @@ def _recheck(
         needs, added, spec, own = state.needs, state.added, c8["spec"], {}
     else:
         needs, spec, added = prob.realise(best.point)
+        needs = [*needs, *(n for n in state.needs if n.kind == NOT_JUDGED)]
         own = best.study.flows
     campus = build_campus(spec)
     context = (campus, rows_of, req, True, state.profile, pcc_tap_control)
@@ -143,21 +147,34 @@ def _recheck(
     compliance = _compliance(study, req, state.profile, trial=True)
     fails = [
         f
-        for f in _failures(study, compliance, needs, req, criteria)
+        for f in _failures(
+            study,
+            compliance,
+            needs,
+            req,
+            criteria,
+            state.not_judged,
+            state.lib_by_id,
+            state.cables,
+        )
         if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in state.skip_buses
     ]
     return _Candidate(needs, added, spec, study, compliance, fails, best is not None)
 
 
 def _worst_hours(cand: _Candidate) -> list:
-    """The worst hour of each failing check: ``[((period, hour), check)]``."""
+    """
+    The worst hour of each failing check: ``[((period, hour), check)]``.
+    Switchgear, and a cable that only its fault level fails, have none: the
+    fault levels are of a period, not of an hour.
+    """
     study, out = cand.study, []
 
     def peak(table, column):
         r = table.loc[table[column].astype(float).idxmax()]
         return int(r["period"]), int(r["hour"])
 
-    for key, check, _, _ in cand.fails:
+    for key, check, _, extra in cand.fails:
         if check == "transformer_loading":
             need = next(n for n in cand.needs if n.key == key)
             net = study.campus.net
@@ -182,6 +199,9 @@ def _worst_hours(cand: _Candidate) -> list:
         elif check == "cable_loading":
             rows = study.line[study.line["cable"] == key.split(" ", 1)[1]]
             out.append((peak(rows, "loading_pct"), check))
+        elif check == "cable_rule" and extra:
+            rows = study.line[study.line["cable"] == key.split(" ", 1)[1]]
+            out.append((peak(rows, "i_ka"), check))
         elif check == "pcc_reactive":
             q = study.q.assign(size=study.q["q_final_mvar"].abs())
             out.append((peak(q, "size"), check))
@@ -227,6 +247,7 @@ def _comparison(c8, needs, investment) -> pd.DataFrame:
             if n.choice is not None and n.pos >= 0
             else "as described"
             for n in choices
+            if n.kind != NOT_JUDGED
         }
         return labels, costs
 
@@ -264,6 +285,8 @@ def select_joint(
     run: HourRun = HourRun(),
     limit: JointLimit = JointLimit(),
     progress=None,
+    not_judged=None,
+    cables: CableAssumptions = CableAssumptions(),
 ) -> dict:
     """
     The joint choice from the hours ``start``, holding at every hour of
@@ -287,6 +310,8 @@ def select_joint(
         parallel=parallel_rules,
         pcc_tap_control=pcc_tap_control,
         period_years=period_years,
+        not_judged=not_judged,
+        cables=cables,
     )
     args = (library, req, profile, criteria)
     full = select_assets(campus_spec, hourly, table(hours), *args, run=run, **common)
@@ -410,7 +435,11 @@ def select_joint(
                 "dispatch": _dispatch_table(held.study),
                 "spec": held.spec,
                 "history": full["history"],
-                "unresolved": [],
+                "unresolved": [
+                    {"need": n.key, "reason": n.unresolved}
+                    for n in held.needs
+                    if n.kind == NOT_JUDGED
+                ],
                 "pcc": _pcc_table(held.study),
                 "short_circuit": held.study.short_circuit,
                 "taps": held.study.taps,

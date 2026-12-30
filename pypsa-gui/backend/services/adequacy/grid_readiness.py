@@ -48,7 +48,7 @@ import re
 import pathlib
 from typing import Any
 
-from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, STUDY_UNREADABLE, read_stages, readable_report
 
 logger = logging.getLogger(__name__)
 try:
@@ -294,7 +294,10 @@ class _Inputs:
             self.island_raw = None
         from services.solver.island import settled_study
         # A study stored before the "checked nothing" rule reads as one run today (GK A M1).
-        self.island_study = settled_study(_read_json(self.dir / "campus_electrical" / "island_study.json"))
+        from services.campus_electrical_service import island_study_outdated
+
+        study = _read_json(self.dir / "campus_electrical" / "island_study.json")
+        self.island_study = settled_study(study, refused=island_study_outdated(self.dir, study))
         self.eh_study = eh_study if isinstance(eh_study, dict) else None
         self.study_edited = study_edited
         self.study_corrected = study_corrected
@@ -1639,6 +1642,38 @@ def judge_bounded(periods: list[tuple], limit: float, rule: dict) -> tuple[str, 
     raise ValueError("no period to judge")
 
 
+#: What a screening row says before the reason, when it stays below its limit on links that may be one connection.
+SPLIT_SCREEN_NOTE = "Links that may be one connection count as two here, which may be the only cause: "
+
+#: What the run writes on a screen it did not evaluate for that reason (``campus_study.SCREEN_UNJUDGED_NOTE``).
+SPLIT_SCREEN_OPEN = "links that may be one connection count as two"
+
+
+def _links_not_stated(rows: list[dict], ce, run: pathlib.Path, meta: dict) -> list[dict]:
+    """The rows of a screen on a run that does not say whether two links are one connection (``meta``'s
+    ``unstated_connections``, or a run from before it was recorded): a pass reads unknown without its value, a
+    row over its limit stays, each with the reason and the way to the field that settles it."""
+    said = meta.get("unstated_connections")
+    said = said if isinstance(said, dict) else {}
+    why = said.get("reason")
+    if not why and any(r["verdict"] == "pass" for r in rows) and ce.unstated_not_recorded(run):
+        why = ce.UNSTATED_NOT_RECORDED
+    links = said.get("links")
+    for row in rows if why else ():
+        if row["verdict"] == "pass":
+            row.update(verdict="unknown", project_value=None, note=f"Not judged: {why}")
+            row.pop("project_value_is_lower_bound", None)
+        elif row["verdict"] in ("warn", "fail"):
+            row["note"] = f"{SPLIT_SCREEN_NOTE}{why} {row['note']}"
+        elif SPLIT_SCREEN_OPEN in row["note"]:           # the run already kept its "clear" from counting
+            row["note"] = f"Not judged: {why}"
+        else:
+            continue
+        if links:
+            row["target"] = _target("connection", "Link", str(links[0]), "physical_connection")
+    return rows
+
+
 def _vs_rows(inp: _Inputs) -> list[dict]:
     """The P–V and Q–V margins at the PoC (study harness issue 18, ``campus_study.voltage_stability_campus``),
     worst over the campus run's periods, each against its least margin: screening, so below warns."""
@@ -1655,12 +1690,12 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
     from services import campus_electrical_service as ce
 
     run = inp.dir / ce.SUBDIR / "run"
-    error = _read_json(run / ce.VOLTAGE_STABILITY_ERROR)
+    error = ce.closed_now(run) or _read_json(run / ce.VOLTAGE_STABILITY_ERROR)
     reason, frame = None, None
     if isinstance(error, dict):
         text = str(error.get("error") or "")
         reason = ("No minimum short-circuit power entered at the PCC: the screen needs the grid's weakest state"
-                  if text == NO_SK_MIN else f"The P–V/Q–V screen could not run: {text}")
+                  if text == NO_SK_MIN else text if text == ce.NOT_CALCULATED else f"The P–V/Q–V screen could not run: {text}")
     elif not (run / ce.VOLTAGE_STABILITY_META).is_file() or not (run / VOLTAGE_STABILITY_CSV).is_file():
         reason = "No grid study with the voltage stability check yet: run the grid study"
     else:
@@ -1703,7 +1738,7 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
         row["project_value_is_lower_bound"] = bound
         row["period"] = period
         rows.append(row)
-    return rows
+    return _links_not_stated(rows, ce, run, _read_json(run / ce.VOLTAGE_STABILITY_META) or {})
 
 
 # ── the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ──
@@ -2252,6 +2287,8 @@ def _ssti_read(project_dir: pathlib.Path) -> dict:
     from services import campus_electrical_service as ce
 
     run = pathlib.Path(project_dir) / ce.SUBDIR / "run"
+    if closed := ce.closed_now(run):
+        return {"state": "error", "reason": closed["error"]}
     error = _read_json(run / ce.SSTI_SCREENS_ERROR)
     if isinstance(error, dict) or (run / ce.SSTI_SCREENS_ERROR).exists():
         reason = error.get("error") if isinstance(error, dict) else None
@@ -2318,8 +2355,11 @@ def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
         return _row(rid, _SSTI_REQ[rid], project_value=None, verdict="unknown",
                     note=_ssti_say(SSTI_RECORD_UNREADABLE), **common)
 
-    case = grid_case(inp)
-    uif = (_uif_row(inp, meta["uif"], read["uif"], common, case) if ssti_record(meta, "uif") is not None
+    case, (ce, run) = grid_case(inp), _gc03_run(inp)
+    screen = ssti_record(meta, "uif")
+    if screen is not None and isinstance(meta.get("unstated_connections"), dict):
+        screen = _uif_as_drawn(screen, read["uif"])
+    uif = (_uif_row(inp, screen, read["uif"], common, case) if ssti_record(meta, "uif") is not None
            else unreadable(SSTI_UIF))
     # an islanded project the run did not screen islanded: its grid rows count an infeed the island lacks
     if uif["verdict"] in ("pass", "warn") and uif_islanded(read["uif"], case) == "unscreened":
@@ -2329,7 +2369,21 @@ def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
            if ssti_record(meta, "subsync") is not None else unreadable(SUBSYNC_SR))
     ssci = _row(SSCI, _SSTI_REQ[SSCI], project_value=None, verdict="unknown",
                 note=_ssti_say(SSCI_REASON), **common)
-    return [uif, sub, ssci]
+    return [*_links_not_stated([uif, sub], ce, run, meta), ssci]
+
+
+def _uif_as_drawn(screen: dict, table) -> dict:
+    """The run's UIF record with the verdicts its own figures give, where links that may be one connection kept
+    a clear from counting (``campus_study.ssti_screens_campus``): the row is then read as on any other run, so a
+    flag of one state is not lost behind the other, and ``_links_not_stated`` turns a pass into unknown."""
+    limit = _finite_number(screen.get("threshold"))
+    unfed = table is not None and "uif" in table and bool(table.loc[uif_island(table), "uif"].isna().any())
+    out = dict(screen)
+    for verdict, worst, blank in (("verdict", "worst_uif", False), ("island_verdict", "island_worst_uif", unfed)):
+        value = _finite_number(screen.get(worst))
+        if screen.get(verdict) == "not evaluated" and not blank and None not in (limit, value) and value <= limit:
+            out[verdict] = "clear"
+    return out
 
 
 def readiness_fact(card: dict, row_id: str):
@@ -2690,7 +2744,11 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = f"Not checked: {why}"
     elif "row" in fuels:
         verdict, value = "pass", "enough"
-        note = f"The fuel tank is large enough, when full, for the critical load's peak for {hours:g} h"
+        facts = fuels["row"]
+        note = (f"The fuel on site that an outage can use lasts the {hours:g} h asked for"
+                if any(b.get("status") in ("row", "pass") for b in facts["fuel"].get("buses", {}).values()) else
+                f"The pipeline is stated to hold for the {hours:g} h of the outage")
+        note = f"{note}. {study_rules.fuel_notes(facts)}".removesuffix(" ")
     elif not found:
         reasons = list(dict.fromkeys(study_rules.refusal_words(v.get("reason") or study_rules.no_reason_words(v))
                                      for v in variants))
@@ -2705,7 +2763,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = "Not checked: the network has none of the island's generators in service, so there is no fuel to check"
     else:
         note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
-    return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h at the critical load's peak", unit=None,
+    return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h of the critical load", unit=None,
                 source="The island requirements' fuel autonomy", project_value=value, verdict=verdict,
                 assumed=req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
                 section="assets", target=target)
@@ -2718,15 +2776,23 @@ def _sidecar_assumed(raw: dict) -> bool:
 
 def _certification(inp: _Inputs) -> dict | None:
     report = (inp.eh_study or {}).get("report")
-    cert = ((report or {}).get("sections") or {}).get("certification") if isinstance(report, dict) else None
+    cert = (report.get("sections") or {}).get("certification") if readable_report(report) else None
     payload = cert.get("payload") if isinstance(cert, dict) else None
     return payload if isinstance(payload, dict) else None
+
+
+def _ends(ci, years: float = 1.0) -> tuple[float | None, float | None]:
+    """Both ends of a stored range per year; ``math.inf`` for a missed goal's, which is open at the top (E4-32)."""
+    if not isinstance(ci, (list, tuple)) or len(ci) != 2:
+        return None, None
+    lo, hi = _num(ci[0]), math.inf if ci[1] is None else _num(ci[1])
+    return (None, None) if lo is None or hi is None else (lo / years, hi / years)
 
 
 def _lole_rank(stage: dict, limit: float) -> tuple:
     """How bad one stage of the certification is against ``limit``: fail over
     undecided over pass (``_lole_row``'s rule), then the most hours per year."""
-    lo, hi = map(_num, stage["lole_ci_h_per_year"])
+    lo, hi = _ends(stage["lole_ci_h_per_year"])
     bound = _num(stage.get("critical_pocket_bound_h_per_year")) or 0.0
     word = 2 if lo > limit else (0 if hi + bound <= limit else 1)
     return word, _num(stage.get("lole_h_per_year"))
@@ -2760,6 +2826,9 @@ def _lole_row(inp: _Inputs) -> dict:
         return _row("lole", req, limit=limit, unit="h/yr", source=source, project_value=None,
                     verdict="unknown", assumed=assumed, note=note, section="scenarios", target=target)
 
+    report = (inp.eh_study or {}).get("report")
+    if not (report is None or readable_report(report)):
+        return unknown(STUDY_UNREADABLE)
     if payload is None or mean is None or years is None or years <= 0:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
                        else "The reliability study did not certify a Monte-Carlo LOLE")
@@ -2772,8 +2841,9 @@ def _lole_row(inp: _Inputs) -> dict:
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
-    ci = payload.get("lole_ci") or []
-    lo, hi = (_num(ci[0]) / years, _num(ci[1]) / years) if len(ci) == 2 and None not in map(_num, ci) else (None, None)
+    lo, hi = _ends(payload.get("lole_ci"), years)
+    if hi == math.inf and not payload.get("goal"):
+        lo = hi = None  # only a study that draws until it is decided leaves the top open
     # GK R1 (shared gate): the certification's own feeder bound counts toward
     # "within the goal", a chained feeder has none, and a verdict the
     # certification withheld is never read as a pass here.
@@ -2787,7 +2857,7 @@ def _lole_row(inp: _Inputs) -> dict:
     stage = max(stages, key=lambda s: _lole_rank(s, limit), default=None)
     if stage is not None:
         mean = _num(stage.get("lole_h_per_year"))
-        lo, hi = map(_num, stage["lole_ci_h_per_year"])
+        lo, hi = _ends(stage["lole_ci_h_per_year"])
         bound = _num(stage.get("critical_pocket_bound_h_per_year"))
         years = _num(stage.get("years"))
     chained = sorted(str(f.get("name")) for f in payload.get("critical_feeders") or []
@@ -2818,7 +2888,7 @@ def _lole_row(inp: _Inputs) -> dict:
             # pocket's bound as hours of that expectation the study did not resolve.
             where = "within" if hi <= limit else ("above" if lo > limit else "around")
             why += (f"; expected shortfall {mean:.3g} h/yr is {where} the {limit:g} h/yr goal, "
-                    f"with a CI of {lo:.3g} to {hi:.3g} h/yr")
+                    + (f"with a CI above {lo:.3g} h/yr" if hi == math.inf else f"with a CI of {lo:.3g} to {hi:.3g} h/yr"))
             for p in pockets:
                 pb = _num(p.get("bound_h_per_year"))
                 why += (f"; {', '.join(map(str, p.get('buses') or []))} behind "
@@ -2832,12 +2902,17 @@ def _lole_row(inp: _Inputs) -> dict:
     if payload.get("maintenance_note"):
         # DC chain 72 2b: nor its stored maintenance windows.
         why += f"; {payload['maintenance_note']}"
+    from services.adequacy.grid_connection import stored_notes
+
+    if notes := stored_notes(payload.get("batteries")):
+        why += "; " + " ".join(notes)
     # DC COH 03: a horizon summed from snapshot weights carries float noise
     # (4.000000000000004); it is a count of years, read as one.
     years = round(years, 6)
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
                 project_value={"lole_h_per_year": round(mean, 4),
-                               "ci_h_per_year": None if hi is None else [round(lo, 4), round(hi, 4)],
+                               "ci_h_per_year": (
+                                   None if hi is None else [round(lo, 4), None if hi == math.inf else round(hi, 4)]),
                                "horizon_years": years,
                                **({} if stage is None else {"period": stage["period"]})},
                 verdict=verdict, assumed=assumed,
@@ -3037,7 +3112,11 @@ def _gc03_run(inp: _Inputs):
 
 def _gc03_failed(what: str, error: dict) -> str:
     """The note of a GC-03 screen that could not run, with the run's reason when it gave one."""
+    from services import campus_electrical_service as ce
+
     why = error.get("error")
+    if why == ce.NOT_CALCULATED:
+        return why
     return (f"The {what} screen could not run: {why}" if isinstance(why, str) and why.strip()
             else f"The {what} screen could not run, and the run gave no reason")
 
@@ -3078,13 +3157,16 @@ def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None). ``older``: judged before every hour was."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    # Written only while the project does not say whether two links are one connection, or the study has a branch
-    # in a period the project has not: the cases that would have passed, and why they do not count.
+    # The cases that were not judged, and why while the project does not say whether two links are one connection, or
+    # the study has a branch in a period the project has not: then they are the cases that would have passed.
     open_ = _count(meta.get("not_judged", 0))
     split, years = (said.get("reason", "") if isinstance(said, dict) else None
                     for said in (meta.get("unstated_connections", {}), meta.get("branch_years", {})))
     why = " ".join(filter(None, (split, years))) if isinstance(split, str) and isinstance(years, str) else None
+    # Written for a connection that is normally open: no case is judged, whatever the links say.
+    open_reason = meta.get("not_judged_reason")
     if (None in (cases, failures, open_) or why is None
+            or not (open_reason is None or (isinstance(open_reason, str) and open_reason.strip()))
             or not all(isinstance(v, list) for v in lists.values())):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
@@ -3103,12 +3185,12 @@ def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
     table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
                 and int((frame["verdict"].astype(str) == "fail").sum()) == failures
                 # without unstated connections only a missing hour leaves an outage not judged, and ``judged`` counts it
-                and (not why or int((frame["verdict"].astype(str) == "not_judged").sum()) == open_)) if cases else True
+                and (not (why or open_reason) or int((frame["verdict"].astype(str) == "not_judged").sum()) == open_)) if cases else True
     if expect == "pass":  # a pass needs every row passing at every hour due
         table_ok = table_ok and bool((frame["verdict"].astype(str) == "pass").all()
                                      and (frame["hours_judged"] == frame["hours_due"]).all())
-    if (meta.get("verdict") != expect or failures > cases or judged > due or not table_ok or (open_ and not why)
-            or (why and expect == "pass")):
+    if (meta.get("verdict") != expect or failures > cases or judged > due or not table_ok or (open_ and not (why or open_reason))
+            or (why and expect == "pass") or (open_reason and (open_ != cases or failures or nc))):
         return None, "The run's planning record disagrees with its own counts"
     periods = frame["period"].nunique() if cases else 1
     words = [f"{cases} outage{'s' if cases != 1 else ''}{' (each period counted)' if periods > 1 else ''} screened at "
@@ -3118,30 +3200,40 @@ def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
         words.append(failing)
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
-    if open_:
+    if open_reason:
+        words = [f"Not judged: {open_reason}"]
+    elif open_:
         words = [*words, f"{open_} not judged: {why}"] if open_ < cases else [f"Not judged: {why}"]
     elif split and failures:
         words.append(f"The split of the flow over two links may be the only cause: {split}")
     if nc:
         words.append("The load flow has no solution before any outage, which fails every outage of the hour "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
-    if un:
+    if un and not open_reason:
         words.append(f"No contingency to screen ({', '.join(map(str, lists['unscreened'][:3]))}{', …' if un > 3 else ''}).")
     if ex:
         words.append(f"{ex} contingenc{'ies' if ex != 1 else 'y'} of the list {'were' if ex != 1 else 'was'} "
-                     f"left out, so the screen cannot pass "
+                     f"left out{'' if open_reason else ', so the screen cannot pass'} "
                      f"({', '.join(map(str, lists['excluded'][:3]))}{', …' if ex > 3 else ''}).")
     return planning_verdict(expect), " ".join(words)
 
 
 def _planning_rows(inp: _Inputs) -> list[dict]:
     """The planning-criteria row (``_planning_judged``); off-grid its note says the campus's own N-1 is
-    screened and the TSO's code does not apply."""
+    screened and the TSO's code does not apply, unless the connection is normally open (``_run_not_screened``)."""
     rows = _planning_judged(inp)
-    if grid_case(inp) != "grid":
+    if grid_case(inp) != "grid" and not _run_not_screened(inp):
         for r in rows:
             r["note"] = f"{r['note'].rstrip('.')}. {PLANNING_OFF_GRID}"
     return rows
+
+
+def _run_not_screened(inp: _Inputs) -> bool:
+    """The campus run's own N-1 is not screened: its connection is normally open, or its campus file cannot be
+    read. False without a run."""
+    ce, run = _gc03_run(inp)
+    kept = (ce.cs.CAMPUS_YAML, ce.PLANNING_META, ce.PLANNING_ERROR)
+    return any((run / f).is_file() for f in kept) and ce.planning_not_judged(run, {}) is not None
 
 
 def _planning_judged(inp: _Inputs) -> list[dict]:
@@ -3162,9 +3254,10 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     except ImportError as exc:  # pragma: no cover - build-shape branch
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=f"The planning screen needs gridspine ({exc})", **common)]
-    error = _read_json(run / ce.PLANNING_ERROR)
+    error = ce.closed_now(run) or _read_json(run / ce.PLANNING_ERROR)
     meta = _read_json(run / ce.PLANNING_META)
-    if (isinstance(error, dict) or isinstance(meta, dict)) and ce.contingency_list_changed(run.parent):
+    if ((isinstance(error, dict) or isinstance(meta, dict)) and ce.contingency_list_changed(run.parent)
+            and not ce.closed_now(run)):
         # GC-26: the run screened another list than the one stored now (or none): it no longer answers
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=ce.CONTINGENCY_CHANGED, **common)]
@@ -3175,6 +3268,10 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     if not isinstance(meta, dict):
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=_gc03_missing(run, "planning screen", CAMPUS_YAML), **common)]
+    why = ce.planning_not_judged(run, meta)
+    if why:
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=why, **common)]
     try:
         frame = pd.read_csv(run / PLANNING_CSV)
     except (OSError, ValueError):
@@ -3188,13 +3285,13 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     # the violations: the failing outages; hours without a load flow solution fail each of them, and count
     # by themselves only where nothing was screened
     violations = meta["failures"] or len(meta["not_converged"])
-    if not violations and meta.get("not_judged"):
+    if not violations and (meta.get("not_judged") or meta.get("not_judged_reason")):
         violations = None                              # the other cases were not judged: a zero would read as a result
     if verdict == "pass" and ce.unstated_not_recorded(run):
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=ce.UNSTATED_NOT_RECORDED, **common)]
     links = (meta.get("unstated_connections") or {}).get("links")
-    if links:                                          # the way to the field that settles it
+    if links and not meta.get("not_judged_reason"):    # the way to the field that settles it
         common["target"] = _target("connection", "Link", str(links[0]), "physical_connection")
     return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
                  note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
@@ -3276,7 +3373,7 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
         reason = None
         # a branch counted before it is built only makes the grid look stronger
         lacking = no_year(branch_differences(run))
-        error = _read_json(run / ce.STRENGTH_ERROR)
+        error = ce.closed_now(run) or _read_json(run / ce.STRENGTH_ERROR)
         meta = _read_json(run / ce.STRENGTH_META)
         tables = {}
         if isinstance(error, dict):
@@ -3647,7 +3744,9 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
     except ImportError:
         # A build without gridspine cannot read a run: one that is there reads unreadable, never "not run yet".
         return None, False, (d / "run").is_dir()
-    for name in (cs.COMPLIANCE_INVESTED_CSV, cs.COMPLIANCE_CSV):
+    # with switches in the file, the table with an earlier run's purchases is not this campus's
+    invested = () if ce.switches_now(d) else (cs.COMPLIANCE_INVESTED_CSV,)
+    for name in (*invested, cs.COMPLIANCE_CSV):
         f = d / "run" / name
         if f.is_file():
             try:
@@ -3817,6 +3916,9 @@ def _project_inputs(project, profile: str | None, source: str):
         if nc.is_file():
             with ce._netcdf_lock():
                 n = pypsa.Network(str(nc))
+            from services.solver.earlier_results import drop_a_plan_with_gaps
+
+            drop_a_plan_with_gaps(n)  # its sizes are none either (E1-62)
     return d, n, profile, codes, unsaved
 
 

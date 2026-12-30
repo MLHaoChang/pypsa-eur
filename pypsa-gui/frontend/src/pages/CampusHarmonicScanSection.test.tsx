@@ -38,12 +38,18 @@ describe('CampusHarmonicScanSection', () => {
     expect(screen.getByTestId('scan-chart')).toBeTruthy()
   })
 
-  it('shows a resonance that could not be judged as unknown, never as passed, with the reason', () => {
-    const note = 'Not judged: the campus file gives no build year for “NEW”, which the project has in some periods only.'
-    render(<CampusHarmonicScanSection scan={scan({ resonance: [resonance({ verdict: 'not_judged', note })] })} />)
-    const row = screen.getByTestId('scan-resonance')
-    expect(within(row).getByTestId('gr-verdict').dataset.verdict).toBe('unknown')
-    expect(within(row).getByTestId('scan-note').textContent).toBe(note)
+  it('a row that is not evaluated never reads pass, shows its reason, and is counted', () => {
+    render(<CampusHarmonicScanSection scan={scan({ resonance: [
+      resonance(),
+      resonance({ verdict: 'clear', margin_h: 0.9 }),
+      resonance({ verdict: 'not evaluated', margin_h: 0.9, note: 'Not judged: links that may be one connection count as two' }),
+      resonance({ verdict: 'a new verdict' as never, margin_h: 0.9 }),
+    ] })} />)
+    const rows = screen.getAllByTestId('scan-resonance')
+    expect(rows.map(r => within(r).getByTestId('gr-verdict').dataset.verdict)).toEqual(['warn', 'pass', 'unknown', 'unknown'])
+    expect(within(rows[2]).getByTestId('scan-note').textContent).toBe('Not judged: links that may be one connection count as two')
+    expect(rows.map(r => within(r).getByTestId('gr-verdict').textContent!.trim())).toEqual(['Warn', 'Pass', 'Not judged', 'Not judged'])
+    expect(screen.getByText('4 resonances · 1 inside the clearance · 2 not judged')).toBeTruthy()
   })
 
   it('writes the capacitor state in words, never as "MV_CAP=1/2"', () => {

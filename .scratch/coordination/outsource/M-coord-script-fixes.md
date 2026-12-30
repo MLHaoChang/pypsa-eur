@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent — written 2026-10-23; no review gate beyond CI
+Status: done (#705); merged 2026-10-23, checked against master 2026-12-30
 
 # Outsourced task M: Two fixes in `scripts/coord/` (verdict parsing, session context)
 

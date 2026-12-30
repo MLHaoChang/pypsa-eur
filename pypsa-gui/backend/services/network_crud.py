@@ -303,7 +303,20 @@ def _drop_unknown_extras(component_class: str, attr: str, kwargs: dict) -> dict:
         k: v for k, v in kwargs.items()
         if (k in allowed or k in columns or k in declared or k in set_ports) and k not in unset_ports
     }
+    # No model checks the others, and PyPSA converts them on the way in.
+    for k in kept.keys() - declared:
+        _refuse_no_cell_value(k, kept[k])
     return {**kept, **out_eh}
+
+
+def _refuse_no_cell_value(key: str, value) -> None:
+    """Refuse what no cell of a table can hold: a list, an object, a number too large for a float."""
+    try:
+        if value is None or isinstance(value, (str, float)) or math.isfinite(value):
+            return
+    except (TypeError, OverflowError):
+        pass
+    raise HTTPException(422, f"The value of '{key}' must be one text or one number.")
 
 
 def _normalise_flag_column(n, attr: str) -> None:
@@ -587,11 +600,25 @@ def _refuse_cost_basis_mismatch(n, component_class: str, row: dict, claimed: str
 
 
 def _refuse_reversed_grid_strength(component_class: str, row: dict, submitted=None) -> None:
-    """Catalogue 06: 422 when an edit leaves a slack's `sk_min_mva` above its `sk_max_mva`."""
-    from services.adequacy.eh_columns import check_grid_strength_pair
+    """Catalogue 06: 422 when an edit leaves a slack's `sk_min_mva` above its `sk_max_mva`, or a generator's least
+    reactive power above its most (E2-21)."""
+    from services.adequacy.eh_columns import check_grid_strength_pair, check_reactive_pair
 
     try:
         check_grid_strength_pair(component_class, row, submitted)
+        check_reactive_pair(component_class, row, submitted)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _refuse_unknown_connection(n, edit: dict) -> None:
+    """422 when an edit names a connection for a battery's control that is no grid connection of the site."""
+    if not edit.get("relief_protects"):
+        return
+    from services.adequacy.grid_connection import check_protected
+
+    try:
+        check_protected(n, edit["relief_protects"])
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -617,6 +644,7 @@ def _create_component(component_class: str, attr: str, name: str, kwargs: dict,
     kwargs = _drop_unknown_extras(component_class, attr, kwargs)
     _check_investment_parts(component_class, parts, row=kwargs, name=name)
     _refuse_reversed_grid_strength(component_class, kwargs)
+    _refuse_unknown_connection(n, kwargs)
     asset_ranges.check(component_class, kwargs)
     notice = check_fuel_curve(component_class, kwargs)
     with PyPSAService.get_lock():
@@ -896,6 +924,9 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         parts = {**current_parts, **submitted_parts}
         _check_investment_parts(component_class, parts, row=merged, name=name)
         _refuse_reversed_grid_strength(component_class, merged, submitted=kwargs)
+        if "relief_protects" not in df.columns or kwargs.get("relief_protects") != df.at[name, "relief_protects"]:
+            # The card sends its whole form: a name that has gone since does not block another edit.
+            _refuse_unknown_connection(n, kwargs)
         stored = df.loc[name].to_dict()
         asset_ranges.check(component_class, kwargs, stored=stored)
         check_parts_own_costs(component_class, parts, before=stored, submitted=kwargs)
@@ -961,6 +992,10 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
             vintage_service.rename_asset(n, component_class, name, new_name)
             asset_provenance.rename(n, component_class, name, new_name)
             component_identity.rename(n, component_class, name, new_name)
+            if component_class == "Link":
+                from services.adequacy.grid_connection import rename_protected
+
+                rename_protected(n, name, new_name)
             # Same fix for the time-series store — _user_ts keys carry the
             # column name, and without this the profile would be silently
             # lost on the next save+reload (re-apply skips entries whose
@@ -983,10 +1018,26 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         if changed:
             asset_provenance.mark_customised(n, component_class, new_name, {k: before[k] for k in changed})
         _normalise_flag_column(n, attr)
+    if new_name != name:
+        move_unit_size(n, name, new_name)
     desc = (f"Renamed {component_class.lower()} '{name}' → '{new_name}'"
             if new_name != name else f"Updated {component_class.lower()} '{name}'")
     change_log_service.log("update", component_class, new_name, desc + (f". {notice}" if notice else ""))
     return {"name": new_name, "notice": notice} if notice else {"name": new_name}
+
+
+def move_unit_size(n, old: str, new: str | None) -> None:
+    """Keep the unit size entered for a renamed asset, and drop a deleted one's (``new`` None), which a later asset of
+    that name would inherit: the solver settings hold it by name. Call it after the network lock is free."""
+    from dataclasses import replace
+
+    from services.adequacy import unit_size_entry
+
+    state = PyPSAService.get_solver_state()
+    with PyPSAService.get_solver_state_lock():
+        cfg = state.get("solver_config")
+        if (sizes := unit_size_entry.renamed(n, cfg, old, new)) is not None:
+            state["solver_config"] = replace(cfg, **{unit_size_entry.FIELD: sizes})
 
 
 def _rename_map_route(component_class: str, old: str, new: str) -> None:
@@ -1047,6 +1098,7 @@ def _delete_component(component_class: str, attr: str, name: str) -> None:
             raise HTTPException(404, f"{component_class} '{name}' not found")
         n.remove(component_class, name)
         purge_component_side_data(n, component_class, attr, name)
+    move_unit_size(n, name, None)
     change_log_service.log("delete", component_class, name, f"Deleted {component_class.lower()} '{name}'")
 
 

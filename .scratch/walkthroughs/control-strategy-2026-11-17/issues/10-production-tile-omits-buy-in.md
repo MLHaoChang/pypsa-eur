@@ -3,7 +3,7 @@
 
 # 10: The Production tile omits bought-in product, so Made + Lost ≠ Delivered
 
-Status: ready-for-agent
+Status: done (#1676); merged 2026-11-21, checked against master 2026-12-30
 Impact: medium
 Templates: Green Ammonia Hub (staged growth); any process template with a buy-in generator
 Found by: control-strategy walkthrough, 2026-11-17 (master 9491878d). Shot: `../shots/10-production-no-buy-in.png`

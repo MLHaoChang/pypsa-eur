@@ -93,17 +93,23 @@ def _absent_beside(net, dead, absent) -> list:
     return [f"{b} ({years_text(absent[b])})" for b in sorted(beside)]
 
 
-def no_supply(net, tol_mw, absent=None) -> str:
+def short_reason(why) -> str:
+    """The first sentence of :func:`hours_without_result`; anything else as it is."""
+    return why.split(" First one: ")[0]
+
+
+def no_supply(net, tol_mw, absent=None) -> tuple[str, tuple]:
     """
     Why the hour on ``net`` has no result, or "": units with power (above
     ``tol_mw``) stand on buses without supply. Names the buses, the units and
-    the open switches beside them. A load that draws nothing in this hour has
-    no power in this hour only. ``absent`` (``branch_years.not_there``) are the
-    branches the period leaves out; those beside the buses are named.
+    the open switches beside them; the buses again on their own. A load that
+    draws nothing in this hour has no power in this hour only. ``absent``
+    (``branch_years.not_there``) are the branches the period leaves out; those
+    beside the buses are named.
     """
     dead = dead_buses(net)
     if not dead:
-        return ""
+        return "", ()
     units = [
         (int(row["bus"]), str(row["name"]))
         for table in ("load", "sgen")
@@ -113,7 +119,7 @@ def no_supply(net, tol_mw, absent=None) -> str:
         and not abs(row["p_mw"]) <= tol_mw
     ]
     if not units:
-        return ""
+        return "", ()
     sw = net.switch[(net.switch["et"] == "b") & ~net.switch["closed"].astype(bool)]
     beside = sw["bus"].isin(dead) | sw["element"].isin(dead)
     opened = sorted({str(n).split("~")[0] for n in sw.loc[beside, "name"]})
@@ -127,9 +133,9 @@ def no_supply(net, tol_mw, absent=None) -> str:
     if opened:
         text = f"{text} Open: {named(opened)}."
     missing = _absent_beside(net, dead, absent or {})
-    return (
-        f"{text} Not in service in this period: {named(missing)}." if missing else text
-    )
+    if missing:
+        text = f"{text} Not in service in this period: {named(missing)}."
+    return text, tuple(buses)
 
 
 def standing(campus, rows):
@@ -170,24 +176,34 @@ DEAD = "no_supply"
 NO_RATING = "no_rating"
 IN_A_LOOP = "in_a_loop"
 NO_BALANCE = "no_balance"
-_UNJUDGED = {  # the words for one switch, then for several
-    DEAD: ("has no supply", "have no supply"),
-    NO_RATING: ("has no rated current", "have no rated current"),
+_UNJUDGED = {  # the words for one switch, then for several; “there”: in some cases only
+    DEAD: ("{} has no supply{there}.", "{} have no supply{there}."),
+    NO_RATING: (
+        "{} has no rated current. Enter it.",
+        "{} have no rated current. Enter them.",
+    ),
     IN_A_LOOP: (
-        "has another closed way beside it, so its share of the current is not known",
-        "have another closed way beside them, so their share of the current is not known",
+        "{} has a closed path in parallel{there}, so its share of the current is not known.",
+        "{} have a closed path in parallel{there}, so their shares of the current are not known.",
     ),
     NO_BALANCE: (
-        "joins buses whose power does not add up",
-        "join buses whose power does not add up",
+        "the calculated power on the two sides of {} does not balance{there}, so its current is not known.",
+        "the calculated power on the two sides of {} does not balance{there}, so their currents are not known.",
     ),
 }
 
 
-def unjudged(state, names) -> str:
-    """Why the switches ``names`` have no loading (``state``)."""
+def unjudged(state, names, some="") -> str:
+    """
+    Why the switches ``names`` have no loading (``state``). ``some``: "1 of 8"
+    when that holds in some of the cases only; a missing rating always holds.
+    """
     many = len(names) > 1
-    return f"Not judged: switch{'es' if many else ''} {named(names)} {_UNJUDGED[state][many]}."
+    some = "" if state == NO_RATING else some
+    words = _UNJUDGED[state][many].format(
+        f"switch{'es' if many else ''} {named(names)}", there=" there" if some else ""
+    )
+    return f"Not judged{f' in {some} cases' if some else ''}: {words}"
 
 
 def switch_flow(net, ratings) -> pd.DataFrame:

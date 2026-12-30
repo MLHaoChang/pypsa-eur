@@ -22,6 +22,7 @@ import threading
 from typing import Any, Callable, Iterable
 
 from models.energy_hub import AvailabilityTarget, ImportOverlaySpec
+from services.adequacy.solve_basis import reason_text
 
 logger = logging.getLogger("pypsa_gui.redundancy")
 
@@ -128,14 +129,18 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
         raise RedundancyScenarioError(
             "cannot select from an aborted redundancy compare")
     options = list(table.get("options") or [])
-    feasible = [
+    meeting = [
         o for o in options
         if o.get("status") in ("ok", "optimal")
         and not o.get("not_applicable")
         and o.get("meets_target") is True
-        and o.get("cost_at_target_eur") is not None
     ]
+    feasible = [o for o in meeting if o.get("cost_at_target_eur") is not None]
     if not feasible:
+        why = next((w for o in meeting if (w := reason_text(o.get("cost_reason")))), None)
+        if why:
+            raise RedundancyScenarioError(
+                f"no option can be picked by cost. Cost not established: {why}")
         raise RedundancyScenarioError(
             "no feasible redundancy option meets the ENS target")
     selected = min(feasible, key=lambda o: float(o["cost_at_target_eur"]))
@@ -557,6 +562,7 @@ def compare_redundancy_scenarios(
     ``max_solves`` is the caller's remaining LP budget (EH study ceiling):
     the loop stops before exceeding it and flags ``budget_exhausted``.
     """
+    from services.solver import held_reserves
     from services.solver_service import SolverConfig, run_simulation
 
     if scenarios is not None:
@@ -650,7 +656,9 @@ def compare_redundancy_scenarios(
                 "scenario_id": sid,
                 "status": status,
                 "condition": condition,
+                "island_reserves": held_reserves.state(nn) if status in ("ok", "optimal") else None,
                 "cost_at_target_eur": cost.get("total_system_cost_eur"),
+                "cost_reason": reason_text(cost.get("total_system_cost_reason")),
                 "achieved_ens_mwh": achieved,
                 "cap_mwh": cap,
                 "binding": tgt.get("binding"),
@@ -686,6 +694,8 @@ def compare_redundancy_scenarios(
         "aborted": aborted,
         "budget_exhausted": budget_exhausted,
         "comparable_solved": len(solved),
+        "reserves_note": held_reserves.said_of_costs(
+            (o["scenario_id"], o["island_reserves"]) for o in solved),
         "effective_voll": effective_voll_used,
         "voll_defaulted": voll_was_defaulted,
         # P11 (plan R3): the pinned cadence says finalists are MC-certified,

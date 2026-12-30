@@ -68,7 +68,7 @@ def test_build_years_that_change_nothing_stop_no_island_check(tmp_path):
             settings,
             static,
             cuts.to_csv(),
-            *((run / f).read_text() for f in (D.FREQ_EVENTS_CSV, D.FREQ_E1_HOURLY_CSV)),
+            (run / D.FREQ_EVENTS_CSV).read_text(),
             *((run / f).read_text() for f in D.ISLAND_STATIC_CSV.values()),
         )
     assert tables["with"] == tables["without"]
@@ -94,7 +94,6 @@ def test_without_the_build_year_no_event_of_the_period_passes(tmp_path):
     summary = D.island_frequency_campus(run)
     for name, column in (
         (D.FREQ_EVENTS_CSV, "ok"),
-        (D.FREQ_E1_HOURLY_CSV, "ok"),
         (D.FREQ_BRIDGE_CSV, "ok"),
         (D.FREQ_UPS_CSV, "autonomy_ok"),
     ):
@@ -102,14 +101,14 @@ def test_without_the_build_year_no_event_of_the_period_passes(tmp_path):
         assert was[column].map(F.passed).any() == (name != D.FREQ_BRIDGE_CSV), name
         assert not now[column].map(F.passed).any(), name
         assert list(now[column].map(F.failed)) == list(was[column].map(F.failed)), name
-    sweep = pd.read_csv(run / D.FREQ_E1_HOURLY_CSV)
-    assert set(sweep.loc[~sweep["ok"].map(F.failed), "binding"]) == {
+    events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    assert set(events.loc[~events["ok"].map(F.failed), "binding"]) == {
         f"not judged: {WHY}"
     }
     # the fails and the lists of them are as before
-    assert before["e1_failing_hours"] == summary["e1_failing_hours"] == [[2030, 2]]
+    assert before["failing_hours"] == summary["failing_hours"] == [[2030, 2]]
     assert summary["not_judged"] == [f"not judged: {WHY}"]
-    assert [2030, 0] in summary["not_judged_hours"]
+    assert [2030, 0, f"not judged: {WHY}"] in summary["not_judged_hours"]
     with pytest.raises(ContractError, match="settings cannot be recommended: the camp"):
         D.gfm_settings_campus(run, max_sims=10)
 
@@ -118,13 +117,13 @@ def test_a_planned_opening_of_the_period_does_not_pass_either(tmp_path):
     s = campus_spec(scenarios=("planned",))
     run = write_run(tmp_path / "run", s)
     assert (
-        D.island_frequency_campus(run, every_hour=False)["planned_infeasible_hours"]
+        D.island_frequency_campus(run)["planned_infeasible_hours"]
         == []
     )
     assert pd.read_csv(run / D.FREQ_PLANNED_CSV)["feasible"].map(F.passed).all()
     (run / D.BRANCH_YEARS_JSON).write_text(json.dumps({"later": {"NEWC": [2030]}}))
     assert (
-        D.island_frequency_campus(run, every_hour=False)["planned_infeasible_hours"]
+        D.island_frequency_campus(run)["planned_infeasible_hours"]
         == []
     )
     assert pd.read_csv(run / D.FREQ_PLANNED_CSV)["feasible"].isna().all()
@@ -134,7 +133,7 @@ def test_a_planned_opening_of_the_period_does_not_pass_either(tmp_path):
 def test_only_the_periods_named_are_held_back(tmp_path, periods, held):
     run = feeder_run(tmp_path, stated=False)
     (run / D.BRANCH_YEARS_JSON).write_text(json.dumps({"later": {"NEWC": periods}}))
-    D.island_frequency_campus(run, every_hour=False)
+    D.island_frequency_campus(run)
     assert pd.read_csv(run / D.FREQ_EVENTS_CSV)["ok"].map(F.passed).any() == (not held)
 
 

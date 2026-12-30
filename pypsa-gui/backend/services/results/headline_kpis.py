@@ -580,4 +580,11 @@ def headline_kpis(
                 template=template,
                 n=ctx.network,
             )
+        if c["id"] == "system_cost" and c["state"] == "ready":
+            from services.solver.held_reserves import said_of_solve
+            from services.solver.module_stages import plan_caveat
+
+            said = [f(ctx.network) for f in (plan_caveat, said_of_solve)]
+            if any(said):
+                c["caveat"] = " ".join(filter(None, said))
     return {"kind": kind, "cards": cards}

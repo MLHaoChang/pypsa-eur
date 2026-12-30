@@ -232,6 +232,9 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
                 continue
             try:
                 coerced[col] = float(value)
+            except OverflowError:
+                raise HTTPException(422,
+                    f"Column '{col}' got a number that is too large.") from None
             except (TypeError, ValueError):
                 raise HTTPException(400,
                     f"Column '{col}' is numeric ({col_dtype}); got non-numeric "
@@ -547,6 +550,9 @@ def apply_bulk_update(body: dict) -> dict:
                         continue
                     try:
                         coerced[col] = float(value)
+                    except OverflowError:
+                        raise HTTPException(422,
+                            f"Column '{col}' got a number that is too large.") from None
                     except (TypeError, ValueError):
                         raise HTTPException(400,
                             f"Column '{col}' is numeric ({col_dtype}); got non-numeric "
@@ -601,14 +607,17 @@ def apply_bulk_update(body: dict) -> dict:
 
         # Catalogue 06: a slack's minimum short-circuit power never above its maximum, on each target's own merged
         # row, before the first write. (A row named twice is refused above, so no row has two batches.)
-        from services.network_crud import _refuse_reversed_grid_strength
+        from services.network_crud import _refuse_reversed_grid_strength, _refuse_unknown_connection
 
         from services.transformer_rules import _sanitise_transformer_type
 
         for _targets, coerced in pending:
             if component_class == "Transformer" and coerced.get("type"):
-                # As on the single edit: a GUI preset label is no PyPSA type, so it is dropped, not stored.
-                coerced["type"] = _sanitise_transformer_type(n, coerced)["type"]
+                # As on the single edit: a GUI preset's label is dropped, another unknown type refused.
+                # Each target is compared with its own type; the results differ in blanks or a dropped label only.
+                kept = {_sanitise_transformer_type(n, coerced, [df.at[t, "type"]])["type"] for t in _targets}
+                coerced["type"] = min(kept, key=len)
+            _refuse_unknown_connection(n, coerced)
             for t in _targets:
                 _refuse_reversed_grid_strength(component_class, {**df.loc[t].to_dict(), **coerced}, coerced)
                 # Expert catalogue 10: a pair such as the voltage band is judged on each target's merged row.

@@ -91,14 +91,23 @@ def checked_numbers(record):
 
 
 def numbers_in(headers):
-    """Numbers in every header value except content-length, the body's byte
-    count, which the framework sets and which could equal a fact by chance."""
+    """Numbers in every header value except those the framework sets, which could
+    equal a fact by chance: the body's byte count and the replica's random hex id."""
     return {
         n
         for name, value in headers.items()
-        if name.lower() != "content-length"
+        if name.lower() not in ("content-length", "x-pypsa-replica")
         for n in NUMBER.findall(value)
     }
+
+
+def test_numbers_in_leaves_out_the_framework_s_headers():
+    headers = {
+        "Content-Length": "4096",
+        "X-PyPSA-Replica": "64608e4381215244",
+        "x-checked-chart": "rows 12",
+    }
+    assert numbers_in(headers) == {"12"}
 
 
 def keys_in(value):

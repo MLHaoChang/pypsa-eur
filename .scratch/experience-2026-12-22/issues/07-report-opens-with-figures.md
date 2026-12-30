@@ -1,6 +1,6 @@
 # The report on screen opens with the figures
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: The summary figures come first, but each disclosure is still its own red-bordered box with no single How to read these figures group.
 Size: M
 Changes an owner decision: No. Carries out RPT-04 for the evidence-only report.
 
