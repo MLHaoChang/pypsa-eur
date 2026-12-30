@@ -372,10 +372,10 @@ def test_without_a_cuts_file_the_solve_has_no_cuts(tmp_path, monkeypatch):
     assert island_mod.load_project_island()["cuts"] == []
 
 
-def test_a_cuts_file_that_is_not_json_is_refused_with_its_name(tmp_path, monkeypatch):
+def test_a_cuts_file_that_is_not_json_is_refused_by_name(tmp_path, monkeypatch):
     _project_dir(tmp_path, monkeypatch)
     (tmp_path / "island_cuts.json").write_text("{not json")
-    with pytest.raises(IslandRefusal, match="island_cuts.json"):
+    with pytest.raises(IslandRefusal, match="applied frequency cuts of this project cannot be read"):
         island_mod.load_project_island()
 
 

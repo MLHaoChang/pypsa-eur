@@ -273,14 +273,38 @@ CUTS_FILE = "island_cuts.json"
 
 def load_applied_cuts(storage_dir) -> list[dict]:
     """The applied cuts of the project at ``storage_dir`` (``[]`` without
-    ``island_cuts.json``); a file that is not JSON is refused by name."""
+    ``island_cuts.json``), each with the five values of a cut; a file that holds anything else is refused by name."""
     path = pathlib.Path(storage_dir) / CUTS_FILE
     if not path.is_file():
         return []
     try:
-        return list(json.loads(path.read_text()).get("cuts") or [])
-    except (json.JSONDecodeError, AttributeError) as exc:
-        raise IslandRefusal(f"{CUTS_FILE} is not valid: {exc}") from exc
+        cuts = json.loads(path.read_text(encoding="utf-8")).get("cuts") or []
+    except (ValueError, AttributeError, RecursionError):
+        cuts = None
+    if not isinstance(cuts, list) or not all(map(_is_cut, cuts)):
+        raise IslandRefusal(CUTS_UNREADABLE)
+    return [{key: cut[key] for key in _CUT_KEYS} for cut in cuts]
+
+
+CUTS_UNREADABLE = (
+    "The applied frequency cuts of this project cannot be read, so a run with the island requirements cannot start. "
+    "Clear all cuts, then propose them again."
+)
+
+
+_CUT_KEYS = ("period", "hour", "scenario", "kind", "required")
+
+
+def _is_cut(cut) -> bool:
+    """Whether a stored cut has the five values that every reader takes from it."""
+    try:
+        return (
+            all(0 <= int(cut[key]) < 1_000_000 for key in ("period", "hour"))
+            and all(cut[key].isprintable() and len(cut[key]) <= 40 for key in ("scenario", "kind"))
+            and math.isfinite(cut["required"])
+        )
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+        return False
 
 
 def fingerprint_part(cfg, storage_dir) -> str | None:
@@ -300,7 +324,7 @@ def fingerprint_part(cfg, storage_dir) -> str | None:
     try:
         inputs = {"island": json.loads(sidecar.read_text()) if sidecar.is_file() else None,
                   "cuts": load_applied_cuts(storage_dir), "f_hz": campus_f_hz(storage_dir)}
-    except (ValueError, OSError, IslandRefusal) as exc:
+    except (ValueError, OSError, RecursionError, IslandRefusal) as exc:
         return json.dumps({"invalid": str(exc)})
     return json.dumps(inputs, sort_keys=True)
 

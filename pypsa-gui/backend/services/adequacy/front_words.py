@@ -15,6 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services.adequacy.front import _CURRENCY_SYMBOL
+from services.adequacy.lole_verdict import finite
 from services.adequacy.ram_inputs import mw_note_field
 from services.adequacy.solve_basis import reason_text
 
@@ -88,7 +89,7 @@ def _sig(v: float) -> str:
 
 
 def _num(v: Any) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and math.isfinite(v) else None
+    return finite(v)
 
 
 def _label(i: int) -> str:
