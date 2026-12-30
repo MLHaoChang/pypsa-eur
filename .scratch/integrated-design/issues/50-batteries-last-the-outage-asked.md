@@ -26,7 +26,9 @@ Blocked by: #3541 (issue 48)
    - The power limit is missing: in no hour of the window more than the batteries' rating.
    - The plan's row ignores the battery's lowest level, the table respects it. The check respects it; the row follows with condition 9.
 3. **Hours in which the connection is open don't apply:** the plan runs without the grid there already. They read "does not apply", never "passed".
-4. **Fuel:** where `fuel_autonomy_h` is entered, the fuel store is checked or named as not checked. Reuse `services/solver/island_fuel` (#3290), no second rule.
+4. **Fuel:** where `fuel_autonomy_h` is entered, the fuel store is checked or named as not checked. Reuse `services/solver/island_fuel` (#3290), no second rule. Two cases read "pass" today with no word about fuel in the verdict (GK GridSpine, 30 December, on #3541 @43d4f88b):
+   - The reserves are held, but a fixed tank is too small for `fuel_autonomy_h`. Only the solve's log says so. That is a known failure: the verdict fails, with the fuel that is missing.
+   - "ups_bridged" is studied and the reserves are not held: E4 judges the time, nothing judges the fuel. So the fuel is checked for every scenario, also where E4 does the rest.
 5. A window longer than the rest of the period: as in the plan's row (it wraps where the stores do, else it stops).
 6. **Results:** short in an hour = that hour fails, with the MWh or MW missing. A value that isn't known = "not judged". Both count in `hour_verdicts`, in `campus_island_verdict.judge` and in `mg_frequency`. With the check in, the "not checked" words of #3541 go for the runs that have it.
 7. **Not a frequency failure:** no frequency cut and no search for grid-forming settings follows from it. The way out is named: more stored energy, another genset, or a shorter time asked.
@@ -42,9 +44,11 @@ By hand: critical load 10 MW, losses 0.2 MW, two gensets of 6 MW, one out, 4 h a
 - 3 h asked (12.6 MWh): passes.
 - The plan's row, same battery at 10 %: at least 16.8 / 0.95 + 2.5 = 20.18 MWh in it. Mutant: level left out (17.68 MWh). With level 0 nothing changes, to the last digit.
 - The solve rule: a plan with a level above 0 reads out of date, one with level 0 doesn't.
+- Reserves held, a fixed tank for half of `fuel_autonomy_h`: fails. Mutant: only the log says so.
+- "ups_bridged" alone, reserves not held, the same tank: fails on fuel while E4 passes. The tank's content not known: not judged.
 - An hour with the connection open: does not apply. Mutant: counted as passed.
 - Stored energy not known: not judged.
-- "planned" alone and "seamless" alone: both checked. "ups_bridged" alone: E4 as before, to the last digit.
+- "planned" alone and "seamless" alone: both checked. "ups_bridged" alone: E4 as before, to the last digit, and the fuel beside it.
 - Data centre and both microgrids as they are on master: the hours that fail or are not judged stand in the PR. **If one of these examples fails, that goes to the planning lead first,** before the check goes live.
 
 **Not in it:** any purchase that follows from a failed hour.
