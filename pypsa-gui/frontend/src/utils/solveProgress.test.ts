@@ -20,9 +20,9 @@ describe('solveProgressLabel', () => {
     expect(solveProgressLabel(['gridspine handoff 9/6'])).toBe('Preparing the handoff · step 6 of 6')
   })
   it('does not read the run’s start and end lines as stages', () => {
-    const stage = 'grid study year_study 1/3'
+    const stage = 'Planning → dynamics year_study 1/3'
     const label = solveProgressLabel([stage])
-    for (const end of ['grid study run completed', 'grid study run aborted', 'grid study run starting for p1']) {
+    for (const end of ['Planning → dynamics run completed', 'Planning → dynamics run aborted', 'Planning → dynamics run starting for p1']) {
       expect(solveProgressLabel([stage, end])).toBe(label)
     }
   })

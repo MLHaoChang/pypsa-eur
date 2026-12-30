@@ -13,7 +13,7 @@ const STAGE_WORDS: Record<string, string> = {
   invest: 'Planning investment', gfm_settings: 'Tuning grid-forming settings', done: 'Finishing',
 }
 
-const STAGE_LINE = /(?:^|\s)(?:grid study|gridspine|campus) (\w+)(?: (\d+)\/(\d+))?\s*$/
+const STAGE_LINE = /(?:^|\s)(?:Planning → dynamics|gridspine|campus) (\w+)(?: (\d+)\/(\d+))?\s*$/
 
 export function solveProgressLabel(lines: readonly string[]): string {
   for (let i = lines.length - 1; i >= 0; i--) {

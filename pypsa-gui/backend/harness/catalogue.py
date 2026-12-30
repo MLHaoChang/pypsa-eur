@@ -1658,7 +1658,7 @@ TOOLS: list[dict[str, Any]] = [
         "could not be read, so its counts are 0 and its objective is null), "
         "parent_project, scenario_description, "
         "scenario_type, project_kind (null = capacity_expansion; "
-        "'planning_dynamics' for a grid study), study_owned, "
+        "'planning_dynamics' for a Planning → dynamics project), study_owned, "
         "owner_study_id, owner_study_name (study_owned = a decision study's own "
         "option or tornado fork; leave it to the study), bundle_owned, "
         "owner_bundle_id (bundle_owned = one of a scenario bundle's three forks; "
@@ -2147,7 +2147,7 @@ TOOLS: list[dict[str, Any]] = [
         "project_readiness",
         "Check project kind, saved/dirty state, network validation, time-series store, solver availability, "
         "and result freshness without running a solve. Defaults to the active project. "
-        "Returns ready, blockers, and next_tools; a grid study returns run/config/source freshness. "
+        "Returns ready, blockers, and next_tools; a Planning → dynamics run returns run/config/source freshness. "
         "engines lists what this project can run from chat, each {kind, label, tool, ready}; "
         "ask_engine lists the ready kinds when more than one is ready. A bare \"run\" then asks "
         "once with ask_user, one option per listed engine, before any run tool; with one ready "
@@ -2156,7 +2156,7 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _t(
         "wait_for_job",
-        "Wait locally for a solve-queue/grid study UUID, foreground simulation/AC-PF "
+        "Wait locally for a solve-queue/Planning → dynamics UUID, foreground simulation/AC-PF "
         "(fg:… from run_simulation / run_ac_pf_stage), adequacy/study job "
         "(ad:… from run_fmea_sweep / frontier / mc / coupling / margin / eh / "
         "investment_case), or report job (rpt:… from generate_report / "
@@ -2173,7 +2173,7 @@ TOOLS: list[dict[str, Any]] = [
         "cancel_job",
         "Cancel one job by the handle you were given: fg:… (run_simulation / "
         "run_ac_pf_stage), ad:… (study jobs), rpt:… (report jobs) or a "
-        "solve-queue/grid study UUID. Runs that family's own abort as you and "
+        "solve-queue/Planning → dynamics UUID. Runs that family's own abort as you and "
         "reports only what it verified: `cancel` is cancelled (stopped and the "
         "worker exited), cancel_requested (sent; it stops at its next boundary), "
         "already_finished (nothing sent) or finished_first (it ended another way; "
@@ -2186,7 +2186,7 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _t(
         "get_study_evidence",
-        "Read bounded evidence from a completed grid study run: connection, capacity, or ranked_snapshots. "
+        "Read bounded evidence from a completed Planning → dynamics run: connection, capacity, or ranked_snapshots. "
         "Supports check, status, hour, assessment_id, bus filters and offset/limit pagination (default 10, max 50). "
         "Returns items, total_count, has_more, counts_before_status_filter, failed_count_before_status_filter, "
         "run_id/fingerprint and freshness. check='connection' counts overall connection outcomes across ALL "
