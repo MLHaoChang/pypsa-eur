@@ -1,6 +1,6 @@
 # te 58 follow-up: the study's solve is not served after a new sign-in and "Resume project"
 
-Status: needs-triage
+Status: needs-triage; partly done (#3085), checked 2026-12-30; left: After signing in again the study's solve is still not restored for the results pages, so figures come from the live network; some views now warn and ask for a re-run.
 
 Found in the te 58 PR 2 walkthrough (H2 staged, `eh_h2_hub_staged`). After the Guided study (no dispatch solve), the Results routes serve the study's solve (#2217) until the user signs in again and resumes the project. Then `/api/results/cost_breakdown` answers a plain 204 (no `X-Results-State`), and Expert Summary falls back to the study-only verdict without the figures.
 

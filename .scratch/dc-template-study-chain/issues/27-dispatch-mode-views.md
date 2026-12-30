@@ -3,7 +3,7 @@
 
 # 27 Dispatch mode views
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3068), checked 2026-12-30; left: The normal-day and bad-day dispatch is calculated and stored, but the screens that show it are not built.
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: UX
