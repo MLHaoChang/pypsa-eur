@@ -3,7 +3,7 @@
 
 # The two `on_event("startup")` handlers in main.py never run
 
-Status: claimed
+Status: done (#3089); merged 2026-12-22, checked against master 2026-12-30
 Type: task
 
 ## What is wrong

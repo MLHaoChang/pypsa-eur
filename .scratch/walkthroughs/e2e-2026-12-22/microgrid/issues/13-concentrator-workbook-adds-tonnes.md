@@ -1,6 +1,6 @@
 # Concentrator workbook adds tonnes to GWh
 
-Status: ready-for-agent
+Status: done (#3137); merged 2026-12-23, checked against master 2026-12-30
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 

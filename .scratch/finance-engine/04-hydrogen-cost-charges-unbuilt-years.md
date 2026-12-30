@@ -3,7 +3,7 @@
 
 # 04 (E1-27) — The cost per kg of hydrogen charges a plant for years before it is built
 
-Status: built
+Status: done (#3232); merged 2026-12-24, checked against master 2026-12-30
 Found by: the measurement for E1-26 (stages of limits per period in the cost breakdown).
 
 ## Symptom

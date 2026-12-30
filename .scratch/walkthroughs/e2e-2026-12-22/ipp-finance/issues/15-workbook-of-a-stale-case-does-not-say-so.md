@@ -1,6 +1,6 @@
 # The investment workbook of an out-of-date case carries no mark
 
-Status: needs-triage
+Status: done (#3153); merged 2026-12-29, checked against master 2026-12-30
 Severity: minor
 Area: IPP and investment (e2e walkthrough 2026-12-22)
 

@@ -3,7 +3,7 @@
 
 # 02 · E5-02: with a comparison site, divide by the energy the investment adds
 
-Status: ready-for-human; built; the owner decides BC-LCOE-2 (product equipment, one switch, below)
+Status: done (#3146, #3248); merged 2026-12-25, checked against master 2026-12-30
 
 Finding: `.scratch/engine-check-2026-12-22/issues/e5-02-*.md` on `claude/engine-check-e5-economics`. Owner decision BC-LCOE-1 (2026-12-22; `docs/agents/owner-decisions.md` on the coordinator's branch, not on master yet):
 

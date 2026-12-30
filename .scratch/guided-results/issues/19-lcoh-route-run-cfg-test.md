@@ -3,7 +3,7 @@
 
 # 19 `GET /results/lcoh` has no test that it prices with the run's own config
 
-Status: needs-triage
+Status: done (#2611); merged 2026-12-12, checked against master 2026-12-30
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

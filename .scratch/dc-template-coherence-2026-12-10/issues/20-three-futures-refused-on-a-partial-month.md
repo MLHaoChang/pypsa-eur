@@ -3,7 +3,7 @@
 
 # 20 "Make three futures" is refused on the DC template: a partial month
 
-Status: needs-triage
+Status: done (#2552); merged 2026-12-11, checked against master 2026-12-30
 Type: bug
 Confidentiality: SAGC-1. Public standards and generic engineering only.
 Source: DC COH 03 (PR #2642), found 2026-12-12 while taking shots. UX (46) asked for it to be filed.

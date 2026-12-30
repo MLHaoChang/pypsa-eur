@@ -1,6 +1,6 @@
 # An island is asked for grid data and told to run a study it ran
 
-Status: needs-triage
+Status: done (#3203); merged 2026-12-24, checked against master 2026-12-30
 Severity: minor
 Area: microgrid (e2e walkthrough 2026-12-22)
 

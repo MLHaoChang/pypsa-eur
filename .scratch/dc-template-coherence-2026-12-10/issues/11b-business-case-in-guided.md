@@ -3,7 +3,7 @@
 
 # Business case from Guided: a revenue model in §7
 
-Status: in-review
+Status: done (#2769); merged 2026-12-15, checked against master 2026-12-30
 Blocked by: 04
 Type: enhancement
 Model: Sonnet. Review: GK B + UX.

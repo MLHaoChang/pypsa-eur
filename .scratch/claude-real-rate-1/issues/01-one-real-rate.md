@@ -1,6 +1,6 @@
 # 01: The sizing solve and the finance step use the same rate
 
-Status: claimed; both plan verdicts are GO WITH CONDITIONS, code is WIP on `claude/real-rate-1`; REAL-RATE-2 plan is with GK finance (3), GK app (8) and the owner
+Status: done (#3116); merged 2026-12-23, checked against master 2026-12-30
 
 Owner decision REAL-RATE-1 (22 December 2026). Read on master `05ac647b`; nothing solved yet.
 

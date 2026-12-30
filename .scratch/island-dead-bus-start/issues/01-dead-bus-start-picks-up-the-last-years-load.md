@@ -3,7 +3,7 @@
 
 # The start from a dead bus picks up the last year's load in every year
 
-Status: ready-for-human
+Status: done (#3215); merged 2026-12-28, checked against master 2026-12-30
 Rank: A
 Area: E3, control design and dynamics
 

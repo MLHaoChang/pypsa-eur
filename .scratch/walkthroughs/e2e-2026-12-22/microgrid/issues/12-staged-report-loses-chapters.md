@@ -1,6 +1,6 @@
 # Reports on staged projects lose capacity, dispatch and prices, with a false reason
 
-Status: ready-for-agent
+Status: done (#3205); merged 2026-12-24, checked against master 2026-12-30
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 

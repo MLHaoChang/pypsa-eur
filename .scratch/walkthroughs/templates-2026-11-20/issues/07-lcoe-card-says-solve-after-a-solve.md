@@ -3,7 +3,7 @@
 
 # 07 — Guided Results: the LCOE card says "solve the project" right after a run
 
-Status: needs-triage
+Status: done (#2217); merged 2026-12-02, checked against master 2026-12-30
 Impact: medium
 Templates: DC, H2, microgrid
 Found by: template walk, 2026-11-20 (master 1f6905e3); raised by UX 3 review of #1777

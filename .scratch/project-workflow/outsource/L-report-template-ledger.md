@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent — gatekeeper reviews the plan first (a new report seam; E1a's condition 3); written 2026-10-23
+Status: done (#704); merged 2026-10-26, checked against master 2026-12-30
 
 # Outsourced task L: Reports list the project's template ledger in an assumptions appendix (E1)
 

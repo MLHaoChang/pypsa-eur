@@ -3,7 +3,7 @@
 
 # Frontier panel: a step whose cost was not established reads "no plan meets this target"
 
-Status: needs-triage
+Status: done (#3060, #3288); merged 2026-12-29, checked against master 2026-12-30
 Review: UX
 Blocked by: none (follows #2241, AA 21)
 Size: S

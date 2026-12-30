@@ -3,7 +3,7 @@
 
 # 08 — Adding a less available unit behind a grid import lowers the firm capacity
 
-Status: ready-for-human
+Status: done (#3280); merged 2026-12-25, checked against master 2026-12-30
 Rank: B
 Blocked by: 06 (E1-31)
 Gated: GK A; the plan goes to the gatekeeper first

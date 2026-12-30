@@ -1,6 +1,6 @@
 # The frequency summary and the report do not count a UPS that runs empty
 
-Status: ready-for-agent
+Status: done (#3187); merged 2026-12-25, checked against master 2026-12-30
 
 `campus_freq_ups.csv` says for each UPS and event whether its battery held out (`autonomy_ok`). The cuts loop reads it (`services/campus_island_verdict.py`), but these do not:
 

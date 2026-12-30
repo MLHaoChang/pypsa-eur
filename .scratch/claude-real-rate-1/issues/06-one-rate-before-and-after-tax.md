@@ -1,6 +1,6 @@
 # 06: The sizing's 7 % is before tax, the finance step's 7 % is after tax
 
-Status: ready-for-agent
+Status: done (#3405); merged 2026-12-25, checked against master 2026-12-30
 
 Found while explaining the table of REAL-RATE-1 (issue 01). The sizing knows no tax: it buys an asset when its savings return 7 % (4.90 % real) before tax. The finance step takes about 30 % of the profit as tax (corporate and trade tax), writes the asset off over its tax life, and still asks for 7 %. An asset that just pays in the sizing therefore loses a little after tax.
 

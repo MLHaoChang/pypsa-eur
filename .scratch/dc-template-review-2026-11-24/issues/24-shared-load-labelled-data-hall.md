@@ -3,7 +3,7 @@
 
 # 24 The shared Load type is labelled "Data hall" on non-DC sites
 
-Status: needs-triage
+Status: done (#3260); merged 2026-12-24, checked against master 2026-12-30
 Review: UX
 Size: S
 Source: UX (48) follow-up from the review of #2681 (Site 3D legend)

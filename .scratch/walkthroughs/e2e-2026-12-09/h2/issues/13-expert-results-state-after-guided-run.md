@@ -1,6 +1,6 @@
 # H2 hub walk 13: expert results state after guided run
 
-Status: needs-triage
+Status: done (#3260); merged 2026-12-24, checked against master 2026-12-30
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file (known: template-e2e 16))
 

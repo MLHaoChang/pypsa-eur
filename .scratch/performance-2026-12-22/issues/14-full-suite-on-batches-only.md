@@ -1,6 +1,6 @@
 # Run the full GUI backend suite only on a batch PR
 
-Status: claimed
+Status: done (#3086); merged 2026-12-29, checked against master 2026-12-30
 Type: task
 Owner decisions: CI-FULL-1, BATCH-TEST-1, GATE-FILES-1
 

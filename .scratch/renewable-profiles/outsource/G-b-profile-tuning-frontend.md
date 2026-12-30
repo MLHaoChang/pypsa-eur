@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent once G-a has merged (split from brief G on 2026-10-23 by owner decision; written against `origin/master` `bcd81b268`, plan-reviewed by the gatekeeper)
+Status: done (#1370, #1382); merged 2026-11-11, checked against master 2026-12-30
 
 # Outsourced task G-b: tune a wind or solar profile, and compare it with what the generator has now (the GUI)
 

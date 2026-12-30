@@ -3,7 +3,7 @@
 
 # 24 "Overwrite & Create" keeps the old project's uploads, reports and side files
 
-Status: needs-triage
+Status: needs-triage; partly done (#3058), checked 2026-12-30; left: 'Overwrite & Create' no longer keeps the old chat, but still keeps the old project's uploads, reports and layout.
 Review: GK B + Security
 Blocked by: none
 Size: S

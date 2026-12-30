@@ -1,6 +1,6 @@
 # E1-64: a sized transformer with a type gets its impedance from the size that was entered
 
-Status: ready-for-agent
+Status: done (#3501); merged 2026-12-29, checked against master 2026-12-30
 Severity: rank A (coordinator, 2026-12-29): a voltage check that fails can read as passed. Built in its own pull request.
 Found: GK A2 in the review of #3488, 2026-12-29
 
