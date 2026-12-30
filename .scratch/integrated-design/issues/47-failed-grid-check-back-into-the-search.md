@@ -3,11 +3,11 @@
 
 # 47 A failed grid check leads back into the search
 
-Status: GO with conditions from GK A2 and GK GridSpine (28 December, on 6bcf41b5f2); their conditions are in the text below. Nobody builds before #3351 is on master
+Status: GO with conditions from GK A2 and GK GridSpine (28 December, on 6bcf41b5f2); their conditions are in the text below. #3351 is on master since 29 December
 Size: PR 0 (S to M), PR 1 (M), PR 2 (measured on both: waits, see Microgrid)
 Review: GK A2 (search, confirmation, words), GK GridSpine (checks, needs), GK app (stored record), UX
-Blocked by: #3351 on master; PR 2 also by 06
-Belongs to: 08, condition 12. Builder: P0 by default
+Blocked by: PR 0: #3541. PR 1: PR 0 and 49. PR 2 waits
+Belongs to: 08, condition 12. Builder of PR 0: session_01G7qCunoftmTtM1dH9Vtz54
 
 **Goal:** The run proposes the cheapest design that reaches the goal **and** fails no grid check, or says that none on offer does.
 
