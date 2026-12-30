@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
+from types import SimpleNamespace
+
+import openpyxl
+import pytest
 
 from services.finance import ageing_words as W
+from services.finance.export_xlsx import _put, say_ageing
 from services.results_workbook.business_case import reason_words
+from services.solver import stopped_solves
 
 _LEAD = "Not established: the effect of solar and wind ageing is not known, because "
 _CODE = "line_not_established:ageing_not_established:"
@@ -77,3 +84,31 @@ def test_the_frontend_says_the_same():
         "reasons": {k: list(v) for k, v in W.REASONS.items()},
         "targets": W.TARGETS,
     }
+
+
+def test_a_long_note_without_a_code_is_read_at_once():
+    text = "ageing_not_established:x, " + "a:" * 20_000 + " " + "b" * 40_000
+    start = time.perf_counter()
+    W.ageing_note(text)
+    assert time.perf_counter() - start < 1.0
+    assert (
+        W.ageing_note("1:ageing_not_established:no_solve_left_in_run_budget")[:2]
+        == "1:"
+    )
+
+
+def test_the_export_keeps_a_note_that_looks_like_a_formula_as_text():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    _put(ws, 1, 1, "=1+1 ageing_not_established:no_solve_left_in_run_budget")
+    say_ageing(wb)
+    assert ws["A1"].data_type == "s"
+    assert "ageing_not_established:" not in ws["A1"].value
+
+
+@pytest.mark.parametrize("kept", ["=cmd|' /C calc'!A0", "x" * 500, {"a": 1}, 7])
+def test_a_stop_read_from_a_project_file_is_a_plain_condition(kept):
+    n = SimpleNamespace(meta={stopped_solves.META_KEY: kept})
+    assert stopped_solves.stopped(n) == "unknown"
+    n.meta[stopped_solves.META_KEY] = "time_limit"
+    assert stopped_solves.stopped(n) == "time_limit"

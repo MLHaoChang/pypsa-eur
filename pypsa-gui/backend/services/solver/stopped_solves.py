@@ -81,6 +81,9 @@ def seen() -> str | None:
 def stopped(n, condition: str = "optimal") -> str | None:
     """Why the solved `n`, or a solve of it that ended with `condition`, is not proven the cheapest; else None."""
     kept = (getattr(n, "meta", None) or {}).get(META_KEY)
+    # The note comes back from the project's file: only a condition's plain name is passed on.
+    if kept and not (isinstance(kept, str) and re.fullmatch(r"[a-z_]{1,40}", kept)):
+        return "unknown"
     return kept or (None if condition in ("optimal", "ok") else condition)
 
 

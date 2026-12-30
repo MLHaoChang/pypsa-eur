@@ -79,7 +79,10 @@ TARGETS: dict[str, str] = {
 
 #: An ageing code, with any section it is prefixed by. Items of a list are
 #: apart by ", " or "; "; the targets inside one by "," alone.
-_CODE = re.compile(r"(?:[A-Za-z_]+:)*ageing_not_established:(.*?)(?=; |, |$)")
+#: A match starts only at the front of a run of prefixes, so a long text is read once.
+_CODE = re.compile(
+    r"(?<![A-Za-z_])(?<![A-Za-z_]:)(?:[A-Za-z_]+:)*ageing_not_established:(.*?)(?=; |, |$)"
+)
 
 
 #: The most yearly targets a sentence names.

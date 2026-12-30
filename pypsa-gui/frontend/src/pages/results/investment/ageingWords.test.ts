@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { kpiText, servedReasonText } from './businessCaseReport'
 import { BOTH_SIDES_AGE, headlines, projectFlagWords, statedFlags } from './financeModel'
-import { AGEING_ABOVE, ageingNote, ageingOnce, seeAbove } from './ageingWords'
+import { AGEING_ABOVE, ageingMissedWords, ageingNote, ageingOnce, seeAbove } from './ageingWords'
 
 const LEAD = 'Not established: the effect of solar and wind ageing is not known, because '
 const CODE = 'ageing_not_established:aged_solve_failed:infeasible:targets=min_renewable_fraction'
@@ -111,5 +111,19 @@ describe('ageing on both sides', () => {
       ['On the site as it stands today, aged output leaves 12 MWh more load unserved in total over the modelled periods. The case counts no cost for it.'])
     expect(projectFlagWords(['ageing_battery_life_from_plan'])).toEqual(
       ['Battery life comes from the optimisation without ageing of solar and wind.'])
+  })
+})
+
+describe('codes and names from outside', () => {
+  it('does not find built-in names in the word lists', () => {
+    expect(ageingNote('ageing_not_established:constructor')).toBe(ageingNote('ageing_not_established:other'))
+    expect(ageingMissedWords('plan:toString:2:1')).toContain('“toString” is missed')
+  })
+
+  it('reads a long note without a code at once', () => {
+    const start = performance.now()
+    ageingNote(`ageing_not_established:x, ${'a:'.repeat(20000)} ${'b'.repeat(40000)}`)
+    expect(performance.now() - start).toBeLessThan(1000)
+    expect(ageingNote('1:ageing_not_established:no_solve_left_in_run_budget').slice(0, 2)).toBe('1:')
   })
 })

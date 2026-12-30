@@ -65,6 +65,15 @@ def _put(ws, row: int, col: int, value: Any) -> None:
         cell.data_type = "s"                 # never a formula
 
 
+def say_ageing(wb) -> None:
+    """E5-21: wherever a cell names why ageing is not known, it says the sentence."""
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and "ageing_not_established:" in cell.value:
+                    _put(ws, cell.row, cell.column, ageing_note(cell.value))
+
+
 def _rows(ws, rows: list[list[Any]], start: int = 1) -> int:
     r = start
     for row in rows:
@@ -326,12 +335,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
                          None, m.get("key"), None, None])
     _rows(cf, [header] + body)
 
-    # E5-21: wherever a cell names why ageing is not known, it says the sentence.
-    for ws in wb.worksheets:
-        for row in ws.iter_rows():
-            for cell in row:
-                if isinstance(cell.value, str) and "ageing_not_established:" in cell.value:
-                    cell.value = ageing_note(cell.value)
+    say_ageing(wb)
 
     buf = io.BytesIO()
     wb.save(buf)

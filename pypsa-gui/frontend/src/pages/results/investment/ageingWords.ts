@@ -5,7 +5,11 @@ import words from './ageingReasons.json'
 const REASONS = words.reasons as Record<string, string[]>
 const TARGETS = words.targets as Record<string, string>
 /** An ageing code, with any section it is prefixed by. */
-const CODE = /(?:[A-Za-z_]+:)*ageing_not_established:(.*?)(?=; |, |$)/g
+// A match starts only at the front of a run of prefixes, so a long text is read once.
+const CODE = /(?<![A-Za-z_])(?<![A-Za-z_]:)(?:[A-Za-z_]+:)*ageing_not_established:(.*?)(?=; |, |$)/g
+/** The list's own entry for `key`: a name from outside never finds a built-in one such as "constructor". */
+const own = <T,>(list: Record<string, T>, key: string): T | undefined =>
+  Object.prototype.hasOwnProperty.call(list, key) ? list[key] : undefined
 
 export const AGEING_KEY = 'ageing_not_established:'
 
@@ -13,7 +17,7 @@ export const AGEING_KEY = 'ageing_not_established:'
 const MOST = 5
 
 function namedTargets(targets: string): string {
-  const names = targets.split(',').filter(Boolean).map(t => `“${TARGETS[t] ?? t}”`)
+  const names = targets.split(',').filter(Boolean).map(t => `“${own(TARGETS, t) ?? t}”`)
   if (!names.length) return ''
   const more = names.length > MOST ? ` and ${names.length - MOST} more` : ''
   return ` (${names.slice(0, MOST).join(', ')}${more})`
@@ -28,7 +32,7 @@ export function ageingWords(reason: string): string {
     code = 'aged_solve_failed_infeasible'
     targets = namedTargets(named.join(':').replace(/^targets=/, ''))
   }
-  const [because, step] = REASONS[code] ?? REASONS.other
+  const [because, step] = own(REASONS, code) ?? REASONS.other
   const said = words.sentence.replace('{reason}', because.replace('{targets}', targets))
   return step ? `${said} ${step}` : said
 }
@@ -54,7 +58,7 @@ export function ageingMissedWords(v: string): string {
   const read = rest.length > 2
   const target = (read ? rest.slice(0, -2) : rest).join(':')
   const [reached, asked] = rest.slice(-2).map(Number)
-  const name = `“${TARGETS[target] ?? target}”`
+  const name = `“${own(TARGETS, target) ?? target}”`
   const where = side === 'today' ? 'On the site as it stands today, with aged output' : 'With aged output'
   const without = 'The effect of ageing is worked out without the yearly targets.'
   if (!read) return `${where}, not every yearly target can be met, ${name} among those left out. ${without}`
