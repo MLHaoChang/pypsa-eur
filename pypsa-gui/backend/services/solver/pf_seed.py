@@ -21,6 +21,7 @@ import pandas as pd
 import pypsa
 from pypsa.components.store import ComponentsStore
 
+from services.period_utils import active_assets
 from services.solver import built_rings, inactive_parts, open_branches, pf_reactive
 
 inactive_parts.install()
@@ -66,9 +67,8 @@ install()
 def phase_shift_transformers(network, snapshots=None) -> list[str]:
     """Transformers active in ``snapshots`` whose ``phase_shift % 360 != 0``.
 
-    Activity is PyPSA's own (``active`` plus build year and lifetime per
-    investment period on a multi-period network), the same mask its
-    power flow uses.
+    Activity is the solve's (`period_utils.active_assets`): ``active`` plus
+    build year and lifetime per investment period on a multi-period network.
     """
     t = network.transformers
     if t.empty:
@@ -80,13 +80,9 @@ def phase_shift_transformers(network, snapshots=None) -> list[str]:
     snaps = network.snapshots if snapshots is None else snapshots
     if getattr(snaps, "nlevels", 1) > 1:
         periods = list(dict.fromkeys(snaps.get_level_values(0)))
-    active = (
-        network.components["Transformer"]
-        .get_active_assets(investment_period=periods)
-        .reindex(t.index)
-        .fillna(False)
-        .astype(bool)
-    )
+    active = pd.concat(
+        [active_assets(network, "Transformer", p) for p in periods or [None]], axis=1
+    ).any(axis=1)
     return list(t.index[shifted & active])
 
 
