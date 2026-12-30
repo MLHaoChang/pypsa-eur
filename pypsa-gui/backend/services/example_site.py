@@ -52,6 +52,25 @@ SITES: dict[str, tuple] = {
 
 # Templates that start without a site, and why. Every catalogue entry is in one
 # of the two (tests/test_example_site.py).
+_STAGED = tuple(f"{kind}_new_{year}" for year in (2027, 2030, 2035) for kind in ("wind", "solar"))
+_FARMS = ("wind_farm", "solar_park")
+_ISLAND = ("pv_plant", "wind_turbines")
+
+# The example's own wind and solar fields that are too large for a plant plot:
+# they count as away from it until the user changes the boundary. By name, so
+# roof or small solar that belongs on the plot keeps its check. No template
+# models a line to any of them.
+AWAY: dict[str, tuple[str, ...]] = {
+    "eh_h2_hub": _FARMS + ("wind_new", "solar_new"),
+    "eh_h2_hub_staged": _FARMS + _STAGED,
+    "eh_ammonia_staged": _FARMS + _STAGED,
+    "eh_microgrid": _ISLAND,
+    "eh_microgrid_staged": _ISLAND + tuple(
+        f"{kind}_new_{year}" for year in (2027, 2030, 2035) for kind in ("pv", "wind")),
+    "eh_concentrator_staged": ("pv_new_2027", "pv_new_2030", "pv_new_2035"),
+    "eh_ipp_hybrid": ("wind_farm", "pv_plant"),
+}
+
 NO_SITE: dict[str, str] = {
     "eh_site": "the user's own site: the location is asked for",
     "3bus": "a textbook network, not a site",
@@ -77,6 +96,12 @@ def record(template_id: str) -> dict | None:
         return None
     (place, lat, lng), (width, depth), buses = SITES[template_id]
     w, h = width / 2, depth / 2
+    boundary = [_offset(lng, lat, e, n) for e, n in ((-w, -h), (w, -h), (w, h), (-w, h))]
+    site_away = {}
+    if template_id in AWAY:
+        # `boundary`: the mark holds only while the plot is still this one.
+        site_away["away"] = {"units": [f"Generator:{n}" for n in AWAY[template_id]],
+                             "boundary": [list(v) for v in boundary]}
     return {
         "template": template_id,
         "place": place,
@@ -86,9 +111,10 @@ def record(template_id: str) -> dict | None:
             "id": "example-site",
             "name": "Site 1",
             "buses": list(buses),
-            "boundary": [_offset(lng, lat, e, n) for e, n in ((-w, -h), (w, -h), (w, h), (-w, h))],
+            "boundary": boundary,
             "origin": {"lng": lng, "lat": lat},
             "placements": {},
+            **site_away,
         },
     }
 
@@ -192,6 +218,8 @@ def move(project_name: str, project_dir: pathlib.Path, lat: float, lng: float, s
                     out["site"] = "moved" if site.get("boundary") == boundary else "stays"
                 else:
                     site["boundary"] = boundary
+                    if isinstance(site.get("away"), dict) and site["away"].get("boundary") == made["boundary"]:
+                        site["away"]["boundary"] = [list(v) for v in boundary]
                     o = target([made["origin"]["lng"], made["origin"]["lat"]])
                     site["origin"] = {"lng": o[0], "lat": o[1]}
                     site.pop("context_fetched_at", None)

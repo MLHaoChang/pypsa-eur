@@ -24,6 +24,8 @@ export interface FitReport {
   landM2: number
   plotM2: number
   over: boolean
+  /** Land of the objects counted away from the plot; in neither `landM2` nor `outside`. */
+  awayM2: number
   /** Keys of objects with at least one footprint corner outside the boundary. */
   outside: string[]
 }
@@ -44,11 +46,16 @@ export function footprintCorners(o: Pick<FitObject, 'origin' | 'footprint' | 'he
 export function fitReport(objects: FitObject[], site: Site): FitReport {
   const poly = boundaryToLocal(site.boundary, site.origin)
   const plotM2 = polygonAreaM2(site.boundary)
-  const landM2 = objects.reduce((a, o) => a + o.areaM2, 0)
-  const outside = objects
+  const marked = new Set(
+    site.away && JSON.stringify(site.away.boundary) === JSON.stringify(site.boundary) ? site.away.units : [],
+  )
+  const here = objects.filter(o => !marked.has(o.key))
+  const landM2 = here.reduce((a, o) => a + o.areaM2, 0)
+  const awayM2 = objects.reduce((a, o) => a + o.areaM2, 0) - landM2
+  const outside = here
     .filter(o => footprintCorners(o).some(c => !pointInPolygonLocal(c, poly)))
     .map(o => o.key)
-  return { landM2, plotM2, over: landM2 > plotM2, outside }
+  return { landM2, plotM2, over: landM2 > plotM2, awayM2, outside }
 }
 
 export const formatHa = (m2: number): string => `${(m2 / 10_000).toFixed(1)} ha`

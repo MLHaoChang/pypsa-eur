@@ -153,6 +153,7 @@ def test_the_saved_network_is_the_same_but_for_the_bus_places(tid, client, tmp_p
     monkeypatch.setattr(example_site, "apply", both)
     _create(client, tid, "same")
     before, after = made["before"], made["after"]
+    assert set(example_site.AWAY.get(tid, ())) <= set(after.generators.index)
     pdt.assert_index_equal(before.snapshots, after.snapshots)
     pdt.assert_frame_equal(before.snapshot_weightings, after.snapshot_weightings)
     assert before.meta == after.meta
@@ -162,3 +163,12 @@ def test_the_saved_network_is_the_same_but_for_the_bus_places(tid, client, tmp_p
         pdt.assert_frame_equal(a.drop(columns=drop), b.drop(columns=drop))
         for attr, frame in c.dynamic.items():
             pdt.assert_frame_equal(frame, after.components[c.name].dynamic[attr])
+
+
+@pytest.mark.parametrize("tid", IDS)
+def test_only_the_examples_large_fields_are_marked_away_from_the_plot(tid):
+    site = example_site.record(tid)["site"]
+    units = site.get("away", {}).get("units", [])
+    assert "Generator:rooftop_pv" not in units
+    if units:
+        assert site["away"]["boundary"] == site["boundary"]
