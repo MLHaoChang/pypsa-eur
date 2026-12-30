@@ -53,7 +53,6 @@ vi.mock('../api/network', () => ({
 }))
 
 vi.mock('../components/FrequencyCutsNote', () => stub('cuts-note-stub'))
-vi.mock('./results/IntegratedDesignTab', () => stub('design-stub'))
 vi.mock('../hooks/useOpenProjectKind', () => ({ useOpenProjectKind: () => kindState.kind }))
 
 import Results from './Results'
