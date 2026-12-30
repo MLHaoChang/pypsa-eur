@@ -97,7 +97,7 @@ describe('the temporary advanced tab in Guided', () => {
     fireEvent.click(screen.getByTestId('results-group-reliability'))
     fireEvent.click(screen.getByTestId('results-cardtab-stress_fmea'))
     expect(groupIds()).toEqual(['summary', 'capacity', 'reliability', 'commercial', 'handoff'])
-    expect(subTabIds()).toEqual(['adequacy', 'fmea'])
+    expect(subTabIds()).toEqual(['integrated_design', 'adequacy', 'fmea'])
     expect(screen.getByTestId('fmea-stub')).toBeTruthy()
   })
 
@@ -125,7 +125,7 @@ describe('the temporary advanced tab in Guided', () => {
     useUIStore.getState().requestResultsTab('fmea')
     await renderResults()
     expect(groupIds()).toEqual(['summary', 'capacity', 'reliability', 'commercial', 'handoff'])
-    expect(subTabIds()).toEqual(['adequacy', 'fmea'])
+    expect(subTabIds()).toEqual(['integrated_design', 'adequacy', 'fmea'])
     expect(screen.getByTestId('fmea-stub')).toBeTruthy()
   })
 
@@ -134,7 +134,7 @@ describe('the temporary advanced tab in Guided', () => {
     localStorage.setItem('results:active-tab', 'economics')
     await renderResults()
     expect(groupIds()).toEqual(['summary', 'capacity', 'reliability', 'commercial', 'handoff'])
-    expect(subTabIds()).toEqual(['adequacy', 'fmea'])
+    expect(subTabIds()).toEqual(['integrated_design', 'adequacy', 'fmea'])
     expect(screen.getByTestId('adequacy-stub')).toBeTruthy()
   })
 

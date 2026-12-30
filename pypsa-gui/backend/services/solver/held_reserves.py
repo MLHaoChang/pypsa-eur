@@ -18,27 +18,38 @@ from typing import Any
 
 from services.solver import island as rows
 
-#: ``{"state": one of the three, "why": words or None}``. Dispatches from before this have none: nobody knows then.
+#: ``{"state": one of these, "why": words or None}``. Dispatches from before this have none: nobody knows then.
 META_KEY = "island_reserves"
 HELD, NOT_HELD, OFF = "held", "not_held", "off"
+#: The settings, not the sizes, are why they are not held.
+WRONG_SETTINGS = "wrong_settings"
 
 #: A campus run's copy of it, from the network the run was made of.
 RUN_FILE = "island_reserves_kept.json"
 
-#: Shown beside every island result that reads such a dispatch.
-NOT_HELD_TEXT = "These sizes can't keep the reserves for running without the grid. The hours shown are run without them."
-UNKNOWN_TEXT = "It is not known whether this dispatch keeps the reserves for running without the grid."
-SWITCH = "“Island limits in the optimisation” in the solver settings"
+#: Shown beside the island results that read such a dispatch.
+NOT_HELD_TEXT = "These sizes can't keep the reserves for running without the grid, so the hours shown are run without them."
+SETTINGS_TEXT = (
+    "The hours shown are run without the reserves for running without the grid."
+)
+UNKNOWN_TEXT = (
+    "It is not known whether these hours keep the reserves for running without the grid. Run the optimisation again, "
+    "then the grid study."
+)
+SWITCH = "“Island limits in the optimisation” (Solver settings › Off-grid constraints, in Expert)"
 
 INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
 #: MWh of load; under it is what a solver leaves of a zero.
 SHED_MWH = 1e-3
 
-NO_PLAN = "no way to run serves every load and keeps them"
-CUTS_TOO = ". The frequency cuts that were applied are among them, and can be the cause"
+_ANOTHER = "Add a generator or a battery, or let the optimisation choose a size"
+NO_PLAN = (
+    f"No way to run these sizes serves every load and keeps the reserves. {_ANOTHER}"
+)
+LESS_SHED = f"With the reserves, less of the load is served. {_ANOTHER}"
+CUTS_TOO = ". The frequency cuts you applied can be the cause: take them back in Grid study (Expert) to check"
 #: Behind a limit named by a refusal, which stops at the first.
 FIRST_FOUND = ". Other limits can fail too"
-LESS_SHED = "with them, more load is not served"
 
 
 class _NotKept(Exception):
@@ -62,7 +73,7 @@ def solve(
             _mark(n, HELD)
         return ended
     if why := rows.other_frequency(settings, settings.get("f_hz", rows.F0_HZ)):
-        return _without(n, attempt, say, why)
+        return _without(n, attempt, say, why, WRONG_SETTINGS)
     from services.solver.built_rings import _results_stay
 
     try:
@@ -72,7 +83,11 @@ def solve(
             if ended[1] in INFEASIBLE:
                 raise _NotKept
     except rows.CannotHold as exc:
-        return _without(n, attempt, say, rows.refused_row(str(exc)) + FIRST_FOUND)
+        from services.integrated_design.normal_operation import plain_reason
+
+        told = str(exc)
+        cut = CUTS_TOO if told.startswith("Island-cut-") else ""
+        return _without(n, attempt, say, plain_reason(told) + FIRST_FOUND + cut)
     except _NotKept:
         return _without(n, attempt, say, NO_PLAN + (CUTS_TOO if _cuts_applied(n) else ""))  # fmt: skip
     if "limit" in str(ended[1]):
@@ -84,7 +99,7 @@ def solve(
     if shed > SHED_MWH and (better := _serves_more_without(n, attempt, shed)):
         return _not_held(n, better, say, LESS_SHED)
     _mark(n, HELD)
-    say("Every size is fixed. The dispatch keeps the reserves for running without the grid.")  # fmt: skip
+    say("Every size is fixed. The plan keeps the reserves for running without the grid.")  # fmt: skip
     return ended
 
 
@@ -113,15 +128,15 @@ def _holding(n, settings: Mapping) -> Iterator[None]:
                 delattr(n, name)
 
 
-def _without(n, attempt, say, why: str) -> tuple[str, str]:
+def _without(n, attempt, say, why: str, state: str = NOT_HELD) -> tuple[str, str]:
     """As before there were held reserves. The reserves are named only where this solve ends well: else they weren't the
     cause."""
     ended = attempt()
-    return _not_held(n, ended, say, why) if _ok(ended) else ended
+    return _not_held(n, ended, say, why, state) if _ok(ended) else ended
 
 
-def _not_held(n, ended, say, why: str) -> tuple[str, str]:
-    _mark(n, NOT_HELD, why)
+def _not_held(n, ended, say, why: str, state: str = NOT_HELD) -> tuple[str, str]:
+    _mark(n, state, why)
     say(said(n.meta))
     return ended
 
@@ -180,10 +195,20 @@ def said(meta: Any) -> str | None:
     state = mark.get("state") if isinstance(mark, Mapping) else None
     if state in (HELD, OFF):
         return None
-    if state != NOT_HELD:
+    if state not in (NOT_HELD, WRONG_SETTINGS):
         return UNKNOWN_TEXT
+    text = NOT_HELD_TEXT if state == NOT_HELD else SETTINGS_TEXT
     why = mark.get("why")
-    return f"{NOT_HELD_TEXT} Why: {why[:300].rstrip('. ')}." if isinstance(why, str) and why else NOT_HELD_TEXT  # fmt: skip
+    if not isinstance(why, str) or not why:
+        return text
+    return f"{text} Why: {why[:1].upper()}{why[1:400].rstrip('. ')}."
+
+
+def said_in_short(told: str, where: str) -> str:
+    """``told`` for a table below the one, ``where``, that has it in full."""
+    if told == UNKNOWN_TEXT:
+        return f"It is not known whether the hours judged here keep the reserves for running without the grid: see “{where}” above."
+    return f"The hours judged here are run without the reserves for running without the grid. Why: see “{where}” above."
 
 
 def said_of_run(run_dir) -> str | None:

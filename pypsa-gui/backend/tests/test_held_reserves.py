@@ -61,7 +61,7 @@ def test_a_solve_with_fixed_sizes_holds_the_reserves(solved):
     assert status in ("ok", "optimal") and tries == [True]
     assert stored(n).min() >= 40.0 - 1e-4
     assert n.meta[H.META_KEY]["state"] == H.HELD and H.said(n.meta) is None
-    assert "keeps the reserves" in said and "can't keep" not in said
+    assert "plan keeps the reserves" in said and "can't keep" not in said
     assert not hasattr(n, rows.HELD_ATTR)
 
 
@@ -82,7 +82,8 @@ def test_a_row_that_no_size_can_close_is_named(solved):
     mark = n.meta[H.META_KEY]
     assert status in ("ok", "optimal") and tries == [True, False]
     assert mark["state"] == H.NOT_HELD
-    assert "short by" in mark["why"] and "can size" not in mark["why"]
+    # In the words of the integrated design, not with the row's own name.
+    assert " short). " in mark["why"] and "Island-" not in mark["why"]
     # The solve stops at the first one it finds.
     assert mark["why"].endswith(H.FIRST_FOUND)
 
@@ -137,10 +138,10 @@ def test_limits_for_another_frequency_name_the_settings(solved):
     n = site()
     status, _, tries, _ = solved(n, island=island)
     assert status in ("ok", "optimal") and tries == [False]
-    assert (
-        "60 Hz" in n.meta[H.META_KEY]["why"]
-        and "sizes" not in n.meta[H.META_KEY]["why"]
-    )
+    assert n.meta[H.META_KEY]["state"] == H.WRONG_SETTINGS
+    told = H.said(n.meta)
+    assert told.startswith(f"{H.SETTINGS_TEXT} Why: The frequency limits")
+    assert "60 Hz" in told and "sizes" not in told
 
 
 def test_a_wrong_setting_stays_a_refusal(solved):
@@ -293,7 +294,22 @@ def test_applied_cuts_are_named_where_no_plan_keeps_everything(monkeypatch, appl
         return ends.pop(0)
 
     H.solve(n, ON, attempt, lambda _: None)
-    assert H.said(n.meta).endswith("among them, and can be the cause.") is bool(applied)
+    assert H.said(n.meta).endswith("(Expert) to check.") is bool(applied)
+
+
+def test_a_cut_that_the_sizes_cannot_hold_is_named(monkeypatch):
+    n, ends = site(), [rows.CannotHold("Island-cut-inertia-2030-5: short by 3 with nothing this solve can size"), ("ok", "optimal")]  # fmt: skip
+    monkeypatch.setattr(rows, "load_project_island", _island)
+
+    def attempt():
+        end = ends.pop(0)
+        if isinstance(end, Exception):
+            raise end
+        return end
+
+    H.solve(n, ON, attempt, lambda _: None)
+    assert H.said(n.meta).endswith(f"{H.FIRST_FOUND[2:]}{H.CUTS_TOO}.")
+    assert "Island-cut" not in H.said(n.meta)
 
 
 def test_the_second_solve_that_is_kept_says_how_it_ended(monkeypatch):

@@ -428,8 +428,8 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
         left = load - np.sum([np.zeros_like(load), *(inputs.vre_profiles[x] for x in parks)], axis=0)  # fmt: skip
         if parks and not unknown and (left < 0).any():
             raise NotSupported(
-                f"{named(parks)} can give more than {named([name])} takes. What it sends out through {named(p.feeders)} "
-                "cannot be simulated yet. Connect it to the main bus of the site, and start again."
+                f"{named(parks)} can give more than {named([name])} takes. The power it sends out from {named(parks)} "
+                f"through {named(p.feeders)} cannot be simulated yet. Connect {'it' if len(parks) == 1 else 'them'} to the main bus of the site, and start again."
             )
         if unknown or set(missing) - set(parks) or (p.bound and not missing):
             why = (

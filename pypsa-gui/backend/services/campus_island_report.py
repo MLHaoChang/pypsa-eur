@@ -634,20 +634,18 @@ def _differences(run_dir) -> list:
                    ("unit", "field", "island_settings", "campus_file"), cells)]
 
 
-#: The tables that say whether the hours of the plan hold without the grid.
-_ON_THE_DISPATCH = ("static_summary", "freq_summary", "freq_events", "freq_losses", "freq_bridge")
+def _reserves_said(tables, run_dir) -> None:
+    """Notes where the hours judged are run without the reserves, or nobody knows (``held_reserves``): in full on the
+    critical hours, or the first summary where a run has no such table, and in short on the summaries below."""
+    from services.solver.held_reserves import said_in_short, said_of_run
 
-
-def _reserves_said(tables, run_dir) -> list:
-    """``tables`` with a note where the hours they judge are run without the reserves, or nobody knows
-    (``held_reserves``)."""
-    from services.solver.held_reserves import said_of_run
-
-    if note := said_of_run(run_dir):
-        for table in tables:
-            if table["id"] in _ON_THE_DISPATCH:
-                table["note"] = " ".join(filter(None, [note, table.get("note")]))
-    return tables
+    told = said_of_run(run_dir)
+    judged = [t for t in tables if t["id"] in ("static_summary", "freq_summary")]
+    if told is None or not judged:
+        return
+    first, *below = [t for t in tables if t["id"] == "island_hours"] + judged
+    for table, note in [(first, told), *((t, said_in_short(told, first["title"])) for t in below)]:
+        table["note"] = " ".join(filter(None, [note, table.get("note")]))
 
 
 def _cell(value):
@@ -694,6 +692,7 @@ def island_report(project) -> dict:
         tables.append(hours)
     if not closed:
         tables += _differences(run_dir)
-        tables += _reserves_said(_static_tables(run_dir, missing) + _freq_tables(run_dir, missing), run_dir)
+        tables += _static_tables(run_dir, missing) + _freq_tables(run_dir, missing)
+        _reserves_said(tables, run_dir)
     return _finite(json.loads(json.dumps({"caveat": CAVEAT, "tables": tables, "missing": missing},
                                          default=ce._jsonable)))

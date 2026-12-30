@@ -1762,7 +1762,7 @@ def test_a_trial_records_what_it_refreshed(saved):
 
 
 @pytest.mark.parametrize("mark, told", [
-    ({"state": "not_held", "why": "x"}, f". {held_reserves.NOT_HELD_TEXT} Why: x"),
+    ({"state": "not_held", "why": "x"}, f". {held_reserves.NOT_HELD_TEXT} Why: X"),
     (None, f". {held_reserves.UNKNOWN_TEXT.rstrip('.')}")])
 @pytest.mark.parametrize("ok, head", [(True, "pass"), (False, "fails in 1 hour. No new cut is proposed for: load step (E2) at hour 5 of 2030")])
 def test_the_verdict_says_when_the_hours_it_judged_are_run_without_the_reserves(saved, mark, told, ok, head):

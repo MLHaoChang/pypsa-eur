@@ -549,7 +549,7 @@ def test_the_run_keeps_whether_the_plan_holds_the_reserves(du_project, tmp_path)
     nc = project_registry.project_dir(du_project) / "network.nc"
     settings = ce._island_settings(du_project)
     ce._write_island_tables(du_project, tmp_path, spec, nc, settings)
-    assert H.said_of_run(tmp_path) == f"{H.NOT_HELD_TEXT} Why: x."
+    assert H.said_of_run(tmp_path) == f"{H.NOT_HELD_TEXT} Why: X."
     n = ce.cs.load_solved_network(nc)
     del n.meta[H.META_KEY]
     n.export_to_netcdf(str(nc))

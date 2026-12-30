@@ -28,6 +28,8 @@ import AggregatedOverview from './results/AggregatedOverview'
 import Curtailment from './results/Curtailment'
 import LostLoadTab from './results/LostLoadTab'
 import AdequacyTab from './results/AdequacyTab'
+import IntegratedDesignTab, { IntegratedDesignLine } from './results/IntegratedDesignTab'
+import { useIntegratedDesign } from '../hooks/useIntegratedDesign'
 import FmeaTab from './results/FmeaTab'
 import InvestmentTab from './results/InvestmentTab'
 import BillTab from './results/BillTab'
@@ -97,7 +99,7 @@ const VALID_TABS: ReadonlySet<ResultsTab> = new Set<ResultsTab>([
   'summary', 'overview', 'capex', 'dispatch', 'loadflow', 'prices', 'emissions',
   'economics', 'curtailment', 'lostload', 'adequacy', 'storage', 'asset',
   'fmea', 'investment', 'flows', 'loadshape', 'grid_code', 'electrical_design',
-  'island', 'grid_forming', 'grid_risk', 'products', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet',
+  'island', 'grid_forming', 'grid_risk', 'products', 'bill', 'contracts_revenue', 'integrated_design', 'reports', 'exports', 'equipment_schedule', 'specialist_packet',
 ])
 
 function loadInitialTab(): ResultsTab {
@@ -113,6 +115,9 @@ function loadInitialTab(): ResultsTab {
 // solve is told apart by its condition, objective and solve time; the last
 // one seen is remembered beside the active tab.
 const SOLVE_SEEN_KEY = 'results:solve-seen'
+
+/** Expert's line under the title while the design is shown: nothing there is from the last solve. */
+export const DESIGN_SUBTITLE = 'The search for the cheapest upgrades that reach your goal. It has its own run.'
 
 function solveSignature(s: SimulationStatus | undefined): string | null {
   if (!s || s.running || s.objective == null) return null
@@ -149,6 +154,7 @@ const RESULTS_TO_COMPARE_TAB: Record<ResultsTab, CompareTab> = {
   // No FMEA compare tab exists (yet) — alias to overview like `asset`.
   fmea: 'overview',
   products: 'overview',        // no compared frame for the product view: alias to overview like `asset`
+  integrated_design: 'overview',  // its units are not in the project, so no compared frame has them
   grid_risk: 'lost_load',      // G2P-13: the nearest compared frame is the lost production
   // No investment compare tab exists (IC P3 WP3.5) — alias to overview.
   investment: 'overview',
@@ -171,9 +177,12 @@ export default function Results() {
   const [tab, setTabState] = useState<ResultsTab>(loadInitialTab)
   // A group with no tab yet (Control, Hand-off) is picked as a group.
   const [emptyGroup, setEmptyGroup] = useState<CardGroupId | null>(null)
+  // The project in which the integrated design was picked: in another it opens only where there is one to show.
+  const [designPickedIn, setDesignPickedIn] = useState<string | null>(null)
   const setTab = (t: ResultsTab) => {
     setEmptyGroup(null)
     setTabState(t)
+    if (t === 'integrated_design') setDesignPickedIn(useUIStore.getState().currentProject)
     try { localStorage.setItem(RESULTS_TAB_KEY, t) } catch { /* ignore */ }
   }
   // The tab most recently asked for EXPLICITLY (asset detail, the
@@ -219,6 +228,8 @@ export default function Results() {
   const figuresOutOfDate = useOutOfDateFiguresServed()
   // Hand-off reads no figures of its own, yet its exports carry the run's: it says the run is out of date (UX 42).
   const runOutOfDate = useResultsOutOfDate()
+  const design = useIntegratedDesign().data
+  const hasDesign = !!design?.answer
   const clearDiscussedRun = useUIStore(s => s.clearDiscussedRun)
   const requestIoModal = useUIStore(s => s.requestIoModal)
   const discussedRunStartedAt = useRunStartedAt(discussedRun?.runId)
@@ -231,6 +242,7 @@ export default function Results() {
   const advancedTab: ResultsTab | null =
     (uiMode === 'guided' && (requestedTab === tab || discussedRun?.resultsTab === tab) && !GUIDED_TABS.has(tab)) ? tab : null
   const effectiveTab: ResultsTab =
+    tab === 'integrated_design' && design?.state === 'none' && designPickedIn !== currentProject ? 'summary' :
     (uiMode === 'guided' && !GUIDED_TABS.has(tab) && advancedTab == null) ? 'adequacy' : tab
   const splitWrapRef = useRef<HTMLDivElement>(null)
   // `delta` is the pointer's travel, or null if it never moved. `startW` is
@@ -256,7 +268,9 @@ export default function Results() {
     resultsTabRequest
     && ALL_TABS.some((item) => item.id === resultsTabRequest)
   ) {
-    if (resultsTabRequest !== tab) setTab(resultsTabRequest as ResultsTab)
+    // The design can be the stored tab and yet not shown (`effectiveTab`): being asked for it is a pick.
+    const unpicked = resultsTabRequest === 'integrated_design' && designPickedIn !== currentProject
+    if (resultsTabRequest !== tab || unpicked) setTab(resultsTabRequest as ResultsTab)
     if (requestedTab !== resultsTabRequest) setRequestedTab(resultsTabRequest as ResultsTab)
   }
   useEffect(() => {
@@ -705,6 +719,8 @@ export default function Results() {
   // The drawer sits over the last non-asset tab; a first load on 'asset' falls back to Summary.
   const bodyTab: ResultsTab = effectiveTab === 'asset' ? lastBodyTab.current : effectiveTab
   if (effectiveTab !== 'asset') lastBodyTab.current = effectiveTab
+  // The integrated design is a run of its own: how fresh the solve is, its hours and its periods say nothing about it.
+  const onDesign = bodyTab === 'integrated_design'
   const place = cardPlaceOf(bodyTab)
   const activeGroup: CardGroupId | null = emptyGroup ?? place?.group ?? null
   const shownGroup = CARD_GROUPS.find(g => g.id === activeGroup)
@@ -729,7 +745,9 @@ export default function Results() {
     if (cts.length === 0) { manualNavigation(); setRequestedTab(null); setEmptyGroup(g); return }
     const views = cts.flatMap(ct => ct.views.filter(v => visibleTabIds.has(v)))
     const remembered = lastInGroup.current[g]
-    pickTab(remembered && views.includes(remembered) ? remembered : views[0])
+    // The integrated design comes first, but opens by itself only when there is one to show.
+    const first = views.find(v => v !== 'integrated_design' || hasDesign) ?? views[0]
+    pickTab(remembered && views.includes(remembered) ? remembered : first)
   }
   const pickCardTab = (id: string) => {
     const ct = shownGroup!.tabs.find(t => t.id === id)!
@@ -771,7 +789,8 @@ export default function Results() {
   // opened from (UX template audit M1).
   // Summary and Reliability keep the hub design's reliability header (P29).
   const hubHeader = !shownGroup || shownGroup.id === 'reliability' || shownGroup.id === 'summary'
-  const outside = activeGroup != null && groupOutside(activeGroup)
+  // The scope is the solve's: a design that was run stays readable outside it.
+  const outside = activeGroup != null && groupOutside(activeGroup) && !(onDesign && hasDesign)
   const hasEarlierResults = status != null && status.objective != null
   const guidedTitle = hubHeader ? 'Reliability results' : `${shownGroup.label} results`
   const guidedSubtitle = hubHeader
@@ -780,7 +799,10 @@ export default function Results() {
 
   const renderBody = (t: ResultsTab) => (
     <>
-      {t === 'summary'     && <SummaryTab onOpenTab={pickTab} onOpenGroup={pickGroup} />}
+      {t === 'summary'     && <>
+        <div className="px-4 pt-3 empty:hidden"><IntegratedDesignLine open={() => pickTab('integrated_design')} /></div>
+        <SummaryTab onOpenTab={pickTab} onOpenGroup={pickGroup} />
+      </>}
       {t === 'overview'    && <AggregatedResultsBody />}
       {t === 'capex'       && <CapacityExpansion />}
       {t === 'dispatch'    && <Dispatch />}
@@ -791,6 +813,7 @@ export default function Results() {
       {t === 'curtailment' && <Curtailment />}
       {t === 'lostload'    && <LostLoadTab />}
       {t === 'adequacy'    && <AdequacyTab />}
+      {t === 'integrated_design' && <IntegratedDesignTab />}
       {t === 'fmea'        && <FmeaTab />}
       {t === 'storage'     && <StorageCycling />}
       {t === 'flows'       && <EnergyFlowsTab />}
@@ -823,6 +846,7 @@ export default function Results() {
         title={discussedRun ? 'Retained run results' : uiMode === 'guided' ? guidedTitle : 'Optimization results'}
         subtitle={discussedRun ? `Recorded evidence for run ${discussedRun.runId}. Live inputs remain unchanged.` : uiMode === 'guided'
           ? guidedSubtitle
+          : onDesign ? DESIGN_SUBTITLE
           : 'Capacity expansion, dispatch, load flow, prices, and emissions from the last solve.'}
         actions={
           <>
@@ -830,7 +854,7 @@ export default function Results() {
                 detail"; this is the way back to the step it came from (UX
                 template audit M10, owner decision D2). */}
             {uiMode === 'guided' && !isStudy && <BackToHubResults />}
-            {status && !discussedRun && !isStudy && (
+            {status && !discussedRun && !isStudy && !onDesign && (
               <span className="font-mono text-[11px] text-muted" data-testid="results-solve-pill">
                 {status.running ? 'running' : fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
                 {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
@@ -838,7 +862,7 @@ export default function Results() {
             )}
             {/* A solve this page did not run refreshed the figures (template-e2e 51). */}
             <span role="status" className="text-[11px] text-muted" data-testid="results-refreshed-cue">
-              {!discussedRun && refreshed}
+              {!discussedRun && !onDesign && refreshed}
             </span>
           </>
         }
@@ -850,7 +874,7 @@ export default function Results() {
         <div className="mx-4 text-xs text-muted" data-testid="results-source-context">
           Current project: {currentProject ?? 'unsaved'}
           {selectedEntity && <> · selected {selectedEntity.type}: {selectedEntity.name}</>}
-          {!discussedRun && <> · window {windowWords} · {periodWords}</>}
+          {!discussedRun && !onDesign && <> · window {windowWords} · {periodWords}</>}
         </div>
       )}
       {uiMode !== 'guided' && (
@@ -938,7 +962,7 @@ export default function Results() {
         </button>}
       </div>
       {shownGroup && (
-        <GroupHeader group={shownGroup} status={status} outsideScope={outside}
+        <GroupHeader group={onDesign ? { ...shownGroup, fromStudy: true } : shownGroup} status={onDesign ? undefined : status} outsideScope={outside}
           pastRun={discussedRun ? { runId: discussedRun.runId, startedAt: discussedRunStartedAt } : null} />
       )}
       {shownGroup && groupTabs.length > 0 && !(shownGroup.id === 'summary') && (
@@ -971,7 +995,7 @@ export default function Results() {
         </p>
       )}
       {/* ── Horizon filter (expandable) ──────────────────────────── */}
-      {!discussedRun && <div className={`shrink-0 border-b border-border bg-bg ${isFiltered ? 'bg-warn/5' : ''}`}>
+      {!discussedRun && !onDesign && <div className={`shrink-0 border-b border-border bg-bg ${isFiltered ? 'bg-warn/5' : ''}`}>
         <button
           onClick={() => setFilterOpen(o => !o)}
           className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] text-muted hover:text-text"
@@ -1048,7 +1072,7 @@ export default function Results() {
           Per-period entries narrow each tab to a single period for hourly
           deep-dive. Hidden on single-period (flat) snapshots: uniquePeriods
           is empty so no strip renders. */}
-      {!discussedRun && uniquePeriods.length > 0 && (
+      {!discussedRun && !onDesign && uniquePeriods.length > 0 && (
         <div className="shrink-0 border-b border-border bg-bg flex items-center gap-1 px-2 py-1.5">
           <Layers size={11} className="text-muted" />
           <span className="text-[10px] uppercase tracking-wider text-muted mr-1">Period</span>
@@ -1090,7 +1114,7 @@ export default function Results() {
           <ChartSourceProvider value={chartSource}>
           <div className="flex-1 min-w-0 overflow-hidden flex flex-col">
           {/* The last run's figures after an input edit (provenance-graph 14): one band above every tab. */}
-          {(figuresOutOfDate || (runOutOfDate && activeGroup === 'handoff')) && !discussedRun
+          {!onDesign && (figuresOutOfDate || (runOutOfDate && activeGroup === 'handoff')) && !discussedRun
             && <div className="shrink-0 px-4 pt-2"><ResultsOutOfDate figures={figuresOutOfDate} /></div>}
           <div className="flex-1 min-h-0 overflow-hidden">
             {(() => {
