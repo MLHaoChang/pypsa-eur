@@ -631,13 +631,10 @@ def undecided(metrics: dict) -> bool:
     )
 
 
-def either_h(metrics: dict, period=None) -> float | None:
-    """The LOLE beside where it may be the right one as well (B5), for ``lole_verdict``; that of one ``period`` alone,
-    or of the whole horizon."""
+def either_h(metrics: dict) -> float | None:
+    """The LOLE beside where it may be the right one as well (B5)."""
     batteries = metrics.get("batteries") or {}
     other = batteries.get("beside")
     if not other or not batteries.get("connection_unknown"):
         return None
-    return float(
-        (other if period is None else other["by_period"][period])["lole_hours"]
-    )
+    return float(other["lole_hours"])
