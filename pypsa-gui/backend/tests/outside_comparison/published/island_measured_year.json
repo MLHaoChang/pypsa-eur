@@ -25,5 +25,23 @@
       "unserved_mwh": 0.0,
       "diesel_litres": 401492.3
     }
+  },
+  "app": {
+    "tool": "the app (run_simulation)",
+    "size": {
+      "objective_usd": 1190110.6875319814,
+      "diesel_mwh": 2216.2847829864804,
+      "sizes_mw": {
+        "diesel": 1.3790935351344653,
+        "pv": 1.0806524792618568,
+        "wind": 1.2467642133559276,
+        "battery": 0.6135379795441326
+      }
+    },
+    "dispatch_at_published_sizes": {
+      "objective_usd": 434949.9513567619,
+      "diesel_mwh": 1672.884428295238,
+      "diesel_litres": 401492.3
+    }
   }
 }
