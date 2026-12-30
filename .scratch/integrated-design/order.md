@@ -16,7 +16,7 @@
 | Goal page and site facts | #3313, #3345 | on master | pages (5) |
 | Baseline, search, grid checks, one result | #3351 | on master | P0 (6) |
 | Run page | #3365 | on master | pages (5) |
-| Use this design (not needed for the first run) | #3384, #3397 | on master, **before 48 (#3541), against this order**: until a small PR of P0 says so, a solve of a taken design drops the off-grid reserves without telling the user | pages (5) |
+| Use this design (not needed for the first run) | #3384, #3397 | on master, **before 48 (#3541), against this order**: until #3541 is live, a solve of a taken design drops the off-grid reserves without telling the user | pages (5) |
 | All pages in the menu | #3495 | on master | pages (5) |
 
 The first answer will read "not decided" and "Not validated". For "reached": 37 (board in two sections), #3295 (sourced data), 34 (rare outages), E4-40. For "Validated": 07 (load flow of the outage states).
@@ -36,7 +36,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | beside | 04, number of outages | builder session_01G7qCumu8HVeYLgwxhyGRNU, stacked on #3277; waits for a machine | code: #3277 (E4-35; follows #3270, #3190) |
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | the storage group live (#3277 and what stands on it) |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
-| 1 | **48, a solve with fixed sizes keeps the off-grid reserves** (FIXED-RESERVES-1) | first a small PR of P0 that says when the reserves are not held (today), then #3541 with the asks of four reviews; before PR 0 of 47 | reviews |
+| 1 | **48, a solve with fixed sizes keeps the off-grid reserves** (FIXED-RESERVES-1) | #3541 open, P0 (6); the asks of all reviews are built, new head on 30 December; first in line, since 45 is live | its reviews |
 | 1 | **49, the plan without the grid keeps the frequency after a loss** | order written, GO from GK GridSpine; being built by the microgrid session (7) since 30 December; #3493 and #3290 are on master | -; comes before PR 1 of 47 |
 | PR 0 after 48; PR 1 after PR 0 and 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | PR 0: #3541, builder session_01G7qCunoftmTtM1dH9Vtz54; PR 1: PR 0 and 49 |
 | after #3365 | **46, the start check names everything missing** | order written, small; session_01G7qCujS1pzRwQcdFrePppF | #3419, #3469 |
