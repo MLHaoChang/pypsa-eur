@@ -398,9 +398,9 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # 43,231,055 before it, 43,857,725 before the seamless event rows; 40,168,839
     # before the batteries held a reserve, which moves their replacements):
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
-    # 40,168,839 before E5-24 and END-VALUE-1: the first stage of 15,809,873 is paid in 2026 money, a 1.02nd less
-    # (309,998), and the end value at the real rate in last-year prices adds 1,307,504.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(41_786_341.0, rel=0.01)
+    # E5-24, the first stage paid a year earlier, and MG-REPAIR-1 moved it to 40,135,024; the end value at the real
+    # rate in last-year prices (END-VALUE-1) adds 1,452,993.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(41_588_017.0, rel=0.01)
 
 
 

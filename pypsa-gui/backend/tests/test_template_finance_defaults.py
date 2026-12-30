@@ -510,14 +510,15 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
     "tid,basis,npv",
     [
         # END-VALUE-1 (the end value at the real rate, in last-year prices) and E5-24 (the first investment paid a year
-        # earlier): -2 076 498.01, -1 839 806.44 and 2 333 495.63 before them.
+        # earlier): -2 076 498.01 and -1 839 806.44 before them.
         # HiGHS 1.16.1 picks another equally cheap split of wind and solar: 15 030.83 more, and 14 381.45 on the old
         # basis. Solar ages 0.5 % a year here and wind does not.
         ("eh_h2_hub", "real", 2_557_000.01),
         # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
         # plan, taxed a little differently (then -1 837 032.50 without it).
         ("eh_h2_hub", "nominal", 2_639_022.34),
-        ("eh_microgrid", "real", 2_539_539.12),
+        # 1 238 782.05 before END-VALUE-1, with the island limits on (MG-REPAIR-1).
+        ("eh_microgrid", "real", 1_348_231.27),
     ],
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(

@@ -15,18 +15,20 @@ The value that equipment still has at the end of a study is now calculated the w
 | Hybrid plant | 43.93 → 47.10 | 36.32 | 21.03 → 23.42 | 15.29 | 8.7 → 8.9 % |
 | Hydrogen hub | 9.15 → 13.93 | -12.09 | -1.05 → 2.56 | -17.07 | 6.8 → 7.4 % |
 | Concentrator | 64.61 → 68.01 | 50.09 | 43.06 → 45.63 | 32.10 | 18.2 → 18.5 % |
-| Staged microgrid | 40.28 → 41.75 | 32.49 | 27.24 → 28.34 | 21.35 | 17.4 → 17.6 % |
-| Microgrid | 4.01 → 4.14 | 3.08 | 2.44 → 2.54 | 1.74 | 11.7 → 11.8 % |
+| Staged microgrid | 40.14 → 41.59 | 32.38 | 27.11 → 28.21 | 21.26 | 17.4 → 17.5 % |
+| Microgrid | 2.26 → 2.40 | 1.30 | 1.24 → 1.35 | 0.52 | 10.0 → 10.2 % |
 | Staged data centre | -7.57 → -7.06 | -10.80 | -6.65 → -6.27 | -9.10 | -3.6 → -2.5 % |
 | Data centre | -20.92 → -19.84 | -25.90 | -18.23 → -17.41 | -21.98 | -4.3 → -3.1 % |
 | Staged hydrogen hub | 0.31 → 6.50 | -33.08 | -9.96 → -5.30 | -35.16 | 5.6 → 6.3 % |
 | Ammonia | 55.57 → 58.22 | 41.31 | 36.12 → 38.12 | 25.36 | 16.2 → 16.4 % |
 
-LCOE (real), EUR/MWh: hybrid plant 59.03 → 58.41, concentrator 60.83 → 58.49. LCOS (real), EUR/MWh: staged microgrid 79.90 → 78.72, microgrid 72.25 → 70.99.
+LCOE (real), EUR/MWh: hybrid plant 59.03 → 58.41, concentrator 60.83 → 58.49. LCOS (real), EUR/MWh: staged microgrid 80.82 → 79.75, microgrid 63.21 → 61.57.
 
 Plan costs and sizes are the same on both sides. **The hydrogen hub's NPV after tax changes sign**, from -1.05 to 2.56, and without an end value both hubs are far below 0. Most of their value then lies after the study's last year, which is why the second figure always stands beside the first.
 
-Measured in the app on 30 December: master 73d9cac8 (HiGHS 1.16.1) against this branch with that master.
+Measured in the app on 30 December: master ac4f72b3 (HiGHS 1.16.1) against this branch with that master.
+
+Two templates quote such figures in their notes, so those are measured again too: the staged microgrid (+41.6 M EUR), and the staged hydrogen hub without and with its island limits (+6.5 and -34.6 M EUR at 1 h, -49.1 M at 4 h; on master +0.3, -41.4 and -56.7).
 
 ## Evidence
 
