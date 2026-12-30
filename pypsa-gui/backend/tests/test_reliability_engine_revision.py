@@ -564,12 +564,12 @@ def test_every_revision_has_its_rule(monkeypatch):
         10: ({"mc_lole_h": 1.0}, week),
         12: (passed("ALL"), _net()),
         13: ({"mc_lole_h": 1.0}, shut),
-        18: ({"mc_lole_h": 1.0}, camp),
-        19: ({"mc_lole_h": 1.0}, sets),
+        14: ({"mc_lole_h": 1.0}, camp),
+        17: ({"mc_lole_h": 1.0}, sets),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
-    # and 11 mark no study alone any more. 14 to 17 belong to changes that are not here yet.
-    gone = {3, 4, 6, 11, 14, 15, 16, 17}
+    # and 11 mark no study alone any more. 15 and 16 belong to changes that are not here yet.
+    gone = {3, 4, 6, 11, 15, 16}
     assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - gone
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
@@ -774,9 +774,9 @@ def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
     assert R.outdated(rec, n) is old
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (18, True), (19, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (16, True), (17, False)])
 def test_an_older_study_with_a_set_that_has_to_start_is_old(made_with, old):
-    # Revision 19 (E4-40): a generator with a fuel may fail to start.
+    # Revision 17 (E4-40): a generator with a fuel may fail to start.
     n = _net()
     rec = _record(**{R.ENGINE_KEY: made_with})
     n.generators.loc["g", "carrier"] = "diesel"
