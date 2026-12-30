@@ -14,6 +14,7 @@ import copy
 import json
 
 import pytest
+from tests.test_island_inputs_in_solve_fingerprint import island_file
 from tests.test_island_rows import _BESS, _genset, _island, _net, _run
 
 from services.solver import held_reserves as H
@@ -329,6 +330,7 @@ def test_only_a_plan_this_can_change_reads_out_of_date(monkeypatch):
     monkeypatch.setattr(rows, "load_project_island", _island)
     free = _net()
     assert H.reaches(site(), ON) and not H.reaches(site(), SolverConfig())
+    assert not H.reaches(site(), SolverConfig(island_constraints=True, mode="pf"))
     assert not H.reaches(free, ON)
     assert H.reaches(
         free, SolverConfig(island_constraints=True, fixed_sizes="nameplate")
@@ -336,8 +338,9 @@ def test_only_a_plan_this_can_change_reads_out_of_date(monkeypatch):
 
 
 def test_a_saved_project_is_asked_about_its_own_island(tmp_path):
-    """Whichever project is open: this one has the file, the open one hasn't, and the other way round."""
-    from services.adequacy.island_config import SIDECAR_NAME
+    """Whichever project is open: this one has the file, the open one hasn't, and the other way round. With a size left
+    free the file changes nothing."""
+    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
     from services.pypsa_service import PyPSAService
     from services.solver import solve_rules
 
@@ -347,16 +350,20 @@ def test_a_saved_project_is_asked_about_its_own_island(tmp_path):
         ctx.solver_state["solver_config"] = ON
         (tmp_path / name).mkdir()
         if island:
-            (tmp_path / name / SIDECAR_NAME).write_text(json.dumps(_island()))
+            (tmp_path / name / SIDECAR_NAME).write_text(json.dumps(island_file()))
+            assert load_island_config(tmp_path / name / SIDECAR_NAME)["units"]
         return ctx
 
-    own, bare = of("own", True), of("bare", False)
+    own, bare, free = of("own", True), of("bare", False), of("free", True)
+    free.network.storage_units.at["bess", "p_nom_extendable"] = True
     rule = "fixed_sizes_hold_reserves"
     with PyPSAService.solving_context(bare):
         assert rule in solve_rules.touching_in(own)
         assert rule in solve_rules.touching_with_a_margin(own)
         assert rule in solve_rules.outdated_in(own)
         assert _solve_outdated(tmp_path / "own", own.network, ON)
+        assert rule not in solve_rules.outdated_in(free)
+        assert not _solve_outdated(tmp_path / "free", free.network, ON)
     with PyPSAService.solving_context(own):
         assert rule not in solve_rules.touching_in(bare)
         assert rule not in solve_rules.touching_with_a_margin(bare)
