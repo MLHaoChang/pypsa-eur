@@ -1367,7 +1367,7 @@ class SolveQueue:
             if not job.storage_dir:
                 error = "grid study job has no authorized storage directory"
                 return
-            log_queue.put(f"grid study starting for {job.project_id!r}")
+            log_queue.put(f"grid study starting for {job.project_id}")
             gridspine_service.run_study_dir(
                 pathlib.Path(job.storage_dir) / gridspine_service.GRIDSPINE_SUBDIR,
                 progress=progress,
