@@ -96,7 +96,7 @@ def solve(
         # Such a solve ran before there were held reserves, and not every reason can be put right in the settings.
         raise rows.IslandRefusal(f"{str(exc).rstrip('. ')}. {SWITCH} switches them off.") from exc  # fmt: skip
     except _NotKept:
-        return _without(n, attempt, say, NO_PLAN + (CUTS_TOO if _cuts_applied(n) else ""))  # fmt: skip
+        return _without(n, attempt, say, _no_plan(n))  # fmt: skip
     if "limit" in str(ended[1]):
         say(f"This solve kept the reserves for running without the grid, which takes longer. {SWITCH} switches them off.")  # fmt: skip
     if not _ok(ended):
@@ -106,7 +106,11 @@ def solve(
     if shed > SHED_MWH and (better := _serves_more_without(n, attempt, shed)):
         return _not_held(n, better, say, LESS_SHED)
     _mark(n, HELD)
-    say("Every size is fixed. The plan keeps the reserves for running without the grid.")  # fmt: skip
+    kept = (
+        "Every size is fixed. The plan keeps the reserves for running without the grid"
+    )
+    fuel = rows.fuel_shortfall(getattr(n, "_island_facts", None))
+    say(f"{kept}, but not the fuel: {fuel}." if fuel else f"{kept}.")
     return ended
 
 
@@ -146,6 +150,11 @@ def _not_held(n, ended, say, why: str, state: str = NOT_HELD) -> tuple[str, str]
     _mark(n, state, why)
     say(said(n.meta))
     return ended
+
+
+def _no_plan(n) -> str:
+    fuel = rows.fuel_level_words(getattr(n, "_island_facts", None))
+    return NO_PLAN + (f". {fuel.rstrip('.')}" if fuel else "") + (CUTS_TOO if _cuts_applied(n) else "")  # fmt: skip
 
 
 def _cuts_applied(n) -> bool:
@@ -243,7 +252,7 @@ def said(meta: Any) -> str | None:
     if not isinstance(why, str) or not why:
         return text
     why = why.encode("utf-8", "replace").decode()  # a project file brings it along
-    return f"{text} Why: {why[:1].upper()}{why[1:400].rstrip('. ')}."
+    return f"{text} Why: {why[:1].upper()}{why[1:600].rstrip('. ')}."
 
 
 def said_in_short(told: str, where: str) -> str:

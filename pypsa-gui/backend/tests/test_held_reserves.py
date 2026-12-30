@@ -89,6 +89,44 @@ def test_a_row_that_no_size_can_close_is_named(solved):
     assert mark["why"].endswith(H.FIRST_FOUND)
 
 
+def with_a_tank(mwh, **kw):
+    """A genset of 25 MW at 40 % on a tank, for 24 h without the grid: 600 MWh of fuel."""
+    n = site(**kw)
+    n.add("Bus", "fuel")
+    n.add("Generator", "supply", bus="fuel", p_nom=4.0, marginal_cost=1.0)
+    n.add("Link", "g", bus0="fuel", bus1="site", p_nom=25.0, efficiency=0.4, marginal_cost=1000.0)  # fmt: skip
+    n.add("Store", "tank", bus="fuel", e_nom=mwh, e_cyclic=True)
+    return n, _island(
+        units={
+            "bess": _BESS,
+            "g": _genset(10.0),
+            "crit": {"kind": "load", "critical": True},
+        },
+        k=0,
+        fuel_h=24.0,
+    )
+
+
+def test_a_tank_that_is_too_small_is_not_called_held(solved):
+    n, island = with_a_tank(300.0)
+    status, _, tries, said = solved(n, island=island)
+    assert status in ("ok", "optimal") and tries == [True]
+    assert "running without the grid, but not the fuel: the fuel " in said
+    n, island = with_a_tank(620.0)
+    assert "but not the fuel" not in solved(n, island=island)[3]
+
+
+def test_a_tank_that_normal_operation_needs_is_named(solved):
+    """Six hours without the grid take 60 MWh. The battery gives 40; the fuel the tank can spare and what comes in
+    give 17.6."""
+    n, island = with_a_tank(620.0, grid_out=range(5, 11))
+    status, _, tries, _ = solved(n, island=island)
+    assert status in ("ok", "optimal") and tries == [True, False]
+    why = n.meta[H.META_KEY]["why"]
+    assert why.startswith(f"{H.NO_PLAN}. A possible cause: the tanks have to hold")
+    assert H.said(n.meta).endswith("A larger tank leaves room for both.")
+
+
 def test_a_site_that_cannot_run_either_way_blames_no_reserve(solved):
     n = site(15.0)
     n.generators.at["grid", "p_nom"] = 5.0
