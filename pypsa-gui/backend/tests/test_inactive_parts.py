@@ -21,6 +21,8 @@ import numpy as np
 import pandas as pd
 import pypsa
 import pytest
+from pypsa.components.components import Components
+from pypsa.optimization import optimize as pypsa_optimize
 
 from services import ac_pf_service
 from services.solver import inactive_parts, open_branches
@@ -347,7 +349,21 @@ def test_install_wraps_once():
     assert not hasattr(wrapped.__wrapped__, "hides_inactive_parts")
 
 
-def test_install_wraps_a_method_someone_else_decorated(monkeypatch):
+@pytest.fixture
+def install_again(monkeypatch):
+    """A second ``install()`` wraps the rest once more: put everything back."""
+    for owner, name in (
+        (pypsa.Network, "determine_network_topology"),
+        (pypsa_optimize, "define_store_constraints"),
+        (pypsa_optimize, "define_ramp_limit_constraints"),
+        (pypsa_optimize, "define_objective"),
+        (Components, "committables"),
+        (Components, "modulars"),
+    ):
+        monkeypatch.setattr(owner, name, getattr(owner, name))
+
+
+def test_install_wraps_a_method_someone_else_decorated(monkeypatch, install_again):
     original = pypsa.Network.determine_network_topology.__wrapped__
 
     @functools.wraps(original)
@@ -781,7 +797,7 @@ def test_a_unit_on_a_bus_of_its_own_has_the_control_pypsa_gives_it():
         )
 
 
-def test_the_controls_come_back_when_pypsa_raises(monkeypatch):
+def test_the_controls_come_back_when_pypsa_raises(monkeypatch, install_again):
     n = _control_case(None)
     before = n.generators.control.copy()
 
