@@ -146,6 +146,27 @@ def test_the_verdict_never_passes_what_failed_or_was_not_judged(
     assert cic._judge(saved, [], []).record["passes"] is False
 
 
+def test_an_open_fuel_check_hides_nothing_else_that_was_not_judged(saved):
+    fuel = {
+        "verdict": "not judged",
+        "why": "The gensets have no fuel bus",
+        "hours": 24.0,
+    }
+    rows = [
+        _outage(0, "not judged", why="the stored energy is unknown"),
+        _outage(1, "pass"),
+    ]
+    found = civ.judge(_run(saved, rows, fuel))
+    assert not found.gaps and found.verdict.startswith(civ.ALL_JUDGED)
+    assert (
+        "the stored energy is unknown" in found.verdict
+        and "no fuel bus" in found.verdict
+    )
+    assert "only the fuel is open" not in found.verdict
+    alone = civ.judge(_run(saved, PASSING, fuel))
+    assert not alone.passes and "only the fuel is open" in alone.verdict
+
+
 def test_a_failed_fuel_check_is_a_failure_and_not_a_gap(saved):
     found = civ.judge(
         _run(saved, PASSING, {"verdict": "fail", "why": "too small", "hours": 24.0})

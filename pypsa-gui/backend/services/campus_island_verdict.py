@@ -717,7 +717,6 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
             gaps = [NO_EVENT, *(why for why in differ if why in said), *one_sided]
         # the check counted losses, or a time a battery must last, the plan never held
         gaps += [f"the plan reserves too little: {text}" for text in short]
-    gaps += fuel_open
 
     notes = (
         [
@@ -738,6 +737,8 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
         f"operation as an island was not judged {_at(hours)}, because {why}"
         for why, hours in as_island.items()
     ]
+    # the fuel alone is open: it stands beside what else was not judged, and hides none of it
+    notes += fuel_open
     # ``only`` asks about the events of a scenario, not about the time after them
     if only is None and (open_time := time_unchecked(run, scenarios)):
         notes.append(open_time)
