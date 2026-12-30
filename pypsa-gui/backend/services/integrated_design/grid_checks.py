@@ -126,6 +126,26 @@ def _export(n, own: pathlib.Path) -> None:
         n.export_to_netcdf(own / ce.NETWORK_FILE)
 
 
+def campus_units(n, folder: pathlib.Path) -> dict:
+    """The entries of the units in the campus description drafted of the solved ``n``, by the name of the component;
+    none where there is no description."""
+    try:
+        from gridspine.producers.campus import draft_campus
+        from gridspine.schema.contracts import ContractError
+    except ImportError:
+        return {}
+    try:
+        spec = draft_campus(n.copy()).spec
+        Typed.of(folder).into(spec["campus"])
+    except (ContractError, Unreadable, ValueError, LookupError, TypeError):
+        return {}
+    return {
+        u["pypsa_name"]: {k: v for k, v in u.items() if k != "pypsa_name"}
+        for u in (spec["campus"].get("units") or {}).values()
+        if u.get("pypsa_name")
+    }
+
+
 def room_of(n, folder: pathlib.Path) -> tuple[tuple, tuple[str, ...]]:
     """The parts of the site of ``n`` behind its grid import (``import_room.parts_of``), from the campus description
     that the grid checks draft of it, and why any part has no row. ``n`` is not changed."""
@@ -143,7 +163,7 @@ def room_of(n, folder: pathlib.Path) -> tuple[tuple, tuple[str, ...]]:
         return import_room.parts_of(n, spec)
     except (ContractError, Unreadable, ValueError, LookupError, TypeError) as exc:
         logger.info("integrated design: no room is kept on the grid import: %s", exc)
-        return (), ("the site has no electrical description to take its ratings from",)
+        return (), ("the ratings of the grid connection could not be read",)
 
 
 def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | None, pin: str, design, *, stop, normal: normal_operation.Normal | None = None, kept: dict | None = None) -> tuple[C.Compliance, tuple[C.LeftOut, ...]]:  # fmt: skip
@@ -235,8 +255,13 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
                 kept["normal"] = again
                 return made
         checked = _n_1(planning, campus, alone)
-        if checked.status == C.FAIL and normal.without_room:
-            why = f"{checked.detail}. No room is kept on the grid import for it: {normal.without_room}"
+        unkept = normal.without_room or (not normal.room)
+        if (
+            checked.status == C.FAIL
+            and unkept
+            and _import_overloaded(planning, campus, normal)
+        ):
+            why = f"{checked.detail}. The design keeps no room on the grid import for this"
             checked = dataclasses.replace(checked, detail=why)
         checks.append(checked)
     free = [LABELS[x] for x in ASKED_BY if _no_limit(x, code)]
@@ -444,6 +469,7 @@ def _check(row: Mapping, study: Mapping, campus: Mapping, code: Mapping | None) 
 
 
 ALONE = "Frequency and voltage without the grid"
+LOSS_OF_ONE = "Loss of one unit or branch"
 NO_SETTINGS = "the project has no settings for running without the grid. Enter them, then start the run again"
 NOT_ALONE = f"Not checked: {NO_SETTINGS}"
 
@@ -511,6 +537,31 @@ def _of_one_loss(r: Mapping, campus: Mapping) -> tuple[list[tuple[str, str]], li
     if (deg := _number(r["worst_angle_deg"])) is not None:
         failed.append((at("worst_angle_hour"), f"the voltage angle of {deg:.0f}° is above its limit"))  # fmt: skip
     return failed, open_, pct
+
+
+def _import_overloaded(planning: Mapping, campus: Mapping, normal) -> bool:
+    """Whether the loss of one unit takes a transformer or cable of the grid import above its rating."""
+    description = campus
+    pcc = str((description.get("pcc") or {}).get("bus"))
+    names = {
+        str(element.get("pypsa_name") or key)
+        for section in ("transformers", "cables")
+        for key, element in (description.get(section) or {}).items()
+        if pcc
+        in (
+            str(element.get("hv_bus")),
+            str(element.get("from_bus")),
+            str(element.get("to_bus")),
+        )
+    }
+    names |= {x for part in normal.room for x, _ in part.through}
+    units = description.get("units") or {}
+    return any(
+        (_number(r.get("worst_loading_pct")) or 0.0) > 100
+        and r.get("contingency_id") in units
+        and _name(campus, r.get("worst_loading_branch")) in names
+        for r in planning.get("rows") or []
+    )
 
 
 def _over_after_loss(planning: Mapping, campus: Mapping, normal) -> tuple | None:
@@ -594,7 +645,7 @@ def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.
     return _made(
         status,
         id=N_1,
-        label="Loss of one unit or branch",
+        label=LOSS_OF_ONE,
         detail=_shown(failed + open_),
         engine=NAME,
         source=_SOURCE,

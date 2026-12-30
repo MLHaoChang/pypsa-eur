@@ -63,6 +63,7 @@ class Normal:
     after_loss: tuple | None = None
     #: Hours in which a battery charged while one equal to it discharged, before their work was shared.
     mixed_hours: int = 0
+    mixed_units: tuple[str, ...] = ()
 
 
 def dispatch(n, cfg, folder, *, island: Mapping | None = None, room: tuple = (), stop=None) -> Normal:  # fmt: skip
@@ -83,8 +84,11 @@ def dispatch(n, cfg, folder, *, island: Mapping | None = None, room: tuple = (),
 
             committed = tuple(uc_gensets(found.solved, island)[0])
         kept = () if found.without_room else found.room
-        mixed = sharing.share(found.solved, units, kept, committed)
-        found = dataclasses.replace(found, mixed_hours=mixed)
+        from services.integrated_design import grid_checks
+
+        campus = grid_checks.campus_units(found.solved, folder)
+        hours, both = sharing.share(found.solved, units, kept, committed, campus)
+        found = dataclasses.replace(found, mixed_hours=hours, mixed_units=both)
         if found.room and not found.without_room:
             from services.solver import import_room
 
@@ -138,9 +142,11 @@ def _chosen(n, cfg, folder, island, room: tuple, stop) -> Normal:
 
 
 #: Why a dispatch does not keep the room on the grid import.
-ROOM_WITH_RESERVES = "no way to run these units keeps it together with the reserves for running without the grid"  # fmt: skip
-ROOM_NEVER = "no way to run these units keeps it and serves every load"
-ROOM_UNDECIDED = "the optimisation with it ended without an answer"
+ROOM_WITH_RESERVES = (
+    "these units can't keep it together with the reserves for running without the grid"
+)
+ROOM_NEVER = "these units can't keep it and still serve every load"
+ROOM_UNDECIDED = "the optimisation with this room ended without an answer, so it is not known whether these units can keep it"  # fmt: skip
 
 
 def _shown(found: Normal) -> bool:

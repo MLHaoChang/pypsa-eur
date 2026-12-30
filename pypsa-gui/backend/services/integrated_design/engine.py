@@ -42,6 +42,7 @@ from services.integrated_design import (
     reliability,
 )
 from services.integrated_design import search as S
+from services.reports.chapters import fmt_money_short
 
 logger = logging.getLogger(__name__)
 
@@ -529,8 +530,12 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
     run.begin(C.COMPLIANCE)
     began = time.monotonic()
     compliance, not_covered, corrected = _compliance(site, judge, up, taken, run)
+    dearer = []
     if corrected is not None:
+        was = up.row.annual_cost_eur
         up = _repriced(up, judge.dispatched(up.row.units), corrected)
+        if was is not None and _ranked_behind(up, was, up.row.annual_cost_eur):
+            dearer = [C.LeftOut("import_room_rank", DEARER_NOW, C.EITHER)]
     seconds[C.COMPLIANCE] = time.monotonic() - began
     result = C.Result(
         site_version=site.version,
@@ -552,6 +557,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
             *([_WEAR_UNREAD] if judge.wear_unread else []),
             *not_covered,
             *_room_told(corrected or judge.figures(up.row.units), judge.untold),
+            *dearer,
         ),
         not_modelled=_not_modelled(site),
         time=_time_basis(site, judge),
@@ -856,22 +862,31 @@ def _limit(site: _Site, judge: Judge) -> C.SearchLimit | None:
     )
 
 
-NO_ROOM = "No room is kept on the grid import for the loss of one unit ({why})"
-ROOM_NOT_KEPT = "Room on the grid import for the loss of one unit is not kept: {why}"
+NO_ROOM = "The design keeps no room on the grid import for the loss of one unit, because {why}"
+#: Said after it where the check of that loss runs.
+ROOM_IS_CHECKED = (
+    ". Whether the import then stays within its rating is for the check “{check}”"
+)
 ROOM_COSTS = (
-    "Keeping room on the grid import for the loss of one unit adds EUR {eur:,.0f} to the yearly running cost. It rests on "
-    "an estimate that leaves the reactive power of the units out"
+    "Keeping room on the grid import for the loss of one unit adds {money} a year to the running cost. How much room is "
+    "needed is an estimate that leaves out the reactive power of the units"
 )
 ROOM_COST_UNKNOWN = (
-    "What keeping room on the grid import adds to the yearly running cost is not known"
+    "What keeping room on the grid import adds to the yearly running cost is not known, because the optimisation without "
+    "that room gave no cost to compare with"
 )
 ABOVE_CONTRACT = (
-    "After the loss of one unit the site draws up to {mw:.1f} MW from the grid for a short time, above its contracted "
-    "import of {contracted:.1f} MW. The transformer's rating holds, the contract does not"
+    "If one unit fails, the site at first draws up to {mw} MW from the grid plus the site's losses, above the {contracted} "
+    "MW import capacity in the project. Ask the grid operator whether this is allowed for a short time"
 )
 BOTH_WAYS = (
-    "In {hours} hours one battery charged while an equal one discharged. Their work is shared, so in those hours each is "
-    "shown doing both, and only the difference reaches the site"
+    "In {hours} the optimisation charges {some} of the equal batteries {names} while {others}. The result spreads this "
+    "evenly, so in {those} each is shown charging and discharging at once. Only the difference reaches the site. The "
+    "running cost stays the same"
+)
+DEARER_NOW = (
+    "With the room set again from the load flow, these units cost more a year than other units that the search had "
+    "ranked behind them. The ranking rests on the first optimisation"
 )
 #: The share of the running cost by which two solves of the same thing can differ.
 _SAME_COST = 1e-4
@@ -960,19 +975,51 @@ def _baseline(site: _Site, first: C.Evaluated, needed: str | None) -> C.Baseline
 
 def _room_told(normal: normal_operation.Normal, untold: set[str]) -> list[C.LeftOut]:
     """What the result says about the room on the grid import of its chosen set."""
-    out = [C.LeftOut("import_room_not_asked", NO_ROOM.format(why=why), C.WORSE) for why in sorted(untold)]  # fmt: skip
+    from services.solver import import_room
+
+    checked = ROOM_IS_CHECKED.format(check=grid_checks.LOSS_OF_ONE)
+    out = [C.LeftOut("import_room_not_asked", NO_ROOM.format(why=why) + ("" if why == import_room.NO_STUDY else checked), C.WORSE) for why in sorted(untold)]  # fmt: skip
     if normal.without_room:
-        out.append(C.LeftOut("import_room", ROOM_NOT_KEPT.format(why=normal.without_room), C.WORSE))  # fmt: skip
+        out.append(C.LeftOut("import_room", NO_ROOM.format(why=normal.without_room) + checked, C.WORSE))  # fmt: skip
     elif normal.room_eur is None:
         out.append(C.LeftOut("import_room_cost", ROOM_COST_UNKNOWN, C.EITHER))
     elif normal.room_eur > _SAME_COST * abs(normal.running_eur or 0.0):
-        out.append(C.LeftOut("import_room_cost", ROOM_COSTS.format(eur=normal.room_eur), C.EITHER))  # fmt: skip
+        money = fmt_money_short(normal.room_eur, "EUR").replace("\xa0", " ")
+        out.append(C.LeftOut("import_room_cost", ROOM_COSTS.format(money=money), C.EITHER))  # fmt: skip
     if normal.after_loss:
         mw, contracted = normal.after_loss
-        out.append(C.LeftOut("import_after_loss", ABOVE_CONTRACT.format(mw=mw, contracted=contracted), C.EITHER))  # fmt: skip
+        places = 1 if f"{mw:.1f}" != f"{contracted:.1f}" else 2
+        said = ABOVE_CONTRACT.format(mw=f"{mw:.{places}f}", contracted=f"{contracted:.{places}f}")  # fmt: skip
+        out.append(C.LeftOut("import_after_loss", said, C.EITHER))
     if normal.mixed_hours:
-        out.append(C.LeftOut("equal_batteries", BOTH_WAYS.format(hours=normal.mixed_hours), C.EITHER))  # fmt: skip
+        out.append(C.LeftOut("equal_batteries", _both_ways(normal.mixed_hours, normal.mixed_units), C.EITHER))  # fmt: skip
     return out
+
+
+def _both_ways(hours: int, names: tuple[str, ...]) -> str:
+    shown = [f"“{x}”" for x in names[:5]]
+    if len(names) > 5:
+        shown.append(f"{len(names) - 5} more")
+    listed = f"{', '.join(shown[:-1])} and {shown[-1]}" if len(shown) > 1 else "".join(shown)  # fmt: skip
+    pair = len(names) == 2
+    return BOTH_WAYS.format(
+        hours=f"{hours} hour{'s' if hours != 1 else ''}",
+        some="one" if pair else "some",
+        names=listed,
+        others="the other discharges" if pair else "others discharge",
+        those="those hours" if hours != 1 else "that hour",
+    )
+
+
+def _ranked_behind(up: C.Upgrade, was: float, now: float) -> bool:
+    """Whether another set that meets the goal cost more than the chosen one did and costs less than it does."""
+    return any(
+        i != up.chosen
+        and x.fits() is True
+        and x.annual_cost_eur is not None
+        and was <= x.annual_cost_eur < now
+        for i, x in enumerate(up.simulated)
+    )
 
 
 def _repriced(up: C.Upgrade, was: normal_operation.Normal, now: normal_operation.Normal) -> C.Upgrade:  # fmt: skip

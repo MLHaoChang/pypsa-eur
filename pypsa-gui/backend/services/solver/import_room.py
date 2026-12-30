@@ -25,6 +25,9 @@ import numpy as np
 import pandas as pd
 
 NO_STUDY = "the grid study is not part of this build"
+#: Why no room is kept on a part, as the result says it after "because".
+NO_RATING = "the transformer or cable “{name}” between the grid and the site has no rating. Enter it on the page “Grid connection”"
+NO_ELEMENT = "the project has no link, line or transformer for the grid connection"
 ATTR = "_import_room"
 #: MW by which a row counts as reached.
 TOUCH_MW = 1e-3
@@ -86,9 +89,9 @@ def parts_of(n, campus: dict) -> tuple[tuple[Part, ...], tuple[str, ...]]:
         found = [_import(n, e, {name_of.get(x) for x in buses}) for e in feeding]
         imports = tuple(f for x in found for f in x)
         if rating is None:
-            untold.append("a rating on the way from the grid is missing")
+            untold.append(NO_RATING.format(name=through[0][0]))
         elif not all(found):
-            untold.append("the connection is no element of the project")
+            untold.append(NO_ELEMENT)
         else:
             mine = [u for u in units if str(u["bus"]) in buses and u.get("pypsa_name")]
             q = _demand_mvar(n, mine, load_mvar) + draw
@@ -158,8 +161,8 @@ def _series(
         step = [e for e in feeding if bus in e[:2]]
         seen, least, impedance, within = {pcc, bus}, math.inf, 0.0, []
         while True:
-            if any(e[2] is None for e in step):
-                return None, 0.0, ()
+            if unrated := sorted(e[5] for e in step if e[2] is None):
+                return None, 0.0, ((unrated[0], 0.0),)
             mva, admittance = _parallel([(e[2], e[6]) for e in step])
             least = min(least, mva)
             impedance += 1.0 / admittance
@@ -270,7 +273,8 @@ def after_loss(n, parts) -> tuple[float, float] | None:
             for f in into
         )
         drawn = carried(n, part).max(axis=1)
-        over = drawn - contracted
+        # With the connection open nothing comes from the grid, so there is nothing to be above.
+        over = (drawn - contracted).where(part.limit.notna(), -math.inf)
         t = over.idxmax()
         if over[t] > TOUCH_MW and (worst is None or over[t] > worst[0] - worst[1]):
             worst = (float(drawn[t]), float(contracted[t]))

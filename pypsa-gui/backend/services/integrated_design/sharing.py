@@ -15,6 +15,7 @@ in this way, or whose sharing would not keep a limit of the units, is left as so
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Mapping
 
@@ -31,24 +32,41 @@ _OWN = ("name", "p_nom_opt", "status")
 
 
 def share(
-    n, units: Mapping[str, Mapping] | None, room: tuple = (), committed: tuple = ()
-) -> int:
+    n,
+    units: Mapping[str, Mapping] | None,
+    room: tuple = (),
+    committed: tuple = (),
+    campus: Mapping | None = None,
+) -> tuple[int, tuple[str, ...]]:
     """Share the work of the equal units of the solved ``n``, in place. ``units``: the electrical data of the units, by
-    name, as in the settings for running without the grid. ``room``: the parts the solve kept on the grid import.
+    name, as in the settings for running without the grid. ``campus``: the entries of the units in the campus description
+    drafted of the site, by name. ``room``: the parts the solve kept on the grid import.
     ``committed``: the engines the solve committed with the minimum load of their electrical data.
 
-    Returns the number of hours in which a battery charged while one equal to it discharged: shared, each does both."""
-    units = units or {}
-    for names in _groups(n, "Generator", units):
+    Returns the number of hours in which a battery charged while one equal to it discharged (shared, each does both),
+    and the names of the batteries of the groups where that happened."""
+    units, campus = units or {}, campus or {}
+    #: What is known of a unit beside the network: a value counts, not where it was taken from.
+    data = {
+        x: (
+            {k: v for k, v in units.get(x, {}).items() if k != "sources"},
+            campus.get(x, {}),
+        )
+        for x in {*units, *campus}
+    }
+    for names in _groups(n, "Generator", data):
         _engines(n, names, units.get(names[0], {}), room, names[0] in committed)
     mixed = pd.Series(False, index=n.snapshots)
-    for names in _groups(n, "StorageUnit", units):
+    both: list[str] = []
+    for names in _groups(n, "StorageUnit", data):
         if str(units.get(names[0], {}).get("control", "")).startswith("gfm"):
-            mixed |= _batteries(n, names)
-    return int(mixed.sum())
+            hours = _batteries(n, names)
+            mixed |= hours
+            both += names if hours.any() else []
+    return int(mixed.sum()), tuple(both)
 
 
-def _groups(n, component: str, units) -> list[list[str]]:
+def _groups(n, component: str, data: Mapping) -> list[list[str]]:
     """The names of the units of ``component`` that are equal, two or more to a group."""
     static = n.components[component].static
     dynamic = n.components[component].dynamic
@@ -65,7 +83,7 @@ def _groups(n, component: str, units) -> list[list[str]]:
             for a in given
             if a in dynamic and name in dynamic[a]
         ]
-        key.append(repr(sorted((units.get(name) or {}).items())))
+        key.append(json.dumps(data.get(str(name)), sort_keys=True, default=str))
         groups.setdefault(tuple(key), []).append(str(name))
     return [x for x in groups.values() if len(x) > 1]
 
@@ -109,8 +127,7 @@ def _minimum(n, name: str, data: Mapping, committed: bool) -> pd.Series:
     """The minimum load of an engine per unit, by hour, as the one that held in the solve: for a committed engine the
     one of its electrical data, else the larger of that and the project's."""
     own = n.get_switchable_as_dense("Generator", "p_min_pu")[name]
-    stated = data.get("p_min_pu")
-    stated = stated.get("value") if isinstance(stated, Mapping) else stated
+    stated = data.get("values", {}).get("p_min_pu")
     if stated is None:
         return own
     if committed:

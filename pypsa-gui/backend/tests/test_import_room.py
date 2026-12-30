@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import math
 
+import types
+
 import pandas as pd
 import pypsa
 import pytest
+from gridspine.schema.island import validate_island_config
 
 from services.integrated_design import contracts as C
 from services.integrated_design import engine, normal_operation
@@ -141,8 +144,19 @@ def test_without_room_to_keep_no_engine_is_started():
 
 def test_engines_are_not_shared_below_their_minimum_load():
     n = solved(site(), 4.0, 0.0, 32.0)
-    sharing.share(n, {"e1": {"p_min_pu": {"value": 0.3}}, "e2": {"p_min_pu": {"value": 0.3}}}, parts(n))  # fmt: skip
+    sharing.share(n, settings(p_min_pu=0.3), parts(n))
     assert outputs(n) == [4.0, 0.0]
+
+
+@pytest.mark.parametrize("campus_bus,shares", [("mv", [4.5, 4.5]), ("lv", [9.0, 0.0])])
+def test_engines_are_equal_by_their_values_whoever_stated_them(campus_bus, shares):
+    n = solved(site(), 9.0, 0.0, 29.0)
+    units = settings()
+    units["e2"]["sources"] = {k: "user" for k in units["e2"]["sources"]}
+    units["e1"]["sources"] = {k: "assumed" for k in units["e1"]["sources"]}
+    campus = {"e1": {"bus": "mv"}, "e2": {"bus": campus_bus}}
+    sharing.share(n, units, parts(n), campus=campus)
+    assert outputs(n) == shares
 
 
 @pytest.mark.parametrize("engine", [{"start_up_cost": 100.0}, {"ramp_limit_up": 0.1}])
@@ -168,7 +182,10 @@ def test_equal_grid_forming_batteries_run_at_the_same_share():
     for attr, b1, b2 in (("p", -8.0, 8.0), ("p_store", 8.0, 0.0), ("p_dispatch", 0.0, 8.0), ("state_of_charge", 2.0, 0.0)):  # fmt: skip
         n.storage_units_t[attr] = pd.DataFrame({"b1": b1, "b2": b2}, index=HOURS)
     units = {x: {"control": "gfm_droop"} for x in ("b1", "b2")}
-    assert sharing.share(n, units) == len(HOURS)  # fmt: skip  # one charges as one discharges
+    assert sharing.share(n, units) == (
+        len(HOURS),
+        ("b1", "b2"),
+    )  # one charges as one discharges
     t = n.storage_units_t
     assert [t[a].iloc[0].tolist() for a in ("p", "p_store", "p_dispatch", "state_of_charge")] == [[0.0, 0.0], [4.0, 4.0], [4.0, 4.0], [1.0, 1.0]]  # fmt: skip
 
@@ -184,9 +201,29 @@ def test_no_engine_that_ran_is_switched_off():
 )
 def test_a_committed_engine_takes_the_minimum_of_its_electrical_data(committed, shares):
     n = solved(site(p_min_pu=0.6), 9.0, 0.0, 29.0)
-    units = {x: {"p_min_pu": {"value": 0.3}} for x in ("e1", "e2")}
-    sharing.share(n, units, parts(n), committed)
+    sharing.share(n, settings(p_min_pu=0.3), parts(n), committed)
     assert outputs(n) == shares
+
+
+def settings(**given):
+    """The units of the settings for running without the grid, as the project's file is read."""
+    values = dict(q_droop_pct=4.0, H_s=1.5, T_g_s=0.5, ramp_pu_per_s=0.3, start_s=30.0, sync_s=30.0, load_step_max_pct=50.0, cos_phi_r=0.8, xd_sat=1.8)  # fmt: skip
+    tagged = {k: {"value": v, "source": "user"} for k, v in {**values, **given}.items()}
+    one = {"kind": "genset", "governor": "isochronous", "excitation": "avr_shunt", "neutral_earthing": "solid", **tagged}  # fmt: skip
+
+    def t(x):
+        return {"value": x, "source": "user"}
+
+    limits = {
+        "rocof_hz_per_s": t(1.0),
+        "f_min_hz": t(47.5),
+        "f_max_hz": t(51.5),
+        "qss_band_hz": t(1.0),
+    }
+    requirements = {"bridge_s": t(1.0), "sustained_h": t(1.0), "rocof_window_ms": t(500.0), "gfm_margin": t(0.0),
+                    "scenarios": ["seamless"], "frequency_limits": {"transition": limits, "steady_island": limits}}  # fmt: skip
+    raw = {"units": {"e1": one, "e2": one}, "requirements": requirements}
+    return validate_island_config(raw)["units"]
 
 
 def two_feeders():
@@ -278,6 +315,13 @@ def test_an_import_above_its_contract_after_a_loss_is_said(tmp_path, contracted,
         assert limit == contracted and contracted < mw <= 35.0 + R.TOUCH_MW
 
 
+def test_an_hour_with_the_connection_open_is_not_above_its_capacity():
+    n = solved(site(), [9.0, 0.0, 0.0], [0.0, 0.0, 0.0], 20.0)
+    n.links_t.p_max_pu = pd.DataFrame({"grid_import": [0.0, 1.0, 1.0]}, index=HOURS)
+    n.links_t.p1 = pd.DataFrame({"grid_import": [0.0, -20.0, -20.0]}, index=HOURS)
+    assert R.after_loss(n, parts(n)) is None
+
+
 def test_after_an_undecided_solve_with_reserves_the_room_is_not_tried_again(
     tmp_path, monkeypatch
 ):
@@ -308,7 +352,67 @@ def test_the_result_says_what_the_room_costs_or_why_it_is_not_kept():
     assert told(after_loss=(44.0, 40.0)) == ["import_after_loss"]
     assert told() == []
     assert told(untold=("a rating is missing",)) == ["import_room_not_asked"]
-    assert told(mixed_hours=2) == ["equal_batteries"]
+    assert told(mixed_hours=2, mixed_units=("b1", "b2")) == ["equal_batteries"]
+
+
+def test_the_sentences_about_the_room_read_as_agreed():
+    def said(untold=(), **given):
+        normal = normal_operation.Normal(C.SERVED, running_eur=1_000_000.0, **given)
+        return [x.text for x in engine._room_told(normal, set(untold))]
+
+    check = ". Whether the import then stays within its rating is for the check “Loss of one unit or branch”"
+    lead = (
+        "The design keeps no room on the grid import for the loss of one unit, because "
+    )
+    assert said(without_room="x") == [f"{lead}x{check}"]
+    assert said(untold=(R.NO_STUDY,)) == [f"{lead}{R.NO_STUDY}"]
+    assert said(room_eur=1234.0)[0].startswith(
+        "Keeping room on the grid import for the loss of one unit adds €"
+    )
+    (near,) = said(after_loss=(40.04, 40.0))
+    assert (
+        "draws up to 40.04 MW" in near and "above the 40.00 MW import capacity" in near
+    )
+    (two,) = said(mixed_hours=1, mixed_units=("b1", "b2"))
+    assert two.startswith("In 1 hour the optimisation charges one of the equal batteries “b1” and “b2” while the other discharges")  # fmt: skip
+    assert "so in that hour" in two
+    (many,) = said(mixed_hours=12, mixed_units=tuple("abcdefg"))
+    assert (
+        "some of the equal batteries “a”, “b”, “c”, “d”, “e” and 2 more while others discharge"
+        in many
+    )
+
+
+def test_a_connection_without_a_rating_is_named():
+    spec = campus()
+    del spec["campus"]["transformers"]["T"]["sn_mva"]
+    found, untold = R.parts_of(site(), spec)
+    assert not found and untold == (R.NO_RATING.format(name="grid_import"),)
+
+
+@pytest.mark.parametrize("unit,pct,told", [("e1", 101.0, True), ("e1", 99.0, False), ("grid_import", 101.0, False)])  # fmt: skip
+def test_a_failed_check_names_the_room_only_where_the_import_is_overloaded(
+    unit, pct, told
+):
+    n = site()
+    normal = normal_operation.Normal(C.SERVED, solved=n)
+    spec = campus()["campus"]
+    spec["units"] = {"e1": {"pypsa_name": "e1"}}
+    row = {
+        "contingency_id": unit,
+        "worst_loading_branch": "grid_import",
+        "worst_loading_pct": pct,
+    }
+    assert G._import_overloaded({"rows": [row]}, spec, normal) == told
+
+
+@pytest.mark.parametrize("other,behind", [(110.0, True), (130.0, False), (90.0, False)])
+def test_a_set_that_the_room_made_dearer_than_the_next_is_said(other, behind):
+    def row(eur):
+        return types.SimpleNamespace(annual_cost_eur=eur, fits=lambda: True)
+
+    up = types.SimpleNamespace(chosen=0, simulated=(row(120.0), row(other)))
+    assert engine._ranked_behind(up, 100.0, 120.0) == behind
 
 
 def test_an_import_drawn_as_an_import_and_an_export_link_is_counted_as_one():
