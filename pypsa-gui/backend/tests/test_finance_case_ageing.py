@@ -548,7 +548,7 @@ def test_more_unserved_load_is_named_in_mwh(reset_backend):
     assert got == [pytest.approx(4 * 50.0 * HALF, abs=0.05)]  # at all the loss
     # Four hours, not a year: the flag says what the figure is counted over.
     assert any(
-        f.startswith("ageing_unserved_mwh:") and f.endswith(":periods")
+        f.startswith("ageing_unserved_mwh:") and f.endswith(":hours")
         for f in case.flags
     )
 
@@ -991,7 +991,7 @@ def test_less_product_made_with_aged_output_is_named_with_its_value(reset_backen
     case = _run(n, com)
     flag, today = [f for f in case.flags if f.startswith("ageing_lost_product")]
     key, tonnes, eur, over, product = flag.split(":")
-    assert (key, over, product) == ("ageing_lost_product", "periods", "nh3")
+    assert (key, over, product) == ("ageing_lost_product", "hours", "nh3")
     # Only hour 3 has solar below the delivery with nothing to spare.
     lost_mwh = 0.5 * 2 * HALF
     assert float(tonnes) == pytest.approx(lost_mwh / 0.005, abs=0.06)

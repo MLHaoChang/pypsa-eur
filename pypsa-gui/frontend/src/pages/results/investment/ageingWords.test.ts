@@ -108,16 +108,21 @@ describe('ageing on both sides', () => {
     expect(projectFlagWords(['ageing_unserved_mwh:12'])).toEqual(
       ['With aged output, 12 MWh more load goes unserved a year. The case counts no cost for it.'])
     expect(projectFlagWords(['ageing_unserved_today_mwh:12:periods'])).toEqual(
-      ['On the site as it stands today, aged output leaves 12 MWh more load unserved in total over the modelled periods. The case counts no cost for it.'])
+      ['On the site as it stands today, aged output leaves 12 MWh more load unserved, added up over one year of each modelled period. The case counts no cost for it.'])
+    expect(projectFlagWords(['ageing_unserved_mwh:12:hours'])).toEqual(
+      ['With aged output, 12 MWh more load goes unserved, over the modelled hours. The case counts no cost for it.'])
     expect(projectFlagWords(['ageing_battery_life_from_plan'])).toEqual(
       ['Battery life comes from the optimisation without ageing of solar and wind.'])
   })
 
   it('names the product made less of, and its value', () => {
     expect(projectFlagWords(['ageing_lost_product:1200.5:600250:year:NH3:export'])).toEqual(
-      ['With aged output, the site makes 1,200.5 t less NH3:export a year, worth € 600,250 at the value of lost production. It is in the figures.'])
+      ['With aged output, the site makes 1,200.5 t less “NH3:export” a year. It is worth € 600,250 at the value of lost production, and that is in the figures.'])
     expect(projectFlagWords(['ageing_lost_product_today:3::periods:H2'])).toEqual(
-      ['With aged output, the site as it stands today makes 3 t less H2 in total over the modelled periods. No value is stated for it, so the figures do not count it.'])
+      ['With aged output, the site as it stands today makes 3 t less “H2”, added up over one year of each modelled period. No value is stated for it, so the figures do not count it. State a value of lost production and run the case again to count it.'])
+    // No tonnes known, or none that shows: no amount is written, and no € 0.
+    expect(projectFlagWords(['ageing_lost_product::0:hours:H2'])).toEqual(
+      ['With aged output, the site makes less “H2”, over the modelled hours.'])
   })
 })
 

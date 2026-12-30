@@ -1068,16 +1068,21 @@ const NO_COST = 'The case counts no cost for it.'
 /** `<tonnes>:<EUR>:<year|periods>:<product>`; a tonnes or EUR not stated is empty. */
 function lostProductWords(lead: string, v: string): string {
   const [t, eur, over, ...name] = v.split(':')
-  const much = t ? `${Number(t).toLocaleString('en-US')} t` : 'some'
-  const worth = eur
-    ? `, worth € ${Number(eur).toLocaleString('en-US')} at the value of lost production. It is in the figures.`
-    : '. No value is stated for it, so the figures do not count it.'
-  return `${lead} ${much} less ${name.join(':')} ${over === 'periods' ? 'in total over the modelled periods' : 'a year'}${worth}`
+  const much = Number(t) > 0 ? `${Number(t).toLocaleString('en-US')} t ` : ''
+  const worth = !eur
+    ? ' No value is stated for it, so the figures do not count it. State a value of lost production and run the case again to count it.'
+    : Number(eur) > 0 ? ` It is worth € ${Number(eur).toLocaleString('en-US')} at the value of lost production, and that is in the figures.` : ''
+  return `${lead} ${much}less “${name.join(':')}”${over === 'year' ? ' a year' : `, ${countedOver(over)}`}.${worth}`
 }
-/** `<MWh>` or `<MWh>:periods` -> the figure and the time it is counted over (finance_case.add_ageing). */
+/** What a figure of the aged solve is summed over (finance_case.add_ageing): one full year, one year of each of
+ *  several periods (never all the years a period stands for), or hours that are not a full year. */
+const countedOver = (over: string | undefined): string =>
+  over === 'periods' ? 'added up over one year of each modelled period'
+    : over === 'hours' ? 'over the modelled hours' : 'a year'
+/** `<MWh>`, `<MWh>:periods` or `<MWh>:hours` -> the figure and the time it is counted over. */
 const unservedMwh = (v: string): [string, string] => {
   const [mwh, over] = v.split(':')
-  return [mwh, over === 'periods' ? 'in total over the modelled periods' : 'a year']
+  return [mwh, over ? `, ${countedOver(over)}` : ' a year']
 }
 
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
@@ -1097,8 +1102,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   ageing_between_solves: v => `The effect of solar and wind ageing comes from optimisations with ${v.split('+').join('% and ')}% of the output lost by the last year of each period. Other years are read on straight lines between these, so a year's figure can differ from optimising that year.`,
   ageing_missed_target: ageingMissedWords,
   ageing_battery_life_from_plan: () => 'Battery life comes from the optimisation without ageing of solar and wind.',
-  ageing_unserved_mwh: v => `With aged output, ${unservedMwh(v)[0]} MWh more load goes unserved ${unservedMwh(v)[1]}. ${NO_COST}`,
-  ageing_unserved_today_mwh: v => `On the site as it stands today, aged output leaves ${unservedMwh(v)[0]} MWh more load unserved ${unservedMwh(v)[1]}. ${NO_COST}`,
+  ageing_unserved_mwh: v => `With aged output, ${unservedMwh(v)[0]} MWh more load goes unserved${unservedMwh(v)[1]}. ${NO_COST}`,
+  ageing_unserved_today_mwh: v => `On the site as it stands today, aged output leaves ${unservedMwh(v)[0]} MWh more load unserved${unservedMwh(v)[1]}. ${NO_COST}`,
   ageing_lost_product: v => lostProductWords('With aged output, the site makes', v),
   ageing_lost_product_today: v => lostProductWords('With aged output, the site as it stands today makes', v),
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,

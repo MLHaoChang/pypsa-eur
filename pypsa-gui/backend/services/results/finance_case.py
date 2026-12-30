@@ -3072,7 +3072,7 @@ def _ageing_lost_product(key: str, aged, before: tuple, over: str) -> list[str]:
                 for k in ("lost_t", "lost_eur")]
         if any(v is not None and v > 0.5 for v in more):
             t, eur = ("" if v is None else _num(round(v, 1)) for v in more)
-            out.append(f"{key}:{t}:{eur}:{'periods' if over else 'year'}:{product}")
+            out.append(f"{key}:{t}:{eur}:{over.lstrip(':') or 'year'}:{product}")
     return out
 
 
@@ -3165,7 +3165,8 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
                          + "+".join(f"{share * 100:g}" for share in A.LOSS_POINTS))
         # The figure sums the snapshots by their weights: one year's worth, or not.
         hours = [_period_year_and_hours(n, p)[1] for p in _periods(n)]
-        over = "" if len(hours) == 1 and 8759.0 <= hours[0] <= 8785.0 else ":periods"
+        full_years = all(8759.0 <= h <= 8785.0 for h in hours)
+        over = ":hours" if not full_years else ":periods" if len(hours) > 1 else ""
         # The last point is the full loss: the most that goes unserved.
         before = (full.network, full.lost_load) if full else (n, lost_load)
         more = A.unserved_mwh(aged[-1].network, aged[-1].lost_load) - A.unserved_mwh(*before)
