@@ -3,7 +3,7 @@
 
 # E8-01 (A): the sizing loop's final cost leaves out the transformer it froze
 
-Status: ready-for-agent
+Status: done (#3096); merged 2026-12-22, checked against master 2026-12-30
 
 **What is wrong.** Once the loop freezes the transformer at its library size, its annual cost is no longer in `cost_eur`, so the cost of the converged plan is too low by the whole transformer.
 

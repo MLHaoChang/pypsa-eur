@@ -41,6 +41,26 @@ def staged_links_or_stores(_record: dict, network) -> bool:
     return bool(staged(network, "Link") or staged(network, "Store"))
 
 
+def link_ranking_may_differ(record: dict, network) -> bool:
+    """Whether the study ranked link outages and the sweep could pick other links
+    in this project now: one with outage data is sized by a solve (the old sweep
+    read the entered size), or has no capacity because it is not active."""
+    from services.adequacy import sweep
+
+    try:
+        if not isinstance(
+            record["report"]["sections"]["fmea_top"]["payload"]["rows"], list
+        ):
+            return False
+        return any(
+            reason == sweep.LEFT_OUT_INACTIVE
+            or bool(network.links.at[name, "p_nom_extendable"])
+            for name, _row, reason in sweep._links_with_outage_data(network)
+        )
+    except Exception:  # noqa: BLE001  no ranking, or a network that cannot be read
+        return False
+
+
 def own_repair_time_alone(_record: dict, network) -> bool:
     """Whether an asset whose outages a study draws has a usable repair time of its own
     beside the library's rate (E4-30). A storage has none: a study takes its rate as a loss."""
@@ -80,6 +100,14 @@ RULES: tuple[Rule, ...] = (
         "An app update now uses the repair time of an asset that has no outage rate of its own. "
         "This study ran before it, with the library's repair time, so its hours of unserved load "
         "can be too low or too high. Run the study again.",
+    ),
+    Rule(
+        "link_sweep_solved_size",
+        link_ranking_may_differ,
+        "An app update changed which links the outage ranking covers: links sized by "
+        "the solver are now included, and links with no capacity or not active are "
+        "left out. This study ran before it, so its list of link risks can be wrong. "
+        "Run the study again.",
     ),
 )
 

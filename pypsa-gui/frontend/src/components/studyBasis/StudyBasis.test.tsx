@@ -7,7 +7,7 @@ import * as nav from '../../layout/flowNavigation'
 import { studyBasisApi, type StudyBasis, type StudyBasisState } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
 
-vi.mock('../../layout/flowNavigation', () => ({ openStudyBasis: vi.fn(), openReliabilityGoal: vi.fn(), openGridCodeFromBasis: vi.fn() }))
+vi.mock('../../layout/flowNavigation', () => ({ openStudyBasis: vi.fn(), openReliabilityGoal: vi.fn(), openCo2Limit: vi.fn(), openCfeTarget: vi.fn(), openGridCodeFromBasis: vi.fn() }))
 
 // The template default's shape (`basis.default_basis` for the data-centre template), generic values.
 const BASIS: StudyBasis = {
@@ -110,9 +110,13 @@ describe('Guided card and Expert table read the same basis', () => {
     expect(screen.getByTestId('study-basis-row-availability').textContent).not.toContain('LOLE')
     expect(screen.getByTestId('study-basis-origin').textContent).toBe('(template default)')
   })
-  it('a goal row names Goal as its source and opens it', async () => {
+  it('a goal row names Goal as its source and opens its own value', async () => {
     mount({ basis: BASIS, default: true, problem: null })
     fireEvent.click(await screen.findByTestId('study-basis-row-co2-goal'))
+    expect(nav.openCo2Limit).toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('study-basis-row-cfe-goal'))
+    expect(nav.openCfeTarget).toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('study-basis-row-availability-goal'))
     expect(nav.openReliabilityGoal).toHaveBeenCalled()
   })
   it('a stored basis reads Set by you on each overridden row only, with no Assumed chip there', async () => {

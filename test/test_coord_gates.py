@@ -5,6 +5,7 @@
 """What a PR still needs: the cases the coordinator got wrong by hand on 2026-12-22."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -16,6 +17,7 @@ ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "coord"))
 
 import pytest  # noqa: E402
+from carries import closed  # noqa: E402
 from gate_files import is_gate_file  # noqa: E402
 from gates import (  # noqa: E402
     UNTESTED,
@@ -329,6 +331,23 @@ def test_an_old_ok_that_carries_is_fetched_and_named(
     assert carried(states, markers, files, 7, head, "claude/x", "master")["GK"] == word
 
 
+def fake_github(tmp_path, monkeypatch, closed_tip):
+    """``gh`` knows no batch PR, or one that was closed at ``closed_tip``."""
+    head = {"ref": "claude/batch-a", "sha": closed_tip}
+    head["repo"] = {"full_name": "MLHaoChang/pypsa-eur"}
+    prs = [{"state": "closed", "merged_at": None, "head": head}] if closed_tip else []
+    gh = tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text(
+        f"#!{sys.executable} -I\nimport sys\n"
+        "assert sys.argv[4] == 'repos/MLHaoChang/pypsa-eur/pulls', sys.argv\n"
+        f"print({json.dumps(prs)!r})\n"
+    )
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{gh.parent}:{os.environ['PATH']}")
+    closed.cache_clear()
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 @pytest.mark.parametrize(
     "then, branch, word, wait",
@@ -340,6 +359,7 @@ def test_an_old_ok_that_carries_is_fetched_and_named(
         ("rebuilt", "claude/x", "carried ok", "waits"),
         ("deleted", "claude/x", "old ok", "check"),
         ("in a batch with the PR", "claude/x", "old ok", "check"),
+        ("closed", "claude/x", "old ok", "held"),
     ],
 )
 def test_a_merged_batch_holds_the_head(tmp_path, monkeypatch, then, branch, word, wait):
@@ -373,6 +393,8 @@ def test_a_merged_batch_holds_the_head(tmp_path, monkeypatch, then, branch, word
         git(remote, "branch", "-q", "-D", "claude/batch-a")
         if then != "deleted":
             git(remote, "branch", "claude/batch-7", head)
+    tip = git(remote, "rev-parse", "claude/batch-a") if then == "closed" else None
+    fake_github(tmp_path, monkeypatch, tip)
     monkeypatch.chdir(clone)
     fetch_targets.cache_clear()
     markers = [("GK", "OK", old[:12])]
@@ -381,6 +403,8 @@ def test_a_merged_batch_holds_the_head(tmp_path, monkeypatch, then, branch, word
     lines = waiting(7, head, branch, "master")
     if wait == "waits":
         assert lines == ["waits for batch claude/batch-a to land"]
+    elif wait == "held":
+        assert lines == ["holds commits of batch claude/batch-a, which was closed"]
     elif wait == "check":
         assert len(lines) == 1 and "it names claude/batch-a" in lines[0]
     else:

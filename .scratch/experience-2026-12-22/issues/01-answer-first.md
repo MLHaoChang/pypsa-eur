@@ -1,6 +1,6 @@
 # Results open with the answer
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: The summary now leads with the study verdict, but the adequacy card can still show a green cap, and the shortfall-against-goal bar, supply chart and folded assumptions are missing.
 Size: L
 Changes an owner decision: No. Restores guided-results spec §2 (assumptions as one collapsed group); keeps the synthetic-data line by the verdict.
 

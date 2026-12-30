@@ -393,5 +393,8 @@ def test_a_park_that_gives_more_than_its_bus_takes_is_refused_by_name():
     got = offer(n, SolverConfig())
     w = got.network
     w.add("Generator", "park", bus="it_bus", p_nom=500.0, carrier="solar")
-    with pytest.raises(R.NotSupported, match="“park” can give more than .* takes"):
+    with pytest.raises(
+        R.NotSupported,
+        match="sends out from “park” through “.*” cannot be simulated yet. Connect it to",
+    ):
         R.fleet_of(w, SolverConfig(), got.members, demand_mwh=1.0, batteries_fail=True)

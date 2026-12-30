@@ -1,6 +1,6 @@
 # MATPOWER: a rating of 0 is no limit, and the generators' set output is not read
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3316), checked 2026-12-30; left: The rating-of-zero problem is fixed, but importing a MATPOWER file still ignores the generators' set power output.
 Severity: major
 Area: grid (rest of `.scratch/walkthroughs/e2e-2026-12-22/grid/issues/03-matpower-export-import-drop-data.md`)
 
