@@ -247,6 +247,17 @@ def test_a_closed_batch_s_own_merge_blocks(repo):
     assert repo.waits() == [HELD.format("claude/batch-a")]
 
 
+def test_holding_only_the_first_of_a_closed_batch_s_commits_blocks(repo):
+    repo.branch("claude/batch-a")
+    first = repo.commit("first.py")
+    repo.commit("second.py")
+    repo.branch("pr")
+    repo.commit("mine.py")
+    repo.merge(first)
+    repo.pr("claude/batch-a")
+    assert repo.waits() == [HELD.format("claude/batch-a")]
+
+
 def test_a_batch_chain_cut_by_a_shallow_clone_waits(repo):
     repo.branch("claude/batch-a")
     first = repo.commit("first.py")
