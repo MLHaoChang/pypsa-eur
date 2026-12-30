@@ -78,6 +78,11 @@ Revision 14 (E4-52): a load that no branch joins to the hub or to the grid, or
 one on a part of the site with an import of its own, used to drop out of the
 certification. An older study is marked when its network has one
 (``archetypes.unconnected_refusal``) or is not at hand.
+
+Revision 15 (E1-47, E1-49): a unit is in service in the periods the solve has it
+in. One without a build year and with a lifetime was in none, and one without a
+lifetime never ended. An older study of a staged plan is marked, whatever it
+says, unless its network shows that no unit is in other periods now.
 """
 
 from __future__ import annotations
@@ -86,7 +91,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 14
+ENGINE_REVISION = 15
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -166,7 +171,25 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         or (made < 10 and not _proved(_no_run_up, n))
         or (made < 13 and not _proved(_reach_does_not_matter, n))
         or (made < 14 and not _proved(_every_load_is_connected, n))
+        # The one place beside `ENGINE_REVISION` that holds this correction's number.
+        or (made < 15 and _units_moved(report, n))
     )
+
+
+def _units_moved(report, n) -> bool:
+    """Whether the plan has a unit that an older study had in other periods than the solve. Without the network,
+    whether the study may be of a plan with several periods."""
+    if n is None:
+        return (
+            not isinstance(report, dict)
+            or report.get("period_basis") != "single_period"
+        ) and _stage_count(report) != 1
+    from services.period_utils import reads_otherwise
+
+    try:
+        return reads_otherwise(n)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
 
 
 def battery_cause(record, n) -> str:

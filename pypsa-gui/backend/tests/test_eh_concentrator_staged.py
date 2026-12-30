@@ -392,7 +392,9 @@ def test_2027_with_every_candidate_off_loses_concentrate_and_a_bess_lowers_it(re
 @pytest.mark.live_solve
 def test_2027_with_every_candidate_at_pack_price(reset_backend):
     """(iii) Every candidate on at the pack's price: what the plan builds and what it loses, pinned. At pack price
-    a 4 h BESS does not pay against 150-h events (GK A: a finding, not a price to tune)."""
+    a 4 h BESS does not pay against 150-h events (GK A: a finding, not a price to tune). A plan of 2027 alone does
+    without the third mill and the flotation built in 2035. The solve used to move both into 2027 at no cost, which
+    gave 194.3 M€; without them it is 201.7 M€ (E1-47)."""
     n, _, _ = _plan("2027-all", years=(2027,))
     built = {
         "pv_mw": float(n.generators.at["pv_new_2027", "p_nom_opt"]),
@@ -400,8 +402,9 @@ def test_2027_with_every_candidate_at_pack_price(reset_backend):
         "pile_t": float(n.stores.at["coarse_ore_stockpile_new_2027", "e_nom_opt"]),
         "lost_t": float(_lost(n)[2027]),
     }
-    # The plan meets the curtailment with PV: no BESS, no pile extension, and (within the LP's tolerance) no
-    # concentrate lost. Measured: 40 MW PV (the cap), 0 BESS, 0 t pile, about 0 t lost.
+    # The plan meets the curtailment with PV: no BESS (1.69 MW if the wear of its cells cost nothing), no pile
+    # extension, and (within the LP's tolerance) no concentrate lost. Measured: 40 MW PV (the cap), 0 BESS, 0 t pile,
+    # about 0 t lost.
     assert built["pv_mw"] == pytest.approx(C.PV_MAX_MW, rel=1e-3)          # at its cap
     assert built["bess_mw"] == pytest.approx(0.0, abs=1e-3)
     assert built["pile_t"] == pytest.approx(0.0, abs=1e-3)
@@ -422,6 +425,11 @@ def _january(n, edit=None):
 
     first, sns = process_uc._windows(n, 2027)[0]
     m = process_uc.window_copy(n, 2027, first)
+    # The plan has both mills back on only four hours before the first event. Their 12 hours of running then need
+    # more than the 15 MW left (E1-36 counts the hours before the week), so here they have run for those 12 hours.
+    before = m.snapshots[:m.snapshots.get_loc(sns[0])][-C.MILL_MIN_UP_H:]
+    m.links_t.status.loc[before, ["mill_1", "mill_2"]] = 1.0
+    m.links_t.p0.loc[before, ["mill_1", "mill_2"]] = C.MILL_P_MIN_PU * m.links.at["mill_1", "p_nom"]
     if edit is not None:
         edit(m)
     cfg = SolverConfig(**T.solver_config(TID))
