@@ -18,7 +18,7 @@ const nav = vi.hoisted(() => ({
 }))
 vi.mock('../../layout/flowNavigation', () => nav)
 
-import IntegratedDesignTab, { DESIGN_READ_FAILED, IntegratedDesignLine, IntegratedDesignView, markTone } from './IntegratedDesignTab'
+import IntegratedDesignTab, { DESIGN_EARLIER, DESIGN_READ_FAILED, IntegratedDesignLine, IntegratedDesignView, markTone } from './IntegratedDesignTab'
 
 const all = examples as unknown as Record<string, IntegratedDesign>
 const show = (name: string) => render(<IntegratedDesignView design={all[name]} />)
@@ -217,6 +217,40 @@ describe('IntegratedDesignView', () => {
 })
 
 describe('IntegratedDesignTab', () => {
+  it('says when it is not known whether a run goes on', async () => {
+    get.mockImplementation(async (url: string) => { if (url.endsWith('/run')) throw new Error('offline'); return { data: all.reached } })
+    withClient(<IntegratedDesignTab />)
+    expect((await screen.findByRole('alert')).textContent).toContain('It is not known whether a design is running.')
+  })
+
+  it.each(['reached', 'none'])('shows the steps of a run that goes on, above the earlier result: %s', async name => {
+    const steps = ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' }))
+    get.mockImplementation(async (url: string) => ({
+      data: url.endsWith('/run') ? { state: 'queued', steps, sets_done: null, sets: null, reason: null } : all[name],
+    }))
+    const { container } = withClient(<IntegratedDesignTab />)
+    await screen.findByTestId('integrated-run-steps')
+    if (name === 'reached') {
+      await screen.findByText(DESIGN_EARLIER)
+      expect(screen.getByTestId('design-answer')).toBeTruthy()
+    } else {
+      expect(screen.queryByText(DESIGN_EARLIER)).toBeNull()
+      expect(container.querySelector('[data-state="not_run"]')).toBeNull()
+    }
+  })
+
+  it('without a run the result is not called an earlier one, and is read once', async () => {
+    const steps = ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' }))
+    get.mockImplementation(async (url: string) => ({
+      data: url.endsWith('/run') ? { state: 'stopped', steps, sets_done: null, sets: null, reason: 'It was stopped.' } : all.reached,
+    }))
+    withClient(<IntegratedDesignTab />)
+    await screen.findByTestId('design-answer')
+    await screen.findByTestId('integrated-run-ended')
+    expect(screen.queryByText(DESIGN_EARLIER)).toBeNull()
+    expect(get.mock.calls.filter(c => c[0] === '/projects/My%20site/integrated-design')).toHaveLength(1)
+  })
+
   it('reads the design of the open project', async () => {
     get.mockResolvedValue({ data: all.reached })
     withClient(<IntegratedDesignTab />)
