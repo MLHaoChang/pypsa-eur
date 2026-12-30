@@ -16,6 +16,7 @@ from services import campus_electrical_service as ce
 from services import campus_island_verdict as civ
 from services import control_strategy as cst
 from services import control_strategy_loss as csl
+from services.solver import held_reserves
 from tests.test_campus_island_cuts_e2e import user_and_db  # noqa: F401
 from tests.test_control_strategy_service import (  # noqa: F401 - fixtures
     _campus,
@@ -51,6 +52,9 @@ def check(tmp_path, monkeypatch):
         run = tmp_path
         (run / ce.cs.FREQ_SUMMARY_JSON).write_text(
             json.dumps({"scenarios": list(scenarios), "island_hours": [[1, 0]]})
+        )
+        (run / held_reserves.RUN_FILE).write_text(
+            json.dumps({"state": held_reserves.HELD})
         )
         rows = [
             {"period": 1, "hour": h, "tie_open": t} for h, t in enumerate(tie or [0])
@@ -538,3 +542,19 @@ def test_settings_whose_apply_would_be_refused_are_not_judged(gfl_hub, monkeypat
     _verdict(monkeypatch, "passes")
     monkeypatch.setattr(cst, "_pending", disagree)
     assert cst.proposal(gfl_hub)["loss"]["cause"] == "settings"
+
+
+def test_a_loss_that_passes_says_that_the_time_after_it_is_open(hub, monkeypatch):
+    from tests.test_campus_island_cuts import _event
+
+    monkeypatch.setattr(ce.cs, "load_run_campus", lambda r: None)
+    monkeypatch.setattr(csl, "separation", lambda campus, o: Separation((), ()))
+    run = _islands(hub, [_event("E1", ok=True)])
+    assert "is not checked." not in csl.judge_loss(run, [T])["reason"]
+    (run / held_reserves.RUN_FILE).write_text("null")
+    assert not civ.judge(run).passes
+    out = csl.judge_loss(run, [T])
+    assert out["cause"] == "passes"
+    assert out["reason"].endswith(
+        " Whether the site can run without the grid for the time asked is not checked."
+    )

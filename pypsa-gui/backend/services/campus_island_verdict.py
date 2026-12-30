@@ -359,7 +359,7 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
     has one of those and no infeasible cut names the event. ``only`` leaves
     the results of every other scenario out."""
     from services.campus_electrical_service import require_engine
-    from services.solver.held_reserves import said_of_run
+    from services.solver.held_reserves import said_of_run, time_unchecked
 
     require_engine()
     gaps: list = []
@@ -635,6 +635,9 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
         f"operation as an island was not judged {_at(hours)}, because {why}"
         for why, hours in as_island.items()
     ]
+    # ``only`` asks about the events of a scenario, not about the time after them
+    if only is None and (open_time := time_unchecked(run, scenarios)):
+        notes.append(open_time)
     return Judgement(
         fails=fails,
         no_cut=[f"{words} {_at(hours)}" for words, hours in no_cut.items()],

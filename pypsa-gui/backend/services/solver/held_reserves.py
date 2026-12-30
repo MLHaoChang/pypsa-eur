@@ -212,7 +212,7 @@ def flow_solved(n) -> None:
 
 def state(n) -> str | None:
     """How the dispatch in ``n`` stands to them, for a study that puts it beside others; None: nobody knows."""
-    mark = n.meta.get(META_KEY)
+    mark = (getattr(n, "meta", None) or {}).get(META_KEY)
     return mark.get("state") if isinstance(mark, Mapping) else None
 
 
@@ -264,11 +264,43 @@ def said_in_short(told: str, where: str) -> str:
 
 def said_of_run(run_dir) -> str | None:
     """``said`` for the campus run in ``run_dir``."""
+    return said({META_KEY: _of_run(run_dir)})
+
+
+def _of_run(run_dir) -> Any:
     try:
-        mark = json.loads((run_dir / RUN_FILE).read_text())
+        return json.loads((run_dir / RUN_FILE).read_text())
     except (OSError, ValueError, RecursionError):
-        mark = None
-    return said({META_KEY: mark})
+        return None
+
+
+def said_of_solve(n) -> str | None:
+    """What stands beside the result of the project's own solve: nothing where nobody asked for the reserves."""
+    return said(n.meta) if state(n) in (NOT_HELD, WRONG_SETTINGS) else None
+
+
+def time_unchecked(run_dir, scenarios: Iterable[str]) -> str | None:
+    """What a campus run leaves open, so that it is no "pass": how long the site runs without the grid. Only the
+    reserves in the plan hold that time, and in the campus check only what follows a restart from the UPS (E4)."""
+    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
+
+    mark = _of_run(run_dir)
+    held = isinstance(mark, Mapping) and mark.get("state") == HELD
+    if held or "ups_bridged" in scenarios:
+        return None
+    try:
+        island = load_island_config(run_dir / SIDECAR_NAME) or {}
+    except (OSError, ValueError, RecursionError):
+        island = {}  # the sentence stands without the hours
+    asked = (island.get("requirements") or {}).get("values") or {}
+
+    def hours(name: str) -> str:
+        return f"the {asked[name]:g} h asked" if asked.get(name) else "the time asked"
+
+    told = f"whether the site can run without the grid for {hours('sustained_h')}"
+    if asked.get("fuel_autonomy_h"):
+        told += f", and whether its fuel lasts for {hours('fuel_autonomy_h')},"
+    return f"{told} is not checked"
 
 
 def reaches(n, cfg) -> bool:
