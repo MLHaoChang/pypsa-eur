@@ -107,7 +107,7 @@ def test_the_review_asks_for_the_data_not_for_draws(unknown):
         for f in review_report(report.model_dump(mode="json"))["findings"]
         if f["id"] == "certification_inconclusive"
     ]
-    assert "met by only one of the two results" in finding["title"]
+    assert "only one of the two results" in finding["title"]
     summary = review_report(report.model_dump(mode="json"))["summary"]
     assert summary["undecided_by_battery"] is True
     assert (
@@ -286,7 +286,7 @@ def test_the_simulations_goal_names_the_second_figure():
     goal = {"value": 2.0, "source": "project"}
     out = _goal_block(_hidden(3.0, [2.8, 3.2], 1.0, [0.9, 1.1]), goal, 2.0)
     assert out["verdict"] == "not_confident"
-    assert "met by only one of the two results" in out["settle_reason"]
+    assert "only one of the two results" in out["settle_reason"]
     assert out["settle_draws"] is None
     assert out["undecided_by_battery"] is True
     plain = _goal_block(_hidden(3.0, [2.8, 3.2], 2.9, [2.7, 3.1]), goal, 2.0)
@@ -419,6 +419,6 @@ def test_several_batteries_with_a_control_get_a_reason_and_no_hours():
     section = report.sections["certification"]
     assert section.status == "not_established"
     assert section.note.startswith(
-        "Not decided: this site has more than one battery, and at least one (“bess”)"
+        "Reliability goal not decided: this site has more than one battery, and at least one (“bess”)"
     )
     assert "mc_lole_h" not in (cert or {}) and "verdict" not in (cert or {})

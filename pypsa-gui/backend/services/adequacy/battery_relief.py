@@ -67,7 +67,7 @@ class BatteryOrderUnknown(ValueError):
         one = len(names) == 1
         #: Without the way out, for a note that has little room.
         self.short = (
-            f"Not decided: this site has more than one battery, and at least one ({quoted(names)}) reacts to a failure "
+            f"Reliability goal not decided: this site has more than one battery, and at least one ({quoted(names)}) reacts to a failure "
             "by itself. The app can't yet tell which of them covers the planned use, so it states no hours without "
             "supply."
         )

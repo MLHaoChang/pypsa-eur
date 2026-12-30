@@ -14,11 +14,14 @@ import math
 from typing import Any
 
 # `frontend/src/pages/hubDesign/verdictWords.ts`
-_WORD = {"pass": "Certified", "inconclusive": "Not decided"}
+_WORD = {
+    "pass": "Reliability goal reached",
+    "inconclusive": "Reliability goal not decided",
+}
 
 
 def _word(verdict: str) -> str:
-    return _WORD.get(verdict, "Not certified")
+    return _WORD.get(verdict, "Reliability goal not reached")
 
 
 def _num(v: Any) -> float | None:
@@ -85,10 +88,10 @@ def _lead(summary: dict) -> str:
         return f"{_word('pass')}{units}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal."
     if lole is not None and target is None:
         if lole < 0.05:
-            return "No reliability goal was set: the study expects no shortfall. Set a goal to certify."
-        return f"No reliability goal was set: the study reports {lole:.1f} h/yr of shortfall{f'{where}, the highest' if where else ''}. Set a goal to certify."
+            return "No reliability goal set: the study expects no shortfall. Set a goal to get a verdict."
+        return f"No reliability goal set: the study reports {lole:.1f} h/yr of shortfall{f'{where}, the highest' if where else ''}. Set a goal to get a verdict."
     if lole is None and target is None:
         return (
-            "No reliability goal is set for this site, so the study did not certify it"
+            "No reliability goal set for this site, so the study gave no verdict"
         )
-    return "The study could not certify reliability"
+    return "Reliability goal not decided"

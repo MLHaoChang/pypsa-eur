@@ -870,11 +870,11 @@ def test_the_copper_plate_views_say_they_leave_the_feeder_out():
 
     n = _hub_with_one_critical_feeder()
     notes = assemble_fleet(n, loop_scope(n)).fleet_notes
-    assert any("crit_feeder" in x and "certification does" in x for x in notes)
+    assert any("crit_feeder" in x and "study's check does" in x for x in notes)
     m = _hub_with_one_critical_feeder()
     m.add("Line", "crit_cable", bus0="island", bus1="crit", x=0.1, s_nom=50.0)
     assert not any(
-        "certification does" in x for x in assemble_fleet(m, loop_scope(m)).fleet_notes
+        "study's check does" in x for x in assemble_fleet(m, loop_scope(m)).fleet_notes
     )
 
 

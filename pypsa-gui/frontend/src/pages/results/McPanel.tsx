@@ -9,7 +9,7 @@ import type {
   ElccCandidate, ElccInstalled, ElccRow, EhStage, McGoalVerdict, McMetrics, McRequestBody, McStatus, ElccPortfolioBlock, ElccPortfolioPeriod,
 } from '../../api/simulation'
 import { blockerMessage } from '../../utils/blockerMessage'
-import { NATIVE_OUTCOME_WORDS } from '../../components/activityWords'
+import { verdictWord } from '../hubDesign/verdictWords'
 import { ASSUMED_GOAL_SOURCE } from '../../hooks/useReliabilityGoal'
 import { AssumedChip } from '../../components/AssumedChip'
 import { useUIStore } from '../../store/uiStore'
@@ -124,32 +124,32 @@ function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
   const goal = `The goal is ${trim(g.target_lole_h)} h/yr in every period.`
   const hours = `${trim(worst.lole_h_per_year)} h/yr`
   if (g.verdict === 'pass') {
-    return `${NATIVE_OUTCOME_WORDS.met} in every period. The highest is ${worst.period}: ${hours}. ${goal}`
+    return `${verdictWord('pass')} in every period. The highest is ${worst.period}: ${hours}. ${goal}`
   }
   if (g.verdict === 'miss') {
     const missed = (g.stages ?? []).filter(s => s.verdict === 'miss').map(s => s.period)
     const more = missed.length - 5
     const years = more > 0 ? `${missed.slice(0, 5).join(', ')} and ${more} more`
       : missed.length > 1 ? `${missed.slice(0, -1).join(', ')} and ${missed[missed.length - 1]}` : worst.period
-    return `Goal missed in ${years}${missed.length > 1 ? `, worst in ${worst.period}` : ''}: ${hours}. ${goal}`
+    return `Reliability goal not reached in ${years}${missed.length > 1 ? `, worst in ${worst.period}` : ''}: ${hours}. ${goal}`
   }
   const settle = g.settle_draws != null
     ? ` About ${g.settle_draws.toLocaleString('en-GB')} draws would settle it.` : ''
-  return `${NATIVE_OUTCOME_WORDS.not_confident} in ${worst.period}: ${hours}, but not by enough to call it a pass. ${goal}${settle}`
+  return `${verdictWord('inconclusive')} in ${worst.period}: ${hours}, but not by enough to call it a pass. ${goal}${settle}`
 }
 
 /** The run against the project's goal in words (walkthrough asset-investment
- *  01): the loops' words for met and not confident (`NATIVE_OUTCOME_WORDS`).
+ *  01): the shared reliability verdict words (`verdictWord`).
  *  A goal nobody set is marked beside it with the shared AssumedChip. */
 export function mcGoalText(g: McGoalVerdict): string {
   if (g.undecided_by_battery) return batteryUndecidedText(g)
   if (g.worst_stage) return stagedGoalText(g, g.worst_stage)
   const goal = `${trim(g.target_lole_h)} h/yr goal`
-  if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
-  if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
+  if (g.verdict === 'pass') return `${verdictWord('pass')}: at or under the ${goal}`
+  if (g.verdict === 'miss') return `Reliability goal not reached: above the ${goal}`
   const settle = g.settle_draws != null
     ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''
-  return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but not by enough to call it a pass${settle}`
+  return `${verdictWord('inconclusive')}: at or under the ${goal}, but not by enough to call it a pass${settle}`
 }
 
 /** Why the Expert verdict can differ from the Guided one (HOLISTIC-1, fleet

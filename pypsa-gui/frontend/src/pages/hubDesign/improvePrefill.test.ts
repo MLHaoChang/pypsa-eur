@@ -124,7 +124,7 @@ describe('improvePlan on the real actions', () => {
     const plan = improvePlan({ ...f, actions: [{ ...f.actions[0], args }] }, ARCH)
     expect(plan.unshown).toEqual(expect.arrayContaining([
       'the islanding stress settings', 'the sampling accuracy target',
-      'whether the frontier runs by default', 'the certification method']))
+      'whether the frontier runs by default', 'the reliability check method']))
   })
 
   it('a site-type mismatch, an off-type field or lever is named', () => {
@@ -226,11 +226,11 @@ describe('mapper edges', () => {
   const solver = (partial: Record<string, unknown>): EhReviewFinding => ({ id: 'x', severity: 'medium', title: 't',
     evidence: {}, recommendation: '', actions: [{ tool: 'update_solver_config', args: { partial }, effect: '' }] })
 
-  it('a certification method without its LOLE target, or "none" with one, is named', () => {
+  it('a reliability check method without its LOLE target, or "none" with one, is named', () => {
     expect(improvePlan(rerun({ pack_overrides: { certification_metric: 'mc_lole' } }), ARCH).unshown)
-      .toContain('the certification method')
+      .toContain('the reliability check method')
     expect(improvePlan(rerun({ pack_overrides: { certification_metric: 'none', target_lole_h: 3 } }), ARCH).unshown)
-      .toContain('the certification method')
+      .toContain('the reliability check method')
   })
 
   it('off weak_flexible, an import energy budget is named; empty DSR buses are not', () => {

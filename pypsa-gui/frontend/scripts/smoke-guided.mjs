@@ -977,7 +977,7 @@ function expectedHeadline(review, report) {
   const cert = report?.sections?.certification?.payload ?? {}
   if (verdict === 'fail' && lole != null && target != null) {
     const top = rows[0] ? riskName(String(rows[0].name || rows[0].mode_id)) : "the plan's energy limit"
-    return `Not certified: about ${lole.toFixed(0)} h/yr of shortfall vs a ${g(target)} h/yr goal — driven by ${top}`
+    return `Reliability goal not reached: about ${lole.toFixed(0)} h/yr of shortfall vs a ${g(target)} h/yr goal — driven by ${top}`
   }
   if (verdict === 'inconclusive' && target != null) {
     let ci = null
@@ -989,21 +989,21 @@ function expectedHeadline(review, report) {
         if (Array.isArray(raw)) { ci = raw; break }
       }
     }
-    if (ci) return `Not decided: the shortfall estimate (${ci[0].toFixed(0)}–${ci[1].toFixed(0)} h/yr) straddles the ${g(target)} h/yr goal — more simulation runs would settle it.`
+    if (ci) return `Reliability goal not decided: the shortfall estimate (${ci[0].toFixed(0)}–${ci[1].toFixed(0)} h/yr) straddles the ${g(target)} h/yr goal — more simulation runs would settle it.`
   }
   if (verdict === 'pass' && lole != null && target != null) {
-    return lole < 0.05 ? `Certified: no shortfall expected, under the ${g(target)} h/yr goal.`
-      : `Certified: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
+    return lole < 0.05 ? `Reliability goal reached: no shortfall expected, under the ${g(target)} h/yr goal.`
+      : `Reliability goal reached: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
   }
   if (lole != null && target == null) {
-    return lole < 0.05 ? 'No reliability goal was set — the study expects no shortfall. Set a goal to certify.'
-      : `No reliability goal was set — the study reports ${lole.toFixed(1)} h/yr of shortfall. Set a goal to certify.`
+    return lole < 0.05 ? 'No reliability goal set: the study expects no shortfall. Set a goal to get a verdict.'
+      : `No reliability goal set: the study reports ${lole.toFixed(1)} h/yr of shortfall. Set a goal to get a verdict.`
   }
   if (lole == null && target == null) {
-    return 'No reliability goal is set for this site, so the study did not certify it — set an allowed shortfall in section 8, Scenarios & optimisation, to get a verdict.'
+    return 'No reliability goal set for this site, so the study gave no verdict: set an allowed shortfall in section 8, Scenarios & optimisation, to get one.'
   }
   const note = report?.sections?.certification?.note
-  return `The study could not certify reliability: ${note ? String(note) : 'the reliability check was not part of this run.'}`
+  return `Reliability goal not decided: ${note ? String(note) : 'the reliability check was not part of this run.'}`
 }
 
 // The Site card's four rows against the readiness body (P24, P26).
@@ -1279,7 +1279,7 @@ async function phaseP24(browser) {
     await checkSite('eh_h2_hub', 'strong_grid')
     await shot(page, 'p24-h2-site')
     await runStudy('h2', { expectLole: '' , tourWhileRunning: true })
-    check(verdicts.h2.headline === 'No reliability goal is set for this site, so the study did not certify it — set an allowed shortfall in section 8, Scenarios & optimisation, to get a verdict.',
+    check(verdicts.h2.headline === 'No reliability goal set for this site, so the study gave no verdict: set an allowed shortfall in section 8, Scenarios & optimisation, to get one.',
       'H2 hub (no goal, no shortfall number): the decided §5.5 sentence')
 
     // ── off-grid wording: the island microgrid from the Start card ────────

@@ -479,7 +479,18 @@ def test_the_same_seed_gives_the_same_front_and_another_seed_does_not():
 # ── F4: without "front", the study is master's ─────────────────────────────
 
 
+# GOAL-REACHED-1 renamed these sentences after the literals below were computed: the digest sees master's.
+_MASTER_WORDS = (
+    ("it does not judge the goal", "it does not certify"),
+    ("the MC judges the goal", "the MC certifies"),
+    ("the LOLE the goal is judged on", "the certified LOLE"),
+    ("LOLE reported, no reliability goal set", "LOLE reported, not certified"),
+)
+
+
 def _digest(obj) -> str:
+    for new, old in _MASTER_WORDS:
+        obj = obj.replace(new, old)
     return hashlib.sha256(obj.encode()).hexdigest()[:16]
 
 

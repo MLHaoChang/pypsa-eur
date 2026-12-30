@@ -500,7 +500,7 @@ describe('the Summary card rows (W10 R1)', () => {
     return text
   }
 
-  it.each([['fail', 'Not certified'], ['pass', 'Certified'], ['inconclusive', 'Not decided']])(
+  it.each([['fail', 'Reliability goal not reached'], ['pass', 'Reliability goal reached'], ['inconclusive', 'Reliability goal not decided']])(
     'a %s verdict leads the reliability row, before the solve\'s unserved energy', async (verdict, word) => {
       const text = await row(verdict)
       expect(text()).toMatch(new RegExp(`${word}: expected shortfall 44\\.4 h/yr, goal 3 h/yr, from the study · In the dispatch solve: .* unserved of .* allowed`))
@@ -631,7 +631,7 @@ describe('SummaryTab source run (control-strategy 06)', () => {
     useUIStore.setState({ requestDispatchSolve: run })
     renderTab()
     const verdict = await screen.findByTestId('summary-study-verdict')
-    expect(verdict.textContent).toMatch(/^Certified/)
+    expect(verdict.textContent).toMatch(/^Reliability goal reached/)
     expect(screen.getByTestId('summary-source-from').textContent).toMatch(/^From the reliability study, 2026-11-1[78] \d\d:\d\d$/)
     expect(screen.getByTestId('summary-source-missing').textContent).toBe('The dispatch solve has not run·Run the solve')
     expect(screen.queryByTestId('summary-empty')).toBeNull()

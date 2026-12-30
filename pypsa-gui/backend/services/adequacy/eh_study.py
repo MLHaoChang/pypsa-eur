@@ -551,7 +551,7 @@ def certification_verdict(*, lole_ci, target_h: float | None,
         # not_established with the MC's reason.
         return None, "MC LOLE not established — no verdict"
     if target_h is None:
-        return None, "no target_lole_h — LOLE reported, not certified"
+        return None, "no target_lole_h — LOLE reported, no reliability goal set"
     lo, hi = (float(x) for x in lole_ci)
     if below_floor(target_h, resolution_floor_h):
         # template-e2e 21: per year, as the goal is set, with the fewest draws
@@ -732,7 +732,7 @@ def _stage_mc_certify(st: _Study) -> None:
         return _not_established(str(exc))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC hub boundary failed")
-        return _not_established(f"MC certification failed: {exc}")
+        return _not_established(f"MC reliability check failed: {exc}")
     from services.adequacy.ram_inputs import mw_note_field, note_field
 
     scope = frozen.scope or {}
@@ -804,8 +804,8 @@ def _stage_mc_certify(st: _Study) -> None:
     except BatteryOrderUnknown as exc:
         return _not_established(str(exc), dict(disclosure))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
-        logger.exception("MC certification failed")
-        return _not_established(f"MC certification failed: {exc}",
+        logger.exception("MC reliability check failed")
+        return _not_established(f"MC reliability check failed: {exc}",
                                 dict(disclosure))
 
     def _stopped():
@@ -904,7 +904,7 @@ def _stage_mc_certify(st: _Study) -> None:
             passes=_passes, stop_event=st.stop_event)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("the rare outages' upper end failed")
-        return _not_established(f"MC certification failed: {exc}",
+        return _not_established(f"MC reliability check failed: {exc}",
                                 dict(disclosure))
     if st.stop_event.is_set():
         return _stopped()
@@ -1967,10 +1967,10 @@ def _run_eh_study(
             if certification_wanted(pack):
                 sections.setdefault("certification", (
                     "not_established", None,
-                    "MC certification required by the pack but not requested"))
+                    "the pack requires the MC reliability check, but it was not requested"))
             else:
                 sections.setdefault("certification", (
-                    "skipped", None, "no LOLE target — certification not requested"))
+                    "skipped", None, "no LOLE target — reliability check not requested"))
 
         if pack.archetype == "weak_flexible":
             # P9 thin SCR warn-only gate (feasibility flag, not co-opt).

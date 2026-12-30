@@ -859,11 +859,11 @@ describe('adequacy loops 04: a not-confident finish', () => {
     verdict: 'Not confident: no plan was confirmed to meet 2 h.',
   }
 
-  it('says "Not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
-    const reason = 'Not decided: a reason.'
+  it('says "Reliability goal not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
+    const reason = 'Reliability goal not decided: a reason.'
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...NOT_CONFIDENT, verdict: reason, not_decided: reason })
     await openPanel()
-    expect((await screen.findByTestId('margin-loop-status')).textContent).toBe('Not decided')
+    expect((await screen.findByTestId('margin-loop-status')).textContent).toBe('Reliability goal not decided')
     expect((await screen.findByTestId('margin-loop-verdict')).textContent).toBe(reason)
     expect(screen.queryByTestId('margin-loop-not-confident-key')).toBeNull()
   })

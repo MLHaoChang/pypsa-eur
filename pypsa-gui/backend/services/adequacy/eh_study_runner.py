@@ -204,7 +204,7 @@ def apply_pack_overrides(pack: ArchetypePack, overrides: dict | None, *,
             a.target_lole_h is not None or out.mc_certify_required):
         problems.append(
             "pack_overrides.certification_metric: 'none' conflicts with the "
-            "pack's LOLE target / mc_certify_required, which still certify — "
+            "pack's LOLE target / mc_certify_required, which still check the goal — "
             "overrides cannot clear a target")
     if problems:
         if raise_http:

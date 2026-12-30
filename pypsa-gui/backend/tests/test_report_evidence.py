@@ -213,12 +213,12 @@ def test_no_inputs_disclosures_say_nothing_was_measured():
 def test_skeleton_eh_report_states_every_section_with_title():
     skeleton = _skeleton()
     skeleton["sections"]["certification"]["status"] = "skipped"
-    skeleton["sections"]["certification"]["note"] = "MC certification not requested"
+    skeleton["sections"]["certification"]["note"] = "MC reliability check not requested"
     skeleton["completeness"]["certification"] = "skipped"
     ev = collect_evidence(study_report=None, eh_report=skeleton, worksheet=None)
     assert ev.sections["certification"].status == "skipped"
-    line = next(x for x in ev.not_established if "Certification" in x)
-    assert "MC certification not requested" in line
+    line = next(x for x in ev.not_established if "Reliability check" in x)
+    assert "MC reliability check not requested" in line
     assert ev.sections["target"].status == "not_established"
     assert "fmea_top" not in ev.tables and "frontier" not in ev.tables
     # A headline that is all None still has a table, with no zeros in it.

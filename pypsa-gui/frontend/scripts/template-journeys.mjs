@@ -554,7 +554,7 @@ async function journey(t) {
       // The microgrids' solar and wind have no failure data: the verdict names them instead of deciding (#3264).
       // The data centres' figure rests on a range (how often several gensets fail together), so its sentence gives "h a year";
       // what the study assumes about a unit's size stands right after the verdict (#3377).
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|Shortfall: \d+(\.\d+)? h a year|No reliability goal is set|No reliability verdict for this site type|^Not decided(, if .+ \(assumed\))?\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
+      assert.match(verdict, /\d+(\.\d+)? h\/yr|Shortfall: \d+(\.\d+)? h a year|No reliability goal is set|No reliability verdict for this site type|^Reliability goal not decided(, if .+ \(assumed\))?\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)

@@ -1,0 +1,1 @@
+* UX(pypsa-gui): the reliability result uses the same four marks everywhere: "Reliability goal reached", "Reliability goal not reached", "Reliability goal not decided" and "No reliability goal set". They replace "Certified", "Not certified", "certification" and "Goal missed" on screens, in reports, in the guide and in the assistant's tool descriptions.

@@ -208,10 +208,10 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   const ci = range && words(range[0]) !== words(range[1]) ? range : null
   const shown = undecided && ci && assumed?.average == null ? `${words(ci[0])} to ${words(ci[1])}` : words(lole)
   const title = assumed?.missedIn && assumed.bad != null
-    ? `Goal missed in both cases, in different periods: ${words(assumed.good)} in ${assumed.missedIn[0]} in the good case, ${words(assumed.bad)} in ${assumed.missedIn[1]} in the bad case`
+    ? `Reliability goal not reached in both cases, in different periods: ${words(assumed.good)} in ${assumed.missedIn[0]} in the good case, ${words(assumed.bad)} in ${assumed.missedIn[1]} in the bad case`
     : target != null
     ? `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, goal ${goalWords(target)}`
-    : `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, no goal set`
+    : `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, no reliability goal set`
   // The band is not the only cue: the result is also said in words (UX 23, 7).
   // Under the goal but held back by a feeder bound: neutral, never the pass green (UX 2, #1729).
   const held = undecided || (pass && (feederBound || belowFloor))

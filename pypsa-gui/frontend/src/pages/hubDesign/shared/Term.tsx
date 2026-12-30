@@ -34,7 +34,7 @@ export const TERM_FALLBACK = {
   energy_strictness:
     "How much of the yearly energy demand may go unserved at most, as a very small share. Stricter means more backup equipment and higher cost.",
   verdict:
-    "The study's answer: certified (the goal is met), not certified (it is missed), not decided (more random trials are needed) or no goal set (nothing to check against).",
+    "The study's answer: reliability goal reached, reliability goal not reached, reliability goal not decided (more random trials are needed) or no reliability goal set (nothing to check against).",
   cost_at_target:
     "The yearly cost of the planned design, including new equipment and running costs. It leaves out the cost of any shortfall; the verdict above says how reliable the design is.",
   top_risks:

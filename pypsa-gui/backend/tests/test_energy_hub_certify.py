@@ -226,7 +226,7 @@ def test_certification_not_established_when_required_but_not_requested():
     report = _run(n, pack, stages=("apply_pack", "ens_solve", "assemble"),
                   cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0))
     assert report.completeness["certification"] == "not_established"
-    assert "required" in (report.sections["certification"].note or "")
+    assert "requires" in (report.sections["certification"].note or "")
 
 
 def test_no_stage_is_recorded_as_unimplemented_anymore():

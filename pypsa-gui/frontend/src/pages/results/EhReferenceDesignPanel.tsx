@@ -309,7 +309,7 @@ export const CERTIFICATION_NEXT = {
   // The draws and the target are the reliability goal's (W3b-R); the line
   // links there ("Change in Scenarios & optimisation ›").
   inconclusive: 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.',
-  noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
+  noTarget: 'Next: set an allowed shortfall in the reliability goal to get a verdict.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
   feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more simulation draws would not settle this verdict.',
@@ -1493,7 +1493,7 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
           </div>
           <p className="text-[11px] text-muted">
             Runs an Energy Hub archetype pack through the reference-design
-            pipeline (apply pack → ENS solve → frontier → MC LOLE certify →
+            pipeline (apply pack → ENS solve → frontier → MC LOLE reliability check →
             FMEA top-N → assemble, plus any levers the pack enables). Produces one{' '}
             <code className="font-mono">ReferenceDesignReport</code> linking
             availability and cost. Sibling tables (redundancy, levers, DtC)
@@ -1813,7 +1813,7 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                     data-testid="eh-certification-verdict"
                     data-verdict={cert.verdict}
                     className={verdictTone(cert.verdict)}
-                    title="MC LOLE certification (decision 2): certified only when the 95% CI upper bound is within the target"
+                    title="MC LOLE reliability check: the goal is reached only when the 95% CI upper bound is within the target"
                   >
                     {verdictWord(cert.verdict)}
                     {' '}({cert.verdict}
@@ -1965,7 +1965,7 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                   data-testid="eh-certification"
                 >
                   <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                    MC LOLE certification
+                    MC LOLE reliability check
                   </h4>
                   {certification && !certificationReadable && (
                     <p data-testid="eh-certification-unreadable" className="text-[11px] text-warn">{STAGES_UNREADABLE}</p>

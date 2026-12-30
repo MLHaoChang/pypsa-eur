@@ -538,17 +538,17 @@ describe('mcGoalText', () => {
   it('says that only one of the two battery results meets the goal, never "at or under"', () => {
     const settle_reason = "the goal is met by only one of the two results, with and without the batteries' help"
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason, undecided_by_battery: true }))
-      .toBe(`Not decided: ${settle_reason}.`)
+      .toBe(`Reliability goal not decided: ${settle_reason}.`)
   })
   it('names the verdict against the goal in the loops\' words', () => {
-    expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
-    expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')
+    expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Reliability goal reached: at or under the 3 h/yr goal')
+    expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Reliability goal not reached: above the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_draws: 4200 }))
-      .toBe('Not confident: at or under the 3 h/yr goal, but not by enough to call it a pass; '
+      .toBe('Reliability goal not decided: at or under the 3 h/yr goal, but not by enough to call it a pass; '
         + 'about 4,200 draws would settle it')
     // A goal nobody set: the same words; the panel marks it with the chip.
     expect(mcGoalText({ ...g, verdict: 'miss', target_source: 'default' }))
-      .toBe('Goal missed: above the 3 h/yr goal')
+      .toBe('Reliability goal not reached: above the 3 h/yr goal')
   })
 })
 
@@ -584,7 +584,7 @@ describe('McPanel goal verdict', () => {
     })
     await openPanel()
     expect((await screen.findByTestId('mc-goal-verdict')).textContent)
-      .toMatch(/^Goal missed: above the 3 h\/yr goal Assumed/)
+      .toMatch(/^Reliability goal not reached: above the 3 h\/yr goal Assumed/)
     // The shared AssumedChip, its source as visible words (UX 2).
     expect(screen.getByTestId('mc-goal-assumed').dataset.state).toBe('assumed')
     expect(screen.getByTestId('mc-goal-assumed-source').textContent).toBe('site type default')
@@ -601,21 +601,21 @@ describe('McPanel goal verdict', () => {
         ...DONE.result!,
         goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
           settle_draws: null, settle_reason: 'it depends on assumed failure data' },
-        assumed_ranges: { text: 'Not decided. It depends on “Mill 1”.', figure: '1 h a year in the good case, 9 in the bad case',
+        assumed_ranges: { text: 'Reliability goal not decided. It depends on “Mill 1”.', figure: '1 h a year in the good case, 9 in the bad case',
           notes: ['A note.'] },
         no_failure_data: { names: ['Solar'], text: '“Solar” has no failure data.' },
       },
     })
     await openPanel()
     expect((await screen.findByTestId('mc-goal-verdict')).textContent)
-      .toBe('Not decided. It depends on “Mill 1”. Goal: 3 h a year.')
+      .toBe('Reliability goal not decided. It depends on “Mill 1”. Goal: 3 h a year.')
     expect(screen.getByTestId('mc-assumed-figure').textContent)
       .toBe('Shortfall: 1 h a year in the good case, 9 in the bad case.')
     expect(screen.getByTestId('mc-assumed-data').textContent).toBe('“Solar” has no failure data.A note.')
   })
 
   it('supply without failure data holds the goal back: said once, as the verdict', async () => {
-    const text = 'Not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
+    const text = 'Reliability goal not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
     vi.mocked(resultsApi.getMc).mockResolvedValue({
       ...DONE,
       result: {
@@ -951,10 +951,10 @@ describe('McPanel — aborting a run', () => {
   })
 
   it('says why a finished study states no hours, and not as an error', async () => {
-    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: null, not_decided: 'Not decided: a reason.' })
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: null, not_decided: 'Reliability goal not decided: a reason.' })
     await openPanel()
     const note = await screen.findByTestId('mc-not-decided')
-    expect(note.textContent).toBe('Not decided: a reason.')
+    expect(note.textContent).toBe('Reliability goal not decided: a reason.')
     expect(screen.queryByTestId('mc-error')).toBeNull()
   })
 
@@ -1114,7 +1114,7 @@ describe('McPanel: a site side that was assumed (E4-14)', () => {
         goal: { target_lole_h: 3, verdict: 'miss', settle_draws: null, target_source: 'stored' } } } as never)
     await openPanel()
     expect((await screen.findByTestId('mc-goal-verdict')).textContent)
-      .toBe('Goal missed: above the 3 h/yr goal, with “hub” taken as the site')
+      .toBe('Reliability goal not reached: above the 3 h/yr goal, with “hub” taken as the site')
     expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
   })
 })

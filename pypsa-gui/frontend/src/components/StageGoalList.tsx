@@ -4,7 +4,7 @@
 import { readStages, STAGES_UNREADABLE } from '../utils/stageGoal'
 
 const WORDS: Record<string, string> = {
-  pass: 'goal reached', fail: 'goal missed', miss: 'goal missed',
+  pass: 'goal reached', fail: 'goal not reached', miss: 'goal not reached',
   inconclusive: 'not decided', not_confident: 'not decided',
 }
 

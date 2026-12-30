@@ -2820,7 +2820,7 @@ def _lole_row(inp: _Inputs) -> dict:
 
     if payload is None or mean is None or years is None or years <= 0:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
-                       else "The reliability study did not certify a Monte-Carlo LOLE")
+                       else "The reliability study has no Monte-Carlo LOLE")
     if inp.study_corrected:
         from services.adequacy.engine_revision import cause_text
         from services.adequacy.front_words import corrected_text
@@ -2869,7 +2869,7 @@ def _lole_row(inp: _Inputs) -> dict:
             why += f"; {', '.join(chained)} feeds a must-stay-on bus through a bus with no supply, which has no bound"
         if payload.get("verdict") in ("inconclusive", "fail") and verdict == "pass":
             verdict = "warn"
-            why += f"; the reliability study did not certify a pass ({payload.get('verdict')})"
+            why += f"; the reliability study did not show the goal reached ({payload.get('verdict')})"
         if held:
             # DC COH 03 (GK A 51): both measures in plain words, one sentence
             # each: the expected shortfall against the goal first, then each

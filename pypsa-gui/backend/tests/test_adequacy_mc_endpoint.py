@@ -911,7 +911,7 @@ def test_a_pass_of_the_check_that_rests_on_a_battery_without_data_is_held(
     missing = result["no_failure_data"]
     assert missing["names"] == ["batt"] and missing["holds"] is True
     assert missing["text"].startswith(
-        "Not decided. The goal is reached if “batt” never fails"
+        "Reliability goal not decided. The goal is reached if “batt” never fails"
     )
 
 
@@ -1145,5 +1145,5 @@ def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_net
     body = _poll(client)
     assert (body["status"], body["result"], body["error"]) == ("done", None, None)
     assert body["not_decided"].startswith(
-        "Not decided: this site has more than one battery, and at least one (“bess”)"
+        "Reliability goal not decided: this site has more than one battery, and at least one (“bess”)"
     )
