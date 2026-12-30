@@ -27,12 +27,9 @@ FEEDER_UNKNOWN = "feeder_hours_unknown"
 
 def _hub(frozen):
     """The hub's fleet with the feeders whose outages are drawn (DC COH 28)."""
-    pockets = tuple(frozen.mc_pockets or ())
-    return (
-        dataclasses.replace(frozen.mc_inputs, pockets=pockets)
-        if pockets
-        else frozen.mc_inputs
-    )
+    from services.adequacy.mc import with_pockets
+
+    return with_pockets(frozen.mc_inputs, tuple(frozen.mc_pockets or ()))
 
 
 def _areas(frozen) -> tuple:
@@ -158,6 +155,7 @@ def fingerprint(frozen) -> str:
     for area in _areas(frozen):
         out.update(np.asarray(area.firm_import_mw, dtype=float).tobytes())
         out.update(np.asarray(area.delivery_ratio, dtype=float).tobytes())
+        out.update(_bytes(area.aside))
     for p in (*frozen.critical_pockets, *frozen.mc_pockets):
         for x in dataclasses.astuple(p):
             out.update(_bytes(x))

@@ -422,7 +422,7 @@ def start_mc(
                     stop_event=stop_event, grid_side=grid_side,
                     margin_missing=margin_missing)
             def goal_of(m):
-                return _goal_block(m, mc_goal["target_lole_h"], target_horizon)
+                return _goal_block(m, mc_goal["target_lole_h"], target_horizon, inputs)
 
             goal, assumed = goal_of(metrics), None
             if ranged or several:
@@ -692,13 +692,14 @@ def _sidecar_basis(project_dir) -> dict | None:
         shutil.rmtree(snap, ignore_errors=True)
 
 
-def _goal_block(metrics: dict, target: dict, target_horizon: float | None) -> dict | None:
+def _goal_block(metrics: dict, target: dict, target_horizon: float | None, inputs=None) -> dict | None:
     """How ``enough_draws`` decided this run against the project's goal, with
     the goal in h/yr and where it came from (``default`` = the site type's
     assumed goal); None when no goal applies. Stored with the result, so a
     later goal change never re-labels it."""
     if metrics.get("goal") is None:
         return None
+    from services.adequacy.connected import STORE_ORDER
     from services.adequacy.lole_verdict import ONE_OF_TWO, OTHER_MISSING, undecided_text
 
     goal, target_h = metrics["goal"], float(target["value"])
@@ -707,7 +708,9 @@ def _goal_block(metrics: dict, target: dict, target_horizon: float | None) -> di
                if goal["verdict"] == "not_confident" else {}),
             # B5: the connection's data settles it, no draw count does.
             **({"undecided_by_battery": True}
-               if goal.get("settle_reason") in (ONE_OF_TWO, OTHER_MISSING) else {})}
+               if goal.get("settle_reason") in (ONE_OF_TWO, OTHER_MISSING) else {}),
+            **({"store_order": STORE_ORDER}
+               if goal["verdict"] == "miss" and getattr(inputs, "stores_differ", False) else {})}
 
 
 def _installed(n, name: str) -> dict | None:

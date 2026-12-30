@@ -120,6 +120,54 @@ def test_the_tab_and_the_study_give_one_figure(
     )
 
 
+@pytest.mark.parametrize("grid", [False, True])
+def test_a_loop_and_the_tab_charge_a_battery_behind_a_shut_connection_alike(grid):
+    """E4-38: the import is on only while the way to the load is shut. It gives the load nothing, but fills the battery
+    beside it. The loops keep it as an import without capacity and left that out."""
+    from services.adequacy.eh_stages import read_plan
+    from services.adequacy.link_supply import loop_scope
+    from tests.test_charging_behind_shut_branch import MIDDLE, UP
+    from tests.test_charging_behind_shut_branch import _site as shut_site
+
+    n = shut_site()
+    n.remove("Generator", "unit")
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Generator", "supply", bus="grid", p_nom=1.0, carrier="gas", **UP)
+    if not grid:  # one without failure data, which always has enough
+        n.generators.loc["supply", ["p_nom", "carrier", "outage_rate_value"]] = [1000.0, "AC", np.nan]  # fmt: skip
+    n.add("Link", "poc", bus0="grid", bus1="next door", p_nom=30.0, p_max_pu=MIDDLE.astype(float), carrier="AC")  # fmt: skip
+    n.links["eh_role"] = ["", "grid_import"]
+    for key, value in UP.items():
+        n.links[key] = pd.Series({"poc": value})
+    loop, _hub_side, scope = site_shortfall.read_loop(n, None, None)
+    tab, _hub_side = read_plan(n, loop_scope(n))
+    assert [(m.model, m.cap_mw_max) for m in scope.link_models] == [("sampled_unit", 0.0)]  # fmt: skip
+    assert (loop.zonal_inputs is not None) is grid
+    one, two = (
+        site_shortfall.draw(x, None, first=200, limit=200, seed=1)["eue_mwh"]
+        for x in (loop, tab)
+    )
+    # 240 MWh are needed and 123.48 are there at the start. A grid of 1 MW brings 24 in between, the other enough.
+    assert (one, two) == pytest.approx((92.52, 92.52) if grid else (0.0, 0.0), abs=1e-6)
+
+
+def test_what_a_grid_can_still_charge_with_makes_another_plan():
+    from services.adequacy.mc_zonal import GridArea
+
+    frozen, *_ = site_shortfall.read_loop(_grid_site(), None, None)
+    [area] = frozen.zonal_inputs.areas
+    assert isinstance(area, GridArea) and area.aside == ()
+    hours = len(area.delivery_ratio)
+    prints = {site_shortfall.fingerprint(frozen)}
+    for ratio in (0.5, 1.0):
+        other = dataclasses.replace(area, aside=(("poc", np.full(hours, ratio)),))
+        zonal = dataclasses.replace(frozen.zonal_inputs, areas=(other,))
+        prints.add(
+            site_shortfall.fingerprint(dataclasses.replace(frozen, zonal_inputs=zonal))
+        )
+    assert len(prints) == 3
+
+
 def _table_hours(n):
     from services.adequacy import copt_endpoint
     from services.pypsa_service import PyPSAService

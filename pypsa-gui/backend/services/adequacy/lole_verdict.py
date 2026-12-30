@@ -73,6 +73,10 @@ __all__ = [
 ]
 
 
+#: Why no number of draws settles a plan whose loads lie apart (E4-38).
+APART_REASON = "some supply can't reach every load"
+
+
 #: ``settle_reason`` where the two results of BATTERY-RELIEF-2 (B5) disagree.
 ONE_OF_TWO = "the goal is met by only one of the two results, with and without the batteries' help"
 
@@ -227,11 +231,19 @@ def lole_verdict(
         # Below the goal on either arm once these are seen; all of them when
         # the simulation's own range is above it too.
         held = deciding_outages(rare_outages, min(hi, arm) - target)
-        need = max(int(r["draws_needed"]) for r in held)
+        apart = any(r["draws_needed"] is None for r in held)
+        need = max(int(r["draws_needed"] or 0) for r in held)
         if min(hi, arm) - rare_h <= target:
             # The simulation alone would pass: these lines hold it back.
-            out["held_by"] = [r["name"] for r in held]
-        if need > max_draws:
+            out["held_by"] = [r["name"] for r in held if r["draws_needed"] is not None]
+            if apart:
+                out["held_by_also"] = ["apart"]
+                out["held_apart"] = [
+                    r["name"] for r in held if r["draws_needed"] is None
+                ]
+        if apart:
+            out["settle_draws"], out["settle_reason"] = None, APART_REASON
+        elif need > max_draws:
             out["settle_draws"], out["settle_reason"] = (
                 None,
                 (f"beyond the limit of {int(max_draws)} draws"),
@@ -591,6 +603,8 @@ def not_confident_copy(
             f"the draws hold too few outages {outages_of(goal['held_by'])} "
             "to rule them out"
         )
+    if goal.get("held_apart"):
+        event_clause = _apart_text(goal)
     settle = settle_text(goal)
     if goal.get("limit_draws"):
         said = _undecided_text(mc, goal, target_h, lever, years)
@@ -639,6 +653,14 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     )
 
 
+def _apart_text(goal: dict) -> str:
+    """Of the parts of a site that no open connection joins (E4-38)."""
+    return (
+        f"no open connection {' or '.join(goal['held_apart'])}, so a surplus in one part may hide a shortfall in "
+        "another"
+    )
+
+
 def _draws_wanted(goal: dict) -> str:
     """How many draws would decide a plan; no count above the most that the app makes."""
     if int(goal["settle_draws"]) <= int(goal.get("limit_draws") or goal["settle_draws"]):  # fmt: skip
@@ -653,6 +675,10 @@ def _held_by_also(goal: dict) -> str:
     from services.adequacy.rare_outages import quoted
 
     said = ""
+    if goal.get("held_apart"):
+        said += (
+            f"N{_apart_text(goal)[1:]}. Join the parts, or study each one on its own. "
+        )
     if goal.get("held_by"):
         said += (
             f"Outages of {quoted(goal['held_by'])} are too rare to draw often enough. "
