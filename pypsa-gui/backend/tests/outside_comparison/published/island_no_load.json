@@ -49,5 +49,23 @@
       "running_hours": 11.0,
       "litres_lower_bound": 4833.78594063
     }
+  },
+  "app": {
+    "tool": "the app (outside/run_island_app.py), MIP gap 1e-4",
+    "three_days_no_running_fuel": {
+      "diesel_litres": 4210.824568,
+      "diesel_mwh": 17.545102366666665,
+      "running_hours": 43.0
+    },
+    "three_days_no_load_part": {
+      "diesel_litres": 4833.7859406314965,
+      "diesel_mwh": 18.490774752631236,
+      "running_hours": 11.0
+    },
+    "at_the_app_default_mip_gap_of_1_percent": {
+      "three_days_no_load_part": {
+        "diesel_litres": 4834.3446
+      }
+    }
   }
 }

@@ -27,7 +27,7 @@
     }
   },
   "app": {
-    "tool": "the app (run_simulation)",
+    "tool": "the app (outside/run_island_app.py)",
     "size": {
       "objective_usd": 1190110.6875319814,
       "diesel_mwh": 2216.2847829864804,

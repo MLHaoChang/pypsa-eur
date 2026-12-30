@@ -22,3 +22,21 @@ Not done: the IEEE Gold Book network of TM 5-698-1. Its assumptions include brea
 ## The island's inputs and the measured load
 
 `published/island_case.json` says where each figure comes from. The demonstration (Microgrids.py, commit 289da9f) used a measured load from EDF's open data for the island; its licence was not found, so it is not stored. `outside/make_island_inputs.py --measured-load` uses it for a run by hand. Run that way once (30 December 2026), the outside optimum and the app at the demonstration's sizes both burned 401,492 l of diesel a year, the demonstration's published figure, and agreed on the cost and the sizes: totals and sizes of both sides are in `published/island_measured_year.json`. The outside figures were committed before the app's, but the app had already been run once on that year when they were. The tests do not repeat this.
+
+### Why the optimum burns what the rule burns
+
+At the demonstration's sizes, its own rule (charge from every surplus, discharge into every deficit, diesel for the rest), the outside optimum and the app give the same diesel over the measured year. Nothing is taken from the demonstration's result: the three share its sizes and series only. Here no schedule can beat the rule:
+
+- the fuel is proportional to the output, with nothing for running, no minimum load and no start cost;
+- the diesel (1.8 MW) covers the peak load (1.707 MW), so it never has to fill the battery ahead of time, and filling it from diesel only loses energy;
+- there is one store, without self-discharge, so covering a deficit at once is never worse than holding the energy, and storing a surplus at once is never worse than spilling it.
+
+| Diesel, litres | The rule | oemof.solph, CBC | The app |
+|---|---|---|---|
+| Measured year | 401492.2627908574 | 401492.26279661333 | 401492.2627908571 |
+| Three days from 1 April | 4210.824567999999 | 4210.824568079999 | 4210.824568 |
+| The same, with 36 l for each hour running | 5722.824568 | 4833.785952 | 4833.7859406314965 |
+
+The last row is the check that the rows above are not tied together: a no-load part (0.02 l per hour per kW rated, ours) on all three. The rule, which takes no notice of it, runs 42 hours; both optima run 11 and agree. The demonstration publishes 401,492 l a year; the rule's figure here is its own code on our stored series (six decimals).
+
+Three days, not the year, because CBC did not prove the optimum for the year, four weeks or one week in 15 minutes each. The app is run here with a MIP gap of 1e-4; at its default of 1 % it gave 4834.3446 l. Scripts: `outside/run_island_no_load.py` and `outside/run_island_app.py`; totals in `published/island_no_load.json`.
