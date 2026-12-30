@@ -147,3 +147,40 @@ Built after the merge, as data on the shared calculation, in this order. That ma
 - The least-cost calculation chooses the replacement, and replaces earlier if that is cheaper. Removal cost and remaining value belong in it.
 - The grid connection has agreed power, voltage, highest and lowest short-circuit power, X/R, failures, repair time, owner, and the year it can be made larger.
 - Missing in the engines today: retire and replace as a decision, change of fuel, overhaul, condition that changes efficiency and failures. Today only build year, lifetime, smallest size and a yearly limit exist. Reliability, load flow and money must read the same unit in the same year.
+
+### Building a site and seeing it (SITE-BUILD-1, SITE-VIEWS-1, VIEW-ROLES-1)
+
+- "Site today" starts from the template, from an uploaded single line diagram, or empty. Guided can add, change and remove every kind of unit, load and busbar, today's or planned.
+- Diagram: how units are connected and how energy flows from generation to demand. It needs no coordinates.
+- Map: real place. Units, the site boundary and the points of a line can be dragged. Units away from the site have coordinates. Line lengths follow the drawing and go into the calculation.
+- 3D: the campus with its boundary; units can be dragged; "With surroundings" also shows units away from the site.
+- All views show one model. A change in one is a change in all.
+
+### Clicking an asset, and assets the calculation adds (ASSET-CARD-1)
+
+- A click on a unit, line or busbar opens its card in every view, both modes: size per stage, connection, years, highest load, failures, repair, investment, place, area.
+- Added units appear in diagram, map, plan, 3D and tables with a green outline and the size of the chosen year. Sizes in all views add up to the list of what to build. Existing units keep their place.
+- On the card of an added unit: change values, keep in my plan, do not build this. Any change marks the result as out of date.
+
+### The assistant (ASSIST-EVERY-STEP-1, ASSIST-LOOK-1)
+
+- Every step and the result, in both modes, shows suggestions for exactly that step and a way to ask something else. A typed value ("interest rate 8.5") is offered as a change to accept. The assistant never changes a value by itself and never computes figures.
+- Look: an own round figure of moving dots with four moods (waiting, listening, thinking, answering). It stands still when the system asks for reduced motion.
+
+### Where a value comes from (TEMPLATE-LINK-1)
+
+- Every label "Template", "Library", "Source", "Assumed" is a button. It opens that value: in the template, in the project, where it comes from, library values to take, own value. Below: all values of the template, what was changed, reset.
+
+### Result page (RESULT-REDESIGN-1)
+
+- Order: goal reached or missed; hours without supply before and after against the goal; four key figures; the site with stages and views; what is added per stage; what to build; details folded; "All results" holds every table.
+- A goal that is reached only with assumed values says so beside the verdict.
+- Expert shows the same figures as panels.
+
+### Pictures (H2-PICTURE-1)
+
+- Hydrogen and ammonia: an inland plant, no ship and no quay, so it differs from the port (`pictures/realistic/nh3.webp`).
+
+### Functions with no place in the design yet
+
+Not in the prototype; each needs a place before the build starts: F02 draft electrical file from a solved project; C19 reset one value, CSV; F03 text view, editable source, switches; A38 drag, paste and fill in tables; A69 choice of sheet and columns; B39 regenerate ticked rows; A72 confirmations (DC or AC, grid connection, money year); D50 own case with factors; F16 publish, allow unconfirmed; F44 screen and apply a control strategy; F53 freeze per deliverable; F65 edit the source of a changed value; D17 save or revert calculation settings; D07 queue several projects; D12 one-click fix of input findings; D44 own extra code; H52 pause, accept or reject a researched value; H13 scenario category and description; A49 import of a boundary or route, match tolerance and report.

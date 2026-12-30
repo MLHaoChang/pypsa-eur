@@ -1,0 +1,35 @@
+s=open('fchk2.sh').read()
+s=s.replace('let n=0;',r'''let n=0;const evt=(x,y,b)=>{const t={getBoundingClientRect:()=>({left:0,top:0,width:900,height:470})};return {currentTarget:t,clientX:x,clientY:y,buttons:b===undefined?1:b,stopPropagation(){},preventDefault(){}}};
+const dragT=(D,U,k)=>{const G=()=>U().GV,ok=(c,m)=>{if(!c)throw Error('drag '+k+' '+m)},cg=n=>JSON.stringify(D.state.net&&D.state.net.map||{});
+ D.state.net=null;for(const u of [0,2]){U().EX.uc[u].go();
+ for(const v of ['Map','Site plan','3D']){G().views.find(q=>q.n===v).go();const L=v==='Map'?G().mI:v==='3D'?G().d3:G().box,mv=()=>v==='Map'?G().mMv:v==='3D'?G().tMv:G().pMv;
+  for(let i=0;i<L.length;i++){const b=JSON.stringify(U().GV);const q=(v==='Map'?G().mI:v==='3D'?G().d3:G().box)[i];(q.dn||q.sel)(evt(300,200));const c0=[+G().lat,+G().lon];mv()(evt(330,215));const c1=[+G().lat,+G().lon];ok(c0[0]!==c1[0]||c0[1]!==c1[1]||v!=='Map','still '+i);mv()(evt(300,200));G().up();const c2=[+G().lat,+G().lon];ok(Math.abs(c0[0]-c2[0])<3e-4&&Math.abs(c0[1]-c2[1])<3e-4,'back '+v+i+c0+' '+c2);chk(U(),k+'drag')}}
+ G().views[1].go();const l0=G().rlL;G().addP();ok(G().mR.length>=1,'pt');const nR=G().mR.length;G().mN[0].d(evt(100,100));G().mMv(evt(140,30));ok(G().mR.length===nR+1,'mid');ok(G().rlL!==l0,'len');G().up();G().rmP();G().pubL();chk(U(),k+'pub');
+ G().zS();chk(U(),k+'zoom');G().mH[0].d(evt(10,10));G().mMv(evt(60,60));G().up();G().mFd(evt(10,10));G().mMv(evt(40,30));G().up();G().mDn(evt(10,10));G().mMv(evt(90,60));G().up();chk(U(),k+'pan');G().zo();G().zi();
+ const w=U().EX.f.find(q=>q.n==='Where');if(w){const n0=G().box.length;w.set({target:{value:'away from the site'}});ok(G().box.length===n0-1||n0===G().box.length,'away');for(const v of G().views){v.go();chk(U(),k+'away')}G().g3[1].go();for(let i=0;i<4;i++){G().turn();chk(U(),k+'wide')}G().g3[0].go();
+  G().views[1].go();G().sLat({target:{value:'53.5500'}});G().sLon({target:{value:'9.9500'}});ok(Math.abs(G().lat-53.55)<3e-5&&Math.abs(G().lon-9.95)<3e-5,'coord '+G().lat+G().lon);if(G().mH.length>4){G().mH[5].d(evt(50,50));G().mMv(evt(52,51));G().up()}chk(U(),k+'poly')}
+ for(const v of [1,2]){G().views[v].go();G().drw();const L=()=>v===1?G().mI:G().box,f=q=>(q.dn||q.sel)(evt(200,200)),e0=U().W.rows.length;f(L()[0]);(v===1?G().mCl:G().pCl)(evt(250,260));chk(U(),k+'draw');f(L()[L().length-1]);ok(!D.state.dl,'end');chk(U(),k+'drawn');G().views[0].go();chk(U(),k+'dia')}
+ G().views[2].go();G().setW({target:{value:'500'}});G().turnE();for(const q of G().nud)q.go();for(const q of G().links)G().setL({target:{value:q.v}}),chk(U(),k+'link');for(let i=0;i<6;i++)U().W.undo();chk(U(),k+'undone');D.state.mz=1;D.state.mv=null}};
+const grpN=(g,k)=>{const c=new Component();c.renderVals().cards.find(x=>x.name===T[k].name).pick();c.state.gs=g;c.state.rr=g;return c.renderVals().G.more.length};''',1)
+a="V().PR.save();"
+assert a in s
+s=s.replace(a,"""{const D=new Component(),U=()=>D.renderVals();U().cards.find(x=>x.name===T[k].name).pick();const p0=U().G;for(const g of GS.map(q=>q[0])){D.state.gs=g;D.state.mode='g';if(U().G.rare){const a=U().G.more.length;U().G.rTg();if(U().G.more.length<=a)throw Error('rare '+g);for(const m of U().G.more){m.tg()}chk(U(),k+'rare '+g)}
+ if(SXN[g]){D.state.mk=g;const h=U().XP.g.length;if(h!==grpN(g,k))throw Error('modes differ '+g+h);for(let i=0;i<U().XP.tl.length;i++){U().XP.tl[i].add();for(const z of U().XP.tl[i].r[0].c)z.set({target:{value:z.isSel?z.o[0].t:'7'}});chk(U(),k+'tl');U().XP.tl[i].add();U().XP.tl[i].r[1].del()}}}
+ D.state.gs='exist';U().EX.tvG();for(const id of U().GV.box.map((b,i)=>i)){U().GV.box[id].sel(evt(1,1));chk(U(),k+'tech')}}
+ for(const b of V().PR.rdy)b.go();V().PR.sc[2].open();c.state.pg='p';V().PR.addX();V().PR.addX();V().PR.xs[0].sv({target:{value:'5'}});V().PR.xs[0].sn({target:{value:'Weather'}});chk(V(),k+'diff');V().PR.xs[0].del();
+ for(const g of V().RV.g){g.go();for(const q of V().RV.i){q.go();const R=V().RV;if(R.r.some(z=>z.c.length!==R.h.length))throw Error('cols '+R.n);chk(V(),k+'rv '+R.n)}}
+ {const D=new Component();D.renderVals().cards.find(x=>x.name===T[k].name).pick();const B=D.renderVals().W.buses,N3=D.renderVals().W.nodes;for(let i=0;i<N3.length;i++)for(let j=0;j<i;j++)if(Math.abs(N3[i].x-N3[j].x)<60&&Math.abs(N3[i].t2-N3[j].t2)<60)throw Error('overlap '+N3[i].n+' '+N3[j].n);if(N3.some(z=>z.x<40||z.x>920))throw Error('outside');for(const w of D.renderVals().W.wires){const m=[...w.d.matchAll(/([MVH])(-?[\\\\d.]+)(?: (-?[\\\\d.]+))?/g)];let x=0,y=0;for(const q of m){if(q[1]==='M'){x=+q[2];y=+q[3]}else if(q[1]==='H')x=+q[2];else{const y2=+q[2];for(const b of B){const by=b.y+3;if(x>b.x&&x<b.x+b.w&&by>Math.min(y,y2)+4&&by<Math.max(y,y2)-4)throw Error('wire through '+b.n)}y=y2}}}}
+ """+a,1)
+s=s.replace("console.log(n,","{const c=new Component();c.renderVals().G.quick();chk(c.renderVals(),'quick');if(c.renderVals().G.leftT.split(' ')[0]!=='2')throw Error('quick '+c.renderVals().G.leftT)}console.log(n,")
+s=s.replace("c.state.pg='m';for(const t of V().MP.views){t.go();chk(V(),k+'map')}for(const b of V().MP.box)b.sel();chk(V(),k+'mapsel');","c.state.pg='';")
+b="for(const t of V().LB.tabs)"
+assert b in s and 'MP.' not in s
+s=s.replace("V().PR.save();",'''{const D=new Component(),U=()=>D.renderVals();U().cards.find(x=>x.name===T[k].name).pick();D.state.gs='exist';const ev={currentTarget:{getBoundingClientRect:()=>({left:0,top:0,width:900,height:470})},clientX:300,clientY:200};
+ for(const m of ['g','e'])for(let u=0;u<4;u++){D.state.mode=m;U().EX.uc[u].go();if(U().GV.hasB)throw Error('layout '+U().GV.bad[0].n);for(const v of U().GV.views){v.go();chk(U(),k+'gv')}for(let i=0;i<4;i++)U().GV.turn(),chk(U(),k+'turn')}
+ D.state.mode='g';dragT(D,U,k);D.state.gv='Diagram';D.state.net=null;
+ U().EB.sw[1].go();chk(U(),'pic');U().EB.demo();chk(U(),'read');U().EB.use();if(!U().EB.show)throw Error('use');chk(U(),'used');U().EB.sw[2].go();if(!U().EB.empty||U().GV.box.length!==1)throw Error('empty');for(const v of U().GV.views){v.go();chk(U(),k+'emptyview')}
+ let nE=0;for(let a=0;a<5;a++){U().EB.cats[a].go();const n=U().EB.types.length;for(let t=0;t<n;t++){if(!U().EB.open)U().EB.cats[a].go();U().EB.types[t].go();chk(U(),k+'form');if(!U().EB.can){U().EB.cats[a].go();continue}const w=U().EB.f.find(q=>q.n==='Is it');if(t%2){w.set({target:{value:'planned'}})}U().EB.add();nE++;chk(U(),k+'added '+a+t)}}
+ if(D.state.ty.length!==8)throw Error('loads '+D.state.ty.length);if(U().W.rows.length<nE)throw Error('added '+U().W.rows.length+' '+nE);for(const v of U().GV.views){v.go();chk(U(),k+'full')}if(U().GV.hasB)throw Error('full layout '+U().GV.bad[0].n);
+ for(let i=0;i<U().EB.bs.length;i++){U().EB.bs[i].sn({target:{value:'B'+i}})}while(U().EB.bs.length>1)U().EB.bs[0].del();chk(U(),'busdel');while(U().W.rows.length){U().EB.del()}chk(U(),k+'cleared');for(let i=0;i<5;i++)U().W.undo();chk(U(),'undone');D.state.mode='e';for(const q of U().EB.all){U().W.pick({target:{value:q.v}});chk(U(),'expert '+q.t)}U().EB.sw[0].go;D.state.mode='g';U().EB.sw[0].go();chk(U(),'tpl');if(D.state.ty.length!==T[k].ty.length)throw Error('tpl')}
+ V().PR.save();''',1)
+open('fchk2.sh','w').write(s)
