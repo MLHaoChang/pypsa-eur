@@ -1,6 +1,6 @@
 # Continuous voice UX and interruption
 
-Status: ready-for-agent; audit 2026-11-19: 03a merged (#1657); left: continuous voice UI, captions, live-mode lifecycle, mute/end, media acceptance (need 01)
+Status: ready-for-agent; audit 2026-11-19: 03a merged (#1657); left: continuous voice UI, captions, live-mode lifecycle, mute/end, media acceptance (need 01); partly done (#1657, #1063, #1183), checked 2026-12-30; left: Parts of the continuous voice screen exist, but there is no shipped audio link, no mute control and no real-device test.
 Progress: Presence-led Live grid node shipped; no continuous media, real-device gates or speech transport; blocked on issue 01
 Type: task
 Blocked by: 02, 08, 09 (typed UI); 01, 11 (media/monitoring acceptance)

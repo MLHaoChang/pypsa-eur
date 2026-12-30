@@ -3,7 +3,7 @@
 
 # Control strategy goes stale after a grid-code PUT (G4-3)
 
-Status: needs-triage
+Status: needs-triage; partly done (#2477, #2479), checked 2026-12-30; left: The strategy now reads out of date after a grid-code change, but no test proves it end to end.
 Review: GK A
 Size: S
 Source: DC 12b, GK G4-3

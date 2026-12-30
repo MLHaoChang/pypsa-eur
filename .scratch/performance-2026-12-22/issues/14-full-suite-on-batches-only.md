@@ -1,6 +1,6 @@
 # Run the full GUI backend suite only on a batch PR
 
-Status: claimed
+Status: claimed; partly done (#3086), checked 2026-12-30; left: One step of the file list is left.
 Type: task
 Owner decisions: CI-FULL-1, BATCH-TEST-1, GATE-FILES-1
 

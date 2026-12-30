@@ -3,7 +3,7 @@
 
 # E4-05 — Stored copies of a study can show figures from before a correction without a mark
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: Saved report documents, decision studies, run evidence and older snapshots are still not marked as computed before the correction.
 Rank: B
 Area: E4, stored results
 

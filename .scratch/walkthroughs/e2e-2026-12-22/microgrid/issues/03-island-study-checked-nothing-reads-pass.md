@@ -1,6 +1,6 @@
 # An island study that skipped its checks reads as a pass
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3078), checked 2026-12-30; left: A study that checked nothing now reads Not checked, but the agreed condition to mark the island study out of date after edits is not built (see issue 06 in this folder).
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 
