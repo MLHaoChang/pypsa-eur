@@ -1,0 +1,57 @@
+"""Plans from before a run without a plan gave the earlier results back (E1-62).
+
+A run in windows or period by period solves the study in parts and writes each part into the network as it goes. When a
+later part ended without a plan, the network held the new results of the first parts beside the old ones of the rest.
+`partial_dispatch.Watch` puts the earlier results back since; this module finds what was stored before: a plan that may
+be such a mix (a solve rule), and a first run whose results cover only some of the hours.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from services.solver import partial_dispatch
+from services.solver.unsolved_hours import has_unsolved_hours
+
+RULE = "earlier_results_stay_whole"
+VERSION = 1
+
+
+def touches(n, cfg) -> bool:
+    """Whether the project is solved in parts. A plan from before this rule may be such a mix, and nothing stored with
+    it says so."""
+    from services.commercial.lp_bindings import effective_strategy
+
+    years = bool(getattr(cfg, "multi_investment_periods", False))
+    strategy = effective_strategy(
+        getattr(cfg, "solve_strategy", None),
+        sclopf=bool(getattr(cfg, "sclopf", False)),
+        multi_period=years,
+    )
+    return strategy == "rolling" or (strategy == "myopic" and years)
+
+
+def drop_a_plan_with_gaps(network) -> bool:
+    """Empty the results of a stored network when they cover only some of its hours; whether they did
+    (`unsolved_hours`)."""
+    if not has_unsolved_hours(network):
+        return False
+    for name, tables in partial_dispatch.output_series(network).items():
+        for attr in tables:
+            network.components[name].dynamic[attr] = pd.DataFrame(
+                index=network.snapshots, columns=pd.Index([], name="name"), dtype=float
+            )
+    for c in network.components:
+        # The sizes chosen and the shadow prices: what only a solve writes.
+        for column in [k for k in c.static if k.endswith("_opt") or k.startswith("mu")]:
+            if column in c.defaults.index:
+                c.static[column] = 0.0
+            else:
+                del c.static[column]
+    for attribute in partial_dispatch.RESULT_ATTRS:
+        vars(network).pop(attribute, None)
+    network._objective = network._objective_constant = None
+    for key in ("vintage_results", partial_dispatch.KEY):
+        network.meta.pop(key, None)
+    network._plan_with_gaps = True
+    return True
