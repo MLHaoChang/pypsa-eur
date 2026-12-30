@@ -164,13 +164,13 @@ def test_unequal_engines_keep_their_own_work(units):
 def test_equal_grid_forming_batteries_run_at_the_same_share():
     n = site()
     for name in ("b1", "b2"):
-        n.add("StorageUnit", name, bus="mv", p_nom=1.0, max_hours=2.0, cyclic_state_of_charge=True)  # fmt: skip
-    for attr, b1, b2 in (("p", -1.0, 1.0), ("p_store", 1.0, 0.0), ("p_dispatch", 0.0, 1.0), ("state_of_charge", 2.0, 0.0)):  # fmt: skip
+        n.add("StorageUnit", name, bus="mv", p_nom=8.0, max_hours=2.0, cyclic_state_of_charge=True)  # fmt: skip
+    for attr, b1, b2 in (("p", -8.0, 8.0), ("p_store", 8.0, 0.0), ("p_dispatch", 0.0, 8.0), ("state_of_charge", 2.0, 0.0)):  # fmt: skip
         n.storage_units_t[attr] = pd.DataFrame({"b1": b1, "b2": b2}, index=HOURS)
     units = {x: {"control": "gfm_droop"} for x in ("b1", "b2")}
-    sharing.share(n, units)
+    assert sharing.share(n, units) == len(HOURS)  # fmt: skip  # one charges as one discharges
     t = n.storage_units_t
-    assert [t[a].iloc[0].tolist() for a in ("p", "p_store", "p_dispatch", "state_of_charge")] == [[0.0, 0.0], [0.5, 0.5], [0.5, 0.5], [1.0, 1.0]]  # fmt: skip
+    assert [t[a].iloc[0].tolist() for a in ("p", "p_store", "p_dispatch", "state_of_charge")] == [[0.0, 0.0], [4.0, 4.0], [4.0, 4.0], [1.0, 1.0]]  # fmt: skip
 
 
 def test_no_engine_that_ran_is_switched_off():
@@ -221,6 +221,24 @@ def test_two_connections_are_two_rows_unless_their_buses_are_tied(tied):
     assert untold == ()
     assert sorted(len(p.imports) for p in got) == ([2] if tied else [1, 1])
     assert sorted(float(p.rating) for p in got) == ([70.0] if tied else [35.0, 35.0])
+
+
+@pytest.mark.parametrize(
+    "vk, limit, full_at", [(10.0, 40.0, (40.0, 40.0)), (5.0, 30.0, (60.0, 30.0))]
+)
+def test_transformers_in_parallel_share_the_import_by_their_impedance(
+    vk, limit, full_at
+):
+    n, spec = site(), campus()["campus"]
+    first = spec["transformers"]["T"]
+    for key, value in (("T", 10.0), ("T2", vk)):
+        spec["transformers"][key] = {**first, "sn_mva": {"value": 20.0}, "vk_percent": {"value": value}, "vkr_percent": {"value": 0.0}, "pypsa_name": f"grid_{key}"}  # fmt: skip
+        n.add("Link", f"grid_{key}", bus0="grid", bus1="mv", p_nom=40.0)
+    (part,), untold = R.parts_of(n, {"campus": spec})
+    assert untold == ()
+    assert float(part.rating) == pytest.approx(limit)
+    # The loading a load flow gives of either one is of the import at which that one is full.
+    assert dict(part.through) == pytest.approx(dict(zip(("grid_T", "grid_T2"), full_at, strict=True)))  # fmt: skip
 
 
 def test_the_attribute_goes_also_when_the_solve_raises():
@@ -290,6 +308,7 @@ def test_the_result_says_what_the_room_costs_or_why_it_is_not_kept():
     assert told(after_loss=(44.0, 40.0)) == ["import_after_loss"]
     assert told() == []
     assert told(untold=("a rating is missing",)) == ["import_room_not_asked"]
+    assert told(mixed_hours=2) == ["equal_batteries"]
 
 
 def test_an_import_drawn_as_an_import_and_an_export_link_is_counted_as_one():

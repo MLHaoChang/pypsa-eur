@@ -32,16 +32,20 @@ _OWN = ("name", "p_nom_opt", "status")
 
 def share(
     n, units: Mapping[str, Mapping] | None, room: tuple = (), committed: tuple = ()
-) -> None:
+) -> int:
     """Share the work of the equal units of the solved ``n``, in place. ``units``: the electrical data of the units, by
     name, as in the settings for running without the grid. ``room``: the parts the solve kept on the grid import.
-    ``committed``: the engines the solve committed with the minimum load of their electrical data."""
+    ``committed``: the engines the solve committed with the minimum load of their electrical data.
+
+    Returns the number of hours in which a battery charged while one equal to it discharged: shared, each does both."""
     units = units or {}
     for names in _groups(n, "Generator", units):
         _engines(n, names, units.get(names[0], {}), room, names[0] in committed)
+    mixed = pd.Series(False, index=n.snapshots)
     for names in _groups(n, "StorageUnit", units):
         if str(units.get(names[0], {}).get("control", "")).startswith("gfm"):
-            _batteries(n, names)
+            mixed |= _batteries(n, names)
+    return int(mixed.sum())
 
 
 def _groups(n, component: str, units) -> list[list[str]]:
@@ -139,14 +143,19 @@ def _ramps_hold(n, g, new: pd.DataFrame, p_nom: float) -> bool:
     return True
 
 
-def _batteries(n, names: list[str]) -> None:
+def _batteries(n, names: list[str]) -> pd.Series:
     """All of ``names`` alike in every hour: each series the average of theirs. Equal units with equal charge at the
-    start keep every limit of theirs that way, and cost no more."""
+    start keep every limit of theirs that way, and cost no more. Returns the hours in which one charged while another
+    discharged."""
     s = n.storage_units.loc[names]
+    mixed = pd.Series(False, index=n.snapshots)
     if not s["cyclic_state_of_charge"].all() and s["state_of_charge_initial"].nunique() > 1:  # fmt: skip
-        return
+        return mixed
+    charging, discharging = (n.storage_units_t[a].reindex(index=n.snapshots, columns=names, fill_value=0.0) > STILL_MW for a in ("p_store", "p_dispatch"))  # fmt: skip
+    mixed = charging.any(axis=1) & discharging.any(axis=1)
     for frame in n.storage_units_t.values():
         if set(names) <= set(frame.columns) and not frame.empty:
             have = frame[names]
             mean = have.mean(axis=1)
             frame[names] = np.repeat(mean.to_numpy()[:, None], len(names), axis=1)
+    return mixed

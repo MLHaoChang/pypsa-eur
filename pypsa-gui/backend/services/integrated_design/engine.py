@@ -869,6 +869,10 @@ ABOVE_CONTRACT = (
     "After the loss of one unit the site draws up to {mw:.1f} MW from the grid for a short time, above its contracted "
     "import of {contracted:.1f} MW. The transformer's rating holds, the contract does not"
 )
+BOTH_WAYS = (
+    "In {hours} hours one battery charged while an equal one discharged. Their work is shared, so in those hours each is "
+    "shown doing both, and only the difference reaches the site"
+)
 #: The share of the running cost by which two solves of the same thing can differ.
 _SAME_COST = 1e-4
 
@@ -966,6 +970,8 @@ def _room_told(normal: normal_operation.Normal, untold: set[str]) -> list[C.Left
     if normal.after_loss:
         mw, contracted = normal.after_loss
         out.append(C.LeftOut("import_after_loss", ABOVE_CONTRACT.format(mw=mw, contracted=contracted), C.EITHER))  # fmt: skip
+    if normal.mixed_hours:
+        out.append(C.LeftOut("equal_batteries", BOTH_WAYS.format(hours=normal.mixed_hours), C.EITHER))  # fmt: skip
     return out
 
 

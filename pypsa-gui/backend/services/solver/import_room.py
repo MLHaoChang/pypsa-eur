@@ -71,10 +71,9 @@ def parts_of(n, campus: dict) -> tuple[tuple[Part, ...], tuple[str, ...]]:
     for section, a, b in (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus")):  # fmt: skip
         for key, element in (c.get(section) or {}).items():
             ends = str(element[a]), str(element[b])
-            rating, draw = _rating(section, element, c, ends[0])
-            edges.append(
-                (*ends, rating, draw, element, str(element.get("pypsa_name") or key))
-            )
+            rating, draw, admittance = _rating(section, element, c, ends[0])
+            name = str(element.get("pypsa_name") or key)
+            edges.append((*ends, rating, draw, element, name, admittance))
     units = list((c.get("units") or {}).values())
     busy = {str(u["bus"]) for u in units}
     name_of = {str(k): (v or {}).get("pypsa_name") for k, v in (c.get("buses") or {}).items()}  # fmt: skip
@@ -103,20 +102,34 @@ def _value(tagged):
     return tagged["value"] if isinstance(tagged, dict) else tagged
 
 
-def _rating(section, element, c, bus) -> tuple[float | None, float]:
-    """MVA of one series element, and the Mvar it draws when it carries that."""
+#: Under this an element has no impedance to speak of.
+_NO_OHM = 1e-6
+
+
+def _rating(section, element, c, bus) -> tuple[float | None, float, float]:
+    """MVA of one series element, the Mvar it draws when it carries that, and how readily it takes a share of the power
+    beside others in parallel (its admittance in MVA)."""
     try:
         if section == "transformers":
             sn = float(_value(element["sn_mva"]))
             vk, vkr = float(_value(element["vk_percent"])), float(_value(element["vkr_percent"]))  # fmt: skip
-            return sn, sn * math.sqrt(max(vk**2 - vkr**2, 0.0)) / 100.0
+            draw = sn * math.sqrt(max(vk**2 - vkr**2, 0.0)) / 100.0
+            return sn, draw, sn * 100.0 / max(vk, _NO_OHM)
         kv = float(c["pcc"]["vn_kv"] if bus == str(c["pcc"]["bus"]) else c["buses"][bus]["vn_kv"])  # fmt: skip
         runs = float(_value(element.get("parallel") or 1))
         ka = float(_value(element["max_i_ka"]))
         x = float(_value(element["x_ohm_per_km"])) * float(_value(element["length_km"]))
-        return math.sqrt(3) * kv * ka * runs, 3.0 * ka**2 * x * runs
+        admittance = kv**2 * runs / max(x, _NO_OHM)
+        return math.sqrt(3) * kv * ka * runs, 3.0 * ka**2 * x * runs, admittance
     except (KeyError, TypeError, ValueError):
-        return None, 0.0
+        return None, 0.0, 0.0
+
+
+def _parallel(each) -> tuple[float, float]:
+    """The MVA that elements in parallel, each (MVA, admittance), carry together, and their admittance: they share by
+    admittance, so together they are full when the first of them is."""
+    together = sum(y for _, y in each)
+    return min(mva * together / y for mva, y in each), together
 
 
 def _islands(edges, pcc) -> list[set]:
@@ -138,18 +151,20 @@ def _series(
     edges, pcc, feeding, busy
 ) -> tuple[float | None, float, tuple[tuple[str, float], ...]]:
     """The MVA that the ``feeding`` elements and those in series with them carry together, the Mvar they draw, and
-    their names."""
-    total, draw, through = 0.0, 0.0, []
+    for each of them by name the MVA of the whole at which it is full."""
+    draw, paths = 0.0, []
     first = sorted({e[0] if e[1] == pcc else e[1] for e in feeding})
     for bus in first:
         step = [e for e in feeding if bus in e[:2]]
-        seen, least = {pcc, bus}, math.inf
+        seen, least, impedance, within = {pcc, bus}, math.inf, 0.0, []
         while True:
             if any(e[2] is None for e in step):
                 return None, 0.0, ()
-            least = min(least, sum(e[2] for e in step))
+            mva, admittance = _parallel([(e[2], e[6]) for e in step])
+            least = min(least, mva)
+            impedance += 1.0 / admittance
             draw += sum(e[3] for e in step)
-            through += [(e[5], sum(x[2] for x in step)) for e in step]
+            within += [(e[5], e[2] * admittance / e[6]) for e in step]
             onward = {b for e in edges for a, b in (e[:2], e[1::-1]) if a == bus} - seen
             if bus in busy or len(onward) != 1:
                 break
@@ -157,7 +172,9 @@ def _series(
             step = [e for e in edges if {bus, there} == set(e[:2])]
             bus = there
             seen.add(bus)
-        total += least
+        paths.append((least, 1.0 / impedance, within))
+    total, admittance = _parallel([(mva, y) for mva, y, _ in paths])
+    through = [(name, full * admittance / y) for _, y, within in paths for name, full in within]  # fmt: skip
     return total, draw, tuple(through)
 
 

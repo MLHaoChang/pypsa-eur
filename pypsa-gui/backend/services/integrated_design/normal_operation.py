@@ -61,6 +61,8 @@ class Normal:
     room_eur: float | None = 0.0
     #: (MW imported, MW contracted) where the loss of one unit takes the import above its contract.
     after_loss: tuple | None = None
+    #: Hours in which a battery charged while one equal to it discharged, before their work was shared.
+    mixed_hours: int = 0
 
 
 def dispatch(n, cfg, folder, *, island: Mapping | None = None, room: tuple = (), stop=None) -> Normal:  # fmt: skip
@@ -80,7 +82,9 @@ def dispatch(n, cfg, folder, *, island: Mapping | None = None, room: tuple = (),
             from services.solver.island import uc_gensets
 
             committed = tuple(uc_gensets(found.solved, island)[0])
-        sharing.share(found.solved, units, () if found.without_room else found.room, committed)  # fmt: skip
+        kept = () if found.without_room else found.room
+        mixed = sharing.share(found.solved, units, kept, committed)
+        found = dataclasses.replace(found, mixed_hours=mixed)
         if found.room and not found.without_room:
             from services.solver import import_room
 
