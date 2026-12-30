@@ -13,6 +13,8 @@ Needed before: 45 goes live
 
 **Why:** the grid study reads the stored dispatch. On the data centre with all sizes fixed the UPS stands at 0 MWh, and the island check fails for it, although the site can hold 6.59 MWh at the same yearly cost (issue 47, step 0). A project is in that state after a design is taken into it (45). Then the integrated run and the project's own page would show two different answers for one design.
 
+**30 December:** 45 went live before this issue. A small PR of P0 comes first, words only: the list and page of "Use this design", the solve's result and the campus island verdict say that the reserves are not held. Open with GK GridSpine: with the reserves not held, nothing found so far checks `sustained_h` on a site with only the "seamless" scenario; proposal: compare `shortfall_mwh` with `ride_through_mwh` of `island_hourly.csv`, as E4 does, so that the verdict isn't a plain "pass".
+
 ## What changes
 
 `services/solver/island.py`, `dispatch_only`, and its caller in the live solve (`solver_service.py`):
