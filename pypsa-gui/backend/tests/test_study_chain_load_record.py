@@ -216,6 +216,34 @@ def test_an_input_that_is_gone_makes_it_out_of_date(ran, monkeypatch, gone):
     assert (row["status"], row["stale_because"]) == ("out_of_date", [R.LOAD_CODE])
 
 
+def test_a_ramp_limit_that_cannot_be_read_is_not_called_current(ran, monkeypatch):
+    from services.adequacy import grid_readiness
+
+    def refuse(*a):
+        raise grid_readiness.RampUnreadable("no")
+
+    monkeypatch.setattr(grid_readiness, "ramp_in", refuse)
+    row = ran.load()
+    assert (row["status"], row["freshness"]) == ("done", "unknown")
+    assert row["verdict"] == {"state": "not_decided", "line": L.CANT_COMPARE}
+
+
+def test_a_goal_changed_while_the_profile_runs_makes_it_out_of_date(ran):
+    limits = study_chain.stage_limits(ran.folder, L.STAGE)
+    limits[L.RAMP] = {**limits[L.RAMP], "value": 123.0}
+    L.write(ran.folder, ran.manifest()["digest"], limits, defaults=True)
+    row = ran.load()
+    assert row["status"] == "out_of_date"
+    assert row["stale_because"] == [f"basis:{L.RAMP}"]
+
+
+def test_a_run_nobody_can_compare_is_not_called_current(ran, monkeypatch):
+    evaluate = R.evaluate
+    assert ran.load()["freshness"] == "fresh"
+    monkeypatch.setattr(R, "evaluate", lambda *a, **k: evaluate(*a, **{**k, "load": None}))  # fmt: skip
+    assert (ran.load()["status"], ran.load()["freshness"]) == ("done", "unknown")
+
+
 def test_a_saved_copy_asks_for_the_run(ran):
     """Save As leaves the run's files behind."""
     assert ran.client.post("/api/projects/dc", params={"force": True}).status_code == 200  # fmt: skip
@@ -468,6 +496,16 @@ def test_a_battery_built_in_steps_is_judged_in_every_period(ran, steps, state):
         )
 
 
+def test_a_battery_is_judged_on_the_hours_of_each_period(ran):
+    n, unit = ran.n, ran.unit
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots[:24]], names=["period", "timestep"]))  # fmt: skip
+    series = pd.Series(1.0, index=n.snapshots)
+    series.loc[2035] = 0.1
+    n.storage_units_t["p_max_pu"][unit] = series
+    ran.size(build_year=2030, lifetime=20.0)
+    assert [s.usable for s in L._sizes(n, unit, "p_nom")] == pytest.approx([40.0, 4.0])
+
+
 def test_a_battery_that_is_built_later_has_nothing_before(ran):
     n = ran.n
     n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots[:24]], names=["period", "timestep"]))  # fmt: skip
@@ -685,6 +723,30 @@ def test_a_size_that_is_no_number_misses_no_shaft_oscillation_limit(ran, monkeyp
     said = ran.load()["verdict"]
     assert said["state"] == "not_decided" and "nan" not in said["line"]
     assert "at least 6 MW" in said["line"]
+
+
+@pytest.mark.parametrize(
+    "in_2030, in_2035, says",
+    [
+        ((40.0, 40.0), (40.0, 5.0), "less in a part of the plan: 5 MW"),
+        ((40.0, 2.0), (20.0, 4.0), "the battery has 20 MW (only 4 MW of it"),
+    ],
+    ids=["one period too small", "the period that can use the most"],
+)
+def test_the_limits_are_judged_on_the_plans_periods(
+    ran, monkeypatch, in_2030, in_2035, says
+):
+    monkeypatch.setattr(S, "_torsional", lambda *a: _bands(_row("pass_shaped")))
+    monkeypatch.setattr(
+        "services.solver.torsional_bands.read_judged", lambda d: ([{}], None)
+    )
+    sizes = [
+        L.Size(power, 4.0, usable, year)
+        for year, (power, usable) in ((2030, in_2030), (2035, in_2035))
+    ]
+    monkeypatch.setattr(L, "_sizes", lambda *a: sizes)
+    ran.size(p_nom_extendable=False)
+    assert says in ran.load()["verdict"]["line"]
 
 
 def test_the_assumed_inputs_are_named_as_on_the_card():
