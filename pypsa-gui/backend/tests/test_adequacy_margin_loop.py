@@ -1134,6 +1134,8 @@ def test_no_payload_field_anywhere_carries_an_x_value(
 
     _walk(body)
     assert MC_WARNING_V1 in body["warning"]
+    # E4-43
+    assert "It assumes the fuel lasts through every outage" in body["warning"]
     assert body["resolution_floor_h"] == pytest.approx(1.0 / DRAWS)
     assert body["basis"] == "hours_per_horizon"
     # E4-27: drawn until decided, on the loop's own random numbers. The stop

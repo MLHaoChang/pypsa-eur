@@ -126,7 +126,7 @@ function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
   const goal = `The goal is ${trim(g.target_lole_h)} h/yr in every period.`
   const hours = `${trim(worst.lole_h_per_year)} h/yr`
   if (g.verdict === 'pass') {
-    return `${NATIVE_OUTCOME_WORDS.met} in every period. The highest is ${worst.period}: ${hours}. ${goal}`
+    return `${NATIVE_OUTCOME_WORDS.met} in every period${g.holds ? `, ${g.holds}` : ''}. The highest is ${worst.period}: ${hours}. ${goal}`
   }
   if (g.verdict === 'miss') {
     const missed = (g.stages ?? []).filter(s => s.verdict === 'miss').map(s => s.period)

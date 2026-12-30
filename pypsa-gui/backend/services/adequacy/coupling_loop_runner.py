@@ -821,9 +821,7 @@ def start_coupling_loop(
                 plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
             )
             warning = with_loads_off(
-                MC_WARNING_V1
-                + " "
-                + LOOP_WARNING_V1
+                with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs)
                 + sized_on
                 + missing_note(missing),
                 inputs.loads_off,
