@@ -7,22 +7,28 @@ Checked against master `73d9cac8f` on 2026-12-30. So far this covers the six cal
 
 - Open Status lines checked: **181**
 - Closed now as done: **30**
-- Still open: **151** (A: **33**, B: **73**, C: **45**), of which 28 partly done and 2 not confirmed
+- Still open: **151** (A: **39**, B: **67**, C: **45**), of which 28 partly done and 2 not confirmed
 
-A = a wrong result, or a pass that should be a fail. B = a result that is too dear or incomplete. C = wording and convenience.
+A = a wrong result or a false pass that the app does not say. B = wrong or optimistic where the app says so beside the figure, or too dear or incomplete. C = wording and convenience.
 Verdicts come from reading the code and pull requests; no tests were run.
+The integrated design's full plan (more issues and `order.md`) is on the branch [claude/reliability-network-spec](https://github.com/MLHaoChang/pypsa-eur/tree/claude/reliability-network-spec/.scratch/integrated-design), not on master; this page covers only the files on master. Issue numbers repeat between folders and branches, so go by the full file name.
 3 open items are counted above but not listed below.
 
 ## A: wrong result, or a false pass
+
+### Most serious
+
+- Reliability can read "goal met" when it is not: the Reliability tab leaves out the generating units on the grid side; the tab and both sizing loops also leave out the feeders of loads that must stay on (0.50 hours short a year shown, 44.45 by the energy hub study). Open PR #3470 covers the grid side. [e4-13-tab-monte-carlo-grid-never-fails](engine-check-2026-12-22/issues/e4-13-tab-monte-carlo-grid-never-fails.md) — open PR #3470
 
 ### Engine check
 
 - A single unit whose size is not a whole number of MW is still rounded to 1 MW steps in the capacity table; finer steps apply only to plants of several units. (partly done) [e4-01-copt-one-megawatt-grid](engine-check-2026-12-22/issues/e4-01-copt-one-megawatt-grid.md) — open PR #3304
 - Sampling can still report no shortfall when it takes two rare outages together; only single rare units are covered. (partly done) [e4-04-zero-shortfall-run-is-certified](engine-check-2026-12-22/issues/e4-04-zero-shortfall-run-is-certified.md) — open PR #3299
-- The reliability sizing loop still judges the target without the grid connection's own outages, so a plan can pass when it should fail. [e4-13-tab-monte-carlo-grid-never-fails](engine-check-2026-12-22/issues/e4-13-tab-monte-carlo-grid-never-fails.md) — open PR #3470
 - Switched-off or parallel feeder links are now read, but the size of lines and transformers feeding critical load is still not checked. (partly done) [e4-23-single-feeds-that-no-study-counts](engine-check-2026-12-22/issues/e4-23-single-feeds-that-no-study-counts.md) — open PR #3497
 - A grid connection that is closed or limited still counts at full size in the critical-load availability. [e8-13-reliability-diagram-ignores-p-max-pu-of-a-link](engine-check-2026-12-22/issues/e8-13-reliability-diagram-ignores-p-max-pu-of-a-link.md) — open PR #3466
 - The peak check and readiness facts still use the entered size of the grid connection, not the size the solve chose. [e8-15-peak-check-reads-the-entered-size-of-a-sized-link](engine-check-2026-12-22/issues/e8-15-peak-check-reads-the-entered-size-of-a-sized-link.md)
+- With a connection fee, comparing import caps leaves out part of a fixed link's own yearly cost (68.5 million where 65.5 is right), so caps are compared wrongly. [e8-14-import-cap-lever-with-a-connection-fee-drops-the-links-cost](engine-check-2026-12-22/issues/e8-14-import-cap-lever-with-a-connection-fee-drops-the-links-cost.md)
+- An import cap below an already built connection size still reads as saving about EUR 1 million a year that may not exist, with no note. [e8-16-import-cap-below-the-entered-size-is-credited-with-its-yearly-cost](engine-check-2026-12-22/issues/e8-16-import-cap-below-the-entered-size-is-credited-with-its-yearly-cost.md)
 
 ### Grid study coherence
 
@@ -37,6 +43,8 @@ Verdicts come from reading the code and pull requests; no tests were run.
 - With an objective scale set, the stored constant cost part is shrunk, so a total cost can be wrong. [28-objective-scale-shrinks-the-stored-constant](gridspine-coherence-2026-12-22/issues/28-objective-scale-shrinks-the-stored-constant.md)
 - After the solver settings are changed, the old results are still shown without an out-of-date label. [31-solver-settings-edit-leaves-results-unlabelled](gridspine-coherence-2026-12-22/issues/31-solver-settings-edit-leaves-results-unlabelled.md)
 - The planned mix's availability ignores shared-cause groups and does not say so, so it can read too good. [39-planned-mix-availability-ignores-common-cause-groups](gridspine-coherence-2026-12-22/issues/39-planned-mix-availability-ignores-common-cause-groups.md)
+- The link outage sweep still silently skips links whose size was chosen by the solver. [15-link-outage-sweep-skips-solver-sized-links](gridspine-coherence-2026-12-22/issues/15-link-outage-sweep-skips-solver-sized-links.md) — open PR #3092
+- The PowerFactory export still drops generator and earthing data and does not list what it left out. [07-powerfactory-export-loses-machine-and-earthing-data](gridspine-coherence-2026-12-22/issues/07-powerfactory-export-loses-machine-and-earthing-data.md)
 
 ### Integrated design
 
@@ -46,9 +54,9 @@ Verdicts come from reading the code and pull requests; no tests were run.
 
 ### Grid compliance
 
-- The PowerFactory file leaves out closed switches between busbars, so busbars that are joined on site are separate in that model (it notes this). [01q-dgs-bus-bus-switches](grid-compliance/issues/01q-dgs-bus-bus-switches.md)
 - The PyPSA export ignores most switches and treats out-of-service equipment as in service. [01r-pypsa-switches-and-out-of-service](grid-compliance/issues/01r-pypsa-switches-and-out-of-service.md)
 - A torsional check can read clear although part of the required clearance window lies outside the frequencies scanned, with no note. [08d3-clearance-window-past-band-edge](grid-compliance/issues/08d3-clearance-window-past-band-edge.md)
+- The PSS/E file now holds capacitor banks and reactors, but the PyPSA export still drops them without saying so. (partly done) [01k-shunts-dropped-by-raw-and-pypsa-export](grid-compliance/issues/01k-shunts-dropped-by-raw-and-pypsa-export.md)
 
 ### Templates end to end
 
@@ -65,34 +73,32 @@ Verdicts come from reading the code and pull requests; no tests were run.
 - After a failure rate or repair time is edited, the reliability and planning steps made by the scenario copies still read as up to date. [84-ram-step-stays-fresh-after-a-failure-rate-edit](dc-template-study-chain/issues/84-ram-step-stays-fresh-after-a-failure-rate-edit.md)
 - The load card can still show one hour's curves under another hour's time and event. [86-load-card-pairs-windows-by-index](dc-template-study-chain/issues/86-load-card-pairs-windows-by-index.md)
 - Export packs with old load curves or an old study record are still listed and downloaded with no out-of-date warning. [87-emt-pack-playback-out-of-date-at-download](dc-template-study-chain/issues/87-emt-pack-playback-out-of-date-at-download.md)
+- After an approximate on/off plan the sizing loop neither checks it with whole units nor says the check was skipped. [68-sizing-loop-binary-check-after-linearised-plan](dc-template-study-chain/issues/68-sizing-loop-binary-check-after-linearised-plan.md)
+- In an hour where a generator produces less than its governor's minimum, the exported model still keeps that minimum, so a simulation can start from a wrong state. [74-governor-vmin-above-dispatch-at-a-zero-dispatch-hour](dc-template-study-chain/issues/74-governor-vmin-above-dispatch-at-a-zero-dispatch-hour.md)
 
 ## B: too dear or incomplete
 
 ### Engine check
 
-- On an island or with a full grid connection, a worn battery still loses no money in the finance case, although it would mean more fuel or unserved load. [E5-27-microgrid-fuel-saved](engine-check-2026-12-22/issues/E5-27-microgrid-fuel-saved.md)
-- A project with several periods can still spend more than its budget on an asset whose build year is not one of the periods. [e1-10b-staged-asset-from-before-the-horizon-has-no-budget](engine-check-2026-12-22/issues/e1-10b-staged-asset-from-before-the-horizon-has-no-budget.md)
+- On an island or with a full grid connection, a worn battery still loses no money in the finance case, although it would mean more fuel or unserved load; the app says so. [E5-27-microgrid-fuel-saved](engine-check-2026-12-22/issues/E5-27-microgrid-fuel-saved.md)
+- A project with several periods can still spend more than its budget on an asset whose build year is not one of the periods; the budget check names the asset. [e1-10b-staged-asset-from-before-the-horizon-has-no-budget](engine-check-2026-12-22/issues/e1-10b-staged-asset-from-before-the-horizon-has-no-budget.md)
 - Power wasted by charging and discharging a store through two links at once is still not flagged. [e1-13b-wasted-power-through-a-store-behind-two-links](engine-check-2026-12-22/issues/e1-13b-wasted-power-through-a-store-behind-two-links.md)
 - The user still cannot say on which side the grid tie opens, so the island earthing check cannot take it into account. [e3-11-live-33-kv-section-without-earth](engine-check-2026-12-22/issues/e3-11-live-33-kv-section-without-earth.md)
 - Saved report documents, decision studies, run evidence and older snapshots are still not marked as computed before the correction. (partly done) [e4-05-stored-copies-show-old-figures-unmarked](engine-check-2026-12-22/issues/e4-05-stored-copies-show-old-figures-unmarked.md)
-- A study that varies the electricity price still moves only the market price, not the tariff energy charge, although you decided both move together (GRID-PRICE-1). [e5-25-grid-energy-price-leaves-out-the-tariff](engine-check-2026-12-22/issues/e5-25-grid-energy-price-leaves-out-the-tariff.md)
+- A study that varies the electricity price still moves only the market price, not the tariff energy charge, although you decided both move together (GRID-PRICE-1); the app says so. [e5-25-grid-energy-price-leaves-out-the-tariff](engine-check-2026-12-22/issues/e5-25-grid-energy-price-leaves-out-the-tariff.md)
 - The UK, Canada and US regional defaults still cost a gas engine set as a simple-cycle gas turbine. [e5-32-regional-gas-gensets-are-turbines](engine-check-2026-12-22/issues/e5-32-regional-gas-gensets-are-turbines.md)
 - A design with a single unit still does not say in the result that it has no spare. [e6-15-a-single-transformer-escapes-n-1](engine-check-2026-12-22/issues/e6-15-a-single-transformer-escapes-n-1.md)
 - The sizing loop still does not try the next size down, which you asked for (LOOP-SIZE-DOWN-1). [e8-05-rounding-up-can-miss-a-cheaper-transformer](engine-check-2026-12-22/issues/e8-05-rounding-up-can-miss-a-cheaper-transformer.md)
-- With a connection fee, comparing import caps still leaves out part of a fixed link's own yearly cost, so caps are compared unevenly. [e8-14-import-cap-lever-with-a-connection-fee-drops-the-links-cost](engine-check-2026-12-22/issues/e8-14-import-cap-lever-with-a-connection-fee-drops-the-links-cost.md)
-- An import cap below an already built connection size still reads as saving its yearly cost, with no note. [e8-16-import-cap-below-the-entered-size-is-credited-with-its-yearly-cost](engine-check-2026-12-22/issues/e8-16-import-cap-below-the-entered-size-is-credited-with-its-yearly-cost.md)
 - Hours held at a connection agreement's cap are still not flagged or counted as at the import limit. [e8-17-load-shape-flags-leave-out-the-cap-of-a-connection-agreement](engine-check-2026-12-22/issues/e8-17-load-shape-flags-leave-out-the-cap-of-a-connection-agreement.md)
 
 ### Grid study coherence
 
-- The PowerFactory export still drops generator and earthing data and does not list what it left out. [07-powerfactory-export-loses-machine-and-earthing-data](gridspine-coherence-2026-12-22/issues/07-powerfactory-export-loses-machine-and-earthing-data.md)
 - Transformers of an imported grid are listed but still not drafted into the campus. (partly done) [12-campus-draft-drops-elements-silently](gridspine-coherence-2026-12-22/issues/12-campus-draft-drops-elements-silently.md)
-- The link outage sweep still silently skips links whose size was chosen by the solver. [15-link-outage-sweep-skips-solver-sized-links](gridspine-coherence-2026-12-22/issues/15-link-outage-sweep-skips-solver-sized-links.md) — open PR #3092
 - Only the frequency check counts a fleet as separate units; the campus build, the oscillation check and the equipment schedule still treat it as one large set. (partly done) [18-genset-fleet-counted-differently](gridspine-coherence-2026-12-22/issues/18-genset-fleet-counted-differently.md)
 - Still left: the PSS/E pack's outage file cannot be imported back, the grid machine is capped at 100 MW, and unused imported study files are not named. (partly done) [21-small-import-and-adequacy-gaps](gridspine-coherence-2026-12-22/issues/21-small-import-and-adequacy-gaps.md)
 - No stated finishing time for a week-long island check exists. [22-island-checks-do-not-scale-to-a-week](gridspine-coherence-2026-12-22/issues/22-island-checks-do-not-scale-to-a-week.md)
 - The planning study still always runs on the built-in 39-bus test grid. [23-planning-study-accepts-a-real-grid](gridspine-coherence-2026-12-22/issues/23-planning-study-accepts-a-real-grid.md)
-- Findings of the grid checks still do not feed back into the expansion plan. [24-grid-findings-return-to-the-expansion-plan](gridspine-coherence-2026-12-22/issues/24-grid-findings-return-to-the-expansion-plan.md)
+- Findings of the grid checks do not feed back into the plan; this is planned for the integrated design (issue 47 on claude/reliability-network-spec) and open for the plain expansion plan. [24-grid-findings-return-to-the-expansion-plan](gridspine-coherence-2026-12-22/issues/24-grid-findings-return-to-the-expansion-plan.md)
 - Proof that a size was solved can be lost when a plan is saved, for links and for results that are all zero. [26-solved-size-evidence-lost](gridspine-coherence-2026-12-22/issues/26-solved-size-evidence-lost.md)
 - Batteries and links are refused by name but still not carried into the planning study. [30-planning-study-carries-batteries-and-links](gridspine-coherence-2026-12-22/issues/30-planning-study-carries-batteries-and-links.md)
 
@@ -105,7 +111,6 @@ Verdicts come from reading the code and pull requests; no tests were run.
 
 - The programme cannot take a rated current for a series capacitor, so capacitor loading is never judged (the report says so). [01h-series-capacitor-rated-current](grid-compliance/issues/01h-series-capacitor-rated-current.md)
 - The fast outage screen still refuses any site with a closed switch between two busbars. [01i-lightsim-bus-couplers](grid-compliance/issues/01i-lightsim-bus-couplers.md)
-- The PSS/E file now holds capacitor banks and reactors, but the PyPSA export still drops them without saying so. (partly done) [01k-shunts-dropped-by-raw-and-pypsa-export](grid-compliance/issues/01k-shunts-dropped-by-raw-and-pypsa-export.md)
 - The fast outage screen still refuses some transformers with an off-nominal voltage rating or tap setting. [01l-lightsim-off-nominal-hv-and-tapped](grid-compliance/issues/01l-lightsim-off-nominal-hv-and-tapped.md)
 - The exported DC sensitivity tables and the two-outage screen still refuse any network with a series capacitor. [01m-dc-sensitivities-series-capacitors](grid-compliance/issues/01m-dc-sensitivities-series-capacitors.md)
 - The PSS/E package has no static short-circuit script that closes series-capacitor bypasses, so a fault study run by hand in PSS/E does not treat them as bypassed. [01p-psse-fault-runs-bypassed-caps](grid-compliance/issues/01p-psse-fault-runs-bypassed-caps.md)
@@ -116,6 +121,7 @@ Verdicts come from reading the code and pull requests; no tests were run.
 - The run reads the uploaded outage list with the computer's default text encoding, so names with special characters can be misread or fail. [38-tso-contingency-list-run-read-encoding](grid-compliance/issues/38-tso-contingency-list-run-read-encoding.md)
 - The report pack still reads only two of the eight study packages. [39-report-pack-reads-two-of-eight-packages](grid-compliance/issues/39-report-pack-reads-two-of-eight-packages.md)
 - Voltage control results are sent by the server but no screen shows them. [40-voltage-control-results-have-no-view](grid-compliance/issues/40-voltage-control-results-have-no-view.md)
+- The PowerFactory file leaves out closed switches between busbars, so busbars that are joined on site are separate in that model (it notes this). [01q-dgs-bus-bus-switches](grid-compliance/issues/01q-dgs-bus-bus-switches.md)
 
 ### Templates end to end
 
@@ -141,13 +147,11 @@ Verdicts come from reading the code and pull requests; no tests were run.
 - A study with the combined-cycle turbine cannot use the CO2 limit goal; the run is refused. [54-co2-cap-counts-fuel-curve-co2](dc-template-study-chain/issues/54-co2-cap-counts-fuel-curve-co2.md)
 - The reliability diagram cannot include one piece of equipment, such as a shared busbar, on two paths. [55-rbd-shared-components](dc-template-study-chain/issues/55-rbd-shared-components.md)
 - The check of the shortened time base still does not measure its error in yearly cost or battery use. [56-time-base-cost-and-throughput-error](dc-template-study-chain/issues/56-time-base-cost-and-throughput-error.md)
-- Battery wear now lowers the earnings in the investment case, but the hour-by-hour operation still assumes a new battery every year. (partly done) [57-bess-capacity-fade-into-dispatch](dc-template-study-chain/issues/57-bess-capacity-fade-into-dispatch.md)
-- The guided decision study still ignores battery wear, so the battery looks more profitable than it is. [58-bess-degradation-into-the-decision-study](dc-template-study-chain/issues/58-bess-degradation-into-the-decision-study.md)
+- Battery wear now lowers the earnings in the investment case, but the hour-by-hour operation still assumes a new battery every year; the app says so. (partly done) [57-bess-capacity-fade-into-dispatch](dc-template-study-chain/issues/57-bess-capacity-fade-into-dispatch.md)
+- The guided decision study still ignores battery wear, so the battery looks more profitable than it is; the app says so. [58-bess-degradation-into-the-decision-study](dc-template-study-chain/issues/58-bess-degradation-into-the-decision-study.md)
 - The app reads shared-failure groups a project already has, but it still does not propose any from how the site is wired. (partly done) [59-template-common-cause-groups-from-topology](dc-template-study-chain/issues/59-template-common-cause-groups-from-topology.md)
 - Building the staged ammonia example twice now gave identical results, but no cause was ever named and no test checks it, so it cannot be called fixed. (not confirmed) [62-ammonia-staged-first-build-differs](dc-template-study-chain/issues/62-ammonia-staged-first-build-differs.md)
 - The sizing loop still ignores the project's own solver and presolve settings (it says so). [67-sizing-loop-merges-project-solver-options](dc-template-study-chain/issues/67-sizing-loop-merges-project-solver-options.md)
-- After an approximate on/off plan the sizing loop neither checks it with whole units nor says the check was skipped. [68-sizing-loop-binary-check-after-linearised-plan](dc-template-study-chain/issues/68-sizing-loop-binary-check-after-linearised-plan.md)
-- In an hour where a generator produces less than its governor's minimum, the exported model still keeps that minimum, so a simulation can start from a wrong state. [74-governor-vmin-above-dispatch-at-a-zero-dispatch-hour](dc-template-study-chain/issues/74-governor-vmin-above-dispatch-at-a-zero-dispatch-hour.md)
 - A finished comparison is still lost when the server restarts. [75-persist-intent-comparison-record](dc-template-study-chain/issues/75-persist-intent-comparison-record.md)
 - Only the first study step can be marked done on a project itself; reliability, load, time base, planning, dispatch, dynamics, report and naming the connection bus are left. (partly done) [78-stage-records-on-the-base-project](dc-template-study-chain/issues/78-stage-records-on-the-base-project.md) — open PR #3445, #3449, #3489
 - A user still cannot upload a measured load trace; results always use the made-up one. [79-measured-load-trace-has-no-way-in](dc-template-study-chain/issues/79-measured-load-trace-has-no-way-in.md)
