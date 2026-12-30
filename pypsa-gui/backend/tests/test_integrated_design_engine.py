@@ -346,6 +346,27 @@ def test_what_the_start_of_the_storage_leaves_out():
     assert said(48, stretches=(24,)) == [("stretches_alone", C.BETTER)]
 
 
+@pytest.mark.parametrize("cut, refills, said", [(True, True, "too long to tell how full"), (True, False, "does not settle"), (False, False, "does not settle")])  # fmt: skip
+def test_a_range_over_empty_and_full_storage_says_why(tmp_path, monkeypatch, cut, refills, said):  # fmt: skip
+    """In the list of what is not counted, and among the reasons of a figure that the battery counts in."""
+    n = site(outage_rate_value=0.1, mttr_hours=12.0)
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
+    n.add("Generator", "main", bus="main", p_nom=12.0, carrier="e", **own)
+    n.add("StorageUnit", "pack", bus="main", carrier="battery", p_nom=100.0, max_hours=0.4, outage_rate_value=0.0, mttr_hours=1.0)  # fmt: skip
+    real = mc.run_up_plan
+
+    def plan(*args, **kw):
+        made = real(*args, **kw)
+        return made and dataclasses.replace(made, shortened=cut, refills=refills, longest="main")  # fmt: skip
+
+    monkeypatch.setattr(mc, "run_up_plan", plan)
+    r = design(tmp_path, n).result
+    for there in (r.left_out, figure(r.baseline.result).held_back):
+        (x,) = [x for x in there if x.id == "storage_start"]
+        assert said in x.text and ("“main”" in x.text) is refills
+
+
 def test_the_money_of_a_set(tmp_path):
     """The engine runs at 40 instead of 60 €/MWh for 10 MW all year, and costs 10 MW × 1000 € a year."""
     r = design(tmp_path, site(spare_cost=40.0)).result
