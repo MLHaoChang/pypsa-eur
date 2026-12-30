@@ -35,8 +35,8 @@ Two templates quote such figures in their notes, so those are measured again too
 - **Before:** one NPV, with the end value at the nominal rate. **After:** both figures: `.scratch/claude-real-rate-1/shots/npv-guided-light.small.png`, `npv-expert-dark.small.png`.
 - Hand calculations of the end value, a later purchase, an asset with its own rate, real money and a missing inflation: `test_finance_terminal_remaining_life.py`.
 - The data centre's NPV after tax was worked out apart from the app: -17,412,192.89 against -17,412,192.87.
-- Backend: BACKEND
-- All frontend tests: 14,605 passed.
+- Backend: 9,386 passed on this branch with master ac4f72b3: every test of finance, money, templates, island, reports and workbooks, and the ones the branch changes. The wider run before it (523 files, 20,466 passed) had 31 failures outside this change: 11 weather tests need `atlite`, which this machine lacks (master fails them too), and 20 in one process, 17 of them in `test_live_runner_location_gate.py`, which passes alone here and on master. The cause of that order effect is not known.
+- Frontend: all 14,605 passed on master 73d9cac8; the parts it touches again on newer master (5,301).
 - Mutants on the changed lines of six finance modules: two survive, both without effect. `money_year.py`: `<=` for `<` at an infinite rate. `engine.py`: the inner run without an end value never needs the second condition.
 
 ## Merge danger
