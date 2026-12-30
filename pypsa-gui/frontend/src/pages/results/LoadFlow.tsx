@@ -28,6 +28,7 @@ import LoadPfNote from './LoadPfNote'
 import { withheldCell } from './sectionWords'
 import { resultsEvidenceApi } from '../../api/resultsEvidence'
 import { useHubTemplate } from '../hubDesign/useHubData'
+import { fmtPrice } from '../../utils/format'
 
 // Branch loading is the native, source-attested server projection used by
 // get_loadflow_summary. Bus/reactive/voltage/loss diagnostics retain their
@@ -1393,7 +1394,7 @@ export default function LoadFlow() {
               <CartesianGrid {...CHART_GRID} />
               <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows).length)} />
               <YAxis {...CHART_AXIS} label={yAxisLabel('€/MWh')} />
-              <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} €/MWh`} />
+              <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => fmtPrice(v, 2)} />
               {priceView === 'per_bus' && priceChart.cols.length <= 8 && (
                 <Legend {...CHART_LEGEND} />
               )}
@@ -1442,7 +1443,7 @@ export default function LoadFlow() {
           </p>
           {!priceDrivers || priceDrivers.rows.length === 0 ? (
             <div className="border border-border rounded p-3 text-center text-[11px] text-muted">
-              No cells above {driverThreshold} €/MWh.
+              No cells above {fmtPrice(driverThreshold, 0)}.
             </div>
           ) : (
             <div className="border border-border rounded overflow-auto max-h-80">

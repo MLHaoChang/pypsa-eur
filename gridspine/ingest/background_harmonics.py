@@ -49,6 +49,8 @@ UNIT = "% of nominal fundamental voltage"
 ORDER_COL = "order"
 VALUE_COL = "u_h_pct_p95"
 STATISTIC = "95th percentile of 10-minute values (IEC 61000-4-30 style)"
+#: A voltage harmonic can't be larger than the voltage it is measured against.
+MAX_PCT = 100.0
 WITH_BACKGROUND = "with background"
 
 
@@ -116,6 +118,10 @@ def parse_background(
             raise ContractError(
                 f"Background harmonics: order {h}: {v} is not a finite value >= 0"
             )
+        if pct > MAX_PCT:
+            raise ContractError(
+                f"Background harmonics: order {h}: {v} % is more than the voltage itself ({MAX_PCT} %)"
+            )
         orders[h] = pct
     return {
         "version": VERSION,
@@ -169,12 +175,34 @@ def load_background(run_dir) -> dict | None:
                 f"{stale} (version {rec.get('version') if isinstance(rec, dict) else None!r}, "
                 f"expected {VERSION}); import the background again"
             )
-        rec["orders_pct"] = {int(h): float(v) for h, v in rec["orders_pct"].items()}
-        missing = [
-            k for k in ("poc", "source", "measured_on", "statistic") if k not in rec
-        ]
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise ContractError(f"{stale} ({exc}); import the background again") from None
+        stored = rec["orders_pct"]
+        rec["orders_pct"] = {int(h): float(v) for h, v in stored.items()}
+        if not stored:
+            raise ValueError("no order")
+        if len(rec["orders_pct"]) < len(stored):
+            raise ValueError("an order given twice")
+        if not all(H_MIN <= h <= H_MAX for h in rec["orders_pct"]):
+            raise ValueError(f"an order outside {H_MIN}..{H_MAX}")
+        if not all(0 <= v <= MAX_PCT for v in rec["orders_pct"].values()):
+            raise ValueError(f"a value outside 0..{MAX_PCT} %")
+        cited = ("poc", "source", "measured_on", "statistic")
+        missing = [k for k in cited if k not in rec]
+        for k in cited:
+            str(rec.get(k)).encode()  # half of a surrogate pair can't be shown
+    except UnicodeEncodeError:
+        raise ContractError(
+            f"{stale} (an invalid character); import the background again"
+        ) from None
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ArithmeticError,
+        RecursionError,
+    ) as exc:
+        why = str(exc)[:200].encode(errors="replace").decode()
+        raise ContractError(f"{stale} ({why}); import the background again") from None
     if missing:
         raise ContractError(f"{stale}: it lacks {missing}; import the background again")
     return rec

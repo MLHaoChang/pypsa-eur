@@ -14,7 +14,7 @@ import NotSolved from './NotSolved'
 import type { ProcessProduct, ProcessUnit } from '../../api/types'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
-import { fmtTonnage } from '../../utils/format'
+import { fmtTonnage, fmtPrice } from '../../utils/format'
 import { idleElectrolysers, idleElectrolysersNote } from '../../utils/idleElectrolysers'
 import { unitPrice } from '../../utils/money'
 import { productionTiles, productName } from './ProductionTiles'
@@ -76,7 +76,7 @@ function CostTile({ testId, kg, multiPeriod }: { testId: string; kg: number; mul
   return (
     <div data-testid={testId} className="flex flex-col gap-0.5 rounded border border-border px-3 py-2">
       <span className="text-[11px] text-muted">Hydrogen cost</span>
-      <span className="text-sm font-semibold text-text whitespace-nowrap">{kg.toFixed(2)} €/kg</span>
+      <span className="text-sm font-semibold text-text whitespace-nowrap">{fmtPrice(kg, 2, 'kg')}</span>
       <span className="text-[10px] text-muted">
         {multiPeriod ? 'Across all investment periods.' : 'For the modelled year.'}
         {' '}Electrolysers only: annualised fixed cost, variable cost and electricity, per kg H₂ made.

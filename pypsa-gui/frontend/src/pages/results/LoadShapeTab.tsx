@@ -189,7 +189,7 @@ export default function LoadShapeTab() {
         <div className="grid gap-4 md:grid-cols-2">
           {/* The export token is written out: Tailwind only emits a theme variable it finds as a literal in the source. */}
           <Heatmap title="Grid import" testId="ls-heat-import" heat={data.heatmaps!.import} colour={carrierColour('grid')} />
-          <Heatmap title="Export" testId="ls-heat-export" heat={data.heatmaps!.export} colour="var(--color-carrier-link-out)" />
+          <Heatmap title="Export" testId="ls-heat-export" heat={data.heatmaps!.export} colour={GROUP_COLOR.export} />
         </div>
       </ChartFrame>
 

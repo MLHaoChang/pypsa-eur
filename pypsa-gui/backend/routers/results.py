@@ -909,7 +909,8 @@ def _load_table(value) -> dict | None:
     if (table := stored_flow.load_table(value)) is None:
         return None
     rows = [{**r, "load": stored_flow.names([r["load"]])[0]} for r in table["rows"]]
-    return {**table, "rows": rows, "links": stored_flow.names(table["links"])}
+    cut = {k: stored_flow.names(table[k]) for k in ("links", "shared_names")}
+    return {**table, "rows": rows, **cut}
 
 
 @results_router.get("/ac_pf/status")
@@ -4638,13 +4639,15 @@ def get_eh_levers():
     """
     from services.adequacy.eh_report import record_report
 
+    from services.request_text import sendable
+
     table = _state.get("eh_lever_comparison")
     if table:
-        return table
+        return sendable(table)  # what an imported project stored can hold anything
     kept = record_report(_state.get("eh_study"))
     for key in ("sections", "levers", "payload"):      # a stored record: any step may be damaged
         kept = kept.get(key) if isinstance(kept, dict) else None
-    return {**kept, "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
+    return {**sendable(kept), "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
 
 
 
