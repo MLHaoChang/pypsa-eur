@@ -819,7 +819,11 @@ def _stopped_before_the_other(res: dict) -> dict:
 
 def _not_judged(res: dict, why: str) -> dict:
     """``res`` stopped before another result that its goal hangs on was ready."""
-    goal = {k: v for k, v in res["goal"].items() if k not in (*_HELD_BY, "undecided_by_start")}
+    goal = {
+        k: v
+        for k, v in res["goal"].items()
+        if k not in (*_HELD_BY, "undecided_by_start")
+    }
     goal |= {"verdict": "not_confident", "confident": False, "settle_draws": None, "stopped": True,
              "settle_reason": why}  # fmt: skip
     return {
@@ -982,7 +986,11 @@ def _of_worst_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
         still = {mine["verdict"], there["verdict"]} == {"not_confident"}
         if at != about:
             # The reasons are those of another period.
-            out = {k: v for k, v in out.items() if k not in (*_HELD_BY, "undecided_by_start")}
+            out = {
+                k: v
+                for k, v in out.items()
+                if k not in (*_HELD_BY, "undecided_by_start")
+            }
             out["settle_draws"] = None
     if out["verdict"] == "not_confident" and (
         a["verdict"] == "pass"
