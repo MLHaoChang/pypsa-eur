@@ -98,5 +98,5 @@ def test_an_outage_the_campus_does_not_have_is_refused():
 
 def test_a_campus_with_switches_is_refused():
     """A switch may hold the site on the grid by another way, which the lost branch does not show."""
-    with pytest.raises(ContractError, match="switches are not supported"):
+    with pytest.raises(ContractError, match="does not support switches yet"):
         separation(_campus(two_bars()), T1)
