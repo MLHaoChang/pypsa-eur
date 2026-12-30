@@ -1282,6 +1282,8 @@ export type RefreshedRating =
 export interface CutTrial {
   trial: number
   added: AppliedCut[]
+  /** The round a new search starts with: solved without the cuts of before. */
+  without_cuts?: boolean
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
@@ -1425,6 +1427,10 @@ export interface IslandCuts {
   proposed: ProposedCut[]
   applied: AppliedCut[]
   trials: CutTrial[]
+  /** Which site the applied cuts were found for; null without cuts. `note` is the server's sentence. */
+  origin?: { state: 'this_site' | 'earlier_site' | 'unknown', changed: string[], note: string | null } | null
+  /** Applying starts a new search: the site is first solved without the applied cuts. */
+  new_search?: boolean
   /** Why a campus with switches gets no proposed cuts. */
   not_calculated?: string | null
 }
@@ -1433,6 +1439,8 @@ export type CutJobState = 'running' | 'done' | 'cancelled' | 'failed'
 
 export interface CutJobRecord {
   state: CutJobState
+  /** A new search is in its first round, which solves without the earlier cuts. */
+  without_cuts?: boolean
   started_at: number
   finished_at: number | null
   trials: number
