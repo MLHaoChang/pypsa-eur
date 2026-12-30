@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services import figure_words as FW
+from services.adequacy.lole_verdict import finite
 from services.finance import money_text as MT
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.campus_cost import cost_marks
@@ -92,9 +93,7 @@ NO_ISLAND = ("no island check and no grid-forming recommendation for this projec
 
 
 def _num(v: Any) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return None
-    return float(v)
+    return finite(v)
 
 
 def _pct(v: Any) -> float | None:

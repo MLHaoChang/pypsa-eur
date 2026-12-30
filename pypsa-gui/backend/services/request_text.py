@@ -8,6 +8,7 @@ before the endpoint. A route that reads its own body asks
 ``invalid_text_message`` after it has parsed it.
 """
 
+import math
 import re
 
 from fastapi import Request
@@ -66,6 +67,25 @@ def _keys(place: tuple | None) -> tuple:
         keys.append(key)
     keys.reverse()
     return tuple(keys if len(keys) <= _MAX_KEYS else [*keys[:_MAX_KEYS], "…"])
+
+
+def sendable(data, levels: int = 40):
+    """``data`` of a file as an answer can carry it: "?" for half of a surrogate pair, None for a number that JSON
+    or a float cannot hold and for what nests deeper than ``levels``."""
+    if isinstance(data, str):
+        return data.encode("utf-8", "replace").decode()
+    if isinstance(data, (dict, list, tuple)):
+        if not levels:
+            return None
+        if isinstance(data, dict):
+            return {sendable(k): sendable(v, levels - 1) for k, v in data.items()}
+        return [sendable(v, levels - 1) for v in data]
+    if isinstance(data, (int, float)):
+        try:
+            return data if math.isfinite(data) else None
+        except OverflowError:
+            return None
+    return data
 
 
 def invalid_text_message(data) -> str | None:

@@ -91,7 +91,7 @@ _UNIT_KINDS = ("genset", "bess", "ups", "fuel_cell", "pv", "wind")
 def _num(x):
     try:
         f = float(x)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return None if math.isnan(f) else f
 
