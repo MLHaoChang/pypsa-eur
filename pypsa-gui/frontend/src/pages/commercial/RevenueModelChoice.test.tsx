@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RevenueModelChoice } from './RevenueModelChoice'
 import { BusinessCaseTile } from '../hubDesign/cards/BusinessCaseTile'
 import { useUIStore } from '../../store/uiStore'
+import { figureBasis } from '../../utils/figureWords'
 
 const api = vi.hoisted(() => ({
   getInputs: vi.fn(), getOptions: vi.fn(), getPreset: vi.fn(), putInputs: vi.fn(), getStudy: vi.fn(),
@@ -161,6 +162,38 @@ describe('BusinessCaseTile', () => {
     expect(screen.getByTestId('hub-results-bc-show').textContent).toBe('Show the business case ›')
   })
 
+  it('says what the NPV without end value is, and when only the end value makes the NPV positive', async () => {
+    api.getInputs.mockResolvedValue(stored)
+    const run = (bare: number) => api.getStudy.mockResolvedValue({ status: 'done', report: { currency: 'EUR', kpis: {
+      project_npv: { value: 2e6, status: 'ok', reason: null }, project_npv_without_end_value: { value: bare, status: 'ok', reason: null } } } })
+    run(-17e6)
+    wrap(<BusinessCaseTile />)
+    expect((await screen.findByTestId('hub-results-bc-end-value-only')).textContent)
+      .toBe('Above 0 only because equipment still has value after the last study year.')
+    const label = screen.getByTestId('hub-results-bc-project_npv_without_end_value').querySelector('dt')!
+    fireEvent.mouseEnter(label.querySelector('[tabindex]')!)
+    expect(document.body.textContent).toContain(figureBasis('project_npv_no_end_value')!)
+    cleanup()
+    run(1e6)
+    wrap(<BusinessCaseTile />)
+    await screen.findByTestId('hub-results-bc-project_npv')
+    expect(screen.queryByTestId('hub-results-bc-end-value-only')).toBeNull()
+  })
+
+  it('without an inflation: the field to fill in and the way there, beside the NPV without end value', async () => {
+    api.getInputs.mockResolvedValue(stored)
+    const none = { value: null, status: 'not_established', reason: 'operating_not_established' }
+    api.getStudy.mockResolvedValue({ status: 'done', report: { currency: 'EUR', kpis: { project_npv: none, payback_years: none,
+      project_npv_without_end_value: { value: 9e6, status: 'ok', reason: null } },
+      pnl: { years: [], rows: {}, streams: {}, row_reason: { project_post_tax: ['terminal_value_missing', 'terminal_needs_inflation']
+        .map(code => ({ section: 'terminal', code })) } } } })
+    wrap(<BusinessCaseTile />)
+    expect((await screen.findByTestId('hub-results-bc-project_npv')).textContent)
+      .toContain('Not established: the end value needs an inflation rate. Enter “Inflation for the investment case” in Finance inputs')
+    expect(screen.getByTestId('hub-results-bc-project_npv_without_end_value').textContent).toContain('9')
+    expect(screen.getByTestId('hub-results-bc-finance')).toBeTruthy()
+  })
+
   it('names the missing input when a figure is not established', async () => {
     api.getInputs.mockResolvedValue(stored)
     api.getStudy.mockResolvedValue({ status: 'done', report: { kpis: {
@@ -177,7 +210,8 @@ describe('BusinessCaseTile', () => {
     api.getStudy.mockResolvedValue({ status: 'done', staleness: { stale: true }, report: { kpis: {
       project_npv: { value: 5, status: 'ok', reason: null }, payback_years: { value: 1, status: 'ok', reason: null } } } })
     wrap(<BusinessCaseTile />)
-    expect((await screen.findByTestId('hub-results-bc-stale')).textContent).toContain('Out of date')
+    expect((await screen.findByTestId('hub-results-bc-stale')).textContent)
+      .toBe('Out of date: the inputs or the app’s calculation changed after the last run. Run again to see the figures.')
     expect(screen.queryByTestId('hub-results-bc-project_npv')).toBeNull()
   })
 

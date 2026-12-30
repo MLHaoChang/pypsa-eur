@@ -148,6 +148,13 @@ describe('chapterTiles', () => {
     expect(at(3e6, { project_pre_tax_npv: 5e6 })).toBe(figureBasis('project_npv'))
   })
 
+  it('investment: says when only the end value makes the NPV positive', () => {
+    const at = (bare: number) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: 3e6, sections: { project: { status: 'ok', payload: { currency: 'EUR', project_post_tax_npv_without_end_value: bare } } } } as never } }).investment.caveat
+    expect(at(-17e6)).toBe('Above 0 only because equipment still has value after the last study year.')
+    expect(at(1e6)).toBeUndefined()
+  })
+
   it('investment: the case\'s own currency; one it does not record is said, never EUR (GK I5)', () => {
     const value = (currency?: string) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
       npv_at_wacc: 13e6, sections: { project: { status: 'ok', payload: { currency, equity_post_tax_npv: -11.19e6,

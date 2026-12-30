@@ -23,6 +23,7 @@ from services.finance.irr_note import stored_notes
 from services.finance.added_energy import not_established_words, without_irr
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
+from services.finance.end_value_words import end_value_words
 from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
 
 logger = logging.getLogger(__name__)
@@ -834,9 +835,14 @@ def _avoided_co2(result) -> list[float] | None:
 
 def _project_reasons(result) -> list[str]:
     op = result.op
+    by = getattr(op, "reasons", {}) or {}
+    # What the end value lacks: its sentence alone, one thing to fix at a time, as the business case names its first
+    # blocker (END-VALUE-1). The codes of the rest stay in the payload and on the result.
+    if words := end_value_words(by.get("terminal", [])):
+        return [words]
     out = []
     for key in ("operating", "capex", "terminal"):
-        out += [f"{key}:{r}" for r in (getattr(op, "reasons", {}) or {}).get(key, [])]
+        out += [f"{key}:{r}" for r in by.get(key, [])]
     out += [f"counterfactual:{r}" for r in result.reasons.get("counterfactual", [])]
     out += [f"incentives:{r}" for r in result.reasons.get("incentives", [])]
     return out

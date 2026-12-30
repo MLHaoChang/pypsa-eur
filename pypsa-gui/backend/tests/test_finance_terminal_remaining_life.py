@@ -446,3 +446,44 @@ def test_only_a_case_with_this_end_value_reads_out_of_date_after_the_change(monk
         case = _case(_fin(terminal_value=TerminalValueRule(method=method)))
         stored = {"assumptions_hash": old_hash(case), "assumption_parts": {}}
         assert staleness(stored, (fc.finance_case_hash(case), {}))["stale"] is stale, method
+
+
+# ── the reason in words, with the field to fill in (UX on #3559) ────────────
+
+
+@pytest.mark.parametrize("over,code", [
+    ({"inflation": None}, "terminal_needs_inflation"),
+    ({"inflation": 0.08}, "terminal_rate_unusable"),
+    ({"escalation": {k: v for k, v in ESC_2.items() if k != "capex"}}, "escalation_missing:capex"),
+])
+def test_a_missing_end_value_is_said_in_one_sentence_and_no_code(over, code):
+    from services.finance.business_case import _missing
+    from services.finance.end_value_words import END_VALUE_WORDS
+    from services.finance.report import _project_reasons
+    from services.results_workbook.business_case import reason_words
+
+    r = run_case(_priced(**over), layers=NO_TAX)
+    assert _project_reasons(r) == [END_VALUE_WORDS[code]]
+    assert reason_words(_missing(r, ("operating", "tax"))) == f"not established: {END_VALUE_WORDS[code]}"
+
+
+def test_the_sentence_stands_alone_and_other_reasons_keep_theirs():
+    from services.finance.report import _project_reasons
+
+    r = run_case(_priced(inflation=None), layers=NO_TAX)
+    r.op.reasons["operating"].append("degradation_missing:plant")
+    (only,) = _project_reasons(r)
+    assert only.startswith("the end value needs an inflation rate")
+    r.op.reasons["terminal"].clear()
+    assert _project_reasons(r) == ["operating:degradation_missing:plant"]
+
+
+def test_the_page_and_the_server_say_the_same_words():
+    import json
+    from pathlib import Path
+
+    from services.finance.end_value_words import END_VALUE_WORDS, end_value_words
+
+    page = Path(__file__).resolve().parents[2] / "frontend/src/pages/results/investment/endValueReasons.json"
+    assert json.loads(page.read_text()) == END_VALUE_WORDS
+    assert end_value_words(["terminal_value_missing"]) is None

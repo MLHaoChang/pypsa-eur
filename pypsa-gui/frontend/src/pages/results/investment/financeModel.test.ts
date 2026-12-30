@@ -1,7 +1,7 @@
 // The finance form and report mappings (IC P4 WP4.7a/b), without a DOM.
 import { describe, expect, it } from 'vitest'
 import {
-  assetLabel, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY, projectFlagLines, projectFlagWords, withoutOwnerWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
+  ABOVE_ZERO_BY_END_VALUE, assetLabel, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY, projectFlagLines, projectFlagWords, withoutOwnerWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
   baselineCaveats, basisStatement, cashflowPivot, cashTotals, counterfactualStatement, errorKey, errorsFor, established, financeErrors, fmtCell,
   fmtHeadline, headlines, numOrNull, parseRateOrList, perYearLists, progressFraction, progressText,
   rateOrListText, studyProgress, studyStale, toTable, waccGate, withKey,
@@ -371,6 +371,25 @@ describe('headlines: of which avoided CO2 cost (H2e)', () => {
 })
 
 describe('headlines: the NPV without end value (END-VALUE-1)', () => {
+  it('stands before the avoided CO2 cost, and is left out when it is missing as well', () => {
+    const ids = (bare: number | null, npv: number | null) => headlines({ sections: { project: { status: 'ok', payload: {
+      project_post_tax_npv: npv, project_post_tax_npv_without_end_value: bare,
+      counterfactual: { co2_priced: true, avoided_co2_cost: [1] } } } } } as never).map(h => h.id)
+      .filter(i => ['npv_at_wacc', 'project_npv_no_end_value', 'avoided_co2'].includes(i))
+    expect(ids(1, 2)).toEqual(['npv_at_wacc', 'project_npv_no_end_value', 'avoided_co2'])
+    expect(ids(1, null)).toEqual(['npv_at_wacc', 'project_npv_no_end_value', 'avoided_co2'])
+    expect(ids(null, null)).toEqual(['npv_at_wacc', 'avoided_co2'])
+  })
+
+  it('says when only the end value makes an NPV positive, before and after tax', () => {
+    const aside = (npv: number, bare: number) => headlines({ sections: { project: { status: 'ok', payload: {
+      project_pre_tax_npv: npv, project_pre_tax_npv_without_end_value: bare,
+      project_post_tax_npv: npv, project_post_tax_npv_without_end_value: bare } } } } as never)
+      .filter(h => ['project_npv_pre_tax', 'npv_at_wacc'].includes(h.id)).map(h => h.aside)
+    expect(aside(2, -17)).toEqual([ABOVE_ZERO_BY_END_VALUE, ABOVE_ZERO_BY_END_VALUE])
+    for (const [npv, bare] of [[2, 1], [-1, -17], [2, 0], [0, -1]]) expect(aside(npv, bare)).toEqual([undefined, undefined])
+  })
+
   it('stands right after each NPV, and only where the case counts an end value', () => {
     const rows = (p: object) => headlines({ sections: { project: { status: 'ok', payload: p } } } as never)
     const all = rows({ project_pre_tax_npv: 4, project_pre_tax_npv_without_end_value: 3,

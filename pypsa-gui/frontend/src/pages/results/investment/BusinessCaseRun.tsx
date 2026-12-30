@@ -17,7 +17,7 @@ import {
   refusedRunText, rowReason, series, staleText, stageText, streamGroups, yearReason,
 } from './businessCaseReport'
 import { pctText, VOLUME_LABEL } from './businessCaseModel'
-import { writeOffLines } from './financeModel'
+import { endValueCarries, writeOffLines } from './financeModel'
 import WithoutOwnerLine from './WithoutOwnerLine'
 import { fmtAmount } from './valueFlows'
 
@@ -173,6 +173,7 @@ function ReportView({ report, breakEvenLine, draftYears, onRemoveYears }: {
 function KpiRow({ report }: { report: BusinessCaseReport }) {
   const k = report.kpis ?? {}
   const fix = firstFix(k, report.pnl)
+  const onlyEndValue = endValueCarries(k.project_npv?.value, k.project_npv_without_end_value?.value)
   return (
     <>
     <dl className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2" data-testid="bc-kpis">
@@ -186,6 +187,7 @@ function KpiRow({ report }: { report: BusinessCaseReport }) {
             <dt className="text-muted">{spec.label}</dt>
             <dd className={kpi?.status === 'ok' ? `${kpi.reason ? '' : 'font-semibold '}tabular-nums` : 'text-muted'}>{kpiText(kpi, spec.fmt, report.pnl, spec.key)}</dd>
             {kpi?.status === 'ok' && kpi.reason && <dd className="text-muted" data-testid={`bc-kpi-note-${spec.key}`}>{kpi.reason}</dd>}
+            {spec.key === 'project_npv' && onlyEndValue && <dd className="text-muted" data-testid="bc-kpi-end-value-only">{onlyEndValue}</dd>}
           </div>
         )
       })}

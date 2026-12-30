@@ -12,7 +12,7 @@ import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/gr
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { headlines, costConversion, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
+import { endValueCarries, headlines, costConversion, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { FROM_EARLIER_SOLVE } from './flow'
@@ -157,11 +157,16 @@ export function equityNpvBeside(report: NonNullable<ChapterInputs['investment'][
 }
 
 /** END-VALUE-1 (owner): the NPV without any end value, shown beside `npvFigure`'s, before or after tax as it is.
- *  Null when the case counts no end value or was run before this figure existed. */
+ *  Null when the case counts no end value or was run before this figure existed. An NPV that is missing because its
+ *  end value is leaves this one standing. */
 export function npvWithoutEndValue(report: NonNullable<ChapterInputs['investment']['report']>):
     { value: number; id: 'project_npv_no_end_value' | 'project_npv_pre_tax_no_end_value' } | null {
-  const after = npvFigure(report).id === 'project_npv'
-  const value = num(payloadOf(report, 'project')[after ? 'project_post_tax_npv_without_end_value' : 'project_pre_tax_npv_without_end_value'])
+  const payload = payloadOf(report, 'project')
+  const npv = npvFigure(report)
+  const [post, pre] = [num(payload.project_post_tax_npv_without_end_value), num(payload.project_pre_tax_npv_without_end_value)]
+  // Beside an NPV that lacks only its end value, the one the case did establish.
+  const after = npv.value != null ? npv.id === 'project_npv' : post != null
+  const value = after ? post : pre
   return value == null ? null : { value, id: after ? 'project_npv_no_end_value' : 'project_npv_pre_tax_no_end_value' }
 }
 
@@ -208,6 +213,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
       .filter(Boolean).join(' · '),
     reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
     warning: costConversion(report)?.warning ?? undefined,
+    caveat: endValueCarries(figure, bare?.value),
   }
 }
 

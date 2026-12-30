@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from services.finance.end_value_words import end_value_words
 from services.finance.investment_case_runner import changed_words
 from services.finance.tax_layers import write_off_notes
 from services.finance.without_owner import without_owner_words
@@ -91,6 +92,8 @@ def reason_words(code: str | None) -> str:
     if not code:
         return NOT_ESTABLISHED_WORDS
     head, sep, items = code.partition(": ")
+    if words := end_value_words(items.split(", ")):
+        return f"{NOT_ESTABLISHED_WORDS}: {words}"
     out = _code_words(head)
     if sep:
         out += ": " + ", ".join(_code_words(i) for i in items.split(", ") if i)
