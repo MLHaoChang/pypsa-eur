@@ -82,6 +82,7 @@ def hub(user_and_db):
 
 def _solve(project):
     from services.adequacy.island_config import load_island_config
+    from services.solver import held_reserves
     from services.solver.island import island_extra_functionality, load_applied_cuts
 
     d = project_registry.project_dir(project)
@@ -90,6 +91,7 @@ def _solve(project):
     island["cuts"] = load_applied_cuts(d)
     assert n.optimize(solver_name="highs", extra_functionality=island_extra_functionality(island)) == \
         ("ok", "optimal")
+    n.meta[held_reserves.META_KEY] = {"state": held_reserves.HELD}  # as the app's own solve marks it
     n.export_to_netcdf(str(d / "network.nc"))
     return float(n.objective)
 

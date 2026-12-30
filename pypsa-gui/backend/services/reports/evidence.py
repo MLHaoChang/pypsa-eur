@@ -662,7 +662,8 @@ def _t_frontier(payload: dict) -> EvidenceTable:
         caption=(f"Cost of reliability, one full expansion solve per target; "
                  f"{_period_basis(payload.get('period_basis'))}; excludes "
                  f"load-shedding cost; VoLL "
-                 f"{F.fmt_number(payload.get('voll_eur_per_mwh'), unit='€/MWh')}"),
+                 f"{F.fmt_number(payload.get('voll_eur_per_mwh'), unit='€/MWh')}"
+                 + (f". {F.fmt_text(note)}" if (note := payload.get("reserves_note")) else "")),
         source_path="/sections/frontier/payload/points")
 
 

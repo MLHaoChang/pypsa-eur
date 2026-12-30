@@ -186,6 +186,15 @@ def _fmt(v, unit: str = "", digits: int = 2) -> str:
     return f"{s}{(' ' + unit) if unit else ''}"
 
 
+def _reserves_beside(plan: dict, table: dict) -> str:
+    """The table's sentence on the reserves for running without the grid, behind a plan that is picked for its cost and
+    doesn't keep them."""
+    from services.solver.held_reserves import HELD
+
+    note = table.get("reserves_note")
+    return f" {note}" if note and plan.get("island_reserves") != HELD else ""
+
+
 class _Rerun:
     """Builds ``run_eh_study`` arguments from the previous request."""
 
@@ -600,10 +609,11 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
                 f"{_fmt(pack_ens, '‱')})",
                 {"knee_target_permyriad": kt, "knee_cost_eur":
                  kp.get("total_system_cost_eur"), "ens_cap_permyriad": pack_ens},
-                ("At your VOLL, reliability beyond the knee costs more than the "
-                 "shed energy it avoids — the pack target is stricter than the "
-                 "economic optimum. Keep it if it is a requirement.") if cheaper
-                else ("Tightening towards the knee still pays at your VOLL."),
+                (("At your VOLL, reliability beyond the knee costs more than the "
+                  "shed energy it avoids — the pack target is stricter than the "
+                  "economic optimum. Keep it if it is a requirement.") if cheaper
+                 else "Tightening towards the knee still pays at your VOLL.")
+                + _reserves_beside(kp, fr),
                 [] if cheaper else [_action(
                     "run_eh_study", rerun.with_(pack={"ens_cap_permyriad": kt}),
                     f"re-plan at the knee target {kt:g} ‱")])
@@ -767,7 +777,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
              "cost_at_target_eur": best.get("cost_at_target_eur"),
              "spread_eur": worst_cost - _num(best["cost_at_target_eur"])},
             "Of the compared options meeting the target within the pack's "
-            "limits, this one is cheapest.")
+            "limits, this one is cheapest." + _reserves_beside(best, lev))
     for o in lev.get("options") or []:
         if o.get("ineffective"):
             add(f"lever_ineffective_{o.get('kind')}_{o.get('value')}", "low",

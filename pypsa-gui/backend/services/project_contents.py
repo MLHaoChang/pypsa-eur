@@ -300,6 +300,7 @@ NOT_CARRIED: dict[str, str] = {
     # Campus electrical files the bundle does not carry (plan C9).
     "campus_cost_basis.json": "campus: derived on every run",
     "island_differences.json": "campus: derived on every run (island settings against the campus file)",
+    "island_reserves_kept.json": "campus: derived on every run (whether its dispatch keeps the reserves for running without the grid)",
     "campus_milp_basis.json": "campus: derived on every run",
     "campus_milp_summary.json": "campus: derived on every run",
     "campus_profile_used.json": "campus: derived on every run",
