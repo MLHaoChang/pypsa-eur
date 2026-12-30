@@ -112,13 +112,14 @@ def plain_reason(told: str) -> str:
     """Why the rule cannot be kept, or not be read, in the user's words. ``told``: the reason of ``solver.island``, with
     its own names, which only go to the log."""
     from services.adequacy.front import guided_refusal, refusal_line
-    from services.integrated_design import words as W
 
     if short := _SHORT.match(told):
         row, much = short[1], float(short[2])
         for start, one, unit, what, helps in _LIMITS:
             if row.startswith(start):
-                return f"{what} ({W._plain(float(f'{much * one:.3g}'))} {unit} short). {helps}"
+                return (
+                    f"{what} ({float(f'{much * one:.3g}'):,.15g} {unit} short). {helps}"
+                )
         logger.info("integrated design: a limit without words of its own: %s", told)
         return (
             f"These units do not meet a limit for running without the grid. {_ANOTHER}"

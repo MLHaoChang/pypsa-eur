@@ -347,7 +347,7 @@ def test_no_second_transformer_with_conversion_behind_it():
     load_behind_a_link(n)
     got, by = by_id(n, DC)
     assert TR2 not in by
-    assert any("chiller converts power behind it" in x.text for x in got.left_out)
+    assert any("“chiller” converts power behind it" in x.text for x in got.left_out)
 
 
 @pytest.mark.parametrize("over_time", [False, True])

@@ -375,7 +375,7 @@ def _second_transformers(
 ) -> None:
     from services.adequacy.bop import BOP_LIBRARY, unavailability
     from services.adequacy.link_supply import loop_scope
-    from services.adequacy.scope_statements import quoted
+    from services.integrated_design.reliability import named
     from services.solver.periodized_costs import rates_in_force
 
     try:
@@ -439,7 +439,7 @@ def _second_transformers(
             left.append(
                 _no_second(
                     name,
-                    f"{quoted(others)} converts power behind it, so what it has to carry is not known",
+                    f"{named(others)} converts power behind it, so what it has to carry is not known",
                 )
             )
             continue
