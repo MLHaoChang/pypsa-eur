@@ -209,6 +209,8 @@ def export_handoff_bundle(
     """The bundle as a zip. The service writes it inside the project directory,
     so the response never streams a path assembled from client input."""
     path = gs.export_handoff_bundle(_row(proj, db), hour)
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
     return FileResponse(path, media_type="application/zip", filename=path.name)
 
 

@@ -1,6 +1,7 @@
 // DC chain 72 PR 2c (Expert, Step 4): the project's maintenance windows
 // (GET/PUT /results/fmeca/maintenance). Chat does not edit them (DC72-POINTER-1).
 // Hours are whole hours of a 365-day year; the editor speaks in ISO dates, whole days.
+import { noDiagramWords } from './diagramRefusal'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
@@ -13,8 +14,7 @@ import { assetLabel, sentenceStart } from './investment/financeModel'
 import { crossOverlap, sameElementOverlaps, type Span } from './maintenanceOverlap'
 import { failedReadState } from '../../components/ResultState'
 
-export const MW_NO_DIAGRAM_WORDS =
-  'Maintenance windows need the diagram, and the diagram needs exactly one critical bus. Select the bus on the map and tick “Critical bus” in its properties.'
+export const MW_NO_DIAGRAM_WORDS = 'Maintenance windows need the diagram.'
 export const MW_STALE_WORDS = 'The windows changed since you opened them. Reload shows them and drops your unsaved changes.'
 export const MW_MAX_WORDS = (n: number) => `Up to ${n} windows.`
 export const MW_NOT_FIXABLE_HERE = new Set(['mw_lock_unsafe', 'mw_no_project_folder'])
@@ -132,7 +132,7 @@ export default function MaintenanceSection() {
   let body
   if (q.isLoading) body = <SkeletonLines what="the windows" testId="mw-loading" />
   else if (refusal?.kind === 'mw_no_diagram') {
-    body = <ResultState state="not_applicable" reason={MW_NO_DIAGRAM_WORDS} />
+    body = <ResultState state="not_applicable" reason={`${MW_NO_DIAGRAM_WORDS} ${noDiagramWords(q.error)}`} />
   } else if (refusal && !MW_REPLACEABLE.has(refusal.kind)) {
     body = <p role="alert" className="text-[10.5px]" data-testid="mw-refused">{refusal.message}</p>
   } else if (refusal) {

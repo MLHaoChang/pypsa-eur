@@ -6,7 +6,7 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { studyBasisApi, studyBasisKey, type StudyBasis, type StudyBasisState, type StudyCriterion } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
-import { openGridCodeFromBasis, openReliabilityGoal, openStudyBasis } from '../../layout/flowNavigation'
+import { openCfeTarget, openCo2Limit, openGridCodeFromBasis, openReliabilityGoal, openStudyBasis } from '../../layout/flowNavigation'
 import { AssumedChip } from '../AssumedChip'
 import { BoundaryEditor, CriterionEditor, isOverridable } from './BasisEditors'
 import {
@@ -105,7 +105,7 @@ function SourceCell({ id, c, isDefault, overridden, held }: {
   const kind = sourceKind(id, c, isDefault, overridden, held)
   if (kind === 'goal') {
     return (
-      <button type="button" data-testid={`study-basis-row-${id}-goal`} onClick={openReliabilityGoal}
+      <button type="button" data-testid={`study-basis-row-${id}-goal`} onClick={id === 'co2' ? openCo2Limit : id === 'cfe' ? openCfeTarget : openReliabilityGoal}
         className="text-accent hover:underline text-left">{SOURCE_WORDS.goal} ›</button>
     )
   }

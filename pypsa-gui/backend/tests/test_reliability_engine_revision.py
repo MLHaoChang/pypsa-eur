@@ -181,23 +181,22 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
 
 @pytest.mark.parametrize("by_period", [{"ALL": {}}, {"2030": {}, "2035": {}}, None])
 @pytest.mark.parametrize(
-    "made_with, old", [(None, True), (3, True), (5, True), (10, True), (11, False)]
+    "made_with, old", [(None, True), (5, True), (11, True), (12, False)]
 )
-def test_an_older_pass_is_old_on_any_network(made_with, by_period, old):
-    # Revision 3: a pass may rest on an outage the runs hardly held. Revision 5: on supply without failure data.
-    # Revision 6: on the average of several periods. Revision 9 (E4-29): on Links inside the hub that carry too little.
-    # Revision 11 (E4-39): on several outages that hardly came together.
+def test_an_older_verdict_is_old_on_any_network(made_with, by_period, old):
+    # Revision 12 (E4-32): each verdict was taken after a fixed number of draws.
     def rec(verdict):
         payload = {"verdict": verdict, "by_period": by_period}
         sections = {"certification": {"payload": payload}}
         report = {"mc_lole_h": 1.0, "sections": sections}
         return _record(report=report, **{R.ENGINE_KEY: made_with})
 
-    assert R.outdated(rec("pass"), _net()) is old
-    for verdict in ("fail", "inconclusive", None):
-        assert R.outdated(rec(verdict), _net()) is False
-        # Revision 2's own corrections do not mark a study made with it.
-        assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
+    for verdict in ("pass", "fail", "inconclusive"):
+        assert R.outdated(rec(verdict), _net()) is old
+    # Without a goal nothing was judged.
+    assert R.outdated(rec(None), _net()) is False
+    # Revision 2's own corrections do not mark a study made with it.
+    assert R.outdated(rec(None), _net(p_nom=33.3)) is (made_with is None)
 
 
 @pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
@@ -397,16 +396,16 @@ def test_every_surface_says_the_same_sentence():
 
 
 @pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (9, False)])
-def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
+def test_an_older_study_with_must_stay_on_feeders_is_old_without_a_goal_too(
     made_with, old
 ):
     # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 9
     # (E4-28): neither does what goes back to the hub.
-    for verdict in ("fail", "inconclusive", None):
-        pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
-        report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
-        rec = _record(report=report, **{R.ENGINE_KEY: made_with})
-        assert R.outdated(rec, _net()) is old
+    # Without a goal, so that no verdict marks it (revision 12).
+    pay = {"verdict": None, "critical_feeders": [{"name": "feeder"}]}
+    report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
+    rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, _net()) is old
 
 
 def test_the_workbook_drops_the_verdict_of_a_corrected_study(open_project, monkeypatch):
@@ -532,7 +531,7 @@ def test_every_revision_has_its_rule(monkeypatch):
 
     fed = {
         "certification": {
-            "payload": {"verdict": "fail", "critical_feeders": [{"name": "f"}]}
+            "payload": {"verdict": None, "critical_feeders": [{"name": "f"}]}
         }
     }
     week = _net()
@@ -548,13 +547,13 @@ def test_every_revision_has_its_rule(monkeypatch):
         8: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
         9: ({"mc_lole_h": 1.0, "sections": fed}, _net()),
         10: ({"mc_lole_h": 1.0}, week),
-        11: (passed("ALL"), _net()),
+        12: (passed("ALL"), _net()),
         27: ({"mc_lole_h": 1.0}, _two_batteries()),
     }
-    # 11 marks every "pass" and 9 every study with must-stay-on feeders, so 3, 4
-    # and 6 mark no study alone any more.
-    # 12 to 26 come with other changes.
-    assert set(marked_by) == {*range(2, 12), 27} - {3, 4, 6}
+    # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
+    # and 11 mark no study alone any more.
+    # 13 to 26 come with other changes.
+    assert set(marked_by) == {*range(2, 13), 27} - {3, 4, 6, 11}
     assert max(marked_by) == R.ENGINE_REVISION
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)

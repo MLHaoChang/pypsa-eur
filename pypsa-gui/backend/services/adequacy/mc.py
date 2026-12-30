@@ -2688,20 +2688,20 @@ def simulate(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
              extra_firm_mw: float = 0.0, storage_enabled: bool = True,
              exclude_storage=frozenset(),
              initial_soc_frac: float | None = None,
-             battery_help: bool | None = None) -> tuple:
+             battery_help: bool | None = None, stop_event=None) -> tuple:
     """
     Per-draw ``(lole_h, eue_mwh)``, both float64 ``(draws,)`` (spec §2.4).
 
     ``extra_firm_mw`` is the ELCC bisection's firm block; ``exclude`` /
     ``exclude_storage`` are its removal semantics. All three leave the sampled
     outage paths untouched, which is what keeps every ELCC evaluation on common
-    random numbers. ``battery_help``: ``_simulate_blocks``'s.
+    random numbers. ``battery_help``, ``stop_event``: ``_simulate_blocks``'s.
     """
     blocks = _simulate_blocks(
         inputs, draws=draws, seed=seed, exclude=exclude,
         extra_firm_mw=extra_firm_mw, storage_enabled=storage_enabled,
         exclude_storage=exclude_storage, initial_soc_frac=initial_soc_frac,
-        battery_help=battery_help)
+        battery_help=battery_help, stop_event=stop_event)
     lole = np.zeros(int(draws), dtype=np.float64)
     eue = np.zeros(int(draws), dtype=np.float64)
     for b_lole, b_eue in blocks.values():
@@ -2858,7 +2858,7 @@ def _replay(inputs: MCInputs, batches, simulate_blocks, stop_event,
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                 cov_target: float = 0.05, max_draws: int = MAX_DRAWS,
                 batch: int = 250, stop_event=None, blocks_fn=None,
-                beside: bool = False, **sim_kwargs) -> dict:
+                until=None, beside: bool = False, **sim_kwargs) -> dict:
     """
     Batch until ``CoV(mean LOLE) ≤ cov_target`` or ``max_draws`` (spec §2.5).
 
@@ -2889,6 +2889,11 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``_simulate_blocks`` shape for ``inputs.periods``. Every existing call
     site omits it and is unchanged bit for bit.
 
+    ``until`` (``enough_draws.PlanDraws``) replaces the ``cov_target`` rule:
+    it looks at the draws in ``until.counts``, ``until.room(n)`` says how many
+    are left to the next look, and ``until(hours)``, with every draw's hours per period, whether it is the
+    last. ``until.looked``: the draws of its last look, 0 before the first.
+
     ``beside`` (BATTERY-RELIEF-2): where the batteries' treatment changed
     anything, run exactly the same batches once more the other way
     (``batteries.beside``): with every battery's help, or without the control
@@ -2898,11 +2903,19 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``stop_event`` is read after each batch and in every step of one. A batch
     stopped on the way is dropped; ``BatchStopped`` if it was the first.
     """
-    from services.adequacy.run_up import disclosure, raised
+    from services.adequacy.run_up import (disclosure, draws_at_once,
+                                          over_both_starts, raised)
 
     refuse_worse_order(inputs, getattr(blocks_fn, "missing", None)
                        or missing_with_nothing_out(inputs))
     simulate_blocks = _simulate_blocks if blocks_fn is None else blocks_fn
+    # A ``blocks_fn`` has a run-up of its own (``mc_zonal``) and says which.
+    plan_of = (partial(run_up_plan, inputs) if blocks_fn is None
+               else getattr(blocks_fn, "run_up_plan", lambda **_kw: None))
+    # Without what ELCC takes out, so that its runs have the same batches.
+    at_once = draws_at_once(inputs, plan_of(stop_event=stop_event, **{
+        k: v for k, v in _run_up_kw(sim_kwargs).items()
+        if k not in ("exclude", "extra_firm_mw", "exclude_storage")}))
     seq = seed if isinstance(seed, np.random.SeedSequence) \
         else np.random.SeedSequence(seed)
     labels = [b[0] for b in inputs.periods]
@@ -2911,11 +2924,10 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     eue_parts: list = []
 
     cap = int(max_draws) if max_draws and max_draws > 0 else int(draws)
-    size = min(max(int(draws), 1), cap)
+    first = min(max(int(draws), 1), cap)
+    size = min(first, at_once)
     n_total = 0
     converged = False
-    lole_all = np.zeros(0)
-    eue_all = np.zeros(0)
 
     # DC COH 29b: the pockets' drawn cut-off cells, summed over batches;
     # passed only with pockets, so every other block function is unchanged.
@@ -2963,11 +2975,18 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         lole_parts.append(batch_lole)
         eue_parts.append(batch_eue)
         n_total += size
+        if until is not None:
+            until.drew(n_total)
 
-        lole_all = np.concatenate(lole_parts)
-        eue_all = np.concatenate(eue_parts)
-        mean_l, _ci_l, sem_l = _mean_ci(lole_all)
-        if _cov(mean_l, sem_l) <= cov_target:
+        if until is None:
+            mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
+            # Only once the draws asked for are there, however many batches they took:
+            # a loop compares the same draws of two plans.
+            done = n_total >= first and _cov(mean_l, sem_l) <= cov_target
+        else:
+            done = n_total in until.counts and until(
+                [np.concatenate(parts[lab][0]) for lab in labels])
+        if done:
             converged = True
             break
         if n_total >= cap:
@@ -2978,26 +2997,53 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # from the batches that actually ran, so a stopped run describes
         # itself honestly.
         #
-        # THE FLAG MUST NEVER REACH THIS FUNCTION FROM AN ELCC OR LOOP CALL
-        # SITE. `elcc.metrics_at`, `elcc_of_portfolio` and both certifying
-        # loops call `mc_adequacy` to REPLAY a baseline's batch sequence bit
-        # for bit — that replay is what common random numbers rest on. A
-        # truncated candidate compared against a full-budget baseline breaks
-        # CRN and returns a wrong `elcc_mw` with `status="ok"`, which
-        # `baseline_key` cannot catch because it hashes the arguments and
-        # never the result. Those callers pass `stop_event=None`; only the
-        # `/mc` worker's own baseline passes the flag.
+        # THE FLAG MUST NEVER REACH THIS FUNCTION FROM AN ELCC CALL SITE.
+        # `elcc.metrics_at` and `elcc_of_portfolio` call `mc_adequacy` to
+        # REPLAY a baseline's batch sequence bit for bit — that replay is what
+        # common random numbers rest on. A truncated candidate compared
+        # against a full-budget baseline breaks CRN and returns a wrong
+        # `elcc_mw` with `status="ok"`, which `baseline_key` cannot catch
+        # because it hashes the arguments and never the result. Those callers
+        # pass `stop_event=None`. The sizing loops pass the flag, but never use
+        # a stopped result: `enough_draws.draw_plan` raises instead.
         if stop_event is not None and stop_event.is_set():
             break
-        size = min(int(batch), cap - n_total)
+        size = min(first - n_total if n_total < first else int(batch),
+                   cap - n_total, at_once)
+        if until is not None:
+            size = min(size, until.room(n_total))
         if size <= 0:
             break
 
-    # A ``blocks_fn`` has a run-up of its own (``mc_zonal``) and says which.
-    plan_of = (partial(run_up_plan, inputs) if blocks_fn is None
-               else getattr(blocks_fn, "run_up_plan", lambda **_kw: None))
+    if until is not None and not converged and until.looked:
+        # A run stopped between two looks counts up to the last one, so that its
+        # figures belong to the range that look gave.
+        n_total = min(n_total, until.looked)
+        lole_parts, eue_parts = ([np.concatenate(x)[:n_total]] for x in (lole_parts, eue_parts))
+        parts = {lab: tuple([np.concatenate(x)[:n_total]] for x in both)
+                 for lab, both in parts.items()}
+
+    lole_all = np.concatenate(lole_parts)
+    eue_all = np.concatenate(eue_parts)
+
+    def with_run_up(res, kw):
+        """``res`` of the ``batches`` under ``kw``, with what their run-up leaves open."""
+        plan = plan_of(**_run_up_kw(kw))
+        if plan is None or not plan.shortened:
+            return raised(res, plan)
+        full = {"battery_help": None, **kw, "initial_soc_frac": 1.0}
+        return over_both_starts(res, _replay(inputs, batches, simulate_blocks,
+                                             stop_event, full), plan.open_because, inputs)
+
     plan = plan_of(**_run_up_kw(sim_kwargs))
-    figures = raised(_figures(inputs, lole_all, eue_all, parts), plan)
+    figures = _figures(inputs, lole_all, eue_all, parts)
+    if until is None:
+        figures = with_run_up(figures, sim_kwargs)
+    elif plan is not None and plan.shortened:
+        # ``enough_draws.draw_plan`` then draws from full stores too, until those decide the goal.
+        figures["from_full"] = {"lole_hours": None, "why": plan.open_because, "to_come": True}
+    else:
+        figures = raised(figures, plan)
     if batteries is not None:
         if takes:
             batteries["matters"] = bool(seen.get("matters"))
@@ -3006,7 +3052,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
             kw = {**sim_kwargs, "battery_help": beside_helps(batteries)}
             other = _replay(inputs, batches, simulate_blocks, stop_event, kw)
             if other is not None:  # None: stopped
-                other = raised(other, plan_of(**_run_up_kw(kw)))
+                other = with_run_up(other, kw)
                 if all(np.array_equal(other[k], figures[k]) for k in
                        ("lole_hours", "eue_mwh", "lole_ci", "eue_ci")):
                     batteries["matters"] = False
@@ -3054,7 +3100,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **({"pocket_states_drawn": _states_drawn(drawn)}
            if any(isinstance(k, tuple) for k in drawn or ()) else {}),
         # E4-03: the steps' length, only when a reader needs it.
-        **disclosure(plan, clock_field(inputs)),
+        **disclosure(plan, clock_field(inputs), figures),
         **({"batteries": batteries} if batteries is not None else {}),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **fleet_disclosures(inputs),

@@ -25,7 +25,8 @@ from gridspine.static import frequency as F
 from gridspine.static import island_hours as IH
 from services import campus_electrical_service as ce
 from services import campus_island_report
-from services.campus_island_report import CAVEAT, island_report
+from services.campus_island_report import CAVEAT, KEEP_NOTE, island_report
+from services.solver import held_reserves
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
 STATIC_MISSING = "island steady state and short circuit at the island hours"
@@ -39,6 +40,7 @@ def _tables(report):
 def _run_dir(project):
     run = ce.campus_dir(project) / "run"
     run.mkdir(parents=True, exist_ok=True)
+    (run / held_reserves.RUN_FILE).write_text(json.dumps({"state": held_reserves.HELD}))
     return run
 
 
@@ -624,3 +626,40 @@ def test_hours_not_judged_for_one_reason_share_a_line(saved):
     assert rows["not_judged_hours"] == (
         f"hours {', '.join(map(str, range(20)))} and 2 more of 2030: {flow}; hour 4 of 2035: {flow}; "
         "hour 30 of 2030: start from a dead bus (E4) has no result")
+
+
+def _reserve_notes(saved) -> dict:
+    starts = ("These sizes", "It is not known", "The hours")
+    return {t["id"]: t["note"] for t in island_report(saved)["tables"] if (t.get("note") or "").startswith(starts)}
+
+
+@pytest.mark.parametrize("ranked", ["an island reason", "another reason", None])
+def test_the_page_says_once_why_the_hours_are_run_without_the_reserves(saved, ranked):
+    """FIXED-RESERVES-1: in full on the critical hours, in short on the summaries; without that table, or with an
+    empty one, which the page hides, in full on the first summary. A run from before it says that nobody knows."""
+    run = _run_dir(saved)
+    _static(run)
+    _freq(run, summary={"keep_running": [[0, 3, "GEN1"]]})
+    from gridspine.ranking.campus import ISLAND_CRITERIA
+
+    shown = ranked == "an island reason"
+    if ranked:
+        reason = ISLAND_CRITERIA[0][0] if shown else "x"
+        (run / "campus_selected.csv").write_text(f"period,hour,reasons\n0,3,{reason}\n")
+    else:
+        (run / "campus_selected.csv").unlink(missing_ok=True)
+    assert _reserve_notes(saved) == {}
+    first, below = (("island_hours", ["static_summary", "freq_summary"]) if shown
+                    else ("static_summary", ["freq_summary"]))
+    title = _tables(island_report(saved))[first]["title"]
+    for mark, told in (
+        ({"state": "not_held", "why": "x"}, f"{held_reserves.NOT_HELD_TEXT} Why: X."),
+        (None, held_reserves.UNKNOWN_TEXT),
+    ):
+        (run / held_reserves.RUN_FILE).write_text(json.dumps(mark))
+        notes = _reserve_notes(saved)
+        assert set(notes) == {first, *below} and notes[first].startswith(told)
+        for name in below:
+            assert notes[name].startswith(held_reserves.said_in_short(told, title)), name
+        assert notes["freq_summary"].endswith(KEEP_NOTE)
+    assert "not known" in held_reserves.said_in_short(held_reserves.UNKNOWN_TEXT, title)

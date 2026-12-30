@@ -71,6 +71,8 @@
     "p_nom_max": "Largest size",
     "p_nom_min": "Smallest size",
     "process_role": "Process role",
+    "q_max_mvar": "Maximum reactive power",
+    "q_min_mvar": "Minimum reactive power",
     "ramp_limit_down": "Ramp-down limit",
     "ramp_limit_up": "Ramp-up limit",
     "rated_mva": "Rated apparent power",
@@ -185,6 +187,7 @@
   "Load": {
     "bus": "Connected to",
     "carrier": "Carrier",
+    "eh_critical": "Critical load",
     "harmonic_source": "Harmonic source",
     "harmonic_spectrum": "Harmonic spectrum",
     "load_pf": "Power factor of this load",
@@ -338,6 +341,9 @@
   "demand_response": {
     "dsr_price_eur_per_mwh": "Demand-response price",
     "dsr_share_of_load": "Demand-response volume"
+  },
+  "emissions": {
+    "co2_price_pays_removal": "Pay for removed CO₂ at this price"
   },
   "grid_code": {
     "grid_code_document": "Grid-code document",

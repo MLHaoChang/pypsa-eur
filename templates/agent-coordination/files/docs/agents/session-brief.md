@@ -16,11 +16,11 @@ You are a session for {{REPO}}, commissioned by the owner through the coordinato
 
 **Dependencies.** <PRs that must merge first, or PRs this one must not conflict with; "none".>
 
-**Review.** <Who reviews it: the gatekeeper for engine code, else "none required".>
+**Review.** <Who reviews it: the gatekeeper for engine code, else "none required".> Does a user's number set the length of a loop or an array, or does data from a file, user or model now reach somewhere new? Then ask Security, also when the merge check does not (steward; SECURITY-ASK-1).
 
 **Context budget.** You stay in this session: your context compacts by itself, so keep a notes file (steward skill, Compaction; owner decision STAY-OPEN-1). Keep tool output short: `| tail -8`, `grep -n` then `sed -n` of at most 60 lines, never whole files or whole diffs; background runs under 580 s. Before reading a big file, have an Explore subagent return a file:line map, then read only those line ranges, several per call; aim for under 120 turns to your first PR. Never load a full-size screenshot: run `scripts/coord/shots.sh` on the image and Read the `.small` file it prints. Builders and reviewers alike run reviews, mutant runs and long log reads in a subagent that returns a short summary. Never use a model the owner has ruled out for a subagent or a session.
 
-**Process.** Follow `.claude/skills/steward/SKILL.md`: one PR on its own `claude/*` branch, a release-note fragment if the repo's guard requires one for the path, drive its CI, report `premerge ok <full head SHA>` and the `scripts/coord/premerge.sh` output to the coordinator `@COORDINATOR@` once green, and send questions to the coordinator as 2–4 options. The steward skill says what goes to whom (Messages) and which OKs carry (step 5; owner decision APPROVAL-CARRY-1).
+**Process.** Before you start, and each time you next have work, read the news lines newer than your last look (steward, Messages). Follow `.claude/skills/steward/SKILL.md`: one PR on its own `claude/*` branch, a release-note fragment if the repo's guard requires one for the path, drive its CI, report `premerge ok <full head SHA>` (`ready for batch <full head SHA>` with `batches_only=1` in `premerge.sh`) and the `scripts/coord/premerge.sh` output to the coordinator `@COORDINATOR@` once green, and send questions to the coordinator as 2–4 options. The steward skill says what goes to whom (Messages) and which OKs carry (step 5; owner decision APPROVAL-CARRY-1).
 ```
 
 ## Stream CONFIDENTIAL

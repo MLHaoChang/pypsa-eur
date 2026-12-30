@@ -3,7 +3,7 @@
 
 # 02 — Economics › Discount rate is saved but changes nothing in the model or Results
 
-Status: needs-triage
+Status: needs-triage; not confirmed (checked 2026-12-30): It is not proven that a saved discount rate reaches every asset's cost in the next run; the panel now says which rate sizing uses, but a two-run test is needed.
 Impact: high
 Templates: IPP (Economics › Rates); Ammonia and Concentrator: not tried
 Found by: template walk, 2026-11-21 (master 6b421b06)

@@ -182,6 +182,22 @@ def test_a_child_reads_out_of_date_when_its_parents_template_changed(client, stu
     assert _study(client, "Tool Baseline")["state"] == "current"  # its own marker
 
 
+def test_a_study_without_a_cost_says_why(client, studied):
+    studied.ctx.solver_state["eh_study"]["report"] = {
+        "cost_at_target_eur": None,
+        "sections": {
+            "cost": {
+                "status": "not_established",
+                "payload": {"reason": "objective_covers_last_period_only"},
+            }
+        },
+    }
+    assert client.post("/api/projects/Tool Baseline").status_code == 200
+    study = _study(client, "Tool Baseline")
+    assert study["cost_at_target_eur"] is None
+    assert "solved one period at a time" in study["cost_reason"]
+
+
 def _stage(period, years, hours, verdict):
     return {
         "period": period,

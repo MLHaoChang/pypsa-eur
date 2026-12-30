@@ -3,7 +3,7 @@
 
 # 21 Mix comparison
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3020), checked 2026-12-30; left: The mix comparison is calculated, but there is no screen, stored choice or chat tool to see it.
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A + UX

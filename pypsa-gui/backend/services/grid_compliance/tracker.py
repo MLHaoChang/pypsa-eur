@@ -488,6 +488,8 @@ def _model_set(campus_bytes: bytes, network: str, on_loads: dict | None = None):
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         raise _refused(UNREADABLE, exc) from exc
     try:
+        if ce.has_switches(spec):
+            raise _refused(SWITCHES, ValueError("switches"))
         return gc01_freeze(
             with_project_pf(spec, on_loads or {}),
             {"network": network},
@@ -502,6 +504,7 @@ UNREADABLE = (
     "The campus input cannot be frozen: the campus file cannot be read. "
     "Fix it in the Campus electrical panel, then freeze again."
 )
+SWITCHES = "The campus input cannot be frozen: this step does not support switches yet."
 OFF_LAYOUT = (
     "The campus input cannot be frozen: part of it does not fit the campus layout. "
     "Check the plant, units and PCC in the Campus electrical panel, then freeze again."
