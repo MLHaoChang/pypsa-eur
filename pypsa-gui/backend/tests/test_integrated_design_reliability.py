@@ -276,6 +276,8 @@ def test_a_stop_inside_the_simulation_ends_the_search():
     with pytest.raises(S.Stopped):
         f.look(NONE, 1)
     assert len(asked) == 21
+    with pytest.raises(S.Stopped):
+        f._plan(frozenset(), False)
 
 
 def test_the_help_of_a_battery_behind_a_feeder_against_the_chain():
