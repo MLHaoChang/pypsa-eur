@@ -22,10 +22,10 @@ import { useResultsViewRequest } from './useResultsViewRequest'
 import WindowSlider, { useWindowRange } from './WindowSlider'
 import {
   CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_GRID, CHART_TOOLTIP, downloadCSV, shortStamp, yAxisLabel,
-  ChartFrame, ChartSourceProvider, useChartSource, type ChartSource, ChartActions, ChartZero, chartFigure, LABEL_PASS, CHART_LEGEND, CHART_HEIGHT, carrierColour, directLabel, bandLabelIndices, legendName, fmtPower,
+  ChartFrame, ChartSourceProvider, useChartSource, type ChartSource, ChartActions, ChartZero, chartFigure, LABEL_PASS, CHART_LEGEND, CHART_HEIGHT, directLabel, bandLabelIndices, legendName, fmtPower,
 } from './shared'
 import {
-  CSV_HEADER, csvRows, flowTotal, fmtMwh, isProcessNode, PROCESS_COLOR, periodLabel, sankeyData, share,
+  CSV_HEADER, csvRows, flowTotal, fmtMwh, isProcessNode, PROCESS_COLOR, periodLabel, sankeyData, seriesColour, share,
   type FlowNode, type FlowSankey,
 } from './energyFlows'
 import { failedReadState } from '../../components/ResultState'
@@ -138,10 +138,16 @@ export function seriesName(key: string): string {
   return m ? `${legendName(m[1])} ${m[2]}` : legendName(key)
 }
 
-function SeriesChart({ title, series, index }: {
-  title: string; series: Record<string, number[]>; index: string[]
+/** Fill strengths for bands that share a colour (two loads, two stores), so they read apart. */
+const SHADES = [0.65, 0.4, 0.85, 0.25]
+
+export function SeriesChart({ title, series, index }: {
+  title: 'Supply' | 'Demand'; series: Record<string, number[]>; index: string[]
 }) {
   const keys = Object.keys(series)
+  const side = title === 'Supply' ? 'supply' : 'demand'
+  const colours = keys.map((k, i) => seriesColour(side, k, i))
+  const shade = (i: number) => SHADES[colours.slice(0, i).filter(c => c === colours[i]).length % SHADES.length]
   if (!keys.length || !index.length) return null
   const full = index.map((t, i) => ({ t: shortStamp(t), ...Object.fromEntries(keys.map(k => [k, series[k][i]])) }))
   const data = thinRows(full)
@@ -163,8 +169,8 @@ function SeriesChart({ title, series, index }: {
           <Tooltip {...CHART_TOOLTIP} />
           <Legend {...CHART_LEGEND} />
           {keys.map((k, i) => (
-            <Area key={k} type="monotone" dataKey={k} name={seriesName(k)} stackId="s" stroke={carrierColour(k, i)}
-                  fill={carrierColour(k, i)} fillOpacity={0.6} isAnimationActive={false} />
+            <Area key={k} type="monotone" dataKey={k} name={seriesName(k)} stackId="s" stroke={colours[i]}
+                  fill={colours[i]} fillOpacity={shade(i)} isAnimationActive={false} />
           ))}
           {keys.map(k => (
             <Area key={`label:${k}`} type="monotone" dataKey={k} stackId="labels" {...LABEL_PASS} label={bandLabel(k)} />

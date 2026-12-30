@@ -1,6 +1,7 @@
 // The energy-flow result shaped for the Results → Energy flow tab (A1): the
 // three-column Sankey, the per-link breakdown for the tooltip and the CSV.
 // Pure functions, so every mapping is tested without a DOM.
+import { carrierColour } from '../../components/charts/chartTheme'
 import type { EnergyFlowRow } from '../../api/energyFlows'
 
 export type FlowColumn = 'source' | 'via' | 'destination'
@@ -10,36 +11,41 @@ export interface FlowLink {
   source: number; target: number; value: number
   /** The (source, via, destination) rows this link carries, largest first. */
   rows: EnergyFlowRow[]
-  /** The colour of the source that supplies most of this link. */
+  /** The colour of this link's source. */
   color: string
 }
 export interface FlowSankey { nodes: FlowNode[]; links: FlowLink[] }
 
-// Greys for the series, red for the one that matters (losses): theme tokens,
-// so the Sankey follows light and dark. Recharts writes these into SVG
-// `fill`/`stroke`, where `var(--…)` resolves; the PNG/SVG export resolves them
-// to literals (shared.tsx).
-const c = (n: number) => `var(--color-chart-${n})`
-export const SOURCE_COLORS: Record<string, string> = {
-  'Grid import': c(2), solar: c(3), wind: c(4), gas: c(1), diesel: c(1), hydro: c(2),
-}
-const PALETTE = [c(3), c(4), c(2), c(3), c(4), c(2), c(3)]
-const VIA_COLOR = c(3)
+// One colour per carrier, the same token the other results charts use, so the
+// Sankey follows light and dark. Recharts writes these into SVG `fill`/`stroke`,
+// where `var(--…)` resolves; the PNG/SVG export resolves them to literals
+// (shared.tsx). Every node is named, so colour is never the only cue.
+const VIA_COLOR = 'var(--color-chart-3)'
+/** Red is for what is lost or not served. */
 const LOSS_COLOR = 'var(--color-chart-key)'
-const EXPORT_COLOR = c(4)
-const DEST_COLOR = c(2)
+/** As the Load shape charts draw export. */
+const EXPORT_COLOR = 'var(--color-carrier-ror)'
 /** A process unit's node, either side: its own colour so it never reads as a load. */
-export const PROCESS_COLOR = c(1)
+export const PROCESS_COLOR = 'var(--color-chart-1)'
+/** Energy that was already in a store when the period began. */
+const STOCK_SOURCES = ['Stored before the period', 'Unattributed stored energy']
 
 export function sourceColor(name: string, index: number): string {
   if (isProcessNode(name)) return PROCESS_COLOR
-  return SOURCE_COLORS[name.toLowerCase()] ?? SOURCE_COLORS[name]
-    ?? PALETTE[index % PALETTE.length]
+  if (STOCK_SOURCES.includes(name)) return carrierColour('storage')
+  return carrierColour(name, index)
 }
 
+/** A destination is a load (whatever its name), "Export" or "Losses". */
 export function destinationColor(name: string): string {
   if (isProcessNode(name)) return PROCESS_COLOR
-  return name === 'Losses' ? LOSS_COLOR : name === 'Export' ? EXPORT_COLOR : DEST_COLOR
+  return name === 'Losses' ? LOSS_COLOR : name === 'Export' ? EXPORT_COLOR : carrierColour('load')
+}
+
+/** The colour of one series of the Supply or Demand chart under the diagram. */
+export function seriesColour(side: 'supply' | 'demand', key: string, index: number): string {
+  if (side === 'demand') return destinationColor(key)
+  return key.endsWith(' discharge') ? carrierColour('storage') : sourceColor(key, index)
 }
 
 /** MWh with a unit prefix that keeps three significant figures. */
@@ -73,7 +79,8 @@ export function sankeyData(rows: EnergyFlowRow[]): FlowSankey {
 
   const links = new Map<string, FlowLink>()
   const bump = (from: string, to: string, r: EnergyFlowRow) => {
-    const key = `${from}\u0000${to}`
+    // One link per source, so each source keeps its colour through to the load.
+    const key = `${from}\u0000${to}\u0000${r.source}`
     const link = links.get(key) ?? { source: at.get(from)!, target: at.get(to)!, value: 0, rows: [], color: '' }
     link.value += r.mwh
     link.rows.push(r)
@@ -87,11 +94,7 @@ export function sankeyData(rows: EnergyFlowRow[]): FlowSankey {
   const colorOf = new Map(nodes.filter(n => n.column === 'source').map(n => [n.name, n.color]))
   out.forEach(l => {
     l.rows.sort((a, b) => b.mwh - a.mwh)
-    // The dominant source by energy, not by row: one source can split over many rows.
-    const bySource = new Map<string, number>()
-    for (const r of l.rows) bySource.set(r.source, (bySource.get(r.source) ?? 0) + r.mwh)
-    const top = [...bySource.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]
-    l.color = colorOf.get(top) ?? VIA_COLOR
+    l.color = colorOf.get(l.rows[0].source) ?? VIA_COLOR
   })
   return { nodes, links: out }
 }
