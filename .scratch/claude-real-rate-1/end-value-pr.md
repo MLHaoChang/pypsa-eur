@@ -34,7 +34,7 @@ Measured in the app on 30 December: master 73d9cac8 (HiGHS 1.16.1) against this 
 - Hand calculations of the end value, a later purchase, an asset with its own rate, real money and a missing inflation: `test_finance_terminal_remaining_life.py`.
 - The data centre's NPV after tax was worked out apart from the app: -17,412,192.89 against -17,412,192.87.
 - Backend: BACKEND
-- All frontend tests: FRONTEND
+- All frontend tests: 14,605 passed.
 - Mutants on the changed lines of six finance modules: two survive, both without effect. `money_year.py`: `<=` for `<` at an infinite rate. `engine.py`: the inner run without an end value never needs the second condition.
 
 ## Merge danger
