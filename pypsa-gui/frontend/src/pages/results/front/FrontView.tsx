@@ -16,7 +16,9 @@ import AssetName from '../../../components/AssetName'
 import { useUIStore } from '../../../store/uiStore'
 import { openIslandInExpertFrom } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
+import { uncountedBatteries } from '../BatteryNote'
 import { CHART_AXIS, CHART_GRID } from '../shared'
+import { CostReasons } from '../CostReasons'
 import {
   applyRefusal, ciText, co2Scale, CO2_HIGH, CO2_LOW, costScale, fmtNum, frontGuidedLinks, frontNotices, frontRows, frontUnits,
   frontWords, niceTicks, OUT_OF_DATE_TEXT, pickSource, SOURCE_WORDS, type FrontRow, type Refusal,
@@ -220,7 +222,7 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
               {r.ok ? (
                 <>
                   <td className="pl-3 pr-2 text-right font-mono whitespace-nowrap">
-                    {cost.cell(r.cost)}
+                    {r.costReason ? 'not established' : cost.cell(r.cost)}
                   </td>
                   <td className="pl-3 pr-2 text-right font-mono whitespace-nowrap">
                     {fmtNum(r.rel)}{r.relCi && <span className="text-muted"> · {ciText(r.relCi)}</span>}
@@ -252,7 +254,7 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
               <tr data-testid={`${testId}-built-${r.index}`} className={r.chosen ? 'bg-accent/5' : undefined}>
                 <td />
                 <td colSpan={2 + rest} className="pb-1 pr-2 text-muted">
-                  Capex {cost.cell(r.capex)} · opex {cost.cell(r.opex)} {cost.unit}{r.wear && /[1-9]/.test(cost.cell(r.wear)) ? ` (${cost.cell(r.wear)} of it battery wear, not a payment)` : ''} · built: {r.built.map((b, k) => (
+                  {r.costReason ? 'Built: ' : <>Capex {cost.cell(r.capex)} · opex {cost.cell(r.opex)} {cost.unit}{r.wear && /[1-9]/.test(cost.cell(r.wear)) ? ` (${cost.cell(r.wear)} of it battery wear, not a payment)` : ''} · built: </>}{r.built.map((b, k) => (
                     <span key={b.key} className="whitespace-nowrap">
                       {k > 0 && ', '}<AssetName id={b.name} /> · {b.size}
                     </span>
@@ -263,6 +265,7 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
           </Fragment>))}
         </tbody>
       </table>
+      <CostReasons rows={rows.map(r => ({ cost_reason: r.costReason }))} testId={`${testId}-cost-reasons`} />
     </div>
   )
 }
@@ -356,7 +359,7 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
             <div role="status" data-testid={`${testId}-out-of-date`}
               className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
               <StatePill state="stale" />
-              <p className="text-[11px] text-text">{studyCorrected(record) ? forStudy(record, CORRECTED_TEXT) : OUT_OF_DATE_TEXT}</p>
+              <p className="text-[11px] text-text">{studyCorrected(record) ? forStudy(record, CORRECTED_TEXT) : record.out_of_date_note || OUT_OF_DATE_TEXT}</p>
               {appliedHere
                 ? <StateAction action={{ label: 'Run the solve', onClick: requestRunSolve }} />
                 : runStudy && <StateAction action={runStudy} />}
@@ -402,6 +405,9 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
               onUse={i => apply.mutate({ index: i, fresh: false })}
               useDisabled={edited} pendingIndex={apply.isPending ? (apply.variables?.index ?? null) : null} />
           </div>
+          {uncountedBatteries((record.result?.points ?? []).map(p => p.mc?.batteries))?.map((line, i) => (
+            <p key={i} className={muted} data-testid={`${testId}-batteries`}>{line}</p>
+          ))}
           {!record.applicable && (
             <p className={muted} data-testid={`${testId}-read-only`}>
               The Energy Hub study solved these designs on a copy of the project with its template's settings,

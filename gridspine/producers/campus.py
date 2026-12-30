@@ -96,7 +96,16 @@ import pandas as pd
 
 from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
-from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, stated_demands
+from gridspine.ingest.load_pf import (
+    DRAWS_MW,
+    LOAD_PF,
+    PF_SAME,
+    default_load_pf,
+    left_out_mvar,
+    link_draws,
+    refuse_unusable_demand,
+    stated_demands,
+)
 from gridspine.schema.campus import (
     P_TOL_MW,
     PCC_TIE_OPEN,
@@ -1234,6 +1243,12 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             skipped.append(f"link {lname}: {where(b0 if b0 in cut else b1)}")
         elif not extra:
             skipped.append(f"link {lname}: between non-electrical buses")
+    # the study has one unit per link: what a source draws when it runs backwards is not in it (extra ports: above)
+    for lname, ports in link_draws(n).items():
+        p0 = n.links_t["p0"].get(lname)
+        for bus, share in ports:
+            if p0 is not None and bus == links.at[lname, "bus1"] and (share * p0).max() > DRAWS_MW:
+                skipped.append(f"link {lname}: the power it draws from bus {bus} is not in the study")
 
     ln = getattr(n, "lines", pd.DataFrame())
     for lname in _in_service(ln, "line", skipped):
@@ -1244,20 +1259,25 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         given = float(ln.at[lname, "length"]) > 0
         length = float(ln.at[lname, "length"]) if given else 1.0
 
-        def per_km(col, ln=ln, lname=lname, given=given):
-            """0 is PyPSA's default for "not given"."""
-            return ASSUMED if not float(ln.at[lname, col]) else PROJECT if given else CALCULATED
-
         kv, s_nom = float(buses.at[b0, "v_nom"]), _rating(ln, lname, col="s_nom")
+        # The project's r, x and b belong to the size it is entered with. The solve gives the size it chose its own.
+        entered = float(ln.at[lname, "s_nom"])
+        times = s_nom / entered if _solved_size(ln, lname, "s_nom") and entered > 0 and s_nom > 0 else 1.0
+
+        def per_km(col, ln=ln, lname=lname, given=given, times=times):
+            """0 is PyPSA's default for "not given"."""
+            own = PROJECT if times == 1.0 else RESULT
+            return ASSUMED if not float(ln.at[lname, col]) else own if given else CALCULATED
+
         if s_nom <= P_TOL_MW:
             raise ContractError(f"line {lname} has no rating (s_nom); a cable needs one")
         (eid,) = ids([lname])
         spec["cables"][eid] = {
             "from_bus": bus_ids[b0], "to_bus": bus_ids[b1], "pypsa_name": lname,
             "length_km": _t(length, PROJECT if given else ASSUMED),
-            "r_ohm_per_km": _t(float(ln.at[lname, "r"]) / length, per_km("r")),
-            "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / length, per_km("x")),
-            "c_nf_per_km": _t(float(ln.at[lname, "b"]) / (2 * math.pi * f0) / length * 1e9, per_km("b")),
+            "r_ohm_per_km": _t(float(ln.at[lname, "r"]) / times / length, per_km("r")),
+            "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / times / length, per_km("x")),
+            "c_nf_per_km": _t(float(ln.at[lname, "b"]) * times / (2 * math.pi * f0) / length * 1e9, per_km("b")),
             "max_i_ka": _t(s_nom / (math.sqrt(3) * kv), _sized(ln, lname, col="s_nom")),
         }
 
@@ -1307,6 +1327,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
 
     loads = n.loads
+    refuse_unusable_demand(n)
     stated_q = stated_demands(n)
     for lname in _in_service(loads, "load", skipped):
         if tree is not None and lname in tree.loads.values():

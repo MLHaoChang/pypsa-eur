@@ -46,9 +46,10 @@ import threading
 from typing import Callable
 
 from services.adequacy.worksheet import zero_reason
-from services.solver import inactive_parts
+from services.solver import inactive_parts, open_branches
 
 inactive_parts.install()
+open_branches.install()
 
 logger = logging.getLogger(__name__)
 
@@ -347,11 +348,12 @@ def link_in_electricity_metric_scope(n, name: str) -> bool:
     return True
 
 
-def _solve_once(cfg, n, lock, log_queue, sink: dict) -> None:
+def _solve_once(cfg, n, lock, log_queue, sink: dict, stop=None) -> None:
+    """``stop``: the event that ends the solve; without one nothing does."""
     from services.solver_service import run_simulation
 
     status, condition = run_simulation(
-        cfg, n, lock, threading.Event(),
+        cfg, n, lock, threading.Event() if stop is None else stop,
         log_queue if log_queue is not None else queue.SimpleQueue(),
         state_update=lambda **kw: sink.update(kw),
         uc_check=False,  # every caller reads its figures from `sink` and drops it

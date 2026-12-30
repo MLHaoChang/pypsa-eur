@@ -21,6 +21,7 @@ import pytest
 from gridspine.ingest.campus import build_campus
 from gridspine.static import island_sc as ISC
 from gridspine.static import island_sc_seq as SEQ
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_island_relays import feeder, relay
 from tests.gridspine.test_island_sc import a_genset_island

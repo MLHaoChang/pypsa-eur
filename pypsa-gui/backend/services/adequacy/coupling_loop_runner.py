@@ -19,6 +19,8 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
+from services.adequacy.island_config import project_island
+from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import _is_infeasible, snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -34,6 +36,8 @@ from services.adequacy.range_text import (
     without_data,
 )
 from services.adequacy.rare_outages import against_goal
+from services.adequacy.solve_basis import reason_text
+from services.network_lengths import active_project_dir
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -153,9 +157,9 @@ def ram_floor_copy(status: str, ram) -> str:
     applied = (ram or {}).get("applied") if isinstance(ram, dict) else None
     if status != "met" or not applied:
         return ""
-    return RAM_FLOOR_HELD_COPY_V2.format(
-        margin=f"{float(applied['reserve_margin']):.3g}",
-    )
+    from services.adequacy.coupling import margin_words
+
+    return RAM_FLOOR_HELD_COPY_V2.format(margin=margin_words(applied))
 
 
 def start_coupling_loop(
@@ -200,6 +204,7 @@ def start_coupling_loop(
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
     from services.adequacy.lever_text import format_lever_value
+    from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -323,7 +328,8 @@ def start_coupling_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg)
+            island = project_island(active_project_dir())
+            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg, island=island)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
@@ -374,11 +380,13 @@ def start_coupling_loop(
 
     # ── the bindings (spec §3) ────────────────────────────────────────────
 
-    def _snapshot():
+    def _fleet():
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
+            return sampled_fleet(
+                n, keep_zero_capacity=True, cfg=base_cfg, island=island
+            )
 
     def _hash(mc_inputs) -> str:
         """sha256 over exactly what the MC reads — the sorted
@@ -402,7 +410,7 @@ def start_coupling_loop(
     plan_no_data: dict[float, dict | None] = {}
 
     def _note_missing(x: float) -> None:
-        storage = _snapshot().storage
+        storage = _fleet().storage
         with lock:
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
@@ -458,6 +466,7 @@ def start_coupling_loop(
                 if rep["cost"].get("total_system_cost_eur") is None
                 else float(rep["cost"]["total_system_cost_eur"])
             ),
+            cost_reason=reason_text(rep["cost"].get("total_system_cost_reason")),
             ens_mwh=float(sysblk["achieved_ens_mwh"]),
             cap_mwh=float(sysblk["cap_mwh"]),
             binding=rep["target"]["binding"],
@@ -474,7 +483,9 @@ def start_coupling_loop(
     eval_state: dict = {"floor": floor_h}
 
     def evaluate():
-        mc_inputs = _snapshot()
+        fleet = _fleet()
+        # The ends follow from the fleet, so its hash stands for both.
+        mc_inputs = at_bad_ends(fleet)
         # §3's normative call. `max_draws=N` is what PINS the sample count:
         # merely ignoring cov_target leaves the adaptive 2000-draw cap in play
         # and n_samples drifts between iterates, which breaks the common
@@ -482,23 +493,26 @@ def start_coupling_loop(
         # `stop_event` is NEVER passed here: this is a REPLAY of one batch
         # sequence (see `mc_adequacy`'s note), and the loop's own abort is
         # checked between iterates, never inside an evaluation.
-        metrics = mc_adequacy(
-            mc_inputs, draws=draws, seed=seed, max_draws=draws, stop_event=None
+        judged, metrics = worse_end(
+            mc_inputs,
+            lambda x: mc_adequacy(
+                x, draws=draws, seed=seed, max_draws=draws, stop_event=None
+            ),
         )
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
         # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
-        return _hash(mc_inputs), against_goal(
-            metrics, mc_inputs, target, seed=seed, stop_event=stop_event
+        return _hash(fleet), against_goal(
+            metrics, judged, target, seed=seed, stop_event=stop_event
         )
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the
         snapshot alone, so the controller can skip an MC on a plateau instead
         of running one and throwing the result away."""
-        return _hash(_snapshot())
+        return _hash(_fleet())
 
     evaluate.plan_hash = _plan_hash
 
@@ -511,6 +525,7 @@ def start_coupling_loop(
         **fleet_disclosures(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
+        **battery_field(inputs),
         "target_lole_h": target,
         "goal_sources": goal_sources,
         "basis": basis,
@@ -528,6 +543,7 @@ def start_coupling_loop(
         "iterations": [],
         "final": None,
         "nearest": None,
+        "not_decided": None,
         "verdict": None,
         "warning": with_loads_off(
             MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(no_data),
@@ -832,6 +848,9 @@ def start_coupling_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
+                **plan_batteries_field(
+                    record, (res or {}).get("nearest"), (res or {}).get("final")
+                ),
                 eps_star=eps_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],
@@ -840,7 +859,9 @@ def start_coupling_loop(
                 # not put the plan back can be named rather than merely
                 # denied (12e shipped-code review, S1).
                 base_restore_status=_restore_word[0],
-                verdict=_verdict_copy(
+                not_decided=(res or {}).get("not_decided"),
+                verdict=(res or {}).get("not_decided")
+                or _verdict_copy(
                     status,
                     eps_star,
                     (res or {}).get("iterations"),

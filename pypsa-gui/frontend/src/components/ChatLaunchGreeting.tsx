@@ -43,7 +43,7 @@ import { resultsApi, simulationApi, type EhReview, type EhStudyPayload } from '.
 import { studyFromEarlierSolve } from '../pages/hubDesign/flow'
 import { getApiKeySettings, type ApiKeySettings } from '../api/chat'
 import { useUIStore } from '../store/uiStore'
-import { useChatReadiness } from '../hooks/useChatProfiles'
+import { useChatProfiles, useChatReadiness } from '../hooks/useChatProfiles'
 import { nk } from '../utils/queryKeys'
 import { ehStudyRefetchInterval } from '../pages/results/ehStudyPoll'
 import { useNetworkRevisionInvalidation } from '../hooks/useNetworkRevisionInvalidation'
@@ -167,7 +167,9 @@ export default function ChatLaunchGreeting() {
   // active`, and that profile's own readiness decides. While it is known to
   // be ready the assistant works, so offering an Anthropic key is noise
   // (P26; P28 A3 closes P26 note 5 — a picked or bound ready profile).
-  const effectiveReady = useChatReadiness().ready === true
+  const { effectiveProfileId, ready } = useChatReadiness()
+  const effectiveReady = ready === true
+  const { data: chatProfiles } = useChatProfiles()
 
   const hubStatus = (hubStudy as { status?: string } | null | undefined)?.status ?? null
   // P28 A4: once the hub study is done, its review says whether a later solve
@@ -186,13 +188,17 @@ export default function ChatLaunchGreeting() {
   // Results card). `null` (Unavailable) never selects a sentence.
   const editedSince = (hubStudy as { edited_since_study?: boolean | null } | null | undefined)
     ?.edited_since_study === true
+  // An app update, not an edit, made the study out of date: a correction of the Monte Carlo, or the server's own reason.
+  const corrected = studyCorrected(hubStudy as EhStudyPayload | null | undefined)
+    || !!(hubStudy as EhStudyPayload | null | undefined)?.out_of_date_note
   // Re-read the record and the review when the polled edit counter moves, so
   // the sentence follows an edit without a reload. Guided only.
   useNetworkRevisionInvalidation(guided && !!currentProject)
-  const solve = solveLine(status, guided, hubStatus, reviewStale, editedSince,
-    studyCorrected(hubStudy as EhStudyPayload | null | undefined)
-      ? forStudy(hubStudy as EhStudyPayload | null | undefined, CORRECTED_GREETING) : null)
-  const needsKey = keySettings?.configured === false && !effectiveReady
+  const solve = solveLine(status, guided, hubStatus, reviewStale, editedSince, corrected
+    ? forStudy(hubStudy as EhStudyPayload | null | undefined, CORRECTED_GREETING) : null)
+  // The chosen model was deleted or can't be read, and this chat has none of its own.
+  const noneChosen = effectiveProfileId === null && chatProfiles?.active_profile_id === null
+  const needsKey = keySettings?.configured === false && !effectiveReady && !noneChosen
 
   return (
     <div
@@ -249,6 +255,11 @@ export default function ChatLaunchGreeting() {
       {/* The quiet offer. Everything above this line works without a key — the
           counts and the solve status are local — so this is an invitation to
           unlock the conversation, not a report of a broken feature. */}
+      {noneChosen && (
+        <p className="mt-3 pt-3 border-t border-border text-[12px] text-muted" data-testid="chat-launch-choose-model">
+          No model is chosen. Choose one in the menu above to talk to me.
+        </p>
+      )}
       {needsKey && (
         <div className="mt-3 pt-3 border-t border-border" data-testid="chat-launch-key-offer">
           {showKeyForm ? (

@@ -4,7 +4,9 @@ A relay on a transformer is judged on the side it measures at (E2-24).
 Hand oracle: an island of one 12.5 MVA genset at 20 kV behind a cable and a
 2 MVA 20/0.4 kV transformer. The fault is at 0.4 kV. In the three-phase case
 the low-voltage side carries the whole fault and the high-voltage side the
-same times 0.4/20. In the one-phase case of a delta-star transformer the
+same times 0.4/20. The minimum voltage factor at 0.4 kV is 0.90. A relay that
+sees the fault clears it in 0.12 s, which warms the cable by 0.01 K above its
+90 degC; one that does not leaves it at 250 degC. In the one-phase case of a delta-star transformer the
 star's side carries the whole earth current and the delta's lines carry none.
 """
 
@@ -24,13 +26,16 @@ from tests.gridspine.test_island_relays import feeder
 SQ3 = math.sqrt(3.0)
 SEES, BLIND = "sees the fault", "protection blind in island"
 XK = math.sqrt(0.06**2 - 0.01**2)
+C_MIN = 0.90
 KT = 0.95 * 1.1 / (1.0 + 0.6 * XK)
-#: at 0.4 kV: the corrected transformer, the genset and 1 km of cable at 80 degC
+#: at 0.4 kV: the corrected transformer, the genset and 1 km of cable
 ZT = KT * complex(0.01, XK) * 0.4**2 / 2.0
 KG = 1.1 / (1.0 + 0.15 * 0.6)
-Z1 = (
-    ZT + KG * complex(0.07 * 0.15, 0.15) * 0.4**2 / 12.5 + complex(0.124, 0.1) * 0.02**2
-)
+
+
+def z1(degc):
+    cable = complex(0.1 * (1 + 0.004 * (degc - 20)), 0.1)
+    return ZT + KG * complex(0.07 * 0.15, 0.15) * 0.4**2 / 12.5 + cable * 0.02**2
 
 
 def spec(
@@ -82,10 +87,11 @@ def earth(s):
 
 
 def test_the_phase_current_is_the_one_on_the_stated_side():
-    whole = 0.95 * 0.4 / SQ3 / abs(Z1)
+    warm, hot = (C_MIN * 0.4 / SQ3 / abs(z1(degc)) for degc in (90, 250))
+    assert hot < 0.9996 * warm
     lv, hv = phase(spec("lv")), phase(spec("hv"))
-    assert lv.initial_ka == pytest.approx(whole, rel=1e-9)
-    assert hv.initial_ka == pytest.approx(whole * 0.4 / 20.0, rel=1e-9)
+    assert lv.initial_ka == pytest.approx(warm, rel=1e-6)
+    assert hv.initial_ka == pytest.approx(hot * 0.4 / 20.0, rel=1e-9)
     assert (lv.side, hv.side) == ("lv", "hv")
     # both pickups are 1 kA: enough at 0.4 kV, far too little at 20 kV
     assert lv.verdict == SEES
@@ -110,16 +116,18 @@ def test_a_blind_relay_at_low_voltage_names_the_current_at_its_own_side():
 
 def test_the_lines_of_a_delta_carry_no_earth_current():
     lv, hv = earth(spec("lv")), earth(spec("hv"))
-    whole = SQ3 * 0.95 * 0.4 / abs(2 * Z1 + ZT)
-    assert lv.fault_e_ka == pytest.approx(whole, rel=1e-9)
-    assert lv.relay_e_ka == pytest.approx(whole, rel=1e-9) and lv.verdict == SEQ.SEES_E
+    whole = SQ3 * C_MIN * 0.4 / abs(2 * z1(90) + ZT)
+    assert lv.fault_e_ka == pytest.approx(whole, rel=1e-6)
+    assert lv.relay_e_ka == pytest.approx(whole, rel=1e-6) and lv.verdict == SEQ.SEES_E
     assert hv.relay_e_ka == 0.0 and hv.grid_e_ka == 0.0
     assert hv.verdict == SEQ.BLIND_E
 
 
 @pytest.mark.parametrize("vn_lv", [0.4, 0.42])
 def test_between_two_earthed_stars_the_earth_current_follows_the_rated_ratio(vn_lv):
+    # both see the fault, so the cables are equally hot
     kw = {"vector_group": "YNyn0", "hv": "solid", "vn_lv": vn_lv}
+    kw |= {"phase": 0.01, "earth": 0.01}
     lv, hv = earth(spec("lv", **kw)), earth(spec("hv", **kw))
     assert lv.relay_e_ka == pytest.approx(lv.fault_e_ka, rel=1e-9)
     assert hv.relay_e_ka == pytest.approx(lv.relay_e_ka * vn_lv / 20.0, rel=1e-9)
@@ -129,7 +137,7 @@ def test_between_two_earthed_stars_the_earth_current_follows_the_rated_ratio(vn_
 
 
 def test_the_current_at_a_limit_and_with_one_source_out_is_on_the_same_side():
-    s = spec("lv")
+    s = spec("lv", phase=0.01)
     unit = feeder([])["campus"]["units"]["BA"]
     s["campus"]["units"]["BA"] = unit
     camp = build_campus(s)
@@ -152,7 +160,7 @@ def test_without_a_side_the_relay_has_no_current_and_is_not_judged():
 def test_a_relay_that_is_blind_on_both_sides_is_blind_without_a_side():
     r = phase(spec(phase=1000.0))
     assert r.verdict == BLIND and math.isnan(r.relay_ka)
-    lv, hv = (phase(spec(x)).relay_ka for x in ("lv", "hv"))
+    lv, hv = (phase(spec(x, phase=1000.0)).relay_ka for x in ("lv", "hv"))
     assert (
         f"{hv:.3f} kA at high voltage and {lv:.3f} kA at low voltage, against 1500.000 kA"
         in r.detail
@@ -259,3 +267,16 @@ def test_a_relay_on_a_cable_needs_no_side():
     s = spec(phase=0.01, branch="F1", fault_bus="B")
     assert phase(s).verdict == SEES
     assert "side" not in s["campus"]["relays"][0]
+
+
+def test_each_side_is_judged_with_the_cables_as_hot_as_it_leaves_them():
+    """The low side's relay sees the fault and clears it; that must not cool
+    the cable in the high side's answer, nor the other way round."""
+    lv, hv = phase(spec("lv", phase=20.2)), phase(spec("hv", phase=0.405))
+    assert lv.verdict == SEES and hv.verdict == SEES
+    # 0.6085 kA at 250 degC, 0.6089 kA at 90 degC: between them only the current when it clears tells
+    need = (hv.relay_ka + phase(spec("hv", phase=1000.0)).relay_ka) / 2 / 1.5
+    assert phase(spec(phase=need)).verdict == "not judged"
+    assert phase(spec("hv", phase=need)).verdict == SEES
+    unseen = phase(spec(phase=1000.0))
+    assert unseen.cleared_ka == pytest.approx(lv.relay_ka, rel=1e-9)

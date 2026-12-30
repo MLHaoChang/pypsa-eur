@@ -205,8 +205,9 @@ def test_an_unknown_bus_counts_its_load_and_not_its_supply_and_is_named():
     assert [(i.severity, i.name) for i in said] == [("warning", "well")]
     assert said[0].message == (
         "The app doesn't know the carrier “brine” of bus “well”. To be safe, it counts a load there as electric "
-        "unless the load's own carrier names another energy, and nothing there as electric supply. If the bus carries "
-        "electricity, set the carrier to AC. If not, set it to what the bus carries, for example H2, heat or gas."
+        "unless the load's own carrier names another energy, and nothing there as electric supply. A generator "
+        "there that isn't renewable counts against a renewable target where its power can reach an electric load. "
+        "If the bus carries electricity, set the carrier to AC. If not, set it to what the bus carries, for example H2, heat or gas."
     )
     n.add("Bus", "second", carrier="brine")
     n.add("Bus", "vat", carrier="must", unit="t")  # a product bus is known by its unit
@@ -292,9 +293,9 @@ def test_only_a_plan_that_reads_differently_is_out_of_date(bus, load, marked):
     }
     old = {"study": "eh_study", E.ENGINE_KEY: 4, "report": report}
     assert E.outdated(old, n) is marked
-    assert not E.outdated(old) and not E.outdated(
-        {**old, E.ENGINE_KEY: E.ENGINE_REVISION}, n
-    )
+    # Without its network nobody can say that it has no battery (revision 7).
+    assert E.outdated(old) and not E.outdated({**old, E.ENGINE_KEY: 7})
+    assert not E.outdated({**old, E.ENGINE_KEY: E.ENGINE_REVISION}, n)
 
 
 def test_a_later_revision_does_not_mark_these_studies_again(monkeypatch):

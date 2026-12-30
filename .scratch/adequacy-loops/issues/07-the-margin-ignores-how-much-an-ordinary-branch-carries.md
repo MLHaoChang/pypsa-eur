@@ -3,7 +3,7 @@
 
 # 07 — The reserve margin and the outage studies ignore how much an ordinary branch can carry
 
-Status: needs-triage
+Status: ready-for-human
 Rank: A
 Blocked by: 06 (E1-31)
 Gated: GK A; the plan goes to the gatekeeper first
@@ -72,3 +72,26 @@ Four have an ordinary branch between their supply and a critical bus. None of th
 - The constraint in the solve and the check before it use the same figure, and so does the firm-power rule.
 - A stored plan whose figure changes reads out of date (a solve rule).
 - The firm capacity of the nine shipped templates before and after.
+
+## Done for the reserve margin
+
+MARGIN-HOUR-1 (GK A; the owner confirms it): each peak hour has a factor of its own, the largest one by which its actual loads can grow together, each branch at its limit. The lowest factor, times the peak, is the firm capacity (`services/solver/deliverable.py`, `margin_flow.py`). The check, the solve and the results use the same equations; a branch to be sized is a variable in the solve.
+
+| Template | Fixed fleet before → after (MW) | Highest reachable before → after (MW) |
+|---|---|---|
+| `eh_datacenter` | 81.25 → 80.67 | 149.45 → 148.68 |
+| `eh_datacenter_staged` 2030 | 96.42 (unchanged) | 232.82 → 196.76 |
+| `eh_datacenter_staged` 2035 | 96.42 (unchanged) | 301.02 → 235.64 |
+| `eh_microgrid` | 18.07 → 18.01 | 44.17 → 44.04 |
+| `eh_microgrid_staged` 2035 | 18.07 (unchanged) | 80.31 → 75.42 |
+
+The other periods and the other five templates are unchanged. The fixed fleet falls by the losses of the feeders (0.99 and 0.98): the figure is what arrives at the load.
+
+## Still open
+
+- **The firm-power rule** counts a unit in full over any open branch. Its own plan goes to GK A.
+- **The outage studies**: the simulation, the analytic table and the co-optimisation, after E4-35, E4-38 and E4-40. The plan goes to GK A2.
+- **A supply or a cable to be sized behind a grid import** is still refused by name.
+- **Rings of lines**: issue 09.
+- **What the hour that decides costs**: issue 10.
+- Left out of the figure: reactive power, the outage rates of ordinary branches, and the power that hydrogen or heat demand takes from the plants on the way.

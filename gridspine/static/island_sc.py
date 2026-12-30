@@ -37,7 +37,9 @@ import numpy as np
 import pandas as pd
 
 from gridspine.schema.switches import refuse_built
+from gridspine.static import fault_heat as FH
 from gridspine.static import series_caps as SC
+from gridspine.static import voltage_factor as VF
 from gridspine.static.cable_r import fault_basis
 
 #: The phase assumption behind adding converter currents.
@@ -192,7 +194,7 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
 GENSET_COS_PHI = 0.8
 #: How the minimum fault currents and the phase relays are calculated. A stored study made under another rule may
 #: hold a wrong relay verdict (E2-13), so it is marked: change this text with the rule.
-FAULT_RULE = "one-solve-relay-side-1"
+FAULT_RULE = "one-solve-end-of-fault-relay-side-3"
 METHOD_MIN = "converter-aware (not IEC 60909)"
 NOT_CALCULATED = "not calculated"
 #: A relay on a transformer whose ``side`` the campus file does not give (E2-24).
@@ -394,17 +396,20 @@ def _counted_in_min(campus, uid, gfl_min_case):
     return gfl_min_case == "keep"
 
 
-def _island_min(campus, sources, gfl_min_case, gfm_override, nets):
+def _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=False):
     """``{bus name: (kA, why it is not calculated)}``: the current of the
     gensets and every counted converter together (E2-13), by the sequence
-    networks' 3-phase solve. ``nets``: ``SEQ._net_at``'s cache."""
+    networks' 3-phase solve. ``nets``: ``SEQ._net_at``'s cache. The cables
+    are at their operating limit, or with ``hot`` as the fault leaves them."""
     from gridspine.static import island_sc_seq as SEQ       # no cycle at import
 
     out = {}
     for name in campus.net.bus["name"].astype(str):
-        res = SEQ.solve_fault(SEQ._net_at(campus, sources, True, "min", gfl_min_case, name, nets, gfm_override),
-                              name, "3ph")
-        out[name] = (res.ik_ka, res.note)
+        sn, _, settled = (
+            SEQ.hot_net(campus, sources, True, gfl_min_case, name, "3ph", FH.CLEARING_S, nets, gfm_override) if hot else
+            (SEQ._net_at(campus, sources, True, "min", gfl_min_case, name, nets, gfm_override), None, True))
+        res = SEQ.solve_fault(sn, name, "3ph")
+        out[name] = (res.ik_ka, res.note if settled else "; ".join(filter(None, [res.note, SEQ.NOT_SETTLED])))
     return out
 
 
@@ -413,12 +418,12 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
     or the current-source solve when no synchronous machine is online),
     ``ikss_min_ka`` and ``ikss_min_n1_ka`` (converter-aware, with the largest
     source out: ``largest_out``), and ``method_min`` (why, where a minimum is
-    not calculated and so NaN). ``online`` is the set
+    not calculated and so NaN). ``ikss_min_end_ka`` is the minimum with the
+    cables as hot as the fault leaves them (``fault_heat``), for protection;
+    the others take them at their operating limit. ``online`` is the set
     of units in the island (None: every unit). ``gfl_min_case`` defaults to
     the campus requirements', else ``drop``."""
     refuse_built(campus)
-    import pandapower.shortcircuit as sc
-
     req = campus.island.get("requirements")
     if gfl_min_case is None:
         gfl_min_case = req["gfl_min_case"] if req else "drop"
@@ -431,7 +436,7 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
     net = machine_net(campus, sources, island=True, case="max", gfm_override=None)
     names = list(net.bus["name"].astype(str))
     if net.gen["in_service"].astype(bool).any():
-        sc.calc_sc(net, case="max")
+        VF.calc_sc(net, case="max")
         ik_max = dict(zip(names, map(float, net.res_bus_sc["ikss_ka"])))
     else:
         inj = {}
@@ -443,6 +448,7 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
         ik_max = {name: current_source_fault(net, int(b), inj).ik_ka for b, name in zip(net.bus.index, names)}
     nets = {}
     ik_min = _island_min(campus, sources, gfl_min_case, gfm_override, nets)
+    ik_end = _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=True)
     largest = max(sorted(sources), key=lambda u: sources[u]) if sources else None
     rest = {u: s for u, s in sources.items() if u != largest}
     ik_n1 = (_island_min(campus, rest, gfl_min_case, gfm_override, nets) if largest
@@ -452,7 +458,10 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
         why, why_n1 = ik_min[n][1], ik_n1[n][1]
         method = (f"{NOT_CALCULATED}: {why}" if why else
                   f"{METHOD_MIN}; with one out {NOT_CALCULATED}: {why_n1}" if why_n1 else METHOD_MIN)
-        rows.append({"bus": n, "ikss_max_ka": ik_max[n], "ikss_min_ka": ik_min[n][0], "ikss_min_n1_ka": ik_n1[n][0],
+        if ik_end[n][1] and ik_end[n][1] != why:
+            method += f"; hot cables: {ik_end[n][1]}"
+        rows.append({"bus": n, "ikss_max_ka": ik_max[n], "ikss_min_ka": ik_min[n][0], "ikss_min_end_ka": ik_end[n][0],
+                     "ikss_min_n1_ka": ik_n1[n][0],
                      "largest_out": largest, "method_min": method})
     return pd.DataFrame(rows)
 
@@ -485,7 +494,8 @@ SEES = "sees the fault"
 
 
 def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_built=None) -> pd.DataFrame:
-    """One row per relay with a phase pickup: the current it sees in the island's minimum case, every source
+    """One row per relay with a phase pickup: the current it sees in the island's minimum case, the cables as hot
+    as the fault leaves them (``SEQ.hot_net``), every source
     solved together and the gensets' part decayed to its operating time (``SEQ.relay_fault``; ``relay_ka``;
     ``initial_ka`` before decay; every relay current is negative when it flows away from the fault), the fault's total there
     (``fault_total_ka``) and what bypasses the relay (``bypass_ka``; currents add as phasors, so the parts can
@@ -496,7 +506,9 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_bui
     current with the largest source out (``relay_n1_ka``, reported only: a
     feeder whose only source is out carries no fault to clear), and the
     current at each GFM current limit in ``sensitivity`` (default: the
-    requirements' ``i_max_sensitivity_pu``). ``as_built``: the campus of the
+    requirements' ``i_max_sensitivity_pu``). ``cleared_ka`` decides the verdict
+    at any s: the current with the cables as hot as when the relay clears the
+    fault (``island_hours._two_values``). ``as_built``: the campus of the
     grid-connected figures, where ``campus`` holds only running units. A
     screening, not a protection study.
 
@@ -524,19 +536,35 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_bui
             continue
         bus, decay = r["fault_bus"], _decay(campus, r)
 
-        def seen(units, override=None, at=decay, side=r["side"]):
-            sn = SEQ._net_at(campus, units, True, "min", gfl_min_case, bus, nets, override)
-            return SEQ.relay_fault(sn, bus, r["branch"], at, side)
+        need = s * float(r["i_pickup_ka"])
 
-        now, initial = seen(sources), seen(sources, at=None)
+        def seen(units, override=None, side=r["side"]):
+            """``(RelayFault, its SeqNet, settled, cleared_ka)`` with the cables as hot
+            as the fault leaves them; a relay that does not see the fault does not
+            clear it, so its cables reach their limit. ``cleared_ka``: its current
+            with the cables as hot as they are when it clears the fault."""
+            cleared = None
+            for t_s in (SEQ.relay_clearing_s(r), math.inf):
+                sn, _, settled = SEQ.hot_net(campus, units, True, gfl_min_case, bus, "3ph", t_s, nets, override)
+                res = SEQ.relay_fault(sn, bus, r["branch"], decay, side)
+                cleared = res.relay_ka if cleared is None else cleared
+                if not res.relay_ka < need:
+                    break
+            return res, sn, settled, cleared
+
+        now, hot, settled, cleared_ka = seen(sources)
+        initial = SEQ.relay_fault(hot, bus, r["branch"], side=r["side"])
         unknown = no_side(r)
         relay_ka, whole = math.nan if unknown else now.relay_ka, now.total_at_relay_ka
-        need = s * float(r["i_pickup_ka"])
         at_relay = f" (at the relay's {now.vn_relay_kv:g} kV)" if now.vn_relay_kv != vn[bus] else ""
         if unknown:
-            hv, lv = (seen(sources, side=x).relay_ka for x in ("hv", "lv"))
-            verdict, detail = (("protection blind in island", blind_on_both(hv, lv, need)) if max(hv, lv) < need
-                               else (NOT_JUDGED, NO_SIDE))
+            # each side on its own: a relay that sees the fault clears it, and the cables stay cooler
+            (hv, _, ok_hv, cl_hv), (lv, _, ok_lv, cl_lv) = (seen(sources, side=x) for x in ("hv", "lv"))
+            if max(hv.relay_ka, lv.relay_ka) < need:
+                verdict, detail = "protection blind in island", blind_on_both(hv.relay_ka, lv.relay_ka, need)
+                settled, cleared_ka = ok_hv and ok_lv, max(cl_hv, cl_lv)
+            else:
+                verdict, detail, settled, cleared_ka = NOT_JUDGED, NO_SIDE, True, math.nan
         elif math.isnan(relay_ka):
             no_data = sorted(u for u in sources if campus.units.at[u, "kind"] == "genset"
                              and u not in campus.island["units"])
@@ -554,6 +582,8 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_bui
                       f"the island drives only {whole:.3f} kA into the fault{at_relay}, against {need:.3f} kA")
         if now.in_loop and not unknown:
             detail += "; the relay's branch is part of a loop: direction not judged"
+        if not settled:
+            detail += f"; {SEQ.NOT_SETTLED}"
         grid_ik = float(grid.at[bus, "ikss_max_ka"])
         out = {"relay": r["relay"], "branch": r["branch"], "side": r["side"], "fault_bus": bus, "timing": r["timing"],
                "relay_ka": relay_ka, "initial_ka": math.nan if unknown else initial.relay_ka, "fault_total_ka": now.total_ka,
@@ -561,8 +591,10 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_bui
                "verdict": verdict, "detail": detail, "grid_ikss_max_ka": grid_ik,
                "grid_to_island": math.nan if math.isnan(relay_ka) else grid_ik * whole / (relay_ka * now.total_ka) if relay_ka > 0
                else math.inf,
-               "largest_out": largest, "relay_n1_ka": math.nan if unknown else seen(rest).relay_ka if largest else 0.0}
+               "largest_out": largest,
+               "relay_n1_ka": math.nan if unknown else seen(rest)[0].relay_ka if largest else 0.0}
         for v in sensitivity:
-            out[f"relay_ka_at_{v:g}"] = math.nan if unknown else seen(sources, v).relay_ka
+            out[f"relay_ka_at_{v:g}"] = math.nan if unknown else seen(sources, v)[0].relay_ka
+        out["cleared_ka"] = cleared_ka
         rows.append(out)
     return pd.DataFrame(rows)

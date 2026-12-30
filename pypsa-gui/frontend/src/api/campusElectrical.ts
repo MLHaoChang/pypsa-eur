@@ -42,6 +42,8 @@ export interface ComplianceRow {
   as_drawn?: string
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
+    // a campus with switches only
+    | 'switch_loading' | 'switch_fault_level' | 'switch_over'
   status_as_is: CheckStatus
   status_with_measures: CheckStatus
   value: number | null
@@ -64,6 +66,10 @@ export interface ComplianceRow {
   clause: string
   source: 'code' | 'assumed'
   detail: string
+  /** Why studied hours have no result, at the start of `detail` and the same in every row; campus with switches only. */
+  no_result?: string | null
+  /** Its first sentence. */
+  no_result_short?: string
 }
 
 export interface TransformerSizing {
@@ -79,7 +85,10 @@ export interface TransformerSizing {
   recommended_unit_mva: number | null
   /** Empty while the group's transformers may be parts of one connection; `not_judged` says why. */
   adequate: boolean | null
-  not_judged?: string
+  /** Why switches leave the group without a verdict, or which two links to settle. */
+  not_judged?: string | null
+  /** The reason of the switches in one sentence. */
+  not_judged_short?: string
   note?: string
   /** The largest load over the rating with the margin, 1 = just adequate; absent in an older run. */
   utilisation?: number
@@ -108,11 +117,18 @@ export interface FaultLevel {
   ikss_max_ka: number
   ip_max_ka: number
   ikss_min_ka: number
+  /** With the cables as hot as the fault leaves them (E2-07); absent on an older run, null for a campus with switches. */
+  ikss_min_end_ka?: number | null
   rated_ka: number | null
   rating_source: string | null
   adequate: boolean | null
   detail: string
+  /** Campus with switches only: the switch position of the highest current in words, "" for the normal one. */
+  position?: string
 }
+
+/** What a study that does not support switches yet says in the place of its result (gridspine `NOT_CALCULATED`). */
+export const NOT_CALCULATED = 'Not calculated: this study does not support switches yet.'
 
 export interface SelectedHour { period: number; hour: number; reasons: string[] }
 
@@ -252,6 +268,13 @@ export interface PsseBundle {
   /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
    *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
   shunts?: 'written' | 'left_out' | 'none' | 'unknown'
+  /** PSS/E cases only: whether the case is its hour before or after the study's reactive correction, and why, in the
+   *  README's words; null for a case written before this was recorded, which is the hour before it. `why`: whole
+   *  sentences, before the correction only. `not_installed_mvar`: what the installed equipment is short of the
+   *  required range (+ capacitive, - inductive), after it only. `filters`: the harmonic filter branches in the
+   *  file, which the reactive check does not count. */
+  reactive?: { state: 'before' | 'after'; text: string; why?: string | null; not_installed_mvar?: number | null
+    filters?: { name: string; bus: string; q_mvar: number }[] | null } | null
 }
 
 /** Why a PSS/E pack gives no frequency result: gensets written without a governor, and without any dynamic model. */
@@ -265,6 +288,8 @@ export interface PsseBundles {
   bundles: PsseBundle[]
   skipped: string | null
   error: string | null
+  /** How many failing hours have no case (cases exist at the critical hours only); null when none. */
+  hours_note?: string | null
   /** The control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a). */
   control_settings: ControlSettingsSheet
 }
@@ -282,7 +307,7 @@ export interface ControlSettingsSheet {
   state: 'fresh' | 'stale' | 'unknown'
   /** Why it is stale or unknown: the run's network or grid code differs, or the compared costs left out the
    *  transformer (`unknown`: cannot be told). */
-  state_reason?: 'inputs' | 'transformer_cost' | null
+  state_reason?: 'inputs' | 'transformer_cost' | 'load_power_factor' | null
   intent: string | null
   outcome: string | null
   sheet_ok: boolean | null
@@ -356,15 +381,35 @@ export interface ParallelScope {
   rating_ratio: string
 }
 
+/** One direction's smallest distance to the reactive limit; below 0 the connection is outside it. `import`: the
+ *  grid supplies reactive power. With everything in service; the outages are not judged. */
+export interface BandDistance {
+  direction: 'import' | 'export'
+  mvar: number
+  period: number
+  hour: number
+  band_mvar: number
+}
+
 /** Who buys the PCC switchgear, and (plan C13; absent in older runs) the rules
  *  for adding units in parallel, (plan C15; absent in older runs) who moves
  *  the PCC transformer's taps, and (plan C14; absent in older runs) the study
  *  horizon. */
 export interface InvestScope {
+  /** Smallest distance to the operator's reactive limits (CAP-RESERVE-1), each hour against its own limit. */
+  band_distance?: BandDistance[]
+  /** Leading reactive demands the campus file leaves out; absent when there are none. `band_distance` lacks them. */
+  leading_left_out?: { load: string; mvar: number }[]
+  /** Hours at a power the operator's curve does not cover: they have no limit and no distance. */
+  band_hours_outside?: number
   pcc_switchgear: 'campus' | 'grid_operator'
   parallel?: ParallelScope
   pcc_tap_control?: PccTapControl
   horizon?: HorizonScope
+  /** How many hours the purchases were checked at: every hour of the project (E9-01). */
+  hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
 }
 
 /** One transformer's tap in one hour and case of the re-check (plan C15,
@@ -403,6 +448,9 @@ export interface CostBasis {
   price_year_from: 'project finance inputs' | 'asset library'
   library_price_year: number
   price_year_mismatch: boolean
+  /** The investment case can convert them: a nominal case with a capex escalation (MONEY-YEAR-2).
+   *  Absent from a study stored before it. */
+  case_converts?: boolean
   currency: string
 }
 
@@ -497,6 +545,10 @@ export interface CampusResults {
   /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
    *  equipment out. `older`: the study had such a case and is from before its table said so. */
   unsolved?: { out: boolean; older: boolean } | null
+  /** Names the studies that do not support the campus's switches yet; null when there are none. */
+  not_calculated?: string | null
+  /** Why a run that was asked to buy bought nothing; null otherwise. */
+  purchases?: { error: string } | null
   /** Absent in a run from before every hour was judged. */
   hours?: CampusHours | null
   requirement: Requirement
@@ -517,6 +569,8 @@ export interface CampusResults {
   ibr_q_curve_not_computed?: boolean
   /** Null throughout when the run did not invest. */
   investment: InvestmentRow[] | null
+  /** The purchases are from before every hour was checked (E9-01). */
+  investment_out_of_date?: boolean
   cost: CostRow[] | null
   compliance_invested: InvestedComplianceRow[] | null
   history: HistoryRow[] | null
@@ -524,20 +578,22 @@ export interface CampusResults {
   scope: InvestScope | null
   /** Null when the run did not invest. */
   cost_basis?: CostBasis | null
-  /** The on-load taps of the re-check and how many critical hours moved one
+  /** The on-load taps of the re-check and how many hours moved one
    *  (plan C15); null when the run did not invest, absent in older runs. */
   taps?: TapRow[] | null
+  /** How many tap positions the run has; `taps` holds the ones that moved furthest. */
+  tap_positions?: number | null
   tap_hours_moved?: number | null
 }
 
 // ── the joint optimisation (MILP) as a background job (plan C12) ────────────
 // `POST /{name}/milp` starts it (202 with the record), `GET /{name}/milp` is the
 // record (null when no job has run since the backend started), `POST
-// /{name}/milp/cancel` asks it to stop, keeping the best point found so far.
+// /{name}/milp/cancel` asks it to stop, keeping the least-cost choice.
 
 export type MilpJobState = 'running' | 'done' | 'cancelled' | 'failed'
 /** Why the loop ended (`summary.stop`). */
-export type MilpStop = 'converged' | 'stalled' | 'delta_floor' | 'max_iter' | 'cancelled'
+export type MilpStop = 'converged' | 'stalled' | 'delta_floor' | 'max_iter' | 'cancelled' | 'limit' | 'not_held' | 'fallback'
 
 /** The job's record (`campus_electrical_service.start_milp_job`). `iteration`,
  *  `max_iter` and `best_cost` are null until the loop's warm start is solved;
@@ -568,6 +624,9 @@ export interface MilpHistoryRow {
   rho?: number | null
   choice: string
   note?: string | null
+  /** The round (E9-01) and how many hours it chose for; absent in an older run. */
+  round?: number | null
+  hours?: number | null
 }
 
 /** Per need, the least-cost choice against the joint one (`campus_milp_comparison.csv`). */
@@ -588,6 +647,22 @@ export interface MilpSummary {
   milp_cost: number
   c8_feasible: boolean
   iterations: number
+  /** Every hour of the project, all of them checked; absent in a run from before E9-01. */
+  hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
+  /** The hours the joint choice was made for. */
+  hours_in_set?: number
+  rounds?: number
+  seconds?: number
+  limit_rounds?: number
+  limit_seconds?: number
+  /** The search ended by itself and no need is open, so it confirms the cost (MILP-FRESH-2). */
+  finished?: boolean
+  /** Why it does not, when a cheaper purchase breaks a limit the search does not know. */
+  set_aside?: string
+  /** Which method the purchase shown comes from. */
+  plant_from?: 'joint' | 'least_cost'
 }
 
 /** What the last finished job chose (`run_milp/`). `fallback` is the reason the
@@ -601,6 +676,7 @@ export interface MilpResults {
   summary: MilpSummary
   fallback: string | null
   stop: MilpStop
+  scope?: InvestScope | null
 }
 
 /** One resonance of the scan (`gridspine.static.harmonic_scan.RESONANCE_COLUMNS`). */
@@ -643,7 +719,7 @@ export type HarmonicFilterState =
 
 /** One candidate filter set (`gridspine.static.harmonic_filter.COLUMNS`); a status row (no filter needed, not
  *  evaluated) carries only `verdict`, `note`, `tdd_before_pct`. `verdict`: `chosen`, `pass` (passes, a smaller
- *  set was chosen), `fail`, `unknown` (IEEE 519 unknown: indicative, never chosen). */
+ *  set was chosen), `reject`, `unknown` (IEEE 519 unknown or a limit not judged: indicative, never chosen). */
 export interface HarmonicFilterRow {
   candidate?: number | null
   kind?: string | null
@@ -656,6 +732,12 @@ export interface HarmonicFilterRow {
   tdd_limit_pct?: number | null
   worst_order?: number | null
   tdd_verdict?: string | null
+  /** The harmonic voltage at the connection point with the set in place, against the grid code's limits. */
+  voltage_verdict?: string | null
+  /** The range of fault levels it is judged over; an end is null when nobody stated it. */
+  sk_min_mva?: number | null
+  sk_max_mva?: number | null
+  not_judged?: string | null
   h_p?: number | null
   resonance_verdict?: string | null
   duty_verdict?: string | null
@@ -663,6 +745,9 @@ export interface HarmonicFilterRow {
   assumed?: boolean | null
   spectrum?: string | null
   note?: string | null
+  /** On the chosen set only, and only when sized hours are missing from its reactive balance. */
+  hours_left_out?: number | null
+  hours_sized?: number | null
   label?: string | null
 }
 
@@ -873,6 +958,8 @@ export interface CampusState {
   site_load_kinds?: Record<string, string>
   /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
   site_load_demands?: Record<string, SiteLoadDemand>
+  /** The loads of which the project gives no reactive demand and no power factor now. */
+  site_loads_open?: string[]
   /** What a draft made now would take from the project and its solve, by section, element name and field. */
   site_values?: SiteValues
   /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
@@ -894,6 +981,8 @@ export interface CampusState {
   hub_cost_reason: string | null
   /** How many purchased items the last investment run offers as extra owner assets. */
   owner_assets_count?: number
+  /** The campus has switches, which the purchases do not support yet: the counts are no zero need. */
+  owner_assets_not_calculated?: boolean
   /** Which result those owner assets come from (owner decision 2026-10-12): the joint
    *  optimisation when it is fresh and found its own choice, else the least-cost run;
    *  null when there are none. */
@@ -901,7 +990,9 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
-  /** Those of them that are not judged, because two links may be one connection. */
+  /** No joint optimisation confirms their cost (MILP-FRESH-2); null when there are none. */
+  owner_assets_preliminary?: boolean | null
+  /** Those of them that are not judged: two links may be one connection, or no reactive limit is known. */
   owner_assets_not_judged?: number
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
@@ -916,7 +1007,7 @@ export interface CampusState {
 
 export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
 export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
-export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
+export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number; /** Typed as a power factor on the load. */ typed?: boolean }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
 export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'
@@ -935,7 +1026,7 @@ export interface CampusRunJob {
   stage?: CampusRunStage | null
   stage_done?: number | null
   stage_total?: number | null
-  /** The hours done and to do of a stage that runs hour by hour. */
+  /** The hours done and to do of a stage that runs hour by hour; in the cuts and the settings search, the events. */
   hours_done?: number | null
   hours_total?: number | null
 }
@@ -1159,8 +1250,11 @@ export interface ProposedCut {
   reason: string
   candidate: string | null
   added_mw: number | null
+  /** Per year: investment and fixed O&M. */
   estimate: number | null
   label: string
+  /** What the figure alone does not say (no cost entered, beyond the unit's limit, why there is none). */
+  estimate_note?: string
 }
 
 /** A cut the hub solve reads (`island_cuts.json`). */
@@ -1193,13 +1287,17 @@ export interface GfmUnitSettings {
   H_v_s?: number | null
 }
 
-export type GfmStatus = 'unchanged' | 'recommended' | 'not_achievable' | 'incomplete'
+export type GfmStatus = 'unchanged' | 'recommended' | 'not_achievable' | 'incomplete' | 'nothing_checked'
 
 /** gridspine's `campus_gfm_settings.json` (GFM-b), as written, plus `applied` once applied. */
 export interface GfmRecommendation {
   label: string
   ledger: string[]
   status: GfmStatus
+  /** Where a pass holds when not every hour could be checked, in words that follow "pass with margin"; '' or absent: every hour. */
+  hours_limit?: string
+  /** Events that fail and that the search does not cover, as a sentence; absent: none. */
+  left_out?: string
   achievable: boolean | null
   changed: boolean
   settings: Record<string, { model: string; current: GfmUnitSettings; recommended?: GfmUnitSettings }>
@@ -1304,6 +1402,8 @@ export interface IslandCuts {
   proposed: ProposedCut[]
   applied: AppliedCut[]
   trials: CutTrial[]
+  /** Why a campus with switches gets no proposed cuts. */
+  not_calculated?: string | null
 }
 
 export type CutJobState = 'running' | 'done' | 'cancelled' | 'failed'
@@ -1574,6 +1674,7 @@ export interface DcArchitectureCompare {
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
 export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
   | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'not_judged'
+  | 'positions_not_calculated' | 'hours_without_supply'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null
   rating: number | null; unit: string | null; quantity: number | null
@@ -1818,7 +1919,7 @@ export const campusApi = {
   milpStatus: (project: string) =>
     client.get<MilpJobRecord | null>(`${base(project)}/milp`, quiet).then(r => r.data ?? null),
 
-  /** Ask the running job to stop; it keeps the best point found so far. */
+  /** Ask the running job to stop; it keeps the least-cost choice. */
   cancelMilp: (project: string) =>
     client.post<{ state: MilpJobState; cancelling: boolean }>(`${base(project)}/milp/cancel`, undefined, quiet)
       .then(r => r.data),

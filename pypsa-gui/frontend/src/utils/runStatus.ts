@@ -19,6 +19,7 @@ export const RUN_NAME: Record<SolveJobKind, string> = {
   profile_gen: 'Generating profiles',
   blender_scene: 'Blender scene export',
   ic_sensitivity: 'Investment case sensitivity',
+  integrated_design: 'Integrated design',
 }
 
 /** A run that is one step of a comparison or sensitivity study. The server

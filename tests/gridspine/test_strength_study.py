@@ -313,14 +313,14 @@ def test_prescreen_is_said_in_the_row_note():
 def test_a_solver_failure_names_the_outage_not_islanding(case39, monkeypatch):
     import gridspine.static.strength_outages as so
     net, reg, t, d, l = case39
-    real = so.sc.calc_sc
+    real = so.VF.calc_sc
 
     def failing(work, **kw):
         if not work.line["in_service"].all():
             raise RuntimeError("singular")
         return real(work, **kw)
 
-    monkeypatch.setattr(so.sc, "calc_sc", failing)
+    monkeypatch.setattr(so.VF, "calc_sc", failing)
     with pytest.raises(ContractError, match=r"outage BUS_\d+-BUS_\d+-1.*singular"):
         outage_fault_levels(net, d, l, HOUR, reg, t, ["BUS_04"], cap=100)
 

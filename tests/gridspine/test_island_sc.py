@@ -24,6 +24,7 @@ from gridspine.static import island_sc as ISC
 from gridspine.static.campus_sc import campus_fault_levels
 from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_island_schema import genset, gfm_bess
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 
 
 def a_genset_island(rx=0.07, with_unit_trafo=False, oltc=False):

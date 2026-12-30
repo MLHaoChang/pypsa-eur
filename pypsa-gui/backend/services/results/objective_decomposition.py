@@ -46,6 +46,7 @@ def _fixed_cost_by_period(n, cfg) -> dict:
     """
     import pandas as pd
 
+    from services.period_utils import in_the_run
     from services.solver_service import SolverConfig
     from services.solver.periodized_costs import periodized_cost_view
 
@@ -68,7 +69,7 @@ def _fixed_cost_by_period(n, cfg) -> dict:
                    else pd.Series(False, index=df.index))
             for p in periods:
                 if p is None:
-                    active = pd.Series(True, index=df.index)
+                    active = pd.Series(df.index.isin(in_the_run(df).index), index=df.index)
                 else:
                     active = view.get_active_assets(cls, p).reindex(df.index).fillna(False).astype(bool)
                 out[p]["extendable"] += float(cost[ext & active].sum())
@@ -320,10 +321,12 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
                 "without its breakdown",
             )
     # Per battery: the life the sizing charged its cells for. Also where there is no single LP total.
-    from services.solver.battery_wear import charged, not_charged, out_of_range, unreadable
+    from services.solver.battery_wear import by_asset, charged, not_charged, out_of_range, unreadable
 
     if worn := charged(n):
         out["battery_wear"] = worn
+        # On the cost totals' basis (undiscounted, over each period's years), unlike `battery_wear_eur`.
+        out["battery_wear_total_eur"] = sum(v for years in by_asset(n).values() for v in years.values())
     if unreadable(n):
         out["battery_wear_unreadable"] = True
     if missing := not_charged(n, cfg):

@@ -391,7 +391,12 @@ def _stage_rows(monkeypatch, nyears):
         {"name": "fc", "model": NO_OUTAGE_DATA, "lole_h": None, "eue_mwh": None},
         {"name": "fd", "model": NO_OUTAGE_DATA, "lole_h": None, "eue_mwh": None},
     ]
-    scope = SimpleNamespace(critical_feeders=rows, critical_feeder_mw={})
+    scope = SimpleNamespace(
+        critical_feeders=rows,
+        critical_feeder_mw={},
+        critical_back_mw={},
+        critical_net=None,
+    )
     inputs = SimpleNamespace(nyears=nyears, weights=np.ones(10))
     assert eh_stages._critical_pockets(None, scope, inputs, cfg=None) == pockets
     return _by_name(rows)
@@ -422,3 +427,47 @@ def test_a_pocket_reads_its_load_per_snapshot_not_its_flat_set_point():
     n.loads_t.p_set["hospital"] = series
     (p,) = pocket_series(n, _rows(n), demand_scaled_in_place=True)
     assert list(p.load) == series
+
+
+def test_a_link_without_data_is_on_a_path_where_a_walk_over_every_path_finds_it():
+    """Against every simple path of 300 random small sites, some buses supplied and critical at once."""
+    import itertools
+    import random
+    from types import SimpleNamespace
+
+    import networkx as nx
+    import pandas as pd
+
+    from services.adequacy.critical_feeders import _on_supply_paths
+
+    draw = random.Random(1)
+    buses = [f"b{i}" for i in range(6)]
+    hits = 0
+    for _ in range(300):
+        pairs = draw.choices(
+            list(itertools.combinations_with_replacement(buses, 2)), k=8
+        )
+        links = pd.DataFrame(
+            pairs, columns=["bus0", "bus1"], index=[f"l{i}" for i in range(8)]
+        )
+        no_data = draw.sample(list(links.index), 3)
+        supplied, crit = (set(draw.sample(buses, draw.randint(0, 2))) for _ in range(2))
+        g = nx.MultiGraph()
+        g.add_nodes_from(buses)
+        for name, (a, b) in zip(links.index, pairs):
+            g.add_edge(a, b, key=name)
+        want = {
+            lk: {
+                c
+                for c in crit
+                for s in supplied - {c}
+                for path in nx.all_simple_edge_paths(g, s, c)
+                if lk in {key for _a, _b, key in path}
+            }
+            for lk in no_data
+        }
+        n = SimpleNamespace(links=links, lines=None, transformers=None)
+        assert _on_supply_paths(n, buses, set(), no_data, supplied, crit) == want
+        hits += sum(map(len, want.values()))
+    assert hits > 50
+    assert _on_supply_paths(n, buses, set(), [], supplied, crit) == {}

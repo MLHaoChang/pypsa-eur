@@ -1,0 +1,130 @@
+[
+ {
+  "flags": [
+   "cod_from_build_year:x",
+   "built_without_owner:scgt_new:EUR:11627898",
+   "built_without_owner:scgt_new:EUR:11627898"
+  ],
+  "text": "“scgt new” is built but has no owner set. This investment case leaves out its purchase cost of € 12 m. The project and equity NPV and IRR also leave out what it saves or earns, so they can be too low or too high. Choose its owner in Commercial & parties, under Parties, Asset owners, then check its start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner:T: 1#2:USD:"
+  ],
+  "text": "“T: 1 #2” is built but has no owner set and no purchase cost entered. This investment case leaves out what it cost to buy. The project and equity NPV and IRR also leave out what it saves or earns, so they can be too low or too high. Choose its owner in Commercial & parties, under Parties, Asset owners, then check its start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner:scgt_new:EUR:11627898",
+   "built_without_owner:pv:EUR:"
+  ],
+  "text": "“scgt new” (€ 12 m) and “pv” (no purchase cost entered) are built but have no owner set. This investment case leaves out their purchase costs. The project and equity NPV and IRR also leave out what they save or earn, so they can be too low or too high. Choose their owner in Commercial & parties, under Parties, Asset owners, then check their start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner:u1:EUR:350000",
+   "built_without_owner:u2:EUR:350000",
+   "built_without_owner:u3:EUR:350000",
+   "built_without_owner:u4:EUR:350000",
+   "built_without_owner:u5:EUR:350000"
+  ],
+  "text": "“u1” (€ 350 k), “u2” (€ 350 k), “u3” (€ 350 k), “u4” (€ 350 k) and “u5” (€ 350 k) are built but have no owner set. This investment case leaves out their purchase costs. The project and equity NPV and IRR also leave out what they save or earn, so they can be too low or too high. Choose their owner in Commercial & parties, under Parties, Asset owners, then check their start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner:u1:CHF:900",
+   "built_without_owner:u2:CHF:900",
+   "built_without_owner:u3:CHF:900",
+   "built_without_owner:u4:CHF:900",
+   "built_without_owner:u5:CHF:900",
+   "built_without_owner:u6:CHF:900",
+   "built_without_owner:u7:CHF:900"
+  ],
+  "text": "“u1” (CHF 900), “u2” (CHF 900), “u3” (CHF 900), “u4” (CHF 900), “u5” (CHF 900) and 2 more are built but have no owner set. This investment case leaves out their purchase costs. The project and equity NPV and IRR also leave out what they save or earn, so they can be too low or too high. Choose their owner in Commercial & parties, under Parties, Asset owners, then check their start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "cod_from_build_year:x",
+   "built_without_owner_total:scgt_new:EUR:11627898",
+   "built_without_owner_total:scgt_new:EUR:11627898"
+  ],
+  "text": "“scgt new” is built but has no owner set. This investment case leaves out its purchase cost of € 12 m. Choose its owner in Commercial & parties, under Parties, Asset owners, then check its start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner_total:scgt_new:EUR:11627898",
+   "built_without_owner_total:pv:EUR:"
+  ],
+  "text": "“scgt new” (€ 12 m) and “pv” (no purchase cost entered) are built but have no owner set. This investment case leaves out their purchase costs. Choose their owner in Commercial & parties, under Parties, Asset owners, then check their start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "not_built:pv",
+   "degradation_default:pv:EUR:5",
+   "built_without_owner:pv"
+  ],
+  "text": null
+ },
+ {
+  "flags": [],
+  "text": null
+ },
+ {
+  "flags": [
+   "built_without_owner:abc:EUR:abc",
+   "built_without_owner:inf:EUR:1e999",
+   "built_without_owner:long:EUR:9999999999999999999",
+   "built_without_owner:grouped:EUR:1_000",
+   "built_without_owner:hex:EUR:0x10"
+  ],
+  "text": "“abc” (no purchase cost entered), “inf” (no purchase cost entered), “long” (no purchase cost entered), “grouped” (no purchase cost entered) and “hex” (no purchase cost entered) are built but have no owner set. This investment case leaves out their purchase costs. The project and equity NPV and IRR also leave out what they save or earn, so they can be too low or too high. Choose their owner in Commercial & parties, under Parties, Asset owners, then check their start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn:CCCCCCCCCCC:900"
+  ],
+  "text": "“nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn…” is built but has no owner set. This investment case leaves out its purchase cost of CCCCCCCCCC 900. The project and equity NPV and IRR also leave out what it saves or earns, so they can be too low or too high. Choose its owner in Commercial & parties, under Parties, Asset owners, then check its start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner:🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋::"
+  ],
+  "text": "“🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋🔋” is built but has no owner set and no purchase cost entered. This investment case leaves out what it cost to buy. The project and equity NPV and IRR also leave out what it saves or earns, so they can be too low or too high. Choose its owner in Commercial & parties, under Parties, Asset owners, then check its start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner:a\u0000\nb\ufffe\uffff:E\u000bUR:900"
+  ],
+  "text": "“a  b  ” is built but has no owner set. This investment case leaves out its purchase cost of E UR 900. The project and equity NPV and IRR also leave out what it saves or earns, so they can be too low or too high. Choose its owner in Commercial & parties, under Parties, Asset owners, then check its start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner:\ud800:EUR:5",
+   [
+    "a"
+   ],
+   {
+    "b": 1
+   },
+   7,
+   null,
+   "built_without_owner:pv:EUR:"
+  ],
+  "text": "“pv” is built but has no owner set and no purchase cost entered. This investment case leaves out what it cost to buy. The project and equity NPV and IRR also leave out what it saves or earns, so they can be too low or too high. Choose its owner in Commercial & parties, under Parties, Asset owners, then check its start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner:\ud800:EUR:5",
+   [
+    "a"
+   ]
+  ],
+  "text": null
+ },
+ {
+  "flags": [
+   "built_without_owner:most:EUR:999999999999999999"
+  ],
+  "text": "“most” is built but has no owner set. This investment case leaves out its purchase cost of € 1,000,000,000,000 m. The project and equity NPV and IRR also leave out what it saves or earns, so they can be too low or too high. Choose its owner in Commercial & parties, under Parties, Asset owners, then check its start date (COD) and degradation in the finance inputs."
+ }
+]

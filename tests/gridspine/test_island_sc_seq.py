@@ -26,6 +26,7 @@ from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_island_relays import feeder
 from tests.gridspine.test_island_sc import a_genset_island, two_converters
 from tests.gridspine.test_island_schema import gfm_bess
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 
 SQ3 = math.sqrt(3.0)
 
@@ -225,6 +226,18 @@ def test_a_neutral_resistor_adds_three_times_itself_without_correction():
     assert fl["ik1_max_ka"] == pytest.approx(SQ3 * 1.1 * 33.0 / abs(z), rel=1e-9)
 
 
+def test_half_the_units_leave_half_the_neutral_resistors():
+    from gridspine.static.frequency import _running_campus
+
+    campus = build_campus(genset_island("resistance", r_n=20.0))
+    fl = row(SEQ.unbalanced_fault_levels(_running_campus(campus, {"G": 0.5})), "PCC")
+    # half the machines and half the resistors in parallel: every impedance doubles
+    z = 2 * (_genset_z(0.15) + _genset_z(0.17) + _genset_z(0.06) + 3 * 20.0)
+    assert fl["ik1_max_ka"] == pytest.approx(SQ3 * 1.1 * 33.0 / abs(z), rel=1e-9)
+    assert campus.island["units"]["G"]["values"]["r_n_ohm"] == 20.0          # the campus itself is not changed
+    assert _running_campus(campus, {"G": 1.0}) is campus
+
+
 def test_a_genset_without_its_sequence_reactances_takes_x2_xd_and_x0_04_xd():
     fl = row(SEQ.unbalanced_fault_levels(build_campus(genset_island(x2=None, x0=None))), "PCC")
     z = _genset_z(0.15) * 2 + _genset_z(0.4 * 0.15)
@@ -342,7 +355,7 @@ def test_an_unknown_fault_kind_is_refused():
 def test_the_voltage_factor_follows_iec_and_pandapower():
     assert SEQ.c_factor(20.0, "max") == SEQ.c_factor(0.4, "max") == 1.1
     assert SEQ.c_factor(20.0, "min") == 1.0
-    assert SEQ.c_factor(0.4, "min") == 0.95
+    assert SEQ.c_factor(0.4, "min") == 0.90
 
 
 @pytest.mark.parametrize("oltc", [False, True])

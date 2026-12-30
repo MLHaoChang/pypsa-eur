@@ -12,7 +12,8 @@ its capex:
   connection at the bus);
 * ``not sized``: an asset the study did not size (a harmonic filter design
   that is not evaluated, finds no passing set or did not run, DC review 08).
-  Only a chosen filter set builds: an indicative set has no row.
+  Only a chosen filter set builds: an indicative set is one ``not sized`` row
+  that says what is missing.
 
 A declared rating below the chosen one is reported as ``declared_rating``
 with ``flag = "declared_below_chosen"``; the campus file is never changed.
@@ -742,6 +743,8 @@ def _filter_governing(row: dict, b: dict) -> str:
         )
     if row.get("spectrum") == hf.DEMO_SPECTRUM:
         text += f"; {hf.DEMO_SPECTRUM}"
+    if hf.NO_BACKGROUND in str(row.get("note") or ""):
+        text += f". {hf.NO_BACKGROUND}"
     return text
 
 
@@ -762,8 +765,8 @@ def _filters(run: Path) -> tuple[list, list]:
     it (``_harmonic_filter_results``). Only a chosen set builds (W1): one row per branch, priced per
     fundamental Mvar from the pinned pack row (assumed). "No filter needed" reads as none needed; a design
     that is not evaluated, finds no passing set, could not run or does not read is one row with no rating
-    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results, but one sized
-    while harmonic sources had no inputs is a row that names them (E6-03)."""
+    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results, but one with
+    harmonic sources without inputs (E6-03) or a limit not judged (E6-02) is a row that names them."""
     from services import campus_electrical_service as ce
 
     design = ce._harmonic_filter_results(run)
@@ -780,9 +783,14 @@ def _filters(run: Path) -> tuple[list, list]:
             f"not sized: the filter design could not run ({design['error']})",
         ), []
     if state == "indicative":
-        known_only = ce.filter_known_only(design)
+        open_reason = ce.filter_open_reason(design)
         return (
-            _no_filter("not sized", f"not sized: {known_only}") if known_only else []
+            _no_filter(
+                "not sized",
+                f"not sized{'. ' if open_reason[0].isupper() else ': '}{open_reason}",
+            )
+            if open_reason
+            else []
         ), []
     if state != "chosen":
         note = design["rows"][0]["note"] if design["rows"] else ""
@@ -791,7 +799,7 @@ def _filters(run: Path) -> tuple[list, list]:
         governing = (
             note
             if state == "not evaluated"
-            else "not sized: no candidate passes at every corner"
+            else "not sized: no candidate passes at every fault level"
         )
         return _no_filter("not sized", governing), []
     row = next(r for r in design["rows"] if r["verdict"] == "chosen")
@@ -966,9 +974,17 @@ _HEAD = {
 def to_xlsx(schedule: dict) -> bytes:
     """Two sheets: ``Schedule`` (the rows, in order) and ``Assumptions``. The
     rows are the schedule's own, so a DC 14 layout run's are folded; each
-    folded asset names its unit span."""
+    folded asset names its unit span. A schedule of a run that is out of date
+    says so on a first sheet."""
+    from services import out_of_date
+
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as xw:
+        if schedule.get("stale"):
+            words = out_of_date.words(out_of_date.DC_GRID_STUDY)
+            pd.DataFrame([words]).to_excel(
+                xw, sheet_name="Out of date", index=False, header=False
+            )
         pd.DataFrame(schedule["rows"], columns=COLUMNS).assign(
             kind=[KIND_LABELS.get(r["kind"], r["kind"]) for r in schedule["rows"]]
         ).rename(columns=_HEAD).to_excel(xw, sheet_name="Schedule", index=False)
@@ -985,6 +1001,7 @@ def for_project(project) -> dict:
     from services import campus_electrical_service as ce
 
     ce.require_engine()
+    ce.refuse_closed(project)
     d = ce.campus_dir(project)
     run = d / "run"
     if not (run / cs.SIZING_TRAFO_CSV).is_file():

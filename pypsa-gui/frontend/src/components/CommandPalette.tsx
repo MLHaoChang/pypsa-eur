@@ -431,7 +431,10 @@ function useCommands(mode: PaletteMode): Command[] {
               toast('Use header Save button — it prompts for a name')
               return
             }
-            await saveProjectQuietly(currentProject, true)
+            if (!(await saveProjectQuietly(currentProject, true))) {
+              toast.error(`Could not save “${currentProject}”. The Save button in the header says why.`)
+              return
+            }
             qc.invalidateQueries({ queryKey: nk(currentProject, 'undoInfo') })
             qc.invalidateQueries({ queryKey: ['projects'] })
             toast.success(`Saved · ${currentProject}`)
@@ -626,6 +629,7 @@ function useCommands(mode: PaletteMode): Command[] {
                 toast.success(`Opened “${p.name}”`, { id: tId })
                 break
               case 'noop':
+              case 'stayed':
                 toast.dismiss(tId)
                 break
               case 'abort-failed':

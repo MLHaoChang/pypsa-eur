@@ -40,7 +40,9 @@ from deps import optional_user, resolve_request_session
 from services import project_acl, project_write_gate, stream_access
 from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
-from services.solve_queue import _TERMINAL, CHAINED_KINDS, KIND_CHAIN_FEEDBACK, KIND_SOLVE, _row_epoch, solve_queue
+from services.solve_queue import (
+    _TERMINAL, CHAINED_KINDS, KIND_CHAIN_FEEDBACK, KIND_INTEGRATED_DESIGN, KIND_SOLVE, _row_epoch, solve_queue,
+)
 
 router = APIRouter()
 
@@ -379,6 +381,25 @@ def _job_view_only(db: DBSession, user: User, job: dict) -> bool:
 def _require_job_writable(db: DBSession, user: User, job: dict) -> None:
     if _job_view_only(db, user, job):
         raise project_write_gate.refusal()
+
+
+def job_projects(db: DBSession, user: User, job_id: str | None) -> list:
+    """The project of job `job_id`; without an id, each project with a waiting
+    job that `cancel_queued` would cancel for this caller. By id, sorted."""
+    from db.models import Project
+
+    if job_id is None:
+        jobs = [
+            job for job in solve_queue.list_jobs()
+            if job.get("status") == "queued" and not _job_view_only(db, user, job)
+        ]
+    else:
+        parsed = _parse_job_id(job_id)
+        job = parsed and (solve_queue.get_job(parsed) or _persisted_public_or_none(parsed))
+        jobs = [job] if job else []
+    prefix = _org_prefix(db, user)
+    ids = {_project_uuid(job, prefix) for job in jobs} - {None}
+    return [p for i in sorted(ids) if (p := db.get(Project, i)) is not None]
 
 
 def _parse_job_id(job_id: str) -> uuid.UUID | None:
@@ -1051,7 +1072,10 @@ def requeue_job(
         # job would run without one.
         raise HTTPException(409, {
             "error_kind": "requeue_not_supported",
-            "message": "This run belongs to a comparison or sensitivity study. "
+            "message": "An integrated design is not started from this list. "
+                       "Start it again in the integrated design."
+            if kind == KIND_INTEGRATED_DESIGN else
+                       "This run belongs to a comparison or sensitivity study. "
                        "Start it again from that study.",
         })
     if kind == KIND_SOLVE:

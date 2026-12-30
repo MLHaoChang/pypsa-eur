@@ -322,7 +322,7 @@ def failed_on_the_limit(state):
     assert (state['status'], state['condition']) == ('failed', 'time_limit'), state
     assert state['objective'] is None
     assert state['failure']['category'] == 'time_limit'
-    assert any('without a feasible solution' in line for line in log_lines())
+    assert any('without a valid plan' in line for line in log_lines())
 
 
 def test_the_hard_uc_solves_without_a_limit(seam):

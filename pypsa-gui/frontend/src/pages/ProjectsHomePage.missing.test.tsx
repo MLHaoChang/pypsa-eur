@@ -82,6 +82,17 @@ describe('a project whose files are gone', () => {
     expect(within(card).queryByText(/^Open project$/)).toBeNull()
   })
 
+  it('says when its details cannot be read, with no counts, and can be opened', async () => {
+    listed.push(project({ details_unreadable: true }))
+
+    renderPage()
+
+    const card = (await screen.findByText('Vanishing')).closest('li') as HTMLElement
+    expect(within(card).getByText('Its details cannot be read')).toBeTruthy()
+    expect(within(card).queryByText(/buses|snapshots/)).toBeNull()
+    expect(within(card).getByText(/^Open project$/)).toBeTruthy()
+  })
+
   it('leaves an ordinary empty project alone', async () => {
     // The mutation this invites is flagging on `bus_count === 0`, which would
     // brand every newly created project as broken.
