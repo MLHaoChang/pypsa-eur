@@ -66,6 +66,13 @@ NOT_EVERY_SET = (
     "the upper end, each of them was taken out alone, in part and as a whole, and all "
     "of them together."
 )
+BATTERY_CUT_OFF = (
+    "A battery of this site is cut off from the load in some hours, or the loads it "
+    "reaches need less than it can give. How often that interrupts the load in an "
+    "outage too rare for the simulated years is not in the upper end."
+)
+#: After ``surplus.Hidden.note``. More hours short can also join two interruptions.
+EITHER_WAY = "So the number of interruptions can be higher or lower than the one shown."
 NO_CRITICAL = "No load is named critical."
 ORDER_DECIDES = "It depends on whether the critical load is cut last."
 OTHER_ORDERS = (
@@ -280,6 +287,8 @@ def interruptions(
     ``range``: 95 % (``outage_range``), with ``few_draws`` where the estimate does
     not stand alone; ``most_by_one_outage``, a year: what an outage no draw holds
     counts for in the upper end (``unseen_outage``), and ``unseen`` says so. ``upper_end_lacks``: what the upper end does not hold yet.
+    ``loads_apart``: in a period in which some supply reaches only some loads
+    (``surplus``), why neither end stands.
 
     ``critical``: ``{"does_not_apply": reason}`` without one, else the
     ``counts`` a goal is held against. ``cut_last``: the project states that the
@@ -302,7 +311,11 @@ def interruptions(
         weighted_range,
     )
     from services.adequacy.run_up import repeated
-    from services.adequacy.unseen_outage import most_by_one_outage, too_many_sets
+    from services.adequacy.unseen_outage import (
+        battery_cut_off,
+        most_by_one_outage,
+        too_many_sets,
+    )
 
     count = Count(critical)
     # A target no run meets: exactly ``draws``.
@@ -331,6 +344,12 @@ def interruptions(
         *([FEEDERS_NOT_GIVEN] if feeders is None else []),
         *(FEEDERS_LEFT_OUT.format(names=x) for x in left_out),
         *([NOT_EVERY_SET] if too_many_sets(inputs, areas) else []),
+        *([BATTERY_CUT_OFF] if battery_cut_off(inputs, areas) else []),
+    ]
+    apart = [
+        x.hidden
+        for x in (inputs, *(a.grid for a in areas if a.grid is not None))
+        if x.hidden is not None
     ]
     out: dict = {}
     for label, a, b in inputs.periods:
@@ -373,9 +392,11 @@ def interruptions(
                     _union(float(own[s].mean()), short, total) / years
                 )
         counts = [s for s in subjects if s != ALL_LOAD]
+        here = [f"{x.note} {EITHER_WAY}" for x in apart if x.hours[a:b].any()]
         out[label] = {
             **rows,
             "upper_end_lacks": lacks,
+            **({"loads_apart": here} if here else {}),
             "critical": {"counts": counts}
             if counts
             else {"does_not_apply": NO_CRITICAL},
@@ -386,6 +407,7 @@ def interruptions(
         "short_interruptions": {"not_judged": SHORT_NOT_JUDGED},
         "notes": [
             *lacks,
+            *(f"{x.note} {EITHER_WAY}" for x in apart),
             *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
             *([AS_THE_YEAR_BEFORE] if carried else []),
         ],

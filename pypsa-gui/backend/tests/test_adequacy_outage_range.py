@@ -271,3 +271,43 @@ def test_less_than_a_year_decides_nothing():
 def test_the_spread_is_measured_from_ten_draws_with_one_on():
     ten, nine = (rng.weighted_range(np.ones(n), 1.0) for n in (10, 9))
     assert ten[0] == 1.0 > nine[0]
+
+
+def test_where_loads_lie_apart_a_goal_is_neither_reached_nor_missed():
+    """The farm's 70 MW and the diesel's 50 MW seem to serve 61 MW but for two hours a
+    day, one interruption each day. In truth the cable is shut and the site is short all
+    day, so nothing begins there (E4-38)."""
+    from services.adequacy.link_supply import sampled_fleet
+    from tests.test_mc_unconnected_supply import _two_islands
+
+    n = _two_islands()
+    n.links["outage_rate_value"] = 0.0
+    n.generators_t.p_max_pu["wind"] = np.where(np.isin(range(24), (3, 4)), 0.0, 1.0)
+    n.snapshot_weightings.loc[:, :] = 365.0
+    fleet = sampled_fleet(n)
+    got = of.interruptions(
+        fleet, draws=20, critical=of.critical_load(n, ["load"]), feeders=()
+    )
+    period = got["by_period"]["ALL"]
+    assert period[of.CUT_FIRST]["per_year"] == pytest.approx(365.0)
+    (why,) = period["loads_apart"]
+    assert why == f"{fleet.hidden.note} {of.EITHER_WAY}" and why in got["notes"]
+    for goal in (3.0, 1000.0):
+        assert rng.against_goal(period, goal) == {
+            "state": of.NOT_DECIDED,
+            "reasons": [why],
+        }
+    joined = {k: v for k, v in period.items() if k != "loads_apart"}
+    assert rng.against_goal(joined, 3.0) == {"state": of.MISSED}
+
+
+@pytest.mark.parametrize("where, said", [("windfarm", True), ("site", False)])
+def test_the_upper_end_says_that_a_battery_is_cut_off_in_some_hours(where, said):
+    from services.adequacy.link_supply import sampled_fleet
+    from tests.test_mc_unconnected_supply import _with_battery
+
+    n = _with_battery(range(3), where=where)
+    n.snapshot_weightings.loc[:, :] = 365.0
+    got = of.interruptions(sampled_fleet(n), draws=2)
+    lacks = got["by_period"]["ALL"]["upper_end_lacks"]
+    assert (of.BATTERY_CUT_OFF in lacks) is said

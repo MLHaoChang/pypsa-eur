@@ -64,11 +64,14 @@ def against_goal(period: dict, goal: float) -> dict:
     most ``goal`` a year. A site has one order of load shedding and nobody stated it:
     reached when the upper end of every count reaches the goal, missed when the lower
     end of every count misses it, else not decided, with every ``reasons``. While the
-    upper end lacks something, the goal is not reached."""
+    upper end lacks something, the goal is not reached. Where some supply reaches only
+    some loads (``loads_apart``), neither end stands."""
     if "not_judged" in period:
         return {"state": NOT_DECIDED, "reasons": [period["not_judged"]]}
     if "does_not_apply" in period["critical"]:
         return dict(period["critical"])
+    if apart := period.get("loads_apart"):
+        return {"state": NOT_DECIDED, "reasons": list(apart)}
     ends = [period[s]["range"] for s in period["critical"]["counts"]]
     reached = [high <= goal for _, high in ends]
     missed = [low > goal for low, _ in ends]

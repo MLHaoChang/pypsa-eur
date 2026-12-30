@@ -37,7 +37,7 @@ from services.adequacy.outage_frequency import ALL_LOAD, CUT_FIRST, CUT_LAST
 from services.adequacy.plant_chain import shares_at
 from services.adequacy.run_up import stretches_in
 
-__all__ = ["most_by_one_outage", "too_many_sets"]
+__all__ = ["battery_cut_off", "most_by_one_outage", "too_many_sets"]
 
 #: With more batteries than this each may run empty at any level they reach together.
 MAX_BATTERIES = 3
@@ -182,6 +182,14 @@ def too_many_sets(inputs, areas=()) -> bool:
         for g in (inputs, *grids)
         for x in _changing(g)
     )
+
+
+def battery_cut_off(inputs, areas=()) -> bool:
+    """Whether a battery gives less in some hours than its power, since no open path
+    leads from it to a load or the loads it reaches need less (E4-38). It then stops
+    without running empty, which ``_most`` does not look for."""
+    sides = (inputs, *(a.grid for a in areas if a.grid is not None))
+    return any(s.connected is not None or s.limits for x in sides for s in x.storage)
 
 
 def _loads(inputs) -> list[np.ndarray]:
