@@ -156,11 +156,18 @@ def machine_mw_of(row) -> float | None:
     return cls.machine_mw if cls else None
 
 
+#: The most machines of a park that are told apart: what is worked out per machine has to end for any size typed in.
+MAX_MACHINES = 100_000
+
+
 def machines(capacity_mw: float, machine_mw: float | None) -> int:
     """How many whole machines a park of ``capacity_mw`` holds, at least one: rounding down averages less."""
     if not machine_mw or not machine_mw > 0.0:
         return 1
-    return max(1, math.floor(float(capacity_mw) / machine_mw + 1e-9))
+    if not math.isfinite(capacity_mw):
+        raise AssumedRangeError("the size of the park is not a finite number")
+    count = math.floor(min(float(capacity_mw) / machine_mw + 1e-9, MAX_MACHINES))
+    return max(1, count)
 
 
 def machines_in(chain, start: int, end: int) -> int:

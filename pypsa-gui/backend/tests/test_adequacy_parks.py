@@ -69,6 +69,36 @@ def test_the_number_of_machines_rounds_down_and_is_at_least_one():
     assert R.machines(500.0, None) == R.machines(500.0, float("nan")) == 1
 
 
+@pytest.mark.parametrize("mw", [1e8, 1e25])
+def test_a_huge_park_has_no_more_than_the_most_machines(mw):
+    """1e8 MW would be a billion inverters, too many for a list with one entry each."""
+    from services.adequacy import joint_outages as J
+    from services.adequacy.mc import MCInputs
+
+    assert R.machines(mw, 0.1) == R.MAX_MACHINES == 100_000
+    assert R.machines(9_999.9, 0.1) == 99_999
+    park = _park(_net(mw, cls="solar_park"))
+    assert (park.machines, park.capacity_mw) == (100_000, mw)
+    site = MCInputs(
+        units=(park,),
+        residual=np.full(24, 10.0),
+        weights=np.ones(24),
+        periods=(("ALL", 0, 24),),
+    )
+    [(short, _mwh)] = J.figures(site)
+    assert short == pytest.approx(0.0, abs=1e-6)
+    states = J._park_states(park.machines, park.q)
+    assert len(states) <= J.PARK_LEVELS and sum(x for _, x in states) == pytest.approx(1.0)  # fmt: skip
+
+
+@pytest.mark.parametrize("mw", [math.inf, math.nan])
+def test_a_size_that_is_no_finite_number_is_refused(mw):
+    with pytest.raises(R.AssumedRangeError, match="not a finite number"):
+        R.machines(mw, 0.1)
+    # The fleet counts such a size as nothing, so no study gets that far.
+    assert "park" not in {u.name for u in fleet_and_residual(_net(mw))[0]}
+
+
 def test_a_park_of_any_size_keeps_its_rate_and_its_capacity():
     out = R.CLASSES["wind_farm"].range.bad.out
     for mw, machines in ((20.8, 4), (52.0, 10), (520.0, 100)):
