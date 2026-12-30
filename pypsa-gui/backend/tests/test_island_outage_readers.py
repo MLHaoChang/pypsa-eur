@@ -9,6 +9,7 @@ import json
 
 import pandas as pd
 import pytest
+from fastapi import HTTPException
 from gridspine.static.outage_check import COLUMNS, RULE
 
 from services import campus_electrical_service as ce
@@ -172,6 +173,15 @@ def test_a_failed_fuel_check_is_a_failure_and_not_a_gap(saved):
         _run(saved, PASSING, {"verdict": "fail", "why": "too small", "hours": 24.0})
     )
     assert found.short and found.verdict.startswith("fails") and not found.gaps
+
+
+def test_the_refusal_of_a_fuel_failure_does_not_blame_the_calculation(saved):
+    _run(saved, PASSING, {"verdict": "fail", "why": "too small", "hours": 24.0})
+    with pytest.raises(HTTPException) as exc:
+        cic._cuts_to_apply(saved, [])
+    said = str(exc.value.detail)
+    assert "too small" in said and civ.NEXT_STEP in said
+    assert civ.CALCULATION_FAILED not in said
 
 
 def test_a_time_that_cannot_be_carried_counts_its_hours(saved):

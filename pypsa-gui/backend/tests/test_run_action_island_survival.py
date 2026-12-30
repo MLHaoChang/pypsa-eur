@@ -1797,7 +1797,13 @@ def test_fuel_that_fails_or_is_not_judged_is_no_pass(hub, monkeypatch, verdict, 
         hub, monkeypatch, _summary(fuel=fuel, failing_hours=[[2030, 5]])
     )
     out = run_actions.mg_frequency(hub, task, 7)
-    assert out["hours"] == [(2030, 5)] and words in out["not_judged"]
+    assert out["hours"] == [(2030, 5)]
+    # a fuel failure is a failure; only an unjudged fuel check is something left unjudged
+    said_in = "fuel_short" if verdict == "fail" else "not_judged"
+    assert words in out[said_in]
+    assert verdict != "fail" or words not in out.get("not_judged", "")
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "fail" and words in str(g)
 
 
 @pytest.mark.parametrize(

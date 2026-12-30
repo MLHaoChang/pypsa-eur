@@ -191,3 +191,17 @@ def test_psse_takes_given_hours_and_refuses_one_the_run_lacks(tmp_path):
     assert [b.path.name for b in D.psse_campus(run, hours=[(2030, 1)])] == [f"{name}_p2030_h1"]
     with pytest.raises(ContractError, match="no hour 7"):
         D.psse_campus(run, hours=[(2030, 7)])
+
+
+def test_a_time_asked_with_two_values_is_not_judged_hour_by_hour(tmp_path):
+    run = write_run(tmp_path / "run", campus_spec())
+    out = D.island_frequency_campus(run, differences={"sustained_h": (4.0, 1.0)})
+    assert not out["outage"]["failing"]
+    assert set(pd.read_csv(run / D.ISLAND_OUTAGE_CSV)["verdict"]) == {"not judged"}
+
+
+def test_fuel_hours_with_two_values_are_not_judged_even_where_the_campus_file_asks_none(tmp_path):
+    # the settings ask for 24 h and the campus file for none: never "not asked"
+    run = write_run(tmp_path / "run", campus_spec())
+    out = D.island_frequency_campus(run, differences={"fuel_autonomy_h": (24.0, None)})["fuel"]
+    assert out["verdict"] == "not judged" and out["hours"] == 24.0, out
