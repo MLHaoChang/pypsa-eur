@@ -49,8 +49,9 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 72 | #3557 | d37774a7 | #3551 #3555 #3553 #3419 #3469 #3535 #3549 | **live 08:58Z 30 Dec, master 97395856** |
 | 73 | #3558 | 8b1794a0 | #3516 #3528 #3443 #3532 #3546 | **live 09:04Z 30 Dec, master 87926ac9** |
 | 74 | #3562 (closed) | 979b30a2 | #3541 #3552 | never lands; both are in batch 76 |
-| 75 | #3565 | 1ef80025 | #3277 #3299 #3230 #3450 #3545 #3563 | on master 87926ac9; full test runs since 10:35Z 30 Dec |
-| 76 | #3566 | 5740ccef | #3541 #3552 | on batch 75; full test runs since 11:30Z 30 Dec |
+| 75 | #3565 (closed) | 1ef80025 | #3277 #3299 #3230 #3450 #3545 #3563 | never lands: green, but a gate file would land in a version nobody reviewed; #3563 is in batch 77, the group gets new heads |
+| 76 | #3566 | 5740ccef | #3541 #3552 | never lands (stands on batch 75); its run goes on as evidence |
+| 77 | #3568 | f5769cf7 | #3563 #3541 #3552 | on master 87926ac9; full test runs since 12:24Z 30 Dec |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
