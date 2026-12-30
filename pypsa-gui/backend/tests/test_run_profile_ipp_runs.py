@@ -95,7 +95,9 @@ def test_a_run_solves_then_waits_on_the_case_which_spends_the_aged_solves(
     from harness import run_report
     from services import run_envelope, run_profiles
     from services.reports.evidence import SECTION_TITLES
+    from services.results import ageing
 
+    ageing.clear_cache()  # another test may have solved the same aged side
     # @4's grant and budget on @1's stages, whose explore stage asks the user nothing.
     four = run_profiles.PROFILES["eh_ipp_hybrid@4"]["envelope"]
     one = run_profiles.PROFILES[REF]

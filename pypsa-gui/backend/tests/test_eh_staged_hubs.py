@@ -287,8 +287,9 @@ def test_the_h2_hub_plans_electrolysis_for_the_growing_offtake(reset_backend, mo
     # Re-measured 2026-10-21 (GS-2b): the electrolysers cost the row's price per MW of electrical
     # input, not x0.68; the demo NPV was +14.6 M EUR, is -2.65 M (same tolerance).
     # REAL-RATE-1: sized at 4.9 % real it is +0.31 M; on the nominal basis -2 645 035 comes back exactly.
-    # E5-21: 307 936 before the aged solves replaced the share-of-saving charge.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(418_838.0, rel=0.01)
+    # E5-21: 307 936 before the aged solves replaced the share-of-saving charge; 418 838
+    # read at half the loss alone.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(359_066.0, rel=0.01)
 
 
 def _h2_case(n, cfg, state):
