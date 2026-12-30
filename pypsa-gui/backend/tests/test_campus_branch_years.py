@@ -135,3 +135,15 @@ def test_an_earlier_study_of_other_projects_stays(project):
     ce.run(row, {"k": 1})
     before_build_years(row)
     assert not ce.get_state(row)["stale"]
+
+
+def test_an_earlier_study_is_out_of_date_with_a_connection_that_grows(project, monkeypatch):
+    row = project(new=2030)
+    without_years(row)
+    ce.run(row, {"k": 1})
+    before_build_years(row)
+    grows = {"later": {}, "partly_there": {"BR": [2030]}, "notes": ["n"]}
+    monkeypatch.setattr(ce.cs, "branch_year_differences", lambda n, spec: grows)
+    ce._read_later_branches.cache_clear()
+    assert ce.get_state(row)["stale"]
+    ce._read_later_branches.cache_clear()

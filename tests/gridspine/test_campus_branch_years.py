@@ -22,6 +22,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static import branch_years as BY
 from gridspine.static import frequency as F
 from gridspine.static import island_hours as IH
+from gridspine.static.campus_compliance import _not_supplied, supply_of
 from gridspine.static.campus_flow import (
     apply_hour,
     size_transformers,
@@ -292,8 +293,23 @@ def test_a_bus_where_nothing_draws_has_no_voltage_and_no_fault_level():
     f = solve_cases(campus, rows(hour={**HOUR, "DC_3": 0.0}))["intact"]
     assert f.converged and f.not_supplied == ("MV3",)
     assert "MV3" not in set(f.bus["bus"])
-    levels = campus_fault_levels(campus, {"GEN1"})
+    levels = campus_fault_levels(campus, {"GEN1"}, end_of_fault=True)
     assert set(levels["bus"]) == {"PCC", "MV1", "MV2"}
+
+
+def test_a_period_in_which_nothing_draws_at_a_bus_is_named():
+    campus = build_campus(later_board())
+    flows = {
+        (period, 0): solve_cases(
+            BY.at_period(campus, period), rows(hour={**HOUR, "DC_3": p_mw})
+        )
+        for period, p_mw in ((2030, 0.0), (2040, -10.0))
+    }
+    voltage = [{"check": "campus_voltage", "detail": "worst at MV1"}]
+    _not_supplied(voltage, supply_of(campus, flows), pd.DataFrame())
+    assert voltage[0]["detail"] == (
+        "worst at MV1; in 2030 nothing to judge at bus “MV3”: no supply, and nothing draws there"
+    )
 
 
 # -- purchases ------------------------------------------------------------------
@@ -330,6 +346,26 @@ def test_a_group_is_bought_for_the_first_period_that_needs_it(
         assert list(new["invest_period"]) == [year]
         assert list(new["library_id"]) == ["T63"]
     assert bool(sizing["adequate"])
+
+
+def test_a_unit_bought_beside_the_existing_ones_stands_as_long_as_they_do(tmp_path):
+    spec = existing_campus()
+    for unit in spec["campus"]["transformers"].values():
+        unit.update(existing=True, build_year=t(2020), lifetime=t(50))
+    table, sel = dark_hours((2030, 50.0))
+    out = select_assets(
+        spec,
+        table,
+        sel,
+        existing_lib(tmp_path),
+        ReactiveRequirement(100.0, "band", "assumed"),
+        PROFILE,
+    )
+    found = out["spec"]["campus"]["transformers"]
+    assert {"TR1", "TR2"} < set(found)
+    for name in set(found) - {"TR1", "TR2"}:
+        new = found[name]
+        assert (new["build_year"]["value"], new["lifetime"]["value"]) == (2020, 50)
 
 
 @pytest.mark.parametrize(

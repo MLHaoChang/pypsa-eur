@@ -353,6 +353,15 @@ def test_a_connection_counts_only_the_links_that_stand(links, want):
         assert not found
 
 
+def test_a_connection_that_is_not_there_yet_is_not_one_that_is_partly_there():
+    n = connected((42, 2040, 50, True), (60, 2040, 50, True))
+    draft = draft_campus(n).spec
+    ((name, trafo),) = draft["campus"]["transformers"].items()
+    del trafo["build_year"], trafo["lifetime"]
+    found = D.branch_year_differences(n, draft)
+    assert found["later"] == {name: [2030]} and "partly_there" not in found
+
+
 def test_a_gap_between_two_links_of_a_connection_counts():
     # the pair carries as much as either link, so only the year with neither is wrong
     links = (42, 2030, 5, True), (42, 2040, 50, False)
@@ -381,9 +390,7 @@ def test_a_project_with_a_connection_that_grows_passes_nothing_in_the_early_year
     table = pd.read_csv(run / D.COMPLIANCE_CSV)
     assert "pass" not in set(table["status_as_is"]) | set(table["status_with_measures"])
     loading = table.set_index("check").loc["campus_voltage"]
-    assert (
-        "counts links of" in loading["detail"]
-    )
+    assert "counts links of" in loading["detail"]
 
 
 def test_no_resonance_reads_clear_while_a_year_is_missing(tmp_path, monkeypatch):

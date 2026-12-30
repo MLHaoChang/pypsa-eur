@@ -52,9 +52,7 @@ def feeder_run(tmp_path, stated, dp_up=(2.0, 2.0, 40.0), **kw):
 def fails_at_hour_2(run):
     """``run`` with 45 MW imported in hour 2, more than the units that run there can take over."""
     hourly = pd.read_csv(run / D.HOURLY_CSV)
-    hourly.loc[
-        (hourly["hour"] == 2) & (hourly["unit_id"] == "DC_LOAD"), "p_mw"
-    ] = -60.0
+    hourly.loc[(hourly["hour"] == 2) & (hourly["unit_id"] == "DC_LOAD"), "p_mw"] = -60.0
     hourly.to_csv(run / D.HOURLY_CSV, index=False)
     return run
 
@@ -126,16 +124,10 @@ def test_without_the_build_year_no_event_of_the_period_passes(tmp_path):
 def test_a_planned_opening_of_the_period_does_not_pass_either(tmp_path):
     s = campus_spec(scenarios=("planned",))
     run = write_run(tmp_path / "run", s)
-    assert (
-        D.island_frequency_campus(run)["planned_infeasible_hours"]
-        == []
-    )
+    assert D.island_frequency_campus(run)["planned_infeasible_hours"] == []
     assert pd.read_csv(run / D.FREQ_PLANNED_CSV)["feasible"].map(F.passed).all()
     (run / D.BRANCH_YEARS_JSON).write_text(json.dumps({"later": {"NEWC": [2030]}}))
-    assert (
-        D.island_frequency_campus(run)["planned_infeasible_hours"]
-        == []
-    )
+    assert D.island_frequency_campus(run)["planned_infeasible_hours"] == []
     assert pd.read_csv(run / D.FREQ_PLANNED_CSV)["feasible"].isna().all()
 
 
@@ -179,6 +171,25 @@ def test_the_island_faults_say_that_the_network_is_not_known(tmp_path):
     assert "not_judged" not in D.island_static_campus(
         feeder_run(tmp_path / "y", stated=True)
     )
+
+
+def test_a_relay_of_a_period_without_a_known_network_is_not_judged_in_the_run(
+    tmp_path, monkeypatch
+):
+    run = feeder_run(tmp_path, stated=False)
+    real = IH.island_static_study
+
+    def with_a_relay(*args, **kwargs):
+        study = real(*args, **kwargs)
+        relay = {"period": 2030, "hour": 0, "relay": "R1", "case": "3ph"}
+        relay |= {"verdict": IH.SC.SEES, "detail": ""}
+        study.relays = pd.DataFrame([relay])
+        return study
+
+    monkeypatch.setattr(IH, "island_static_study", with_a_relay)
+    D.island_static_campus(run)
+    (relay,) = pd.read_csv(run / D.ISLAND_STATIC_CSV["relays"]).to_dict("records")
+    assert (relay["verdict"], relay["detail"]) == ("not judged", WHY)
 
 
 #: Wide enough for the battery and the PV unit together, too wide for the PV unit alone.

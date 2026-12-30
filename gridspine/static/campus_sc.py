@@ -110,18 +110,18 @@ def _unfed(campus) -> set:
     return dead_buses(net)
 
 
-def _end_of_fault_ka(campus, installed, island, net, unfed) -> dict:
+def _end_of_fault_ka(campus, installed, island, net) -> dict:
     """``{bus index: (kA, settled)}``: the minimum at each bus with the cables as hot as
     ``fault_heat.CLEARING_S`` of that fault leave them. The temperatures come
     from the sequence networks (``island_sc_seq.hot_net``), the current from
-    the minimum case of ``net``, as ``ikss_min_ka``. A bus of ``unfed`` has none."""
+    the minimum case of ``net``, as ``ikss_min_ka``."""
     from gridspine.static import fault_heat as FH
     from gridspine.static import island_sc_seq as SEQ
     from gridspine.static.island_sc import _sources
 
     sources, cache, out = _sources(campus, installed), {}, {}
     names = net.line["name"].astype(str)
-    for i in net.bus.index.difference(list(unfed)):
+    for i in net.bus.index:
         _, theta, settled = SEQ.hot_net(campus, sources, island, SEQ._gfl_min_case(campus, None), str(net.bus.at[i, "name"]),
                                   "3ph", FH.CLEARING_S, cache)
         net.line["endtemp_degree"] = [theta.get(n, FH.THETA_START_C) for n in names]
@@ -151,7 +151,7 @@ def campus_fault_levels(campus, installed, *, island=False, minimum=True, end_of
     if minimum:
         VF.calc_sc(net, case="min")
     ik_min = net.res_bus_sc["ikss_ka"].copy() if minimum else ik_max * math.nan
-    ik_end = _end_of_fault_ka(campus, installed, island, net, unfed) if end_of_fault else {}
+    ik_end = _end_of_fault_ka(campus, installed, island, net) if end_of_fault else {}
     p = campus.params
     ratings = p[p["param"] == "ik_rated_ka"].set_index("element")
     f_hz = int(round(float(net.f_hz)))
