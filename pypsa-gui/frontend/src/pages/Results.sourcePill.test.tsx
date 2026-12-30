@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 
@@ -48,6 +48,12 @@ async function renderResults() {
   await act(async () => { await new Promise(r => setTimeout(r, 20)) })
 }
 
+// On a loaded machine the reads can outlast renderResults(): wait for the pill to leave "loading…".
+async function renderRead() {
+  await renderResults()
+  await waitFor(() => expect(screen.getByTestId('results-solve-pill').textContent).not.toBe('loading…'), { timeout: 5000 })
+}
+
 beforeEach(() => {
   localStorage.clear()
   useUIStore.setState({ currentProject: 'Demo', compareRailOpen: false, resultsTabRequest: null, uiMode: 'expert' })
@@ -59,21 +65,21 @@ describe('the Results header names the solve (template-e2e 58)', () => {
   it('names the study\'s solve when the results are the study\'s', async () => {
     status.current = { running: false, status: 'idle', condition: null, objective: 7.7e6, solve_time: null }
     decomposition.current = { n_objective: 7.7e6, served_from: 'study' }
-    await renderResults()
+    await renderRead()
     expect(screen.getByTestId('results-solve-pill').textContent).toBe("the reliability study's solve")
   })
 
   it('keeps "not run yet" when nothing answered', async () => {
     status.current = { running: false, status: 'idle', condition: null, objective: null, solve_time: null }
     decomposition.current = null
-    await renderResults()
+    await renderRead()
     expect(screen.getByTestId('results-solve-pill').textContent).toBe('not run yet')
   })
 
   it('says on every tab that a damaged record of battery wear is left out', async () => {
     status.current = { running: false, status: 'idle', condition: null, objective: 7.7e6, solve_time: null }
     decomposition.current = { n_objective: 7.7e6, served_from: 'live', battery_wear_unreadable: true }
-    await renderResults()
+    await renderRead()
     expect((await screen.findByTestId('results-wear-unreadable')).textContent).toContain('leave the wear out. Solve again')
   })
 
@@ -81,7 +87,7 @@ describe('the Results header names the solve (template-e2e 58)', () => {
   it('reads "running" while a solve runs', async () => {
     status.current = { running: true, status: 'running', condition: null, objective: null, solve_time: null }
     decomposition.current = { n_objective: 100, served_from: 'live' }
-    await renderResults()
+    await renderRead()
     expect(screen.getByTestId('results-solve-pill').textContent).toBe('running')
   })
 
@@ -90,7 +96,7 @@ describe('the Results header names the solve (template-e2e 58)', () => {
     const note = 'Run stopped. The results shown are still those of the earlier run.'
     status.current = { running: false, status: 'aborted', condition: 'user_aborted', objective: null, solve_time: null, last_run_note: note }
     decomposition.current = { n_objective: 100, served_from: 'live' }
-    await renderResults()
+    await renderRead()
     expect(screen.getByTestId('results-last-run-note').textContent).toBe(note)
   })
 
@@ -99,14 +105,14 @@ describe('the Results header names the solve (template-e2e 58)', () => {
     status.current = { running: false, status: 'failed', condition: 'infeasible', objective: null, solve_time: null, dispatch: 'fresh',
       last_run_note: `The last run failed. ${shown}`, failure: { category: 'infeasible', title: 'Infeasible', hint: `Check the limits. ${shown}`, detail: null } }
     decomposition.current = { n_objective: 100, served_from: 'live' }
-    await renderResults()
+    await renderRead()
     expect(screen.queryByTestId('results-last-run-note')).toBeNull()
   })
 
   it('names the dispatch solve\'s condition when the live solve answered', async () => {
     status.current = { running: false, status: 'ok', condition: 'optimal', objective: 100, solve_time: 1.5 }
     decomposition.current = { n_objective: 100, served_from: 'live' }
-    await renderResults()
+    await renderRead()
     expect(screen.getByTestId('results-solve-pill').textContent).not.toMatch(/study|not run yet/)
   })
 })
