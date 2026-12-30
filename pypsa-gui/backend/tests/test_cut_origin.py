@@ -234,7 +234,9 @@ def _hub_with_binding_cuts(user_and_db):
     hours = pd.date_range("2030-07-01", periods=6, freq="h")
     n, sidecar = _network(), _sidecar()
     n.set_snapshots(hours)
-    n.optimize(solver_name="highs")  # results for some of the hours only are dropped at a load
+    n.optimize(
+        solver_name="highs"
+    )  # results for some of the hours only are dropped at a load
     sidecar["requirements"]["sustained_h"]["value"] = 3.0
     row = _hub(user_and_db, n, sidecar)
     _solve(row)
@@ -851,9 +853,7 @@ def test_files_that_cannot_be_compared_make_the_origin_unknown_and_stop_no_solve
     assert meta["assistant_solve_input_fingerprint"]
     assert meta["assistant_solve_exact_input_fingerprint"]
     # a damaged island file is another file than the one the cuts were found for
-    said = (
-        co.EARLIER_SITE if broken in ("a list", "a table", "island") else co.UNKNOWN
-    )
+    said = co.EARLIER_SITE if broken in ("a list", "a table", "island") else co.UNKNOWN
     assert (meta[co.META_KEY]["applied"], meta[co.META_KEY]["state"]) == (1, said)
 
 
