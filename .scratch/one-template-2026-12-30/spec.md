@@ -83,3 +83,28 @@ Acceptance: a test over all templates runs the same chain with 1 stage and with 
 6. Any single year between the expansion years can be run on its own on the design as built by then.
 
 Acceptance: a load growing evenly from 250 to 450 MW between 2030 and 2035 is served in 2034; a design sized only for 2030's load is shown as missing the goal. "Stays the same" gives today's figures exactly.
+
+## Every energy type and product, needed and produced (CARRIER-FLEX-1)
+
+1. **Back end: any energy type or product in any template**: electricity, heat (with its temperature level, steam included), cooling, hydrogen, ammonia, concentrate, fuels, and types the user adds with their own unit. No list of allowed types per template, and no branch on a type's name outside one shared description (unit, energy content, CO2, storable or not).
+2. **Needed and produced are entered the same way**, per type:
+   - needed: highest load, hourly shape, growth over the years (the four ways of GROWTH-PATH-1), what happens if it is missed (cost, make-up period), reliability goal;
+   - produced: own equipment (existing or to be sized), purchase, sale, storage, and output growing over the years (the same four ways), as a contract to fulfil or as an upper limit.
+3. **Conversions connect the types** and are sized together with the rest: for example electrolyser, fuel cell, combined heat and power, heat pump, boiler, chiller, ammonia synthesis. Waste heat (data centre, electrolyser) can serve a heat need. Each has efficiency, failure data and cost with a source (SOURCE-FLAG-1).
+4. **Every study covers every type.** An outage that stops the electrolyser must show in delivered hydrogen; a lost boiler in heat not served. Load flow and grid compliance stay electrical and take the electrical side of every conversion. Hydrogen and heat networks inside the site are transport with limits and losses unless a pressure or temperature model is asked for; the result says so.
+5. **Front end: only what the template needs, in its own words and units.** Guided shows the types of the template; "Add an energy type or product" opens the rest. Expert shows all.
+
+| Template | Shown at first | Often added |
+|---|---|---|
+| Data centre | electricity (MW), cooling | waste heat sold, hydrogen for backup |
+| Hydrogen and ammonia hub | hydrogen (t/day), ammonia (t/day), electricity | oxygen and heat sold |
+| Island microgrid | electricity | heat, drinking water |
+| Mining concentrator | concentrate (t/h), electricity | heat |
+| Wind and solar with battery | electricity sold (MW) | hydrogen sold |
+| Your own site | electricity; the site type proposes heat or steam (hospital, industry) | any |
+
+The columns are a proposal; PARAM-REVIEW-1 settles the fields.
+
+Read on master 87926ac9: the own-site template has electrical loads only (`project_templates/eh_site.py:623-624`); the data centre's cooling is an electrical load (`eh_templates.py:844`), and its need for cold is not modelled; load growth already works per type (`services/solver/load_growth.py`); missed hydrogen and heat can be reported per load (`services/adequacy/multi_energy.py`); delivered share of a product under failures exists (`services/adequacy/product_reliability.py`) but is not shown yet. Reuse all of these.
+
+Acceptance: a hospital on "your own site" with electricity and heat, and a data centre with added hydrogen backup, run the whole chain; failing the unit that serves the added type lowers that type's result.
