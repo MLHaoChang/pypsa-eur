@@ -459,8 +459,10 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
             continue
         solves, basis, reason = _stage_estimate(stage, net, pack, ctx)
         if stage == "fmea_top" and solves > ctx["remaining"]:
-            examined, _ = S.fmea_links(contingencies, ctx["remaining"])
-            solves = S.fmea_solve_cost(len(examined))
+            # A link that the plan may still size counts among those to examine: at most so many.
+            later = ctx["class_b"].get("unsized", 0)
+            examined, _ = S.fmea_links(contingencies, ctx["remaining"] - later)
+            solves = S.fmea_solve_cost(len(examined) + later)
         skip_budget = "may_skip_budget" if after_upper else "skipped_budget"
         if (stage not in S.ZERO_SOLVE_STAGES and stage not in S.REQUIRED_STAGES
                 and ctx["remaining"] <= 0):
