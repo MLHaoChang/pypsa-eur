@@ -3252,8 +3252,8 @@ def _switch_control(where: str, unit: dict, change: dict, project_preset: str | 
     return change
 
 
-#: The requirements that have a rule of their own when they are not set (E3-10), so a PATCH can clear them.
-CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s")
+#: The requirements that have a rule of their own when they are not set (E3-10, E4-19), so a PATCH can clear them.
+CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h")
 
 
 def merge_island_patch(config: dict, patch: dict) -> None:

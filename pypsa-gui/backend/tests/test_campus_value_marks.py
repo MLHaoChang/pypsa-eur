@@ -191,6 +191,7 @@ def test_the_island_report_lists_what_counts_as_assumed(word):
             "scenarios": [],
             "linearised_uc": False,
             "ride_through_storage": None,
+            "fuel_pipeline_holds": None,
         },
         "units": {"B": {"kind": "bess", "sources": {"droop_pct": word}}},
     }
