@@ -115,7 +115,7 @@ def _goal_rows(cfg: Any, template: dict | None) -> list[dict]:
     goal = effective_goal(cfg if cfg is not None else {}, template)
     out: list[dict] = []
     for key, label in (
-        ("mc_draws", "Simulation runs per reliability check"),
+        ("mc_draws", "Draws at the first look"),
         ("site_archetype", "Site type"),
     ):
         g = goal[key]
@@ -127,7 +127,7 @@ def _goal_rows(cfg: Any, template: dict | None) -> list[dict]:
             if g["source"] == TEMPLATE
             else "the engine default"
         )
-        shown = f"{value} runs" if key == "mc_draws" else _plain(value)
+        shown = f"{value} draws" if key == "mc_draws" else _plain(value)
         out.append(
             _row(key, label, value, shown, g["source"], reason, GOAL_SECTION, field=key)
         )
@@ -360,6 +360,27 @@ def voll_missing_row() -> dict:
         GOAL_SECTION,
         field="voll",
     )
+
+
+def supply_reach_rows(lines) -> list[dict]:
+    """A row per sentence of ``connected.reach_lines`` (E4-38): a supply the
+    outage figures leave out for want of an open connection to a load, or
+    count for more than its connections carry, or loads added up although
+    nothing joins them."""
+    return [
+        _row(
+            "supply_reach" + (f"/{k}" if k else ""),
+            "Supply larger than its connection"
+            if kind == "larger"
+            else "Supply and loads that no open connection joins",
+            None,
+            note,
+            "derived",
+            "read from the connections' sizes and limits, time step by time step",
+            ASSET_SECTION,
+        )
+        for k, (kind, note) in enumerate(lines)
+    ]
 
 
 def common_cause_row(note: str) -> dict:

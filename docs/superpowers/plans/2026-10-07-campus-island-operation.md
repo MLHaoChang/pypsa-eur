@@ -637,6 +637,10 @@ fail when its row is deleted:
   when nothing they can size (a genset, ride-through/GFM/UPS storage, a fuel
   store) is extendable, or on an operational re-solve (`_ic_operational`,
   set by `freeze_capacities`; the sidecar is not read then).
+  **Changed on 2026-12-29** (owner, FIXED-RESERVES-1): the project's own
+  solve with fixed sizes keeps the rows where the sizes can hold them, and
+  otherwise runs without them and says so (`services/solver/held_reserves.py`).
+  Operational re-solves skip them as before.
 - **Investment periods.** Each period counts only the gensets and storage
   active in it (`activity.active_mask`, as the reserve margin does), and
   takes U_max from those. e(t−1) follows PyPSA's own SoC linkage per unit:

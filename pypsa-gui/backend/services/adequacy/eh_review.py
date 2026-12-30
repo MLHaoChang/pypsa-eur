@@ -22,6 +22,7 @@ import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS
 from services.adequacy.grid_connection import stored_notes
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, STUDY_UNREADABLE, read_stages, readable_report
 from services.request_text import sendable
@@ -29,7 +30,8 @@ from services.request_text import sendable
 log = logging.getLogger(__name__)
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
-_MC_MAX_DRAWS = 2000
+#: E4-32: for a study from before it, whose number of draws was the user's to raise.
+_DRAWS_ON = "run the study again: it now draws outages until the goal is decided"
 
 
 def _num(v) -> float | None:
@@ -51,6 +53,19 @@ def _stored_text(v, most: int) -> str:
     except UnicodeEncodeError:
         return ""
     return v if len(v) <= most else v[: most - 1] + "…"
+
+
+def _goal(cert: dict) -> dict:
+    """What a stored study says of its judgement against the goal, only what can be read."""
+    held = cert.get("goal") if isinstance(cert.get("goal"), dict) else {}
+    ends = held.get("range_h")
+    return {
+        "verdict": _stored_text(held.get("verdict"), 40) or None,
+        "range_h": [_num(x) for x in ends] if isinstance(ends, (list, tuple)) and len(ends) == 2 else None,
+        "settle_draws": _num(held.get("settle_draws")),
+        "settle_reason": _stored_text(held.get("settle_reason"), 200) or None,
+        "limit_draws": _num(held.get("limit_draws")),
+    }
 
 
 def _section(sections: dict, name: str) -> dict:
@@ -100,7 +115,7 @@ def _rare_held(cert: dict) -> dict | None:
     names = held.get("names")
     names = [_stored_text(x, 80) for x in names[:200]] if isinstance(names, list) else []
     need = _num(held.get("draws_needed"))
-    return {"text": text, "names": [x for x in names if x],
+    return {"text": text, "names": [x for x in names if x], **({"apart": True} if held.get("apart") is True else {}),
             "draws_needed": int(need) if need is not None and need >= 1 else None}
 
 
@@ -184,6 +199,15 @@ def _fmt(v, unit: str = "", digits: int = 2) -> str:
         return "n/a"
     s = f"{f:,.{digits}f}".rstrip("0").rstrip(".") if digits else f"{f:,.0f}"
     return f"{s}{(' ' + unit) if unit else ''}"
+
+
+def _reserves_beside(plan: dict, table: dict) -> str:
+    """The table's sentence on the reserves for running without the grid, behind a plan that is picked for its cost and
+    doesn't keep them."""
+    from services.solver.held_reserves import HELD
+
+    note = table.get("reserves_note")
+    return f" {note}" if note and plan.get("island_reserves") != HELD else ""
 
 
 class _Rerun:
@@ -420,18 +444,32 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
         # the cap, settle it; doubling them blindly does not.
-        from services.adequacy.rare_outages import quoted
+        from services.adequacy.rare_outages import outages_of
 
-        need = rare_held["draws_needed"]
-        draws = int(cert.get("draws") or 500)
-        acts = ([_action("run_eh_study", rerun.with_(mc={"draws": need}),
-                         f"set simulation runs per check to {need} (was {draws})")]
-                if need and need <= _MC_MAX_DRAWS else [])
+        acts = []
+        if cert.get("stopped"):
+            acts = [_action("run_eh_study", rerun.with_(),
+                            "run the study again and let it finish")]
+        elif "limit_draws" not in cert:
+            acts = [_action("run_eh_study", rerun.with_(), _DRAWS_ON)]
         add("certification_inconclusive", "medium",
-            "Certification not decided: the runs hold too few outages"
-            + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),
+            "Certification not decided: some supply can't reach every load"
+            if rare_held.get("apart") else
+            "Certification not decided: the draws hold too few outages"
+            + (f" {outages_of(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},
             "Not a failure. " + rare_held["text"], acts)
+    elif verdict == "inconclusive" and (undecided := _stored_text(cert.get("undecided"), 2000)):
+        # E4-32: the study draws on by itself, so no larger number of runs is
+        # left to offer; a stopped one can be run to its end.
+        # B5: what is not known about the connection stands in the batteries' notes.
+        notes = stored_notes(cert.get("batteries")) if cert.get("undecided_by_battery") is True else []
+        add("certification_inconclusive", "medium",
+            "Certification not decided", {**ev, "goal": _goal(cert)},
+            " ".join(["Not a failure.", undecided, *notes]),
+            [_action("run_eh_study", rerun.with_(),
+                     "run the study again and let it finish")]
+            if cert.get("stopped") else [])
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can
         # resolve; doubling cannot settle a floor many times the target. The
@@ -449,20 +487,16 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         parts = isinstance(steps, list) and any(s != 1 for s in steps)
         acts = []
         if isinstance(need, int) and not isinstance(need, bool) \
-                and need <= _MC_MAX_DRAWS:
-            more = min(_MC_MAX_DRAWS, max(need, draws * 2))
-            acts.append(_action("run_eh_study", rerun.with_(mc={"draws": more}),
-                                f"set simulation runs per check to {more} "
-                                f"(was {draws})"))
+                and need <= MAX_LOOP_DRAWS:
+            acts.append(_action("run_eh_study", rerun.with_(), _DRAWS_ON))
             why = (f"Not a failure: with {_draws(draws)}, one full time step "
                    f"without supply is more than the goal. With at least {need} "
                    "draws it is not." if parts else
                    f"Not a failure: {_draws(draws)} cannot show a shortfall "
                    f"as small as the goal: at least {need} draws can.")
         else:
-            why = ("Not a failure: no draw count within the "
-                   f"{_MC_MAX_DRAWS}-draw cap resolves this target, so more "
-                   "draws do not settle it; a larger target does.")
+            why = ("Not a failure: no number of draws that the app can make resolves this "
+                   "target, so more draws do not settle it; a larger target does.")
         add("certification_inconclusive", "medium",
             f"Certification inconclusive: with "
             f"{_draws(cert.get('n_samples') or draws)}"
@@ -480,14 +514,13 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
             "Certification inconclusive: the goal is met by only one of the two "
             "results, with and without the batteries' help",
             ev, f"Not a failure: {' '.join(notes)}" if notes else "Not a failure.")
+    elif verdict == "inconclusive" and isinstance(cert.get("undecided_by_start"), str):
+        # The repair time or a second run settles it, not draws.
+        add("certification_inconclusive", "medium",
+            f"Certification inconclusive: {cert['undecided_by_start']}",
+            ev, "Not a failure.")
     elif verdict == "inconclusive":
-        draws = int(cert.get("draws") or 500)
-        more = min(_MC_MAX_DRAWS, max(draws * 2, draws + 1))
-        acts = []
-        if more > draws:
-            acts.append(_action("run_eh_study", rerun.with_(mc={"draws": more}),
-                                f"re-run the MC with {more} draws (was {draws}) "
-                                "to narrow the confidence interval"))
+        acts = [_action("run_eh_study", rerun.with_(), _DRAWS_ON)]
         add("certification_inconclusive", "medium",
             f"Certification inconclusive: the LOLE interval straddles "
             f"{_fmt(target, 'h/yr')}{where}",
@@ -600,10 +633,11 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
                 f"{_fmt(pack_ens, '‱')})",
                 {"knee_target_permyriad": kt, "knee_cost_eur":
                  kp.get("total_system_cost_eur"), "ens_cap_permyriad": pack_ens},
-                ("At your VOLL, reliability beyond the knee costs more than the "
-                 "shed energy it avoids — the pack target is stricter than the "
-                 "economic optimum. Keep it if it is a requirement.") if cheaper
-                else ("Tightening towards the knee still pays at your VOLL."),
+                (("At your VOLL, reliability beyond the knee costs more than the "
+                  "shed energy it avoids — the pack target is stricter than the "
+                  "economic optimum. Keep it if it is a requirement.") if cheaper
+                 else "Tightening towards the knee still pays at your VOLL.")
+                + _reserves_beside(kp, fr),
                 [] if cheaper else [_action(
                     "run_eh_study", rerun.with_(pack={"ens_cap_permyriad": kt}),
                     f"re-plan at the knee target {kt:g} ‱")])
@@ -767,7 +801,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
              "cost_at_target_eur": best.get("cost_at_target_eur"),
              "spread_eur": worst_cost - _num(best["cost_at_target_eur"])},
             "Of the compared options meeting the target within the pack's "
-            "limits, this one is cheapest.")
+            "limits, this one is cheapest." + _reserves_beside(best, lev))
     for o in lev.get("options") or []:
         if o.get("ineffective"):
             add(f"lever_ineffective_{o.get('kind')}_{o.get('value')}", "low",
@@ -815,6 +849,8 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"undecided_by_battery": True} if cert.get("undecided_by_battery") is True else {}),
+        **({"undecided_by_start": cert["undecided_by_start"]}
+           if isinstance(cert.get("undecided_by_start"), str) else {}),
         # BATTERY-RELIEF-2: how that figure counts the batteries, and the
         # figure the other way; None without a battery.
         "batteries": (cert.get("batteries")

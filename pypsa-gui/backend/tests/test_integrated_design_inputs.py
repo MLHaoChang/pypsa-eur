@@ -58,6 +58,10 @@ RULE_MODULES = {
     "services.adequacy.critical_feeders",
     "services.adequacy.critical_load",
     "services.adequacy.link_supply",
+    "services.adequacy.connected",
+    "services.adequacy.supply_reach",
+    "services.adequacy.surplus",
+    "services.adequacy.aside",
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",
@@ -67,7 +71,10 @@ RULE_MODULES = {
     "services.adequacy.unit_sizes",
     "services.adequacy.one_unit",
     "services.adequacy.hub_parts",
+    "services.adequacy.run_up",
+    "services.adequacy.joint_outages",
     "services.adequacy.assumed_ranges",
+    "services.adequacy.enough_draws",
     "services.adequacy.range_certificate",
     "services.adequacy.range_text",
     "services.adequacy.common_cause",
@@ -166,6 +173,7 @@ CHANGES_NO_FIGURE = {
     },
     "services.adequacy.scope_statements": {
         "scope_statements": "the sentences beside a figure on what it leaves out",
+        "shown_name": "a name as a sentence can hold it",
         "with_rounding": "the sentence on the step the import is counted in",
     },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
@@ -173,8 +181,14 @@ CHANGES_NO_FIGURE = {
         "eh_custom_columns": "the names of the tag columns, whose values are pinned"
     },
     "services.process_products": {"bus_unit": "refuses a grid side not in MW"},
-    "services.solver": {"firm_power": "a sizing setting, which no design runs"},
+    "services.solver": {
+        "firm_power": "a sizing setting, which no design runs",
+        "held_reserves": "marks what a dispatch holds; a design's holds the reserves itself",
+    },
     "services.solver.dc_curtailment": {"IT_LOAD": "the name of a load of the network"},
+    "services.solver.held_reserves": {
+        "said_of_run": "the sentence beside an answer on what the dispatch holds"
+    },
     "services.solver.partial_dispatch": {
         "FINGERPRINTS": "the names of a solve's record of its project, which is no figure"
     },
