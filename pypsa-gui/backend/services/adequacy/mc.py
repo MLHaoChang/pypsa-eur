@@ -79,7 +79,7 @@ MAX_DRAWS = 2000
 def exactly(draws: int, batch: int = MAX_DRAWS) -> dict:
     """The arguments of a run of ``draws`` draws, no fewer, of which at most ``batch`` are in memory at once: the
     run with more failed starts (``start_range.line``) takes up to 40 times those of the run before it."""
-    return {"draws": min(draws, MAX_DRAWS), "max_draws": draws, "batch": min(batch, MAX_DRAWS), "cov_target": -1.0}
+    return {"draws": min(draws, batch), "max_draws": draws, "batch": batch, "cov_target": -1.0}
 
 # One string, three clauses (spec §2.5). Every one of them is a way the number
 # is optimistic or incomplete, stated where the number is read.

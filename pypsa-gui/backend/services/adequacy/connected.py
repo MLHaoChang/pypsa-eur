@@ -360,7 +360,8 @@ def stores_differ(n, seen: Connected | None, stores, aside=()) -> bool:
     """Whether two of ``(StorageSpec, bus)`` are unlike in what the order they
     give in turns on: the loads they reach and when, the hours they can charge
     in (``aside``: also behind a shut connection), how long they last at full
-    power, or their efficiency."""
+    power, or their efficiency. Only those in service in the same hour count, each
+    with the size it has then."""
     stores = [(s, str(bus)) for s, bus in stores if s.p_nom_mw > 0]
     if seen is None or len(stores) < 2:
         return False
@@ -374,12 +375,30 @@ def stores_differ(n, seen: Connected | None, stores, aside=()) -> bool:
         return (
             b"".join(when[bus].tobytes() for when in to),
             np.logical_or.reduce([charged, *beside]).tobytes(),
-            round(s.e_nom_mwh / s.p_nom_mw, 6),
             round(s.eff_store, 6),
             round(s.eff_dispatch, 6),
         )
 
-    return len({kind(s, bus) for s, bus in stores}) > 1
+    kinds = [kind(s, bus) for s, bus in stores]
+    lasts = np.array([_hours_at_full_power(s, always.size) for s, _bus in stores])
+    here = lasts >= 0.0
+    for unlike in (np.array([[kinds.index(k)] for k in kinds]), lasts):
+        most = np.where(here, unlike, -np.inf).max(axis=0)
+        least = np.where(here, unlike, np.inf).min(axis=0)
+        if (most > least + 1e-6).any():
+            return True
+    return False
+
+
+def _hours_at_full_power(s, steps: int) -> np.ndarray:
+    """Per step, how long the store lasts at full power; -1 where it is not in service."""
+    whole = s.e_nom_mwh / s.p_nom_mw
+    if s.capacity_series is None:
+        return np.full(steps, whole)
+    mw = np.asarray(s.capacity_series, dtype=float)
+    if s.energy_series is None:
+        return np.where(mw > 0.0, whole, -1.0)  # the energy follows the power
+    return np.divide(s.energy_series, mw, out=np.full(steps, -1.0), where=mw > 0.0)
 
 
 def _open(branch: dict) -> dict:
