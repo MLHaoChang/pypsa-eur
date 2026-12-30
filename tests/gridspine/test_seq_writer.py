@@ -334,7 +334,7 @@ def test_v35_layout(tmp_path):
     lines = (tmp_path / "a.seq").read_text().splitlines()
     assert lines[:5] == [
         "@!IC, REV",
-        "0, 35   / GridSpine seq export",
+        "0, 35   / gridspine seq export",
         "RPTFORMAT, AMPOUT=0, POLROU=0, AMPOUTZ=0, POLROUZ=0",
         "MOV, ITERATIONS=20, TOLERANCE=0.01, MOVALPHA=0.3",
         "SCMODEL, SCNRML=1",
@@ -347,7 +347,7 @@ def test_v33_layout_has_no_system_wide_and_no_refdeg(tmp_path):
     c = build_campus(_spec())
     write_seq(c, tmp_path / "a.seq", version=33)
     lines = (tmp_path / "a.seq").read_text().splitlines()
-    assert lines[0] == "0, 33   / GridSpine seq export"
+    assert lines[0] == "0, 33   / gridspine seq export"
     assert lines[1].startswith("1,'1 ',")
     assert len(lines[1].split(",")) == 13  # I, ID .. ZXG: no REFDEG
     assert [ln for ln in lines if ln.startswith("0 /")] == V33_TERMINATORS
@@ -380,7 +380,7 @@ def test_omitted_earthing_transformer_is_named_in_header_and_return(tmp_path, ve
 def test_no_earthing_transformer_no_header_note(tmp_path):
     path = tmp_path / "c.seq"
     write_seq(build_campus(_spec()), path)
-    assert path.read_text().splitlines()[1] == "0, 35   / GridSpine seq export"
+    assert path.read_text().splitlines()[1] == "0, 35   / gridspine seq export"
 
 
 def test_assumed_values_are_listed(tmp_path):

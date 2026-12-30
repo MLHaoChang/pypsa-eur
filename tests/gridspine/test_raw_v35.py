@@ -260,8 +260,8 @@ def test_v35_golden_header(written):
     assert (
         lines[0] == " 0, 100.00, 35, 0, 0, 50.00"
     )  # IC, SBASE, REV, XFRRAT, NXFRAT, BASFRQ
-    assert lines[1] == "GridSpine export"
-    assert lines[2] == "GridSpine v35 export"
+    assert lines[1] == "gridspine export"
+    assert lines[2] == "gridspine v35 export"
 
 
 def test_v35_system_wide_block(written):

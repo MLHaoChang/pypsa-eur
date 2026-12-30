@@ -415,7 +415,7 @@ def write_seq(campus, path, version=35, case="max", f_hz=50.0) -> list:
         assumed.append(f"seq: earthing transformer {n}: {NOT_WRITTEN}")
     note = f"; {NOT_WRITTEN}: {', '.join(omitted)}" if omitted else ""
     lines = (["@!IC, REV"] if version >= 35 else []) + [
-        f"0, {version}   / GridSpine seq export{note}"
+        f"0, {version}   / gridspine seq export{note}"
     ]
     order = SECTIONS[version]
     for k, name in enumerate(order):

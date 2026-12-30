@@ -403,7 +403,7 @@ def write_dgs(
     net,
     path,
     *,
-    title: str = "GridSpine export",
+    title: str = "gridspine export",
     f_hz: float | None = None,
     harmonics: dict | None = None,
     converters=(),

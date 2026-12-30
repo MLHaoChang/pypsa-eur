@@ -570,7 +570,7 @@ def _rates(rate):
     return "".join(f"{rate if k < 3 else 0.0:8.2f}," for k in range(_N_RATES))
 
 
-def write_raw(net, path, title="GridSpine export", f_hz=50.0, version=33, fixed_shunts=(), xdpp=None):
+def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_shunts=(), xdpp=None):
     """``fixed_shunts``: ``(bus name, ID, STATUS, GL MW, BL Mvar, comment)`` records written to FIXED SHUNT
     (``handoff.harmonic_filter_export.raw_fixed_shunts`` gives the field basis), after the network's own
     shunts (:func:`raw_shunts`). A bus not in ``net``, a value that is not finite or an ID that is not one
@@ -596,7 +596,7 @@ def write_raw(net, path, title="GridSpine export", f_hz=50.0, version=33, fixed_
     lines = [
         f" 0, {SBASE_MVA:.2f}, {version}, 0, 0, {f_hz:.2f}",
         str(title)[:60],
-        f"GridSpine v{version} export",
+        f"gridspine v{version} export",
     ]
     order = SECTIONS[version]
     n_done = 0
