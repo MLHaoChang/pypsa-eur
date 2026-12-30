@@ -17,6 +17,9 @@ vi.mock('../api/simulation', async original => ({
     checkSolvers: vi.fn().mockResolvedValue({ highs: true }), updateSolverConfig: vi.fn().mockResolvedValue({}),
   },
 }))
+vi.mock('../api/scuc', async original => ({
+  ...await original<object>(), scucApi: { links: vi.fn(async () => ({ links: [], storage: [] })) },
+}))
 import SolverSettings from './SolverSettings'
 
 let page: unknown
