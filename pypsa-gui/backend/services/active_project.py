@@ -107,6 +107,7 @@ def _project_context(
 
     from routers.projects import _hydrate_context_from_disk
 
+    db.close()
     # This function runs TWICE per authenticated request on EVERY route
     # (the middleware in `main` and the dependency in `deps`), so it
     # is the highest-frequency context builder in the process and the
@@ -138,6 +139,11 @@ def resolve_for_session(db: DBSession, session: SessionRow) -> tuple[ProjectCont
     Never touches ``PyPSAService._active``: the process foreground belongs to
     the callers that have no session (the solve dispatcher, eviction) and must
     not move because a user opened a page.
+
+    Closes `db` before it builds or registers a context: registering reads which
+    projects the other sessions have open, on a connection of its own, and a
+    request that holds one while it waits for a second can block every other.
+    `session` and `project` keep the values they were loaded with.
     """
     project = _authorized_active_project(db, session)
     if project is not None:
@@ -158,6 +164,7 @@ def resolve_for_session(db: DBSession, session: SessionRow) -> tuple[ProjectCont
             return found
 
     key = scratch_key(session)
+    db.close()
     # The scratch branch races the same way: two requests for one session can
     # both miss and both `register`, and the loser's draft network is the one
     # the user was typing into.

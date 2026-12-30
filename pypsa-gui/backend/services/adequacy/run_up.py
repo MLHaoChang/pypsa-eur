@@ -24,6 +24,12 @@ before left them.
 * What the start can still change is measured, in hours short, and goes on the
   upper end of the range (``Plan.left``, ``raised``).
 * Where a year does not settle it, the stores start empty and the result says so.
+* It has at most ``STEPS_MAX`` steps. Where it should be longer, it is cut to that
+  and the result says so. Only the stores notice: the outages in the counted hours
+  are drawn first and have their long-run chances, however long the run-up is. The
+  same draws then run from empty and from full stores: the figures are those from
+  empty ones, the range covers both, and a goal is reached or missed only if both
+  runs say so (``over_both_starts``).
 * It is at least as many repeats as cover ``REPAIRS`` times the longest repair
   time and a refill from empty without outages: an outage too rare for the
   draws of ``_met`` has that long to show.
@@ -49,6 +55,11 @@ from services.adequacy.metrics import HOURS_PER_YEAR
 
 #: The run-up in longest repair times: 0.7 % of outages last longer.
 REPAIRS = 5.0
+#: The most steps of all run-ups of a simulation together; at least one repeat in
+#: any case.
+STEPS_MAX = 876_000
+#: Steps x draws simulated at once (``draws_at_once``): 2,000 draws of ten years.
+CELLS_MAX = 175_200_000
 #: Of a store's size: two levels that count as the same.
 LEVEL_TOL = 1e-6
 #: ``_met``: its draws, how many of 100 may still differ, and by how much of a
@@ -63,6 +74,27 @@ NOT_REFILLED = (
     "makes a difference after a year of the modelled hours. The simulation starts it "
     "empty, so there can be fewer hours without supply than it says. If the storage "
     "should refill, check that enough supply can charge it."
+)
+#: The two notes of a run-up that was cut (``over_both_starts``).
+_TWICE = (
+    "ran twice, with empty and with full storage at the start. The hours without supply "
+    "are those with empty storage, and the range covers both runs."
+)
+#: In place of ``_TWICE`` where the second run was stopped.
+_STOPPED = (
+    "was stopped before its second run, with full storage at the start, so the range is "
+    "as wide as it can be. Run the study again."
+)
+NOT_REFILLED_CUT = (
+    "The level of the storage does not settle: whether it starts full or empty still "
+    f"makes a difference after {{}} of the modelled hours. So the simulation {_TWICE} If "
+    "the storage should refill, check that enough supply can charge it."
+)
+
+SHORTENED = (
+    "The repair time of “{}” ({:,.0f} h) is too long for this simulation, which repeats "
+    f"the modelled hours at most {{}} before it starts to count. So it {_TWICE} "
+    "Check this repair time."
 )
 
 
@@ -88,6 +120,18 @@ class Plan:
     left: dict = field(default_factory=dict)
     #: The most stretches a period that is repeated has.
     stretches: int = 1
+    #: Whether ``STEPS_MAX`` cut it short, and what has the longest repair.
+    shortened: bool = False
+    longest: str = ""
+
+    @property
+    def open_because(self) -> str:
+        """Why nobody can tell which level the stores start at, where the run-up was cut."""
+        return (
+            f"the repair time of “{self.longest}” is too long"
+            if self.refills
+            else "the simulation is too short"
+        )
 
 
 def _hours(inputs, start: int, end: int) -> float:
@@ -144,14 +188,19 @@ def _repeated_stretches(inputs) -> list:
     return out
 
 
-def _longest_repair(inputs, areas) -> float:
-    chains = [(u.q, u.mttr_hours) for u in (*inputs.units, *inputs.common_cause)]
-    chains += [(q, m) for p in inputs.pockets for _, q, m in (*p.feeders, *p.outlets)]
+def _longest_repair(inputs, areas) -> tuple[float, str]:
+    """The longest repair time and what has it, by the name a reader knows."""
+    named = [*inputs.units, *inputs.common_cause]
+    chains = [(x, q, m) for p in inputs.pockets for x, q, m in (*p.feeders, *p.outlets)]
     for a in areas:
-        chains += [(c.q, c.mttr_hours) for c in getattr(a, "common_mode", ()) or ()]
+        events = getattr(a, "common_mode", ()) or ()
+        chains += [(c.link, c.q, c.mttr_hours) for c in events]
         if a.grid is not None:
-            chains += [(u.q, u.mttr_hours) for u in a.grid.units]
-    return max((float(m) for q, m in chains if float(q) > 0.0), default=0.0)
+            named += a.grid.units
+    chains += [(u.name, u.q, u.mttr_hours) for u in named]
+    found = [(float(m), str(x)) for x, q, m in chains if float(q) > 0.0]
+    hours, name = max(found, default=(0.0, ""))
+    return hours, name.removeprefix("link:")
 
 
 def _never_out(x):
@@ -257,7 +306,9 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     shortest = min(_hours(inputs, a, b) for _, _, a, b in places)
     most_in_one = max(sum(p[0] == lab for p in places) for lab, *_ in places)
     # A store that has not found its level after a year of them is given up.
-    most = math.ceil(HOURS_PER_YEAR / shortest)
+    allowed = max(STEPS_MAX // sum(b - a for _, _, a, b in places), 1)
+    year = math.ceil(HOURS_PER_YEAR / shortest)
+    most = min(year, allowed)
     quiet, calm = _quiet(inputs), _quiet_areas(areas)
     full: dict = {}
     end: dict = {}
@@ -288,14 +339,18 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     if found is not None and refill is not None:
         met = _met(inputs, run, areas, full, most)
     refills = met is not None
-    repair = _longest_repair(inputs, areas)
-    repeats = max(math.ceil(REPAIRS * repair / shortest), 1) + (refill or most)
+    repair, name = _longest_repair(inputs, areas)
+    repeats = max(math.ceil(min(REPAIRS * repair / shortest, STEPS_MAX)), 1) + (
+        refill or most
+    )
     repeats = max(repeats, min(2 * met[0], most) if refills else most)
+    shortened = max(repeats, 0 if refills else year) > allowed
+    repeats = min(repeats, allowed)
     if from_level is not None:
         level = {lab: [x * float(from_level) for x in v] for lab, v in full.items()}
     else:
         left = {}
-        if refills:
+        if refills and not shortened:
             # Measured, and not below what one draw in many leaves: as many
             # repeats again keep at most the same share of the difference.
             _, now = _trial(inputs, run, areas, full, repeats)
@@ -304,10 +359,10 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
                 for lab in now
             }
         # A period that stands for itself starts full, as it always did.
-        settled = level if refills else nothing
+        settled = level if refills and not shortened else nothing
         level = {**full, **{k: settled[k] for _, k, _, _ in places}}
-        return Plan(repeats, level, refills, repair, left, most_in_one)
-    return Plan(repeats, level, refills, repair, stretches=most_in_one)
+        return Plan(repeats, level, refills, repair, left, most_in_one, shortened, name)
+    return Plan(repeats, level, refills, repair, {}, most_in_one, shortened, name)
 
 
 def kept(owner, key, make):
@@ -496,7 +551,68 @@ def raised(res: dict, plan: Plan | None) -> dict:
     return out
 
 
-def disclosure(plan: Plan | None, fields: dict) -> dict:
+def draws_at_once(inputs, plan: Plan | None, repeats: int = 0) -> int:
+    """How many draws of ``inputs`` with their run-up (``plan``'s, or one of ``repeats``) one batch may hold; two at
+    the least, as one has no spread."""
+    steps = np.asarray(inputs.residual).size
+    if repeats := repeats if plan is None else plan.repeats:
+        steps += repeats * sum(b - a for *_, a, b in _repeated_stretches(inputs))
+    return max(CELLS_MAX // max(steps, 1), 2)
+
+
+def most_repeats(inputs) -> int:
+    """No run-up of ``inputs`` has more repeats, whichever of its units and stores are out."""
+    places = _repeated_stretches(inputs)
+    if not inputs.storage or not places:
+        return 0
+    shortest = min(_hours(inputs, a, b) for *_, a, b in places)
+    allowed = max(STEPS_MAX // sum(b - a for *_, a, b in places), 1)
+    repair, _name = _longest_repair(inputs, ())
+    repeats = max(math.ceil(min(REPAIRS * repair / shortest, STEPS_MAX)), 1)
+    return min(repeats + math.ceil(HOURS_PER_YEAR / shortest), allowed)
+
+
+def over_both_starts(empty: dict, full: dict | None, why: str, inputs) -> dict:
+    """``empty``, the figures of a run-up that was cut, with ranges that cover those of the same draws from full
+    stores too; also per period. ``from_full``, for ``lole_verdict``: the LOLE from full stores and ``why`` it can't
+    be told which is right (``Plan.open_because``). ``full`` None (stopped): nothing is known of it, so the ranges go from 0 to all hours and
+    the whole load, and that LOLE is None."""
+    hours = np.asarray(inputs.weights, dtype=float)
+    mwh = hours * np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+
+    def both(a: dict, b: dict | None, span=slice(None)) -> dict:
+        ends = {
+            k: [
+                min(a[k][0], b[k][0] if b else 0.0),
+                max(a[k][1], b[k][1] if b else float(all_of[span].sum())),
+            ]
+            for k, all_of in (("lole_ci", hours), ("eue_ci", mwh))
+            if a.get(k)
+        }
+        return {
+            **a,
+            **ends,
+            "from_full": {"lole_hours": b and b["lole_hours"], "why": why},
+        }
+
+    at = {k: slice(a, b) for k, a, b in inputs.periods}
+    rows = {
+        k: both(row, full and full["by_period"][k], at[k])
+        for k, row in empty["by_period"].items()
+    }
+    return {**both(empty, full), "by_period": rows}
+
+
+def ran_once(notes) -> list[str]:
+    """``notes`` where the second run was stopped."""
+    out = list(notes)
+    for subject in ("it", "the simulation"):
+        ran, stopped = f"So {subject} {_TWICE}", f"{subject.capitalize()} {_STOPPED}"
+        out = [x.replace(ran, stopped) for x in out]
+    return out
+
+
+def disclosure(plan: Plan | None, fields: dict, res: dict | None = None) -> dict:
     """``fields`` (``mc.clock_field``) with the run-up of the result, and where
     the storage does not refill a line in the notes on its clock, which every
     reader of a result shows."""
@@ -513,6 +629,22 @@ def disclosure(plan: Plan | None, fields: dict) -> dict:
     if hours := sum(h for h, _ in plan.left.values()):
         out["run_up"]["start_can_add_h"] = hours
     notes = [] if plan.refills else [NOT_REFILLED]
+    if plan.shortened:
+        out["run_up"]["shortened"] = True
+        notes = [
+            SHORTENED.format(
+                plan.longest,
+                plan.longest_repair_h,
+                "once" if plan.repeats == 1 else f"{plan.repeats} times",
+            )
+            if plan.refills
+            else NOT_REFILLED_CUT.format(
+                "1 repeat" if plan.repeats == 1 else f"{plan.repeats} repeats"
+            )
+        ]
+        start = (res or {}).get("from_full")
+        if start and start["lole_hours"] is None and "to_come" not in start:
+            notes = ran_once(notes)
     if plan.stretches > 1:
         out["run_up"]["stretches"] = plan.stretches
         notes.append(EACH_ALONE.format(n=plan.stretches))

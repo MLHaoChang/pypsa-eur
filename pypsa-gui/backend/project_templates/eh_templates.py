@@ -946,6 +946,9 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.buses.at["grid", "eh_sk_mva"] = 250.0
     n.buses.at["dc_mv", "eh_sk_mva"] = 220.0
     n.buses.at["it_bus", "eh_critical"] = True
+    # The servers stop within minutes without their cooling, so it must stay on too. Its
+    # bus also feeds the offices, which need not.
+    n.loads["eh_critical"] = n.loads.index == "cooling"
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The import is firm only with its own outage data (decision 6 / Q7).
     _assume(n, "links", "grid_import", GRID_CONNECTION)
@@ -1239,9 +1242,9 @@ def _dc_finance(plan: _DcPlan) -> dict:
         "escalation": {c: 0.02 for c in ("opex", "fuel", "tariff", "ppa", "export", "capex")},
         # Every owned generator and battery needs an entry (the engine never reads
         # a missing one as 0): PV 0.5 %/yr, the gensets and batteries none (the
-        # batteries on the no-degradation basis, as the guided case). The CCGT
-        # candidates' entries are added only where the toggle offers them
-        # (``_with_ccgt_degradation``), so the default build is master's.
+        # batteries on the no-degradation basis, as the guided case). A
+        # candidate's entry is added only where its toggle offers it
+        # (``_with_candidates_owned``), so the default build is master's.
         "degradation_by_asset": {
             **{a: 0.0 for a in DC_EXISTING if a not in ("rooftop_pv", "site_transformer")},
             "rooftop_pv": 0.005,
@@ -2335,12 +2338,12 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "study tie-connected operation.",
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
-            "As shipped, this example currently fails its island frequency check in 70 of its 168 "
-            "hours: the loss of a battery in 53 of them, the largest load step in 33 and the loss of the PV in 31 "
-            "(34 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
-            "A battery counts only with the energy it has stored, and in 64 of these hours a battery is empty, "
-            "or full and unable to take up a surplus. Keeping DIESEL_1 running at 0.9 MW makes 20 of them pass; in the others no single diesel is enough. "
-            "Other hours without a diesel cost the same, so a change of costs can move these hours.",
+            "As shipped, this example currently fails its island frequency check in 66 of its 168 "
+            "hours: the loss of a battery in 51 of them, the largest load step in 36 and the loss of the PV in 24 "
+            "(33 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
+            "A battery counts only with the energy it has stored, and in 60 of these hours a battery is empty, "
+            "or full and unable to take up a surplus. Keeping DIESEL_1 running at 0.9 MW makes 14 of them pass; in the others no single diesel is enough. "
+            "Other hours without a diesel cost the same, so a change of costs or of the solver can move these hours.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "
@@ -2453,7 +2456,7 @@ TEMPLATE_META: dict[str, dict] = {
         "stages": None,
         "dtc_attribution": "per_load",
         "study_notes": [
-            "IT load is critical (it_bus); cooling and offices are not.",
+            "The IT load and the cooling it needs are critical; the offices are not.",
             "The grid import carries its own outage data, so the MC can "
             "credit it as a firm unit (decision 6).",
             "Try the energy import budget (Pack settings → Import energy) "
@@ -2801,42 +2804,37 @@ def with_inflation(cfg: dict) -> dict:
     return cfg if inflation is None else {**cfg, "inflation_rate": inflation, "annuity_rate_basis": "real"}
 
 
-def _with_ccgt_degradation(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
-    """``cfg`` with a 0 %/yr degradation entry per staged CCGT (and, DC study chain 42, simple-cycle gas
-    turbine) candidate, where its toggle offers it (DC study chain 02, GK A N1 on #2310): the engine never reads a missing entry as 0, and the
-    default build keeps master's settings."""
-    offered = [u for u, on in (("ccgt", _ccgt_offered(load_spec)), ("scgt", _scgt_offered(load_spec))) if on]
-    if template_id != "eh_datacenter_staged" or not offered or "finance" not in cfg:
+def _with_candidates_owned(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
+    """``cfg`` with every candidate generator ``load_spec`` offers in the finance case beside the gensets it competes
+    with: the gensets' owner, the start date of the genset of the same period where one is typed (else the case reads
+    its build year), a 0 %/yr degradation entry (the engine never reads a missing one as 0) and, under the German tax
+    pack, its depreciation class. The candidates are the generators the build has with ``load_spec`` and not without
+    it, so a new candidate needs no line here. Unchanged when it offers none: the default build keeps its settings."""
+    if load_spec is None or not cfg.get("finance"):
         return cfg
-    keys = {f"{u}_new_{y}": 0.0 for u in offered for y in (planning or NATIVE_PLANNING[template_id]).years}
-    fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"], **keys}}
-    return {**cfg, "finance": fin, "finance_assumed": finance_assumed(fin)}
+    n = BUILDERS[template_id](planning=planning, load_spec=load_spec)
+    names = list(n.generators.index.difference(BUILDERS[template_id](planning=planning).generators.index))
+    if not names:
+        return cfg
+    fin = dict(cfg["finance"])
 
+    def add(field: str, entries: dict) -> None:
+        fin[field] = {**(fin.get(field) or {}), **entries}
 
-def _with_fuel_cell_owned(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
-    """``cfg`` with the offered fuel cell owned by the gensets' owner (DC study chain 03), so the finance case
-    carries it, its stack re-bought on its own life (`part_lifetimes`): an asset-owner entry, a 0 %/yr degradation
-    entry (the stack's efficiency loss is in its efficiency, not its output) and, under the German tax pack, its
-    depreciation class. Unchanged when the toggle offers none, so the default build keeps master's settings."""
-    kind = _fuel_cell_kind(load_spec)
+    add("degradation_by_asset", dict.fromkeys(names, 0.0))
+    out = {**cfg, "finance": fin}
     vf = ((cfg.get("commercial") or {}).get("value_flows") or {})
-    if template_id not in ("eh_datacenter", "eh_datacenter_staged") or kind is None or "finance" not in cfg \
-            or not vf.get("asset_owners"):
-        return cfg
-    names = (["fuel_cell_new"] if template_id == "eh_datacenter" else
-             [f"fuel_cell_new_{y}" for y in (planning or NATIVE_PLANNING[template_id]).years])
-    owner = next((o["owner"] for o in vf["asset_owners"] if o["asset_id"].startswith("genset_new")), None)
-    if owner is None:  # no genset owner to give the fuel cell to
-        return cfg
-    owners = [*vf["asset_owners"], *({"asset_id": a, "component": "Generator", "owner": owner} for a in names)]
-    fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"],
-                                                      **{a: 0.0 for a in names}}}
-    if fin.get("tax_pack_id") == "eu_de":
-        n = BUILDERS[template_id](planning=planning, load_spec=load_spec)
-        fin["depreciation_class_by_asset"] = {**(fin.get("depreciation_class_by_asset") or {}),
-                                              **{a: _afa_class(n, "Generator", a) for a in names}}
-    commercial = {**cfg["commercial"], "value_flows": {**vf, "asset_owners": owners}}
-    return {**cfg, "commercial": commercial, "finance": fin, "finance_assumed": finance_assumed(fin)}
+    owned = vf.get("asset_owners") or []
+    owner = next((o["owner"] for o in owned if o["asset_id"].startswith("genset_new")), None)
+    if owner is not None:  # else no genset owner to give them to: the case names a built one (`built_without_owner`)
+        twin = {a: "genset_new" + a.partition("_new")[2] for a in names}
+        starts = fin.get("cod_by_asset") or {}
+        add("cod_by_asset", {a: starts[g] for a, g in twin.items() if g in starts})
+        if fin.get("tax_pack_id") == "eu_de":
+            add("depreciation_class_by_asset", {a: _afa_class(n, "Generator", a) for a in names})
+        owners = [*owned, *({"asset_id": a, "component": "Generator", "owner": owner} for a in names)]
+        out["commercial"] = {**cfg["commercial"], "value_flows": {**vf, "asset_owners": owners}}
+    return {**out, "finance_assumed": finance_assumed(fin)}
 
 
 def _planned(template_id: str, planning: Planning | None) -> Planning | None:
@@ -3389,8 +3387,7 @@ def write_sidecars(out_dir, template_id: str, planning: Planning | None = None, 
         {"__schema__": SCHEMA, "scenarios": STRESS_SCENARIOS[template_id], **_stress_bundle(template_id)},
         indent=2, sort_keys=True) + "\n")
     (out_dir / SOLVER_FILE).write_text(json.dumps(
-        _with_fuel_cell_owned(_with_ccgt_degradation(solver_config(template_id, planning), template_id, planning,
-                                                     load_spec), template_id, planning, load_spec),
+        _with_candidates_owned(solver_config(template_id, planning), template_id, planning, load_spec),
         indent=2, sort_keys=True) + "\n")
     if template_id in PRICE_SERIES:
         PRICE_SERIES[template_id](out_dir, _planned(template_id, planning))

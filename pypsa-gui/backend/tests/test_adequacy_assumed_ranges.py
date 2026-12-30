@@ -585,3 +585,10 @@ def test_a_missed_goals_open_range_is_no_fault():
         run, {"a": _rng()}, failing_helps={"a": False},
         judge=lambda r: "fail" if r["lole_ci"][1] is None else "pass")  # fmt: skip
     assert out.cause == "units" and list(out.result["lole_ci"]) == [1.0, None]
+
+
+def test_a_repair_time_typed_beside_a_range_is_not_read(mill):
+    row = _resolved("gas", outage_range="ball_mill", mttr_hours=500.0)
+    assert row["mttr_source"] == A.SOURCE
+    assert row["mttr_hours"] == 100.0
+    assert _resolved("gas", mttr_hours=500.0)["mttr_source"] == "asset"

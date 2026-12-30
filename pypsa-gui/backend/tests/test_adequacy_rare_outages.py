@@ -805,4 +805,11 @@ def test_a_stop_reaches_the_runs_a_loop_makes(monkeypatch):
     monkeypatch.setattr(mc, "mc_adequacy", pressed)
     out = against_goal(res, inputs, 1e-9, seed=2, stop_event=stop, skip_miss=False)
     assert seen == [stop]
-    assert out["lole_ci"] == _raw(res, inputs)["lole_ci"]
+    # The stopped run is thrown away, so the line of the outage stays.
+    [line, joint] = out["rare_outages"]
+    assert line["upper_h"] == pytest.approx(_raw(res, inputs)["lole_ci"][1])
+    # What outages that come together may add isn't worked out any more: none of 200 years is short, so up to
+    # 1 - 0.00625 ** (1 / 200) of them may be, each all the time.
+    end = (1.0 - 0.00625 ** (1 / 200)) * 8760.0
+    assert out["lole_ci"] == pytest.approx([0.0, end])
+    assert joint["roughly"] == ["the whole site"]

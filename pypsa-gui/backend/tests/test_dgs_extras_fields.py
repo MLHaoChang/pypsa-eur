@@ -475,6 +475,10 @@ def test_x7_the_rerecording_moved_only_generator_and_load():
     assert added <= {f["key"] for g in groups for f in g["fields"]}
     for g in groups:
         g["fields"] = [f for f in g["fields"] if f["key"] not in added]
+    # #3267 reworded the help of its duration, and nothing else.
+    (duration,) = [f for g in groups for f in g["fields"] if f["key"] == "max_hours"]
+    assert duration["help"].startswith("Stored energy before discharge losses")
+    duration["help"] = "Hours of storage at rated power: energy = power × duration."
     now = {
         c: hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()
         for c, v in recorded.items()

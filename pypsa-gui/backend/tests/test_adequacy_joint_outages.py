@@ -7,6 +7,7 @@ simulation itself, against hand figures, and over many seeds."""
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import replace
 
 import numpy as np
@@ -439,7 +440,72 @@ def test_the_work_is_all_combinations_times_the_hours():
     units = [_unit("poc", 10.0), _unit("own", 9.0)]
     site = _site(units, 10.0, 24, common_cause=events, pockets=(pocket,))
     period = J._Period(site, (_area(grid=side),), slice(0, 24), ())
-    assert period.cells() == 2**3 * 24 * (4 + 4)
+    # The sums of unit sizes: 2 + 4 for the grid side, and 2 for ``own`` in each of the 4 cases of the events.
+    assert period.cells() == 2**3 * 24 * (4 + 4) + (6 + 4 * 2) / 8
+
+
+def _large(events, units=60):
+    """Units of as many sizes, and shared events that take three of them each."""
+    sizes = np.random.default_rng(0).uniform(1.0, 20.0, units).round(2)
+    shared = tuple(
+        SharedEvent(f"e{k}", 0.001, 50.0, tuple(range(3 * k, 3 * k + 3)))
+        for k in range(events)
+    )
+    fleet = [_unit(f"u{i}", mw, 0.03, 50.0) for i, mw in enumerate(sizes)]
+    return _site(fleet, 0.75 * sizes.sum(), 168, 52.0, common_cause=shared)
+
+
+@pytest.mark.parametrize("events, most", [(0, 25), (5, 33), (8, 1)])
+def test_the_sums_of_unit_sizes_count_as_work(monkeypatch, events, most):
+    """60 units have up to 20,000 different sums, and one round of them takes 0.05 s. Without events they are worked
+    out once and for each of 23 distances from the hour in which all was out. With five it is 32 times as many, so
+    that hour is not followed; with eight, 256 times, nothing is."""
+    built = []
+    real = J._Levels
+    monkeypatch.setattr(J, "_Levels", lambda *a: built.append(1) or real(*a))
+    site, roughly = _large(events), set()
+    [end] = J.figures(site, counts=[0], years=2000, roughly=roughly)
+    assert len(built) == most
+    assert (J.EVERYTHING in roughly) == (events == 8)
+    whole = J.unfavourable_end(0, 2000, 168 * 52.0, J.ERROR)
+    if events == 8:
+        assert end[0] == pytest.approx(whole)
+    else:
+        [exact] = J.figures(site)
+        assert end[0] < min(exact[0], whole) if events == 0 else end[0] == pytest.approx(min(exact[0], whole))  # fmt: skip
+
+
+@pytest.mark.parametrize("after", [0, 3, 40])
+def test_a_stop_ends_the_step_and_counts_the_rest_at_its_worst(after):
+    """8 cases of the events at each of 23 distances. Set after ``after`` of them, it is not read once more."""
+
+    class Stop:
+        read = 0
+
+        def is_set(self):
+            self.read += 1
+            assert self.read <= after + 1
+            return self.read > after
+
+    site, roughly = _large(3, units=12), set()
+    [end] = J.figures(site, counts=[0], years=2000, roughly=roughly, stop_event=Stop())
+    # Nothing is known, so a short year is short all the time.
+    assert J.EVERYTHING in roughly
+    assert end[0] == pytest.approx(J.unfavourable_end(0, 2000, 168 * 52.0, J.ERROR))
+    [plain] = J.figures(site, counts=[0], years=2000)
+    assert end[0] >= plain[0]
+
+
+def test_the_stop_of_a_study_reaches_the_step(monkeypatch):
+    seen = []
+    monkeypatch.setattr(J, "figures", lambda *a, stop_event, **k: seen.append(stop_event) or [np.zeros(2)])  # fmt: skip
+    site, stop = _two(), threading.Event()
+    res = mc.mc_adequacy(site, draws=50, max_draws=50, seed=0)
+    rare_outages.with_joint_line(res, site, stop_event=stop)
+    rare_outages.with_rare_outages(
+        res, site, None, passes=lambda r: True, stop_event=stop
+    )
+    assert seen == [stop, stop]
 
 
 # ── what so few years allow ─────────────────────────────────────────────────

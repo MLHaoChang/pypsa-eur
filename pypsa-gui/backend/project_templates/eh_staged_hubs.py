@@ -806,7 +806,7 @@ def _mg_meta(T, planning=None) -> dict:
                      "+40.2 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
                      "3.27 MW) with the retuned grid-forming settings: no "
                      "island-hour event (E1, E2, E3, E5) failed the frequency check then (since "
-                     "2026-12-23, with every hour judged, 36 hours fail); its bridge "
+                     "2026-12-23, with every hour judged, 39 hours fail); its bridge "
                      "check still fails at 24 hours, where an empty battery is asked for its "
                      "share of the islanding step", plan)},
             {"item": "existing island", "value": ", ".join(a for a in MG_EXISTING)
@@ -819,12 +819,12 @@ def _mg_meta(T, planning=None) -> dict:
             "The island rows hold the steady island: grid-forming battery and diesel droop. They "
             "also keep the headroom the frequency check asks for: the largest load step, any one "
             "unit's trip and the PV lost.",
-            "As shipped, this example currently fails its island frequency check in 36 of its 504 "
-            "hours: the loss of the PV in 28 of them, the largest load step in 6 and the loss of a unit in 4 "
+            "As shipped, this example currently fails its island frequency check in 39 of its 504 "
+            "hours: the loss of the PV in 30 of them, the loss of a unit in 6 and the largest load step in 5 "
             "(2 hours fail two). In most of them the frequency settles more than 1 Hz off, which the plan "
-            "does not limit for these events; in 15 a battery runs empty during the event, "
+            "does not limit for these events; in 16 a battery runs empty during the event, "
             "or full and unable to take up a surplus. Keeping "
-            "DIESEL_1 running at 0.9 MW makes 25 of them pass; in the others no single diesel is enough.",
+            "DIESEL_1 running at 0.9 MW makes 29 of them pass; in the others no single diesel is enough.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "

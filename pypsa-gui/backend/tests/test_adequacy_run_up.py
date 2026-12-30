@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import threading
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -22,6 +23,7 @@ from services.adequacy import elcc, mc, mc_zonal, rare_outages, run_up
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
 from services.adequacy.grid_connection import BatteryUse
+from services.adequacy.lole_verdict import undecided_text
 from services.adequacy.ram_inputs import window_copies
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
 
@@ -979,6 +981,492 @@ def test_a_battery_with_a_size_per_period_enters_each_week_with_its_own(sizes):
     assert y == pytest.approx(hours(sizes[1], sizes[1])[1], rel=0.01)
 
 
+def _long_repair(repair, load=8.0, store=20.0, **kw):
+    """10 MW that is out 5 % of the time, and 5 MW beside it with a repair of ``repair`` hours."""
+    slow = replace(_unit("transformer", 5.0, 0.02), mttr_hours=repair)
+    return _week([_unit("a", 10.0, 0.05), slow], [_store(10.0, store)], load, **kw)
+
+
+def _step_counts(monkeypatch) -> list:
+    """Takes the number of steps of each run."""
+    seen, run_blocks = [], mc._run_blocks
+
+    def watched(x, **kw):
+        seen.append(x.residual.size)
+        return run_blocks(x, **kw)
+
+    monkeypatch.setattr(mc, "_run_blocks", watched)
+    return seen
+
+
+@pytest.mark.parametrize("hours", [1e8, 1e308])
+def test_a_very_long_repair_does_not_make_the_run_up_longer_than_its_limit(monkeypatch, hours):  # fmt: skip
+    """10 years of steps are 521 weeks of 168 hours. No run has more, the search for the level included."""
+    monkeypatch.setattr(run_up, "STEPS_MAX", 87_600)
+    seen = _step_counts(monkeypatch)
+    week = _long_repair(hours)
+    res = mc.mc_adequacy(week, draws=5, max_draws=5, seed=0)
+    assert max(seen) == 522 * 168
+    assert res["run_up"]["repeats"] == 521 and res["run_up"]["shortened"] is True
+    assert "start_can_add_h" not in res["run_up"]
+    [note] = res["clock"]["notes"]
+    assert "at most 521 times" in note and f"of “transformer” ({hours:,.0f} h)" in note
+    # It starts empty: too short a time before the counted hours must not hide a shortage.
+    plan = run_up.plan_of(week)
+    assert plan.left == {} and not any(x.any() for x in plan.start["ALL"])
+
+
+def test_the_limit_is_for_all_stretches_together(monkeypatch):
+    """Two periods of a week each: 10 weeks of steps are 5 repeats of both. A repair of 168 h needs 5 and a refill."""
+    monkeypatch.setattr(run_up, "STEPS_MAX", 10 * 168)
+    two = _long_repair(168.0, hours=336, periods=(("x", 0, 168), ("y", 168, 336)))
+    plan = run_up.plan_of(two)
+    assert (plan.repeats, plan.shortened, plan.longest) == (5, True, "transformer")
+    monkeypatch.setattr(run_up, "STEPS_MAX", 12 * 168)
+    two = _long_repair(168.0, hours=336, periods=(("x", 0, 168), ("y", 168, 336)))
+    assert (run_up.plan_of(two).repeats, run_up.plan_of(two).shortened) == (6, False)
+    # There is always one, however many steps the modelled hours have.
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    assert run_up.plan_of(_long_repair(168.0)).repeats == 1
+
+
+def test_the_limit_of_ten_years_a_draw_leaves_long_repairs_alone():
+    """Twelve weeks in each of three stages, and the longest repair time of the templates: 36 repeats and a refill."""
+    hours = 36 * 168
+    starts = tuple(h for h in range(0, hours, 168) if h % (12 * 168))
+    week = _long_repair(
+        1178.5, hours=hours, weight=4.3, stretches=starts,
+        periods=tuple((k, k * 2016, (k + 1) * 2016) for k in range(3)),
+    )  # fmt: skip
+    plan = run_up.plan_of(week)
+    assert plan.repeats == 36 + 1 and not plan.shortened
+    # So many steps are simulated for fewer draws at a time.
+    assert run_up.draws_at_once(week, plan) == 175_200_000 // (38 * hours) == 762
+
+
+def test_a_batch_holds_no_more_steps_than_the_limit(monkeypatch):
+    """The week with its 4 repeats has 840 steps: 100 draws of it at once, and as before where there is room."""
+    week = CASES["one unit"]
+    sizes, real = [], mc._simulate_blocks
+
+    def watched(x, **kw):
+        sizes.append(kw["draws"])
+        return real(x, **kw)
+
+    monkeypatch.setattr(mc, "_simulate_blocks", watched)
+    kw = {"draws": 200, "max_draws": 250, "cov_target": 0.0, "seed": 1}
+    mc.mc_adequacy(week(), **kw)
+    monkeypatch.setattr(run_up, "CELLS_MAX", 200 * 840)
+    mc.mc_adequacy(week(), **kw)
+    monkeypatch.setattr(run_up, "CELLS_MAX", 200 * 840 - 1)
+    mc.mc_adequacy(week(), **kw)
+    monkeypatch.setattr(run_up, "CELLS_MAX", 1)
+    mc.mc_adequacy(week(), draws=4, max_draws=4, cov_target=-1.0, seed=1)
+    assert sizes == [200, 50, 200, 50, 199, 1, 50, 2, 2]
+    # The batches after the first, 250 each otherwise, are held to it as well.
+    sizes.clear()
+    monkeypatch.setattr(run_up, "CELLS_MAX", 100 * 840)
+    mc.mc_adequacy(week(), draws=50, max_draws=250, cov_target=0.0, seed=1)
+    assert sizes == [50, 100, 100]
+
+
+@pytest.mark.parametrize("max_draws", [1000, 5000])
+def test_smaller_batches_still_run_all_draws_asked_for(monkeypatch, max_draws):
+    """A study asks for 1,000 draws, and 300 fit at once. The spread is already small enough after the first 300, but it
+    is looked at only after all 1,000. The loops ask for exactly so many and compare the same draws."""
+    monkeypatch.setattr(run_up, "CELLS_MAX", 300 * 840)
+    week = CASES["one unit"]()
+    res = mc.mc_adequacy(week, draws=1000, max_draws=max_draws, cov_target=10.0, seed=1)
+    assert res["n_samples"] == 1000 and res["converged"] is True
+
+
+def _unlike(rng):
+    """Two unlike batteries and a hydrogen store, one of them with a smaller size in the second period."""
+    stores = []
+    for k, (into, out) in enumerate([(0.95, 0.95), (0.85, 0.9), (0.65, 0.5)]):
+        mw = float(rng.uniform(1.0, 5.0))
+        s = replace(
+            _store(mw, mw * float(rng.choice([2.0, 8.0, 60.0])), f"s{k}"),
+            eff_store=into,
+            eff_dispatch=out,
+        )
+        if k == rng.integers(3):
+            s = replace(s, capacity_series=np.repeat([mw, 0.5 * mw], 168))
+        stores.append(s)
+    return stores
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_from_empty_there_are_more_hours_short_and_from_full_fewer(monkeypatch, seed):
+    """The same draws, after a run-up of one to three weeks and the long one. The first period's outages are the same
+    in all; the second's run-up has others in the long one. With three unlike stores a few draws in 100,000 go the
+    other way by an hour or two, which is why ``over_both_starts`` takes the lower and the higher of the two.
+    On every second site a bus of its own holds one of the stores, behind feeders that limit how fast it charges."""
+    rng = np.random.default_rng(seed)
+    days = np.sin(np.arange(336) * 2 * np.pi / 24)
+    limit = run_up.STEPS_MAX
+    differ = 0
+    for k in range(6):
+        units = [
+            _unit(f"u{i}", rng.uniform(2, 8), rng.uniform(0.02, 0.15), hours)
+            for i, hours in enumerate([24.0, 200.0, 500.0])
+        ]
+        load = sum(u.capacity_mw for u in units) * rng.uniform(0.5, 0.85) * (1 + 0.35 * days)  # fmt: skip
+        apart = PocketSpec(
+            name="crit",
+            feeders=(("f1", 0.02, 72.0),),
+            load=0.4 * load,
+            units=("u0",),
+            stores=("s0",),
+            feeder_mw=(0.45 * load,),
+        )
+        site = partial(
+            _week, units, _unlike(rng), load, 336,
+            periods=(("x", 0, 168), ("y", 168, 336)), pockets=(apart,) if k % 2 else (),
+        )  # fmt: skip
+        monkeypatch.setattr(run_up, "STEPS_MAX", limit)
+        long = mc._simulate_blocks(site(), draws=100, seed=k)
+        monkeypatch.setattr(run_up, "STEPS_MAX", 336 * int(rng.integers(1, 4)))
+        cut = site()
+        empty = mc._simulate_blocks(cut, draws=100, seed=k)
+        assert run_up.plan_of(cut).shortened
+        full = mc._simulate_blocks(site(), draws=100, seed=k, initial_soc_frac=1.0)
+        for lab in ("x", "y"):
+            assert np.all(empty[lab][0] >= full[lab][0] - 1e-9)
+        assert np.all(empty["x"][0] >= long["x"][0] - 1e-9)
+        assert np.all(long["x"][0] >= full["x"][0] - 1e-9)
+        differ += int((empty["x"][0] > full["x"][0]).sum())
+    assert differ
+
+
+def test_a_cut_does_not_change_how_often_a_unit_is_out(monkeypatch):
+    """Without the stores the hours short are those of the units alone: the same in every draw, cut or not."""
+    week = _long_repair(2000.0, 12.0)
+    states = [
+        mc.sample_capacity(
+            x.units, x.residual.size, 300, 5, periods=x.periods, run_up=x.run_up
+        )[:, run_up.counted(x)]
+        for x in (run_up.extend(week, 3), run_up.extend(week, 61))
+    ]
+    assert np.array_equal(*states)
+    # And over the counted hours of many draws it is out for its 2 % of the time.
+    only = replace(week, units=(replace(week.units[1], mttr_hours=200.0),))
+    x = run_up.extend(only, 1)
+    mw = mc.sample_capacity(x.units, x.residual.size, 20000, 5, periods=x.periods, run_up=x.run_up)  # fmt: skip
+    assert (mw[:, run_up.counted(x)] == 0.0).mean() == pytest.approx(0.02, abs=0.003)
+
+
+@pytest.mark.parametrize("goal, word", [(0.5, "miss"), (0.999, "not_confident"), (3.0, "pass")])  # fmt: skip
+@pytest.mark.parametrize("q, why", [(0.004, "the repair time of “a” is too long"), (0.5, "the simulation is too short")])  # fmt: skip
+def test_a_goal_is_missed_only_if_it_is_from_full_stores_too(monkeypatch, goal, word, q, why):  # fmt: skip
+    """``goal``: as a share of the hours from empty. The unit is out for all of a run or not at all. From full the store lasts
+    through the week before and 48 of the 168 counted hours."""
+    from tests._against_goal import plan_verdict
+
+    off = _week([_unit("a", 30.0, q, 1e6)], [_store(30.0, 8.0 * (168 + 48))], 8.0)
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    res = mc.mc_adequacy(off, draws=2000, max_draws=2000, seed=2)
+    assert res["run_up"]["shortened"] is True
+    for row in (res, res["by_period"]["ALL"]):
+        assert row["from_full"]["lole_hours"] == pytest.approx(
+            row["lole_hours"] * 120 / 168
+        )
+        assert row["lole_ci"][0] < row["from_full"]["lole_hours"]
+    zonal = mc_zonal.ZonalInputs(hub=off, areas=())
+    again = mc_zonal.zonal_mc_adequacy(zonal, draws=2000, max_draws=2000, seed=2)
+    assert again["from_full"] == res["from_full"]
+    judged = plan_verdict(res, goal * res["lole_hours"], 2000)
+    assert judged["verdict"] == word
+    if word == "not_confident":
+        assert judged["settle_reason"] == (
+            "with empty storage at the start the goal is missed, with full storage it is "
+            f"met, and {why} to tell which is right"
+        )
+
+
+def _figure(hours, lo, hi, **periods):
+    ends = {"lole_ci": [lo, hi], "eue_ci": [10 * lo, 10 * hi]}
+    rows = {k: _figure(*v) for k, v in periods.items()}
+    return {"lole_hours": hours, "eue_mwh": 10 * hours, **ends, "by_period": rows}
+
+
+def test_the_range_covers_both_starts_even_if_the_full_one_is_higher():
+    """The first period as expected, the second the other way round."""
+    week = _week([_unit("a", 10.0, 0.1)], [_store(10.0, 20.0)], 8.0, periods=(("x", 0, 68), ("y", 68, 168)))  # fmt: skip
+    plan = run_up.Plan(1, {}, True, 1e6, {}, 1, True, "a")
+    empty = _figure(9.0, 7.0, 11.0, x=(6.0, 5.0, 7.0), y=(3.0, 2.0, 4.0))
+    full = _figure(8.0, 6.0, 12.0, x=(4.0, 3.0, 5.0), y=(4.0, 1.0, 6.0))
+    res = run_up.over_both_starts(empty, full, plan.open_because, week)
+    rows = [res, res["by_period"]["x"], res["by_period"]["y"]]
+    assert [r["lole_hours"] for r in rows] == [9.0, 6.0, 3.0]
+    assert [r["lole_ci"] for r in rows] == [[6.0, 12.0], [3.0, 7.0], [1.0, 6.0]]
+    assert [r["eue_ci"] for r in rows] == [[60.0, 120.0], [30.0, 70.0], [10.0, 60.0]]
+    assert [r["from_full"]["lole_hours"] for r in rows] == [8.0, 4.0, 4.0]
+
+
+@pytest.mark.parametrize("goal", [0.1, 1.2, 167.0])
+def test_a_stop_before_the_second_run_leaves_every_goal_open(monkeypatch, goal):
+    from tests._against_goal import plan_verdict
+
+    week = _week([_unit("a", 30.0, 0.1, 1e6)], [_store(10.0, 80.0)], 8.0, periods=(("x", 0, 68), ("y", 68, 168)))  # fmt: skip
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    stop, real = threading.Event(), mc._replay
+    monkeypatch.setattr(mc, "_replay", lambda *a: stop.set() or real(*a))
+    res = mc.mc_adequacy(week, draws=500, max_draws=500, seed=2, stop_event=stop)
+    whole = week.weights[0]
+    for row, n in ((res, 168), (res["by_period"]["x"], 68), (res["by_period"]["y"], 100)):  # fmt: skip
+        assert row["lole_ci"] == pytest.approx([0.0, n * whole])
+        assert row["eue_ci"] == pytest.approx([0.0, 8.0 * n * whole])
+        assert row["from_full"]["lole_hours"] is None and row["lole_hours"] > 0.0
+    judged = plan_verdict(res, goal * whole, 500)
+    assert judged["verdict"] == "not_confident"
+
+
+@pytest.mark.parametrize("q", [0.004, 0.5])
+@pytest.mark.parametrize("zonal", [False, True])
+def test_a_stop_before_the_second_run_is_in_the_note(monkeypatch, q, zonal):
+    """Both notes: of a repair time that is too long, and of a store that does not settle."""
+    week = _week([_unit("a", 30.0, q, 1e6)], [_store(30.0, 1728.0)], 8.0)
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    stop, real = threading.Event(), mc._replay
+    monkeypatch.setattr(mc, "_replay", lambda *a: stop.set() or real(*a))
+    kw = {"draws": 500, "max_draws": 500, "seed": 2, "stop_event": stop}
+    if zonal:
+        res = mc_zonal.zonal_mc_adequacy(mc_zonal.ZonalInputs(hub=week, areas=()), **kw)
+    else:
+        res = mc.mc_adequacy(week, **kw)
+    [note] = res["clock"]["notes"]
+    assert "ran twice" not in note
+    assert (
+        " was stopped before its second run, with full storage at the start, so the range "
+        "is as wide as it can be. Run the study again."
+    ) in note
+
+
+# A plan drawn until its goal is decided (``enough_draws.draw_plan``).
+
+
+@pytest.mark.parametrize("zonal", [False, True])
+@pytest.mark.parametrize("goal, word", [(0.5, "miss"), (0.85, "not_confident"), (3.0, "pass")])  # fmt: skip
+def test_a_plan_is_drawn_from_both_starts_until_each_is_decided(monkeypatch, goal, word, zonal):  # fmt: skip
+    """The site of the test above: from full stores there are 120/168 of the hours from empty ones."""
+    from services.adequacy.enough_draws import draw_plan, study_seed
+
+    off = _week([_unit("a", 30.0, 0.1, 1e6)], [_store(30.0, 8.0 * (168 + 48))], 8.0)
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    ran = []
+
+    def simulate(hub, _areas, **kw):
+        ran.append("initial_soc_frac" in kw)
+        if zonal:
+            return mc_zonal.zonal_mc_adequacy(mc_zonal.ZonalInputs(hub=hub, areas=()), **kw)  # fmt: skip
+        return mc.mc_adequacy(hub, **kw)
+
+    empty_h = 0.1 * 8760.0
+    res = draw_plan(simulate, off, goal * empty_h, seed=2, seeded=study_seed)
+    assert ran == [False, True] and res["run_up"]["shortened"] is True
+    assert res["goal"]["verdict"] == word
+    assert res["lole_hours"] == pytest.approx(empty_h, rel=0.2)
+    low, high = res["lole_ci"]
+    assert low < 0.95 * res["from_full"]["lole_hours"]
+    # A missed goal, from one start too, has no upper end: a rare outage may add hours.
+    assert high > res["lole_hours"] if word == "pass" else high is None
+    assert res["from_full"]["lole_hours"] == pytest.approx(empty_h * 120 / 168, rel=0.2)
+    assert res["by_period"]["ALL"]["from_full"] == res["from_full"]
+    if word == "not_confident":
+        assert res["goal"]["undecided_by_start"] is True
+        assert res["goal"]["settle_draws"] is None
+        assert undecided_text(res, goal * empty_h, 1.0) == (
+            "Not decided: with empty storage at the start the goal is missed, with full storage it is "
+            "met, and the simulation is too short to tell which is right."
+        )
+    else:
+        assert "undecided_by_start" not in res["goal"]
+
+
+def _starts(hours, stop=None):
+    """A simulation whose draws all have ``hours[(battery_help, from full stores)]`` in each period. ``stop``: the run
+    from full stores is stopped before its first look, or after it where ``stop`` is an event."""
+
+    def simulate(inputs, _areas, *, until=None, beside=False, battery_help=None, initial_soc_frac=None, max_draws=0, **kw):  # fmt: skip
+        full = initial_soc_frac == 1.0
+        if full and stop is True:
+            raise mc.BatchStopped
+        if full and stop is not None:
+            stop.set()
+        of = hours[battery_help, full]
+        n = until.first if until is not None else kw["draws"]
+        while until is not None and not until([np.full(n, x) + spread * (-1.0) ** np.arange(n) for x, spread in of]) and until.room(n):  # fmt: skip
+            if full and stop is not None:
+                break
+            n += until.room(n)
+
+        def row(x):
+            return {"lole_hours": x, "lole_ci": [x, x], "eue_mwh": x, "eue_ci": [x, x], "event_h": 0.0, "years": 1.0}  # fmt: skip
+
+        rows = {lab: row(x) for (lab, _s, _e), (x, _spread) in zip(inputs.periods, of)}
+        out = {**row(sum(x for x, _spread in of)), "by_period": rows, "n_samples": n}
+        out["from_full"] = {"lole_hours": None, "why": "the simulation is too short"}
+        out["clock"] = {"notes": []}
+        if beside:
+            uses = [{"name": "bat", "use": "not_counted"}]
+            out["batteries"] = {"connection_unknown": True, "matters": True, "uses": uses, "beside": {k: out[k] for k in ("lole_hours", "lole_ci", "eue_ci", "by_period")}}  # fmt: skip
+        return out
+
+    return simulate
+
+
+def _judged(hours, goal=1.0, stop=None, periods=1, asked=None, **kw):
+    from services.adequacy.enough_draws import draw_plan
+
+    ends = tuple((f"y{k}", 168 * k, 168 * (k + 1)) for k in range(periods))
+    site = _week([_unit("a", 30.0)], (), 8.0, 168 * periods, periods=ends)
+    run = _starts(hours, stop)
+
+    def simulate(*a, **sampling):
+        if asked is not None:
+            asked.append(sampling.get("beside", False))
+        return run(*a, **sampling)
+
+    return draw_plan(simulate, site, goal, **kw)
+
+
+@pytest.mark.parametrize("full, word", [(0.9, "not_confident"), (1.1, "miss")])
+def test_the_full_start_of_the_result_beside_counts_as_well(full, word):
+    """Both results miss the goal of 1 h from empty stores, and the first one from full ones too."""
+    from services.adequacy.grid_connection import beside_helps
+
+    other = beside_helps({"uses": [{"name": "bat", "use": "not_counted"}]})
+    hours = {(None, False): [(5.0, 0.0)], (None, True): [(2.0, 0.0)],
+             (other, False): [(5.0, 0.0)], (other, True): [(full, 0.0)]}  # fmt: skip
+    asked = []
+    res = _judged(hours, either=True, asked=asked)
+    # The figures beside come from the first run alone.
+    assert asked == [True, False, False, False]
+    assert res["goal"]["verdict"] == word
+    assert res["goal"].get("undecided_by_start", False) is (word == "not_confident")
+    assert _judged(hours)["goal"]["verdict"] == "miss"
+
+
+def test_the_start_can_leave_one_period_open():
+    hours = {(None, False): [(0.1, 0.0), (5.0, 0.0)], (None, True): [(0.1, 0.0), (0.5, 0.0)]}  # fmt: skip
+    goal = _judged(hours, periods=2, every_stage=True, goal=2.0)["goal"]
+    assert [s["verdict"] for s in goal["stages"]] == ["pass", "not_confident"]
+    assert goal["worst_stage"]["period"] == "y1" and goal["undecided_by_start"] is True
+
+
+def test_the_start_that_the_draws_leave_open_says_how_many_it_had():
+    """The empty start reaches the goal at the first look; the full one lies on it to the last."""
+    hours = {(None, False): [(0.5, 0.0)], (None, True): [(1.0, 0.9)]}
+    res = _judged(hours)
+    assert res["goal"]["verdict"] == "not_confident" and res["n_samples"] == 500
+    assert "undecided_by_start" not in res["goal"]
+    said = undecided_text(res, 1.0, 1.0)
+    assert "after 256,000 simulated draws, the most there are" in said
+    assert "The estimate is 1 h/yr" in said
+
+
+@pytest.mark.parametrize("goal", [1.0, None])
+def test_the_note_says_whether_a_drawn_plan_ran_twice(monkeypatch, goal):
+    from services.adequacy.enough_draws import draw_plan
+
+    week = _week([_unit("a", 30.0, 0.5, 1e6)], [_store(30.0, 1728.0)], 8.0)
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    for stopped in (False, True):
+        stop = threading.Event()
+
+        def simulate(hub, _areas, **kw):
+            if stopped and "initial_soc_frac" in kw:
+                stop.set()
+            return mc.mc_adequacy(hub, **kw)
+
+        res = draw_plan(simulate, week, goal, seed=2, stop_event=stop, keep_stopped=True)  # fmt: skip
+        [note] = res["clock"]["notes"]
+        assert ("ran twice" in note) is not stopped
+        assert ("was stopped before its second run" in note) is stopped
+        assert "to_come" not in str(res["from_full"])
+
+
+def test_a_stop_before_the_full_start_of_the_result_beside():
+    from services.adequacy.grid_connection import beside_helps
+
+    other = beside_helps({"uses": [{"name": "bat", "use": "not_counted"}]})
+    hours = {(None, False): [(5.0, 0.0)], (other, False): [(5.0, 0.0)]}
+    goal = _judged(hours, either=True, stop=True, keep_stopped=True)["goal"]
+    assert goal["verdict"] == "not_confident" and goal["stopped"] is True
+
+
+@pytest.mark.parametrize("empty, full", [(0.0, 0.0), (0.0, 90.0), (90.0, 0.0)])
+def test_without_a_goal_both_starts_have_to_be_precise(empty, full):
+    """The mean of 1 h is precise from the first look on without a spread, and never within 256,000 draws with one."""
+    hours = {(None, False): [(1.0, empty)], (None, True): [(1.0, full)]}
+    res = _judged(hours, None)
+    assert res["precise"] is (empty == full) and res["stopped"] is False
+
+
+def test_a_stop_during_the_full_start_is_kept_without_a_goal_too():
+    hours = {(None, False): [(1.0, 0.0)], (None, True): [(1.0, 90.0)]}
+    stop = threading.Event()
+    res = _judged(hours, None, stop=stop, stop_event=stop, keep_stopped=True)
+    assert res["stopped"] is True and res["precise"] is False
+    assert res["from_full"]["lole_hours"] == 1.0
+
+
+@pytest.mark.parametrize("goal", [0.1, 0.9, 5000.0, None])
+def test_a_stop_before_the_full_start_leaves_every_goal_of_a_study_open(goal):
+    hours = {(None, False): [(0.5, 0.0), (0.4, 0.0)]}
+    with pytest.raises(mc.BatchStopped):
+        _judged(hours, goal, stop=True, periods=2, every_stage=True)
+    res = _judged(hours, goal, stop=True, periods=2, every_stage=True, keep_stopped=True)  # fmt: skip
+    assert res["from_full"]["lole_hours"] is None
+    if goal is None:
+        assert res["stopped"] and not res["precise"] and res["lole_ci"][0] == 0.0
+        return
+    judged = res["goal"]
+    assert judged["verdict"] == "not_confident" and judged["stopped"]
+    assert res["lole_ci"] == [0.0, None]
+    assert {s["verdict"] for s in judged["stages"]} == {"not_confident"}
+    assert [s["lole_ci_h_per_year"] for s in judged["stages"]] == [[0.0, None]] * 2
+    assert "run the study again" in undecided_text(res, goal, 2.0)
+
+
+@pytest.mark.parametrize("full, word", [(0.6, "pass"), (0.9, "not_confident")])
+def test_one_more_heavy_draw_must_fit_from_either_start(full, word):
+    """A range up to 1.5 h against 1 h passes where one more draw of 0.3 h still fits: 0.6 + 0.3, but not 0.9 + 0.3."""
+    from services.adequacy.lole_verdict import lole_verdict
+
+    said = lole_verdict(0.5, [0.1, 1.5], 1.0, 0.3, 500, 2000, from_full={"lole_hours": full, "why": ""})  # fmt: skip
+    assert said["verdict"] == word
+
+
+def test_a_run_up_cut_short_never_costs_fewer_hours(monkeypatch):
+    """The same outages in the counted week, after 2 weeks from empty and after the 26 weeks it should have."""
+
+    def hours():
+        parts = mc._simulate_blocks(
+            _long_repair(840.0, 13.0, 1000.0), draws=400, seed=3
+        )
+        return parts["ALL"][0]
+
+    whole = hours()
+    monkeypatch.setattr(run_up, "STEPS_MAX", 2 * 168)
+    seen = _step_counts(monkeypatch)
+    short = hours()
+    assert max(seen) == 3 * 168
+    assert np.all(short >= whole) and short.sum() > whole.sum()
+
+
+def test_a_store_that_does_not_refill_within_the_limit_says_after_how_long(monkeypatch):
+    """8 MW of load on 7.9 MW: the store never fills again, and 10 weeks are not a year."""
+    never = lambda: _week([_unit("a", 7.9, 0.0)], [_store(10.0, 5000.0)], 8.0)  # noqa: E731
+    monkeypatch.setattr(run_up, "STEPS_MAX", 10 * 168)
+    res = mc.mc_adequacy(never(), draws=2, max_draws=2, seed=0)
+    assert res["run_up"]["repeats"] == 10 and res["run_up"]["shortened"] is True
+    assert (
+        "difference after 10 repeats of the modelled hours." in res["clock"]["notes"][0]
+    )
+
+
 def test_the_copies_without_a_place_in_the_year_have_no_windows_before_them():
     states = ((0.25, ((0, np.ones(168, bool)),)), (0.75, ()))
     week = replace(CASES["one unit"](), planned_states=states)
@@ -1164,3 +1652,21 @@ def test_the_figure_beside_has_a_run_up_and_an_upper_end_of_its_own(monkeypatch,
         mean = row["lole_hours"]
         assert hi - mean == pytest.approx(mean - lo + more, rel=1e-9)
         assert row["by_period"]["ALL"]["lole_ci"] == pytest.approx([lo, hi])
+
+
+def test_the_note_on_a_repair_time_names_what_the_reader_knows():
+    """A link's unit is called ``link:<name>`` inside the simulation."""
+    week = _week([_unit("link:poc", 10.0, 0.1, 20000.0), _unit("a", 9.0)], [_store(10.0, 20.0)], 8.0)  # fmt: skip
+    assert run_up._longest_repair(week, ()) == (20000.0, "poc")
+    said = [
+        run_up.disclosure(run_up.Plan(n, {}, True, 20000.0, {}, 1, True, "poc"), {})
+        for n in (521, 1)
+    ]
+    notes = [x["clock"]["notes"][0] for x in said]
+    assert notes[0] == (
+        "The repair time of “poc” (20,000 h) is too long for this simulation, which repeats "
+        "the modelled hours at most 521 times before it starts to count. So it ran twice, "
+        "with empty and with full storage at the start. The hours without supply are those "
+        "with empty storage, and the range covers both runs. Check this repair time."
+    )
+    assert "at most once before" in notes[1]

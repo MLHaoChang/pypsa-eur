@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Energy flows and its CSV work for a plan in which a battery charges and discharges in the same hour. Before, they were refused with "storage state of charge not reproduced". Power that passes straight through is counted as direct, and its loss as a loss.

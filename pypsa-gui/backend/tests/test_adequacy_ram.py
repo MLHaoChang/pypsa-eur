@@ -371,7 +371,10 @@ def test_support_on_a_standby_member_is_refused():
 def dc_model():
     from project_templates import eh_templates as T
 
-    return rbd.template_rbd(T.BUILDERS["eh_datacenter"]())
+    n = T.BUILDERS["eh_datacenter"]()
+    # The servers alone, as pinned; the template marks its cooling too (``test_critical_load``).
+    n.loads["eh_critical"] = False
+    return rbd.template_rbd(n)
 
 
 def test_template_table_ends_with_the_system_row(dc_model):

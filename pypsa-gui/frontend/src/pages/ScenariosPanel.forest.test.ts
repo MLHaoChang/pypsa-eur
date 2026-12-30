@@ -140,6 +140,12 @@ describe('scenarioDelta', () => {
     expect(scenarioDelta(solved('root'), undefined)).toBeNull()
   })
 
+  it('is null where the details of either cannot be read', () => {
+    const worn = { bus_count: 0, details_unreadable: true }
+    expect(scenarioDelta(solved('child', worn), solved('base'))).toBeNull()
+    expect(scenarioDelta(solved('child'), solved('base', worn))).toBeNull()
+  })
+
   it('reports a cheaper child as a negative difference', () => {
     const d = scenarioDelta(solved('child', { objective: 900_000 }), solved('base'))!
     expect(d.objective).toBe(-100_000)

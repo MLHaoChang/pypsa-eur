@@ -45,7 +45,13 @@ MISS_DRAWS = 4_000
 COMPONENTS = ("generators", "links", "storage_units", "stores")
 
 #: What an undecided case says about its own cause, taken from the case that is not decided.
-_OWN_REASONS = ("rare_outages", "rare_outages_held", "feeder_bound", "undecided")
+_OWN_REASONS = (
+    "rare_outages",
+    "rare_outages_held",
+    "undecided_by_start",
+    "feeder_bound",
+    "undecided",
+)
 _REASONS = (
     *_OWN_REASONS,
     "goal",
@@ -365,7 +371,7 @@ def check(
 
 def _open(goal: dict, why: str) -> dict:
     """``goal`` when ``why`` keeps it from being decided, not its draws."""
-    gone = ("held_by", "held_by_also", "undecided")
+    gone = ("held_by", "held_by_also", "undecided", "undecided_by_start")
     return {
         **{k: v for k, v in goal.items() if k not in gone},
         "verdict": "not_confident",

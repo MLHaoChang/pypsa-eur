@@ -47,8 +47,9 @@ def _quiet():
     logging.disable(logging.NOTSET)
 
 
-# In the bad case the site transformer, without a spare, is out 0.0283 x 3,311 = 93.7 h a year: no plan passes 98.93 %.
-def _setup(target=0.98, **kw):
+# In the bad case the site transformer, without a spare, is out 0.0283 x 3,311 = 93.7 h a year and the grid connection
+# 97.7 h. Servers and cooling need 51.5 MW, more than all four gensets, so both are needed: no plan passes 97.83 %.
+def _setup(target=0.97, **kw):
     n = M._campus()
     cfg = SolverConfig(
         commercial=M._block(n, tariff=True),
@@ -105,9 +106,9 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
         "firm_cover_mw" in out["rounds"][0]["added"]
         and out["rounds"][-1]["added"] == {}
     )
-    # At the bad case of the engines' failure data each round's larger plan needs more cover, until round 3.
-    assert out["firm"]["k"] >= 1 and out["sources"]["firm"].startswith(
-        "round 3 ram: RAM run t/r3/ram"
+    # At the bad case of the engines' failure data two units count as out, and the plan of round 2 covers them.
+    assert out["firm"]["k"] == 2 and out["sources"]["firm"].startswith(
+        "round 2 ram: RAM run t/r2/ram"
     )
     # GK A F9: the network handed in is the same object, unchanged.
     assert t.network is n and _digest(n) == before
@@ -125,13 +126,12 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
 ):
     """E8-25. The project's last solve left `saved_mw`; the plan freezes the grid transformer at `library_mva`.
 
-    By hand at the bad ends, without the balance-of-plant blocks: the site needs 37.9 MW; gensets of 10 MW are out
-    2.26 x 478 = 1,080.3 h a year each (12.33 %), the grid connection 0.0283 x 3,311 + 95 / 24 = 97.7 h (1.11 %), the
-    site transformer 0.0283 x 3,311 = 93.7 h (1.07 %).
-    With 63 MW: 0.98930 * (1 - 0.01115 * (1 - 0.87668**4)) = 98.48 %. Without a link: 0.98930 * 0.87668**4 = 58.44 %.
-    The engine gives that figure for a link too small to carry the load alone as well. It is strict on purpose:
-    gensets on one fuel line get no credit beside a partial grid connection (issue 55)."""
-    n, t = _setup(target=0.98)
+    By hand at the bad ends, without the balance-of-plant blocks: servers and cooling need 51.5 MW, more than the four
+    gensets of 10 MW, so the grid connection and the site transformer are always needed. A genset is out 2.26 x 478 =
+    1,080.3 h a year (12.33 %), the connection 0.0283 x 3,311 + 95 / 24 = 97.7 h (1.11 %), the transformer 0.0283 x 3,311
+    = 93.7 h (1.07 %). With 10 MW the site is short even with everything up. With 30 MW (29.85 after losses) three
+    gensets are needed too: 0.98930 x 0.98885 x 0.92307 = 90.30 %. With 63 MW none: 97.83 %."""
+    n, t = _setup()
     for col, v in (
         ("p_nom_extendable", True),
         ("p_nom", 0.0),
@@ -149,14 +149,15 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     plan = t.plan(state)
     assert plan["sizes"][f"links:{M.LINK}"] == library_mva
     seen = t.ram(plan, state)
-    transformer, gensets = 1 - 0.0283 * 3311 / 8760, (1 - 2.26 * 478 / 8760) ** 4
-    grid_out = (0.0283 * 3311 + 95 / 24) / 8760
-    hand = transformer * (1 - grid_out * (1 - gensets) if meets else gensets)
+    transformer, genset = 1 - 0.0283 * 3311 / 8760, 1 - 2.26 * 478 / 8760
+    connection = 1 - (0.0283 * 3311 + 95 / 24) / 8760
+    three = genset**4 + 4 * (1 - genset) * genset**3
+    hand = transformer * connection * {10.0: 0.0, 30.0: three, 63.0: 1.0}[library_mva]
     # The balance-of-plant library values the hand count leaves out are worth under 0.2 points.
     assert seen["value"] == pytest.approx(hand, abs=0.002)
     assert seen["ok"] is meets
     # The floor the next round has to keep. Two of the four gensets or more are out 7.7 % of the time, three or more
-    # 0.7 %: at 98 % the two largest units count as out, the link at 99.5 % of its size and a genset of 10 MW.
+    # 0.7 %: at 97 % the two largest units count as out, the link at 99.5 % of its size and a genset of 10 MW.
     assert seen["firm"]["value"] == pytest.approx(firm_mw)
     handed = {}
     t.sizing = lambda n, cfg, inp, **kw: (
