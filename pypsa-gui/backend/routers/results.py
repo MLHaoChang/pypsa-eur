@@ -909,7 +909,8 @@ def _load_table(value) -> dict | None:
     if (table := stored_flow.load_table(value)) is None:
         return None
     rows = [{**r, "load": stored_flow.names([r["load"]])[0]} for r in table["rows"]]
-    return {**table, "rows": rows, "links": stored_flow.names(table["links"])}
+    cut = {k: stored_flow.names(table[k]) for k in ("links", "shared_names")}
+    return {**table, "rows": rows, **cut}
 
 
 @results_router.get("/ac_pf/status")

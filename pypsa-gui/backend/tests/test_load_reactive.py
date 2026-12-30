@@ -101,6 +101,7 @@ def test_a_load_without_mvar_gets_the_default_and_the_network_keeps_none(ctx):
         "campus_file": False,
         "links": [],
         "links_counted": True,
+        "shared_names": [],
     }
     assert (
         "1 of 1 load has no reactive power in the project; its power factor is assumed"
