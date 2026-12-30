@@ -12,7 +12,7 @@ campus file; the recommendation then reads stale, the hub must be re-solved
 
 Since E3-02 a battery gives only what it has stored, and in most island hours the
 shipped plan leaves its batteries empty or full: no setting mends that
-(``test_microgrid_island_frequency.told_that_it_lacks_stored_energy``). The demo
+(``test_microgrid_island_frequency.test_a_microgrid_that_lacks_stored_energy_is_told_so``). The demo
 therefore holds each battery half full at every hour (``_hold_half``).
 
 The campus run is the route's own steps up to the frequency check (prepare,
@@ -84,6 +84,16 @@ def test_the_demo_limit_is_ledgered_and_only_the_transition_is_relaxed():
     assert any("2 Hz/s" in s for s in meta["study_notes"])
 
 
+def _before_the_repair(monkeypatch, droop_pct, tau_f_s):
+    """The template's island before MG-REPAIR-1: these battery settings, and only the reserve the check asks for."""
+    monkeypatch.setattr(H, "MG_STAGED_GFM_DROOP_PCT", droop_pct)
+    monkeypatch.setattr(H, "MG_STAGED_GFM_TAU_F_S", tau_f_s)
+    island = H._mg_island(T)
+    for key in ("island_loss_mw", "battery_reserve_s"):
+        del island["requirements"][key]
+    monkeypatch.setitem(T.ISLAND_CONFIG, TID, island)
+
+
 def _project(user_and_db, monkeypatch, tmp_path):  # noqa: F811
     """``(row, directory)`` of a solved project of the staged microgrid with its campus drafted."""
     n, _cfg, _state = _solve(TID, monkeypatch, tmp_path)
@@ -104,12 +114,9 @@ def test_the_microgrid_gets_a_recommendation_it_can_apply(user_and_db, reset_bac
 
     # The demo starts from the grid-forming settings the template shipped
     # before study-harness 40 (4 % droop, τ_f 0.1 s), so that there is something
-    # to improve: the retuned ones were already chosen for this check. As shipped
-    # the template fails it in 39 of its 504 hours; in 16 of them a battery runs empty or full during the event
-    # (E3-02), which no setting mends; hence the half-full batteries.
-    monkeypatch.setattr(H, "MG_GFM_DROOP_PCT", PRE_SH40_GFM[0])
-    monkeypatch.setattr(H, "MG_GFM_TAU_F_S", PRE_SH40_GFM[1])
-    monkeypatch.setitem(T.ISLAND_CONFIG, TID, H._mg_island(T))
+    # to improve: the retuned ones were already chosen for this check. No
+    # setting mends a battery that runs empty (E3-02); hence the half-full batteries.
+    _before_the_repair(monkeypatch, *PRE_SH40_GFM)
     row, d = _project(user_and_db, monkeypatch, tmp_path)
     run = _frequency_check(row, _hold_half)
 
