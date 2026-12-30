@@ -1101,8 +1101,8 @@ def start_margin_loop(
                 verdict=(res or {}).get("not_decided")
                 or _verdict_copy(status, m_star, rows_out, nearest_out,
                                  base_restored=bool(base_restored))
-                + met_range_text(final_out, nyears)
                 + met_only_if(status, inputs)
+                + met_range_text(final_out, nyears)
                 + met_condition(status, missing),
                 no_failure_data=missing,
                 warning=warning,
