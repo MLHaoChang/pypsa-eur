@@ -428,7 +428,7 @@ export default function Results() {
   const { data: status, refreshed } = useResultsStatus(currentProject)
   // Which solve the results answer from (template-e2e 58): the Summary's own read, shared by its key, so
   // the header names the study's solve when the results are the study's, never "not run yet" beside them.
-  const { data: decomposition } = useQuery({
+  const { data: decomposition, isLoading: sourcePending } = useQuery({
     queryKey: nk(currentProject, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
     enabled: status != null, retry: false,
   })
@@ -832,8 +832,8 @@ export default function Results() {
             {uiMode === 'guided' && !isStudy && <BackToHubResults />}
             {status && !discussedRun && !isStudy && (
               <span className="font-mono text-[11px] text-muted" data-testid="results-solve-pill">
-                {status.running ? 'running' : fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
-                {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
+                {status.running ? 'running' : sourcePending ? 'loading…' : fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
+                {status.solve_time != null && (status.running || !sourcePending) ? ` · ${status.solve_time.toFixed(2)} s` : ''}
               </span>
             )}
             {/* A solve this page did not run refreshed the figures (template-e2e 51). */}
