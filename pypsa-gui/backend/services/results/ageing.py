@@ -18,6 +18,11 @@ Between two points the true cost can bend away from the straight piece.
 Only a loss of availability is
 modelled: a unit that burns fuel and states a rate loses capacity, not
 efficiency. A battery's life stays that of the plan's own solve.
+
+A yearly target (`_TARGETS`, a CO2 cap among the global constraints) the aged
+side cannot meet (`solve_side`): that side alone is solved without its targets,
+aged and at full output, and its effect is the difference of those two, so that
+missing the target never reads as a saving. Each target missed is named.
 """
 
 from __future__ import annotations
@@ -173,10 +178,201 @@ def _restore_flags(aged, original) -> None:
                 dst.loc[src.index, c] = src[c]
 
 
+#: A limit of 0 is a limit; a share or a permyriad of 0 is off.
+_ZERO_IS_A_LIMIT = ("co2_limit_t_per_yr", "import_energy_cap_mwh_per_year")
+
+
+def _set_targets(cfg) -> list[str]:
+    return [
+        t
+        for t in _TARGETS
+        if (v := getattr(cfg, t, None)) is not None and (v or t in _ZERO_IS_A_LIMIT)
+    ]
+
+
 def _targets(n, cfg) -> str:
-    named = [t for t in _TARGETS if getattr(cfg, t, None)]
+    named = _set_targets(cfg)
     named += [str(g) for g in getattr(n, "global_constraints", pd.DataFrame()).index]
     return ",".join(named)
+
+
+def _caps(n) -> list[str]:
+    """The global constraints that are yearly emission limits."""
+    rows = getattr(n, "global_constraints", None)
+    if rows is None or rows.empty:
+        return []
+    return [str(g) for g in rows.index[rows["type"] == "primary_energy"]]
+
+
+def without_targets(n, cfg):
+    """`(network, config)` as `n` and `cfg` with every yearly target left out, or
+    None when there is none to leave out."""
+    from services.workflow_tools import _network_copy
+
+    named, caps = _set_targets(cfg), _caps(n)
+    if not named and not caps:
+        return None
+    conf = copy.copy(cfg)
+    for name in named:
+        setattr(conf, name, None)
+    if "ens_cap_permyriad" in named:
+        conf.ens_zone_cap_multiple = None
+    if not caps:
+        return n, conf
+    free = _network_copy(n)
+    free.remove("GlobalConstraint", caps)
+    if facts := getattr(n, "_island_facts", None):
+        free._island_facts = facts
+    return free, conf
+
+
+def _by_period(n) -> list:
+    """`(period, snapshot mask, share of a year its snapshots stand for)`."""
+    w = n.snapshot_weightings.generators
+    if isinstance(n.snapshots, pd.MultiIndex):
+        periods = sorted(set(n.snapshots.get_level_values(0)))
+    else:
+        periods = [None]
+    return [(p, m, float(w[m].sum()) / 8760.0) for p, m in zip(periods, _periods(n))]
+
+
+def _fraction_reached(n, cfg, lost_load) -> float | None:
+    from services.solver.renewable_fraction import renewable_fraction_result
+
+    got = renewable_fraction_result(
+        n, {"lost_load_t": (lost_load or {}).get("lost_load_t")}, None
+    )
+    seen = [p["fraction"] for p in got["per_period"] if p["fraction"] is not None]
+    return min(seen) if seen else got["fraction"]
+
+
+def _cfe_reached(n, cfg, lost_load) -> float | None:
+    from services.results.cfe_score import compute_cfe_score
+
+    got = compute_cfe_score(n, cfg)
+    seen = [p["score"] for p in (got or {}).get("per_period", {}).values()]
+    seen = [v for v in seen if v is not None]
+    return min(seen) if seen else None
+
+
+def _co2_reached(n, cfg, lost_load) -> float | None:
+    """The most t CO2 a year of any period, counted as the goal's row counts it."""
+    from services.co2_override import has_override
+    from services.solver import co2_cap
+
+    p = n.generators_t.p
+    fuel = n.generators.carrier.map(n.carriers.get("co2_emissions", pd.Series()))
+    eff = n.get_switchable_as_dense("Generator", "efficiency")
+    out = []
+    for period, mask, year in _by_period(n):
+        if not co2_cap._multi(n, cfg):
+            period = None
+        sns = n.snapshots[mask]
+        total = 0.0
+        for g in p.columns:
+            if has_override(n, g):
+                coef = co2_cap.target_coefficients(n, g, period, sns)
+                years = 1.0 if period is None else co2_cap._years(n, period)
+                total += float(coef @ p[g].loc[sns]) / years / year
+            elif (t := fuel.get(g)) and not pd.isna(t):
+                w = n.snapshot_weightings.generators.loc[sns]
+                total += float((w * p[g].loc[sns] / eff[g].loc[sns]).sum() * t) / year
+        out.append(total)
+    return max(out) if out else None
+
+
+def _import_reached(n, cfg, lost_load) -> float | None:
+    links = [x for x in (cfg.import_energy_links or []) if x in n.links.index]
+    if not links or n.links_t.p0.empty:
+        return None
+    eff = n.get_switchable_as_dense("Link", "efficiency")[links]
+    drawn = (n.links_t.p0.reindex(columns=links).fillna(0.0) * eff).sum(axis=1)
+    drawn = drawn * n.snapshot_weightings.generators
+    return max(float(drawn[m].sum()) / y for _p, m, y in _by_period(n))
+
+
+def _co2_cap_reached(n, row) -> float | None:
+    """What the stored CO2 cap `row` counts of the solved `n`'s dispatch: its
+    carriers' t per MWh of fuel."""
+    if row["carrier_attribute"] != "co2_emissions":
+        return None
+    co2 = n.generators.carrier.map(n.carriers["co2_emissions"]).fillna(0.0)
+    fuel = (
+        n.generators_t.p
+        / n.get_switchable_as_dense("Generator", "efficiency")[n.generators_t.p.columns]
+    )
+    t = (fuel * co2.reindex(fuel.columns)).sum(axis=1)
+    t = t * n.snapshot_weightings.generators
+    if isinstance(n.snapshots, pd.MultiIndex):
+        level = n.snapshots.get_level_values(0)
+        period = row.get("investment_period")
+        if period is not None and not pd.isna(period):
+            return float(t[level == period].sum())
+        years = n.investment_period_weightings.years
+        t = t * years.reindex(level).to_numpy()
+    return float(t.sum())
+
+
+def _unserved(n, cfg, lost_load) -> tuple[float, float] | None:
+    """`(MWh a year unserved, MWh a year the limit allows)` of the worst period."""
+    from services.adequacy.solve_basis import _shed
+    from services.carrier_kind import demand_buses
+
+    shed = _shed(n, lost_load)
+    if shed is None:
+        return None
+    buses = demand_buses(n)
+    loads = [x for x in n.loads.index if str(n.loads.at[x, "bus"]) in buses]
+    demand = n.get_switchable_as_dense("Load", "p_set")[loads].sum(axis=1)
+    w = n.snapshot_weightings.generators
+    got = [
+        (
+            float((shed.sum(axis=1) * w)[m].sum()) / y,
+            cfg.ens_cap_permyriad / 1e4 * float((demand * w)[m].sum()) / y,
+        )
+        for _p, m, y in _by_period(n)
+    ]
+    return max(got, key=lambda g: g[0] - g[1])
+
+
+def missed_targets(n, cfg, got: Aged) -> list[str]:
+    """What the side solved without its targets (`got`) misses of `n`'s and
+    `cfg`'s, as `<target>:<value reached>:<value asked>`; the unserved-load
+    limit as MWh a year. A target that cannot be read is named alone."""
+    reads = {
+        "min_renewable_fraction": (_fraction_reached, 1),
+        "min_cfe_share": (_cfe_reached, 1),
+        "co2_limit_t_per_yr": (_co2_reached, -1),
+        "import_energy_cap_mwh_per_year": (_import_reached, -1),
+    }
+    out, unread = [], []
+    for name in _set_targets(cfg):
+        asked, reached, sign = getattr(cfg, name), None, -1
+        if name == "ens_cap_permyriad":
+            pair = _unserved(got.network, cfg, got.lost_load)
+            if pair is not None:
+                reached, asked = pair
+        else:
+            read, sign = reads[name]
+            reached = read(got.network, cfg, got.lost_load)
+        if reached is None:
+            unread.append(name)
+        elif sign * (asked - reached) > 1e-6 * max(1.0, abs(asked)):
+            out.append(f"{name}:{_value(reached)}:{_value(asked)}")
+    for name in _caps(n):
+        row = n.global_constraints.loc[name]
+        asked = float(row["constant"])
+        reached = _co2_cap_reached(got.network, row)
+        if reached is None:
+            unread.append(name)
+        elif reached - asked > 1e-6 * max(1.0, abs(asked)):
+            out.append(f"{name}:{_value(reached)}:{_value(asked)}")
+    # Nothing read as missed: name what was left out all the same.
+    return out + unread or _targets(n, cfg).split(",")
+
+
+def _value(v: float) -> str:
+    return f"{round(float(v), 4):.10g}"
 
 
 _CACHE: dict[str, Aged] = {}
@@ -234,7 +430,8 @@ def solve_aged(
         cfg,
         B.BaselinePlan(removed=(), kept=(), flags=()),
         B._island_sidecar(storage),
-        supplies=[sorted(p.items()) for p in points],
+        supplies=[sorted(p.items()) for p in points]
+        + [["limits", *map(str, aged.global_constraints.index)]],
     )
     with _CACHE_LOCK:
         hit = _CACHE.get(key)
@@ -266,6 +463,58 @@ def solve_aged(
             _CACHE.pop(next(iter(_CACHE)))
         _CACHE[key] = got
     return dataclasses.replace(got, solves=1)
+
+
+@dataclass(frozen=True)
+class Side:
+    aged: list[Aged]  # one per loss point, in their order
+    full: Aged | None = None  # at full output, when the targets were left out
+    missed: tuple[str, ...] = ()  # `missed_targets`
+    solves: int = 0
+
+
+def solve_side(
+    n, cfg, points, storage, *, solve=None, room: bool = True, budget: int | None = None
+) -> Side:
+    """One side's aged solves (`solve_aged`), one per loss point of `points`, the
+    last the full loss. Where that last one has no solution with the yearly
+    targets, the side is solved without them (`without_targets`), at those points
+    and at full output. `room` False or `budget` new LPs spent: no more solves."""
+    spent = 0
+
+    def one(network, conf, point) -> Aged:
+        nonlocal spent
+        allow = room and (budget is None or spent < budget)
+        try:
+            got = solve_aged(
+                network, conf, point, storage, solve=solve, allow_solve=allow
+            )
+        except AgeingRefused as exc:
+            spent += exc.solves
+            exc.solves = spent
+            raise
+        spent += got.solves
+        return got
+
+    try:
+        last = one(n, cfg, points[-1])
+    except AgeingRefused as exc:
+        head, _, rest = exc.reason.partition(":")
+        if head != "aged_solve_failed" or "infeasible" not in rest.split(":")[0]:
+            raise
+        free = without_targets(n, cfg)
+        if free is None:
+            raise
+        try:
+            aged = [one(*free, p) for p in points]
+            full = one(*free, [dict.fromkeys(p, 0.0) for p in points[-1]])
+        except AgeingRefused as again:
+            if not again.reason.startswith("aged_solve_failed"):
+                raise
+            exc.solves = again.solves
+            raise exc from again
+        return Side(aged, full, tuple(missed_targets(n, cfg, aged[-1])), spent)
+    return Side([one(n, cfg, p) for p in points[:-1]] + [last], solves=spent)
 
 
 def unserved_mwh(n, lost_load) -> float:
@@ -399,25 +648,29 @@ def with_ageing(
     weights: list[dict[str, float]],
     cf_weights: list[dict[str, float]],
     years: list[int],
+    ref: FinanceCase | None = None,
 ) -> FinanceCase:
     """`case` with every unit's ageing effect, from the lines of the `aged`
-    cases (one per loss point, in `points`' order)."""
+    cases (one per loss point, in `points`' order), each less those of `ref`
+    (`case` itself unless a side was solved without its targets)."""
     case_years = np.arange(case.cod.year, case.cod.year + case.inputs.analysis_years)
     lost = {u: unit_losses(case, u, case_years) for u in units}
 
-    def sides(templates, others, w):
+    ref = case if ref is None else ref
+
+    def sides(templates, refs, others, w):
         # A period can be more than one template (a listed CO2 price year splits it).
-        if any(len(templates) != len(o) for o in others):
+        if any(len(templates) != len(o) for o in [refs, *others]):
             raise AgeingRefused("aged_case_periods_differ")
         out = []
         for index, t0 in enumerate(templates):
             solved = [o[index] for o in others]
-            if any(t0.first_year != t.first_year for t in solved):
+            if any(t0.first_year != t.first_year for t in [refs[index], *solved]):
                 raise AgeingRefused("aged_case_periods_differ")
             i = max(bisect.bisect_right(years, t0.first_year) - 1, 0)
             lines = _aged_lines(
                 t0,
-                t0,
+                refs[index],
                 solved,
                 units,
                 [p[i] for p in points],
@@ -430,9 +683,14 @@ def with_ageing(
 
     return dataclasses.replace(
         case,
-        templates=sides(case.templates, [a.templates for a in aged], weights),
+        templates=sides(
+            case.templates, ref.templates, [a.templates for a in aged], weights
+        ),
         counterfactual=sides(
-            case.counterfactual, [a.counterfactual for a in aged], cf_weights
+            case.counterfactual,
+            ref.counterfactual,
+            [a.counterfactual for a in aged],
+            cf_weights,
         ),
     )
 

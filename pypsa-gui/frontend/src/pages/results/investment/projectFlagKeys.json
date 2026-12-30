@@ -4,6 +4,7 @@
     "ageing_not_established",
     "ageing_battery_life_from_plan",
     "ageing_between_solves",
+    "ageing_missed_target",
     "ageing_on_both_sides",
     "ageing_unserved_mwh",
     "ageing_unserved_today_mwh",

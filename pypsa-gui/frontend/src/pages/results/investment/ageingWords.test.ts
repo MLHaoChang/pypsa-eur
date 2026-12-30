@@ -53,6 +53,21 @@ describe('ageing not known', () => {
   })
 })
 
+describe('a yearly target left out', () => {
+  const left = 'The effect of ageing is worked out without the yearly targets.'
+  it('names the target with the value reached and asked', () => {
+    expect(projectFlagWords(['ageing_missed_target:plan:min_renewable_fraction:0.5211:0.6',
+      'ageing_missed_target:today:ens_cap_permyriad:1200.25:5'])).toEqual([
+      `With aged output, “Minimum renewable fraction” is missed: 52.1% reached, 60% asked. ${left}`,
+      `On the site as it stands today, with aged output, “ENS target” is missed: 1,200.3 MWh a year go unserved; the limit allows 5 MWh. ${left}`,
+    ])
+  })
+  it('names a target alone where its value was not read', () => {
+    expect(projectFlagWords(['ageing_missed_target:plan:my cap'])).toEqual([
+      `With aged output, not every yearly target can be met, “my cap” among those left out. ${left}`])
+  })
+})
+
 describe('ageing on both sides', () => {
   const both = report({ project_post_tax_npv: 1, project_pre_tax_npv: 2, flags: ['ageing_on_both_sides'] })
 

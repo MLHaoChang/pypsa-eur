@@ -6,7 +6,7 @@
 // without edits PUTs exactly what was read. An empty input is `null` / absent —
 // "not stated" (plan C12) — never 0. The server judges every combination; its
 // 422 is mapped to the field it names (the WP3.7 pattern).
-import { ageingNote, ageingWords } from './ageingWords'
+import { ageingNote, ageingMissedWords, ageingWords } from './ageingWords'
 import { listWords } from './businessCaseModel'
 import { KPI_REASON } from './businessCaseReport'
 import type {
@@ -1061,6 +1061,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   ageing_not_established: ageingWords,
   ageing_on_both_sides: () => BOTH_SIDES_AGE,
   ageing_between_solves: v => `The effect of solar and wind ageing comes from optimisations with ${v.split('+').join('% and ')}% of the output lost by the last year of each period. Other years are read on straight lines between these, so a year's figure can differ from optimising that year.`,
+  ageing_missed_target: ageingMissedWords,
   ageing_battery_life_from_plan: () => 'Battery life comes from the optimisation without ageing of solar and wind.',
   ageing_unserved_mwh: v => `With aged output, ${unservedMwh(v)[0]} MWh more load goes unserved ${unservedMwh(v)[1]}. ${NO_COST}`,
   ageing_unserved_today_mwh: v => `On the site as it stands today, aged output leaves ${unservedMwh(v)[0]} MWh more load unserved ${unservedMwh(v)[1]}. ${NO_COST}`,

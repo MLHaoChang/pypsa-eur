@@ -517,20 +517,19 @@ def test_a_unit_of_the_second_stage_has_lost_nothing_in_its_first_year():
 # ── not established ──────────────────────────────────────────────────────────
 
 
-def test_a_yearly_target_the_aged_system_misses_is_named_not_counted_as_zero(
-    reset_backend,
-):
+def test_a_yearly_target_the_aged_system_misses_is_left_out_and_named(reset_backend):
     # 2.5 of the 4 MWh are solar: 62.5 %, under 60 % once the solar has aged.
     case = _run(*_site(new=False), min_renewable_fraction=0.6)
-    reason = [f for f in case.flags if f.startswith("ageing_not_established:")]
-    assert (
-        reason
-        and "aged_solve_failed" in reason[0]
-        and "min_renewable_fraction" in reason[0]
+    assert not _not_established(case)
+    # The solar stands on both sides: read the project's alone.
+    case = dataclasses.replace(
+        case, counterfactual=_without_ageing(case).counterfactual
     )
-    metrics = run_case(case).metrics
-    assert metrics["project_pre_tax_npv"] is None
-    assert metrics["project_pre_tax_npv_without_ageing"] is not None
+    assert _year_cost(case, YEARS) == pytest.approx(_expected(2.5, YEARS), rel=1e-4)
+    flag, *_ = [f for f in case.flags if f.startswith("ageing_missed_target:")]
+    _, side, target, reached, asked = flag.split(":")
+    assert (side, target, float(asked)) == ("plan", "min_renewable_fraction", 0.6)
+    assert float(reached) == pytest.approx(0.625 * (1 - 2 * HALF), abs=1e-4)
 
 
 def test_more_unserved_load_is_named_in_mwh(reset_backend):
@@ -750,3 +749,119 @@ def test_unreadable_island_settings_leave_ageing_unknown(
     case, stats = _add(monkeypatch, conf={"island_constraints": True})
     assert _not_established(case) == ["island_settings_unreadable"]
     assert stats["ageing_solves"] == 0
+
+
+# ── a yearly target the aged side cannot meet ────────────────────────────────
+
+#: t CO2 per MWh and EUR per MWh of the two fired units: the cheap one emits more.
+COAL, GAS = (1.0, 10.0), (0.4, 100.0)
+CO2_HOURLY = 1.1  # t over the four hours that the cap allows
+
+
+def _two_emitters():
+    """Solar (1, 1, 0.5, 0 MW) against a 1 MW load: 1.5 MWh are fired. Under the
+    cap 0.83 MWh of them must be gas; with aged solar no mix meets it."""
+    n, com = _site(new=False)
+    n.remove("Generator", "diesel")
+    n.add("Carrier", "coal", co2_emissions=COAL[0])
+    n.add("Carrier", "gas", co2_emissions=GAS[0])
+    com["value_flows"]["asset_owners"] = [
+        a for a in com["value_flows"]["asset_owners"] if a["asset_id"] != "diesel"
+    ]
+    for name, (_co2, cost) in (("coal", COAL), ("gas", GAS)):
+        n.add(
+            "Generator",
+            name,
+            bus="b",
+            carrier=name,
+            p_nom=1.0,
+            marginal_cost=cost,
+            overnight_cost=0.0,
+            discount_rate=0.07,
+        )
+        com["value_flows"]["asset_owners"].append(
+            {"asset_id": name, "component": "Generator", "owner": "site"}
+        )
+    return n, com
+
+
+def _capped(how):
+    n, com = _two_emitters()
+    rates = {"pv": RATE, "coal": 0.0, "gas": 0.0}
+    # 1.5 MWh fired with at most `limit` t: coal at 1.5 MWh of it would be 1.5 t.
+    limit = 1.5 * GAS[0] + 0.01
+    if how == "goal":
+        return _run(n, com, rates=rates, co2_limit_t_per_yr=limit * 8760 / 4), limit
+    n.add(
+        "GlobalConstraint",
+        "co2",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=limit,
+    )
+    return _run(n, com, rates=rates), limit
+
+
+@pytest.mark.parametrize("how", ["goal", "constraint"])
+def test_a_missed_target_never_lowers_the_running_costs(reset_backend, how):
+    case, limit = _capped(how)
+    # The solar stands today too, so the two sides age alike: read the project's alone.
+    case = dataclasses.replace(
+        case, counterfactual=_without_ageing(case).counterfactual
+    )
+    # Without the cap the plan and the aged side both burn coal: ageing costs the
+    # solar energy lost times the coal price, not a switch from gas to coal.
+    assert _year_cost(case, YEARS) == pytest.approx(
+        _expected(2.5, YEARS) * COAL[1] / FUEL, rel=1e-4
+    )
+    assert (
+        run_case(case).metrics["project_pre_tax_npv"]
+        < run_case(_without_ageing(case)).metrics["project_pre_tax_npv"]
+    )
+    flag, today = [f for f in case.flags if f.startswith("ageing_missed_target:")]
+    assert today == flag.replace(":plan:", ":today:")
+    _, side, target, reached, asked = flag.split(":")
+    assert side == "plan"
+    hourly = 1.5 + 2.5 * 2 * HALF  # t: coal for all that is fired at full loss
+    if how == "goal":
+        assert target == "co2_limit_t_per_yr"
+        assert float(reached) == pytest.approx(hourly * 2190, rel=1e-4)
+        assert float(asked) == pytest.approx(limit * 2190, rel=1e-4)
+    else:
+        assert target == "co2"
+        assert float(reached) == pytest.approx(hourly, rel=1e-4)
+        assert float(asked) == pytest.approx(limit)
+
+
+def test_a_missed_unserved_load_limit_names_the_unserved_mwh(reset_backend):
+    n, com = _site(
+        solar_mw=100.0,
+        shape=(1.0, 1.0, 0.5, 0.5),
+        load_mw=100.0,
+        diesel_mw=50.0,
+        new=False,
+    )
+    # The plan serves everything; the aged solar leaves hours 3 and 4 short.
+    case = _run(n, com, voll=10_000.0, ens_cap_permyriad=1.0)
+    flag, *_ = [f for f in case.flags if f.startswith("ageing_missed_target:")]
+    _, side, target, reached, _asked = flag.split(":")
+    assert (side, target) == ("plan", "ens_cap_permyriad")
+    assert float(reached) == pytest.approx(2 * 50.0 * 2 * HALF * 2190, rel=1e-4)
+
+
+# The plan's side: the aged solve with the target, then two aged and one at full
+# output without it. The comparison site is the same network, so only its attempt
+# with the target runs again.
+@pytest.mark.parametrize("budget, solved", [(5, True), (4, False)])
+def test_leaving_the_targets_out_takes_its_solves_from_the_budget(
+    reset_backend, budget, solved
+):
+    stats: dict = {}
+    case = _run(
+        *_site(new=False), min_renewable_fraction=0.6, budget=budget, stats=stats
+    )
+    assert (not _not_established(case)) is solved
+    assert stats["ageing_solves"] == budget
+    if not solved:
+        assert "no_solve_left_in_run_budget" in _not_established(case)[0]

@@ -3093,29 +3093,47 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
 
         def side(network, conf):
             nonlocal solves
-            got = []
-            for point in points:
-                got.append(A.solve_aged(network, conf, point, storage, solve=solve,
-                                        allow_solve=room))
-                solves += got[-1].solves
+            left = None if solve_budget is None else max(solve_budget - solves, 0)
+            got = A.solve_side(network, conf, points, storage, solve=solve, room=room,
+                               budget=left)
+            solves += got.solves
             return got
 
-        aged = side(n, cfg)
+        def today(a):
+            return dataclasses.replace(baseline, network=a.network, lost_load=a.lost_load)
+
+        plan_side = side(n, cfg)
+        aged, today_side = plan_side.aged, None
         aged_baselines = [baseline] * len(points)
         if stands:
             conf = B.without_contracts(cfg, baseline.plan)
             if "baseline_island_rows_relaxed" in baseline.plan.flags:
                 conf = copy.copy(conf)
                 conf.island_constraints = False
-            aged_baselines = [
-                dataclasses.replace(baseline, network=a.network, lost_load=a.lost_load)
-                for a in side(baseline.network, conf)]
-        after = [_build_finance_case(a.network, cfg, fin, result_df=_live_result_df,
-                                     lost_load=a.lost_load, owner=owner,
-                                     extra_assets=extra_assets, baseline=other,
-                                     degradation=None)
-                 for a, other in zip(aged, aged_baselines)]
-        out = A.with_ageing(case, after, units, points, weights, cf_weights, years)
+            today_side = side(baseline.network, conf)
+            aged_baselines = [today(a) for a in today_side.aged]
+
+        def built(network, lost, other):
+            return _build_finance_case(network, cfg, fin, result_df=_live_result_df,
+                                       lost_load=lost, owner=owner,
+                                       extra_assets=extra_assets, baseline=other,
+                                       degradation=None)
+
+        after = [built(a.network, a.lost_load, other) for a, other in zip(aged, aged_baselines)]
+        # A side solved without its targets is compared with itself at full output.
+        full = plan_side.full
+        full_today = today_side and today_side.full
+        ref = None
+        if full or full_today:
+            got = built((full or aged[-1]).network, (full or aged[-1]).lost_load,
+                        today(full_today) if full_today else baseline)
+            ref = dataclasses.replace(
+                case, templates=got.templates if full else case.templates,
+                counterfactual=got.counterfactual if full_today else case.counterfactual)
+        flags += [f"ageing_missed_target:{name}:{missed}"
+                  for name, got in (("plan", plan_side), ("today", today_side))
+                  if got for missed in got.missed]
+        out = A.with_ageing(case, after, units, points, weights, cf_weights, years, ref=ref)
         # Bought energy the aged solve reached is aged now.
         aged_contracts = {f"bought_energy_not_aged:{ln.contract_id}" for t in out.templates
                           for ln in t.lines if ln.key.startswith("ageing:")}
@@ -3128,7 +3146,8 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         hours = [_period_year_and_hours(n, p)[1] for p in _periods(n)]
         over = "" if len(hours) == 1 and 8759.0 <= hours[0] <= 8785.0 else ":periods"
         # The last point is the full loss: the most that goes unserved.
-        more = A.unserved_mwh(aged[-1].network, aged[-1].lost_load) - A.unserved_mwh(n, lost_load)
+        before = (full.network, full.lost_load) if full else (n, lost_load)
+        more = A.unserved_mwh(aged[-1].network, aged[-1].lost_load) - A.unserved_mwh(*before)
         if more > 0.5:
             flags.append(f"ageing_unserved_mwh:{_num(round(more, 1))}{over}")
         if any(not _switched_off(n, comp, name)
@@ -3138,7 +3157,8 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         if stands:
             flags.append("ageing_on_both_sides")
             more = (A.unserved_mwh(aged_baselines[-1].network, aged_baselines[-1].lost_load)
-                    - A.unserved_mwh(baseline.network, baseline.lost_load))
+                    - A.unserved_mwh((full_today or baseline).network,
+                                     (full_today or baseline).lost_load))
             if more > 0.5:
                 flags.append(f"ageing_unserved_today_mwh:{_num(round(more, 1))}{over}")
     except A.AgeingRefused as exc:
