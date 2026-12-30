@@ -569,6 +569,52 @@ def test_a_study_without_front_is_masters():
             for p, row in certified["by_period"].items()
         },
     }
+    # E4-32: without a goal the certificate draws until the estimate is within 5 %, here twice master's 2,000 draws.
+    # What it says of that is pinned here by value; the digest sees master's figures.
+    certified = report.sections["certification"].payload
+    draws = {
+        "n_samples": 4000,
+        "limit_draws": 256_000,
+        "precise": True,
+        "stopped": False,
+        "converged": True,
+        "resolution_floor_h": 1095.0 / 4000,
+    }
+    assert {k: certified[k] for k in draws} == draws
+    assert certified["mc_lole_h"] == report.mc_lole_h == 578.7075
+    lole, eue = 581.9925, 12077.85
+    ranges = {
+        "lole_ci": [515.2706275585209, 648.714372441479],
+        "eue_ci": [9917.290315552164, 14238.409684447837],
+    }
+    hours = ("mc_lole_h", "lole_h_per_year", "lole_h_per_horizon")
+    master = {
+        **dict.fromkeys(hours, lole),
+        "eue_mwh": eue,
+        **ranges,
+        "by_period": {"ALL": {"lole_hours": lole, "eue_mwh": eue, **ranges}},
+        "n_samples": 2000,
+        "converged": False,
+        "resolution_floor_h": 1095.0 / 2000,
+    }
+    # Master's two fields on too few draws stood where "precise" stands now.
+    renamed = {"precise": "below_floor", "limit_draws": "min_draws"}
+    master |= {"precise": False, "limit_draws": None}
+    # Without a goal the note is in words now; the digest sees master's.
+    noted = [report.sections["certification"], *report.pipeline.stages]
+    goalless = "No reliability goal is set: the expected hours without supply are reported, not certified"
+    said = [x for x in noted if (x.note or "").startswith(goalless)]
+    assert said[0] is noted[0] and len(said) == 2
+    for x in said:
+        x.note = x.note.replace(
+            goalless, "no target_lole_h — LOLE reported, not certified"
+        )
+    report.mc_lole_h = lole
+    report.sections["certification"].payload = {
+        renamed.get(k, k): v
+        for k, v in {**certified, **master}.items()
+        if k != "stopped"
+    }
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.

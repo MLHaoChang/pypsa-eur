@@ -79,7 +79,6 @@
             ],
             "dtc_attribution": "per_load",
             "mc": {
-              "draws": 1000,
               "seed": 7
             },
             "pack_overrides": {
@@ -92,7 +91,7 @@
               "assemble"
             ]
           },
-          "effect": "re-run the MC with 1000 draws (was 500) to narrow the confidence interval",
+          "effect": "run the study again: it now draws outages until the goal is decided",
           "tool": "run_eh_study"
         }
       ],

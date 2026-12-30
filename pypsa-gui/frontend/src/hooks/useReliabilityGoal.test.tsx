@@ -55,9 +55,9 @@ describe('goalPatchFromEdits', () => {
     [{ target_lole_h: '-1' }, /Allowed shortfall/],
     [{ target_lole_h: 'abc' }, /Allowed shortfall/],
     [{ ens_cap_permyriad: '-2' }, /ENS target/],
-    [{ mc_draws: '2.5' }, /MC draws/],
-    [{ mc_draws: '0' }, /MC draws/],
-    [{ mc_draws: '2001' }, /MC draws/],
+    [{ mc_draws: '2.5' }, /Draws at the first look/],
+    [{ mc_draws: '0' }, /Draws at the first look/],
+    [{ mc_draws: '2001' }, /Draws at the first look/],
   ])('refuses %j with an error naming the field, and no patch', (edits, msg) => {
     const r = goalPatchFromEdits(edits)
     expect(r.patch).toEqual({})
