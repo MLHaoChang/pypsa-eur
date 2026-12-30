@@ -6,8 +6,9 @@ LOAD_MW = [0.40, 0.40, 0.60, 0.90, 0.80, 0.50]
 PV_PU = [0.00, 0.30, 0.80, 0.60, 0.10, 0.00]
 
 RATE, YEARS = 0.08, 20
-CAPEX = {"pv": 800_000, "diesel": 500_000, "battery": 2_000_000}  # EUR per MW
+CAPEX = {"pv": 800_000, "diesel": 500_000, "battery": 300_000}  # EUR per MW
 FUEL = 90.0  # EUR per MWh of diesel output
+PV_MAX_MW = 1.6  # room for panels
 BATTERY_HOURS, BATTERY_ETA = 4.0, 0.95  # hours of storage; efficiency each way
 
 # Feeder for the load flow: diesel busbar (slack, 1.0 pu) -> line -> load, PV and battery.
