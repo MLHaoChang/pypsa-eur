@@ -48,7 +48,9 @@ _REASONS = (
     "undecided_by_battery",
 )
 
-_CASE_MISSING_TEXT = f"Reliability goal not decided: {CASE_MISSING}. Run the study again to the end."
+_CASE_MISSING_TEXT = (
+    f"Reliability goal not decided: {CASE_MISSING}. Run the study again to the end."
+)
 
 
 #: What of a certificate the ends decide, whichever case's hours it shows.

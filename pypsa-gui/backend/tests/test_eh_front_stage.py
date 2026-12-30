@@ -617,8 +617,10 @@ def test_a_study_without_front_is_masters():
     master |= {"precise": False, "limit_draws": None}
     # Without a goal the note is in words now; the digest sees master's.
     noted = [report.sections["certification"], *report.pipeline.stages]
-    goalless = ("No reliability goal is set: the expected hours without supply are reported, and there is "
-                "nothing to check them against")
+    goalless = (
+        "No reliability goal is set: the expected hours without supply are reported, and there is "
+        "nothing to check them against"
+    )
     said = [x for x in noted if (x.note or "").startswith(goalless)]
     assert said[0] is noted[0] and len(said) == 2
     for x in said:

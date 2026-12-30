@@ -1153,7 +1153,10 @@ def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_re
 
 @pytest.mark.parametrize(
     "target, said",
-    [(8.76, "Reliability goal not decided: the run was stopped before every case"), (None, None)],
+    [
+        (8.76, "Reliability goal not decided: the run was stopped before every case"),
+        (None, None),
+    ],
 )
 def test_a_stop_between_the_two_cases_keeps_the_one_that_was_ready(
     client, install_network, monkeypatch, target, said
