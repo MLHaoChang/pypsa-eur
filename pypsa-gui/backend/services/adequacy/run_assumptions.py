@@ -178,15 +178,18 @@ def _range_row(component: str, names: list[str], choice: str, found) -> dict:
     )
 
 
-def _range_repair_row(component: str, name: str, hours: float) -> dict:
-    """A unit with an outage rate of its own whose repair time comes from its assumed range."""
+def _range_repair_row(component: str, name: str, hours: float, ends) -> dict:
+    """A unit with an outage rate of its own whose repair time comes from its assumed range ``ends``."""
     return _row(
         f"mttr:{component}:range:{name}",
         f"Repair time of “{name}”",
         hours,
         f"{_number(hours)} h",
         RANGE_SOURCE,
-        "an outage rate but no repair time was entered, so the hours of the bad case are used",
+        "an outage rate but no repair time was entered, and its kind of machine has no bad case, "
+        "so the hours of the good case are used"
+        if ends.bad is None
+        else "an outage rate but no repair time was entered, so the hours of the bad case are used",
         ASSET_SECTION,
         component=component,
         entity=name,
@@ -195,7 +198,7 @@ def _range_repair_row(component: str, name: str, hours: float) -> dict:
 
 
 def _outage_rows(n) -> list[dict]:
-    from services.adequacy.assumed_ranges import OWN
+    from services.adequacy.assumed_ranges import OWN, range_of
     from services.adequacy.occurrence import (
         CARRIER_DEFAULTS,
         STORAGES,
@@ -248,7 +251,10 @@ def _outage_rows(n) -> list[dict]:
             elif params.at[name, "mttr_source"] == RANGE_SOURCE:
                 out.append(
                     _range_repair_row(
-                        component, str(name), params.at[name, "mttr_hours"]
+                        component,
+                        str(name),
+                        params.at[name, "mttr_hours"],
+                        range_of(df.loc[name]),
                     )
                 )
             elif (
