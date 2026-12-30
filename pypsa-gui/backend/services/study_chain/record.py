@@ -108,6 +108,10 @@ class StageGroup(NamedTuple):
     pins_inputs: bool = False
 
 
+#: In a record's ``inputs``: the stage read every ledger row there was.
+ALL_ROWS = "all_ledger_rows"
+#: Before the name of a ledger row that was added since, in a stage's ``stale_because``.
+NEW_ROW = "ledger_new:"
 #: The eight, and what every function below is about unless it is told otherwise.
 STUDY = StageGroup(STAGES, UPSTREAM, READS_NETWORK, STAGE_LABELS)
 #: The integrated design (P0). No stage name is in both groups.
@@ -180,6 +184,15 @@ def ledger_key(row: Mapping) -> str | None:
     return None
 
 
+def same_content(a: Mapping | None, b: Mapping | None) -> bool:
+    """Whether two valid records say the same, apart from when they ran."""
+    return (
+        a is not None
+        and b is not None
+        and {**a, "ran_at": None} == {**b, "ran_at": None}
+    )
+
+
 def ledger_index(ledger: Iterable[Any] | None) -> dict[str, Mapping]:
     """The template ledger by ``ledger_key`` (a later duplicate wins)."""
     out: dict[str, Mapping] = {}
@@ -200,6 +213,11 @@ SCHEDULE_CODE = "connection_schedule"
 #: The mark, on a RAM record or file and on a mix's availability figure, that
 #: the schedule was counted.
 SCHEDULE_KEY = "connection_schedule"
+#: ``stale_because`` code of the RAM record of a network with a connection or feeder
+#: limited below its rating, written before availability counted that limit (E4-07).
+LIMITS_CODE = "branch_limits"
+#: The mark, where ``SCHEDULE_KEY`` stands, that the limits were counted.
+LIMITS_KEY = "branch_limits"
 #: The one RAM skip that reads no diagram, so it needs no periods.
 RAM_NO_TARGET = (
     "No firm floor is held: the study basis and the scenario give no "
@@ -459,6 +477,9 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             pinned = _fp_map(_or_empty(inputs.get(name)), f"inputs.{name}")
             if pinned:
                 more[name] = pinned
+    if inputs.get(ALL_ROWS) is not None:
+        _need(inputs[ALL_ROWS] is True, f"inputs.{ALL_ROWS} must be true or left out")
+        more[ALL_ROWS] = True
     out = {
         "stage": stage,
         "status": status,
@@ -489,7 +510,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             if raw.get("by_period") is not None
             else {}
         ),
-        **({SCHEDULE_KEY: True} if raw.get(SCHEDULE_KEY) is True else {}),
+        **{k: True for k in (SCHEDULE_KEY, LIMITS_KEY) if raw.get(k) is True},
     }
     if group.pins_inputs:
         # NaN and infinity are read from a file as numbers and have no fingerprint.
@@ -544,10 +565,12 @@ def build_record(
     criteria: Iterable[str] = (),
     by_period: Mapping | None = None,
     schedule_counted: bool = False,
+    limits_counted: bool = False,
     solve_rules: Mapping[str, int] | None = None,
     group: StageGroup = STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
+    all_rows: bool = False,
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
@@ -555,7 +578,8 @@ def build_record(
     it judged, as they are in ``basis``. ``solve_rules`` are the rules that
     reached a stage that solves; a record that none reached has no such key. A
     step of the integrated design also pins the ``files`` it read and its other
-    inputs (``pins``)."""
+    inputs (``pins``). ``all_rows``: the stage read the whole ``ledger``, so every
+    row is pinned and a row added later marks it out of date too."""
     _in_group(stage, group)
     _need(
         group.pins_inputs or not (files or pins),
@@ -567,6 +591,8 @@ def build_record(
         _need(all(c in B.CRITERIA for c in criteria), "an unknown criterion id")
         judged = B.validate(basis)["criteria"]
     rows = ledger_index(ledger)
+    if all_rows:
+        ledger_keys = list(rows)
     return validate(
         {
             "stage": stage,
@@ -587,12 +613,14 @@ def build_record(
                 "solve_rules": solve_rules,
                 "files": files,
                 "pins": pins,
+                **({ALL_ROWS: True} if all_rows else {}),
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
             "constraints_out": list(constraints_out),
             "by_period": by_period,
             SCHEDULE_KEY: schedule_counted,
+            LIMITS_KEY: limits_counted,
         },
         group,
     )
@@ -639,6 +667,7 @@ def evaluate(
     basis: Mapping | None = None,
     staged: bool = False,
     scheduled: bool = False,
+    limited: bool = False,
     solve_rules: Mapping[str, int] | None = None,
     floor_rules: Mapping[str, int] | None = None,
     group: StageGroup = STUDY,
@@ -661,7 +690,8 @@ def evaluate(
       validate: ``unreadable``, with the problem named.
     - An attempt (running or failed) is the status; the last record stays.
     - A record is ``out_of_date`` (freshness ``stale``) when a ledger row it
-      read fingerprints differently or is gone, a study-basis criterion it
+      read fingerprints differently or is gone, a row was added since it read
+      them all (``ALL_ROWS``), a study-basis criterion it
       judged fingerprints differently (``basis:<id>``), the network it pinned differs
       from the current one, a stage that solves (``SOLVES``) ran before a rule
       that reaches the network today (``solve_rules``; ``floor_rules`` too when
@@ -676,6 +706,8 @@ def evaluate(
     - ``scheduled`` (one period and a connection schedule): the same for a RAM
       record without ``SCHEDULE_KEY`` (``SCHEDULE_CODE``), written when the
       diagram left the schedule out.
+    - ``limited`` (a connection or feeder below its rating in some hour): the same
+      for a RAM record without ``LIMITS_KEY`` (``LIMITS_CODE``).
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
       ``fresh`` only when every compare was made: a pinned network with no
       current fingerprint, a pinned ledger row with no readable ledger, a
@@ -744,6 +776,14 @@ def evaluate(
                 unknown = True
             elif ledger_fingerprint(rows.get(key)) != fp:
                 because.append(f"ledger:{key}")
+        if rec["inputs"].get(ALL_ROWS):
+            if rows is None:
+                unknown = True
+            because += [
+                f"{NEW_ROW}{row.get('item') or k}"
+                for k, row in (rows or {}).items()
+                if k not in rec["inputs"]["ledger"]
+            ]
         for cid, fp in rec["inputs"].get("basis", {}).items():
             if criteria is None:
                 unknown = True
@@ -770,12 +810,20 @@ def evaluate(
         if scheduled and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
             if not rec.get(SCHEDULE_KEY):
                 because.append(SCHEDULE_CODE)
+        if limited and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
+            if not rec.get(LIMITS_KEY):
+                because.append(LIMITS_CODE)
         if stage in SOLVES and rec["status"] == DONE:
             held = rec["inputs"].get("solve_rules", {})
             reached = {
                 **(solve_rules or {}),
                 **((floor_rules or {}) if has_floor else {}),
             }
+            if stage != "planning":  # the only stage that keeps a cost (`COST_RULES`)
+                # Imported here: at import time it would load the solve stack.
+                from services.solver.solve_rules import COST_RULES
+
+                reached = {k: v for k, v in reached.items() if k not in COST_RULES}
             if any(held.get(k) != v for k, v in reached.items()):
                 because.append("solve_rules")
         # A floor from one diagram for every period, made before each had its own (E4-57).

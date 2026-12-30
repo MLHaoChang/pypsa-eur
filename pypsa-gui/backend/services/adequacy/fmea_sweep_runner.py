@@ -15,6 +15,7 @@ import time
 from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
+from services.adequacy import critical_load
 from services.adequacy.eh_study_runner import voll_refusal
 from services.pypsa_service import PyPSAService
 
@@ -292,17 +293,16 @@ def build_fmeca_payload(
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
     from services.adequacy import common_cause, fmeca, rbd
+    from services.adequacy.eh_study import critical_buses
     from services.adequacy.run_assumptions import loads_off_rows, voll_is_set, voll_missing_row
 
-    try:
-        model = rbd.template_rbd(n)
-    except ValueError as exc:
-        raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
+    model = _members_model(n, checked=bool(groups or windows))
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
     # Validated once, on the model (not its root), so a not-credited member is
     # refused by name before any row is built (GK A (54) 2).
-    common_cause.availability(model, groups)
+    if model is not None:
+        common_cause.availability(model, groups)
     if windows:
         _refuse_unknown_windows(model, windows)
     sweep_state, swept = _sweep_reference(sweep_record, sweep_other_solve)
@@ -310,7 +310,7 @@ def build_fmeca_payload(
     def figures(model) -> dict:
         peak = float(model.assumptions["critical_peak_mw"])
         there = {c.name for c in rbd.components(model.root)}
-        mine = _groups_there(groups, there)
+        mine, cut = _groups_there(groups, there)
         table = fmeca.fmeca_table(
             model, critical_peak_mw=peak, voll_eur_per_mwh=voll,
             roles=fmeca_roles(n, model), groups=mine,
@@ -340,14 +340,22 @@ def build_fmeca_payload(
             "not_credited": [dict(nc) for nc in model.not_credited],
             # DC chain 18: the Expert RBD table, from the same model and the same refusal.
             "rbd_rows": rbd.rbd_table(model),
+            **cut,
             **({"maintenance": calendar} if calendar is not None else {}),
         }
 
     staged = _by_stage(n, figures)
-    lead = staged.pop("lead", None) or figures(model)
+    lead = staged.pop("lead", None)
+    if lead is None:
+        # What is switched off or open has no failure modes (E4-07).
+        try:
+            in_service = rbd.template_rbd(n, period="ALL")
+        except ValueError as exc:
+            raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
+        lead = figures(in_service)
     return {
         **lead,
-        "critical_bus": model.assumptions.get("critical_bus"),
+        "critical_bus": critical_buses(n)[0],
         "voll_eur_per_mwh": voll,
         "criticality_basis": fmeca.CRITICALITY_BASIS,
         "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
@@ -360,7 +368,8 @@ def build_fmeca_payload(
 
 #: One stage's figures without its tables: what a list of the stages shows.
 STAGE_KEYS = ("stage", "years", "critical_peak_mw", "downtime_h_per_year",
-              "system_availability", "spofs", "refused")
+              "system_availability", "spofs", "refused",
+              "common_cause_not_applied", "common_cause_partial")
 
 
 def stage_lines(payload: dict) -> list[tuple[str, str]]:
@@ -378,8 +387,37 @@ def stage_lines(payload: dict) -> list[tuple[str, str]]:
             )
             if s["stage"] == payload["stage"]:
                 words += ". The period with the most downtime: the figures here are for it"
+            words = ". ".join([words, *_cut_groups(s)])
         out.append((f"Period {s['stage']}, {s['years']:g} years", words))
     return out
+
+
+def _names(names) -> str:
+    """Every name, for a sentence: “A”, “B” and “C”."""
+    return critical_load.quoted(names, most=len(names))
+
+
+def _cut_groups(stage: dict) -> list[str]:
+    """What a stage's figures leave out of the saved common-cause groups, every name
+    given; the page words it in ``RamStages.tsx`` (``groupLines``)."""
+    out = []
+    if left := stage.get("common_cause_not_applied"):
+        out.append(f"Common-cause group{'s' if len(left) > 1 else ''} not counted, because fewer than "
+                   f"two members are in the period's reliability diagram: {_names(left)}")
+    for g in stage.get("common_cause_partial") or ():
+        gone = g["not_in_diagram"]
+        out.append(f"Common-cause group {_names([g['group']])} is counted without {_names(gone)}, which "
+                   f"{'are' if len(gone) > 1 else 'is'} not in the period's reliability diagram")
+    return out
+
+
+def common_cause_text(stages) -> str | None:
+    """Which stages do not count every saved common-cause group in full; None when all do."""
+    cut = [str(s["stage"]) for s in stages if s.get("common_cause_not_applied") or s.get("common_cause_partial")]
+    if not cut:
+        return None
+    *head, last = cut
+    return f"Common-cause groups are not counted in full in {f'{', '.join(head)} and ' if head else ''}{last}."
 
 
 def damage_text(stages) -> str:
@@ -409,16 +447,49 @@ def damage_cells(payload: dict, mode: dict) -> list:
     return out
 
 
-def _groups_there(groups, there: set[str]) -> tuple:
-    """The common-cause groups among the elements of one stage; a group with fewer than
-    two of its members there shares nothing."""
+def _groups_there(groups, there: set[str]) -> tuple[tuple, dict]:
+    """The common-cause groups among the elements of one stage's diagram, and what that
+    leaves out, for the payload: a group with fewer than two of its members there shares
+    nothing and is named, one that lost a member is listed with it."""
     import dataclasses
 
-    kept = (
-        dataclasses.replace(g, members=tuple(m for m in g.members if m in there))
-        for g in groups
-    )
-    return tuple(g for g in kept if len(g.members) > 1)
+    kept, left, partial = [], [], []
+    for g in groups:
+        mine = tuple(m for m in g.members if m in there)
+        if len(mine) < 2:
+            left.append(g.name)
+            continue
+        kept.append(dataclasses.replace(g, members=mine))
+        if len(mine) < len(g.members):
+            partial.append({"group": g.name,
+                            "not_in_diagram": [m for m in g.members if m not in there]})
+    return tuple(kept), {
+        **({"common_cause_not_applied": left} if left else {}),
+        **({"common_cause_partial": partial} if partial else {}),
+    }
+
+
+def _members_model(n, *, checked: bool):
+    """The diagram the saved groups and windows (``checked``: there are some) are checked
+    against: the whole table's, so one that names an asset out of service still holds. On
+    a flat network the one of what is in service where the whole table has none, as with a
+    second feeder that is switched off (E4-07); on a plan built in stages each stage then
+    speaks for itself, and None is returned."""
+    from services.adequacy import rbd
+    from services.adequacy.activity import period_blocks
+
+    staged = [b[0] for b in period_blocks(n.snapshots)] != ["ALL"]
+    try:
+        return rbd.template_rbd(n)
+    except ValueError as whole:
+        try:
+            if not staged:
+                return rbd.template_rbd(n, period="ALL")
+            if not checked and any(rbd.period_rbds(n).values()):
+                return None
+        except ValueError:
+            pass
+        raise FmecaRefusal(str(whole), rbd.plain_refusal(whole)) from whole
 
 
 def _by_stage(n, figures) -> dict:
@@ -445,8 +516,7 @@ def _by_stage(n, figures) -> dict:
         stages.append({"stage": stage, "years": years, "downtime_h_per_year": down, **got})
     shown = [s for s in stages if "refused" not in s]
     if not shown:
-        why = " ".join(f"In {s['stage']}: {s['refused']}" for s in stages)
-        raise FmecaRefusal(why)
+        raise FmecaRefusal(rbd.reasons_by_period({s["stage"]: s["refused"] for s in stages}))
     worst = max(shown, key=lambda s: s["downtime_h_per_year"])
     own = ("stage", "years", "downtime_h_per_year")
     return {
@@ -455,6 +525,7 @@ def _by_stage(n, figures) -> dict:
         "stages": stages,
         "damage_by_stage": _damage_by_stage(stages),
         "damage_text": damage_text(stages),
+        **({"common_cause_text": text} if (text := common_cause_text(stages)) else {}),
     }
 
 
@@ -551,7 +622,8 @@ def fmeca_workbook(payload: dict) -> bytes:
     left_out = payload.get("left_out")
     put(ws, 1, 1, f"Criticality €/yr is an {fmeca.CRITICALITY_BASIS_TEXT}: "
                   f"{fmeca.CRITICALITY_FORMULA_TEXT}."
-                  + (f" {left_out['text']}" if left_out else ""))
+                  + (f" {left_out['text']}" if left_out else "")
+                  + (f" {payload['common_cause_text']}" if payload.get("common_cause_text") else ""))
     heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
     for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):
         for j, v in enumerate(fmeca.worksheet_cells(r), start=1):
@@ -579,15 +651,12 @@ def fmeca_workbook(payload: dict) -> bytes:
                                           f"(now: {SWEEP_REFERENCE_WORDS.get(payload.get('sweep_reference'), 'not known')})"),
         ("Severity", "criticality ÷ occurrence: the cost of one occurrence"),
         ("Detection", "1 = always detected before it matters … 10 = found only by the demand"),
-        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets enumerated to "
+        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets looked at up to "
                  f"order {payload.get('max_cut_order')}"
                  + ("; some larger ones may have been left out, and a row with none "
                     f"within the order reads '>{payload.get('max_cut_order')}'"
                     if payload.get("truncated") else "") + ")"),
     ]
-    if payload.get("capped"):
-        lines.append(("Not established", "a block too wide to search in full: its rows read "
-                      f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
     calendar = payload.get("maintenance")

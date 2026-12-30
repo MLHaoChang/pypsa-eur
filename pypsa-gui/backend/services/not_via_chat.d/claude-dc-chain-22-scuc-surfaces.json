@@ -7,6 +7,6 @@
   "page": "Results › Summary",
   "panel": null,
   "keywords": ["contingency", "loss", "commitment"],
-  "routes": [["GET", "/api/results/scuc"]]
+  "routes": [["GET", "/api/results/scuc"], ["GET", "/api/results/scuc/links"]]
  }]
 }

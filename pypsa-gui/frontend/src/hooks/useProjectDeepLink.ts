@@ -63,7 +63,7 @@ export function useProjectDeepLink(currentProject: string | null, qc: QueryClien
       } catch (e) {
         r = { status: 'error', message: String((e as Error)?.message ?? e) }
       }
-      if (r.status === 'switched' || r.status === 'noop') return
+      if (r.status === 'switched' || r.status === 'noop' || r.status === 'stayed') return
       useUIStore.getState().setOpenFailure({ target: resumeProject, message: openFailureMessage(r), ...studyOf(r) })
     }
     void open().finally(strip)
@@ -79,7 +79,7 @@ export async function retryOpen(qc: QueryClient) {
   try { r = await switchToProject(f.target, qc) } catch (e) {
     r = { status: 'error', message: String((e as Error)?.message ?? e) }
   }
-  if (r.status !== 'switched' && r.status !== 'noop') {
+  if (r.status !== 'switched' && r.status !== 'noop' && r.status !== 'stayed') {
     useUIStore.getState().setOpenFailure({ target: f.target, message: openFailureMessage(r), ...studyOf(r) })
   }
 }

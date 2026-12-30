@@ -270,7 +270,8 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
                                     "fuel_price", "om_cost_per_mwh", "om_cost_per_run_hour", "lifetime_run_hours",
                                     # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
-                                    "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
+                                    "sk_max_mva", "sk_min_mva", "rx_max", "rx_min",
+                                    "q_max_mvar", "q_min_mvar"})
 LOAD_LAZY_COLUMNS = frozenset({"load_pf", "rated_mva", "harmonic_source", "harmonic_spectrum"})
 STORAGE_LAZY_COLUMNS = frozenset(RELIEF_COLUMNS)
 STORAGE_UNIT_LAZY_COLUMNS = (LOAD_LAZY_COLUMNS - {"load_pf"}) | STORAGE_LAZY_COLUMNS
@@ -425,6 +426,8 @@ class GeneratorCreate(_AssumedRange):
     sk_min_mva: StrictFinite | None = None
     rx_max: StrictFinite | None = None
     rx_min: StrictFinite | None = None
+    q_max_mvar: StrictFinite | None = None
+    q_min_mvar: StrictFinite | None = None
     # A PV generator's DC module rating / p_nom (p_nom is the AC rating); written only when sent, checked by
     # `eh_columns.dc_ac_ratio` (TC-02). None or blank = not declared.
     dc_ac_ratio: float | None = None
@@ -811,6 +814,9 @@ class SolverConfigSchema(BaseModel):
     # time-varying `generators_t.marginal_cost`. Ignored on single-period
     # networks (warning emitted to the solver log).
     co2_price_per_period: dict[str, float] = {}
+    # Pay the CO2 price for removed CO2 too: a generator on a carrier with
+    # negative co2_emissions, or with an hourly figure below 0, earns it. Off: its removal earns nothing.
+    co2_price_pays_removal: bool = False
     voll: float = 0.0
     # Reliability target (adequacy spec §5.1): unserved electrical energy cap
     # in parts per ten thousand (‱) of period electrical demand; None = off.
@@ -1181,6 +1187,9 @@ class ProjectInfo(BaseModel):
     # a handle to delete the row) or purged (a project on an unmounted share
     # would be destroyed).
     missing: bool = False
+    # The project's own files gave no usable details (counts, date, settings): the row
+    # stands with what the registry holds, and the list says so.
+    details_unreadable: bool = False
     # The caller's access: "edit" or "view" (project-viewer-role 01), from
     # `project_acl.project_role`. None where the route does not report it.
     my_access: str | None = None
@@ -1296,6 +1305,8 @@ class CompareStudy(BaseModel):
     #: EUR, excluding the cost of shed load; ``period_basis`` says per year
     #: (``single_period``) or a multi-period NPV.
     cost_at_target_eur: float | None = None
+    #: Why the study has no cost, in words; None when it has one.
+    cost_reason: str | None = None
     #: The cost is withheld: an older rule worked it out.
     cost_out_of_date: bool = False
     period_basis: str | None = None

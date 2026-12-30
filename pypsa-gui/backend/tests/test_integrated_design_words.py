@@ -553,7 +553,14 @@ def test_what_changed_is_in_words_and_names_no_file():
 
 
 def test_every_pin_of_a_run_has_a_word():
-    pins = {I.OUTAGE_INPUTS, I.SOLVED_SIZES, I.SETTINGS, I.GRID_CODE, I.RULES}
+    pins = {
+        I.OUTAGE_INPUTS,
+        I.SOLVED_SIZES,
+        I.SETTINGS,
+        I.GRID_CODE,
+        I.RULES,
+        I.SOLVE_RULES,
+    }
     assert set(W.CHANGED_PINS) == pins
 
 
@@ -1310,3 +1317,45 @@ def test_a_unit_on_offer_stands_with_its_label():
     assert t.machine(own) == "Generator" and "“g”" not in json.dumps(
         a, ensure_ascii=False
     )
+
+
+# --- a share of the demand -------------------------------------------------------------------------------------------
+
+
+def test_every_index_has_a_name():
+    assert set(W._INDICES) == set(C.INDICES)
+
+
+def test_a_goal_on_the_share_of_the_demand_is_told_as_one(tmp_path):
+    from tests import test_integrated_design_engine as E
+
+    r = E.design(tmp_path, E.site(), E.share(0.01)).result
+    critical = R(r.goal.targets[0], subject=C.CRITICAL_LOAD)
+    assert "energy not supplied of at most 1 % of the demand" in W.goal_sentence(r)
+    assert (
+        "energy not supplied of the critical load of at most 1 % of the demand"
+        in W.goal_sentence(
+            SimpleNamespace(
+                goal=R(r.goal, targets=(critical,)),
+                site=r.site,
+                short_interruption=None,
+            )
+        )
+    )
+    out = json.dumps(told(r), ensure_ascii=False)
+    assert re.search(
+        r"to 0\.\d{3} % of the demand, range 0\.\d{3} to 0\.\d{3}\. The goal is at most 1\.",
+        out,
+    )
+    assert "failure-free" not in out and "Export" not in out
+
+
+@pytest.mark.parametrize(
+    "limit, says",
+    [(1e-6, "0.00040"), (1.5e-6, "0.000400"), (1e-5, "0.0004"), (1e-2, "< 0.001")],
+)
+def test_a_small_share_of_the_demand_has_a_digit_more_than_its_limit(limit, says):
+    from tests import test_integrated_design_engine as E
+
+    site = SimpleNamespace(goal=C.Goal(C.CAPEX), short_interruption=None)
+    assert W._Of(E.share(limit), site).show(4e-6) == says

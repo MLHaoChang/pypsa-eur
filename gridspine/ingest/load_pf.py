@@ -144,20 +144,29 @@ def campus_pf_of(n, campus) -> tuple[pd.DataFrame | None, list[str]]:
     both = [] if campus is None else [x for x in campus.index if x in n.loads.index and x in n.links.index]
     if not both:
         return campus, []
-    ac, links = _ac(n), drawing_links(n)
-    draws = {x for x in both if x in links and n.loads.at[x, "active"] and ac.get(n.loads.at[x, "bus"], True)}
+    draws = set(drawing_links(n)) & set(_drawing_on_ac(n))
     unsure = [x for x in both if x in draws or not campus.at[x, "one"]]
     return campus.drop(index=unsure), [x for x in unsure if campus.at[x, "given"]]
+
+
+def _drawing_on_ac(n) -> pd.Index:
+    """The switched-on loads on an AC bus."""
+    on_ac = _ac(n).reindex(n.loads["bus"], fill_value=True).to_numpy()
+    return n.loads.index[on_ac & n.loads["active"].astype(bool).to_numpy()]
+
+
+def endless_demand(n) -> list[str]:
+    """The loads of ``_drawing_on_ac`` whose reactive demand is infinite in some hour."""
+    endless = np.isinf(n.get_switchable_as_dense("Load", "q_set").astype(float)).any()
+    return [name for name in _drawing_on_ac(n) if endless[name]]
 
 
 def refuse_unusable_demand(n) -> None:
     """Refuse by name a switched-on load on an AC bus whose reactive demand is infinite in some hour, or whose typed
     power factor no load can have: it states something, but nothing a study can use. Empty (NaN) is neither."""
-    on_ac = _ac(n).reindex(n.loads["bus"], fill_value=True).to_numpy() & n.loads["active"].astype(bool).to_numpy()
-    usable = card_pf(n)
-    endless = np.isinf(n.get_switchable_as_dense("Load", "q_set").astype(float)).any()
-    for name in n.loads.index[on_ac]:
-        if endless[name]:
+    usable, endless = card_pf(n), endless_demand(n)
+    for name in _drawing_on_ac(n):
+        if name in endless:
             raise ContractError(f"the reactive demand of load {clip(str(name))} is infinite; correct it in the project")
         if CARD_PF in n.loads and math.isnan(usable[name]) and n.loads.at[name, CARD_PF] not in ("", None) \
                 and pd.notna(n.loads.at[name, CARD_PF]):
