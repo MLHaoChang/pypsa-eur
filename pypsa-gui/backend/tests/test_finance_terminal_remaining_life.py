@@ -430,22 +430,26 @@ def test_the_finance_side_real_rate_is_the_sizings():
             assert real_rate(nominal, inflation) == want
 
 
-def test_only_a_case_with_this_end_value_reads_out_of_date_after_the_change(monkeypatch):
-    from services.finance.investment_case_runner import staleness
-    from services.results import finance_case as fc
+@pytest.mark.parametrize("finance, moved", [
+    ({"terminal_value": {"method": "remaining_life_annuity"}}, True),
+    ({"terminal_value": {"method": "none"}}, False),
+    ({}, False),
+    (None, False),
+])
+def test_only_a_case_with_this_end_value_reads_out_of_date_after_the_change(monkeypatch, finance, moved):
+    """Through the key the page compares (`_ic_assumptions`), against a report stored before the rule."""
+    from services.finance import investment_case_runner as icr
 
-    def old_hash(case):
-        """As before the change: the same canonical form without the rule's own mark."""
-        canon = fc._canon
-        with monkeypatch.context() as m:
-            m.setattr(fc, "_canon", lambda o: {k: v for k, v in canon(o).items() if k != "end_value"}
-                      if o is case else canon(o))
-            return fc.finance_case_hash(case)
+    def key():
+        return icr.assumptions_digest(finance=finance, commercial=None, dispatch="d", packs={})
 
-    for method, stale in (("remaining_life_annuity", True), ("none", False)):
-        case = _case(_fin(terminal_value=TerminalValueRule(method=method)))
-        stored = {"assumptions_hash": old_hash(case), "assumption_parts": {}}
-        assert staleness(stored, (fc.finance_case_hash(case), {}))["stale"] is stale, method
+    rules = icr.case_rules
+    with monkeypatch.context() as m:
+        m.setattr(icr, "case_rules", lambda *a, **k: {r: v for r, v in rules(*a, **k).items() if r != "end_value"})
+        old, parts = key()
+    stored = {"assumptions_hash": old, "sections": {"project": {"payload": {"provenance": {"inputs": parts}}}}}
+    said = icr.staleness(stored, key())
+    assert (said["stale"], said["changed"]) == ((True, ["case_rules"]) if moved else (False, []))
 
 
 # ── the reason in words, with the field to fill in (UX on #3559) ────────────
@@ -499,7 +503,7 @@ def test_the_end_value_counts_the_price_rise_from_the_cases_own_money_year():
 
 SHOWN = {"currency": "EUR", "project_pre_tax_npv": 40.0, "project_post_tax_npv": 30.0,
          "project_post_tax_irr": 0.09, "project_post_tax_npv_without_end_value": -7.0,
-         "project_pre_tax_npv_without_end_value": -3.0, "terminal_value": {"method": RLA}}
+         "project_pre_tax_npv_without_end_value": -3.0, "terminal_value": {"method": "remaining_life_annuity"}}
 
 
 def _shown():
@@ -538,7 +542,7 @@ def test_the_assistant_and_the_stored_returns_carry_the_figure_without_end_value
 @pytest.mark.parametrize("payload, want", [
     (SHOWN, -7.0),
     ({"project_post_tax_npv": 30.0, "terminal_value": {"method": "none"}}, 30.0),  # counts none: the NPV itself
-    ({"project_post_tax_npv": 30.0, "terminal_value": {"method": RLA}}, None),     # an older case: not known
+    ({"project_post_tax_npv": 30.0, "terminal_value": {"method": "remaining_life_annuity"}}, None),  # an older case
 ])
 def test_the_workbook_shows_the_npv_without_end_value(payload, want):
     from types import SimpleNamespace

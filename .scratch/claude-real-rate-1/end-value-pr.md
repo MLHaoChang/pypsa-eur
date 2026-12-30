@@ -6,7 +6,7 @@ The value that equipment still has at the end of a study is now calculated the w
 - **Beside it, always:** the NPV without any end value. It stands next to the NPV in Results, on the hub cards, in the study report, in the Excel workbook and in what the assistant reads.
 - An investment case without a stated inflation no longer takes 0 for this value: it has no NPV until the inflation is filled in. Every place says so in one sentence that names the field. The same holds for an inflation above a discount rate and for a missing price increase for investment costs.
 - Where only the end value makes the NPV positive, a line under the NPV says it.
-- An investment case stored before this change keeps its old figure until it is run again, and then shows both.
+- An investment case stored before this change reads as out of date ("how the app works out this case changed"). It keeps its old figure until it is run again, and then shows both.
 - The cost of electricity (LCOE) and of storage (LCOS) credit the same end value, so they fall a little.
 
 ### The nine examples (million EUR, 7 % WACC as shipped)
