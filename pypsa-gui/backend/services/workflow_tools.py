@@ -188,9 +188,9 @@ def _file_stamp(path):
 
 def _active_job(project):
     from services import project_registry
-    from services.solve_queue import solve_queue
+    from services.solve_queue import has_own_lane, solve_queue
     key = project_registry.registry_key(project)
-    return next((job for job in solve_queue.list_jobs() if job.get("project_key") == key and job["status"] in ("queued", "running")), None)
+    return next((job for job in solve_queue.list_jobs() if job.get("project_key") == key and not has_own_lane(job.get("kind")) and job["status"] in ("queued", "running")), None)
 
 
 def _study_fingerprint(root, config):

@@ -123,8 +123,8 @@ try:
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.ingest.load_pf import CARD, demand_sources, pf_on_loads, stated_demands
-    from gridspine.producers.campus import state_default_load_pf
-    from gridspine.static.campus_compliance import UNSOLVED
+    from gridspine.producers.campus import infinite_values, state_default_load_pf
+    from gridspine.static.campus_compliance import REACTIVE_NOT_JUDGED, UNSOLVED
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
@@ -148,7 +148,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
-    EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = None
+    EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
     NOT_CALCULATED = position_text = short_reason = None
 
     class ContractError(Exception):
@@ -619,7 +619,7 @@ STRENGTH_OPEN_TIE = "The tie to the grid is normally open, so there is no grid i
 def _gc03_screen(run: Path, files, name: str, call, error_file: str, meta_file: str) -> None:
     """Run one GC-03 screen beside the sizing: clear ``files``, write the summary ``call()`` returns to
     ``meta_file``, or on any failure the reason to ``error_file`` with none of ``files`` left. A failure
-    never fails the run."""
+    never fails the run; a stop (``parallel.Stopped``) ends it."""
     def clear():
         for f in files:
             (run / f).unlink(missing_ok=True)
@@ -627,6 +627,8 @@ def _gc03_screen(run: Path, files, name: str, call, error_file: str, meta_file: 
     clear()
     try:
         text = json.dumps(call())
+    except Stopped:
+        raise
     except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
         if not isinstance(exc, ContractError):
             logger.exception("campus run: the %s screen failed in %s", name, run)
@@ -636,12 +638,15 @@ def _gc03_screen(run: Path, files, name: str, call, error_file: str, meta_file: 
     (run / meta_file).write_text(text)
 
 
-def _planning(run: Path, profile: str, profile_dirs, contingency_list: dict | None = None) -> None:
+def _planning(run: Path, profile: str, profile_dirs, contingency_list: dict | None = None,
+              should_stop=None) -> None:
     """The planning-criteria screen of the sized run (``campus_study.planning_campus``) over the run's copy
     of the TSO's list when ``contingency_list`` (``_take_contingency_list``) names one, else the campus N-1:
     ``campus_planning.csv`` and its summary in ``PLANNING_META``, or the reason in ``PLANNING_ERROR``. A
     stored list that cannot be read is refused with its reason, never replaced by the campus N-1. The
-    summary of a screened list carries the sha256s of the bytes screened."""
+    summary of a screened list carries the sha256s of the bytes screened. Every hour of the project is
+    screened, over ``parallel.workers()`` processes; a True ``should_stop()`` between two hours ends the run
+    (``CampusRunAborted``)."""
     if contingency_list and "unreadable" in contingency_list:
         for f in (cs.PLANNING_CSV, PLANNING_META):
             (run / f).unlink(missing_ok=True)
@@ -651,7 +656,7 @@ def _planning(run: Path, profile: str, profile_dirs, contingency_list: dict | No
 
     def call():
         if not contingency_list:
-            return cs.planning_campus(run, profile, profile_dirs)
+            return cs.planning_campus(run, profile, profile_dirs, workers=parallel.workers(), should_stop=should_stop)
         cs._unchanged_project(run)   # a changed project is refused as such before the list is read
         net = cs.load_run_campus(run).net
         try:   # read here, so an importer refusal reaches the row as a fixed sentence (GC-36)
@@ -659,12 +664,14 @@ def _planning(run: Path, profile: str, profile_dirs, contingency_list: dict | No
         except ContractError as exc:
             raise ContractError(_run_read_refusal(exc)) from exc
         out = cs.planning_campus(run, profile, profile_dirs, contingencies=imported,
-                                 source=contingency_list["source"])
+                                 source=contingency_list["source"], workers=parallel.workers(),
+                                 should_stop=should_stop)
         return {**out, "list_sha256": contingency_list["sha256"],
                 "list_conmap_sha256": contingency_list["conmap_sha256"]}
 
-    _gc03_screen(run, (cs.PLANNING_CSV, PLANNING_META, PLANNING_ERROR), "planning-criteria",
-                 call, PLANNING_ERROR, PLANNING_META)
+    with _aborted_on_stop("planning"):
+        _gc03_screen(run, (cs.PLANNING_CSV, PLANNING_META, PLANNING_ERROR), "planning-criteria",
+                     call, PLANNING_ERROR, PLANNING_META)
 
 
 def _tie_open(run: Path) -> bool:
@@ -695,12 +702,15 @@ def planning_not_judged(run: Path, meta: dict) -> str | None:
 
 def _planning_results(run: Path) -> dict | None:
     """The outage check for ``get_state`` (``_gc03_results``); one that is no result (``planning_not_judged``)
-    reads "unknown" with the reason, without its figures."""
+    reads "unknown" with the reason, without its figures. ``out_of_date``: an older screen looked at two hours per
+    period."""
     out = _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV})
     if out is None or out["verdict"] == "error":
         return out
     why = planning_not_judged(run, out)
-    return {"verdict": "unknown", "not_judged_reason": why, "rows": []} if why else out
+    if why:
+        return {"verdict": "unknown", "not_judged_reason": why, "rows": []}
+    return {**out, "out_of_date": hours_out_of_date(out)}
 
 
 def _strength(run: Path, profile: str, profile_dirs) -> None:
@@ -1246,12 +1256,21 @@ def _unresolved(investment):
     return [{"need": r["need"], "reason": r["reason"]} for r in investment if r["status"] == "unresolved"]
 
 
-def _tap_hours_moved(taps):
-    """How many selected hours moved a tap in any case (plan C15), or None
-    when the run did not invest."""
-    if taps is None:
-        return None
-    return len({(r["period"], r["hour"]) for r in taps if r["moved_by"]})
+#: The most tap positions a result hands out: a year has one per hour, case and transformer.
+TAP_ROWS = 500
+
+
+def _taps(path: Path) -> dict:
+    """The on-load taps of a re-check (plan C15): ``taps``, at most ``TAP_ROWS`` of them, those that moved furthest;
+    ``tap_positions``, how many there are; ``tap_hours_moved``, how many hours moved one in any case. All None
+    without the file."""
+    if not path.is_file():
+        return {"taps": None, "tap_positions": None, "tap_hours_moved": None}
+    df = pd.read_csv(path)
+    moved = df[df["moved_by"] != 0]
+    shown = df.loc[df["moved_by"].abs().sort_values(ascending=False, kind="stable").index[:TAP_ROWS]].sort_index()
+    return {"taps": _records(shown), "tap_positions": len(df),
+            "tap_hours_moved": len(moved[["period", "hour"]].drop_duplicates())}
 
 
 def _ibr_q_curve_not_computed(run: Path) -> bool:
@@ -1335,6 +1354,16 @@ def _unsolved(run: Path) -> dict | None:
     out = bool(shown) and (bool((lost != "intact").any()) or any(" N-1:" in d.split(UNSOLVED)[1] for d in shown))
     older = len(lost) > 0 and not as_is
     return {"out": out, "older": older} if out or older else None
+
+
+def invested_every_hour(run: Path) -> bool:
+    """Whether the purchases of ``run`` were judged at every hour (E9-01). An older run judged them at the selected
+    hours only, so they read out of date until the study is run again; so does a scope that cannot be read."""
+    try:
+        scope = json.loads((run / cs.INVEST_SCOPE_JSON).read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(scope, dict) and not hours_out_of_date(scope)
 
 
 #: Why a run bought nothing although it was asked to: the purchases do not know switches yet.
@@ -1446,7 +1475,6 @@ def _run_results(run: Path):
     selection = pd.read_csv(run / cs.SELECTED_CSV)
     selection["reasons"] = selection["reasons"].str.split(";")
     investment = _read_csv(run / cs.INVESTMENT_CSV)
-    taps = _read_csv(run / cs.INVEST_TAPS_CSV) if investment is not None else None
     return _links_reason(run, {
         "selection": _records(selection),
         "transformers": _with_short(_read_csv(run / cs.SIZING_TRAFO_CSV), "not_judged"),
@@ -1469,6 +1497,7 @@ def _run_results(run: Path):
                                   if (run / cs.REPORTED_REQUIREMENTS_JSON).is_file() else []),
         # Part two: what the library was drawn on. All None when the run did not invest.
         "investment": investment,
+        "investment_out_of_date": investment is not None and not invested_every_hour(run),
         "cost": _read_csv(run / cs.COST_CSV),
         "compliance_invested": _read_csv(run / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(run / cs.INVEST_HISTORY_CSV),
@@ -1477,8 +1506,8 @@ def _run_results(run: Path):
         "purchases": _read_error(run / PURCHASES_ERROR),
         # Plan C15: the on-load taps per hour and case of the re-check (period, hour, case, transformer,
         # group, tap_pos, ratio_pct, moved_by), and how many hours moved one. None when the run did not invest.
-        "taps": taps,
-        "tap_hours_moved": _tap_hours_moved(taps),
+        **(_taps(run / cs.INVEST_TAPS_CSV) if investment is not None
+           else dict.fromkeys(("taps", "tap_positions", "tap_hours_moved"))),
         # Who buys the PCC switchgear: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
         "scope": (_stored_json(run / cs.INVEST_SCOPE_JSON)
@@ -2106,6 +2135,7 @@ def hub_cost(project) -> tuple:
         if key in _HUB_COST_CACHE:
             return _HUB_COST_CACHE[key], None
         import pypsa
+        from services.solver.unsolved_hours import has_unsolved_hours
         with _netcdf_lock():
             n = pypsa.Network(str(nc))
         if nc.name == NETWORK_FILE:
@@ -2113,6 +2143,8 @@ def hub_cost(project) -> tuple:
 
             if why := _drop_unopened_staged_flow(n, nc.parent)[1]:
                 return None, why
+        if has_unsolved_hours(n):
+            return None, "the project's stored results cover only some of its hours; run it again"
         out = hub_cost_of(n, _solver_config(project))
     except Exception as exc:                                    # a comparison figure must never fail the state
         # Logged, never swallowed (LOG-WHAT-YOU-SWALLOW-1); the reason in words: a refusal's own
@@ -2150,15 +2182,16 @@ def get_state(project) -> dict:
     if hfilter and not (d / "run" / HARMONIC_FILTER_ERROR).is_file():  # a design that ran: its record's freshness
         hfilter.update(harmonic_filter_freshness(project, d / "run", hfilter.get("record_sha256")))
     owed = _owner_unresolved(source)
-    not_judged = sum(str(u["reason"]).startswith(cs.UNJUDGED_NOTE) for u in owed)
+    not_judged = sum(u["need"] == REACTIVE_NOT_JUDGED or str(u["reason"]).startswith(cs.UNJUDGED_NOTE) for u in owed)
     return {
         "owner_assets_count": len(owner_assets),
         "owner_assets_unresolved": 0 if closed else len(owed),
         # The two counts are no zero need: the purchases do not support the campus's switches yet.
         "owner_assets_not_calculated": closed,
-        # Those of them that are open only because two links may be one connection.
+        # Those of them that could not be judged: two links may be one connection, or no reactive limit is known.
         **({"owner_assets_not_judged": not_judged} if not_judged and not closed else {}),
         "owner_assets_method": method if owner_assets else None,
+        "owner_assets_preliminary": _owner_preliminary(project) if owner_assets else None,
         "campus_yaml": campus.read_text(encoding="utf-8", errors="replace") if campus.is_file() else None,
         # {element name: kind}: what a load of the file is when the file does not state its load_kind.
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
@@ -2168,6 +2201,7 @@ def get_state(project) -> dict:
         "site_loads_open": _site_loads_open(project) if campus.is_file() else [],
         "site_values": _site_values_or_none(project) if campus.is_file() else {},
         "site_missing": _site_missing_or_none(project, campus) if campus.is_file() else {},
+        "site_infinite": _site_infinite_or_none(project, campus) if campus.is_file() else [],
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "island_notes": campus_island_sync.notes(project),
         # Why the run does not describe the island settings of now, in words; None when it does.
@@ -2195,15 +2229,15 @@ INVESTMENT_NOTES = (
     "The shipped asset library's costs are reference values, not quotes: a cost tagged literature is read from a "
     "cited public source and converted to 2025 EUR (its note names the row), one tagged assumed is an "
     "order-of-magnitude stand-in where no source fits; replace them with quotes before relying on any figure in euro.",
-    "Voltage excursions are met first by the on-load taps of the campus transformers, set per critical hour and "
+    "Voltage excursions are met first by the on-load taps of the campus transformers, set per hour and "
     "per case (an N-1 case after the tap changers act, the reactive dispatch held), parallel units together and "
     "nearest neutral; the PCC transformer's only when scope.pcc_tap_control is campus. Off-circuit taps stay where "
     "the campus file puts them, and a transformer without tap data stays fixed. An excursion the taps and "
     "compensation cannot shrink is reported unresolved with the reason (range exhausted, or no on-load tap data); "
     "the PCC voltage is the grid's set-point and never a campus measure: it is reported at once, with nothing "
     "bought for it. taps lists every position used.",
-    "A steady-state study at the critical hours and the worst hours of the sizing, with an asset bought from the "
-    "first period that needs it; unresolved needs are priced but not summed.",
+    "A steady-state study at every hour of the project, with an asset bought from the first period that needs it; "
+    "unresolved needs are priced but not summed.",
     "An asset whose life ends inside the study horizon (the project's investment-period weightings, in "
     "scope.horizon; a single-period study spans one year) is bought again like for like: renew rows, one per "
     "purchase, linked by lineage and replaces. An existing asset is renewed from its commissioning year, or "
@@ -2235,10 +2269,13 @@ def get_investment(project) -> dict:
     return {
         "investment": res["investment"], "cost": res["cost"], "unresolved": res["unresolved"],
         "history": res["history"], "compliance_invested": res["compliance_invested"], "scope": res["scope"],
-        "taps": res["taps"], "tap_hours_moved": res["tap_hours_moved"],
+        "taps": res["taps"], "tap_positions": res["tap_positions"], "tap_hours_moved": res["tap_hours_moved"],
+        "investment_out_of_date": res["investment_out_of_date"],
         "hub_cost": state["hub_cost"], "hub_cost_reason": state["hub_cost_reason"],
         "library_is_default": _library_text(campus_dir(project))[1], "cost_basis": res["cost_basis"],
         "stale": state["stale"], "owner_assets_method": state["owner_assets_method"],
+        "owner_assets_preliminary": state["owner_assets_preliminary"],
+        "owner_assets_unresolved": state["owner_assets_unresolved"],
         "notes": list(INVESTMENT_NOTES),
     }
 
@@ -2291,6 +2328,19 @@ def _owner_source(project) -> tuple:
     if _milp_has_own_result(milp_dir) and not _milp_stale(project, d):
         return "milp", milp_dir
     return "least_cost", d / "run"
+
+
+def _owner_preliminary(project) -> bool:
+    """Whether the cost the investment case takes is only preliminary (owner, MILP-FRESH-2): no joint
+    optimisation that still matches the study has ended by itself, so nothing confirms that no cheaper
+    purchase holds. One that ended by itself confirms its own purchase or the least-cost one it left standing;
+    a cancelled run, one at its search limit and a result from before ``finished`` was recorded do not."""
+    d = campus_dir(project)
+    try:
+        finished = json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]["finished"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+    return finished is not True or _milp_stale(project, d)
 
 
 def _owner_unresolved(run_dir: Path) -> list:
@@ -2553,6 +2603,9 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     ``campus_investment.csv``, which ``source_hash`` already covers, so the
     list never changes without the hash changing.
 
+    ``preliminary`` (owner, MILP-FRESH-2, additive): no joint optimisation
+    confirms the cost (``_owner_preliminary``); None when there are no assets.
+
     ``not_calculated`` is there, and True, when the campus has switches: the
     purchases do not support them yet, so no assets is no cost of zero."""
     require_capacity_expansion(project)
@@ -2563,10 +2616,12 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     method, run_dir = _owner_source(project)
     assets = _owner_assets(method, run_dir, replacements=replacements)
     # A joint optimisation is held to the grid code of the least-cost run it starts from.
-    stale = (method != "milp" and bool(_results(d / "run")) and _stale(project, d)) \
+    stale = (method != "milp" and bool(_results(d / "run")) and (
+        _stale(project, d) or ((d / "run" / cs.INVESTMENT_CSV).is_file() and not invested_every_hour(d / "run")))) \
         or _grid_code_changed(project, d)
     return {"assets": assets, "source_hash": _study_hash(method, run_dir), "stale": stale,
-            "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir)}
+            "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir),
+            "preliminary": _owner_preliminary(project) if assets else None}
 
 
 def project_layout(project) -> dict | None:
@@ -3272,8 +3327,8 @@ def _switch_control(where: str, unit: dict, change: dict, project_preset: str | 
     return change
 
 
-#: The requirements that have a rule of their own when they are not set (E3-10), so a PATCH can clear them.
-CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s")
+#: The requirements that have a rule of their own when they are not set (E3-10, E4-19), so a PATCH can clear them.
+CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h")
 
 
 def merge_island_patch(config: dict, patch: dict) -> None:
@@ -3557,6 +3612,14 @@ def _site_loads_open(project) -> list[str]:
 def _read_site_values(nc_key: tuple, f_hz: float | None) -> dict:
     with _netcdf_lock():
         spec = cs.draft_from_project(nc_key[0], f_hz=f_hz).spec["campus"]
+    # what is divided by an infinite length or voltage reads 0, which the project does not state
+    endless = {bus for bus, b in (*(spec.get("buses") or {}).items(), (spec["pcc"]["bus"], spec["pcc"])) if math.isinf(b["vn_kv"])}
+    for cable in (spec.get("cables") or {}).values():
+        gone = ["max_i_ka"] if endless & {cable["from_bus"], cable["to_bus"]} else []
+        if math.isinf(cable["length_km"]["value"]):
+            gone += ["r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km"]
+        for field in gone:
+            del cable[field]
     out = {}
     for section, items in (*((s, spec.get(s) or {}) for s in ("units", "transformers", "cables")), ("pcc", {"": spec["pcc"]})):
         for item in items.values():
@@ -3621,6 +3684,23 @@ def _site_missing_or_none(project, campus_path: Path) -> dict:
     except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
         logger.warning("campus units not compared with the project %s", project.name, exc_info=True)
         return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_infinite(nc_key: tuple, campus_key: tuple) -> tuple[dict, ...]:
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    return tuple(infinite_values(n, load_yaml(Path(campus_key[0]).read_bytes())))
+
+
+def _site_infinite_or_none(project, campus_path: Path) -> list[dict]:
+    """``infinite_values`` of the project: what ``site_values`` and ``site_load_demands`` leave out, by name. Never
+    fails the state."""
+    try:
+        return list(_read_site_infinite(_file_key(_network(project)), _file_key(campus_path)))
+    except Exception:                                          # noqa: BLE001 - logged; the page then says nothing
+        logger.warning("infinite values not read from the project %s", project.name, exc_info=True)
+        return []
 
 
 def _site_kinds_or_none(project) -> dict:
@@ -3818,7 +3898,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
     after sizing. An abort or a refusal before that leaves the previous study
     byte for byte, so its critical hours are never shown with another run's
     sizing or purchases. A refusal while investing still publishes the new
-    sizing with its settings and clears the purchases (``_clear_investment``)."""
+    sizing with its settings, without purchases (``_clear_investment``); a
+    stop, also while investing, leaves the earlier run as it was."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     campus = d / CAMPUS_FILE
@@ -3900,38 +3981,41 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 stage("ssti_screens")
                 _ssti_screens(work, s["profile"], profile_dirs)
                 stage("planning")
-                _planning(work, s["profile"], profile_dirs, _take_contingency_list(project, work))
+                _planning(work, s["profile"], profile_dirs, _take_contingency_list(project, work), should_stop)
                 stage("strength")
                 _strength(work, s["profile"], profile_dirs)
             except ContractError as exc:
                 raise _unprocessable(exc)
-            _publish_run(work, published, s)
-            # The earlier run's purchases belong to its sizing, not this one's.
-            _clear_investment(published)
             if s["invest"]:
                 stage("invest")
             if s["invest"] and switches:   # the run ends normally, without purchases and with the reason
-                (published / PURCHASES_ERROR).write_text(json.dumps({"error": NOT_CALCULATED}))
+                (work / PURCHASES_ERROR).write_text(json.dumps({"error": NOT_CALCULATED}))
             elif s["invest"]:
                 # The library is read once and kept: the engine buys from this
                 # copy, and a later change to the library is then a different
                 # file from the one the results were made with.
-                used = published / USED_LIBRARY_FILE
+                used = work / USED_LIBRARY_FILE
                 try:
                     text, overridden, basis = _engine_library(project, d)
                     used.write_bytes(text.encode())
-                    cs.invest_campus(published, used if overridden or (d / LIBRARY_FILE).is_file() else None,
-                                     criteria=criteria, profile=s["profile"], pf=s["pf"],
-                                     profile_dirs=profile_dirs, pcc_switchgear=not s["pcc_switchgear_by_operator"],
-                                     pcc_tap_control=s["pcc_tap_control"], cables=cables)
-                    (published / COST_BASIS_FILE).write_text(json.dumps(basis))
-                except ContractError as exc:
-                    _clear_investment(published)       # never half a purchase beside the new sizing
-                    raise _unprocessable(exc)
-                except BaseException:
-                    _clear_investment(published)
+                    with _aborted_on_stop("invest"):
+                        cs.invest_campus(work, used if overridden or (d / LIBRARY_FILE).is_file() else None,
+                                         criteria=criteria, profile=s["profile"], pf=s["pf"],
+                                         profile_dirs=profile_dirs, pcc_switchgear=not s["pcc_switchgear_by_operator"],
+                                         pcc_tap_control=s["pcc_tap_control"], workers=parallel.workers(),
+                                         cables=cables,
+                                         should_stop=should_stop)
+                    (work / COST_BASIS_FILE).write_text(json.dumps(basis))
+                except CampusRunAborted:       # a stop leaves the earlier run, its purchases with it
                     raise
-            _load_pf(published, s, criteria, profile_dirs, load_kinds)      # last, so with the bought equipment
+                except BaseException as exc:
+                    _clear_investment(work)    # never half a purchase beside the new sizing
+                    _publish_run(work, published, s)
+                    if isinstance(exc, ContractError):
+                        raise _unprocessable(exc)
+                    raise
+            _load_pf(work, s, criteria, profile_dirs, load_kinds)      # last, so with the bought equipment
+            _publish_run(work, published, s)
         finally:
             # A failure here must not hide the abort or the refusal.
             if work.exists() or work.is_symlink():
@@ -4104,7 +4188,7 @@ def _least_cost_fresh(project, d: Path, s: dict) -> bool:
         return False
     if not saved.is_file() or json.loads(saved.read_text()) != s:
         return False
-    return not _stale(project, d)
+    return invested_every_hour(run_dir) and not _stale(project, d)
 
 
 def _milp_results(milp_dir: Path):
@@ -4114,13 +4198,15 @@ def _milp_results(milp_dir: Path):
     if not summary.is_file():
         return None
     meta = json.loads(summary.read_text())
+    scope = milp_dir / cs.INVEST_SCOPE_JSON
     return _links_reason(milp_dir, {
         "investment": _read_csv(milp_dir / cs.INVESTMENT_CSV),
-        "taps": _read_csv(milp_dir / cs.INVEST_TAPS_CSV),
+        **_taps(milp_dir / cs.INVEST_TAPS_CSV),
         "cost": _read_csv(milp_dir / cs.COST_CSV),
         "compliance_invested": _read_csv(milp_dir / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(milp_dir / cs.MILP_HISTORY_CSV),
         "comparison": _read_csv(milp_dir / cs.MILP_COMPARISON_CSV),
+        "scope": json.loads(scope.read_text()) if scope.is_file() else None,
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
@@ -4144,6 +4230,8 @@ def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:
     if _stale(project, d):
         return True
     try:
+        if hours_out_of_date(json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]):
+            return True                                        # an older result: checked at the critical hours only
         basis = json.loads((d / MILP_SUBDIR / MILP_BASIS_FILE).read_text())
 
         def digest(name):
@@ -4179,10 +4267,16 @@ def _milp_state(project, d: Path) -> dict:
 MILP_NOTES = (
     "The joint optimisation (a MILP) chooses every asset together, starting from the least-cost choice and "
     "re-checking each step by AC load flow. It is started and cancelled in the panel; it takes minutes.",
-    "The design margin is the owner's rule: it is judged on the least-cost dispatch and is never met by extra "
+    "The design margin is the owner's rule for transformers and cables (reactive equipment has none): it is judged on the least-cost dispatch and is never met by extra "
     "inverter reactive power; inverter Q may serve only the 100 % loading, the PCC band and the voltages.",
-    "When nothing AC-feasible is cheaper, the least-cost choice is kept (fallback, with its reason); a cancelled "
-    "job keeps the best choice it had found.",
+    "It chooses for a set of hours only, so its cost is optimal for those hours (summary.hours_in_set). The purchase "
+    "is then checked at every hour of the project; a failing hour joins the set and the choice is made again, up to "
+    "summary.limit_rounds rounds or summary.limit_seconds.",
+    "When no purchase that holds at every hour is cheaper, or the search ends early, the least-cost choice is kept "
+    "(fallback, with its reason); so does a cancelled job. That choice is judged at every hour too.",
+    "summary.finished says whether the search ended by itself with no need open and no cheaper purchase set aside "
+    "(summary.set_aside says why). Unless it is true, call every cost "
+    "here preliminary; with an investment row of status unresolved, call it incomplete.",
     INVESTMENT_NOTES[0],
 )
 
@@ -4210,8 +4304,8 @@ def milp_job_status(project):
 
 def cancel_milp_job(project) -> dict:
     """Ask the running job to stop. The loop ends before its next iteration
-    (or between two finite-difference solves) and the job keeps the best
-    point it has: state ``cancelled``. Idempotent once the job has ended;
+    (or between two hours or finite-difference solves) and the job keeps the
+    least-cost choice, which was judged at every hour: state ``cancelled``. Idempotent once the job has ended;
     404 when no job has run for the project."""
     require_capacity_expansion(project)
     record = _MILP_JOBS.get(_milp_key(project))
@@ -4264,9 +4358,17 @@ def _run_milp_job(record: dict, milp_dir: Path, kw: dict) -> None:
             if not stop.is_set():
                 record["message"] = ("the least-cost pick re-solved, the warm start" if iteration == 0
                                      else f"iteration {iteration} of {max_iter}")
+                if summary.get("round"):       # the choice is made for a growing set of hours (E9-01)
+                    record["message"] += f", round {summary['round']}, chosen for {summary['hours']} hours"
+
+    def on_hours(done, total):
+        with _MILP_LOCK:
+            if not stop.is_set():
+                record["message"] = f"checking every hour: {done} of {total}"
 
     try:
-        out = _milp_engine(milp_dir, milp_dir / USED_LIBRARY_FILE, progress=progress, should_stop=stop.is_set, **kw)
+        out = _milp_engine(milp_dir, milp_dir / USED_LIBRARY_FILE, progress=progress, should_stop=stop.is_set,
+                           on_hours=on_hours, workers=parallel.workers(), **kw)
         summary = {k: (v.item() if hasattr(v, "item") else v) for k, v in out["summary"].items()}
         from services.atomic_io import atomic_write_text
 
@@ -4276,8 +4378,13 @@ def _run_milp_job(record: dict, milp_dir: Path, kw: dict) -> None:
         with _MILP_LOCK:
             record.update(state="cancelled" if cancelled else "done", finished_at=time.time(), stop=summary["stop"],
                           best_cost=summary["milp_cost"], c8_cost=summary["c8_cost"],
-                          message=("cancelled: the best point found so far is kept" if cancelled else
+                          message=("cancelled: the least-cost choice is kept" if cancelled else
                                    "done: the least-cost choice is kept" if out["fallback"] else "done"))
+    except Stopped:                            # before the least-cost choice was there: no result to keep
+        _clear_milp_results(milp_dir)
+        with _MILP_LOCK:
+            record.update(state="cancelled", finished_at=time.time(), stop="cancelled",
+                          message="cancelled before there was a result")
     except Exception as exc:                                    # noqa: BLE001 - recorded on the job
         logger.exception("campus MILP job failed")
         _clear_milp_results(milp_dir)
@@ -4309,9 +4416,8 @@ def start_milp_job(project, settings: dict) -> dict:
               "message": "the least-cost run first", "thread": None, "stop_event": threading.Event()}
     with _MILP_LOCK:
         if _record_running(_MILP_SLOT["active"]):
-            other = _MILP_SLOT["active"]["project"]
-            raise HTTPException(status_code=409, detail=f"a joint optimisation (MILP) is already running for project "
-                                                        f"'{other}'; wait for it to finish or cancel it")
+            raise HTTPException(status_code=409, detail="A joint optimisation is already running. "
+                                                        "Try again when it has finished.")
         previous = _MILP_JOBS.get(key)
         _MILP_JOBS[key] = record
         _MILP_SLOT["active"] = record
@@ -4325,6 +4431,8 @@ def start_milp_job(project, settings: dict) -> dict:
               "pf": s["pf"], "profile_dirs": (grid_codes_dir(project),),
               "pcc_switchgear": not s["pcc_switchgear_by_operator"], "pcc_tap_control": s["pcc_tap_control"],
               "cables": cs.CableAssumptions(derating=float(s["cable_derating"]))}
+        with _netcdf_lock():       # read here: the job reads no NetCDF
+            kw["due"] = cs.due_hours(milp_dir)
         ctx = contextvars.copy_context()
         thread = threading.Thread(target=lambda: ctx.run(_run_milp_job, record, milp_dir, kw), daemon=True,
                                   name=THREAD_NAME)

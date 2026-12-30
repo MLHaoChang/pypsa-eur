@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event'
 import { parse } from 'yaml'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { NOT_CALCULATED } from '../api/campusElectrical'
-import type { CampusRunJob, CampusState, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
+import type { CampusRunJob, CampusState, InfiniteValue, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
 import CampusElectricalPanel from './campusTestParts'
 import OnePart, { CampusResultsPanel as ResultsOnly, CampusStudyPanel as StudyOnly } from './CampusElectricalPanel'
 import { useCampusRunNotice, useCampusSettingsDraft } from '../store/campusSettingsDraft'
@@ -846,6 +846,34 @@ describe('CampusElectricalPanel', () => {
       /cover the 168 hours of the run; 3 of them have no load-flow solution\. .*judged 12 chosen hours/)
   })
 
+  it('names the values of the project that are infinite and so not used, five at most', async () => {
+    const values: InfiniteValue[] = [
+      { what: 'reactive_demand', name: 'odd' }, { what: 'size', name: 'pv' }, { what: 'hours', name: 'bess' },
+      { what: 'fault_level', name: 'grid' }, { what: 'demand', name: 'cooling' }, { what: 'reactance', name: 'ln' }, { what: 'size', name: 'g2' },
+    ]
+    const lines = async (site_infinite: InfiniteValue[]) => {
+      api.state.mockResolvedValue({ ...sized(), site_infinite })
+      renderPanel()
+      return [...(await screen.findByTestId('campus-infinite-values')).children].map(p => p.textContent)
+    }
+    expect(await lines(values)).toEqual([
+      'The reactive demand of “odd” is infinite, so it is not used here. Correct it in the project.',
+      'The size of “pv” is infinite, so it is not used here. Correct it in the project.',
+      'The storage hours of “bess” are infinite, so they are not used here. Correct them in the project.',
+      'The grid’s fault level at “grid” is infinite, so it is not used here. Correct it in the project.',
+      'The power demand of “cooling” is infinite, so it is not used here. Correct it in the project.',
+      'and 2 more infinite values are not used here.',
+    ])
+    cleanup()
+    expect((await lines(values.slice(0, 6))).at(-1)).toBe('and 1 more infinite value is not used here.')
+    cleanup()
+    expect(await lines([{ what: 'efficiency', name: 'fc' }, { what: 'lowest_limit', name: 'out' }, { what: 'voltage', name: 'site' }])).toEqual([
+      'The efficiency of “fc” is infinite, so it is not used here. Correct it in the project.',
+      'The minimum flow of “out” is infinite, so it is not used here. Correct it in the project.',
+      'The voltage of bus “site” is infinite, so it is not used here. Correct it in the project.',
+    ])
+  })
+
   it('names what the island settings and the campus file hold differently, and why a run is out of date', async () => {
     const why = 'The island settings have changed since this run. Run the study again before using these numbers.'
     api.state.mockResolvedValue({ ...sized(), stale: true, island_out_of_date: why, island_notes: [
@@ -1049,14 +1077,14 @@ describe('CampusElectricalPanel', () => {
       expect(line.textContent).not.toContain('Iteration 0')
     })
 
-    it('says a finished result is stale once the least-cost run it came from has changed', async () => {
+    it('says a finished result is out of date once the least-cost run it came from has changed', async () => {
       const s = leastCost()
       for (const [state, stop] of [['done', 'converged'], ['cancelled', 'cancelled']] as const) {
         api.state.mockResolvedValue({ ...s, milp: { status: null, results: null, stale: true } })
         api.milpStatus.mockResolvedValue(record({ state, stop, finished_at: 2 }))
         const view = renderPanel()
         const line = await screen.findByTestId('milp-progress')
-        await waitFor(() => expect(line.textContent).toMatch(/stale/))
+        await waitFor(() => expect(line.textContent).toMatch(/out of date/))
         expect(line.textContent).not.toMatch(/shown under/)
         view.unmount()
       }
