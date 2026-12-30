@@ -39,6 +39,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | done | **48, a solve with fixed sizes keeps the off-grid reserves** (FIXED-RESERVES-1) | #3541, P0 (6): on master since 30 December; UX's three small word changes follow in a PR of their own | - |
 | 1 | **49, the plan without the grid keeps the frequency after a loss** | order written, GO from GK GridSpine; being built by the microgrid session (7) since 30 December; #3493 and #3290 are on master | -; comes before PR 1 of 47 |
 | 1 | **50, the campus study checks that the site lasts the outage asked** | built on claude/issue50-outage-check, joined with #3352 next; no example fails on time or power, fuel reads open until a tank or pipeline is stated | #3352 |
+| beside, not urgent | 51, a campus study of a moved project reads as current | order written (30 December), small | #3374, a builder |
 | PR 0 after 48; PR 1 after PR 0 and 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | PR 0: #3561 open, builder session_01G7qCunoftmTtM1dH9Vtz54; PR 1: PR 0 and 49 |
 | beside | **46, the start check names everything missing** | #3583 open, in review; touches the same files as #3561 and #3564, whichever lands second merges master | reviews |
 | beside | 40, only a test of the commercial terms; its two PRs are withdrawn | small; P0 (6) | nothing |
