@@ -1,10 +1,26 @@
-# Design rules (ONE-STYLE-1, SIMPLE-UI-1, EXPERT-WORKBENCH-1, NOTHING-LEFT-OUT-1)
+# Design rules (ONE-STYLE-1, SIMPLE-UI-1, EXPERT-WORKBENCH-1, NOTHING-LEFT-OUT-1, TIME-SERIES-1, END-TO-END-1, GUIDED-PATH-1)
 
-For every page of GridSpine: start, parameters, calculation, results, reports, assistant, sign-in, in Guided and in Expert. The clickable prototype is in `prototype/` (built by `flow.py`). These rules replace DENSITY-1 (dense 9 to 11 px text).
+For every page of GridSpine: start, parameters, calculation, results, reports, assistant, sign-in, in Guided and in Expert. The clickable prototype's source is in `prototype/` (`flow.py`, `ext.py`, `ext.js`; test `fchk.sh`); the owner holds the page itself. `feature-map.md` gives every function of today's app its place. These rules replace DENSITY-1 (dense 9 to 11 px text).
 
 ## Nothing that influences the result is left out (both modes)
 
 Every input the engines read has a place on screen, in Guided too: in view, or in a closed row whose summary names the values that matter most. Each value shows its source (yours, source, template, assumed, calculated). A test compares the list of inputs the engines read with the inputs the pages show; a missing one fails. When a screen needs more to be understood, show more.
+
+## End to end
+
+The design covers sign-in, projects, scenarios, versions, inputs, calculation, results, reports, assistant, library and settings, not only the path through a template. `feature-map.md` is binding: no function disappears without the owner's yes.
+
+- **Header on every page:** project and open scenario (opens the project pages), saved state (opens the versions), steps, assistant, Guided or Expert.
+- **Project pages:** overview, scenario tree (branch, rename, delete, compare, calculate all), versions, calculations, reports, files, people, settings.
+- **Assistant on every page:** knows the open page, explains, and changes values only through a card with Apply and No; text, speech and files. It never computes a figure or a verdict.
+
+## Guided: one path, no step missed
+
+Place, years, needs and products, growth, hour by hour, equipment, prices; reliability, outages and maintenance, technical limits, CO2, budget; check, calculate, result. The step list shows what has been looked at. Calculate stays closed until every step was looked at or its template values were accepted; the check page lists each step with its value. CO2 limits and the budget can differ per year. A new energy type or product runs through all later steps by itself.
+
+## Time series
+
+One editor in both modes, for every need and product, vehicles, wind, solar, temperature, heat pumps, inflow, all prices, and outages with maintenance per kind of equipment. Each series: chart by year, week, average day and all hours; origin (generated, market data, own file, library, fixed value); its generator's own parameters with source; all years or from one stage on; single hours by hand; scale; back to the template. It must offer at least what today's generators, uploads, refinements and comparisons offer.
 
 ## Guided: simple first
 

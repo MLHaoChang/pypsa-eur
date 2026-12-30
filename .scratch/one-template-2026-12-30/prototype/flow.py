@@ -76,7 +76,7 @@ top=f'''<header style="display:flex;flex-wrap:wrap;gap:10px 24px;align-items:cen
 <sc-if value="{{{{inside}}}}"><span style="font-size:14px;color:#4d4d4d;border-left:1px solid #d9d9d9;padding-left:24px">{{{{tpl.name}}}}</span><nav aria-label="Steps" style="display:flex;flex-wrap:wrap;gap:4px;flex:1"><sc-for list="{{{{nav}}}}" as="n"><button type="button" aria-current="{{{{n.cur}}}}" onClick="{{{{n.go}}}}" style="{{{{n.st}}}}">{{{{n.t}}}}</button></sc-for></nav><div role="group" aria-label="View" style="display:flex;gap:4px;padding:4px;border-radius:10px;background:#f0f0f0"><button type="button" aria-pressed="{{{{gd}}}}" onClick="{{{{toG}}}}" style="{{{{stG}}}}">Guided</button><button type="button" aria-pressed="{{{{ex}}}}" onClick="{{{{toE}}}}" style="{{{{stE}}}}">Expert</button></div></sc-if></header>'''
 JS=r'''
 const T=__T__, P=__P__, INIT=__I__;
-const N=x=>Number(x)||0, f=(x,d)=>{const a=Math.abs(x);return x.toLocaleString('en-US',{maximumFractionDigits:d===undefined?(a<10?1:0):d})};
+const N=x=>Number(x)||0, NF=[0,1,2,3].map(d=>new Intl.NumberFormat('en-US',{maximumFractionDigits:d})),f=(x,d)=>NF[d===undefined?(Math.abs(x)<10?1:0):d].format(x);
 const nice=x=>x>=1000?Math.round(x/50)*50:x>=100?Math.round(x/10)*10:x>=10?Math.round(x):Math.round(x*2)/2;
 const YRS=[2027,2030,2035,2040,2045,2050];
 const seed=k=>T[k].ty.map(t=>({n:t[0],dir:t[1],u:t[2],src:'Template',v:YRS.map((y,i)=>nice(t[3]+(t[4]-t[3])*i/5)),p:YRS.map((y,i)=>i===0||i===5?'same':t[5]),r:YRS.map(()=>3)}));
@@ -342,6 +342,7 @@ site=site.replace("editor)","editor)")
 k=disc('grow','Change years and growth','{{stagesT}}',editor)
 site=site.replace(k,k+pd(0,'Grid connection','gGr')+pd(1,'Equipment to choose from','gEq')+pd(2,'Prices','gPr')+pd(3,'Failure data','gFa')+pd(4,'Technical limits','gLi'))
 
+exec(open('/tmp/claude-0/s/731654885884/scratchpad/tplpics/ext.py').read().replace("open('ext.js')","open('/tmp/claude-0/s/731654885884/scratchpad/tplpics/ext.js')"))
 def page(fn,title,h,init):
     W_=1600 if init['mode']=='e' else 1320
     html=f'''<!doctype html>
@@ -361,24 +362,25 @@ button,input,select{{font-family:inherit}}
 button:focus-visible,input:focus-visible,select:focus-visible{{outline:3px solid #2f6db0;outline-offset:2px}}
 </style>
 </helmet>
-<div style="{F};background:#fff;min-height:100%">{top}{work}<sc-if value="{{{{simple}}}}"><main style="max-width:1240px;margin:0 auto;padding:44px 40px 40px;display:flex;flex-direction:column;gap:36px">{choose}{site}{goal}{run}{res}<p style="margin:0;font-size:13px;color:#5c5c5c">Example figures</p></main></sc-if></div>
+<div style="{F};background:#fff;min-height:100%;display:flex"><div style="flex:1;min-width:0">{top}{proj}{work}<sc-if value="{{{{simple}}}}"><main style="max-width:1240px;margin:0 auto;padding:44px 40px 40px;display:flex;flex-direction:column;gap:36px">{choose}{wiz}{res}<p style="margin:0;font-size:13px;color:#5c5c5c">Example figures</p></main></sc-if></div>{asst}</div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{{"$preview":{{"width":{W_},"height":{h}}}}}'>'''+JS.replace('__T__',json.dumps(T,ensure_ascii=False)).replace('__P__',json.dumps(P,ensure_ascii=False)).replace('__I__',json.dumps(init))+'</script>\n</body>\n</html>\n'
     open(fn,'w').write(html)
-BO=[('Main.dc.html','Choose an example',1290,dict(step='choose',tpl='port',mode='g',run=0)),
-('SiteGuided.dc.html','Port, site, Guided',1480,dict(step='site',tpl='port',mode='g',run=0)),
-('Goal.dc.html','Port, goal, Guided',800,dict(step='goal',tpl='port',mode='g',run=0)),
-('Run.dc.html','Port, calculate',720,dict(step='run',tpl='port',mode='g',run=0)),
-('ResultGuided.dc.html','Port, result, Guided',1290,dict(step='res',tpl='port',mode='g',run=5)),
-('ExpertModel.dc.html','Expert, network',980,dict(step='site',tpl='port',mode='e',run=0,w=dict(sel='e3'))),
-('ExpertDemand.dc.html','Expert, demand and growth',980,dict(step='site',tpl='port',mode='e',run=0,w=dict(cen='dem'))),
-('ExpertStudies.dc.html','Expert, studies',980,dict(step='site',tpl='port',mode='e',run=0,w=dict(cen='stu',stu=2))),
-('ExpertResults.dc.html','Expert, results',980,dict(step='site',tpl='port',mode='e',run=5,w=dict(cen='res')))]
+AL=['place','years','needs','grow','prof','equip','price','rel','out','tech','co2','bud']
+def g(k,**x): return dict(step='goal' if k in ('rel','out','tech','co2','bud') else 'run' if k=='check' else 'site',tpl='port',mode='g',run=0,gs=k,seen=AL[:AL.index(k)] if k in AL else AL,**x)
+BO=[('Main.dc.html','Choose',1340,dict(step='choose',tpl='port',mode='g',run=0),0,0),
+('G01Place.dc.html','1 Place',1080,g('place'),1,0),('G02Years.dc.html','2 Years',860,g('years'),2,0),('G03Needs.dc.html','3 Needs and products',900,g('needs'),3,0),('G04Growth.dc.html','4 Growth',1300,g('grow'),4,0),('G05Profiles.dc.html','5 Hour by hour',1480,g('prof',zs='l2',zv='Week'),5,0),
+('G06Equipment.dc.html','6 Equipment',1640,g('equip'),0,1),('G07Prices.dc.html','7 Prices',1480,g('price'),1,1),('G08Reliability.dc.html','8 Reliability',900,g('rel'),2,1),('G09Outages.dc.html','9 Outages and maintenance',1700,g('out'),3,1),('G10Limits.dc.html','10 Technical limits',1010,g('tech'),4,1),('G11CO2.dc.html','11 CO2',1000,g('co2'),5,1),
+('G12Budget.dc.html','12 Budget',1250,g('bud'),0,2),('G13Check.dc.html','13 Check',1060,g('check'),1,2),('ResultGuided.dc.html','Result, Guided',1340,dict(step='res',tpl='port',mode='g',run=5),2,2),('Scenarios.dc.html','Project, scenarios',1080,dict(step='res',tpl='port',mode='g',run=5,pg='p'),3,2),('Assistant.dc.html','Assistant',1500,dict(step='site',tpl='port',mode='g',run=0,gs='price',seen=AL[:6],ask=True),4,2),
+('ExpertModel.dc.html','Expert, network',980,dict(step='site',tpl='port',mode='e',run=0,w=dict(sel='e3')),0,3),
+('ExpertSeries.dc.html','Expert, time series',980,dict(step='site',tpl='port',mode='e',run=0,zs='pg',zv='Week',w=dict(cen='ser')),1,3),
+('ExpertStudies.dc.html','Expert, studies',980,dict(step='site',tpl='port',mode='e',run=0,w=dict(cen='stu',stu=2)),2,3),
+('ExpertResults.dc.html','Expert, results',980,dict(step='site',tpl='port',mode='e',run=5,w=dict(cen='res')),3,3)]
 
 def home():
     P3=[('Campus North','dc','Goal reached','#166534','#eaf4ed'),('Island supply','mg','Goal missed','#8a4200','#fdf0e2'),('Harbour fuel','port','Not calculated','#404040','#f0f0f0')]
     c=''.join(f'<a href="Main.dc.html" style="text-decoration:none;color:#222;display:flex;flex-direction:column;gap:12px"><img src="{T[k]["img"]}" alt="" style="width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:14px;background:#f4f4f4"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><span style="font-size:18px;font-weight:600">{n}</span><span style="font-size:14px;font-weight:600;color:{a};background:{b};border-radius:999px;padding:5px 14px">{st}</span></span></a>' for n,k,st,a,b in P3)
-    m=open('Main.dc.html').read();head=m[:m.index('<header')];hd=m[m.index('<header'):m.index('</header>')];hd=hd[:hd.index('<sc-if')].replace('onClick="{{toChoose}}" ','')+'</header>'
+    m=open('Main.dc.html').read();head=m[:m.index('<header')].replace('min-height:100%;display:flex"><div style="flex:1;min-width:0">','min-height:100%">');hd=m[m.index('<header'):m.index('</header>')];hd=hd[:hd.index('<sc-if')].replace('onClick="{{toChoose}}" ','')+'</header>'
     open('Home.dc.html','w').write(head.replace('Choose an example','Projects')+hd+f'''<main style="max-width:1240px;margin:0 auto;padding:44px 40px 40px;display:flex;flex-direction:column;gap:36px"><div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between"><h1 style="{BIG}">Your projects</h1><div style="display:flex;gap:12px"><button type="button" style="{B2};min-height:52px">Import</button><a href="Main.dc.html" style="{B1};min-height:52px;display:inline-flex;align-items:center;font-size:16px;text-decoration:none">New project</a></div></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:32px 28px">{c}</div><p style="margin:0;font-size:13px;color:#5c5c5c">Example projects</p></main></div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props=\'{{"$preview":{{"width":1320,"height":620}}}}\'>
@@ -387,9 +389,11 @@ class Component extends DCLogic {{ renderVals() {{ return {{}}; }} }}
 </body>
 </html>
 ''')
-boards={};pos=[(0,0),(1400,0),(2800,0),(4200,0),(5600,0),(0,1900),(1700,1900),(3400,1900),(5100,1900)]
-for (fn,t,h,i),(x,y) in zip(BO,pos):
-    page(fn,t,h,i);boards[fn]={"x":x,"y":y,"w":1600 if i["mode"]=="e" else 1320,"h":h,"title":t,"expand":"fill","is_interactive":True}
+import glob,os
+for x in glob.glob('*.dc.html'): os.remove(x)
+boards={};yr=[0,1700,3600,5200]
+for fn,t,h,i,cx,ry in BO:
+    e=i["mode"]=="e";page(fn,t,h,i);boards[fn]={"x":cx*(1700 if e else 1400),"y":yr[ry],"w":1600 if e else 1320,"h":h,"title":t,"expand":"fill","is_interactive":True}
 home()
-boards["Home.dc.html"]={"x":7000,"y":0,"w":1320,"h":620,"title":"Projects","expand":"fill","is_interactive":True}
+boards["Home.dc.html"]={"x":7000,"y":3600,"w":1320,"h":620,"title":"Projects","expand":"fill","is_interactive":True}
 json.dump({"v":3,"createdOnFiles":{"v":1,"at":datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')},"title":"GridSpine start pages","launch":{"view":"canvas"},"pages":[],"boards":boards,"order":list(boards),"notes":{},"designSystems":[]},open('canvas.json','w'))
