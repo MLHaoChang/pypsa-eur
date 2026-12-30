@@ -12,6 +12,9 @@ import { evaluateMutation } from '../utils/mutationGuard'
 import NumberField from './NumberField'
 import { useSiteAnchor } from './SiteAnchorField'
 import { useSiteCreation } from './siteCreation'
+import { campusBuses } from './boundary'
+import { networkApi } from '../api/network'
+import { nk } from '../utils/queryKeys'
 import { useSitesStore } from './sitesStore'
 import { createSite, SitesNotSaved } from './sceneActions'
 import { defaultSiteName, newSite } from './siteModel'
@@ -83,7 +86,10 @@ export default function SiteCreationPanel() {
     if (!project || !confirmed || blocked || saveReason) return
     setBusy(true); setError(null)
     try {
-      const site = newSite({ name: name.trim(), boundary: boundaryAround(confirmed, v), buses: [] })
+      const boundary = boundaryAround(confirmed, v)
+      // The new site starts filled: the campus buses inside its boundary, and with them their equipment.
+      const buses = await qc.fetchQuery({ queryKey: nk(project, 'buses'), queryFn: networkApi.getBuses })
+      const site = newSite({ name: name.trim(), boundary, buses: campusBuses(buses, boundary, doc.sites) })
       await createSite(qc, project, site)
       const ui = useUIStore.getState()
       ui.setActiveSiteId(site.id)

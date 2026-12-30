@@ -75,7 +75,8 @@ export const labelOf = (t: Pick<AssetTypeSpec, 'label'>, carrier: string): strin
   typeof t.label === 'function' ? t.label(carrier) : t.label
 
 const GENSET_CARRIERS = /^(gas|diesel|oil|biogas|biomass)$/i
-const gensetLabel = (c: string) => (GENSET_CARRIERS.test(c) ? `Engine gensets (${c})` : `${c || 'unknown carrier'} — generic plant block`)
+const gensetLabel = (c: string) => (GENSET_CARRIERS.test(c) ? `Engine gensets (${c})`
+  : /^grid$/i.test(c) ? 'Grid connection' : `${c || 'unknown carrier'} — generic plant block`)
 /** Bus carriers drawn as a pipe manifold rather than a switchyard (utils/busCarriers.ts families). */
 const NON_ELECTRICAL_BUS_RE = new RegExp(`${H2_BUS_RE.source}|${HEAT_BUS_RE.source}|${GAS_BUS_RE.source}`, 'i')
 /** Solar PV, not solar thermal: 'solar', 'solar-hsat', 'PV', 'pv utility' … but not 'urban central solar thermal'. */
@@ -95,7 +96,7 @@ const NEVER_RE = /(?!)/
 // each class's fallback (a rule with no carrier) is the last type matching it.
 const RAW_TYPES: Omit<AssetTypeSpec, 'color' | 'colourToken'>[] = [
   // ── Generators ────────────────────────────────────────────────────────────
-  { id: 'pvRoof', label: 'Rooftop PV', icon: 'sun', match: [{ cls: 'Generator', carrier: /rooftop/i }] },
+  { id: 'pvRoof', label: 'Rooftop PV', icon: 'sun', match: [{ cls: 'Generator', carrier: /rooftop/i }, { cls: 'Generator', carrier: SOLAR_PV_RE, name: /roof/i }] },
   { id: 'pv', label: 'PV field', icon: 'sun', match: [{ cls: 'Generator', carrier: SOLAR_PV_RE }] },
   { id: 'wind', label: 'Wind turbines', icon: 'renewable', match: [{ cls: 'Generator', carrier: /wind/i }] },
   { id: 'gasTurbine', label: 'Gas turbine plant', icon: 'thermal', match: [{ cls: 'Generator', carrier: /^(ccgt|ocgt)$/i }] },

@@ -356,6 +356,29 @@ def test_an_unchanged_legacy_put_still_saves_other_sites(client, geo):
     assert (geo / "sites" / "campus" / "scene" / "current.json").exists()
 
 
+def _adopted_empty(client, project):
+    _put_site(client, {**copy.deepcopy(SITE), "buses": []})
+    r = client.post("/api/projects/geo/sites/campus/scene/adopt", json={"expected_digest": _digest(project)})
+    assert r.status_code == 200, r.text
+    return client.get("/api/projects/geo/sites").json()["sites"][0]
+
+
+def test_a_put_may_give_an_empty_enabled_site_its_first_buses(client, geo):
+    site = _adopted_empty(client, geo)
+    _put_site(client, {**site, "buses": ["B1"]})
+    assert client.get("/api/projects/geo/sites").json()["sites"][0]["buses"] == ["B1"]
+    again = client.put("/api/projects/geo/sites", json={"version": 1, "sites": [{**site, "buses": ["B2"]}]})
+    assert (again.status_code, _kind(again)) == (409, "scene_managed_site")
+
+
+def test_filling_an_empty_enabled_site_cannot_change_anything_else(client, geo):
+    site = _adopted_empty(client, geo)
+    for change in ({"buses": ["B1"], "name": "Renamed"}, {"buses": ["B1"], "origin": {"lng": 1.0, "lat": 2.0}}):
+        r = client.put("/api/projects/geo/sites", json={"version": 1, "sites": [{**site, **change}]})
+        assert (r.status_code, _kind(r)) == (409, "scene_managed_site")
+    assert client.get("/api/projects/geo/sites").json()["sites"][0]["buses"] == []
+
+
 # ── GK B conditions: ACL and lock on every route (1) ────────────────────────
 
 WRITES = [
