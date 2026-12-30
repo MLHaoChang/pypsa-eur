@@ -115,7 +115,7 @@ def _goal_rows(cfg: Any, template: dict | None) -> list[dict]:
     goal = effective_goal(cfg if cfg is not None else {}, template)
     out: list[dict] = []
     for key, label in (
-        ("mc_draws", "Simulation runs per reliability check"),
+        ("mc_draws", "Draws at the first look"),
         ("site_archetype", "Site type"),
     ):
         g = goal[key]
@@ -127,7 +127,7 @@ def _goal_rows(cfg: Any, template: dict | None) -> list[dict]:
             if g["source"] == TEMPLATE
             else "the engine default"
         )
-        shown = f"{value} runs" if key == "mc_draws" else _plain(value)
+        shown = f"{value} draws" if key == "mc_draws" else _plain(value)
         out.append(
             _row(key, label, value, shown, g["source"], reason, GOAL_SECTION, field=key)
         )
