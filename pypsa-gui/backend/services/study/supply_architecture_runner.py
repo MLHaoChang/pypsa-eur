@@ -51,16 +51,12 @@ SCHEMA_VERSION = 1
 
 
 def _saved_base(base_row, recorded=None):
-    """The base project's saved network, solver config and input fingerprint, matched against `recorded`
-    under every recipe (FP-OLD-1)."""
+    """The base project as saved, with its network and solver config, and its input fingerprint, matched against
+    `recorded` under every recipe (FP-OLD-1)."""
     from services.workflow_tools import _load_context, matching_input_fingerprint
 
     saved = _load_context(base_row)
-    return (
-        saved.network,
-        saved.solver_state["solver_config"],
-        matching_input_fingerprint(saved, recorded),
-    )
+    return saved, matching_input_fingerprint(saved, recorded)
 
 
 def _refuse_unsaved(resident) -> None:
@@ -101,7 +97,8 @@ def start(
     if resident is not None:
         R._refuse_busy(resident)
     _refuse_unsaved(resident)
-    network, cfg, fingerprint = _saved_base(base_row)
+    saved, fingerprint = _saved_base(base_row)
+    network, cfg = saved.network, saved.solver_state["solver_config"]
     R.refuse_unlocated(network, base_dir)
     try:
         archs = SA.select(network, architecture_ids)
@@ -149,7 +146,7 @@ def start(
         "network_revision": None,
         "base_project_id": str(base_row.id),
         "base_fingerprint": fingerprint,
-        "solve_rules": solve_rules.touching(network, cfg),
+        "solve_rules": solve_rules.touching_in(saved),
     }
     dirty_state.capture(record, ctx)
     run_ctx = contextvars.copy_context()
@@ -383,11 +380,11 @@ def _stale(saved: dict, base_row) -> bool:
     if saved.get("base_project_id") != str(base_row.id):
         return True
     try:
-        n, cfg, now = _saved_base(base_row, saved.get("base_fingerprint"))
+        base, now = _saved_base(base_row, saved.get("base_fingerprint"))
     except Exception:  # noqa: BLE001 — an unreadable base is not the one compared
         return True
     return now != saved.get("base_fingerprint") or bool(
-        solve_rules.missing(saved.get("solve_rules"), n, cfg)
+        solve_rules.missing_in(saved.get("solve_rules"), base)
     )
 
 

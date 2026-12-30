@@ -173,8 +173,14 @@ CHANGES_NO_FIGURE = {
         "eh_custom_columns": "the names of the tag columns, whose values are pinned"
     },
     "services.process_products": {"bus_unit": "refuses a grid side not in MW"},
-    "services.solver": {"firm_power": "a sizing setting, which no design runs"},
+    "services.solver": {
+        "firm_power": "a sizing setting, which no design runs",
+        "held_reserves": "marks what a dispatch holds; a design's holds the reserves itself",
+    },
     "services.solver.dc_curtailment": {"IT_LOAD": "the name of a load of the network"},
+    "services.solver.held_reserves": {
+        "said_of_run": "the sentence beside an answer on what the dispatch holds"
+    },
     "services.solver.partial_dispatch": {
         "FINGERPRINTS": "the names of a solve's record of its project, which is no figure"
     },
