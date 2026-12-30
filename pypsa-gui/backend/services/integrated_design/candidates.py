@@ -123,7 +123,7 @@ def offer(
                 unit_sizes(n, component, [name], {name: 0.0}, cfg, island)
                 named = named_sizes(n, component, name, cfg, island)
             except UnitSizeError as exc:
-                refused.append(str(exc))
+                refused.append(("Unit size", str(exc)))
                 continue
             size, source = _unit_size(n, df, row, named, peak, limit)
             if size is None:
@@ -147,6 +147,11 @@ def offer(
             # A price of 0 is one nobody has set. The unit is offered without one, and its sets say so.
             priced = bool(capex)
             q, mttr, outage_source = _outage(n, df, name)
+            yearly = float(fact["fixed_cost"]) / years if priced else 0.0
+            bad = _unusable(name, mttr, capex if priced else 0.0, yearly)
+            if bad:
+                refused += bad
+                continue
             found.append(
                 C.Candidate(
                     id=str(name),
@@ -157,9 +162,7 @@ def offer(
                     unit="MW",
                     max_units=count,
                     capex_eur=capex * size if priced else None,
-                    annual_cost_eur=float(fact["fixed_cost"]) / years * size
-                    if priced
-                    else None,
+                    annual_cost_eur=yearly * size if priced else None,
                     unavailability=q,
                     repair_h=mttr,
                     stage=stage,
@@ -190,12 +193,29 @@ def offer(
             members[str(name)] = names
     if refused:
         # All of them at once, so that nobody corrects one to hear of the next.
-        raise UnitSizeError(" ".join(dict.fromkeys(refused)))
+        raise Unusable(tuple(dict.fromkeys(refused)))
     _second_transformers(
         n, cfg, big, demand, library, transformer, found, members, left
     )
     _settle(n, big, {c.id for c in found}, {x.id for x in left}, left)
     return Offered(tuple(found), big, members, tuple(left))
+
+
+class Unusable(ValueError):
+    """Values of units on offer that cannot be used. ``reasons``: what each is about, and why."""
+
+    def __init__(self, reasons: tuple[tuple[str, str], ...]):
+        self.reasons = reasons
+        super().__init__(" ".join(why for _, why in reasons))
+
+
+def _unusable(name, repair_h, capex, yearly) -> list[tuple[str, str]]:
+    out = []
+    if repair_h is not None and not 0 <= repair_h < math.inf:
+        out.append(("Failure data", f"The repair time of “{name}” is {repair_h:g} h. It must be at least 0. Correct it or clear it."))  # fmt: skip
+    if not (0 <= capex < math.inf and 0 <= yearly < math.inf):
+        out.append(("Investment cost", f"The investment cost or the yearly cost of “{name}” is negative or no number. Enter at least 0."))  # fmt: skip
+    return out
 
 
 def _demand(n, cfg):

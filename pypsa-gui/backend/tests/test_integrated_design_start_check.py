@@ -95,8 +95,8 @@ def test_every_unit_with_two_sizes_is_named(tmp_path):
     n.add("Generator", "spare 2", **{k: row[k] for k in ("bus", "carrier", "p_nom_extendable", "p_nom_max", "p_nom_mod", "capital_cost")})  # fmt: skip
     cfg = config()
     cfg.firm_power_unit_mw = {"spare": 4.0, "spare 2": 3.0}
-    (why,) = blocking(check(tmp_path, n, cfg=cfg))
-    assert "“spare”" in why and "“spare 2”" in why
+    one, two = blocking(check(tmp_path, n, cfg=cfg))
+    assert "“spare”" in one and "“spare 2”" in two
 
 
 def test_what_stops_every_solve_is_named_element_by_element(tmp_path):
@@ -107,6 +107,24 @@ def test_what_stops_every_solve_is_named_element_by_element(tmp_path):
     found = [x for x in found if x.input == "Check before a calculation"]
     assert {x.place for x in found if "“plant”" in x.why or "'plant'" in x.why} == {"loads"}  # fmt: skip
     assert {x.place for x in found if "“lost”" in x.why or "'lost'" in x.why} == {"assets"}  # fmt: skip
+
+
+def test_a_critical_load_below_nothing_is_named_with_its_place(tmp_path):
+    n = with_critical(4.0)
+    n.loads.loc["control", "p_set"] = -1.0
+    n.loads.loc["plant", "p_set"] = 10.0
+    (x,) = [x for x in check(tmp_path, n) if x.blocks]
+    assert "less than 0 MW" in x.why and x.place == "loads"
+
+
+def test_what_is_known_is_said_although_the_rest_cannot_be_read(tmp_path):
+    """A bus is gone: the reading breaks off, and the check before a solve knows why."""
+    n = site()
+    n.remove("Bus", "far")
+    found = [x for x in check(tmp_path, n, cfg=SolverConfig()) if x.blocks]
+    assert found[0].input == "Currency year"
+    assert any("“far”" in x.why or "'far'" in x.why for x in found)
+    assert found[-1].why == engine.NOT_ALL_CHECKED
 
 
 def test_what_no_version_can_do_is_the_only_reason(tmp_path):
@@ -145,6 +163,10 @@ def _of(table, column, value):
     return broken
 
 
+def _no_hours(n, cfg, folder):
+    n.snapshot_weightings.loc[:] = 0.0
+
+
 BROKEN = {
     "campus file": (_campus, "Campus file"),
     "price year": (lambda n, cfg, folder: cfg.finance.clear(), "Currency year"),
@@ -154,6 +176,11 @@ BROKEN = {
     "a size too small": (_no_size, "Unit size"),
     "a rate that is none": (_of("links", "outage_rate_value", 1.5), "Failure data"),
     "a rate of an engine": (_of("generators", "outage_rate_value", 1.5), "Failure data"),
+    "a repair time below 0": (_of("generators", "mttr_hours", -5.0), "Failure data"),
+    "a cost below 0": (_of("generators", "capital_cost", -5.0), "Investment cost"),
+    "no hours": (_no_hours, "Hours of the model"),
+    "a year that is none": (lambda n, cfg, folder: cfg.finance.update(currency_year="soon"), "Currency year"),
+    "a part of a year": (lambda n, cfg, folder: cfg.finance.update(currency_year=2030.5), "Currency year"),
     "no load": (_of("loads", "p_set", 0.0), "Electrical load"),
     "an element of the solve": (_of("generators", "p_min_pu", 2.0), "Check before a calculation"),
 }  # fmt: skip
@@ -343,6 +370,32 @@ def test_a_goal_that_cannot_be_used_is_a_reason_of_its_own(
     assert first["where"]["id"] == "goal"
 
 
+def test_a_bus_that_is_gone_and_a_year_are_both_named_and_so_does_the_start(
+    client, paused, registry_key_for
+):
+    r = client.post("/api/projects/from_template/eh_microgrid", params={"name": "gone"})
+    assert r.status_code == 200, r.text
+    ctx = _ctx(registry_key_for("gone"))
+    ctx.network.remove("Bus", "mainland")
+    ctx.solver_state["solver_config"].finance.pop("currency_year")
+    client.post("/api/projects/gone", params={"force": True})
+    got = client.get(url("gone")).json()
+    stops = [x["why"] for x in got["reasons"] if x["blocks"]]
+    assert "Currency year" in [x["input"] for x in got["reasons"]]
+    assert any("mainland" in x for x in stops) and engine.NOT_CHECKED not in stops
+    r = client.post(url("gone", ""))
+    assert r.json()["detail"]["message"] == " ".join(stops)
+
+
+def test_a_refused_start_names_no_more_than_the_list(
+    client, api_project, paused, monkeypatch
+):
+    many = [engine.Reason("x", f"{i}.", None) for i in range(words.MOST_ROWS + 3)]
+    monkeypatch.setattr(run.engine, "missing", lambda *_: many)
+    told = client.post(url(api_project("id-long"), "")).json()["detail"]["message"]
+    assert told.endswith("49. And 3 more.")
+
+
 def test_an_error_nobody_foresaw_is_no_ready(
     client, api_project, paused, monkeypatch, caplog
 ):
@@ -355,7 +408,7 @@ def test_an_error_nobody_foresaw_is_no_ready(
     monkeypatch.setattr(run.engine, "missing", broken)
     got = client.get(url(name)).json()
     assert (got["ready"], got["saved"]) == (False, None)
-    assert [x["why"] for x in got["reasons"]] == [run.NOT_CHECKED]
+    assert [x["why"] for x in got["reasons"]] == [engine.NOT_CHECKED]
     assert client.post(url(name, "")).status_code == 422
     assert secret not in caplog.text
 

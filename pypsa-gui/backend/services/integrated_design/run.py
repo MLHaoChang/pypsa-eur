@@ -18,7 +18,6 @@ import logging
 import pathlib
 import tempfile
 import threading
-import traceback
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -56,10 +55,6 @@ _progress: dict[str, job.Progress] = {}
 
 SETTINGS_DAMAGED = "The project's saved settings cannot be read. Restore the project from a copy, then start the run."
 NETWORK_DAMAGED = "The project's saved network cannot be read. Restore the project from a copy, then start the run."
-NOT_CHECKED = (
-    "An internal error stopped the check of this project, and it would stop a run too. Save the project and check again. "
-    "If it stays, restore the project from an earlier copy."
-)
 
 
 class StartError(Exception):
@@ -106,10 +101,8 @@ def missing(folder, name: str) -> tuple[Any, list[engine.Reason]]:
     except inputs.NotReadable as exc:
         return None, [engine.Reason("The project", exc.told, None)]
     except Exception as exc:  # noqa: BLE001 - the run would end on it as well
-        # Never the message: it can hold a piece of a file.
-        where = "".join(traceback.format_tb(exc.__traceback__))
-        logger.error("integrated design: the check before a start failed (%s)\n%s", type(exc).__name__, where)  # fmt: skip
-        return None, [engine.Reason("The project", NOT_CHECKED, None)]
+        engine.log_unforeseen(exc)
+        return None, [engine.Reason("The project", engine.NOT_CHECKED, None)]
 
 
 def can_run(name: str, *, project_dir, project_key: str) -> dict:
@@ -188,7 +181,11 @@ def start(row, *, project_dir, project_key: str, user_id=None) -> dict:
     with _starting(project_key):
         ctx, reasons = missing(project_dir, row.name)
         if stops := [x.why for x in reasons if x.blocks]:
-            raise StartError(REFUSED, " ".join(stops))
+            from services.integrated_design.words import MOST_ROWS
+
+            more = len(stops) - MOST_ROWS
+            rest = [f"And {more} more."] if more > 0 else []
+            raise StartError(REFUSED, " ".join(stops[:MOST_ROWS] + rest))
         _as_saved(ctx, row.name, project_key)
         made, created = sq.solve_queue.enqueue_unique(
             row.name,

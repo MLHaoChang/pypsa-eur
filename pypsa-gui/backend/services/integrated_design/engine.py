@@ -23,6 +23,7 @@ import pathlib
 import re
 import threading
 import time
+import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -615,6 +616,7 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
         load_island_config,
     )
     from services.adequacy.link_supply import loop_scope
+    from services.adequacy.metrics import horizon_years
     from services.adequacy.occurrence import OutageRateError
     from services.adequacy.unit_sizes import UnitSizeError
 
@@ -651,11 +653,18 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
         ))  # fmt: skip
 
     offered, scope, outside = offers.Offered((), n, {}, ()), None, frozenset()
+    if not horizon_years(n) > 0:
+        refused(job.Refused(
+            "The weights of the time steps add up to 0 hours, so no year can be worked out. Correct them, and start again.",
+            "Hours of the model", "profiles",
+        ))  # fmt: skip
+        return _Inputs(found, island, facts, offered, scope, outside, {}, frozenset(), 0.0, None, (), {})  # fmt: skip
     try:
         try:
             offered = offers.offer(n, cfg, island)
-        except UnitSizeError as exc:
-            refused(job.Refused(str(exc), "Unit size", "assets"))
+        except offers.Unusable as exc:
+            for name, why in exc.reasons:
+                refused(job.Refused(why, name, "assets"))
         scope = loop_scope(offered.network)
         outside = frozenset(map(str, scope.excluded_buses))
     except OutageRateError as exc:
@@ -697,7 +706,8 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
             )
     except reliability.NotSupported as exc:
         for why in exc.args:
-            refused(job.Refused(why, "Supply of the loads", "assets"))
+            place = "loads" if why in exc.of_loads else "assets"
+            refused(job.Refused(why, "Supply of the loads", place))
     except OutageRateError as exc:
         # The simulation passes on a size that it cannot use as an error of this kind.
         if isinstance(exc.__cause__, UnitSizeError):
@@ -752,27 +762,52 @@ _OPEN = {
 }
 
 
+NOT_CHECKED = (
+    "An internal error stopped the check of this project, and it would stop a run too. Save the project and check again. "
+    "If it stays, restore the project from an earlier copy."
+)
+NOT_ALL_CHECKED = "The app could not check the rest of the project. Correct what is listed here, and check again."
+
+
+def log_unforeseen(exc: Exception) -> None:
+    # Never the message: it can hold a piece of a file.
+    where = "".join(traceback.format_tb(exc.__traceback__))
+    logger.error("integrated design: the check before a start failed (%s)\n%s", type(exc).__name__, where)  # fmt: skip
+
+
 def missing(n, cfg, folder: pathlib.Path, goal: C.Goal) -> list[Reason]:
     """Everything that stops a run of this project, by name, and what leaves its answer open. The refusals are those of
     the run itself (``design``); nothing is solved or drawn."""
     out: list[job.Refused] = []
     if not refuse(n, goal, out.append):
         return [reason_of(x) for x in out]
-    got = read_inputs(n, cfg, folder, goal, out.append)
-    today = _with(got.offered, C.UnitSet())
-    out += [_not_solvable(*x) for x in normal_operation.problems(today, cfg)]
+    today, held_back, no_data, failed = n, (), {}, False
+    try:
+        got = read_inputs(n, cfg, folder, goal, out.append)
+        today = _with(got.offered, C.UnitSet())
+        held_back, no_data = got.held_back, got.no_data
+    except Exception as exc:  # noqa: BLE001 - what is known already is still said, and perhaps the check below knows why
+        failed = True
+        log_unforeseen(exc)
+    try:
+        out += [_not_solvable(*x) for x in normal_operation.problems(today, cfg)]
+    except Exception as exc:  # noqa: BLE001 - as above
+        failed = True
+        log_unforeseen(exc)
     reasons = [reason_of(x) for x in out]
-    for x in got.held_back:
+    if failed:
+        reasons.append(Reason("The project", NOT_ALL_CHECKED if out else NOT_CHECKED, None))  # fmt: skip
+    for x in held_back:
         name = (
             "Failure data"
-            if x.id in got.no_data
+            if x.id in no_data
             else _OPEN.get(x.id, "Several machines in one row")
         )
         reasons.append(
             Reason(
                 name,
                 f"{x.text}.",
-                "assets" if x.id in got.no_data else None,
+                "assets" if x.id in no_data else None,
                 blocks=False,
             )
         )
@@ -1171,4 +1206,13 @@ def _money_year(config) -> int:
             "Currency year",
             "finance",
         )
-    return int(found)
+    try:
+        if float(found) == int(float(found)):
+            return int(float(found))
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise job.Refused(
+        "“Currency year” in the finance inputs is no whole year. Correct it, and start again.",
+        "Currency year",
+        "finance",
+    )

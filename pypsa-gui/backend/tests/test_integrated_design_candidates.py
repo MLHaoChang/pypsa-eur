@@ -10,10 +10,14 @@ from pathlib import Path
 import pytest
 
 import project_templates.eh_templates as T
-from services.adequacy.unit_sizes import UnitSizeError
 from services.adequacy import bop
 from services.integrated_design import contracts as C
-from services.integrated_design.candidates import offer, round_size, upfront_per_mw
+from services.integrated_design.candidates import (
+    Unusable,
+    offer,
+    round_size,
+    upfront_per_mw,
+)
 from services.solver_service import SolverConfig
 
 DC = "eh_datacenter"
@@ -317,7 +321,7 @@ def test_a_unit_on_offer_has_the_size_the_user_entered():
     assert (c.unit_size, c.max_units, c.sources["unit_size"].kind) == (8.0, 5, "user")
     assert "the Unit size field" in c.sources["unit_size"].text
     n.generators.loc["genset_new", "p_nom_mod"] = 7.0
-    with pytest.raises(UnitSizeError, match="Make them equal"):
+    with pytest.raises(Unusable, match="Make them equal"):
         offer(n, cfg, island(DC))
 
 
