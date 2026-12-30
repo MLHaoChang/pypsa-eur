@@ -4,7 +4,6 @@
 """An island on a diesel plant, PV, wind and a battery: the app against oemof.solph and OpenDSS."""
 
 import gzip
-import json
 import math
 import queue
 import threading

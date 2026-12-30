@@ -68,7 +68,9 @@ def main(source: str, out: str, measured: bool) -> None:
         for r, kw in zip(rows, load):
             pv, speed = float(r[2]) / 1000, float(r[4]) * 1.059
             gz.write(f"{kw / 1000:.6f},{pv:.6f},{wind_pu(speed):.6f}\n".encode())
-    print(f"peak {max(load):.1f} kW, lowest {min(load):.1f} kW, {sum(load) / 1000:.1f} MWh")
+    print(
+        f"peak {max(load):.1f} kW, lowest {min(load):.1f} kW, {sum(load) / 1000:.1f} MWh"
+    )
 
 
 if __name__ == "__main__":

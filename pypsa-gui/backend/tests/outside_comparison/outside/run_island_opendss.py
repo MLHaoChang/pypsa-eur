@@ -64,13 +64,19 @@ def solve(case: dict, hour: dict) -> dict:
     assert dss.Solution.Converged()
 
     voltages = {}
-    for bus in [net["slack_bus"], *net["transformers"], *(f"{s}_lv" for s in net["transformers"])]:
+    for bus in [
+        net["slack_bus"],
+        *net["transformers"],
+        *(f"{s}_lv" for s in net["transformers"]),
+    ]:
         dss.Circuit.SetActiveBus(bus)
         voltages[bus] = dss.Bus.puVmagAngle()[0]
     flows = {}
     for a, z, _ in net["cables"]:
         dss.Circuit.SetActiveElement(f"Line.{a}_{z}")
-        flows[f"{a}_{z}"] = sum(dss.CktElement.Powers()[0:6:2]) / 1000  # MW into the first end
+        flows[f"{a}_{z}"] = (
+            sum(dss.CktElement.Powers()[0:6:2]) / 1000
+        )  # MW into the first end
     return {
         "v_pu": voltages,
         "cable_mw": flows,

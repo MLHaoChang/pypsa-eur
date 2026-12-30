@@ -147,7 +147,9 @@ def main(case_path: str, inputs_path: str, out_path: str) -> None:
         name: {
             "hour": h,
             "load": load[h],
-            **{k: hourly[k][h] for k in ("diesel", "pv", "wind", "discharge", "charge")},
+            **{
+                k: hourly[k][h] for k in ("diesel", "pv", "wind", "discharge", "charge")
+            },
         }
         for name, h in picks.items()
     }
