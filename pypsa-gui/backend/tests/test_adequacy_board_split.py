@@ -399,6 +399,25 @@ def test_the_elements_that_are_dealt_together():
     )
 
 
+def test_elements_named_with_their_table_are_not_mixed_by_it():
+    """Loads and sources without outage data stay apart though their names share a table; a stub goes by its table,
+    and a feeder goes by where it leads."""
+    on = ["loads/a", "loads/b", "generators/sun", "generators/river"]
+    on += ["lines/x", "links/y", "lines/feeder"]
+    layout = bf.Layout(
+        {"main": ("main",), "far": ("far",)},
+        (
+            *(bf.Connection(x, "main") for x in on),
+            bf.Connection("lines/feeder", "far"),
+        ),
+        frozenset({"generators/sun", "generators/river"}),
+        frozenset({"loads/a", "loads/b"}),
+    )
+    supply = bs.Supply({}, RESIDUAL, {}, WEIGHTS)
+    found = bs._groups(layout, "main", supply, set(), {})
+    assert sorted(found) == sorted([[x] for x in on])
+
+
 def test_a_held_element_that_is_not_on_the_board_is_refused():
     layout, supply = site()
     with pytest.raises(bf.LayoutError, match="nowhere is not on main"):
