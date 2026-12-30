@@ -12,6 +12,7 @@ import pypsa
 from gridspine.handoff import raw_writer as RAW
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers import inactive_parts
+from gridspine.producers.unsolved_hours import has_unsolved_hours
 from gridspine.schema.contracts import ContractError
 from gridspine.static import lodf as LODF
 from gridspine.static import series_caps as SC
@@ -239,11 +240,11 @@ def to_pypsa(net, snapshots=24, load_shape=None, res_cf=None) -> pypsa.Network:
 
 def add_ac_data(n, net) -> None:
     """Give a network of ``to_pypsa`` what an AC power flow reads and a dispatch does not: which machines hold the
-    voltage and at what value, the loads' Mvar, line charging and transformer taps.
+    voltage, at what value and with what reactive limits, the loads' Mvar, line charging and transformer taps.
 
     Separate from ``to_pypsa``, so the planning study's network stays as it is: a tap also shifts the flows of a
     linear dispatch a little. The Mvar follow each load's own MW shape. Known edges: a machine that the dispatch
-    switched off still holds its voltage, and no reactive limit is kept, as PyPSA's flow has neither.
+    switched off still holds its voltage, and PyPSA's flow does not keep to the reactive limits.
 
     What it cannot give is refused by name: a machine or a load on a bus that ``n`` does not have (a closed switch
     merged it into another), a shunt, and a transformer that shifts the phase.
@@ -261,6 +262,9 @@ def add_ac_data(n, net) -> None:
     for table, control in ((net.gen, "PV"), (net.ext_grid, "Slack")):
         for _, g in table.iterrows():
             n.generators.at[g["name"], "control"] = control
+            for side in ("min", "max"):
+                if np.isfinite(limit := g.get(f"{side}_q_mvar", np.nan)):
+                    n.generators.at[g["name"], f"q_{side}_mvar"] = float(limit)
             n.buses.at[name.at[g["bus"]], "v_mag_pu_set"] = float(g["vm_pu"])
     for bus, load in net.load.groupby("bus")[["p_mw", "q_mvar"]].sum().iterrows():
         unit = f"LD_{name.at[bus]}"
@@ -455,7 +459,7 @@ _STATUS_P_TOL_MW = 1e-4
 
 def _uc_options(n: pypsa.Network) -> dict:
     """HiGHS options for ``n``: with on/off units no presolve, since with it
-    HiGHS 1.14.0 can report a wrong optimum (E1-39)."""
+    HiGHS can report a wrong optimum (E1-39)."""
     switched = n.generators["committable"].any() or n.links["committable"].any()
     return {"presolve": "off"} if switched else {}
 
@@ -1065,6 +1069,11 @@ def tables_from_network(n: pypsa.Network, net, registry):
     A battery, store or link that exchanges power is refused by name first, so
     that no later refusal hides it, and the finished tables have to balance.
     """
+    if has_unsolved_hours(n):
+        raise ContractError(
+            "network is not solved: the stored results cover only some of its hours — "
+            "solve the project and save it, then pick it as the dispatch source"
+        )
     elements = _unmapped_elements(n, net)
     _refuse_unmapped(n, elements)
     units = set(n.generators.index)

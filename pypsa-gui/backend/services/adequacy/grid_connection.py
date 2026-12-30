@@ -203,7 +203,7 @@ def protected_names(value) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         try:
             value = json.loads(value or "[]")
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return ()
     if not isinstance(value, (list, tuple)) or not all(
         isinstance(x, str) for x in value

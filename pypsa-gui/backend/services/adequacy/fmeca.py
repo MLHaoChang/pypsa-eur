@@ -6,17 +6,20 @@ and FMECA tables", the SPOF list and redundancy findings. Generic method
 (IEC 60812 FMECA; Billinton & Allan, *Reliability Evaluation of Engineering
 Systems*, ch. 5 and 9):
 
-* **Minimal cut sets** (``minimal_cut_sets``) of the ``rbd`` tree, by the
-  top-down (MOCUS) expansion: a series block fails when any child fails (the
-  union of the children's cut sets), a parallel block when all children fail,
-  a k-of-n block when n−k+1 children fail, its capacity form when the failed
-  children leave less than ``threshold_mw``, and a standby block when both
-  units fail, or when the primary fails and the changeover fails on demand
-  (the changeover is the pseudo-element ``changeover_name``, so it is never
-  a SPOF on its own). A cut set of order 1 is a **single point of failure**
-  (SPOF). Sets above ``MAX_ORDER`` are left out and the table says so
-  (``truncated``; a row with no set within the order reads ``">N"``); the
-  SPOF flag and the ranking do not depend on the cap.
+* **Lowest cut-set order** (``lowest_orders``) of every element: the size of
+  the smallest minimal cut set of the ``rbd`` tree that holds it. A series
+  block fails when any child fails, a parallel block when all fail, a k-of-n
+  block when n−k+1 fail, its capacity form when the failed children leave less
+  than ``threshold_mw``, and a standby block when both units fail, or when the
+  primary fails and the changeover fails on demand (the changeover is the
+  pseudo-element ``changeover_name``, so it is never a SPOF on its own). The
+  orders are exact however wide a block is: the sets themselves are not
+  listed. (A capacity block that is short with every unit up reads as a
+  series of its units, wherever it stands; ``template_rbd`` builds such a
+  block only on the main path.) An element of order 1 is a **single point of failure** (SPOF).
+  Orders above ``MAX_ORDER`` are not told apart (a row then reads ``">N"``)
+  and ``truncated`` says that such sets were left out; the SPOF flag and the
+  ranking do not depend on it.
 * **Common-cause groups** (``common_cause``, beta factor): each group's shock
   is a basic event of its own row. A member is down when it fails on its own
   (at (1−β)λ) or its shock happens, so a shock over every leg of a block is
@@ -49,15 +52,19 @@ import dataclasses
 import itertools
 import math
 import re
+from collections import Counter
 from collections.abc import Mapping
+from functools import partial
+from operator import le, lt
+
+import numpy as np
 
 from services.adequacy import common_cause, rbd
 from services.adequacy.metrics import HOURS_PER_YEAR
-from services.adequacy.rbd import Component, Parallel, Series, Standby
+from services.adequacy.rbd import Component, KofN, Parallel, Series, Standby
 
-# Cut sets above this order are not enumerated: a SPOF is order 1 and the
-# worksheet reports the lowest order each element is in, so a cap keeps a
-# large fleet's combinations bounded without changing either.
+# The worksheet tells orders apart up to this one. It is also the highest that
+# ``lowest_orders`` can: see ``_reach``.
 MAX_ORDER = 3
 
 ROLE_GENERATION = "generation"
@@ -160,204 +167,209 @@ def changeover_name(b: Standby) -> str:
     return f"{b.name} changeover"
 
 
-# ── Minimal cut sets ─────────────────────────────────────────────────────
+# ── Lowest cut-set orders ────────────────────────────────────────────────
+#
+# A cut set that holds an element, and needs it, is a set of failures with which
+# the supply is down with the element failed and up without it. The smallest one
+# is minimal: dropping what it does not need would make it smaller. So the order
+# is one plus the fewest OTHER failures that bring the diagram into that state,
+# and a block's fewest follow from its children's.
+#
+# What a block is, with the other failures: up either way, down only with the
+# element failed, or down either way.
+UP, WITH_IT, DOWN = 0, 1, 2
+# More failures than any order asked for: the state is out of reach.
+_NEVER = 1_000
 
 
-class _Truncation:
-    """Set when a cut set above ``max_order`` was left out (GK A F2)."""
+def _view(b, shocks: Mapping[str, tuple]) -> tuple:
+    """``b`` as nested tuples: ``("leaf", name, its shocks)``, or ``(kind,
+    limit, ((child, weight), ...))``, down when the weights of the children
+    that are down reach the limit (``"count"``) or exceed it (``"capacity"``)."""
+    if isinstance(b, Component):
+        return ("leaf", b.name, frozenset(shocks.get(b.name, ())))
+    if isinstance(b, Standby):
+        # The changeover matters only with the primary down: {primary,
+        # changeover}, never a SPOF on its own (GK A F1). common_cause refuses
+        # standby members.
+        spare = ("leaf", b.spare.name, frozenset())
+        if b.switch_failure_prob > 0:
+            changeover = ("leaf", changeover_name(b), frozenset())
+            spare = ("count", 1, ((spare, 1), (changeover, 1)))
+        return ("count", 2, ((("leaf", b.primary.name, frozenset()), 1), (spare, 1)))
+    children = tuple(_view(c, shocks) for c in b.children)
+    need = _failures_needed(b)
+    if need is not None:
+        return ("count", need, tuple((c, 1) for c in children))
+    caps = [rbd.capacity_mw(c) for c in b.children]
+    return ("capacity", _to_spare(b), tuple(zip(children, caps)))
 
-    def __init__(self) -> None:
-        self.hit = False
-        # Blocks whose walk stopped at ``MAX_COMBINATIONS``: a cut set within
-        # the order may be among the combinations not visited (GK A NOT OK 1),
-        # so their elements' lowest order is not established.
-        self.capped: set[str] = set()
+
+def _to_spare(b) -> float:
+    """The capacity a capacity k-of-n can lose and still be up."""
+    return sum(rbd.capacity_mw(c) for c in b.children) - b.threshold_mw + rbd.MW_TOL
 
 
-def _minimise(sets) -> list[frozenset]:
-    """Drop duplicates and every set that holds another one."""
-    out: list[frozenset] = []
-    for s in sorted(set(sets), key=lambda x: (len(x), sorted(x))):
-        if not any(o <= s for o in out):
-            out.append(s)
+def _failures_needed(b) -> int | None:
+    """How many failing children fail ``b``; None when it depends on which."""
+    if isinstance(b, Series):
+        return 1
+    if isinstance(b, Parallel):
+        return len(b.children)
+    if b.k is not None:
+        return len(b.children) - b.k + 1
+    # Short with every unit up: each unit reads as a single point of failure.
+    return 1 if _to_spare(b) < 0 else None
+
+
+def _leaves(view: tuple) -> list[str]:
+    if view[0] == "leaf":
+        return [view[1]]
+    return [name for child, _w in view[2] for name in _leaves(child)]
+
+
+def _around(view: tuple, element: str) -> tuple:
+    """``view`` as ``element`` sees it: every other name dropped and equal
+    children counted once, so that alike elements give equal views."""
+    if view[0] == "leaf":
+        return ("leaf", view[1] == element, view[2])
+    kids = Counter((_around(child, element), w) for child, w in view[2])
+    return (view[0], view[1], frozenset(kids.items()))
+
+
+def _reach(view: tuple, element: str, down: frozenset, budget: int) -> tuple:
+    """The fewest other failures that bring the block ``UP``, ``WITH_IT`` and
+    ``DOWN``, with the shocks ``down`` having happened; ``_NEVER`` past
+    ``budget``.
+
+    With no other failure every child is in one state, its resting state, at no
+    cost. Moving a child to another state costs at least one failure, so within
+    a budget of two at most two children move: trying none, each one and each
+    pair covers everything. A larger budget would need larger combinations."""
+    if budget > 2:
+        raise ValueError(f"a budget of {budget} failures needs more than pairs")
+    if view[0] == "leaf":
+        _kind, itself, shocks = view
+        if shocks & down:
+            out = (_NEVER, _NEVER, 0)
+        elif itself or element in shocks:
+            # A member of the shock can fail on its own too, but that only
+            # brings the supply closer to being down either way: never needed.
+            out = (_NEVER, 0, _NEVER)
+        else:
+            out = (0, _NEVER, 1)
+        return out
+    kind, limit, children = view
+    fails = partial(le if kind == "count" else lt, limit)
+    # What is lost without the element failed, and with it.
+    without = with_it = 0.0
+    moves: list[tuple] = []  # (more lost without, more lost with, cost, child)
+    first = 0
+    for (child, w), count in children:
+        cost = _reach(child, element, down, budget)
+        lost = {UP: (0.0, 0.0), WITH_IT: (0.0, w), DOWN: (w, w)}
+        rest = cost.index(0)
+        without += count * lost[rest][0]
+        with_it += count * lost[rest][1]
+        for state in (UP, WITH_IT, DOWN):
+            if state != rest and cost[state] <= budget:
+                more = [lost[state][i] - lost[rest][i] for i in (0, 1)]
+                # Of equal children no more than two can move.
+                for i in range(min(count, 2)):
+                    moves.append((*more, cost[state], first + i))
+        first += count
+    fewest = [_NEVER] * 3
+
+    def note(lost_without, lost_with, costs) -> None:
+        is_down = fails(lost_without)
+        only_with = fails(lost_with) & ~is_down
+        for state, there in (
+            (UP, ~(is_down | only_with)),
+            (WITH_IT, only_with),
+            (DOWN, is_down),
+        ):
+            if there.any():
+                fewest[state] = min(fewest[state], int(costs[there].min()))
+
+    note(np.array([without]), np.array([with_it]), np.array([0]))
+    if moves:
+        x, y, cost, child = (np.array(c) for c in zip(*moves))
+        note(without + x, with_it + y, cost)
+        if budget == 2 and _NEVER in fewest:  # a pair costs two, never less
+            single = cost == 1
+            x, y, child = x[single], y[single], child[single]
+            for i in range(len(x)):
+                other = child[i + 1 :] != child[i]
+                xs, ys = x[i + 1 :][other], y[i + 1 :][other]
+                note(without + x[i] + xs, with_it + y[i] + ys, np.full(len(xs), 2))
+                if _NEVER not in fewest:
+                    break
+    return tuple(fewest)
+
+
+def lowest_orders(
+    b, max_order: int = MAX_ORDER, *, shocks: Mapping[str, tuple] | None = None
+) -> dict[str, int]:
+    """``{element: the size of the smallest minimal cut set that holds it}``,
+    exact, for every element with one of at most ``max_order``. Elements are
+    component names, each standby's ``changeover_name`` when its changeover can
+    fail, and the shock names ``shocks`` maps members to: a member is down when
+    it fails on its own or one of its shocks happens."""
+    if not 1 <= max_order <= MAX_ORDER:
+        raise ValueError(f"max_order must be 1 to {MAX_ORDER}, not {max_order}")
+    rbd.validate(b)
+    view = _view(b, shocks or {})
+    events = sorted({s for own in (shocks or {}).values() for s in own})
+    out: dict[str, int] = {}
+    known: dict = {}  # alike elements have equal orders
+    for name in [*_leaves(view), *events]:
+        around = _around(view, name)
+        key = (around, name if name in events else None)
+        if key not in known:
+            others = [s for s in events if s != name]
+            known[key] = min(
+                1
+                + size
+                + _reach(around, name, frozenset(some), max_order - 1 - size)[WITH_IT]
+                for size in range(max_order)
+                for some in itertools.combinations(others, size)
+            )
+        if known[key] <= max_order:
+            out[name] = known[key]
     return out
 
 
-def _product(
-    groups: list[list[frozenset]], max_order: int, t: _Truncation
-) -> list[frozenset]:
-    """Every union of one cut set per group, up to ``max_order`` elements."""
-    acc = [frozenset()]
-    for g in groups:
-        nxt = []
-        for a in acc:
-            for s in g:
-                u = a | s
-                if len(u) <= max_order:
-                    nxt.append(u)
-                else:
-                    t.hit = True
-        acc = nxt
-        if not acc:
-            break
-    return acc
-
-
-# With shared shocks a large set of failing children can still give a small
-# cut set (the shock repeats), so their combinations are walked, this many at
-# most per block; past it the walk stops and the truncation is disclosed.
-MAX_COMBINATIONS = 20_000
-# A row's ``lowest_cut_order`` when a capped walk may have missed a set.
-NOT_ESTABLISHED = "not established"
-# A capacity k-of-n this wide or narrower is walked at every size (2^12
-# subsets at most), so its truncation flag is exact: it is set only when a
-# minimal shortfall really needs more than ``max_order`` elements.
+# A capacity k-of-n up to this wide has every combination of its units looked
+# at (2^12 at most) to tell whether a minimal shortfall needs more than
+# ``max_order`` elements; a wider one reads as if one did. With shared shocks
+# the width is 14.
 EXACT_WIDTH = 12
+EXACT_WIDTH_SHARED = 14
 
 
-def _failing_children(b, max_order: int, t: _Truncation, deep: bool) -> list[tuple]:
-    """The minimal sets of child indices whose failure fails ``b``. Without
-    shocks (``deep`` False) every element name is distinct, so more than
-    ``max_order`` failing children cannot give a cut set within the order: a
-    k-of-n needing them is not walked, and a capacity k-of-n wider than
-    ``EXACT_WIDTH`` is walked only to ``max_order``. With shocks, every size
-    is walked up to ``MAX_COMBINATIONS`` (``_single_shocks`` keeps the SPOFs
-    exact past it). Every skipped walk sets the truncation flag."""
-    n = len(b.children)
-    if isinstance(b, Parallel) or b.k is not None:
-        need = n if isinstance(b, Parallel) else n - b.k + 1
-        if need > max_order and not deep:
-            t.hit = True
-            return []
-        if math.comb(n, need) > MAX_COMBINATIONS:
-            t.hit = True
-            t.capped.add(b.name)
-            return []
-        return list(itertools.combinations(range(n), need))
-    caps = [rbd.capacity_mw(c) for c in b.children]
-    total = sum(caps)
-    found: list[tuple] = []
-    walked = 0
-    limit = n if (deep or n <= EXACT_WIDTH) else max_order
-    for size in range(1, limit + 1):
-        for combo in itertools.combinations(range(n), size):
-            walked += 1
-            if walked > MAX_COMBINATIONS:
-                t.hit = True
-                t.capped.add(b.name)
-                return found
-            if any(set(f) <= set(combo) for f in found):
-                continue
-            if total - sum(caps[i] for i in combo) < b.threshold_mw - rbd.MW_TOL:
-                found.append(combo)
-    if limit < n:
-        # Sets larger than the order were not looked at: disclose, never
-        # claim there are none.
-        t.hit = True
-    return found
-
-
-def _cuts(b, max_order: int, t: _Truncation, deep: bool = False) -> list[frozenset]:
+def _largest_cut(b, max_order: int, width: int) -> float:
+    """The size of the largest minimal cut set of ``b``, shocks aside (one never
+    makes a set larger); ``math.inf`` once ``b`` or a block in it has one above
+    ``max_order``, or may have."""
     if isinstance(b, Component):
-        return [frozenset({b.name})]
-    if isinstance(b, Series):
-        return _minimise(s for c in b.children for s in _cuts(c, max_order, t, deep))
-    if isinstance(b, Standby):
-        # The changeover matters only with the primary down: {primary,
-        # changeover}, never a SPOF on its own (GK A F1).
-        primary = _cuts(b.primary, max_order, t, deep)
-        out = _product([primary, _cuts(b.spare, max_order, t, deep)], max_order, t)
-        if b.switch_failure_prob > 0:
-            out += _product([primary, [frozenset({changeover_name(b)})]], max_order, t)
-        return _minimise(out)
-    child = [_cuts(c, max_order, t, deep) for c in b.children]
-    out: list[frozenset] = []
-    for combo in _failing_children(b, max_order, t, deep):
-        out += _product([child[i] for i in combo], max_order, t)
-    if deep:
-        out += _single_shocks(b, child)
-    return _minimise(out)
-
-
-def _fails(b, down: set) -> bool:
-    """Is a parallel or k-of-n block down with the children ``down`` down?"""
-    n = len(b.children)
-    if isinstance(b, Parallel):
-        return len(down) == n
-    if b.k is not None:
-        return n - len(down) < b.k
-    up = sum(rbd.capacity_mw(c) for i, c in enumerate(b.children) if i not in down)
-    return up < b.threshold_mw - rbd.MW_TOL
-
-
-def _single_shocks(b, child: list[list[frozenset]]) -> list[frozenset]:
-    """The order-1 cut sets a shared shock gives a block by taking down
-    enough of its children, found directly so that no combination cap can
-    hide one (GK A F2: SPOF stays exact; F3)."""
-    legs: dict[str, set] = {}
-    for i, sets in enumerate(child):
-        for st in sets:
-            if len(st) == 1:
-                legs.setdefault(next(iter(st)), set()).add(i)
-    return [frozenset({x}) for x, down in legs.items() if _fails(b, down)]
-
-
-def _shock_tree(b, shocks: Mapping[str, tuple]):
-    """``b`` with each common-cause member ``c`` read as Series(c, its
-    shocks): it is down when it fails on its own OR a shock happens. A shock
-    then appears under several blocks, which the expansion handles by name
-    (a parallel block of one group's members yields the shock alone)."""
-    if not shocks:
-        return b
-    if isinstance(b, Component):
-        if b.name not in shocks:
-            return b
-        legs = (b, *(Component(x, 0.0, 1.0) for x in shocks[b.name]))
-        return Series(b.name, legs, capacity_mw=b.capacity_mw)
-    if isinstance(b, Standby):
-        return b  # common_cause refuses standby members
-    return dataclasses.replace(
-        b, children=tuple(_shock_tree(c, shocks) for c in b.children)
-    )
-
-
-def cut_sets(
-    b, max_order: int = MAX_ORDER, *, shocks: Mapping[str, tuple] | None = None
-) -> tuple[list[frozenset], bool]:
-    """``(minimal cut sets up to max_order elements, lowest order first;
-    whether any set above the order was left out)``. Elements are component
-    names, each standby's ``changeover_name`` when its changeover can fail,
-    and the shock names ``shocks`` maps members to."""
-    if max_order < 1:
-        raise ValueError("max_order must be at least 1")
-    sets, t = _walk(b, max_order, shocks)
-    return sets, t.hit
-
-
-def _walk(b, max_order: int, shocks: Mapping[str, tuple] | None):
-    rbd.validate(b)
-    t = _Truncation()
-    sets = _cuts(_shock_tree(b, shocks or {}), int(max_order), t, deep=bool(shocks))
-    return sets, t
-
-
-def _names_under(b, capped: set[str], inside: bool, out: set[str]) -> None:
-    """Every element name (components, changeovers) under a block in ``capped``."""
-    inside = inside or (not isinstance(b, Component) and b.name in capped)
-    if isinstance(b, Component):
-        if inside:
-            out.add(b.name)
-        return
-    if inside and isinstance(b, Standby):
-        out.add(changeover_name(b))
-    for c in rbd._children(b):
-        _names_under(c, capped, inside, out)
-
-
-def minimal_cut_sets(b, max_order: int = MAX_ORDER) -> list[frozenset]:
-    """The minimal cut sets of block ``b`` up to ``max_order`` elements,
-    lowest order first (``cut_sets`` also says whether any was left out)."""
-    return cut_sets(b, max_order)[0]
+        return 1
+    sizes = [_largest_cut(c, max_order, width) for c in rbd._children(b)]
+    by_capacity = isinstance(b, KofN) and b.k is None
+    if math.inf in sizes or (by_capacity and len(sizes) > width):
+        return math.inf
+    need = len(sizes) if isinstance(b, Standby) else _failures_needed(b)
+    if need is not None:
+        largest = sum(sorted(sizes)[-need:])
+    else:
+        caps = [rbd.capacity_mw(c) for c in b.children]
+        spare = _to_spare(b)
+        largest = 0
+        for n in range(1, len(sizes) + 1):
+            for some in itertools.combinations(range(len(sizes)), n):
+                lost = [caps[i] for i in some]
+                if sum(lost) > spare >= sum(lost) - min(lost):  # short, and minimal
+                    largest = max(largest, sum(sizes[i] for i in some))
+    return largest if largest <= max_order else math.inf
 
 
 # ── Criticality ──────────────────────────────────────────────────────────
@@ -485,17 +497,9 @@ def fmeca_table(
         for m in e.members:
             shocks[m] = (*shocks.get(m, ()), shock_name(e.name))
     events = tuple(dataclasses.replace(e, name=shock_name(e.name)) for e in events)
-    sets, t = _walk(root, max_order, shocks)
-    truncated = t.hit
-    # Elements under a capped walk: an order-1 set is still exact (every
-    # single failure is walked before any cap), any other order is not.
-    unsure: set[str] = set()
-    _names_under(root, t.capped, False, unsure)
-    unsure |= {s for m, ss in shocks.items() if m in unsure for s in ss}
-    lowest: dict[str, int] = {}
-    for st in sets:
-        for x in st:
-            lowest[x] = min(lowest.get(x, len(st)), len(st))
+    lowest = lowest_orders(root, max_order, shocks=shocks)
+    width = EXACT_WIDTH_SHARED if shocks else EXACT_WIDTH
+    truncated = _largest_cut(root, max_order, width) > max_order
     parents: dict = {}
     _parents(root, None, parents)
     standby: dict = {}
@@ -546,27 +550,18 @@ def fmeca_table(
     rows: list[dict] = []
     for name, role, mode, occ, parent in elements:
         order = lowest.get(name)
-        open_order = name in unsure and order != 1
-        if open_order:
-            order = None
         spof = order == 1
         ip = improvement_potential(tree, name, events)
         crit = ip * eur_per_avail if priced else None
         block = _plain(parent or root.name)
         if spof:
             effect = "Loss of supply to the critical load."
-        elif open_order:
-            effect = (
-                f"Loss of redundancy in {block}: its smallest cut was not "
-                f"established. The search stopped at {MAX_COMBINATIONS:,} "
-                "combinations."
-            )
         elif order is None:
             effect = (
                 f"Loss of redundancy in {block}: no cut of {max_order} failures "
                 "or fewer. Larger ones were not checked."
                 if truncated
-                else "No effect on supply: in no minimal cut set."
+                else "No effect on supply at peak load: in no minimal cut set."
             )
         else:
             more = (
@@ -593,13 +588,7 @@ def fmeca_table(
                 "effect": effect,
                 "parent_block": parent,
                 "lowest_cut_order": (
-                    order
-                    if order is not None
-                    else (
-                        NOT_ESTABLISHED
-                        if open_order
-                        else (f">{max_order}" if truncated else None)
-                    )
+                    f">{max_order}" if order is None and truncated else order
                 ),
                 "spof": spof,
                 "occurrence_per_year": occ,
@@ -617,5 +606,6 @@ def fmeca_table(
         "rows": rows,
         "truncated": truncated,
         "max_order": int(max_order),
-        "capped": bool(t.capped),
+        # The search is exact, so nothing caps it; the readers' key stays.
+        "capped": False,
     }

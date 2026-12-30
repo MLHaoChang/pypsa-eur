@@ -70,6 +70,8 @@ export interface ObjectiveDecomposition {
   /** The sizing's charge for cells that wear out before their stated life; no payment. Only where charged. */
   battery_wear_eur?: number
   battery_wear?: BatteryWear[]
+  /** The same wear on the cost totals' basis: in what the solve minimised, in no total. */
+  battery_wear_total_eur?: number
   /** Batteries whose cells have no price and life of their own: the sizing cannot count their wear. */
   battery_wear_not_charged?: string[]
   /** Of those, the ones with a lifetime or discount rate outside the limits: which one, and the limits in words. */
@@ -81,8 +83,10 @@ export interface ObjectiveDecomposition {
    *  result solved before the stamp. */
   discount: { ref_year: number; real_rate: number } | null | 'unknown'
   /** The solve's objective less its lost-load cost: the Guided study's "cost before any shortfall costs"
-   *  (`cost_at_target_eur`), the same number (template-e2e 58). Null without a finite objective. */
+   *  (`cost_at_target_eur`), the same number (template-e2e 58). Null when not established. */
   cost_before_shortfall_eur?: number | null
+  /** Why it is null, in words. */
+  cost_before_shortfall_reason?: string | null
   /** That cost is withheld: the solve is from an older version of the app. */
   cost_before_shortfall_out_of_date?: boolean
   /** Which solve answered (template-e2e 58): 'study' when the backend served the Guided study's own solve

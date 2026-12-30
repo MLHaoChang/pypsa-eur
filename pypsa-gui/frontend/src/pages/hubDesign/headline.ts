@@ -23,7 +23,7 @@ const g = (v: number): string => String(Number(v.toPrecision(6)))
 /** The per-year interval: the report's certification block converts the
  *  horizon interval exactly as the Expert panel does; without a report the
  *  finding's evidence is converted by its own horizon. */
-function interval(review: OkReview, report: EhReferenceDesignReport | null): [number, number] | null {
+export function interval(review: OkReview, report: EhReferenceDesignReport | null): [number, number] | null {
   const ci = report ? certificationHeadline(report)?.ci ?? null : null
   if (ci && ci[1] !== null) return [ci[0], ci[1]]
   for (const f of review.findings ?? []) {
@@ -150,6 +150,8 @@ function sentence(review: OkReview, report: EhReferenceDesignReport | null): str
   if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target, where)
   // An outage too rare for the runs: the study's own sentence says what it may add and whether more runs help.
   if (verdict === 'inconclusive' && s.rare_outages_held) return `${verdictWord('inconclusive')}: ${s.rare_outages_held.text}`
+  // The repair time settles it, not more runs.
+  if (verdict === 'inconclusive' && s.undecided_by_start) return `${verdictWord('inconclusive')}${where}: ${s.undecided_by_start}.`
   // The connection's data settles it, not more runs (BATTERY-RELIEF-2).
   if (verdict === 'inconclusive' && s.undecided_by_battery && target != null) {
     const other = besideLole(s.batteries, s.worst_stage)

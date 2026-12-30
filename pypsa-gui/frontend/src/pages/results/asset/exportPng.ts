@@ -1,3 +1,6 @@
+import { outOfDateExportLine, outOfDateFileName } from '../../../store/resultsOutOfDate'
+import { markOutOfDatePicture } from '../shared'
+
 /**
  * Rasterise the chart's SVG to a PNG.
  *
@@ -29,7 +32,7 @@ export async function downloadPNG(
   const attrWidth = parseFloat(svg.getAttribute('width') ?? '')
   const attrHeight = parseFloat(svg.getAttribute('height') ?? '')
   const width = Math.max(1, Math.round(rect.width || svg.clientWidth || attrWidth || 640))
-  const height = Math.max(1, Math.round(rect.height || svg.clientHeight || attrHeight || 320))
+  let height = Math.max(1, Math.round(rect.height || svg.clientHeight || attrHeight || 320))
 
   const clone = svg.cloneNode(true) as SVGSVGElement
   if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
@@ -43,6 +46,10 @@ export async function downloadPNG(
     bg.setAttribute('data-bg', 'true')
     clone.insertBefore(bg, clone.firstChild)
   }
+
+  markOutOfDatePicture(clone)
+  height = Number(clone.getAttribute('height'))
+  if (outOfDateExportLine()) filename = outOfDateFileName(filename)
 
   const source = new XMLSerializer().serializeToString(clone)
   const svgUrl = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }))

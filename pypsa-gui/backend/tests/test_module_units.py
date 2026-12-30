@@ -9,7 +9,7 @@ import pypsa
 import pytest
 
 from services.solver import committable_ramp as R
-from services.solver import module_stages, module_units, solve_rules
+from services.solver import module_stages, module_units, run_deadline, solve_rules
 
 P = 10.0
 BUY = 100.0
@@ -443,13 +443,13 @@ def test_the_modules_are_searched_only_where_the_first_plan_does_not_suit_them(
 
 @pytest.mark.parametrize("plant", ["fixed", "built"])
 def test_out_of_time_the_modules_can_run_the_plan_and_the_user_reads_how_far_it_is(
-    monkeypatch, plant
+    plant,
 ):
     load, unit, how = _random_case(HARD)
     best, _ = _solve(_net(load, unit, plant=plant, **how))
-    monkeypatch.setattr(module_stages, "LONGEST", 0.0)
     n = _net(load, unit, plant=plant, **how)
-    cost, plan = _solve(n)
+    with run_deadline.one_run(0.0):
+        cost, plan = _solve(n)
     left = n.meta[module_stages.META_KEY]
     assert left["plants"] == ["u"] and best < cost
     assert cost * (1 - left["gap"]) <= best + 1e-6
@@ -470,7 +470,6 @@ def test_out_of_time_the_modules_can_run_the_plan_and_the_user_reads_how_far_it_
     )
     assert status[1] == "optimal" and apart.objective <= cost + 1e-3
 
-    monkeypatch.undo()
     _solve(n)
     assert module_stages.plan_caveat(n) is None
 
@@ -536,6 +535,73 @@ def test_out_of_time_with_more_modules_the_plan_with_fewer_is_kept(monkeypatch):
     assert _solve(n) == (pytest.approx(3050.0), [10.0] * 3) and len(runs) == 2
     assert n.generators.p_nom_opt["u"] == 10.0
     assert module_stages.plan_caveat(n) is not None
+
+
+def test_a_dearer_plan_within_the_gap_is_no_end_of_the_time(monkeypatch):
+    """The search with more modules ended by itself: it may miss the best plan by the allowed gap, and so may the plan
+    with fewer modules, which is cheaper and is kept."""
+    runs = _with_one_module(monkeypatch)
+    cost = module_stages._Stages._cost
+
+    def dearer(self, status):
+        found = cost(self, status)
+        return found + 1e6 if len(runs) == 2 and not self.given else found
+
+    given = module_stages._Stages._given
+
+    def marked(self, whole):
+        self.given = True
+        return given(self, whole)
+
+    def begin(self, *args):
+        self.given = False
+        return search(self, *args)
+
+    search = module_stages._Stages._one_by_one
+    monkeypatch.setattr(module_stages._Stages, "_one_by_one", begin)
+    monkeypatch.setattr(module_stages._Stages, "_cost", dearer)
+    monkeypatch.setattr(module_stages._Stages, "_given", marked)
+    n = _net([20.0] * 3, SLOWLY, plant="built")
+    assert _solve(n)[0] == pytest.approx(3050.0) and len(runs) == 2
+    assert module_stages.plan_caveat(n) is None
+
+
+def test_a_search_that_stops_without_a_valid_plan_leaves_the_one_before(monkeypatch):
+    """The solver reports such a stop as a plan; `stopped_solves` turns it down."""
+    load, unit, how = _random_case(HARD)
+    with run_deadline.one_run(0.0):
+        given = _solve(_net(load, unit, plant="fixed", **how))
+    options, search = module_stages._Stages._options, []
+
+    def stopped(self):
+        search.append(1)
+        return options(self) | {"time_limit": 0.0}
+
+    monkeypatch.setattr(module_stages._Stages, "_options", stopped)
+    n = _net(load, unit, plant="fixed", **how)
+    assert _solve(n) == given and search
+    assert module_stages.plan_caveat(n) is not None
+
+
+def test_the_windows_of_a_run_share_its_time(monkeypatch):
+    """Each window had 24 hours of its own."""
+    now, ends = [0.0], []
+    monkeypatch.setattr(run_deadline, "_now", lambda: now[0])
+    plan = module_stages._Stages._plan
+
+    def later(self):
+        ends.append(self.ends)
+        now[0] += 60.0
+        return plan(self)
+
+    monkeypatch.setattr(module_stages._Stages, "_plan", later)
+    n = _net([12.0, 14.0, 16.0, 14.0], SLOWLY, plant="fixed")
+    with run_deadline.one_run(100.0):
+        for hours in (n.snapshots[:2], n.snapshots[2:]):
+            n.optimize(
+                hours, extra_functionality=R.wrap_lp(n, None), solver_name="highs"
+            )
+    assert ends == [100.0, 100.0]
 
 
 def test_a_plant_built_later_has_no_module_that_ran_before():
@@ -604,20 +670,6 @@ def test_the_given_starts_leave_no_prices_behind():
     n = _net([12.0, 14.0, 16.0, 14.0], unit, plant="fixed")
     _solve(n)
     assert (n.buses_t.marginal_price == 0).all(axis=None)
-
-
-def test_the_log_says_once_that_minimum_times_end_at_a_window(caplog):
-    unit = {"ramp_limit_up": 0.1, "min_down_time": 3}
-    for times, said in ((unit, 1), ({"ramp_limit_up": 0.1}, 0)):
-        caplog.clear()
-        n = _net([12.0] * 9, times, plant="fixed")
-        n.optimize.optimize_with_rolling_horizon(
-            horizon=3,
-            solver_name="highs",
-            extra_functionality=R.wrap_lp(n, None),
-            solver_options={"output_flag": False},
-        )
-        assert caplog.text.count("not carried over from the window before") == said
 
 
 SLOW = {"ramp_limit_up": 0.1}

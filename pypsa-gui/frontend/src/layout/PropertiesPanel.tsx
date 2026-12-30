@@ -54,6 +54,7 @@ import CarrierPanel from './properties/CarrierPanel'
 import ShuntPanel from './properties/ShuntPanel'
 import AssetFootprintEditor from '../components/AssetFootprintEditor'
 import { useConnectionLimit } from '../pages/hubDesign/useHubData'
+import { fmtPrice } from '../utils/format'
 
 import {
   TOOLTIP_VIEWPORT_MARGIN,
@@ -69,10 +70,13 @@ import {
   SetFS,
   NumInput,
   EhBusInputs,
+  EhLoadInputs,
   EhLinkInputs,
   EhStorageInputs,
   ehBusFS,
   ehBusPayload,
+  ehLoadFS,
+  ehLoadPayload,
   ehLinkPayload,
   ehStoragePayload,
   useGlobalDiscountRate,
@@ -278,7 +282,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
     return (
       <CardShell
         title={gen.name} badge={gen.carrier}
-        meta={`${gen.p_nom?.toFixed(0) ?? '—'} ${fieldUnit(schema, 'p_nom', 'MW')}${gen.marginal_cost > 0 ? ` · Marginal cost ${gen.marginal_cost} €/MWh` : ''}${gen.p_nom_extendable ? ' · extendable' : ''}`}
+        meta={`${gen.p_nom?.toFixed(0) ?? '—'} ${fieldUnit(schema, 'p_nom', 'MW')}${gen.marginal_cost > 0 ? ` · Marginal cost ${fmtPrice(gen.marginal_cost)}` : ''}${gen.p_nom_extendable ? ' · extendable' : ''}`}
         onEdit={startEdit}
         onDelete={() => delMut.mutate()}
         delPending={delMut.isPending}
@@ -751,6 +755,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
         payload.bus = (form.bus as string | undefined)?.trim() || load.bus
         payload.carrier = form.carrier || current.carrier
         Object.assign(payload, extrasPatch(form, loadExtras(editScope('Load'))))
+        Object.assign(payload, ehLoadPayload(form, current))
         return payload
   })
 
@@ -770,7 +775,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   })
 
   const startEdit = () => {
-    setForm(seedExtras(load, seedForm(specs, asset), loadExtras(editScope('Load'))))
+    setForm({ ...seedExtras(load, seedForm(specs, asset), loadExtras(editScope('Load'))), ...ehLoadFS(load) })
     setOpen(true)
   }
 
@@ -854,6 +859,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
           after={{ load_pf: <LoadPowerFactorHint load={load.name} text={form.load_pf} qSet={form.q_set} /> }}
         />
       ) : <FieldsPending failed={unitsFailed} onRetry={retryUnits} />}
+      <EhLoadInputs fs={form} set={setForm} />
       <SectionHdr title="Time Series" />
       <div className="flex items-center gap-2 py-1">
         <div className={`w-3 h-3 rounded-sm border flex items-center justify-center shrink-0 ${hasProfile ? 'bg-success border-success text-on-status' : 'bg-bg border-border'}`}>

@@ -13,6 +13,7 @@ import { render, screen, cleanup, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CutJobRecord, IslandCuts, ProposedCut } from '../api/campusElectrical'
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import CampusIslandCutsSection from './CampusIslandCutsSection'
 
 const api = vi.hoisted(() => ({
@@ -199,6 +200,22 @@ describe('frequency cuts: the record', () => {
     await user.click(screen.getByRole('button', { name: /Clear all cuts/ }))
     await waitFor(() => expect(api.clearIslandCuts).toHaveBeenCalledWith('Hub A'))
   })
+
+  it('offers to clear cuts that cannot be read, and nothing of the kind after another error', async () => {
+    const refused = (detail: unknown) => ({ response: { status: 422, data: { detail } } })
+    api.islandCuts.mockRejectedValue(refused({ error_kind: 'island_cuts_unreadable', message: 'The cuts cannot be read.' }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderSection()
+    await screen.findByText('The cuts cannot be read.')
+    await userEvent.click(screen.getByRole('button', { name: /Clear all cuts/ }))
+    await waitFor(() => expect(api.clearIslandCuts).toHaveBeenCalledWith('Hub A'))
+
+    cleanup()
+    api.islandCuts.mockRejectedValue(refused('Another error.'))
+    renderSection()
+    await screen.findByText('Another error.')
+    expect(screen.queryByRole('button', { name: /Clear all cuts/ })).toBeNull()
+  })
 })
 
 describe('the two places of the cuts (W10 R3)', () => {
@@ -243,4 +260,14 @@ it.each([
   const table = await screen.findByTestId('cuts-proposed')
   expect(within(table).getByTitle(event).textContent).toBe(label)
   expect(table.textContent).toContain('down headroom')
+})
+
+describe('a campus with switches', () => {
+  it.each(['read', 'actions'] as const)('says why there are no cuts, not that nothing fails (%s)', async mode => {
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [], not_calculated: NOT_CALCULATED })
+    renderSection(mode)
+    expect((await screen.findByTestId('cuts-closed')).textContent).toBe(NOT_CALCULATED)
+    expect(screen.getByTestId('cuts-section').textContent).not.toMatch(/proposes no cut|0 cuts proposed/)
+    if (mode === 'actions') expect((screen.getByRole('button', { name: /Apply cuts/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

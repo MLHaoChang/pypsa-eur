@@ -1,6 +1,6 @@
 # Island checks count idle diesels as online; six hours fail without them
 
-Status: needs-triage
+Status: done (#3124); merged 2026-12-24, checked against master 2026-12-30
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 

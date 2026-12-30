@@ -1,6 +1,6 @@
 # Curtailment counts plant that is not built yet
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3137), checked 2026-12-30; left: On staged plans with a curtailment cost, the cost figure still charges for plant that is not built yet.
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 

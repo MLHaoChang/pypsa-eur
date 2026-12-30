@@ -239,6 +239,9 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
                 continue
             try:
                 coerced[col] = float(value)
+            except OverflowError:
+                raise HTTPException(422,
+                    f"Column '{col}' got a number that is too large.") from None
             except (TypeError, ValueError):
                 raise HTTPException(400,
                     f"Column '{col}' is numeric ({col_dtype}); got non-numeric "
@@ -553,6 +556,9 @@ def apply_bulk_update(body: dict) -> dict:
                         continue
                     try:
                         coerced[col] = float(value)
+                    except OverflowError:
+                        raise HTTPException(422,
+                            f"Column '{col}' got a number that is too large.") from None
                     except (TypeError, ValueError):
                         raise HTTPException(400,
                             f"Column '{col}' is numeric ({col_dtype}); got non-numeric "

@@ -151,6 +151,60 @@ def test_a_large_batch_skips_no_look(monkeypatch):
     assert looked == [500, 1000, 2000, 4000, 8000]
 
 
+def test_a_batch_counts_the_steps_of_the_run_up(monkeypatch):
+    """A week that stands for the year is drawn again and again before the counted hours: with a long repair that is
+    most of what is held in memory."""
+    week = _plan()
+    hours = len(week.weights)
+    unit, year = 2_500 * 8760, 8760
+    ends = (("a", 0, hours - 24), ("b", hours - 24, hours))
+    two = dataclasses.replace(
+        week, periods=ends, weights=np.r_[np.full(hours - 24, 2.0), np.ones(24)]
+    )
+
+    def after(repeats, inputs=week):
+        monkeypatch.setattr(
+            E, "plan_of", lambda *a, **k: types.SimpleNamespace(repeats=repeats)
+        )
+        monkeypatch.setattr(
+            E, "repeated", lambda x: tuple(lab != "b" for lab, _s, _e in x.periods)
+        )
+        return E._batch(inputs)
+
+    assert after(0) == unit // hours
+    assert after(9) == unit // (10 * hours)
+    # Only the period that is repeated counts again.
+    assert after(9, two) == unit // (hours + 9 * (hours - 24))
+    # The memory stays the same however long the run-up is; at last the draws come one by one.
+    assert after(20 * year // hours) == unit // ((1 + 20 * year // hours) * hours)
+    assert after(10**8) == 1
+    monkeypatch.setattr(E, "plan_of", lambda *a, **k: None)
+    assert E._batch(week) == unit // hours
+
+
+def test_every_run_of_a_plan_keeps_to_the_batch(monkeypatch):
+    """The runs with a rare outage in every draw too."""
+    seen = []
+
+    def simulate(inputs, areas, *, batch, draws, **k):
+        seen.append((draws, batch))
+        return mc.mc_adequacy(inputs, batch=batch, draws=draws, **k)
+
+    for size in (100, 9000):
+        seen.clear()
+        monkeypatch.setattr(E, "_batch", lambda *a, size=size, **k: size)
+        monkeypatch.setattr(
+            E.PlanDraws, "_sharpen", lambda self: self._run(self.inputs, self.areas, 40)
+        )
+        monkeypatch.setattr(
+            E.PlanDraws, "_decide", lambda self, h: None if h else "pass"
+        )
+        monkeypatch.setattr(E.PlanDraws, "line_h", 1.0)
+        monkeypatch.setattr(E.PlanDraws, "_with_joint", lambda self, hours, v: "pass")
+        E.draw_plan(simulate, _plan(), EXACT, limit=500)
+        assert seen == [(500, size), (40, size)]
+
+
 @pytest.mark.parametrize(
     "at, line_h, need, want",
     [
@@ -954,7 +1008,7 @@ def test_few_short_draws_count_what_rare_joint_outages_may_add(monkeypatch):
     hub = dataclasses.replace(_hub_only(), periods=(("a", 0, 84), ("b", 84, 168)))
     a, b, seen = _hours(500, 60, 1.0), _hours(500, 2, 1.0), []
 
-    def line(res, inputs, areas, *, error):
+    def line(res, inputs, areas, *, error, stop_event):
         seen.append((res, error))
         return {**res, "lole_ci": [0.0, res["lole_ci"][1] + 5.0]}
 
@@ -1060,6 +1114,27 @@ def test_a_stopped_runs_range_holds_what_units_out_together_may_add():
     low, high = got["goal"]["range_h"]
     assert low <= exact <= high
     assert got["lole_ci"] == got["goal"]["range_h"]
+    # Nothing more is worked out after the stop, so the end is above that of a run that ended there by itself.
+    whole = _draw(plan, 1.05 * exact, limit=1000)
+    assert whole["n_samples"] == 1000 and whole["goal"]["range_h"][1] < high
+
+
+@pytest.mark.parametrize("stages", [False, True])
+def test_the_stop_reaches_what_outages_together_may_add(monkeypatch, stages):
+    """At each look, on closing and for the result: that step can take minutes."""
+    heard, whole = [], ro.with_joint_line
+    monkeypatch.setattr(
+        ro,
+        "with_joint_line",
+        lambda *a, stop_event, **k: (
+            heard.append(stop_event) or whole(*a, stop_event=stop_event, **k)
+        ),
+    )
+    plan = _plan(units=((10.0, 0.004), (10.0, 0.004)), feeders=())
+    if stages:
+        plan = dataclasses.replace(plan, periods=(("a", 0, 84), ("b", 84, 168)))
+    _stopped_at(1000, plan, 1.05 * 168 * 0.004**2, every_stage=stages)
+    assert len(heard) > 1 and all(x is not None and x.is_set() for x in heard)
 
 
 def test_a_stop_after_one_period_missed_is_marked():

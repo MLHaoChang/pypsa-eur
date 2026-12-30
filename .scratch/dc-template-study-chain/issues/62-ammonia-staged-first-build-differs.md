@@ -3,7 +3,7 @@
 
 # 62 First eh_ammonia_staged build in a process differs from later builds
 
-Status: needs-triage
+Status: needs-triage; not confirmed (checked 2026-12-30): Building the staged ammonia example twice now gave identical results, but no cause was ever named and no test checks it, so it cannot be called fixed.
 Review: GK A
 Size: S
 Source: follow-up from issue 03 (fuel-cell candidate), pre-existing on master 95c83b2d
