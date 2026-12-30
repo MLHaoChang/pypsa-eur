@@ -3,10 +3,10 @@
 
 # 37 A switchboard in two sections as a unit on offer
 
-Status: ready-for-agent; plan has all three GOs (23 December); the owner wants it next (BOARD-SPLIT-1)
+Status: being built since 30 December (session_01G7qCukjjTZAWKi4YXhmQHe), three slices: hours; price; search and result. Plan has all three GOs (23 December)
 Size: M
 Review: GK A2, GK GridSpine, finance gatekeeper
-Blocked by: plan: -. Code: 01 (P0's PR 2). Offered from P0's own list first; 06 takes it over later
+Blocked by: nothing; slice 3 agrees its files with PR 0 of issue 47. Offered from P0's own list first; 06 takes it over later
 
 **Goal:** The search can choose and price a board in two sections with a coupler, at any site and for any board.
 
@@ -19,6 +19,11 @@ Blocked by: plan: -. Code: 01 (P0's PR 2). Offered from P0's own list first; 06 
 3. **A load fed from one section only is still lost with that section.** So the offer states whether each critical load gets a second feeder and breaker, and prices them. The breaker that alone feeds a load (0.80 h/yr each at the bad end) stays until then.
 4. Price per part, bays, coupler and second feeders, with sources; assumed where none is found.
 5. In the first slice's method it changes the switchgear line; with issue 07 it is a real network state. Never both.
+
+6. **Asked per set, not once per site** (planning lead, 30 December): a bought transformer or unit can make a board splittable, and the best split depends on the set's units.
+7. **Set and layout together** count in the order by cost, in "cheapest", in "proven" and in the stored record (new schema version).
+8. The split replaces the board line of `known_effects.py`, it isn't added. The feeder cable's own outage goes onto every layout, one board included, in one PR.
+9. Not stated whether a board stands: treated as standing, and the missing fact is named.
 
 ## The rule (GK A2, 23 December)
 
