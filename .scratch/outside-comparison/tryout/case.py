@@ -9,6 +9,7 @@ RATE, YEARS = 0.08, 20
 CAPEX = {"pv": 800_000, "diesel": 500_000, "battery": 300_000}  # EUR per MW
 FUEL = 90.0  # EUR per MWh of diesel output
 PV_MAX_MW = 1.6  # room for panels
+MAX_MW = 10.0  # ceiling on every build size: the app refuses an unlimited one; none reaches it
 BATTERY_HOURS, BATTERY_ETA = 4.0, 0.95  # hours of storage; efficiency each way
 
 # Feeder for the load flow: diesel busbar (slack, 1.0 pu) -> line -> load, PV and battery.

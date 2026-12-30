@@ -30,6 +30,7 @@ for t in H:
     rows.append(({soc[t]: 1, soc[t - 1]: -1, ch[t]: -BATTERY_ETA, dis[t]: 1 / BATTERY_ETA}, g.GLP_FX, 0))
 
 rows.append(({S["pv"]: 1}, g.GLP_UP, PV_MAX_MW))
+rows += [({S[k]: 1}, g.GLP_UP, MAX_MW) for k in ("diesel", "battery")]
 
 lp = g.glp_create_prob()
 g.glp_add_cols(lp, len(names))

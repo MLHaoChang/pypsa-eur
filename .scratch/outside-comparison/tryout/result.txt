@@ -1,0 +1,11 @@
+figure                               outside               app  difference   allowed
+cost per year, EUR            269006.2194594    269006.2194594    0.00e+00      0.27
+size pv, MW                        1.6000000         1.6000000    2.22e-16    0.0001
+size diesel, MW                    0.1664828         0.1664828   -2.78e-17    0.0001
+size battery, MW                   0.6800000         0.6800000    3.33e-16    0.0001
+NPV of cost, EUR            -2641142.7161734  -2641142.7161734    0.00e+00       2.6
+load-bus voltage, pu               0.9857235         0.9857235    3.36e-10     1e-05
+feeder losses, kW                  3.9201739         3.9201739   -2.57e-09      0.01
+diesel busbar output, kW         170.4029494       170.4030043    5.49e-05      0.01
+largest diesel hourly difference, MW: 2.7755575615628914e-17
+ALL WITHIN
