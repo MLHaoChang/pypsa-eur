@@ -16,6 +16,9 @@ looked at. The hours belong on the upper end of a figure, never on its mean, and
 * **A breaker that alone feeds a load** counts by itself. A load with a feeder from each section has none.
 * **Protection that trips without a fault** counts for each section with a source on it, by the same share.
 
+A board fault that meets a grid outage needs the rest of the site's figures, so ``board_faults`` does not give it;
+``coincidence`` does.
+
 It holds only if a fault in one section cannot damage the other, and for repair around the clock.
 """
 

@@ -465,3 +465,110 @@ def test_a_limit_of_no_mw_holds_everything_back():
     limit = bs.SharedLimit(frozenset(units), 0.0)
     supply = bs.Supply(units, np.full(4, 1.0), {}, WEIGHTS, (limit,))
     assert supply.short_share(()) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("order", [("b1", "b2", "s1", "s2"), ("b1", "s1", "b2", "s2")])
+def test_feeders_of_different_ratings_are_not_dealt_as_equals(order):
+    """Two feeders of 30 MW and two of 5 MW to one board that needs 35 MW: a big one belongs on each section, however
+    they are listed."""
+    layout = bf.Layout(
+        {"main": ("main",), "far": ("far",)},
+        (
+            *(bf.Connection(x, "main") for x in ("grid", "g", *order)),
+            *(bf.Connection(x, "far") for x in (*order, "L")),
+        ),
+        frozenset({"grid", "g"}),
+        frozenset({"L"}),
+        power={"grid": 100, "g": 100, "b1": 30, "b2": 30, "s1": 5, "s2": 5},
+        needs={"L": 35.0},
+    )
+    units = {x: CoptUnit(x, 100.0, 0.0) for x in ("grid", "g")}
+    supply = bs.Supply(units, np.array([30.0]), {}, np.array([1.0]))
+    found = bs.best_split(
+        layout, "main", supply, rates=RATES, fixed={"grid": 0, "g": 1}
+    )
+    for section in found.layout.boards["main"]:
+        assert len({"b1", "b2"} & set(found.layout.on(section))) == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"power": {"lines/a": 5.0}},
+        {"back": {"lines/a": 5.0}},
+        {"off": frozenset({"lines/a"})},
+        {"both_ways": frozenset({"lines/a"})},
+        {"reversed": True},
+    ],
+)
+def test_feeders_that_are_wired_differently_are_not_equal(change):
+    change = dict(change)
+    a = [bf.Connection("lines/a", "main"), bf.Connection("lines/a", "far")]
+    if change.pop("reversed", False):
+        a.reverse()
+    layout = bf.Layout(
+        {"main": ("main",), "far": ("far",)},
+        (
+            bf.Connection("grid", "main"),
+            *a,
+            bf.Connection("lines/b", "main"),
+            bf.Connection("lines/b", "far"),
+            bf.Connection("L", "main"),
+        ),
+        frozenset({"grid"}),
+        frozenset({"L"}),
+        **change,
+    )
+    supply = bs.Supply({}, RESIDUAL, {}, WEIGHTS)
+    found = bs._groups(layout, "main", supply, set(), {"grid": 0, "L": 0})
+    assert sorted(found) == [["lines/a"], ["lines/b"]]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"joint": "diesels"}, {"shares": (0.5, 0.5)}, {"builds_up": True}],
+)
+def test_units_that_fail_differently_are_not_equal(change):
+    layout, supply = site(engines=2, sun=False)
+    units = dict(supply.units)
+    units["engine_1"] = dataclasses.replace(units["engine_1"], **change)
+    supply = dataclasses.replace(supply, units=units)
+    groups = bs._groups(layout, "main", supply, set(), {})
+    assert ["engine_0"] in groups and ["engine_1"] in groups
+
+
+@pytest.mark.parametrize("section", [2, -1, "0", None])
+def test_an_element_is_held_on_section_0_or_1(section):
+    layout, supply = site()
+    with pytest.raises(bf.LayoutError, match="0 or 1"):
+        bs.best_split(layout, "main", supply, rates=RATES, fixed={"engine_0": section})
+
+
+@pytest.mark.parametrize(
+    "residual, weights, sun",
+    [
+        (RESIDUAL, WEIGHTS[:3], SUN),
+        (RESIDUAL, WEIGHTS, SUN[:3]),
+        (RESIDUAL, np.zeros(4), SUN),
+    ],
+)
+def test_hours_that_do_not_match_are_refused(residual, weights, sun):
+    with pytest.raises(bf.LayoutError, match="hours"):
+        bs.Supply({}, residual, {"sun": sun}, weights)
+
+
+def test_a_source_without_a_unit_or_an_output_is_refused():
+    layout, supply = site()
+    units = {x: u for x, u in supply.units.items() if x != "engine_0"}
+    with pytest.raises(bf.LayoutError, match="engine_0"):
+        bs.best_split(
+            layout, "main", dataclasses.replace(supply, units=units), rates=RATES
+        )
+
+
+def test_a_search_that_stops_before_any_split_says_how_far_it_came():
+    layout, supply = site()
+    on = layout.on("main")
+    held = {x: 0 for x in on if x != "engine_0"}
+    with pytest.raises(bf.LayoutError, match="first 0"):
+        bs.best_split(layout, "main", supply, rates=RATES, fixed=held, most=0)

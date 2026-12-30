@@ -71,6 +71,13 @@ class Supply:
     limits: tuple[SharedLimit, ...] = ()
 
     def __post_init__(self):
+        hours = len(self.residual)
+        if any(len(x) != hours for x in (self.weights, *self.must_take.values())):
+            raise bf.LayoutError(
+                "the load, the outputs and the weights cover the same hours"
+            )
+        if not np.sum(self.weights) > 0:
+            raise bf.LayoutError("the hours stand for no time")
         seen: set[str] = set()
         for limit in self.limits:
             if unknown := limit.units - set(self.units):
@@ -167,6 +174,8 @@ def best_split(
     if not bf.can_split(layout, board):
         raise bf.LayoutError(f"{board} has fewer than two infeeds")
     fixed = dict(fixed or {})
+    if any(s not in (0, 1) for s in fixed.values()):
+        raise bf.LayoutError("an element is held on section 0 or 1")
     (section,) = layout.boards[board]
     if unknown := set(fixed) - set(layout.on(section)):
         raise bf.LayoutError(f"{', '.join(sorted(unknown))} is not on {board}")
@@ -190,6 +199,8 @@ def best_split(
         if best is None or rank < best[0]:
             best = rank, Split(two, shares, hours, count <= most)
     if best is None:
+        if count > most:
+            raise bf.LayoutError(f"no split of {board} among the first {most} tried")
         raise bf.LayoutError(f"{board} cannot be split with these elements held")
     return best[1]
 
@@ -198,6 +209,10 @@ def _share(layout, section, supply, known) -> float:
     """The share of a fault of ``section``, without the sources it cuts off from the board's other section."""
     lost = bf.section_loss(layout, section).lost & layout.sources
     if lost not in known:
+        if unknown := lost - set(supply.units) - set(supply.must_take):
+            raise bf.LayoutError(
+                f"{', '.join(sorted(unknown))} has no unit and no output"
+            )
         known[lost] = supply.short_share(lost)
     return known[lost]
 
@@ -215,19 +230,37 @@ def _groups(layout, section, supply, second_feeds, fixed) -> list[list[str]]:
 def _kind(layout, element, section, supply) -> tuple:
     if element in layout.loads:
         return ("load", element)
+    wired = (
+        layout.power.get(element),
+        layout.back.get(element),
+        element in layout.off,
+        element in layout.both_ways,
+    )
     if element in supply.units:
         u = supply.units[element]
         if _plain(u):
-            shared = [k for k, x in enumerate(supply.limits) if element in x.units]
-            return ("unit", u.capacity_mw, u.q, *shared)
+            limits = [k for k, x in enumerate(supply.limits) if element in x.units]
+            return (
+                "unit",
+                u.capacity_mw,
+                u.q,
+                u.shares,
+                u.joint,
+                u.builds_up,
+                *wired,
+                *limits,
+            )
         return ("unit", element)
     if element in layout.sources:
         return ("source", element)
-    others = tuple(
-        sorted(
-            c.section
-            for c in layout.connections
-            if c.element == element and c.section != section
-        )
+    # Every end in the order listed, which is the direction of the supply.
+    ends = tuple(
+        "" if c.section == section else c.section
+        for c in layout.connections
+        if c.element == element
     )
-    return ("feeder", others) if others else ("other", element.split("/")[0])
+    return (
+        ("feeder", ends, *wired)
+        if len(ends) > 1
+        else ("other", element.split("/")[0], *wired)
+    )
