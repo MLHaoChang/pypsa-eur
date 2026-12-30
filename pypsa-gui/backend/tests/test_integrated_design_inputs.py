@@ -180,6 +180,9 @@ CHANGES_NO_FIGURE = {
         "SolverConfig": "the settings, whose values are pinned",
         "_canonical_load_carrier_key": "passes on the one of services.solver.assumptions",
     },
+    "services.solver.unsolved_hours": {
+        "has_unsolved_hours": "refuses the study's hub cost, which a design doesn't read"
+    },
     "services.study_chain": {"record": "names the run of a sizing setting"},
 }
 TEMPLATES = (
