@@ -12,6 +12,7 @@ which a whole-number search often has, stays "ok", and its condition says that i
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
 import math
@@ -71,6 +72,16 @@ _kept = threading.local()
 
 def begin() -> None:
     _kept.condition = None
+
+
+@contextlib.contextmanager
+def aside():
+    """Solves in here are a check of the plan, not the plan: what they keep is forgotten."""
+    before = seen()
+    try:
+        yield
+    finally:
+        _kept.condition = before
 
 
 def seen() -> str | None:

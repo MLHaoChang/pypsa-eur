@@ -1691,8 +1691,9 @@ def run_simulation(
                             and len(_process_uc.process_committable(network))
                             and not getattr(network, "_ic_operational", False)):
                         if uc_check:
-                            _proc_check = _run_process_uc_check(
-                                network, config, merged_solver_options, phase)
+                            with stopped_solves.aside():
+                                _proc_check = _run_process_uc_check(
+                                    network, config, merged_solver_options, phase)
                         else:
                             # Never None: that says "nothing to check".
                             _proc_check = _process_uc.unverified_payload(

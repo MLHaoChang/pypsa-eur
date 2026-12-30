@@ -201,6 +201,24 @@ def test_every_bundled_template_passes_the_template_rules():
 
 
 @pytest.mark.live_solve
+def test_a_binary_check_stopped_early_does_not_mark_the_finished_plan(reset_backend, monkeypatch):
+    """E5-21: the case reads the mark, and a plan so marked has no NPV. The check's solves are not the plan's."""
+    from services.solver import process_uc, stopped_solves
+
+    real = process_uc.binary_check
+
+    def stops(*a, **k):
+        out = real(*a, **k)
+        stopped_solves._kept.condition = "time_limit"  # what `assign_result` keeps for such a solve
+        return out
+
+    monkeypatch.setattr(process_uc, "binary_check", stops)
+    n, (status, _), state, _ = _run(_process_net(load=1.0, store=False))
+    assert status in ("ok", "optimal") and state["last_process_uc_check"]["periods"]
+    assert stopped_solves.stopped(n) is None
+
+
+@pytest.mark.live_solve
 def test_the_binary_check_flags_a_unit_below_its_minimum_load(reset_backend):
     # Delivery 1 t/h needs 2 MW_el: below the 4 MW minimum load and no tank to absorb a run at 4.
     n, (status, _), state, lines = _run(_process_net(load=1.0, store=False))
