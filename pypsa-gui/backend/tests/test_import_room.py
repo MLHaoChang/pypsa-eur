@@ -139,7 +139,7 @@ def test_equal_engines_share_over_as_many_as_the_room_asks_for():
 
 def test_without_room_to_keep_no_engine_is_started():
     n = solved(site(), 9.0, 0.0, 29.0)
-    sharing.share(n, {}, parts(n))
+    sharing.share(n, {})
     assert outputs(n) == [9.0, 0.0]
 
 
