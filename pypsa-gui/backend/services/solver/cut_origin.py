@@ -315,8 +315,7 @@ def sentence(rec, hours=None) -> str | None:
     were none."""
     rec, hours = (
         r
-        if isinstance(r, dict)
-        and r.get("state") in (THIS_SITE, EARLIER_SITE, UNKNOWN)
+        if isinstance(r, dict) and r.get("state") in (THIS_SITE, EARLIER_SITE, UNKNOWN)
         else None
         for r in (rec, hours)
     )
