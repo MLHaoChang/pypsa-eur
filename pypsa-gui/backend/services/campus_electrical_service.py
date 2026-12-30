@@ -3525,7 +3525,7 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings:
         differences = campus_island_sync.compare_at_run(n, load_island_config(kept), spec["campus"], layout)
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
         tables = island_hourly(n, island, unit_ids=ids)
-        fuel = fuel_check(n, island)
+        fuel = fuel_check(n, island, tables)
     except IslandRefusal as exc:
         raise ContractError(str(exc)) from exc
     for path, df in zip(paths, tables):

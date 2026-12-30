@@ -2748,6 +2748,12 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
     hours = vals.get("fuel_autonomy_h")
     solved = _holds_a_solve(n)
 
+    def nominal(comp, name, attr="p_nom"):
+        if m is None:  # after the solve (``fuel_check``) there is no model: the size the solve chose
+            return None, _solved_nom(n, comp, name, attr)
+        return _nominal(n, comp, name, attr)
+
+
     def on(comp, names, period):
         mask = active_mask(n, comp, "ALL" if period is None else period)
         return [x for x in names if bool(mask.get(x, True))]
@@ -2836,13 +2842,13 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         free = [g for g in in_service[period] if g not in fed]
         out_mw = {g: _dense(n, comp(g), "p_max_pu", sns_p, [g])[g].min()
                   * (efficiency[g][0] if comp(g) == "Link" else 1.0) for g in fed_p}
-        sizable_mw = {g: _nominal(n, comp(g), g)[0] for g in fed_p}
+        sizable_mw = {g: nominal(comp(g), g)[0] for g in fed_p}
         power, unit_mw = {}, {}
         for b in buses:
             unit_mw[b] = [] if free else [
                 u for g in gens_of[b] for u in _unit_sizes(n, g, out_mw[g], (unit_rating or {}).get(g), k)]
             power[b] = math.inf if free or any(sizable_mw[g] is not None for g in gens_of[b]) else sum(
-                out_mw[g] * _nominal(n, comp(g), g)[1] for g in gens_of[b])
+                out_mw[g] * nominal(comp(g), g)[1] for g in gens_of[b])
         losses = IF.lost_units(unit_mw, k)
         cases = [{b: max(0.0, power[b] - lost.get(b, 0.0)) for b in buses} for lost in losses]
 
@@ -2853,13 +2859,13 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             tanks[b] = {s: (_dense(n, "Store", "e_min_pu", sns_p, [s])[s],
                             _dense(n, "Store", "e_max_pu", sns_p, [s])[s]) for s in stores}
             share = {s: IF.usable_share(*levels) for s, levels in tanks[b].items()}
-            var_of[b] = {s: _nominal(n, "Store", s, attr="e_nom")[0] for s in stores}
+            var_of[b] = {s: nominal("Store", s, attr="e_nom")[0] for s in stores}
             # A level the solve found, above nothing in every hour, is known (GK A2): it counts, not the size.
             lowest = {s: _lowest_solved_level(n, s, sns_p, tanks[b][s][0]) for s in stores
                       if solved and s not in _levels_modelled(n)}
             for s in stores:
                 usable[s] = (lowest[s] if lowest.get(s) is not None
-                             else share[s] * _nominal(n, "Store", s, attr="e_nom")[1])
+                             else share[s] * nominal("Store", s, attr="e_nom")[1])
             full += [s for s in stores if s not in _levels_modelled(n) and lowest.get(s) is None]
             fixed = sum(usable[s] for s in stores)
             own[b] = (sum(lowest[s] if lowest.get(s) is not None
@@ -3299,11 +3305,13 @@ def _start_shares(n, units, gfm, in_row, f0) -> dict:
 
 
 #: What would let the fuel be judged, where no genset has a fuel bus.
-def fuel_check(n, island) -> dict:
+def fuel_check(n, island, tables=None) -> dict:
     """What a solved plan says of the fuel for ``fuel_autonomy_h``, for the check after the plan:
     ``{"verdict": "pass" | "fail" | "not judged" | "does not apply" | "not asked", "why": words or None}``. The need and the tanks
     are the study's (``_fuel``, without rows); beside them the stored dispatch may not have run a tank down
-    below the need in any hour, since an outage starts in any of them."""
+    below the need in any hour, since an outage starts in any of them. Where the fuel has no limit and has to
+    last longer than the ride-through, the site has to carry its load for those hours too (the plan's row
+    ``Island-fuel-ride``); ``tables`` are ``island_hourly``'s of this solve, read for that alone."""
     units, req = island["units"], island["requirements"]
     vals = req["values"]
     if vals.get("fuel_autonomy_h") is None:
@@ -3332,6 +3340,7 @@ def fuel_check(n, island) -> dict:
     said: dict[str, list[str]] = {"fail": [], "not judged": []}
     none_runs, assumed = [], []
     for period, sns_p in _periods(n.snapshots):
+        longer: list[float] = []  # the hours ``_fuel`` hands the plan's ride-through row
         try:
             fuel = _fuel(
                 n,
@@ -3341,11 +3350,17 @@ def fuel_check(n, island) -> dict:
                 gensets,
                 vals,
                 critical,
+                carried={_periods(sns_p)[0][0]: longer.append},
                 **_fuel_args(req, rating, int(vals["genset_redundancy_n"])),
             )
         except IslandRefusal as exc:
             said["not judged"].append(str(exc))
             continue
+        if longer and max(longer) > vals["sustained_h"] + 1e-9:
+            tables = tables or island_hourly(n, island)
+            verdict, words = _longer_outage(tables, period, max(longer))
+            if verdict:
+                said[verdict].append(words)
         facts = {"fuel": fuel}
         short = fuel_shortfall(facts) or fuel_enlarged(facts)
         if short:
@@ -3384,6 +3399,27 @@ def fuel_check(n, island) -> dict:
     return {"verdict": "pass", "why": None}
 
 
+def _longer_outage(tables, period, hours) -> tuple:
+    """(verdict, words) of the outage check over the ``hours`` the fuel has to last, or (None, None) where
+    every hour carries the load."""
+    from gridspine.static.outage_check import FAIL, NOT_JUDGED, outage_check
+
+    units, hourly = tables
+    rows = outage_check(hourly, units, sustained_h=hours)
+    if period is not None:  # a single period's rows carry its year, and are all of them
+        rows = rows[rows["period"] == int(period)]
+    what = f"the {hours:g} h the fuel has to last"
+    short = rows[rows["verdict"] == FAIL]
+    if len(short):
+        return "fail", (f"the critical load is not carried for {what}: short by up to "
+                        f"{short['mw_short'].max():.1f} MW and {short['mwh_short'].max():.1f} MWh")
+    open_rows = rows[rows["verdict"] == NOT_JUDGED]
+    if len(open_rows) or not len(rows):
+        why = str(open_rows["why"].iloc[0]) if len(open_rows) else "the scenarios asked hold no such check"
+        return "not judged", f"whether the critical load is carried for {what}: {why}"
+    return None, None
+
+
 def _tanks_run_down(n, sns_p, fuel) -> str | None:
     """Each fuel bus whose tanks the stored dispatch leaves with less than the need in some hour, in words.
     Only where every tank's level is the model's (``_levels_modelled``): another one is counted as full."""
@@ -3411,6 +3447,14 @@ def _tanks_run_down(n, sns_p, fuel) -> str | None:
             for s in stores
         )
         low = float(level.min())
+        first = sns_p[0] == n.snapshots[0] or all(bool(n.stores.at[s, "e_initial_per_period"]) for s in stores)
+        if first and not all(bool(n.stores.at[s, "e_cyclic"]) for s in stores):
+            # an outage in the first hour starts from what the tank holds before it
+            low = min(low, sum(
+                (float(n.stores_t.e[s].reindex(sns_p).iloc[-1]) if n.stores.at[s, "e_cyclic"]
+                 else float(n.stores.at[s, "e_initial"]))
+                - float(_dense(n, "Store", "e_min_pu", sns_p, [s])[s].iloc[0]) * _solved_nom(n, "Store", s, attr="e_nom")
+                for s in stores))
         if not low >= b["need_mwh"] * (1 - IF.TOL) - 1e-9:
             need, have = _mwh(b["need_mwh"], low)
             out.append(

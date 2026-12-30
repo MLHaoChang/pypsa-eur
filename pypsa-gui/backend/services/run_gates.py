@@ -1432,7 +1432,7 @@ def _mg_frequency(env):
         return NoEvidence(out["state"], out["reason"])
     # SH 40: an island hour with the tie open is named, never counted: E1 and
     # the bridge were not judged there (neither failing nor passing).
-    detail = [out["two_values"]] if out.get("two_values") else []
+    detail = [out[key] for key in ("fuel_short", "two_values") if out.get(key)]
     detail += [f"period {p} hour {h}" for p, h in out["hours"]]
     detail += [f"period {p} hour {h}: E1 and bridge not applicable (tie open)"
                for p, h in out.get("tie_open_hours", [])]

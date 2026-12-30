@@ -149,7 +149,7 @@ class Judgement:
     def refusal(self) -> str:
         """What follows "no new cut that the hub solve can take"."""
         if self.fails or self.short:
-            return f". It {self.verdict}. {NEXT_STEP if self.no_cut else CALCULATION_FAILED}"
+            return f". It {self.verdict}. {NEXT_STEP if self.no_cut or self.short else CALCULATION_FAILED}"
         if self.gaps:
             parts = _sentences("It was not judged", *self.gaps)
             return f". {parts}. Run the campus study again."
