@@ -1386,21 +1386,32 @@ def test_the_cost_says_when_the_search_for_its_plan_ran_out_of_time(windy, clien
 
 
 @pytest.mark.parametrize(
-    ("state", "says"),
-    [("not_held", True), ("wrong_settings", True), ("held", False), ("off", False)],
+    ("state", "told"),
+    [
+        (
+            "not_held",
+            "The sizes can't keep the reserves for running without the grid, so this cost is without them and can look "
+            "too low. Why: X.",
+        ),
+        (
+            "wrong_settings",
+            "This cost is without the reserves for running without the grid. Why: X.",
+        ),
+        ("held", None),
+        ("off", None),
+    ],
 )
 def test_the_cost_says_that_the_plan_is_without_the_reserves(
-    windy, client, state, says
+    windy, client, state, told
 ):
     """Where the solve's other note on its plan stands, not in the log alone."""
     from services.solver import held_reserves, module_stages
 
     solve(windy)
     windy.network.meta[held_reserves.META_KEY] = {"state": state, "why": "x"}
-    told = held_reserves.said(windy.network.meta)
     card = cards(client)[1]["system_cost"]
-    assert card.get("caveat") == (told if says else None)
+    assert card.get("caveat") == told
     windy.network.meta[module_stages.META_KEY] = {"plants": ["g"], "gap": 0.02}
     first = module_stages.plan_caveat(windy.network)
     card = cards(client)[1]["system_cost"]
-    assert card["caveat"] == (f"{first} {told}" if says else first)
+    assert card["caveat"] == (f"{first} {told}" if told else first)
