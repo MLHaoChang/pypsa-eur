@@ -152,6 +152,7 @@ const LIMIT_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^island-reserve-(?:energy(?:-start)?|(?:steady|e\d|n1)-up.*-(?:start|end))-(.+)$/i, m => `Island: energy kept in ${displayName(m[1])} for an outage`],
   [/^island-reserve-(?:room(?:-start)?|(?:steady|e\d|n1)-down.*-(?:start|end))-(.+)$/i, m => `Island: room kept in ${displayName(m[1])} for an outage`],
   [/^island-e5-up$/i, () => 'Island: loss of the PV output, upward reserve'],
+  [/^island-droop-(up|down)-(.+)$/i, m => `Island: droop of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`],
   [/^island-ups-bridge-(.+)$/i, m => `Island: UPS bridging, ${displayName(m[1])}`],
 ]
 export function limitWords(raw: string): string {

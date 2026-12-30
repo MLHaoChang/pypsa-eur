@@ -3324,7 +3324,7 @@ def run_island_study(project, scenarios=None) -> dict:
     from services.atomic_io import atomic_write_text
     from services.solver import battery_wear, line_losses
     from services.solver.island import (
-        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, campus_f_hz, island_study,
+        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, island_study, with_campus,
     )
     from services.solver.periodized_costs import make_rates_real, rates_in_force
 
@@ -3339,7 +3339,7 @@ def run_island_study(project, scenarios=None) -> dict:
         raise HTTPException(status_code=422, detail="the project has no island_config.json; "
                                                     "save the island requirements first")
     try:
-        island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
+        island = with_campus(island, project_registry.project_dir(project))
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     with _netcdf_lock():

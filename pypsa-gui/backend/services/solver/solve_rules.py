@@ -257,6 +257,16 @@ def _fixed_sizes_hold_reserves(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _settled_frequency(n, cfg) -> bool:
+    """Issue 49: after a loss without the grid, the reserves did not say how far the frequency settles."""
+    if not getattr(cfg, "island_constraints", False):
+        return False
+    from services.solver import island
+
+    settings = island._settings_of(n)
+    return settings is not None and "seamless" in settings["requirements"]["scenarios"]
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -307,6 +317,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_battery_control": (1, _margin_battery_control),
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
     "fixed_sizes_hold_reserves": (1, _fixed_sizes_hold_reserves),
+    "settled_frequency": (1, _settled_frequency),
 }
 
 

@@ -216,6 +216,21 @@ def _cuts_to_apply(project, applied) -> list[dict]:
     return new
 
 
+def _refuse_an_older_plan(project) -> None:
+    """The cuts of a campus run whose plan the app now solves otherwise: they fix hours the new plan may not fail in.
+    An input the user changed is no reason to refuse; each trial solves with it."""
+    from services import campus_electrical_service as ce, saved_solve
+    from services.provenance_graph.runs import RULES_CHANGED
+
+    try:
+        ce.checked_solve(project, ce._network(project))
+    except HTTPException as exc:
+        if exc.status_code == 409 and RULES_CHANGED in saved_solve.sentence(exc):
+            raise saved_solve.out_of_date(
+                project.name, RULES_CHANGED, "Solve the project again and save it, run the campus study again, then "
+                                             "apply its cuts.") from exc
+
+
 def _idle_growth(project, cuts, proposed, refreshed) -> dict:
     """The ``cuts`` of a trial that the solve met only by enlarging gensets
     whose new units do not run at the cut's hour (its tie open), so that the
@@ -618,6 +633,7 @@ def start_apply_job(project, user_id) -> dict:
                        f"and the project's grid code is now {known.get(set_code, set_code)}. Run the campus "
                        "study again first: each trial reruns it."})
     _cuts_to_apply(project, _state(project)["cuts"])
+    _refuse_an_older_plan(project)
     record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
               "trials": 0, "max_trials": MAX_TRIALS, "stopped": None, "error": None,
               "message": "applying the cuts", "thread": None, "stop_event": threading.Event()}

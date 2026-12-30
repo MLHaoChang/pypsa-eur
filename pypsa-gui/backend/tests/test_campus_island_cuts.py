@@ -1421,6 +1421,32 @@ def test_the_job_is_refused_with_nothing_to_apply(saved):
         cic.start_apply_job(saved, user_id=None)
 
 
+def test_the_cuts_of_a_plan_from_before_a_corrected_solve_are_refused(saved, monkeypatch):
+    """They fix hours that the plan of today may not fail in (issue 49). An edited input is no reason to refuse."""
+    from services import saved_solve
+    from services.provenance_graph import runs
+
+    _propose(saved, [_row()])
+    _ready(saved)
+    monkeypatch.setattr(cic, "_queue_solve", lambda project, user_id, stop: 2000.0)
+    monkeypatch.setattr(cic, "_rerun", lambda project, settings: _propose(project, []))
+
+    def judged(reason):
+        def require(*_):
+            raise saved_solve.out_of_date("Site", reason)
+
+        monkeypatch.setattr(saved_solve, "require", require)
+
+    judged(runs.RULES_CHANGED)
+    with pytest.raises(HTTPException) as exc:
+        cic.start_apply_job(saved, user_id=None)
+    assert exc.value.status_code == 409 and "run the campus study again" in exc.value.detail["message"]
+    assert cic.apply_status(saved) is None and not cic.get_cuts(saved)["applied"]
+    judged(runs.CHANGED)
+    cic.start_apply_job(saved, user_id=None)
+    assert _wait_done(saved)["state"] == "done"
+
+
 def test_the_job_runs_the_loop_and_records_its_end(saved, monkeypatch):
     _propose(saved, [_row()])
     _ready(saved)

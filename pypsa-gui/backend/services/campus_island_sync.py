@@ -449,6 +449,14 @@ def _requirements_differing(island: dict, campus: dict) -> list[dict]:
     ]
 
 
+def requirements_of_two(island: dict, campus: dict) -> dict[str, tuple]:
+    """``requirement_differences`` straight from the validated settings and a campus, for a solve: it draws no unit.
+    ``{}`` where the campus states no requirements, as then nothing is judged on them."""
+    if not isinstance(campus.get("island"), dict):
+        return {}
+    return requirement_differences(_requirements_differing(island, campus))
+
+
 def requirement_differences(differences: list[dict]) -> dict[str, tuple]:
     """``{requirement: (settings' value, campus file's value)}``, for the checks held to one."""
     return {

@@ -98,7 +98,10 @@ def _per_unit_pair(build, island, *, rocof=None, qss=None, comp="bess"):
             kw["rocof"] = rocof * f0 / 50.0
         if qss is not None:
             kw["qss"] = qss * f0 / 50.0
-        n = _solve(build(), _at(island(**kw), f0))
+        settings = _at(island(**kw), f0)
+        steady = settings["requirements"]["frequency_limits"]["steady_island"]["values"]
+        steady.update({name: steady[name] * f0 / 50.0 for name in ("f_min_hz", "f_max_hz")})
+        n = _solve(build(), settings)
         out[f0] = (_p_nom(n) if comp == "bess" else float(n.generators.at[comp, "p_nom_opt"]))
     return out
 
@@ -111,12 +114,12 @@ def test_the_rocof_rows_size_the_same_bess_per_unit(bess):
 
 
 def test_the_qss_rows_size_the_same_bess_per_unit():
-    """test_island_rows' 15 MW case (band 0.5 Hz at 50) at 60 Hz with a 0.6 Hz band."""
+    """test_island_rows' 16 MW case (band 0.5 Hz at 50) at 60 Hz with a 0.6 Hz band."""
     gensets = {"g1": _genset(), "g2": _genset()}
     sizes = _per_unit_pair(lambda: _hub(load=4.0, gensets=[("g1", 2.0), ("g2", 1.0)]),
                            lambda **kw: _seamless(_units(gensets=gensets), k=1, **kw), qss=0.5)
-    assert sizes[50.0] == pytest.approx(15.0, abs=TOL)
-    assert sizes[60.0] == pytest.approx(15.0, abs=TOL)
+    assert sizes[50.0] == pytest.approx(16.0, abs=TOL)
+    assert sizes[60.0] == pytest.approx(16.0, abs=TOL)
 
 
 def test_the_rocof_block_row_sizes_the_same_gensets_per_unit():
@@ -199,7 +202,9 @@ def test_the_solve_path_carries_a_60_hz_campus(tmp_path, monkeypatch):
 
     from tests.test_campus_island_service import _config
 
-    (tmp_path / SIDECAR_NAME).write_text(json.dumps(_config()))
+    settings = _config()
+    settings["requirements"]["frequency_limits"]["steady_island"].update(f_min_hz=_a(57.0), f_max_hz=_a(61.8))
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps(settings))
     _campus(tmp_path, "campus:\n  f_hz: 60\n")
     _bind(monkeypatch, tmp_path)
     island = island_mod.load_project_island()
