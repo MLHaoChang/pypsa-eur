@@ -550,12 +550,25 @@ def raised(res: dict, plan: Plan | None) -> dict:
     return out
 
 
-def draws_at_once(inputs, plan: Plan | None) -> int:
-    """How many draws of ``inputs`` with their run-up one batch may hold; two at the least, as one has no spread."""
+def draws_at_once(inputs, plan: Plan | None, repeats: int = 0) -> int:
+    """How many draws of ``inputs`` with their run-up (``plan``'s, or one of ``repeats``) one batch may hold; two at
+    the least, as one has no spread."""
     steps = np.asarray(inputs.residual).size
-    if plan is not None:
-        steps += plan.repeats * sum(b - a for *_, a, b in _repeated_stretches(inputs))
+    if repeats := repeats if plan is None else plan.repeats:
+        steps += repeats * sum(b - a for *_, a, b in _repeated_stretches(inputs))
     return max(CELLS_MAX // max(steps, 1), 2)
+
+
+def most_repeats(inputs) -> int:
+    """No run-up of ``inputs`` has more repeats, whichever of its units and stores are out."""
+    places = _repeated_stretches(inputs)
+    if not inputs.storage or not places:
+        return 0
+    shortest = min(_hours(inputs, a, b) for *_, a, b in places)
+    allowed = max(STEPS_MAX // sum(b - a for *_, a, b in places), 1)
+    repair, _name = _longest_repair(inputs, ())
+    repeats = max(math.ceil(min(REPAIRS * repair / shortest, STEPS_MAX)), 1)
+    return min(repeats + math.ceil(HOURS_PER_YEAR / shortest), allowed)
 
 
 def over_both_starts(empty: dict, full: dict | None, why: str, inputs) -> dict:

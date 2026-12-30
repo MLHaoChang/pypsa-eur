@@ -2574,20 +2574,20 @@ def simulate(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
              extra_firm_mw: float = 0.0, storage_enabled: bool = True,
              exclude_storage=frozenset(),
              initial_soc_frac: float | None = None,
-             battery_help: bool | None = None) -> tuple:
+             battery_help: bool | None = None, stop_event=None) -> tuple:
     """
     Per-draw ``(lole_h, eue_mwh)``, both float64 ``(draws,)`` (spec §2.4).
 
     ``extra_firm_mw`` is the ELCC bisection's firm block; ``exclude`` /
     ``exclude_storage`` are its removal semantics. All three leave the sampled
     outage paths untouched, which is what keeps every ELCC evaluation on common
-    random numbers. ``battery_help``: ``_simulate_blocks``'s.
+    random numbers. ``battery_help``, ``stop_event``: ``_simulate_blocks``'s.
     """
     blocks = _simulate_blocks(
         inputs, draws=draws, seed=seed, exclude=exclude,
         extra_firm_mw=extra_firm_mw, storage_enabled=storage_enabled,
         exclude_storage=exclude_storage, initial_soc_frac=initial_soc_frac,
-        battery_help=battery_help)
+        battery_help=battery_help, stop_event=stop_event)
     lole = np.zeros(int(draws), dtype=np.float64)
     eue = np.zeros(int(draws), dtype=np.float64)
     for b_lole, b_eue in blocks.values():
