@@ -3,7 +3,7 @@
 
 # The start from a dead bus picks up the last year's load in every year
 
-Status: ready-for-human
+Status: ready-for-human; partly done (#3215), checked 2026-12-30; left: The requested test of a two-year campus whose first year is far below the list is missing.
 Rank: A
 Area: E3, control design and dynamics
 

@@ -7,7 +7,7 @@ import types
 import pypsa
 import pytest
 
-from services import workflow_tools
+from services import run_gates, workflow_tools
 from services.provenance_graph import runs
 from services.solver import solve_rules as R
 from tests.test_project_flow import _flow, _kinds, _put, _wait_idle, site  # noqa: F401
@@ -75,7 +75,8 @@ def test_the_optimisation_verdict_and_the_figures_guard_follow_the_record(
     )
     ctx = session_ctx(client)
     n, cfg = ctx.network, ctx.solver_state["solver_config"]
-    workflow_tools._record_solve_inputs(n, cfg)
+    # In the project, as a solve does: with the island limits on, the record holds the project's island settings.
+    run_gates._on(ctx, lambda: workflow_tools._record_solve_inputs(n, cfg))
     ctx.solver_state.update(status="completed", condition="optimal")
 
     def state():
@@ -97,7 +98,7 @@ def test_the_optimisation_verdict_and_the_figures_guard_follow_the_record(
     assert {k: v for k, v in n.meta.items() if k != R.META_KEY} == {
         k: v for k, v in before.items() if k != R.META_KEY
     }
-    workflow_tools._record_solve_inputs(n, cfg)
+    run_gates._on(ctx, lambda: workflow_tools._record_solve_inputs(n, cfg))
     assert state() == "fresh" and solve_matches_inputs(ctx)
 
 
@@ -144,6 +145,7 @@ def test_no_merge_drops_a_rule():
         "ramp_start_stop",
         "module_units",
         "candidate_start",
+        "state_over_windows",
         "ramp_limit_on_its_own_asset",
         "always_on_before_a_window",
         "clean_energy_converter",
@@ -152,6 +154,7 @@ def test_no_merge_drops_a_rule():
         "schedule_on_sized_link",
         "electric_by_bus",
         "converter_period_weights",
+        "earlier_results_stay_whole",
         "unit_loss_cover",
         "reserve_buses",
         "module_response",

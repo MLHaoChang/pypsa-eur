@@ -42,7 +42,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
   campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, isWrongProjectKind, NO_LIMIT_DETAIL,
-  type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow,
+  type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow, type InfiniteValue,
   type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type PsseBundle, type TransformerSizing,
   NOT_CALCULATED,
 } from '../api/campusElectrical'
@@ -389,6 +389,7 @@ function CampusFileSection({ name, state, onChange }: {
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
         </div>
       )}
+      <InfiniteValues values={state.site_infinite ?? []} />
       {islandNotes.length > 0 && (
         <div data-testid="campus-island-notes" className="text-[11.5px] text-warn mb-2">
           {islandDiffer.length > 0 && <>
@@ -949,6 +950,25 @@ function PowerFactoryNotWritten({ b }: { b: PowerFactoryBundle }) {
 const PF_NOTICE_MS = 8000
 /** Differing island values the campus file's note lists before "and N more". */
 const NOTES_SHOWN = 5
+
+const INFINITE: Record<InfiniteValue['what'], string> = {
+  reactive_demand: 'The reactive demand of', demand: 'The power demand of', size: 'The size of', hours: 'The storage hours of',
+  length: 'The length of', resistance: 'The resistance of', reactance: 'The reactance of', susceptance: 'The susceptance of',
+  efficiency: 'The efficiency of', lowest_limit: 'The minimum flow of', voltage: 'The voltage of bus',
+  fault_level: 'The grid’s fault level at',
+}
+function InfiniteValues({ values }: { values: InfiniteValue[] }) {
+  if (!values.length) return null
+  const more = values.length - NOTES_SHOWN
+  return (
+    <div data-testid="campus-infinite-values" className="text-[11.5px] text-warn mb-2">
+      {values.slice(0, NOTES_SHOWN).map(v => (
+        <p key={`${v.what} ${v.name}`}>{INFINITE[v.what]} “{v.name}” {v.what === 'hours' ? 'are infinite, so they are not used here. Correct them' : 'is infinite, so it is not used here. Correct it'} in the project.</p>
+      ))}
+      {more > 0 && <p>and {more} more infinite {more === 1 ? 'value is' : 'values are'} not used here.</p>}
+    </div>
+  )
+}
 
 /** Opens the Grid study panel with a Back pill to the results tab the link sits in. */
 function openGridStudyFrom(tab: Exclude<CampusResultsPart, 'all'>) {

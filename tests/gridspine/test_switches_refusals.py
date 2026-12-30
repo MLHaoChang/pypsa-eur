@@ -71,7 +71,7 @@ UNITS_ONLY = {
         "link_pf",
         "link_mvar",
     },  # the loads' and Links' power factors, a table
-    "producers/campus.py": {"campus_hourly"},
+    "producers/campus.py": {"campus_hourly", "infinite_values"},
     "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
     "static/frequency.py": {
         "after_the_battery",
@@ -246,6 +246,10 @@ NETS = {
         "itself",
     ),
     "static/island_sc_seq.py:sequence_net": ({"fault_branches"}, "itself"),
+    "static/separation.py:separation": (
+        {"branch_contingencies", "take_out"},
+        "itself",
+    ),
     "static/ssti_uif.py:campus_uif": ({"fault_levels"}, "itself"),
     "static/voltage_control.py:control_case": ({"ppc_units", "share"}, "itself"),
     "static/voltage_control.py:poc_pq_chart": ({"ppc_units", "share"}, "itself"),

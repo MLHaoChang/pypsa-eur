@@ -3,7 +3,7 @@
 
 # Fork follow-ups: nested `run` dirs ignored, dispatch-source clear unchecked, no UI hint
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: A copy of a project still leaves out any inner folder named 'run', and the screen does not say where the copy takes its dispatch from.
 Review: GK A
 Size: S
 Source: project-io backlog (coordinator)

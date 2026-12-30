@@ -3,7 +3,7 @@
 
 # Two intermittent CI failures seen on 2026-12-09
 
-Status: needs-triage
+Status: done (#3103, #3173); merged 2026-12-24, checked against master 2026-12-30
 Type: task
 Review: GK B
 Size: S
