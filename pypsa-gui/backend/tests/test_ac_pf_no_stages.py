@@ -73,20 +73,6 @@ def _run(n, **config):
     return tuple(status), "\n".join(lines)
 
 
-@pytest.mark.parametrize("staging", [True, False])
-@pytest.mark.parametrize(
-    "way",
-    [{"mode": "pf"}, {"run_ac_pf_after_lopf": True}],
-    ids=["alone", "after the solve"],
-)
-def test_a_run_with_the_flow_is_refused(way, staging):
-    n = staged_lines()
-    status, log = _run(n, multi_investment_periods=staging, **way)
-    assert status == ("error", "validation_failed")
-    assert AC_PF_NO_STAGES in log
-    assert n.lines_t.p0.empty
-
-
 def test_the_plan_itself_still_runs():
     n = staged_lines()
     assert _run(n, multi_investment_periods=True)[0] == ("ok", "optimal")
@@ -98,16 +84,17 @@ def test_the_plan_itself_still_runs():
 
 #: Each function that starts an AC power flow, and what refuses a staged network before it.
 STARTS_THE_FLOW = {
-    ("routers/simulation.py", "_worker"): "ac_pf_refusal, in the route",
+    ("routers/simulation.py", "_worker"): "ac_pf_refusal, in the route",  # no refusal of stages: per period
     ("services/solver_service.py", "run_simulation"): "validate_for_run",
     (
         "services/ac_pf_service.py",
-        "_flow_and_capture",
-    ): "its caller run_ac_pf_stage is one of the two above",
+        "flow",
+    ): "the flow that _flow_and_capture hands pf_parts or pf_stages",
     (
         "services/solver/pf_parts.py",
         "solve",
     ): "runs the flow that the two before hand it",
+    ("services/solver/pf_stages.py", "solve"): "one flow per period, of what they hand it",
 }
 
 
@@ -248,14 +235,14 @@ STORED = ("beside the plan", "over the plan", "on its own")
 
 
 def _save_with_a_flow(client, name, how, monkeypatch, install_network, session_ctx):
-    """Solve and save the staged project; with ``how`` the flow ran too, as it could before."""
-    from services import validation_service
+    """Solve and save the staged project; with ``how`` the flow ran too, as it did before it ran per period."""
+    from services.solver import pf_stages
 
     n = staged_lines()
     config = {"multi_investment_periods": how != "on its own"}
     if how in STORED:
-        checked = validation_service._check_no_stages
-        monkeypatch.setattr(validation_service, "_check_no_stages", lambda n: [])
+        by_period = pf_stages.periods
+        monkeypatch.setattr(pf_stages, "periods", lambda n: None)  # one flow over everything
         config |= (
             {"mode": "pf"} if how == "on its own" else {"run_ac_pf_after_lopf": True}
         )
@@ -289,7 +276,7 @@ def _save_with_a_flow(client, name, how, monkeypatch, install_network, session_c
         assert n.lines_t.p0["new"].iloc[0] == pytest.approx(
             0.0 if how == "beside the plan" else 20.0, abs=0.1
         )
-        monkeypatch.setattr(validation_service, "_check_no_stages", checked)
+        monkeypatch.setattr(pf_stages, "periods", by_period)
     install_network(pypsa.Network())
 
 
@@ -503,9 +490,5 @@ def test_one_period_in_which_everything_stands_has_a_flow(way):
     assert _run(n, multi_investment_periods=True, **way)[0][0] == "ok"
     assert n.lines_t.p0.iloc[0].round(1).to_dict() == {"old": 20.0, "new": 20.0}
     early = _one_period(2030)
-    assert _run(early, multi_investment_periods=True, **way)[0] == (
-        "error",
-        "validation_failed",
-    )
-    early.lines.loc["new", "active"] = False
     assert _run(early, multi_investment_periods=True, **way)[0][0] == "ok"
+    assert early.meta["ac_pf_by_period"] == 1  # the flow by period, without the line of 2040

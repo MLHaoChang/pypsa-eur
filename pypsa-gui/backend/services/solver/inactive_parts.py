@@ -344,6 +344,25 @@ def refuse_unserved(n, sourceless: list[pd.Index], pf_result, x_tol=0.0) -> None
 
 
 @contextmanager
+def standing(n, period: int) -> Iterator[None]:
+    """Switch off, for the block, every part that does not stand in investment ``period``. PyPSA's power flow reads
+    ``active`` alone, so it would count a part before its build year and after its life. ``active`` is an input:
+    the caller holds the network's lock, and the old values are back afterwards, also after an error."""
+    # Imported here: the module is read by PyPSA-only callers.
+    from services.adequacy.activity import active_mask
+
+    changes = []
+    for c in n.components:
+        if c.static.empty or "active" not in c.static:
+            continue
+        mask = active_mask(n, c.name, period).reindex(c.static.index, fill_value=False)
+        off = c.static.index[c.static["active"].astype(bool) & ~mask.astype(bool)]
+        changes.append((c.name, off, "active", False))
+    with _overridden(n, changes):
+        yield
+
+
+@contextmanager
 def without_inactive(n, snapshots=None) -> Iterator[list[pd.Index]]:
     """Run ``n.lpf`` or ``n.pf`` as if the switched-off parts were removed.
 
