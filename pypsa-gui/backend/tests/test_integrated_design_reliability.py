@@ -238,6 +238,15 @@ def test_where_the_run_up_is_cut_the_range_covers_empty_and_full_storage(monkeyp
         assert figure.helped == R.Range(empty.value, full.low, empty.high)
 
 
+@pytest.mark.parametrize("cut, refills, both", [(True, True, True), (False, False, True), (False, True, False)])  # fmt: skip
+def test_a_store_that_does_not_settle_runs_from_both_starts_too(monkeypatch, cut, refills, both):  # fmt: skip
+    f = fleet([unit("g1", 0.1)], load=8.0, stores=[battery(mw=10.0)], a_look=50)
+    plan = dataclasses.replace(f._plan(frozenset(), False), shortened=cut, refills=refills)  # fmt: skip
+    monkeypatch.setattr(f, "_plan", lambda *_: plan)
+    f.look(NONE, 1)
+    assert any(full for *_, full in f._found) is both
+
+
 def test_what_the_start_can_still_change_is_on_the_upper_end(monkeypatch):
     f = fleet([unit("g1", 0.1)], load=8.0, stores=[battery(mw=10.0)], a_look=500)
     plain = f.look(NONE, 1)
