@@ -178,6 +178,22 @@ def _range_row(component: str, names: list[str], choice: str, found) -> dict:
     )
 
 
+def _range_repair_row(component: str, name: str, hours: float) -> dict:
+    """A unit with an outage rate of its own whose repair time comes from its assumed range."""
+    return _row(
+        f"mttr:{component}:range:{name}",
+        f"Repair time of “{name}”",
+        hours,
+        f"{_number(hours)} h",
+        RANGE_SOURCE,
+        "an outage rate but no repair time was entered, so the hours of the bad case are used",
+        ASSET_SECTION,
+        component=component,
+        entity=name,
+        field="mttr_hours",
+    )
+
+
 def _outage_rows(n) -> list[dict]:
     from services.adequacy.assumed_ranges import OWN
     from services.adequacy.occurrence import (
@@ -229,6 +245,12 @@ def _outage_rows(n) -> list[dict]:
                     unused_basis.add(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.
+            elif params.at[name, "mttr_source"] == RANGE_SOURCE:
+                out.append(
+                    _range_repair_row(
+                        component, str(name), params.at[name, "mttr_hours"]
+                    )
+                )
             elif (
                 not _is_set(
                     df.at[name, "mttr_hours"] if "mttr_hours" in df.columns else None

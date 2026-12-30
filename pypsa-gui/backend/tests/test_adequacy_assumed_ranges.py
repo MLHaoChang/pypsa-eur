@@ -406,6 +406,22 @@ def test_a_typed_rate_wins_and_the_range_wins_over_the_library(mill):
         assert _resolved(outage_range=blank)["source"] == "missing"
 
 
+def test_a_typed_rate_without_a_repair_time_takes_the_hours_of_the_bad_case(mill):
+    """No unit is refused for the repair time that nobody gave: the library's where it has one, else the range's."""
+
+    def repair(*carrier, **own):
+        row = _resolved(*carrier, outage_rate_value=0.02, **own)
+        assert (row["source"], row["rate"], row["range"]) == ("asset", 0.02, None)
+        return row["mttr_hours"], row["mttr_source"]
+
+    assert repair(outage_range="ball_mill") == (100.0, A.SOURCE)
+    assert repair(outage_range="ball_mill", mttr_hours=5.0) == (5.0, "asset")
+    assert repair("ocgt", outage_range="ball_mill")[1] == "carrier_default"
+    assert repair(outage_range="tank") == (LOW.hours_to_repair, A.SOURCE)
+    for none in ("", "no such class"):
+        assert repair(outage_range=none)[1] == "missing"
+
+
 def test_a_class_without_a_bad_end_resolves_to_its_good_end(mill):
     row = _resolved(outage_range="tank")
     assert row["rate"] == LOW.out and row["range"].bad is None

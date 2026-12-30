@@ -252,7 +252,8 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
       "FOR" when unset; a basis outside ``VALID_BASES`` is kept as
       given and refused by every consumer through ``basis_refusal``; MTTR falls back to the carrier
       default's MTTR when unset, since MTTR is a repair property, not a
-      rate-basis property);
+      rate-basis property; without one to the hours of the bad end of its
+      assumed range, ``mttr_source="assumed_range"``);
     * unset, but the asset asks for an assumed range (``assumed_ranges``) →
       ``source="assumed_range"`` with the bad end (the good one where no bad
       end is known), the ``Range`` itself in ``range`` and, for a park, the
@@ -298,6 +299,13 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
             out.loc[name, ["rate", "basis", "source"]] = [
                 _as_float(rate), str(basis) if _is_set(basis) else "FOR", "asset"]
             out.at[name, "machine_mw"] = _as_float(row.get(MACHINE_COL))
+            if repair[1] == "missing" and has_range:
+                try:
+                    ends = range_of(row)
+                except AssumedRangeError:
+                    ends = None
+                if ends:
+                    repair = ((ends.bad or ends.good).hours_to_repair, RANGE_SOURCE)
         elif has_range and _is_set(row.get(CLASS_COL)):
             # The range brings its own hours: a typed repair time is not read.
             try:

@@ -125,6 +125,23 @@ def test_an_asset_rate_is_not_assumed_but_a_missing_repair_time_is():
     assert "mttr:Generator:gas" not in _keys(run_assumptions(n, {}, None))
 
 
+def test_a_typed_rate_alone_on_a_machine_with_two_cases_names_the_repair_time_used():
+    """The data centre's transformer: 3,311 h in the bad case (one failure in 35.3 years). Without them its diagram
+    and its simulation refused the plan."""
+    from services.adequacy import rbd
+
+    n = T.BUILDERS["eh_datacenter"]()
+    key = "mttr:Link:range:site_transformer"
+    assert key not in _keys(run_assumptions(n, {}, None))
+    n.links.loc["site_transformer", "outage_rate_value"] = 0.005
+    row = _row(run_assumptions(n, {}, None), key)
+    assert (row["value"], row["shown"], row["source"]) == (3311.0, "3,311 h", RANGE_SOURCE)  # fmt: skip
+    found = {c.name: c for c in rbd.components(rbd.template_rbd(n).root)}
+    assert found["site_transformer"].mttr_hours == 3311.0
+    n.links.loc["site_transformer", "mttr_hours"] = 72.0
+    assert key not in _keys(run_assumptions(n, {}, None))
+
+
 def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone():
     n = _net()
     n.generators.loc["gt", "mttr_hours"] = 500.0
