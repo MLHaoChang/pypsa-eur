@@ -190,6 +190,8 @@ def test_costs_side_by_side_name_the_plans_without():
     assert one.endswith("Plan without the reserves: “b”. Its sizes can't keep them, so it can look too cheap.")  # fmt: skip
     many = H.said_of_costs([("a", H.HELD), *((f"b{i}", H.NOT_HELD) for i in range(7))])
     assert "Plans without the reserves: “b0”, “b1”, “b2”, “b3”, “b4” and 2 more. Their sizes" in many  # fmt: skip
+    five = H.said_of_costs([("a", H.HELD), *((f"b{i}", H.NOT_HELD) for i in range(5))])
+    assert "“b4”. Their sizes" in five
 
 
 @pytest.mark.parametrize("how", [H.WRONG_SETTINGS, None])
