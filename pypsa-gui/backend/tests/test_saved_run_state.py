@@ -9,6 +9,7 @@ the solves that stop part-way (rolling, operational rolling, myopic, an abort
 between two windows), each through the real solver.
 """
 
+import contextlib
 import json
 import threading
 import time
@@ -27,6 +28,7 @@ from services import (
     solver_service,
     workflow_tools,
 )
+from services.adequacy import sweep
 from services.dispatch_status import EDIT_KEPT_KEY
 from services.provenance_graph import runs
 from services.solver import (
@@ -377,27 +379,54 @@ def test_a_job_error_is_a_sentence(error, words):
 # ── solves that stop part-way ──
 
 
+def the_run_before_comes_back(client, row, edit, undo, fail):
+    """`fail`, between an edit and its undo, leaves the saved project as the same edit and undo without it: every
+    table, column and record of the earlier run. While the edit stands, that run reads out of date."""
+    nc = project_registry.project_dir(row()) / "network.nc"
+    edit()
+    undo()
+    save(client)
+    before = saved_values(nc)
+    assert judged(row).state == "current", judged(row).reason
+    edit()
+    fail()
+    save(client)
+    assert (judged(row).state, judged(row).reason) == ("out_of_date", runs.CHANGED)
+    undo()
+    save(client)
+    after = saved_values(nc)
+    changed = {k for k in before | after if before.get(k) != after.get(k)}
+    assert not changed - MAY_DIFFER, sorted(changed)
+    assert (judged(row).state, judged(row).reason) == ("current", None)
+
+
+def fails(client):
+    return lambda: solve(client)["condition"] != "optimal" or pytest.fail("a plan")
+
+
 def test_an_operational_rolling_solve_that_fails_part_way(client, hub, row):
     set_series(client, [40.0] * 6 + [75.0] * 6)
-    assert solve(client, **OPERATIONAL)["condition"] == "optimal"
-    save(client)
-    assert judged(row).state == "current"
-    set_pv(client, 3.0)
-    assert solve(client)["condition"] != "optimal"
     set_pv(client, 20.0)
-    save(client)
-    assert judged(row).reason == runs.PARTIAL
+    assert solve(client, **OPERATIONAL)["condition"] == "optimal"
+    the_run_before_comes_back(
+        client,
+        row,
+        lambda: set_pv(client, 3.0),
+        lambda: set_pv(client, 20.0),
+        fails(client),
+    )
 
 
 def test_an_operational_run_that_fails_in_its_first_window(client, hub, row):
     """Nothing is assigned, but the failed window's hours are blanked."""
     assert solve(client, **OPERATIONAL)["condition"] == "optimal"
-    save(client)
-    set_load(client, 95.0)
-    assert solve(client)["condition"] != "optimal"
-    set_load(client, 40.0)
-    save(client)
-    assert judged(row).reason == runs.PARTIAL
+    the_run_before_comes_back(
+        client,
+        row,
+        lambda: set_load(client, 95.0),
+        lambda: set_load(client, 40.0),
+        fails(client),
+    )
 
 
 def abort_between_windows(client, monkeypatch):
@@ -422,13 +451,15 @@ def abort_between_windows(client, monkeypatch):
 
 def test_an_abort_between_two_windows(client, hub, row, monkeypatch):
     set_series(client, [40.0] * 6 + [55.0] * 6)
-    assert solve(client, **ROLLING)["condition"] == "optimal"
-    save(client)
-    set_pv(client, 10.0)
-    abort_between_windows(client, monkeypatch)
     set_pv(client, 20.0)
-    save(client)
-    assert judged(row).reason == runs.PARTIAL
+    assert solve(client, **ROLLING)["condition"] == "optimal"
+    the_run_before_comes_back(
+        client,
+        row,
+        lambda: set_pv(client, 10.0),
+        lambda: set_pv(client, 20.0),
+        lambda: abort_between_windows(client, monkeypatch),
+    )
 
 
 def assert_results_withheld(client, network):
@@ -448,24 +479,102 @@ def assert_results_withheld(client, network):
         assert runs.kept_run_withheld(scenario), mark
 
 
-def test_a_first_solve_that_fails_part_way_is_not_shown_as_results(
+def test_a_first_solve_that_fails_part_way_leaves_no_results(
     client, install_network, tmp_projects_dir, session_ctx
 ):
     install_network(hub_network(solved=False, priced=True))
     set_series(client, [40.0] * 6 + [95.0] * 6)
     assert solve(client, **ROLLING)["condition"] != "optimal"
-    assert_results_withheld(client, session_ctx(client).network)
+    network = session_ctx(client).network
+    assert not network.is_solved and network.generators_t.p.empty
+    assert not partial_dispatch.is_partial(network)
+    for route in ("generators", "cost_breakdown"):
+        assert client.get(f"/api/results/{route}").status_code == 204
     set_series(client, [40.0] * 12)
     assert solve(client, **ROLLING)["condition"] == "optimal"
     assert client.get("/api/results/generators").status_code == 200
 
 
-def test_an_abort_after_a_settings_change_is_not_shown_as_results(
+def test_an_abort_after_a_settings_change_shows_the_run_before(
     client, hub, monkeypatch, session_ctx
 ):
-    assert client.get("/api/results/generators").status_code == 200
+    before = client.get("/api/results/generators")
+    assert before.status_code == 200
+    loads = session_ctx(client).network.loads
+    load = loads.at["dc_load", "p_set"]
+    loads.at["dc_load", "p_set"] = 30.0  # the stopped run writes another dispatch
     abort_between_windows(client, monkeypatch)
-    assert_results_withheld(client, session_ctx(client).network)
+    loads.at["dc_load", "p_set"] = load
+    after = client.get("/api/results/generators")
+    assert (after.status_code, after.json()) == (200, before.json())
+
+
+@pytest.mark.parametrize("fault", ["undo", "undo the fixed sizes", "put back"])
+@pytest.mark.parametrize("earlier", [True, False])
+@pytest.mark.parametrize("wrote", [True, False])
+def test_a_run_that_cannot_be_undone_leaves_the_mark(
+    client, install_network, tmp_projects_dir, row, monkeypatch, session_ctx, fault, earlier, wrote
+):  # fmt: skip
+    """The network may then hold parts of two runs: no figure of it is shown, and no record vouches for it."""
+    install_network(hub_network(solved=False, priced=True))
+    # At 3 MW of PV the import alone carries 40 MW and not 75.
+    set_series(client, [40.0 if wrote else 75.0] * 6 + [75.0] * 6)
+    save(client)
+    if earlier:
+        assert solve(client, **ROLLING)["condition"] == "optimal"
+    set_pv(client, 3.0)
+
+    def broken(*_args):
+        raise RuntimeError("this step breaks down")
+
+    with monkeypatch.context() as m:
+        if fault == "undo":
+            real = solver_service._apply_modelling_assumptions
+            m.setattr(
+                solver_service,
+                "_apply_modelling_assumptions",
+                lambda *a, **kw: (broken, real(*a, **kw)[1]),
+            )
+        elif fault == "undo the fixed sizes":
+            m.setattr(sweep, "freeze_capacities", lambda *a, **kw: broken)
+        else:  # after the tables over time, before the asset tables and the records
+            real, calls = partial_dispatch._output_columns, []
+
+            def second_time(network):
+                calls.append(1)
+                return real(network) if len(calls) == 1 else broken()
+
+            m.setattr(partial_dispatch, "_output_columns", second_time)
+        sizes = {"fixed_sizes": "nameplate"} if "sizes" in fault else {}
+        status = solve(client, **ROLLING, **sizes)
+    assert status["condition"] != "optimal"
+    network = session_ctx(client).network
+    assert partial_dispatch.is_partial(network)
+    assert not set(partial_dispatch.FINGERPRINTS) & set(network.meta)
+    if earlier:
+        assert_results_withheld(client, network)
+        assert status["failure"]["hint"].endswith(partial_dispatch.UNFINISHED)
+        save(client)
+        assert judged(row).reason == runs.PARTIAL
+
+
+def test_a_failed_run_after_an_unfinished_one_does_not_vouch_for_it(
+    client, hub, row, session_ctx
+):
+    """The results it puts back are those of a run that did not finish, saved so before they were undone."""
+    network = session_ctx(client).network
+    partial_dispatch.note_write(network)
+    set_load(client, 95.0)
+    status = solve(client)
+    assert status["condition"] != "optimal"
+    assert status["failure"]["hint"].endswith(partial_dispatch.UNFINISHED)
+    set_load(client, 40.0)
+    assert partial_dispatch.is_partial(network)
+    save(client)
+    assert judged(row).reason == runs.PARTIAL
+    assert solve(client)["condition"] == "optimal"
+    save(client)
+    assert judged(row).state == "current"
 
 
 def test_a_solve_started_while_an_aborted_one_winds_down(client, hub, row, monkeypatch):
@@ -532,7 +641,7 @@ def test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock(
 
     real_check = solver_service._check_stop
     real_apply = solver_service._apply_modelling_assumptions
-    keep_results = probed(partial_dispatch.Watch.keep_results)
+    put_back = probed(partial_dispatch.Watch.put_back)
 
     def apply(*args, **kw):
         restore, captured = real_apply(*args, **kw)
@@ -544,7 +653,7 @@ def test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock(
         real_check(event, phase, where)
 
     set_load(client, 95.0)
-    monkeypatch.setattr(partial_dispatch.Watch, "keep_results", keep_results)
+    monkeypatch.setattr(partial_dispatch.Watch, "put_back", put_back)
     monkeypatch.setattr(solver_service, "_check_stop", check)
     monkeypatch.setattr(solver_service, "_apply_modelling_assumptions", apply)
     assert solve(client)["condition"] != "optimal"
@@ -554,8 +663,9 @@ def test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock(
     assert (judged(row).state, judged(row).reason) == ("current", None)
 
 
+@pytest.mark.parametrize("how", ["infeasible", "outside its limits"])
 def test_a_myopic_solve_that_fails_in_its_second_period(
-    client, install_network, tmp_projects_dir, row
+    client, install_network, tmp_projects_dir, row, monkeypatch, how
 ):
     n = hub_network(solved=False, priced=True)
     n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots]))
@@ -563,15 +673,23 @@ def test_a_myopic_solve_that_fails_in_its_second_period(
     n.loads_t.p_set["dc_load"] = [40.0] * 12 + [75.0] * 12
     install_network(n)
     save(client)
+    set_pv(client, 20.0)
     config = {"solve_strategy": "myopic", "multi_investment_periods": True}
     assert solve(client, **config)["condition"] == "optimal"
-    save(client)
-    assert judged(row).state == "current"
-    set_pv(client, 3.0)
-    assert solve(client)["condition"] != "optimal"
-    set_pv(client, 20.0)
-    save(client)
-    assert judged(row).reason == runs.PARTIAL
+
+    def outside():  # both periods have a plan, and it breaks a limit
+        with monkeypatch.context() as m:
+            m.setattr(solver_service, "outside_limits", lambda _n: ["pv in 2035"])
+            assert "limits_per_period_broken" in solve(client)["condition"]
+
+    mw = 3.0 if how == "infeasible" else 19.0
+    the_run_before_comes_back(
+        client,
+        row,
+        lambda: set_pv(client, mw),
+        lambda: set_pv(client, 20.0),
+        fails(client) if how == "infeasible" else outside,
+    )
 
 
 @pytest.fixture
@@ -839,6 +957,17 @@ def test_a_failed_solve_that_wrote_nothing_leaves_the_whole_run_as_it_was(
     assert not changed - MAY_DIFFER, sorted(changed)
 
 
+@pytest.mark.parametrize("gap", ["text", {}, {"windows": None}])
+def test_a_stored_comparison_of_another_form_does_not_mark_the_results(gap):
+    """A file edited outside the app, and a run stopped before it wrote anything."""
+    n = hub_network(solved=False)
+    n.meta["operational_gap"] = gap
+    with partial_dispatch.Watch(n):
+        pass
+    assert not partial_dispatch.is_partial(n)
+    assert n.meta["operational_gap"] == gap
+
+
 def test_what_the_failed_solve_added_is_dropped():
     n = hub_network(solved=False)
     n.add("Generator", "late", bus="mv")
@@ -855,19 +984,27 @@ def test_what_the_failed_solve_added_is_dropped():
     assert n.generators["p_nom_opt"].to_dict() == {"grid_supply": 7.0, "pv": 7.0}
 
 
-def test_a_solve_that_succeeds_or_wrote_keeps_what_it_left():
-    """Only a solve that wrote nothing is put back: neither a complete one nor a partly written one is."""
+def test_only_a_solve_that_succeeds_keeps_what_it_left():
+    """Also an error on the way out, after the solve succeeded, puts the results before it back."""
     n = hub_network(solved=False)
-    for wrote, complete in ((False, True), (True, True), (True, False)):
+    for wrote, complete, error in (
+        (False, True, False),
+        (True, True, False),
+        (True, False, False),
+        (True, True, True),
+    ):
         n.generators["p_nom_opt"] = 7.0
-        with partial_dispatch.Watch(n) as watch:
+        with contextlib.suppress(RuntimeError), partial_dispatch.Watch(n) as watch:
             n.generators["p_nom_opt"] = 9.0
             if wrote:
                 watch.note()
             if complete:
                 watch.complete()
-        assert (n.generators["p_nom_opt"] == 9.0).all(), (wrote, complete)
-        assert partial_dispatch.is_partial(n) is not complete
+            if error:
+                raise RuntimeError
+        kept = complete and not error
+        assert (n.generators["p_nom_opt"] == (9.0 if kept else 7.0)).all()
+        assert not partial_dispatch.is_partial(n)
 
 
 def test_a_solve_that_wrote_nothing_undoes_a_change_in_place_but_not_the_topology():
@@ -906,21 +1043,23 @@ def test_clearing_the_dispatch_clears_the_mark():
     assert not partial_dispatch.is_partial(n)
 
 
-def test_a_power_flow_that_raises_leaves_no_current_dispatch(
-    client, hub, row, monkeypatch
-):
-    """It may have written part of its flows before it failed."""
+def test_a_power_flow_that_raises_leaves_the_run_before(client, hub, row, monkeypatch):
+    """It may have written part of its flows before it failed. Its settings are the edit."""
     from services.solver import pf_seed
 
     def run_pf(network, *a, **k):
         network.generators_t.p.iloc[0] = 1.0
         raise RuntimeError("diverged")
 
+    def settings(mode):
+        return lambda: _ok(
+            client.put("/api/simulation/solver_config", json={"mode": mode})
+        )
+
     monkeypatch.setattr(pf_seed, "run_pf", run_pf)
-    assert judged(row).state == "current"
-    assert solve(client, mode="pf")["condition"] != "optimal"
-    save(client)
-    assert judged(row).reason == runs.PARTIAL
+    the_run_before_comes_back(
+        client, row, settings("pf"), settings("lopf"), fails(client)
+    )
 
 
 @pytest.fixture

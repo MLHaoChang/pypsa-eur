@@ -399,13 +399,13 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     r = run_case(case)
     # The demo's figure, pinned (measured 2026-12-04 with DC chain 45's battery
     # degradation, which re-buys the battery's energy part at its cycling life;
-    # 43,231,055 before it, 43,857,725 before the seamless event rows; 37,279,553
-    # until the sizing paid for cell wear, 2026-12-22):
+    # 43,231,055 before it, 43,857,725 before the seamless event rows; 40,168,839
+    # before the batteries held a reserve, which moves their replacements):
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
     # E5-24: 40,168,839 before it. The first stage of 15,809,873 is paid in 2026 money, a 1.02nd less (309,998), and
     # 143,062 less of it is left after 18 years, worth 42,328 at 7 %.
-    # E5-21: 40 436 509 before the aged solves (the island's own solar ages too).
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(41_637_891.0, rel=0.01)
+    # E5-21: 40 366 466 before the aged solves (the island's own solar ages too).
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(41_482_799.0, rel=0.01)
 
 
 
