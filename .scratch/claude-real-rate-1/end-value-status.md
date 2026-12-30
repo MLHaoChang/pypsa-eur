@@ -1,3 +1,5 @@
+30 December: PR opened from `claude/end-value-real-rate`; the text and the table for all nine examples are in `end-value-pr.md`. What follows is older.
+
 # END-VALUE-1: where it stands, 24 December
 
 Branch `claude/wip-end-value-real-rate` (local name `claude/end-value-real-rate`), on #3213's head 2c4bef9275. No PR yet; it opens when #3213 is on master.
