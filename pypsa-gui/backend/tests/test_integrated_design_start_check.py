@@ -115,6 +115,9 @@ def test_a_critical_load_below_nothing_is_named_with_its_place(tmp_path):
     n.loads.loc["plant", "p_set"] = 10.0
     (x,) = [x for x in check(tmp_path, n) if x.blocks]
     assert "less than 0 MW" in x.why and x.place == "loads"
+    # Nothing at all for an hour is a load like any other.
+    n.loads_t.p_set["control"] = [0.0] + [4.0] * 23
+    assert [x for x in check(tmp_path, n) if x.blocks] == []
 
 
 def test_what_is_known_is_said_although_the_rest_cannot_be_read(tmp_path):
@@ -394,6 +397,9 @@ def test_a_refused_start_names_no_more_than_the_list(
     monkeypatch.setattr(run.engine, "missing", lambda *_: many)
     told = client.post(url(api_project("id-long"), "")).json()["detail"]["message"]
     assert told.endswith("49. And 3 more.")
+    del many[words.MOST_ROWS :]
+    told = client.post(url("id-long", "")).json()["detail"]["message"]
+    assert told.endswith("49.")
 
 
 def test_an_error_nobody_foresaw_is_no_ready(

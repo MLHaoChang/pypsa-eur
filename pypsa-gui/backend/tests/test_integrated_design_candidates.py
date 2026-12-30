@@ -14,6 +14,7 @@ from services.adequacy import bop
 from services.integrated_design import contracts as C
 from services.integrated_design.candidates import (
     Unusable,
+    _unusable,
     offer,
     round_size,
     upfront_per_mw,
@@ -505,3 +506,23 @@ def test_a_build_without_the_asset_library_says_that_it_offers_no_transformer(
     more = {x.id: x.text for x in got.left_out if x not in dc.left_out}
     assert list(more) == ["not_offered:a second transformer"]
     assert "no asset library" in more["not_offered:a second transformer"]
+
+
+@pytest.mark.parametrize(
+    "values, about",
+    [
+        ((None, 0.0, 0.0), []),
+        ((0.0, 5.0, 0.0), []),
+        ((-1.0, 0.0, 0.0), ["Failure data"]),
+        ((math.inf, 0.0, 0.0), ["Failure data"]),
+        ((1.0, -1.0, 5.0), ["Investment cost"]),
+        ((1.0, 5.0, -1.0), ["Investment cost"]),
+        ((1.0, math.inf, 5.0), ["Investment cost"]),
+        ((1.0, 5.0, math.inf), ["Investment cost"]),
+        ((-1.0, -1.0, 5.0), ["Failure data", "Investment cost"]),
+    ],
+)
+def test_a_value_of_a_unit_on_offer_that_cannot_be_used_is_named(values, about):
+    found = _unusable("spare", *values)
+    assert [x for x, _ in found] == about
+    assert all("“spare”" in why for _, why in found)
