@@ -3,7 +3,7 @@
 
 # 64 eh_datacenter with no candidate is infeasible under the CO2 limit goal
 
-Status: needs-triage
+Status: done (#1987); merged 2026-11-25, checked against master 2026-12-30
 Review: GK A
 Size: S
 Source: follow-up from issue 03 (fuel-cell candidate), pre-existing on master 95c83b2d

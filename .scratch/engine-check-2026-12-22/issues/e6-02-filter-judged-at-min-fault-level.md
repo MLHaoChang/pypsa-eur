@@ -3,7 +3,7 @@
 
 # E6-02 — The harmonic filter is judged only at the minimum fault level
 
-Status: ready-for-human
+Status: done (#3358); merged 2026-12-25, checked against master 2026-12-30
 Rank: A
 Area: E6
 

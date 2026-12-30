@@ -3,7 +3,7 @@
 
 # 06 PSS/E and PowerFactory hour cases lose the study's reactive dispatch
 
-Status: ready-for-agent
+Status: done (#3386); merged 2026-12-28, checked against master 2026-12-30
 Size: M
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555

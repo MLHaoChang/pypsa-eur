@@ -3,7 +3,7 @@
 
 # 60 Gas genset priced from gas-engine rows, not the OCGT's
 
-Status: needs-triage
+Status: done (#3357); merged 2026-12-28, checked against master 2026-12-30
 Review: GK A
 Blocked by: 42
 Size: S

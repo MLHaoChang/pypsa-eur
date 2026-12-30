@@ -3,7 +3,7 @@
 
 # The island plan leaves no room for losses
 
-Status: ready-for-agent
+Status: done (#3261); merged 2026-12-28, checked against master 2026-12-30
 Rank: A
 Area: E3, control design and dynamics
 

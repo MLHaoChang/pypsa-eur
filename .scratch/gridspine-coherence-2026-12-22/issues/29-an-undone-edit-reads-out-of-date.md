@@ -3,7 +3,7 @@
 
 # 29 Undoing an edit still reads out of date when the asset has others in its class
 
-Status: ready-for-agent
+Status: done (#3151); merged 2026-12-24, checked against master 2026-12-30
 Size: S
 Review: GK B
 Source: found while building issue 01 (2026-12-22)

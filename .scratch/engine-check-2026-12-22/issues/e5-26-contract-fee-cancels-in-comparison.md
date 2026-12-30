@@ -3,7 +3,7 @@
 
 # E5-26 · A · The fee of a contract on new plant cancels in the comparison
 
-Status: ready-for-agent
+Status: done (#3192); merged 2026-12-28, checked against master 2026-12-30
 
 **Wrong.** The investment case compares the project with the site as it stands today. That comparison removed the plant the project builds but kept the contracts on it. A fee that does not depend on the plant's output (a lease, energy as a service by the year, a baseload contract) was then on both sides and cancelled. On `eh_microgrid_staged`, a lease of 1,000,000 EUR a year on `pv_new_2035` changed the NPV by 0.
 

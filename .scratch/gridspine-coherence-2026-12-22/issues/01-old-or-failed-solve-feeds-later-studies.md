@@ -3,7 +3,7 @@
 
 # 01 A kept or failed solve feeds the planning and campus studies, which then read current
 
-Status: ready-for-agent (PR 1 is #3081; stays open until PR 2 and issue 29 have merged)
+Status: ready-for-agent (PR 1 is #3081; stays open until PR 2 and issue 29 have merged); partly done (#3081, #3151), checked 2026-12-30; left: A result marked "not verified" is recorded but the results pages, exports and investment case do not show it, and runs made before the change are not marked.
 Size: M
 Review: GK A + GK B
 Source: GridSpine coherence review 2026-12-22, master f11b1555

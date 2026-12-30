@@ -3,7 +3,7 @@
 
 # 01c Expert lists no study-chain status
 
-Status: needs-triage
+Status: done (#2838); merged 2026-12-18, checked against master 2026-12-30
 Review: UX
 Blocked by: 01
 Size: S

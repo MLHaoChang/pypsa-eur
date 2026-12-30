@@ -3,7 +3,7 @@
 
 # 11 AC power flow ignores the chosen slack bus and uses the unexpanded transformer
 
-Status: ready-for-agent
+Status: done (#3346, #3367, #3501); merged 2026-12-29, checked against master 2026-12-30
 Size: S
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555
