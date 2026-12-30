@@ -82,7 +82,7 @@ export default function StudyChainWorkspace() {
       <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">{g.title}</h4>
       <ol className="flex flex-col gap-2">
         {g.rows.map(row => {
-          const note = stageNote(row, label)
+          const note = stageNote(row, label, mode)
           return (
             <li key={row.stage} data-testid={`stage-${row.stage}`} data-status={row.status}
               className="flex flex-col gap-1 rounded border border-border bg-surface px-3 py-2">
@@ -107,7 +107,7 @@ export default function StudyChainWorkspace() {
                 <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-line`}>{STAGE_LINE_WORDS[row.stage]}</p>
               )}
               {note && (
-                <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</p>
+                <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="mt-1 block first:mt-0">{l}</span>)}</p>
               )}
               {row.status === 'running' && <StageRunLine row={row} position={order.indexOf(row.stage) + 1} total={order.length} />}
               {hasSettings(row.stage) && (
