@@ -236,3 +236,70 @@ def test_the_level_rule_serves_what_an_lp_serves():
             ).all() and out.sum() <= d * dt + 1e-9
             left, served = left - out, served + out.sum()
         assert served == pytest.approx(_lp_served(energy, power, need, dt), abs=1e-6)
+
+
+def test_a_start_with_nothing_missing_after_it_still_comes_off_the_battery():
+    kw = {"lacks": 0.0, "bridge": 2.0, "scenarios": ("seamless",)}
+    assert first(energy=1.0, **kw)["verdict"] == "fail"
+    assert first(energy=3.0, **kw)["verdict"] == "pass"
+
+
+def test_the_start_is_shared_between_the_batteries():
+    # 4 MWh of start, half each: both hold it. Taken whole from each, "a" is short.
+    r = first(
+        lacks=0.0,
+        bridge=4.0,
+        scenarios=("seamless",),
+        batteries=[("a", 3.0, 5.0, 0.5), ("b", 3.0, 5.0, 0.5)],
+    )
+    assert r["verdict"] == "pass"
+
+
+def test_a_battery_with_no_power_gives_nothing():
+    out = oc.give(np.array([5.0, 5.0]), np.array([0.0, 3.0]), 1.0, 1.0)
+    assert out == pytest.approx([0.0, 1.0])
+
+
+@pytest.mark.parametrize(
+    "batteries",
+    [
+        [("a", 1.0, 5.0, 1.0)],  # one battery, too little energy
+        [("a", 1.0, 5.0, 0.5), ("b", 1.0, 5.0, 0.5)],  # too little together
+        [("a", 50.0, 1.0, 0.5), ("b", 50.0, 1.0, 0.5)],  # too little power together
+    ],
+)
+def test_a_shortage_no_single_count_would_hide_names_no_cause(batteries):
+    r = first(batteries=batteries)
+    assert r["verdict"] == "fail" and r["cause"] != oc.ONE_BATTERY
+
+
+def test_quarter_hours_count_a_quarter_of_the_energy():
+    kw = {"step": 0.25, "sustained_h": 1.0, "lacks": 4.0, "power": 5.0}
+    r = first(energy=3.0, **kw)  # 4 MW for 1 h is 4 MWh
+    assert r["verdict"] == "fail" and r["mwh_short"] == pytest.approx(1.0)
+    assert r["window_h"] == 1.0
+    assert first(energy=4.0, **kw)["verdict"] == "pass"
+    split = [("a", 2.5, 5.0, 0.5), ("b", 1.5, 5.0, 0.5)]
+    assert first(batteries=split, **kw)["verdict"] == "pass"
+    two = first(batteries=[("a", 1.5, 5.0, 0.5), ("b", 1.5, 5.0, 0.5)], **kw)
+    assert two["verdict"] == "fail" and two["cause"] != oc.ONE_BATTERY
+
+
+def test_the_order_of_the_rows_does_not_matter():
+    ih, iu = tables(lacks=np.arange(HOURS, dtype=float))
+    back = oc.outage_check(
+        ih.iloc[::-1], iu.iloc[::-1], sustained_h=4.0, tie_open=frozenset()
+    )
+    pd.testing.assert_frame_equal(
+        back, oc.outage_check(ih, iu, sustained_h=4.0, tie_open=frozenset())
+    )
+
+
+def test_a_share_not_stated_for_a_known_battery_takes_none_of_the_start():
+    ih, iu = tables(
+        bridge=1.0,
+        scenarios=("seamless",),
+        batteries=[("a", 100.0, 5.0, np.nan), ("b", 100.0, 5.0, 1.0)],
+    )
+    out = oc.outage_check(ih, iu, sustained_h=4.0, tie_open=frozenset())
+    assert set(out["verdict"]) == {"pass"}
