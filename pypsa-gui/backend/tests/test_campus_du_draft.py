@@ -537,3 +537,21 @@ def test_an_island_edit_reaches_every_part_of_a_split_ups(du_project):
     assert ce.get_state(du_project)["island_notes"] == []
     ce.patch_island(du_project, {"units": {ups: {"walk_in_s": old[0]}}})
     assert walk_in() == old
+
+
+def test_the_run_keeps_whether_the_plan_holds_the_reserves(du_project, tmp_path):
+    """From the saved network, which another process reads."""
+    from services.solver import held_reserves as H
+
+    n = _solved_template()
+    n.meta[H.META_KEY] = {"state": H.NOT_HELD, "why": "x"}
+    spec = _with_island(du_project, n)
+    nc = project_registry.project_dir(du_project) / "network.nc"
+    settings = ce._island_settings(du_project)
+    ce._write_island_tables(du_project, tmp_path, spec, nc, settings)
+    assert H.said_of_run(tmp_path) == f"{H.NOT_HELD_TEXT} Why: X."
+    n = ce.cs.load_solved_network(nc)
+    del n.meta[H.META_KEY]
+    n.export_to_netcdf(str(nc))
+    ce._write_island_tables(du_project, tmp_path, spec, nc, settings)
+    assert H.said_of_run(tmp_path) == H.UNKNOWN_TEXT

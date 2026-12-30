@@ -356,9 +356,9 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
 VOLL_FIELD_LABEL = "Value of Lost Load (VOLL)"
 
 
-def _solves_publisher(record: dict, study_ctx):
-    """``on_solves`` for one study (template-e2e 69): write the live step
-    count onto THIS study's record, and only while it is still the study's
+def _solves_publisher(record: dict, study_ctx, key: str = "solves_consumed"):
+    """``on_solves`` for one study (template-e2e 69), and ``on_drawing`` with
+    ``key="drawing"``: write the live step count onto THIS study's record, and only while it is still the study's
     project's current record (a late call from a replaced study changes
     nothing; #1038). The slot and its lock are the ones captured when the
     study started, never re-resolved from the active project, which a
@@ -366,10 +366,10 @@ def _solves_publisher(record: dict, study_ctx):
     of its own locks, so the state lock is never taken in reverse order."""
     slot, state_lock = study_ctx.solver_state, study_ctx.solver_state_lock
 
-    def publish(n: int) -> None:
+    def publish(value) -> None:
         with state_lock:
             if slot.get("eh_study") is record:
-                record["solves_consumed"] = int(n)
+                record[key] = value
 
     return publish
 
@@ -597,6 +597,8 @@ def start_eh_study(
         # live update only overwrites this key and never adds one to the
         # record the GET copies without a lock.
         "solves_consumed": 0,
+        # E4-32: how far the certification has drawn (``enough_draws``).
+        "drawing": None,
         "pack_overrides": normalised_overrides(body.pack_overrides),
         "dtc_attribution": dtc_attribution,
         # Where each goal field came from: stored / template / default / override.
@@ -638,6 +640,7 @@ def start_eh_study(
     publish_solves = _solves_publisher(record, study_ctx)
     from services.study_chain.study_record import StudyRecord
     chain_record = StudyRecord(study_ctx, record)
+    publish_drawing = _solves_publisher(record, study_ctx, "drawing")
 
     cap_mw = pack.import_overlay.import_p_nom_mw
 
@@ -706,6 +709,7 @@ def start_eh_study(
                 dsr_buses=dsr_buses,
                 on_private_copy=read_private_copy,
                 on_solves=publish_solves,
+                on_drawing=publish_drawing,
                 on_copy_locked=take_revision,
                 source_ctx=study_ctx,
                 on_sidecars=keep_sidecars,
@@ -748,6 +752,7 @@ def start_eh_study(
                     report=payload,
                     error=error,
                     finished_at=time.time(),
+                    drawing=None,
                 )
         except _StaleImportCap as exc:
             chain_record.write("failed")

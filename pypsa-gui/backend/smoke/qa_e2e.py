@@ -2343,10 +2343,11 @@ def suite_S16():
 
     # ── S16.3 — the mutual-exclusion mesh against a REAL running study. An
     # ELCC bisection at the full 2000-draw budget holds the surface busy for
-    # seconds, long enough that the immediate concurrent POSTs are
+    # seconds (E4-32: no tiny cov_target, which the headline would now draw
+    # up to 256,000 times for), long enough that the immediate concurrent POSTs are
     # deterministic, not a race won by luck.
     st_go, _ = http("/api/results/mc", method="POST",
-                    body={"draws": 2000, "seed": 11, "cov_target": 0.0001,
+                    body={"draws": 2000, "seed": 11,
                           "elcc_assets": [
                               {"kind": "storage_unit", "name": "bess"}]})
     st_dup, _ = http("/api/results/mc", method="POST", body={"draws": 8})
@@ -2638,7 +2639,7 @@ def suite_S17():
         verdict_ok = verdict_ok and (
             (res or {}).get("final") is None
             and near_goal.get("verdict") == "not_confident"
-            and str((res or {}).get("verdict", "")).startswith("Not confident"))
+            and str((res or {}).get("verdict", "")).startswith("Not decided"))
 
     met_ok = True
     if (res or {}).get("status") == "met":
