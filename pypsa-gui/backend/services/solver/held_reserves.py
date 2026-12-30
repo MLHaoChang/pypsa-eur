@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from services.solver import island as rows
@@ -36,9 +36,11 @@ UNKNOWN_TEXT = (
     "It is not known whether these hours keep the reserves for running without the grid. Run the optimisation again, "
     "then the grid study."
 )
-SWITCH = "“Island limits in the optimisation” (Solver settings › Off-grid constraints, in Expert)"
+SWITCH = "“Island limits in the optimisation” (Solver settings > Off-grid constraints, in Expert)"
 
 INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
+#: A sentence names this many plans.
+NAMED = 5
 #: MWh of load; under it is what a solver leaves of a zero.
 SHED_MWH = 1e-3
 
@@ -90,6 +92,9 @@ def solve(
         told = str(exc)
         cut = CUTS_TOO if told.startswith("Island-cut-") else ""
         return _without(n, attempt, say, plain_reason(told) + FIRST_FOUND + cut)
+    except rows.IslandRefusal as exc:
+        # Such a solve ran before there were held reserves, and not every reason can be put right in the settings.
+        raise rows.IslandRefusal(f"{str(exc).rstrip('. ')}. {SWITCH} switches them off.") from exc  # fmt: skip
     except _NotKept:
         return _without(n, attempt, say, NO_PLAN + (CUTS_TOO if _cuts_applied(n) else ""))  # fmt: skip
     if "limit" in str(ended[1]):
@@ -188,6 +193,40 @@ def _mark(n, state: str, why: str | None = None) -> None:
 def switched_off(n) -> None:
     """The solve that starts now holds none, because the project doesn't ask for them."""
     _mark(n, OFF)
+
+
+def flow_solved(n) -> None:
+    """A power flow has written the dispatch anew: whether that one keeps them, nobody knows."""
+    n.meta.pop(META_KEY, None)
+    n.meta.pop(rows.RESERVE_META, None)
+
+
+def state(n) -> str | None:
+    """How the dispatch in ``n`` stands to them, for a study that puts it beside others; None: nobody knows."""
+    mark = n.meta.get(META_KEY)
+    return mark.get("state") if isinstance(mark, Mapping) else None
+
+
+def said_of_costs(plans: Iterable[tuple[str, str | None]]) -> str | None:
+    """What stands beside the costs of solved ``plans``, each a name and its ``state``, where only some keep them."""
+    plans = list(plans)
+    without = [(name, how) for name, how in plans if how != HELD]
+    if len(without) in (0, len(plans)):
+        return None
+    one = len(without) == 1
+    named = ", ".join(f"“{name}”" for name, _ in without[:NAMED])
+    more = f" and {len(without) - NAMED} more" if len(without) > NAMED else ""
+    text = (
+        "Compare these costs with care: only some of these plans keep the reserves for running without the grid, and "
+        f"keeping them costs money. {'Plan' if one else 'Plans'} without the reserves: {named}{more}."
+    )
+    if any(how != NOT_HELD for _, how in without):
+        return text  # the sizes aren't why, or nobody knows
+    return text + (
+        " Its sizes can't keep them, so it can look too cheap."
+        if one
+        else " Their sizes can't keep them, so they can look too cheap."
+    )
 
 
 def said(meta: Any) -> str | None:

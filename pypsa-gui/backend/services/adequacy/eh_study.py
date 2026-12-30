@@ -326,6 +326,8 @@ def _stage_ens_solve(st: _Study) -> None:
         "ok", {"binding": tgt.get("binding"), "system": system,
                "metrics": metrics}, None)
     st.cost_at_target = cost.get("total_system_cost_eur")
+    from services.solver.held_reserves import state
+    st.base_reserves = state(network)
     st.battery_wear = cost.get("battery_wear_eur")
     st.period_basis = cost.get("period_basis")
     st.valued_to_year = cost.get("valued_to_year")
@@ -1152,6 +1154,7 @@ def _stage_frontier(st: _Study) -> None:
         "knee_note": knee_note,
         "knee_index_basis": "ok_points",
         "warning": result.get("warning"),
+        "reserves_note": result.get("reserves_note"),
         "aborted": bool(result.get("aborted")),
         "restore_skipped_on_private_copy": True,
         "voll_eur_per_mwh": float(st.cfg.voll or 0.0),
@@ -1558,6 +1561,8 @@ def _stage_redundancy(st: _Study) -> None:
         st.mark("redundancy", "run", solves_charged=n_attempted,
                 note=sec_note or f"{n_attempted} solves")
         st.sections["redundancy"] = (sec_status, table, sec_note)
+        if table.get("reserves_note"):
+            st.pack_notes.append(f"Redundancy: {table['reserves_note']}")
         st.solves += n_attempted
     except Exception as exc:
         logger.exception("redundancy compare failed")
@@ -1628,7 +1633,9 @@ def _stage_levers(st: _Study) -> None:
         # the same basis as each option's cost_at_target_eur (objective less
         # shed cost), so the reader can reconcile the rows with the base.
         merged = {**merged, "budget_exhausted": budget_exhausted,
-                  "base_cost_eur": st.cost_at_target}
+                  "base_cost_eur": st.cost_at_target,
+                  "reserves_note": lev.reserves_note(
+                      merged["options"], [("Base design", st.base_reserves)])}
         if skipped_kinds:
             merged = {**merged, "skipped_kinds": list(skipped_kinds)}
         if st.store is not None:
@@ -1644,6 +1651,8 @@ def _stage_levers(st: _Study) -> None:
                 note = f"{note}; soft-skipped " + ", ".join(skipped_kinds)
             st.mark("levers", "run", solves_charged=attempted, note=note)
         st.sections["levers"] = (sec_status, merged, sec_note)
+        if merged["reserves_note"]:
+            st.pack_notes.append(f"Levers: {merged['reserves_note']}")
         st.solves += attempted
     except Exception as exc:
         logger.exception("lever compare failed")
@@ -1911,7 +1920,7 @@ def _run_eh_study(
         undo=lambda: None, pack_h=arch.pack_hash(pack),
         ens_cap=pack.availability.ens_cap_permyriad,
         achieved_ens_permyriad=None, achieved_shed_hours=None,
-        cost_at_target=None, battery_wear=None, period_basis=None, valued_to_year=None, adequacy_report=None,
+        cost_at_target=None, base_reserves=None, battery_wear=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
         fixed_plan=None, on_solves=on_solves,
     )

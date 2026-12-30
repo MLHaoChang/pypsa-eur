@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import json
 
+import pandas as pd
 import pytest
 from tests.test_island_inputs_in_solve_fingerprint import island_file
 from tests.test_island_rows import _BESS, _genset, _island, _net, _run
@@ -151,6 +152,50 @@ def test_a_wrong_setting_stays_a_refusal(solved):
         status == "error" and condition.startswith("island_refused") and tries == [True]
     )
     assert H.META_KEY not in n.meta
+
+
+def test_a_refusal_says_where_to_switch_them_off(solved):
+    """Uneven time steps can't be put right in the settings of the island."""
+    n = site(hours=3)
+    n.set_snapshots(pd.to_datetime(["2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 03:00"]))  # fmt: skip
+    status, condition, tries, _ = solved(n, island=_island(sustained_h=1.0))
+    assert status == "error" and "evenly spaced" in condition and tries == [True]
+    assert condition.endswith(f"h. {H.SWITCH} switches them off.")
+
+
+def test_a_power_flow_leaves_a_dispatch_nobody_knows_about(solved, monkeypatch):
+    n = site()
+    solved(n)
+    n.meta[rows.RESERVE_META] = {"seconds": 5.0}
+    kept = {k: n.meta[k] for k in (H.META_KEY, rows.RESERVE_META)}
+    flow = SolverConfig(mode="pf")
+    with monkeypatch.context() as patch:
+        from services.solver import pf_parts
+
+        def fails(*_a, **_kw):
+            raise RuntimeError("no flow")
+
+        patch.setattr(pf_parts, "solve", fails)
+        assert solved(n, flow)[0] == "error"
+    assert {k: n.meta[k] for k in kept} == kept
+    assert solved(n, flow)[0] == "ok"
+    assert not set(kept) & set(n.meta) and H.said(n.meta) == H.UNKNOWN_TEXT
+
+
+def test_costs_side_by_side_name_the_plans_without():
+    assert H.said_of_costs([("a", H.HELD), ("b", H.HELD)]) is None
+    assert H.said_of_costs([("a", H.NOT_HELD), ("b", None)]) is None
+    assert H.said_of_costs([]) is None
+    one = H.said_of_costs([("a", H.HELD), ("b", H.NOT_HELD)])
+    assert one.endswith("Plan without the reserves: “b”. Its sizes can't keep them, so it can look too cheap.")  # fmt: skip
+    many = H.said_of_costs([("a", H.HELD), *((f"b{i}", H.NOT_HELD) for i in range(7))])
+    assert "Plans without the reserves: “b0”, “b1”, “b2”, “b3”, “b4” and 2 more. Their sizes" in many  # fmt: skip
+
+
+@pytest.mark.parametrize("how", [H.WRONG_SETTINGS, None])
+def test_costs_side_by_side_blame_the_sizes_only_where_they_are_why(how):
+    told = H.said_of_costs([("a", H.HELD), ("b", H.NOT_HELD), ("c", how)])
+    assert told.endswith("Plans without the reserves: “b”, “c”.")
 
 
 def test_the_mark_goes_with_the_dispatch(solved):

@@ -2443,6 +2443,9 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                 </table>
               </div>
               <CostReasons rows={redTable.options} testId="eh-redundancy-cost-reason" />
+              {redTable.reserves_note && (
+                <p className="text-[10px] text-warn" data-testid="eh-redundancy-reserves">{redTable.reserves_note}</p>
+              )}
             </div>
           )}
 
@@ -2510,6 +2513,9 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                 </table>
               </div>
               <CostReasons rows={levTable.options} testId="eh-levers-cost-reason" />
+              {levTable.reserves_note && (
+                <p className="text-[10px] text-warn" data-testid="eh-levers-reserves">{levTable.reserves_note}</p>
+              )}
               {leverBaseLine(levTable, eur) && (
                 <p className="text-[10px] text-muted" data-testid="eh-levers-base">
                   {leverBaseLine(levTable, eur)}
