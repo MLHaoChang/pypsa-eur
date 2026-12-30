@@ -48,6 +48,7 @@ import xarray as xr
 
 from services.adequacy.smoothing import checkpoint_mwh, oscillation_mwh, step_mwh
 from services.design_intent import backup_energy_mwh, bridge_reserve_mwh
+from services.period_utils import active_assets, is_multi_period
 from services.solver.runtime import _safe_log
 from services.solver.split_storage import _nominal
 
@@ -315,7 +316,7 @@ def _reach_of_each(n: pypsa.Network) -> dict[str, tuple[float, float]]:
         if charger is None:
             continue
         p = _upper(n.links, "p_nom", charger)
-        on = n.components["Store"].get_activity_mask()[s].to_numpy()
+        on = _on(n, "Store", s)
         window = float((n.get_switchable_as_dense("Store", "e_max_pu")[s]
                         - n.get_switchable_as_dense("Store", "e_min_pu")[s])[on].min())
         hours = math.nan
@@ -335,9 +336,16 @@ def _reach_of_each(n: pypsa.Network) -> dict[str, tuple[float, float]]:
 
 def _least(n: pypsa.Network, component: str, attr: str, name: str, sign: float = 1.0) -> float:
     """The lowest hourly availability of the asset while it is in service."""
-    c = n.components[component]
     hourly = sign * n.get_switchable_as_dense(component, attr)[name]
-    return float(hourly[c.get_activity_mask()[name].to_numpy()].min())
+    return float(hourly[_on(n, component, name)].min())
+
+
+def _on(n: pypsa.Network, component: str, name: str) -> np.ndarray:
+    """Per snapshot whether the asset is in service, in the years the solve counts, which PyPSA's own mask does not."""
+    if not is_multi_period(n):
+        return n.components[component].get_activity_mask()[name].to_numpy()
+    runs = [p for p in n.investment_periods if active_assets(n, component, p)[name]]
+    return n.snapshots.get_level_values(0).isin(runs)
 
 
 def _share(p: float, *available: float) -> float:

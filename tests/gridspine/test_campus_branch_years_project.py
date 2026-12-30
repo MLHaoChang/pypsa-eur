@@ -111,6 +111,19 @@ def test_a_line_without_a_build_year_stands_from_the_first_period(life, want):
     assert {k: old[k]["value"] for k in ("build_year", "lifetime") if k in old} == want
 
 
+@pytest.mark.parametrize("build", [0, 2030])
+def test_a_line_with_a_cost_and_no_lifetime_stands_as_long_as_the_solve_assumed(build):
+    n = staged_lines()
+    n.meta = {"assumed_lifetime": 8}
+    n.lines["overnight_cost"] = [1000.0, math.nan, math.nan]
+    n.lines.loc["old", ["build_year", "lifetime"]] = [build, math.inf]
+    spec = draft_campus(n).spec
+    old = spec["campus"]["cables"]["OLD"]
+    assert (old["build_year"]["value"], old["lifetime"]["value"]) == (2030, 8.0)
+    del old["build_year"], old["lifetime"]
+    assert branch_year_differences(n, spec)["later"] == {"OLD": [2040]}
+
+
 def test_a_project_of_one_period_states_no_years():
     n = staged_lines()
     one = pypsa.Network()

@@ -107,6 +107,8 @@ from gridspine.ingest.load_pf import (
     refuse_unusable_demand,
     stated_demands,
 )
+from gridspine.producers.service_years import in_service as row_in_service
+from gridspine.producers.service_years import start_and_life
 from gridspine.producers.unsolved_hours import has_unsolved_hours
 from gridspine.schema.campus import (
     P_TOL_MW,
@@ -1161,13 +1163,9 @@ def _years(n, table, *names) -> dict:
     there. Of several rows (the links of one connection) from the first one's start to the last one's end."""
     if not isinstance(n.snapshots, pd.MultiIndex):
         return {}
-    spans = []
-    for name in names:
-        build, life = (float(table.at[name, c]) if c in table.columns else d
-                       for c, d in (("build_year", 0.0), ("lifetime", math.inf)))
-        if not build > 0:
-            build = min(int(p) for p in n.investment_periods) if math.isfinite(life) else 0
-        spans.append((build, build + life if math.isfinite(life) and life > 0 else math.inf))
+    start, life = start_and_life(n, table.loc[list(names)])
+    entered = table["build_year"] if "build_year" in table.columns else pd.Series(0.0, index=table.index)
+    spans = [(start[x] if math.isfinite(life[x]) or 0 < entered[x] < math.inf else 0, start[x] + life[x]) for x in names]
     build, end = min(b for b, _ in spans), max(e for _, e in spans)
     out = {"build_year": {"value": int(build), "source": PROJECT}}
     if math.isfinite(end):
@@ -1722,7 +1720,8 @@ def _active(n, tbl, name, period, multi):
         return False
     if not multi or "build_year" not in getattr(n, tbl).columns:
         return True
-    return bool(n.get_active_assets(_COMPONENT[tbl], period)[name])
+    row = getattr(n, tbl).loc[[name]]
+    return bool(row.iloc[0].get("active", True)) and bool(row_in_service(n, row, period).iloc[0])
 
 
 def campus_hourly(n, campus):

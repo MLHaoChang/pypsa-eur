@@ -916,13 +916,14 @@ def _switched_off(whole, view, src, crit) -> tuple[list[dict], dict]:
     ``{bus: branch}``, the units' buses whose branch is switched off."""
     from services.adequacy.copt import solved_capacity
     from services.adequacy.slack import slack_generator_mask
+    from services.period_utils import assumed_life, in_service
 
     def off(comp: str):
         df = getattr(whole, comp)
         df = df[~df.active.astype(bool) & ~df.index.isin(getattr(view, comp).index)]
         if isinstance(view.label, int):
-            built = df.build_year <= view.label
-            df = df[built & (view.label < df.build_year + df.lifetime)]
+            first = min(whole.investment_periods)
+            df = df[in_service(df, view.label, first, assumed_life(whole))]
         return df
 
     out: list[dict] = []

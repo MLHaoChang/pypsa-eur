@@ -99,7 +99,7 @@ from services import campus_island_sync, grid_code_setting, out_of_date, project
 from services.provenance_graph import Pin, pin_broken, pin_stale
 # DC 14 S3: the layout pin's records (beside the campus file, in the run).
 from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
-from services.gridspine_service import CAPACITY_EXPANSION, kind_of
+from services.gridspine_service import CAPACITY_EXPANSION, kind_of, years_read_otherwise
 from services.request_text import sendable
 
 # Guarded like services/gridspine_service.py, for the same reason: the frozen
@@ -1872,6 +1872,21 @@ def _counted_unbuilt(run: Path) -> bool:
     return all(f.is_file() for f in files) and _unbuilt_in_run(run, *map(_file_digest, files))
 
 
+@_or_out_of_date
+def _units_in_other_years(run: Path) -> bool:
+    """The run had a unit in service in other years than the solve of its project (E1-47)."""
+    if not (run / cs.CAMPUS_MANIFEST).is_file():
+        return False
+    m = json.loads((run / cs.CAMPUS_MANIFEST).read_text())
+    if "years_rule" in m or not m.get("network_path"):
+        return False
+    named = Path(m["network_path"])                        # the project may have moved since: its own file of that name
+    read = next((f for f in (run.parent.parent / named.name, named)
+                 if f.is_file() and _file_digest(f) == m.get("network_sha256")), None)
+    # None: a changed or missing project is out of date by itself.
+    return read is not None and years_read_otherwise(read, m["network_sha256"])
+
+
 class RunUnreadable(RuntimeError):
     """Whether the campus run still matches the project cannot be told: a file it is compared with is missing."""
 
@@ -1884,6 +1899,7 @@ RUN_CHOSEN_HOURS = "chosen_hours"
 RUN_LINKS_UNCHECKED = "links_unchecked"
 RUN_UNIT_NOT_BUILT = "unit_not_built"
 RUN_CABLE_FULL_CURRENT = "cable_full_current"
+RUN_OTHER_YEARS = "other_years"
 RUN_GRID_CODE_CHANGED = "grid_code"
 RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
 
@@ -1925,7 +1941,8 @@ def _older_checks(d: Path) -> list[str]:
     return [name for name, applies in ((RUN_CHOSEN_HOURS, _judged_chosen_hours_only(d)),
                                        (RUN_LINKS_UNCHECKED, unstated_not_recorded(run)),
                                        (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run)),
-                                       (RUN_CABLE_FULL_CURRENT, _cable_bought_at_full_current(d))) if applies]
+                                       (RUN_CABLE_FULL_CURRENT, _cable_bought_at_full_current(d)),
+                                       (RUN_OTHER_YEARS, _units_in_other_years(run))) if applies]
 
 
 def _stale(project, d: Path) -> bool:

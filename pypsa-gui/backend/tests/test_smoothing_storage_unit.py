@@ -359,6 +359,22 @@ def test_the_years_before_a_battery_is_built_do_not_hold_it_back(split, before):
 
 
 @LAYOUTS
+def test_a_battery_without_a_build_year_is_read_in_the_years_it_is_there(split):
+    """In service from the first period, for its five years (E1-47); its series say nothing for the time after."""
+    n = _staged(2030, 2040)
+    _candidate(n, "new", split, 0, p_nom=30.0, lifetime=5.0)
+    until = pd.Series(1.0, index=n.snapshots)
+    until.loc[2040] = 0.0
+    if split:
+        n.stores_t.e_max_pu["new"] = until
+    else:
+        n.storage_units_t.p_max_pu["new"] = until
+    reach = EF.smoothing_reaches(n)
+    assert reach[2030][0] == pytest.approx(30.0) and reach[2030][1] > 0.0
+    assert reach[2040] == (0.0, 0.0)
+
+
+@LAYOUTS
 @pytest.mark.parametrize(
     "floors",
     [
@@ -496,6 +512,17 @@ def test_a_battery_with_an_hour_without_power_reaches_nothing_however_large():
     n = _flat()
     _unit(n, p_max_pu=0.0)
     assert EF.smoothing_reach(n)[0] == 0.0
+
+
+def test_a_battery_without_a_build_year_reaches_what_it_can_from_the_first_period_on():
+    n = _flat()
+    _unit(n, p_nom_max=40.0, lifetime=5.0)
+    n.set_investment_periods([2030, 2040])
+    n.storage_units_t.p_max_pu["fast"] = 0.5
+    n.storage_units_t.p_min_pu["fast"] = -0.5
+    n.storage_units_t.p_max_pu.loc[2040, "fast"] = 0.0  # its life has ended
+    reach = EF.smoothing_reaches(n)
+    assert reach[2030][0] == pytest.approx(20.0) and reach[2040][0] == 0.0
 
 
 def test_a_marked_store_without_its_charger_adds_no_reach():

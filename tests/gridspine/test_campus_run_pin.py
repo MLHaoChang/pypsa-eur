@@ -61,6 +61,7 @@ _VOLATILE = {
         "network_sha256",
         "load_demands",
         "branch_years",
+        "years_rule",
     )
 }
 

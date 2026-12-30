@@ -2051,14 +2051,15 @@ def _matpower_snapshot(live, text: str):
 
 def _in_service(live, at):
     """``live`` with only the rows that exist and are on in the snapshot ``at`` left on."""
-    from services.solver.periodized_costs import _static_private_copy
+    from services.period_utils import active_assets
+    from services.period_utils import static_private_copy
 
     # PyPSA refuses to copy a network that still holds its solver model.
-    without_model = _static_private_copy(live)
+    without_model = static_private_copy(live)
     without_model._model = None
     copy = without_model.copy(snapshots=live.snapshots[:0])
     for cls in MATPOWER_CLASSES - {"Bus"}:
-        mask = live.c[cls].get_activity_mask().loc[at]
+        mask = active_assets(live, cls, at[0] if isinstance(at, tuple) else None)
         copy.static(cls)["active"] = mask.reindex(copy.static(cls).index).astype(bool)
     return copy
 
@@ -2072,11 +2073,11 @@ def _as_built(live, at):
     from services.adequacy.activity import period_capacities
     from services.provenance_graph import runs
     from services.solver import built_rings
-    from services.solver.periodized_costs import _static_private_copy
+    from services.period_utils import static_private_copy
 
     if not live.is_solved or runs.kept_run_withheld(live):
         return None
-    n, sized, limits = _static_private_copy(live), 0, {}
+    n, sized, limits = static_private_copy(live), 0, {}
     for cls, comp, nom in (
         ("Generator", "generators", "p_nom"),
         ("Line", "lines", "s_nom"),
@@ -2095,8 +2096,8 @@ def _as_built(live, at):
             sized += 1
             if name in steps:
                 size = steps[name]
-                table.at[name, "build_year"] = 0
-                table.at[name, "lifetime"] = np.inf
+                table.at[name, "build_year"] = int(at[0])
+                table.at[name, "lifetime"] = 1.0
             if size <= built_rings.HELD:
                 table.at[name, "active"] = False
                 continue
