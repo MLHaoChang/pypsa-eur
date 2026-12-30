@@ -110,8 +110,9 @@ def at_bad_ends(inputs):
 
 def worse_end(inputs, run):
     """``(the fleet, run(it))`` for a fleet ``at_bad_ends``. The outage table that chose those ends knows no stores, and
-    a store can turn the order round, so with one the plants are also run at their other ends; the case with more
-    hours short counts."""
+    a store can turn the order round, so with one the plants are also run at their other ends. The worse verdict of the
+    two counts, and with the same one the case with more hours short: both must reach the goal, and the draws behind
+    each are as many as it takes (E4-27)."""
     first = run(inputs)
     if not inputs.storage or not any(u.joint for u in inputs.units):
         return inputs, first
@@ -123,6 +124,13 @@ def worse_end(inputs, run):
         ),
     )
     second = run(turned)
-    if float(second["lole_hours"]) > float(first["lole_hours"]):
+
+    def how_bad(res):
+        verdict = (res.get("goal") or {}).get("verdict")
+        return ("pass", "not_confident", "miss").index(verdict or "pass"), float(
+            res["lole_hours"]
+        )
+
+    if how_bad(second) > how_bad(first):
         return turned, second
     return inputs, first

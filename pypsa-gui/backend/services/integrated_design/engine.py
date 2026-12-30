@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 import pypsa
 
-from services.adequacy import one_unit
+from services.adequacy import one_unit, run_up
 from services.adequacy.board_faults import LayoutError
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
@@ -76,6 +76,35 @@ _FULL_STORES = C.LeftOut(
     "Every modelled period starts with full batteries, so their help at its start is too good",
     C.WORSE,
 )
+
+
+#: Where the range covers empty and full storage at the start (``Yearly.start_unknown``).
+_START_CUT = (
+    "The repair time of “{name}” is too long to tell how full the storage starts, so the range covers empty and full "
+    "storage. Check this repair time."
+)
+_NOT_SETTLED = (
+    "The level of the storage does not settle, so the range covers empty and full storage at the start. If the storage "
+    "should refill, check that enough supply can charge it."
+)
+
+
+def _storage_left_out(inputs, plan=None) -> tuple[C.LeftOut, ...]:
+    """What the simulation says about the storage at the start: full where the modelled hours are the whole year, and
+    otherwise as the hours before leave it (``run_up``), each stretch on its own. ``plan``: ``Yearly.start_unknown``."""
+    out = [] if all(run_up.repeated(inputs)) else [_FULL_STORES]
+    alone = max(
+        len(run_up.stretches_in(inputs, *period)) if again else 1
+        for period, again in zip(inputs.periods, run_up.repeated(inputs), strict=True)
+    )
+    if alone > 1:
+        text = run_up.EACH_ALONE.format(n=alone)
+        out.append(C.LeftOut("stretches_alone", text, C.BETTER))
+    if plan is not None:
+        out.append(C.LeftOut("storage_start", _START_CUT.format(name=plan.longest) if plan.refills else _NOT_SETTLED, C.EITHER))  # fmt: skip
+    return tuple(out)
+
+
 _SMALLER_BATTERY = C.LeftOut(
     "battery_failures",
     "A battery that can fail is simulated as a smaller one that never fails",
@@ -473,7 +502,11 @@ class Judge:
             draws=drawn.draws,
             counted=s.counted,
             # Where a battery counts, what its simulation leaves out keeps the answer open.
-            held_back=(*fixed["held_back"], _FULL_STORES, _SMALLER_BATTERY)
+            held_back=(
+                *fixed["held_back"],
+                *_storage_left_out(s.fleet.inputs, drawn.start_unknown),
+                _SMALLER_BATTERY,
+            )
             if off_grid and matters
             else fixed["held_back"],
             assumed=fixed["assumed"],
@@ -834,7 +867,10 @@ def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
         *offered.left_out,
     ]  # fmt: skip
     if fleet.inputs.storage:
-        out += [_FULL_STORES, _SMALLER_BATTERY] if off_grid else [_FULL_STORES]
+        out += [
+            *_storage_left_out(fleet.inputs, fleet.start_unknown()),
+            *([_SMALLER_BATTERY] if off_grid else []),
+        ]
     new = {x for names in offered.members.values() for x in names}
     own = [u for u in fleet.inputs.units if u.name.removeprefix("link:") not in new]
     if text := one_unit.assumed_text(one_unit.assumed_rows(own)):

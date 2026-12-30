@@ -13,11 +13,12 @@ import threading
 import types
 from pathlib import Path
 
+import numpy as np
 import pypsa
 import pytest
 
 import project_templates.eh_templates as T
-from services.adequacy import ram_inputs
+from services.adequacy import mc, ram_inputs
 from services.adequacy.island_config import SIDECAR_NAME, load_island_config, validate
 from services.integrated_design import candidates, engine, inputs, job, store, words
 from services.integrated_design import contracts as C
@@ -335,6 +336,39 @@ def test_what_the_first_version_does_not_do_is_in_the_result(plain):
     assert r.money_year == 2030
 
 
+def test_what_the_start_of_the_storage_leaves_out():
+    """Full stores only where the modelled hours are the whole year; separate stretches carry nothing over."""
+
+    def said(size, **more):
+        x = mc.MCInputs(units=(), residual=np.ones(size), weights=np.full(size, 8760 / size), periods=(("ALL", 0, size),), nyears=1.0, **more)  # fmt: skip
+        return [(o.id, o.effect) for o in engine._storage_left_out(x)]
+
+    assert said(8760) == [("full_stores", C.WORSE)]
+    assert said(24) == []
+    assert said(48, stretches=(24,)) == [("stretches_alone", C.BETTER)]
+
+
+@pytest.mark.parametrize("cut, refills, said", [(True, True, "too long to tell how full"), (True, False, "does not settle"), (False, False, "does not settle")])  # fmt: skip
+def test_a_range_over_empty_and_full_storage_says_why(tmp_path, monkeypatch, cut, refills, said):  # fmt: skip
+    """In the list of what is not counted, and among the reasons of a figure that the battery counts in."""
+    n = site(outage_rate_value=0.1, mttr_hours=12.0)
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
+    n.add("Generator", "main", bus="main", p_nom=12.0, carrier="e", **own)
+    n.add("StorageUnit", "pack", bus="main", carrier="battery", p_nom=100.0, max_hours=0.4, outage_rate_value=0.0, mttr_hours=1.0)  # fmt: skip
+    real = mc.run_up_plan
+
+    def plan(*args, **kw):
+        made = real(*args, **kw)
+        return made and dataclasses.replace(made, shortened=cut, refills=refills, longest="main")  # fmt: skip
+
+    monkeypatch.setattr(mc, "run_up_plan", plan)
+    r = design(tmp_path, n).result
+    for there in (r.left_out, figure(r.baseline.result).held_back):
+        (x,) = [x for x in there if x.id == "storage_start"]
+        assert said in x.text and ("“main”" in x.text) is refills
+
+
 def test_the_money_of_a_set(tmp_path):
     """The engine runs at 40 instead of 60 €/MWh for 10 MW all year, and costs 10 MW × 1000 € a year."""
     r = design(tmp_path, site(spare_cost=40.0)).result
@@ -507,10 +541,11 @@ def test_a_goal_that_a_battery_could_reach_is_not_missed(tmp_path):
     """Half the load comes from an engine that is out a fifth of the time, and a battery of the site could cover it."""
     n = site(q=0.001)
     n.links.loc["tie", "p_nom"] = 5.0
-    own = dict(bus="main", p_nom=5.0, outage_rate_basis="FOR")
-    n.add("Generator", "engine", carrier="old", outage_rate_value=0.2, mttr_hours=6.0, **own)  # fmt: skip
+    own = dict(bus="main", outage_rate_basis="FOR")
+    # The engine has 3 MW to spare, which refill the battery.
+    n.add("Generator", "engine", carrier="old", p_nom=8.0, outage_rate_value=0.2, mttr_hours=6.0, **own)  # fmt: skip
     n.add("Carrier", "battery")
-    n.add("StorageUnit", "store", carrier="battery", max_hours=100.0, outage_rate_value=0.0, mttr_hours=24.0, **own)  # fmt: skip
+    n.add("StorageUnit", "store", carrier="battery", p_nom=5.0, max_hours=100.0, outage_rate_value=0.0, mttr_hours=24.0, **own)  # fmt: skip
     row = design(tmp_path, n, hours(1_000.0)).result.baseline.result
     i = figure(row)
     (helped,) = i.beside
@@ -686,7 +721,7 @@ def test_a_battery_of_the_site_is_named_with_its_best_help_beside(tmp_path):
     base = r.baseline.result
     (use,) = base.batteries
     assert (use.battery, use.use) == ("pack", C.BATTERY_HELD)
-    assert {"full_stores"} <= {x.id for x in r.left_out}
+    assert "full_stores" not in {x.id for x in r.left_out}
     i = figure(base)
     # A battery whose help is not counted keeps nothing open with its own failure data.
     one_more = next(x for x in r.upgrade.simulated if x.units == C.UnitSet({"more": 1}))
@@ -792,12 +827,12 @@ def test_more_sets_than_there_is_time_for(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("out,least,most", [(0.0, 500, 700), (0.9, 800, 960)])
 def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
-    """One engine of 10 MW that is out a tenth of the time, and a battery for 4 h, or one that is seldom there: under
+    """One engine of 12 MW for 10 MW that is out a tenth of the time, and a battery for 4 h, or one that is seldom there: under
     876 h, and no second figure."""
     n = site(outage_rate_value=0.1, mttr_hours=12.0)
     n.links.loc["tie", "p_max_pu"] = 0.0
     own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
-    n.add("Generator", "main", bus="main", p_nom=10.0, carrier="e", **own)
+    n.add("Generator", "main", bus="main", p_nom=12.0, carrier="e", **own)
     pack = dict(p_nom=100.0, max_hours=0.4, outage_rate_value=out, mttr_hours=1.0)
     n.add("StorageUnit", "pack", bus="main", carrier="battery", **pack)
     r = design(tmp_path, n).result
@@ -807,7 +842,8 @@ def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
     assert [b.use for b in base.batteries] == [C.BATTERY_OFF_GRID]
     assert least < i.value < most and i.beside == () and not i.battery_matters
     assert "battery_failures" in {x.id for x in r.left_out}
-    assert ({"battery_failures", "full_stores"} <= ids(base)) == (out == 0)
+    assert ("battery_failures" in ids(base)) == (out == 0)
+    assert "full_stores" not in {x.id for x in r.left_out} | ids(base)
 
 
 # --- refused by name ------------------------------------------------------------------------------------------------
