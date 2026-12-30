@@ -1053,7 +1053,7 @@ def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp
 
     monkeypatch.setattr(rows, "campus_f_hz", unreadable)
     limit = normal_operation.holds_island(got, own, folder)
-    cannot = "Island requirements: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
+    cannot = "Settings for running without the grid: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
     assert (limit.state, limit.reason) == (C.NOT_JUDGED, cannot)
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
     assert (got.impossible, got.without_rule) == (False, cannot)
@@ -1070,6 +1070,8 @@ def _short(row: str, much: str) -> str:
     ("grid-forming MVA in the steady island (GFM storage and gensets) below (1 + gfm_margin) × the critical load and the site's losses: short by 4.2 MVA. Without the site's losses (1 MW) it would hold. Nothing this solve can size adds to it", "(4.2 MVA short)"),
     (_short("Island-n1-up-bess_new", "1.234e+01"), "the others have too little power in reserve (12.3 MW short)"),
     (_short("Island-ups-bridge-ups_battery-2030", "2"), "(2 MWh short)"),
+    (_short("Island-energy", "1.2345e+04"), "(12,300 MWh short)"),
+    (_short("Island-energy", "1.2345e+06"), "(1,230,000 MWh short)"),
     (_short("Island-something-new-2030", "2"), "do not meet a limit for running without the grid"),
     ("island_config.json is not a valid island config: units: gfm", "Fix them in the Island block of Grid study (Expert)"),
     ("island constraints need evenly spaced snapshots; found steps of [1, 2] h", "Change the Snapshot window in Model Horizon"),
@@ -1077,7 +1079,16 @@ def _short(row: str, much: str) -> str:
 def test_why_the_rule_is_not_kept_is_told_in_plain_words(told, says):
     got = normal_operation.plain_reason(told)
     assert says in got and not got.endswith(".")
-    for own in ("Island-", "RoCoF", "N+k", "gfm", "GFM", ".json", "_"):
+    for own in (
+        "Island-",
+        "RoCoF",
+        "N+k",
+        "gfm",
+        "GFM",
+        ".json",
+        "_",
+        "Island requirements",
+    ):
         assert own not in got
 
 
