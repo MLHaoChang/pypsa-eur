@@ -58,13 +58,26 @@ def _read_campus(path: str, _mtime: int, _size: int) -> pd.DataFrame:
     return gl.campus_load_pf(load_yaml(Path(path).read_bytes()))
 
 
-def _campus(folder: Path | None) -> pd.DataFrame | None:
-    """What the campus file says of the loads; None without a file. A file that cannot be read raises."""
+def _campus(folder: Path | None, n) -> tuple[pd.DataFrame | None, list[str]]:
+    """What of the campus file counts for the loads and Links of ``n``, None without a file, and the names whose number
+    in it does not, because a load and a Link share them (`gl.campus_pf_of`). A file that cannot be read raises."""
     path = folder.joinpath(*CAMPUS_PATH) if folder else None
     if path is None or not path.is_file():
-        return None
+        return None, []
     st = path.stat()
-    return _read_campus(str(path), st.st_mtime_ns, st.st_size)
+    campus = _read_campus(str(path), st.st_mtime_ns, st.st_size)
+    return (campus, []) if n is None else gl.campus_pf_of(n, campus)
+
+
+def _shared_line(names: list[str]) -> str:
+    """That the numbers typed in the campus file for ``names`` are not used, and what to do. No full stop."""
+    one = len(names) == 1
+    return (
+        f"the campus file's power factor{'' if one else 's'} for {_named([f'“{x}”' for x in names])} "
+        f"{'is' if one else 'are'} not used, because a load and a link have "
+        f"{'that name. Rename' if one else 'each of these names. For each name, rename'} one of the two in the project, "
+        "and give its unit in the campus file the same new name"
+    )
 
 
 def campus_changed(ctx, state: dict) -> list[str]:
@@ -72,14 +85,17 @@ def campus_changed(ctx, state: dict) -> list[str]:
     ``state`` did. A load that takes the project's own number is not among them: the file does not move its result."""
     recorded = stored_flow.campus_pf(state.get(CAMPUS_KEY))
     table = stored_flow.load_table(state.get(RESULT_KEY))
+    n = getattr(ctx, "network", None)
     if gl is None or recorded is None or table is None:
         return []
     rows = [r for r in table["rows"] if r["source"] in (gl.CAMPUS_FILE, gl.DEFAULT)]
     try:
-        campus = _campus(_folder(ctx))
+        campus, _ = _campus(_folder(ctx), n)
         now = {} if campus is None else campus["pf"].to_dict()
     except Exception:  # noqa: BLE001 - any unreadable file is one state: it may hold a number for any of them
-        return [r["load"] for r in rows] if recorded["readable"] else []
+        return (
+            list(dict.fromkeys(r["load"] for r in rows)) if recorded["readable"] else []
+        )
     # a load that ``without`` does not name reads as changed
     without = recorded["without"]
 
@@ -87,11 +103,12 @@ def campus_changed(ctx, state: dict) -> list[str]:
         given_none = gl.LOAD_PF if _is_link(r) else without.get(r["load"])
         return now.get(r["load"], given_none)
 
-    return [
+    changed = (
         r["load"]
         for r in rows
         if (at := factor(r)) is None or abs(at - r["pf"]) > gl.PF_SAME
-    ]
+    )
+    return list(dict.fromkeys(changed))  # a load and a Link can share a name
 
 
 def _is_link(row: dict) -> bool:
@@ -204,7 +221,7 @@ def without_card(ctx, name: str | None = None) -> list[dict]:
         return []
     folder = _folder(ctx)
     try:
-        campus = _campus(folder)
+        campus, _ = _campus(folder, n)
     except Exception:  # noqa: BLE001 - the flow itself says that the file could not be read
         logger.warning("campus file not read for the load field", exc_info=True)
         campus = None
@@ -275,9 +292,9 @@ def applied(n, ctx, phase):
             None,
         )
         return
-    folder, error = _folder(ctx), None
+    folder, error, shared = _folder(ctx), None, []
     try:
-        campus = _campus(folder)
+        campus, shared = _campus(folder, n)
     except Exception as exc:  # noqa: BLE001 - said beside the result, never silently the default
         logger.warning("campus file not read for the load flow", exc_info=True)
         campus, error = (
@@ -287,6 +304,8 @@ def applied(n, ctx, phase):
         phase(
             f"Stage 2: {error[0].upper()}{error[1:]}; its power factors are not used."
         )
+    if shared:
+        phase(f"Stage 2: {_shared_line(shared)}.")
     gl.refuse_unusable_demand(n)
     kinds = _kinds(folder, n)
     q, table = gl.load_mvar(n, kinds, campus, _imported(folder))
@@ -313,6 +332,7 @@ def applied(n, ctx, phase):
                     "campus_file": campus is not None,
                     "links": [],
                     "links_counted": True,
+                    "shared_names": shared,
                 },
                 CAMPUS_KEY: {"readable": error is None, "without": without},
             },
@@ -390,8 +410,8 @@ def _buses_behind(n, link: str) -> set[str]:
 
 def behind(n, link: str) -> tuple[pd.Series, list[dict], str | None]:
     """The Mvar per snapshot of the loads that ``link`` (bus0 grid, bus1 campus) feeds, on whichever AC bus behind it,
-    their rows (``gl.MVAR_TABLE``) with those of the Links that can draw power there (`link_terms`), and what could not
-    be read, by the load flow's rule, for the project being solved."""
+    their rows (``gl.MVAR_TABLE``) with those of the Links that can draw power there (`link_terms`), and what of the
+    campus file was not used, in words, by the load flow's rule, for the project being solved."""
     if gl is not None:
         gl.refuse_unusable_demand(n)
     return _behind(n, link, _solve_folder())
@@ -408,39 +428,33 @@ def _behind(
             [],
             NO_RULE,
         )
-    error = None
+    unread = None
     try:
-        campus = _campus(folder)
+        campus, shared = _campus(folder, n)
     except Exception as exc:  # noqa: BLE001 - said beside the result, never silently the default
         logger.warning("campus file not read for the converter sizing", exc_info=True)
-        campus, error = (
-            None,
-            f"the campus file could not be read ({type(exc).__name__})",
-        )
+        campus, shared = None, []
+        unread = f"the campus file could not be read ({type(exc).__name__}), so its power factors were not used"
     q, table = gl.load_mvar(n, _kinds(folder, n), campus, _imported(folder))
     loads = table[table["load"].isin(names)]
     links = []
     for name in _drawing(n, buses):
         pf, source = gl.link_pf(name, campus)
         links.append({"load": name, "component": LINK, "source": source, "pf": pf})
+    rows = [*json.loads(loads.to_json(orient="records")), *links]
+    shared = [x for x in shared if any(r["load"] == x for r in rows)]
     return (
         q[list(loads["load"])].sum(axis=1),
-        [*json.loads(loads.to_json(orient="records")), *links],
-        error,
+        rows,
+        unread or (_shared_line(shared) if shared else None),
     )
 
 
 def _drawing(n, buses: set[str]) -> dict[str, list[tuple[str, pd.Series]]]:
-    """`gl.link_draws` at ``buses``, of the ports where the Link's limits let it draw: not a fuel cell's."""
-    low, high = (n.get_switchable_as_dense("Link", c) for c in ("p_min_pu", "p_max_pu"))
+    """`gl.drawing_links` at ``buses``."""
     out = {}
-    for name, ports in gl.link_draws(n).items():
-        here = [
-            (bus, share)
-            for bus, share in ports
-            if bus in buses and max((share * x[name]).max() for x in (low, high)) > 0
-        ]
-        if here:
+    for name, ports in gl.drawing_links(n).items():
+        if here := [(bus, share) for bus, share in ports if bus in buses]:
             out[name] = here
     return out
 
@@ -477,8 +491,8 @@ def _named(items: list[str]) -> str:
 
 def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None:
     """What a result of the converter sizing on ``link`` says of the reactive demand it was sized for: the assumed
-    power factors in ``rows`` (`behind`), then all that makes the sizes too small, and a campus file it could not
-    read. It follows a colon and has no full stop. None when all of it is stated and counted."""
+    power factors in ``rows`` (`behind`), then all that makes the sizes too small, and what of the campus file was not
+    used. It follows a colon and has no full stop. None when all of it is stated and counted."""
     if gl is None:
         return NO_RULE
     said = []
@@ -501,7 +515,7 @@ def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None
             "counted, so the converters and the STATCOM can be too small"
         )
     if error:
-        said.append(f"{error}, so its power factors were not used")
+        said.append(error)
     said[1:] = [f"{x[0].upper()}{x[1:]}" for x in said[1:]]
     return ". ".join(said) or None
 

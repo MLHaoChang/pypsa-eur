@@ -3,7 +3,7 @@
 
 # 05 Commercial library: no "Save to library", no shared scope, no "update available", no live tariff lookup (K2, L1–L5)
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#2844, #2858, #2886, #2901, #2925, #2942, #2969, #3002, #3015, #3025, #3043, #3045), checked 2026-12-30; left: Saving to the library and 'Update available' work; live lookup lists only test hosts, PPA lookup is unbuilt, and the assistant cannot list updates.
 Owner: SCU05-L15-1.
 Blocked by: 03 for the inline pickers
 Design: `.scratch/project-workflow/library-and-live-lookup.md` §1–§3 and §5; commercial-finance.md §7 row K2. Related in flight: `project-io/03` (#1689: a project keeps a copy of each pinned payload).

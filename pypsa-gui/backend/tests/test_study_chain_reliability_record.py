@@ -154,6 +154,21 @@ def test_a_finished_study_marks_the_stage_with_what_a_copy_would_hand_on(case, s
 
 
 @CENTRE
+@pytest.mark.parametrize("limit", [1.0, 0.9], ids=["full", "limited"])
+def test_a_limited_connection_is_marked_as_counted(case, study, limit):
+    n = case.ctx().network
+    n.links["p_max_pu"] = limit
+    case.ctx().network_revision += 1
+    _solve_again(case)
+    study()
+    row = _row(case)
+    assert (row["status"], row["freshness"]) == ("done", "fresh")
+    assert row["record"].get(R.LIMITS_KEY, False) is (limit < 1)
+    table = json.loads((case.folder / SR.TABLE_FILE).read_text())
+    assert table.get(R.LIMITS_KEY, False) is (limit < 1)
+
+
+@CENTRE
 def test_the_numbers_are_a_three_futures_copys_bit_for_bit(case, study, tmp_path):
     study()
     mine = _row(case)["record"]
@@ -402,6 +417,8 @@ def test_one_stage_without_a_floor_leaves_the_whole_step_open(case, study):
     row = _row(case)
     assert row["record"] is None and not (case.folder / SR.TABLE_FILE).exists()
     assert str(last) in row["covers"] and row["state"] == "Not finished"
+    # The study gives its own verdict, so the diagram's word on the other stages stays out.
+    assert "goal is missed" not in row["covers"]
     assert row["covers"].endswith(ram_stage.NEEDS_DIAGRAM_THEN)
     assert row["next_run"]["runs"] == [marking.OPTIMISATION, marking.RELIABILITY_STUDY]
 
@@ -487,7 +504,7 @@ def test_entered_failure_data_are_no_assumption(case, study):
 @CENTRE
 def test_a_site_whose_diagram_cannot_be_drawn_stores_nothing(case, study, monkeypatch):
     def refuse(*a, **kw):
-        raise ram_stage.NothingHeld(ram_stage.NO_DIAGRAM, None, False)
+        raise ram_stage.NothingHeld(ram_stage.NO_DIAGRAM, None, {})
 
     monkeypatch.setattr(ram_stage, "exchange", refuse)
     study()
@@ -972,7 +989,7 @@ def test_what_helps_where_there_is_no_floor():
         == ram_stage.NEEDS_OUTAGE_DATA
     )
     for step in (ram_stage.LOWER_GOAL, ram_stage.NEEDS_OUTAGE_DATA):
-        held = ram_stage.NothingHeld("r", None, False, step)
+        held = ram_stage.NothingHeld("r", None, {}, step)
         assert held.network_edit is (step != ram_stage.LOWER_GOAL)
 
 

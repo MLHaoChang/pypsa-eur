@@ -18,6 +18,7 @@ import {
 } from './businessCaseReport'
 import { pctText, VOLUME_LABEL } from './businessCaseModel'
 import { writeOffLines } from './financeModel'
+import WithoutOwnerLine from './WithoutOwnerLine'
 import { fmtAmount } from './valueFlows'
 
 const words = (id: string) => id.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -143,6 +144,7 @@ function ReportView({ report, breakEvenLine, draftYears, onRemoveYears }: {
   return (
     <div className="space-y-3" data-testid="bc-report">
       {report.basis && <p className="text-muted" data-testid="bc-basis">Basis: {report.basis.label}{ccy && ` · ${ccy}`}</p>}
+      <WithoutOwnerLine flags={report.flags} section="business_case" testId="bc-without-owner" />
       {writeOffLines(report.flags).map(line => (
         <p key={line} className="text-muted" data-testid="bc-write-off">{line}</p>
       ))}

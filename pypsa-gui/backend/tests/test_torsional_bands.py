@@ -548,7 +548,7 @@ def _n(flagged=True):
 def test_a_shaped_band_no_battery_can_reach_is_not_cut():
     n = _n()
     n.links.loc["s charger", ["p_nom_max"]] = 6.0
-    t = SimpleNamespace(torsional=_cur(_row("pass_shaped")))
+    t = SimpleNamespace(torsional=_cur(_row("pass_shaped")), envelope={})
     c = slr._torsional(n, t, {"p_sm": 5.0})
     assert (c["ok"], c["lever"], c["cut"]) == (False, "none", {})
     assert c["note"] == (
@@ -561,7 +561,9 @@ def test_a_shaped_band_no_battery_can_reach_is_not_cut():
 
 
 def _check(t, p_sm=5.0, flagged=True):
-    return slr._torsional(_n(flagged), SimpleNamespace(torsional=t), {"p_sm": p_sm})
+    return slr._torsional(
+        _n(flagged), SimpleNamespace(torsional=t, envelope={}), {"p_sm": p_sm}
+    )
 
 
 def _cur(*rows, floor=8.0):
@@ -664,7 +666,9 @@ def test_the_torsional_cut_lands_in_history_with_its_source_and_is_not_added_to_
         }
         return [
             smoothing,
-            slr._torsional(_n(), SimpleNamespace(torsional=t), {"p_sm": p_sm}),
+            slr._torsional(
+                _n(), SimpleNamespace(torsional=t, envelope={}), {"p_sm": p_sm}
+            ),
         ]
 
     out = _loop(checks)
@@ -916,7 +920,9 @@ def test_a_sourced_cut_looser_than_the_merged_one_is_not_named():
         }
         return [
             smoothing,
-            slr._torsional(_n(), SimpleNamespace(torsional=t), {"p_sm": p_sm}),
+            slr._torsional(
+                _n(), SimpleNamespace(torsional=t, envelope={}), {"p_sm": p_sm}
+            ),
         ]
 
     first = _loop(checks)["rounds"][0]

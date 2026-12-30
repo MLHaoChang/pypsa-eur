@@ -42,7 +42,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
   campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, isWrongProjectKind, NO_LIMIT_DETAIL,
-  type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow,
+  type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow, type InfiniteValue,
   type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type PsseBundle, type TransformerSizing,
   NOT_CALCULATED,
 } from '../api/campusElectrical'
@@ -260,7 +260,8 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
             <p className="text-[12px] text-muted">
               A steady-state AC load-flow study of every hour of the hub's run. It sizes the transformers and the
               reactive compensation, checks short circuit against the switchgear, and checks the PCC against
-              the chosen grid code. It is not a dynamic study, and not a compliance certificate.
+              the chosen grid code. The purchases and the outage (N-1) screen are checked at every hour of the
+              project. It is not a dynamic study, and not a compliance certificate.
             </p>
           </PageSection>
         </div>
@@ -388,6 +389,7 @@ function CampusFileSection({ name, state, onChange }: {
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
         </div>
       )}
+      <InfiniteValues values={state.site_infinite ?? []} />
       {islandNotes.length > 0 && (
         <div data-testid="campus-island-notes" className="text-[11.5px] text-warn mb-2">
           {islandDiffer.length > 0 && <>
@@ -557,7 +559,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
       <p className="text-[11.5px] text-muted mt-2">
         The joint optimisation chooses every asset together instead of one need at a time, starting from the
         least-cost choice and re-checking each step by AC load flow. It takes minutes on a real site and runs in the
-        background; you can cancel it and keep the best choice found so far.
+        background; if you cancel it, the least-cost choice is kept.
         {closed ? ' The purchases and the joint optimisation do not support switches yet.'
           : !hasLeastCost && ' It needs a least-cost run first: run the study with assets bought from the library.'}
       </p>
@@ -614,10 +616,9 @@ function MilpProgress({ record, cancelling, onCancel, stale }: {
   return (
     <p data-testid="milp-progress" className={`text-[12px] mt-2 ${stale ? 'text-warn' : 'text-muted'}`}>
       {stale
-        ? `${ended}, but the least-cost run it started from has changed since: its result is stale. Run it again `
-          + 'before using it.'
+        ? `${ended}, but its result is out of date. Run it again before using it.`
         : record.state === 'cancelled'
-          ? `${ended}; the best choice it had found is shown under Joint optimisation.`
+          ? `${ended}; the least-cost choice is kept.`
           : `${ended}; its choice is shown under Joint optimisation.`}
     </p>
   )
@@ -950,6 +951,25 @@ const PF_NOTICE_MS = 8000
 /** Differing island values the campus file's note lists before "and N more". */
 const NOTES_SHOWN = 5
 
+const INFINITE: Record<InfiniteValue['what'], string> = {
+  reactive_demand: 'The reactive demand of', demand: 'The power demand of', size: 'The size of', hours: 'The storage hours of',
+  length: 'The length of', resistance: 'The resistance of', reactance: 'The reactance of', susceptance: 'The susceptance of',
+  efficiency: 'The efficiency of', lowest_limit: 'The minimum flow of', voltage: 'The voltage of bus',
+  fault_level: 'The grid’s fault level at',
+}
+function InfiniteValues({ values }: { values: InfiniteValue[] }) {
+  if (!values.length) return null
+  const more = values.length - NOTES_SHOWN
+  return (
+    <div data-testid="campus-infinite-values" className="text-[11.5px] text-warn mb-2">
+      {values.slice(0, NOTES_SHOWN).map(v => (
+        <p key={`${v.what} ${v.name}`}>{INFINITE[v.what]} “{v.name}” {v.what === 'hours' ? 'are infinite, so they are not used here. Correct them' : 'is infinite, so it is not used here. Correct it'} in the project.</p>
+      ))}
+      {more > 0 && <p>and {more} more infinite {more === 1 ? 'value is' : 'values are'} not used here.</p>}
+    </div>
+  )
+}
+
 /** Opens the Grid study panel with a Back pill to the results tab the link sits in. */
 function openGridStudyFrom(tab: Exclude<CampusResultsPart, 'all'>) {
   withReturnFrom(() => openPanel('scenarios', 'campusStudy'), ALL_TABS.find(t => t.id === tab)?.label)
@@ -1097,6 +1117,13 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
         </p>
       )}
       {design && <CampusInvestmentSection state={state} />}
+      {!design && r.investment_out_of_date && (
+        <p data-testid="grid-code-out-of-date" role="status"
+           className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
+          Out of date: the checks with the purchased assets looked at the critical hours only, so they can fail at
+          another hour. Run the study again before using them.
+        </p>
+      )}
 
       {grid && <PageSection
         panelSection="grid_code_results"
@@ -1142,8 +1169,10 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                         <HoursNote text={`Worst ${num(now.value, 3)} ${now.unit ?? ''}`.trim()
                           + (now.limit != null && now.limit !== limit ? `, limit ${num(now.limit, 3)}` : '')} />
                       )}</td>
-                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />
-                      {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures, r.hours?.hours_total)} />}</td>
+                    <td className="pr-3 align-top">{invested && r.investment_out_of_date
+                      ? <span className="whitespace-nowrap"><Tag tone="neutral">out of date</Tag></span>
+                      : <><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />
+                        {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures, r.hours?.hours_total)} />}</>}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
                       {value == null ? '—' : `${num(value, 3)} ${c.unit ?? ''}`} <span className="block text-muted">{at}</span>
                     </td>
@@ -1263,7 +1292,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
         )}
       </PageSection>
 
-      <PageSection title="Reactive compensation" hint="after the inverters' own headroom, sized to the worst hour">
+      <PageSection title="Reactive compensation" hint="after the inverters' own headroom, sized to the worst hour. Recommended is an estimate with the design margin. The purchase has no margin: the limit itself decides">
         <TableScroll>
           <table className="w-full text-[12px]">
             <tbody>

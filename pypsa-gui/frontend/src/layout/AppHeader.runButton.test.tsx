@@ -8,6 +8,8 @@ import AppHeader from './AppHeader'
 import { useSimulationStore } from '../store/simulationStore'
 import { useUIStore } from '../store/uiStore'
 import { WRITABLE } from '../utils/lockState'
+import { saveProjectQuietly } from '../utils/projectActions'
+import toast from 'react-hot-toast'
 
 const queue = vi.hoisted(() => ({
   jobs: [] as Array<{ id: string; project_id: string; status: string; position: number | null }>,
@@ -78,5 +80,20 @@ describe('the Run button', () => {
     vi.setSystemTime(Date.now() + 700)
     await act(async () => { fireEvent.click(abort) })
     expect(queue.abort).toHaveBeenCalledWith('job-1')
+  })
+
+  it.each([
+    [true, 'Not saved: saving would remove stored results. Choose Save to decide.'],
+    [false, 'Save failed — cannot queue the solve.'],
+  ])('a refused save queues nothing and says why (stored results: %s)', async (saveHeldForResults, words) => {
+    const said = vi.spyOn(toast, 'error').mockImplementation(() => '')
+    vi.mocked(saveProjectQuietly).mockResolvedValueOnce(false)
+    useUIStore.setState({ saveHeldForResults })
+    render(header())
+    const run = await screen.findByTestId('run-button')
+    await act(async () => { fireEvent.click(run) })
+    expect(said).toHaveBeenCalledWith(words)
+    expect(queue.enqueue).not.toHaveBeenCalled()
+    useUIStore.setState({ saveHeldForResults: false })
   })
 })

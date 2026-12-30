@@ -232,7 +232,9 @@ def _run_ram(r: StageRun) -> None:
 
     target, judged = _ram_target(r)
 
-    def skip(reason: str, by_period: dict | None = None, counted: bool = False) -> None:
+    def skip(
+        reason: str, by_period: dict | None = None, counted: dict | None = None
+    ) -> None:
         # Recorded skipped with its reason, never failed: planning still runs,
         # with no floor, and the record says why (record.evaluate settles it).
         _record(
@@ -243,7 +245,7 @@ def _run_ram(r: StageRun) -> None:
             network_fingerprint=r.network_fingerprint,
             judged=judged,
             by_period=by_period,
-            schedule_counted=counted,
+            **(counted or {}),
         )
 
     if target is None:
@@ -253,7 +255,8 @@ def _run_ram(r: StageRun) -> None:
     try:
         ex = ram_stage.exchange(n, target, artefact_id, r.run_id)
     except ram_stage.NothingHeld as held:
-        return skip(held.reason, held.by_period, held.counted)
+        said = f" {held.missed[0].upper()}{held.missed[1:]}." if held.missed else ""
+        return skip(held.reason + said, held.by_period, held.counted)
     except (ValueError, RamExchangeError) as exc:
         raise StepRefused(f"the RAM exchange cannot be built: {exc}") from exc
     if r.stop_event.is_set():
@@ -336,7 +339,7 @@ def _run_planning(r: StageRun) -> None:
         from services.solver_service import run_simulation as solve
     from services.adequacy.frontier import prm_peaks
     from services.solver.adequacy import ReserveMarginError
-    from services.adequacy.coupling import with_ram_floor
+    from services.adequacy.coupling import margin_words, with_ram_floor
     from services.solver import solve_rules
 
     judged = _limits(r, "planning")
@@ -362,7 +365,7 @@ def _run_planning(r: StageRun) -> None:
         else:
             r.notes.append(
                 f"firm floor from {applied['source']}: reserve margin "
-                f"{applied['reserve_margin']:.4g}"
+                f"{margin_words(applied, 4)}"
             )
     if r.stop_event.is_set():
         raise StepAborted()
@@ -520,6 +523,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     from services import ic_sensitivity as ics
     from services import study_chain
     from services.adequacy.energization import has_flat_schedule
+    from services.adequacy.rbd import has_limited_branch
     from services.period_utils import is_multi_period
     from services.provenance_graph import runs
     from services.solver import solve_rules
@@ -548,6 +552,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             digests,
             is_multi_period(ctx.network),
             has_flat_schedule(ctx.network),
+            limited=has_limited_branch(ctx.network),
             start_costs=counts_starts(ctx.network),
             solve_rules={
                 **solve_rules.touching_in(ctx),

@@ -1072,7 +1072,8 @@ export function ReadinessSummary({ r }: { r: EhReadiness }) {
       <span data-testid="eh-readiness-solves">
         <span className="text-muted">Estimated solves </span>
         {r.estimated_solves} / {r.budget_solves}
-        <span className="text-muted"> · Class-B Links {r.class_b.k}</span>
+        <span className="text-muted"> · Class-B Links {r.class_b.k}
+          {r.class_b.unsized ? `, up to ${r.class_b.k + r.class_b.unsized} once the plan is sized` : ''}</span>
       </span>
       {skipped.length > 0 && (
         <ul className="text-warn" data-testid="eh-readiness-skipped">
@@ -1116,10 +1117,21 @@ export function ehStudyQueryKeys(project: string | null) {
  *  block (the design options) into view (request-then-scroll). */
 export const LEVERS_SECTION = 'eh_levers'
 
-export function EhReferenceDesignPanel() {
+export function EhReferenceDesignPanel({ showRequest = 0 }: {
+  /** Each increase opens the panel, scrolls to it and focuses its header. */
+  showRequest?: number
+} = {}) {
   const currentProject = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!showRequest) return
+    setOpen(true)
+    toggleRef.current?.focus({ preventScroll: true })
+    // After the frame that lays the open panel out.
+    requestAnimationFrame(() => toggleRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }))
+  }, [showRequest])
   // The site type, the LOLE and ENS targets and the MC draws are the project's
   // one reliability goal (W3b-R): shown read-only here and left out of the
   // request, which the backend fills from the stored goal.
@@ -1452,7 +1464,9 @@ export function EhReferenceDesignPanel() {
       data-testid="eh-reference-design-panel"
     >
       <button
+        ref={toggleRef}
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen(o => !o)}
         data-testid="eh-reference-design-toggle"
         className="w-full flex items-center gap-2 px-3 py-1.5 border-b border-border bg-panel text-[10px] font-semibold uppercase tracking-wide text-muted hover:text-accent"

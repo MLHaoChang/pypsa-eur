@@ -3,7 +3,7 @@
 
 # Nit: `_whole` in #2474
 
-Status: needs-triage
+Status: needs-triage; not confirmed (checked 2026-12-30): A small code-tidiness remark from a review is not recorded, so it cannot be checked.
 Review: GK B
 Size: XS
 Source: coordinator backlog, review of #2474

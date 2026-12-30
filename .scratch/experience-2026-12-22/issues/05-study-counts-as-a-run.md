@@ -1,6 +1,6 @@
 # A finished study counts as a run everywhere
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: Some screens count a finished study as a run, but the canvas and the snapshot picker still say to run a simulation.
 Size: M
 Changes an owner decision: No. Extends TE2E-30-2 and DC-STUDY-RUN-1 (fall back to the study's solve, named) to three more places.
 

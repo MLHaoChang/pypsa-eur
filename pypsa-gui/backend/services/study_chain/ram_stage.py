@@ -47,11 +47,15 @@ class NothingHeld(Exception):
         self,
         reason: str,
         by_period: dict | None,
-        counted: bool,
+        counted: dict,
         next_step: str = NEEDS_DIAGRAM,
+        missed: str | None = None,
     ):
         super().__init__(reason)
+        #: ``counted``: ``record_stage``'s arguments that say what the diagram counted.
         self.reason, self.by_period, self.counted = reason, by_period, counted
+        #: The diagram's own word on the goal in the periods that have one. The project's own study gives its verdict.
+        self.missed = missed
         #: What the user can do about it, and whether that changes the network.
         self.next_step, self.network_edit = next_step, next_step != LOWER_GOAL
 
@@ -94,11 +98,16 @@ def exchange(n, target: float, artefact_id: str, run_id: str) -> Exchange:
     from services.adequacy import ram_exchange as X
     from services.adequacy.activity import period_blocks
     from services.adequacy.energization import has_flat_schedule
-    from services.adequacy.rbd import PeriodDiagramError, period_rbds
+    from services.adequacy.rbd import (
+        PeriodDiagramError,
+        has_limited_branch,
+        period_rbds,
+    )
     from services.reports.evidence import _and
     from services.study_chain import availability as AV
 
-    counted = has_flat_schedule(n)
+    scheduled, limited = has_flat_schedule(n), has_limited_branch(n)
+    counted = {"schedule_counted": scheduled, "limits_counted": limited}
     labels = [b[0] for b in period_blocks(n.snapshots)]
     try:
         models = period_rbds(n)
@@ -110,6 +119,7 @@ def exchange(n, target: float, artefact_id: str, run_id: str) -> Exchange:
             AV.undrawn_periods(labels, exc.models, exc.causes, target=target),
             counted,
             NEEDS_DIAGRAM_THEN,
+            AV.missed_beside_a_gap(exc.models, exc.causes, target),
         ) from exc
     except ValueError as exc:
         # The cause is for the log, never the note (UX (48) on #2690, 1).
@@ -148,13 +158,14 @@ def exchange(n, target: float, artefact_id: str, run_id: str) -> Exchange:
             "check": ex["check"],
             "rows": ex["rows"],
             **({"by_period": by_period} if by_period is not None else {}),
-            **({R.SCHEDULE_KEY: True} if counted else {}),
-            "basis_note": X.BASIS_NOTE,
+            **({R.SCHEDULE_KEY: True} if scheduled else {}),
+            **({R.LIMITS_KEY: True} if limited else {}),
+            "basis_note": X.basis_note(models.values()),
         },
         record={
             "constraints_out": ex["rows"],
             "by_period": by_period,
-            "schedule_counted": counted,
+            **counted,
         },
         models=models,
     )
