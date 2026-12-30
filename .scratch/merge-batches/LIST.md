@@ -60,7 +60,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 79 | #3581 | 89e7dcdc | #3537 #3564 #3571 #3574 #3559 #3577 #3569 | closed: #3571 without the renewed templateParity.generated.json |
 | 80 | #3582 | 4fd7f2c4 | #3368 #3378 #3576 #3572 | closed: held #3571 through batch 79 |
 | 79 | #3584 | c6bab626 | #3537 #3564 #3574 #3559 #3577 #3569 | on master 1111b389; full test runs since 17:35Z 30 Dec |
-| 80 | #3585 | 39f6717b | #3368 #3378 #3576 #3572 | on batch 79; full test runs since 17:35Z 30 Dec |
+| 80 | #3585 | 39f6717b | #3368 #3378 #3576 #3572 | closed: #3572 moves a pinned digest of the export |
+| 80 | #3586 | 7b4d625e | #3368 #3378 #3576 | on batch 79; full test runs since 19:02Z 30 Dec |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
