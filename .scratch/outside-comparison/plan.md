@@ -27,7 +27,7 @@ Load flow and short circuit are done on the design the integrated run chooses (h
 
 ## The integrated run
 
-The integrated run (#3351, on master since 29 December) searches sets of whole units for the cheapest that reaches the reliability goal. Outside, we count **every set on offer** (data centre: 70 = 0–4 generators, 0–6 batteries, one or two transformers): cost of each with the outside solver, our own hours short, then the cheapest set reaching the goal (3 h a year at the data centre). The island gets its own sets and goal, fixed in its data sheet. These packages pin a commit; the data centre's wait until issue 47's first PR is live (#3541 before it), because it changes the dispatch users get.
+The integrated run (#3351, on master since 29 December) searches sets of whole units for the cheapest that reaches the reliability goal. Outside, we count **every set on offer** (data centre: 70 = 0–4 generators, 0–6 batteries, one or two transformers): cost of each with the outside solver, our own hours short, then the cheapest set reaching the goal (3 h a year at the data centre). The island gets its own sets and goal, fixed in its data sheet. These packages pin a commit; the data centre's wait until issue 47's first PR (#3541 before it) and issue 49 are live, because they change the dispatch users get.
 
 **Hours short, so that the test can fail.** Both sides get the same outage data and are run twice: on the central values and on the bad-end values. Each time the app's figure itself is compared with ours, not with the app's wide range (0.05, 0 to 5.98 would accept almost anything). With batteries or a UPS, listing states is not exact: we use an exact chain in time (as `test_independent_benchmarks.py` does with a battery) where the state count allows it, else our own separate simulation, and the page says which. One set is timed first. Where a 2 % sampling error cannot be reached (likely hardest near 0.05 h), the table says "not compared"; the limit is not widened.
 
@@ -77,15 +77,15 @@ Tests in `pypsa-gui/backend/tests/outside_comparison/`, and one page: the site-b
 | 1 | Harness; published anchors: IEC 60909-4 network, TM 5-698-1 (if the app can express it) | 600 |
 | 2 | Island: data sheet, sizing, dispatch, fuel check, load flow | 1,300 |
 | 3 | Island: integrated run, hours short, short circuit, NPV | 1,400 |
-| 4 | Data centre: the 70 sets, sizing, hours short (after issue 47's first PR) | 1,500 |
-| 5 | Data centre: island rules on both sides (choice 1a only) | 800 |
+| 4 | Data centre: island rules on both sides (choice 1a only), before the sets are counted: they change every set's dispatch and cost | 800 |
+| 5 | Data centre: the 70 sets, sizing, hours short | 1,500 |
 | 6 | Data centre, on the chosen design: data sheet, load flow, short circuit, cash flows and NPV | 1,400 |
 | 7 | Hybrid: dispatch, battery size, SAM | 1,200 |
 | 8 | Hybrid: data sheet, load flow, short circuit | 800 |
 | 9 | Export folders (part B, `appendix.md`) | 1,000 |
 | 10 | The page | 200 |
 
-Total about 10,200 lines with choice 1(a), 9,400 with 1(b). Packages 1 and 2 (with the island's load flow) go first; packages 4–6 start only when issue 47's first PR is live.
+Total about 10,200 lines with choice 1(a), 9,400 with 1(b). Packages 1 and 2 (with the island's load flow) go first; packages 4–6 start only when issue 47's first PR and issue 49 (it replaces some of those rows) are live.
 
 The 60909-4 network passes by construction (the test is pandapower's own): it says nothing about the app and is not bank evidence until compared with the report. A second session reviews each package and recalculates one figure; you read the page. Test time: try-out 5 s, one full-year island solve 39 s. Our outside count of the sets is not timed. The app's search itself, without grid checks, finished all 80 sets of the microgrid template over one year in under 50 minutes, with two other jobs running beside it (planning lead's figure, not re-run by me): too slow for every test run, so the tests may need a smaller set list or a slow-test mark.
 
