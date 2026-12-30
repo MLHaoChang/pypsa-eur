@@ -252,7 +252,7 @@ def loops(monkeypatch):
             t.join(5.0)
 
 
-def go_quickly(runner, path, task, timeout=30.0):
+def go_quickly(runner, path, task, timeout=30.0, done=stopped):
     """`go` with a bounded wait: a mutant that stalls the run fails fast."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -261,7 +261,7 @@ def go_quickly(runner, path, task, timeout=30.0):
         if flight is not None:
             flight[1].join(max(0.0, deadline - time.monotonic()))
         record = record_of(path)
-        if stopped(record):
+        if done(record):
             return record
         time.sleep(0.05)
     raise AssertionError(record_of(path)["run"])
@@ -1058,7 +1058,7 @@ def test_a_loop_still_running_after_a_takeover_is_followed_to_its_end(
     second = _lease_to(path, "b")
     second.tick(path)
     loops.release_all(status="met", solves_used=1, probe_solves=1)
-    record = go(second, path, task)
+    record = go_quickly(second, path, task, timeout=120)
     assert len(loops.calls) == 1  # never re-started
     assert record["run"]["status"] == "completed"
 
@@ -1104,7 +1104,7 @@ def test_a_loop_lost_with_the_process_is_never_re_started(
     with PyPSAService.get_solver_state_lock():
         ctx().solver_state.pop("margin_loop", None)
     job_adapters._ACTIVITY_BINDINGS.clear()
-    record = go(second, path, task)
+    record = go_quickly(second, path, task, timeout=120)
     assert len(loops.calls) == 1
     step = engine_steps(record)[0]
     assert step["status"] == "uncertain" and step["job"]["outcome"] == "lost"

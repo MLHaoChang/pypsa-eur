@@ -676,8 +676,8 @@ def cost_notes(n: "pypsa.Network") -> list[str]:
                      "myopic periods), Q_ss and Q_dyn each on its own, so the pair can come from two LPs; "
                      f"{counted}. Each LP charged the size it chose for its own window or period, so this total "
                      "differs from the sum of the window objectives")
-        skipped = n.meta.get(SKIPPED_KEY) or []
-        if len(skipped):
+        skipped = n.meta.get(SKIPPED_KEY)
+        if isinstance(skipped, list) and skipped and all(isinstance(i, (int, float)) and abs(i) < 1e6 for i in skipped):
             notes.append(f"PCS/STATCOM: {len(skipped)} LP(s) built with no solution (LP "
                          f"{', '.join(str(int(i)) for i in skipped)}, a build the solver retried) are not in the max")
     return notes

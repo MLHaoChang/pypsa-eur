@@ -675,12 +675,16 @@ def island_report(project) -> dict:
 
     state = ce.get_island(project)
     tables, missing = [], []
-    if state["config"] is None:
+    try:
+        island = validate(state["config"]) if state["config"] is not None else None
+    except ce.ContractError:
+        island = None
+    if island is None:
         # The island-hours results below come from the campus's own island
         # data (I1), so they are shown without the sidecar too.
-        missing.append("island_config.json")
+        damaged = state["config"] is not None or state["config_unreadable"]
+        missing.append("island_config.json" + (" (cannot be read)" if damaged else ""))
     else:
-        island = validate(state["config"])
         tables += [_requirements(island), _units(island)]
         study = state["study"]
         if study is None:
