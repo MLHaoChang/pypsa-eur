@@ -193,6 +193,10 @@ READS_FOR_GRIDSPINE = {
         "services/campus_electrical_service.py",
         "_read_pf_on_loads",
     ): "the names and power factors of the loads, no flow",
+    (
+        "services/campus_electrical_service.py",
+        "_read_site_infinite",
+    ): "the names of what is infinite, no flow",
     ("services/campus_island_cuts.py", "get_cuts"): _CAMPUS,
 }
 

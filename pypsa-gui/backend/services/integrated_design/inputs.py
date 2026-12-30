@@ -135,6 +135,7 @@ DESIGN_MODULES = (
     "services.adequacy.island_config",
     "services.adequacy.island_survival",
     "services.solver.island",
+    "services.solver.island_fuel",
     "services.campus_island_verdict",
     "services.site_facts",
     # The yearly cost of a unit.

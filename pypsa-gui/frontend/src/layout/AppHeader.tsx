@@ -37,6 +37,7 @@ import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
 import { useRunGate } from '../hooks/useRunGate'
 import { useVerdictStudyEntry } from '../hooks/useVerdictStudyEntry'
 import { useGoalStudy } from '../pages/hubDesign/useGoalStudy'
+import { NOT_THE_DESIGN } from '../pages/hubDesign/runWords'
 import { RULES_CHANGED_SENTENCE, useOnlyRulesChanged } from '../hooks/useOnlyRulesChanged'
 import { staleKindsSentence, uncheckedKindsSentence, useStaleRunKinds, useUncheckedReason, useUncheckedRunKinds } from '../hooks/useStaleRunKinds'
 import { openFlowTarget, openSectionInExpert, openThreeFutures } from './flowNavigation'
@@ -162,6 +163,12 @@ export function invalidateAfterUndo(qc: QueryClient, keys: readonly string[], pr
 export function undoErrorMessage(e: unknown): string | null {
   const status = (e as { response?: { status?: number } })?.response?.status
   return status === 409 ? null : 'Nothing to undo'
+}
+
+/** What an undo did, and what else went with it (the settings about units that are gone, by name). */
+export function announceUndo(data: { remaining: number; notes?: string[] }) {
+  toast.success(`Undone · ${data.remaining} step${data.remaining !== 1 ? 's' : ''} left`)
+  if (data.notes?.length) toast(data.notes.join(' '), { duration: 12_000 })
 }
 
 export default function AppHeader() {
@@ -398,7 +405,7 @@ export default function AppHeader() {
     onSuccess: (data) => {
       const proj = useUIStore.getState().currentProject
       invalidateAfterUndo(queryClient, ALL_NETWORK_KEYS, proj)
-      toast.success(`Undone · ${data.remaining} step${data.remaining !== 1 ? 's' : ''} left`)
+      announceUndo(data)
     },
     // The interceptor already toasts a structured refusal's own sentence
     // (a 409 while an adequacy study runs names the study — whole-branch
@@ -1140,8 +1147,8 @@ export default function AppHeader() {
           : jobQueued
             ? 'Cancel this queued solve'
             : verdictRun
-            ? 'Run study: the reliability study for the goal set on this project'
-            : `${runLabel}: ${MODE_DESC[mode] ?? ''} — queues the solve; runs now if the queue is free${staleText ? ` ${staleText}` : ''}`}
+            ? `Run study: the reliability study for the goal set on this project. ${NOT_THE_DESIGN}`
+            : `${runLabel}: ${MODE_DESC[mode] ?? ''} — queues the solve; runs now if the queue is free.${staleText ? ` ${staleText}` : ''} ${NOT_THE_DESIGN}`}
         className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 h-8 rounded-lg text-[11px] font-semibold transition-all select-none hover:brightness-110 active:translate-y-px disabled:opacity-60 disabled:cursor-wait"
         style={{
           // Primary CTA: the accent token, white (dark: ink) on it via

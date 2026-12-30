@@ -3,7 +3,7 @@
 
 # E5-22 · The study's "Genset fuel price" does nothing for a genset with a fuel curve
 
-Status: needs-triage
+Status: done (#3159); merged 2026-12-25, checked against master 2026-12-30
 
 Found by the finance review of PR #3131 (the same fault as E5-05, in another place).
 

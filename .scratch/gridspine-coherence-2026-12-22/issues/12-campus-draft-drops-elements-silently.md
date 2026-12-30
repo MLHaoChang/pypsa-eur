@@ -3,7 +3,7 @@
 
 # 12 The campus draft drops or revives elements without listing them
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3075), checked 2026-12-30; left: Transformers of an imported grid are listed but still not drafted into the campus.
 Size: M
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555

@@ -64,6 +64,8 @@ class NetworkProbe:
     staged: bool = field(default=False, compare=False)
     #: It has one period and a connection schedule (``scheduled`` there).
     scheduled: bool = field(default=False, compare=False)
+    #: A connection or feeder is limited below its rating (``limited`` there).
+    limited: bool = field(default=False, compare=False)
     #: Its start-up costs carry a weight (`process_uc.counts_starts`).
     start_costs: bool = field(default=False, compare=False)
     #: The solve rules that reach it today (``solve_rules.touching``).
@@ -218,9 +220,14 @@ def stored_probe(project_dir, name: str, registry_key: str) -> NetworkProbe:
 
 def _shape(n) -> dict:
     from services.adequacy.energization import has_flat_schedule
+    from services.adequacy.rbd import has_limited_branch
     from services.period_utils import is_multi_period
 
-    return {"staged": is_multi_period(n), "scheduled": has_flat_schedule(n)}
+    return {
+        "staged": is_multi_period(n),
+        "scheduled": has_flat_schedule(n),
+        "limited": has_limited_branch(n),
+    }
 
 
 def context_probe(ctx) -> NetworkProbe:
@@ -719,6 +726,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         basis=basis,
         staged=probe.staged,
         scheduled=probe.scheduled,
+        limited=probe.limited,
         solve_rules=probe.solve_rules,
         floor_rules=probe.floor_rules,
     )
@@ -741,6 +749,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
             "note": probe.note,
             **({"staged": True} if probe.staged else {}),
             **({"scheduled": True} if probe.scheduled else {}),
+            **({"limited": True} if probe.limited else {}),
             **({"start_costs": True} if probe.start_costs else {}),
         },
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
@@ -869,6 +878,7 @@ def record_stage(
     also=None,
     by_period: Mapping | None = None,
     schedule_counted: bool = False,
+    limits_counted: bool = False,
     group: R.StageGroup = R.STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
@@ -897,7 +907,8 @@ def record_stage(
     record land together or not at all). ``by_period`` is a staged network's
     availability per investment period (``record.validate``);
     ``schedule_counted`` marks one that counted the connection schedule of a
-    network with one period (``record.SCHEDULE_KEY``). A step of the
+    network with one period (``record.SCHEDULE_KEY``), ``limits_counted`` one
+    that counted a limited connection (``record.LIMITS_KEY``). A step of the
     integrated design (``group``) is written to its own part, with the
     ``files`` and ``pins`` it read. ``all_rows`` is the whole ledger as a run
     read it at its start: every row is pinned from it and not from the ledger
@@ -954,6 +965,7 @@ def record_stage(
             criteria=criteria,
             by_period=by_period,
             schedule_counted=schedule_counted,
+            limits_counted=limits_counted,
             solve_rules=solve_rules,
             group=group,
             files=files,

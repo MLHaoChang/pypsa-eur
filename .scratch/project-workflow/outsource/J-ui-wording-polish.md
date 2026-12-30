@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent — written 2026-10-23; no gatekeeper review (frontend wording, no engine change); UX reviewer gives the OK
+Status: done (#706); merged 2026-10-26, checked against master 2026-12-30
 
 # Outsourced task J: Nine wording and label fixes in the frontend
 

@@ -1,6 +1,6 @@
 # Editing island settings or cuts does not make the solve out of date
 
-Status: ready-for-agent
+Status: done (#3153); merged 2026-12-29, checked against master 2026-12-30
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 

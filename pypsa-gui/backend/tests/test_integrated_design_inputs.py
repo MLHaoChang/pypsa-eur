@@ -143,6 +143,9 @@ CHANGES_NO_FIGURE = {
         "SavedRun": "whether a solve still fits its project"
     },
     "services.pypsa_service": {"PyPSAService": "holds the open network and its locks"},
+    "services.request_text": {
+        "sendable": "of a study's result only the scope of its purchases, which no design reads"
+    },
     "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
     "services.run_actions": {"_display_name": "writes a name in a sentence"},
     "services.study.findings": {"copy_network": "copies a network"},
@@ -155,8 +158,7 @@ CHANGES_NO_FIGURE = {
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
     "services.adequacy.island_config": {
         "ContractError": "the electrical model's file, for that sentence",
-        "SIDECAR_NAME": "the electrical model's file, for that sentence",
-        "load_island_config": "the electrical model's file, for that sentence",
+        "project_island": "the electrical model's file, for that sentence",
     },
     "services.adequacy.ram_exchange": {
         "RamExchangeError": "a refusal",
@@ -175,6 +177,7 @@ CHANGES_NO_FIGURE = {
     },
     "services.process_products": {"bus_unit": "refuses a grid side not in MW"},
     "services.solver": {"firm_power": "a sizing setting, which no design runs"},
+    "services.solver.dc_curtailment": {"IT_LOAD": "the name of a load of the network"},
     "services.solver.partial_dispatch": {
         "FINGERPRINTS": "the names of a solve's record of its project, which is no figure"
     },
@@ -182,6 +185,9 @@ CHANGES_NO_FIGURE = {
     "services.solver_service": {
         "SolverConfig": "the settings, whose values are pinned",
         "_canonical_load_carrier_key": "passes on the one of services.solver.assumptions",
+    },
+    "services.solver.unsolved_hours": {
+        "has_unsolved_hours": "refuses the study's hub cost, which a design doesn't read"
     },
     "services.study_chain": {"record": "names the run of a sizing setting"},
 }
@@ -590,7 +596,8 @@ def test_the_rules_hold_the_whole_campus_study():
 @pytest.mark.parametrize("name", [
     "gridspine.static.campus_compliance", "gridspine.schema.campus", "services.integrated_design.grid_checks",
     "services.integrated_design.search", "services.campus_electrical_service", "services.adequacy.board_faults",
-    "services.adequacy.island_survival", "services.solver.island", "services.campus_island_verdict",
+    "services.adequacy.island_survival", "services.solver.island", "services.solver.island_fuel",
+    "services.campus_island_verdict",
     "services.adequacy.island_config", "services.site_facts", "services.solver.periodized_costs",
     "services.asset_schema.derive",
 ])  # fmt: skip

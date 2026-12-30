@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import math
 import pathlib
 import threading
@@ -38,6 +39,8 @@ from services.integrated_design import (
     reliability,
 )
 from services.integrated_design import search as S
+
+logger = logging.getLogger(__name__)
 
 NAME, VERSION = "integrated design", "1"
 #: The search takes at most this long, as measured on the largest set; more sets than that are left out, dearest first.
@@ -92,9 +95,9 @@ _SMALLER_BATTERY = C.LeftOut(
 )
 _NO_DIFFERENCE = C.LeftOut(
     "running_cost",
-    "The yearly cost is that of running the whole site plus the investment in the upgrades, without the equipment that "
-    "is there already. What the upgrades add or save a year is not known, because the site as it is today has no yearly "
-    "cost to compare with: {why}",
+    "What the upgrades add or save a year is not known, because the site as it is today has no yearly cost to compare "
+    "with: {why}. The yearly cost shown is that of running the whole site plus the investment in the upgrades, without "
+    "the equipment that is there already",
     C.EITHER,
 )
 _WEAR_UNREAD = C.LeftOut(
@@ -186,6 +189,10 @@ class Judge:
         """The site without upgrades, when nothing fails."""
         if self._solved is None:
             self._solved = self._dispatch(C.UnitSet())
+            if self._solved.refused == normal_operation.NO_REASON:
+                raise job.Refused(
+                    "The project does not pass the check before a calculation. “Readiness and run” shows what is wrong."
+                )
             if self._solved.refused:
                 raise job.Refused(
                     f"The project does not pass the check before a calculation. {self._solved.refused} Correct that, "
@@ -557,8 +564,11 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
     try:
         island = load_island_config(folder / SIDECAR_NAME)
     except ContractError as exc:
+        # Its own words name the file and the keys in it.
+        logger.warning("integrated design: the island settings are not read: %s", exc)
         raise job.Refused(
-            f"The settings for running without the grid cannot be read: {exc}. Correct them, and start again."
+            "The settings for running without the grid are not valid. Fix them in the Island block of Grid study (Expert), "
+            "and start again."
         ) from exc
     marker = flow_service.read_template(folder)
     facts = site_facts.site(marker, n)
@@ -716,8 +726,9 @@ def _several_in_one(fleet: reliability.Fleet) -> list[C.LeftOut]:
         if u.shares:
             name = u.name.removeprefix("link:")
             text = (
-                f"{name} stands for {len(u.shares)} machines. How often several of them fail together is counted at its "
-                "average. The good end of the range allows for fewer hours by that, and the bad end does not hold the worst case"
+                f"{reliability.named([name])} stands for {len(u.shares)} machines. How often several of them fail together "
+                "is counted at its average. Fewer such failures would shorten the hours down to the good end of the range; "
+                "more of them could go beyond the bad end"
             )
             out.append(C.LeftOut(f"several:{name}", text, C.EITHER))
     return out
@@ -924,8 +935,8 @@ def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -
 def _reasons(compliance: C.Compliance) -> tuple[str, ...]:
     """Why this design is not validated."""
     told = {
-        C.FAIL: "At least one grid check fails",
-        C.OPEN: "Not every grid check is decided",
+        C.FAIL: C.CHECKS_FAIL,
+        C.OPEN: C.CHECKS_OPEN,
         C.NOT_RUN: f"The grid checks were not made: {compliance.reason}",
     }.get(compliance.status)
     flow = "No load flow of the outage states was made"

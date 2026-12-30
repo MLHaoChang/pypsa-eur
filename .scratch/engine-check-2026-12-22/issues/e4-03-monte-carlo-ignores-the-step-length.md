@@ -3,7 +3,7 @@
 
 # E4-03 — With 3-hour steps the Monte Carlo gives a battery three times its energy
 
-Status: ready-for-agent
+Status: done (#3111); merged 2026-12-23, checked against master 2026-12-30
 Rank: A
 Area: E4, Monte Carlo
 

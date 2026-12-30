@@ -2,7 +2,7 @@
 // (assistant-assurance 06 S5). Results.tsx renders these; `tabsFor` is the same
 // rule read without a mounted panel, by the result-navigation browser journey
 // and its tests.
-import { Gauge, TrendingUp, Activity, Network as NetworkIcon, Layers, DollarSign, Cloud, Wallet, Scissors, AlertTriangle, BatteryCharging, Crosshair, ShieldAlert, ShieldCheck, Briefcase, Workflow, CalendarClock, Zap, FileText, FileDown, Package, Table2, Receipt, Handshake } from 'lucide-react'
+import { Gauge, TrendingUp, Activity, Network as NetworkIcon, Layers, DollarSign, Cloud, Wallet, Scissors, AlertTriangle, BatteryCharging, Crosshair, ShieldAlert, ShieldCheck, Briefcase, Workflow, CalendarClock, Zap, FileText, FileDown, Package, Table2, Receipt, Handshake, Target } from 'lucide-react'
 import type { UiMode } from '../../store/uiStore'
 import type { ResultsTab } from './groups'
 
@@ -28,6 +28,7 @@ export const TABS: Array<{ id: ResultsTab; label: string; Icon: typeof TrendingU
   { id: 'emissions',  label: 'Emissions',          Icon: Cloud,            tip: 'CO₂ totals, cap shadow price, per-carrier breakdown', expertOnly: true },
   { id: 'curtailment',label: 'Curtailment',        Icon: Scissors,         tip: 'Renewable energy rejected by the LP — total + per-carrier + time series', expertOnly: true },
   { id: 'lostload',   label: 'Lost load',          Icon: AlertTriangle,    tip: 'VOLL slack dispatch (unserved demand) — per-carrier and per-bus breakdown', expertOnly: true },
+  { id: 'integrated_design', label: 'Integrated design', Icon: Target, tip: 'The cheapest upgrades that reach the goal of the integrated design: what they cost, how reliable the site is with them, and what the grid checks say' },
   { id: 'adequacy',   label: 'Adequacy',           Icon: ShieldCheck,      tip: 'Reliability targets, COPT screening, the cost-vs-availability frontier, sequential Monte Carlo and the reliability-targeted planning loop' },
   { id: 'storage',    label: 'Storage cycling',    Icon: BatteryCharging,  tip: 'Equivalent full-cycle count per storage unit + carrier rollup', expertOnly: true },
   { id: 'grid_risk',  label: 'Grid risk to production', Icon: ShieldAlert, tip: 'Each grid risk (ride-through, island, N-1, connection curtailment) as lost tonnes, then EUR, per year', processOnly: true },

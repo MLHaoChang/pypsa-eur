@@ -3,7 +3,7 @@
 
 # 24 Sensitivity compare shows two scenarios, not the base and up to eight cases
 
-Status: needs-triage
+Status: needs-triage; partly done (#812), checked 2026-12-30; left: The server can compare a base with its cases in one read, but the screen still compares only two.
 Review: GK B + UX
 Blocked by: S5
 Size: M-L

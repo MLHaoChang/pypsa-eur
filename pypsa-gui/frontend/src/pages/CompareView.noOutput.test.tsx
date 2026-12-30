@@ -56,7 +56,7 @@ describe('Compare economics: a paid carrier without output', () => {
 
   it('has no cost per MWh and no Δ', async () => {
     renderTab({ gas: late }, { gas: idle })
-    expect(await lcoeRow()).toEqual(['300.00 €/MWh', NO_OUTPUT, NO_OUTPUT])
+    expect(await lcoeRow()).toEqual(['€\u00a0300.00/MWh', NO_OUTPUT, NO_OUTPUT])
   })
 
   it('has none in a period without output', async () => {
@@ -65,17 +65,17 @@ describe('Compare economics: a paid carrier without output', () => {
     fireEvent.click(screen.getByRole('button', { name: '2030' }))
     expect(await lcoeRow()).toEqual([NO_OUTPUT, NO_OUTPUT, NO_OUTPUT])
     fireEvent.click(screen.getByRole('button', { name: '2040' }))
-    expect((await lcoeRow())[0]).toBe('200.00 €/MWh')
+    expect((await lcoeRow())[0]).toBe('€\u00a0200.00/MWh')
   })
 
   it('keeps the figure of a carrier whose other spelling is idle, with both costs', async () => {
     renderTab({ Gas: idle, gas: late }, { gas: late })
     // 1 M€ OPEX + 4 M€ CAPEX over 10 GWh.
-    expect((await lcoeRow())[0]).toBe('500.00 €/MWh')
+    expect((await lcoeRow())[0]).toBe('€\u00a0500.00/MWh')
   })
 
   it('has none for a carrier the scenario does not have', async () => {
     renderTab({ gas: late }, {})
-    expect(await lcoeRow()).toEqual(['300.00 €/MWh', NO_OUTPUT, NO_OUTPUT])
+    expect(await lcoeRow()).toEqual(['€\u00a0300.00/MWh', NO_OUTPUT, NO_OUTPUT])
   })
 })
