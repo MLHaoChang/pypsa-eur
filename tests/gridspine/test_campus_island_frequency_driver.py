@@ -205,3 +205,11 @@ def test_fuel_hours_with_two_values_are_not_judged_even_where_the_campus_file_as
     run = write_run(tmp_path / "run", campus_spec())
     out = D.island_frequency_campus(run, differences={"fuel_autonomy_h": (24.0, None)})["fuel"]
     assert out["verdict"] == "not judged" and out["hours"] == 24.0, out
+
+
+def test_an_hour_the_site_does_not_last_is_among_the_runs_failing_hours(tmp_path):
+    run = write_run(tmp_path / "run", campus_spec())
+    hourly = pd.read_csv(run / ISLAND_HOURLY_CSV)
+    hourly.assign(outage_lacks_mw=500.0).to_csv(run / ISLAND_HOURLY_CSV, index=False)
+    out = D.island_frequency_campus(run)
+    assert [tuple(h) for h in out["outage_failing_hours"]] == [(2030, h) for h in HOURS], out["outage"]
