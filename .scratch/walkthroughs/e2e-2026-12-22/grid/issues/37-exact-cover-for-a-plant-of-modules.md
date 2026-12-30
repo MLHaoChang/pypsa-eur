@@ -1,6 +1,6 @@
 # The cover of a plant of modules costs more than it has to
 
-Status: ready-for-agent
+Status: done
 Severity: major
 Rank: A
 Review: GK A
@@ -31,3 +31,24 @@ With a ramp limit the lost module counts at its full output, and what the others
 - Stage 1 never asks for more than the exact rows, or its bound is no bound.
 - A full year is measured.
 - The sentences about the extra cost go from the results page and the guide.
+
+## Found later
+
+A start-up or shut-down limit holds some modules lower than the others. The simple rule didn't know that: a reserve could be too small and the plan too cheap, or the cover found no plan where there was one.
+
+## Done
+
+Equal modules share the output evenly at best, so the loss is what they give and add together over how many run. Modules that start or are about to stop are a group of their own. This is exact for any number of modules. Where a ramp limit makes the outputs hang together from hour to hour, the rows read the modules' own outputs.
+
+## Three solves
+
+HiGHS finds a first plan for the exact rule late: for a year of hours, none within an hour. So a solve with the cover first looks for a plan that covers the most a module can give (`cover_start`). That plan always fits the exact rule. A second solve improves it under the exact rule with the same number of modules per hour: that leaves few decisions, and takes seconds for four weeks of hours. The exact solve starts from the result.
+
+- The first solve takes at most half of the time limit, the second at most half of what is then left. Without a limit it is what the run has left (`run_deadline`).
+- A second plan that is no cheaper, or does not fit the exact rule, is left out.
+- Status, cost, bound and gap are those of the exact solve. If the first solve finds no plan, the exact one runs without a start.
+- A start that does not fit the exact rule is left out, and the log says so.
+- Other models, and other solvers, are solved once.
+- A second solve as a check (E1-39, part 2) repeats the exact solve only. It needs no start of its own: it can start from the exact plan.
+
+PyPSA's whole-number variables have no upper limit. HiGHS then fills gigabytes of memory as soon as it has a plan. The cover states how many modules can run, start or stop.
