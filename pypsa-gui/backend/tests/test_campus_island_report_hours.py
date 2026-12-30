@@ -633,19 +633,23 @@ def _reserve_notes(saved) -> dict:
     return {t["id"]: t["note"] for t in island_report(saved)["tables"] if (t.get("note") or "").startswith(starts)}
 
 
-@pytest.mark.parametrize("ranked", [True, False])
+@pytest.mark.parametrize("ranked", ["an island reason", "another reason", None])
 def test_the_page_says_once_why_the_hours_are_run_without_the_reserves(saved, ranked):
-    """FIXED-RESERVES-1: in full on the critical hours, in short on the summaries; without that table in full on the
-    first summary. A run from before it says that nobody knows."""
+    """FIXED-RESERVES-1: in full on the critical hours, in short on the summaries; without that table, or with an
+    empty one, which the page hides, in full on the first summary. A run from before it says that nobody knows."""
     run = _run_dir(saved)
     _static(run)
     _freq(run, summary={"keep_running": [[0, 3, "GEN1"]]})
+    from gridspine.ranking.campus import ISLAND_CRITERIA
+
+    shown = ranked == "an island reason"
     if ranked:
-        (run / "campus_selected.csv").write_text("period,hour,reasons\n0,3,x\n")
+        reason = ISLAND_CRITERIA[0][0] if shown else "x"
+        (run / "campus_selected.csv").write_text(f"period,hour,reasons\n0,3,{reason}\n")
     else:
         (run / "campus_selected.csv").unlink(missing_ok=True)
     assert _reserve_notes(saved) == {}
-    first, below = (("island_hours", ["static_summary", "freq_summary"]) if ranked
+    first, below = (("island_hours", ["static_summary", "freq_summary"]) if shown
                     else ("static_summary", ["freq_summary"]))
     title = _tables(island_report(saved))[first]["title"]
     for mark, told in (

@@ -643,7 +643,8 @@ def _reserves_said(tables, run_dir) -> None:
     judged = [t for t in tables if t["id"] in ("static_summary", "freq_summary")]
     if told is None or not judged:
         return
-    first, *below = [t for t in tables if t["id"] == "island_hours"] + judged
+    # The page hides a table without a row.
+    first, *below = [t for t in tables if t["id"] == "island_hours" and t["rows"]] + judged
     for table, note in [(first, told), *((t, said_in_short(told, first["title"])) for t in below)]:
         table["note"] = " ".join(filter(None, [note, table.get("note")]))
 
