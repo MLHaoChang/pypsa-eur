@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The integrated design can work out which units belong on which section of a switchboard in two sections, and the hours of a board fault that meets a grid outage. Nothing offers it yet.

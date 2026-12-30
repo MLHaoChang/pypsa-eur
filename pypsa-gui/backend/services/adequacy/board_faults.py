@@ -37,6 +37,8 @@ BUS_REPAIR_H = 87.0
 BREAKER_YEARS, BREAKER_REPAIR_H = 1000.0, 5.2
 
 SECTION, COUPLER, LOAD_BREAKER, TRIP = "section", "coupler", "load_breaker", "trip"
+COINCIDENCE = "coincidence"
+HOURS_A_YEAR = 8760.0
 
 
 #: Rounding, in MW.
@@ -364,6 +366,29 @@ def board_faults(
                 Part(LOAD_BREAKER, where, 1, 1.0, rates.load_breaker_hours, rate)
             )
     return tuple(out)
+
+
+def coincidence(
+    connections: int,
+    *,
+    grid_hours: float | None,
+    grid_outages: float | None,
+    rates: Rates = BAD_END,
+) -> Part:
+    """A board fault and a grid outage at the same time, on a site with a grid: counted as a loss of the whole site,
+    in both orders, with nothing subtracted. ``connections``: those of the site's boards. ``grid_hours``: the whole
+    bad end of the grid in the same result (supply, transformers, cables and breakers), h/yr; ``grid_outages``: the
+    times a year. Neither may be left out: without them the line is not known."""
+    for x, most in ((grid_hours, HOURS_A_YEAR), (grid_outages, math.inf)):
+        if x is None or not (math.isfinite(x) and 0 <= x <= most):
+            raise LayoutError("the grid's outage hours and count a year are not known")
+    during = grid_hours / HOURS_A_YEAR
+    hours = 2 * connections * rates.hours * during
+    faults = (
+        connections / rates.bus_years * during
+        + grid_outages * connections * rates.hours / HOURS_A_YEAR
+    )
+    return Part(COINCIDENCE, "the site", connections, 1.0, hours, faults)
 
 
 def _of(rates: Rates, connections: int, share: float) -> tuple[float, float]:

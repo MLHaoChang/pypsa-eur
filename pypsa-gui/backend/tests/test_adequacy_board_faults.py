@@ -347,3 +347,42 @@ def test_a_board_that_feeds_into_the_other_section_stays_with_what_is_on_it():
     )
     assert B.section_loss(layout, "m1").lost == {"grid", "spare"}
     assert B.section_loss(layout, "m2").lost == {"engine", "out", "town"}
+
+
+# A board fault and a grid outage at the same time (GK A2, 28 December).
+
+
+@pytest.mark.parametrize(
+    "grid_hours, hours, places", [(97.7, 0.031, 3), (2.6, 0.0008, 4)]
+)
+def test_a_board_fault_during_a_grid_outage_by_hand(grid_hours, hours, places):
+    """2 x 10 connections x 0.139 h/yr x H / 8,760: either of the two may come first."""
+    found = B.coincidence(10, grid_hours=grid_hours, grid_outages=3.0)
+    assert (found.kind, found.connections, found.share) == (B.COINCIDENCE, 10, 1.0)
+    assert round(found.hours, places) == hours
+
+
+def test_the_coincidence_counts_as_outages_in_both_orders():
+    """10 / 650 x 97.7 / 8,760 board faults in a grid outage, and 3 grid outages x 10 x 0.139 / 8,760 the other way."""
+    found = B.coincidence(10, grid_hours=97.7, grid_outages=3.0)
+    assert found.faults == pytest.approx(
+        10 / 650 * 97.7 / 8760 + 3 * 10 * 0.13905 / 8760, rel=1e-3
+    )
+
+
+@pytest.mark.parametrize(
+    "grid_hours, grid_outages",
+    [
+        (None, 3.0),
+        (97.7, None),
+        (-1.0, 3.0),
+        (float("nan"), 3.0),
+        (9000.0, 3.0),
+        (97.7, -1.0),
+    ],
+)
+def test_the_coincidence_is_never_worked_out_from_a_value_that_is_not_known(
+    grid_hours, grid_outages
+):
+    with pytest.raises(B.LayoutError):
+        B.coincidence(10, grid_hours=grid_hours, grid_outages=grid_outages)
