@@ -24,6 +24,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+NO_STUDY = "the grid study is not part of this build"
 ATTR = "_import_room"
 #: MW by which a row counts as reached.
 TOUCH_MW = 1e-3
@@ -60,6 +61,10 @@ def limit_mw(rating: float, q: pd.Series) -> pd.Series:
 
 def parts_of(n, campus: dict) -> tuple[tuple[Part, ...], tuple[str, ...]]:
     """The parts of the site ``campus`` (the campus description drafted from ``n``), and why any has no row."""
+    try:
+        from gridspine.ingest.load_pf import load_mvar
+    except ImportError:
+        return (), (NO_STUDY,)
     c = campus["campus"]
     pcc = str(c["pcc"]["bus"])
     edges = []  # (bus, bus, MVA or None, Mvar drawn at the rating, the element)
@@ -67,7 +72,9 @@ def parts_of(n, campus: dict) -> tuple[tuple[Part, ...], tuple[str, ...]]:
         for key, element in (c.get(section) or {}).items():
             ends = str(element[a]), str(element[b])
             rating, draw = _rating(section, element, c, ends[0])
-            edges.append((*ends, rating, draw, element, str(element.get("pypsa_name") or key)))
+            edges.append(
+                (*ends, rating, draw, element, str(element.get("pypsa_name") or key))
+            )
     units = list((c.get("units") or {}).values())
     busy = {str(u["bus"]) for u in units}
     name_of = {str(k): (v or {}).get("pypsa_name") for k, v in (c.get("buses") or {}).items()}  # fmt: skip
@@ -84,7 +91,7 @@ def parts_of(n, campus: dict) -> tuple[tuple[Part, ...], tuple[str, ...]]:
             untold.append("the connection is no element of the project")
         else:
             mine = [u for u in units if str(u["bus"]) in buses and u.get("pypsa_name")]
-            q = _demand_mvar(n, mine) + draw
+            q = _demand_mvar(n, mine, load_mvar) + draw
             sources = tuple(x for u in mine if (x := _source(n, u)) is not None)
             limit = limit_mw(rating, q).where(~_open(n, imports))
             parts.append(Part(imports, sources, rating, q, limit, through))
@@ -173,10 +180,8 @@ def _source(n, unit) -> Flow | None:
     return None
 
 
-def _demand_mvar(n, units) -> pd.Series:
+def _demand_mvar(n, units, load_mvar) -> pd.Series:
     """The Mvar the ``units``' loads draw, by the rules of the campus study."""
-    from gridspine.ingest.load_pf import load_mvar
-
     loads = {u["pypsa_name"]: u for u in units if u.get("kind") == "load"}
     typed = pd.DataFrame(
         [(float(_value(u.get("pf")) or 1.0), False, "load") for u in loads.values()],
@@ -265,7 +270,7 @@ def wrap_lp(network, extra_fn):
 
 
 def add_rows(n, snapshots, parts) -> None:
-    """import + output of one source <= limit, for every source of every part, in every hour with a limit."""
+    """Import + output of one source <= limit, for every source of every part, in every hour with a limit."""
     m = n.model
     for k, part in enumerate(parts):
         limit = part.limit.loc[snapshots].dropna()
@@ -320,7 +325,10 @@ def _out(n, m, f: Flow, sns):
 def carried(n, part: Part) -> pd.DataFrame:
     """In the solved ``n``: import + output of each source of ``part``, one column per source, by name."""
     imported = sum(
-        (-getattr(n, f"{_LISTS[f.component]}_t")[f"p{f.side}"][f.name] for f in part.imports),
+        (
+            -getattr(n, f"{_LISTS[f.component]}_t")[f"p{f.side}"][f.name]
+            for f in part.imports
+        ),
         start=pd.Series(0.0, index=n.snapshots),
     )
     out = {}

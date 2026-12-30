@@ -219,15 +219,19 @@ class Judge:
         normal, path = self._kept[units]
         if path is None:
             return normal
-        with grid_checks.netcdf_lock():
+        from services import campus_electrical_service as ce
+
+        with ce._netcdf_lock():
             return dataclasses.replace(normal, solved=pypsa.Network(path))
 
     def _keep(self, units: C.UnitSet, normal: normal_operation.Normal) -> None:
         """The dispatch of a set waits on disk until the search has chosen: in memory there are only its figures."""
         path = None
         if normal.solved is not None:
+            from services import campus_electrical_service as ce
+
             path = pathlib.Path(self._folder.name) / f"{len(self._kept)}.nc"
-            with grid_checks.netcdf_lock():
+            with ce._netcdf_lock():
                 normal.solved.export_to_netcdf(path)
             normal = dataclasses.replace(normal, solved=None)
         self._kept[units] = normal, path
@@ -838,7 +842,9 @@ ROOM_COSTS = (
     "Keeping room on the grid import for the loss of one unit adds EUR {eur:,.0f} to the yearly running cost. It rests on "
     "an estimate that leaves the reactive power of the units out"
 )
-ROOM_COST_UNKNOWN = "What keeping room on the grid import adds to the yearly running cost is not known"
+ROOM_COST_UNKNOWN = (
+    "What keeping room on the grid import adds to the yearly running cost is not known"
+)
 ABOVE_CONTRACT = (
     "After the loss of one unit the site draws up to {mw:.1f} MW from the grid for a short time, above its contracted "
     "import of {contracted:.1f} MW. The transformer's rating holds, the contract does not"
@@ -969,7 +975,11 @@ def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -
     design, units = up.row.design, up.row.units
     if "electrical_model" in {a.part for a in site.facts.absent}:
         why = "this build of the app has no campus study"
-        return C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT), (), None
+        return (
+            C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT),
+            (),
+            None,
+        )
     island = site.settings_without_grid
     if island is not None:
         island = normal_operation.island_of(island, site.offered.members, units)

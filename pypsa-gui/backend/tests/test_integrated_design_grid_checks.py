@@ -771,9 +771,13 @@ def checks(project, folder, **kept):
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     offered, cfg, raw, _ = project
-    held = normal_operation.island_of(load_island_config(folder / SIDECAR_NAME), offered.members, FOUR)
+    held = normal_operation.island_of(
+        load_island_config(folder / SIDECAR_NAME), offered.members, FOUR
+    )
     n = built(offered, FOUR)
-    normal = normal_operation.dispatch(n.copy(), cfg, folder, island=held, room=G.room_of(n, folder)[0])
+    normal = normal_operation.dispatch(
+        n.copy(), cfg, folder, island=held, room=G.room_of(n, folder)[0]
+    )
     own = normal_operation.island_of(raw, offered.members, FOUR)
     got, _ = G.run(n, cfg, own, folder, I.grid_code(folder), "pin", DESIGN, stop=threading.Event(), normal=normal, **kept)  # fmt: skip
     return normal, got
@@ -794,7 +798,9 @@ def test_a_limit_the_load_flow_finds_too_high_is_corrected_once(project, monkeyp
 
     def too_high(n, at):
         parts, untold = real(n, at)
-        return tuple(dataclasses.replace(p, limit=p.limit + 20.0) for p in parts), untold
+        return tuple(
+            dataclasses.replace(p, limit=p.limit + 20.0) for p in parts
+        ), untold
 
     monkeypatch.setattr(G, "room_of", too_high)
     kept = {}

@@ -126,19 +126,16 @@ def _export(n, own: pathlib.Path) -> None:
         n.export_to_netcdf(own / ce.NETWORK_FILE)
 
 
-def netcdf_lock():
-    """The lock under which a network is written or read."""
-    from services import campus_electrical_service as ce
-
-    return ce._netcdf_lock()
-
-
 def room_of(n, folder: pathlib.Path) -> tuple[tuple, tuple[str, ...]]:
     """The parts of the site of ``n`` behind its grid import (``import_room.parts_of``), from the campus description
     that the grid checks draft of it, and why any part has no row. ``n`` is not changed."""
-    from gridspine.schema.contracts import ContractError
-    from gridspine.producers.campus import draft_campus
     from services.solver import import_room
+
+    try:
+        from gridspine.producers.campus import draft_campus
+        from gridspine.schema.contracts import ContractError
+    except ImportError:
+        return (), (import_room.NO_STUDY,)
 
     try:
         spec = draft_campus(n.copy()).spec
@@ -180,7 +177,9 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         cuts = (own / CUTS_FILE).is_file()
         (own / CUTS_FILE).unlink(missing_ok=True)
         if normal is None:
-            normal = normal_operation.dispatch(n.copy(), cfg, own, island=rules, stop=stop)
+            normal = normal_operation.dispatch(
+                n.copy(), cfg, own, island=rules, stop=stop
+            )
         if kept is not None:
             kept["normal"] = normal
         if normal.solved is None:
@@ -535,7 +534,9 @@ def _over_after_loss(planning: Mapping, campus: Mapping, normal) -> tuple | None
                 continue
             after = import_room.carried(normal.solved, part)
             if lost in after:
-                new = import_room.lowered(part, hour, pct, float(after[lost].iloc[hour]))
+                new = import_room.lowered(
+                    part, hour, pct, float(after[lost].iloc[hour])
+                )
                 if (new.limit < parts[k].limit - import_room.TOUCH_MW).any():
                     parts[k], lowered = new, True
     return tuple(parts) if lowered else None

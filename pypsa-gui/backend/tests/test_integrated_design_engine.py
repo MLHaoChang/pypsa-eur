@@ -1039,7 +1039,9 @@ def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp
     assert (got.impossible, got.without_rule) == (False, "campus.yaml is not valid YAML")  # fmt: skip
 
 
-def test_the_cost_shown_is_that_of_the_dispatch_the_checks_are_of(tmp_path, monkeypatch, plain):
+def test_the_cost_shown_is_that_of_the_dispatch_the_checks_are_of(
+    tmp_path, monkeypatch, plain
+):
     def dearer(*a, normal=None, kept=None, **k):
         if kept is not None:
             kept["normal"] = dataclasses.replace(normal, running_eur=normal.running_eur + 1_000.0)  # fmt: skip

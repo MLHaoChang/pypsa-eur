@@ -179,7 +179,9 @@ def test_no_engine_that_ran_is_switched_off():
     assert outputs(n) == [2.0, 2.0]
 
 
-@pytest.mark.parametrize("committed,shares", [(("e1", "e2"), [4.5, 4.5]), ((), [9.0, 0.0])])
+@pytest.mark.parametrize(
+    "committed,shares", [(("e1", "e2"), [4.5, 4.5]), ((), [9.0, 0.0])]
+)
 def test_a_committed_engine_takes_the_minimum_of_its_electrical_data(committed, shares):
     n = solved(site(p_min_pu=0.6), 9.0, 0.0, 29.0)
     units = {x: {"p_min_pu": {"value": 0.3}} for x in ("e1", "e2")}
@@ -195,9 +197,18 @@ def two_feeders():
     n.add("Generator", "e3", bus="mv2", p_nom=10.0, marginal_cost=50.0)
     spec = campus()["campus"]
     spec["buses"]["MV2"] = {"vn_kv": 20.0, "pypsa_name": "mv2"}
-    spec["transformers"]["T2"] = {**spec["transformers"]["T"], "lv_bus": "MV2", "pypsa_name": "grid_import_2"}
+    spec["transformers"]["T2"] = {
+        **spec["transformers"]["T"],
+        "lv_bus": "MV2",
+        "pypsa_name": "grid_import_2",
+    }
     spec["units"]["E3"] = {"kind": "genset", "bus": "MV2", "pypsa_name": "e3"}
-    spec["units"]["L2"] = {"kind": "load", "bus": "MV2", "pypsa_name": "l2", "pf": {"value": 1.0}}
+    spec["units"]["L2"] = {
+        "kind": "load",
+        "bus": "MV2",
+        "pypsa_name": "l2",
+        "pf": {"value": 1.0},
+    }
     return n, spec
 
 
@@ -220,7 +231,9 @@ def test_the_attribute_goes_also_when_the_solve_raises():
     assert not hasattr(n, R.ATTR)
 
 
-def test_a_stop_during_the_solve_that_prices_the_room_ends_the_run(tmp_path, monkeypatch):
+def test_a_stop_during_the_solve_that_prices_the_room_ends_the_run(
+    tmp_path, monkeypatch
+):
     asked, real = [], normal_operation._dispatch
 
     def stopped(*a, **k):
@@ -247,7 +260,9 @@ def test_an_import_above_its_contract_after_a_loss_is_said(tmp_path, contracted,
         assert limit == contracted and contracted < mw <= 35.0 + R.TOUCH_MW
 
 
-def test_after_an_undecided_solve_with_reserves_the_room_is_not_tried_again(tmp_path, monkeypatch):
+def test_after_an_undecided_solve_with_reserves_the_room_is_not_tried_again(
+    tmp_path, monkeypatch
+):
     asked = []
 
     def stuck(n, cfg, folder, rule, stop):

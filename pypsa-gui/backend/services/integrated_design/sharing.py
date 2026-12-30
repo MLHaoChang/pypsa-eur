@@ -30,7 +30,9 @@ _TIES = ("start_up_cost", "shut_down_cost", "stand_by_cost", "min_up_time", "min
 _OWN = ("name", "p_nom_opt", "status")
 
 
-def share(n, units: Mapping[str, Mapping] | None, room: tuple = (), committed: tuple = ()) -> None:
+def share(
+    n, units: Mapping[str, Mapping] | None, room: tuple = (), committed: tuple = ()
+) -> None:
     """Share the work of the equal units of the solved ``n``, in place. ``units``: the electrical data of the units, by
     name, as in the settings for running without the grid. ``room``: the parts the solve kept on the grid import.
     ``committed``: the engines the solve committed with the minimum load of their electrical data."""
