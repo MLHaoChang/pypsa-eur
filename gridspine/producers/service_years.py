@@ -8,6 +8,9 @@ import math
 
 import pandas as pd
 
+#: The rule below, as a run records it. A run without one read the years by PyPSA's own mask.
+YEARS_RULE = 1
+
 
 def assumed_life(n) -> float:
     """

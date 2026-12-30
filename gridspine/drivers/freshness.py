@@ -278,7 +278,8 @@ def said_of_dispatch(record):
     tables: `{"balance", "notes", "unchecked", "project"}`; None when it is
     not one, as in a run made before there were any.
 
-    `project` is the project the tables were solved in, as `{"network_sha256"}`;
+    `project` is the project the tables were solved in, as `{"network_sha256"}`,
+    with the `"years_rule"` they were read by (`service_years.YEARS_RULE`);
     `{}` when they were generated here or are a client's own; None when that is
     unknown. Never a path: nothing that a record names is opened.
     """
@@ -288,7 +289,10 @@ def said_of_dispatch(record):
         if not math.isfinite(gap):
             return None
         if project:
+            rule = project.get("years_rule")
             project = {"network_sha256": str(project["network_sha256"])[:64]}
+            if isinstance(rule, int):
+                project["years_rule"] = rule
         elif project not in ({}, None):
             return None
         return {
