@@ -3,7 +3,7 @@
 
 # 78 Nothing writes a study-chain stage record on the base project, so the Guided steps cannot complete
 
-Status: needs-triage
+Status: needs-triage; partly done (#3363, #3428), checked 2026-12-30; left: Only the first study step can be marked done on a project itself; reliability, load, time base, planning, dispatch, dynamics, report and naming the connection bus are left.
 Review: GK A + GK B
 Blocked by: none for the design; bundle_chain.py edits after 21
 Size: L

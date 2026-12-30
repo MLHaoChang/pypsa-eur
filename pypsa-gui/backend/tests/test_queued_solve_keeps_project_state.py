@@ -621,6 +621,7 @@ NOT_CARRIED_NOT_READ = frozenset(
         ".adequacy_ram_inputs.lock",
         "install.json",
         "HARMONIC_FILTER_NOT_EXPORTED.txt",
+        "OUT_OF_DATE.txt",
         "secret-key",
         "live-fetch-audit.key",
         "chat.jsonl",

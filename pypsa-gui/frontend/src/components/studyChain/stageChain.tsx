@@ -88,6 +88,7 @@ export function becauseWords(code: string, label: (stage: string) => string): st
   if (code === 'study_rules') return 'an app update changed the reliability calculation'
   if (code === 'all_periods') return 'its availability was not worked out for each investment period'
   if (code === 'connection_schedule') return 'an app update corrected the availability, which left out the connection schedule. Run the RAM stage again'
+  if (code === 'branch_limits') return 'an app update corrected how the reliability diagram counts a limited connection or feeder. Run the RAM stage again'
   const m = /^upstream:([^:]+):(.+)$/.exec(code)
   if (m) return m[2] === 'changed' ? `${label(m[1])} ran again` : `${label(m[1])} is not up to date`
   return 'an input it read has changed'

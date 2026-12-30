@@ -3,7 +3,7 @@
 
 # E8-04 (B): the comparison's transformer column is empty unless the link is called "transformer"
 
-Status: ready-for-agent
+Status: done (#3096); merged 2026-12-22, checked against master 2026-12-30
 
 **What is wrong.** The loop writes the library size under the grid link's own name; the comparison reads it under the fixed key `transformer`, so the size is lost.
 

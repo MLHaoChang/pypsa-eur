@@ -6,10 +6,22 @@ one each: the page, the workbook, the printed report, the refusals and the assis
 
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Iterable
+
+from services.finance.irr_note import is_writable
 
 #: Names a sentence lists before it says "and N more" (the files list them all).
 MAX_NAMES = 5
+
+#: What a project file may hold: the years as the case's own (`FinanceInputs.currency_year`), a name as long as the
+#: app allows one, and more rows than a network has costs.
+YEARS = (1900, 2200)
+MAX_CURRENCY = 8
+MAX_NAME = 256
+MAX_ROWS = 2000
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\ufffe\uffff]")
 
 #: The two fields the sentences name, as Commercial & finance labels them.
 CURRENCY_YEAR = "“Currency year”"
@@ -169,6 +181,115 @@ def other_currency(block: dict, *, every: bool = False) -> str | None:
     )
 
 
+# ── what a project file holds ────────────────────────────────────────────────
+
+
+def year(v) -> int | None:
+    """A whole year in `YEARS`, else None."""
+    whole = isinstance(v, int) and not isinstance(v, bool)
+    return v if whole and YEARS[0] <= v <= YEARS[1] else None
+
+
+def short(v, limit: int) -> str | None:
+    """A text that every answer and file can carry and is no longer than `limit`, else None."""
+    ok = isinstance(v, str) and len(v) <= limit and is_writable(v)
+    return v if ok and not _CONTROL.search(v) else None
+
+
+def _name(v) -> str | None:
+    return short(v[:MAX_NAME], MAX_NAME) if isinstance(v, str) else None
+
+
+def _amount(v) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        return float(v) if math.isfinite(v) else None
+    except OverflowError:
+        return None
+
+
+def stored_block(payload) -> dict | None:
+    """The `money_conversion` block of a report's project payload, None without one. Every reader of a stored block
+    goes through this one: a report can come from a file, so a row, a rate or a year that cannot be read is
+    left out, names are cut, and the sentences are written anew from what is left."""
+    block = payload.get("money_conversion") if isinstance(payload, dict) else None
+    currency = (
+        short(block.get("currency"), MAX_CURRENCY) if isinstance(block, dict) else None
+    )
+    if currency is None:
+        return None
+    to, r = year(block.get("to_year")), _amount(block.get("rate"))
+
+    def read(key: str, more) -> list[dict]:
+        rows = block.get(key)
+        out = []
+        for x in rows[:MAX_ROWS] if isinstance(rows, list) else ():
+            if not isinstance(x, dict):
+                continue
+            row = {
+                "asset": _name(x.get("asset")), "item": _name(x.get("item")), "period": _name(x.get("period")),
+                "amount": _amount(x.get("amount")), "currency": short(x.get("currency"), MAX_CURRENCY),
+                "money_year": year(x.get("money_year")),
+            }  # fmt: skip
+            if None in (row["asset"], row["item"], row["amount"]):
+                continue
+            row["item_text"] = item(row)
+            if (rest := more(x, row)) is not None:
+                out.append({**row, **rest})
+        return out
+
+    def new(x, row):
+        v = _amount(x.get("converted"))
+        if None in (v, row["currency"], row["money_year"]):
+            return None
+        return {
+            "converted": v,
+            "year_from_investment": x.get("year_from_investment") is True,
+        }
+
+    def as_recorded(x, row):
+        reason = short(x.get("reason"), MAX_NAME)
+        if reason not in _KEPT and (
+            reason != "other_currency" or row["currency"] is None
+        ):
+            return None
+        price, per = _amount(x.get("price")), _name(x.get("price_per"))
+        if price is None or per is None:
+            price = per = None
+        rest = {"reason": reason, "price": price, "price_per": per}
+        return {**rest, "text": kept({**row, **rest}, to)}
+
+    converted = read("converted", new) if to is not None and r is not None else []
+    out = {
+        "to_year": to, "currency": currency, "rate": r if converted else None, "assumed": bool(converted),
+        "sized_as_recorded": block.get("sized_as_recorded") is True, "converted": converted,
+        "kept": read("kept", as_recorded),
+    }  # fmt: skip
+    if not converted and not out["kept"]:
+        return None
+    return with_sentences(out)
+
+
+def with_sentences(block: dict) -> dict:
+    """The block with its title, its lead (`lead_default_rate`: the page's, when a template's untouched
+    escalation is the rate) and its warning."""
+    return {**block, "title": title(block), "lead": lead(block),
+            "lead_default_rate": lead(block, default_rate=True), "warning": other_currency(block)}  # fmt: skip
+
+
+def check_stored(report) -> None:
+    """The block of a report that a project file holds, in place, as `stored_block` reads it."""
+    at = report
+    for key in ("sections", "project", "payload"):
+        at = at.get(key) if isinstance(at, dict) else None
+    if isinstance(at, dict) and "money_conversion" in at:
+        if (block := stored_block(at)) is None:
+            del at["money_conversion"]
+        else:
+            at["money_conversion"] = block
+
+
 # ── the refusals ─────────────────────────────────────────────────────────────
 
 
@@ -183,6 +304,13 @@ def refuse_no_rate(due, to_year: int) -> str:
     return (
         f"Escalation capex: enter a rate, or 0 for none. The {costs} {_be(costs)} {money}, and the case "
         f"converts {_them(costs)} to its {to_year} money at this rate."
+    )
+
+
+def refuse_rate_too_high(money_year: int, to_year: int, r: float) -> str:
+    return (
+        f"Escalation capex: enter a lower rate. At {rate(r)} a year, costs in {money_year} money have no "
+        f"usable amount in the case's {to_year} money."
     )
 
 

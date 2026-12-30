@@ -330,7 +330,9 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     # E5-24: 7 990 327 before it, and below 11 667 705. The first investment of 77 899 331 is paid in 2029 money, a
     # 1.02nd less (1 527 438), and 1 069 359 less of it is left in 2044, worth 387 584 at 7 %: both rise by 1 139 853.
     # E5-23 leaves both: the hub buys no new battery.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(9_130_180.0, rel=0.01)
+    # HiGHS 1.16.1: 9 130 180 before it, and below 12 807 558. Same cost and same sizes; another split between wind and
+    # solar that costs the same, which the case reads.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(9_150_106.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -345,7 +347,7 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(12_807_558.0, rel=0.01)
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(12_948_785.0, rel=0.01)
 
 
 @pytest.mark.live_solve
@@ -393,12 +395,12 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     r = run_case(case)
     # The demo's figure, pinned (measured 2026-12-04 with DC chain 45's battery
     # degradation, which re-buys the battery's energy part at its cycling life;
-    # 43,231,055 before it, 43,857,725 before the seamless event rows; 37,279,553
-    # until the sizing paid for cell wear, 2026-12-22):
+    # 43,231,055 before it, 43,857,725 before the seamless event rows; 40,168,839
+    # before the batteries held a reserve, which moves their replacements):
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
     # E5-24: 40,168,839 before it. The first stage of 15,809,873 is paid in 2026 money, a 1.02nd less (309,998), and
-    # 143,062 less of it is left after 18 years, worth 42,328 at 7 %.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(40_436_509.0, rel=0.01)
+    # 143,062 less of it is left after 18 years, worth 42,328 at 7 %. MG-REPAIR-1: 40,456,899 before it.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(40_366_466.0, rel=0.01)
 
 
 

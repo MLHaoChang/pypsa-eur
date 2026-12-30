@@ -99,7 +99,7 @@ it('withholds the table cells and the group totals', async () => {
   // A generator LCOE is not price-based: it stays a number.
   fireEvent.click(screen.getByText('Thermal'))
   const gasRow = screen.getAllByText('Gas').map(el => el.closest('tr')).find(tr => tr?.textContent?.includes('B1') || tr?.textContent?.includes('gas'))!
-  expect(gasRow.textContent).toContain('2.00 €/MWh')
+  expect(gasRow.textContent).toContain('€\u00a02.00/MWh')
 })
 
 // GK B2 F1 (S1): a group total over rows with a withheld revenue is withheld, never
@@ -137,7 +137,7 @@ it('shows the wear sizing charged in its own column, in the net profit and in th
   expect(kpi('Net profit').textContent).toContain('cell wear')
   const total = screen.getByText('Storage').closest('tr')!
   // (300 fixed + 250 wear + 200 charge) / 50 MWh
-  expect(total.textContent).toContain('15.00 €/MWh')
+  expect(total.textContent).toContain('€\u00a015.00/MWh')
   expect(total.textContent).toContain('250')
 })
 

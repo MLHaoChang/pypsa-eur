@@ -71,6 +71,7 @@ export function notOpenedReason(r: SwitchResult): string | null {
     case 'abort-failed': return 'the running simulation could not be stopped.'
     case 'busy-solve': return 'a solve is running. Finish or abort it, then try again.'
     case 'busy-study': return r.message
+    case 'stayed': return 'the open project was not saved, and you chose to stay with it.'
     case 'not-found': return 'the app could not find it.'
     case 'error': return 'the app could not open it.'
   }

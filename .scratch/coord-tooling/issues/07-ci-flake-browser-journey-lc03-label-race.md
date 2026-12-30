@@ -3,7 +3,7 @@
 
 # CI flake: browser journey lc03 label race
 
-Status: needs-triage
+Status: needs-triage; not confirmed (checked 2026-12-30): A browser test that failed by chance on a label has no identifiable fix.
 Review: GK B
 Size: S
 Source: coordinator backlog (CI flake)

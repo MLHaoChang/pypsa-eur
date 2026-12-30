@@ -72,17 +72,19 @@ def firm_energized_mw(n, link: str) -> float | None:
     return float(np.nanmin(e))
 
 
-def energized_mw_by_period(n, link: str) -> dict[str, float] | None:
+def energized_mw_by_period(n, link: str, *, highest: bool = False) -> dict[str, float] | None:
     """{period: the schedule's minimum in it} (one entry, "all", on a
-    single-period axis), or None without a schedule."""
+    single-period axis), or None without a schedule. ``highest``: its maximum,
+    infinite where an hour has no value, which is not capped."""
     e = energization_mw(n, link)
     if e is None or not np.isfinite(e).any():
         return None
+    of = (lambda x: float(np.where(np.isnan(x), np.inf, x).max())) if highest else (lambda x: float(np.nanmin(x)))
     if isinstance(n.snapshots, pd.MultiIndex):
         level = n.snapshots.get_level_values(0)
-        return {str(p): float(np.nanmin(e[level == p])) for p in pd.unique(level)
+        return {str(p): of(e[level == p]) for p in pd.unique(level)
                 if np.isfinite(e[level == p]).any()}
-    return {"all": float(np.nanmin(e))}
+    return {"all": of(e)}
 
 
 def has_flat_schedule(n) -> bool:
