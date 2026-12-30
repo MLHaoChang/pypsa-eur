@@ -678,6 +678,8 @@ def study_graph(r: StudyRead) -> StudyGraph:
         ok = isinstance(row, dict)
         if ok and row.get("source") == "not_modelled":
             continue  # what the run leaves out is no input of it
+        if ok and row.get("source") == "derived" and not row.get("field"):
+            continue  # read from the network, whose own fields are the inputs
         name = str(row.get("key")) if ok and row.get("key") is not None else f"#{i}"
         key = f"assumption/{name}" if name not in seen else f"assumption/{name}#{i}"
         seen.add(name)

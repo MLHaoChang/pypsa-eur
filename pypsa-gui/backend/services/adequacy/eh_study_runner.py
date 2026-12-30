@@ -356,6 +356,16 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
 VOLL_FIELD_LABEL = "Value of Lost Load (VOLL)"
 
 
+def _with_supply_reach(rows: list, payload) -> list:
+    """The recorded assumptions plus what the certification's fleet leaves out
+    (E4-38): only the finished study knows the sizes it ran on."""
+    from services.adequacy.run_assumptions import supply_reach_rows
+
+    sections = (payload.get("sections") if isinstance(payload, dict) else None) or {}
+    cert = (sections.get("certification") or {}).get("payload") or {}
+    return [*rows, *supply_reach_rows(cert.get("supply_reach") or ())]
+
+
 def _solves_publisher(record: dict, study_ctx, key: str = "solves_consumed"):
     """``on_solves`` for one study (template-e2e 69), and ``on_drawing`` with
     ``key="drawing"``: write the live step count onto THIS study's record, and only while it is still the study's
@@ -737,6 +747,8 @@ def start_eh_study(
                     # The report is the authority: the finished record agrees
                     # with it even if a live update was missed.
                     record["solves_consumed"] = consumed
+                if "assumptions" in record:
+                    record["assumptions"] = _with_supply_reach(record["assumptions"], payload)
                 record.update(
                     status=status,
                     report=payload,
