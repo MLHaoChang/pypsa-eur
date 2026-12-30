@@ -333,7 +333,9 @@ def test_cuts_held_on_typed_sizes_are_said_of_the_hours_not_of_the_design(
     assert _of_solve(row) is None  # no cut chose a size
     assert (_hours(row)["state"], _hours(row)["applied"]) == (co.EARLIER_SITE, 2)
     note = _note(row)
-    assert note.startswith("The hourly plan was solved with 2 frequency cuts found for")
+    assert note.startswith(
+        "This hourly plan was solved with 2 frequency cuts found for"
+    )
     assert co.HOURS_KEEP_MORE in note and "design" not in note
 
 
@@ -562,8 +564,8 @@ CHOSE = (
     "project inputs. The design may be larger than needed. "
 )
 KEPT = (
-    "The hourly plan was solved with 2 frequency cuts found for an earlier version of this project. Changed since "
-    "then: project inputs. The hours may keep more reserve than needed. "
+    "This hourly plan was solved with 2 frequency cuts found for an earlier version of this project. Changed since "
+    "then: project inputs. In some hours it may keep more reserve or inertia than needed, so its running cost may be too high. "
 )
 NOT_USED = (
     "2 frequency cuts were not used in this solve, because the time steps changed since they were found. In those "
@@ -580,8 +582,9 @@ NOT_USED = (
         (
             None,
             {**OLD, "state": co.UNKNOWN, "applied": 1},
-            "The hourly plan was solved with 1 frequency cut, and it is not known for which version of this project "
-            "it was found. The hours may keep more reserve than needed. " + co.SEARCH,
+            "This hourly plan was solved with 1 frequency cut, and it is not known for which version of this project "
+            "it was found. In some hours it may keep more reserve or inertia than needed, so its running cost may be too high. "
+            + co.SEARCH,
         ),
         (OLD, OLD, CHOSE + KEPT + co.SEARCH),
         (OLD, LEFT_OUT, CHOSE + NOT_USED + co.SEARCH),

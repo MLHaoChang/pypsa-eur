@@ -211,7 +211,7 @@ def test_a_solve_without_a_plan_names_the_cuts_as_a_possible_cause(used, said):
     if said is None:
         assert "earlier search" not in text and hints == []
     else:
-        assert said in text and "clear the cuts in Grid study › Frequency cuts" in text
+        assert said in text and "clear the cuts in Grid study > Frequency cuts" in text
         assert len(hints) == 1 and hints[0].startswith(said)
 
 
@@ -278,7 +278,7 @@ def test_a_guided_studys_hours_are_held_against_the_project_too(tmp_path, monkey
     study.meta = {co.HOURS_KEY: {**OLD, "applied": 1}}
     monkeypatch.setattr(study_solve, "fallback", lambda _ctx=None: {"network": study})
     note = co.note(ctx)
-    assert note.startswith("The hourly plan was solved with 1 frequency cut, and it is not known")  # fmt: skip
+    assert note.startswith("This hourly plan was solved with 1 frequency cut, and it is not known")  # fmt: skip
 
 
 def test_the_page_and_the_workbook_explain_a_cut_alike():

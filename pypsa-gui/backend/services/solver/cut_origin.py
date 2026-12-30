@@ -45,8 +45,8 @@ PART_WORDS = {
 #: The unit fields `campus_island_cuts.refresh_ratings` writes.
 REFRESHED = ("p_mw", "s_mva", "e_mwh")
 MAY_BE_LARGER = "The design may be larger than needed."
-HOURS_KEEP_MORE = "The hours may keep more reserve than needed."
-SEARCH = "Search for new cuts in Grid study › Frequency cuts."
+HOURS_KEEP_MORE = "In some hours it may keep more reserve or inertia than needed, so its running cost may be too high."
+SEARCH = "Search for new cuts in Grid study > Frequency cuts."
 #: What a workbook or report adds to `sentence`; the pages say the same (`FrequencyCutsNote.tsx`).
 MEANING = (
     "Frequency cuts: extra reserve or inertia that the solve must keep in single hours, so that the frequency "
@@ -321,7 +321,7 @@ def sentence(rec, hours=None) -> str | None:
     )
     out = [
         *_old_cuts(rec, "This design", MAY_BE_LARGER),
-        *_old_cuts(hours, "The hourly plan", HOURS_KEEP_MORE),
+        *_old_cuts(hours, "This hourly plan", HOURS_KEEP_MORE),
         *_left_out(hours or rec),  # the hours are those of the last solve
     ]
     if out:
@@ -417,7 +417,7 @@ def infeasible_line(network, config) -> str | None:
     one = count == 1
     return (
         f"{_cuts(count)} of an earlier search {'was' if one else 'were'} in force. If the site changed since then, "
-        f"{'it' if one else 'they'} can be the reason that there is no plan. To check, clear the cuts in Grid study › "
+        f"{'it' if one else 'they'} can be the reason that there is no plan. To check, clear the cuts in Grid study > "
         "Frequency cuts and solve again."
     )
 
