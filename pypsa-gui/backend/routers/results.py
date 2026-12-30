@@ -2997,8 +2997,10 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
     active = PyPSAService.get_active_context() if lock is None else None
 
     in_run = assistant_tasks.RUN_CONTEXT.get() is not None
+    reserved = None  # not in a run: the solves are not capped
     if in_run:
         from services import harness_locks, run_envelope
+        reserved = run_envelope.case_solves_reserved(harness_locks.in_run())
         in_run = not run_envelope.case_baseline_reserved(harness_locks.in_run())
 
     def build():
@@ -3008,8 +3010,9 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
         stats["baseline_solves"] = 0  # no LP yet
         from models.finance import FinanceInputs
         from services.finance.case import FinanceRefused
-        from services.results.finance_case import build_finance_case
+        from services.results.finance_case import add_ageing, build_finance_case
 
+        from services.results import ageing as _A
         from services.results import baseline as _B
         from services.results.finance_case import baseline_plan
 
@@ -3048,10 +3051,22 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
             if BUILD_STATS.get() is not None and getattr(active, "network", None) is n:
                 from services.provenance_graph.runs import input_fingerprint
                 stats["network_fingerprint"] = input_fingerprint(active)
+            extras = campus.extras if campus is not None else ()
             case = build_finance_case(n, cfg, fin, result_df=read_df, lost_load=lost_load,
-                                      owner=owner,
-                                      extra_assets=campus.extras if campus is not None else (),
-                                      baseline=base)
+                                      owner=owner, extra_assets=extras, baseline=base,
+                                      ageing=False)
+            aged_copy = _network_copy(n) if _A.ageing_units(n, fin) else None
+        if aged_copy is not None:
+            # E5-21: the aged solves run outside the lock, on their own copy.
+            used = stats.pop("baseline_solves", 0)
+            ran: dict = {}
+            try:
+                case = add_ageing(case, aged_copy, cfg, fin, baseline=base, lost_load=lost_load,
+                                  owner=owner, extra_assets=extras, stats=ran,
+                                  solve_budget=None if reserved is None else max(reserved - used, 0))
+            finally:
+                if "ageing_solves" in ran:
+                    stats["baseline_solves"] = used + ran["ageing_solves"]
         if campus is not None and campus.summary is not None:
             case = dataclasses.replace(case, campus=campus.summary)
         flags = (campus.run_flags if campus is not None else ()) + tuple(growth_flags)

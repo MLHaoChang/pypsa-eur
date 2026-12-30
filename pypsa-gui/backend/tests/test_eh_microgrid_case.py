@@ -152,4 +152,6 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
     # sizing paid for cell wear, 2026-12-22): re-derive it if the plan or the solver
     # changes, never loosen the tolerance. 3,880,952 before E5-24: the battery of 7,318,984
     # is paid in 2029 money, a 1.02nd less (143,509), and 29,212 less of it is left in 2044.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(4_013_874.0, rel=0.01)
+    # E5-21: the sun lost as the panels age is made up with diesel; off the grid that cost
+    # nothing before, when the NPV read 4,013,874.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(2_800_140.0, rel=0.01)

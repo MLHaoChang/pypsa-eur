@@ -280,46 +280,38 @@ def test_f6_the_counterfactual_on_a_toy_site_by_hand(reset_backend):
     assert "counterfactual:commodity" not in cfl
     incremental = (3_960 - 2_880) * 365 + 500 * 9.0 * 12 + 50.0 * 6 * 365      # 557,700
     assert _net(t) - _net(cf) == pytest.approx(incremental, abs=0.01)
-    # C5 first order: S = the avoided ENERGY-volume value (energy items +
-    # commodity; the demand charge saving is not degraded — plan C5 review),
-    # g = 1 (the only generator): 557,700 − 500 × 9 × 12 = 503,700.
-    s_energy = incremental - 500 * 9.0 * 12
-    assert act["bill_degradation:pv"].amount == pytest.approx(s_energy, abs=0.01)
-    assert act["bill_degradation:pv"].degrades_with == "pv"
-    assert act["bill_degradation_base:pv"].amount == pytest.approx(-s_energy, abs=0.01)
-    assert act["bill_degradation_base:pv"].degrades_with is None
-    assert {act[k].source for k in ("bill_degradation:pv", "bill_degradation_base:pv")} == \
-        {"degradation"}
+    # Ageing comes from a second solve of each side (E5-21): pairs that add up to nothing
+    # while the unit is new, and no line ages by share any more.
+    # The PV is larger than the load at midday: aged, it still covers it, so its ageing
+    # costs nothing here (E5-21; the share rule charged it regardless).
+    assert not any(ln.source == "degradation" for t in case.templates for ln in t.lines)
     assert t.energy_mwh == pytest.approx({"pv": 1.5 * 4 * 365})
-    assert "degradation_bill_first_order" in case.flags
     assert not any(f.startswith("counterfactual_exceeds") for f in case.flags)
     assert case.assets[0].overnight_cost == pytest.approx(2_000_000.0)
     layer = (TaxLayer(name="corp", rate=0.25,
                       depreciation=(DepreciationClass("all", 1.0, sl_half_year(10)),)),)
     r = run_case(case, layers=layer)
     assert r.op_incremental["net"][1] == pytest.approx(incremental, abs=0.01)      # COD year
-    # Year 2: the PV's energy-volume bill value degraded by 0.5 %, everything
-    # escalated 2 % (the demand saving does not degrade).
-    assert r.op_incremental["net"][2] == pytest.approx(
-        incremental * 1.02 - s_energy * 0.005 * 1.02, abs=0.01)
+    # Year 2: everything escalated 2 %; the ageing costs nothing (see above).
+    assert r.op_incremental["net"][2] == pytest.approx(incremental * 1.02, abs=0.01)
     # LCOE (review B1): the PV's own costs are 0 (no fom / vom), so the value
     # is the incremental cash and LCOE = (PV capex + PV tax) / PV energy at the
     # cost of equity (10 %), all equity, offset losses:
-    #   inc_k = 1.02^(k−1) · (557,700 − 503,700 · (1 − 0.995^(k−1))), k = 1…15
+    #   inc_k = 1.02^(k−1) · 557,700, k = 1…15 (ageing costs nothing here, E5-21)
     #   tax_k = 0.25 · (inc_k − 2,000,000 · SL-10 half-year_k)
     #   LCOE = (paid + Σ tax_k / 1.1^k) / Σ 2,190 · 0.995^(k−1) / 1.1^k, with
     #   paid = 2,000,000 / 1.02, a year before the case's year (E5-24; tax_k on it too)
-    #        = 174.12 $/MWh (176.18 before E5-24, 629.79 with the key mismatch).
+    #        = 175.93 $/MWh (174.12 when the share rule charged ageing and so lowered the tax).
     from services.finance.tax import sl_half_year as _sl
 
     dep = list(_sl(10)) + [0.0] * 5
     paid = 2_000_000.0 / 1.02
     num, den = paid, 0.0
     for k in range(1, 16):
-        inc_k = 1.02 ** (k - 1) * (incremental - s_energy * (1.0 - 0.995 ** (k - 1)))
+        inc_k = 1.02 ** (k - 1) * incremental
         num += 0.25 * (inc_k - paid * dep[k - 1]) / 1.1 ** k
         den += 2_190.0 * 0.995 ** (k - 1) / 1.1 ** k
-    assert num / den == pytest.approx(174.116, abs=1e-3)
+    assert num / den == pytest.approx(175.928, abs=1e-3)
     assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(num / den, rel=1e-9)
 
 
@@ -345,7 +337,7 @@ def _hourly_year(**vf_over):
 # every class escalating 2 %, PV degrading 0.5 %/yr. The LP's optimum is
 # degenerate in dispatch (money can move between lines that degrade
 # differently), hence 1e-5.
-EQUITY_IRR_POST_TAX = 0.36893450      # energy-item S (plan C5 review); 0.36207517 before E5-24
+EQUITY_IRR_POST_TAX = 0.37075032      # ageing by a second solve (E5-21); 0.36893450 by share before
 
 
 @pytest.mark.live_solve
@@ -368,11 +360,11 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     case = _case(n, cfg, _fin(degradation_by_asset={"pv": 0.005, "bess": [0.0]}))
     (t,), (cf,) = case.templates, case.counterfactual
     assert (t.first_year, t.money_year, case.base_year, case.cod) == (2030, 2030, 2030, COD)
-    # The template is the ledger's owner net to the cent (the C5 pair nets 0).
+    # The template is the ledger's owner net to the cent (each ageing pair nets 0).
     assert _net(t) == pytest.approx(_owner_net(ledger, "_"), abs=0.005)
     lines = _lines(t)
-    assert lines["export_price:export_price:pv"].degrades_with == "pv"
-    assert lines["bill_degradation:pv"].degrades_with == "pv"
+    assert lines["export_price:export_price:pv"].degrades_with is None
+    assert lines["ageing:pv:export_price:export_price:pv"].degrades_with == "pv"
     assert set(t.energy_mwh) == {"pv"}                     # generators only, never storage
     assert _lines(cf)["connection:fee"] == lines["connection:fee"]       # identical: they cancel
     assert t.energy_mwh["pv"] == pytest.approx(float((w * n.generators_t.p["pv"]).sum()))
@@ -401,9 +393,10 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     assert irr is not None and np.isfinite(irr)
     assert irr == pytest.approx(EQUITY_IRR_POST_TAX, abs=1e-5)
     # LCOE (review B1): the PV + BESS's own costs are the BESS's vom only (the
-    # commodity and the C5 pair are no longer "asset costs"): 141.87 $/MWh (143.23 before E5-24),
+    # commodity is no longer an "asset cost"; aged, the battery runs more, and its extra vom is
+    # a cost): 142.67 $/MWh (141.87 with ageing by share, 143.23 before E5-24),
     # was 609.46 with the key mismatch.
-    assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(141.87, abs=0.01)
+    assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(142.67, abs=0.01)
 
     # C6 / C10 inputs and the hash.
     assets = {a.name: a for a in case.assets}
@@ -616,7 +609,9 @@ def test_multi_period_templates_and_a_staged_build(reset_backend):
     # to it), every other line in the base year (P2 does not escalate them).
     for t in case.templates:
         for ln in t.lines:
-            assert ln.money_year == (None if ln.source == "contract" else 2030), ln.key
+            # An ageing pair keeps its line's money year (E5-21).
+            assert ln.money_year == (None if ln.key.startswith(("contract:", "ageing:pv:contract:",
+                                                                "ageing_base:pv:contract:")) else 2030), ln.key
     from services.finance.cashflow import build_operating
     from services.finance.timeline import build_timeline
 
@@ -736,9 +731,9 @@ def test_owners_contract_lines_and_overnight_costs(reset_backend):
     assert (ln.esc_class, ln.indexation, ln.tenor_years, ln.contract_id) == \
         (CONTRACT_CLASS, 0.02, 10, "ppa1")
     assert ln.price == pytest.approx(20.0 * 1.02 ** 2) and ln.changes_dispatch is False
-    assert ln.degrades_with == "pv" and ln.amount > 0
+    assert ln.degrades_with is None and ln.amount > 0
     assert ln.sale is True and not lines["export_price:export_price:pv"].sale
-    assert lines["export_price:export_price:pv"].degrades_with == "pv"
+    assert lines["export_price:export_price:pv"].degrades_with is None
     assert [a.name for a in dev.assets] == ["pv"]
     assert dev.assets[0].overnight_cost is None           # capital_cost only: never back-calculated
 
@@ -825,11 +820,6 @@ def test_b2_site_conversion_load_and_non_owner_asset_costs(reset_backend, site):
     if site == "owner_heat_pump":
         assert "counterfactual_not_established:owner_conversion_load" in case.flags
         assert _lines(cf)["counterfactual:owner_conversion_load"].amount is None
-        # S is unknown with it: the C5 pair carries no number (WP4.6a review
-        # round 2 — S·g was −1,080,400, "raising" the owner's cash as pv degrades).
-        assert _lines(t)["bill_degradation:pv"].amount is None
-        assert _lines(t)["bill_degradation_base:pv"].amount is None
-        assert not any(f.startswith("degradation_bill_value_negative") for f in case.flags)
         return
     act, cfl = _lines(t), _lines(cf)
     if site == "heat_pump":
@@ -837,8 +827,6 @@ def test_b2_site_conversion_load_and_non_owner_asset_costs(reset_backend, site):
             pytest.approx(8_760.0, abs=0.01)
         assert cfl["bill:demand"].amount == pytest.approx(-2_500 * 9.0 * 12, abs=0.01)
         assert _net(t) - _net(cf) == pytest.approx(725_600.0, abs=0.01)
-        # S (energy-volume items + commodity) = 1,440·365 + 400·365.
-        assert act["bill_degradation:pv"].amount == pytest.approx(1_840.0 * 365, abs=0.01)
     else:
         gas = [k for k in act if k.startswith("asset:") and k.endswith(":gas_supply")]
         assert gas and all(cfl[k] == act[k] for k in gas)
@@ -906,56 +894,28 @@ def test_b6_a_ledger_line_with_an_unknown_party_is_none_never_dropped():
 @pytest.mark.live_solve
 def test_b7_s_counts_every_per_kwh_import_item_levies_included(reset_backend):
     """Review B7: F6 + a 0.02 $/kWh levy on import. The levy is billed per kWh
-    on import, so the PV's energy avoids it: S = 503,700 + 20 $/MWh · 6 MWh ·
-    365 = 547,500 (the stream `tax` no longer excludes it)."""
+    on import, so the PV's energy avoids it."""
     n, cfg = _solve(_f6_network(), _f6_com(items=[TOU, DEMAND, LEVY]))
     case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}))
     (t,), (cf,) = case.templates, case.counterfactual
     act, cfl = _lines(t), _lines(cf)
     assert act["bill:levy"].amount - cfl["bill:levy"].amount == pytest.approx(43_800.0, abs=0.01)
-    assert act["bill_degradation:pv"].amount == pytest.approx(547_500.0, abs=0.01)
     assert _net(t) - _net(cf) == pytest.approx(557_700.0 + 43_800.0, abs=0.01)
-    assert "degradation_bill_volume_items_only" in case.flags
-
-
-def test_b7_the_s_items_and_a_negative_s_is_flagged():
-    from types import SimpleNamespace as NS
-
-    from services.results.finance_case import _c5_pair, _s_items
-
-    items = [NS(id="e", kind="energy", unit="per_kwh", measured_on="import", direction="cost"),
-             NS(id="levy", kind="tax_levy", unit="per_kwh", measured_on="import",
-                direction="cost"),
-             NS(id="cert", kind="certificate", unit="per_kwh", measured_on="net",
-                direction="cost"),
-             NS(id="feed", kind="energy", unit="per_kwh", measured_on="export",
-                direction="revenue"),
-             NS(id="d", kind="demand", unit="per_kw_month", measured_on="import",
-                direction="cost"),
-             NS(id="std", kind="fixed", unit="per_month", measured_on="import",
-                direction="cost")]
-    assert _s_items(NS(items=items)) == {"e", "levy", "cert"}
-    assert _s_items(None) == set()
-    flags: list[str] = []
-    up, base = _c5_pair("pv", -10.0, 0.5, "_", 2030, flags)
-    assert (up.amount, base.amount, up.degrades_with, up.money_year) == (-5.0, 5.0, "pv", 2030)
-    assert "degradation_bill_value_negative:_" in flags
 
 
 @pytest.mark.live_solve
-def test_b8_degradation_links_never_an_undegraded_number(reset_backend):
-    """Review B8: a single-asset `as_consumed_btm` PPA degrades with its
-    asset; export with no split when the owner owns all site generation
-    degrades by generation (one generator: all of it, stated); a per-MWh
-    EaaS on several assets is a None line with `degradation_link_unknown`."""
+def test_b8_contracts_and_export_age_through_the_second_solve(reset_backend):
+    """Review B8, since E5-21: a consumed-output PPA, export revenue and a
+    per-MWh EaaS on several assets age by what the aged solve gives them; none
+    of them needs a link to one asset, and none is left without an amount."""
     from tests.test_value_flow_reconciliation import _BTM, _VF_DEV
 
     # The developer sells the PV's consumed output to the site.
     n, cfg = _solve(_edge7(), _commercial(copy.deepcopy(_VF_DEV), contracts=[_BTM]))
     dev = _case(n, cfg, _fin(annualise=True, cod_by_asset={"pv": COD}), owner="developer")
     btm = _lines(dev.templates[0])["contract:btm:ppa_energy"]
-    assert btm.degrades_with == "pv" and btm.amount is not None and btm.amount > 0
-    assert "degradation_link_unknown:contract:btm:ppa_energy" not in dev.flags
+    assert btm.degrades_with is None and btm.amount > 0
+    assert _lines(dev.templates[0])["ageing:pv:contract:btm:ppa_energy"].degrades_with == "pv"
 
     # The site owns the PV and the BESS; export revenue stays the site's (no
     # split): degraded by the PV's generation share (all of it).
@@ -966,16 +926,11 @@ def test_b8_degradation_links_never_an_undegraded_number(reset_backend):
     assert inputs.export_split is None
     case = _case(n, cfg, _fin(annualise=True))
     lines = _lines(case.templates[0])
-    exp = lines["export_price:export_price:pv"]
-    assert exp.degrades_with == "pv" and exp.amount > 0
-    assert "export_price:export_price" not in lines
-    assert "export_degrades_by_generation_share:export_price:export_price" in case.flags
-    assert lines["bill:feed_in:pv"].degrades_with == "pv"
-    e = lines["contract:e1:eaas_fee"]
-    assert e.amount is None and "degradation_link_unknown:contract:e1:eaas_fee" in case.flags
-    # With no degradation on its generator, the link does not matter: a number.
-    zero = _case(n, cfg, _fin(annualise=True, degradation_by_asset={"pv": 0.0}))
-    assert _lines(zero.templates[0])["contract:e1:eaas_fee"].amount is not None
+    exp = lines["export_price:export_price"]
+    assert exp.degrades_with is None and exp.amount > 0
+    assert lines["contract:e1:eaas_fee"].amount is not None
+    assert not any(f.startswith("degradation_link_unknown") for f in case.flags)
+    assert not any(f.startswith("ageing_not_established") for f in case.flags)
 
 
 @pytest.mark.live_solve

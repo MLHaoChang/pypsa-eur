@@ -186,13 +186,12 @@ def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True)
 
 def unserved_mwh(n, lost_load) -> float:
     """The unserved energy of a solve's capture, weighted by snapshot hours."""
-    frame = (lost_load or {}).get("load_shed_t") if isinstance(lost_load, dict) else None
+    from services.adequacy.solve_basis import _shed
+
+    frame = _shed(n, lost_load)
     if frame is None:
         return 0.0
-    frame = pd.DataFrame(frame)
-    weight = n.snapshot_weightings.objective.to_numpy()
-    return float((frame.to_numpy(dtype=float) * weight[: len(frame), None]).sum()) \
-        if len(frame) else 0.0
+    return float(frame.sum(axis=1).to_numpy() @ n.snapshot_weightings.objective.to_numpy())
 
 
 # ── the lines ────────────────────────────────────────────────────────────────
