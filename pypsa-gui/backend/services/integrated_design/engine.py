@@ -534,7 +534,9 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
     if corrected is not None:
         was = up.row.annual_cost_eur
         up = _repriced(up, judge.dispatched(up.row.units), corrected)
-        if was is not None and _ranked_behind(up, was, up.row.annual_cost_eur):
+        if was is not None and _ranked_behind(
+            goal.minimise, up, was, up.row.annual_cost_eur
+        ):
             dearer = [C.LeftOut("import_room_rank", DEARER_NOW, C.EITHER)]
     seconds[C.COMPLIANCE] = time.monotonic() - began
     result = C.Result(
@@ -885,8 +887,9 @@ BOTH_WAYS = (
     "running cost stays the same"
 )
 DEARER_NOW = (
-    "With the room set again from the load flow, these units cost more a year than other units that the search had "
-    "ranked behind them. The ranking rests on the first optimisation"
+    "It is not shown that this design is the cheapest that reaches the goal. After the load flow it was optimised "
+    "again with more room on the grid import, and it now costs more a year than another design did before. The other "
+    "designs were not optimised again"
 )
 #: The share of the running cost by which two solves of the same thing can differ.
 _SAME_COST = 1e-4
@@ -1011,9 +1014,11 @@ def _both_ways(hours: int, names: tuple[str, ...]) -> str:
     )
 
 
-def _ranked_behind(up: C.Upgrade, was: float, now: float) -> bool:
-    """Whether another set that meets the goal cost more than the chosen one did and costs less than it does."""
-    return any(
+def _ranked_behind(minimise: str, up: C.Upgrade, was: float, now: float) -> bool:
+    """Whether another set that meets the goal cost more than the chosen one did and costs less than it does. Only
+    where the sets are ranked by what they cost over their life: the running cost has no part in a ranking by investment.
+    """
+    return minimise == C.LIFETIME_COST and any(
         i != up.chosen
         and x.fits() is True
         and x.annual_cost_eur is not None

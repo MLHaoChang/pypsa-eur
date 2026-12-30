@@ -412,7 +412,8 @@ def test_a_set_that_the_room_made_dearer_than_the_next_is_said(other, behind):
         return types.SimpleNamespace(annual_cost_eur=eur, fits=lambda: True)
 
     up = types.SimpleNamespace(chosen=0, simulated=(row(120.0), row(other)))
-    assert engine._ranked_behind(up, 100.0, 120.0) == behind
+    assert engine._ranked_behind(C.LIFETIME_COST, up, 100.0, 120.0) == behind
+    assert not engine._ranked_behind(C.CAPEX, up, 100.0, 120.0)
 
 
 def test_an_import_drawn_as_an_import_and_an_export_link_is_counted_as_one():
@@ -470,3 +471,23 @@ def test_batteries_with_unequal_charge_at_the_start_are_left_as_solved(start, af
     n.storage_units_t.p = pd.DataFrame({"b1": 1.0, "b2": 0.0}, index=HOURS)
     sharing.share(n, {x: {"control": "gfm_droop"} for x in ("b1", "b2")})
     assert n.storage_units_t.p["b1"].iloc[0] == after
+
+
+def test_the_drafted_campus_reaches_the_sharing_after_a_real_solve(
+    tmp_path, monkeypatch
+):
+    seen = {}
+    share = sharing.share
+
+    def spy(*args):
+        seen.update(campus=args[-1])
+        return share(*args)
+
+    monkeypatch.setattr(sharing, "share", spy)
+    n = site()
+    n.buses.loc["grid", "eh_poc"] = True  # what the draft needs: the one marked PCC
+    n.generators["carrier"] = ["", "gas", "gas"]
+    n.remove("Generator", "grid")
+    n.add("Generator", "supply", bus="grid", p_nom=100.0, marginal_cost=10.0, carrier="gas")  # fmt: skip
+    assert dispatch(n, tmp_path).state == C.SERVED
+    assert seen["campus"] and all(seen["campus"].values())

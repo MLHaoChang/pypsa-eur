@@ -127,8 +127,8 @@ def _export(n, own: pathlib.Path) -> None:
 
 
 def campus_units(n, folder: pathlib.Path) -> dict:
-    """The entries of the units in the campus description drafted of the solved ``n``, by the name of the component;
-    none where there is no description."""
+    """The entries of the units in the campus description drafted of ``n``, a network without a solver model, by the
+    name of the component; none where there is no description."""
     try:
         from gridspine.producers.campus import draft_campus
         from gridspine.schema.contracts import ContractError
@@ -137,7 +137,8 @@ def campus_units(n, folder: pathlib.Path) -> dict:
     try:
         spec = draft_campus(n.copy()).spec
         Typed.of(folder).into(spec["campus"])
-    except (ContractError, Unreadable, ValueError, LookupError, TypeError):
+    except (ContractError, Unreadable, ValueError, LookupError, TypeError) as exc:
+        logger.warning("integrated design: units are compared without the campus description: %s", exc)  # fmt: skip
         return {}
     return {
         u["pypsa_name"]: {k: v for k, v in u.items() if k != "pypsa_name"}

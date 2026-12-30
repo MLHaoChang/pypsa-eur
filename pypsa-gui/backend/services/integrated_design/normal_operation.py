@@ -86,7 +86,8 @@ def dispatch(n, cfg, folder, *, island: Mapping | None = None, room: tuple = (),
         kept = () if found.without_room else found.room
         from services.integrated_design import grid_checks
 
-        campus = grid_checks.campus_units(found.solved, folder)
+        # of ``n``: a solved network cannot be copied
+        campus = grid_checks.campus_units(n, folder)
         hours, both = sharing.share(found.solved, units, kept, committed, campus)
         found = dataclasses.replace(found, mixed_hours=hours, mixed_units=both)
         if found.room and not found.without_room:
