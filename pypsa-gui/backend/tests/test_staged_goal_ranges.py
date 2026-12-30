@@ -180,7 +180,8 @@ def _certified(monkeypatch, bad, good, verdict, cause, *, missing=None):
     monkeypatch.setattr(rare_outages, "_stores", lambda *a: ())
     monkeypatch.setattr(rare_outages, "_stores_alike", lambda *a: True)
     st = SimpleNamespace(network=None, sections={}, mark=lambda *a, **k: None)
-    frozen = SimpleNamespace(zonal_inputs=None, mc_inputs=None)
+    hub = SimpleNamespace(units=(), tank=None, fuel_units=())
+    frozen = SimpleNamespace(zonal_inputs=None, mc_inputs=hub)
     R.certify(st, None, lambda _st: ({}, frozen))
     return st.sections["certification"][1]
 
@@ -307,7 +308,9 @@ def _checked(bad, good):
         {unit: (A.Range(A.End(1, 1), A.End(2, 2)), "own")},
         alike={unit: unit},
         goal_of=goal_of,
-        inputs=SimpleNamespace(storage=(), nyears=15.0, common_cause=()),
+        inputs=SimpleNamespace(
+            storage=(), nyears=15.0, common_cause=(), tank=None, fuel_units=()
+        ),
         stop_event=threading.Event(),
     )
 
