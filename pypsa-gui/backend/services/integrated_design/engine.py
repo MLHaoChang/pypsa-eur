@@ -796,22 +796,26 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
     return _Inputs(found, island, facts, offered, scope, outside, loads, critical, critical_mwh, fleet, tuple(held_back), no_data)  # fmt: skip
 
 
+def _short(name: str) -> str:
+    """``name`` on one line, and never so long that the sentence with it loses its end."""
+    name = " ".join(str(name).split())
+    return name if len(name) <= 100 else f"{name[:99]}…"
+
+
 def _bad_rates(exc: Exception, offered: offers.Offered) -> list[str]:
     """What an ``OutageRateError`` says, a sentence for each element, without the terms of the reliability study. Its
     texts on links of one connection are in the user's words already. A unit on offer has the name of its row."""
-    from services.integrated_design.words import _clean
-
     label = {c.id: c.label for c in offered.candidates}
     row = {x: label[cid] for cid, names in offered.members.items() for x in names}
     text = str(exc)
     if pairs := getattr(exc, "refused", ()):
-        return [f"The outage rate of “{x}” is entered as {basis}, which is no rate of forced outages. Enter it as FOR or EFORd, or clear it." for x, basis in dict.fromkeys((_clean(row.get(x, x)), _clean(basis)) for x, basis in pairs)]  # fmt: skip
+        return [f"The outage rate of “{x}” is entered as {basis}, which is no rate of forced outages. Enter it as FOR or EFORd, or clear it." for x, basis in dict.fromkeys((_short(row.get(x, x)), _short(basis)) for x, basis in pairs)]  # fmt: skip
     if not text.startswith(("outage rate outside", "common-mode data refused")):
         return [text]
     return [
         f"The outage rate of “{x}” is {q}. It must be at least 0 and below 1. Correct it or clear it."
         for x, q in dict.fromkeys(
-            (_clean(row.get(x, x)), q) for x, q in getattr(exc, "bad", ())
+            (_short(row.get(x, x)), q) for x, q in getattr(exc, "bad", ())
         )
     ] or [
         "An outage rate or a repair time of a grid connection cannot be used. An outage rate must be at least 0 and "
