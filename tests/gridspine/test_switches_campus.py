@@ -257,6 +257,7 @@ KNOWS = "knows switches and takes them into account"
 LIBRARY = "names the kinds of the equipment library"
 TEXT = "names a line of a text file, never a cable or an overhead line"
 RESULT = "names a result table, a class of the project or a check, never the campus file's block"
+NETWORK = "names a table of the project's PyPSA network, never the campus file's block"
 
 HOW = {
     "gridspine/drivers/campus_study.py": GATE,
@@ -319,6 +320,12 @@ HOW = {
     "pypsa-gui/backend/services/run_gates.py": RESULT,
     "pypsa-gui/backend/services/study_chain/feedback_template.py": GRID,
 }
+
+#: "Use this design" reads the sizes of the network's lines and transformers. Of the campus file it only asks whether
+#: there is one, and it opens no net. The table names it as soon as it is there (#3384).
+TAKE = "pypsa-gui/backend/services/integrated_design/take.py"
+if (ROOT / TAKE).is_file():
+    HOW[TAKE] = NETWORK
 
 
 def _modules(folder, *words):
