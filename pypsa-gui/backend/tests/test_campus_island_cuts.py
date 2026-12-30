@@ -1797,6 +1797,8 @@ def _with_time(project, mark, fuel=None, **kw):
 SEAMLESS = {"events": [_event("E1", hour=5, ok=True)]}
 PLANNED = {"events": [], "planned": [{"hour": 5, "feasible": True}]}
 OPEN_TIME = "whether the site can run without the grid for the 24 h asked is not checked"
+SWITCH_ON = (". To have the time checked, switch on “Island limits in the optimisation” (Solver settings › Off-grid "
+             "constraints, in Expert), then run the optimisation and this check again")
 
 
 @pytest.mark.parametrize("kw", [SEAMLESS, PLANNED])
@@ -1804,15 +1806,18 @@ OPEN_TIME = "whether the site can run without the grid for the 24 h asked is not
 def test_how_long_the_site_runs_without_the_grid_is_left_open_without_the_reserves(saved, mark, kw):
     """No event of these scenarios asks for it, and nothing in the plan holds it."""
     found = _with_time(saved, mark, **kw)
-    assert not found.passes and found.unjudged == [OPEN_TIME] and not found.fails
-    assert not found.verdict.startswith("pass") and OPEN_TIME[1:] in found.verdict
-    assert found.record["not_judged"] == [OPEN_TIME]
+    # what helps: the switch only where it is off
+    told = OPEN_TIME + (SWITCH_ON if mark == {"state": "off"} else "")
+    assert not found.passes and found.unjudged == [told] and not found.fails
+    assert not found.verdict.startswith("pass") and told[1:] in found.verdict
+    assert found.record["not_judged"] == [told]
 
 
 def test_the_open_time_names_the_fuel_store(saved):
     found = _with_time(saved, None, fuel=48.0, **SEAMLESS)
     assert found.unjudged == ["whether the site can run without the grid for the 24 h asked, and whether its fuel lasts "
-                              "for the 48 h asked, is not checked"]
+                              "for the 48 h asked, is not checked. This check does not look at the fuel; Readiness › Grid "
+                              "readiness says what is known about it"]
 
 
 def test_the_open_time_is_said_without_hours_where_the_runs_settings_cannot_be_read(saved):
