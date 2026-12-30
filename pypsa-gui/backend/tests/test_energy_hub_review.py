@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import copy
+import math
 import pathlib
 import sys
 import time
@@ -825,6 +826,39 @@ def test_a_verdict_undecided_by_the_connection_keeps_the_batteries_notes():
     assert said() == f"Not a failure. Not decided: x. {note}"
     # Another cause: the notes stand elsewhere.
     assert said(undecided_by_battery=False) == "Not a failure. Not decided: x."
+
+
+_NOT_TEXT = [7, 7.5, True, ["a"], {"a": 1}, "\ud800", ""]
+
+
+@pytest.mark.parametrize("bad", _NOT_TEXT)
+def test_a_reason_that_cannot_be_read_does_not_end_the_review(bad):
+    cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": bad}
+    out = review_report(_report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD)
+    f = _by_id(out, "certification_inconclusive")
+    assert f["title"].startswith("Certification inconclusive")
+    json.dumps(out, allow_nan=False).encode("utf-8")
+
+
+@pytest.mark.parametrize("bad", [*_NOT_TEXT, math.inf, None, {"range_h": 3.0}, {"range_h": [1.0]}])
+def test_only_what_can_be_read_of_the_judgement_is_evidence(bad):
+    nothing = dict.fromkeys(("verdict", "range_h", "settle_draws", "settle_reason", "limit_draws"))
+
+    def of(goal, undecided="Not decided: x."):
+        cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": undecided, "goal": goal}
+        out = review_report(_report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD)
+        json.dumps(out, allow_nan=False, ensure_ascii=False).encode("utf-8")
+        return _by_id(out, "certification_inconclusive")
+
+    assert of(bad)["evidence"]["goal"] == nothing
+    each = {"verdict": bad, "settle_reason": bad, "settle_draws": math.inf, "limit_draws": "many", "range_h": [math.nan, bad]}
+    if not isinstance(bad, (int, float)):
+        assert of(each)["evidence"]["goal"] == {**nothing, "range_h": [None, None]}
+    good = {"verdict": "not_confident", "range_h": [1.0, 4.0], "settle_draws": 9000, "settle_reason": "x",
+            "limit_draws": 256000}
+    assert of({**good, "more": [1]})["evidence"]["goal"] == good
+    long = of({**good, "settle_reason": "x" * 5000}, "y" * 9000)
+    assert len(long["evidence"]["goal"]["settle_reason"]) == 200 and len(long["recommendation"]) < 2100
 
 
 def test_below_the_floor_without_a_floor_value_does_not_raise():

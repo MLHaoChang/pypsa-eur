@@ -1,6 +1,6 @@
 # Process walk 11: Raw ids in Guided sections of the process templates: process_load, nh3_delivery, wind_new_2027, grid_import, ore_rom
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: some Guided sections of the process examples still show internal ids.
 Severity: minor
 Area: process (WALK-E2E-1, WALK-FIX-1: file)
 

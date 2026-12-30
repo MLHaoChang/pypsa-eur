@@ -36,7 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, notSetWords } from './islandWords'
+import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, notSetWords, PIPELINE_HOLDS_LABEL, pipelineHoldsWords } from './islandWords'
 import type { IslandNote } from '../api/campusElectrical'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
@@ -101,6 +101,7 @@ const columnWords = (c: string) => COLUMN_WORDS[c] ?? (c.charAt(0).toUpperCase()
  *  reads as its name with spaces. A dotted field is a frequency limit of a named mode. */
 const FIELD_WORDS: Record<string, string> = {
   sustained_h: 'Sustained ride-through (h)', bridge_s: 'UPS bridge (s)', fuel_autonomy_h: 'Fuel autonomy (h)',
+  fuel_delivery_h: 'Time until a fuel delivery (h)', fuel_pipeline_holds: 'The fuel pipeline holds during a grid outage',
   genset_redundancy_n: 'Genset redundancy (N+k)', island_loss_mw: 'Losses of the island (MW)',
   battery_reserve_s: 'Battery must last after an outage (s)', gfm_margin: 'Grid-forming margin',
   i_max_sensitivity_pu: 'Current limits tried (pu)', relay_sensitivity: 'Relay sensitivity',
@@ -309,7 +310,8 @@ export default function CampusIslandSection({ name }: { name: string }) {
         )}
         {island.isSuccess && !saved && (
           <p className="text-[12px] text-muted mb-2">
-            This project has no island requirements yet. Paste an island config below and save it.
+            {island.data.config_unreadable
+              ?? 'This project has no island requirements yet. Paste an island config below and save it.'}
           </p>
         )}
 
@@ -338,8 +340,14 @@ export default function CampusIslandSection({ name }: { name: string }) {
                 </div>
               )
             })}
+            <div className="flex gap-2 items-center text-[12px]">
+              <span className="w-56">{PIPELINE_HOLDS_LABEL}</span>
+              <span className="flex-1 text-muted" data-testid="island-fuel_pipeline_holds-value">
+                {pipelineHoldsWords(req.fuel_pipeline_holds)}
+              </span>
+            </div>
             <p className="text-[11px] text-muted" data-testid="island-backup-home">
-              The backup numbers are edited in Assets &amp; sizing.{' '}
+              The backup requirements are edited in Assets &amp; sizing.{' '}
               <button type="button" className="text-link underline underline-offset-2" data-testid="island-backup-open"
                 onClick={() => openBackupInputs('Grid study')}>Edit them there ›</button>
             </p>

@@ -12,6 +12,7 @@ import { useResultsFilter } from '../filterContext'
 import { displayName } from '../../../utils/displayName'
 import { signedMoney } from '../../../utils/money'
 import { downloadCSV, ChartFrame, ChartActions, ChartZero, UnavailableBlock, UnavailableCell } from '../shared'
+import { projectFlagWords, UNDESCRIBED_FLAG } from './financeModel'
 import {
   conservationState, csvRows, CSV_HEADER, participantRows, periodKeys, periodLabel,
   sankeyData, streamLabel, type ConservationState, type SankeyNodeDatum,
@@ -174,7 +175,11 @@ export default function ValueFlowsView({ payload, sankeyWidth }: {
   const period = payload.periods?.[periodKey]
   const chart = useRef<HTMLDivElement>(null)
   const state = conservationState(period?.conservation)
-  const flags = payload.flags ?? []
+  // A flag with words is said in them; one without keeps its code, which is all there is to say.
+  const flags = [...new Set((payload.flags ?? []).map(f => {
+    const [words] = projectFlagWords([f])
+    return words && words !== UNDESCRIBED_FLAG ? words : f
+  }))]
 
   return (
     <div className="space-y-3" data-testid="vf-view">

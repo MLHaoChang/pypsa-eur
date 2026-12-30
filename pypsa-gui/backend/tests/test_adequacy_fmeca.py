@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import itertools
 import math
+import random
+import time
 
 import pytest
 
@@ -15,29 +18,75 @@ def _c(name, q, mttr=10.0, cap=0.0):
     return Component(name, q, mttr, cap)
 
 
-def _sets(*groups):
-    return {frozenset(g) for g in groups}
+def _down(b, failed, shocks):
+    """Is ``b`` down with the elements ``failed``? Read straight off the blocks'
+    definitions, with nothing of ``fmeca`` but the names."""
+    if isinstance(b, Component):
+        return b.name in failed or any(s in failed for s in shocks.get(b.name, ()))
+    if isinstance(b, Standby):
+        return _down(b.primary, failed, shocks) and (
+            _down(b.spare, failed, shocks) or fmeca.changeover_name(b) in failed
+        )
+    up = [c for c in b.children if not _down(c, failed, shocks)]
+    if isinstance(b, Series):
+        return len(up) < len(b.children)
+    if isinstance(b, Parallel):
+        return not up
+    if b.k is not None:
+        return len(up) < b.k
+    return sum(rbd.capacity_mw(c) for c in up) < b.threshold_mw - rbd.MW_TOL
 
 
-# ── Minimal cut sets: textbook cases ─────────────────────────────────────
+def _elements(b, shocks):
+    changeovers = [
+        fmeca.changeover_name(s) for s in rbd._standbys(b) if s.switch_failure_prob > 0
+    ]
+    names = [c.name for c in rbd.components(b)]
+    return names + changeovers + sorted({s for own in shocks.values() for s in own})
 
 
-def test_series_cut_sets_are_each_component():
+def _cut_sets(b, shocks=None, max_order=3):
+    """Every minimal cut set up to ``max_order``, by trying every combination."""
+    shocks = shocks or {}
+    return [
+        frozenset(some)
+        for size in range(1, max_order + 1)
+        for some in itertools.combinations(_elements(b, shocks), size)
+        if _down(b, set(some), shocks)
+        and not any(_down(b, set(some) - {x}, shocks) for x in some)
+    ]
+
+
+def _orders(b, shocks=None, max_order=3):
+    """``fmeca.lowest_orders``, checked against every combination."""
+    got = fmeca.lowest_orders(b, max_order, shocks=shocks)
+    want = {}
+    for cut in _cut_sets(b, shocks, max_order):
+        for x in cut:
+            want[x] = min(want.get(x, len(cut)), len(cut))
+    assert got == want
+    return got
+
+
+# ── Lowest cut-set orders: textbook cases ────────────────────────────────
+
+
+def test_every_element_in_series_is_order_1():
     b = Series("s", (_c("a", 0.01), _c("b", 0.02)))
-    assert set(fmeca.minimal_cut_sets(b)) == _sets("a", "b")
+    assert _orders(b) == {"a": 1, "b": 1}
 
 
-def test_parallel_cut_set_is_all_children():
+def test_parallel_order_is_the_number_of_children():
     b = Parallel("p", (_c("a", 0.01), _c("b", 0.02), _c("c", 0.03)))
-    assert set(fmeca.minimal_cut_sets(b)) == _sets("abc")
+    assert _orders(b) == {"a": 3, "b": 3, "c": 3}
 
 
-def test_two_of_three_cut_sets_are_the_pairs():
+def test_two_of_three_is_order_2():
     b = KofN("k", (_c("a", 0.01), _c("b", 0.01), _c("c", 0.01)), k=2)
-    assert set(fmeca.minimal_cut_sets(b)) == _sets("ab", "ac", "bc")
+    assert _orders(b) == {"a": 2, "b": 2, "c": 2}
 
 
-def test_capacity_k_of_n_cut_sets_are_minimal_shortfalls():
+def test_capacity_k_of_n_orders_are_the_minimal_shortfalls():
     # 60 MW needed from 50 + 30 + 20: losing the 50 alone leaves 50 (short);
     # losing 30 + 20 leaves 50 (short); 30 or 20 alone leaves enough.
     b = KofN(
@@ -45,7 +94,7 @@ def test_capacity_k_of_n_cut_sets_are_minimal_shortfalls():
         (_c("big", 0.01, cap=50), _c("mid", 0.01, cap=30), _c("small", 0.01, cap=20)),
         threshold_mw=60,
     )
-    assert set(fmeca.minimal_cut_sets(b)) == _sets(["big"], ["mid", "small"])
+    assert _orders(b) == {"big": 1, "mid": 2, "small": 2}
 
 
 def test_capacity_exactly_met_is_not_a_cut():
@@ -55,17 +104,24 @@ def test_capacity_exactly_met_is_not_a_cut():
         (_c("big", 0.01, cap=50), _c("mid", 0.01, cap=30), _c("small", 0.01, cap=20)),
         threshold_mw=50,
     )
-    assert set(fmeca.minimal_cut_sets(b)) == _sets(["big", "mid"], ["big", "small"])
+    assert _orders(b) == {"big": 2, "mid": 2, "small": 2}
 
 
-def test_standby_cut_sets_include_the_changeover():
+def test_capacity_met_but_for_rounding_is_not_a_cut():
+    # 0.7 MW needed and 0.7 left after losing the 0.1. In floating point
+    # 0.1 + 0.7 - 0.7 is just under 0.1.
+    b = KofN("k", (_c("a", 0.01, cap=0.1), _c("b", 0.01, cap=0.7)), threshold_mw=0.7)
+    assert _orders(b) == {"b": 1}
+
+
+def test_standby_orders_include_the_changeover():
     sb = Standby("sb", _c("p", 0.01), _c("s", 0.02), switch_failure_prob=0.05)
-    assert set(fmeca.minimal_cut_sets(sb)) == _sets(["p", "s"], ["p", "sb changeover"])
+    assert _orders(sb) == {"p": 2, "s": 2, "sb changeover": 2}
     no_switch = Standby("sb", _c("p", 0.01), _c("s", 0.02))
-    assert set(fmeca.minimal_cut_sets(no_switch)) == _sets(["p", "s"])
+    assert _orders(no_switch) == {"p": 2, "s": 2}
 
 
-def test_nested_cut_sets_are_minimised_and_truncated():
+def test_nested_orders_and_their_limits():
     # Series(x, Parallel(Series(a, b), c)): {x}, {a, c}, {b, c}.
     b = Series(
         "root",
@@ -76,16 +132,12 @@ def test_nested_cut_sets_are_minimised_and_truncated():
             ),
         ),
     )
-    assert set(fmeca.minimal_cut_sets(b)) == _sets("x", "ac", "bc")
-    assert set(fmeca.minimal_cut_sets(b, max_order=1)) == _sets("x")
-    with pytest.raises(ValueError):
-        fmeca.minimal_cut_sets(b, max_order=0)
-
-
-def test_cut_sets_are_lowest_order_first():
-    b = Series("r", (Parallel("p", (_c("a", 0.1), _c("b", 0.1))), _c("x", 0.1)))
-    orders = [len(s) for s in fmeca.minimal_cut_sets(b)]
-    assert orders == sorted(orders)
+    assert _orders(b) == {"x": 1, "a": 2, "b": 2, "c": 2}
+    assert _orders(b, max_order=1) == {"x": 1}
+    # Above 3 the search would need more than pairs of blocks: refused, not cut short.
+    for order in (0, 4):
+        with pytest.raises(ValueError, match="1 to 3"):
+            fmeca.lowest_orders(b, order)
 
 
 # ── SPOFs and ranking ────────────────────────────────────────────────────
@@ -112,7 +164,7 @@ def _system():
 def test_every_order_one_cut_set_is_a_spof():
     root = _system()
     rows = fmeca.fmeca_rows(root, critical_peak_mw=10.0, voll_eur_per_mwh=1000.0)
-    order_one = {next(iter(s)) for s in fmeca.minimal_cut_sets(root) if len(s) == 1}
+    order_one = {x for x, order in _orders(root).items() if order == 1}
     assert order_one == {"feeder"}
     assert {r["name"] for r in rows if r["spof"]} == order_one
     feeder = next(r for r in rows if r["name"] == "feeder")
@@ -300,37 +352,33 @@ def _wide():
 
 def test_truncation_is_disclosed_and_does_not_change_the_ranking():
     # F2.
-    sets, truncated = fmeca.cut_sets(_wide(), 3)
-    assert truncated
-    assert set(sets) == _sets(["feeder"], "ab")
-    full, cut = fmeca.cut_sets(_wide(), 4)
-    assert not cut and frozenset({"u0", "u1", "u2", "u3"}) in full
-    t3 = fmeca.fmeca_table(
-        _wide(), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, max_order=3
-    )
-    t4 = fmeca.fmeca_table(
-        _wide(), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, max_order=4
-    )
-    assert t3["truncated"] and not t4["truncated"]
-    r3 = {r["name"]: r for r in t3["rows"]}
+    assert _orders(_wide()) == {"feeder": 1, "a": 2, "b": 2}
+    assert frozenset({"u0", "u1", "u2", "u3"}) in _cut_sets(_wide(), max_order=4)
+    t3, r3 = _rows(_wide())
+    assert t3["truncated"]
     assert r3["u0"]["lowest_cut_order"] == ">3"
-    assert {r["name"]: r["lowest_cut_order"] for r in t4["rows"]}["u0"] == 4
-    assert [r["name"] for r in t3["rows"]] == [r["name"] for r in t4["rows"]]
+    t2 = fmeca.fmeca_table(
+        _wide(), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, max_order=2
+    )
+    assert {r["name"]: r for r in t2["rows"]}["u0"]["lowest_cut_order"] == ">2"
+    assert [r["name"] for r in t2["rows"]] == [r["name"] for r in t3["rows"]]
     assert {n for n, r in r3.items() if r["spof"]} == {"feeder"}
     # Not truncated: an absent order is "in no minimal cut set", never ">N".
-    assert not fmeca.cut_sets(Series("r", (_c("x", 0.1),)), 3)[1]
+    assert not _rows(Series("r", (_c("x", 0.1),)))[0]["truncated"]
 
 
 def test_capacity_k_of_n_wider_than_the_order_is_disclosed():
     b = KofN("k", tuple(_c(f"u{i}", 0.01, cap=10) for i in range(5)), threshold_mw=10)
-    sets, truncated = fmeca.cut_sets(b, 3)
-    assert sets == [] and truncated
-    assert fmeca.cut_sets(b, 5) == ([frozenset(f"u{i}" for i in range(5))], False)
+    assert _orders(b) == {}
+    t, rows = _rows(b)
+    assert t["truncated"] and {r["lowest_cut_order"] for r in rows.values()} == {">3"}
+    assert _cut_sets(b, max_order=5) == [frozenset(f"u{i}" for i in range(5))]
 
 
 def test_k_of_n_needing_more_failures_than_the_order_is_disclosed():
     b = KofN("k", tuple(_c(f"u{i}", 0.01) for i in range(5)), k=1)
-    assert fmeca.cut_sets(b, 3) == ([], True)
+    assert _orders(b) == {}
+    assert _rows(b)[0]["truncated"]
 
 
 def test_a_capacity_unit_that_never_matters_is_in_no_cut_set():
@@ -352,8 +400,8 @@ def test_common_cause_shock_is_a_spof_when_it_takes_every_leg():
     root = Series("site", (_c("feeder", 0.002, mttr=20.0), pair))
     g = common_cause.CommonCauseGroup("gas", "gas_supply", ("g1", "g2"), 0.1)
     shock = fmeca.shock_name("gas")
-    sets, _ = fmeca.cut_sets(root, shocks={"g1": (shock,), "g2": (shock,)})
-    assert set(sets) == _sets(["feeder"], [shock], ["g1", "g2"])
+    shocks = {"g1": (shock,), "g2": (shock,)}
+    assert _orders(root, shocks) == {"feeder": 1, shock: 1, "g1": 2, "g2": 2}
     rows = {
         r["name"]: r
         for r in fmeca.fmeca_rows(
@@ -428,10 +476,9 @@ def test_an_unknown_role_falls_back_to_a_parallel_path():
 
 
 @pytest.mark.parametrize("width", [25])
-def test_a_shock_over_every_leg_is_a_spof_past_the_combination_cap(width):
-    # Review finding: C(25, 25) is one set, but a 13-of-25 bank needs
-    # C(25, 13) > MAX_COMBINATIONS combinations; the shock that takes every
-    # leg is found directly, so the SPOF stays exact.
+def test_a_shock_over_every_leg_of_a_wide_bank_is_a_spof(width):
+    # Review finding: a 13-of-25 bank fails in C(25, 13) ways, over 5 million;
+    # the shock that takes every leg is one failure.
     from services.adequacy import common_cause
 
     names = tuple(f"u{i}" for i in range(width))
@@ -511,12 +558,16 @@ def test_shocks_leave_a_standby_elsewhere_in_the_tree_alone():
 def test_a_shock_lets_a_parallel_wider_than_the_order_give_a_cut_within_it():
     # Four legs need four failures, past order 3; a shock over two of them
     # makes {shock, g3, g4} an order-3 cut, found exactly and not truncated.
+    from services.adequacy import common_cause
+
     pair = Parallel("p", tuple(_c(f"g{i}", 0.05) for i in range(1, 5)))
     shock = fmeca.shock_name("s")
-    sets, truncated = fmeca.cut_sets(pair, 3, shocks={"g1": (shock,), "g2": (shock,)})
-    assert frozenset({shock, "g3", "g4"}) in set(sets)
+    shocks = {"g1": (shock,), "g2": (shock,)}
+    assert _orders(pair, shocks) == {shock: 3, "g3": 3, "g4": 3}
     # The all-four set itself is past the order, and that is disclosed.
-    assert truncated
+    g = common_cause.CommonCauseGroup("s", "gas_supply", ("g1", "g2"), 0.1)
+    t, rows = _rows(pair, (g,))
+    assert t["truncated"] and rows["g1"]["lowest_cut_order"] == ">3"
 
 
 def test_a_shock_lets_a_capacity_bank_wider_than_the_exact_width_cut_within_the_order():
@@ -528,8 +579,7 @@ def test_a_shock_lets_a_capacity_bank_wider_than_the_exact_width_cut_within_the_
     )
     shock = fmeca.shock_name("s")
     shocks = {f"u{i}": (shock,) for i in range(3)}
-    sets, _ = fmeca.cut_sets(bank, 3, shocks=shocks)
-    assert frozenset({shock, "u3", "u4"}) in set(sets)
+    assert _orders(bank, shocks) == {shock: 3} | {f"u{i}": 3 for i in range(3, 13)}
 
 
 @pytest.mark.parametrize("width", [5, 12])
@@ -542,9 +592,8 @@ def test_a_capacity_bank_up_to_the_exact_width_is_walked_whole_and_not_truncated
         tuple(_c(f"u{i}", 0.01, cap=1.0) for i in range(width)),
         threshold_mw=width - 0.5,
     )
-    sets, truncated = fmeca.cut_sets(bank, 3)
-    assert set(sets) == {frozenset({f"u{i}"}) for i in range(width)}
-    assert not truncated
+    assert _orders(bank) == {f"u{i}": 1 for i in range(width)}
+    assert not _rows(bank)[0]["truncated"]
 
 
 def test_a_unit_with_q_one_reads_unknown_occurrence_even_with_an_mttr():
@@ -606,14 +655,6 @@ def test_a_shock_with_no_parent_block_names_the_root():
     )
 
 
-def test_cut_sets_carry_no_duplicates():
-    # The shock is found by the walk and by the single-shock pass; once only.
-    pair = Parallel("gens", (_c("g1", 0.05), _c("g2", 0.05)))
-    shock = fmeca.shock_name("gas")
-    sets, _ = fmeca.cut_sets(pair, shocks={"g1": (shock,), "g2": (shock,)})
-    assert len(sets) == len(set(sets))
-
-
 def test_an_effect_names_the_block_without_its_source_id():
     # bop.py names a block "<label> (<source id>)"; the effect reads the label.
     gens = Parallel("Grid interface (grid_import)", (_c("a", 0.01), _c("b", 0.01)))
@@ -645,47 +686,63 @@ def test_a_block_named_only_in_brackets_keeps_its_name():
 # ── GK A NOT OK @6fa2716e ────────────────────────────────────────────────
 
 
-def _rows(root):
-    t = fmeca.fmeca_table(root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
+def _rows(root, groups=()):
+    t = fmeca.fmeca_table(
+        root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0, groups=groups
+    )
     return t, {r["name"]: r for r in t["rows"]}
 
 
-def test_a_count_bank_past_the_combination_cap_reads_not_established():
-    # 58-of-60: every 3 units are a cut (order 3), but C(60, 3) > the cap,
-    # so the walk stops. The rows must not claim ">3" or "no cut of 3".
+def test_a_wide_count_bank_reads_its_exact_order():
+    # 58-of-60: every 3 units are a cut, one of 34,220. The search once stopped
+    # at 20,000 and the rows read "not established".
     bank = KofN("bank", tuple(_c(f"u{i}", 0.01) for i in range(60)), k=58)
-    assert math.comb(60, 3) > fmeca.MAX_COMBINATIONS
     t, rows = _rows(bank)
-    assert t["truncated"] and t["capped"]
-    u = rows["u0"]
-    assert u["lowest_cut_order"] == fmeca.NOT_ESTABLISHED
-    assert "not established" in u["effect"]
-    assert not u["spof"]
+    assert not t["truncated"] and not t["capped"]
+    assert {r["lowest_cut_order"] for r in rows.values()} == {3}
+    assert {r["effect"] for r in rows.values()} == {
+        "Loss of redundancy in bank: 2 more failures cut supply."
+    }
+    assert not rows["u0"]["spof"]
 
 
-def test_a_capacity_pool_past_the_combination_cap_reads_not_established():
-    # 57 x 1 MW + 3 x 10 MW for 58 MW: losing the three 10 MW units is an
-    # order-3 cut, beyond the walk's cap at order 3 over 60 units.
+def test_an_element_beside_a_wide_bank_reads_its_exact_order():
+    # Issue 38: x with any two of the 201 units cuts supply. The bank has 20,100
+    # pairs, past the old stop at 20,000, and x read ">3".
+    bank = KofN("bank", tuple(_c(f"u{i}", 0.001) for i in range(201)), k=200)
+    root = Parallel("site", (_c("x", 0.01), bank))
+    t, rows = _rows(root)
+    assert {r["lowest_cut_order"] for r in rows.values()} == {3}
+    assert rows["x"]["effect"] == (
+        "Loss of redundancy in site: 2 more failures cut supply."
+    )
+    assert not t["truncated"]
+
+
+def test_a_wide_capacity_pool_reads_its_exact_orders():
+    # 57 x 1 MW + 3 x 10 MW for 58 MW: 29 MW to spare. The three 10 MW units
+    # together are an order-3 cut; a 1 MW unit needs two of them and more.
     units = tuple(_c(f"s{i}", 0.01, cap=1.0) for i in range(57)) + tuple(
         _c(f"b{i}", 0.01, cap=10.0) for i in range(3)
     )
     pool = KofN("pool", units, threshold_mw=58.0)
     t, rows = _rows(pool)
-    assert t["capped"]
-    assert rows["b0"]["lowest_cut_order"] == fmeca.NOT_ESTABLISHED
-    assert rows["b0"]["lowest_cut_order"] != ">3"
+    assert t["truncated"] and not t["capped"]
+    assert {rows[f"b{i}"]["lowest_cut_order"] for i in range(3)} == {3}
+    assert {rows[f"s{i}"]["lowest_cut_order"] for i in range(57)} == {">3"}
+    assert "Larger ones were not checked" in rows["s0"]["effect"]
 
 
-def test_a_spof_under_a_capped_walk_stays_exact():
-    # Every single failure is walked before the cap: a unit that alone
-    # takes the pool short stays order 1 and a SPOF.
+def test_a_spof_in_a_wide_pool_is_exact():
+    # A unit that alone takes the pool short is order 1 and a SPOF.
     units = (_c("big", 0.01, cap=100.0),) + tuple(
         _c(f"s{i}", 0.01, cap=1.0) for i in range(59)
     )
     pool = KofN("pool", units, threshold_mw=150.0)
     t, rows = _rows(pool)
-    assert t["capped"]
+    assert not t["capped"]
     assert rows["big"]["lowest_cut_order"] == 1 and rows["big"]["spof"]
+    assert not any(rows[f"s{i}"]["spof"] for i in range(59))
 
 
 def test_an_uncapped_tree_is_not_marked_capped():
@@ -701,6 +758,170 @@ def test_a_capacity_bank_wider_than_the_exact_width_is_disclosed_as_truncated():
         tuple(_c(f"u{i}", 0.01, cap=1.0) for i in range(width)),
         threshold_mw=width - 0.5,
     )
-    sets, truncated = fmeca.cut_sets(bank, 3)
-    assert set(sets) == {frozenset({f"u{i}"}) for i in range(width)}
-    assert truncated
+    assert _orders(bank) == {f"u{i}": 1 for i in range(width)}
+    assert _rows(bank)[0]["truncated"]
+
+
+def test_a_wide_pool_that_is_short_from_the_start():
+    # 13 x 1 MW for 20 MW: every unit reads as a single point of failure, and a
+    # pool this wide is disclosed as truncated whatever it can spare.
+    pool = KofN(
+        "p", tuple(_c(f"u{i}", 0.01, cap=1.0) for i in range(13)), threshold_mw=20.0
+    )
+    t, rows = _rows(pool)
+    assert {r["lowest_cut_order"] for r in rows.values()} == {1}
+    assert t["truncated"]
+
+
+# ── Exact orders against every combination (issue 38) ────────────────────
+
+
+def _random_diagram(rng):
+    count = itertools.count()
+
+    def unit():
+        cap = float(rng.choice([1, 1, 2, 3, 5]))
+        return _c(f"c{next(count)}", 0.1, cap=cap)
+
+    def block(depth):
+        if depth == 0 or rng.random() < 0.35:
+            return unit()
+        name, kind = f"b{next(count)}", rng.choice("spkct")
+        own = float(rng.choice([1, 2, 4]))
+        if kind == "t":
+            return Standby(name, unit(), unit(), rng.choice([0, 0.1]), capacity_mw=own)
+        kids = tuple(block(depth - 1) for _ in range(rng.randint(2, 4)))
+        if kind == "s":
+            return Series(name, kids, capacity_mw=own)
+        if kind == "p":
+            return Parallel(name, kids, capacity_mw=own)
+        if kind == "k":
+            return KofN(name, kids, k=rng.randint(1, len(kids)), capacity_mw=own)
+        most = sum(rbd.capacity_mw(c) for c in kids)
+        need = max(0.5, rng.random() * most)
+        return KofN(name, kids, threshold_mw=need, capacity_mw=own)
+
+    b = Series("site", (block(3), block(2)))
+    spares = {c.name for s in rbd._standbys(b) for c in (s.primary, s.spare)}
+    free = [c.name for c in rbd.components(b) if c.name not in spares]
+    shocks = {}
+    for g in range(rng.randint(0, 3)):
+        for m in rng.sample(free, min(len(free), rng.randint(2, 4))):
+            shocks[m] = (*shocks.get(m, ()), f"shock {g}")
+    return b, shocks
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_orders_equal_every_combination_on_random_diagrams(seed):
+    rng = random.Random(seed)
+    tried = {"standby": 0, "shocks": 0, "order 3": 0}
+    done = 0
+    while done < 40:
+        b, shocks = _random_diagram(rng)
+        if len(_elements(b, shocks)) > 18:
+            continue
+        orders = _orders(b, shocks)
+        done += 1
+        tried["standby"] += bool(rbd._standbys(b))
+        tried["shocks"] += bool(shocks)
+        tried["order 3"] += 3 in orders.values()
+    assert min(tried.values()) >= 5, tried
+
+
+def _pair(name):
+    units = (_c(f"{name}1", 0.01), _c(f"{name}2", 0.01))
+    return Parallel(name, units, capacity_mw=1.0)
+
+
+@pytest.mark.parametrize(
+    "root, truncated",
+    [
+        # Two pairs in parallel: the one cut takes all four units.
+        (Parallel("p", (_pair("a"), _pair("b"))), True),
+        (KofN("p", (_pair("a"), _pair("b"), _c("x", 0.01)), k=2), True),
+        # One failing child is enough, and none takes more than two units.
+        (KofN("p", (_pair("a"), _pair("b"), _c("x", 0.01)), k=3), False),
+        # The two pairs weigh by capacity: both must be lost, four units.
+        (KofN("p", (_pair("a"), _pair("b")), threshold_mw=1.0), True),
+        (KofN("p", (_pair("a"), _c("x", 0.01, cap=1.0)), threshold_mw=1.0), False),
+        # Four units in parallel inside a block that can spare them.
+        (
+            KofN(
+                "p",
+                (
+                    Parallel(
+                        "a", tuple(_c(f"u{i}", 0.01) for i in range(4)), capacity_mw=1.0
+                    ),
+                    _c("x", 0.01, cap=5.0),
+                ),
+                threshold_mw=5.0,
+            ),
+            True,
+        ),
+    ],
+)
+def test_truncated_counts_the_units_inside_nested_blocks(root, truncated):
+    assert _rows(root)[0]["truncated"] is truncated
+
+
+@pytest.mark.parametrize("width, truncated", [(14, False), (15, True)])
+def test_a_shared_cause_widens_the_pool_that_is_looked_at_whole(width, truncated):
+    # Every unit alone is a shortfall, so no cut is larger than one.
+    from services.adequacy import common_cause
+
+    units = tuple(_c(f"u{i}", 0.01, cap=1.0) for i in range(width))
+    pool = KofN("b", units, threshold_mw=width - 0.5)
+    g = common_cause.CommonCauseGroup("g", "gas_supply", ("u0", "u1"), 0.1)
+    assert _rows(pool, (g,))[0]["truncated"] is truncated
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_truncated_is_said_whenever_a_larger_cut_exists(seed):
+    rng = random.Random(100 + seed)
+    said = {True: 0, False: 0}
+    while sum(said.values()) < 40:
+        b, shocks = _random_diagram(rng)
+        if len(_elements(b, shocks)) > 11:
+            continue
+        width = fmeca.EXACT_WIDTH_SHARED if shocks else fmeca.EXACT_WIDTH
+        truncated = fmeca._largest_cut(b, 3, width) > 3
+        larger = [c for c in _cut_sets(b, shocks, max_order=11) if len(c) > 3]
+        assert truncated or not larger, (b, larger)
+        said[truncated] += 1
+    assert min(said.values()) >= 5, said
+
+
+def test_two_wide_blocks_side_by_side():
+    # Two paths in series: x beside a 200-of-201 bank (x and two units are a cut),
+    # and a second such bank alone (two units are).
+    banks = [
+        KofN(f"b{j}", tuple(_c(f"u{j}_{i}", 0.001) for i in range(201)), k=200)
+        for j in range(2)
+    ]
+    root = Series(
+        "site",
+        (Parallel("p", (_c("x", 0.01), banks[0])), Parallel("q", tuple(banks[1:]))),
+    )
+    orders = fmeca.lowest_orders(root)
+    assert orders.pop("x") == 3
+    assert {v for k, v in orders.items() if k.startswith("u0")} == {3}
+    assert {v for k, v in orders.items() if k.startswith("u1")} == {2}
+    assert len(orders) == 402
+
+
+def test_three_long_strings_in_parallel_are_quick():
+    # 40 x 40 x 40 cut sets: listing them took 54 s, the orders take milliseconds.
+    strings = tuple(
+        Series(f"s{j}", tuple(_c(f"u{j}_{i}", 0.01) for i in range(40)))
+        for j in range(3)
+    )
+    start = time.perf_counter()
+    orders = fmeca.lowest_orders(Parallel("p", strings))
+    assert time.perf_counter() - start < 5
+    assert set(orders.values()) == {3} and len(orders) == 120
+
+
+def test_a_search_past_pairs_is_refused():
+    view = fmeca._view(_c("a", 0.1), {})
+    with pytest.raises(ValueError, match="more than pairs"):
+        fmeca._reach(view, "a", frozenset(), 3)

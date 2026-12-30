@@ -9,7 +9,7 @@
 // that inline, so every call passes `skipErrorToast`: a toast is the wrong
 // surface for an expected answer.
 import client, { formatApiDetail } from './client'
-import type { EditCard, EditReceipt } from '../components/EditCard'
+import type { EditCard, EditCardRow, EditReceipt } from '../components/EditCard'
 
 /** `unknown`: the profile sets no limit for the check (or its base is unknown), never pass or fail. */
 export type CheckStatus = 'pass' | 'fail' | 'not_rated' | 'not_rechecked' | 'unknown'
@@ -42,6 +42,8 @@ export interface ComplianceRow {
   as_drawn?: string
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
+    // a campus with switches only
+    | 'switch_loading' | 'switch_fault_level' | 'switch_over'
   status_as_is: CheckStatus
   status_with_measures: CheckStatus
   value: number | null
@@ -64,6 +66,10 @@ export interface ComplianceRow {
   clause: string
   source: 'code' | 'assumed'
   detail: string
+  /** Why studied hours have no result, at the start of `detail` and the same in every row; campus with switches only. */
+  no_result?: string | null
+  /** Its first sentence. */
+  no_result_short?: string
 }
 
 export interface TransformerSizing {
@@ -79,7 +85,10 @@ export interface TransformerSizing {
   recommended_unit_mva: number | null
   /** Empty while the group's transformers may be parts of one connection; `not_judged` says why. */
   adequate: boolean | null
-  not_judged?: string
+  /** Why switches leave the group without a verdict, or which two links to settle. */
+  not_judged?: string | null
+  /** The reason of the switches in one sentence. */
+  not_judged_short?: string
   note?: string
   /** The largest load over the rating with the margin, 1 = just adequate; absent in an older run. */
   utilisation?: number
@@ -114,7 +123,12 @@ export interface FaultLevel {
   rating_source: string | null
   adequate: boolean | null
   detail: string
+  /** Campus with switches only: the switch position of the highest current in words, "" for the normal one. */
+  position?: string
 }
+
+/** What a study that does not support switches yet says in the place of its result (gridspine `NOT_CALCULATED`). */
+export const NOT_CALCULATED = 'Not calculated: this study does not support switches yet.'
 
 export interface SelectedHour { period: number; hour: number; reasons: string[] }
 
@@ -367,15 +381,35 @@ export interface ParallelScope {
   rating_ratio: string
 }
 
+/** One direction's smallest distance to the reactive limit; below 0 the connection is outside it. `import`: the
+ *  grid supplies reactive power. With everything in service; the outages are not judged. */
+export interface BandDistance {
+  direction: 'import' | 'export'
+  mvar: number
+  period: number
+  hour: number
+  band_mvar: number
+}
+
 /** Who buys the PCC switchgear, and (plan C13; absent in older runs) the rules
  *  for adding units in parallel, (plan C15; absent in older runs) who moves
  *  the PCC transformer's taps, and (plan C14; absent in older runs) the study
  *  horizon. */
 export interface InvestScope {
+  /** Smallest distance to the operator's reactive limits (CAP-RESERVE-1), each hour against its own limit. */
+  band_distance?: BandDistance[]
+  /** Leading reactive demands the campus file leaves out; absent when there are none. `band_distance` lacks them. */
+  leading_left_out?: { load: string; mvar: number }[]
+  /** Hours at a power the operator's curve does not cover: they have no limit and no distance. */
+  band_hours_outside?: number
   pcc_switchgear: 'campus' | 'grid_operator'
   parallel?: ParallelScope
   pcc_tap_control?: PccTapControl
   horizon?: HorizonScope
+  /** How many hours the purchases were checked at: every hour of the project (E9-01). */
+  hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
 }
 
 /** One transformer's tap in one hour and case of the re-check (plan C15,
@@ -414,6 +448,9 @@ export interface CostBasis {
   price_year_from: 'project finance inputs' | 'asset library'
   library_price_year: number
   price_year_mismatch: boolean
+  /** The investment case can convert them: a nominal case with a capex escalation (MONEY-YEAR-2).
+   *  Absent from a study stored before it. */
+  case_converts?: boolean
   currency: string
 }
 
@@ -508,6 +545,10 @@ export interface CampusResults {
   /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
    *  equipment out. `older`: the study had such a case and is from before its table said so. */
   unsolved?: { out: boolean; older: boolean } | null
+  /** Names the studies that do not support the campus's switches yet; null when there are none. */
+  not_calculated?: string | null
+  /** Why a run that was asked to buy bought nothing; null otherwise. */
+  purchases?: { error: string } | null
   /** Absent in a run from before every hour was judged. */
   hours?: CampusHours | null
   requirement: Requirement
@@ -528,6 +569,8 @@ export interface CampusResults {
   ibr_q_curve_not_computed?: boolean
   /** Null throughout when the run did not invest. */
   investment: InvestmentRow[] | null
+  /** The purchases are from before every hour was checked (E9-01). */
+  investment_out_of_date?: boolean
   cost: CostRow[] | null
   compliance_invested: InvestedComplianceRow[] | null
   history: HistoryRow[] | null
@@ -535,20 +578,22 @@ export interface CampusResults {
   scope: InvestScope | null
   /** Null when the run did not invest. */
   cost_basis?: CostBasis | null
-  /** The on-load taps of the re-check and how many critical hours moved one
+  /** The on-load taps of the re-check and how many hours moved one
    *  (plan C15); null when the run did not invest, absent in older runs. */
   taps?: TapRow[] | null
+  /** How many tap positions the run has; `taps` holds the ones that moved furthest. */
+  tap_positions?: number | null
   tap_hours_moved?: number | null
 }
 
 // ── the joint optimisation (MILP) as a background job (plan C12) ────────────
 // `POST /{name}/milp` starts it (202 with the record), `GET /{name}/milp` is the
 // record (null when no job has run since the backend started), `POST
-// /{name}/milp/cancel` asks it to stop, keeping the best point found so far.
+// /{name}/milp/cancel` asks it to stop, keeping the least-cost choice.
 
 export type MilpJobState = 'running' | 'done' | 'cancelled' | 'failed'
 /** Why the loop ended (`summary.stop`). */
-export type MilpStop = 'converged' | 'stalled' | 'delta_floor' | 'max_iter' | 'cancelled'
+export type MilpStop = 'converged' | 'stalled' | 'delta_floor' | 'max_iter' | 'cancelled' | 'limit' | 'not_held' | 'fallback'
 
 /** The job's record (`campus_electrical_service.start_milp_job`). `iteration`,
  *  `max_iter` and `best_cost` are null until the loop's warm start is solved;
@@ -579,6 +624,9 @@ export interface MilpHistoryRow {
   rho?: number | null
   choice: string
   note?: string | null
+  /** The round (E9-01) and how many hours it chose for; absent in an older run. */
+  round?: number | null
+  hours?: number | null
 }
 
 /** Per need, the least-cost choice against the joint one (`campus_milp_comparison.csv`). */
@@ -599,6 +647,22 @@ export interface MilpSummary {
   milp_cost: number
   c8_feasible: boolean
   iterations: number
+  /** Every hour of the project, all of them checked; absent in a run from before E9-01. */
+  hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
+  /** The hours the joint choice was made for. */
+  hours_in_set?: number
+  rounds?: number
+  seconds?: number
+  limit_rounds?: number
+  limit_seconds?: number
+  /** The search ended by itself and no need is open, so it confirms the cost (MILP-FRESH-2). */
+  finished?: boolean
+  /** Why it does not, when a cheaper purchase breaks a limit the search does not know. */
+  set_aside?: string
+  /** Which method the purchase shown comes from. */
+  plant_from?: 'joint' | 'least_cost'
 }
 
 /** What the last finished job chose (`run_milp/`). `fallback` is the reason the
@@ -612,6 +676,7 @@ export interface MilpResults {
   summary: MilpSummary
   fallback: string | null
   stop: MilpStop
+  scope?: InvestScope | null
 }
 
 /** One resonance of the scan (`gridspine.static.harmonic_scan.RESONANCE_COLUMNS`). */
@@ -680,6 +745,9 @@ export interface HarmonicFilterRow {
   assumed?: boolean | null
   spectrum?: string | null
   note?: string | null
+  /** On the chosen set only, and only when sized hours are missing from its reactive balance. */
+  hours_left_out?: number | null
+  hours_sized?: number | null
   label?: string | null
 }
 
@@ -884,6 +952,13 @@ export interface IslandNote {
   reason?: string
 }
 
+/** A value that the project states as infinite, so that the campus page leaves it out. */
+export interface InfiniteValue {
+  what: 'reactive_demand' | 'demand' | 'size' | 'hours' | 'length' | 'resistance' | 'reactance' | 'susceptance'
+    | 'efficiency' | 'lowest_limit' | 'voltage' | 'fault_level'
+  name: string
+}
+
 export interface CampusState {
   campus_yaml: string | null
   /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
@@ -896,6 +971,8 @@ export interface CampusState {
   site_values?: SiteValues
   /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
   site_missing?: SiteMissing
+  /** The values of the project that are infinite and so left out here. */
+  site_infinite?: InfiniteValue[]
   skipped: string[]
   island_notes?: IslandNote[]
   /** Why the run does not describe the island settings of now; null when it does. */
@@ -913,6 +990,8 @@ export interface CampusState {
   hub_cost_reason: string | null
   /** How many purchased items the last investment run offers as extra owner assets. */
   owner_assets_count?: number
+  /** The campus has switches, which the purchases do not support yet: the counts are no zero need. */
+  owner_assets_not_calculated?: boolean
   /** Which result those owner assets come from (owner decision 2026-10-12): the joint
    *  optimisation when it is fresh and found its own choice, else the least-cost run;
    *  null when there are none. */
@@ -920,7 +999,9 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
-  /** Those of them that are not judged, because two links may be one connection. */
+  /** No joint optimisation confirms their cost (MILP-FRESH-2); null when there are none. */
+  owner_assets_preliminary?: boolean | null
+  /** Those of them that are not judged: two links may be one connection, or no reactive limit is known. */
   owner_assets_not_judged?: number
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
@@ -1106,6 +1187,7 @@ export interface IslandConfig {
   requirements: {
     scenarios: IslandScenario[]
     linearised_uc?: boolean
+    fuel_pipeline_holds?: boolean
     [k: string]: unknown
   }
 }
@@ -1143,6 +1225,8 @@ export interface IslandState {
   study_at?: string | null
   /** Why the island study does not run on this project (it is staged); null when it does. */
   study_refusal?: { error_kind: string; message: string; years: number[] } | null
+  /** That the stored settings hold nothing the app can read; `config` is then null. */
+  config_unreadable?: string | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }
@@ -1215,7 +1299,7 @@ export interface GfmUnitSettings {
   H_v_s?: number | null
 }
 
-export type GfmStatus = 'unchanged' | 'recommended' | 'not_achievable' | 'incomplete'
+export type GfmStatus = 'unchanged' | 'recommended' | 'not_achievable' | 'incomplete' | 'nothing_checked'
 
 /** gridspine's `campus_gfm_settings.json` (GFM-b), as written, plus `applied` once applied. */
 export interface GfmRecommendation {
@@ -1224,6 +1308,8 @@ export interface GfmRecommendation {
   status: GfmStatus
   /** Where a pass holds when not every hour could be checked, in words that follow "pass with margin"; '' or absent: every hour. */
   hours_limit?: string
+  /** Events that fail and that the search does not cover, as a sentence; absent: none. */
+  left_out?: string
   achievable: boolean | null
   changed: boolean
   settings: Record<string, { model: string; current: GfmUnitSettings; recommended?: GfmUnitSettings }>
@@ -1295,6 +1381,13 @@ export interface ControlStrategyPoc {
   note: string
 }
 
+export interface LossVerdict {
+  verdict: 'passes' | 'fails' | 'not_judged'
+  /** A key of the server's WORDS (services/control_strategy_loss.py). */
+  cause: 'passes' | 'fails' | 'fails_part' | 'no_check' | 'settings' | 'part' | 'earthing' | 'planned_only' | 'always_open' | 'gaps' | 'out_of_date'
+  reason: string
+}
+
 /** `GET …/island/control-strategy` (DC 12 slice 12b): the proposal from the last campus run's grid strength. */
 export interface ControlStrategyState {
   state: 'not_run' | 'stale' | 'unknown' | 'not_evaluated' | 'incomplete' | 'ready'
@@ -1313,8 +1406,12 @@ export interface ControlStrategyState {
   /** Why the grid strength was not judged at all: links that may be one connection (state `incomplete`). */
   not_judged?: string
   k_gfm_assumed: string[]
-  /** The buses that an outage cuts off from the grid: their settings are not checked for island operation. */
+  /** The buses that an outage cuts off from the grid. */
   cut_off: { bus: string; outages: string[] }[]
+  /** What the last run's island check found for those outages; null without one. */
+  loss: (LossVerdict & { outages: string[]; current: LossVerdict }) | null
+  /** The values from before the last apply, when the study after it fails this loss; else null. */
+  applied: { at: number | null; before: Pick<LossVerdict, 'verdict' | 'cause'> | null; rows: EditCardRow[] } | null
   basis?: unknown
 }
 
@@ -1328,6 +1425,8 @@ export interface IslandCuts {
   proposed: ProposedCut[]
   applied: AppliedCut[]
   trials: CutTrial[]
+  /** Why a campus with switches gets no proposed cuts. */
+  not_calculated?: string | null
 }
 
 export type CutJobState = 'running' | 'done' | 'cancelled' | 'failed'
@@ -1598,6 +1697,7 @@ export interface DcArchitectureCompare {
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
 export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
   | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'not_judged'
+  | 'positions_not_calculated' | 'hours_without_supply'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null
   rating: number | null; unit: string | null; quantity: number | null
@@ -1842,7 +1942,7 @@ export const campusApi = {
   milpStatus: (project: string) =>
     client.get<MilpJobRecord | null>(`${base(project)}/milp`, quiet).then(r => r.data ?? null),
 
-  /** Ask the running job to stop; it keeps the best point found so far. */
+  /** Ask the running job to stop; it keeps the least-cost choice. */
   cancelMilp: (project: string) =>
     client.post<{ state: MilpJobState; cancelling: boolean }>(`${base(project)}/milp/cancel`, undefined, quiet)
       .then(r => r.data),

@@ -72,7 +72,7 @@ export default function GroupHeader({ group, status, outsideScope, pastRun, chil
       )) : !outsideScope && group.tabs.length > 0 && !group.fromStudy && (
         <span data-testid="results-ghead-freshness" data-freshness={fresh}
           className="flex items-center gap-2 text-[11px] text-muted">
-          {fresh === 'fresh' ? 'From the latest run' : <StatePill state={fresh} />}
+          {fresh === 'fresh' ? (status?.last_run_note ? 'From the earlier run' : 'From the latest run') : <StatePill state={fresh} />}
         </span>
       )}
       {failed && !outsideScope && (

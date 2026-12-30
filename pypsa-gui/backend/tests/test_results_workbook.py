@@ -548,6 +548,21 @@ def test_a_case_without_an_lcoe_says_why_in_one_sentence_everywhere(solved):
     assert f"Investment case: no LCOE, because {why}." in chapters.investment_disclosures(chapters.investment_payload(stored))
 
 
+def test_the_overview_names_a_purchase_the_npv_leaves_out(solved):
+    """DC study chain 61: a built asset without an owner, under the NPV it is missing from."""
+    from services.finance.without_owner import without_owner_flag, without_owner_words
+
+    rep = _report()
+    labels = [r[0].value for r in _wb(_build(solved, report=rep, views=["investment"]))["Overview"].iter_rows()]
+    assert "Caveat" not in labels
+    flags = ["not_built:x", without_owner_flag("scgt_new", "EUR", 5.0)]
+    rep.sections["project"].payload["flags"] = flags
+    ws = _wb(_build(solved, report=rep, views=["investment"]))["Overview"]
+    row = _row(ws, "Caveat")
+    assert row[1].value == without_owner_words(flags)
+    assert row[0].row == _row(ws, "NPV in the stored report")[0].row + 1
+
+
 def test_an_irr_that_hangs_on_its_early_income_has_its_note_everywhere(solved):
     """IRR-NOTE-1: the workbook, the report and the chat say the case's own note, and the report's
     summary leaves the IRR out of its headline figures."""

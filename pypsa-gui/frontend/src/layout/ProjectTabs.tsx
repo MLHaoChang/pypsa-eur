@@ -8,9 +8,9 @@ import { projectsApi } from '../api/projects'
 import { appLog } from '../store/simulationStore'
 import ProjectPicker from '../components/ProjectPicker'
 import {
-  invalidateNetworkQueries, saveProjectQuietly, nextUntitledName,
+  invalidateNetworkQueries, saveBeforeLeaving, nextUntitledName,
   resetBackendNetwork, slugify, abortRunningSim, uniqueProjectName,
-  switchToProject,
+  switchToProject, type Left,
 } from '../utils/projectActions'
 import { useSolveQueue, activeJobForProject } from '../hooks/useSolveQueue'
 import { useJobTerminalInvalidation } from '../hooks/useJobTerminalInvalidation'
@@ -166,7 +166,7 @@ export default function ProjectTabs() {
   // nothing to reload.
   useJobTerminalInvalidation()
 
-  const switchTo = useCallback(async (target: string) => {
+  const switchTo = useCallback(async (target: string, opts?: { leaveUnsaved?: Left }) => {
     if (target === currentProject || busy) return
     setBusy(target)
     // Fence autosave across the swap (see ScenariosPanel for the rationale).
@@ -176,7 +176,7 @@ export default function ProjectTabs() {
       // (pointer swap) → re-key reactive queries to the target's RETAINED
       // cache (no component-table refetch). switchToProject owns that core;
       // we own the busy-state, fence, and toasts.
-      const r = await switchToProject(target, qc)
+      const r = await switchToProject(target, qc, opts)
       switch (r.status) {
         case 'switched':
           appLog('INFO', `Switched to project '${target}'`)
@@ -191,7 +191,7 @@ export default function ProjectTabs() {
           toast.error(`Finish or abort the running solve on “${currentProject}” before switching.`)
           break
         case 'busy-study':
-          toastBusyStudy(r, () => switchTo(target))
+          toastBusyStudy(r, () => switchTo(target, opts))
           break
         case 'not-found':
           toast.error(`“${target}” no longer exists`)
@@ -233,7 +233,7 @@ export default function ProjectTabs() {
         toast.error('Could not abort the running simulation. Try again in a moment.')
         return
       }
-      if (currentProject) await saveProjectQuietly(currentProject)
+      if (currentProject && !(await saveBeforeLeaving(currentProject))) return
       await resetBackendNetwork()
       try { await projectsApi.save(target) }
       catch (e) { appLog('WARN', `Could not seed empty project '${target}': ${String((e as Error)?.message ?? e)}`) }
@@ -325,11 +325,12 @@ export default function ProjectTabs() {
     }
     if (name === currentProject) {
       // Auto-save the active project before closing it, then move to a neighbour.
-      await saveProjectQuietly(name)
+      const left = await saveBeforeLeaving(name)
+      if (!left) return
       const idx = tabNames.indexOf(name)
       const neighbour = tabNames[idx + 1] ?? tabNames[idx - 1]
       closeTab(name)
-      if (neighbour) await switchTo(neighbour)
+      if (neighbour) await switchTo(neighbour, { leaveUnsaved: left })
     } else {
       closeTab(name)
     }

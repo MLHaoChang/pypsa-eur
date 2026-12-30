@@ -32,6 +32,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from services import project_registry, project_write_gate
+from services.request_text import sendable
 from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_estimates, load_applied_cuts
 
 #: gridspine's frozen contract (``frequency.CUT_COLUMNS``,
@@ -58,8 +59,12 @@ def _state(project) -> dict:
     path = _cuts_path(project)
     if not path.is_file():
         return {"cuts": [], "trials": []}
-    data = json.loads(path.read_text())
-    return {"cuts": load_applied_cuts(path.parent), "trials": list(data.get("trials") or [])}
+    try:
+        cuts = load_applied_cuts(path.parent)
+    except IslandRefusal as exc:
+        raise HTTPException(422, {"error_kind": "island_cuts_unreadable", "message": str(exc)}) from None
+    trials = json.loads(path.read_text(encoding="utf-8")).get("trials")
+    return {"cuts": cuts, "trials": sendable(trials) if isinstance(trials, list) else []}
 
 
 def _write(project, state) -> None:
@@ -68,13 +73,27 @@ def _write(project, state) -> None:
     atomic_write_text(_cuts_path(project), json.dumps(state, indent=2))
 
 
+def _closed(project) -> str | None:
+    """Why the campus gets no cuts at all: its file has switches, which the island checks do not support."""
+    from services import campus_electrical_service as ce
+
+    closed = ce.closed_now(ce.campus_dir(project) / "run")
+    return closed["error"] if closed else None
+
+
+def _refuse_closed(project) -> None:
+    if closed := _closed(project):
+        raise HTTPException(status_code=422, detail=closed)
+
+
 def _proposed_rows(project) -> list[dict]:
     """The last campus run's proposed cuts, each with whether the hub LP can
-    take it (``applicable``) and, where not, why."""
+    take it (``applicable``) and, where not, why. None for a campus with
+    switches: a file of cuts is then of a run from before them."""
     from services.campus_electrical_service import campus_dir
 
     path = campus_dir(project) / "run" / FREQ_CUTS_CSV
-    if not path.is_file():
+    if not path.is_file() or _closed(project):
         return []
     df = pd.read_csv(path)
     if list(df.columns) == [c for c in CUT_COLUMNS if c != "outcome"]:
@@ -130,7 +149,8 @@ def _merge(applied, new) -> list[dict]:
 
 
 def get_cuts(project) -> dict:
-    """``{limit, max_trials, proposed, applied, trials}`` (see the module)."""
+    """``{limit, max_trials, proposed, applied, trials}`` (see the module), and ``not_calculated``: why there are
+    no proposed cuts for a campus with switches, else None."""
     from services import campus_electrical_service as ce
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
@@ -161,7 +181,7 @@ def get_cuts(project) -> dict:
         if isinstance(trial, dict) and "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
-           "applied": state["cuts"], "trials": state["trials"]}
+           "applied": state["cuts"], "trials": state["trials"], "not_calculated": _closed(project)}
     from services.campus_island_report import _finite
 
     return _finite(json.loads(json.dumps(out, default=ce._jsonable)))
@@ -281,13 +301,16 @@ def refresh_ratings(project) -> list[dict]:
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     from services import dc_layout
 
+    nc = ce._network(project)
+    solve = ce.checked_solve(project, nc)
     with ce._netcdf_lock():
         try:
             layout = ce.project_layout(project)
         except dc_layout.DcLayoutError as exc:
             raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
-        draft = ce.cs.draft_from_project(ce._network(project), island=island, layout=layout).spec["campus"]
+        draft = ce.cs.draft_from_project(nc, island=island, layout=layout).spec["campus"]
     ce.state_load_kinds(project, draft["units"])
+    ce._solve_unchanged(project, nc, solve)
     try:
         mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
         drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
@@ -388,6 +411,7 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
     campus results made from it."""
     from services import campus_island_verdict
 
+    _refuse_closed(project)
     state = _state(project)
     new = _cuts_to_apply(project, state["cuts"])
     trials, stopped, refused = [], f"all {MAX_TRIALS} trials were used", None
@@ -551,6 +575,8 @@ def _run_job(project, user_id, settings, record, project_id) -> None:
     except Exception as exc:                                    # noqa: BLE001 - recorded on the job
         logger.exception("campus island cuts job failed")
         detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__
+        if isinstance(detail, dict) and detail.get("message"):
+            detail = detail["message"]
         with _LOCK:
             record.update(state="failed", finished_at=time.time(), error=str(detail), message="failed")
 
@@ -568,6 +594,7 @@ def start_apply_job(project, user_id) -> dict:
                                                  "project; wait for it or cancel it")
     if _running(_JOBS.get(key)):                 # first: a running job has already written its cuts
         raise busy
+    _refuse_closed(project)
     d = project_registry.project_dir(project)
     cfg_path = d / "solver_config.json"
     cfg = json.loads(cfg_path.read_text()) if cfg_path.is_file() else {}

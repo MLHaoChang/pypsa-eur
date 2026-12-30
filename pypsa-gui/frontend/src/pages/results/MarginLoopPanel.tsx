@@ -24,6 +24,7 @@ import {
   restoredWord,
   targetEcho, type LeverCopy,
 } from './LoopPanel'
+import { CostReasons } from './CostReasons'
 
 // ── The margin-driven planning loop (Phase 9, margin-loop spec §3) ──────────
 //
@@ -521,6 +522,7 @@ export function MarginLoopPanel() {
                   ))}
                 </tbody>
               </table>
+              <CostReasons rows={rows} testId="margin-loop-cost-reason" />
             </div>
           )}
         </div>
