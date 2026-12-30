@@ -107,6 +107,7 @@ from gridspine.ingest.load_pf import (
     refuse_unusable_demand,
     stated_demands,
 )
+from gridspine.producers.service_years import in_service
 from gridspine.producers.unsolved_hours import has_unsolved_hours
 from gridspine.schema.campus import (
     P_TOL_MW,
@@ -1602,32 +1603,13 @@ def not_built(n, name) -> bool:
     return bool(tables) and not any(is_built(n, t, name) for t in tables)
 
 
-def _assumed_life(n) -> float:
-    """The years the solve took for an asset without an entered lifetime (the app's `period_utils.assumed_life`): 25
-    where the project file holds no number above 0."""
-    try:
-        years = float((n.meta or {}).get("assumed_lifetime"))
-    except (TypeError, ValueError, OverflowError):
-        return 25.0
-    return years if 0 < years < math.inf else 25.0
-
-
 def _active(n, tbl, name, period, multi):
     if _switched_off(getattr(n, tbl), name) or not is_built(n, tbl, name):
         return False
     if not multi or "build_year" not in getattr(n, tbl).columns:
         return True
-    # A unit without a build year is in service from the first period, and one with an upfront cost and no lifetime for
-    # the years the solve assumed, as in the solve (the app's `period_utils.active_assets`); PyPSA takes the year 0 and
-    # the endless lifetime as entered.
-    row = getattr(n, tbl).loc[name]
-    built, life = float(row["build_year"]), float(row.get("lifetime", math.inf))
-    cost = float(row.get("overnight_cost", math.nan))
-    if not 0 < life < math.inf:  # none entered
-        priced = not math.isnan(cost) and cost != 0
-        life = _assumed_life(n) if priced else math.inf
-    start = built if 0 < built < math.inf else min(n.investment_periods)
-    return bool(row.get("active", True)) and start <= period < start + life
+    row = getattr(n, tbl).loc[[name]]
+    return bool(row.iloc[0].get("active", True)) and bool(in_service(n, row, period).iloc[0])
 
 
 def campus_hourly(n, campus):

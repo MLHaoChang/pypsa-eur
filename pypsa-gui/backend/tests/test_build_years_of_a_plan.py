@@ -13,6 +13,7 @@ import pypsa
 import pytest
 
 from gridspine.producers import campus
+from gridspine.producers.pypsa_nodal import to_dispatch_table
 from services import period_utils
 from services.adequacy import engine_revision
 from services.adequacy.activity import active_mask
@@ -120,6 +121,13 @@ def _power(n) -> tuple[float, float]:
     return round(float(p[FIRST]), 6), round(float(p[LAST]), 6)
 
 
+def _dispatched(n) -> list[tuple[float, int]]:
+    """``x`` in the grid study's hourly table: MW and status."""
+    table = to_dispatch_table(n)
+    rows = table[table["unit_id"] == "x"].sort_values("hour")
+    return [(round(p, 6), s) for p, s in zip(rows["p_mw"], rows["status"])]
+
+
 @pytest.mark.parametrize("strategy", ["full", "myopic"])
 @pytest.mark.parametrize("case", CASES)
 def test_the_solve_and_its_readers_agree(case, strategy):
@@ -164,6 +172,7 @@ def test_the_solve_and_its_readers_agree(case, strategy):
         tuple(campus._active(n, "generators", "x", p, True) for p in (FIRST, LAST))
         == on
     )
+    assert _dispatched(n) == [(MW * s, int(s)) for s in on for _hour in range(2)]
     pd.testing.assert_frame_equal(n.generators[["build_year", "lifetime"]], before)
 
 
