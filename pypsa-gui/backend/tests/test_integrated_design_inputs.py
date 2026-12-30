@@ -58,6 +58,10 @@ RULE_MODULES = {
     "services.adequacy.critical_feeders",
     "services.adequacy.critical_load",
     "services.adequacy.link_supply",
+    "services.adequacy.connected",
+    "services.adequacy.supply_reach",
+    "services.adequacy.surplus",
+    "services.adequacy.aside",
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",
@@ -168,8 +172,8 @@ CHANGES_NO_FIGURE = {
         "_detach_solver_model": "frees the solver's memory before a copy"
     },
     "services.adequacy.scope_statements": {
-        "shown_name": "how a sentence shows a name from the project",
         "scope_statements": "the sentences beside a figure on what it leaves out",
+        "shown_name": "a name as a sentence can hold it",
         "with_rounding": "the sentence on the step the import is counted in",
     },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
