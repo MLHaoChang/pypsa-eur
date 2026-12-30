@@ -106,6 +106,11 @@ describe('a staged plan against its goal (E4-11)', () => {
     const goal: McGoalVerdict = { target_lole_h: 3, target_source: 'stored', verdict: 'miss', confident: false,
       settle_draws: null, settle_reason: null, stages: [stages[0], { ...stages[1], verdict: 'miss' }], worst_stage: stages[1] }
     expect(mcGoalText(goal)).toBe('Goal missed in 2035: 4.38 h/yr. The goal is 3 h/yr in every period.')
+    // E4-43: a reached goal names what it rests on, with several periods as with one.
+    const reached: McGoalVerdict = { ...goal, verdict: 'pass', confident: true, worst_stage: stage('2035', 10, 2.1, 'pass') }
+    expect(mcGoalText({ ...reached, holds: 'if the fuel lasts through every outage' }))
+      .toBe('Target met in every period, if the fuel lasts through every outage. The highest is 2035: 2.1 h/yr. The goal is 3 h/yr in every period.')
+    expect(mcGoalText(reached)).toBe('Target met in every period. The highest is 2035: 2.1 h/yr. The goal is 3 h/yr in every period.')
   })
 
   it.each([

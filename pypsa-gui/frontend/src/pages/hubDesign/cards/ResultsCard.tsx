@@ -242,6 +242,7 @@ export function ResultsCard() {
     stagesNote: report ? stagesNote(certificationPayload(report)) : null,
     target: summary.target_lole_h ?? null,
     horizonYears: horizonYearsOf(report),
+    fuelAssumed: summary.fuel_assumed,
     stale,
     earlierSolve,
     corrected: studyCorrected(study) ? forStudy(study, CORRECTED_REASON) : null,

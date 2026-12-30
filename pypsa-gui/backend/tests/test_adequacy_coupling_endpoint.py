@@ -53,6 +53,10 @@ def assert_ends_with_the_range(body):
     sentence = met_range_text(body["final"], body["horizon_years"])
     assert "almost surely" in sentence
     assert body["verdict"].endswith(sentence), body["verdict"]
+    assert (
+        " It meets the goal only if the fuel lasts through every outage."
+        in body["verdict"]
+    )  # E4-43
 
 
 def _network() -> pypsa.Network:
@@ -836,6 +840,8 @@ def test_the_completed_payload_carries_the_studys_own_shape(
 
     assert MC_WARNING_V1 in body["warning"]
     assert "step function" in body["warning"]
+    # E4-43: the warning is built anew when the loop ends.
+    assert "It assumes the fuel lasts through every outage" in body["warning"]
     # single-period fixture ⇒ no multi-period clause
     assert "per period" not in body["warning"]
 

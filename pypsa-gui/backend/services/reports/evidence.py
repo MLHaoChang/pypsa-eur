@@ -46,6 +46,7 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.adequacy.fuel_tank import IF_LASTS
 from services.adequacy.grid_connection import stored_notes as battery_notes
 from services.adequacy.eh_review import _stored_text
 from services.adequacy.solve_basis import reason_text
@@ -628,7 +629,9 @@ def _t_certification(payload: dict) -> EvidenceTable:
          f"{F.fmt_number(payload.get('draws_requested'))}"),
         ("Converged", F.fmt_number(payload.get("converged"))),
         ("ENS target met by the plan", F.fmt_number(payload.get("ens_met"))),
-        ("Verdict", F.fmt_text(verdict)),
+        ("Verdict", F.fmt_text(verdict) + (
+            f", {IF_LASTS}"
+            if verdict == "pass" and payload.get("fuel_assumed") else "")),
         ("Engine / fidelity",
          f"{F.fmt_text(payload.get('engine'))} / {F.fmt_text(payload.get('fidelity'))}"),
     ]

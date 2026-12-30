@@ -126,7 +126,7 @@ function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
   const goal = `The goal is ${trim(g.target_lole_h)} h/yr in every period.`
   const hours = `${trim(worst.lole_h_per_year)} h/yr`
   if (g.verdict === 'pass') {
-    return `${NATIVE_OUTCOME_WORDS.met} in every period. The highest is ${worst.period}: ${hours}. ${goal}`
+    return `${NATIVE_OUTCOME_WORDS.met} in every period${g.holds ? `, ${g.holds}` : ''}. The highest is ${worst.period}: ${hours}. ${goal}`
   }
   if (g.verdict === 'miss') {
     const missed = (g.stages ?? []).filter(s => s.verdict === 'miss').map(s => s.period)
@@ -148,7 +148,7 @@ export function mcGoalText(g: McGoalVerdict): string {
   if ((g.undecided_by_battery || g.undecided_by_start) && !g.undecided) return undecidedText(g)
   if (g.worst_stage) return stagedGoalText(g, g.worst_stage)
   const goal = `${trim(g.target_lole_h)} h/yr goal`
-  if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
+  if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}${g.holds ? `, ${g.holds}` : ''}`
   if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
   if (g.undecided) return g.undecided
   const settle = g.settle_draws != null

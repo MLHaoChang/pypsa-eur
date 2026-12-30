@@ -45,6 +45,13 @@ describe('chapterTiles', () => {
       basis: 'Not certified: the goal is 3 h/yr · Monte Carlo, 8 760 h', open: { panel: 'results', tab: 'adequacy' } })
   })
 
+  it('says what a certified figure rests on: the fuel is taken as endless (E4-43)', () => {
+    const basis = (verdict: 'pass' | 'fail') => byId({ ...NONE, reliability: {
+      hasResults: true, running: false, lole: 1, target: 3, verdict, fuelAssumed: true } }).reliability.basis
+    expect(basis('pass')).toContain('Certified if the fuel lasts through every outage: the goal is 3 h/yr')
+    expect(basis('fail')).toContain('Not certified: the goal is 3 h/yr')
+  })
+
   it.each([
     ['pass', '41', 'In the bad case. Certified: the goal is 25 h/yr · Monte Carlo'],
     ['fail', '3.2', 'Even in the good case. Not certified: the goal is 25 h/yr · Monte Carlo'],

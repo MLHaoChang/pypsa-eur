@@ -19,6 +19,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
+from services.adequacy.fuel_tank import met_only_if, with_endless
 from services.adequacy.island_config import project_island
 from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
@@ -541,7 +542,9 @@ def start_coupling_loop(
         "not_decided": None,
         "verdict": None,
         "warning": with_loads_off(
-            MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(no_data),
+            with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs)
+            + sized_on
+            + missing_note(no_data),
             inputs.loads_off,
         ),
         "error": None,
@@ -818,9 +821,7 @@ def start_coupling_loop(
                 plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
             )
             warning = with_loads_off(
-                MC_WARNING_V1
-                + " "
-                + LOOP_WARNING_V1
+                with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs)
                 + sized_on
                 + missing_note(missing),
                 inputs.loads_off,
@@ -868,6 +869,7 @@ def start_coupling_loop(
                     (res or {}).get("nearest"),
                     base_restored=bool(base_restored),
                 )
+                + met_only_if(status, inputs)
                 + met_range_text((res or {}).get("final"), nyears)
                 + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram")),

@@ -75,6 +75,8 @@ def test_reached_at_the_bad_ends_names_the_assumption():
     assert [u["name"] for u in said["units"]] == ["local0"]
     assert said["units"][0]["good"]["source"] == "p. 1"
     assert said["cause"] is None and said["deciding"] == []
+    # E4-43
+    assert "in the bad case, if the fuel lasts through every outage. " in said["text"]
 
 
 def test_a_pair_that_decides_only_together_is_named_together():
@@ -265,7 +267,9 @@ def _by_hand(n, figures, *, storage=(), areas=None):
 
     cases = []
     units = tuple(CoptUnit(g, 100.0, 0.0) for g in ("local0", "local1"))
-    side = SimpleNamespace(units=units, storage=tuple(storage))
+    side = SimpleNamespace(
+        units=units, storage=tuple(storage), tank=None, fuel_units=()
+    )
     frozen = SimpleNamespace(
         mc_inputs=side,
         zonal_inputs=areas and SimpleNamespace(hub=side, areas=areas),
@@ -472,7 +476,9 @@ def test_the_check_turns_every_unit_alone_with_unlike_batteries(mwh, runs):
     units = {("generators", x): (A.CLASSES["wide"].range, "wide") for x in "ab"}
     metrics = {"lole_hours": 1.0, "lole_ci": [1.0, 1.0], "eue_ci": [0.0, 0.0]}
     calls = []
-    inputs = SimpleNamespace(storage=_batteries(*mwh), nyears=1.0, common_cause=())
+    inputs = SimpleNamespace(
+        storage=_batteries(*mwh), nyears=1.0, common_cause=(), tank=None, fuel_units=()
+    )
     R.check(
         dict(metrics),
         lambda ends: calls.append(ends) or dict(metrics),
@@ -497,7 +503,9 @@ def test_a_miss_shows_the_goal_block_of_the_good_case():
         units,
         alike={u: u for u in units},
         goal_of=lambda m: {"verdict": "miss", "of": m["lole_hours"]},
-        inputs=SimpleNamespace(storage=(), nyears=1.0, common_cause=()),
+        inputs=SimpleNamespace(
+            storage=(), nyears=1.0, common_cause=(), tank=None, fuel_units=()
+        ),
         stop_event=threading.Event(),
     )
     assert goal == {"verdict": "miss", "of": 40.0}

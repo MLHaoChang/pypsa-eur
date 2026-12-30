@@ -89,13 +89,14 @@ def _basis(said: dict) -> str:
     return " and ".join(parts)
 
 
-def verdict_text(verdict: str | None, said: dict) -> str | None:
+def verdict_text(verdict: str | None, said: dict, rests: str = "") -> str | None:
     """The verdict and what it rests on; None where the ranges are not what it says something about: without a goal,
-    and where a single case is not decided by itself."""
+    and where a single case is not decided by itself. ``rests``: what a met goal holds under besides
+    (``fuel_tank.only_if``)."""
     names = [u["name"] for u in said["units"]]
     plants = [p["name"] for p in said.get("plants") or ()]
     if verdict == "pass":
-        return f"Reached even in the bad case. This rests on {_basis(said)}."
+        return f"Reached even in the bad case{rests and f', {rests}'}. This rests on {_basis(said)}."
     if verdict == "fail":
         of = " of the assumed failure data" if names else ""
         return f"Not reached, even in the good case{of}."

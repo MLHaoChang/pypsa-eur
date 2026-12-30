@@ -173,10 +173,11 @@ function sentence(review: OkReview, report: EhReferenceDesignReport | null): str
     }
   }
   if (verdict === 'pass' && lole != null && target != null) {
+    const fuel = s.fuel_assumed ? ', if the fuel lasts through every outage' : ''
     // A computed zero (below the one-decimal rounding) says so (UX audit M7).
-    return lole < 0.05 ? `${verdictWord('pass')}${oneUnit}: no shortfall expected${where && ' in any period'}, under the ${g(target)} h/yr goal.`
-      : where ? `${verdictWord('pass')}${oneUnit}: the goal of ${g(target)} h/yr is met in every period. The highest shortfall is about ${lole.toFixed(1)} h/yr,${where}.`
-      : `${verdictWord('pass')}${oneUnit}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
+    return lole < 0.05 ? `${verdictWord('pass')}${oneUnit}: no shortfall expected${where && ' in any period'}, under the ${g(target)} h/yr goal${fuel}.`
+      : where ? `${verdictWord('pass')}${oneUnit}: the goal of ${g(target)} h/yr is met in every period${fuel}. The highest shortfall is about ${lole.toFixed(1)} h/yr,${where}.`
+      : `${verdictWord('pass')}${oneUnit}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal${fuel}.`
   }
   if (lole != null && target == null) {
     return lole < 0.05 ? 'No reliability goal was set: the study expects no shortfall. Set a goal to certify.'

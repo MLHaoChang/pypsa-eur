@@ -294,3 +294,13 @@ def test_the_comparison_of_designs_says_which_case_of_which_machine():
     )
     many = T.front_note(dict.fromkeys("abcdefg", True))
     assert "“e” and 2 more" in many and "“f”" not in many
+
+
+def test_a_reached_goal_also_says_what_else_it_rests_on():
+    from services.adequacy.fuel_tank import IF_LASTS
+
+    said = _said("Mill 1")
+    assert T.verdict_text("pass", said, IF_LASTS).startswith(
+        "Reached even in the bad case, if the fuel lasts through every outage. "
+    )
+    assert IF_LASTS not in T.verdict_text("fail", said, IF_LASTS)

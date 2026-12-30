@@ -90,6 +90,7 @@ RULE_MODULES = (
             "hub_parts",
             "run_up",
             "joint_outages",
+            "fuel_tank",
             "assumed_ranges",
             "enough_draws",
             "range_certificate",

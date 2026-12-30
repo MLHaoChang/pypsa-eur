@@ -19,6 +19,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.demand import with_loads_off
+from services.adequacy.fuel_tank import met_only_if, with_endless
 from services.adequacy.island_config import project_island
 from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
@@ -795,7 +796,7 @@ def start_margin_loop(
         "nearest": None,
         "not_decided": None,
         "verdict": None,
-        "warning": with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(no_data), inputs.loads_off),
+        "warning": with_loads_off(with_endless(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1, inputs) + sized_on + missing_note(no_data), inputs.loads_off),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -1070,7 +1071,7 @@ def start_margin_loop(
             # The plan the study reports, not the one it started from.
             told = (res or {}).get("final") or (res or {}).get("nearest")
             missing = plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
-            warning = with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(missing), inputs.loads_off)
+            warning = with_loads_off(with_endless(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1, inputs) + sized_on + missing_note(missing), inputs.loads_off)
             staged = any(len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in rows_out)
             if staged:
                 warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MARGIN_MULTI_PERIOD_WARNING_V1
@@ -1100,6 +1101,7 @@ def start_margin_loop(
                 verdict=(res or {}).get("not_decided")
                 or _verdict_copy(status, m_star, rows_out, nearest_out,
                                  base_restored=bool(base_restored))
+                + met_only_if(status, inputs)
                 + met_range_text(final_out, nyears)
                 + met_condition(status, missing),
                 no_failure_data=missing,

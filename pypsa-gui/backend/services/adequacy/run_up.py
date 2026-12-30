@@ -203,6 +203,14 @@ def _longest_repair(inputs, areas) -> tuple[float, str]:
     return hours, name.removeprefix("link:")
 
 
+def _to_cover(inputs, repair: float) -> float:
+    """The hours of outages before the counted ones that the run-up has room for. E4-43: every tank starts it full;
+    what an outage before it had burnt is there again after a delivery. Not yet covered: units on the tank that run
+    every day leave every draw at the same point of the delivery cycle. The issue makes that a condition for the
+    change that first sets a tank."""
+    return REPAIRS * repair + (inputs.tank.delivery_h if inputs.tank else 0.0)
+
+
 def _never_out(x):
     return replace(x, q=0.0)
 
@@ -224,6 +232,7 @@ def _quiet(inputs):
         planned_out=(),
         planned_states=(),
         pockets=pockets,
+        tank=None,  # the level of the stores is looked for with fuel at hand
     )
 
 
@@ -313,8 +322,15 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     full: dict = {}
     end: dict = {}
     run(quiet, calm, None, end, full, 1)
+    repair, name = _longest_repair(inputs, areas)
+    longest = _to_cover(inputs, repair)
     if not any(x.size for levels in full.values() for x in levels):
-        return None
+        if inputs.tank is None:
+            return None
+        # Cut at ``STEPS_MAX`` it still spans years, more than a delivery takes, and
+        # there is no store whose level could be open.
+        repeats = max(math.ceil(min(longest / shortest, STEPS_MAX)), 1)
+        return Plan(min(repeats, allowed), full, True, repair, stretches=most_in_one)
 
     def same(a: dict, b: dict) -> bool:
         return all(
@@ -339,10 +355,7 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     if found is not None and refill is not None:
         met = _met(inputs, run, areas, full, most)
     refills = met is not None
-    repair, name = _longest_repair(inputs, areas)
-    repeats = max(math.ceil(min(REPAIRS * repair / shortest, STEPS_MAX)), 1) + (
-        refill or most
-    )
+    repeats = max(math.ceil(min(longest / shortest, STEPS_MAX)), 1) + (refill or most)
     repeats = max(repeats, min(2 * met[0], most) if refills else most)
     shortened = max(repeats, 0 if refills else year) > allowed
     repeats = min(repeats, allowed)
@@ -562,12 +575,12 @@ def draws_at_once(inputs, plan: Plan | None, repeats: int = 0) -> int:
 def most_repeats(inputs) -> int:
     """No run-up of ``inputs`` has more repeats, whichever of its units and stores are out."""
     places = _repeated_stretches(inputs)
-    if not inputs.storage or not places:
+    if not (inputs.storage or inputs.tank) or not places:
         return 0
     shortest = min(_hours(inputs, a, b) for *_, a, b in places)
     allowed = max(STEPS_MAX // sum(b - a for *_, a, b in places), 1)
     repair, _name = _longest_repair(inputs, ())
-    repeats = max(math.ceil(min(REPAIRS * repair / shortest, STEPS_MAX)), 1)
+    repeats = max(math.ceil(min(_to_cover(inputs, repair) / shortest, STEPS_MAX)), 1)
     return min(repeats + math.ceil(HOURS_PER_YEAR / shortest), allowed)
 
 

@@ -18,6 +18,7 @@ import numpy as np
 
 from services.adequacy import assumed_ranges as ranges
 from services.adequacy import joint_ends, range_text
+from services.adequacy.fuel_tank import only_if
 from services.adequacy.joint_ends import PLANTS
 from services.adequacy.lole_verdict import (
     CASE_MISSING,
@@ -337,6 +338,7 @@ def check(
         if goal
         else None,
         shared=bool(inputs.common_cause),
+        rests=only_if(inputs),
     )
     if shown is None:
         return found.result, goal, said
@@ -570,6 +572,7 @@ def _certify(st, once, fixed_plan) -> None:
             verdict=verdict,
             # The certificate counts no stored common-cause group; an import's own event is not one of machines.
             shared=False,
+            rests=only_if(hub),
         ),
     )
     if shown is not None:
@@ -639,11 +642,12 @@ def _said(
     *,
     verdict,
     shared: bool,
+    rests: str,
     average: dict | None = None,
     period=None,
     good_period=None,
 ) -> dict:
-    """What a result says of its assumed ranges, beside the verdict."""
+    """What a result says of its assumed ranges, beside the verdict. ``rests``: ``fuel_tank.only_if``."""
     said = {
         "units": [
             _unit(name, comp, r, key)
@@ -671,7 +675,7 @@ def _said(
     }
     return {
         **said,
-        "text": range_text.verdict_text(verdict, said),
+        "text": range_text.verdict_text(verdict, said, rests),
         "figure": range_text.figure(verdict, said),
         "notes": range_text.notes(verdict, said, shared=shared),
         **({"stages_note": range_text.stages_note(said)} if period else {}),

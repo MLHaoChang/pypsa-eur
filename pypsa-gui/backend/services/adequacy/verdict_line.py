@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from services.adequacy.fuel_tank import IF_LASTS
+
 from services.adequacy.lole_verdict import finite
 
 # `frontend/src/pages/hubDesign/verdictWords.ts`
@@ -72,14 +74,15 @@ def _lead(summary: dict) -> str:
     if verdict == "inconclusive" and target is not None:
         return _word("inconclusive")
     if verdict == "pass" and lole is not None and target is not None:
+        fuel = f", {IF_LASTS}" if summary.get("fuel_assumed") else ""
         if lole < 0.05:
-            return f"{_word('pass')}{units}: no shortfall expected{' in any period' if where else ''}, under the {_g(target)} h/yr goal."
+            return f"{_word('pass')}{units}: no shortfall expected{' in any period' if where else ''}, under the {_g(target)} h/yr goal{fuel}."
         if where:
             return (
-                f"{_word('pass')}{units}: the goal of {_g(target)} h/yr is met in every period. "
+                f"{_word('pass')}{units}: the goal of {_g(target)} h/yr is met in every period{fuel}. "
                 f"The highest shortfall is about {lole:.1f} h/yr,{where}."
             )
-        return f"{_word('pass')}{units}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal."
+        return f"{_word('pass')}{units}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal{fuel}."
     if lole is not None and target is None:
         if lole < 0.05:
             return "No reliability goal was set: the study expects no shortfall. Set a goal to certify."

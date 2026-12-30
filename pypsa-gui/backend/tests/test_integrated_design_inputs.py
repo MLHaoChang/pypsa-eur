@@ -69,6 +69,7 @@ RULE_MODULES = {
     "services.adequacy.hub_parts",
     "services.adequacy.run_up",
     "services.adequacy.joint_outages",
+    "services.adequacy.fuel_tank",
     "services.adequacy.assumed_ranges",
     "services.adequacy.enough_draws",
     "services.adequacy.range_certificate",

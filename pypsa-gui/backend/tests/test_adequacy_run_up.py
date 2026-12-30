@@ -1568,9 +1568,9 @@ def test_the_run_ups_length_does_not_move_the_controls_starts():
 def test_the_counted_steps_say_so_to_the_battery_rule(monkeypatch, areas):
     seen, step = [], mc.Relief.step
 
-    def spy(self, *args, counted=True):
+    def spy(self, *args, counted=True, **kw):
         seen.append((self.draws, bool(counted)))
-        return step(self, *args, counted=counted)
+        return step(self, *args, counted=counted, **kw)
 
     monkeypatch.setattr(mc.Relief, "step", spy)
     week = _grid(_control(0.3))

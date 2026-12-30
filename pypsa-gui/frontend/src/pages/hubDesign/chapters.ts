@@ -78,6 +78,8 @@ export interface ChapterInputs {
                  earlierSolve?: boolean
                  /** Years the Monte Carlo modelled (`certification.horizon_years`); names the basis line (N10). */
                  horizonYears?: number | null
+                 /** E4-43: the study takes some units' fuel as endless. */
+                 fuelAssumed?: boolean
                  /** A must-stay-on bus behind one feeder holds the verdict back
                   *  (review `summary.feeder_bound`, GK A F6'). */
                  feederBound?: boolean
@@ -267,7 +269,7 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
     return { label, value: '', state: 'unavailable', open,
       reason: 'The study ran, but its shortfall figure is not established.' }
   }
-  const verdict = r.verdict === 'pass' ? 'Certified' : r.verdict === 'fail' ? 'Not certified'
+  const verdict = r.verdict === 'pass' ? (r.fuelAssumed ? 'Certified if the fuel lasts through every outage' : 'Certified') : r.verdict === 'fail' ? 'Not certified'
     : r.verdict === 'inconclusive' ? 'Not decided' : null
   // Both cases miss the goal in different periods: the figure is the good case's, so its period is too.
   const period = r.assumed?.missedIn?.[0] ?? r.period

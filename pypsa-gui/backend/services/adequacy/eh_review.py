@@ -21,6 +21,8 @@ import logging
 import math
 from typing import Any
 
+from services.adequacy.fuel_tank import IF_LASTS
+
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
 from services.adequacy.enough_draws import MAX_LOOP_DRAWS
 from services.adequacy.grid_connection import stored_notes
@@ -527,9 +529,10 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
             "draws narrow the interval; a slightly tighter plan moves it clear.",
             acts)
     elif verdict == "pass":
+        fuel = f", {IF_LASTS}" if cert.get("fuel_assumed") else ""
         add("certification_pass", "info",
             f"Certified: LOLE {_fmt(lole, 'h/yr')}{f'{where}, the highest,' if worst else ''} is below the "
-            f"{_fmt(target, 'h/yr')} target with 95 % confidence", ev,
+            f"{_fmt(target, 'h/yr')} target with 95 % confidence{fuel}", ev,
             "The plan meets the LOLE standard. Check the frontier for whether "
             "a looser (cheaper) ENS target would still pass.")
     elif lole is not None and target is None:
@@ -846,6 +849,8 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        # E4-43: a pass holds only if the fuel does.
+        **({"fuel_assumed": True} if cert.get("fuel_assumed") else {}),
         **({"undecided_by_battery": True} if cert.get("undecided_by_battery") is True else {}),
         **({"undecided_by_start": cert["undecided_by_start"]}
            if isinstance(cert.get("undecided_by_start"), str) else {}),

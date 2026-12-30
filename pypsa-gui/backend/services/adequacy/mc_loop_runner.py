@@ -18,6 +18,7 @@ from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy import study_rules
 from services.adequacy.demand import with_loads_off
+from services.adequacy.fuel_tank import only_if, with_endless
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -456,7 +457,7 @@ def start_mc(
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
-                        goal, common_cause_block), maintenance_block),
+                        resting(goal, inputs), common_cause_block), maintenance_block),
                     **({"assumed_ranges": assumed} if assumed else {}),
                     **({"no_failure_data": missing} if missing else {}),
                     "draws": {"first_batch": draws, "max": MAX_LOOP_DRAWS,
@@ -467,7 +468,7 @@ def start_mc(
                     "elcc_installed": installed,
                     # Phase 12c: a SIBLING of `elcc`, never a row in it.
                     "elcc_portfolio": portfolio,
-                    "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
+                    "warning": with_loads_off(with_endless(MC_WARNING_V1, inputs), inputs.loads_off),
                     # Phase 12c-pre: the units whose outages were sampled ON
                     # their availability series rather than at nameplate.
                     #
@@ -694,6 +695,14 @@ def _goal_block(metrics: dict, target: dict, target_horizon: float | None) -> di
             # B5: the connection's data settles it, no draw count does.
             **({"undecided_by_battery": True}
                if goal.get("settle_reason") in (ONE_OF_TWO, OTHER_MISSING) else {})}
+
+
+def resting(goal: dict | None, inputs) -> dict | None:
+    """``goal`` with what a met one rests on (E4-43)."""
+    rests = only_if(inputs)
+    if not goal or goal["verdict"] != "pass" or not rests:
+        return goal
+    return {**goal, "holds": rests}
 
 
 def _installed(n, name: str) -> dict | None:

@@ -356,6 +356,8 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** What a pass rests on, in words (E4-43: the fuel is taken as endless). */
+  holds?: string
   /** E4-32: why the goal stayed undecided and what to do, in words; absent when decided. */
   undecided?: string
   /** Only one of the results with and without the batteries' help meets the goal, or the run stopped before the
@@ -1133,6 +1135,8 @@ export interface EhCertificationPayload {
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
   rare_outages_held?: EhRareOutagesHeld | null
+  /** The units whose fuel the study takes as endless (E4-43). */
+  fuel_assumed?: string[]
   /** Why the goal is open where it depends on how full the storage starts. */
   undecided_by_start?: string
   metric?: string
@@ -1423,6 +1427,8 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
+        /** Some units burn a fuel the study takes as endless (E4-43). */
+        fuel_assumed?: boolean
         undecided_by_battery?: boolean
         undecided_by_start?: string
         assumed_ranges?: EhAssumedRanges | null

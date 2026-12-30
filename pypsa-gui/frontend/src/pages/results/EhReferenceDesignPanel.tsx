@@ -308,6 +308,8 @@ export const CERTIFICATION_NEXT = {
   fail: 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.',
   // A study from before E4-32; a newer one says why itself (`undecided`).
   inconclusive: 'Next: run the study again: it now draws outages until the goal is decided. An inconclusive verdict is not a failure.',
+  // E4-43: no tank or pipeline is followed, so a pass rests on the fuel.
+  fuelAssumed: 'This pass holds if the fuel lasts through every outage.',
   noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
@@ -379,7 +381,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
         : typeof payload.undecided_by_start === 'string' ? `Not decided: ${payload.undecided_by_start}.`
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
-      : verdict === 'pass' ? null
+      : verdict === 'pass' ? (payload.fuel_assumed ? CERTIFICATION_NEXT.fuelAssumed : null)
         : (verdict == null || verdict === 'none' || payload.metric === 'none')
           ? CERTIFICATION_NEXT.noTarget : null)
   return {

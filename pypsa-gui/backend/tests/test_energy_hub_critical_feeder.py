@@ -22,6 +22,7 @@ import pytest
 
 from models.energy_hub import AvailabilityTarget, default_off_grid_pack
 from services.adequacy import eh_study as S
+from services.adequacy.fuel_tank import ENDLESS
 from services.adequacy import enough_draws
 from services.solver_service import SolverConfig
 
@@ -1014,6 +1015,10 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case, monkeypatch):
             "step as 52.1429 h for the batteries, so the two can differ."
         ],
     }
+    # So are the units whose fuel is taken as endless (E4-43).
+    assert sorted(got["payload"].pop("fuel_assumed")) == ["gen_a", "gen_b"]
+    assert got["payload"]["warning"].endswith(f" {ENDLESS}")
+    got["payload"]["warning"] = got["payload"]["warning"].removesuffix(f" {ENDLESS}")
     # So is the line that names what was counted as one unit (E4-56).
     assert [
         (r["name"], r["mw"], r["units"]) for r in got["payload"].pop("one_unit")["rows"]

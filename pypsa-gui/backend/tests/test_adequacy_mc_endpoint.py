@@ -28,6 +28,7 @@ import pytest
 from services.adequacy import study_rules
 from services.adequacy.elcc import MAX_ELCC_ASSETS
 from services.adequacy.enough_draws import MAX_LOOP_DRAWS
+from services.adequacy.fuel_tank import ENDLESS
 from services.adequacy.lole_verdict import MIN_LOOK
 from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
 
@@ -279,7 +280,7 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
     res = body["result"]
     assert res["engine"] == "mc"
     assert res["fidelity"] == "sequential_mc"
-    assert res["warning"] == MC_WARNING_V1
+    assert res["warning"] == f"{MC_WARNING_V1} {ENDLESS}"
     assert res["elcc"] == []
 
     m = res["metrics"]
@@ -727,6 +728,7 @@ def test_mc_result_carries_the_goal_verdict_and_its_draw_budget(
     assert goal["target_lole_h"] == pytest.approx(8760.0)
     assert goal["target_source"] == "stored"
     assert goal["verdict"] == "pass"
+    assert goal["holds"] == "if the fuel lasts through every outage"  # E4-43
     assert body["result"]["draws"] == {
         "first_batch": DRAWS,
         "max": MAX_LOOP_DRAWS,
@@ -940,6 +942,8 @@ def test_the_check_names_the_unit_whose_range_decides(client, install_network):
 def test_the_check_reaches_the_goal_only_at_the_bad_ends_too(client, install_network):
     result = _check(client, install_network, _ranged("g1"))
     assert result["goal"]["verdict"] == "pass"
+    said = result["assumed_ranges"]["text"]
+    assert "in the bad case, if the fuel lasts through every outage. " in said  # E4-43
     assert result["assumed_ranges"]["cause"] is None
     assert [u["name"] for u in result["assumed_ranges"]["units"]] == ["g1"]
 

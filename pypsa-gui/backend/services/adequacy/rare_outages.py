@@ -113,6 +113,11 @@ def _stores(inputs, areas) -> list:
     ]
 
 
+def _remembers(inputs, areas) -> bool:
+    """Whether an outage can cost hours after its own: it left a store, or a fuel tank (E4-43), with less."""
+    return inputs.tank is not None or bool(_stores(inputs, areas))
+
+
 def _stores_alike(stores) -> bool:
     """Whether one more outage never shortens a shortfall: with stores that differ in power, energy or efficiency an
     outage can change which of them empties first, and so shorten a later one."""
@@ -415,7 +420,7 @@ def rare_outages(
         return []
     weights = np.asarray(inputs.weights, dtype=float)
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
-    store = bool(_stores(inputs, areas))
+    store = _remembers(inputs, areas)
     out = []
     for name, kind, chain, place, members in _chains(inputs, areas):
         q = float(chain.q)
@@ -729,7 +734,7 @@ def _with_lines(
     ``passes(res)`` says that the result is a pass, ``run(inputs, areas, draws)`` simulates again:
 
     1. With several of them, once with an outage of every one in every draw. Where one more outage never shortens a
-       shortfall (``_stores_alike``), the chance x its upper end bounds each line, whichever others are out as well.
+       shortfall (``_stores_alike``; with a fuel tank it can, a genset that is out saves fuel), the chance x its upper end bounds each line, whichever others are out as well.
        Not where the battery rule applies: an outage of the grid connection lets the batteries help.
     2. With each one alone, largest line first. That run hardly holds the others, so the lines of those still to come
        go on its upper end; a draw with two of them counts in the line of the first.
@@ -768,7 +773,7 @@ def sharpened(
         try:
             plan = (
                 plan_of(hub, sides, stop_event=stop_event)
-                if _stores(inputs, areas)
+                if _remembers(inputs, areas)
                 else None
             )
             lines = [_in_run_up(line, inputs, plan) for line in lines]
@@ -779,7 +784,11 @@ def sharpened(
         return (again, lines) if int(again["n_samples"]) >= enough else None
 
     runs_left = MAX_EXTRA_RUNS
-    alike = _stores_alike(_stores(inputs, areas)) and not rule_applies(inputs)
+    alike = (
+        inputs.tank is None
+        and _stores_alike(_stores(inputs, areas))
+        and not rule_applies(inputs)
+    )
     if len(rare) > 1 and alike and not settled(rare):
         together = simulated(*_all_certain(inputs, areas, rare), rare)
         if together is None:

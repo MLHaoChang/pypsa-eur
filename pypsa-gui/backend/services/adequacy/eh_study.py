@@ -635,6 +635,7 @@ def _stage_mc_certify(st: _Study) -> None:
     opt-in common-mode events. ``import_model`` / ``import_firmness`` /
     ``fleet_scope`` disclose which applied.
     """
+    from services.adequacy import fuel_tank
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal as zonal_mod
     from services.adequacy.battery_relief import BatteryOrderUnknown
@@ -852,6 +853,7 @@ def _stage_mc_certify(st: _Study) -> None:
                      else "sequential_mc"),
         **disclosure,
         # Only when there is one: a study without it keeps the keys it had.
+        **({"fuel_assumed": burning} if (burning := fuel_tank.endless(inputs)) else {}),
         **({"repair_note": repairs} if (repairs := repair_note(inputs, max_mttr)) else {}),
         "verdict": verdict,
         "met_on_mean": met,
