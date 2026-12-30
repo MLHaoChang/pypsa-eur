@@ -101,6 +101,7 @@ from gridspine.ingest.load_pf import (
     LOAD_PF,
     PF_SAME,
     default_load_pf,
+    endless_demand,
     left_out_mvar,
     link_draws,
     refuse_unusable_demand,
@@ -919,6 +920,45 @@ def links_of(element) -> tuple:
     """The project Links a drafted cable or transformer stands for."""
     names = element.get("pypsa_names") or [element.get("pypsa_name")]
     return tuple(x for x in names if x)
+
+
+#: What ``infinite_values`` reads of an element: its word, the table and the column. A size is the solve's where it set one.
+_READ = (*(("size", table, "p_nom") for table in ("generators", "storage_units", "links")), ("size", "stores", "e_nom"),
+         *(("size", table, "s_nom") for table in ("lines", "transformers")), ("hours", "storage_units", "max_hours"),
+         ("length", "lines", "length"), ("resistance", "lines", "r"), ("reactance", "lines", "x"),
+         ("susceptance", "lines", "b"))
+
+
+def infinite_values(n, campus) -> list[dict]:
+    """What the project states as infinite, ``[{what, name}]``: the ``reactive_demand`` of any load a draft reads, and
+    of the elements of the campus file the ``demand`` (MW), what ``_READ`` names, the ``efficiency`` of a Link that
+    feeds the site from another carrier, the ``lowest_limit`` (``p_min_pu``) of Links drawn as one connection, the
+    ``voltage`` of a bus and the ``fault_level`` of the grid's. No study can use one: a draft either holds it as it is
+    or refuses."""
+    c = campus["campus"]
+    elements = [e for s in ("units", "transformers", "cables") for e in (c.get(s) or {}).values()]
+    named = [x for e in elements for x in links_of(e)]
+    found = [("reactive_demand", x) for x in endless_demand(n)]
+    endless = np.isinf(n.get_switchable_as_dense("Load", "p_set").astype(float)).any()
+    found += [("demand", x) for x in named if x in endless.index and endless[x]]
+    for what, table, col in _READ:
+        df = getattr(n, table)
+        found += [(what, x) for x in named
+                  if x in df.index and math.isinf(_rating(df, x, col) if what == "size" else float(df.at[x, col]))]
+    # beside the size the solve chose, a draft reads the one a line is entered with
+    found += [("size", x) for x in named if x in n.lines.index and math.isinf(n.lines.at[x, "s_nom"])]
+    links = n.links
+    found += [("efficiency", x) for x in named if x in links.index and math.isinf(links.at[x, "efficiency"])
+              and _is_ac(n, links.at[x, "bus1"]) and not _is_ac(n, links.at[x, "bus0"])]
+    found += [("lowest_limit", x) for e in elements if len(links_of(e)) > 1 for x in links_of(e)
+              if x in links.index and _pu_limit(n, x, "p_min_pu", 0.0).min() == -math.inf]
+    pcc = c["pcc"].get("pypsa_name")
+    found += [("voltage", x) for x in (pcc, *((b or {}).get("pypsa_name") for b in (c.get("buses") or {}).values()))
+              if x in n.buses.index and math.isinf(n.buses.at[x, "v_nom"])]
+    # a fault level that is not above 0 counts as not stated, so minus infinity is none
+    if pcc in n.buses.index and "eh_sk_mva" in n.buses and n.buses.at[pcc, "eh_sk_mva"] == math.inf:
+        found.append(("fault_level", pcc))
+    return [{"what": what, "name": str(name)} for what, name in dict.fromkeys(found)]
 
 
 def _branches(n, campus) -> dict:

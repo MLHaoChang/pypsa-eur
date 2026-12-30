@@ -226,7 +226,8 @@ def test_busy_chat_state_refuses_access_read_without_waiting_for_the_turn(client
             sess._lock.acquire()
             response = worker.submit(client.get, '/api/chat/access', params={'session_id': sid})
             try:
-                assert response.result(timeout=2).status_code == 409
+                # The lock is held until the answer or this limit, so a read that waits fails.
+                assert response.result(timeout=20).status_code == 409
             finally:
                 sess._lock.release()
         assert client.get('/api/chat/access', params={'session_id': sid}).status_code == 200

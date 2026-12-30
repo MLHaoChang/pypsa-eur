@@ -43,13 +43,14 @@ describe('the plan\'s reserve', () => {
   })
 
   it('says what is used for a number that is not set', () => {
-    expect(Object.keys(ISLAND_REQUIREMENT_DEFAULTS)).toEqual(['island_loss_mw', 'battery_reserve_s'])
+    expect(Object.keys(ISLAND_REQUIREMENT_DEFAULTS)).toEqual(['island_loss_mw', 'fuel_delivery_h', 'battery_reserve_s'])
     expect(notSetWords('island_loss_mw', ['seamless'])).toBe('not set: 1 % of the largest load is assumed')
     expect(notSetWords('battery_reserve_s', ['planned', 'seamless'])).toBe('not set: the longer of two times is used: '
       + 'until the event settles, or until the slowest genset has started and synchronised')
-    for (const f of Object.keys(ISLAND_REQUIREMENT_DEFAULTS)) {
-      expect(notSetWords(f, ['ups_bridged'])).toBe('not set (used only for the Seamless scenario)')
-    }
+    expect(notSetWords('fuel_delivery_h', ['ups_bridged'])).toBe('not set: a delivery is shown for comparison only, never counted')
+    // the losses count in the fuel needed, whatever the scenario
+    expect(notSetWords('island_loss_mw', ['ups_bridged'])).toBe('not set: 1 % of the largest load is assumed')
+    expect(notSetWords('battery_reserve_s', ['ups_bridged'])).toBe('not set (used only for the Seamless scenario)')
     expect(notSetWords('bridge_s', ['seamless'])).toBe('not set')
     for (const f of ['./CampusIslandSection.tsx', './hubDesign/cards/BackupInputs.tsx']) {
       expect(read(f)).toContain('notSetWords(')

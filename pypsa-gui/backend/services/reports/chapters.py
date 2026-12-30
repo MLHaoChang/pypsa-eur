@@ -932,6 +932,9 @@ def _because_words(code: str, label: dict[str, str]) -> str:
     if code == "connection_schedule":
         return ("an app update corrected the availability, which left out the connection schedule. "
                 "Run the RAM stage again")
+    if code == "branch_limits":
+        return ("an app update corrected how the reliability diagram counts a limited connection or feeder. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1274,7 +1277,7 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
-    from services.study_chain.record import SCHEDULE_KEY, lists_periods
+    from services.study_chain.record import LIMITS_KEY, SCHEDULE_KEY, lists_periods
 
     if not isinstance(src, dict):
         return []
@@ -1296,6 +1299,9 @@ def ram_record_lines(src: dict | None) -> list[str]:
     elif src.get("scheduled") and not counted:
         out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
                    "Run the RAM stage again.")
+    elif src.get("limited") and not rec.get(LIMITS_KEY):
+        out.append("Out of date: an app update corrected how the reliability diagram counts a limited connection or "
+                   "feeder. Run the RAM stage again.")
     elif listed and per.get("not_derated"):
         names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
         out.append(f"No derate, because in service only in periods without critical load: {names}.")

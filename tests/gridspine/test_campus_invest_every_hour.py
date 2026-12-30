@@ -11,6 +11,7 @@ One transformer alone then carries 34.7 MVA with its losses, 41.7 MVA with the
 20 % margin: 40 MVA is too small.
 """
 
+import copy
 import dataclasses
 from types import SimpleNamespace
 
@@ -26,6 +27,7 @@ from gridspine.static import campus_invest, campus_joint, parallel
 from gridspine.static.campus_invest import unsolved_hours
 from gridspine.static.campus_joint import JointLimit
 from gridspine.static.campus_milp import HISTORY_COLUMNS
+from tests.gridspine.test_campus_invest import cable, library
 
 MOTORS = [10, 10.1, 10.2, 5, 5, 5, 5, 28, 5, 5, 5, 5]
 ELY = [20, 20, 20, 5, 5, 5, 5, 0, 5, 5, 5, 5]
@@ -76,11 +78,11 @@ SPEC = {
 }
 
 
-def _write(run, motors=MOTORS):
+def _write(run, motors=MOTORS, ely=ELY):
     hourly = pd.DataFrame(
         [
             {"unit_id": u, "period": 2030, "hour": h, "p_mw": -float(p), "status": 1}
-            for u, series in (("MOTORS", motors), ("ELY", ELY))
+            for u, series in (("MOTORS", motors), ("ELY", ely))
             for h, p in enumerate(series)
         ]
     )
@@ -560,6 +562,94 @@ def test_an_hour_that_fails_only_in_the_transformer_sizing_joins_the_search():
         fails=[("transformer TR1", "transformer_loading", "", 0)],
     )
     assert campus_joint._worst_hours(cand) == [((2030, 7), "transformer_loading")]
+
+
+def _behind_a_cable(run, tmp_path, at_seven):
+    """
+    The electrolyser behind a cable that is too small for it: 20 MW at hours 0
+    to 2, ``at_seven`` MW at hour 7. By hand at 20 kV: 20 MW are 0.58 kA, 0.69 kA
+    with the 20 % margin. As laid (80 %) one run of C900 carries 0.72 kA, one of
+    C1200 0.96 kA.
+    """
+    spec = copy.deepcopy(SPEC)
+    c = spec["campus"]
+    for tr in c["transformers"].values():
+        tr["sn_mva"] = _v(100.0)
+    c["pcc"]["p_connection_mw"] = _v(100.0)
+    c["buses"]["MV2"] = {"vn_kv": 20.0}
+    c["units"]["ELY"]["bus"] = "MV2"
+    c["cables"] = {
+        "CB1": {
+            "from_bus": "MV",
+            "to_bus": "MV2",
+            "length_km": _v(0.1),
+            "r_ohm_per_km": _v(0.05),
+            "x_ohm_per_km": _v(0.1),
+            "c_nf_per_km": _v(300.0),
+            "max_i_ka": _v(0.3),
+        }
+    }
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    _write(run, motors=[0.1] * H, ely=[20, 20, 20, 5, 5, 5, 5, at_seven, 5, 5, 5, 5])
+    sizes = (("C900", 0.9, 100e3), ("C1200", 1.2, 150e3))
+    library(tmp_path, cables=[cable(*size, r=0.05) for size in sizes])
+    return tmp_path / "lib.yaml"
+
+
+def test_an_hour_at_which_only_the_chosen_cable_is_too_small_joins_the_search(
+    run, tmp_path, monkeypatch
+):
+    """
+    22 MW at hour 7 are 0.64 kA. C900, chosen at the other hours, carries them as
+    laid (88 %), but not with the margin (0.76 kA against 0.72). Nothing else fails.
+    """
+    _only_the_chosen(monkeypatch)
+    failed, orig = [], campus_joint._recheck
+
+    def seen(*a, **kw):
+        cand = orig(*a, **kw)
+        failed.append([(f[1], f[3]) for f in cand.fails])
+        return cand
+
+    monkeypatch.setattr(campus_joint, "_recheck", seen)
+    out = _joint(run, library=_behind_a_cable(run, tmp_path, 22))
+    s = out["summary"]
+    assert failed == [[("cable_rule", 1)], []]
+    assert (s["rounds"], s["stop"]) == (2, "converged")
+    assert out["milp_history"].groupby("round")["hours"].first().to_dict() == {
+        1: 3,
+        2: 4,
+    }
+    assert _bought(out) == {"C1200": 1}
+
+
+def _cable_study():
+    """Made up: the loading peaks at another hour than the current, and another cable carries more."""
+    line = [("CB1", 2, 0.6, 90.0), ("CB1", 7, 0.7, 85.0), ("CB2", 9, 0.9, 99.0)]
+    return SimpleNamespace(
+        line=pd.DataFrame(
+            line, columns=["cable", "hour", "i_ka", "loading_pct"]
+        ).assign(period=2030)
+    )
+
+
+def test_the_hour_of_a_chosen_cable_is_that_of_its_own_largest_current():
+    fails = [("cable CB1", "cable_rule", "a sentence", 1)]
+    cand = SimpleNamespace(study=_cable_study(), needs=[], fails=fails)
+    assert campus_joint._worst_hours(cand) == [((2030, 7), "cable_rule")]
+    before = set()
+    assert campus_joint._joins(cand, [(2030, 2)], before) == ([(2030, 7)], "")
+    new, why = campus_joint._joins(cand, [(2030, 2), (2030, 7)], before)
+    assert new == [] and why.startswith(
+        "the size of a chosen cable fails at period 2030, hour 7, though the choice was made for that hour"
+    )
+
+
+def test_a_cable_that_only_the_fault_level_fails_has_no_hour_and_ends_the_search():
+    """The fault level is of a period: no further hour changes the choice."""
+    fails = [("cable CB1", "cable_rule", "a sentence", 0)]
+    cand = SimpleNamespace(study=_cable_study(), needs=[], fails=fails)
+    assert campus_joint._joins(cand, [(2030, 2)], set()) == ([], "a sentence")
 
 
 def test_a_cancel_in_the_search_keeps_the_least_cost_choice(run):

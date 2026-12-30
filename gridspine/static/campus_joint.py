@@ -58,6 +58,7 @@ from gridspine.static.every_hour import HOURS_RULE, judge_hours
 CHECK_WORDS = {
     "transformer_loading": "transformer loading",
     "cable_loading": "cable loading",
+    "cable_rule": "the size of a chosen cable",
     "pcc_reactive": "PCC reactive power",
     "campus_voltage": "a voltage inside the campus",
 }
@@ -162,14 +163,18 @@ def _recheck(
 
 
 def _worst_hours(cand: _Candidate) -> list:
-    """The worst hour of each failing check: ``[((period, hour), check)]``."""
+    """
+    The worst hour of each failing check: ``[((period, hour), check)]``.
+    Switchgear, and a cable that only its fault level fails, have none: the
+    fault levels are of a period, not of an hour.
+    """
     study, out = cand.study, []
 
     def peak(table, column):
         r = table.loc[table[column].astype(float).idxmax()]
         return int(r["period"]), int(r["hour"])
 
-    for key, check, _, _ in cand.fails:
+    for key, check, _, extra in cand.fails:
         if check == "transformer_loading":
             need = next(n for n in cand.needs if n.key == key)
             net = study.campus.net
@@ -194,6 +199,9 @@ def _worst_hours(cand: _Candidate) -> list:
         elif check == "cable_loading":
             rows = study.line[study.line["cable"] == key.split(" ", 1)[1]]
             out.append((peak(rows, "loading_pct"), check))
+        elif check == "cable_rule" and extra:
+            rows = study.line[study.line["cable"] == key.split(" ", 1)[1]]
+            out.append((peak(rows, "i_ka"), check))
         elif check == "pcc_reactive":
             q = study.q.assign(size=study.q["q_final_mvar"].abs())
             out.append((peak(q, "size"), check))
