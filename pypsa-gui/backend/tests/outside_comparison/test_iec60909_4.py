@@ -25,7 +25,8 @@ def result():
 
 
 @pytest.mark.parametrize(
-    "column, key, allowed", [("ikss_ka", "ikss_ka", "ikss_rel"), ("ip_ka", "ip_ka", "ip_rel")]
+    "column, key, allowed",
+    [("ikss_ka", "ikss_ka", "ikss_rel"), ("ip_ka", "ip_ka", "ip_rel")],
 )
 def test_the_published_fault_currents(published, result, column, key, allowed):
     outside = published[key]

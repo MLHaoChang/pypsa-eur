@@ -17,7 +17,9 @@ def figures(name: str) -> dict:
 def assert_within(label: str, app, outside, *, rel: float = 0.0, abs_: float = 0.0):
     """Every app value lies within the larger of ``rel`` of the outside value and ``abs_``."""
     app, outside = list(app), list(outside)
-    assert len(app) == len(outside), f"{label}: {len(app)} app values, {len(outside)} outside"
+    assert len(app) == len(outside), (
+        f"{label}: {len(app)} app values, {len(outside)} outside"
+    )
     assert outside, f"{label}: nothing to compare"
     # ``not (<=)`` so that a NaN on either side fails.
     far = [
