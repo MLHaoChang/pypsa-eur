@@ -229,6 +229,10 @@ def solve(
                             n, lambda m: pf(m, hours), drawn, hours=hours
                         )
                         one.ok = converged(result, hours)
+                        failed = [str(hour) for hour, ok in zip(hours.get_level_values(1), one.ok) if ok is False]
+                        if failed:
+                            say(f"AC PF: investment period {period}: {len(failed)} of {len(hours)} snapshot(s) did "
+                                f"not converge, the first at {failed[0]}.")
                         rows.append(_rows(n, hours))
                         one.slacks = _slack_units(n)
                         standing = n.buses.index.difference(_idle_buses(n))
