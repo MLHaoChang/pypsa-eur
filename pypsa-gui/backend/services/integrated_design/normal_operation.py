@@ -117,13 +117,19 @@ def plain_reason(told: str) -> str:
         row, much = short[1], float(short[2])
         for start, one, unit, what, helps in _LIMITS:
             if row.startswith(start):
-                return f"{what} ({much * one:.3g} {unit} short). {helps}"
+                return (
+                    f"{what} ({float(f'{much * one:.3g}'):,.15g} {unit} short). {helps}"
+                )
         logger.info("integrated design: a limit without words of its own: %s", told)
         return (
             f"These units do not meet a limit for running without the grid. {_ANOTHER}"
         )
     logger.info("integrated design: the rule for running without the grid: %s", told)
     lead, link = guided_refusal(refusal_line(f"{_REFUSED}{told}"))
+    # The pages of the design call these settings by one name.
+    lead = lead.replace(
+        "Island requirements:", "Settings for running without the grid:"
+    )
     return f"{lead} {link['label']}" if link else lead.rstrip(".")
 
 
