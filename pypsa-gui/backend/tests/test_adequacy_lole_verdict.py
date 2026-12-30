@@ -354,7 +354,9 @@ def test_feeders_that_are_only_bounded_are_the_reason_given():
         6.0,
         "a margin of 5%",
     )
-    assert f"Reliability goal not decided for the plan at a margin of 5%: {why} " in text
+    assert (
+        f"Reliability goal not decided for the plan at a margin of 5%: {why} " in text
+    )
     assert "9,000" not in text
 
 
