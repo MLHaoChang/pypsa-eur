@@ -3,11 +3,10 @@
 
 # 50 The campus study checks that the site lasts the outage asked
 
-Status: GO from GK GridSpine on the order (30 December, on 6bf37537c3; condition 9 is theirs); the builder's plan goes to them first
+Status: being built (session_01G7qCuj5Bw3gjpEgwZsVM9V, branch claude/issue50-outage-check); order has GO from GK GridSpine (30 December), plan read by them
 Size: S to M, a PR of its own, in gridspine and the app's report
 Review: GK GridSpine (method, plan first), GK app (tables, old runs), UX (sentences)
-Builder: a fresh one
-Blocked by: #3541 (issue 48)
+Blocked by: #3352 (fuel tank as an input), which changes the same function; #3541 is on master
 
 **Fault** (planning lead; confirmed by GK GridSpine, 30 December): the backup requirements ask the site to carry its critical load for `sustained_h` without the grid. Only the plan's ride-through row holds that. The campus study checks it in E4 alone, the start from a dead bus ("ups_bridged"). On a site with "seamless" or "planned" only, nothing checks it. Where the plan holds no reserves (sizes fixed and not enough, or the rule off), the batteries can be too empty and the frequency check still passes. #3541 closes the false "pass" with the words "not checked"; this issue brings the check.
 
@@ -34,6 +33,11 @@ Blocked by: #3541 (issue 48)
 7. **Not a frequency failure:** no frequency cut and no search for grid-forming settings follows from it. The way out is named: more stored energy, another genset, or a shorter time asked.
 8. Runs from before read "run the campus study again", through the existing rule marks. No stored figure changes.
 9. **The plan's own row takes the lowest level too** (GK GridSpine), or the solve says "held" and the check "fails" for one plan. In `Island-energy`, level x size comes off each store, as `_battery_reserve_rows` does for its rows, also where the size is a variable; a level per hour is refused by name, as there. Rare: the app has no field for a lowest level of a StorageUnit, only an imported column brings one. Out of date: only stored plans with the island limits on and a ride-through store with a level above 0; one solve rule.
+
+**Result on the examples** (builder, 30 December): time and power fail in none of the four. Fuel is asked for 24 h everywhere and has no source in the model. Decided already by the owner:
+- Data centres: gas by pipeline, assumed (DC-GAS-SOURCE-1), no tank. Fuel is open until the user states that the pipeline holds; then "pass".
+- Microgrids: an assumed tank of 570 and 920 MWh (FUEL-TANK-1 to 3, #3352): "Reached, if the tank holds ... (assumed)", neither pass nor failure, until the size is entered.
+- `fuel_check` gets the same arguments as the plan's own call of `_fuel` (tank, delivery, carried, pipeline), and #3352's words.
 
 ## Tests, each with a mutant that fails it
 
