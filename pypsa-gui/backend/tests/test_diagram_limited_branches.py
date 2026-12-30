@@ -280,6 +280,18 @@ def test_a_staged_site_leaves_a_switched_off_import_out_of_every_period():
     assert IMPORT not in {r["name"] for r in got["rows"]}
 
 
+@pytest.mark.parametrize("lifetime, listed", [(25.0, True), (0.5, False)])
+def test_a_switched_off_import_without_a_build_year_is_named_while_it_would_be_there(
+    lifetime, listed
+):
+    n = T.build_eh_datacenter_staged()
+    off(n, "links", IMPORT)
+    n.links.loc[IMPORT, ["build_year", "lifetime"]] = [0, lifetime]
+    last = table(n)["stages"][-1]
+    named = {r["name"] for r in last["not_credited"]}
+    assert (IMPORT in named) is listed
+
+
 def test_a_period_reads_its_own_hours():
     n = T.build_eh_datacenter_staged()
     pu = n.links_t.p_max_pu

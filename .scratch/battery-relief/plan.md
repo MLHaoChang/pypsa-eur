@@ -211,7 +211,7 @@ They hold over the text above.
 3. At (i): "When a unit or a connection has failed and a grid connection is still in use, a battery counts only if an automatic control starts it within seconds. It always counts for planned use, such as peak shaving or planned maintenance, and when no grid connection is left."
 4. Pictures: connection not known, decided or with the outage-data cause; the same not decided (one of them dark); the off-grid line; the rest of section 11.
 
-## 14. Which battery covers the planned use (E4-60, GK A2 (14), engine revision 27; wins over B3 above)
+## 14. Which battery covers the planned use (E4-60, GK A2 (14), engine revision 16; wins over B3 above)
 
 - **Order:** batteries without a control first, then by the control's failure on demand, the highest first. Equal ones share by power; when one is empty the others take its share. A control that watches another connection counts as not started; its place in the order still follows its own failure on demand.
 - **Where it holds:** sites with batteries of both kinds, in every step, also with no connection up (there any battery serves the rest). Sites whose batteries all have a control: only in the steps of an overload in which one of them has not started.

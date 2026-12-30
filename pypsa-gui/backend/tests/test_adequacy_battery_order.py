@@ -239,6 +239,66 @@ def test_both_behind_one_feeder_share_what_it_lets_out(out, step):
     )
 
 
+# ── batteries that reach a load only at times, or give only so much together (E4-38) ──
+
+
+def _beside_a_pocket(site):
+    """``site`` with a must-stay-on part that takes nothing, so its batteries are run as beside one."""
+    n = site.residual.size
+    pocket = M.PocketSpec(name="p", feeders=(("f", 0.0, 24.0),), load=np.zeros(n), units=(), stores=())  # fmt: skip
+    return dataclasses.replace(site, pockets=(pocket,))
+
+
+@pytest.mark.parametrize("beside", [lambda site: site, _beside_a_pocket])
+@pytest.mark.parametrize("step", STEPS)
+def test_one_that_is_cut_off_leaves_the_planned_use_to_the_next(out, step, beside):
+    """``held`` reaches the load for 12 h. After that ``ctl`` gives the planned 5 MW and has none left for the 3."""
+    site = _site(_bat("held", 200.0), _bat("ctl", 200.0, _control()), step=step)
+    n = site.residual.size
+    held, ctl = site.storage
+    held = dataclasses.replace(held, connected=np.arange(n) < n // 2)
+    site = beside(dataclasses.replace(site, storage=(held, ctl)))
+    assert _short(site) == pytest.approx((12.0, 36.0))
+
+
+@pytest.mark.parametrize("beside", [lambda site: site, _beside_a_pocket])
+@pytest.mark.parametrize("step", STEPS)
+def test_two_with_a_limit_together_leave_the_rest_to_the_next(out, step, beside):
+    """``a`` and ``b`` give 4 MW together, so 1 of the planned 5 comes from ``ctl``, which has 2 left for the 3."""
+    site = _site(_bat("a", 200.0), _bat("b", 200.0), _bat("ctl", 200.0, _control(), mw=3.0), step=step)  # fmt: skip
+    together = (("reach 0", np.full(site.residual.size, 4.0)),)
+    a, b, ctl = site.storage
+    a, b = (dataclasses.replace(s, limits=together) for s in (a, b))
+    site = beside(dataclasses.replace(site, storage=(a, b, ctl)))
+    assert _short(site) == pytest.approx((24.0, 24.0))
+
+
+@pytest.mark.parametrize("beside", [lambda site: site, _beside_a_pocket])
+@pytest.mark.parametrize("step", STEPS)
+def test_what_covers_the_planned_use_counts_in_a_limit_together(out, step, beside):
+    """They give 6 MW together: ``held`` the planned 5, so 1 of the 3 MW that failed comes from ``ctl``."""
+    site = _site(_bat("held", 200.0), _bat("ctl", 200.0, _control()), step=step)
+    together = (("reach 0", np.full(site.residual.size, 6.0)),)
+    stores = tuple(dataclasses.replace(s, limits=together) for s in site.storage)
+    site = beside(dataclasses.replace(site, storage=stores))
+    assert _short(site) == pytest.approx((24.0, 48.0))
+
+
+@pytest.mark.parametrize("by_time", [False, True])
+@pytest.mark.parametrize("low, given, shares", [
+    (24.0, 0.0, (1.0, 3.0)),  # 4 MW at 2 : 6
+    (0.0, 0.0, (0.0, 4.0)),  # an empty one leaves its share to the other
+    (24.0, 1.0, (0.5, 1.5)),  # each gave 1 MW already: 2 are left
+])  # fmt: skip
+def test_what_two_may_give_together_is_shared_by_power(by_time, low, given, shares):
+    limits = (("reach 0", np.array([4.0])),)
+    stores = [dataclasses.replace(_bat(x, 72.0, mw=mw), limits=limits) for x, mw in (("a", 2.0), ("b", 6.0))]  # fmt: skip
+    gate = M.store_gate(stores, 0, 1, any_series=False, by_time=by_time)
+    left = np.array([[2.0], [6.0]]) - given
+    got = gate(0, left, np.array([5.0]), np.array([[low], [72.0]]), given=np.full((2, 1), given), by_power=True)  # fmt: skip
+    assert got[:, 0] == pytest.approx(shares)
+
+
 # ── today's order where nothing asks for another ───────────────────────────
 
 

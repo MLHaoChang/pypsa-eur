@@ -88,13 +88,15 @@ def _n1_with_stages(n, cfg) -> bool:
 
 def _a_period_sizes_nothing(n) -> bool:
     """Whether a period has no asset to size that comes into service in it: the ones before it are fixed by then."""
+    from services.period_utils import active_assets
+
     sizing: set = set()
     for name in ("Generator", "Link", "Line", "Transformer", "StorageUnit", "Store"):
         c = n.c[name]
         if not len(c.extendables):
             continue
         in_service = pd.DataFrame(
-            {p: c.get_active_assets(p) for p in n.investment_periods}
+            {p: active_assets(n, name, p) for p in n.investment_periods}
         ).loc[c.extendables]
         sizing |= set(in_service[in_service.any(axis=1)].idxmax(axis=1))
     return bool(set(n.investment_periods) - sizing)
@@ -174,6 +176,17 @@ def _converter_period_weights(n, cfg) -> bool:
         and bool(getattr(cfg, "multi_investment_periods", False))
         and any(tagged is not None for tagged in pcs_statcom_tags(n))
     )
+
+
+def _build_years(n, cfg) -> bool:
+    """E1-47, E1-49: a staged solve put an asset that is in service in no period into the first one, and ran one without
+    a build year past its lifetime, or one without a lifetime past the years its cost was worked out over."""
+    from services.period_utils import assumed_life, solved_otherwise
+
+    if not getattr(cfg, "multi_investment_periods", False):
+        return False
+    periods = getattr(cfg, "investment_periods", None) or None
+    return solved_otherwise(n, periods, assumed_life(n, cfg))
 
 
 def _shut_branch_opens_its_ring(n, cfg) -> bool:
@@ -299,6 +312,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    "build_years": (1, _build_years),
     # A failed run in parts left a mix of its own results and earlier ones (E1-62).
     earlier_results.RULE: (earlier_results.VERSION, earlier_results.touches),
     # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
