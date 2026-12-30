@@ -355,7 +355,7 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     ([2030], 0, 25.0, True),
     ([], 0, 25.0, False),
 ])
-def test_a_run_that_read_other_years_than_the_solve_is_stale(hub, periods, build_year, life, moved):
+def test_a_run_that_read_other_years_than_the_solve_is_stale(hub, tmp_path, periods, build_year, life, moved):
     n = hub_network(priced=True)
     if periods:
         n.set_investment_periods(periods)
@@ -370,8 +370,15 @@ def test_a_run_that_read_other_years_than_the_solve_is_stale(hub, periods, build
     path.write_text(json.dumps(m))                            # as a run from before the rule
     assert ce.run_changes(hub) == ((ce.RUN_OTHER_YEARS,) if moved else ())
     assert ce.get_state(hub)["stale"] is moved
-    path.write_text(json.dumps({**m, "network_path": str(path.with_name("gone.nc"))}))
-    assert not ce._units_in_other_years(path.parent)          # nothing to read: the other checks answer
+    # the project's folder moved, and the file at the old place is gone or another one since
+    stray = tmp_path / "network.nc"
+    stray.write_bytes(b"another")
+    for old in ("/old/place/network.nc", str(stray)):
+        path.write_text(json.dumps({**m, "network_path": old}))
+        assert ce.run_changes(hub) == ((ce.RUN_OTHER_YEARS,) if moved else ())
+    network = project_registry.project_dir(hub) / "network.nc"
+    network.write_bytes(b"saved again")                       # no file as the run read it: the other checks answer
+    assert ce.run_changes(hub) == (ce.RUN_INPUTS_CHANGED,)
 
 
 def _older_run(hub, edit):

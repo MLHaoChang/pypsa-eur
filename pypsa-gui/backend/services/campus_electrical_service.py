@@ -1861,8 +1861,11 @@ def _units_in_other_years(run: Path) -> bool:
     m = json.loads((run / cs.CAMPUS_MANIFEST).read_text())
     if "years_rule" in m or not m.get("network_path"):
         return False
-    nc = Path(m["network_path"])                           # a changed or missing project is out of date by itself
-    return nc.is_file() and _file_digest(nc) == m.get("network_sha256") and years_read_otherwise(nc, m["network_sha256"])
+    named = Path(m["network_path"])                        # the project may have moved since: its own file of that name
+    read = next((f for f in (run.parent.parent / named.name, named)
+                 if f.is_file() and _file_digest(f) == m.get("network_sha256")), None)
+    # None: a changed or missing project is out of date by itself.
+    return read is not None and years_read_otherwise(read, m["network_sha256"])
 
 
 class RunUnreadable(RuntimeError):
