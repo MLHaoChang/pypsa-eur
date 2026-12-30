@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-30 02:08 · Merge lead: **batch 69 (#3542: #3290 #3493 #3466 #3538 #3494 #3539) is being tested** on top of batch 68; live at about 03:45Z. Batch 70: #3277 #3299 #3230 #3450 @2cdb674b, once its four renewals are in. **Engine numbers:** the group takes 10 to 12, #3374 gets 13, #3243/#3276 14.
 - 2026-12-30 01:00 · Merge lead: **batch 68 (#3540: #3420 #3482 #3536) is being tested**, live at about 02:40Z. Batch 69 follows on top of it: #3277 #3299 #3230 #3450, once #3450 has its join and its approvals.
 - 2026-12-30 00:30 · Coordinator: the owner wants slightly more progress today. Released from the list that rests until 4 January: #3276, #3399, #3494, END-VALUE-1 and the method review of E5-21; #3537 is reviewed now. Everything else on that list still rests. The owner's approval for #3277 is given, so #3277 #3299 #3230 #3450 come first.
 - 2026-12-30 00:25 · Merge lead: **#3277 @0db599cd is fully approved.** #3450 now gets its join with master, #3277, #3299 and #3230; the four land as the batch after the next one. Whoever waits for this group: no push yet, I name the master commit.
