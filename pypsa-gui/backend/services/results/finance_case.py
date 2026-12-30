@@ -3096,18 +3096,18 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         # A budget with no room for every solve runs none: part of the answer says nothing.
         room = solve_budget is None or solve_budget >= len(points) * (1 + stands)
 
-        def side(network, conf):
+        def side(network, conf, full_lost):
             nonlocal solves
             left = None if solve_budget is None else max(solve_budget - solves, 0)
             got = A.solve_side(network, conf, points, storage, solve=solve, room=room,
-                               budget=left)
+                               budget=left, lost_load=full_lost)
             solves += got.solves
             return got
 
         def today(a):
             return dataclasses.replace(baseline, network=a.network, lost_load=a.lost_load)
 
-        plan_side = side(n, cfg)
+        plan_side = side(n, cfg, lost_load)
         aged, today_side = plan_side.aged, None
         aged_baselines = [baseline] * len(points)
         if stands:
@@ -3115,7 +3115,7 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
             if "baseline_island_rows_relaxed" in baseline.plan.flags:
                 conf = copy.copy(conf)
                 conf.island_constraints = False
-            today_side = side(baseline.network, conf)
+            today_side = side(baseline.network, conf, baseline.lost_load)
             aged_baselines = [today(a) for a in today_side.aged]
 
         def built(network, lost, other):

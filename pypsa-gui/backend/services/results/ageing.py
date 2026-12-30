@@ -20,9 +20,10 @@ modelled: a unit that burns fuel and states a rate loses capacity, not
 efficiency. A battery's life stays that of the plan's own solve.
 
 A yearly target (`_TARGETS`, a CO2 cap among the global constraints) the aged
-side cannot meet (`solve_side`): that side alone is solved without its targets,
-aged and at full output, and its effect is the difference of those two, so that
-missing the target never reads as a saving. Each target missed is named.
+side cannot meet, or keeps only by leaving more load unserved than at full output
+(`solve_side`): that side alone is solved without its targets, aged and at full
+output, and its effect is the difference of those two, so that missing the target
+never reads as a saving. Each target missed is named.
 """
 
 from __future__ import annotations
@@ -345,10 +346,11 @@ def _unserved(n, cfg, lost_load) -> tuple[float, float] | None:
     return max(got, key=lambda g: g[0] - g[1])
 
 
-def missed_targets(n, cfg, got: Aged) -> list[str]:
+def missed_targets(n, cfg, got: Aged, *, infeasible: bool = True) -> list[str]:
     """What the side solved without its targets (`got`) misses of `n`'s and
     `cfg`'s, as `<target>:<value reached>:<value asked>`; the unserved-load
-    limit as MWh a year. A target that cannot be read is named alone."""
+    limit as MWh a year. A target that cannot be read is named alone. After an
+    `infeasible` solve something is missed: where none reads so, all are named."""
     reads = {
         "min_renewable_fraction": (_fraction_reached, 1),
         "min_cfe_share": (_cfe_reached, 1),
@@ -377,8 +379,9 @@ def missed_targets(n, cfg, got: Aged) -> list[str]:
             unread.append(name)
         elif reached - asked > 1e-6 * max(1.0, abs(asked)):
             out.append(f"{name} ({_covers(n, row)}):{_value(reached)}:{_value(asked)}")
-    # Nothing read as missed: name what was left out all the same.
-    return out + unread or _targets(n, cfg).split(",")
+    out += unread
+    # Nothing read as missed, yet no solution with them: name what was left out.
+    return out or (_targets(n, cfg).split(",") if infeasible else [])
 
 
 def _value(v: float) -> str:
@@ -484,12 +487,22 @@ class Side:
 
 
 def solve_side(
-    n, cfg, points, storage, *, solve=None, room: bool = True, budget: int | None = None
+    n,
+    cfg,
+    points,
+    storage,
+    *,
+    solve=None,
+    room: bool = True,
+    budget: int | None = None,
+    lost_load=None,
 ) -> Side:
     """One side's aged solves (`solve_aged`), one per loss point of `points`, the
     last the full loss. Where that last one has no solution with the yearly
-    targets, the side is solved without them (`without_targets`), at those points
-    and at full output. `room` False or `budget` new LPs spent: no more solves."""
+    targets, or leaves more load unserved than the side's own solve (`n`, with its
+    `lost_load`), the side is solved without them (`without_targets`), at those
+    points and at full output. `room` False or `budget` new LPs spent: no more
+    solves."""
     spent = 0
 
     def one(network, conf, point) -> Aged:
@@ -506,6 +519,13 @@ def solve_side(
         spent += got.solves
         return got
 
+    def left_out(free) -> Side:
+        aged = [one(*free, p) for p in points]
+        full = one(*free, [dict.fromkeys(p, 0.0) for p in points[-1]])
+        missed = missed_targets(n, cfg, aged[-1], infeasible=refused is not None)
+        return Side(aged, full, tuple(missed), spent)
+
+    refused = None
     try:
         last = one(n, cfg, points[-1])
     except AgeingRefused as exc:
@@ -515,15 +535,19 @@ def solve_side(
         free = without_targets(n, cfg)
         if free is None:
             raise
+        refused = exc
         try:
-            aged = [one(*free, p) for p in points]
-            full = one(*free, [dict.fromkeys(p, 0.0) for p in points[-1]])
+            return left_out(free)
         except AgeingRefused as again:
             if not again.reason.startswith("aged_solve_failed"):
                 raise
             exc.solves = again.solves
             raise exc from again
-        return Side(aged, full, tuple(missed_targets(n, cfg, aged[-1])), spent)
+    # A target kept by switching load off would read as a saving.
+    served = unserved_mwh(n, lost_load)
+    more = unserved_mwh(last.network, last.lost_load) - served
+    if more > max(1e-3, 1e-6 * served) and (free := without_targets(n, cfg)):
+        return left_out(free)
     return Side([one(n, cfg, p) for p in points[:-1]] + [last], solves=spent)
 
 

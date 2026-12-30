@@ -785,13 +785,14 @@ def _two_emitters():
     return n, com
 
 
-def _capped(how):
+def _capped(how, **solver):
     n, com = _two_emitters()
     rates = {"pv": RATE, "coal": 0.0, "gas": 0.0}
     # 1.5 MWh fired with at most `limit` t: coal at 1.5 MWh of it would be 1.5 t.
     limit = 1.5 * GAS[0] + 0.01
     if how == "goal":
-        return _run(n, com, rates=rates, co2_limit_t_per_yr=limit * 8760 / 4), limit
+        got = _run(n, com, rates=rates, co2_limit_t_per_yr=limit * 8760 / 4, **solver)
+        return got, limit
     n.add(
         "GlobalConstraint",
         "co2",
@@ -800,7 +801,7 @@ def _capped(how):
         sense="<=",
         constant=limit,
     )
-    return _run(n, com, rates=rates), limit
+    return _run(n, com, rates=rates, **solver), limit
 
 
 @pytest.mark.parametrize("how", ["goal", "constraint"])
@@ -848,6 +849,44 @@ def test_a_missed_unserved_load_limit_names_the_unserved_mwh(reset_backend):
     _, side, target, reached, _asked = flag.split(":")
     assert (side, target) == ("plan", "ens_cap_permyriad")
     assert float(reached) == pytest.approx(2 * 50.0 * 2 * HALF * 2190, rel=1e-4)
+
+
+# With load shedding allowed the aged side has a solution that keeps the target, by
+# switching load off: ageing must cost the same as where nothing may be switched off.
+@pytest.mark.parametrize("how", ["goal", "constraint"])
+def test_a_target_is_never_kept_by_switching_load_off(reset_backend, how):
+    case, _ = _capped(how, voll=10_000.0)
+    case = dataclasses.replace(
+        case, counterfactual=_without_ageing(case).counterfactual
+    )
+    assert _year_cost(case, YEARS) == pytest.approx(
+        _expected(2.5, YEARS) * COAL[1] / FUEL, rel=1e-4
+    )
+    assert any(f.startswith("ageing_missed_target:plan:") for f in case.flags)
+    assert not any(f.startswith("ageing_unserved_mwh") for f in case.flags)
+
+
+# The aged site cannot serve its load with or without the target: the unserved
+# energy is ageing's own, and a target that is still kept is not named.
+@pytest.mark.parametrize(
+    "target",
+    [{"co2_limit_t_per_yr": 1e9}, {"ens_cap_permyriad": 9000.0}],
+    ids=["co2", "ens"],
+)
+def test_load_unserved_without_the_target_too_is_named_and_no_target_missed(
+    reset_backend, target
+):
+    n, com = _site(
+        solar_mw=100.0,
+        shape=(1.0, 1.0, 0.5, 0.5),
+        load_mw=100.0,
+        diesel_mw=50.0,
+        new=False,
+    )
+    case = _run(n, com, voll=10_000.0, **target)
+    assert not [f for f in case.flags if f.startswith("ageing_missed_target:")]
+    assert any(f.startswith("ageing_unserved_mwh:") for f in case.flags)
+    assert not _not_established(case)
 
 
 # The plan's side: the aged solve with the target, then two aged and one at full
