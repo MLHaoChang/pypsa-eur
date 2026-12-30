@@ -68,7 +68,18 @@ the goal. Older verdicts were taken after a fixed number of draws and with a
 narrower range, so every one of them is marked. Without a goal nothing was
 judged, and the study stays valid.
 
-Revision 13 (E1-47, E1-49): a unit is in service in the periods the solve has it
+Revision 13 (E4-38): a supply counts only while an open branch path joins it to
+a load, loads that nothing open joins hold a pass back, and stores that reach
+only some loads give no more than those need. An older study is marked when that
+is so for some supply or load of its network
+(``link_supply.reach_matters``), or when that network is not at hand.
+
+Revision 14 (E4-52): a load that no branch joins to the hub or to the grid, or
+one on a part of the site with an import of its own, used to drop out of the
+certification. An older study is marked when its network has one
+(``archetypes.unconnected_refusal``) or is not at hand.
+
+Revision 15 (E1-47, E1-49): a unit is in service in the periods the solve has it
 in. One without a build year and with a lifetime was in none, and one without a
 lifetime never ended. An older study of a staged plan is marked, whatever it
 says, unless its network shows that no unit is in other periods now.
@@ -80,7 +91,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 13
+ENGINE_REVISION = 15
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -158,8 +169,10 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         or (made < 5 and _firm_grid_may_bind(report, n))
         or (made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)))
         or (made < 10 and not _proved(_no_run_up, n))
+        or (made < 13 and not _proved(_reach_does_not_matter, n))
+        or (made < 14 and not _proved(_every_load_is_connected, n))
         # The one place beside `ENGINE_REVISION` that holds this correction's number.
-        or (made < 13 and _units_moved(report, n))
+        or (made < 15 and _units_moved(report, n))
     )
 
 
@@ -240,6 +253,18 @@ def battery_note_field(n, text: str) -> dict:
     return (
         {"battery_note": text} if n is not None and _battery_rule_may_matter(n) else {}
     )
+
+
+def _reach_does_not_matter(n) -> bool:
+    from services.adequacy.link_supply import reach_matters
+
+    return not reach_matters(n)
+
+
+def _every_load_is_connected(n) -> bool:
+    from services.adequacy.archetypes import unconnected_refusal
+
+    return unconnected_refusal(n) is None
 
 
 def corrected_fields(payload) -> dict:
