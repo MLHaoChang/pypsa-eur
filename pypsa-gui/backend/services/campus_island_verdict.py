@@ -688,7 +688,7 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
                 f"the fuel for the {fuel['hours']:g} h asked is not enough: {fuel.get('why')}"
             )
         elif fuel.get("verdict") == "not judged":
-            said = f"the fuel for the {fuel['hours']:g} h asked is not judged because {fuel.get('why')}"
+            said = f"the fuel for the {fuel['hours']:g} h asked is not judged: {fuel.get('why')}"
             time_passes = (
                 hours_asked
                 and not missing
