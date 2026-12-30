@@ -306,6 +306,39 @@ def test_a_period_that_does_not_converge_leaves_the_other():
     # the hour of 4000 MW is the one of 2040
     assert "investment period 2040: 1 of 1 snapshot(s) did not converge" in log
     assert "investment period 2030: 1 of 1" not in log
+    # nothing converged in 2040: no generator is said to have given anything there
+    assert "investment period 2030: generator" in log
+    assert "investment period 2040: generator" not in log
+
+
+def test_a_bus_on_which_nothing_stands_has_no_voltage_in_that_period():
+    n = two_lines()
+    n.add("Bus", "c", v_nom=33.0)
+    n.add(
+        "Line",
+        "later",
+        bus0="b",
+        bus1="c",
+        r=0.1,
+        x=1.0,
+        s_nom=60,
+        build_year=2040,
+        lifetime=40,
+    )
+    assert run(n)[0] == ("ok", "ok")
+    volts = n.buses_t.v_mag_pu
+    assert np.isnan(at(volts, 2030)["c"])
+    assert at(volts, 2040)["c"] == pytest.approx(at(volts, 2040)["b"])
+    assert at(n.lines_t.p0, 2030)["later"] == 0.0
+
+
+def test_a_part_that_only_a_link_draws_from_is_refused_with_what_it_draws():
+    n = two_lines()
+    n.add("Bus", "site", v_nom=33.0)
+    n.add("Link", "export", bus0="site", bus1="b", p_nom=10, p_set=5.0)
+    status, log = run(n)
+    assert status[0] == "error", log
+    assert "“site” needs up to 5 MW" in log
 
 
 def ring(periods) -> pypsa.Network:
@@ -599,3 +632,14 @@ def test_a_new_flow_is_kept_and_an_old_stored_one_is_not():
     assert without_staged_flow(n, dict(state), False) == {}
     del n.meta["ac_pf_by_period"]  # as a flow stored before this one ran per period
     assert without_staged_flow(n, dict(state), False)["ac_pf_results"] is None
+
+
+def test_only_a_project_built_in_stages_is_calculated_per_period():
+    from services.solver import pf_stages
+
+    one = two_lines(periods=(2040,))
+    assert pf_stages.periods(one) is None, "one period in which everything stands"
+    flat = two_lines(periods=(2040,))
+    flat.set_snapshots(pd.date_range("2040-01-01", periods=1, freq="h"))
+    assert pf_stages.periods(flat) is None
+    assert [p for p, _ in pf_stages.periods(two_lines())] == [2030, 2040]
