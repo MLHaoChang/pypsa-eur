@@ -35,7 +35,7 @@ describe('DEFAULT_LIBRARY', () => {
 
   it('has 20 asset types and 6 infrastructure types (the DC plant counts)', () => {
     const infra = DEFAULT_LIBRARY.filter(t => t.flags?.infrastructure).map(t => t.id).sort()
-    expect(infra).toEqual(['dcSubstation', 'dcSwitchgear', 'feeder', 'manifold', 'switchyard', 'transformer'])
+    expect(infra).toEqual(['dcSubstation', 'dcSwitchgear', 'feeder', 'gridConnection', 'manifold', 'switchyard', 'transformer'])
     // The generic energy store is the Store class's fallback, not one of the 17.
     expect(DEFAULT_LIBRARY.filter(t => !t.flags?.infrastructure && t.id !== 'store')).toHaveLength(20)
   })

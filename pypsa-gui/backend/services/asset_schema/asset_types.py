@@ -124,21 +124,28 @@ _ONE = (Port("bus", "Connected to"),)
 _TWO = (Port("bus0", "From"), Port("bus1", "To"))
 
 
-def _gen(id_, name, plural, icon, carrier=None, unless=None):
+def _gen(id_, name, plural, icon, carrier=None, unless=None, also=()):
     return AssetTypeSpec(
         id_,
         name,
         plural,
         "supply",
         icon,
-        (Match("Generator", carrier=carrier, generic_unless=unless),),
+        (Match("Generator", carrier=carrier, generic_unless=unless), *also),
         _ONE,
     )
 
 
 ASSET_TYPES: tuple[AssetTypeSpec, ...] = (
     # Generators
-    _gen("pvRoof", "Rooftop PV", "Rooftop PV", "sun", carrier=r"rooftop"),
+    _gen(
+        "pvRoof",
+        "Rooftop PV",
+        "Rooftop PV",
+        "sun",
+        carrier=r"rooftop",
+        also=(Match("Generator", carrier=SOLAR_PV, name=r"roof"),),
+    ),
     _gen("pv", "PV field", "PV fields", "sun", carrier=SOLAR_PV),
     _gen("wind", "Wind turbines", "Wind turbines", "renewable", carrier=r"wind"),
     _gen(
