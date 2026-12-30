@@ -203,7 +203,8 @@ class Judge:
             built,
             s.config,
             s.folder,
-            island=self._without_grid(units),
+            # With the rows off the settings still say which units are equal and which batteries form the grid.
+            island=self._without_grid(units) or self._as_written(units),
             room=room,
             stop=s.stop,
         )
@@ -242,6 +243,14 @@ class Judge:
         if s.island is None:
             return None
         return normal_operation.island_of(s.island, s.offered.members, units)
+
+    def _as_written(self, units: C.UnitSet) -> dict | None:
+        """The settings for running without the grid as the project wrote them, for this set, also where they are no
+        rule."""
+        written = self.site.settings_without_grid
+        if written is None:
+            return None
+        return normal_operation.island_of(written, self.site.offered.members, units)
 
     def _must_start(self, built, normal: normal_operation.Normal) -> list[str]:
         """The generators with failure data that stand still in some hour when nothing fails, so that a failure can need
@@ -980,9 +989,7 @@ def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -
             (),
             None,
         )
-    island = site.settings_without_grid
-    if island is not None:
-        island = normal_operation.island_of(island, site.offered.members, units)
+    island = judge._as_written(units)
     code = None if site.facts.grid == C.GRID_ABSENT else taken.grid_code
     normal = judge.dispatched(units)
     # The site without upgrades is what every cost is a difference to: its dispatch is not corrected.

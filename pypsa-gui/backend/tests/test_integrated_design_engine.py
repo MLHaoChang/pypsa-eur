@@ -237,7 +237,9 @@ def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
     # The site of today keeps no reserve, and the yearly difference says so.
     assert ("reserve_cost" in {x.id for x in r.left_out}) is on
     assert bool(r.baseline.result.breaks) is on
-    assert asked == dict.fromkeys(asked, True if on else None) and {0, 1} <= set(asked)
+    assert bool(r.upgrade.row.limits) is on
+    # With the rows off the settings still go to the dispatch: they say which units are equal and share the work.
+    assert asked == dict.fromkeys(asked, True) and {0, 1} <= set(asked)
 
 
 @pytest.mark.parametrize(

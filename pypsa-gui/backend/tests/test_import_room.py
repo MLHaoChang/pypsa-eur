@@ -313,3 +313,37 @@ def test_engines_with_their_own_energy_to_use_are_not_shared():
     before = n.generators_t.p.copy()
     sharing.share(n, {})
     pd.testing.assert_frame_equal(n.generators_t.p, before)
+
+
+def test_a_switched_off_engine_takes_no_share():
+    n = solved(site(), 9.0, 0.0, 29.0)
+    n.generators["active"] = [x != "e2" for x in n.generators.index]
+    sharing.share(n, {}, parts(n))
+    assert outputs(n) == [9.0, 0.0]
+
+
+@pytest.mark.parametrize("built,shares", [(10.0, [4.5, 4.5]), (3.0, [9.0, 0.0])])
+def test_engines_share_within_the_size_that_was_built(built, shares):
+    n = solved(site(), 9.0, 0.0, 29.0)
+    n.generators.loc[["e1", "e2"], "p_nom_opt"] = built
+    sharing.share(n, {})
+    sharing.share(n, {}, parts(n))
+    # Built at 3 MW the two cannot carry 9 MW, so the hour is left as it was solved.
+    assert outputs(n) == shares
+
+
+def test_committed_engines_are_marked_as_running_where_they_take_a_share():
+    n = solved(site(committable=True), 9.0, 0.0, 29.0)
+    n.generators_t.status = pd.DataFrame({"e1": 1.0, "e2": 0.0}, index=HOURS)
+    sharing.share(n, {}, parts(n))
+    assert n.generators_t.status.iloc[0].tolist() == [1.0, 1.0]
+
+
+@pytest.mark.parametrize("start,after", [((1.0, 1.0), 0.5), ((2.0, 0.0), 1.0)])
+def test_batteries_with_unequal_charge_at_the_start_are_left_as_solved(start, after):
+    n = site()
+    for name, charge in zip(("b1", "b2"), start):
+        n.add("StorageUnit", name, bus="mv", p_nom=1.0, max_hours=2.0, state_of_charge_initial=charge)  # fmt: skip
+    n.storage_units_t.p = pd.DataFrame({"b1": 1.0, "b2": 0.0}, index=HOURS)
+    sharing.share(n, {x: {"control": "gfm_droop"} for x in ("b1", "b2")})
+    assert n.storage_units_t.p["b1"].iloc[0] == after
