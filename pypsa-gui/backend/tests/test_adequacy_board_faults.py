@@ -386,3 +386,25 @@ def test_the_coincidence_is_never_worked_out_from_a_value_that_is_not_known(
 ):
     with pytest.raises(B.LayoutError):
         B.coincidence(10, grid_hours=grid_hours, grid_outages=grid_outages)
+
+
+def test_the_coincidence_counts_every_connection_of_the_boards_the_split_adds_too():
+    """By hand, the data centre: 12 on the main board and 4 on the IT board; in two sections with two second feeders,
+    2 more breakers and the coupler."""
+    one = data_centre()
+    two = B.in_two(one, "dc_mv", DC_SECOND, (COOLING, OFFICES))
+    assert B.connections_of(B.board_faults(one)) == 16
+    assert B.connections_of(B.board_faults(two)) == 19
+
+
+@pytest.mark.parametrize("grid_hours, grid_outages", [(0.0, 0.0), (8760.0, 3.0)])
+def test_the_coincidence_takes_a_grid_never_out_and_always_out(
+    grid_hours, grid_outages
+):
+    found = B.coincidence(10, grid_hours=grid_hours, grid_outages=grid_outages)
+    assert found.hours == pytest.approx(20 * B.BAD_END.hours * grid_hours / 8760)
+
+
+def test_an_endless_count_of_grid_outages_is_not_known():
+    with pytest.raises(B.LayoutError):
+        B.coincidence(10, grid_hours=1.0, grid_outages=float("inf"))

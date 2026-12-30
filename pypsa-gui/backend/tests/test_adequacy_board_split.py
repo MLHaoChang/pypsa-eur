@@ -5,6 +5,7 @@
 
 import dataclasses
 import itertools
+import math
 
 import numpy as np
 import pytest
@@ -341,3 +342,107 @@ def test_the_data_centre_one_engine_beside_the_grid_and_five_on_the_other_sectio
         parts = bf.board_faults(found.layout, BAD_END, found.shares)
         main = bf.hours_of(p for p in parts if p.where in (*pair, "dc_mv"))
         assert main == pytest.approx(hours, abs=0.02)
+
+
+def test_one_of_two_circuits_of_half_the_load_leaves_the_site_short():
+    """GK A2: a connection that carries only part of the load is not "grid lost" for the whole grid. Each circuit
+    carries 25 MW of a load of 50 MW and is out 1 % of the time."""
+    units = {x: CoptUnit(x, 25.0, 0.01) for x in ("a", "b")}
+    supply = bs.Supply(
+        units,
+        np.full(4, 50.0),
+        {},
+        WEIGHTS,
+        (bs.SharedLimit(frozenset(units), 50.0),),
+    )
+    assert supply.short_share(()) == pytest.approx(1 - 0.99**2)
+    assert supply.short_share({"a"}) == pytest.approx(1.0)
+
+
+def test_the_elements_that_are_dealt_together():
+    """Equal units and feeders to the same place are interchangeable; a load, a source without outage data, a unit
+    with its own series, units behind a shared limit and elements held or fed twice are not mixed with them."""
+    on = ["a", "b", "c", "d", "e", "f", "sun", "river", "g", "h", "i", "j", "k", "l"]
+    loads = {"j", "k"}
+    far = {"g": "far", "h": "far", "i": "other"}
+    layout = bf.Layout(
+        {"main": ("main",), "far": ("far",), "other": ("other",)},
+        (
+            *(bf.Connection(x, "main") for x in on),
+            *(bf.Connection(x, where) for x, where in far.items()),
+        ),
+        frozenset({"a", "b", "c", "d", "e", "f", "sun", "river"}),
+        frozenset(loads),
+    )
+    units = {x: CoptUnit(x, 10.0, 0.1) for x in "abcd"}
+    units |= {x: CoptUnit(x, 10.0, 0.1, capacity_series=np.full(4, 10.0)) for x in "ef"}
+    supply = bs.Supply(
+        units,
+        RESIDUAL,
+        {},
+        WEIGHTS,
+        (bs.SharedLimit(frozenset({"c", "d"}), 15.0),),
+    )
+    found = bs._groups(layout, "main", supply, {"k"}, {"l": 0})
+    assert sorted(map(sorted, found)) == sorted(
+        [
+            ["a", "b"],
+            ["c", "d"],
+            ["e"],
+            ["f"],
+            ["sun"],
+            ["river"],
+            ["g", "h"],
+            ["i"],
+            ["j"],
+        ]
+    )
+
+
+def test_a_held_element_that_is_not_on_the_board_is_refused():
+    layout, supply = site()
+    with pytest.raises(bf.LayoutError, match="nowhere is not on main"):
+        bs.best_split(layout, "main", supply, rates=RATES, fixed={"nowhere": 0})
+
+
+def test_a_board_whose_elements_are_all_held_on_one_section_is_refused():
+    layout, supply = site()
+    held = {x: 0 for x in layout.on("main")}
+    with pytest.raises(bf.LayoutError, match="cannot be split"):
+        bs.best_split(layout, "main", supply, rates=RATES, fixed=held)
+
+
+def test_a_search_that_tries_every_split_says_so():
+    layout, supply = site(engines=2, sun=False, feeders=1)
+    count = math.prod(len(g) + 1 for g in bs._groups(layout, "main", supply, set(), {}))
+    found = bs.best_split(layout, "main", supply, rates=RATES, most=count)
+    assert found.all_tried
+
+
+def test_a_search_that_stops_early_has_seen_the_balanced_split():
+    engines = [f"engine_{k}" for k in range(6)]
+    layout = bf.Layout(
+        {"main": ("main",)},
+        tuple(bf.Connection(x, "main") for x in [*engines, "load"]),
+        frozenset(engines),
+        frozenset({"load"}),
+    )
+    units = {x: CoptUnit(x, 10.0, 0.05) for x in engines}
+    supply = bs.Supply(units, RESIDUAL, {}, WEIGHTS)
+    found = bs.best_split(layout, "main", supply, rates=RATES, most=1)
+    assert not found.all_tried
+    pair = found.layout.boards["main"]
+    assert [sum(x in engines for x in found.layout.on(s)) for s in pair] == [3, 3]
+
+
+@pytest.mark.parametrize("limit", [float("inf"), float("nan"), -1.0])
+def test_a_limit_that_is_no_number_of_mw_is_refused(limit):
+    with pytest.raises(bf.LayoutError):
+        bs.SharedLimit(frozenset({"a"}), limit)
+
+
+def test_a_limit_of_no_mw_holds_everything_back():
+    units = {"a": CoptUnit("a", 25.0, 0.0)}
+    limit = bs.SharedLimit(frozenset(units), 0.0)
+    supply = bs.Supply(units, np.full(4, 1.0), {}, WEIGHTS, (limit,))
+    assert supply.short_share(()) == pytest.approx(1.0)

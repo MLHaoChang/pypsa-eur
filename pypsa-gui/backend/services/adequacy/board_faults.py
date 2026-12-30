@@ -368,6 +368,11 @@ def board_faults(
     return tuple(out)
 
 
+def connections_of(parts: Iterable[Part]) -> int:
+    """The connections of the site's boards in ``board_faults``'s parts: every section's and every coupler."""
+    return sum(p.connections for p in parts if p.kind in (SECTION, COUPLER))
+
+
 def coincidence(
     connections: int,
     *,
