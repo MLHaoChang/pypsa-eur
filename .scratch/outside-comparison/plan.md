@@ -87,7 +87,7 @@ Tests in `pypsa-gui/backend/tests/outside_comparison/`, and one page: the site-b
 
 Total about 10,200 lines with choice 1(a), 9,400 with 1(b). Packages 1 and 2 (with the island's load flow) go first; packages 4–6 start only when issue 47's first PR is live.
 
-The 60909-4 network passes by construction (the test is pandapower's own): it says nothing about the app and is not bank evidence until compared with the report. A second session reviews each package and recalculates one figure; you read the page. Test time: try-out 5 s, one full-year island solve 39 s; Our outside count of the sets is not timed. The app's search itself, without grid checks, finished all 80 sets of the microgrid template over one year in under 50 minutes, with two other jobs running beside it (planning lead's figure, not re-run by me): too slow for every test run, so the tests may need a smaller set list or a slow-test mark.
+The 60909-4 network passes by construction (the test is pandapower's own): it says nothing about the app and is not bank evidence until compared with the report. A second session reviews each package and recalculates one figure; you read the page. Test time: try-out 5 s, one full-year island solve 39 s. Our outside count of the sets is not timed. The app's search itself, without grid checks, finished all 80 sets of the microgrid template over one year in under 50 minutes, with two other jobs running beside it (planning lead's figure, not re-run by me): too slow for every test run, so the tests may need a smaller set list or a slow-test mark.
 
 ## Try-out (done, `tryout/`)
 
