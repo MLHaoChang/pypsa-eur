@@ -732,6 +732,7 @@ def _process_loss_rows(network, rows, *, restored) -> None:
     a feed-forward on the base dispatch: the units the outage cuts off, priced at the lost-production value), only on
     a network with process units. Without the base dispatch (not restored) it is not established, never 0."""
     from services.adequacy.process_loss import expected_outage_loss
+    from services.solver.minimum_times import MinimumTime
     from services.solver.process_uc import process_mask
 
     links = getattr(network, "links", None)
@@ -744,8 +745,11 @@ def _process_loss_rows(network, rows, *, restored) -> None:
             row["process_loss"] = {"status": "not_established", "reason": "base_not_restored"}
             continue
         meta = row["meta"]
-        row["process_loss"] = {"status": "ok", **expected_outage_loss(
-            network, meta["name"], meta["mttr_hours"], meta["q"])}
+        try:
+            row["process_loss"] = {"status": "ok", **expected_outage_loss(
+                network, meta["name"], meta["mttr_hours"], meta["q"])}
+        except MinimumTime as exc:
+            row["process_loss"] = {"status": "not_established", "reason": str(exc)}
 
 
 def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
