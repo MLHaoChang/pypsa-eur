@@ -1832,52 +1832,136 @@ def test_an_open_pr_s_history_is_fetched_before_it_is_read(hub):
 
 
 def holds(sha, member=2, other=1):
-    return f"#{member} HOLDS #{other} @{sha}: read by the reviewers"
+    return f"HOLDS #{member} #{other} @{sha}: read by the reviewers"
 
 
-def carried(hub):
+def carried(hub, path="gridspine/f.py"):
     """#2 is built on two commits of open #1; the first and the second."""
-    first = hub.member(1, {"gridspine/f.py": "f\n"})
+    first = hub.member(1, {path: "f\n"})
     second = stacked(hub, 1, {"gridspine/h.py": "h\n"}, first)
     hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, second))
     return first, second
 
 
-def test_a_named_waiver_covers_the_commits_up_to_its_sha(hub):
+def say(hub, *lines):
+    hub.api[f"pulls/{BATCH}"]["body"] = "\n".join(["Members.", *lines])
+
+
+def oks(sha, *who):
+    return [f"{w} OK @{sha}: checked" for w in who or ("GK", "SECOND PASS")]
+
+
+def test_a_holds_line_passes_on_reviews_at_its_sha(hub):
     _, second = carried(hub)
     hub.blocked(f"#2 holds commits of open #1 up to {second}, ")
-    res = hub.premerge(PREMERGE_WAIVE=holds(second))
+    hub.comments(1, *oks(second))
+    say(hub, holds(second))
+    res = hub.premerge()
     assert res.returncode == 0, res.stdout + res.stderr
-    assert f"waived: {holds(second)}" in res.stdout
-
-
-def test_a_waiver_does_not_cover_a_newer_commit(hub):
-    first, second = carried(hub)
-    hub.blocked(f"up to {second}", PREMERGE_WAIVE=holds(first))
+    assert (
+        f"up to {second}: accepted, reviewed there (GK, SECOND PASS): read"
+        in res.stdout
+    )
 
 
 @pytest.mark.parametrize(
-    "entry,why",
+    "notes,why",
     [
-        (lambda sha: holds(sha, member=7), "does not name a member"),
-        (lambda sha: holds(sha, other=7), "holds commits of open #1"),
-        (lambda sha: holds(sha[:12]), "does not name a member"),
-        (lambda sha: holds("0" * 40), "holds commits of open #1"),
+        (lambda a, b: oks(b, "GK"), "no SECOND PASS OK"),
+        (lambda a, b: oks(b, "SECOND PASS"), "no GK OK"),
+        (lambda a, b: oks(a), "no GK, SECOND PASS OK"),
+        (lambda a, b: oks(b[:12]), "no GK, SECOND PASS OK"),
+        (lambda a, b: [*oks(b), f"GK NOT OK @{b}: no"], "GK NOT OK on #1"),
+        (
+            lambda a, b: [*oks(b), f"UX NOT OK @{a}: no", f"UX OK @{a}: yes"],
+            "UX NOT OK on #1",
+        ),
+        (lambda a, b: [*oks(b), "GK: NOT OK, see above"], "GK NOT OK on #1"),
     ],
 )
-def test_a_wrong_waiver_covers_nothing(hub, entry, why):
+def test_a_holds_line_needs_complete_reviews_at_its_sha(hub, notes, why):
+    first, second = carried(hub)
+    hub.comments(1, *notes(first, second))
+    say(hub, holds(second))
+    hub.blocked(f"HOLDS refused: {why}")
+
+
+def test_an_ok_from_another_login_does_not_count(hub):
     _, second = carried(hub)
-    hub.blocked(why, PREMERGE_WAIVE=entry(second))
+    hub.comments(1, *oks(second), login="someone")
+    say(hub, holds(second))
+    hub.blocked("HOLDS refused: no GK, SECOND PASS OK")
 
 
-def test_a_waiver_that_nothing_needs_blocks(hub):
+def test_security_is_needed_where_a_boundary_asks(hub):
+    _, second = carried(hub, "requirements.txt")
+    hub.comments(1, *oks(second))
+    say(hub, holds(second))
+    hub.blocked("HOLDS refused: no SECURITY OK")
+    hub.comments(1, *oks(second, "GK", "SECOND PASS", "SECURITY"))
+    passes(hub)
+
+
+def test_comments_that_cannot_be_read_refuse_the_line(hub):
+    _, second = carried(hub)
+    del hub.api["issues/1/comments"]
+    say(hub, holds(second))
+    hub.blocked("HOLDS refused: #1's reviews could not be read")
+
+
+def test_a_holds_line_does_not_cover_a_newer_commit(hub):
+    first, second = carried(hub)
+    hub.comments(1, *oks(first))
+    say(hub, holds(first))
+    hub.blocked(f"@{first} is not on #1 at or above that commit")
+
+
+def test_a_holds_line_may_name_a_later_commit_of_the_lower_pr(hub):
     one = hub.member(1, {"gridspine/f.py": "f\n"})
-    two = stacked(hub, 2, {"gridspine/g.py": "g\n"}, one)
-    hub.batch(one, two)
-    hub.blocked("is not needed", PREMERGE_WAIVE=holds(one))
+    hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, one))
+    later = stacked(hub, 1, {"gridspine/h.py": "h\n"}, one)
+    hub.comments(1, *oks(later))
+    say(hub, holds(later))
+    passes(hub)
 
 
-def test_a_holds_waiver_replaces_no_review(hub):
+def test_a_sha_off_the_lower_prs_chain_covers_nothing(hub):
     _, second = carried(hub)
+    mine = hub.api["pulls/2"]["head"]["sha"]
+    hub.comments(1, *oks(second), *oks(mine))
+    say(hub, holds(mine))
+    hub.blocked(f"@{mine} is not on #1")
+
+
+@pytest.mark.parametrize(
+    "line,why",
+    [
+        (lambda sha: holds(sha[:12]), "is not a HOLDS"),
+        (lambda sha: f"HOLDS #2 @{sha}: x", "is not a HOLDS"),
+        (lambda sha: holds(sha, member=7), "HOLDS #7 #1 is not needed"),
+        (lambda sha: holds(sha, other=7), "HOLDS #2 #7 is not needed"),
+        (lambda sha: f"```\n{holds(sha)}\n```", "up to"),
+        (lambda sha: f"````\n```\n{holds(sha)}\n````", "up to"),
+        (lambda sha: f"<!--\n{holds(sha)}\n-->", "up to"),
+        (lambda sha: f"  {holds(sha)}", "up to"),
+    ],
+)
+def test_a_line_that_is_wrong_or_not_read_covers_nothing(hub, line, why):
+    _, second = carried(hub)
+    hub.comments(1, *oks(second))
+    say(hub, line(second))
+    hub.blocked(why)
+
+
+def test_the_environment_waives_no_held_commit(hub):
+    _, second = carried(hub)
+    hub.comments(1, *oks(second))
+    hub.blocked("does not name a member", PREMERGE_WAIVE=holds(second))
+
+
+def test_a_holds_line_replaces_no_review_of_the_member(hub):
+    _, second = carried(hub)
+    hub.comments(1, *oks(second))
     hub.comments(2)
-    hub.blocked("#2 is not fully reviewed", PREMERGE_WAIVE=holds(second))
+    say(hub, holds(second))
+    hub.blocked("#2 is not fully reviewed")

@@ -44,8 +44,6 @@ from current master into a folder of their own. This one refuses to run anywhere
 Environment: PREMERGE_REMOTE, PREMERGE_BASE and PREMERGE_REPO as in premerge.sh.
   PREMERGE_WAIVE       "#<pr> GK: <reason>; #<pr> SECOND PASS: <reason>": each waiver
                        names its member PR; one for the whole batch is refused
-                       "#<pr> HOLDS #<other> @<full sha>: <reason>" lets the member
-                       hold #<other>'s commits up to that one
   PREMERGE_ALLOW_FORK  numbers of the member PRs from a fork to accept
 """
 
@@ -62,6 +60,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ci_required import backend_missing  # noqa: E402
 from gate_files import changes, gate_files, gate_part  # noqa: E402
+from verdicts import verdicts  # noqa: E402
 
 REPO = os.environ.get("PREMERGE_REPO", "MLHaoChang/pypsa-eur")
 REMOTE = os.environ.get("PREMERGE_REMOTE", "origin")
@@ -71,7 +70,8 @@ WORKFLOW = ".github/workflows/test.yaml"
 JOURNEYS = ("GUI owner journeys (browser)", "GUI template journeys (browser)")
 SHOWN = 10  # removed lines listed per file
 WAIVER = re.compile(r"#(\d+)\s+((?:GK|UX|SECOND PASS):.*\S)")
-HOLDS = re.compile(r"#(\d+)\s+HOLDS\s+#(\d+)\s+@([0-9a-f]{40}):\s*\S.*")
+HOLDS = re.compile(r"HOLDS #(\d+) #(\d+) @([0-9a-f]{40}):\s*(\S.*)")
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 
 
 def gh(path):
@@ -233,12 +233,58 @@ def open_prs():
     return [p for p in gh_pages("pulls?state=open") if not is_batch(p)]
 
 
-def left_out(members, master, held):
+def read_holds(body):
+    """``({(member, other PR): [(sha, reason)]}, problems)`` from a batch PR's text."""
+    held, problems, fence = {}, [], None
+    for line in re.sub(r"<!--.*?(-->|\Z)", "<>", body, flags=re.S).splitlines():
+        mark = FENCE.match(line)
+        if fence:
+            if mark and mark[1].startswith(fence) and line.strip() == mark[1]:
+                fence = None
+        elif mark:
+            fence = mark[1]
+        elif line.startswith("HOLDS #"):
+            if found := HOLDS.fullmatch(line.rstrip()):
+                pair = int(found[1]), int(found[2])
+                held.setdefault(pair, []).append((found[3], found[4]))
+            else:
+                problems.append(f"{line!r} is not a HOLDS #N #N @<40-char sha>: line")
+    return held, problems
+
+
+def reviews_at(number, sha, master):
+    """``(its reviewers, None)`` when #number's reviews are complete at sha, or why."""
+    logins = os.environ.get("PREMERGE_REVIEWER_LOGINS", REPO.split("/")[0]).split()
+    try:
+        script = str(HERE / "gate_files.py")
+        run = [sys.executable, "-I", script, *own_comparison(sha, master)]
+        rows = subprocess.run(run, check=True, capture_output=True, text=True).stdout
+        notes = [
+            json.dumps({"login": (c["user"] or {}).get("login"), "body": c["body"]})
+            for c in gh_pages(f"issues/{number}/comments")
+        ]
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        return None, f"#{number}'s reviews could not be read"
+    ok, no = {}, {}
+    for at, (who, verdict, on) in enumerate(verdicts(notes, logins), 1):
+        if verdict == "NOT OK":
+            no[who] = at
+        elif on == sha:
+            ok[who] = at
+    # An OK on another head does not undo a NOT OK.
+    if refused := [who for who in no if no[who] > ok.get(who, 0)]:
+        return None, f"{', '.join(refused)} NOT OK on #{number}"
+    asked = [row.split("\t")[0] for row in rows.splitlines()]
+    if missing := [who for who in asked if who != "GATE" and who not in ok]:
+        return None, f"no {', '.join(missing)} OK @{sha} on #{number}"
+    return ", ".join(ok) or "none asked", None
+
+
+def left_out(members, master, body):
     """
     Problems with open PRs that members hold commits of and the batch lacks.
 
-    ``held`` maps ``(member, other PR)`` to the waivers for that pair, each a sha and
-    its entry: it covers that commit of the other PR and its ancestors.
+    A ``HOLDS`` line of the batch PR's text lets one through, see ``read_holds``.
     """
     try:
         heads = {p["number"]: p["head"]["sha"] for p in open_prs()}
@@ -268,7 +314,8 @@ def left_out(members, master, held):
         check = git("merge-base", "--is-ancestor", lower, upper, check=False)
         return check.returncode == 0
 
-    problems, needed_pairs = [], set()
+    held, problems = read_holds(body)
+    needed_pairs = set()
     for m in sorted(numbers):
         needed = {}
         for commit in git("rev-list", heads[m], f"^{master}").stdout.split():
@@ -285,24 +332,30 @@ def left_out(members, master, held):
                 needed.setdefault(min(lowest), set()).add(commit)
         for o, commits in sorted(needed.items()):
             needed_pairs.add((m, o))
-            # All on #o's first-parent chain, so the newest one holds the rest.
-            newest = next(c for c in chains[o] if c in commits)
-            entry = next(
-                (text for sha, text in held.get((m, o), []) if holds(sha, newest)), None
-            )
-            if entry:
-                print(f"  waived: {printable(entry)}")
-                continue
-            problems.append(
-                f"#{m} holds commits of open #{o} up to {newest}, which is not in this "
-                f"batch: add #{o}, merged before #{m} if #{m} holds its head, or land "
-                f"it first"
-            )
+            # All on #o's first-parent chain, newest first.
+            top = min(chains[o].index(c) for c in commits)
+            start = f"#{m} holds commits of open #{o} up to "
+            tried = []
+            for sha, reason in held.get((m, o), []):
+                if sha not in chains[o] or chains[o].index(sha) > top:
+                    tried.append(f"@{sha} is not on #{o} at or above that commit")
+                    continue
+                who, why = reviews_at(o, sha, master)
+                if who:
+                    print(
+                        f"  {start}{sha}: accepted, reviewed there ({who}): "
+                        f"{printable(reason)}"
+                    )
+                    break
+                tried.append(why)
+            else:
+                problems.append(
+                    f"{start}{chains[o][top]}, which is not in this batch: add #{o}, "
+                    f"merged before #{m} if #{m} holds its head, or land it first"
+                    + "".join(f"; HOLDS refused: {why}" for why in tried)
+                )
     problems += [
-        f"waiver {text!r} is not needed"
-        for pair, entries in held.items()
-        if pair not in needed_pairs
-        for _, text in entries
+        f"HOLDS #{m} #{o} is not needed" for m, o in held if (m, o) not in needed_pairs
     ]
     return problems
 
@@ -337,14 +390,9 @@ def unreviewed_gate_files(members, head, master):
 
 
 def read_waivers(text, members):
-    """``({member number: its waivers}, the HOLDS ones, problems)``"""
-    out, held, problems = {}, {}, []
+    """``({member number: its waivers}, problems)``"""
+    out, problems = {}, []
     for entry in filter(None, (e.strip() for e in text.split(";"))):
-        found = HOLDS.fullmatch(entry)
-        if found and int(found[1]) in members:
-            pair = int(found[1]), int(found[2])
-            held.setdefault(pair, []).append((found[3], entry))
-            continue
         found = WAIVER.fullmatch(entry)
         if not found or int(found[1]) not in members:
             problems.append(
@@ -352,7 +400,7 @@ def read_waivers(text, members):
             )
             continue
         out.setdefault(int(found[1]), []).append(found[2])
-    return {n: "; ".join(entries) for n, entries in out.items()}, held, problems
+    return {n: "; ".join(entries) for n, entries in out.items()}, problems
 
 
 def reviewed(pr, waiver):
@@ -453,11 +501,11 @@ def check(number):
             f"  {head} does not hold {BASE} {master}, but its content is the same "
             "and was tested"
         )
+    problems += left_out(members, master, batch.get("body") or "")
     problems += unreviewed_gate_files(members, head, master)
     numbers = {pr["number"] for pr in members}
-    waivers, held, wrong = read_waivers(os.environ.get("PREMERGE_WAIVE", ""), numbers)
+    waivers, wrong = read_waivers(os.environ.get("PREMERGE_WAIVE", ""), numbers)
     problems += wrong
-    problems += left_out(members, master, held)
     allowed_forks = os.environ.get("PREMERGE_ALLOW_FORK", "").split()
     for pr in members:
         n = pr["number"]
