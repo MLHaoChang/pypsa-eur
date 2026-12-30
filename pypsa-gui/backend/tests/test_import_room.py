@@ -407,14 +407,61 @@ def test_a_failed_check_names_the_room_only_where_the_import_is_overloaded(
     assert G._import_overloaded({"rows": [row]}, spec, normal) == told
 
 
-@pytest.mark.parametrize("other,behind", [(110.0, True), (130.0, False), (90.0, False)])
-def test_a_set_that_the_room_made_dearer_than_the_next_is_said(other, behind):
-    def row(eur):
-        return types.SimpleNamespace(annual_cost_eur=eur, fits=lambda: True)
+@pytest.mark.parametrize(
+    "other,fits,behind",
+    [
+        (110.0, True, True),
+        (130.0, True, False),
+        (90.0, True, False),
+        (110.0, False, False),
+    ],  # fmt: skip
+)
+def test_a_set_that_the_room_made_dearer_than_the_next_is_said(other, fits, behind):
+    def row(eur, fits=True):
+        return types.SimpleNamespace(annual_cost_eur=eur, fits=lambda: fits)
 
-    up = types.SimpleNamespace(chosen=0, simulated=(row(120.0), row(other)))
+    up = types.SimpleNamespace(chosen=0, simulated=(row(120.0), row(other, fits)))
     assert engine._ranked_behind(C.LIFETIME_COST, up, 100.0, 120.0) == behind
     assert not engine._ranked_behind(C.CAPEX, up, 100.0, 120.0)
+
+
+def test_reserves_and_room_that_cannot_both_be_kept_leave_out_the_room(
+    tmp_path, monkeypatch
+):
+    def either(n, cfg, folder, rule, stop):
+        if rule and getattr(n, R.ATTR, ()):
+            return normal_operation.Normal(C.NOT_SERVED)
+        return normal_operation.Normal(C.SERVED, running_eur=1.0, solved=n)
+
+    monkeypatch.setattr(normal_operation, "_dispatch", either)
+    monkeypatch.setattr("services.solver.island.campus_f_hz", lambda folder: 50.0)
+    cfg, n = SolverConfig(island_constraints=True), site()
+    got = normal_operation.dispatch(n, cfg, tmp_path, island={"units": {}, "requirements": {}}, room=parts(n))  # fmt: skip
+    assert got.without_room == normal_operation.ROOM_WITH_RESERVES
+    assert got.without_rule is None
+
+
+@dataclasses.dataclass
+class Row:
+    annual_cost_eur: float
+    annual_parts: dict
+
+
+@dataclasses.dataclass
+class Up:
+    row: Row
+    chosen: int
+    simulated: tuple
+    confirmed: Row | None = None
+
+
+def test_the_new_running_cost_keeps_battery_wear_in_its_own_part():
+    row = Row(1100.0, {C.OPERATION: 1000.0, C.CELL_WEAR: 100.0})
+    was = normal_operation.Normal(C.SERVED, running_eur=100.0, wear_eur=10.0)
+    now = normal_operation.Normal(C.SERVED, running_eur=130.0, wear_eur=25.0)
+    got = engine._repriced(Up(row, 0, (row,), row), was, now)
+    assert got.simulated[0].annual_parts == {C.OPERATION: 1015.0, C.CELL_WEAR: 115.0}
+    assert got.confirmed.annual_cost_eur == 1130.0
 
 
 def test_an_import_drawn_as_an_import_and_an_export_link_is_counted_as_one():
