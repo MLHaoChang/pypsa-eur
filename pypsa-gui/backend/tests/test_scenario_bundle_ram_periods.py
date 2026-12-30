@@ -592,7 +592,7 @@ def test_the_live_and_the_saved_network_say_they_have_a_limit(
 ):
     from services.provenance_graph import runs
 
-    ctx = SimpleNamespace(network=network())
+    ctx = _still(network())
     monkeypatch.setattr(
         runs, "settled_digest_set", lambda ctx, quiet: (True, ("fp", frozenset()))
     )
