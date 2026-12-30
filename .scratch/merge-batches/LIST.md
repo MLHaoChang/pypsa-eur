@@ -55,8 +55,10 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 78 | #3570 | 373d73e0 | #3277 #3299 #3230 #3450 #3545 | **live 14:41Z 30 Dec, master 1111b389** |
 | 79 | #3573 | d33c55c8 | #3537 #3468 #3564 #3569 | closed, replaced: #3564 has a new head |
 | 79 | #3575 | 6d97ef15 | #3537 #3468 #3564 #3559 #3571 #3569 | closed, red: #3559 against the driver qa_investment_case |
-| 79 | #3578 | 31ca72ca | #3537 #3468 #3564 #3571 #3574 #3577 #3569 | on master 1111b389; full test runs since 15:46Z 30 Dec |
-| 80 | #3580 | 19834752 | #3368 #3378 #3576 #3572 | on batch 79; full test runs since 16:29Z 30 Dec |
+| 79 | #3578 | 31ca72ca | #3537 #3468 #3564 #3571 #3574 #3577 #3569 | closed, red: #3468 against test_investment_case_tripwires |
+| 80 | #3580 | 19834752 | #3368 #3378 #3576 #3572 | closed: held #3468 through batch 79 |
+| 79 | #3581 | 89e7dcdc | #3537 #3564 #3571 #3574 #3559 #3577 #3569 | on master 1111b389; full test runs since 17:18Z 30 Dec |
+| 80 | #3582 | 4fd7f2c4 | #3368 #3378 #3576 #3572 | on batch 79; full test runs since 17:18Z 30 Dec |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
