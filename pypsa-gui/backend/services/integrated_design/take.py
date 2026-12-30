@@ -362,7 +362,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
     result, units = _chosen(design)
     if result.baseline.dimensioned:
         raise Refused(
-            "The design starts from sizes that the app cannot write into the project yet."
+            "The design starts from sizes that the app cannot write into the project yet. Enter its units by hand."
         )
     island = _island_settings(project_dir)
     offered = offers.offer(n, config, island)
@@ -386,7 +386,8 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
         taken = [x for x in names if x in getattr(n, df).index]
         if taken:
             raise Refused(
-                f"The project already has a unit called {W._and(map(W._clean, taken))}."
+                f"The project already has {'a unit' if len(taken) == 1 else 'units'} called {W._quoted(map(W._clean, taken))}. "
+                f"Rename {'it' if len(taken) == 1 else 'them'}, and run the integrated design again."
             )
         table, by_time = getattr(offered.network, df), getattr(offered.network, f"{df}_t")  # fmt: skip
         known = (n.meta.get("asset_params") or {}).get(c.component) or {}
@@ -449,7 +450,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
     ):
         told["notes"].append(NO_BRIDGE)
     if undated:
-        told["notes"].append(f"{W._and(map(W._clean, undated))} has no start date yet. The investment case needs one: enter it there as its COD.")  # fmt: skip
+        told["notes"].append(f"{W._has([W._clean(x) for x in undated])} no start date yet. The investment case needs one: enter it there under COD.")  # fmt: skip
     written = {
         "rows": _json(rows),
         "series": {
@@ -556,7 +557,7 @@ def _one_unit_each(n, names, leaves: Mapping[str, tuple[str, ...]]) -> None:
         there = [df for df, _, _ in _SIZED if x in getattr(n, df).index]
         if len(there) > 1 and not all(x in leaves.get(df, ()) for df in there):
             raise Refused(
-                f"The project has {len(there)} units called {W._clean(x)}. Give each its own name first."
+                f"The project has {len(there)} units called “{W._clean(x)}”. Give each its own name first."
             )
 
 
@@ -566,20 +567,22 @@ def _paid(n, held) -> dict[str, tuple[str, ...]]:
     from services.results.baseline import _first_period
 
     first, out = _first_period(n), {}
+    units = {df: unit for df, _, unit in _SIZED}
     for df, sizes in held.items():
         for x, (now, least) in sizes.items():
+            unit = units[df]
             year = float(getattr(n, df).at[x, "build_year"])
             if now <= 0 or (first is not None and year > first):
                 continue
             if least < now * (1 - 1e-9):
                 raise Refused(
-                    f"{W._clean(x)} has {W._plain(now)} today, but the design counts on {W._plain(least)} of it, because "
-                    f"that is its smallest size. Set its smallest size to {W._plain(now)}, and run the integrated design "
+                    f"“{W._clean(x)}” has {W._plain(now)} {unit} today, but the design counts on only {W._plain(least)} {unit}, "
+                    f"its smallest size. Set its smallest size to {W._plain(now)} {unit}, and run the integrated design "
                     "again."
                 )
             if least > now * (1 + 1e-9):
                 raise Refused(
-                    f"{W._clean(x)} has {W._plain(now)} already and has to grow to {W._plain(least)}. The app cannot write "
+                    f"“{W._clean(x)}” has {W._plain(now)} {unit} already and has to grow to {W._plain(least)} {unit}. The app cannot write "
                     "that as one unit yet. Enter the two parts as two units, and run the integrated design again."
                 )
             out[df] = (*out.get(df, ()), x)
@@ -598,7 +601,7 @@ def _can_be_solved(n, config, plan: Plan) -> None:
     after = errors(built(n, plan), dataclasses.replace(config, **plan.config))
     for (_, name), text in after.items():
         if (_, name) not in before:
-            raise Refused(f"The project could not be solved with this design in it: {W._clean(name)}: {W._sentence(text)}")  # fmt: skip
+            raise Refused(f"The project could not be solved with this design in it: {f'“{W._clean(name)}”: ' if name else ''}{W._sentence(text)} Correct that, and run the integrated design again.")  # fmt: skip
 
 
 def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> dict:
@@ -648,7 +651,7 @@ def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> 
 
     kept = [W._sentence(of_one(df, x, *size)) for df, sizes in held.items() for x, size in sizes.items()]  # fmt: skip
     placed = _in_3d(project_dir, plan)
-    lost = f" Only the place of {W._and(map(W._clean, placed))} in the 3D view does not come back." if placed else ""  # fmt: skip
+    lost = f" Only the place of {W._quoted(map(W._clean, placed))} in the 3D view does not come back." if placed else ""  # fmt: skip
     notes = [*([NOTHING_OPEN] if kept else []), UNDO + lost]
     if _has_campus(project_dir) and chosen:
         notes.append(CAMPUS)
@@ -982,7 +985,7 @@ class Undoing:
     def notes(self) -> list[str]:
         """What went with the new units, in words."""
         names = list(dict.fromkeys(W._clean(x) for x in self.lost if x != _BRIDGES))
-        out = [f"{W._quoted(names)} {'was' if len(names) == 1 else 'were'} about units of the design alone and left the settings with them."] if names else []  # fmt: skip
+        out = [f"Undo also removed {W._quoted(names)} from the settings, because {'it was' if len(names) == 1 else 'they were'} only about units of the design."] if names else []  # fmt: skip
         if _BRIDGES in self.lost:
             out.append("The list of batteries that carry the load until the generators run named units of the design alone. It is gone, so every battery counts again.")  # fmt: skip
         return out

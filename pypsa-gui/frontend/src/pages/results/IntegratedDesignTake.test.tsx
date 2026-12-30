@@ -214,10 +214,10 @@ describe('TakeDesign', () => {
   })
 
   it('a design that cannot go in says why, and there is nothing to agree to', async () => {
-    list = { ready: false, reason: 'The project has 2 units called Solar. Give each its own name first.' }
+    list = { ready: false, reason: 'The project has 2 units called “Solar”. Give each its own name first.' }
     show()
     const d = await ask()
-    await d.findByText('The project has 2 units called Solar. Give each its own name first.')
+    await d.findByText('The project has 2 units called “Solar”. Give each its own name first.')
     expect(d.queryByRole('button', { name: USE_DESIGN })).toBeNull()
     expect(d.getByRole('button', { name: 'Close' })).toBeTruthy()
   })
