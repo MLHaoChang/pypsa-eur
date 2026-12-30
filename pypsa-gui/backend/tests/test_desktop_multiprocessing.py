@@ -25,7 +25,7 @@ from desktop import gui  # noqa: E402
 
 # The exact argv observed on the orphaned process, in order.
 REAL_TRACKER_ARGV = [
-    "/Applications/PyPSA Studio.app/Contents/MacOS/PyPSA Studio",
+    "/Applications/GridSpine.app/Contents/MacOS/GridSpine",
     "-B", "-S", "-I", "-c",
     "from multiprocessing.resource_tracker import main;main(4)",
 ]
@@ -47,7 +47,7 @@ def test_every_known_helper_bootstrap_is_recognised(command):
 
 
 def test_a_normal_launch_is_not_treated_as_a_helper():
-    assert gui.multiprocessing_helper_command(["/path/to/PyPSA Studio"]) is None
+    assert gui.multiprocessing_helper_command(["/path/to/GridSpine"]) is None
 
 
 def test_an_unrelated_dash_c_command_is_refused():

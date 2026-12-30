@@ -191,7 +191,7 @@ describe('ImportZone pending + save-first behaviour', () => {
 // workbook dialog, with no toast, and leaves the open network as it was.
 describe('an input workbook dropped on the Import zone', () => {
   const refusal = {
-    response: { status: 422, data: { detail: { error_kind: 'import_as_new_project', message: 'This is a PyPSA Studio input workbook…' } } },
+    response: { status: 422, data: { detail: { error_kind: 'import_as_new_project', message: 'This is a GridSpine input workbook…' } } },
   }
 
   it('opens the workbook dialog with the same file; the open network is untouched', async () => {
