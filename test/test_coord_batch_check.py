@@ -1913,16 +1913,25 @@ def test_a_holds_line_does_not_cover_a_newer_commit(hub):
     first, second = carried(hub)
     hub.comments(1, *oks(first))
     say(hub, holds(first))
-    hub.blocked(f"@{first} is not on #1 at or above that commit")
+    hub.blocked(f"@{first} is not the newest commit of #1 that is held")
 
 
-def test_a_holds_line_may_name_a_later_commit_of_the_lower_pr(hub):
+def test_a_holds_line_may_not_name_a_later_commit_of_the_lower_pr(hub):
     one = hub.member(1, {"gridspine/f.py": "f\n"})
     hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, one))
     later = stacked(hub, 1, {"gridspine/h.py": "h\n"}, one)
-    hub.comments(1, *oks(later))
+    hub.comments(1, *oks(one), *oks(later))
     say(hub, holds(later))
-    passes(hub)
+    hub.blocked(f"@{later} is not the newest commit of #1 that is held")
+
+
+def test_an_ok_on_a_later_commit_says_nothing_about_the_one_held(hub):
+    bad = hub.member(1, {"gridspine/f.py": "f\n"})
+    hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, bad))
+    fixed = stacked(hub, 1, {"gridspine/f.py": "fixed\n"}, bad)
+    hub.comments(1, f"GK NOT OK @{bad}: wrong", *oks(fixed))
+    say(hub, holds(fixed))
+    hub.blocked(needs(2, 1))
 
 
 def test_a_sha_off_the_lower_prs_chain_covers_nothing(hub):
@@ -1930,7 +1939,7 @@ def test_a_sha_off_the_lower_prs_chain_covers_nothing(hub):
     mine = hub.api["pulls/2"]["head"]["sha"]
     hub.comments(1, *oks(second), *oks(mine))
     say(hub, holds(mine))
-    hub.blocked(f"@{mine} is not on #1")
+    hub.blocked(f"@{mine} is not the newest commit of #1")
 
 
 @pytest.mark.parametrize(

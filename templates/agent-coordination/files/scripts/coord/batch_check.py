@@ -337,8 +337,11 @@ def left_out(members, master, body):
             start = f"#{m} holds commits of open #{o} up to "
             tried = []
             for sha, reason in held.get((m, o), []):
-                if sha not in chains[o] or chains[o].index(sha) > top:
-                    tried.append(f"@{sha} is not on #{o} at or above that commit")
+                # Exactly it: an OK on a later commit says nothing about this one alone.
+                if sha != chains[o][top]:
+                    tried.append(
+                        f"@{sha} is not the newest commit of #{o} that is held"
+                    )
                     continue
                 who, why = reviews_at(o, sha, master)
                 if who:
