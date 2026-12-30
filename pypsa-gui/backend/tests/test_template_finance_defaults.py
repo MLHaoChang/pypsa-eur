@@ -479,14 +479,11 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
     the case completes with every section established."""
     case, res = _case("eh_datacenter")
     assert res.reasons == {}
-    # Moved from -17,784,674.57 by the gas engine's price (E5-31): 36.667 MW at 633,170.70 EUR/MW (was 581,394.90)
-    # and 1.3186 % a year (was 1.7795 %). Worked out apart from the app: capex, upkeep + 2 % a year, straight line
-    # over 19 years, trade tax 14 %, corporate tax with the solidarity surcharge 12.66 / 11.605 / 10.55 %, resale
-    # 60.27 % of the capex in 2044, 7 %: -18,544,561.
-    # The capex paid in 2029 money (E5-24) adds 291,445.28 at the former price, so 291,445.28 x 633,170.70 / 581,394.90
-    # = 317,399.78 at this one: -18,544,559.80 + 317,399.78 = -18,227,160.02.
+    # Worked out apart from the app: the gas engine at 633,170.70 EUR/MW (E5-31), paid in 2029 money (E5-24), gives
+    # -18,227,160.02 with the end value at the nominal rate. END-VALUE-1: 23,216,259 x 1.02^14 (the prices of 2044),
+    # an annuity over 25 years and 10 years left at 4.902 % real, less 24.55 % tax, 15 years at 7 %: 814,967 more.
     assert res.metrics["project_post_tax_npv"] == pytest.approx(
-        -18_227_160.02, rel=1e-6
+        -17_412_192.87, rel=1e-6
     )
     # Hand check: the one capex the owner pays is the genset candidate at its
     # overnight cost of 23 216 259 (the existing campus is sunk at 0; no
@@ -512,16 +509,16 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 @pytest.mark.parametrize(
     "tid,basis,npv",
     [
-        # E5-24, the first investment paid a year earlier (a 1.02nd less, net of its tax and of what is left at the
-        # end), adds 1 010 706.39 to the hub, 949 682.00 on the old basis and 110 360.71 to the island.
+        # END-VALUE-1 (the end value at the real rate, in last-year prices) and E5-24 (the first investment paid a year
+        # earlier): -2 076 498.01 and -1 839 806.44 before them.
         # HiGHS 1.16.1 picks another equally cheap split of wind and solar: 15 030.83 more, and 14 381.45 on the old
         # basis. Solar ages 0.5 % a year here and wind does not.
-        ("eh_h2_hub", "real", -1_050_760.79),
+        ("eh_h2_hub", "real", 2_557_000.01),
         # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
-        # plan, taxed a little differently (-1 837 032.50 without it).
-        ("eh_h2_hub", "nominal", -875_743.00),
-        # 2 443 856.34 before the island limits were on (MG-REPAIR-1).
-        ("eh_microgrid", "real", 1_238_782.05),
+        # plan, taxed a little differently (then -1 837 032.50 without it).
+        ("eh_h2_hub", "nominal", 2_639_022.34),
+        # 1 238 782.05 before END-VALUE-1, with the island limits on (MG-REPAIR-1).
+        ("eh_microgrid", "real", 1_348_231.27),
     ],
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(
