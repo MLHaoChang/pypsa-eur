@@ -1088,7 +1088,7 @@ def _short(row: str, much: str) -> str:
     (_short("RoCoF on the largest pickup block: the gensets' inertia at N+k is too small", "25"), "too little inertia (12.5 MWs short). Add a generator, or"),
     (_short("genset pickup blocks: the gensets' load step at N+k is below the largest pickup block", "3"), "(3 MW short)"),
     ("grid-forming MVA in the steady island (GFM storage and gensets) below (1 + gfm_margin) × the critical load and the site's losses: short by 4.2 MVA. Without the site's losses (1 MW) it would hold. Nothing this solve can size adds to it", "(4.2 MVA short)"),
-    (_short("Island-n1-up-bess_new", "1.234e+01"), "the others have too little power in reserve (12.3 MW short)"),
+    (_short("Island-n1-up-bess_new", "1.234e+01"), "the others can give too little power within the frequency limits (12.3 MW short)"),
     (_short("Island-ups-bridge-ups_battery-2030", "2"), "(2 MWh short)"),
     (_short("Island-something-new-2030", "2"), "do not meet a limit for running without the grid"),
     ("island_config.json is not a valid island config: units: gfm", "Fix them in the Island block of Grid study (Expert)"),
