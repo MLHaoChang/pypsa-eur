@@ -53,6 +53,10 @@ def assert_ends_with_the_range(body):
     sentence = met_range_text(body["final"], body["horizon_years"])
     assert "almost surely" in sentence
     assert body["verdict"].endswith(sentence), body["verdict"]
+    assert (
+        " It meets the goal only if the fuel lasts through every outage."
+        in body["verdict"]
+    )  # E4-43
 
 
 def _network() -> pypsa.Network:
