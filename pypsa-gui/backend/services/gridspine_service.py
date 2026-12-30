@@ -76,12 +76,12 @@ try:
     from gridspine.drivers.readback import result_figure as _result_figure
     from gridspine.drivers.status import ledger_entries as _ledger_entries
     from gridspine.drivers.year_study import check_external as _check_external
+    from gridspine.drivers.year_study import load_solved_network as _load_solved_network
     from gridspine.drivers.status import ranked_snapshots as _ranked_snapshots
     from gridspine.drivers.freshness import project_now as _project_now
     from gridspine.drivers.status import dispatch_project as _dispatch_project
     from gridspine.drivers.status import stage_status as _stage_status
     from gridspine.drivers.study import StudyConfig, run_study
-    from gridspine.producers.pypsa_nodal import load_solved_network as _load_solved_network
     from gridspine.schema.contracts import ContractError, SourceChanged
     from gridspine.templates.unit_params import load_unit_templates, provenance_counts
 

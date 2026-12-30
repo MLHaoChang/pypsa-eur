@@ -55,7 +55,7 @@ NEW_FILES = {
     "campus_study_hours.csv",
     "campus_workers.json",
 }
-_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands")}
+_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands", "years_rule")}
 
 
 def _canon(x):

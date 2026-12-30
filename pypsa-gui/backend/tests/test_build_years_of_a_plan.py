@@ -280,7 +280,7 @@ READ_OTHERWISE = {
 
 
 #: The revision before the reliability engine had its units in the solve's periods.
-BEFORE = engine_revision.ENGINE_REVISION - 1
+BEFORE = 14
 
 
 def _study(made_with, basis="npv_multi_period") -> dict:
