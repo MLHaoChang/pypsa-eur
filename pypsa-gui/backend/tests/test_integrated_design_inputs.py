@@ -67,7 +67,10 @@ RULE_MODULES = {
     "services.adequacy.unit_sizes",
     "services.adequacy.one_unit",
     "services.adequacy.hub_parts",
+    "services.adequacy.run_up",
+    "services.adequacy.joint_outages",
     "services.adequacy.assumed_ranges",
+    "services.adequacy.enough_draws",
     "services.adequacy.range_certificate",
     "services.adequacy.range_text",
     "services.adequacy.common_cause",
@@ -145,6 +148,9 @@ CHANGES_NO_FIGURE = {
     },
     "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
     "services.run_actions": {"_display_name": "writes a name in a sentence"},
+    "services.solver.cut_origin": {
+        "time_digest": "whether applied frequency cuts fit the time steps; a design is held to none"
+    },
     "services.study.findings": {"copy_network": "copies a network"},
     "services.study_chain.record": {"PROVENANCES": "the kinds of a source"},
     "services.workflow_tools": {"solve_freshness": _OWN_STUDY},

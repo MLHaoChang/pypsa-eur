@@ -19,11 +19,13 @@ import threading
 from pathlib import Path
 
 import pandas as pd
+import pypsa
 import pytest
 from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
+from gridspine.static.outage_check import RULE as OUTAGE_RULE
 from gridspine.drivers import campus_study as D
 from gridspine.static import frequency as F
 from services import project_registry
@@ -94,7 +96,7 @@ def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_o
         pd.DataFrame(table, columns=list(columns)).to_csv(run / name, index=False)
     (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({
         "scenarios": sorted(scenarios), "island_hours": hours[:1], "running_rule": F.RUNNING_RULE, "event_rule": F.EVENT_RULE,
-        "hours_rule": F.every_hour.HOURS_RULE,
+        "hours_rule": F.every_hour.HOURS_RULE, "outage_rule": OUTAGE_RULE,
         "hours_judged": len(hours) - left_out, "hours_total": len(hours), "reserve_short": list(reserve_short)}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))
@@ -441,7 +443,7 @@ def test_a_last_block_that_never_settles_fails_without_a_ups(saved):
 # ── a run made under an earlier rule ────────────────────────────────────────
 
 
-RULES = ["running_rule", "event_rule", "hours_rule"]
+RULES = ["running_rule", "event_rule", "hours_rule", "outage_rule"]
 
 
 def _under_an_earlier_rule(project, rule="running_rule"):

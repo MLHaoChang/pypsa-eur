@@ -694,8 +694,10 @@ def test_a_stopped_run_ends_between_two_parts_of_the_study(project, monkeypatch)
         run(project, FOUR, None, stop=stop)
 
 
-@pytest.mark.parametrize("skip_rule", [False, True])
-def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypatch, skip_rule):  # fmt: skip
+@pytest.mark.parametrize(
+    "skip_rule,tick", [(False, False), (True, False), (False, True)]
+)
+def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypatch, skip_rule, tick):  # fmt: skip
     """Its dispatch keeps the UPS battery charged, as the project's rule asks. Without the rule the battery stands empty,
     and the design would seem to fail."""
     if skip_rule:
@@ -703,11 +705,17 @@ def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypat
         monkeypatch.setattr(
             normal_operation, "dispatch", lambda *a, island, **k: solve(*a, **k)
         )
+    if tick:
+        island = project[2]
+        island["requirements"]["fuel_pipeline_holds"] = True
+        (project[3] / "island_config.json").write_text(json.dumps(island))
     got, _ = run(project, FOUR, I.grid_code(project[3]))
     (alone,) = [x for x in got.checks if x.id == G.ISLAND]
-    # its gensets have no fuel bus, so the hours of fuel the project asks are not judged: never a pass
-    assert alone.status == (C.FAIL if skip_rule else C.OPEN), alone.detail
-    assert skip_rule or "only the fuel is open" in alone.detail, alone.detail
+    # its gensets run on gas by a pipeline nobody drew: open until the user says it holds, never a pass
+    assert alone.status == (C.FAIL if skip_rule else C.PASS if tick else C.OPEN), (
+        alone.detail
+    )
+    assert skip_rule or tick or "only the fuel is open" in alone.detail, alone.detail
 
 
 @pytest.mark.parametrize("on,normal,was,status,says", [

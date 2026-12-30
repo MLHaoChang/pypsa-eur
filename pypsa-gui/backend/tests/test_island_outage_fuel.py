@@ -66,12 +66,43 @@ def test_no_genset_in_service_leaves_no_fuel_to_check():
     }
 
 
-def test_gensets_with_no_fuel_bus_name_the_ways_out():
+def _generator(carrier):
+    """A site whose one genset is drawn as a Generator, as the templates draw them: no fuel bus."""
     n = _solved(eta=())
-    n.add("Generator", "g0", bus="hub", p_nom=12.0, marginal_cost=50.0)
+    n.add("Carrier", carrier)
+    n.add("Generator", "g0", bus="hub", carrier=carrier, p_nom=12.0, marginal_cost=50.0)
     island = _island(n)
     island["units"]["g0"] = _island(_net())["units"]["g0"]
+    return n, island
+
+
+def _with(island, **values):
+    island["requirements"]["values"].update(values)
+    return island
+
+
+def test_an_oil_genset_with_no_tank_size_entered_is_told_to_enter_it():
+    n, island = _generator("diesel")
     out = fuel_check(n, island)
-    assert out["verdict"] == "not judged" and "take the fuel hours out" in out["why"], (
-        out
-    )
+    assert out["verdict"] == "not judged" and "is not entered" in out["why"], out
+
+
+def test_an_assumed_tank_reads_in_its_own_words_and_an_entered_one_is_judged():
+    n, island = _generator("diesel")
+    island["requirements"]["sources"] = {"fuel_tank_mwh": "assumed"}
+    out = fuel_check(n, _with(island, fuel_tank_mwh=5000.0))
+    assert out["verdict"] == "not judged" and out["assumed"], out
+    assert out["why"].startswith("Reached, if the tank holds 5,000 MWh (assumed)"), out
+    short = fuel_check(n, _with(island, fuel_tank_mwh=50.0))
+    assert short["why"].startswith("Not decided: a tank of 50 MWh (assumed)"), short
+    island["requirements"]["sources"] = {"fuel_tank_mwh": "stated"}
+    assert fuel_check(n, _with(island, fuel_tank_mwh=50.0))["verdict"] == "fail"
+    assert fuel_check(n, _with(island, fuel_tank_mwh=5000.0))["verdict"] == "pass"
+
+
+def test_a_gas_genset_is_open_until_the_pipeline_is_said_to_hold():
+    n, island = _generator("gas")
+    out = fuel_check(n, island)
+    assert out["verdict"] == "not judged" and "pipeline holds" in out["why"], out
+    island["requirements"]["fuel_pipeline_holds"] = True
+    assert fuel_check(n, island) == {"verdict": "pass", "why": None}

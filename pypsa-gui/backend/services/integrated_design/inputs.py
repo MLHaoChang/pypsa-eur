@@ -88,7 +88,10 @@ RULE_MODULES = (
             "unit_sizes",
             "one_unit",
             "hub_parts",
+            "run_up",
+            "joint_outages",
             "assumed_ranges",
+            "enough_draws",
             "range_certificate",
             "range_text",
             "common_cause",
@@ -149,6 +152,7 @@ CAMPUS_DATA = ("campus_assets.yaml", "wecc_generic.yaml")
 ALSO_PINNED = (
     "services.adequacy.dc_backup",
     "services.adequacy.front",
+    "services.adequacy.fuel_source",
     "services.adequacy.process_loss",
     "services.adequacy.ram_inputs",
     "services.adequacy.site_peak",

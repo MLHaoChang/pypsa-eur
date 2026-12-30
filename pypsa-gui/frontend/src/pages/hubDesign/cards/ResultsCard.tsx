@@ -38,6 +38,7 @@ import StudyChainStepper from '../../../components/studyChain/StudyChainStepper'
 import { BusinessCaseTile } from './BusinessCaseTile'
 import { ChaptersSection } from '../ChaptersSection'
 import DownloadReport from '../DownloadReport'
+import FrequencyCutsNote from '../../../components/FrequencyCutsNote'
 import SourceRunLine from '../../../components/SourceRunLine'
 import { useDispatchRun } from '../../../hooks/useDispatchRun'
 import { useProjectRun } from '../../../hooks/useProjectRun'
@@ -137,7 +138,7 @@ function horizonYearsOf(report: ReturnType<typeof useHubReport>): number | null 
 
 /** The study's likely range for the shortfall in h/yr: `certification.lole_ci` covers the whole
  *  horizon, so it is converted as the headline figure is. */
-export function loleCi(report: ReturnType<typeof useHubReport>): [number, number] | null {
+export function loleCi(report: ReturnType<typeof useHubReport>): [number, number | null] | null {
   return report ? certificationHeadline(report)?.ci ?? null : null
 }
 
@@ -247,7 +248,8 @@ export function ResultsCard() {
     corrected: studyCorrected(study) ? forStudy(study, CORRECTED_REASON) : null,
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
-    feederBound: summary.feeder_bound != null,
+    feederBound: summary.feeder_bound != null
+      || (report ? certificationPayload(report) : null)?.undecided != null || summary.rare_outages_held != null,
     noFailureData: summary.no_failure_data_holds === true,
     assumed: assumedCases(summary.assumed_ranges, summary.verdict),
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
@@ -262,6 +264,7 @@ export function ResultsCard() {
         <StudyChainStepper />
         {/* A solve under the CO₂ limit that found no design says so first (DC review 02). */}
         <Co2LimitRefusal mode="guided" />
+        <FrequencyCutsNote />
         {noLoad ? (
           <PlantResult reliability={reliability} />
         ) : running ? (
@@ -296,6 +299,7 @@ export function ResultsCard() {
     <CardShell step="results" next="improve" testId="hub-card-results" title="Results">
       <StudyChainStepper />
       <Co2LimitRefusal mode="guided" />
+      <FrequencyCutsNote />
       {/* One amber line (D-3): the edited fact subsumes solved-since. */}
       {outOfDate && (
         <p data-testid="hub-results-edited"

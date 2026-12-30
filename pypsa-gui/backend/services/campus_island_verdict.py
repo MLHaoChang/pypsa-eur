@@ -688,7 +688,11 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
                 f"the fuel for the {fuel['hours']:g} h asked is not enough: {fuel.get('why')}"
             )
         elif fuel.get("verdict") == "not judged":
-            said = f"the fuel for the {fuel['hours']:g} h asked is not judged: {fuel.get('why')}"
+            said = (
+                fuel["why"].rstrip(".")
+                if fuel.get("assumed")  # an assumed tank says it in its own words
+                else f"the fuel for the {fuel['hours']:g} h asked is not judged: {str(fuel.get('why')).rstrip('.')}"
+            )
             time_passes = (
                 hours_asked
                 and not missing

@@ -274,8 +274,9 @@ export interface McMetrics {
   batteries?: BatteryResult
   one_unit?: OneUnit | null
   lole_hours: number
-  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
-  lole_ci: [number, number] | null
+  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the goal (E4-32),
+   *  without an upper end for a plan that misses it; the usual 95 % one without a goal. */
+  lole_ci: [number, number | null] | null
   eue_mwh: number
   eue_ci: [number, number] | null
   /** Phase 12c: each period carries its own interval (a per-period ELCC row
@@ -286,6 +287,9 @@ export interface McMetrics {
   }>
   n_samples: number
   converged?: boolean
+  /** Without a goal (E4-32): whether the figure is as precise as asked, and whether a stop ended the drawing. */
+  precise?: boolean
+  stopped?: boolean
   /** "hours_per_year" only when the modelled horizon really is a year. */
   time_basis: string
   horizon_years?: number | null
@@ -330,7 +334,8 @@ export interface EhStage {
   period: string
   years: number
   lole_h_per_year: number
-  lole_ci_h_per_year: [number, number]
+  /** No upper end where the goal is missed (E4-32). */
+  lole_ci_h_per_year: [number, number | null]
   /** The certification's words or `lole_verdict`'s; null without a goal. */
   verdict: string | null
   resolution_floor_h_per_year?: number | null
@@ -351,9 +356,17 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** E4-32: why the goal stayed undecided and what to do, in words; absent when decided. */
+  undecided?: string
   /** Only one of the results with and without the batteries' help meets the goal, or the run stopped before the
    *  second one: `settle_reason` says which, and no draw count settles it. */
   undecided_by_battery?: boolean
+  /** E4-32: the range that decided the goal, over the horizon. */
+  range_h?: [number, number | null]
+  /** A stop ended the drawing before everything was decided. */
+  stopped?: boolean
+  /** The goal depends on how full the storage starts, or the run stopped before the second one: see `settle_reason`. */
+  undecided_by_start?: boolean
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
@@ -412,6 +425,8 @@ export interface McResult {
    *  a later vintage is not yet built (`partial`), with the one sentence that
    *  says so. Absent on pre-phase payloads. */
   activity?: ActivitySummary
+  /** E4-32: the draws of the simulation behind `elcc` and `elcc_portfolio`, one of its own; absent without them. */
+  elcc_draws?: number
   /** Phase 12c: the profile-bearing fleet priced as ONE portfolio, per
    *  period, beside the reserve margin's own credit for the same group. A
    *  SIBLING of `elcc`, never a row in it; `null` when not requested. */
@@ -502,6 +517,8 @@ export interface McStatus {
   /** Why a finished study states no hours; `result` is then null. */
   not_decided?: string | null
   error: string | null
+  /** E4-32: where the drawing stands while it runs. */
+  drawing?: LoopDrawingState | null
   started_at?: number
   finished_at?: number
 }
@@ -559,8 +576,9 @@ export interface CouplingMcBlock {
   engine: string
   fidelity: string
   lole_hours: number
-  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
-  lole_ci: [number, number] | null
+  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the plan
+   *  (E4-27; no upper end for a plan that misses), or a 95 % one in a loop without `draws_limit`. */
+  lole_ci: [number, number | null] | null
   eue_mwh: number
   eue_ci: [number, number] | null
   n_samples: number
@@ -590,6 +608,18 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
+/** E4-27: where the plan being priced stands; `rare_runs` while outages too rare to draw are simulated on their own. */
+export type LoopDrawingState = LoopDraws | { rare_runs: true }
+
+export interface LoopDraws {
+  draws: number
+  /** The count at which it will probably be decided; null when no count would, as far as can be seen. */
+  expected_draws: number | null
+  limit_draws: number
+  seconds_left: number | null
+  seconds_left_at_most: number
+}
+
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
   /** E4-03: the time steps' length; absent when every step is one hour. */
@@ -608,7 +638,12 @@ export interface CouplingLoopPayload {
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   eps0: number
   max_solves: number
@@ -621,7 +656,7 @@ export interface CouplingLoopPayload {
    *  time limit), or `raised: …` when it raised. `base_restored` is false
    *  only when that final re-solve did not put the plan in place. */
   base_restore_status?: string | null
-  /** 95% CI upper bound cleared the target. Reported, never iterated for. */
+  /** The range's upper end cleared the target. Reported, never iterated for. */
   confident: boolean
   eps_star: number | null
   /** Smallest NONZERO LOLE these draws can resolve; null when unknowable. */
@@ -737,7 +772,12 @@ export interface MarginLoopPayload {
   target_lole_h: number
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   /** The margin the search STARTED from — measured by the probing solve
    *  (spec §2.3), never a user parameter. Null until the probe lands. */
@@ -1084,9 +1124,8 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
-  /** A repair longer than the hours modelled at a time is cut off; `repair_low` when the shortfall can come out too low. */
+  /** A repair longer than the hours modelled at a time is cut off. */
   repair_note?: string
-  repair_low?: boolean
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */
@@ -1094,6 +1133,8 @@ export interface EhCertificationPayload {
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
   rare_outages_held?: EhRareOutagesHeld | null
+  /** Why the goal is open where it depends on how full the storage starts. */
+  undecided_by_start?: string
   metric?: string
   target_lole_h?: number | null
   /** LOLE per YEAR (the report headline). */
@@ -1105,13 +1146,17 @@ export interface EhCertificationPayload {
   lole_h_per_horizon?: number | null
   horizon_years?: number | null
   target_lole_h_per_horizon?: number | null
-  lole_ci?: [number, number] | number[] | null
+  /** Over the whole horizon; no upper end for a missed goal (E4-32). */
+  lole_ci?: (number | null)[] | null
+  /** E4-32: why the study stayed undecided and what to do, in words. */
+  undecided?: string | null
+  stopped?: boolean
   eue_mwh?: number | null
   n_samples?: number | null
   draws_requested?: number | null
   converged?: boolean | null
   resolution_floor_h?: number | null
-  /** template-e2e 21: the target is under the floor; `min_draws` resolve it (null for a zero target). */
+  /** Studies before E4-32 only. template-e2e 21: the target is under the floor; `min_draws` resolve it (null for a zero target). */
   below_floor?: boolean | null
   min_draws?: number | null
   time_basis?: string | null
@@ -1379,6 +1424,7 @@ export type EhReview =
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
         undecided_by_battery?: boolean
+        undecided_by_start?: string
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
         /** Plants counted as one unit because no unit size was entered: ", if the 40 MW of … (assumed)". */
@@ -1449,6 +1495,8 @@ export interface EhStudyPayload {
   budget_solves?: number
   /** Calculation steps used so far: 0 at start, live while running (template-e2e 69). */
   solves_consumed?: number
+  /** E4-32: where the certification's drawing stands while it runs. */
+  drawing?: LoopDrawingState | null
   report?: EhReferenceDesignReport | null
   error?: string | null
   started_at?: number
@@ -2255,8 +2303,8 @@ export const resultsApi = {
   startCouplingLoop: (body: CouplingLoopRequestBody) =>
     client.post('/results/coupling_loop', body).then(r => r.data),
   // Asks a running loop to stop. IDEMPOTENT and 200 even when the run is
-  // already finishing: the controller checks the stop event between iterates,
-  // so an abort costs at most the iterate in flight; the loop ran on a
+  // already finishing: the stop event is read before each solve and while
+  // outages are drawn, so an abort costs at most the solve in flight; the loop ran on a
   // private copy, so the user's network is left as it was. 404 only when no
   // loop has ever been recorded.
   // Phase 12e: every study can be stopped. Same contract as the loops' —
