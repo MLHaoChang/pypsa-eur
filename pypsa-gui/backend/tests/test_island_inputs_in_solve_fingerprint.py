@@ -47,6 +47,8 @@ def island_file(redundancy=1) -> dict:
                 rocof_window_ms=500.0,
                 gfm_margin=0.0,
                 genset_redundancy_n=redundancy,
+                # With losses, a "planned" solve from before the ride-through row held them is out of date by itself.
+                island_loss_mw=0.0,
             ),
             "scenarios": ["planned"],
             "frequency_limits": {"transition": limits, "steady_island": limits},
