@@ -1207,12 +1207,20 @@ def test_the_generic_site_is_not_certified_where_its_generators_may_not_start(
     monkeypatch,
 ):
     """E4-40: failures at a start that these draws hardly hold count on the upper end. Without them the goal holds at
-    64,000 draws (above); with them it is still open there (0.26 h/yr, up to 3.8 in 2027), as at the 16,000 here."""
+    64,000 draws (above); with them it is still open there (0.28 h/yr, up to 3.1 in 2027), as at the 16,000 here."""
     pay = _generic_site(2.0, monkeypatch, start_failure_rate=float("nan"))
     assert pay["verdict"] == "inconclusive"
     assert pay["worst_starts"]["lole_h_per_year"] < 2.0
     assert any(x["kind"] == "failed starts" for x in pay["rare_outages"])
-    assert "it is not clear whether the goal is met" in pay["undecided"]
+    # The draws alone would reach it. What decides is several units out at once, which failed starts keep from
+    # being worked out exactly.
+    held = pay["rare_outages_held"]
+    assert held["names"] == ["several units at once"]
+    assert "Your generators can also fail to start." in held["text"]
+    assert "how often your generators fail to start" in held["text"]
+    assert "undecided" not in pay
+    [worst] = [s for s in pay["stages"] if s["period"] == "2030"]
+    assert worst["lole_h_per_year"] < 2.0 < worst["lole_ci_h_per_year"][1]
 
 
 def test_the_worst_starts_hold_the_hours_of_the_feeders_too():

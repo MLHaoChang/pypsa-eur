@@ -745,6 +745,44 @@ def test_a_pass_that_the_usual_values_give_is_withheld_in_the_study_itself():
     assert _both(fleet, 0.5 * usual)["goal"]["verdict"] == "miss"
 
 
+def test_the_line_of_several_units_says_that_failed_starts_are_why():
+    from services.adequacy import joint_outages as J
+
+    fleet, why = sampled_fleet(_net(load=6.0)), set()
+    J.figures(fleet, roughly=why)
+    assert why == {J.STARTS}
+    J.figures(replace(fleet, starts=None), roughly=(without := set()))
+    assert J.STARTS not in without
+
+
+def test_the_stages_share_the_runs_with_more_failed_starts():
+    """Each stage has the same lines, so the same runs again would only take time."""
+    from services.adequacy import enough_draws as E
+
+    fleet = sampled_fleet(_net(load=6.0))
+    ((_label, start, end),) = fleet.periods
+    half = (start + end) // 2
+    fleet = replace(fleet, periods=(("2030", start, half), ("2040", half, end)))
+    asked = []
+
+    def run(hub, _areas, draws):
+        asked.append((max(chance for _, chance in hub.starts.sets), draws))
+        res = mc_adequacy(hub, draws=draws, max_draws=draws, seed=1)
+        # As if more failed starts were short all the time: the line stays, and every stage is undecided.
+        end = 0.0 if len(asked) % 2 else 1e6
+        ends = {k: {**v, "lole_ci": [0.0, end]} for k, v in res["by_period"].items()}
+        return {**res, "by_period": ends}
+
+    plan = E.PlanDraws(fleet, 1.0, run=run, limit=E.RARE_RUN_DRAWS)
+    goal = 0.5 * min(plan.starts[0].hours)
+    assert goal > 0.0
+    stages = E.StageDraws(plan, goal, [1.0, 1.0])
+    zeros = np.zeros(E.RARE_RUN_DRAWS)
+    stages([zeros, zeros])
+    assert [s.verdict for s in stages.stages] == [None, None]
+    assert len(asked) == len(set(asked)) == 2
+
+
 def test_a_loop_judges_its_plans_at_the_worst_values():
     """Or it would stop at a plan that the study then can't pass."""
     from services.adequacy.enough_draws import loop_seed

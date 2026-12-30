@@ -819,6 +819,17 @@ def test_the_words():
         "There are too many combinations of outages to work out exactly, so every "
         "hour counts at its worst, which can be too much. The upper end of the range"
     ) in rare_outages.rare_text([whole], 200, 2000)
+    # E4-40: where failed starts are why, the text says so, and what to check.
+    text = rare_outages.rare_text([{**line, "roughly": [J.STARTS]}], 200, 2000)
+    assert (
+        "Your generators can also fail to start. Together with other outages that "
+        "can't be worked out exactly, so every hour counts at its worst"
+    ) in text
+    assert (
+        "Check the outage data of the units and how often your generators fail to "
+        "start, or plan enough supply" in text
+    )
+    assert "too many combinations" not in text
 
 
 def test_several_units_are_no_name():

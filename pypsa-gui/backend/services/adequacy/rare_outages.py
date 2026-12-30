@@ -1233,6 +1233,7 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
         ]
         return " ".join(said)
     from services.adequacy.joint_outages import EVERYTHING
+    from services.adequacy.joint_outages import STARTS as CALLED
     from services.adequacy.start_range import STARTS
 
     starts = [x for x in lines if x.get("kind") == STARTS]
@@ -1274,17 +1275,25 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
                 "There are too many combinations of outages to work out exactly, so every hour counts at its worst, which "
                 "can be too much."
                 if EVERYTHING in rough
+                else "Your generators can also fail to start. Together with other outages that can't be worked out exactly, "
+                "so every hour counts at its worst, which can be too much."
+                if CALLED in rough
                 else f"What outages of {quoted(rough)} do can't be worked out exactly, so they count at their worst, "
                 "which can be too much."
             )
     fuel = ", or more if the fuel runs out during an outage" if joint else ""
     need = max(int(x["draws_needed"]) for x in lines)
     of = quoted(x["name"] for x in single) if single and not joint else "the units"
+    chance = (
+        " and how often your generators fail to start"
+        if any(CALLED in (x.get("roughly") or []) for x in joint)
+        else ""
+    )
     settle = (
         f"Run the study again to the end: at least {need:,} draws can settle it."
         if need <= max_draws
         else "More draws than the app can make would be needed. Check the outage "
-        f"data of {of}, or plan enough supply on the site for such an outage."
+        f"data of {of}{chance}, or plan enough supply on the site for such an outage."
     )
     return (
         f"{' '.join(said)} The upper end of the range therefore counts what {'it' if len(lines) == 1 else 'they'} "
