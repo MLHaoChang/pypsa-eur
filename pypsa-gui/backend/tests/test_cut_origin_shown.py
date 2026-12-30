@@ -267,6 +267,20 @@ def test_a_guided_studys_solve_is_held_against_the_project(
     assert note is None if said is None else said in note
 
 
+def test_a_guided_studys_hours_are_held_against_the_project_too(tmp_path, monkeypatch):
+    from services import study_solve
+
+    ctx = PyPSAService.build_context()
+    ctx.network, ctx.storage_dir = pypsa.Network(), str(tmp_path)
+    cut = {"period": 2030, "hour": 0, "scenario": "seamless", "kind": "inertia", "required": 9.0}  # fmt: skip
+    (tmp_path / isl.CUTS_FILE).write_text(json.dumps({"cuts": [cut]}))
+    study = pypsa.Network()
+    study.meta = {co.HOURS_KEY: {**OLD, "applied": 1}}
+    monkeypatch.setattr(study_solve, "fallback", lambda _ctx=None: {"network": study})
+    note = co.note(ctx)
+    assert note.startswith("The hourly plan was solved with 1 frequency cut, and it is not known")  # fmt: skip
+
+
 def test_the_page_and_the_workbook_explain_a_cut_alike():
     page = (
         pathlib.Path(__file__).parents[2]

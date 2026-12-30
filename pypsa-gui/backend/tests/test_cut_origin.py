@@ -259,37 +259,119 @@ def _hub_with_binding_cuts(user_and_db):
     return row, cuts, free
 
 
-@pytest.mark.parametrize(
-    "fixed, rows",
-    [("capacity_run", True), ("capacity_run", False), ("nameplate", True)],
-)
+def _set_up(row, **solver):
+    path = _dir(row) / "solver_config.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), **solver}))
+
+
+def _hours(row):
+    """What the saved solve records of the cuts its hours keep on sizes it did not choose."""
+    return co.of_hours(_solved(row))
+
+
+def _note(row):
+    return co.note_of(_solved(row), ON, _dir(row))
+
+
+@pytest.mark.parametrize("rows", [True, False])
 def test_a_run_on_the_sizes_of_the_capacity_run_still_says_what_chose_them(
-    user_and_db, fixed, rows
+    user_and_db, rows
 ):
-    row, cuts, free = _hub_with_binding_cuts(user_and_db)
+    row, _, free = _hub_with_binding_cuts(user_and_db)
     _set_load(row, 16.0)
     _solve(row)
     chosen = _of_solve(row)
     assert chosen["state"] == co.EARLIER_SITE and chosen["applied"] == 2
     with _edited(row) as n:
         n.storage_units.loc["bess", "p_nom"] = 200.0
-    path = _dir(row) / "solver_config.json"
-    path.write_text(
-        json.dumps(
-            {
-                **json.loads(path.read_text()),
-                "fixed_sizes": fixed,
-                "island_constraints": rows,
-            }
-        )
-    )
+    _set_up(row, fixed_sizes="capacity_run", island_constraints=rows)
     _solve(row)
-    if fixed == "capacity_run":
-        assert _battery(row) > free + 100.0
-        assert _of_solve(row) == chosen
-    else:  # the sizes are the ones the user typed
-        assert _battery(row) == pytest.approx(200.0, abs=1e-3)
-        assert _of_solve(row) is None
+    assert _battery(row) > free + 100.0
+    assert _of_solve(row) == chosen
+    hours = _hours(row)
+    assert (hours["state"], hours["applied"]) == (co.EARLIER_SITE, 2) if rows else hours is None  # fmt: skip
+
+
+def test_a_run_on_the_sizes_of_the_capacity_run_says_that_it_left_the_cuts_out(
+    user_and_db,
+):
+    """Four hours instead of six: the reserves are held, the two cuts are not."""
+    from services.solver import held_reserves
+
+    row, _, _ = _hub_with_binding_cuts(user_and_db)
+    _set_load(row, 16.0)
+    _solve(row)
+    chosen = _of_solve(row)
+    with _edited(row) as n:
+        n.set_snapshots(n.snapshots[:4])
+    _set_up(row, fixed_sizes="capacity_run")
+    _solve(row)
+    assert held_reserves.state(_solved(row)) == held_reserves.HELD
+    assert _of_solve(row) == chosen
+    assert (_hours(row)["applied"], _hours(row)["not_applied"]) == (0, 2)
+    note = _note(row)
+    assert note.startswith("This design was solved with 2 frequency cuts found for")
+    assert (
+        "2 frequency cuts were not used in this solve, because the time steps" in note
+    )
+    assert note.count(co.SEARCH) == 1
+
+
+@pytest.mark.parametrize("fixed", ["nameplate", "off"])
+def test_cuts_held_on_typed_sizes_are_said_of_the_hours_not_of_the_design(
+    user_and_db, fixed
+):
+    """The user chose the 900 MW, by a run on the typed sizes or with nothing left to size."""
+    row, _, _ = _hub_with_binding_cuts(user_and_db)
+    _set_load(row, 16.0)
+    with _edited(row) as n:
+        n.storage_units.loc["bess", "p_nom"] = 900.0
+        n.storage_units.loc["bess", "p_nom_extendable"] = fixed == "nameplate"
+    _set_up(row, fixed_sizes=fixed)
+    _solve(row)
+    assert _battery(row) == pytest.approx(900.0, abs=1e-3)
+    assert _of_solve(row) is None  # no cut chose a size
+    assert (_hours(row)["state"], _hours(row)["applied"]) == (co.EARLIER_SITE, 2)
+    note = _note(row)
+    assert note.startswith("The hourly plan was solved with 2 frequency cuts found for")
+    assert co.HOURS_KEEP_MORE in note and "design" not in note
+
+
+def test_typed_sizes_that_cannot_hold_the_cuts_are_solved_without_and_say_nothing(
+    user_and_db,
+):
+    from services.solver import held_reserves
+
+    row, _, _ = _hub_with_binding_cuts(user_and_db)
+    _set_load(row, 16.0)
+    with _edited(row) as n:
+        n.storage_units.loc["bess", "p_nom"] = 200.0  # two cuts of 300 MW
+    _set_up(row, fixed_sizes="nameplate")
+    _solve(row)
+    solved = _solved(row)
+    assert held_reserves.state(solved) == held_reserves.NOT_HELD
+    assert solved.meta[co.META_KEY] == {
+        "version": co.VERSION,
+        "applied": 0,
+        "not_applied": 0,
+    }
+    assert _of_solve(row) is None and _hours(row) is None and _note(row) is None
+
+
+def test_a_first_plan_that_stays_after_a_second_try_keeps_its_cuts(user_and_db):
+    """Load goes unserved with the reserves and without them, so the plan with them stays."""
+    from services.solver import held_reserves
+
+    row, _, _ = _hub_with_binding_cuts(user_and_db)
+    with _edited(row) as n:
+        n.storage_units.loc["bess", "p_nom"] = 900.0
+        n.generators.loc["pv", "p_nom"] = 0.1
+        n.generators.loc["grid_supply", "p_nom"] = 2.0
+    _set_up(row, fixed_sizes="nameplate", voll=10_000.0)
+    _solve(row)
+    assert held_reserves.state(_solved(row)) == held_reserves.HELD
+    assert (_hours(row)["state"], _hours(row)["applied"]) == (co.EARLIER_SITE, 2)
+    assert co.HOURS_KEEP_MORE in _note(row)
 
 
 @pytest.mark.parametrize("axis", ["3 h", "shorter"])
@@ -465,6 +547,53 @@ def test_the_sentence(rec, text):
 def test_the_page_that_lists_the_cuts_speaks_of_the_cuts(state, changed, applied, text):
     rec = {"state": state, "changed": changed, "applied": applied, "not_applied": 0}
     assert co.in_force_sentence(rec) == text
+
+
+OLD = {"state": co.EARLIER_SITE, "changed": ["project"], "applied": 2, "not_applied": 0}
+LEFT_OUT = {
+    "state": co.EARLIER_SITE,
+    "changed": ["time"],
+    "applied": 0,
+    "not_applied": 2,
+}
+SAME = {"state": co.THIS_SITE, "changed": [], "applied": 2, "not_applied": 0}
+CHOSE = (
+    "This design was solved with 2 frequency cuts found for an earlier version of this project. Changed since then: "
+    "project inputs. The design may be larger than needed. "
+)
+KEPT = (
+    "The hourly plan was solved with 2 frequency cuts found for an earlier version of this project. Changed since "
+    "then: project inputs. The hours may keep more reserve than needed. "
+)
+NOT_USED = (
+    "2 frequency cuts were not used in this solve, because the time steps changed since they were found. In those "
+    "hours the frequency may not hold. "
+)
+
+
+@pytest.mark.parametrize(
+    "chose, hours, text",
+    [
+        (None, OLD, KEPT + co.SEARCH),
+        (None, SAME, None),
+        (None, LEFT_OUT, NOT_USED + co.SEARCH),
+        (
+            None,
+            {**OLD, "state": co.UNKNOWN, "applied": 1},
+            "The hourly plan was solved with 1 frequency cut, and it is not known for which version of this project "
+            "it was found. The hours may keep more reserve than needed. " + co.SEARCH,
+        ),
+        (OLD, OLD, CHOSE + KEPT + co.SEARCH),
+        (OLD, LEFT_OUT, CHOSE + NOT_USED + co.SEARCH),
+        (OLD, SAME, CHOSE + co.SEARCH),
+        # what the run that chose the sizes left out says nothing of these hours
+        (LEFT_OUT, SAME, None),
+        (LEFT_OUT, LEFT_OUT, NOT_USED + co.SEARCH),
+        (LEFT_OUT, None, NOT_USED + co.SEARCH),
+    ],
+)
+def test_the_sentence_of_a_solve_on_sizes_it_did_not_choose(chose, hours, text):
+    assert co.sentence(chose, hours) == text
 
 
 def test_only_the_sizes_a_refresh_writes_are_left_out_of_the_campus_file(tmp_path):

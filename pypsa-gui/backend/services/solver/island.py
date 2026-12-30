@@ -287,7 +287,7 @@ def campus_f_hz(project_dir) -> float:
 CUTS_FILE = "island_cuts.json"
 
 
-#: Where a sizing solve leaves what it did with the applied cuts, for `cut_origin.record`.
+#: Where a solve leaves what it did with the applied cuts, for `cut_origin.record`. ``held``: on sizes it did not choose.
 CUTS_USED_ATTR = "_island_cuts_used"
 #: This process: a search that set the cuts aside and died with its process has them in force again.
 _PROCESS = uuid.uuid4().hex
@@ -1377,7 +1377,8 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     else:
         cuts_by, not_applied = _sort_cuts(given, labels, "seamless" in scenarios)
     facts["cuts"] = {"applied": [], "not_applied": not_applied}
-    setattr(n, CUTS_USED_ATTR, {"given": len(given), "not_applied": len(not_applied), "found_for": found_for})
+    setattr(n, CUTS_USED_ATTR, {"given": len(given), "not_applied": len(not_applied), "found_for": found_for,
+                                "held": getattr(n, HELD_ATTR, None) is not None})
 
     def active(names, comp_of, period):
         label = "ALL" if period is None else period

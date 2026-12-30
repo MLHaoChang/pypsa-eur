@@ -169,6 +169,7 @@ def _serves_more_without(n, attempt, shed: float) -> tuple[str, str] | None:
 
     reserve = n.meta.get(rows.RESERVE_META)
     facts = getattr(n, "_island_facts", None)
+    cuts = getattr(n, rows.CUTS_USED_ATTR, None)
     try:
         with _results_stay(n):
             ended = attempt()
@@ -178,6 +179,7 @@ def _serves_more_without(n, attempt, shed: float) -> tuple[str, str] | None:
         if reserve is not None:
             n.meta[rows.RESERVE_META] = reserve
         n._island_facts = facts
+        setattr(n, rows.CUTS_USED_ATTR, cuts)
         return None
     return ended
 

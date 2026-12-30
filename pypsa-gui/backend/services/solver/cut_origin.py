@@ -13,6 +13,9 @@ beside the cuts what they were found for (`found_for`), in parts:
 
 `record` compares them at each solve and keeps the answer in ``n.meta``, so a result, its copy and its exports say
 what the solve used. Cuts stay in force when the site changed: they can only ask for more than needed.
+
+A solve on sizes it did not choose holds the cuts too (`solver.held_reserves`). They then shape the hours and no size,
+so they are kept apart: ``META_KEY`` is about the cuts that chose the sizes, ``HOURS_KEY`` about those the hours keep.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ import pathlib
 logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_frequency_cuts"
+HOURS_KEY = "assistant_solve_frequency_cuts_hours"
 FOUND_FOR = "found_for"
 VERSION = 1  # of the record
 MAX_COUNT = 1_000_000  # a record with more cuts is none this app writes
@@ -41,6 +45,7 @@ PART_WORDS = {
 #: The unit fields `campus_island_cuts.refresh_ratings` writes.
 REFRESHED = ("p_mw", "s_mva", "e_mwh")
 MAY_BE_LARGER = "The design may be larger than needed."
+HOURS_KEEP_MORE = "The hours may keep more reserve than needed."
 SEARCH = "Search for new cuts in Grid study › Frequency cuts."
 #: What a workbook or report adds to `sentence`; the pages say the same (`FrequencyCutsNote.tsx`).
 MEANING = (
@@ -217,31 +222,37 @@ def of_project(project_dir, inputs) -> dict | None:
 
 
 def record(network, config, ctx) -> None:
-    """Keep in ``network.meta`` which cuts this solve used, with their state. ``ctx`` is the
-    context the solve's own fingerprints were made with. A solve that used none says so while the project has any, or
-    it would read as one from before the record."""
-    from services.solver.island import CUTS_USED_ATTR, OPERATIONAL_ATTR
+    """Keep in ``network.meta`` which cuts chose the sizes and which the hours keep, with their state. ``ctx`` is the
+    context the solve's own fingerprints were made with. Sizes that no cut chose say so while the project has any, or
+    the solve would read as one from before the record."""
+    from services.solver.island import OPERATIONAL_ATTR
 
-    if (
-        getattr(network, OPERATIONAL_ATTR, False)
-        or getattr(config, "fixed_sizes", "off") == "capacity_run"
-    ):
-        return  # it keeps the sizes of an earlier run, so that run's record stands; nameplate sizes are the user's
-    network.meta.pop(META_KEY, None)
-    used = getattr(network, CUTS_USED_ATTR, None)
+    if getattr(network, OPERATIONAL_ATTR, False):
+        return  # a study's re-solve of an earlier run: that run's record stands
     storage = getattr(ctx, "storage_dir", None)
-    if (
-        not _rows_on(config) or used is None or not used["given"]
-    ):  # the rows were off, or they sized nothing
-        if storage and _has_cuts(storage):
-            network.meta[META_KEY] = {
-                "version": VERSION,
-                "applied": 0,
-                "not_applied": 0,
-            }
-        return
-    found = used[FOUND_FOR]
-    network.meta[META_KEY] = {
+    used, held = _used(network, config, ctx)
+    network.meta.pop(HOURS_KEY, None)
+    if used and held:
+        network.meta[HOURS_KEY] = used
+    if getattr(config, "fixed_sizes", "off") == "capacity_run":
+        return  # it keeps the sizes of an earlier run, so what chose them stands
+    network.meta.pop(META_KEY, None)
+    if used and not held:
+        network.meta[META_KEY] = used
+    elif storage and _has_cuts(storage):
+        network.meta[META_KEY] = {"version": VERSION, "applied": 0, "not_applied": 0}
+
+
+def _used(network, config, ctx) -> tuple[dict | None, bool]:
+    """The record of the cuts this solve was given, None without any (the rows were off, or not held), and whether it
+    held them on sizes it did not choose."""
+    from services.solver.island import CUTS_USED_ATTR
+
+    used = getattr(network, CUTS_USED_ATTR, None)
+    if not _rows_on(config) or used is None or not used["given"]:
+        return None, False
+    storage, found = getattr(ctx, "storage_dir", None), used[FOUND_FOR]
+    record = {
         "version": VERSION,
         "applied": used["given"] - used["not_applied"],
         "not_applied": used["not_applied"],
@@ -251,6 +262,7 @@ def record(network, config, ctx) -> None:
             else {"state": UNKNOWN, "changed": []}
         ),
     }
+    return record, bool(used.get("held"))
 
 
 def _rows_on(config) -> bool:
@@ -269,9 +281,9 @@ def _has_cuts(project_dir) -> bool:
         return False  # a file no solve can read: the solve refuses it by name
 
 
-def _recorded(meta) -> dict | None:
+def _recorded(meta, key=META_KEY) -> dict | None:
     """The record in ``n.meta`` (which can come with an uploaded file), or None unless it is one this app writes."""
-    rec = (meta or {}).get(META_KEY)
+    rec = (meta or {}).get(key)
     if not isinstance(rec, dict) or rec.get("version") != VERSION:
         return None
     if not all(
@@ -297,27 +309,45 @@ def _cuts(count: int) -> str:
     return f"{count} frequency cut" + ("" if count == 1 else "s")
 
 
-def sentence(rec) -> str | None:
-    """What a result says about the cuts it rests on; None when they were found for this site and all were used, or
-    when there were none."""
-    if not isinstance(rec, dict) or rec.get("state") not in (
-        THIS_SITE,
-        EARLIER_SITE,
-        UNKNOWN,
-    ):
-        return None
-    applied, left_out = rec.get("applied") or 0, rec.get("not_applied") or 0
+def sentence(rec, hours=None) -> str | None:
+    """What a result says about the cuts it rests on: ``rec`` on those that chose its sizes, ``hours`` on those its
+    hours keep where the solve chose no size. None when they were found for this site and all were used, or when there
+    were none."""
+    rec, hours = (
+        r
+        if isinstance(r, dict)
+        and r.get("state") in (THIS_SITE, EARLIER_SITE, UNKNOWN)
+        else None
+        for r in (rec, hours)
+    )
+    out = [
+        *_old_cuts(rec, "This design", MAY_BE_LARGER),
+        *_old_cuts(hours, "The hourly plan", HOURS_KEEP_MORE),
+        *_left_out(hours or rec),  # the hours are those of the last solve
+    ]
+    if out:
+        out.append(SEARCH)
+    return " ".join(out) or None
+
+
+def _old_cuts(rec, what: str, may: str) -> list[str]:
+    applied = (rec or {}).get("applied") or 0
+    if not applied or rec["state"] == THIS_SITE:
+        return []
+    if rec["state"] == EARLIER_SITE:
+        return [
+            f"{what} was solved with {_cuts(applied)} found for an earlier version of this project. "
+            f"Changed since then: {_changed(rec)}. {may}"
+        ]
+    return [
+        f"{what} was solved with {_cuts(applied)}, and it is not known for which version of this "
+        f"project {'it was' if applied == 1 else 'they were'} found. {may}"
+    ]
+
+
+def _left_out(rec) -> list[str]:
+    left_out = (rec or {}).get("not_applied") or 0
     out = []
-    if applied and rec["state"] == EARLIER_SITE:
-        out.append(
-            f"This design was solved with {_cuts(applied)} found for an earlier version of this project. "
-            f"Changed since then: {_changed(rec)}. {MAY_BE_LARGER}"
-        )
-    elif applied and rec["state"] == UNKNOWN:
-        out.append(
-            f"This design was solved with {_cuts(applied)}, and it is not known for which version of this "
-            f"project {'it was' if applied == 1 else 'they were'} found. {MAY_BE_LARGER}"
-        )
     if left_out:
         one = left_out == 1
         why = (
@@ -329,9 +359,7 @@ def sentence(rec) -> str | None:
             f"{_cuts(left_out)} {'was' if one else 'were'} not used in this solve{why}. In "
             f"{'that hour' if one else 'those hours'} the frequency may not hold."
         )
-    if out:
-        out.append(SEARCH)
-    return " ".join(out) or None
+    return out
 
 
 def _changed(rec) -> str:
@@ -382,7 +410,7 @@ def infeasible_line(network, config) -> str | None:
         or getattr(network, OPERATIONAL_ATTR, False)
         or getattr(config, "fixed_sizes", "off") != "off"
     ):
-        return None  # this solve set no cuts: what the network remembers is of an earlier one
+        return None  # no cuts in force: fixed sizes without a plan were solved again without them
     used = getattr(network, CUTS_USED_ATTR, None) or {"given": 0, "not_applied": 0}
     count = used["given"] - used["not_applied"]
     if not count:
@@ -419,10 +447,16 @@ def of_solve(network, *, config=None, project_dir=None) -> dict | None:
     }
 
 
-def _of_study(ctx, network) -> dict | None:
+def of_hours(network) -> dict | None:
+    """The record of the cuts that the hours of the solve behind ``network`` keep on sizes it did not choose."""
+    rec = _recorded(getattr(network, "meta", None), HOURS_KEY)
+    return rec if rec and rec.get("state") else None
+
+
+def _of_study(ctx, network, key=META_KEY) -> dict | None:
     """The record of a Guided study's solve, which stands for the project while nothing was edited since. The study
     solves a copy with settings of its own, so the cuts are held against the project, not against that copy."""
-    rec = _recorded(network.meta)
+    rec = _recorded(network.meta, key)
     if (
         rec is None
         or not (rec["applied"] or rec["not_applied"])
@@ -444,7 +478,8 @@ def note(ctx) -> str | None:
 
     held = study_solve.fallback(ctx)
     if held is not None:
-        return sentence(_of_study(ctx, held["network"]))
+        study = held["network"]
+        return sentence(_of_study(ctx, study), _of_study(ctx, study, HOURS_KEY))
     return note_of(
         ctx.network,
         (ctx.solver_state or {}).get("solver_config"),
@@ -454,12 +489,14 @@ def note(ctx) -> str | None:
 
 def note_of(network, config, project_dir) -> str | None:
     """`sentence` for one solved network: a saved project's, or a kept run's."""
-    return sentence(of_solve(network, config=config, project_dir=project_dir))
+    return sentence(
+        of_solve(network, config=config, project_dir=project_dir), of_hours(network)
+    )
 
 
 STUDIES = (
-    "Studies that change the site (sweeps, design options, reliability loops) keep these cuts too, so a design in "
-    "them may also be larger than needed."
+    "Studies that change the site (sweeps, design options, reliability loops) keep these cuts too, so a design that "
+    "such a study sizes may be larger than needed."
 )
 
 

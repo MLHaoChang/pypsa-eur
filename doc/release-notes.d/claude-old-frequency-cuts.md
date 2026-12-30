@@ -4,3 +4,4 @@
   the site without the old cuts, after asking. For cuts from before this change it says that this is not known. Cuts
   found on other time steps are no longer applied, because each cut names its hour by position, and the result says how many
   were left out.
+  A solve on fixed sizes keeps the cuts too: its result says so of the hours, not of the design.
