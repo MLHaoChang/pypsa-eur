@@ -40,8 +40,8 @@ TOOLS = [
         "each further upgrade costs and brings), start_check (before a run: can "
         "it start, and everything that is missing. Returns {part, ready, saved, "
         "reasons: [{input, why, where, blocks}], more} instead; name every "
-        "reason. blocks true: no run starts; false: it starts, but the answer "
-        "stays open. saved false: this is of the saved project, not the open "
+        "reason. blocks true: no run starts; false: it starts, but the goal may "
+        "stay undecided. saved false: this is of the saved project, not the open "
         "changes). "
         "Never runs, changes or judges a design. It is not the reliability study: "
         "get_results reads that. Safety: read.",
