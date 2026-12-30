@@ -48,6 +48,8 @@ NO_PLAN = (
 )
 LESS_SHED = f"With the reserves, less of the load is served. {_ANOTHER}"
 CUTS_TOO = ". The frequency cuts you applied can be the cause: take them back in Grid study (Expert) to check"
+#: Behind ``other_frequency``, which ends with the limits to enter.
+WHERE = " in the Island block of Grid study (Expert), and run the optimisation again"
 #: Behind a limit named by a refusal, which stops at the first.
 FIRST_FOUND = ". Other limits can fail too"
 
@@ -73,7 +75,7 @@ def solve(
             _mark(n, HELD)
         return ended
     if why := rows.other_frequency(settings, settings.get("f_hz", rows.F0_HZ)):
-        return _without(n, attempt, say, why, WRONG_SETTINGS)
+        return _without(n, attempt, say, why + WHERE, WRONG_SETTINGS)
     from services.solver.built_rings import _results_stay
 
     try:

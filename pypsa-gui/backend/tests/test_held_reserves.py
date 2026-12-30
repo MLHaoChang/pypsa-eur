@@ -141,7 +141,7 @@ def test_limits_for_another_frequency_name_the_settings(solved):
     assert n.meta[H.META_KEY]["state"] == H.WRONG_SETTINGS
     told = H.said(n.meta)
     assert told.startswith(f"{H.SETTINGS_TEXT} Why: The frequency limits")
-    assert "60 Hz" in told and "sizes" not in told
+    assert told.endswith(f"Enter limits for 60 Hz{H.WHERE}.") and "sizes" not in told
 
 
 def test_a_wrong_setting_stays_a_refusal(solved):
