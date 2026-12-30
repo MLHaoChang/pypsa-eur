@@ -91,7 +91,7 @@ class FixedPlanSnapshot:
     # fleet incl. the sampled Link units — the grid surplus is MC-only).
     zonal_inputs: Any = None
     # The fleet the COPT screening actually ranked (``_screening_fleet``) and
-    # the screening's fidelity note (profiled units beyond K_EXACT netted).
+    # the screening's fidelity note (which units carry a profile).
     screening_units: list = field(default_factory=list)
     copt_fidelity_note: str | None = None
     # What the screening counts (``scope_statements``), None without one.
@@ -130,11 +130,16 @@ class ImportLinkModel:
     # The Link whose unit samples this one too: both are one cable or
     # transformer (``physical_connection``).
     drawn_with: str | None = None
+    #: Where the repair time comes from (``resolve_outage_params``).
+    mttr_source: str = ""
 
     def as_payload(self) -> dict:
+        """``mttr_source`` only where the repair time is the asset's own beside the library's rate."""
         out = dataclasses.asdict(self)
         if self.drawn_with is None:
             del out["drawn_with"]
+        if not (self.source == "carrier_default" and self.mttr_source == "asset"):
+            del out["mttr_source"]
         return out
 
 
@@ -687,12 +692,12 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             import_units.append(CoptUnit(
                 name=f"link:{lk}", capacity_mw=0.0, q=float(occ["rate"]),
                 basis=str(occ["basis"] or "FOR"), mttr_hours=mttr0,
-                source=src))
+                source=src, mttr_source=str(occ["mttr_source"])))
             models.append(ImportLinkModel(
                 name=str(lk), model="sampled_unit", cap_mw_max=0.0,
                 q=float(occ["rate"]), mttr_hours=mttr0,
                 basis=str(occ["basis"] or "FOR"), source=src,
-                reason=only_away))
+                mttr_source=str(occ["mttr_source"]), reason=only_away))
             continue
         if cap_max <= 0.0:
             models.append(ImportLinkModel(name=str(lk), model="islanded",
@@ -724,13 +729,14 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 unit = CoptUnit(
                     name=f"link:{lk}", capacity_mw=cap_max, q=float(occ["rate"]),
                     basis=str(occ["basis"] or "FOR"), mttr_hours=mttr,
-                    source=src,
+                    source=src, mttr_source=str(occ["mttr_source"]),
                     capacity_series=None if constant else delivered.copy())
                 import_units.append(unit)
                 models.append(ImportLinkModel(
                     name=str(lk), model="sampled_unit", cap_mw_max=cap_max,
                     q=float(occ["rate"]), mttr_hours=mttr,
-                    basis=str(occ["basis"] or "FOR"), source=src))
+                    basis=str(occ["basis"] or "FOR"), source=src,
+                    mttr_source=str(occ["mttr_source"])))
                 continue
             reason = "outage rate resolved but no finite MTTR — cannot build a chain"
         elif src == "missing":
@@ -1075,7 +1081,7 @@ def _grid_binds(network, side, residual, deliv, ratio) -> bool:
     return bool((left < deliv - 1e-9).any()) and _supply_size_known(side, solved)
 
 
-def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
+def _grid_areas(network, cfg, scope: FleetScope, hub_inputs, *, island=None):
     """
     The zonal grid areas → ``(ZonalInputs | None, reason | None)``.
 
@@ -1131,7 +1137,7 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
         try:
             side = _hub_side_copy(
                 network, [b for b in all_buses if b not in keep])
-            g = snapshot_inputs(side, cfg=cfg)
+            g = snapshot_inputs(side, cfg=cfg, island=island)
             if g.units or _grid_binds(network, side, g.residual, deliv, ratio):
                 grid = g
             else:
@@ -1326,8 +1332,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     def run(down):
         units, res = _screening_fleet(inputs, zonal, scope, down=down)
         return screening_analysis(units, pd.Series(res, index=index),
-                                  weights=weights, voll=voll,
-                                  delta_mw=1.0), units
+                                  weights=weights, voll=voll), units
 
     cm_areas = ([k for k, a in enumerate(zonal.areas)
                  if _area_common_mode_q(a) > 0.0] if zonal is not None else [])
@@ -1441,7 +1446,7 @@ def something_fails(zonal) -> bool:
 
 
 def scope_fleet(network, scope: FleetScope, *, cfg=None,
-               import_model: str = "auto"):
+               import_model: str = "auto", island=None):
     """
     The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
     residual, and the two-area inputs when the grid behind a Link can be
@@ -1453,11 +1458,11 @@ def scope_fleet(network, scope: FleetScope, *, cfg=None,
 
     # Adequacy loops 01 (Q1 = a): the loops' own assembly of units, residual
     # and notes, on the caller's scope.
-    inputs = assemble_fleet(network, scope, cfg=cfg)
+    inputs = assemble_fleet(network, scope, cfg=cfg, island=island)
     zonal, why = None, None
     if scope.mode == "hub_side":
         if import_model == "auto":
-            zonal, why = _grid_areas(network, cfg, scope, inputs)
+            zonal, why = _grid_areas(network, cfg, scope, inputs, island=island)
         # Review of WP4 (B1): only the "auto" path builds the chains.
         for e in scope.common_mode:
             if e["applied"] and e["area"] is None:
@@ -1485,7 +1490,8 @@ def exact_headline(metrics: dict, exact: dict) -> dict:
 
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                       import_model: str = "auto",
-                      boundary: dict | None = None) -> FixedPlanSnapshot:
+                      boundary: dict | None = None,
+                      island: dict | None = None) -> FixedPlanSnapshot:
     """
     Snapshot the MC inputs and screen the fleet, ONCE, under ``lock``.
 
@@ -1507,6 +1513,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
     behaviour (every Link a firm block) — kept for comparisons and tests.
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
+    ``island``: the project's island settings, which name a genset's unit size.
     """
     from services.adequacy.scope_statements import scope_statements, with_rounding
 
@@ -1522,7 +1529,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                      else FleetScope(mode="whole_network",
                                      note="no import overlay given"))
             inputs, snap.zonal_inputs = scope_fleet(
-                network, scope, cfg=cfg, import_model=import_model)
+                network, scope, cfg=cfg, import_model=import_model, island=island)
             snap.critical_pockets = _critical_pockets(network, scope, inputs,
                                                       cfg=cfg)
             from services.adequacy import critical_feeders as cf

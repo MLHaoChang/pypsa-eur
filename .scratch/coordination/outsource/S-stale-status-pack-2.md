@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent — written 2026-10-28; part 1 is docs only (CI), part 2 is one harness constant and its test (GK B reviews)
+Status: ready-for-agent — written 2026-10-28; part 1 is docs only (CI), part 2 is one harness constant and its test (GK B reviews); partly done (#895), checked 2026-12-30; left: One tracker spec is still marked ready-for-agent although all its issues are finished.
 
 # Outsourced task S: Stale `Status:` lines, pack 2, and the pilot scorer's policy version
 

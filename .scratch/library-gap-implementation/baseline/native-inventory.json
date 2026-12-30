@@ -11,11 +11,11 @@
     "tariff/nl-tennet-2026-hs.json"
   ],
   "cost_row_sources": {
-    "cited": 321,
+    "cited": 322,
     "illustrative": 118
   },
-  "cost_rows": 439,
-  "latest_generic_version": "2026-12-24",
+  "cost_rows": 440,
+  "latest_generic_version": "2026-12-25",
   "load_profiles": [
     "commercial_office",
     "industrial_two_shift"
@@ -225,6 +225,12 @@
       "technologies": 120,
       "values_rows": 439,
       "version": "2026-12-24"
+    },
+    {
+      "region": null,
+      "technologies": 120,
+      "values_rows": 440,
+      "version": "2026-12-25"
     }
   ],
   "reference_snapshots": 24,

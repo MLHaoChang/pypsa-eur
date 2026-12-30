@@ -490,6 +490,35 @@ def test_the_run_up_carries_the_tank_into_the_counted_hours():
     np.testing.assert_allclose(zonal, mc.simulate(week, draws=4000, seed=3)[0])
 
 
+def test_the_run_up_of_a_tank_has_an_end():
+    # A repair time of 10,000 years; the longest run-up is ``STEPS_MAX`` steps. No
+    # store starts it, so nothing is open and nothing runs twice.
+    units = (_unit(GRID, 10.0, q=0.6, mttr=8.76e7), _unit(GENSET, 10.0))
+    plan = mc.run_up_plan(_site(H=168, units=units, tank=_tank(), weights=52.0))
+    assert plan.repeats == run_up.STEPS_MAX // 168
+    assert plan.refills and not plan.shortened
+
+
+@pytest.mark.parametrize("stores", [(), (mc.StorageSpec("s", 4.0, 60.0, 0.9, 0.9),)])
+def test_the_most_repeats_count_the_delivery(stores):
+    units = (_unit(GRID, 10.0, q=0.1, mttr=20.0), _unit(GENSET, 10.0))
+    week = _site(H=168, units=units, storage=stores, weights=52.0)
+    slow = dataclasses.replace(week, tank=_tank(delivery=2000.0))
+    assert run_up.most_repeats(slow) >= mc.run_up_plan(slow).repeats >= 12
+    assert run_up.most_repeats(slow) > run_up.most_repeats(week)
+
+
+def test_a_stop_ends_the_figures_with_a_tank_too():
+    stop = threading.Event()
+    stop.set()
+    inputs = _site(
+        H=12, units=(_unit(GRID, 10.0, q=0.3), _unit(GENSET, 10.0)), tank=_tank()
+    )
+    named = set()
+    ends = J.figures(inputs, roughly=named, stop_event=stop)
+    assert J.EVERYTHING in named and ends[0][0] == 12.0
+
+
 def test_each_period_starts_with_a_full_tank():
     # The first period ends 30 h into an outage, 6 h after its fuel; the second
     # begins with one of 24 h.
@@ -878,10 +907,14 @@ def _certified():
     from tests.eh_stage_fixtures import certifiable_weak_network
     from tests.test_energy_hub_zonal_areas import _freeze
 
-    frozen = _freeze(certifiable_weak_network())
+    n = certifiable_weak_network()
+    frozen = _freeze(n)
     pack = default_strong_grid_pack()
     pack.availability.target_lole_h = 8000.0
-    st = S._Study(pack=pack, fixed_plan=({}, frozen), records=[], sections={})
+    boundary = {"hub_buses": list(n.buses.index)}
+    st = S._Study(
+        pack=pack, network=n, fixed_plan=(boundary, frozen), records=[], sections={}
+    )
     st.mc_draws, st.mc_seed, st.mc_cov_target, st.ens_met = 200, 0, 0.05, None
     st.stop_event, st.cfg = threading.Event(), SolverConfig(voll=150.0)
     S._stage_mc_certify(st)
@@ -897,6 +930,7 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
     from services.adequacy.mc_loop_runner import _goal_block, resting
     from services.adequacy.verdict_line import verdict_line
     from services.reports.evidence import _t_certification
+    from tests.test_adequacy_grid_connection import _decided
 
     cert, inputs = _certified()
     assert cert["verdict"] == "pass"
@@ -935,7 +969,9 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
             "the study's finding, which the chat reads": found["title"],
             "the grid checklist": G._lole_row(inp)["note"],
             "the report": rows["Verdict"],
-            "the Reliability tab": str(resting(_goal_block(metrics, target, 3.0), inputs)),
+            "the Reliability tab": str(
+                resting(_goal_block(_decided(metrics, 3.0), target, 3.0), inputs)
+            ),
             "the loops": met_only_if("met", inputs),
         }
 
@@ -950,13 +986,21 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
     assert met_only_if("not_confident", inputs) == ""
     missed = resting(
         _goal_block(
-            {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 500},
+            _decided(
+                {
+                    "lole_hours": 9.0,
+                    "lole_ci": [8.0, 10.0],
+                    "event_h": 1.0,
+                    "n_samples": 500,
+                },
+                3.0,
+            ),
             {"value": 3.0, "source": "stored"},
             3.0,
         ),
         inputs,
     )
-    assert "holds" not in missed
+    assert missed["verdict"] == "miss" and "holds" not in missed
 
 
 def test_rare_outages_are_not_judged_all_at_once_with_a_tank():

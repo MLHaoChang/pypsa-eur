@@ -804,13 +804,16 @@ def run_turn(path, ctx, session, *, provider, recheck, boot, clock) -> str:
         )
     except BaseException:
         runner.charge(
-            path, run_loops._spent(session, usage_before), model
+            path,
+            run_loops._spent(session, usage_before),
+            model,
+            getattr(session, "model", None),
         )  # spent tokens count (§6.5)
         raise
     finally:
         with _TURNS_LOCK:
             _TURNS.pop(session.session_id, None)
-    runner.charge(path, outcome["usage"], model)
+    runner.charge(path, outcome["usage"], model, getattr(session, "model", None))
     record(
         path,
         {

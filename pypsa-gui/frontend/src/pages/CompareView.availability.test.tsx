@@ -568,8 +568,8 @@ describe('LostLoadTab distinguishes a measured zero from an unread capture (Task
       ) as never),
     )
     renderLostLoadTab()
-    expect(await screen.findByText('3000 €/MWh')).toBeTruthy()
-    expect(screen.queryByText('0 €/MWh')).toBeNull()
+    expect(await screen.findByText('€ 3,000/MWh')).toBeTruthy()
+    expect(screen.queryByText('€ 0/MWh')).toBeNull()
     expect(await screen.findAllByText(COST_UNAVAILABLE)).not.toHaveLength(0)
   })
 })
@@ -719,7 +719,7 @@ describe('PricesTab distinguishes unavailable from zero', () => {
     // alpha's real mean price renders — legitimately twice (PricesTable's
     // "All periods" row AND PerCarrierPricesTable's electricity row), so
     // assert plural/non-empty rather than a single match.
-    expect(await screen.findAllByText(/456\.70 €\/MWh/)).not.toHaveLength(0)
+    expect(await screen.findAllByText(/€ 456\.70\/MWh/)).not.toHaveLength(0)
     // beta's prices block never resolved — its cells read the marker.
     expect(await screen.findAllByText(COST_UNAVAILABLE)).not.toHaveLength(0)
     // PricesTable/PerCarrierPricesTable format with TWO decimals
@@ -727,7 +727,7 @@ describe('PricesTab distinguishes unavailable from zero', () => {
     // formats with ONE (`v.toFixed(1)`) — a `/0\.00/`-only check would
     // silently miss a fabricated badge value, which is exactly what
     // happened before this was caught on review. `0\.0+` catches both.
-    expect(screen.queryByText(/0\.0+ €\/MWh/)).toBeNull()
+    expect(screen.queryByText(/€ 0\.0+\/MWh/)).toBeNull()
     // The Δ mean-price cell must be a dash, never a signed number computed
     // against beta's fabricated €0.00.
     const meanRow = (await screen.findByText('All periods')).closest('tr')

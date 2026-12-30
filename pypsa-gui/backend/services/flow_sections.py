@@ -118,6 +118,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "storage_max_hours_invalid": "assets",
     "storage_soc_oob": "assets",
     "split_storage_sizes": "assets",
+    "split_storage_stages": "assets",
     "uc_start_cost_unweighted": "assets",
     # Per-class value checks (`{class}_…` in validation_service, and the
     # non-finite input categories): filed by the issue's component class.
@@ -150,6 +151,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "solver_unavailable": "scenarios",
     "unknown_mode": "scenarios",
     "co2_price_no_fossil": "scenarios",
+    "co2_removal_not_paid": "scenarios",
     "voll_no_loads": "scenarios",
     # Grid-to-process ticket 08 (design §5 table): the lost-production value lives
     # in 8 beside VoLL; the criticality tier on the demand, in 4.
@@ -169,7 +171,6 @@ CODE_SECTION: Final[dict[str, str]] = {
     "reserve_margin_import_without_outage_data": "scenarios",
     "reserve_margin_left_to_the_solve": "scenarios",
     "reserve_margin_longer_solve": "scenarios",
-    "reserve_margin_ring": "scenarios",
     "reserve_margin_myopic_report_is_partial": "scenarios",
     "reserve_margin_unpriceable_assets": "scenarios",
     "reserve_margin_import_group_extendable": "scenarios",
@@ -181,10 +182,14 @@ CODE_SECTION: Final[dict[str, str]] = {
     "capex_budget_unclear": "scenarios",
     "capex_budget_asset_not_covered": "scenarios",
     "capex_budget_not_applied": "scenarios",
+    "capex_budget_unreadable": "scenarios",
     "rolling_horizon_exceeds_snapshots": "scenarios",
     "rolling_horizon_invalid": "scenarios",
     "rolling_overlap_exceeds_horizon": "scenarios",
     "rolling_overlap_invalid": "scenarios",
+    "rolling_sizes_in_a_ring": "scenarios",
+    "line_losses_need_a_largest_size": "scenarios",
+    "sizes_in_a_ring_take_many_solves": "scenarios",
     "rolling_with_ac_pf": "scenarios",
     "rolling_with_multi_period": "scenarios",
     "rolling_with_sclopf": "scenarios",
@@ -196,7 +201,10 @@ CODE_SECTION: Final[dict[str, str]] = {
     "operational_rolling_user_code": "scenarios",
     "operational_rolling_multi_period": "scenarios",
     "operational_rolling_sclopf": "scenarios",
+    "scuc_contingency_switched_off": "scenarios",
     "scuc_contingency_unknown": "scenarios",
+    "scuc_nothing_covers_a_loss": "scenarios",
+    "reserve_nothing_holds_it": "scenarios",
     "scuc_response_time": "scenarios",
     "operational_still_sizeable": "scenarios",
     "fixed_sizes_pf_mode": "scenarios",
@@ -212,6 +220,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     "sclopf_large_contingency_set": "scenarios",
     "sclopf_no_branches": "scenarios",
     "sclopf_shut_by_the_hour": "scenarios",
+    "sclopf_grid_changes": "scenarios",
+    "sclopf_sizes_in_a_ring": "scenarios",
     "sclopf_radial_subnet": "scenarios",
     "sclopf_scope_current_with_lf": "scenarios",
     "sclopf_scope_invalid": "scenarios",
@@ -219,6 +229,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     "stage2_multi_period": "scenarios",
     "stage2_multi_slack": "scenarios",
     "stage2_no_explicit_slack": "scenarios",
+    "stage2_slack_bus_no_generator": "scenarios",
+    "stage2_slack_bus_gone": "scenarios",
     "stage2_zero_impedance": "scenarios",
 }
 

@@ -1,6 +1,6 @@
 # A truncated EMT or PSS/E recording is judged as a complete one
 
-Status: ready-for-agent
+Status: done (#3061); merged 2026-12-22, checked against master 2026-12-30
 Severity: major
 Review: GK A
 Area: grid (e2e walkthrough 2026-12-22)

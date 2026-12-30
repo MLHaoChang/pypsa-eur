@@ -69,7 +69,7 @@ describe('what the sizing counted for the wear', () => {
     expect(wearWords('bess', [wear()], undefined)).toEqual({
       line: 'With this use the cells last 9.6 years, not 25. The sizing counts €\u00a0120\u00a0k a year for this wear. '
         + 'It does not count that worn cells store less, so it expects too much from the battery in later years.',
-      warnings: [], details: ['This wear cost is not a payment. The investment case uses whole years.'],
+      warnings: [], details: ['This wear cost is not a payment. The investment case uses whole years, and counts that worn cells store less.'],
     })
   })
   it('says nothing where nothing was charged', () => {
@@ -84,7 +84,7 @@ describe('what the sizing counted for the wear', () => {
   it('warns of a very short life, shallow cycles and a running cost of its own, each on its own line', () => {
     const w = wearWords('bess', [wear({ life_years: 2.4, may_be_too_small: true, own_cost: 2 })], undefined)!
     expect(w.warnings).toEqual([
-      expect.stringContaining('less than 3 years'), expect.stringContaining('sized too small'), expect.stringContaining('running cost of 2 €/MWh')])
+      expect.stringContaining('less than 3 years'), expect.stringContaining('sized too small'), expect.stringContaining('running cost of €\u00a02/MWh')])
   })
   it('gives the size before without blaming the wear for the change', () => {
     const text = wearWords('bess', [wear({ before_mw: 46.8 })], undefined)!.details.join(' ')
@@ -123,7 +123,7 @@ describe('what the sizing counted for the wear', () => {
     render(<UnbuiltBatteryNotes wear={[wear(none), wear({ asset: 'built' })]} />)
     const text = screen.getByTestId('battery-not-built-bess').textContent
     expect(text).toContain('Before this solve the size was 46.8 MW')
-    const cost = screen.getByText(/It has a running cost of 2 €\/MWh\..*set it to 0 in Issues and solve again\./)
+    const cost = screen.getByText(/It has a running cost of € 2\/MWh\..*set it to 0 in Issues and solve again\./)
     expect(cost.className).toContain('text-warn')
     expect(screen.queryByTestId('battery-not-built-built')).toBeNull()
   })

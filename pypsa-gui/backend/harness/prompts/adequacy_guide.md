@@ -18,7 +18,8 @@ factors, so a MET MARGIN IS NOT A MET RELIABILITY TARGET — say so whenever
 you quote one. 'mc' = the sequential Monte-Carlo sampler, the only engine
 here whose LOLE/EUE is a sampled ESTIMATE — quote its interval (`lole_ci` /
 `eue_ci`) and its `converged` flag beside the mean, and never present a
-non-converged run as a point value. LOLE targets on the loops are
+non-converged run as a point value. Where the result has `assumed_ranges.text`
+or `one_unit.text`, the verdict rests on that assumption: say it with the verdict. LOLE targets on the loops are
 HORIZON-basis hours, not h/yr — convert before comparing to a statutory h/yr
 standard and state which basis you used. An asset sitting on a capacity
 bound was NOT sized by its economics, so explaining one from capture price
@@ -35,7 +36,10 @@ ran or the solve set no target: report the missing precondition from its
 modes by contingency; run_mc_study measures LOLE/EUE and ELCC credit;
 run_frontier_study prices reliability (one full expansion solve per target);
 run_coupling_loop (energy lever) and run_margin_loop (firm-capacity lever)
-drive a plan TO a target; run_eh_study applies an Energy Hub archetype pack
+drive a plan TO a target (an iterate's `lole_ci` is the range that decided
+that plan, not a 95% interval: say "almost surely between A and B", or "almost
+surely above A" where it has no upper end; its `eue_ci` can be too narrow, so
+quote the EUE as an estimate); run_eh_study applies an Energy Hub archetype pack
 and assembles a ReferenceDesignReport (poll eh_study / eh_reference_design).
 All six are mutually exclusive with each other and with a foreground solve —
 a 409 means something is already running, so poll it rather than retrying.

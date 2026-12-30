@@ -87,7 +87,28 @@ def _with_standing_curtailment(n, stats):
         if component == "Generator" and name in per_period.index:
             for period in per_period.columns:
                 stats.loc[(component, name), ("Curtailment", period)] = per_period.at[name, period]
+    _leave_out_idle_storage(n, stats)
     return stats
+
+
+def _leave_out_idle_storage(n, stats) -> None:
+    """Take the switched-off storage units out of the "Curtailment" column of a staged network, in
+    place: PyPSA leaves them out on a network of one stage only."""
+    from pypsa.statistics import groupers
+
+    from services.period_utils import in_the_run
+
+    units = n.storage_units
+    off = units.index.difference(in_the_run(units).index)
+    if off.empty:
+        return
+    idle = n.get_switchable_as_dense("StorageUnit", "p_max_pu")[off] * units.loc[off, "p_nom_opt"]
+    per_period = idle.mul(n.snapshot_weightings["generators"], axis=0).groupby(level=0).sum().T
+    carrier = groupers.carrier(n, "StorageUnit").reindex(off).fillna("-").astype(str)
+    for name, row in per_period.groupby(carrier).sum().iterrows():
+        if ("StorageUnit", name) in stats.index:
+            for period, mwh in row.items():
+                stats.loc[("StorageUnit", name), ("Curtailment", period)] -= mwh
 
 
 def compute_statistics(n, cfg):

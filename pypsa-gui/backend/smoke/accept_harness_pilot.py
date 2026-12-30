@@ -25,7 +25,8 @@ import socket
 import subprocess
 import sys
 
-BOUND_S = 300
+# Three of the targets run a whole study, which draws until its goal is decided (E4-32): up to 200 s each.
+BOUND_S = 900
 TARGETS = (
     "tests/test_harness_run_eh_site_v2.py::test_pilot_envelope_mode_reaches_the_hand_off",
     "tests/test_harness_run_stepwise_intake.py::test_pilot_stepwise_mode_reaches_the_hand_off_with_one_card_per_write_or_run",

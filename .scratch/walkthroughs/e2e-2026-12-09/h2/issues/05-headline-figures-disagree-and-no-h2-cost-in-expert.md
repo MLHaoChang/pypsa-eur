@@ -1,6 +1,6 @@
 # H2 hub walk 05: headline figures disagree and no h2 cost in expert
 
-Status: needs-triage
+Status: needs-triage; partly done (#2413), checked 2026-12-30; left: Hydrogen cost is now in Expert, but the Guided yearly cost (7.6M) and the Expert total (9.02M) still differ with nothing saying why.
 Severity: major
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file for GR 11 / te 51)
 

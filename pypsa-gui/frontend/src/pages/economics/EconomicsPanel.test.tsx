@@ -261,7 +261,7 @@ describe('the solve assumptions on the Finance tab', () => {
     const life = await screen.findByTestId('economics-default-lifetime')
     expect(life.textContent).toContain('25 years')
     const co2 = screen.getByTestId('economics-co2-price')
-    expect(co2.textContent).toContain('40 €/tCO₂')
+    expect(co2.textContent).toContain('€\u00a040/tCO₂')
     expect(co2.textContent).toContain('Per-period overrides: 1')
     expect(within(life).queryByRole('textbox')).toBeNull()
     fireEvent.click(within(co2).getByRole('button', { name: /Edit in Scenarios & optimisation/ }))

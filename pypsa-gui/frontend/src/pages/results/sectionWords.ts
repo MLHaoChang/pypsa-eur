@@ -19,6 +19,7 @@ export const NOT_KEPT_WORDS: Record<string, { why: string; short: string }> = {
   multi_period_not_digested: { why: 'multi-period runs keep no dispatch or prices', short: 'multi-period run' },
   no_prices: { why: 'the solve produced no prices', short: 'no prices' },
   mip_duals_not_marginal: { why: 'an integer (MIP) solve has no marginal prices', short: 'integer solve' },
+  no_output: { why: 'nothing was produced', short: 'no output' },
   over_section_cap: { why: 'too large to keep', short: 'too large' },
 }
 
@@ -52,4 +53,9 @@ export function withheldBlock(what: string, reason: string | undefined): string 
  *  "Total excludes revenue: an integer (MIP) solve has no marginal prices." */
 export function withheldTotalNote(what: string, reason: string | undefined): string {
   return `Total excludes ${what}: ${(reason && NOT_KEPT_WORDS[reason]?.why) || 'the solve produced no prices'}.`
+}
+
+/** A study cost as a CSV cell: the figure, or why there is none. */
+export function csvCost(cost: number | null | undefined, reason?: string | null): number | string {
+  return cost ?? (reason ? `Not established: ${reason}` : '')
 }

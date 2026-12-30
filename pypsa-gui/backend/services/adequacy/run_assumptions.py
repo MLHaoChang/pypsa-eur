@@ -10,7 +10,8 @@ arithmetic, and these rows describe exactly those fallbacks:
 * ``mc_draws`` / ``site_archetype`` — ``reliability_goal.effective_goal``,
   any source but ``stored``;
 * per-carrier outage rate and repair time — ``occurrence.resolve_outage_params``
-  (``carrier_default``, or an asset rate whose repair time is the carrier's);
+  (``carrier_default``, or an asset rate whose repair time is the carrier's;
+  a library rate beside the asset's own repair time names the rate alone);
 * link efficiency — a value ``eh_stages.link_attr_series`` falls back on
   (``LINK_EFFICIENCY_DEFAULT``, lossless), and a conversion Link (its two
   buses carry different carriers) at exactly 1.0: PyPSA fills a blank
@@ -28,6 +29,9 @@ from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
 
 GOAL_SECTION = "scenarios"
 ASSET_SECTION = "assets"
+
+#: Plants without a unit size that get a row of their own; the rest are one row.
+MOST_PLANTS = 12
 CARD = "reliability"
 
 _COMPONENTS = (
@@ -111,7 +115,7 @@ def _goal_rows(cfg: Any, template: dict | None) -> list[dict]:
     goal = effective_goal(cfg if cfg is not None else {}, template)
     out: list[dict] = []
     for key, label in (
-        ("mc_draws", "Simulation runs per reliability check"),
+        ("mc_draws", "Draws at the first look"),
         ("site_archetype", "Site type"),
     ):
         g = goal[key]
@@ -123,7 +127,7 @@ def _goal_rows(cfg: Any, template: dict | None) -> list[dict]:
             if g["source"] == TEMPLATE
             else "the engine default"
         )
-        shown = f"{value} runs" if key == "mc_draws" else _plain(value)
+        shown = f"{value} draws" if key == "mc_draws" else _plain(value)
         out.append(
             _row(key, label, value, shown, g["source"], reason, GOAL_SECTION, field=key)
         )
@@ -165,9 +169,11 @@ def _range_row(component: str, name: str, found) -> dict:
 def _outage_rows(n) -> list[dict]:
     from services.adequacy.occurrence import (
         CARRIER_DEFAULTS,
+        STORAGES,
         _is_set,
         resolve_outage_params,
     )
+    from services.adequacy.rare_outages import quoted
 
     from services.solver.storage_inventory import SPLIT, list_storages
 
@@ -183,6 +189,7 @@ def _outage_rows(n) -> list[dict]:
         carriers = df["carrier"].astype(str).str.strip().str.lower()
         groups: dict[tuple[str, str], list[str]] = {}
         no_basis: list[str] = []
+        unused_basis: set[str] = set()
         for name in df.index:
             src = params.at[name, "source"]
             # "Outages already in availability" zeroes the rate the run uses,
@@ -192,7 +199,15 @@ def _outage_rows(n) -> list[dict]:
             if src == RANGE_SOURCE:
                 out.append(_range_row(component, str(name), params.at[name, "range"]))
             elif src == "carrier_default":
-                groups.setdefault(("rate", carriers[name]), []).append(str(name))
+                # The rate alone where the repair time is the asset's own.
+                own = params.at[name, "mttr_source"] == "asset"
+                groups.setdefault(
+                    ("rate_only" if own else "rate", carriers[name]), []
+                ).append(str(name))
+                if "outage_rate_basis" in df.columns and _is_set(
+                    df.at[name, "outage_rate_basis"]
+                ):
+                    unused_basis.add(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.
             elif (
@@ -215,13 +230,28 @@ def _outage_rows(n) -> list[dict]:
                 f"the typical value for {what.lower()} units, {_plain_source(d.source)}"
             )
             entity = ", ".join(names)
-            if kind == "rate":
+            if kind != "mttr":
+                own = kind == "rate_only"
+                repair = "" if own else f", repair {_number(d.mttr_hours)} h"
+                if own:
+                    reason += (
+                        ". The studies do not use the repair time of a storage"
+                        if attr in STORAGES
+                        else ". The repair time is the asset's own"
+                    )
+                if ignored := [x for x in names if x in unused_basis]:
+                    one = len(ignored) == 1
+                    reason += (
+                        f". The rate basis entered on {quoted(ignored)} is not used, because "
+                        f"{'it has' if one else 'they have'} no outage rate of "
+                        f"{'its' if one else 'their'} own. To use it, enter a rate too"
+                    )
                 out.append(
                     _row(
-                        f"outage_rate:{component}:{carrier}",
+                        f"outage_rate:{component}:{carrier}{':own_repair_time' if own else ''}",
                         f"Outage rate of {what.lower()} {noun} ({', '.join(names)})",
                         d.rate,
-                        f"{_number(d.rate * 100)} % {_basis(d.basis)}, repair {_number(d.mttr_hours)} h",
+                        f"{_number(d.rate * 100)} % {_basis(d.basis)}{repair}",
                         "carrier_default",
                         reason,
                         ASSET_SECTION,
@@ -458,12 +488,85 @@ def fuel_supply_rows(n) -> list[dict]:
     return out
 
 
-def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
+def unit_size_rows(n, cfg: Any, island: dict | None) -> list[dict]:
+    """One row for each plant that can fail and whose unit size nobody entered,
+    so each opens its own form (E4-56): it counts as one unit, or by the size
+    the island settings assume. A size that cannot be used gives no row: the
+    run refuses it by name."""
+    from types import SimpleNamespace
+
+    from services.adequacy.copt import _membership_walk
+    from services.adequacy.link_supply import firm_backup_units
+    from services.adequacy.unit_sizes import ONE_UNIT, unit_sizes
+    from services.carrier_kind import electric_buses
+
+    if isinstance(cfg, dict):
+        cfg = SimpleNamespace(firm_power_unit_mw=cfg.get("firm_power_unit_mw"))
+    mw = {
+        str(g): cap
+        for g, cap, _series, row in _membership_walk(
+            n, electric_buses(n), keep_zero_capacity=True
+        )
+        if row["source"] != "missing" and row["rate"] > 0.0
+    }
+    try:
+        sizes = unit_sizes(n, "Generator", list(mw), mw, cfg, island)
+        links, _notes, _links = firm_backup_units(
+            n, keep_zero_capacity=True, cfg=cfg, island=island
+        )
+    except ValueError:
+        return []
+    found = {
+        "Generator": {g: s.source for g, s in sizes.items() if s.assumed},
+        "Link": {
+            u.name.removeprefix("link:"): u.size_source
+            for u in links
+            if u.size_assumed and u.q > 0.0
+        },
+    }
+    rows = [(c, g, s) for c, x in found.items() for g, s in x.items()]
+    out = [
+        _row(
+            f"unit_size:{component}:{name}",
+            f"Unit size ({name})",
+            None,
+            "one unit" if source == ONE_UNIT else source.removesuffix(", assumed"),
+            "default",
+            "no unit size was entered, so a failure takes out the whole plant"
+            if source == ONE_UNIT
+            else "no unit size was entered, so this one decides how much fails at once",
+            ASSET_SECTION,
+            component=component,
+            entity=name,
+            field="unit_size_mw",
+        )
+        for component, name, source in rows[:MOST_PLANTS]
+    ]
+    if more := rows[MOST_PLANTS:]:
+        out.append(
+            _row(
+                "unit_size:more",
+                f"Unit size ({len(more)} more plants)",
+                None,
+                "one unit each, or the size of the island settings",
+                "default",
+                "no unit size was entered, and it decides how much fails at once",
+                ASSET_SECTION,
+            )
+        )
+    return out
+
+
+def run_assumptions(
+    n, cfg: Any, template: dict | None, island: dict | None = None
+) -> list[dict]:
     """The rows, goal fields first. ``n`` None (no network loaded) gives the
-    goal rows alone; ``cfg`` is a SolverConfig or its dict."""
+    goal rows alone; ``cfg`` is a SolverConfig or its dict; ``island`` the
+    project's island settings, which can name a unit size."""
     rows = _goal_rows(cfg, template)
     if n is not None:
         rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
+        rows += unit_size_rows(n, cfg, island)
     return rows
 
 

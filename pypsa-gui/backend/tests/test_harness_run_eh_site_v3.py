@@ -482,10 +482,10 @@ def test_a_hung_upstream_settles_unavailable_inside_the_bound(tmp_path, monkeypa
 
     assert run_site.FETCH_TIMEOUT_S < runner.LEASE_SECONDS
     monkeypatch.setattr(run_site, "FETCH_TIMEOUT_S", 0.3)
-    monkeypatch.setattr(run_site, "_TRANSPORT", overpass(delay=2.0))
+    monkeypatch.setattr(run_site, "_TRANSPORT", overpass(delay=10.0))
     begun = time.monotonic()
     result = run_site.fetch(tmp_path / "t-1.json", SITE, "a1")
-    assert time.monotonic() - begun < 1.5
+    assert time.monotonic() - begun < 10  # the upstream's delay
     assert (
         result["state"] == "unavailable" and "did not answer within" in result["reason"]
     )

@@ -136,7 +136,7 @@ def unit_nameplate_mw(u) -> float:
     return nameplate if math.isfinite(nameplate) else 0.0
 
 
-def elcc_candidates(n, cfg=None) -> list[dict]:
+def elcc_candidates(n, cfg=None, island=None) -> list[dict]:
     """
     Every asset in ``n`` whose capacity credit this module can price, as
     ``[{kind, name, nameplate_mw}, …]`` sorted by nameplate DESCENDING with
@@ -187,7 +187,8 @@ def elcc_candidates(n, cfg=None) -> list[dict]:
     scope = loop_scope(n)
     side = fleet_side(n, scope)
     must_take = must_take_generators(side)
-    inputs = assemble_fleet(n, scope, side=side, vre_assets=must_take, cfg=cfg)
+    inputs = assemble_fleet(n, scope, side=side, vre_assets=must_take, cfg=cfg,
+                            island=island)
 
     # Phase 12c-pre: a profiled unit's nameplate for the bracket is its
     # best hour, max_h(a_{i,h}) — the firm block then dominates the unit
@@ -290,6 +291,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     set — the v2 review's MINOR 10, closed by construction rather than by
     trust. Content, never ``id()``.
     """
+    from services.adequacy.plant_chain import plant_key
+
     h = hashlib.sha256()
     for u in inputs.units:
         prof = getattr(u, "profile", None)
@@ -302,6 +305,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         # review, finding 4).
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
         h.update(b"\x1e")
+        h.update(plant_key(u))
     h.update(b"\x1d")
     for st in inputs.storage:
         cs = getattr(st, "capacity_series", None)
@@ -309,6 +313,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
                  f"{float(st.eff_store)!r}\x1f{float(st.eff_dispatch)!r}\x1f"
                  f"{float(getattr(st, 'q', 0.0))!r}\x1e".encode())
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
+        es = getattr(st, "energy_series", None)
+        h.update(b"" if es is None else b"\x1f" + np.asarray(es, dtype=np.float64).tobytes())
         h.update(b"\x1e")
     h.update(b"\x1d")
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())

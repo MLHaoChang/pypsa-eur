@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 
 from gridspine.static import harmonic_filter as hf
+from gridspine.static import harmonics as hm
 from services import campus_electrical_service as ce
 from services import equipment_schedule as es
 from services.library.defaults_pack.loader import load_defaults_pack
@@ -25,7 +26,7 @@ from tests.test_equipment_schedule import _run
 PRICE = 18920.0  # EUR per fundamental Mvar, defaults pack 2026-12-18
 
 
-def _site(source="", spectrum=None, bank_mvar=None, i_l=40.0):
+def _site(source="", spectrum=None, bank_mvar=None, i_l=40.0, sk_max_mva=500.0):
     """The engine tests' one-bus site (``tests/gridspine/test_harmonic_filter.py``)."""
     net = pp.create_empty_network(sn_mva=100.0, f_hz=60.0)
     b = pp.create_bus(net, vn_kv=33.0, name="PoC")
@@ -58,6 +59,8 @@ def _site(source="", spectrum=None, bank_mvar=None, i_l=40.0):
         poc_bus=b,
         cases={"max": (800.0, 0.1), "min": (500.0, 0.1)},
         buses=[("PoC", b, 33.0, None)],
+        sk_max_mva=sk_max_mva,
+        limits=hm.Limits(thd_pct=50.0),
     )
 
 
@@ -65,7 +68,7 @@ CHOSEN = dict(
     spectrum="5: 20, 6: 0.5, 7: 14"
 )  # a single-tuned set is chosen; C-type sets are rejected
 INDICATIVE = dict(
-    bank_mvar=21.0, i_l=60.0
+    bank_mvar=21.0, i_l=60.0, sk_max_mva=None
 )  # no unit input: IEEE 519 unknown, a resonance near the 5th
 NONE_NEEDED = dict(spectrum="5: 8, 7: 6")
 NO_PASS = dict(source="6-pulse")
@@ -121,6 +124,7 @@ def test_a_chosen_set_is_one_row_per_branch_priced_per_mvar(tmp_path):
             f"{chosen['trigger']}: tuned to h {b.h_n:.2f}, Q {b.quality:g}"
         )
         assert hf.C2_SPEC not in r["governing"]
+        assert r["governing"].endswith(hf.NO_BACKGROUND)
     assert assumptions[-1] == {
         "applies_to": "filter",
         "name": "filter_price",
@@ -163,7 +167,7 @@ def test_an_indicative_best_builds_nothing_and_names_the_missing_source(tmp_path
     assert (r["quantity"], r["rating"], r["capex_eur"]) == (0, None, None)
     assert (
         r["source"] == "not sized"
-        and r["governing"] == f"not sized: {hf.NONE_KNOWN}drive"
+        and r["governing"] == f"not sized: {hf.NONE_KNOWN}drive. {hf.NO_SK_MAX}"
     )
     assert not [a for a in assumptions if a["applies_to"] == "filter"]
 
@@ -205,9 +209,9 @@ def test_a_filter_for_the_known_sources_only_is_one_row_without_a_price(tmp_path
         (
             NONE_NEEDED,
             "computed",
-            "none needed: IEEE 519 passes and no resonance flags",
+            "none needed: IEEE 519, the harmonic voltage limits and the resonance scan",
         ),
-        (NO_PASS, "not sized", "not sized: no candidate passes at every corner"),
+        (NO_PASS, "not sized", "not sized: no candidate passes at every fault level"),
         (
             dict(source="", spectrum=None),
             "not sized",
@@ -249,3 +253,25 @@ def test_a_run_from_before_the_design_says_to_run_again(tmp_path):
         "not sized",
         0,
     )
+
+
+def test_a_set_with_no_stated_maximum_is_no_purchase_and_says_what_to_enter(tmp_path):
+    """E6-02: the same site buys a filter only once someone states the highest fault level."""
+    (r,), assumptions = _filters(tmp_path, hf.design(_site(**CHOSEN, sk_max_mva=None)))
+    assert (r["source"], r["quantity"], r["capex_eur"]) == ("not sized", 0, None)
+    assert r["governing"] == f"not sized. {hf.NO_SK_MAX}"
+    assert not [a for a in assumptions if a["applies_to"] == "filter"]
+
+
+def test_the_screen_asks_for_the_missing_maximum_in_the_same_words():
+    from pathlib import Path
+
+    words = Path(__file__).parents[2] / "frontend/src/pages/harmonicFilterWords.ts"
+    for text in (
+        hf.NO_SK_MAX,
+        hf.NO_SK_MIN,
+        hf.NO_SK_BOTH,
+        hf.NO_U_LIMITS,
+        hf.NO_BACKGROUND,
+    ):
+        assert f'"{text}"' in words.read_text(encoding="utf-8")

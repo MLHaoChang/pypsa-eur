@@ -124,6 +124,49 @@ def test_an_asset_rate_is_not_assumed_but_a_missing_repair_time_is():
     assert "mttr:Generator:gas" not in _keys(run_assumptions(n, {}, None))
 
 
+def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone():
+    n = _net()
+    n.generators.loc["gt", "mttr_hours"] = 500.0
+    rows = run_assumptions(n, {}, None)
+    assert "outage_rate:Generator:gas" not in _keys(rows)
+    row = _row(rows, "outage_rate:Generator:gas:own_repair_time")
+    assert row["shown"] == "5 % forced outage rate on demand"
+    assert row["reason"].endswith(". The repair time is the asset's own")
+    # An empty basis is none.
+    n.generators["outage_rate_basis"] = ""
+    assert run_assumptions(n, {}, None) == rows
+    # A basis on its own changes the reason, never the rows a stored study is
+    # compared by (``provenance_graph.eh_study``).
+    n.generators.loc["gt", "outage_rate_basis"] = "FOR"
+    with_basis = run_assumptions(n, {}, None)
+    assert [(r["key"], r["value"]) for r in with_basis] == [
+        (r["key"], r["value"]) for r in rows
+    ]
+    row = _row(with_basis, "outage_rate:Generator:gas:own_repair_time")
+    assert row["reason"].endswith(
+        ". The repair time is the asset's own. The rate basis entered on “gt” is not used, "
+        "because it has no outage rate of its own. To use it, enter a rate too"
+    )
+
+
+def test_the_assets_whose_basis_is_not_used_are_named_up_to_five():
+    n = _net()
+    for i in range(6):
+        n.add(
+            "Generator",
+            f"b{i}",
+            bus=n.generators.at["gt", "bus"],
+            carrier="gas",
+            p_nom=1.0,
+        )
+    n.generators.loc[[f"b{i}" for i in range(6)], "outage_rate_basis"] = "FOR"
+    row = _row(run_assumptions(n, {}, None), "outage_rate:Generator:gas")
+    assert row["reason"].endswith(
+        ". The rate basis entered on “b0”, “b1”, “b2”, “b3”, “b4” and 1 more is not used, "
+        "because they have no outage rate of their own. To use it, enter a rate too"
+    )
+
+
 def test_an_asset_rate_without_a_basis_is_assumed_forced_outage():
     n = _net()
     n.generators.loc["gt", "outage_rate_value"] = 0.02
@@ -611,10 +654,10 @@ def test_the_report_lists_what_the_run_assumed():
     payload = ev.sections[C.TEMPLATE_LEDGER].payload
     table = C.template_ledger_table(payload, "/x")
     labels = [r[0] for r in table.rows]
-    assert any("Simulation runs" in label for label in labels)
+    assert any("Draws at the first look" in label for label in labels)
     assert any("battery" in label.lower() for label in labels)
-    run = [r for r in table.rows if "Simulation runs" in r[0]][0]
-    assert run[1] == "500 runs" and "assumed by the run" in run[3].lower()
+    run = [r for r in table.rows if "Draws at the first look" in r[0]][0]
+    assert run[1] == "500 draws" and "assumed by the run" in run[3].lower()
     # Without a run, the payload is as before (the evidence hash unchanged).
     plain = collect_evidence(
         study_report=None, eh_report=None, worksheet=None, template_ledger=meta

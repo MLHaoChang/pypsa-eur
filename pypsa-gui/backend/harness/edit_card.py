@@ -1109,10 +1109,11 @@ _SOLVER_WORDS: dict[str, tuple[str, str, dict | None]] = {
     "inflation_rate": ("Inflation rate", "", None),
     "default_lifetime": ("Default lifetime", "yr", None),
     "auto_discount_periods": ("Discount periods automatically", "", None),
+    "co2_price_pays_removal": ("Pay for removed CO\u2082 at this price", "", None),
     "voll": ("Price of undelivered energy", "EUR/MWh", None),
     "target_lole_h": ("Allowed shortfall", "h/yr", None),
     "ens_cap_permyriad": ("Energy strictness", "\u2031 of demand", None),
-    "mc_draws": ("Simulation runs per check", "", None),
+    "mc_draws": ("Draws at the first look", "", None),
     "site_archetype": ("Site type", "", {
         "strong_grid": "Strong \u2014 import whenever needed", "weak_flexible": "Weak or limited",
         "off_grid": "None \u2014 the site runs as an island"}),
@@ -1952,7 +1953,7 @@ def _stored_project_settings(args: dict) -> dict:
         project_dir = project_registry.project_dir(project)
     try:
         meta = json.loads((project_dir / "metadata.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         _refuse("project_unsaved", f"Save '{project.name}' before changing its settings.", 409)
     table = meta.get(project_settings.SETTINGS_KEY) if isinstance(meta, dict) else None
     return table if isinstance(table, dict) else {}

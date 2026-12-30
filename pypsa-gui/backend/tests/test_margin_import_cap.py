@@ -500,6 +500,14 @@ def test_a_grid_import_tag_on_a_non_electrical_link_is_ignored(end):
     ends[end] = "h"
     n.add("Link", "hx", p_nom=5.0, carrier="heat", **ends)
     n.links.at["hx", "eh_role"] = "grid_import"
+    # For a battery the tag does say "grid connection", as in the simulation.
+    for field, value in {
+        "relief_control": "automatic",
+        "relief_protects": '["hx"]',
+        "relief_response_s": 1.0,
+        "relief_failure_on_demand": 0.0,
+    }.items():
+        n.storage_units[field] = value
     f = reserve_margin_facts(n, _cfg())
     assert _per(f)["firm_fixed_mw"] == _PLAIN_BEFORE["periods"]["ALL"]["firm_fixed_mw"]
 

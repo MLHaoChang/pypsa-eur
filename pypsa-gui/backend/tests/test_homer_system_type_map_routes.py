@@ -8,6 +8,7 @@ deleted, G8 one study slot, G9 schema version).
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -84,7 +85,7 @@ def test_a_three_by_three_map_names_each_winner_and_its_gap(
     )
     rec = _wait(client, "tm-all", sid)
     assert rec["status"] == "done", rec
-    assert rec["schema_version"] == 1 and rec["stale"] is False
+    assert rec["schema_version"] == 2 and rec["stale"] is False
     assert [(c["i"], c["j"]) for c in rec["cells"]] == [
         (i, j) for i in range(3) for j in range(3)
     ]
@@ -99,6 +100,26 @@ def test_a_three_by_three_map_names_each_winner_and_its_gap(
         assert c["runner_up_gap_eur_per_year"] > 0
     assert [a["values"] for a in rec["axes"]] == [[0.5, 1.0, 2.0], [1.0, 2.0, 3.0]]
     assert _var_rows(session_local, "tm-all") == [] and rec["forks_left"] == []
+
+
+def test_the_finished_map_keeps_its_notes_and_its_axis_names(
+    client, studies_on, install_network, arch_solver, monkeypatch
+):
+    """The file written at the end is what every later reader gets, not the live record."""
+    from services.study import system_type_map as M
+
+    said = ["The genset fuel price also changes the fuel cost of the boiler."]
+    monkeypatch.setattr(M, "notes", lambda *a, **k: said)
+    monkeypatch.setattr(M, "axis_label", lambda v, _com: f"{v.label}, in this project")
+    sid = _project(client, install_network, "tm-notes")
+    assert client.post(_url("tm-notes", sid), json=_body()).status_code == 202
+    rec = _wait(client, "tm-notes", sid)
+    assert rec["status"] == "done", rec
+    assert rec["notes"] == said
+    assert [a["label"] for a in rec["axes"]] == [
+        "Genset fuel price, in this project",
+        f"{M.VARIABLES['load'].label}, in this project",
+    ]
 
 
 def test_each_cell_reaches_its_fork_with_both_multipliers(
@@ -153,7 +174,11 @@ def test_each_cell_reaches_its_fork_with_both_multipliers(
 def test_a_request_the_map_cannot_compute_is_refused_before_anything_starts(
     client, studies_on, install_network, arch_solver, patch, code
 ):
-    sid = _project(client, install_network, "tm-bad")
+    def install(n, name):
+        n.generators.loc["pv", ["capital_cost", "overnight_cost"]] = [0.0, float("nan")]
+        install_network(n, name=name)  # a PV without any price
+
+    sid = _project(client, install, "tm-bad")
     r = client.post(_url("tm-bad", sid), json=_body(**patch))
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["error_kind"] == code
@@ -217,6 +242,28 @@ def test_a_map_from_before_a_solve_rule_reads_stale_until_it_runs_again(
     assert run() is False and client.get(url).json()["stale"] is False
 
 
+def test_the_map_records_the_rules_of_its_own_base_whichever_project_is_open(
+    client, studies_on, install_network, arch_solver, project_storage_dir, monkeypatch
+):
+    from tests.test_island_inputs_in_solve_fingerprint import island_file
+
+    from services.adequacy.island_config import SIDECAR_NAME
+    from services.solver import solve_rules
+    from services.solver.island import load_project_island
+
+    monkeypatch.setattr(solve_rules, "RULES", {})
+    sid = _project(client, install_network, "tm-own")
+    _project(client, install_network, "tm-bare")
+    (project_storage_dir("tm-own") / SIDECAR_NAME).write_text(json.dumps(island_file()))
+    reads = {"island": (1, lambda n, cfg: load_project_island() is not None)}
+    monkeypatch.setattr(solve_rules, "RULES", reads)
+    assert client.post("/api/projects/tm-bare/activate").status_code == 200
+    axis = {"variable": "load", "values": [1, 2]}
+    fuel = {"variable": "genset_fuel_price", "values": [1, 2]}
+    client.post(_url("tm-own", sid), json=_body(architectures=["pv"], x=axis, y=fuel))
+    assert _wait(client, "tm-own", sid)["solve_rules"] == {"island": 1}
+
+
 def test_an_edited_base_reads_stale_and_an_unknown_schema_is_not_evaluated(
     client, studies_on, install_network, arch_solver, project_storage_dir
 ):
@@ -253,6 +300,16 @@ def test_an_edited_base_reads_stale_and_an_unknown_schema_is_not_evaluated(
     assert (
         got["status"] == "not_evaluated" and got["reason"] == "unknown_schema_version"
     )
+    assert "message" not in got  # a newer app's map: nothing to say about a fix
+    store.save_aux(
+        project_storage_dir("tm-stale"),
+        sid,
+        "system_type_map",
+        {**rec, "schema_version": 1},
+    )
+    got = client.get(_url("tm-stale", sid)).json()
+    assert got["status"] == "not_evaluated"
+    assert got["message"].endswith("so its results are not shown. Run the map again.")
 
 
 def test_abort_leaves_the_cells_not_reached_and_no_fork(

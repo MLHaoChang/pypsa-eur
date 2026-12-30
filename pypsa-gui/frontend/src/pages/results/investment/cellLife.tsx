@@ -1,6 +1,6 @@
 import type { BatteryWear, OutOfRange } from '../../../api/results'
 import type { ShortLivedCells } from '../../../api/types'
-import { fmtPower } from '../../../utils/format'
+import { fmtPower, fmtPrice } from '../../../utils/format'
 import { money } from '../../../utils/money'
 
 const LISTED = 5
@@ -90,14 +90,14 @@ export function wearWords(name: string, wear: BatteryWear[] | undefined, notChar
     out.line = `With this use${when} the cells last ${yearsText(w.life_years)} years, not ${yearsText(w.stated_years)}. `
       + `The sizing counts ${money(w.eur_per_year, 'EUR')} a year for this wear. `
       + 'It does not count that worn cells store less, so it expects too much from the battery in later years.'
-    out.details.push('This wear cost is not a payment. The investment case uses whole years.')
+    out.details.push('This wear cost is not a payment. The investment case uses whole years, and counts that worn cells store less.')
     if (w.life_years < 3) out.warnings.push("The cells last less than 3 years, so the wear cost is less exact. Check the battery's size and use.")
   }
   if (mine.some(x => x.may_be_too_small)) {
     out.warnings.push('The battery runs in shallow cycles. The wear cost is then too high, and the battery may be sized too small.')
   }
   if (w.own_cost > 0) {
-    out.warnings.push(`${built ? 'The battery also' : 'It'} has a running cost of ${w.own_cost} €/MWh. If that stands for wear, wear is counted twice: set it to 0 ${built ? '' : 'in Issues '}and solve again.`)
+    out.warnings.push(`${built ? 'The battery also' : 'It'} has a running cost of ${fmtPrice(w.own_cost)}. If that stands for wear, wear is counted twice: set it to 0 ${built ? '' : 'in Issues '}and solve again.`)
   }
   if (w.before_mw != null) {
     out.details.push(`Before this solve the size was ${fmtPower(w.before_mw, 1)}. This is the first solve that counts wear; other changes since then also play a part.`)

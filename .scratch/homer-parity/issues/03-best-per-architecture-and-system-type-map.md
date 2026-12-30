@@ -3,7 +3,7 @@
 
 # 03 — Results: best system per architecture, winning-system-type map, grid-extension break-even
 
-Status: ready-for-agent; audit 2026-11-25: 03c done (#1435), 03d done (#1468); 03a service on master (`services/study/supply_architectures.py`, `test_homer_supply_architectures.py`; no own PR merge commit found); 03b-1 merged (#1617, runner, route, chat tools); left: 03b-2 the winner-map UI (no frontend consumer on master)
+Status: ready-for-agent; audit 2026-11-25: 03c done (#1435), 03d done (#1468); 03a service on master (`services/study/supply_architectures.py`, `test_homer_supply_architectures.py`; no own PR merge commit found); 03b-1 merged (#1617, runner, route, chat tools); left: 03b-2 the winner-map UI (no frontend consumer on master); partly done, checked 2026-12-30; left: The comparison and grid-extension figures exist, but there is no screen for the map of which system type wins.
 Model: Sonnet for 03b and 03c; Opus for 03a
 Reviewer: GK B; UX for 03b (and 03c if it adds a UI input)
 Blocked by: 03b blocked by 03a; 03c independent

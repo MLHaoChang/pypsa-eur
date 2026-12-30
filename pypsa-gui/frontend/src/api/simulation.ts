@@ -86,14 +86,23 @@ export interface CostBreakdown {
   capex_expansion_lifetime: number | null
   opex: number
   total: number
+  // What the CO₂ price costs, already inside `opex` and `total`. The penalty for
+  // unserved energy is in neither. Optional: an older response has no such field.
+  co2_cost?: number | null
+  // What the CO₂ price pays for removed CO₂: 0 or below, inside `opex` and `total`.
+  co2_removal_credit?: number | null
   // False when the backend could not resolve an upfront cost for some
   // component class. Optional because a response cached from a backend older
   // than this field has no opinion; read it as `!== false`, never `=== true`.
   capex_lifetime_available?: boolean
+  /** What the plan counts for lines it sized in a ring (E1-42), one text each. */
+  ring_notes?: string[]
   // Σ curtailment_t × curtailment_cost over renewables that opted in.
   // Already weighting-aware (snapshot × period years). Zero unless the
   // user set curtailment_cost > 0 on a renewable generator.
   curtailment_cost: number
+  /** What the converter (PCS) and STATCOM sizes rest on; empty without them. */
+  pcs_statcom_notes?: string[]
   // CAPEX-expansion bucket for StorageUnit + Store only — quick "how much
   // of the new investment goes into storage" KPI for the cost overview.
   fuel?: Array<{
@@ -130,6 +139,10 @@ export interface CostBreakdown {
     opex: number
     fom?: number
     total: number
+    /** What the CO₂ price costs in the period, inside `opex`. */
+    co2_cost?: number | null
+    /** What the CO₂ price pays for removed CO₂ in the period: 0 or below, inside `opex`. */
+    co2_removal_credit?: number | null
     by_component: Array<{ component: string; capex: number; opex: number; fom?: number }>
     // Per-carrier breakdown WITHIN the period. Lets the Dispatch tab's
     // "OPEX by carrier" section respect the period selector (when a
@@ -169,8 +182,8 @@ export interface CostBreakdown {
 //   build_year       — optional; only present when the asset carries one.
 export type AssetCostMap = Record<string, Record<string, {
   // Annuitised INVESTMENT per unit of capacity per year (PyPSA's
-  // `capital_cost` accessor, no FOM).
-  capital_cost: number
+  // `capital_cost` accessor, no FOM). null: a switched-off part without one.
+  capital_cost: number | null
   // Fixed O&M per unit of capacity on the SAME basis as capital_cost: the
   // typed annual figure × the share of a year the model covers.
   fom_cost: number
@@ -178,9 +191,9 @@ export type AssetCostMap = Record<string, Record<string, {
   fom_cost_annual?: number
   // capital_cost + fom_cost — PyPSA's `periodized_cost`, the coefficient the
   // LP objective paid per unit of optimised capacity. This is the asset's
-  // fixed cost; the "Annualised" cost mode reads it so the per-asset table
+  // fixed cost, null without a capital cost; the "Annualised" cost mode reads it so the per-asset table
   // agrees with cost_breakdown.capex and the Economics tab's fixed cost.
-  fixed_cost: number
+  fixed_cost: number | null
   overnight_cost: number | null
   overnight_cost_pv: number | null
   overnight_cost_available?: boolean
@@ -231,12 +244,39 @@ export interface LcohPeriodEntry {
 // `services/adequacy/mc.py`'s metrics dict and `services/adequacy/elcc.py`'s
 // nine-key row VERBATIM. Renaming anything here would fork the contract.
 
+/** How a reliability run treats one battery (`grid_connection.BatteryUse`). */
+export interface BatteryUse {
+  battery: string
+  use: 'held' | 'controlled' | 'off_grid' | 'connection_unknown' | 'not_counted'
+  code: string | null
+  reason: string | null
+  /** The control's fields that an incomplete statement lacks. */
+  missing: string[]
+  component?: 'StorageUnit' | 'Store' | null
+}
+
+/** BATTERY-RELIEF-2: how the batteries count, in the engine's words, and the figure the other way where it differs. */
+export interface BatteryResult {
+  uses: BatteryUse[]
+  notes: string[]
+  /** How many of the first `notes` explain the rule itself. */
+  rule_notes?: number
+  connection_unknown?: { cause: string; names: string[] }[]
+  beside?: {
+    id: 'battery_help' | 'without_control'; lole_hours: number; lole_h_per_year?: number
+    by_period?: Record<string, { lole_hours: number }>
+  }
+}
+
 /** §2.5 metrics dict. Both intervals arrive as 2-element lists over JSON. */
 export interface McMetrics {
   site_assumed?: SiteAssumed[]
+  batteries?: BatteryResult
+  one_unit?: OneUnit | null
   lole_hours: number
-  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
-  lole_ci: [number, number] | null
+  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the goal (E4-32),
+   *  without an upper end for a plan that misses it; the usual 95 % one without a goal. */
+  lole_ci: [number, number | null] | null
   eue_mwh: number
   eue_ci: [number, number] | null
   /** Phase 12c: each period carries its own interval (a per-period ELCC row
@@ -247,6 +287,9 @@ export interface McMetrics {
   }>
   n_samples: number
   converged?: boolean
+  /** Without a goal (E4-32): whether the figure is as precise as asked, and whether a stop ended the drawing. */
+  precise?: boolean
+  stopped?: boolean
   /** "hours_per_year" only when the modelled horizon really is a year. */
   time_basis: string
   horizon_years?: number | null
@@ -291,7 +334,8 @@ export interface EhStage {
   period: string
   years: number
   lole_h_per_year: number
-  lole_ci_h_per_year: [number, number]
+  /** No upper end where the goal is missed (E4-32). */
+  lole_ci_h_per_year: [number, number | null]
   /** The certification's words or `lole_verdict`'s; null without a goal. */
   verdict: string | null
   resolution_floor_h_per_year?: number | null
@@ -314,6 +358,17 @@ export interface McGoalVerdict {
   settle_reason: string | null
   /** What a pass rests on, in words (E4-43: the fuel is taken as endless). */
   holds?: string
+  /** E4-32: why the goal stayed undecided and what to do, in words; absent when decided. */
+  undecided?: string
+  /** Only one of the results with and without the batteries' help meets the goal, or the run stopped before the
+   *  second one: `settle_reason` says which, and no draw count settles it. */
+  undecided_by_battery?: boolean
+  /** E4-32: the range that decided the goal, over the horizon. */
+  range_h?: [number, number | null]
+  /** A stop ended the drawing before everything was decided. */
+  stopped?: boolean
+  /** The goal depends on how full the storage starts, or the run stopped before the second one: see `settle_reason`. */
+  undecided_by_start?: boolean
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
@@ -372,6 +427,8 @@ export interface McResult {
    *  a later vintage is not yet built (`partial`), with the one sentence that
    *  says so. Absent on pre-phase payloads. */
   activity?: ActivitySummary
+  /** E4-32: the draws of the simulation behind `elcc` and `elcc_portfolio`, one of its own; absent without them. */
+  elcc_draws?: number
   /** Phase 12c: the profile-bearing fleet priced as ONE portfolio, per
    *  period, beside the reserve margin's own credit for the same group. A
    *  SIBLING of `elcc`, never a row in it; `null` when not requested. */
@@ -381,6 +438,7 @@ export interface McResult {
     name: string
     rate_source: string
     library_citation?: string | null
+    mttr_source?: string | null
   }[]
   /** P7: storage rate provenance (missing entries omitted by the engine). */
   storage_provenance?: {
@@ -442,13 +500,27 @@ export interface ElccPortfolioBlock {
 export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** dc-expert 02: set when the run cannot stand beside the COPT shown: it measured another solve, or
+   *  is from before runs named theirs. `solve_note` is the backend's sentence, printed as it comes. */
+  solve_match?: 'other' | 'unknown'
+  solve_note?: string
+  /** With `solve_match: 'other'`: the sentence for a panel with no COPT result to compare with. */
+  stale_note?: string
+  /** What the last study sized and this run's fleet leaves out, in the backend's sentence. */
+  left_out?: import('../pages/results/LeftOutLine').LeftOut
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'
   result: McResult | null
+  /** Why a finished study states no hours; `result` is then null. */
+  not_decided?: string | null
   error: string | null
+  /** E4-32: where the drawing stands while it runs. */
+  drawing?: LoopDrawingState | null
   started_at?: number
   finished_at?: number
 }
@@ -506,8 +578,9 @@ export interface CouplingMcBlock {
   engine: string
   fidelity: string
   lole_hours: number
-  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
-  lole_ci: [number, number] | null
+  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the plan
+   *  (E4-27; no upper end for a plan that misses), or a 95 % one in a loop without `draws_limit`. */
+  lole_ci: [number, number | null] | null
   eue_mwh: number
   eue_ci: [number, number] | null
   n_samples: number
@@ -523,6 +596,8 @@ export interface CouplingIteration {
   condition: string | null
   /** null on every non-solved iterate — an infeasible solve has no cost. */
   cost_eur: number | null
+  /** Why a solved iterate has no cost, in words. */
+  cost_reason?: string | null
   ens_mwh: number | null
   cap_mwh: number | null
   binding: string | null
@@ -535,6 +610,18 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
+/** E4-27: where the plan being priced stands; `rare_runs` while outages too rare to draw are simulated on their own. */
+export type LoopDrawingState = LoopDraws | { rare_runs: true }
+
+export interface LoopDraws {
+  draws: number
+  /** The count at which it will probably be decided; null when no count would, as far as can be seen. */
+  expected_draws: number | null
+  limit_draws: number
+  seconds_left: number | null
+  seconds_left_at_most: number
+}
+
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
   /** E4-03: the time steps' length; absent when every step is one hour. */
@@ -542,15 +629,23 @@ export interface CouplingLoopPayload {
   status: CouplingLoopStatus
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   site_assumed?: SiteAssumed[]
+  batteries?: BatteryResult
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   eps0: number
   max_solves: number
@@ -563,7 +658,7 @@ export interface CouplingLoopPayload {
    *  time limit), or `raised: …` when it raised. `base_restored` is false
    *  only when that final re-solve did not put the plan in place. */
   base_restore_status?: string | null
-  /** 95% CI upper bound cleared the target. Reported, never iterated for. */
+  /** The range's upper end cleared the target. Reported, never iterated for. */
   confident: boolean
   eps_star: number | null
   /** Smallest NONZERO LOLE these draws can resolve; null when unknowable. */
@@ -575,10 +670,13 @@ export interface CouplingLoopPayload {
   final: CouplingIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: CouplingIteration | null
+  /** Why no plan can be judged at all: the study then has no nearest one. */
+  not_decided?: string | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
   no_failure_data?: NoFailureData | null
+  one_unit?: OneUnit | null
   warning: string
   error: string | null
   started_at?: number
@@ -634,6 +732,8 @@ export interface MarginIteration {
   condition: string | null
   /** null on every non-solved iterate — an infeasible solve has no cost. */
   cost_eur: number | null
+  /** Why a solved iterate has no cost, in words. */
+  cost_reason?: string | null
   ens_mwh: number | null
   /** ALWAYS null for this lever (spec §2.2): the margin has no energy cap,
    *  and the route returns `cap_mwh=None` deliberately so the controller's
@@ -655,9 +755,12 @@ export interface MarginLoopPayload {
   clock?: StepClock | null
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   site_assumed?: SiteAssumed[]
+  batteries?: BatteryResult
   /** ★ THE DISCRIMINATOR (spec §3). The solver-config FIELD this study
    *  writes — `restoreSentence` takes its field name from here, so a margin
    *  run can never tell the user to set the energy cap's field. */
@@ -671,7 +774,12 @@ export interface MarginLoopPayload {
   target_lole_h: number
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   /** The margin the search STARTED from — measured by the probing solve
    *  (spec §2.3), never a user parameter. Null until the probe lands. */
@@ -710,10 +818,13 @@ export interface MarginLoopPayload {
   final: MarginIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: MarginIteration | null
+  /** Why no plan can be judged at all: the study then has no nearest one. */
+  not_decided?: string | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
   no_failure_data?: NoFailureData | null
+  one_unit?: OneUnit | null
   warning: string
   error: string | null
   started_at?: number
@@ -947,12 +1058,18 @@ export interface EhAssumedRanges {
   /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
   good_h_per_year?: number | null
   bad_h_per_year?: number | null
+  /** The hours at the average of how often a plant's units fail together: shown, while the two cases decide. */
+  average_h_per_year?: number | null
+  /** With an average: the two cases differ in assumed failure data too. */
+  failure_data?: boolean
   /** The periods the two cases are for, only where both miss the goal in different ones (the review gives them). */
   period?: string
   good_period?: string
   /** Which case the hours in the list of periods are for. */
   stages_note?: string
 }
+/** Plants whose unit size is only assumed, mostly as one unit; `text` stands right after the verdict. */
+export interface OneUnit { rows: { name: string; mw: number; units: number; sizes: string }[]; text: string }
 /** Supply without failure data, counted as never failing. */
 export interface NoFailureData {
   names: string[]; text: string
@@ -1004,6 +1121,7 @@ export interface EhFleetScope {
 
 /** `sections.certification.payload` from the mc_certify stage. */
 export interface EhCertificationPayload {
+  batteries?: BatteryResult | null
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
@@ -1019,6 +1137,8 @@ export interface EhCertificationPayload {
   rare_outages_held?: EhRareOutagesHeld | null
   /** The units whose fuel the study takes as endless (E4-43). */
   fuel_assumed?: string[]
+  /** Why the goal is open where it depends on how full the storage starts. */
+  undecided_by_start?: string
   metric?: string
   target_lole_h?: number | null
   /** LOLE per YEAR (the report headline). */
@@ -1030,13 +1150,17 @@ export interface EhCertificationPayload {
   lole_h_per_horizon?: number | null
   horizon_years?: number | null
   target_lole_h_per_horizon?: number | null
-  lole_ci?: [number, number] | number[] | null
+  /** Over the whole horizon; no upper end for a missed goal (E4-32). */
+  lole_ci?: (number | null)[] | null
+  /** E4-32: why the study stayed undecided and what to do, in words. */
+  undecided?: string | null
+  stopped?: boolean
   eue_mwh?: number | null
   n_samples?: number | null
   draws_requested?: number | null
   converged?: boolean | null
   resolution_floor_h?: number | null
-  /** template-e2e 21: the target is under the floor; `min_draws` resolve it (null for a zero target). */
+  /** Studies before E4-32 only. template-e2e 21: the target is under the floor; `min_draws` resolve it (null for a zero target). */
   below_floor?: boolean | null
   min_draws?: number | null
   time_basis?: string | null
@@ -1066,11 +1190,14 @@ export interface EhFrontierPayload {
 export interface EhFrontierPoint {
   target_permyriad: number
   status: string
+  /** Why there is no cost, in words. */
+  cost_reason?: string | null
   point?: {
     cap_mwh?: number
     achieved_ens_mwh?: number
     achieved_shed_hours?: number
-    total_system_cost_eur?: number
+    /** Null on a target that solved without an established cost. */
+    total_system_cost_eur?: number | null
     engine?: string
     fidelity?: string
   } | null
@@ -1104,6 +1231,8 @@ export interface EhReferenceDesignReport {
   stale?: boolean
   /** Export route only: the study record's `edited_since_study`. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
   /** The cause in words. */
@@ -1220,7 +1349,8 @@ export interface EhReadiness {
   dtc: { derivable: boolean; reason: string | null }
   scr: { status: string; note: string | null; min_scr: number | null }
   storage_units: number
-  class_b: { k: number; closed_import_links: string[]; error: string | null }
+  /** `unsized`: links not swept in this plan that may be once the study sizes it; absent for none. */
+  class_b: { k: number; closed_import_links: string[]; error: string | null; unsized?: number }
   mc_boundary: { ok: boolean; error: string | null; hub_buses?: string[] }
   budget_solves: number
   estimated_solves: number
@@ -1288,16 +1418,23 @@ export type EhReview =
       /** P33b: the network was edited since the study started (independent
        *  of `stale`); null when the record cannot say (Unavailable). */
       edited_since_study?: boolean | null
+      /** The server's reason when it is out of date with no edit; absent otherwise. */
+      out_of_date_note?: string | null
       summary: {
         archetype?: EhArchetype | null
         certified?: boolean | null
+        batteries?: BatteryResult | null
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
         /** Some units burn a fuel the study takes as endless (E4-43). */
         fuel_assumed?: boolean
+        undecided_by_battery?: boolean
+        undecided_by_start?: string
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
+        /** Plants counted as one unit because no unit size was entered: ", if the 40 MW of … (assumed)". */
+        one_unit?: string | null
         /** The sentence above is the verdict: only this supply holds back a reached goal. */
         no_failure_data_holds?: boolean
         /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
@@ -1364,6 +1501,8 @@ export interface EhStudyPayload {
   budget_solves?: number
   /** Calculation steps used so far: 0 at start, live while running (template-e2e 69). */
   solves_consumed?: number
+  /** E4-32: where the certification's drawing stands while it runs. */
+  drawing?: LoopDrawingState | null
   report?: EhReferenceDesignReport | null
   error?: string | null
   started_at?: number
@@ -1373,10 +1512,14 @@ export interface EhStudyPayload {
   /** P33b: true when the network was edited since the study started; null
    *  while running or for a record that cannot say (Unavailable). */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
   /** The cause in words. */
   corrected_since_text?: string
+  /** The electrical model marks other loads as critical than the network does; absent otherwise. */
+  critical_load_note?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }
@@ -1386,6 +1529,8 @@ export interface EhRedundancyOption {
   status: string
   condition?: string | null
   cost_at_target_eur?: number | null
+  /** Why it has no cost, in words. */
+  cost_reason?: string | null
   achieved_ens_mwh?: number | null
   meets_target?: boolean | null
   not_applicable?: boolean
@@ -1400,6 +1545,8 @@ export interface EhRedundancyTable {
   aborted?: boolean
   selection?: { selected_id?: string | null } | null
   selection_error?: string | null
+  /** Set where only some of the solved options keep the reserves for running without the grid. */
+  reserves_note?: string | null
 }
 
 export interface EhLeverOption {
@@ -1408,6 +1555,8 @@ export interface EhLeverOption {
   unit?: string
   status: string
   cost_at_target_eur?: number | null
+  /** Why it has no cost, in words. */
+  cost_reason?: string | null
   achieved_ens_mwh?: number | null
   meets_target?: boolean | null
   ineffective?: boolean
@@ -1418,6 +1567,13 @@ export interface EhLeverOption {
   exceeds_pack_cap?: boolean | null
   /** The engine's plain-words note, e.g. why the pack does not permit it. */
   autonomy_note?: string | null
+  /** Why this import cap was not solved, in words; null when it was. */
+  refusal?: string | null
+  /** The solved size in MW of each connection the solve sizes, where one is smaller than this cap allows,
+   *  or where a cap of 0 MW closes one that keeps a size. */
+  solved_sizes_mw?: Record<string, number> | null
+  /** The largest size in MW of each, where this import cap is above them all and so changes nothing. */
+  cap_without_effect_mw?: Record<string, number> | null
 }
 
 export interface EhLeverTable {
@@ -1425,6 +1581,8 @@ export interface EhLeverTable {
   options?: EhLeverOption[]
   comparable_solved?: number
   skipped_kinds?: string[]
+  /** As in `EhRedundancyTable`; the base design counts too. */
+  reserves_note?: string | null
   honesty_notes?: string[]
   aborted?: boolean
   /** True when a later solve cleared the stored table and this is the kept study report's copy. */
@@ -1445,6 +1603,8 @@ export interface EhDtcContingency {
   critical_unserved_mwh?: number | null
   noncritical_unserved_mwh?: number | null
   cost_at_target_eur?: number | null
+  /** Why it has no cost, in words. */
+  cost_reason?: string | null
   built_p_nom_mw?: number | null
 }
 
@@ -1524,6 +1684,8 @@ export interface ReserveMarginAsset {
   derate_net?: number | null
   /** In how many of the period's peak hours it reaches the site (E1-31). Absent on an older result. */
   peak_hours_reached?: number | null
+  /** Why a battery counts for less than in full: how the margin treats it after a failure. */
+  battery_reason?: string
 }
 
 /** Phase 12b — the net-load window for one period. ALWAYS present on a
@@ -1563,8 +1725,6 @@ export interface DecidingHour {
   at_limit: string[]
   /** Those at their limit that hold back their ring, because power splits by impedance there. */
   split_by?: string[]
-  /** Lines of rings that were built at another size, where the margin is missed. */
-  resized?: string[]
   uncounted: string[]
   /** The lowest hour with another cause. */
   next: { hour: string; firm_mw: number; shut: string[]; at_limit: string[]; split_by?: string[] } | null
@@ -1623,12 +1783,16 @@ export interface ReserveMarginPayload {
   assets: ReserveMarginAsset[]
   /** basis → how many credited assets carried it. */
   derating_bases: Record<string, number>
+  /** How the margin counts each battery. Absent without one, and on a result from before the rule. */
+  batteries?: BatteryResult
+  /** On such an older result: that it still counted the batteries in full. */
+  battery_note?: string
+  /** Batteries drawn as a store with a charger and a discharger, which the margin leaves out. Absent on an older result. */
+  store_batteries?: string[]
   /** Grid imports without outage data, counted as always available. Absent on an older result. */
   imports_without_data?: string[]
   /** Judged by an older rule: the average over the peak hours, not the lowest one. */
   judged_by_average?: boolean
-  /** What the figure can't show: lines in a ring can make it too high. */
-  warning?: string | null
 }
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */
@@ -1666,6 +1830,15 @@ export interface AcPfNotes {
   // Snapshots in which the optimisation's record is incomplete; the flow carries the whole load there.
   no_balance: number
   above_rating: Array<{ generator: string; hours: number; worst_mw: number; limit_mw: number }>
+  /** The reactive limits of the machines that hold a voltage (E2-21); missing or null on a flow from before. */
+  reactive?: {
+    // Still beyond a limit: the bus that balances the grid, and the `unsettled` snapshots, solved without the limits.
+    beyond: Array<{ bus: string; generators: string[]; hours: number; worst_mvar: number; limit_mvar: number; side: 'max' | 'min'; balances: boolean }>
+    // Held at a limit, so the voltage moved; `worst_pu` is farthest from the set point.
+    at_limit: Array<{ bus: string; generators: string[]; hours: number; limit_mvar: number; side: 'max' | 'min'; worst_pu: number; set_pu: number }>
+    unsettled: number
+    not_stated: string[]
+  } | null
   // Largest change against the optimisation, per generator that balances the flow.
   balancing: Array<{ generator: string; max_mw: number }>
   // `max_mw` is null when no snapshot has a solution.
@@ -1692,7 +1865,7 @@ export interface HeadlineCard {
   detail: string | null
   /** LCOE card only (guided-results 04): the year whose money the real LCOE is in; null when not stated. */
   money_year?: number | null
-  /** LCOE card only: its basis line, e.g. "investment case · real basis, 2024 EUR". */
+  /** LCOE card only: its basis line, e.g. "investment case · per MWh generated, after tax · real basis, 2024 EUR". */
   basis?: string
   /** LCOE card only (te-24, LCOE-CAVEAT-1): one sentence when the figure is above the owner's
    *  bound, e.g. "Above € 300/MWh, high for a hospital: …"; null at or below it. */
@@ -1767,22 +1940,28 @@ export function isPricesWithheld(x: unknown): x is PricesWithheld {
   return !!x && typeof x === 'object' && (x as { status?: unknown }).status === 'unavailable'
 }
 
-/** The reactive demand the AC power flow gave each load, and where it came from (LOAD-PF-2). */
+/** The reactive demand the AC power flow gave each load and each link that draws power, and where it came from (LOAD-PF-2). */
 export interface LoadPfRow {
   load: string
-  source: 'project' | 'campus file' | 'assumed'
+  /** Only on a link that draws power (an electrolyser). */
+  component?: 'Link'
+  source: 'project' | 'load' | 'campus file' | 'assumed'
   /** At the load's peak MW; negative = leading; null = the load never draws power. */
   pf: number | null
   /** What the campus file says where the project's own number won over it. */
   pf_campus_file: number | null
+  /** The number typed on the load where its own reactive demand counts first. */
+  pf_load?: number | null
+  /** The number typed on the load counts, not the grid file's 0 Mvar. */
+  file_zero?: boolean
   kind: string | null
 }
 export interface LoadPfStatus {
   /** null = a run from before the loads' power factors were recorded. */
-  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, links?: string[] } | null
+  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, /** An older run: counted at power factor 1. */ links?: string[], /** A load and a link share them, so their number in the campus file was not used. */ shared_names?: string[] } | null
   /** Loads whose power factor in the campus file changed since the run. */
   load_pf_changed?: string[]
-  /** Loads an older run counted at power factor 1, because nothing gave one. */
+  /** Loads, or beside a table the links, that an older run counted at power factor 1, because nothing gave one. */
   loads_at_pf_one?: string[]
   /** "Assumes a power factor for 3 of 5 loads.", for the places that show a figure of the flow elsewhere. */
   load_pf_assumed?: string | null
@@ -2030,6 +2209,8 @@ export const resultsApi = {
     // than a measurement — ADR-0001. Optional so a response from an older
     // backend, which omitted the field entirely, is not read as `false`.
     available?: boolean
+    /** Unserved energy whose cost the solve did not record: the 0 below is no figure. */
+    lost_load_cost_unknown?: boolean
     // revenue / storage charge cost (and opex + LCOE of a carrier holding
     // one) are null on an integer (MIP) solve — see unavailable_reason.
     by_carrier?: Record<string, {
@@ -2128,8 +2309,8 @@ export const resultsApi = {
   startCouplingLoop: (body: CouplingLoopRequestBody) =>
     client.post('/results/coupling_loop', body).then(r => r.data),
   // Asks a running loop to stop. IDEMPOTENT and 200 even when the run is
-  // already finishing: the controller checks the stop event between iterates,
-  // so an abort costs at most the iterate in flight; the loop ran on a
+  // already finishing: the stop event is read before each solve and while
+  // outages are drawn, so an abort costs at most the solve in flight; the loop ran on a
   // private copy, so the user's network is left as it was. 404 only when no
   // loop has ever been recorded.
   // Phase 12e: every study can be stopped. Same contract as the loops' —

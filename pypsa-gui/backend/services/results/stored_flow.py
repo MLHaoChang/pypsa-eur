@@ -126,4 +126,132 @@ def notes(value) -> dict | None:
     if not isinstance(single, list):
         return None
     out["single_buses"] = [text(b) for b in single]
-    return None if None in out["single_buses"] else out
+    if None in out["single_buses"]:
+        return None
+    # E2-21: a flow from before the reactive limits were read has none, and its other notes still hold.
+    if "reactive" in value:
+        out["reactive"] = _reactive(value["reactive"])
+    return out
+
+
+_REACTIVE = {"bus": text, "hours": _count, "limit_mvar": number, "side": text}
+
+
+def _reactive_rows(rows, form: dict) -> list | None:
+    out = [_record(r, form) for r in rows]
+    if None in out:
+        return None
+    for row, stored in zip(out, rows):
+        names = stored.get("generators")
+        row["generators"] = [text(g) for g in names] if isinstance(names, list) else []
+        if (
+            not row["generators"]
+            or None in row["generators"]
+            or row["side"] not in ("max", "min")
+        ):
+            return None
+    return out
+
+
+def _reactive(value) -> dict | None:
+    if not isinstance(value, dict) or not all(
+        isinstance(value.get(k), list) for k in ("beyond", "at_limit", "not_stated")
+    ):
+        return None
+    beyond = _reactive_rows(value["beyond"], {**_REACTIVE, "worst_mvar": number})
+    at_limit = _reactive_rows(
+        value["at_limit"], {**_REACTIVE, "worst_pu": number, "set_pu": number}
+    )
+    names = [text(g) for g in value["not_stated"]]
+    unsettled = _count(value.get("unsettled"))
+    if beyond is None or at_limit is None or unsettled is None or None in names:
+        return None
+    for row, stored in zip(beyond, value["beyond"]):
+        row["balances"] = stored.get("balances") is True
+    return {
+        "beyond": beyond,
+        "at_limit": at_limit,
+        "unsettled": unsettled,
+        "not_stated": names,
+    }
+
+
+#: Where a load's Mvar came from (`gridspine.ingest.load_pf`), and whether its row then has a power factor for certain.
+_SOURCES = {"project": False, "load": True, "campus file": True, "assumed": True}
+
+
+def _optional(value, read, may_be_none=True):
+    """``value`` read, None only where None is stored; else a ValueError."""
+    out = read(value)
+    if out is None and not (may_be_none and value is None):
+        raise ValueError
+    return out
+
+
+def _pf(value) -> float | None:
+    out = number(value)
+    return out if out is not None and 0 < abs(out) <= 1 else None
+
+
+def _load_row(r) -> dict:
+    source = _optional(r["source"], text, False)
+    # next to no MW beside its Mvar: the table is written with ten digits, so the number became 0
+    pf = None if number(r["pf"]) == 0 else r["pf"]
+    out = {
+        "load": _optional(r["load"], text, False),
+        "source": source,
+        "pf": _optional(pf, _pf, not _SOURCES[source]),
+        "pf_campus_file": _optional(r["pf_campus_file"], _pf),
+        "kind": reason(_optional(r["kind"], text)),
+    }
+    if "pf_load" in r:  # both came later
+        out["pf_load"] = _optional(r["pf_load"], _pf)
+    if "component" in r:  # a Link that draws power; a load's row has none
+        if r["component"] != "Link":
+            raise ValueError
+        out["component"] = "Link"
+    if "file_zero" in r:
+        out["file_zero"] = _optional(r["file_zero"], _ok, False)
+    return out
+
+
+def load_table(value) -> dict | None:
+    """What the flow recorded of its loads' reactive demand (`load_reactive.applied`), whole or not at all."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        rows, links = value["rows"], value["links"]
+        if not isinstance(rows, list) or not isinstance(links, list):
+            return None
+        return {
+            "rows": [_load_row(r) for r in rows],
+            "error": reason(_optional(value["error"], text)),
+            "campus_file": _optional(value["campus_file"], _ok, False),
+            "links": [_optional(x, text, False) for x in links],
+            "links_counted": value.get("links_counted") is True,
+            # came later: the names whose number in the campus file was not used, as a load and a Link share them
+            "shared_names": [
+                _optional(x, text, False) for x in value.get("shared_names", [])
+            ],
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def campus_pf(value) -> dict | None:
+    """The power factors the flow would have taken without the campus file, whole or not at all."""
+    if not isinstance(value, dict) or not isinstance(value.get("without"), dict):
+        return None
+    without = {k: _pf(v) for k, v in value["without"].items() if text(k) is not None}
+    if (
+        _ok(value.get("readable")) is None
+        or len(without) != len(value["without"])
+        or None in without.values()
+    ):
+        return None
+    return {"readable": value["readable"], "without": without}
+
+
+def names(value: list[str]) -> list[str]:
+    """Names from a stored table as an answer holds them, each cut to `MAX_REASON`."""
+    return [x[:MAX_REASON] for x in value]

@@ -165,8 +165,10 @@ def _night_shift(link):
     return n
 
 
-def test_both_reasons_for_no_pass_are_said():
-    """More runs would settle the one and not the other."""
+def test_both_reasons_for_no_pass_are_said(monkeypatch):
+    """More runs would settle the one and not the other. By default the study
+    draws until only the lasting one is left (E4-32)."""
+    monkeypatch.setattr("services.adequacy.enough_draws.MAX_LOOP_DRAWS", 500)
     _, payload, note = _held(_night_shift(1.0))
     assert payload["verdict"] == "inconclusive"
     assert "Several units rarely fail together" in note

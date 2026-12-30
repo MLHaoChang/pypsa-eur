@@ -19,9 +19,18 @@ per-hour PCC, bus and reactive tables hold more hours, and both compliance
 tables count them. The sizes, the purchases and
 their cost are still the ones of a812e21e.
 
+``campus_invest_scope.json`` is pinned again since it holds the distance to the
+reactive limit (CAP-RESERVE-1). ``campus_compliance_invested.csv`` too: a purchase is
+judged at every hour, so its rows count 12 hours and no longer say "chosen hours only".
+
 Issue 24 gave the switchgear row a sentence in place of a Python list. The
 hash is taken with that one sentence put back, so everything else in the
-compliance files is still held to master's pins.
+compliance files is still held to master's pins. The same holds for the
+reason of a cable need that no library cable meets, which now names the
+equipment schedule's checks (engine check E2-10).
+
+Changed since: ``campus_short_circuit.csv`` (E2-08) has the minimum at the end
+temperature (``ikss_min_end_ka``), and the cable's own minimum is a little lower.
 """
 
 from __future__ import annotations
@@ -35,11 +44,14 @@ import pandas as pd
 import pytest
 import yaml
 
+_CABLE_CHECKS = ", at 80% of its rated current as laid, within the voltage drop and the short-circuit withstand"
+
 #: Files a run gains with the ratings work and with the sizing of every hour; everything else is pinned.
 NEW_FILES = {
     "campus_lf_line.csv",
     "campus_hours.json",
     "campus_load_demands.csv",
+    "campus_reactive_dispatch.json",
     "campus_study_hours.csv",
     "campus_workers.json",
 }
@@ -68,6 +80,10 @@ def content_hash(path: Path) -> str:
         df = pd.read_csv(path)
         if path.name.startswith("campus_compliance"):
             df = df.map(_before_issue_24)
+        if path.name == "campus_investment.csv":
+            df = df.map(
+                lambda x: x.replace(_CABLE_CHECKS, "") if isinstance(x, str) else x
+            )
         text = df.to_csv(index=False, float_format="%.6g")
     elif path.suffix in (".json", ".yaml"):
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(
@@ -135,16 +151,18 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     return {f.name: content_hash(f) for f in sorted(run.iterdir())}
 
 
+# E9-01: the investment is judged at every hour, so its dispatch table has every hour, its scope says how
+# many, and the run notes the processes used. The purchases, the cost and the verdicts here are as before.
 MASTER = {
     False: {
         "campus.yaml": "84e15adf89828cd6",
         "campus_compliance.csv": "4785df5c51fbf9f5",
-        "campus_compliance_invested.csv": "23f547e3ca8b3868",
+        "campus_compliance_invested.csv": "1e9f894c8cc6694c",
         "campus_cost.csv": "5f7df15c0995d3bc",
         "campus_hourly.csv": "2e8f3414f964249e",
-        "campus_invest_dispatch.csv": "5ea1fb1f86adf380",
+        "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "0d25e60122b9e513",
+        "campus_invest_scope.json": "9d3981e772c75860",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "6f5a2243bebf5f3b",
         "campus_investment.csv": "9b693e1f4e16191a",
@@ -158,19 +176,19 @@ MASTER = {
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",
-        "campus_short_circuit.csv": "aeeadb05e159dd55",
+        "campus_short_circuit.csv": "5931dc8a828d648f",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "bf0e05bf9c738699",
     },
     True: {
         "campus.yaml": "d688948fdd1b5f6c",
         "campus_compliance.csv": "472e128e086d6d6c",
-        "campus_compliance_invested.csv": "9e53dfa9ee7dee86",
+        "campus_compliance_invested.csv": "43393102956aa436",
         "campus_cost.csv": "346e7bc713cbbcf0",
         "campus_hourly.csv": "2e8f3414f964249e",
-        "campus_invest_dispatch.csv": "5ea1fb1f86adf380",
+        "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "0d25e60122b9e513",
+        "campus_invest_scope.json": "97f2666efd35c5ae",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
         "campus_investment.csv": "4ac4c5344a1f1a95",
@@ -184,7 +202,7 @@ MASTER = {
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",
-        "campus_short_circuit.csv": "0c2700246a188390",
+        "campus_short_circuit.csv": "fcd82e78b1a7438f",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "2fca442a6fa7d81a",
     },

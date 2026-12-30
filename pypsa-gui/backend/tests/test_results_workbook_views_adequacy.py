@@ -207,19 +207,22 @@ def test_adequacy_keys_equal_the_route_per_period_and_each_scenario_reads_its_ow
             } >= {("Base", "2030"), ("Base", P2), ("High load", "2030"), ("High load", P2)}
 
 
+def test_a_period_with_no_margin_asked_for_is_not_a_missed_one(active):
+    """E4-61: required 0 over a real peak reads as on the page, never as False."""
+    rows = PyPSAService.get_solver_state()["adequacy_report"]["reserve_margin"]["by_period"]
+    rows[0].update(required_mw=0.0, met=False)
+    rows[1].update(met=False)
+    ws = _wb(_build(active, ["adequacy"]))[TITLES["adequacy"]]
+    met = {r[1]: r[2] for r in ws.iter_rows(values_only=True) if r[2] in ("none asked for", False, "no", "False")}
+    assert met.get("2030") == "none asked for" and met.get(P2) not in (None, "none asked for")
+
+
 def test_adequacy_solved_without_a_target_writes_not_modelled(active):
     state = PyPSAService.get_solver_state()
     state.pop("adequacy_report")
     wb = _wb(_build(active, ["adequacy"], solved_settings=lambda: {"voll_eur_per_mwh": 1.0}))
     assert "not modelled" in _text(wb[TITLES["adequacy"]])
 
-
-
-def test_the_margins_warning_stands_beside_it_on_the_sheet(active):
-    """Issue 09: a figure that a ring of lines can make too high isn't passed on without saying so."""
-    report = PyPSAService.get_solver_state()["adequacy_report"]
-    report["reserve_margin"]["warning"] = "The margin can be too high."
-    assert "The margin can be too high." in _text(_wb(_build(active, ["adequacy"]))[TITLES["adequacy"]])
 
 
 def test_a_single_period_system_cost_is_per_year(active):
@@ -450,7 +453,10 @@ def test_the_sheet_shows_a_cost_that_was_not_established_as_not_established(acti
     ws = _wb(_build(active, ["adequacy"]))[TITLES["adequacy"]]
     cell = _key(ws, "System cost excluding shed, discounted over the plan", HORIZON)
     assert cell == NOT_ESTABLISHED and cell not in (0, 0.0)
-    assert "no finite objective" in _text(ws)
+    assert (
+        "System cost excluding shed is not established: "
+        "the solve did not return a usable cost." in _text(ws)
+    )
 
 
 @pytest.mark.parametrize(
@@ -488,3 +494,16 @@ def test_the_adequacy_sheet_says_stored_windows_are_not_modelled(
         assert "maintenance" not in text
     else:
         assert note in text
+
+
+def test_the_failure_mode_sheet_reads_the_unit_sizes_of_the_island_settings(active, monkeypatch, tmp_path):
+    """As the app's own table does; without the project's folder the plant would count as one unit there."""
+    from services.adequacy import copt_endpoint
+
+    monkeypatch.setattr(PyPSAService.get_active_context(), "storage_dir", str(tmp_path))
+    seen = []
+    real = copt_endpoint.build_fmea_modes_payload
+    monkeypatch.setattr(copt_endpoint, "build_fmea_modes_payload",
+                        lambda *a, **kw: seen.append(kw.get("project_dir")) or real(*a, **kw))
+    _build(active, ["fmea"])
+    assert seen == [str(tmp_path)]

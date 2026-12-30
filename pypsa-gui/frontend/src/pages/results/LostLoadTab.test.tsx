@@ -230,7 +230,7 @@ it('says no load was shed — not "set a VoLL" — when VoLL was in the solve an
   renderPage()
   const copy = (await screen.findByTestId('lostload-empty-copy')).textContent ?? ''
   expect(copy).toMatch(/No load was shed/)
-  expect(copy).toMatch(/4,000 €\/MWh/)
+  expect(copy).toMatch(/€\s4,000\/MWh/)
   expect(screen.queryByText(/Set a VOLL/i)).toBeNull()
 })
 
@@ -259,7 +259,7 @@ it('shows an unknown VOLL and the cost it prices as —, never 0', async () => {
   expect(await findKpiValue('424 MWh')).toBeTruthy()
   // "Lost-load cost" and "VOLL price" tiles.
   expect(queryAllKpiValues('—').length).toBe(2)
-  expect(screen.queryByText(/0 €\/MWh/)).toBeNull()
+  expect(screen.queryByText(/€\s0\/MWh/)).toBeNull()
   expect(screen.queryByText(/^€0$/)).toBeNull()
   // The by-carrier and per-bus cost cells.
   expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2)
@@ -273,7 +273,7 @@ it('says no load was shed without a VOLL figure when the VOLL is unknown', async
   renderPage()
   const copy = (await screen.findByTestId('lostload-empty-copy')).textContent ?? ''
   expect(copy).toMatch(/No load was shed in this solve: the plan served all demand/)
-  expect(copy).not.toMatch(/€\/MWh/)
+  expect(copy).not.toMatch(/€\s?[\d,]*\/MWh/)
 })
 
 // ── UX review: the empty state claims "served all demand" only for a real 0 ──
