@@ -81,7 +81,7 @@ import SiteResultsReadout from '../components/SiteResultsReadout'
 import SceneResultsPanel from '../site3d/SceneResultsPanel'
 import LoadPfShort from './results/LoadPfShort'
 import { effectiveSizing } from '../site3d/sizing'
-import { toScene, fitCamera, chooseSite, unionBounds, halfSizeFor, type Bounds } from '../site3d/scene'
+import { toScene, fitCamera, shiftPose, chooseSite, unionBounds, halfSizeFor, type Bounds } from '../site3d/scene'
 import { useSitesStore } from '../site3d/sitesStore'
 import { writeActiveSite } from '../site3d/activeSite'
 import { boundaryToLocal } from '../site3d/boundary'
@@ -298,6 +298,44 @@ function LabelTracker({ keys, refs, results, objects }: {
 // objects' shadows still land on it through a second, transparent
 // ShadowMaterial plane a hair above — three.js's standard shadow-catcher.
 
+/** A sharper photo around the plot, laid over the ground: equipment far outside
+ *  the fence widens the ground mosaic until its tiles blur the plot itself. */
+function PlotDetail({ origin, halfSizeM, terrain, baseHeight, onMiss }: {
+  origin: LngLat
+  halfSizeM: number
+  terrain: Parameters<typeof heightmapToDisplacement>[0] | null
+  baseHeight: number
+  onMiss: () => void
+}) {
+  const patch = useMemo(() => {
+    const range = tileRangeAround(origin, halfSizeM, zoomFor(origin.lat, halfSizeM))
+    return { range, extent: mosaicExtent(origin, range) }
+  }, [origin, halfSizeM])
+  const [texture, setTexture] = useState<THREE.CanvasTexture | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    setTexture(null)
+    buildGroundMosaic(patch.range).then(({ canvas, missing }) => {
+      // A patch with holes would cover good ground with grey: keep the ground instead.
+      if (cancelled || missing) return
+      const t = new THREE.CanvasTexture(canvas)
+      t.colorSpace = THREE.SRGBColorSpace
+      t.anisotropy = 8
+      setTexture(t)
+    }).catch(() => { /* the ground mosaic underneath stays */ })
+    return () => { cancelled = true }
+  }, [patch])
+  useEffect(() => () => { texture?.dispose() }, [texture])
+  const geometry = useMemo(() => (terrain ? heightmapToDisplacement(terrain, origin, patch.extent, baseHeight) : null), [terrain, origin, patch, baseHeight])
+  useEffect(() => () => { geometry?.dispose() }, [geometry])
+  if (!texture) return null
+  return (
+    <group position={[0, 0.05, 0]}>
+      <Ground extent={patch.extent} texture={texture} textureKind="imagery" geometry={geometry} onMiss={onMiss} />
+    </group>
+  )
+}
+
 function Ground({ extent, texture, textureKind, geometry, onMiss }: {
   extent: LocalExtent
   texture: THREE.Texture | null
@@ -431,7 +469,9 @@ function FitCamera({ bounds }: { bounds: Bounds }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera
-    const fit = fitCamera(bounds, size.width / Math.max(size.height, 1), cam.fov)
+    // The text cards stand over the left of the view: frame the plot beside them.
+    const cards = Math.min(420, size.width * 0.4)
+    const fit = shiftPose(fitCamera(bounds, (size.width - cards) / Math.max(size.height, 1), cam.fov), cards, size.height, cam.fov)
     if (fitted.current) {
       // Controls (re)mounted under a camera that already stands somewhere:
       // aim the orbit at the ground point in view, else at the plot centre.
@@ -1175,6 +1215,10 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
           geometry={groundGeometry}
           onMiss={() => setSelectedComponent(null)}
         />
+        {mode === 'imagery' && plotExtent && halfSizeM > 3 * halfSizeFor(plotExtent) && (
+          <PlotDetail origin={site.origin} halfSizeM={2 * halfSizeFor(plotExtent)} terrain={terrain}
+            baseHeight={baseHeight} onMiss={() => setSelectedComponent(null)} />
+        )}
         {sceneContext && <ContextScenery context={sceneContext} origin={site.origin} heightAt={heightAt} />}
         <NativeBuildings accepted={acceptedBuildings} preview={previewBuildings} heightAt={heightAt}
           selectedId={sitePartSelection?.kind === 'building' ? sitePartSelection.id : null}
