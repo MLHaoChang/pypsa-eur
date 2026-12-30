@@ -99,7 +99,7 @@ def test_setting_the_location_moves_the_untouched_parts_by_metres(client, tmp_pr
     now = _buses(client)
     assert now["it_bus"] == (8.6, 50.1)
     east = lambda a, b, lat: example_site._metres(a[0], a[1], [b[0], lat])[0]
-    assert east(now["grid"], now["dc_mv"], 36.0) == pytest.approx(east(old["grid"], old["dc_mv"], 50.0935), abs=0.1)
+    assert east(now["grid"], now["dc_mv"], 36.0) == pytest.approx(east(old["grid"], old["dc_mv"], 50.0938), abs=0.1)
     (site,) = client.get(f"/api/projects/{name}/sites").json()["sites"]
     assert site["origin"] == {"lng": 27.0, "lat": 36.0}
     assert "example" not in _anchor(client, name)
@@ -110,7 +110,7 @@ def test_setting_the_location_moves_the_untouched_parts_by_metres(client, tmp_pr
 def test_confirming_the_same_place_moves_nothing_and_ends_the_example(client, tmp_projects_dir):
     name = _create(client, "eh_datacenter", "dc")
     before = _buses(client)
-    out = _confirm(client, name, 50.0935, 8.585)
+    out = _confirm(client, name, 50.0938, 8.5853)
     assert out["site_location"]["example"]["moved"] == []
     assert out["site_location"]["example"]["stayed"] == []
     assert out["anchor"]["source"] == "manual" and _buses(client) == before

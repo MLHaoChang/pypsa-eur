@@ -273,7 +273,9 @@ function tankArray(p: Record<string, ParamValue>, input: TemplateInput): Templat
   const unit: [number, number, number] = axis === 'up' ? [dia, dia, len] : axis === 'north' ? [dia, len, dia] : [len, dia, dia]
   const n = count(input.amount, num(p, 'per'))
   const { drawn, each } = capped(n)
-  const g = gridParts(drawn, unit, num(p, 'perRow'), num(p, 'gap'), { shape: 'cylinder', axis, heroable: p.heroable === true })
+  // A large farm widens past `perRow` instead of running on as one long strip.
+  const perRow = typeof p.maxRows === 'number' ? Math.max(num(p, 'perRow'), Math.ceil(drawn / p.maxRows)) : num(p, 'perRow')
+  const g = gridParts(drawn, unit, perRow, num(p, 'gap'), { shape: 'cylinder', axis, heroable: p.heroable === true })
   return {
     parts: g.parts, footprint: g.footprint, areaM2: g.footprint[0] * g.footprint[1], count: n, each,
     anchors: { fill: gaugeAbove(g.footprint[0], unit[2]) },

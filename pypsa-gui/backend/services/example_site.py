@@ -23,16 +23,17 @@ logger = logging.getLogger(__name__)
 
 M_PER_DEG = 111_320.0
 
-# Each plot was chosen on satellite imagery: open ground, no roof, road or plant.
-_FRANKFURT = ("Frankfurt-Griesheim", 50.0935, 8.585)
-_BRUNSBUETTEL = ("Brunsbüttel", 53.89755, 9.1738)
-_TILOS = ("Tilos", 36.418, 27.375)
+# Each plot was chosen on satellite imagery about 1 km across: open ground, no
+# roof, road or plant. The data centre's brownfield has a paved strip across it.
+_FRANKFURT = ("Frankfurt-Griesheim", 50.0938, 8.5853)
+_BRUNSBUETTEL = ("Brunsbüttel", 53.8938, 9.1742)
+_TILOS = ("Tilos", 36.41665, 27.3723)
 _CALAMA = ("Calama", -22.33224, -68.87517)
-_BRANDENBURG = ("Brandenburg", 52.6305, 13.7665)
+_BRANDENBURG = ("Brandenburg", 52.6305, 13.7656)
 
 # (place, plot (width, depth) in metres, {bus: (metres east, metres north)})
 _DATACENTRE = (_FRANKFURT, (200, 200), {"grid": (-40, 35), "dc_mv": (0, 0), "it_bus": (55, -45)})
-_HYDROGEN = (_BRUNSBUETTEL, (320, 520), {"grid": (-90, -90), "hub": (-40, -175), "h2": (30, -235)})
+_HYDROGEN = (_BRUNSBUETTEL, (380, 440), {"grid": (-60, 50), "hub": (-10, 0), "h2": (30, -40)})
 _MICROGRID = (_TILOS, (300, 300), {"mainland": (-75, 65), "island": (0, 0), "hospital": (90, -80)})
 
 SITES: dict[str, tuple] = {
@@ -40,7 +41,7 @@ SITES: dict[str, tuple] = {
     "eh_datacenter_staged": _DATACENTRE,
     "eh_h2_hub": _HYDROGEN,
     "eh_h2_hub_staged": _HYDROGEN,
-    "eh_ammonia_staged": (_BRUNSBUETTEL, (420, 280), {
+    "eh_ammonia_staged": (("Brunsbüttel", 53.8944, 9.1742), (380, 300), {
         "grid": (-55, 55), "hub": (-30, 20), "h2": (25, 5), "nh3": (25, -30)}),
     "eh_microgrid": _MICROGRID,
     "eh_microgrid_staged": _MICROGRID,
