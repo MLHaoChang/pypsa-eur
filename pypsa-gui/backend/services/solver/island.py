@@ -419,8 +419,8 @@ def _effective_path(network, cfg) -> dict:
 
 
 #: What a short row's hint tells the user to do.
-SHORTFALL_ADVICE = "Raise a grid-forming battery's p_nom_max, or commit or add a genset."
-DROOP_ADVICE = "Lower the droop of a grid-forming battery, or raise its p_nom_max."
+SHORTFALL_ADVICE = "Raise the “Largest size” of a grid-forming battery, or commit or add a generator."
+DROOP_ADVICE = "Lower the “Frequency droop” of a grid-forming battery (Controls, in its properties), or raise its “Largest size”."
 
 
 def island_shortfalls(facts, idle=False) -> list[dict]:

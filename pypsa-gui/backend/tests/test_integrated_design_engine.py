@@ -1047,6 +1047,8 @@ def test_a_limit_with_two_values_holds_no_set_as_it_holds_no_solve_of_the_projec
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
     limit = normal_operation.holds_island(got, own, folder)
     assert (got.without_rule is None, limit.state) == ((True, C.HELD) if both else (False, C.BROKEN)), limit.reason  # fmt: skip
+    # Their droop is what is short, so no reason may say that their free power is.
+    assert both or got.without_rule.startswith("No way to run these units serves every load"), got.without_rule  # fmt: skip
 
 
 def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp_path, monkeypatch):  # fmt: skip

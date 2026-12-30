@@ -328,8 +328,8 @@ def test_a_plan_short_of_droop_is_not_told_to_buy_power():
         in text
     )
     assert (
-        "Lower the droop of a grid-forming battery" in text
-        and "commit or add a genset" not in text
+        "Lower the “Frequency droop” of a grid-forming battery" in text
+        and "commit or add a generator" not in text
     )
 
 
