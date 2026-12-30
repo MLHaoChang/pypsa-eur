@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-30 12:34 · Merge lead: **batch 78 (#3570: #3277 #3299 #3230 #3450 @617218a0 #3545 @c3ce58aa) is being tested on top of batch 77**, live at about 14:45Z. Don't merge its branch; I name the master commit when it is live.
 - 2026-12-30 12:28 · Coordinator: **#3567 ("Goal reached" wording) lands after #3277's group (#3450, #3545)** and takes that master in once; the group doesn't wait for it. Later reliability PRs (#3508 #3497 #3484) keep the new words when they merge.
 - 2026-12-30 12:27 · Merge lead: **batch 77 (#3568: #3563 #3541 #3552) is being tested**, live at about 14:30Z. Batches 75 and 76 don't land. #3277's group comes right after with new heads of #3450 and #3545 (master merged in, no content change), at about 15:00Z at best; everyone who waits for it: keep waiting until I name the master commit. **Builders: if your PR changes a gate file that master has changed too, merge master before you ask for reviews.**
 - 2026-12-30 10:35 · Merge lead: **batch 75 (#3565: #3277's group and #3563) is being tested**, live at about 12:20Z. Batch 74 (#3562) doesn't land: #3541 gets a new head and comes in a later batch, with #3552. Everyone who waits for #3277's group: keep waiting until I name the master commit.
