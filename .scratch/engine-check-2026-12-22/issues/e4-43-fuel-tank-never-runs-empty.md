@@ -70,3 +70,22 @@ Checked with the same simulation, D = 72 h:
 Sites with a grid connection keep FUEL-TANK-1's rule: critical load x the hours asked for.
 
 Open: the owner decided FUEL-TANK-1 with a default that meets the template's own requirement. This rule gives the off-grid templates a larger one, so the FUEL-TANK-1 plan should name it.
+
+## Condition for the change that first sets a tank (GK A2, 2026-12-30)
+
+**No study may use a tank before the run-up mixes the points of the delivery cycle.** Every draw starts with a full tank at the same hour. Where the units on the tank run every day, and not only in outages, all draws are then at the same point of the cycle when counting starts: the counted day or week shows that one point, not the average. It matters with and without a battery. The error goes both ways.
+
+Hand case: one day stands for the year (24 h, weight 364). Load 8 MW, 14 MW from 18:00 to 24:00; a grid of 10 MW that never fails; a genset of 8 MW, efficiency 0.4; 150 MWh of fuel.
+
+| Delivery | Result today (h/yr) | The same year in order (h/yr) |
+|---|---|---|
+| 72 h | 0 | 363 |
+| 96 h | 0 | 819 |
+
+GK A2's further cases: grid out 1 % with a repair of 10 h gives 78 or 160 by seed against about 455; a week for the year gives 995 against 905.
+
+**A repair that GK A2 tried:** the average over run-ups of n to n + 59 repeats gives 364 / 819 / 477 / 904 / 904 against 363 / 819 / 452 / 905 / 905. In one run: each draw keeps its tank full until a random repeat among the first M, with M repeats covering many deliveries and a random stream of its own, so that no outage path moves; the run-up is longer by M, and `most_repeats` includes M. Another way with the same result is fine.
+
+**Done when:** the hand cases give 363 and 819 h/yr within 5 %, and a site whose genset runs only in outages stays within its range.
+
+No result is wrong until then: nobody can enter a tank.

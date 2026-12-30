@@ -205,7 +205,9 @@ def _longest_repair(inputs, areas) -> tuple[float, str]:
 
 def _to_cover(inputs, repair: float) -> float:
     """The hours of outages before the counted ones that the run-up has room for. E4-43: every tank starts it full;
-    what an outage before it had burnt is there again after a delivery."""
+    what an outage before it had burnt is there again after a delivery. Not yet covered: units on the tank that run
+    every day leave every draw at the same point of the delivery cycle. The issue makes that a condition for the
+    change that first sets a tank."""
     return REPAIRS * repair + (inputs.tank.delivery_h if inputs.tank else 0.0)
 
 
