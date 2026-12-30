@@ -58,7 +58,10 @@ def named(names: Iterable) -> str:
 
 
 class NotSupported(ValueError):
-    """The network has something this engine cannot judge; the message says what."""
+    """The network has something this engine cannot judge; each of ``args`` says one such thing."""
+
+    def __str__(self) -> str:
+        return " ".join(self.args)
 
 
 @dataclass(frozen=True)
@@ -493,7 +496,7 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
         s.name: s
         for s in cf.mc_pocket_specs(n, scope.critical_feeders, pockets, inputs)
     }
-    out, behind = [], {}
+    out, behind, whys = [], {}, []
     names = {u.name for u in inputs.units}, {s.name for s in inputs.storage}
     for p in pockets:
         name = cf.mc_pocket_name(p)
@@ -508,19 +511,21 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
         # What a park gives is off the load of the whole site beforehand, so it is off the load of its bus too.
         left = load - np.sum([np.zeros_like(load), *(inputs.vre_profiles[x] for x in parks)], axis=0)  # fmt: skip
         if parks and not unknown and (left < 0).any():
-            raise NotSupported(
+            whys.append(
                 f"{named(parks)} can give more than {named([name])} takes. The power it sends out from {named(parks)} "
                 f"through {named(p.feeders)} cannot be simulated yet. Connect {'it' if len(parks) == 1 else 'them'} to the main bus of the site, and start again."
             )
+            continue
         if unknown or set(missing) - set(parks) or (p.bound and not missing):
             why = (
                 f"{named(unknown)} has no failure data. Enter its failure rate and repair time"
                 if unknown
                 else "the simulation does not know every unit behind it. Connect those units to the main bus of the site"
             )
-            raise NotSupported(
+            whys.append(
                 f"The outages of {named(p.feeders)}, in front of {named([name])}, cannot be drawn: {why}."
             )
+            continue
         behind |= dict.fromkeys(parks, name)
         out.append(
             mc.PocketSpec(
@@ -538,6 +543,8 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
                 else (),
             )
         )
+    if whys:
+        raise NotSupported(*whys)
     buses = {
         cf.mc_pocket_name(p): {*map(str, p.buses), *map(str, p.pocket_buses)}
         for p in pockets

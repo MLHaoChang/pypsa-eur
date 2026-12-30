@@ -16,7 +16,9 @@ import dataclasses
 import datetime as _dt
 import logging
 import pathlib
+import tempfile
 import threading
+import traceback
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -54,6 +56,9 @@ _progress: dict[str, job.Progress] = {}
 
 SETTINGS_DAMAGED = "The project's saved settings cannot be read. Restore the project from a copy, then start the run."
 NETWORK_DAMAGED = "The project's saved network cannot be read. Restore the project from a copy, then start the run."
+NOT_CHECKED = (
+    "An internal error stopped the check of this project, and it would stop a run too."
+)
 
 
 class StartError(Exception):
@@ -74,7 +79,64 @@ def goal_of(network, config, folder) -> C.Goal:
         # As the goal page reads it, growth factors included.
         return G.read(settings, marker, G.offer_of(marker, network, settings)).goal
     except G.GoalError as exc:
-        raise job.Refused(f"The goal cannot be used: {exc}") from exc
+        raise job.Refused(f"The goal cannot be used: {exc}", "Goal", "goal") from exc
+
+
+def missing(folder, name: str) -> tuple[Any, list[engine.Reason]]:
+    """The project saved in ``folder`` as a run opens it, None where it cannot, and everything that stops the run or
+    leaves its answer open. The run's own code says it (``job.execute``); nothing is written."""
+    if job.attempts(folder) is None:
+        return None, [engine.Reason("The stored design", job.DAMAGED, None)]
+    try:
+        ctx = _open_saved(folder, name)
+        with tempfile.TemporaryDirectory(prefix="pypsa-design-") as into:
+            files = pathlib.Path(into)
+            taken = job.take(ctx, folder, files)
+            n, config = taken.network, taken.solver_config
+            out, goal = [], C.Goal(C.CAPEX)
+            try:
+                goal = goal_of(n, config, files)
+                job.refuse(goal)
+            except job.Refused as exc:
+                out.append(engine.reason_of(exc))
+            return ctx, out + engine.missing(n, config, files, goal)
+    except job.Refused as exc:
+        return None, [engine.reason_of(exc)]
+    except inputs.NotReadable as exc:
+        return None, [engine.Reason("The project", exc.told, None)]
+    except Exception as exc:  # noqa: BLE001 - the run would end on it as well
+        # Never the message: it can hold a piece of a file.
+        where = "".join(traceback.format_tb(exc.__traceback__))
+        logger.error("integrated design: the check before a start failed (%s)\n%s", type(exc).__name__, where)  # fmt: skip
+        return None, [engine.Reason("The project", NOT_CHECKED, None)]
+
+
+def can_run(name: str, *, project_dir, project_key: str) -> dict:
+    """Whether a run of the project ``name``, as it is saved, would start, and everything that stops it or leaves its
+    answer open. ``saved``: whether the open project is as it was saved, None when that is not known now."""
+    from services.integrated_design.words import MOST_ROWS
+
+    ctx, reasons = missing(project_dir, name)
+    saved = None
+    if ctx is not None:
+        try:
+            _as_saved(ctx, name, project_key)
+            saved = True
+        except StartError as exc:
+            saved = False if exc.kind == UNSAVED else None
+    return {
+        "ready": not any(x.blocks for x in reasons),
+        "saved": saved,
+        "reasons": [_shown(x) for x in reasons[:MOST_ROWS]],
+        "more": max(0, len(reasons) - MOST_ROWS),
+    }
+
+
+def _shown(x: engine.Reason) -> dict:
+    from services.integrated_design.words import PLACES
+
+    where = None if x.place is None else {"id": x.place, "name": PLACES[x.place]}
+    return {"input": x.input, "why": x.why, "where": where, "blocks": x.blocks}
 
 
 def _plain(config: Any) -> dict:
@@ -123,16 +185,9 @@ def start(row, *, project_dir, project_key: str, user_id=None) -> dict:
             REFUSED, "This version of the app cannot run a design yet. Update the app."
         )
     with _starting(project_key):
-        if job.attempts(project_dir) is None:
-            raise StartError(REFUSED, job.DAMAGED)
-        try:
-            ctx = _open_saved(project_dir, row.name)
-            config = ctx.solver_state["solver_config"]
-            goal = goal_of(ctx.network, config, project_dir)
-            job.refuse(goal)
-            engine.refuse(ctx.network, goal)
-        except job.Refused as exc:
-            raise StartError(REFUSED, str(exc)) from exc
+        ctx, reasons = missing(project_dir, row.name)
+        if stops := [x.why for x in reasons if x.blocks]:
+            raise StartError(REFUSED, " ".join(stops))
         _as_saved(ctx, row.name, project_key)
         made, created = sq.solve_queue.enqueue_unique(
             row.name,

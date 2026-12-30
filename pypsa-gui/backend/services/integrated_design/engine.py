@@ -22,7 +22,7 @@ import math
 import pathlib
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from services.adequacy import one_unit, run_up
@@ -130,6 +130,25 @@ _STILL_MW = 1e-3
 _BRIDGES = "It bridges seconds to minutes and serves no hours"
 
 
+def _raise(exc: job.Refused) -> None:
+    raise exc
+
+
+@dataclass(frozen=True)
+class Reason:
+    """Something missing or wrong in a project, before a run. ``place``: where it is put right, a key of
+    ``words.PLACES``. ``blocks``: no run starts; else the run starts, and its answer stays open."""
+
+    input: str
+    why: str
+    place: str | None
+    blocks: bool = True
+
+
+def reason_of(x: job.Refused) -> Reason:
+    return Reason(x.input, str(x), x.place)
+
+
 @dataclass(frozen=True)
 class _Site:
     """What the run knows of the site and does not change between the sets."""
@@ -155,6 +174,7 @@ class _Site:
     batteries: Mapping[
         str, bool
     ]  # each battery of the site, and whether it only bridges
+    found: tuple[C.InputValue, ...]  # the entered values that the result keeps
     no_data: Mapping[str, str]  # each unit without failure data, and the words
     held_back: tuple[C.LeftOut, ...]
     assumed: tuple[str, ...]
@@ -202,25 +222,13 @@ class Judge:
         """The site without upgrades, when nothing fails."""
         if self._solved is None:
             self._solved = self._dispatch(C.UnitSet())
-            if self._solved.refused == normal_operation.NO_REASON:
-                raise job.Refused(
-                    "The project does not pass the check before a calculation. “Readiness and run” shows what is wrong."
-                )
             if self._solved.refused:
-                raise job.Refused(
-                    f"The project does not pass the check before a calculation. {self._solved.refused} Correct that, "
-                    "and start again."
-                )
+                raise _not_solvable(self._solved.refused)
         return self._solved
 
     def _built(self, units: C.UnitSet):
         """The network with this set."""
-        n = self.site.offered.network.copy()
-        component = {c.id: c.component for c in self.site.offered.candidates}
-        for cid, names in self.site.offered.members.items():
-            for name in names[units.counts.get(cid, 0) :]:
-                n.remove(component[cid], name)
-        return n
+        return _with(self.site.offered, units)
 
     def _dispatch(self, units: C.UnitSet) -> normal_operation.Normal:
         s = self.site
@@ -466,6 +474,26 @@ class Judge:
         )
 
 
+def _with(offered: offers.Offered, units: C.UnitSet):
+    """The network with exactly ``units`` of what is on offer."""
+    n = offered.network.copy()
+    component = {c.id: c.component for c in offered.candidates}
+    for cid, names in offered.members.items():
+        for name in names[units.counts.get(cid, 0) :]:
+            n.remove(component[cid], name)
+    return n
+
+
+def _not_solvable(why: str, component: str = "") -> job.Refused:
+    """The check before a solve found ``why``, at an element of the kind ``component``."""
+    name = "Check before a calculation"
+    place = "loads" if component == "Load" else "assets" if component else None
+    what = "The project does not pass the check before a calculation."
+    if why == normal_operation.NO_REASON:
+        return job.Refused(f"{what} “Readiness and run” shows what is wrong.", name)  # fmt: skip
+    return job.Refused(f"{what} {why} Correct that, and start again.", name, place)  # fmt: skip
+
+
 def not_judged(t: C.Target) -> str | None:
     """Why this version gives no figure for a target, None when it does."""
     if t.subject not in (C.ALL_LOAD, C.CRITICAL_LOAD):
@@ -480,12 +508,6 @@ def not_judged(t: C.Target) -> str | None:
 def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run) -> job.Finished:  # fmt: skip
     """``job.Engine``."""
     refuse(taken.network, goal)
-    try:
-        found = input_values.of(taken.network, folder)
-    except grid_checks.Unreadable as exc:
-        raise job.Refused(
-            f"{exc}. Correct it in the electrical study, and start again."
-        ) from exc
     began = time.monotonic()
     site = read_site(taken, folder, goal, run)
     judge = Judge(site)
@@ -536,32 +558,54 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         time=_time_basis(site, judge),
         money_year=_money_year(taken.solver_config),
         limits=site.limits,
-        inputs=found,
+        inputs=site.found,
     )
     not_run = compliance.status == C.NOT_RUN
     return job.Finished(result, {C.COMPLIANCE: compliance.reason} if not_run else {})
 
 
-def refuse(n, goal: C.Goal) -> None:
-    """Refuses by name what this engine cannot do, before a run starts."""
+def refuse(n, goal: C.Goal, refused: Callable[[job.Refused], None] = _raise) -> bool:
+    """Refuses by name what this engine cannot do, whatever else the project enters. False: it can do nothing for this
+    site or its goal, so what else is missing says nothing."""
     if len(n.investment_periods):
-        raise job.Refused(
-            "The design cannot be worked out for a site in stages yet. Use a project with one period."
-        )
+        refused(job.Refused(
+            "The design cannot be worked out for a site in stages yet. Use a project with one period.",
+            "Investment periods",
+        ))  # fmt: skip
+        return False
     whys = [not_judged(t) for t in goal.targets]
     if whys and None not in whys:
-        raise job.Refused(
-            f"This version cannot judge the goal of this project. {whys[0]}."
-        )
+        refused(job.Refused(f"This version cannot judge the goal of this project. {whys[0]}.", "Goal", "goal"))  # fmt: skip
+        return False
     for t in goal.targets:
         if t.duration != C.ANY_LENGTH:
-            raise job.Refused(
-                f"{not_judged(t)}. Take the goal for one of them out, and start again."
-            )
+            refused(job.Refused(
+                f"{not_judged(t)}. Take the goal for one of them out, and start again.", "Goal", "goal"
+            ))  # fmt: skip
+    return True
 
 
-def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run) -> _Site:  # fmt: skip
-    """Everything the run needs to know of the site, once."""
+@dataclasses.dataclass(frozen=True)
+class _Inputs:
+    """What the project enters, as far as it can be read."""
+
+    found: tuple[C.InputValue, ...]
+    island: Mapping | None
+    facts: C.Site | None
+    offered: offers.Offered
+    scope: object
+    outside: frozenset[str]
+    loads: Mapping[str, float]
+    critical: frozenset[str]
+    critical_mwh: float
+    fleet: reliability.Fleet | None
+    held_back: tuple[C.LeftOut, ...]
+    no_data: Mapping[str, str]
+
+
+def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[job.Refused], None] = _raise, stopped=lambda: False) -> _Inputs:  # fmt: skip
+    """The entered values that a run needs, without a solve or a draw. Everything that is missing or wrong goes to
+    ``refused``, which raises it (a run) or notes it (``missing``); then the rest is read without it."""
     from services import flow_service, site_facts
     from services.adequacy import ram_inputs
     from services.adequacy.island_config import (
@@ -573,78 +617,157 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
     from services.adequacy.occurrence import OutageRateError
     from services.adequacy.unit_sizes import UnitSizeError
 
-    n, cfg, folder = taken.network, taken.solver_config, pathlib.Path(folder)
+    found: tuple[C.InputValue, ...] = ()
+    try:
+        found = input_values.of(n, folder)
+    except grid_checks.Unreadable as exc:
+        refused(job.Refused(f"{exc}. Correct it in the electrical study, and start again.", "Campus file"))  # fmt: skip
+    try:
+        _money_year(cfg)
+    except job.Refused as exc:
+        refused(exc)
+    try:
+        # A solve puts the prices on the network, so whether they are there is not asked before it.
+        _hours(n, None, folder)
+    except job.Refused as exc:
+        refused(exc)
+    island = None
     try:
         island = load_island_config(folder / SIDECAR_NAME)
     except ContractError as exc:
         # Its own words name the file and the keys in it.
         logger.warning("integrated design: the island settings are not read: %s", exc)
-        raise job.Refused(
+        refused(job.Refused(
             "The settings for running without the grid are not valid. Fix them in the Island block of Grid study (Expert), "
-            "and start again."
-        ) from exc
-    marker = flow_service.read_template(folder)
-    facts = site_facts.site(marker, n)
+            "and start again.",
+            "Settings for running without the grid",
+        ))  # fmt: skip
+    facts = site_facts.site(flow_service.read_template(folder), n)
     if facts is None:
-        raise job.Refused(
-            "The app cannot tell how this site is connected to the grid. Say it at the grid connection, and start again."
-        )
-    if not grid_checks.available():
-        why = "this build of the app has no campus study"
-        absent = C.Absent("electrical_model", why)
-        facts = dataclasses.replace(facts, absent=(*facts.absent, absent))
+        refused(job.Refused(
+            "The app cannot tell how this site is connected to the grid. Say it at the grid connection, and start again.",
+            "Grid connection", "connection",
+        ))  # fmt: skip
 
+    offered, scope, outside = offers.Offered((), n, {}, ()), None, frozenset()
     try:
-        offered = offers.offer(n, cfg, island)
-    except UnitSizeError as exc:
-        raise job.Refused(str(exc)) from exc
-    scope = loop_scope(offered.network)
-    outside = frozenset(map(str, scope.excluded_buses))
+        try:
+            offered = offers.offer(n, cfg, island)
+        except UnitSizeError as exc:
+            refused(job.Refused(str(exc), "Unit size", "assets"))
+        scope = loop_scope(offered.network)
+        outside = frozenset(map(str, scope.excluded_buses))
+    except OutageRateError as exc:
+        refused(job.Refused(str(exc), "Failure data", "assets"))
     loads = _demand(n, cfg, outside)
     if not loads:
-        raise job.Refused(
-            "The site has no electrical load, so no interruption can be counted. Add its load, and start again."
-        )
+        refused(job.Refused(
+            "The site has no electrical load, so no interruption can be counted. Add its load, and start again.",
+            "Electrical load", "loads",
+        ))  # fmt: skip
     critical, critical_mwh = frozenset(), 0.0
-    if any(t.subject == C.CRITICAL_LOAD for t in goal.targets):
+    if facts and loads and any(t.subject == C.CRITICAL_LOAD for t in goal.targets):
         critical = frozenset(facts.critical_loads)
         critical_mwh = math.fsum(loads.get(x, 0.0) for x in facts.critical_loads)
         if not critical_mwh:
-            raise job.Refused(
+            refused(job.Refused(
                 "The goal is about the critical load, and no load that takes power stands at a bus marked as critical. Mark that "
-                "bus, or take this goal out, and start again."
-            )
+                "bus, or take this goal out, and start again.",
+                "Critical load", "assets",
+            ))  # fmt: skip
+            critical = frozenset()
     hourly = offers._demand(n, cfg)
+    fleet = None
     try:
-        fleet = reliability.fleet_of(
-            offered.network,
-            cfg,
-            offered.members,
-            demand_mwh=math.fsum(loads.values()),
-            batteries_fail=facts.grid == C.GRID_ABSENT,
-            stopped=run.stopped,
-            loads={x: hourly[x].to_numpy(float) for x in loads},
-            critical=critical,
-            critical_mwh=critical_mwh,
-            island=island,
+        # Without a scope the failure data are refused already.
+        if scope is not None:
+            fleet = reliability.fleet_of(
+                offered.network,
+                cfg,
+                offered.members,
+                demand_mwh=math.fsum(loads.values()),
+                batteries_fail=facts is not None and facts.grid == C.GRID_ABSENT,
+                stopped=stopped,
+                loads={x: hourly[x].to_numpy(float) for x in loads},
+                critical=critical,
+                critical_mwh=critical_mwh,
+                island=island,
+            )
+    except reliability.NotSupported as exc:
+        for why in exc.args:
+            refused(job.Refused(why, "Supply of the loads", "assets"))
+    except OutageRateError as exc:
+        # The simulation passes on a size that it cannot use as an error of this kind.
+        name = (
+            "Unit size" if isinstance(exc.__cause__, UnitSizeError) else "Failure data"
         )
-    except (reliability.NotSupported, OutageRateError) as exc:
-        raise job.Refused(str(exc)) from exc
+        refused(job.Refused(str(exc), name, "assets"))
 
     held_back, stored = [], (
         ("common_causes", ram_inputs.not_modelled_note(folder), "Common causes that the project states are not counted yet", C.EITHER),
         ("maintenance", ram_inputs.maintenance_note(folder), "Planned maintenance that the project states is not counted yet", C.WORSE),
     )  # fmt: skip
     held_back += [C.LeftOut(k, text, way) for k, there, text, way in stored if there]
-    held_back += _several_in_one(fleet)
-    if fleet.undrawn:
+    if fleet is not None:
+        held_back += _several_in_one(fleet)
+    if fleet is not None and fleet.undrawn:
         text = (
             f"An outage of a cable or transformer that feeds {reliability.named(fleet.undrawn)} is not counted, because the "
             "simulation cannot draw it"
         )
         held_back.append(C.LeftOut("feeders", text, C.WORSE))
-    no_data = _without_data(n, offered, outside, scope)
+    no_data = {} if scope is None else _without_data(n, offered, outside, scope)
     held_back += [C.LeftOut(x, why, C.WORSE) for x, why in no_data.items()]
+    return _Inputs(found, island, facts, offered, scope, outside, loads, critical, critical_mwh, fleet, tuple(held_back), no_data)  # fmt: skip
+
+
+#: What each thing is called that leaves the answer open, by the id of its ``LeftOut``.
+_OPEN = {
+    "common_causes": "Common causes",
+    "maintenance": "Planned maintenance",
+    "feeders": "Outages of feeders",
+}
+
+
+def missing(n, cfg, folder: pathlib.Path, goal: C.Goal) -> list[Reason]:
+    """Everything that stops a run of this project, by name, and what leaves its answer open. The refusals are those of
+    the run itself (``design``); nothing is solved or drawn."""
+    out: list[job.Refused] = []
+    if not refuse(n, goal, out.append):
+        return [reason_of(x) for x in out]
+    got = read_inputs(n, cfg, folder, goal, out.append)
+    today = _with(got.offered, C.UnitSet())
+    out += [_not_solvable(*x) for x in normal_operation.problems(today, cfg)]
+    reasons = [reason_of(x) for x in out]
+    for x in got.held_back:
+        name = (
+            "Failure data"
+            if x.id in got.no_data
+            else _OPEN.get(x.id, "Several machines in one row")
+        )
+        reasons.append(
+            Reason(
+                name,
+                f"{x.text}.",
+                "assets" if x.id in got.no_data else None,
+                blocks=False,
+            )
+        )
+    return reasons
+
+
+def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run) -> _Site:  # fmt: skip
+    """Everything the run needs to know of the site, once."""
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    n, cfg, folder = taken.network, taken.solver_config, pathlib.Path(folder)
+    got = read_inputs(n, cfg, folder, goal, stopped=run.stopped)
+    island, facts, offered, scope = got.island, got.facts, got.offered, got.scope
+    fleet, outside, loads = got.fleet, got.outside, got.loads
+    if not grid_checks.available():
+        why = "this build of the app has no campus study"
+        absent = C.Absent("electrical_model", why)
+        facts = dataclasses.replace(facts, absent=(*facts.absent, absent))
     imports = {str(m.name) for m in scope.link_models if m.model == "sampled_unit"}
     counted = ["unit", *(["grid"] if imports else [])]
     if fleet.inputs.pockets:
@@ -666,14 +789,15 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         if island is None
         else json.loads((folder / SIDECAR_NAME).read_text()),
         batteries=_batteries(n, offered, outside),
-        no_data=no_data,
-        held_back=tuple(held_back),
+        found=got.found,
+        no_data=got.no_data,
+        held_back=got.held_back,
         assumed=_assumed(fleet, offered),
         left_out=(
             *_left_out(offered, fleet, scope, facts.grid == C.GRID_ABSENT),
-            *([_OTHERS_FIRST] if critical and set(loads) - critical else []),
+            *([_OTHERS_FIRST] if got.critical and set(loads) - got.critical else []),
         ),
-        critical_mwh=critical_mwh,
+        critical_mwh=got.critical_mwh,
         stop=run.stop,
         idle=tuple(str(m.name) for m in scope.link_models if m.model == "islanded"),
         counted=tuple(counted),
@@ -992,21 +1116,26 @@ def _not_modelled(site: _Site) -> tuple[str, ...]:
 
 
 def _time_basis(site: _Site, judge: Judge) -> C.TimeBasis:
+    solved = judge.baseline.solved
+    n = site.network if solved is None else solved
+    return _hours(n, site.config.commercial, site.folder)
+
+
+def _hours(n, commercial, folder: pathlib.Path) -> C.TimeBasis:
     from services import year_basis
     from services.adequacy import ram_inputs
 
-    solved = judge.baseline.solved
     # Whether there are any is what counts. Windows that cannot be read count as some.
-    windows = int(ram_inputs.maintenance_note(site.folder) is not None)
+    windows = int(ram_inputs.maintenance_note(folder) is not None)
     try:
         return year_basis.read(
-            site.network if solved is None else solved,
-            commercial=site.config.commercial,
-            maintenance_windows=windows,
+            n, commercial=commercial, maintenance_windows=windows
         ).time_basis()
     except ValueError as exc:
         raise job.Refused(
-            f"The app cannot tell which hours the model covers: {exc}"
+            f"The app cannot tell which hours the model covers: {exc}",
+            "Hours of the model",
+            "profiles",
         ) from exc
 
 
@@ -1015,6 +1144,8 @@ def _money_year(config) -> int:
     found = (config.finance or {}).get("currency_year")
     if not found:
         raise job.Refused(
-            "The project does not say which year its prices are of. Set the price year in the finance settings."
+            "The project does not say which year its prices are of. Set the price year in the finance settings.",
+            "Price year",
+            "finance",
         )
     return int(found)

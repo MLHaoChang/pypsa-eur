@@ -84,7 +84,7 @@ def offer(
     """The offer for network ``n`` (left untouched). ``island``: the project's island settings, for a genset's unit
     size; ``library``: the campus asset library; ``transformer``: the outage data of a site transformer, a
     ``BopDefault`` (the shipped one when None)."""
-    from services.adequacy.unit_sizes import named_sizes, unit_sizes
+    from services.adequacy.unit_sizes import UnitSizeError, named_sizes, unit_sizes
     from services.solver.periodized_costs import (
         fom_horizon_factor,
         periodized_capital_costs,
@@ -95,7 +95,7 @@ def offer(
     peak = float(demand.sum(axis=1).max()) if len(demand.columns) else 0.0
     costs = periodized_capital_costs(n, cfg)
     years = fom_horizon_factor(n)
-    found, members, left = [], {}, []
+    found, members, left, refused = [], {}, [], []
     for df, component, kind in (
         ("generators", "Generator", "generator"),
         ("storage_units", "StorageUnit", "storage"),
@@ -119,8 +119,12 @@ def offer(
                 )
                 continue
             # Two entered sizes that differ are refused, whatever the capacity.
-            unit_sizes(n, component, [name], {name: 0.0}, cfg, island)
-            named = named_sizes(n, component, name, cfg, island)
+            try:
+                unit_sizes(n, component, [name], {name: 0.0}, cfg, island)
+                named = named_sizes(n, component, name, cfg, island)
+            except UnitSizeError as exc:
+                refused.append(str(exc))
+                continue
             size, source = _unit_size(n, df, row, named, peak, limit)
             if size is None:
                 left.append(_left(name, source))
@@ -184,6 +188,9 @@ def offer(
             names = tuple(f"{name} (unit {k + 1})" for k in range(count))
             _add(big, component, df, name, names, size)
             members[str(name)] = names
+    if refused:
+        # All of them at once, so that nobody corrects one to hear of the next.
+        raise UnitSizeError(" ".join(dict.fromkeys(refused)))
     _second_transformers(
         n, cfg, big, demand, library, transformer, found, members, left
     )
