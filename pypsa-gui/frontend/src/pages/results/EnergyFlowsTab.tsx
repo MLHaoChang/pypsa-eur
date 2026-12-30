@@ -147,7 +147,10 @@ export function SeriesChart({ title, series, index }: {
   const keys = Object.keys(series)
   const side = title === 'Supply' ? 'supply' : 'demand'
   const colours = keys.map((k, i) => seriesColour(side, k, i))
-  const shade = (i: number) => SHADES[colours.slice(0, i).filter(c => c === colours[i]).length % SHADES.length]
+  const nth = (i: number) => colours.slice(0, i).filter(c => c === colours[i]).length
+  const shade = (i: number) => SHADES[nth(i) % SHADES.length]
+  // Past the last strength they repeat, so the outline is dashed from there on.
+  const dash = (i: number) => (nth(i) >= SHADES.length ? '4 3' : undefined)
   if (!keys.length || !index.length) return null
   const full = index.map((t, i) => ({ t: shortStamp(t), ...Object.fromEntries(keys.map(k => [k, series[k][i]])) }))
   const data = thinRows(full)
@@ -167,10 +170,24 @@ export function SeriesChart({ title, series, index }: {
           <XAxis dataKey="t" {...CHART_AXIS} minTickGap={40} {...timeAxis(data.length)} />
           <YAxis {...CHART_AXIS} label={yAxisLabel('MW (average)')} />
           <Tooltip {...CHART_TOOLTIP} />
-          <Legend {...CHART_LEGEND} />
+          {/* Each mark is filled as its band is, so bands that share a colour are told apart here too.
+              Drawn here: Recharts' own legend has no fill strength. */}
+          <Legend {...CHART_LEGEND} content={() => (
+            <ul className="flex flex-wrap justify-center gap-x-2.5" data-testid={`ef-legend-${side}`}>
+              {keys.map((k, i) => (
+                <li key={k} className="flex items-center gap-1" style={{ color: colours[i] }}>
+                  <svg width={11} height={11} aria-hidden="true">
+                    <rect x={1} y={1} width={9} height={9} fill={colours[i]} fillOpacity={shade(i)}
+                          stroke={colours[i]} strokeWidth={1.5} strokeDasharray={dash(i)} />
+                  </svg>
+                  {seriesName(k)}
+                </li>
+              ))}
+            </ul>
+          )} />
           {keys.map((k, i) => (
             <Area key={k} type="monotone" dataKey={k} name={seriesName(k)} stackId="s" stroke={colours[i]}
-                  fill={colours[i]} fillOpacity={shade(i)} isAnimationActive={false} />
+                  fill={colours[i]} fillOpacity={shade(i)} strokeDasharray={dash(i)} isAnimationActive={false} />
           ))}
           {keys.map(k => (
             <Area key={`label:${k}`} type="monotone" dataKey={k} stackId="labels" {...LABEL_PASS} label={bandLabel(k)} />

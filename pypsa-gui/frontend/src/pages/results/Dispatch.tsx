@@ -1797,7 +1797,7 @@ export default function Dispatch() {
               columnFilter={electrolyzerNames}
               mode="unsigned-blue"
               title="Electrolyzer heatmap — daily consumption pattern"
-              subtitle="1 row per day, 24 cells per row · darker blue = more H₂ produced"
+              subtitle="1 row per day, 24 cells per row · stronger blue = more H₂ produced"
               csvName="electrolyzer_heatmap.csv"
               legendLabels={{ negative: 'Idle', positive: 'Consume' }}
             />

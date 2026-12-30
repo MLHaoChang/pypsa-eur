@@ -31,3 +31,5 @@ Checked against master 6bab9e3d: nothing of this had been built. Done: the diagr
 ![04-colour-h2-dark-after](../shots/04-colour-h2-dark-after.small.png)
 ![04-colour-dc-before](../shots/04-colour-dc-before.small.png)
 ![04-colour-dc-after](../shots/04-colour-dc-after.small.png)
+
+The dashed load line on the dispatch stack stays in the text colour: the load colour would be lost on the solar band.
