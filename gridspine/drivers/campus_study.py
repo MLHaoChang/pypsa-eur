@@ -868,9 +868,24 @@ def _outage_summary(outage, sustained_h) -> dict:
     }
 
 
-def _fuel_said(run_dir, asked_h) -> dict:
+#: The requirements the outage check and the fuel check are held to: with two values, neither is judged.
+_OUTAGE_REQUIREMENTS = {"sustained_h": ("sustained ride-through", "h"), "genset_redundancy_n": ("genset redundancy", "")}
+_FUEL_REQUIREMENTS = {"fuel_autonomy_h": ("fuel on site", "h"), "genset_redundancy_n": ("genset redundancy", "")}
+
+
+def _bare(two) -> str:
+    return str(two).removeprefix("not judged: ")
+
+
+def _fuel_said(run_dir, asked_h, differences=None) -> dict:
     """The fuel verdict written beside the island tables; without one, where hours of fuel are asked,
     it is not judged."""
+    from gridspine.static import frequency as F
+
+    if two := F.two_values(differences or {}, _FUEL_REQUIREMENTS):
+        hours = asked_h if asked_h is not None else next(iter(two.values())).settings
+        if hours is not None:
+            return {"verdict": "not judged", "why": "; ".join(_bare(v) for v in two.values()), "hours": float(hours)}
     if asked_h is None:
         return {"verdict": "not asked", "why": None}
     try:
@@ -900,7 +915,8 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
     from gridspine.static import frequency as F
     from gridspine.static import parallel
     from gridspine.static.governor import frequency_notes
-    from gridspine.static.outage_check import outage_check
+    from gridspine.static.outage_check import DOES_NOT_APPLY, outage_check
+    from gridspine.static.outage_check import NOT_JUDGED as OUTAGE_NOT_JUDGED
     from gridspine.static.outage_check import RULE as OUTAGE_RULE
 
     run_dir = Path(run_dir)
@@ -954,6 +970,12 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
         sustained_h=float(requirements["sustained_h"]),
         tie_open=tie_open,
     )
+    # a time asked that has two values is held to neither
+    if two := F.two_values(differences or {}, _OUTAGE_REQUIREMENTS):
+        held = outage["verdict"] != DOES_NOT_APPLY
+        outage.loc[held, "verdict"] = OUTAGE_NOT_JUDGED
+        outage.loc[held, "why"] = "; ".join(_bare(v) for v in two.values())
+        outage.loc[held, ["mw_short", "mwh_short", "cause"]] = math.nan
     outage = outage.loc[
         pd.Series(
             [
@@ -985,7 +1007,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
         # the hours that cannot be carried for the time asked: no event, so no cut answers them
         "outage_failing_hours": [list(h) for h in sorted(fails["outage"])],
         "outage": _outage_summary(outage, float(requirements["sustained_h"])),
-        "fuel": _fuel_said(run_dir, requirements.get("fuel_autonomy_h")),
+        "fuel": _fuel_said(run_dir, requirements.get("fuel_autonomy_h"), differences),
         "outage_rule": OUTAGE_RULE,
         # E1 and the GFM bridge are not judged at these hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
