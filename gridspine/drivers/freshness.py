@@ -289,10 +289,10 @@ def said_of_dispatch(record):
         if not math.isfinite(gap):
             return None
         if project:
-            rule = project.get("years_rule")
-            project = {"network_sha256": str(project["network_sha256"])[:64]}
-            if isinstance(rule, int):
-                project["years_rule"] = rule
+            named = project
+            project = {"network_sha256": str(named["network_sha256"])[:64]}
+            if isinstance(named.get("years_rule"), int):
+                project["years_rule"] = named["years_rule"]
         elif project not in ({}, None):
             return None
         return {
