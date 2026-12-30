@@ -203,6 +203,9 @@ export interface SnapshotInfo {
   /** On a weekly or monthly axis, whether each step still weighs its real
    *  hours; null/absent on a fixed step, where the frequency says it. */
   calendar_weights_default?: boolean | null
+  /** The last hour a flat weekly or monthly axis covers (its last label opens
+   *  a whole step); null/absent on any other axis. */
+  calendar_end?: string | null
   ts_start?: string | null
   ts_end?: string | null
   // True when a flat uploaded profile spans all 12 months of one year at

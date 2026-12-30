@@ -87,6 +87,7 @@ from services.snapshot_index import (  # noqa: F401
     _infer_snapshot_freq,
     snapshot_axis,
     calendar_weights_default,
+    calendar_axis_end,
 )
 from services.user_timeseries import (  # noqa: F401
     _TS_COMPONENTS,
@@ -233,6 +234,7 @@ def get_snapshots():
         "sample_weeks_reason": sample_weeks_reason,
         "freq": freq,
         "calendar_weights_default": calendar_weights_default(n, freq),
+        "calendar_end": None if (end := calendar_axis_end(n, freq)) is None else end.isoformat(),
     }
 @router.get("/snapshots/weightings.csv")
 def download_snapshot_weightings_csv():

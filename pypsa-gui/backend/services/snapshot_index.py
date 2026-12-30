@@ -203,7 +203,33 @@ def has_unweighed_coarse_step(n) -> bool:
     an axis from before steps weighed their real hours (or an import without
     weights), which the app does not treat as a calendar axis to keep."""
     return any(isinstance(idx, pd.DatetimeIndex) and is_coarse_axis(idx, w)
-               and bool((w == 1.0).any()) for idx, w in period_blocks(n))
+               and _weighs_one_hour_for_more(idx, w.to_numpy(dtype=float))
+               for idx, w in period_blocks(n))
+
+
+def _weighs_one_hour_for_more(idx: pd.DatetimeIndex, w: np.ndarray) -> bool:
+    """A step that weighs one hour and runs longer. A window may end one hour
+    into its last step, so the last step alone counts only where all weigh 1."""
+    gaps = np.asarray((idx[1:] - idx[:-1]) / np.timedelta64(1, "h"), dtype=float)
+    return bool((w == 1.0).all() or ((w[:-1] == 1.0) & (gaps > 1.0)).any())
+
+
+def calendar_axis_end(n, freq: str | None) -> pd.Timestamp | None:
+    """The last hour a flat weekly or monthly axis covers, which a window over
+    it ends on (its last label opens a whole step); None for any other axis."""
+    sns = n.snapshots
+    if isinstance(sns, pd.MultiIndex) or not isinstance(sns, pd.DatetimeIndex) \
+            or len(sns) == 0 or not has_coarse_step(n):
+        return None
+    hours = float(n.snapshot_weightings["objective"].iloc[-1])
+    calendar = freq is not None and hours_per_step(freq) is None
+    longest = ((sns[-1] + to_offset(freq) - sns[-1]).total_seconds() / 3600
+               if calendar else 366 * 24)
+    if has_unweighed_coarse_step(n) or not 0 < hours <= longest:
+        if not calendar:
+            return None
+        hours = longest
+    return sns[-1] + pd.Timedelta(hours=hours - 1)
 
 
 def calendar_weights_default(n, freq: str | None) -> bool | None:

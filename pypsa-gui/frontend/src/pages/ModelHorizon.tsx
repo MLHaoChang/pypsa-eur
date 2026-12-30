@@ -160,9 +160,11 @@ export default function ModelHorizon() {
   // a fresh 8760 h upload expands it) but never overwrites a manual edit.
   useEffect(() => {
     if (rangeTouchedRef.current || !snap) return
+    // A weekly or monthly axis ends later than its last label: `calendar_end`.
+    const covered = snap.calendar_end
     if (snap.ts_start && snap.ts_end) {
       setStart(toLocal(snap.ts_start))
-      setEnd(toLocal(snap.ts_end))
+      setEnd(toLocal(covered && covered > snap.ts_end ? covered : snap.ts_end))
       return
     }
     // `snap.snapshots` is plain ISO in both modes (see the accurate note on
@@ -174,10 +176,10 @@ export default function ModelHorizon() {
       const first = ss[0], last = ss[ss.length - 1]
       if (typeof first === 'string' && !first.startsWith('(')) {
         setStart(toLocal(first))
-        setEnd(toLocal(last))
+        setEnd(toLocal(covered ?? last))
       }
     }
-  }, [snap?.ts_start, snap?.ts_end, snap?.snapshots])
+  }, [snap?.ts_start, snap?.ts_end, snap?.snapshots, snap?.calendar_end])
 
   const periods: number[] = useMemo(() => ip?.periods ?? [], [ip])
   const periodWeightings = useMemo(

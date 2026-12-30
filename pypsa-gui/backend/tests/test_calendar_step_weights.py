@@ -359,7 +359,7 @@ def test_one_old_weight_in_a_later_period_marks_the_result():
     )
     n.snapshot_weightings.loc[:, :] = 720.0
     assert "calendar_step_weights" not in solve_rules.outdated(n, None)
-    n.snapshot_weightings.iloc[-1] = 1.0
+    n.snapshot_weightings.iloc[-2] = 1.0
     assert "calendar_step_weights" in solve_rules.outdated(n, None)
 
 
@@ -401,7 +401,7 @@ def test_one_hour_month_grows_and_no_month_weight_survives(install_network):
     n = _plant()
     n.set_snapshots(pd.date_range("2025-01-01", periods=3, freq="MS"))
     n.snapshot_weightings.loc[:, :] = 744.0
-    n.snapshot_weightings.iloc[-1] = 1.0
+    n.snapshot_weightings.iloc[1] = 1.0
     install_network(n)
     _upload(pd.Series(3.0, index=pd.date_range("2025-01-01", periods=2000, freq="h")))
     assert _ensure_snapshots_cover_user_ts(n) is True
@@ -515,3 +515,53 @@ def test_a_monthly_result_with_weights_set_by_hand_is_out_of_date(install_networ
     assert "calendar_step_weights" in solve_rules.outdated(n, None)
     _upload(pd.Series(7.0, index=n.snapshots))  # no finer than the axis
     assert "calendar_step_weights" not in solve_rules.outdated(n, None)
+
+
+def test_a_window_one_hour_into_its_last_month_is_not_an_old_axis(
+    client, install_network
+):
+    from services import user_timeseries as uts
+    from services.snapshot_index import has_unweighed_coarse_step
+
+    hours = pd.date_range("2025-01-01", "2026-01-01 00:00", freq="h")
+    load = _counting(hours)
+    n = _plant()
+    n.set_snapshots(hours)
+    n.loads_t.p_set = load.to_frame("d")
+    install_network(n)
+    _set(client, "2025-01-01T00:00", "2026-01-01T00:00", "MS")
+    assert n.snapshot_weightings.objective.iloc[-1] == 1.0
+    assert not has_unweighed_coarse_step(n)
+    uts._user_ts[("loads", "p_set", "d")] = load
+    assert _ensure_snapshots_cover_user_ts(n) is False
+    _reapply_user_ts_to_network(n)
+    assert n.loads_t.p_set["d"].iloc[-1] == load.iloc[-1]  # its one hour only
+
+
+@pytest.mark.parametrize(
+    "end,weight,expected",
+    [
+        ("2025-12-31T23:00", None, "2025-12-31T23:00:00"),
+        ("2025-12-15T23:00", None, "2025-12-15T23:00:00"),
+        ("2026-01-01T00:00", None, "2026-01-01T00:00:00"),
+        ("2025-12-31T23:00", 1.0, "2025-12-31T23:00:00"),  # an old project
+    ],
+)
+def test_the_page_is_told_the_last_hour_the_axis_covers(
+    client, install_network, end, weight, expected
+):
+    n = _plant()
+    install_network(n)
+    _set(client, "2025-01-01T00:00", end, "MS")
+    if weight is not None:
+        n.snapshot_weightings.loc[:, :] = weight
+    r = client.get("/api/network/snapshots")
+    assert r.status_code == 200, r.text
+    assert r.json()["calendar_end"] == expected
+
+
+def test_an_hourly_axis_has_no_calendar_end(client, install_network):
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=24, freq="h"))
+    install_network(n)
+    assert client.get("/api/network/snapshots").json()["calendar_end"] is None

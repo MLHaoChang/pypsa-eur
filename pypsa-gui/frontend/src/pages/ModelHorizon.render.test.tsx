@@ -742,3 +742,15 @@ it('takes the backend word for a monthly axis, whose steps differ in length', as
   expect((await screen.findAllByText(/default weights/i)).length).toBeGreaterThan(0)
   expect(screen.queryByText(/custom weights/i)).toBeNull()
 })
+
+it('fills End with the last hour a monthly axis covers, not its last label', async () => {
+  const snapshots = ['2025-11-01T00:00:00', '2025-12-01T00:00:00']
+  vi.mocked(networkApi.getSnapshots).mockResolvedValue(flatSnapshots({
+    freq: 'MS', snapshots, weightings: [{ objective: 1 }, { objective: 1 }],
+    calendar_end: '2025-12-31T23:00:00',
+  }))
+  renderPage()
+  await openStep(/snapshot window/i)
+  expect(await screen.findByDisplayValue('2025-12-31T23:00')).not.toBeNull()
+  expect(screen.queryByDisplayValue('2025-12-01T00:00')).toBeNull()
+})

@@ -1056,7 +1056,8 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray
         # A weight that is no duration (an old project's 1.0) says nothing about
         # where the last step ends.
         # Nor does one longer than a leap year, which may not even be a time.
-        usable = src_step.total_seconds() / 3600 < last_hours <= 366 * 24
+        usable = (not (_np.asarray(hours) == 1.0).all()
+                  and src_step.total_seconds() / 3600 <= last_hours <= 366 * 24)
         calendar_step = (axis[-1] + pd.offsets.MonthBegin() - axis[-1]
                          if axis[-2:].is_month_start.all() else axis_step)
         last_step = pd.Timedelta(hours=last_hours) if usable else calendar_step
