@@ -59,17 +59,9 @@ What it builds:
   (P2's percent as a fraction; a type without the field → None, the engine's
   `ppa`), tenor, price (the money-year indexed price, only where the amount is
   proportional to it) and `changes_dispatch`.
-* **Degradation links (C5)** — the export split (`LedgerInputs.export_split`,
+* **Per-asset lines** — the export split (`LedgerInputs.export_split`,
   `export_revenue_to="asset_owner"`) is decomposed per owner Generator
-  (`<key>:<asset>`, `degrades_with` the asset; the rest stays on `<key>`);
-  export with no split when the owner owns all site generation is split by
-  generation share (`export_degrades_by_generation_share:<key>`, first order:
-  stored-energy export degrades too); a pay-as-produced / sleeved /
-  as-consumed PPA, a CfD or a per-MWh-only EaaS on exactly one owner
-  generator, and an owner generator's own vom / fuel line degrade with it;
-  any other generation-linked line is a None line flagged
-  `degradation_link_unknown:<key>` (never an undegraded number), unless none
-  of its owner generators degrades.
+  (`<key>:<asset>`; the rest stays on `<key>`).
   `energy_mwh` = the owner's GENERATORS' output for one year of the period
   (objective weights, which never carry the period's years), never storage.
 * **The counterfactual (C13)** — only when the owner is the site party (it
@@ -118,14 +110,10 @@ What it builds:
   such a load blocks (`counterfactual_baseline_unserved:<loads>`).
   `counterfactual_hash` = sha256[:16] of the tariff, the served load, the
   connection and the commodity, and the purchases and CO2 price when set.
-* **The first-order bill effect of degradation (C5)** — per owner generator
-  with a degradation entry: S = (counterfactual − actual) items billed per
-  kWh on the import volume (energy, levies, certificates — by volume basis,
-  not stream) + commodity, g = its share of on-site generation;
-  `bill_degradation:<a>` = +S·g degrading with it and
-  `bill_degradation_base:<a>` = −S·g (`source="degradation"`: value, never
-  an asset cost in the LCOE): in operating year k they net −S·g·(1 − f_k). A
-  negative S is flagged `degradation_bill_value_negative:<period>`.
+* **Ageing of solar and wind (E5-21)** — `add_ageing`: each side is solved
+  once more with the units' output lowered, and the difference of the two
+  cases' lines replaces any share of a line that faded by itself
+  (`services.results.ageing`).
 * **Assets (C6; IC S0b S1, S2)** — every owner asset's investment comes
   from `asset_schema.access.upfront_parts` (the one accessor): its parts
   (`AssetFinance.parts`: a two-part battery's power and energy, else one
@@ -472,18 +460,6 @@ def _contract_link(c, owner_gens: set[str]) -> tuple[bool, str | None, list[str]
     return False, None, on_owner
 
 
-def _degrades(fin, assets) -> bool:
-    """Whether any of `assets` degrades (a missing entry counts: unknown)."""
-    for a in assets:
-        spec = fin.degradation_by_asset.get(a)
-        if spec is None:
-            return True
-        vals = spec if isinstance(spec, list) else [spec]
-        if any(float(v) != 0.0 for v in vals):
-            return True
-    return False
-
-
 @dataclasses.dataclass
 class _Acc:
     """Lines of one key in one period, summed."""
@@ -718,15 +694,8 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
             # whole difference escalates in one class (gatekeeper, #461; disclosed).
             flags.append(f"difference_line_single_class:{key}")
         if a.source == "contract":
-            linked, asset, on_owner = _contract_link(c, owner_gens)
+            linked, asset, _on_owner = _contract_link(c, owner_gens)
             amount = a.amount
-            if linked and asset is None:
-                # Several assets, or a mixed fee: which generation scales it is
-                # not known — a None line, never an undegraded number (C12,
-                # review B8), unless none of its generators degrades.
-                flags.append(f"degradation_link_unknown:{key}")
-                if _degrades(fin, on_owner):
-                    amount = None
             pct = getattr(c, "indexation_pct_per_year", None) if c is not None else None
             stream_p2 = key.rsplit(":", 1)[-1]
             price = _indexed_price(c, year) if stream_p2 == "ppa_energy" else None
@@ -810,11 +779,6 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
             if abs(rest) > 1e-9:
                 lines.append(TemplateLine(key=key, amount=rest, **base))
             continue
-        if a.stream == "energy_export" and owner_gens and a.amount is not None:
-            lines += _export_by_generation(key, a, base, fin=fin, gen=gen, site_gens=site_gens,
-                                           gen_links=gen_links, owner_gens=owner_gens,
-                                           flags=flags)
-            continue
         degrades = None
         comp = a.source_id.split(":")[1] if a.source == "asset" and a.source_id.count(":") >= 2 else None
         if a.source == "asset" and not _is_commodity(a) and a.stream in ("vom", "fuel"):
@@ -824,35 +788,6 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                                   product=a.asset in products,
                                   other_output=(comp, a.asset) in other_output, **base))
     return lines
-
-
-def _export_by_generation(key: str, a: _Acc, base: dict, *, fin, gen, site_gens, gen_links,
-                          owner_gens, flags) -> list[TemplateLine]:
-    """An export line with no per-asset split (C5, review B8). No site
-    generation in the period: storage export, nothing degrades. The owner owns
-    ALL site generation (Generators only): the line is split by each
-    generator's share of the period's generation, each part degrading with it
-    — first order, stated (`export_degrades_by_generation_share:<key>`; export
-    of stored energy is degraded with it). Otherwise (other parties'
-    generation, a converting Link) a None line `degradation_link_unknown`,
-    unless none of the owner's generators degrades."""
-    site_owner = [g for g in site_gens if g in owner_gens]
-    vals = [gen.get(g) for g in site_owner]
-    if any(v is None for v in vals):
-        flags.append(f"degradation_link_unknown:{key}")
-        return [TemplateLine(key=key, amount=None, **base)]
-    total = float(sum(vals))
-    all_owned = set(site_gens) <= owner_gens and not gen_links
-    if total <= 0.0 and all_owned:
-        return [TemplateLine(key=key, amount=a.amount, **base)]
-    if all_owned:
-        flags.append(f"export_degrades_by_generation_share:{key}")
-        return [TemplateLine(key=f"{key}:{g}", amount=a.amount * float(gen[g]) / total,
-                             degrades_with=g, **base)
-                for g in sorted(site_owner) if float(gen[g]) > 0.0]
-    flags.append(f"degradation_link_unknown:{key}")
-    amount = a.amount if not _degrades(fin, sorted(owner_gens)) else None
-    return [TemplateLine(key=key, amount=amount, **base)]
 
 
 # ── generation ───────────────────────────────────────────────────────────────
@@ -1366,52 +1301,6 @@ def _months_present(n, parsed, mask) -> int:
     idx = ts.tz_localize("UTC") if parsed.timezone and ts.tz is None else ts
     local = idx.tz_convert(parsed.timezone) if (idx.tz is not None and parsed.timezone) else idx
     return len(set(local.strftime("%Y-%m")))
-
-
-def _c5_pair(g: str, s: float | None, share: float | None, k: str, base_year: int,
-             flags: list[str]) -> tuple[TemplateLine, TemplateLine]:
-    """The first-order bill effect of `g`'s degradation (C5): +S·g degrading
-    with it and −S·g not; in operating year k they net −S·g·(1 − f_k). Marked
-    `DEGRADATION_SOURCE` (value, never the investment's own cost — review
-    B1). A negative S (the generation RAISES the volume bill) is flagged."""
-    v = None if (s is None or share is None) else s * share
-    if s is not None and s < 0:
-        flags.append(f"degradation_bill_value_negative:{k}")
-    common = dict(stream="energy_import", esc_class="tariff", source=DEGRADATION_SOURCE,
-                  source_id=g, period=k, money_year=base_year)
-    return (TemplateLine(key=f"bill_degradation:{g}", amount=v, degrades_with=g, **common),
-            TemplateLine(key=f"bill_degradation_base:{g}", amount=None if v is None else -v,
-                         **common))
-
-
-def _split_c5_pairs(g: str, share: float | None, actual: list[TemplateLine],
-                    cf: list[TemplateLine], vf, site: str, s_items: set[str], k: str,
-                    base_year: int) -> list[TemplateLine]:
-    """K4: the split parties' part of `g`'s C5 bill effect. As `g` degrades,
-    the bill the owner (the site) pays rises, and so does each party's
-    recharge of it: per party q, S_q = Σ over the S items split to q of q's
-    share × (counterfactual − actual) item cost; a pair −S_q·g degrading and
-    +S_q·g not (counterparty q), netting +S_q·g·(1 − f_k) to the owner. An
-    item with no actual line costs 0 (the ledger drops zero legs, keeps
-    None)."""
-    act = {ln.key: ln.amount for ln in actual}
-    cfv = {ln.key: ln.amount for ln in cf}
-    s_q: dict[str, float | None] = {}
-    for item in sorted(s_items):
-        for q, q_share in _split_recharges(vf, item, site):
-            a, c = act.get(f"bill:{item}", 0.0), cfv.get(f"bill:{item}")
-            prev = s_q.get(q, 0.0)
-            # Owner-signed lines: (actual − counterfactual) = cf cost − actual cost.
-            s_q[q] = None if None in (prev, a, c) else prev + q_share * (a - c)
-    out: list[TemplateLine] = []
-    for q, sv in sorted(s_q.items()):
-        v = None if (sv is None or share is None) else sv * share
-        common = dict(stream="energy_import", esc_class="tariff", source=DEGRADATION_SOURCE,
-                      source_id=g, period=k, money_year=base_year, counterparty=q)
-        out += [TemplateLine(key=f"split_degradation:{g}:{q}", amount=None if v is None else -v,
-                             degrades_with=g, **common),
-                TemplateLine(key=f"split_degradation_base:{g}:{q}", amount=v, **common)]
-    return out
 
 
 def _cf_none(key: str, flag: str, k: str, base_year: int) -> TemplateLine:
@@ -3225,11 +3114,77 @@ def build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                        owner: str | None = None,
                        extra_assets: Sequence[ExtraOwnerAsset] = (),
                        baseline=None,
-                       degradation: DegradationParams | None = GENERIC_LFP) -> FinanceCase:
-    """The owner's `FinanceCase`: see `_build_finance_case`."""
-    return _build_finance_case(n, cfg, fin, result_df=result_df, lost_load=lost_load,
+                       degradation: DegradationParams | None = GENERIC_LFP,
+                       ageing: bool = True) -> FinanceCase:
+    """The owner's `FinanceCase`: see `_build_finance_case`, then the ageing of
+    solar and wind (`add_ageing`, E5-21), which solves. A caller that holds the
+    network lock passes `ageing=False` and calls `add_ageing` on a copy."""
+    case = _build_finance_case(n, cfg, fin, result_df=result_df, lost_load=lost_load,
                                owner=owner, extra_assets=extra_assets, baseline=baseline,
                                degradation=degradation)
+    if not ageing:
+        return case
+    return add_ageing(case, n, cfg, fin, baseline=baseline, lost_load=lost_load, owner=owner,
+                      extra_assets=extra_assets)
+
+
+def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
+               owner: str | None = None, extra_assets: Sequence[ExtraOwnerAsset] = (),
+               solve=None, allow_solves: bool = True, stats: dict | None = None) -> FinanceCase:
+    """E5-21: `case` (built from the solved `n`, `baseline` as given) with the
+    effect of each unit's ageing: each side solved once more, aged
+    (`services.results.ageing`). Where that cannot be established the case says
+    so with the reason, never 0. `stats["ageing_solves"]` gets the LPs run."""
+    from services.adequacy.eh_report import _live_result_df
+    from services.results import ageing as A
+    from services.results import baseline as B
+
+    units = A.ageing_units(n, fin)
+    if not units:
+        return case
+    solves, flags = 0, []
+    try:
+        points = A.half_losses(case, units)
+        if not any(h > 0.0 for point in points for h in point.values()):
+            return case
+        storage = B.project_storage()
+        weights = A.available(n, units)
+        cf_weights = A.available(baseline.network, units) if baseline is not None else weights
+        aged = A.solve_aged(n, cfg, points, storage, solve=solve, allow_solve=allow_solves)
+        solves += aged.solves
+        aged_baseline = baseline
+        # The comparison site's own units age too (today's solar).
+        stands = baseline is not None and any(
+            h > 0.0 and w.get(u, 0.0) > 0.0 for p, w in zip(points, cf_weights) for u, h in p.items())
+        if stands:
+            conf = B.without_contracts(cfg, baseline.plan)
+            if "baseline_island_rows_relaxed" in baseline.plan.flags:
+                conf = copy.copy(conf)
+                conf.island_constraints = False
+            other = A.solve_aged(baseline.network, conf, points, storage, solve=solve,
+                                 allow_solve=allow_solves)
+            solves += other.solves
+            aged_baseline = dataclasses.replace(baseline, network=other.network,
+                                                lost_load=other.lost_load)
+        after = _build_finance_case(aged.network, cfg, fin, result_df=_live_result_df,
+                                    lost_load=aged.lost_load, owner=owner,
+                                    extra_assets=extra_assets, baseline=aged_baseline,
+                                    degradation=None)
+        out = A.with_ageing(case, after, units, points, weights, cf_weights)
+        more = A.unserved_mwh(aged.network, aged.lost_load) - A.unserved_mwh(n, lost_load)
+        if more > 0.5:
+            flags.append(f"ageing_unserved_mwh:{_num(round(more, 1))}")
+        if stands:
+            flags.append("ageing_on_both_sides")
+    except A.AgeingRefused as exc:
+        solves += exc.solves
+        out = A.not_established(case, units, exc.reason)
+    except FinanceRefused as exc:
+        out = A.not_established(case, units, f"aged_case_refused:{exc.code}")
+    finally:
+        if stats is not None:
+            stats["ageing_solves"] = solves
+    return dataclasses.replace(out, flags=tuple(dict.fromkeys(out.flags + tuple(flags))))
 
 
 def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
@@ -3455,18 +3410,6 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                 lines.append(TemplateLine(key=f"generation_not_established:{g}", stream="other",
                                           amount=None, esc_class="opex", source="generation",
                                           source_id=g, period=k, money_year=base_year))
-        if k in avoided:
-            st = site_total[k]
-            for g in sorted(owner_gens):
-                if g not in fin.degradation_by_asset or gen[g] is None or gen[g] <= 0 or \
-                        (st is not None and st <= 0):
-                    continue
-                share = None if st is None else gen[g] / st
-                lines += _c5_pair(g, avoided[k], share, k, base_year, flags)
-                lines += _split_c5_pairs(g, share, actual[k], cf_lines.get(k, []), vf,
-                                         inputs.site_party, _s_items(parsed.import_tariff),
-                                         k, base_year)
-                flags += ["degradation_bill_first_order", "degradation_bill_volume_items_only"]
         lines = battery_lines(k, lines)
         f = factors[k]
         monthly: dict[str, float | None] = {}

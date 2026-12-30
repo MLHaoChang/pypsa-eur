@@ -1,0 +1,292 @@
+# SPDX-License-Identifier: MIT
+"""E5-21: what the ageing of solar and wind costs the investment case.
+
+Each side (the project, and the comparison site) is solved once more with the
+ageing units' output lowered and every size fixed, and the difference of the
+two cases' lines is what ageing does to each line, party by party. A unit is a
+generator with a stated rate above 0 (`FinanceInputs.degradation_by_asset`).
+
+The point solved: for each investment period, HALF the loss a unit has reached
+in the last case year that period stands for, from the unit's own first year
+(`cod_year_of`, `degradation_factor`); the cash flow draws the straight line
+through it. Each line's difference Δ is written as a pair per unit u,
+X_u = −Δ·w_u / Σ(w·h): +X_u ageing with u and −X_u not, so operating year k
+nets Δ·w_u·(1 − f_u(k)) / Σ(w·h). w is the energy the unit could give in the
+period on that side, h the loss at the point. Only a loss of availability is
+modelled: a unit that burns fuel and states a rate loses capacity, not
+efficiency. A battery's life stays that of the plan's own solve.
+"""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import threading
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from services.finance.case import DEGRADATION_SOURCE, FinanceCase, TemplateLine, cod_year_of
+from services.finance.cashflow import degradation_factor
+
+#: Money differences below this (case money per year) are solver noise.
+_TOL = 1e-4
+#: The solver-config fields that set a yearly target an aged site may miss.
+_TARGETS = ("min_renewable_fraction", "min_cfe_share", "co2_limit_t_per_yr",
+            "import_energy_cap_mwh_per_year", "ens_cap_permyriad")
+
+
+class AgeingRefused(Exception):
+    """The effect of ageing cannot be established; `reason` says why."""
+
+    def __init__(self, reason: str, *, solves: int = 0) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.solves = solves
+
+
+@dataclass(frozen=True)
+class Aged:
+    network: object
+    lost_load: dict | None
+    solves: int = 0  # the LPs this call ran (0: cached)
+
+
+def ageing_units(n, fin) -> list[str]:
+    """The generators of `n` with a stated rate above 0."""
+    def ages(spec) -> bool:
+        return any(float(v) > 0.0 for v in (spec if isinstance(spec, list) else [spec]))
+
+    return sorted(g for g, spec in (fin.degradation_by_asset or {}).items()
+                  if g in n.generators.index and spec is not None and ages(spec))
+
+
+def half_losses(case: FinanceCase, units: list[str]) -> list[dict[str, float]]:
+    """Per template of `case` (in year order), each unit's loss at the point:
+    half of what it has lost in the last case year the template stands for."""
+    fin = case.inputs
+    cod = case.cod.year
+    years = sorted(t.first_year for t in case.templates)
+    last = [y - 1 for y in years[1:]] + [cod + fin.analysis_years - 1]
+    out = []
+    for end in last:
+        point = {}
+        for u in units:
+            k = end - cod_year_of(case, u, cod) + 1
+            f = degradation_factor(fin.degradation_by_asset[u], np.array([max(k, 0)]))[0]
+            point[u] = 0.5 * (1.0 - float(f)) if k > 1 else 0.0
+        out.append(point)
+    return out
+
+
+def _periods(n) -> list:
+    """One boolean snapshot mask per investment period, in order."""
+    if isinstance(n.snapshots, pd.MultiIndex):
+        level = n.snapshots.get_level_values(0)
+        return [np.asarray(level == p) for p in sorted(set(level))]
+    return [np.ones(len(n.snapshots), dtype=bool)]
+
+
+def available(n, units: list[str]) -> list[dict[str, float]]:
+    """Per period, the energy each unit of the solved `n` could give."""
+    if not units:
+        return []
+    pu = n.get_switchable_as_dense("Generator", "p_max_pu")[units]
+    size = n.generators.p_nom_opt.reindex(units).fillna(0.0)
+    weight = n.snapshot_weightings.generators
+    return [{u: float((pu.loc[m, u] * weight[m]).sum() * size[u]) for u in units}
+            for m in _periods(n)]
+
+
+def aged_network(n, points: list[dict[str, float]]):
+    """A copy of the solved `n` with every size fixed and each unit's
+    availability, minimum and fixed output scaled per period by 1 − its loss."""
+    from services.results.baseline import _FRAMES, BaselinePlan, baseline_network
+
+    fixed = []
+    for comp, (frame, col) in _FRAMES.items():
+        df = getattr(n, frame)
+        if f"{col}_extendable" in df.columns:
+            fixed += [(comp, name, float(df.at[name, f"{col}_opt"]))
+                      for name in df.index[df[f"{col}_extendable"].astype(bool)]]
+    aged = baseline_network(n, BaselinePlan(removed=(), kept=(), flags=(), fixed=tuple(fixed)))
+    units = sorted({u for point in points for u in point})
+    for attr in ("p_max_pu", "p_min_pu", "p_set"):
+        dense = aged.get_switchable_as_dense("Generator", attr)
+        for u in units:
+            if u not in dense.columns or dense[u].isna().all() or (dense[u] == 0).all():
+                continue
+            series = dense[u].astype(float).copy()
+            for mask, point in zip(_periods(aged), points):
+                series[mask] *= 1.0 - point.get(u, 0.0)
+            aged.generators_t[attr][u] = series
+    return aged
+
+
+def _restore_flags(aged, original) -> None:
+    """The extendable flags and sizes of `original` back on the solved `aged`
+    (its `*_opt` kept): the case reads what was built from them."""
+    from services.results.baseline import _FRAMES
+
+    for frame, col in _FRAMES.values():
+        src, dst = getattr(original, frame), getattr(aged, frame)
+        for c in (f"{col}_extendable", col, f"{col}_min", f"{col}_max"):
+            if c in src.columns:
+                dst.loc[src.index, c] = src[c]
+
+
+def _targets(n, cfg) -> str:
+    named = [t for t in _TARGETS if getattr(cfg, t, None)]
+    named += [str(g) for g in getattr(n, "global_constraints", pd.DataFrame()).index]
+    return ",".join(named)
+
+
+_CACHE: dict[str, Aged] = {}
+_CACHE_LOCK = threading.Lock()
+_CACHE_MAX = 8
+
+
+def clear_cache() -> None:
+    with _CACHE_LOCK:
+        _CACHE.clear()
+
+
+def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True) -> Aged:
+    """The solved `n` solved again with the units aged by `points`, under the
+    same rules (`cfg`, the project's `storage` folder). `AgeingRefused` when it
+    does not solve, drops the island rule, or no solve is allowed."""
+    from services.results import baseline as B
+
+    aged = aged_network(n, points)
+    key = B._key(aged, cfg, B.BaselinePlan(removed=(), kept=(), flags=()), B._island_sidecar(storage))
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+    if hit is not None:
+        return dataclasses.replace(hit, solves=0)
+    if not allow_solve:
+        raise AgeingRefused("no_solve_left_in_run_budget")
+    sink, status, condition = B.solve_isolated(aged, copy.copy(cfg), storage, solve)
+    if status not in ("ok", "optimal"):
+        targets = _targets(n, cfg)
+        raise AgeingRefused(f"aged_solve_failed:{condition or status}"
+                            + (f":targets={targets}" if targets else ""), solves=1)
+    skipped = (getattr(aged, "_island_facts", None) or {}).get("skipped")
+    if getattr(cfg, "island_constraints", False) and skipped \
+            and not (getattr(n, "_island_facts", None) or {}).get("skipped"):
+        raise AgeingRefused(f"island_rule_dropped:{skipped}", solves=1)
+    _restore_flags(aged, n)
+    got = Aged(network=aged, lost_load=sink.get("last_lost_load"))
+    with _CACHE_LOCK:
+        if len(_CACHE) >= _CACHE_MAX:
+            _CACHE.pop(next(iter(_CACHE)))
+        _CACHE[key] = got
+    return dataclasses.replace(got, solves=1)
+
+
+def unserved_mwh(n, lost_load) -> float:
+    """The unserved energy of a solve's capture, weighted by snapshot hours."""
+    frame = (lost_load or {}).get("load_shed_t") if isinstance(lost_load, dict) else None
+    if frame is None:
+        return 0.0
+    frame = pd.DataFrame(frame)
+    weight = n.snapshot_weightings.objective.to_numpy()
+    return float((frame.to_numpy(dtype=float) * weight[: len(frame), None]).sum()) \
+        if len(frame) else 0.0
+
+
+# ── the lines ────────────────────────────────────────────────────────────────
+
+def _money(ln: TemplateLine) -> dict:
+    return dict(amount=ln.amount, legs=None if ln.price_qty_mwh is None else
+                ln.price * ln.price_qty_mwh, years=dict(ln.amount_by_year))
+
+
+def _difference(before: TemplateLine | None, after: TemplateLine | None
+                ) -> TemplateLine | None:
+    """The line `after − before` (a missing line is 0), or None when there is
+    none. Keeps every field that steers the money over the years."""
+    ref = after if after is not None else before
+    if before is not None and before.amount is None:
+        return None  # the case is already not established on this line
+    if after is not None and after.amount is None:
+        raise AgeingRefused(f"line_not_established:{ref.key}")
+    a = _money(after) if after is not None else dict(amount=0.0, legs=None, years={})
+    b = _money(before) if before is not None else dict(amount=0.0, legs=None, years={})
+    amount = a["amount"] - b["amount"]
+    years = tuple((y, a["years"].get(y, 0.0) - b["years"].get(y, 0.0))
+                  for y in sorted({*a["years"], *b["years"]}))
+    qty = None
+    if ref.price_qty_mwh is not None and ref.price:
+        qty = ((a["legs"] or 0.0) - (b["legs"] or 0.0)) / ref.price
+    if abs(amount) <= _TOL and all(abs(v) <= _TOL for _y, v in years) \
+            and (qty is None or abs(qty * ref.price) <= _TOL):
+        return None
+    return dataclasses.replace(ref, amount=amount, amount_by_year=years, price_qty_mwh=qty,
+                               battery=())
+
+
+def _pairs(diff: TemplateLine, share: dict[str, float]) -> list[TemplateLine]:
+    """`diff` (the effect at the point) as each unit's pair; `share[u]` is
+    w_u / Σ(w·h)."""
+    out = []
+    for u, s in share.items():
+        x = diff.scaled(-s)
+        common = dict(source=DEGRADATION_SOURCE, source_id=u)
+        out += [dataclasses.replace(x, key=f"ageing:{u}:{diff.key}", degrades_with=u, **common),
+                dataclasses.replace(x.scaled(-1.0), key=f"ageing_base:{u}:{diff.key}",
+                                    degrades_with=None, **common)]
+    return out
+
+
+def _aged_lines(t0, t1, units: list[str], point: dict[str, float],
+                weights: dict[str, float]) -> list[TemplateLine]:
+    plain = [dataclasses.replace(ln, degrades_with=None) if ln.degrades_with in units else ln
+             for ln in t0.lines]
+    total = sum(weights.get(u, 0.0) * h for u, h in point.items())
+    if total <= 0.0:
+        return plain
+    share = {u: weights[u] / total for u, h in point.items() if h > 0.0 and weights.get(u, 0.0) > 0.0}
+    before = {ln.key: ln for ln in t0.lines}
+    after = {ln.key: ln for ln in t1.lines}
+    for key in dict.fromkeys([*before, *after]):
+        # A penalty price on unserved load is not money (finance): its MWh is flagged instead.
+        if key == "counterfactual:shed_at_voll":
+            continue
+        diff = _difference(before.get(key), after.get(key))
+        if diff is not None:
+            plain += _pairs(diff, share)
+    return plain
+
+
+def with_ageing(case: FinanceCase, aged: FinanceCase, units: list[str],
+                points: list[dict[str, float]], weights: list[dict[str, float]],
+                cf_weights: list[dict[str, float]]) -> FinanceCase:
+    """`case` with every unit's ageing effect, from the `aged` case's lines."""
+    def sides(templates, others, w):
+        if len(templates) != len(others):
+            raise AgeingRefused("aged_case_periods_differ")
+        if not templates:
+            return templates
+        return tuple(dataclasses.replace(t0, lines=tuple(_aged_lines(t0, t1, units, pt, wt)))
+                     for t0, t1, pt, wt in zip(templates, others, points, w))
+
+    return dataclasses.replace(
+        case, templates=sides(case.templates, aged.templates, weights),
+        counterfactual=sides(case.counterfactual, aged.counterfactual, cf_weights))
+
+
+def not_established(case: FinanceCase, units: list[str], reason: str) -> FinanceCase:
+    """`case` with the effect of ageing stated as unknown (never 0): a line with
+    no amount in every template, so no figure that would need it is shown."""
+    def mark(t):
+        line = TemplateLine(key=f"ageing_not_established:{reason}", stream="other", amount=None,
+                            esc_class="opex", source=DEGRADATION_SOURCE, source_id=reason,
+                            money_year=t.money_year)
+        kept = tuple(dataclasses.replace(ln, degrades_with=None) if ln.degrades_with in units else ln
+                     for ln in t.lines)
+        return dataclasses.replace(t, lines=kept + (line,))
+
+    return dataclasses.replace(
+        case, templates=tuple(mark(t) for t in case.templates),
+        flags=tuple(dict.fromkeys(case.flags + (f"ageing_not_established:{reason}",))))
