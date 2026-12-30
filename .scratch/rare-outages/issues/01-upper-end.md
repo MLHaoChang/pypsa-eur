@@ -1,6 +1,6 @@
 # 01 - The range counts an outage the runs hardly hold
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3136), checked 2026-12-30; left: A reliability run can still report no shortfall when it takes two rare outages happening together.
 
 ## What was wrong
 

@@ -3,7 +3,7 @@
 
 # 47 PSS/E system-event cases and channels
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3039, #3062, #3128), checked 2026-12-30; left: The system-event case writer exists, but a campus run in the app does not yet write those cases.
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A

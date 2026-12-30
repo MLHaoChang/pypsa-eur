@@ -746,6 +746,7 @@ def firm_backup_units(
                 basis=str(occ["basis"] or "FOR"),
                 mttr_hours=mttr,
                 source=src,
+                mttr_source=str(occ["mttr_source"]),
                 capacity_series=None if constant else delivered.copy(),
                 aside=aside,
                 # Its size over the periods is the only thing that changes.

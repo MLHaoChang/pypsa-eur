@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtCurrency, joinFigure, kpiFigure, signFirstEuro } from './format'
+import { fmtPrice, fmtCurrency, joinFigure, kpiFigure, signFirstEuro } from './format'
 
 describe('fmtCurrency sign position (UX 2 (6))', () => {
   it('puts the minus before the €', () => {
@@ -64,5 +64,15 @@ describe('price tiles', () => {
     expect(joinFigure(kpiFigure('€2.214', 'M'))).toBe('€2.21 M')
     expect(joinFigure(kpiFigure('—', '€/MWh'))).toBe('— €/MWh')
     expect(joinFigure({ value: '3 of 5', unit: undefined })).toBe('3 of 5')
+  })
+})
+
+describe('fmtPrice (template-e2e 91)', () => {
+  it('writes a price outside a tile in the tile notation, at the place\u2019s own decimals', () => {
+    expect(fmtPrice(413.2, 2)).toBe('€\u00a0413.20/MWh')
+    expect(fmtPrice(-12, 2)).toBe('-€\u00a012.00/MWh')
+    expect(fmtPrice(-0.001, 2)).toBe('€\u00a00.00/MWh')
+    expect(fmtPrice(1150, 0, 't')).toBe('€\u00a01,150/t')
+    expect(fmtPrice(85.5, undefined, 'tCO₂')).toBe('€\u00a085.5/tCO₂')
   })
 })

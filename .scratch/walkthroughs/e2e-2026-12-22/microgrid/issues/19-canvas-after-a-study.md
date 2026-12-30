@@ -1,6 +1,6 @@
 # Canvas: 'Run a simulation to enable' after a finished study; island loads called 'Data hall'
 
-Status: needs-triage
+Status: done (#3203); merged 2026-12-24, checked against master 2026-12-30
 Severity: minor
 Area: microgrid (e2e walkthrough 2026-12-22)
 

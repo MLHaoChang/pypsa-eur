@@ -67,6 +67,7 @@ def plan_verdict(metrics: dict, target_h, max_draws) -> dict:
             metrics["n_samples"],
             max_draws,
             row.get("rare_outages"),
+            from_full=row.get("from_full"),
         )
 
     whole = judge(metrics, float(target_h))

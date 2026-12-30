@@ -358,6 +358,22 @@ def test_a_period_starts_new(states):
         assert _share(lole, value) == pytest.approx(share, abs=0.032)
 
 
+@pytest.mark.parametrize("grid_area", [False, True])
+@pytest.mark.parametrize("first, control, hours", [
+    (False, None, 5.0), (False, _control(), 3.0),  # built after the first stage
+    (True, None, 5.0), (True, _control(), 2.0),  # gone before the last one
+])  # fmt: skip
+def test_a_stage_without_a_battery(states, first, control, hours, grid_area):
+    """20 MW short for 3 h in the first stage and for 2 h in the second. One has no battery: it ended the study with an
+    error."""
+    states(a=[1, 2, 3, 14, 15])
+    there = np.where((np.arange(H) < 12) == first, 20.0, 0.0)
+    bat = dataclasses.replace(_bat(control=control), capacity_series=there)
+    inp = _inputs(TWO, 80.0, [bat], periods=(("2030", 0, 12), ("2035", 12, H)))
+    got = _zonal(inp, _area(inp, None)) if grid_area else _run(inp)
+    _is(got, hours, 20.0 * hours)
+
+
 def test_a_second_control_leaves_the_first_ones_starts_alone(states):
     states(a=[*range(5), *range(10, 15)])
     one = _bat("one", control=_control(0.5))

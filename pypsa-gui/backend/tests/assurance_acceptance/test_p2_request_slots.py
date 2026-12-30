@@ -475,6 +475,7 @@ def install_ac(ctx, converged, p0, q0, line="L12"):
             "error": None,
             "campus_file": False,
             "links": [],
+            "links_counted": True,
         },  # what every flow records (LOAD-PF-2)
     )
     return ctx

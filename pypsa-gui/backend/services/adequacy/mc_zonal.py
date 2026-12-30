@@ -896,7 +896,7 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
             *(a.grid.units if a.grid is not None else ()),
             *(SimpleNamespace(name=f"common-mode event of {cm.link}", q=cm.q,
                               mttr_hours=cm.mttr_hours) for cm in a.common_mode))])
-    res.update(disclosure(_blocks.run_up_plan(**_run_up_kw(sim_kwargs)), clock))
+    res.update(disclosure(_blocks.run_up_plan(**_run_up_kw(sim_kwargs)), clock, res))
     if (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any(
             a.grid is not None for a in z.areas):
         res["batteries"]["notes"].append(GRID_AREA_NOTE)

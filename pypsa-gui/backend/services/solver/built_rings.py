@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+import pypsa
+from pypsa.network.power_flow import apply_transformer_types
 
 from services.solver import open_branches, run_deadline, whole_numbers
 from services.solver.open_branches import LINES, Branch
@@ -192,11 +194,47 @@ _TINY = 1e-6
 _COLUMNS = ["s_nom", "x", "r", "b", "g", "num_parallel"]
 
 
+def type_rating(n, name: str) -> float:
+    """The MVA of a transformer's type, or 0. PyPSA works the impedance out for it, whatever size was entered."""
+    kind = n.transformers.at[name, "type"]
+    if not kind or kind not in n.transformer_types.index:
+        return 0.0
+    rating = float(n.transformer_types.at[kind, "s_nom"])
+    return rating if 0 < rating < np.inf else 0.0
+
+
+def typed_transformer_changes_a_plan(n, cfg) -> bool:
+    """Whether a plan from before E1-64 can differ from today's (``solve_rules``): a transformer with a type that the
+    solve sizes, whose entered size isn't the one of its impedance, or that a run or its checks hold at its size."""
+    from services.solver.process_uc import process_committable
+
+    df = n.transformers
+    sized = {
+        name: rating
+        for name in df.index[df["s_nom_extendable"].astype(bool) & (df["type"] != "")]
+        if (rating := type_rating(n, name))
+    }
+    if not sized:
+        return False
+    if (
+        getattr(cfg, "solve_strategy", None) == "myopic"
+        or getattr(cfg, "island_constraints", False)
+        or len(process_committable(n))
+    ):
+        return True
+    entered = df.loc[list(sized), "s_nom"].astype(float)
+    of_type = pd.Series(sized) * df.loc[list(sized), "num_parallel"].astype(float)
+    return not np.allclose(entered, of_type, rtol=SAME)
+
+
 def _give(n, sizes: dict[Branch, float]) -> None:
     """The impedances of ``sizes``, with ``s_nom`` as it is: twice the size is a second branch beside the first."""
     for (cls, name), size in sizes.items():
         df = n.c[cls].static
         if not size > 0 or keeps_its_ohms(n, (cls, name)):
+            continue
+        if cls == "Transformer" and (rating := type_rating(n, name)):
+            df.at[name, "num_parallel"] = size / rating
             continue
         if not df.at[name, "s_nom"] > 0:
             if cls == "Line":
@@ -222,6 +260,8 @@ def impedance_sizes(n, cls: str) -> dict[str, float]:
         today = float(df.at[name, "s_nom"])
         if cls == "Line" and not today > 0:
             today = _circuit(n, name) * float(df.at[name, "num_parallel"])
+        elif cls == "Transformer" and (rating := type_rating(n, name)):
+            today = rating * float(df.at[name, "num_parallel"])
         out[name] = given.get((cls, name), today)
     return out
 
@@ -260,15 +300,55 @@ def as_built(n, sizes: dict[Branch, float] | None = None) -> Iterator[None]:
 
 def fix(n, sizes: dict[Branch, float]) -> Callable[[], None]:
     """For branches whose ``s_nom`` becomes ``sizes``: the impedances of the lines, and how to take them back.
-    PyPSA works out a transformer's from its ``s_nom``. Call it before ``s_nom`` changes."""
-    return give(
-        n,
-        {
-            (cls, name): size
-            for (cls, name), size in sizes.items()
-            if cls == "Line" or n.c[cls].static.at[name, "type"]
-        },
+    PyPSA works out a transformer's from its ``s_nom``. Call it before ``s_nom`` changes.
+
+    A transformer with a type gets the type's values as its own and no type: with one, PyPSA would write the type's
+    rating over the size: one built at twice the rating could carry half of it, and one not built all of it."""
+    typed = [
+        name for cls, name in sizes if cls == "Transformer" and type_rating(n, name)
+    ]
+    was = n.transformers.loc[typed].copy()
+    values = _type_values(n, typed)
+    back = give(
+        n, {b: s for b, s in sizes.items() if b[0] == "Line" or _odd_type(n, b[1])}
     )
+    n.transformers.loc[typed, values.columns] = values
+    n.transformers.loc[typed, "type"] = ""
+
+    def undo() -> None:
+        back()
+        rows = was.index.intersection(n.transformers.index)
+        columns = [*values.columns, "type"]
+        n.transformers.loc[rows, columns] = was.loc[rows, columns]
+
+    return undo
+
+
+def _odd_type(n, name: str) -> bool:
+    """A transformer's type that gives no rating: its impedance is scaled from the size it has."""
+    return bool(n.transformers.at[name, "type"]) and not type_rating(n, name)
+
+
+def _type_values(n, names: list[str]) -> pd.DataFrame:
+    """What PyPSA works out of the types of ``names``, for one unit: per unit of its own size, so of any size."""
+    columns = ["r", "x", "g", "b", "phase_shift", "tap_side", "tap_ratio"]
+    if not names:
+        return n.transformers.loc[names, columns]
+    m = pypsa.Network()
+    m.remove("TransformerType", m.transformer_types.index)
+    types = n.transformer_types
+    m.add("TransformerType", types.index, **{c: types[c] for c in types.columns})
+    m.add("Bus", ["0", "1"])
+    m.add(
+        "Transformer",
+        names,
+        bus0="0",
+        bus1="1",
+        type=n.transformers.loc[names, "type"],
+        tap_position=n.transformers.loc[names, "tap_position"],
+    )
+    apply_transformer_types(m)
+    return m.transformers.loc[names, columns]
 
 
 @contextmanager
@@ -879,7 +959,7 @@ def misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
 def _misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
     nothing = open_branches.carries_nothing(n, sns)
     n.calculate_dependent_values()
-    carrier = n.c.buses.static.carrier
+    reactance = open_branches.by_reactance(n)
     out: set[Branch] = set()
     for period, at in open_branches._periods(sns, isinstance(sns, pd.MultiIndex)):
         rows = []
@@ -890,7 +970,7 @@ def _misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
                 if r.s_nom_extendable and (b in sizes or r.s_nom_opt <= HELD):
                     if not sizes.get(b, 0.0) > HELD:
                         continue
-                z = r.x_pu_eff if carrier[r.bus0] == "AC" else r.r_pu_eff
+                z = r.x_pu_eff if reactance[r.bus0] else r.r_pu_eff
                 if np.isfinite(z) and z > 0:
                     size = sizes.get(b) or r.s_nom_opt or r.s_nom
                     rows.append((b, r.bus0, r.bus1, z, size))

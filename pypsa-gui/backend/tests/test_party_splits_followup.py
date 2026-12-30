@@ -252,10 +252,11 @@ def test_a_site_today_counterfactual_carries_the_split_recharge(reset_backend):
     act, cfl = _lines(t), _lines(cf)
     for item in ("energy", "demand"):
         a, c = act[f"bill:{item}"].amount, cfl[f"bill:{item}"].amount
-        assert c <= a  # the PV never raises the bill (costs are −)
-        assert (c < a) == (
-            item == "energy"
-        )  # it lowers the energy item; the peak is the same
+        # The PV never raises the bill (costs are −): it lowers the energy item; the peak is the same but for rounding.
+        if item == "energy":
+            assert c < a - 1.0
+        else:
+            assert c == pytest.approx(a, rel=1e-9)
         assert act[f"split:bill:{item}:tenant"].amount == pytest.approx(-0.3 * a)
         assert cfl[f"split:bill:{item}:tenant"].amount == pytest.approx(-0.3 * c)
     assert dict(case.party_scope) == {"tenant": None}

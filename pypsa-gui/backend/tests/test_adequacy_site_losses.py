@@ -104,7 +104,7 @@ def _study(site, goal=None, **kw):
     def simulate(hub, _areas, **sampling):
         return mc_adequacy(hub, **sampling)
 
-    kw = {"first": 100, "seed": 0, "both_starts": True, **kw}
+    kw = {"first": 100, "seed": 0, "worst_starts": True, **kw}
     return draw_plan(kw.pop("simulate", simulate), site, goal, **kw)
 
 
@@ -277,33 +277,33 @@ def test_a_loop_judges_the_plan_by_the_most_that_can_be_lost():
     """It must not stop at a plan that the study then can't pass."""
     n = _site(0.98, hub=10.5)
     n.add("Link", "poor", bus0="mv", bus1="it", p_nom=30.0, efficiency=0.9)
-    got = _study(sampled_fleet(n), 3.0, both_starts=False)
+    got = _study(sampled_fleet(n), 3.0, worst_starts=False)
     assert got["goal"]["verdict"] == "miss" and got["lole_hours"] == HOURS
     assert "worst_ways" not in got
 
 
 def test_the_losses_stay_the_reason_when_failed_starts_come_on_top():
-    """``_of_both_starts``: what already held the goal back is named, not the run after it."""
-    from services.adequacy.enough_draws import _of_both_starts
+    """``_of_worst_starts``: what already held the goal back is named, not the run after it."""
+    from services.adequacy.enough_draws import _of_worst_starts
 
     def block(word, low, high, **more):
         return {"verdict": word, "confident": word == "pass", "range_h": [low, high], "settle_draws": None,
                 "settle_reason": None, **more}  # fmt: skip
 
     usual, most = block("pass", 0.5, 1.5), block("miss", 4.0, None)
-    first = _of_both_starts(
+    first = _of_worst_starts(
         usual, {"goal": most, "lole_hours": 5.0}, 1.0, 1.0, "held_ways", "WHY"
     )
     assert first["held_ways"] == {"h_per_year": 5.0, "why": "WHY", "missed": True}
     for word, high in (("not_confident", 9.0), ("miss", None)):
         there = block(word, 4.0, high, settle_reason="limit")
-        got = _of_both_starts(first, {"goal": there, "lole_hours": 6.0}, 1.0, 1.0)
+        got = _of_worst_starts(first, {"goal": there, "lole_hours": 6.0}, 1.0, 1.0)
         assert got["verdict"] == "not_confident" and got["settle_reason"] == "WHY"
         assert got["held_ways"] == first["held_ways"] and "held_starts" not in got
 
 
 def test_losses_that_rule_a_pass_out_are_the_reason_though_the_usual_result_is_open():
-    from services.adequacy.enough_draws import _of_both_starts
+    from services.adequacy.enough_draws import _of_worst_starts
     from services.adequacy.lossy_run import HELD_OPEN, held_text
 
     def block(word, low, high):
@@ -312,7 +312,7 @@ def test_losses_that_rule_a_pass_out_are_the_reason_though_the_usual_result_is_o
 
     usual = block("not_confident", 0.5, 3.5) | {"held_by": ["cable"]}
     most = {"goal": block("miss", 4.0, None), "lole_hours": 5.0}
-    got = _of_both_starts(usual, most, 1.0, 1.0, "held_ways", "WHY", HELD_OPEN)
+    got = _of_worst_starts(usual, most, 1.0, 1.0, "held_ways", "WHY", HELD_OPEN)
     assert got["held_ways"] == {"h_per_year": 5.0, "why": HELD_OPEN, "missed": True}
     assert "held_by" not in got and got["settle_reason"] == HELD_OPEN
     assert held_text(got, 3.0).endswith(HELD_OPEN)

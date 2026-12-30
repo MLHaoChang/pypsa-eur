@@ -29,3 +29,15 @@ it('leaves a bundle future out and keeps the base and a study fork', async () =>
   expect(screen.getByText('site-opt-bess_1h')).toBeTruthy()
   expect(screen.queryByText('site-future-1')).toBeNull()
 })
+
+it('says so where the details of a project cannot be read, and still offers to open it', async () => {
+  vi.mocked(projectsApi.list).mockResolvedValue([
+    row('site'), row('worn', { bus_count: 0, details_unreadable: true }),
+  ] as never)
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={qc}><ProjectPicker currentProject={null} onPick={vi.fn()} /></QueryClientProvider>)
+  const worn = (await screen.findByText('worn')).closest('button')!
+  expect(worn.textContent).toContain('Its details cannot be read')
+  expect(worn.textContent).not.toContain('0 buses')
+  expect(worn.disabled).toBe(false)
+})

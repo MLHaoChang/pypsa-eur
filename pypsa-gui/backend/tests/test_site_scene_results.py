@@ -308,8 +308,10 @@ def test_a_changed_run_is_refused_per_quantity(client, solved, bound_ctx):
 def test_a_run_read_under_the_first_digest_recipe_is_still_current(client, solved, bound_ctx):
     """dispatch-digest-save-roundtrip 01: a run id a client read before the digest's newest recipe
     still names this solve; the gate echoes it. `v1` is the run id master ebb518b2 served for this
-    solve (read there from this module's `test_a_changed_run_is_refused_per_quantity`)."""
-    v1 = "705eba13fae19b1fbc6b3bc3a7ded163"
+    solve (read there from this module's `test_a_changed_run_is_refused_per_quantity`). HiGHS 1.16.1
+    gives the same dispatch and another valid hydrogen price in the hour in which none flows: with 1.14.0
+    the same recipe still gives 705eba13fae19b1fbc6b3bc3a7ded163."""
+    v1 = "cb67a7c1442b72fce8d727e1ec383ab8"
     assert _results(client, snapshot=T3)["run"]["digest"] != v1  # served under the newest recipe
     run = _results(client, snapshot=T3, run=v1)["run"]
     assert run["current"] is True and run["digest"] == v1

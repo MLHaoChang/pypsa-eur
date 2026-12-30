@@ -3,7 +3,7 @@
 
 # E1-22 · Limits per period hold only for the first asset of a kind
 
-Status: ready-for-agent
+Status: done (#3201); merged 2026-12-24, checked against master 2026-12-30
 
 Rank A. Found while building E1-21.
 

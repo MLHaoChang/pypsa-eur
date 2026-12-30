@@ -8,6 +8,7 @@ import { retryDelayMs, takeBootAnswer } from './bootAnswers'
 import { localAdminUser } from './localMode'
 import { loginWithPassword } from './requests'
 import { USER_SCOPED_ROOTS } from '../utils/queryKeys'
+import { useDesignGoalStore } from '../store/designGoalStore'
 import { clearImprovePrefill } from '../pages/hubDesign/improvePrefill'
 
 import { AuthContext, type AuthContextValue, type AuthStatus } from './authContext'
@@ -21,6 +22,8 @@ export function dropUserScopedQueries(qc: QueryClient): void {
   USER_SCOPED_ROOTS.forEach(root => qc.removeQueries({ queryKey: [root] }))
   // An Improve card's hand-over to Expert belongs to the user who made it.
   clearImprovePrefill()
+  // So does a goal of the integrated design that is typed and not saved.
+  useDesignGoalStore.setState({ edits: {}, request: null })
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

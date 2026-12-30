@@ -7,6 +7,7 @@ off. The ammonia template's acceptance check (a 12 h grid outage at full Haber-B
 from __future__ import annotations
 
 import pathlib
+import re
 import sys
 
 import numpy as np
@@ -15,6 +16,7 @@ import pypsa
 import pytest
 
 from services.adequacy.process_loss import outage_loss
+from services.solver.minimum_times import MinimumTime
 
 H = 24
 RATE_MWH = 34.44                      # the unit's output at full load, MWh_NH3 per hour
@@ -102,6 +104,24 @@ def test_the_restart_is_converted_from_snapshots_to_elapsed_hours():
     u = _one(r, "units")
     assert r["outage_snapshots"] == 6
     assert (u["restart_snapshots"], u["restart_h"], u["down_h"]) == (8, 16.0, 28.0)
+
+
+@pytest.mark.parametrize(
+    ("hours", "words"),
+    [(8761, "(8,761 h) is longer than 8,760 hours"), (10**9, "is longer than"), (float("inf"), "is longer than"),
+     (float("nan"), "is not a number of hours")],
+)
+def test_a_minimum_down_time_of_more_than_a_year_has_no_figure(hours, words):
+    n = _net()
+    n.links["min_down_time"] = hours
+    with pytest.raises(MinimumTime, match=re.escape(words)) as said:
+        outage_loss(n, None, 0, 12)
+    assert "“hb”" in str(said.value) and "Enter at most 8,760." in str(said.value)
+
+
+def test_a_minimum_down_time_of_a_year_has_its_figure():
+    unit = _one(outage_loss(_net(min_down=8760), None, 0, 12), "units")
+    assert (unit["restart_snapshots"], unit["restart_h"]) == (8760, 8760.0)
 
 
 def test_the_tank_counts_from_its_level_at_the_start_and_only_above_its_minimum():
@@ -332,6 +352,9 @@ def test_the_sweep_row_is_not_established_without_the_base_dispatch():
     assert "process_loss" not in rows[1]
     _process_loss_rows(n, rows, restored=True)
     assert rows[0]["process_loss"]["status"] == "ok" and rows[0]["process_loss"]["stopped_units"] == ["hb"]
+    n.links["min_down_time"] = 8761
+    _process_loss_rows(n, rows, restored=True)
+    assert "Enter at most 8,760." in rows[0]["process_loss"]["reason"]
 
 
 @pytest.mark.live_solve

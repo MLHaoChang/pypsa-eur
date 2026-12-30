@@ -3,7 +3,7 @@
 
 # 07 — The reserve margin and the outage studies ignore how much an ordinary branch can carry
 
-Status: ready-for-human
+Status: ready-for-human; partly done (#3280), checked 2026-12-30; left: The reserve margin now respects what ordinary lines can carry, but the firm-power rule and the outage studies still ignore it, and sizing behind a grid import is still refused.
 Rank: A
 Blocked by: 06 (E1-31)
 Gated: GK A; the plan goes to the gatekeeper first

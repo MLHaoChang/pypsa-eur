@@ -236,7 +236,7 @@ it('renders real capital-cost figures untouched when the flag is true', async ()
   // (200 + 100 + 0) / 424.24 — not the row's own 50, which is the asset-level
   // figure. Asserting the group's own arithmetic keeps this honest about
   // which number is on screen.
-  expect(within(row).getByText('0.71 €/MWh')).toBeTruthy()
+  expect(within(row).getByText('€ 0.71/MWh')).toBeTruthy()
   expect(within(row).queryByText('unavailable')).toBeNull()
   expect(screen.queryByText(/capital costs are unavailable/i)).toBeNull()
 })

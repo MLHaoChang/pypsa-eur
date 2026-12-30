@@ -362,6 +362,8 @@ class ProfileIn(BaseModel):
     auth: str
     fallback_model: str | None = None
     max_output_tokens: int | None = None
+    input_price_eur: float | None = None
+    output_price_eur: float | None = None
 
 
 class ProfileKeyRequest(BaseModel):
@@ -437,6 +439,9 @@ def _profile_out(profile: llm_config.LLMProfile) -> dict[str, Any]:
         "auth": profile.auth,
         "fallback_model": profile.fallback_model,
         "max_output_tokens": profile.max_output_tokens,
+        "input_price_eur": profile.input_price_eur,
+        "output_price_eur": profile.output_price_eur,
+        "price_known": run_model.price_known(profile),
         "key_required": profile.auth == "bearer",
         "key_present": key_present,
         "key_hint": key_hint,
@@ -532,6 +537,8 @@ def put_llm_profile(
         auth=body.auth,
         fallback_model=body.fallback_model,
         max_output_tokens=body.max_output_tokens,
+        input_price_eur=body.input_price_eur,
+        output_price_eur=body.output_price_eur,
     )
     problem = llm_config.endpoint_problem(profile)
     if problem is not None:
@@ -566,9 +573,8 @@ def delete_llm_profile(
     Delete a custom profile and clear its key slot.
 
     Refused (409) for a built-in id — same reasoning as the PUT route above.
-    404s for an id that names nothing. If the deleted profile was active,
-    active resets to `anthropic-sonnet` (the one profile guaranteed to
-    always exist) rather than leaving `active_profile_id` dangling.
+    404s for an id that names nothing. If the deleted profile was active, no
+    profile is chosen afterwards: chats without their own ask for one.
 
     Key-slot cleanup is scoped to the NAMESPACED slot
     (`PYPSA_GUI_LLM_KEY__<SLUG>`) only — never a shared provider key
@@ -600,15 +606,13 @@ def delete_llm_profile(
             status_code=404, detail=f"no LLM profile named {profile_id!r}"
         )
     file_profiles = _file_profiles_excluding(profiles, profile_id)
-    new_active = (
-        active_id if active_id != profile_id else llm_config.BUILTIN_SONNET_ID
-    )
+    new_active = active_id if active_id != profile_id else llm_config.NONE_CHOSEN
     try:
         llm_config.save_profiles(file_profiles, new_active)
     except llm_config.ChoiceUnreadableError as exc:
         raise HTTPException(status_code=409, detail=f"{exc}.") from exc
     _clear_namespaced_slot(profile_id)
-    return {"ok": True, "active_profile_id": new_active}
+    return {"ok": True, "active_profile_id": new_active or None}
 
 
 @router.put("/settings/llm/profiles/{profile_id}/key")
@@ -1923,10 +1927,7 @@ def _acting_session_id(request: Request, db: DBSession = Depends(get_db)) -> Any
     The acting session's id, after which the request holds no DB connection.
 
     The close is explicit because FastAPI ends a `yield` dependency only once
-    the response has been sent. `Depends(get_db, scope="function")` here would not be
-    enough: `bind_active_project` and the other app-level dependencies share
-    this same `db` and keep theirs for the whole request. They have finished
-    by now, because FastAPI resolves them before a route's own dependencies.
+    the response has been sent.
 
     Only the id leaves: the row is detached by the close. Nothing later in the
     request may use `db`; a closed SQLAlchemy session silently takes a new

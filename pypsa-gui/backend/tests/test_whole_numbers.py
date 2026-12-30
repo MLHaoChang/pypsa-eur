@@ -1,9 +1,12 @@
-"""E1-39: HiGHS 1.14.0 can report a wrong optimum, or "infeasible", for a model with whole-number decisions."""
+"""E1-39: HiGHS can report a wrong optimum, or "infeasible", for a model with whole-number decisions."""
 
 import ast
 import gzip
 import inspect
+import os
 import queue
+import subprocess
+import sys
 import threading
 import types
 from pathlib import Path
@@ -19,7 +22,7 @@ from services.solver_service import SolverConfig, run_simulation
 BACKEND = Path(__file__).resolve().parents[1]
 MODELS = Path(__file__).parent / "data" / "whole_numbers"
 
-#: Plants of on/off units, and the lowest cost of each. The first three are hand cases: their plan was checked row by row;
+#: Plants of on/off units, and the lowest cost of each. The two and three modules are hand cases: their plan was checked row by row;
 #: the random ones were solved with a second solver.
 KNOWN = {
     "two_modules_970": 970.0,
@@ -28,11 +31,26 @@ KNOWN = {
     "random_plant_2030": 2030.0,
     "random_plant_22000": 22000.0,
 }
+#: Plants that 1.14.0 got wrong with its presolve off, and their lowest cost. The first four are hand cases; the two
+#: plans of quarter hours are one, its assets added in two orders. The last five are random plants of several modules
+#: with a ramp limit; as separate units they cost the same.
+RAMPED = {
+    "ramped_modules_88": 88.0,
+    "ramped_modules_172": 172.0,
+    "quarter_hours_2209a": 2209.10142742,
+    "quarter_hours_2209b": 2209.10142742,
+    "ramped_plant_8": 4079.59320614,
+    "ramped_plant_31": 17125.88,
+    "ramped_plant_67": 13296.63,
+    "ramped_plant_142": 5453.71,
+    "ramped_plant_152": 6586.06,
+}
 
 
 def _loaded(name: str, seed: int, tmp_path) -> highspy.Highs:
-    model = tmp_path / f"{name}.mps"
-    model.write_bytes(gzip.decompress((MODELS / f"{name}.mps.gz").read_bytes()))
+    (packed,) = MODELS.glob(f"{name}.*.gz")
+    model = tmp_path / packed.stem
+    model.write_bytes(gzip.decompress(packed.read_bytes()))
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
     assert h.readModel(str(model)) != highspy.HighsStatus.kError
@@ -53,22 +71,99 @@ def _run(self, h, *_a, **_k):
 def _right(answer, name) -> bool:
     status, cost = answer
     optimal = status == highspy.HighsModelStatus.kOptimal
-    return optimal and cost == pytest.approx(KNOWN[name])
+    return optimal and cost == pytest.approx({**KNOWN, **RAMPED}[name])
 
 
-@pytest.mark.parametrize("name", KNOWN)
-def test_twenty_random_seeds_all_give_the_lowest_cost(name, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "name, seeds", [*((x, 20) for x in KNOWN), *((x, 5) for x in RAMPED)]
+)
+def test_all_random_seeds_give_the_lowest_cost(name, seeds, monkeypatch, tmp_path):
     monkeypatch.setattr(solvers.Highs, "_solve", _run)
-    bare = types.SimpleNamespace(model=None)
-    before = [
-        solvers.Highs._solve(bare, _loaded(name, seed, tmp_path)) for seed in range(20)
-    ]
-    # Or the seeds would prove nothing: with presolve some of them are wrong.
-    assert not all(_right(x, name) for x in before)
     whole_numbers.install()
-    for seed in range(20):
+    bare = types.SimpleNamespace(model=None)
+    for seed in range(seeds):
         answer = solvers.Highs._solve(bare, _loaded(name, seed, tmp_path))
         assert _right(answer, name), (seed, answer)
+
+
+def test_presolve_still_makes_the_fault(monkeypatch, tmp_path):
+    """The reason to keep it off. A HiGHS that passes here with presolve is worth a new look at `switch_presolve_off`."""
+    name = "random_plant_22000"
+    monkeypatch.setattr(solvers.Highs, "_solve", _run)
+    bare = types.SimpleNamespace(model=None)
+    status, _cost = solvers.Highs._solve(bare, _loaded(name, 30, tmp_path))
+    assert status == highspy.HighsModelStatus.kInfeasible
+    whole_numbers.install()
+    answer = solvers.Highs._solve(bare, _loaded(name, 30, tmp_path))
+    assert _right(answer, name), answer
+
+
+@pytest.mark.parametrize("presolve", ["choose", "off"])
+def test_the_solver_survives_a_plan_that_ended_the_old_one(presolve):
+    """HiGHS 1.14.0 and 1.15.1 read memory that isn't theirs here, and the process dies. MALLOC_PERTURB_ fills freed
+    memory, so that it isn't chance."""
+    done = subprocess.run(
+        [sys.executable, str(MODELS / "crash_48h.py"), presolve],
+        env={**os.environ, "MALLOC_PERTURB_": "20"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "kOptimal 13509.597" in done.stdout
+
+
+def _modules(comp="Generator", **unit) -> pypsa.Network:
+    n = pypsa.Network(snapshots=range(3))
+    n.add("Bus", ["fuel", "b"])
+    ends = {"bus": "b"} if comp == "Generator" else {"bus0": "fuel", "bus1": "b"}
+    asked = dict(committable=True, p_nom=20.0, p_nom_mod=10.0, ramp_limit_up=0.5)
+    n.add(comp, "m", **ends, **{**asked, **unit})
+    return n
+
+
+SIZED = dict(p_nom=0.0, p_nom_extendable=True, p_nom_max=20.0)
+
+
+@pytest.mark.parametrize("comp", ["Generator", "Link"])
+@pytest.mark.parametrize(
+    "unit, reached",
+    [
+        ({}, True),
+        (dict(ramp_limit_up=None, ramp_limit_down=0.5), True),
+        (dict(ramp_limit_up=[1.0, 0.5, 1.0]), True),
+        (dict(ramp_limit_up=None, ramp_limit_start_up=0.5), True),
+        (dict(ramp_limit_up=None, ramp_limit_shut_down=0.5), True),
+        (SIZED, True),
+        ({**SIZED, "p_nom_max": 10.0}, False),
+        (dict(ramp_limit_up=None), False),
+        (dict(ramp_limit_up=1.0), False),
+        (dict(p_nom=10.0), False),
+        (dict(p_nom_mod=0.0), False),
+        (dict(committable=False), False),
+        (dict(active=False), False),
+    ],
+)
+def test_a_plan_of_modules_with_a_limit_reads_out_of_date_once(comp, unit, reached):
+    n = _modules(comp, **{k: float("nan") if v is None else v for k, v in unit.items()})
+    n.meta[solve_rules.META_KEY] = {
+        k: v
+        for k, v in solve_rules.touching(n, None).items()
+        if k != whole_numbers.MODULES_RULE
+    }
+    expected = (whole_numbers.MODULES_RULE,) if reached else ()
+    assert solve_rules.outdated(n, None) == expected
+    solve_rules.record(n, None)
+    assert solve_rules.outdated(n, None) == ()
+
+
+def test_a_ramp_per_minute_counts_and_another_solver_does_not():
+    n = _modules(ramp_limit_up=float("nan"))
+    assert not whole_numbers.touches_modules(n)
+    n.generators["eh_ramp_pu_per_min"] = 0.005
+    n.generators["eh_start_time_h"] = 1.0
+    assert whole_numbers.touches_modules(n)
+    assert not whole_numbers.touches_modules(n, SolverConfig(solver_name="gurobi"))
 
 
 def _plant(**unit) -> pypsa.Network:

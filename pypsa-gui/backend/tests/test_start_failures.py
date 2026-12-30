@@ -326,7 +326,7 @@ def _both(site, target=None, *, first=500, seed=1, simulate=None, **kw):
     """The study's own way: the figures at the assumed chance, judged at both."""
     return draw_plan(
         simulate or (lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling)),
-        site, target, first=first, seed=seed, both_starts=True, **kw)  # fmt: skip
+        site, target, first=first, seed=seed, worst_starts=True, **kw)  # fmt: skip
 
 
 def _with_line(site, draws, seed=1):
@@ -578,11 +578,11 @@ def _goal(verdict, hours, ci, **more):
     ],
 )  # fmt: skip
 def test_a_pass_needs_the_goal_at_the_worst_values_too(usual, worst, verdict, held):
-    from services.adequacy.enough_draws import _of_both_starts
+    from services.adequacy.enough_draws import _of_worst_starts
     from services.adequacy.lole_verdict import undecided_text
 
     a, b = _goal(*usual), _goal(*worst)
-    goal = _of_both_starts(a["goal"], b, 1.0, usual[1])
+    goal = _of_worst_starts(a["goal"], b, 1.0, usual[1])
     assert goal["verdict"] == verdict and goal["confident"] is (verdict == "pass")
     assert goal["range_h"][0] == min(usual[2][0], worst[2][0])
     tops = [usual[2][1], worst[2][1]]
@@ -608,6 +608,57 @@ def test_a_pass_needs_the_goal_at_the_worst_values_too(usual, worst, verdict, he
         assert ("isn't certain" in said) is (worst[0] == "not_confident")
         assert goal["settle_draws"] == (None if worst[0] == "miss" else 900)
         assert ("holds with the assumed chance" in said) is (usual[0] == "pass")
+
+
+def test_how_full_the_stores_start_is_the_reason_only_where_it_alone_is():
+    """E4-35 beside E4-40: where the run-up was cut, each chance is drawn from empty and from full stores."""
+    from services.adequacy.enough_draws import _of_worst_starts
+    from services.adequacy.lole_verdict import undecided_text
+
+    why = "with empty storage the goal is missed"
+    by_start = _goal(
+        "not_confident", 2.4, [1.5, 3.0],
+        settle_draws=None, settle_reason=why, undecided_by_start=True)  # fmt: skip
+
+    def judged(a, b):
+        goal = _of_worst_starts(a["goal"], b, 1.0, a["lole_hours"])
+        return goal, undecided_text({**a, "goal": goal}, 2.0, 1.0)
+
+    goal, said = judged(by_start, {**by_start, "lole_hours": 2.5})
+    assert goal["undecided_by_start"] is True and said == f"Not decided: {why}."
+    goal, said = judged(_goal("pass", 1.0, [0.8, 1.2]), by_start)
+    assert goal["verdict"] == "not_confident" and "undecided_by_start" not in goal
+    assert said.endswith(start_range.UNSURE)
+    goal, said = judged(by_start, _goal("miss", 4.0, [3.5, None]))
+    assert goal["verdict"] == "not_confident" and "undecided_by_start" not in goal
+    assert said.endswith(start_range.HELD_OPEN)
+    goal, _ = judged(by_start, _goal("pass", 1.8, [1.5, 1.9]))
+    assert goal["verdict"] == "not_confident"  # fewer hours at the worst are chance
+    goal, _ = judged({**by_start, "lole_hours": 1.7}, _goal("pass", 1.8, [1.5, 1.9]))
+    assert goal["verdict"] == "pass" and "undecided_by_start" not in goal
+
+
+def test_a_study_draws_both_chances_from_empty_and_from_full_stores(monkeypatch):
+    from services.adequacy import run_up
+    from services.adequacy.mc import StorageSpec
+
+    fleet = sampled_fleet(_net(load=6.0, rate=0.02))
+    store = StorageSpec(name="s", p_nom_mw=6.0, e_nom_mwh=60.0, eff_store=1.0, eff_dispatch=1.0)  # fmt: skip
+    fleet = replace(
+        fleet, storage=(store,), weights=fleet.weights * YEAR / fleet.weights.sum()
+    )
+    monkeypatch.setattr(run_up, "STEPS_MAX", 1)
+    ran = []
+
+    def run(hub, _areas, **sampling):
+        worst = {p for _, p in hub.starts.sets} == {0.0188}
+        ran.append((worst, sampling.get("initial_soc_frac") == 1.0))
+        return mc_adequacy(hub, **sampling)
+
+    res = _both(fleet, 1e4, simulate=run)
+    assert ran == [(False, False), (False, True), (True, False), (True, True)]
+    assert res["goal"]["verdict"] == "pass" and "from_full" in res
+    assert res["worst_starts"]["lole_hours"] >= res["lole_hours"]
 
 
 @pytest.mark.parametrize("worst", [("miss", 2.6, [2.2, None]), ("pass", 1.8, [1.5, 1.9])])  # fmt: skip
@@ -653,7 +704,7 @@ def test_hours_that_print_like_the_goal_are_told_apart_from_it():
 
 
 def test_each_stage_needs_the_goal_at_the_worst_values_too():
-    from services.adequacy.enough_draws import _of_both_starts
+    from services.adequacy.enough_draws import _of_worst_starts
     from services.adequacy.lole_verdict import undecided_text, worst_stage
 
     def of(rows, verdict, hours, ci):
@@ -669,7 +720,7 @@ def test_each_stage_needs_the_goal_at_the_worst_values_too():
     high = of(
         [("2030", "miss", 2.6, [2.1, None]), ("2040", "pass", 1.4, [1.2, 1.6])],
         "miss", 4.0, [3.4, None])  # fmt: skip
-    goal = _of_both_starts(usual["goal"], high, 2.0, usual["lole_hours"])
+    goal = _of_worst_starts(usual["goal"], high, 2.0, usual["lole_hours"])
     assert [s["verdict"] for s in goal["stages"]] == ["not_confident", "pass"]
     assert goal["worst_stage"]["period"] == "2030"
     assert goal["stages"][0]["lole_h_per_year"] == 0.5

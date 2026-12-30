@@ -330,6 +330,16 @@ describe('headline (§5.5)', () => {
   })
 })
 
+describe('headline: the goal depends on how full the storage starts', () => {
+  it('gives the reason and never offers more runs', () => {
+    const undecided_by_start = 'with empty storage at the start the goal is missed, with full storage it is met, and the repair time of “big” is too long to tell which is right'
+    const s = { verdict: 'inconclusive', mc_lole_h_per_year: 4, target_lole_h: 3, undecided_by_start }
+    expect(headline(review(s), report())).toBe(`Not decided: ${undecided_by_start}.`)
+    const worst_stage = { period: '2035', years: 10, lole_h_per_year: 4, lole_ci_h_per_year: [1, 5] as [number, number], verdict: 'inconclusive' }
+    expect(headline(review({ ...s, worst_stage }), report())).toBe(`Not decided in the 2035 period: ${undecided_by_start}.`)
+  })
+})
+
 describe('headline: only one of the two battery results meets the goal', () => {
   const over = { verdict: 'inconclusive', mc_lole_h_per_year: 475.7, target_lole_h: 350, undecided_by_battery: true }
   it('names both results and never offers more runs', () => {

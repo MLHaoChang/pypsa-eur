@@ -203,6 +203,8 @@ def test_feeders_that_rarely_fail_together_hold_a_stage(monkeypatch, rare_unit):
     from services.adequacy import enough_draws
 
     monkeypatch.setattr(enough_draws, "MAX_LOOP_DRAWS", 16_000)
+    # Whether the pair alone holds the period is chance (one seed in four at this goal). These batches draw such a case.
+    monkeypatch.setattr(enough_draws, "BATCH_CELLS", 250 * 8760)
     n = _with_backup(_hub_with_one_critical_feeder(feeder_rate=0.002))
     n.add("Link", "crit_feeder_2", **n.links.loc["crit_feeder"].dropna().to_dict())
     data = ["outage_rate_value", "mttr_hours"]

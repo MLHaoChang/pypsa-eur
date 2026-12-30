@@ -3,7 +3,7 @@
 
 # Must-stay-on feeders: simulate the cases issue 02 left in closed form or named
 
-Status: needs-triage
+Status: needs-triage; partly done (#1729, #2781), checked 2026-12-30; left: Chained must-stay-on pockets are still not simulated, and the sizing loops and the Expert Monte Carlo still do not count feeder outage hours.
 Type: task (follow-up of issue 02, GK A conditions F6' and F8)
 Journey steps: J2 Reliability goal → verdict; Expert › Reliability › Monte Carlo; planning loops
 Send to: adequacy (`services/adequacy/critical_feeders.py`, `mc_zonal.py`, `link_supply.loop_scope`)
