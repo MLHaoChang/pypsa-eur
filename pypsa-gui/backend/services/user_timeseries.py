@@ -946,12 +946,14 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
 
 
 def averages_a_series(n) -> bool:
-    """Whether an uploaded series of this (the open) project is finer than the
-    weeks or months of its axis, so its means stand on the network."""
-    if not has_coarse_step(n) or n is not PyPSAService.get_network():
+    """Whether an uploaded series of the project this thread works on (a queued
+    solve's own, else the open one) is finer than the weeks or months of its
+    axis, so its means stand on the network."""
+    ctx = PyPSAService.solve_target_context()
+    if ctx is None or n is not ctx.network or not has_coarse_step(n):
         return False
     with _user_ts_lock:
-        items = list(_user_ts.items())
+        items = list(ctx.user_ts.items())
     for (comp, attr, col), series in items:
         frame = getattr(n, comp, None)
         if attr in _POINT_IN_TIME_ATTRS or frame is None or col not in frame.index:
@@ -1048,16 +1050,20 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray
                 or not is_coarse_axis(axis, hours):
             return None
         src_step = (src.sort_values()[1:] - src.sort_values()[:-1]).to_series().median()
-        axis_step = ((axis[1:] - axis[:-1]).to_series().median() if len(axis) > 1
-                     else pd.Timedelta(hours=float(hours[-1])))
+        last_hours = float(hours[-1])
+        # A weight of zero or less, not finite, or longer than a leap year is no
+        # duration, and may not even be a time.
+        duration = 0 < last_hours <= 366 * 24
+        if len(axis) > 1:
+            axis_step = (axis[1:] - axis[:-1]).to_series().median()
+        else:
+            axis_step = (pd.Timedelta(hours=last_hours) if duration
+                         else pd.Timedelta(days=7))
         if not src_step < axis_step:
             return None
-        last_hours = float(hours[-1])
-        # A weight that is no duration (an old project's 1.0) says nothing about
-        # where the last step ends.
-        # Nor does one longer than a leap year, which may not even be a time.
-        usable = (not (_np.asarray(hours) == 1.0).all()
-                  and src_step.total_seconds() / 3600 <= last_hours <= 366 * 24)
+        # An old project's 1.0 says nothing about where the last step ends.
+        usable = (duration and not (_np.asarray(hours) == 1.0).all()
+                  and src_step.total_seconds() / 3600 <= last_hours)
         calendar_step = (axis[-1] + pd.offsets.MonthBegin() - axis[-1]
                          if axis[-2:].is_month_start.all() else axis_step)
         last_step = pd.Timedelta(hours=last_hours) if usable else calendar_step

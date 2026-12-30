@@ -565,3 +565,31 @@ def test_an_hourly_axis_has_no_calendar_end(client, install_network):
     n.set_snapshots(pd.date_range("2025-01-01", periods=24, freq="h"))
     install_network(n)
     assert client.get("/api/network/snapshots").json()["calendar_end"] is None
+
+
+@pytest.mark.parametrize("weight", [1e300, np.inf, np.nan, 0.0])
+def test_one_step_with_a_weight_that_is_no_duration(install_network, weight):
+    from services import user_timeseries as uts
+
+    hours = pd.date_range("2025-01-01", "2025-01-31 23:00", freq="h")
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=1, freq="MS"))
+    n.snapshot_weightings.loc[:, :] = weight
+    install_network(n)
+    uts._user_ts[("loads", "p_set", "d")] = _counting(hours)
+    _reapply_user_ts_to_network(n)
+    assert len(n.loads_t.p_set) == 1
+
+
+def test_a_project_solved_in_the_queue_is_asked_about_its_own_series():
+    from services.pypsa_service import ProjectContext, PyPSAService
+
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=12, freq="MS"))
+    n.snapshot_weightings.loc[:, :] = 730.0
+    ctx = ProjectContext(network=n, loaded_project="queued")
+    ctx.user_ts[("loads", "p_set", "d")] = pd.Series(
+        7.0, index=pd.date_range("2025-01-01", periods=8760, freq="h")
+    )
+    with PyPSAService.solving_context(ctx):
+        assert "calendar_step_weights" in solve_rules.outdated(n, None)
