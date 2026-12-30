@@ -60,9 +60,6 @@ def named(names: Iterable) -> str:
 class NotSupported(ValueError):
     """The network has something this engine cannot judge; each of ``args`` says one such thing."""
 
-    def __str__(self) -> str:
-        return " ".join(self.args)
-
 
 @dataclass(frozen=True)
 class Sums:
