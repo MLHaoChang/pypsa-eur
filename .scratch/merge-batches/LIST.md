@@ -53,7 +53,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 76 | #3566 (closed) | 5740ccef | #3541 #3552 | never lands (stood on batch 75); run cancelled by the coordinator |
 | 77 | #3568 | f5769cf7 | #3563 #3541 #3552 | **live 14:19Z 30 Dec, master 9bb1ddb1** |
 | 78 | #3570 | 373d73e0 | #3277 #3299 #3230 #3450 #3545 | **live 14:41Z 30 Dec, master 1111b389** |
-| 79 | #3573 | d33c55c8 | #3537 #3468 #3564 #3569 | on master 1111b389; full test runs since 14:43Z 30 Dec |
+| 79 | #3573 | d33c55c8 | #3537 #3468 #3564 #3569 | closed, replaced: #3564 has a new head |
+| 79 | #3575 | 6d97ef15 | #3537 #3468 #3564 #3559 #3571 #3569 | on master 1111b389; full test runs since 15:09Z 30 Dec |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
