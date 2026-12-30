@@ -6,7 +6,9 @@
 // running solve" — and the Abort button it points at hits /simulation/abort,
 // which does not stop a study. The backend sentence names the study and the
 // remedy, so it is surfaced verbatim as 'busy-study'.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createElement } from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const activate = vi.fn()
 const save = vi.fn()
@@ -40,7 +42,8 @@ vi.mock('./pendingEdgeDeletes', () => ({
   flushPendingEdgeDeletes: vi.fn().mockResolvedValue({ flushed: 0, failed: 0 }),
 }))
 
-const { switchToProject } = await import('./projectActions')
+const { STUDY_KIND, saveBeforeLeaving, switchToProject } = await import('./projectActions')
+const { LeaveUnsavedHost } = await import('../components/StoredResultsDialog')
 const { useUIStore } = await import('../store/uiStore')
 
 const qc = {
@@ -71,6 +74,106 @@ beforeEach(() => {
   // probe proceeds instead of polling 60 s (the A6 test below relies on it).
   abortEhStudy.mockRejectedValue(new Error('abortEhStudy not mocked'))
   useUIStore.setState({ currentProject: null })
+})
+
+describe('a save refused because it would remove stored results', () => {
+  const refusal = () => reject409({ error_kind: 'stored_results_replaced', message: 'Project “A” has stored results.', results: ['lost load', 'adequacy'] })
+  beforeEach(() => {
+    useUIStore.setState({ currentProject: 'A' })
+    save.mockRejectedValue(refusal())
+    activate.mockResolvedValue({ activated: 'B', evicted: [] })
+    render(createElement(LeaveUnsavedHost))
+  })
+  afterEach(cleanup)
+
+  it('Cancel stays: the open network is not replaced', async () => {
+    const switched = switchToProject('B', qc)
+    expect(await screen.findByText(/because saving it as “A” would remove that project's stored results: lost load, adequacy\. If you leave now, those results stay/)).toBeTruthy()
+    expect(activate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await switched).toEqual({ status: 'stayed' })
+    expect(activate).not.toHaveBeenCalled()
+    expect(useUIStore.getState().currentProject).toBe('A')
+  })
+
+  it('leaves without saving only on the yes, and never asks for the removal', async () => {
+    const switched = switchToProject('B', qc)
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }))
+    expect(await switched).toEqual({ status: 'switched' })
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0]).toEqual(['A', false, false, 'A'])
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('saving under a free name keeps both, then leaves', async () => {
+    list.mockResolvedValue([{ name: 'Taken' }])
+    const switched = switchToProject('B', qc)
+    fireEvent.click(await screen.findByRole('button', { name: 'Save under another name…' }))
+    const field = screen.getByRole('textbox') as HTMLInputElement
+    expect(field.value).toBe('A_copy')
+    fireEvent.change(field, { target: { value: 'taken' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/already exists/)
+    expect(save).toHaveBeenCalledTimes(1)
+    save.mockResolvedValue({ ts_columns_saved: 0 })
+    fireEvent.change(field, { target: { value: 'New' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await switched).toEqual({ status: 'switched' })
+    expect(save.mock.calls[1]).toEqual(['New', false, false, undefined])
+  })
+
+  it('closing a tab: once saved under another name, nothing is saved as the old one', async () => {
+    const closing = saveBeforeLeaving('A')
+    fireEvent.click(await screen.findByRole('button', { name: 'Save under another name…' }))
+    save.mockResolvedValue({ ts_columns_saved: 0 })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const left = await closing
+    expect(await switchToProject('B', qc, { leaveUnsaved: left })).toEqual({ status: 'switched' })
+    expect(save.mock.calls.map(c => c[0])).toEqual(['A', 'A_copy'])
+  })
+
+  it('a failed save under another name asks again and does not leave', async () => {
+    const switched = switchToProject('B', qc)
+    fireEvent.click(await screen.findByRole('button', { name: 'Save under another name…' }))
+    save.mockRejectedValue(new Error('offline'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('button', { name: 'Leave without saving' })
+    expect(activate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await switched).toEqual({ status: 'stayed' })
+    expect(useUIStore.getState().saveHeldForResults).toBe(true)
+  })
+
+  it('an unknown list of names saves nothing', async () => {
+    void saveBeforeLeaving('A')
+    fireEvent.click(await screen.findByRole('button', { name: 'Save under another name…' }))
+    list.mockRejectedValue(new Error('offline'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Could not check/)
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
+  it('a flow that already asked is not asked twice', async () => {
+    expect(await switchToProject('B', qc, { leaveUnsaved: true })).toEqual({ status: 'switched' })
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaving for a study asks too', async () => {
+    list.mockResolvedValue([{ name: 'S', id: 's', project_kind: STUDY_KIND }])
+    const switched = switchToProject('S', qc)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(await switched).toEqual({ status: 'stayed' })
+    expect(activate).not.toHaveBeenCalled()
+  })
+
+  it('a second question answers the first one with "stay"', async () => {
+    const first = saveBeforeLeaving('A')
+    await screen.findByRole('dialog')
+    const second = saveBeforeLeaving('A')
+    expect(await first).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' }))
+    expect(await second).toBe(true)
+  })
 })
 
 describe('switchToProject on a 409 from activate', () => {

@@ -487,6 +487,18 @@ def plain_refusal(exc: Exception) -> str:
     return getattr(exc, "plain", None) or str(exc)
 
 
+def reasons_by_period(whys: dict) -> str:
+    """``{period: reason}`` in one text; periods with the same reason share it."""
+    same: dict[str, list[str]] = {}
+    for p, why in whys.items():
+        same.setdefault(why, []).append(str(p))
+    said = []
+    for why, (*first, last) in same.items():
+        periods = f"{', '.join(first)} and {last}" if first else last
+        said.append(f"In {periods}: {why}")
+    return " ".join(said)
+
+
 #: ``RBDModel.assumptions`` key marking a diagram of a staged network's whole
 #: asset table: a catalogue of names and rates, never an availability
 #: (``refuse_all_periods``).
@@ -506,7 +518,7 @@ class PeriodDiagramError(NoDiagram):
         self.models = dict(models)
         super().__init__(
             ", and ".join(f"in {p}, {why}" for p, why in self.causes.items()),
-            " ".join(f"In {p}: {plain_refusal(why)}" for p, why in causes.items()),
+            reasons_by_period({p: plain_refusal(why) for p, why in causes.items()}),
         )
 
 
@@ -637,7 +649,11 @@ def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
             f"assumed failed: outage-rate {why} is not FOR or EFORd "
             "(refused; fails closed)",
         )
-    return Component(name, float(row["rate"]), float(row["mttr_hours"]), cap, source)
+    own = source == "carrier_default" and row["mttr_source"] == "asset"
+    note = "the repair time is the asset's own" if own else ""
+    return Component(
+        name, float(row["rate"]), float(row["mttr_hours"]), cap, source, note
+    )
 
 
 def _step_up_branches(n, src, crit, skip: set) -> tuple[dict, dict]:

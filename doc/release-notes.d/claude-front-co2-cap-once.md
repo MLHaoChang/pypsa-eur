@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): On a staged plan solved with multi-investment switched off, the cost and reliability front now keeps its yearly CO₂ limit. The limit was too loose by the years of the period (ten times on a ten-year period), so its low-CO₂ points could emit far more than they said. Run the study again to correct a saved front.

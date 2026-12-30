@@ -129,6 +129,12 @@ import pandas as pd
 
 from services.adequacy.archetypes import min_p_min_pu
 from services.adequacy.slack import LOST_SLACK_PREFIX, slack_generator_mask
+from services.carrier_kind import (
+    demand_buses,
+    electric_buses,
+    electric_loads,
+    power_buses,
+)
 from services.profile_shapes import _ELEC_CARRIERS
 from services.results.carrier_kpis import _is_renewable_carrier
 from services.results.load_shape import BATTERY
@@ -191,24 +197,48 @@ def target_of(cfg: Any) -> float | None:
 # ── classification ────────────────────────────────────────────────────────
 
 
-def _is_electrical(carrier: object) -> bool:
-    c = str(carrier or "").lower().strip()
-    return c == "" or c in _ELEC_CARRIERS
-
-
 def _electrical_buses(n) -> set[str]:
-    return (
-        {str(b) for b, c in n.buses["carrier"].items() if _is_electrical(c)}
-        if "carrier" in n.buses.columns
-        else {str(b) for b in n.buses.index}
-    )
+    """`carrier_kind.electric_buses`, as the rest of the app reads them. A load on a bus whose carrier the app doesn't
+    know still counts (`electric_loads`)."""
+    return electric_buses(n)
+
+
+def reads_other_buses(n) -> bool:
+    """Whether a result from before issue 34, when a fixed list of names decided, had other buses or loads."""
+
+    def before(name) -> bool:
+        return str(name or "").lower().strip() in {"", *_ELEC_CARRIERS}
+
+    carriers = n.buses["carrier"] if "carrier" in n.buses.columns else None
+    was = {str(b) for b in n.buses.index if carriers is None or before(carriers[b])}
+    loads = {str(l) for l, b in n.loads["bus"].items() if str(b) in was}
+    if was != electric_buses(n) or loads != set(electric_loads(n)):
+        return True
+    cls = classify(n)
+    fuel = set(n.generators.loc[cls["nonren_generators"], "bus"].astype(str))
+    fuel |= set(n.links.loc[cls["source_links"], "bus1"].astype(str))
+    return not fuel <= was
+
+
+def _served_buses(n) -> set[str]:
+    """The electrical buses, and those of unknown carrier with an electric load, a line or a transformer. A fuel
+    that only feeds heat stays out."""
+    ends = {
+        str(b) for df in (n.lines, n.transformers) for b in [*df["bus0"], *df["bus1"]]
+    }
+    return demand_buses(n) | (ends & power_buses(n))
 
 
 def classify(n) -> dict[str, list[str]]:
     """Which assets the fraction reads: non-renewable Generators counted at
     the generator, source Links (from a supply bus), slack Generators and
-    Loads, all on electrical buses. Pure; see the module docstring."""
-    elec = _electrical_buses(n)
+    Loads, all on electrical buses. Pure; see the module docstring.
+
+    A bus whose carrier the app doesn't know makes no target easier: where it is served (`_served_buses`), what is
+    not renewable counts there, but solar and wind, and what a converter draws from it, do not. Elsewhere it reads
+    as a fuel bus: only what reaches a served bus through a Link counts."""
+    known, loads = _electrical_buses(n), set(electric_loads(n))
+    elec = _served_buses(n)
     gens = n.generators
     slack = slack_generator_mask(gens) if len(gens) else pd.Series(dtype=bool)
     slack = slack.reindex(gens.index, fill_value=False)
@@ -263,13 +293,13 @@ def classify(n) -> dict[str, list[str]]:
         "loads": [
             l
             for l in n.loads.index
-            if str(n.loads.at[l, "bus"]) in elec
+            if str(l) in loads
             and ("active" not in n.loads.columns or bool(n.loads.at[l, "active"]))
         ],
         "renewable_generators": [
             g
             for g in gens.index
-            if not slack[g] and gbus[g] in elec and g not in nonren
+            if not slack[g] and gbus[g] in known and g not in nonren
         ],
         "unattributed_generators": _unattributed(
             n,
@@ -290,7 +320,7 @@ def classify(n) -> dict[str, list[str]]:
         "unattributed_links": _fuel_store_links(n, elec, gbus),
         "unattributed_stores": _fuel_stocks_on_elec(n, elec)
         + _fuel_stocks_run_backward(n, elec, set(src_links)),
-        **_conversion(n, elec, supply, set(src_links)),
+        **_conversion(n, elec, known, supply, set(src_links)),
     }
 
 
@@ -460,9 +490,10 @@ def _two_way_withdrawers(n, withdraw) -> list[str]:
     return [g for g in names if (pmin[g] < 0).any()]
 
 
-def _conversion(n, elec, supply, src_links) -> dict[str, Any]:
+def _conversion(n, elec, known, supply, src_links) -> dict[str, Any]:
     """R14: which active Links use electricity on site (see the module
-    docstring). Returns ``conversion_links`` (counted as use),
+    docstring). ``known``: the electrical
+    buses a draw counts from. Returns ``conversion_links`` (counted as use),
     ``conversion_inputs`` ({link: [k of each electrical input port]}),
     ``storage_links`` (their energy comes back to electricity) and
     ``net_clusters`` (homer-parity 06: a path back AND a non-electrical sink,
@@ -491,7 +522,7 @@ def _conversion(n, elec, supply, src_links) -> dict[str, Any]:
     ) - elec
     for l in active:
         ins, outs = ports[l]
-        e_in = [k for k, b in ins if b in elec]
+        e_in = [k for k, b in ins if b in known]
         if not e_in or not outs or any(b in elec for b in outs):
             continue  # draws no electricity, or an elec→elec converter
         if any(_is_export_bus(n, b, supply) for b in outs):
@@ -551,6 +582,8 @@ def _conversion(n, elec, supply, src_links) -> dict[str, Any]:
         ]
         cluster = {"buses": sorted(buses), "links": sorted(bridge)}
         why = _cluster_open(n, buses, elec, active, ports)
+        if any(b in elec - known for m in bridge for _k, b in _bus_ports(n, m)):
+            why = why or "a link joins it to a bus whose carrier the app doesn't know"
         if why:
             out["open_clusters"].append({**cluster, "why": why})
         else:
@@ -687,7 +720,7 @@ def _net_coef(n, link: str, elec: set[str], snapshots) -> pd.Series:
 def _net_coefs(n, cls, snapshots) -> tuple[dict[str, pd.Series], list[dict]]:
     """`_net_coef` of every net-cluster Link, and the clusters with a non-finite one (GK B N4): one source for the
     KPI and the row (N3)."""
-    elec = _electrical_buses(n)
+    elec = _electrical_buses(n)  # a cluster on any other served bus stays open
     coef = {
         l: _net_coef(n, l, elec, snapshots)
         for c in cls["net_clusters"]
@@ -870,7 +903,7 @@ def _electrical_slack_columns(n, cls, columns) -> list:
     serves, or an electrical bus (legacy and DSR captures are bus-keyed). A
     non-electrical Load or bus is dropped; a column that is neither is kept,
     so shed energy that cannot be classified is never dropped silently."""
-    elec, loads = _electrical_buses(n), set(cls["loads"])
+    elec, loads = demand_buses(n), set(cls["loads"])
     keep = []
     for c in columns:
         if c in n.loads.index:

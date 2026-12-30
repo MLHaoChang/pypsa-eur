@@ -11,7 +11,8 @@ The one copy of the rule (owner decisions APPROVAL-CARRY-1, OK-FRESH-1):
 ``premerge.sh`` runs it and ``gates.py`` imports it. After the OK only these may
 come: merges without hand work of the base branch or of a merge lead's batch,
 and commits that touch only notes and screenshots under ``.scratch/``. A PR that
-changes gate files (GATE-FILES-1) carries over base-branch merges alone.
+changes gate files (GATE-FILES-1, ``gate_files.py``) carries over base-branch merges
+alone, and premerge.sh asks for its GK and SECURITY OK on the exact head.
 
 A merged batch may hold work nobody approved, and any session can push a batch
 branch. So a head that merged a batch waits until that batch is on the base
@@ -29,13 +30,13 @@ means git could not answer, which is no carry.
 import re
 import subprocess
 import sys
+from pathlib import Path
 
-GATE = re.compile(
-    r"^(templates/agent-coordination/files/)?"
-    r"((\.|dot-)github/(workflows|scripts)/|scripts/coord/|(\.|dot-)claude/(hooks/|settings\.json$))"
-)
+GATE_FILES = Path(__file__).resolve().parent / "gate_files.py"
 NOTE = re.compile(r"\.scratch/.+\.(md|png|jpg|jpeg|webp)", re.DOTALL)
 BATCH_NAME = re.compile(r"claude/batch-[\w./-]*\w")
+# Every entry, whatever .gitmodules says, and a rename under both names.
+DIFF = ("diff-tree", "-r", "-z", "--no-renames", "--ignore-submodules=none")
 PLAIN_FILE = {"100644", "000000"}  # no symlink, submodule or executable
 
 
@@ -50,12 +51,12 @@ def git(cwd, *args):
 
 def changed(cwd, a, b):
     """Paths that differ; a rename counts under both its names."""
-    out = git(cwd, "diff-tree", "-r", "-z", "--no-renames", "--name-only", a, b)
+    out = git(cwd, *DIFF, "--name-only", a, b)
     return [p for p in out.split("\0") if p]
 
 
 def only_notes(cwd, parent, commit):
-    fields = git(cwd, "diff-tree", "-r", "-z", "--no-renames", parent, commit)
+    fields = git(cwd, *DIFF, parent, commit)
     fields = fields.split("\0")[:-1]
     for meta, path in zip(fields[::2], fields[1::2]):
         modes = {meta.split()[0].lstrip(":"), meta.split()[1]}
@@ -82,6 +83,19 @@ def merge_tree(cwd, a, b):
     lines = done.stdout.split("\n")
     end = lines.index("", 1) if "" in lines[1:] else len(lines)
     return lines[0], lines[1:end], done.returncode == 0
+
+
+def changes_a_gate_file(cwd, old, new):
+    done = subprocess.run(
+        [sys.executable, "-I", str(GATE_FILES), old, new],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    if done.returncode:
+        raise RuntimeError(f"gate_files.py: {done.stderr.strip()[-200:]}")
+    return any(line.startswith("GATE\t") for line in done.stdout.splitlines())
 
 
 def is_ancestor(cwd, a, b):
@@ -152,8 +166,9 @@ def carries(ok, head, base, base_name="master", batches=None, cwd=None):
     if not is_ancestor(cwd, ok, head):
         gone = "the approved commit is not in the head's history: read it all"
         return False, gone
+    # From the merge base on purpose, not as premerge.sh compares: it is stricter.
     since = git(cwd, "merge-base", base, head).strip()
-    gate = any(GATE.match(p) for p in changed(cwd, since, head))
+    gate = changes_a_gate_file(cwd, since, head)
     kinds, broke, previous = [], [], ok
     unheld = False  # a merged commit on neither the base branch nor a batch
     walk = git(
