@@ -224,6 +224,7 @@ def get_snapshots():
             "sample_weeks_reason": sample_weeks_reason,
             "freq": freq,
             "calendar_weights_default": calendar_weights_default(n, freq),
+            "calendar_end": None if (end := calendar_axis_end(n, freq)) is None else end.isoformat(),
         }
     snaps = [s.isoformat() if hasattr(s, "isoformat") else str(s) for s in sns]
     weightings = df_to_json(n.snapshot_weightings) if not n.snapshot_weightings.empty else []

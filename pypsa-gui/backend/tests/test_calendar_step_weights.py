@@ -593,3 +593,13 @@ def test_a_project_solved_in_the_queue_is_asked_about_its_own_series():
     )
     with PyPSAService.solving_context(ctx):
         assert "calendar_step_weights" in solve_rules.outdated(n, None)
+
+
+def test_the_end_with_several_periods_is_the_first_periods(client, install_network):
+    install_network(_plant())
+    r = client.post("/api/network/snapshots/multi_period", json={
+        "periods": [2030, 2040], "start": "2025-01-01T00:00",
+        "end": "2025-12-31T23:00", "freq": "MS"})
+    assert r.status_code == 200, r.text
+    got = client.get("/api/network/snapshots").json()
+    assert (got["freq"], got["calendar_end"]) == ("MS", "2025-12-31T23:00:00")

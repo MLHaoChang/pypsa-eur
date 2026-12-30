@@ -215,13 +215,15 @@ def _weighs_one_hour_for_more(idx: pd.DatetimeIndex, w: np.ndarray) -> bool:
 
 
 def calendar_axis_end(n, freq: str | None) -> pd.Timestamp | None:
-    """The last hour a flat weekly or monthly axis covers, which a window over
-    it ends on (its last label opens a whole step); None for any other axis."""
-    sns = n.snapshots
-    if isinstance(sns, pd.MultiIndex) or not isinstance(sns, pd.DatetimeIndex) \
-            or len(sns) == 0 or not has_coarse_step(n):
+    """The last hour a weekly or monthly axis covers (the first period's, with
+    several), which a window over it ends on: its last label opens a whole
+    step. None for any other axis."""
+    if not has_coarse_step(n):
         return None
-    hours = float(n.snapshot_weightings["objective"].iloc[-1])
+    sns, weights = period_blocks(n)[0]
+    if not isinstance(sns, pd.DatetimeIndex) or len(sns) == 0:
+        return None
+    hours = float(weights.iloc[-1])
     calendar = freq is not None and hours_per_step(freq) is None
     longest = ((sns[-1] + to_offset(freq) - sns[-1]).total_seconds() / 3600
                if calendar else 366 * 24)

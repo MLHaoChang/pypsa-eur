@@ -205,7 +205,7 @@ def _check_network_level(n) -> list[Issue]:
         out.append(_err("calendar_step_unweighed", "", "",
             "A weekly or monthly time step weighs 1 hour, so energy, cost and "
             "emissions would come out far too small. Apply the time steps again "
-            "in Model Horizon > Snapshot window. You can keep the same dates and "
+            "in Model Horizon › Snapshot window. You can keep the same dates and "
             "resolution."))
     return out
 

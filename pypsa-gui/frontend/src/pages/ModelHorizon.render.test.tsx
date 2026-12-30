@@ -753,4 +753,19 @@ it('fills End with the last hour a monthly axis covers, not its last label', asy
   await openStep(/snapshot window/i)
   expect(await screen.findByDisplayValue('2025-12-31T23:00')).not.toBeNull()
   expect(screen.queryByDisplayValue('2025-12-01T00:00')).toBeNull()
+  expect(screen.getByDisplayValue('Monthly (MS)')).not.toBeNull()
+})
+
+it('fills End and Resolution of the multi-period form from a weekly axis', async () => {
+  vi.mocked(networkApi.getInvestmentPeriods).mockResolvedValue({
+    periods: [2030, 2050],
+    weightings: [{ period: 2030, years: 1, objective: 1 }, { period: 2050, years: 1, objective: 1 }],
+  })
+  vi.mocked(networkApi.getSnapshots).mockResolvedValue(multiPeriodSnapshots({
+    freq: 'W-SUN', calendar_end: '2024-01-07T23:00:00',
+  }))
+  renderPage()
+  await openStep(/snapshot window/i)
+  expect(await screen.findByDisplayValue('2024-01-07T23:00')).not.toBeNull()
+  expect(screen.getByDisplayValue('Weekly (W)')).not.toBeNull()
 })

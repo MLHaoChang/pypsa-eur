@@ -12,7 +12,7 @@ import type { Load, SolverConfig } from '../api/types'
 import {
   resolutionLabel, horizonRangeLabel,
   visibleSteps, isHorizonUnset, stepSummary,
-  type WeightingRow, type HorizonStepId, type HorizonSummaryContext, stepHoursForFreq, loadScalerEdit, loadGrowthEdit} from './modelHorizonModel'
+  type WeightingRow, type HorizonStepId, type HorizonSummaryContext, stepHoursForFreq, loadScalerEdit, loadGrowthEdit, resolutionOption} from './modelHorizonModel'
 import { NextSectionButton } from '../components/NextSectionButton'
 import { openSectionInExpert } from '../layout/flowNavigation'
 import { StepShell, STEP_LABELS } from './modelHorizon/StepShell'
@@ -153,6 +153,13 @@ export default function ModelHorizon() {
   // later snapshots refetch (e.g. after a profile upload) can't clobber an
   // in-progress edit.
   const rangeTouchedRef = useRef(false)
+  const freqTouchedRef = useRef(false)
+
+  // Resolution starts at the network's own, so applying again keeps it.
+  useEffect(() => {
+    const own = resolutionOption(snap?.freq)
+    if (own && !freqTouchedRef.current) setFreq(own)
+  }, [snap?.freq])
 
   // Seed Start/End from the network. Prefer the uploaded time-series extent
   // (ts_start / ts_end — the user's actual data range) and fall back to the
@@ -491,7 +498,11 @@ export default function ModelHorizon() {
     const startStr = extractLocalFromSnapshot(snap.snapshots[0])
     const endStr = extractLocalFromSnapshot(snap.snapshots[lastIdx])
     if (startStr) setMpStart(startStr)
-    if (endStr) setMpEnd(endStr)
+    const covered = snap.calendar_end
+    if (covered) setMpEnd(toLocal(covered))
+    else if (endStr) setMpEnd(endStr)
+    const own = resolutionOption(snap.freq)
+    if (own) setMpFreq(own)
     setMpHydrated(true)
   }, [snap, snapshotsAreMulti, mpHydrated])
 
@@ -967,7 +978,7 @@ export default function ModelHorizon() {
           freq={freq}
           onStartChange={v => { rangeTouchedRef.current = true; setStart(v) }}
           onEndChange={v => { rangeTouchedRef.current = true; setEnd(v) }}
-          onFreqChange={setFreq}
+          onFreqChange={v => { freqTouchedRef.current = true; setFreq(v) }}
           resetRangeLabel={
             snap?.ts_start && snap?.ts_end
               ? `${toLocal(snap.ts_start).slice(0, 10)} → ${toLocal(snap.ts_end).slice(0, 10)}`
