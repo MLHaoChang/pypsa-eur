@@ -3071,7 +3071,8 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         return case
     solves, flags = 0, []
     try:
-        points = A.half_losses(case, units)
+        years = [_period_year_and_hours(n, p)[0] for p in _periods(n)]
+        points = A.half_losses(case, units, years)
         if not any(h > 0.0 for point in points for h in point.values()):
             return case
         storage = B.project_storage()
@@ -3098,7 +3099,7 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
                                     lost_load=aged.lost_load, owner=owner,
                                     extra_assets=extra_assets, baseline=aged_baseline,
                                     degradation=None)
-        out = A.with_ageing(case, after, units, points, weights, cf_weights)
+        out = A.with_ageing(case, after, units, points, weights, cf_weights, years)
         # Bought energy the aged solve reached is aged now.
         aged_contracts = {f"bought_energy_not_aged:{ln.contract_id}" for t in out.templates
                           for ln in t.lines if ln.key.startswith("ageing:")}

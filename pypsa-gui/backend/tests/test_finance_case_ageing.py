@@ -272,9 +272,8 @@ def test_a_contract_that_has_ended_no_longer_ages(reset_backend):
 def test_a_unit_of_the_second_stage_has_lost_nothing_in_its_first_year():
     case = SimpleNamespace(
         inputs=SimpleNamespace(degradation_by_asset={"pv": RATE, "pv2": RATE}, analysis_years=10),
-        cod=COD, asset_cod={"pv2": date(2034, 1, 1)},
-        templates=[SimpleNamespace(first_year=2030), SimpleNamespace(first_year=2035)])
-    first, second = A.half_losses(case, ["pv", "pv2"])
+        cod=COD, asset_cod={"pv2": date(2034, 1, 1)})
+    first, second = A.half_losses(case, ["pv", "pv2"], [2030, 2035])
     # The first period ends in 2034: pv's fifth year, pv2's first.
     assert first == pytest.approx({"pv": 0.5 * (1 - 0.98 ** 4), "pv2": 0.0})
     assert second == pytest.approx({"pv": 0.5 * (1 - 0.98 ** 9), "pv2": 0.5 * (1 - 0.98 ** 5)})

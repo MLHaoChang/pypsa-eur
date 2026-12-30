@@ -20,6 +20,7 @@ efficiency. A battery's life stays that of the plan's own solve.
 from __future__ import annotations
 
 import copy
+import bisect
 import dataclasses
 import threading
 from dataclasses import dataclass
@@ -62,12 +63,13 @@ def ageing_units(n, fin) -> list[str]:
                   if g in n.generators.index and spec is not None and ages(spec))
 
 
-def half_losses(case: FinanceCase, units: list[str]) -> list[dict[str, float]]:
-    """Per template of `case` (in year order), each unit's loss at the point:
-    half of what it has lost in the last case year the template stands for."""
+def half_losses(case: FinanceCase, units: list[str], years: list[int]
+                ) -> list[dict[str, float]]:
+    """Per investment period (`years`: their first years, in order), each unit's
+    loss at the point: half of what it has lost in the last case year the period
+    stands for."""
     fin = case.inputs
     cod = case.cod.year
-    years = sorted(t.first_year for t in case.templates)
     last = [y - 1 for y in years[1:]] + [cod + fin.analysis_years - 1]
     out = []
     for end in last:
@@ -260,15 +262,22 @@ def _aged_lines(t0, t1, units: list[str], point: dict[str, float],
 
 def with_ageing(case: FinanceCase, aged: FinanceCase, units: list[str],
                 points: list[dict[str, float]], weights: list[dict[str, float]],
-                cf_weights: list[dict[str, float]]) -> FinanceCase:
+                cf_weights: list[dict[str, float]], years: list[int]) -> FinanceCase:
     """`case` with every unit's ageing effect, from the `aged` case's lines."""
     def sides(templates, others, w):
+        # A period can be more than one template (a listed CO2 price year splits it).
         if len(templates) != len(others):
             raise AgeingRefused("aged_case_periods_differ")
         if not templates:
             return templates
-        return tuple(dataclasses.replace(t0, lines=tuple(_aged_lines(t0, t1, units, pt, wt)))
-                     for t0, t1, pt, wt in zip(templates, others, points, w))
+        out = []
+        for t0, t1 in zip(templates, others):
+            if t0.first_year != t1.first_year:
+                raise AgeingRefused("aged_case_periods_differ")
+            i = max(bisect.bisect_right(years, t0.first_year) - 1, 0)
+            out.append(dataclasses.replace(
+                t0, lines=tuple(_aged_lines(t0, t1, units, points[i], w[i]))))
+        return tuple(out)
 
     return dataclasses.replace(
         case, templates=sides(case.templates, aged.templates, weights),
