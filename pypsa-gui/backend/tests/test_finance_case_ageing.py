@@ -865,3 +865,34 @@ def test_leaving_the_targets_out_takes_its_solves_from_the_budget(
     assert stats["ageing_solves"] == budget
     if not solved:
         assert "no_solve_left_in_run_budget" in _not_established(case)[0]
+
+
+@pytest.mark.parametrize(
+    "rates, ages",
+    [
+        ({"pv": 0.005}, True),
+        ({"pv": [0.0, 0.01]}, True),
+        ({"pv": 0.0}, False),
+        ({}, False),
+    ],
+)
+def test_only_a_case_with_an_ageing_unit_reads_out_of_date(rates, ages):
+    from services.finance.investment_case_runner import assumptions_digest
+    from services.results.finance_case import network_rules
+
+    n, com = _site()
+    finance = {"degradation_by_asset": rates}
+    rules = network_rules(n, com, finance)
+    assert rules.get("ageing") == (1 if ages else None)
+
+    def key(network):
+        return assumptions_digest(
+            finance=finance,
+            commercial=None,
+            dispatch=None,
+            packs={},
+            network_rules=network,
+        )[0]
+
+    before = {k: v for k, v in rules.items() if k != "ageing"}
+    assert (key(rules) != key(before)) is ages
