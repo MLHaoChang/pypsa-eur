@@ -133,6 +133,101 @@ def _tier_units(n: pypsa.Network) -> list[str]:
     return [u for u in smoothing_units(n) if _runs(n, "StorageUnit", u)]
 
 
+#: Said where a plan has periods and the load with the swing is not known.
+SWING_UNKNOWN = "Which load has the swing isn't known, so every period needs the smoothing."
+
+
+def _swings_in(n: pypsa.Network) -> list | None:
+    """The investment periods in which the load with the swing takes power (``site_facts.swing_periods``); None where it
+    is not known, or takes none in any period."""
+    from services import site_facts
+
+    return site_facts.swing_periods(n)
+
+
+def swing_note(n: pypsa.Network) -> str:
+    """`SWING_UNKNOWN` where it applies, else ""."""
+    return SWING_UNKNOWN if n.investment_periods.size and _swings_in(n) is None else ""
+
+
+def smoothing_by_period(n: pypsa.Network, snapshots=None) -> dict:
+    """The smoothing batteries in service in each investment period in which the load swings (`_swings_in`; every period
+    where that is not known), a split one with its charger and discharger; ``{"ALL": …}`` for a plan without periods.
+    ``snapshots``: only the periods of these."""
+    swings = _swings_in(n)
+    return {period: names for period, names in _batteries_by_period(n, n.snapshots if snapshots is None else snapshots).items()
+            if swings is None or period in swings}
+
+
+def _batteries_by_period(n: pypsa.Network, snapshots) -> dict:
+    """The smoothing batteries in service in each investment period, whether the load swings then or not."""
+    from services.adequacy.activity import active_mask, period_blocks
+
+    stores, units, out = _tier_stores(n), _tier_units(n), {}
+    for period, _, _ in period_blocks(snapshots):
+        there = {c: active_mask(n, c, period) for c in ("stores", "links", "storage_units")}
+        out[period] = [s for s in stores if there["stores"][s] and all(
+            link is None or there["links"][link] for link in (_link(n, s, "charger"), _link(n, s, "discharger")))]
+        out[period] += [u for u in units if there["storage_units"][u]]
+    return out
+
+
+def left_out_somewhere(n: pypsa.Network, floors: dict[str, float]) -> bool:
+    """Whether a battery that a row of this solve reads is out of service in some period: the rows from before E6-25
+    held it there too."""
+    from services.adequacy.activity import active_mask
+
+    every = {*_tier_stores(n), *_tier_units(n)}
+    if _asks_smoothing(n, floors) and any(set(b) != every for b in _batteries_by_period(n, n.snapshots).values()):
+        return True
+    return floors.get("backup_mwh", 0) > 0 and any(
+        not active_mask(n, c, period)[name] for period in n.investment_periods
+        for b in _flagged(n.stores, "backup_reserve") for c, name in (("stores", b), ("links", _link(n, b, "discharger"))) if name)
+
+
+def periods_without_backup(n: pypsa.Network) -> list:
+    """The investment periods in which no battery of the backup reserve is in service with its discharger."""
+    from services.adequacy.activity import active_mask
+
+    out = []
+    for period in n.investment_periods:
+        there = {c: active_mask(n, c, period) for c in ("stores", "links")}
+        if not any(there["stores"][b] and there["links"].get(_link(n, b, "discharger"), False)
+                   for b in _flagged(n.stores, "backup_reserve")):
+            out.append(period)
+    return out
+
+
+def _sets_in_service(n: pypsa.Network, snapshots) -> dict:
+    """`smoothing_by_period`, with one period for each set of batteries that differs."""
+    seen: dict[tuple, object] = {}
+    for period, names in smoothing_by_period(n, snapshots).items():
+        seen.setdefault(tuple(names), period)
+    return {period: list(names) for names, period in seen.items()}
+
+
+def smoothing_held(n: pypsa.Network, slices) -> dict:
+    """What the batteries smooth together in each period in which the load swings, from each one's slice (MW or MWh)."""
+    return {period: sum(float(slices.get(b, 0.0)) for b in names) for period, names in smoothing_by_period(n).items()}
+
+
+def least_smoothing(n: pypsa.Network, slices) -> float:
+    """`smoothing_held` of the period with the least."""
+    return min(smoothing_held(n, slices).values(), default=0.0)
+
+
+def smoothing_rows(n: pypsa.Network, m, snapshots, var: str) -> list[tuple[str, object, object]]:
+    """``(name suffix, period, sum of the slices ``var``)`` for each period whose batteries differ; no suffix where they
+    are the same all along. The sum is 0 in a period without a battery."""
+    sets = _sets_in_service(n, snapshots)
+    held = m.variables[var] if var in m.variables else None
+    out = []
+    for period, names in sets.items():
+        names = [] if held is None else [b for b in names if b in held.indexes["name"]]
+        out.append(("" if len(sets) == 1 else f"-{period}", period, held.sel(name=names).sum() if names else 0))
+    return out
+
+
 def marked_out_of_service(n: pypsa.Network) -> list[str]:
     """The marked smoothing batteries of either layout that are out of service, which count for nothing."""
     runs = {*_tier_stores(n), *_tier_units(n)}
@@ -150,6 +245,16 @@ def has_smoothing_battery(n: pypsa.Network) -> bool:
     return bool(_tier_stores(n) or _tier_units(n))
 
 
+#: What helps when a period has no smoothing battery.
+BUILD_ONE_EARLIER = ("Plan one with a build year of {period} or earlier and a lifetime that covers these periods, or lower "
+                     "the load swing.")
+
+
+def periods_without_smoothing(n: pypsa.Network) -> list:
+    """The investment periods in which no smoothing battery is in service."""
+    return [period for period, names in smoothing_by_period(n).items() if not names]
+
+
 def _upper(frame: pd.DataFrame, attr: str, name: str) -> float:
     """The largest size the plan can give the asset: its maximum when extendable, else what is there; a size the
     user set (`p_nom_set`) is that size."""
@@ -160,30 +265,43 @@ def _upper(frame: pd.DataFrame, attr: str, name: str) -> float:
 
 
 def smoothing_reach(n: pypsa.Network) -> tuple[float, float]:
-    """(MW, MWh usable) of smoothing the flagged batteries can reach, existing and still to be bought, at their
-    largest sizes and lowest availability; infinite where one has no maximum. A limit beyond it is out of reach of
-    any plan."""
-    power = energy = 0.0
+    """(MW, MWh usable) of smoothing the flagged batteries can reach in every period, existing and still to be bought, at
+    their largest sizes and lowest availability; infinite where one has no maximum. A limit beyond it is out of reach
+    of any plan."""
+    by_period = smoothing_reaches(n).values()
+    return min(mw for mw, _ in by_period), min(mwh for _, mwh in by_period)
+
+
+def smoothing_reaches(n: pypsa.Network) -> dict:
+    """`smoothing_reach` of each investment period; ``{"ALL": …}`` without periods."""
+    each = _reach_of_each(n)
+    return {period: (sum(each[b][0] for b in names if b in each), sum(each[b][1] for b in names if b in each))
+            for period, names in smoothing_by_period(n).items()}
+
+
+def _reach_of_each(n: pypsa.Network) -> dict[str, tuple[float, float]]:
+    each: dict[str, tuple[float, float]] = {}
     for s in _tier_stores(n):
         charger, discharger = _link(n, s, "charger"), _link(n, s, "discharger")
         if charger is None:
             continue
         p = _upper(n.links, "p_nom", charger)
+        on = n.components["Store"].get_activity_mask()[s].to_numpy()
         window = float((n.get_switchable_as_dense("Store", "e_max_pu")[s]
-                        - n.get_switchable_as_dense("Store", "e_min_pu")[s]).min())
+                        - n.get_switchable_as_dense("Store", "e_min_pu")[s])[on].min())
         hours = math.nan
         if "max_hours" in n.stores.columns:
             hours = pd.to_numeric(n.stores["max_hours"], errors="coerce").get(s, math.nan)
         held = _upper(n.stores, "e_nom", s)
-        power += _share(p, _least(n, "Link", "p_max_pu", charger),
-                        1.0 if discharger is None else _least(n, "Link", "p_max_pu", discharger))
-        energy += max(0.0, window) * (held if math.isnan(hours) else min(held, hours * p))
+        power = _share(p, _least(n, "Link", "p_max_pu", charger),
+                       1.0 if discharger is None else _least(n, "Link", "p_max_pu", discharger))
+        each[s] = power, max(0.0, window) * (held if math.isnan(hours) else min(held, hours * p))
     for u in _tier_units(n):
         p = _upper(n.storage_units, "p_nom", u)
         full, level = float(n.storage_units.at[u, "max_hours"]) * p, _start_level(n, u)
-        power += _share(p, _least(n, "StorageUnit", "p_max_pu", u), _least(n, "StorageUnit", "p_min_pu", u, -1.0))
-        energy += full if level is None else 2.0 * max(0.0, min(level, full - level))
-    return power, energy
+        power = _share(p, _least(n, "StorageUnit", "p_max_pu", u), _least(n, "StorageUnit", "p_min_pu", u, -1.0))
+        each[u] = power, full if level is None else 2.0 * max(0.0, min(level, full - level))
+    return each
 
 
 def _least(n: pypsa.Network, component: str, attr: str, name: str, sign: float = 1.0) -> float:
@@ -295,13 +413,21 @@ def refusals(n: pypsa.Network, floors: dict[str, float]) -> list[str]:
             out.append(f"Store '{s}' is flagged backup_reserve but has no AS-02 discharger Link")
     if _asks_smoothing(n, floors):
         out += _unit_refusals(n)
-    if (floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0) and not has_smoothing_battery(n):
+    floor = floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0
+    if floor and has_smoothing_battery(n) and (bare := periods_without_smoothing(n)):
+        out.append("The sizing asks for a smallest power or energy of the smoothing batteries, but none is in service in "
+                   f"{', '.join(map(str, bare))}. {BUILD_ONE_EARLIER.format(period=bare[0])} {swing_note(n)}".rstrip())
+    if floor and not has_smoothing_battery(n):
         off = marked_out_of_service(n)
         out.append("The sizing asks for a smallest power or energy of the smoothing batteries, but "
                    + (f"all of them are out of service: {', '.join(f'“{b}”' for b in off)}." if off
                       else "no battery is marked as one."))
     if floors.get("backup_mwh", 0) > 0 and not backup:
         out.append("envelope_floors sets backup_mwh, but no Store is flagged backup_reserve")
+    elif floors.get("backup_mwh", 0) > 0 and (bare := periods_without_backup(n)):
+        out.append("The backup reserve has to be there in every period, but no battery that holds it is in service in "
+                   f"{', '.join(map(str, bare))}. Plan one with a build year of {bare[0]} or earlier and a lifetime that "
+                   "covers these periods, or set the backup reserve to 0.")
     return out
 
 
@@ -341,22 +467,37 @@ def _pu(n, attr: str, name: str, var, component: str = "Store"):
     return float(s.iloc[0]) if s.nunique() <= 1 else _per_t(var, s.values)
 
 
+def _in_service(n, component: str, name: str, var):
+    """The snapshots of `var` in which the asset is in service: outside them it has no hour of its own to hold."""
+    mask = n.components[component].get_activity_mask(var.indexes["snapshot"])[name].to_numpy()
+    return xr.DataArray(mask, coords=[var.indexes["snapshot"]], dims=["snapshot"])
+
+
 def _power_floor(m, ctx) -> int:
     if ctx["floors"].get("power_floor_mw") is None:
         return 0
-    m.add_constraints(ctx["p_sm"].sum() >= ctx["floors"]["power_floor_mw"], name="envelope_floors_power")
-    return 1
+    return _floor(m, ctx, "EnvelopeFloor-p_smooth", "envelope_floors_power", ctx["floors"]["power_floor_mw"])
+
+
+def _floor(m, ctx, var: str, name: str, need: float) -> int:
+    """The floor in each period, with the batteries in service then."""
+    rows = smoothing_rows(ctx["n"], m, ctx["snapshots"], var)
+    for tag, period, total in rows:
+        if not isinstance(total, (int, float)):
+            m.add_constraints(total >= need, name=f"{name}{tag}")
+        elif need > 0:
+            raise EnvelopeFloorsError(f"a power or energy floor is set, but no smoothing battery is in service in {period}")
+    return len(rows)
 
 
 def _energy_floor(m, ctx) -> int:
     if ctx["floors"].get("energy_floor_mwh") is None:
         return 0
-    m.add_constraints(ctx["e_sm"].sum() >= ctx["floors"]["energy_floor_mwh"], name="envelope_floors_energy")
-    return 1
+    return _floor(m, ctx, "EnvelopeFloor-e_smooth", "envelope_floors_energy", ctx["floors"]["energy_floor_mwh"])
 
 
 def _headroom(m, ctx) -> int:
-    """Power in use plus the smoothing slice stays within what is available in every hour."""
+    """Power in use plus the smoothing slice stays within what is available in every hour in service."""
     n, added = ctx["n"], 0
     for k, t in ctx["tier"].items():
         psm = ctx["p_sm"].sel(name=k)
@@ -364,13 +505,15 @@ def _headroom(m, ctx) -> int:
             for way, attr, sign in (("dispatch", "p_max_pu", 1.0), ("store", "p_min_pu", -1.0)):
                 p = m[f"StorageUnit-p_{way}"].sel(name=k)
                 m.add_constraints(p + psm - sign * _pu(n, attr, k, p, "StorageUnit") * t["P"] <= 0,
-                                  name=f"envelope_floors_headroom_{way[:3]}-{k}")
+                                  name=f"envelope_floors_headroom_{way[:3]}-{k}", mask=_in_service(n, "StorageUnit", k, p))
             added += 2
             continue
         dis, ch = m["Link-p"].sel(name=t["discharger"]), m["Link-p"].sel(name=t["charger"])
         eta = float(n.links.at[t["discharger"], "efficiency"])
-        m.add_constraints(eta * dis + psm - _pu(n, "p_max_pu", t["discharger"], dis, "Link") * t["P"] <= 0, name=f"envelope_floors_headroom_dis-{k}")
-        m.add_constraints(ch + psm - _pu(n, "p_max_pu", t["charger"], ch, "Link") * t["P"] <= 0, name=f"envelope_floors_headroom_ch-{k}")
+        m.add_constraints(eta * dis + psm - _pu(n, "p_max_pu", t["discharger"], dis, "Link") * t["P"] <= 0, name=f"envelope_floors_headroom_dis-{k}",
+                          mask=_in_service(n, "Link", t["discharger"], dis))
+        m.add_constraints(ch + psm - _pu(n, "p_max_pu", t["charger"], ch, "Link") * t["P"] <= 0, name=f"envelope_floors_headroom_ch-{k}",
+                          mask=_in_service(n, "Link", t["charger"], ch))
         added += 2
     return added
 
@@ -381,8 +524,9 @@ def _soc_band(m, ctx) -> int:
         esm = ctx["e_sm"].sel(name=k)
         e = m["StorageUnit-state_of_charge" if t["unit"] else "Store-e"].sel(name=k)
         lo, hi = (0.0, 1.0) if t["unit"] else (_pu(n, "e_min_pu", k, e), _pu(n, "e_max_pu", k, e))
-        m.add_constraints(e - lo * t["E"] - 0.5 * esm >= 0, name=f"envelope_floors_soc_low-{k}")
-        m.add_constraints(e + 0.5 * esm - hi * t["E"] <= 0, name=f"envelope_floors_soc_high-{k}")
+        on = _in_service(n, "StorageUnit" if t["unit"] else "Store", k, e)
+        m.add_constraints(e - lo * t["E"] - 0.5 * esm >= 0, name=f"envelope_floors_soc_low-{k}", mask=on)
+        m.add_constraints(e + 0.5 * esm - hi * t["E"] <= 0, name=f"envelope_floors_soc_high-{k}", mask=on)
         added += 2
     return added
 
@@ -398,7 +542,8 @@ def _backup(m, ctx) -> int:
         part = e - _pu(n, "e_min_pu", b, e) * ctx["E"](b)
         if b in ctx["tier"] and not ctx["tier"][b]["unit"]:
             part = part - 0.5 * ctx["e_sm"].sel(name=b)
-        lhs = lhs + eta * part
+        # a battery out of service holds no reserve, and has no lowest charge or smoothing energy to leave in it
+        lhs = lhs + eta * part * (_in_service(n, "Store", b, e) & _in_service(n, "Link", _link(n, b, "discharger"), e)).astype(float)
     m.add_constraints(lhs >= need, name="envelope_floors_backup")
     return 1
 
@@ -456,7 +601,7 @@ def _add_rows(n, snapshots, floors: dict[str, float], emit) -> None:
             emit(f"{k}: not active in any period; no smoothing rows")
             continue
         tier[k] = {"P": P, "E": float(n.storage_units.at[k, "max_hours"]) * P, "unit": True}
-    ctx = {"n": n, "floors": floors, "tier": tier,
+    ctx = {"n": n, "snapshots": snapshots, "floors": floors, "tier": tier,
            "backup": [b for b in _flagged(n.stores, "backup_reserve") if b in m["Store-e"].indexes["name"]],
            "E": lambda s: _nominal(n, "Store", "e_nom", s) or 0.0}
     if tier:
@@ -470,5 +615,7 @@ def _add_rows(n, snapshots, floors: dict[str, float], emit) -> None:
         if kind in ("power_floor", "energy_floor", "headroom", "soc_band") and not tier:
             continue
         added[kind] = fn(m, ctx)
+    if tier and _asks_smoothing(n, floors) and (note := swing_note(n)):
+        emit(note)
     emit(f"{sum(added.values())} envelope rows ({', '.join(f'{k} {v}' for k, v in added.items() if v)}) on "
          f"{len(tier)} smoothing batter{'y' if len(tier) == 1 else 'ies'}")

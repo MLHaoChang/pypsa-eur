@@ -50,8 +50,9 @@ import numpy as np
 import pandas as pd
 
 from services.adequacy.flicker_inputs import residual_swing, voltage_form_mva
+from services.solver.envelope_floors import smoothing_by_period
 from services.solver.pcs_statcom import LINK_COLUMNS as PQ_LINK_COLUMNS
-from services.solver.pcs_statcom import _p_nom
+from services.solver.pcs_statcom import _at, _p_nom, periods_of, stands
 from services.solver.pcs_statcom import _tagged as _pq_tagged
 from services.solver.runtime import _safe_log
 
@@ -298,6 +299,25 @@ def _wrap_with_sizing_cuts(network: "pypsa.Network", user_fn, log_queue=None):
     return sizing_cuts_fn
 
 
+def pst_periods(n, link: str, snapshots=None) -> list:
+    """The investment periods with a flicker limit: the load swings and the grid Link stands. Every one with the swing
+    where the Link stands in none of them; ``[None]`` without periods. ``snapshots``: only the periods of these."""
+    periods = periods_of(n.snapshots if snapshots is None else snapshots)
+    if len(periods) == 1:
+        return periods
+    swings = [p for p in periods if p in smoothing_by_period(n)]
+    return [p for p in swings if stands(n, "Link", link, p)] or swings
+
+
+def pst_leaves_out_a_period(n) -> bool:
+    """Whether a flicker limit with a reactive swing holds in some of the plan's investment periods only."""
+    links = _tagged(n.links, LINK_COLUMNS)
+    if links is None:
+        return False
+    held = links[links["cut_pst_rhs_mva"].notna() & (links["pst_tan_phi_swing"].fillna(0.0) != 0)]
+    return any(len(pst_periods(n, link)) < len(n.investment_periods) for link in held.index)
+
+
 def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
     m = n.model
     rows = 0
@@ -320,17 +340,26 @@ def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
             m.add_constraints(lhs >= tags["cut_gfm_mva_min"], name="Sizing-gfm_floor")
             rows += 1
     if "pst" in ROWS and "cut_pst_rhs_mva" in tags:
-        swing = tags["pst_swing_mw"]
+        swing, tan_phi = tags["pst_swing_mw"], tags.get("pst_tan_phi_swing", 0.0)
         psi = math.atan(tags["pst_xr"])
-        p_res = m.add_variables(lower=0, name="Sizing-p_res")
-        q_res = m.add_variables(lower=0, name="Sizing-q_res")
-        p_sm = m.variables["EnvelopeFloor-p_smooth"].sum() if "EnvelopeFloor-p_smooth" in m.variables else 0
-        q_dyn = m.variables["Statcom-q_dyn"] if "Statcom-q_dyn" in m.variables else 0
-        m.add_constraints(p_res + p_sm >= swing, name="Sizing-pst_p_res")
-        m.add_constraints(q_res + q_dyn >= tags.get("pst_tan_phi_swing", 0.0) * swing, name="Sizing-pst_q_res")
-        m.add_constraints(math.cos(psi) * p_res + math.sin(psi) * q_res <= tags["cut_pst_rhs_mva"],
-                          name="Sizing-pst")
-        rows += 3
+        held = m.variables["EnvelopeFloor-p_smooth"] if "EnvelopeFloor-p_smooth" in m.variables else None
+        by_period = smoothing_by_period(n)
+        periods = pst_periods(n, link, snapshots)
+        # Each period has its own residual pair: what its batteries leave of the active swing and its STATCOM of the
+        # reactive one. The active part of one period never adds to the reactive part of another.
+        for period in periods:
+            tag = "" if len(periods) == 1 else f"-{period}"
+            p_res = m.add_variables(lower=0, name=f"Sizing-p_res{tag}")
+            q_res = m.add_variables(lower=0, name=f"Sizing-q_res{tag}")
+            names = [] if held is None else [b for b in by_period.get("ALL" if period is None else period, [])
+                                             if b in held.indexes["name"]]
+            p_sm = held.sel(name=names).sum() if names else 0
+            q = _at(m.variables["Statcom-q_dyn"], period) if "Statcom-q_dyn" in m.variables else 0
+            m.add_constraints(p_res + p_sm >= swing, name=f"Sizing-pst_p_res{tag}")
+            m.add_constraints(q_res + q >= tan_phi * swing, name=f"Sizing-pst_q_res{tag}")
+            m.add_constraints(math.cos(psi) * p_res + math.sin(psi) * q_res <= tags["cut_pst_rhs_mva"],
+                              name=f"Sizing-pst{tag}")
+        rows += 3 * len(periods)
     if "bess_floor" in ROWS:
         rows += _bess_rows(n, m, tags)
     emit(f"{rows} sizing-cut rows on link {link}")
