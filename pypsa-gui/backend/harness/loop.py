@@ -1066,7 +1066,7 @@ def _build_user_content(
                     if m["mime"] != "text/csv":
                         # Excel input workbook 06: a filled input workbook
                         # imports as a new project after its preview card.
-                        hint += " / preview_input_workbook (a PyPSA Studio input workbook)"
+                        hint += " / preview_input_workbook (a GridSpine input workbook)"
                 elif m["mime"] == (
                     "application/vnd.openxmlformats-officedocument."
                     "wordprocessingml.document"

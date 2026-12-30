@@ -277,7 +277,7 @@ def project_readiness(project_id: str | None = None) -> dict:
             except HTTPException as exc:
                 return {**identity, "ready": False, "blockers": [exc.detail], "next_tools": ["gridspine_get_config"]}
             blockers = ["A study job is still active."] if state["active_job_id"] else []
-            engines = [{"kind": "gridspine_pipeline", "label": "GridSpine study pipeline",
+            engines = [{"kind": "gridspine_pipeline", "label": "Planning → dynamics pipeline",
                         "tool": "gridspine_run_pipeline", "ready": not blockers, "results_current": state["fresh"]}]
             return {**identity, "ready": not blockers, "blockers": blockers, "evidence": state,
                     **_engine_choice(engines),
@@ -1189,7 +1189,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
         with chat_tools._acting() as (db, user):
             base = chat_tools._project_for_edit(db, user, baseline_project_id)
             if gs.kind_of(base) != gs.CAPACITY_EXPANSION:
-                _refuse("unsupported_sensitivity_project", "This sweep supports network component parameters; use GridSpine config tools for study refinement.", 409)
+                _refuse("unsupported_sensitivity_project", "This sweep supports network component parameters; use the Planning → dynamics config tools for study refinement.", 409)
             resident = PyPSAService.get_context(project_registry.registry_key(base))
             if resident is None and str(PyPSAService.get_active_context().project_uuid) == str(base.id):
                 resident = PyPSAService.get_active_context()

@@ -89,7 +89,7 @@ def test_env_overrides_win(monkeypatch, tmp_path):
     assert app_paths.app_data_dir() == (tmp_path / "custom").resolve()
 
 
-# ── the rename to "PyPSA Studio" ────────────────────────────────────────────
+# ── the folder rename to "PyPSA Studio" ────────────────────────────────────────────
 
 
 def _app_data_base(tmp_path, monkeypatch) -> Path:
@@ -121,7 +121,7 @@ def _app_data_base(tmp_path, monkeypatch) -> Path:
 
 
 def test_a_fresh_install_uses_the_new_name(monkeypatch, tmp_path):
-    """The product is PyPSA Studio; a machine with no history says so."""
+    """The folder is "PyPSA Studio"; a machine with no history says so."""
     import app_paths
 
     monkeypatch.delenv("PYPSAGUI_APP_DATA_DIR", raising=False)
@@ -133,7 +133,7 @@ def test_a_fresh_install_uses_the_new_name(monkeypatch, tmp_path):
 
 def test_an_EXISTING_install_keeps_its_data_after_the_rename(_home_relative_app_data, monkeypatch):
     """
-    `APP_NAME` is not a label — it is the directory the user's projects live in.
+    `DATA_DIR_NAME` is not a label — it is the directory the user's projects live in.
     Renaming it outright points a working install at empty folders: the app
     opens, lists nothing, and the projects are still on disk under the old name
     with nothing saying so. That is indistinguishable from data loss to the
@@ -193,13 +193,13 @@ def test_the_env_override_still_beats_both(monkeypatch, tmp_path):
 def test_preferred_takes_the_new_name_when_both_exist(tmp_path):
     """A stale empty legacy folder must not pin the install to the old name."""
     (tmp_path / app_paths.LEGACY_APP_NAME).mkdir()
-    (tmp_path / app_paths.APP_NAME).mkdir()
-    assert app_paths._preferred(tmp_path) == (tmp_path / app_paths.APP_NAME).resolve()
+    (tmp_path / app_paths.DATA_DIR_NAME).mkdir()
+    assert app_paths._preferred(tmp_path) == (tmp_path / app_paths.DATA_DIR_NAME).resolve()
 
 
 def test_preferred_falls_back_to_the_legacy_name_when_only_it_exists(tmp_path):
     """
-    `APP_NAME` is not a label — it is the directory the user's data is in.
+    `DATA_DIR_NAME` is not a label — it is the directory the user's data is in.
     Taking the new name here points a working install at empty folders: the
     app opens, lists nothing, and the projects are still on disk under the
     old name with nothing saying so.
@@ -210,4 +210,10 @@ def test_preferred_falls_back_to_the_legacy_name_when_only_it_exists(tmp_path):
 
 def test_preferred_takes_the_new_name_on_a_fresh_machine(tmp_path):
     """Neither exists: a first run must not be born under the legacy name."""
-    assert app_paths._preferred(tmp_path) == (tmp_path / app_paths.APP_NAME).resolve()
+    assert app_paths._preferred(tmp_path) == (tmp_path / app_paths.DATA_DIR_NAME).resolve()
+
+
+def test_the_shown_name_and_the_data_folder_are_separate() -> None:
+    """NAME-1 renamed the tool; the folders that hold people's data stay."""
+    assert app_paths.APP_NAME == "GridSpine"
+    assert app_paths.DATA_DIR_NAME == "PyPSA Studio"
