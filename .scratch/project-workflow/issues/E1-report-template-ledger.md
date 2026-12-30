@@ -1,6 +1,6 @@
 # E1 follow-up. The template ledger in the reports' assumptions appendix
 
-Status: done (outsourced L, #704)
+Status: ready-for-agent; partly done (#704), checked 2026-12-30; left: The decision-study report has no "no template ledger" line.
 Type: task
 Blocked by: E1a merged (`claude/e1a-planning-years-staged-dc`)
 Gated: yes, gatekeeper (a new report seam). Send the plan first.

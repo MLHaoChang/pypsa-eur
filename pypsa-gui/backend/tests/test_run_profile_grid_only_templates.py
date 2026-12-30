@@ -254,13 +254,21 @@ def test_an_edit_between_the_lp_and_the_flow_is_caught_by_the_input_fingerprint(
 def _saved_inputs(n):
     """Every saved field the flow must leave alone: each component's static and series
     attributes whose status is not an output (results are PF values by design, issue 50,
-    and are not pinned here, the slack generator's p included)."""
+    and are not pinned here, the slack generator's p included). The solver's answer that
+    stands beside a typed column (E2-22) is a result too."""
+    from services.solver.typed_topology import SOLVED, TYPED
+
+    answers = {f"{col}{SOLVED}" for cols in TYPED.values() for col in cols}
     fields = {}
     for c in n.components:
         if c.name == "SubNetwork":
             continue  # topology PyPSA rebuilds; never saved
         status = c.defaults["status"].astype(str)
-        keep = [a for a in c.static.columns if "Output" not in status.get(a, "")]
+        keep = [
+            a
+            for a in c.static.columns
+            if "Output" not in status.get(a, "") and a not in answers
+        ]
         fields[(c.name, "static")] = c.static[keep].copy()
         for a, frame in c.dynamic.items():
             if "Output" not in status.get(a, "Output") and not frame.empty:

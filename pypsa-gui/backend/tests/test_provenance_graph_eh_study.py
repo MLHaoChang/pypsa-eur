@@ -7,13 +7,10 @@ the run to its inputs, each pinned recorded-vs-current. GK B conditions W1-W7 ar
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import dataclasses
 import json
 import math
-import threading
-import time
 from pathlib import Path
 
 import pypsa
@@ -29,6 +26,7 @@ from services.provenance_graph.explain import (
     explain_study_figure,
 )
 from services.pypsa_service import PyPSAService
+from tests.held_lock import held_never_waited
 
 
 def _net():
@@ -364,7 +362,9 @@ def test_the_goal_compares_exactly_never_after_rounding(study, recorded, current
 
 def test_changed_draws_read_stale(study):
     _goal(study, mc_draws=1000)
-    assert _broken_labels(explain_study_figure("expected_shortfall")) == {"MC draws"}
+    assert _broken_labels(explain_study_figure("expected_shortfall")) == {
+        "Draws at the first look"
+    }
 
 
 def test_a_changed_horizon_reads_stale_exactly(study):
@@ -440,7 +440,7 @@ def test_a_request_mc_override_equal_to_the_record_reads_current(
 
 @pytest.mark.parametrize(
     "mc, label",
-    [({"draws": 800}, "MC draws"), ({"seed": 3}, "MC seed")],
+    [({"draws": 800}, "Draws at the first look"), ({"seed": 3}, "MC seed")],
     ids=["draws", "seed"],
 )
 def test_a_request_mc_override_other_than_the_record_reads_stale(
@@ -474,7 +474,7 @@ def test_with_neither_request_mc_nor_goal_draws_and_seed_read_as_the_pack(
     assert explain_study_figure("expected_shortfall")["outcome"]["state"] == "fresh"
     _payload(study).update(draws=500, seed=0)
     assert _broken_labels(explain_study_figure("expected_shortfall")) == {
-        "MC draws",
+        "Draws at the first look",
         "MC seed",
     }
 
@@ -695,35 +695,14 @@ def test_a_run_choice_of_the_wrong_type_reads_uncompared(study, key, value):
 # ── W2: one bounded locked read ─────────────────────────────────────────────
 
 
-@contextlib.contextmanager
-def _held(lock):
-    got, release = threading.Event(), threading.Event()
-
-    def hold():
-        with lock:
-            got.set()
-            release.wait(10)
-
-    t = threading.Thread(target=hold, daemon=True)
-    t.start()
-    assert got.wait(5)
-    try:
-        yield
-    finally:
-        release.set()
-        t.join(5)
-
-
 def test_a_busy_lock_reads_network_busy_uncompared_never_stale_and_never_waits(study):
     study.solver_state["eh_study"]["assumptions"] = [_row()]
     study.network_revision = (
         int(study.network_revision or 0) + 1
     )  # an edit that would read stale
     _goal(study, target_lole_h=9.0)
-    with _held(study.mutation_lock):
-        t0 = time.monotonic()
+    with held_never_waited(study):
         out = explain_study_figure("expected_shortfall")
-        assert time.monotonic() - t0 < 2
     assert out["outcome"]["state"] == "uncompared"
     assert all(s["state"] != "stale" for s in out["steps"])
     for s in out["steps"][1:]:

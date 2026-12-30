@@ -691,6 +691,7 @@ COST_NOTES: tuple[str, ...] = (
     "hybrid keeps the committed genset fleet (its proof's) and adds the strings, "
     "against the all-genset fleet",
     "fade and augmentation are the backup spec's (the pack's degradation rows are blank)",
+    "the gensets' variable upkeep per MWh is not charged",
 )
 
 
@@ -1968,6 +1969,7 @@ def assess_project(project_dir, tpl, mode: str | None = None) -> dict[str, Any]:
     from services.adequacy.island_config import ContractError, validate
     from services.project_context import ProjectContext
     from services.pypsa_service import PyPSAService
+    from services.solver.earlier_results import drop_a_plan_with_gaps
 
     d = pathlib.Path(project_dir)
     tid, spec, planning = project_spec(d, tpl)
@@ -2007,6 +2009,7 @@ def assess_project(project_dir, tpl, mode: str | None = None) -> dict[str, Any]:
     n = pypsa.Network()
     with PyPSAService.get_netcdf_io_lock():
         n.import_from_netcdf(str(nc))
+    drop_a_plan_with_gaps(n)  # its sizes are none either (E1-62)
     notes: list[str] = []
     if built in _BACKUP_REQUIREMENTS:
         # Created with the strings: assessed in genset form, on copies (walkthrough 01).

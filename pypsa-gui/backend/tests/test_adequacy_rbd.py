@@ -222,7 +222,10 @@ def test_cross_check_is_reproducible_for_a_seed():
 def dc_network():
     from project_templates import eh_templates as T
 
-    return T.BUILDERS["eh_datacenter"]()
+    n = T.BUILDERS["eh_datacenter"]()
+    # The servers alone; the template marks its cooling too (``test_critical_load``).
+    n.loads["eh_critical"] = False
+    return n
 
 
 def test_template_rbd_builds_from_tags_without_input(dc_network):

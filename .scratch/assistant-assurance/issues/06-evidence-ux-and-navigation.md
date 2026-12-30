@@ -3,7 +3,7 @@
 
 # P5: evidence navigation and honest process UI
 
-Status: ready-for-agent; slices S1–S5 merged by 2026-11-27 (#2027, #2029, #2032, #2035, #2045, #2046, #2050), S6a (#2987), S6b (#3004, Economics, Products) and S6c (Island, Grid-forming) since; the scope still open is named under "Close-out (2026-11-27)" and filed as issues 28–31
+Status: ready-for-agent; slices S1–S5 merged by 2026-11-27 (#2027, #2029, #2032, #2035, #2045, #2046, #2050), S6a (#2987), S6b (#3004, Economics, Products) and S6c (Island, Grid-forming) since; the scope still open is named under "Close-out (2026-11-27)" and filed as issues 28–31; partly done (#2027, #2029, #2032, #2035, #2045, #2046, #2050, #2987, #3004, #3021, #3037), checked 2026-12-30; left: Some tabs still check only what is on screen, and browser journeys and keyboard and screen-reader checks are missing.
 Progress: Evidence card, CSRF-bound /ui-ack and the Load flow join shipped; per-family displayed-data proof, browser journeys for every mapped view, the real stage trail and accessibility journeys remain
 Type: task
 Blocked by: 04 (only for the A5.4 failure/retry trail; 03 and 05 are done); live-voice issues 03/06 for exact historical UI

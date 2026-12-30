@@ -40,6 +40,7 @@ from openpyxl.utils import get_column_letter
 
 from services.finance.investment_case_runner import changed_words
 from services.finance.irr_note import note_of
+from services.finance.without_owner import without_owner_words
 from services.results_workbook import charts
 from services.results_workbook.cells import formula, heading, put, width
 
@@ -225,7 +226,17 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         Line("fuel", "Fuel", "M EUR", None, {p: None for p in periods}, "not separable",
              "PyPSA's marginal cost does not separate fuel from variable O&M"),
         cb_line("system_cost", "Total system cost", "total",
-                "annualised capex + opex as the LP objective counts them"),
+                "annualised capex + opex with the cost of a CO2 price; the penalty for unserved energy "
+                "is not in it"),
+        *([cb_line("co2_cost", "  of which CO2 price", "co2_cost",
+                   None if cb["co2_cost"] else
+                   "the price of the solve can't be read; its cost is missing from the total"
+                   if cb["co2_removal_credit"] is not None else
+                   "the price of the solve can't be read; what it costs, and what it pays for removed CO2, "
+                   "is missing from the total")]
+          if cb and cb["co2_cost"] != 0 else []),
+        *([cb_line("co2_removal_credit", "  of which CO2 removal credit", "co2_removal_credit", None)]
+          if cb and cb["co2_removal_credit"] else []),
         Line("energy_served", "Energy served", "GWh",
              None if energy_mwh is None else energy_mwh / 1e3,
              {p: (energy_pp[p] / 1e3 if p in energy_pp else None) for p in periods},
@@ -384,8 +395,8 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
                     f"{' + the terms not in them' if len(parts) > 2 else ''})")
     put(ws, rec, unit_col, "M EUR")
     put(ws, rec, src_col, "residual between cost_breakdown.total (n.statistics, the LP's "
-                          "costs) and economics_by_carrier's capex + opex: opex there also "
-                          "counts storage charging at bus prices, the curtailment penalty and "
+                          "costs) and economics_by_carrier's capex + opex: opex there leaves out "
+                          "the CO2 price and also counts storage charging at bus prices, the curtailment penalty and "
                           "lost load at VOLL; a non-zero residual is these, not a lost cost")
     live(rec, lambda c: f"={c}{cost}-({'+'.join(f'{c}{i}' for i in parts)})", (cost, *parts),
          "an input row is not established")
@@ -485,6 +496,11 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
         put(ws, r, 1, "NPV in the stored report")
         _num(ws, r, 2, _finite(report.npv_at_wacc))
         put(ws, r, 3, "static: does not move when the rate or a cash flow is edited")
+        if left_out := without_owner_words(((report.sections["project"].payload or {}).get("flags"))
+                                           if "project" in report.sections else None):
+            r += 1
+            put(ws, r, 1, "Caveat")
+            put(ws, r, 2, left_out)
         formula(ws, case_rows["npv_project_post_tax"], 2, f"=B{npv_row}")
         put(ws, case_rows["npv_project_post_tax"], 4,
             f"{src}: live formula over the cash flow below")

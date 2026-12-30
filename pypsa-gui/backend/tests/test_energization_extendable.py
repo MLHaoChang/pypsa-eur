@@ -619,7 +619,7 @@ SOLVES = {
     (
         "services/solver_service.py",
         "run_simulation",
-    ): 3,  # build_lp_chain: SCLOPF, rolling; and a power flow
+    ): 4,  # build_lp_chain: SCLOPF, rolling; a power flow; and held_reserves.solve, around _solve_once below
     (
         "services/solver_service.py",
         "_solve_once",
@@ -666,10 +666,15 @@ SOLVES = {
     # The solve it is given: one of the calls above.
     ("services/solver/built_rings.py", "_run"): 1,
     ("services/solver/built_rings.py", "__init__"): 1,
-    # Not a network's solve: the dispatch of one simulated outage, over a finished plan.
-    ("services/adequacy/product_dispatch.py", "_in_steps"): 8,
+    # Not a network's solve: the dispatch of one simulated outage, over a finished plan. ``product_system.read_system``
+    # takes the schedule's capacity (``energization.capped_mw``) before any of them.
+    ("services/adequacy/product_dispatch.py", "_in_steps"): 9,
+    ("services/adequacy/product_dispatch.py", "_held_back"): 1,
+    ("services/adequacy/product_dispatch.py", "_totals"): 3,
+    ("services/adequacy/product_dispatch.py", "_bound"): 1,
     # Not a network's solve: numpy's, and the runner a fork's stage is given.
     ("services/adequacy/mc.py", "ctmc_stationary"): 1,
+    ("services/adequacy/plant_chain.py", "stationary"): 1,
     ("services/study_chain/bundle_chain.py", "_run_planning"): 1,
 }
 

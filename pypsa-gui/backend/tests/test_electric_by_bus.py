@@ -205,8 +205,9 @@ def test_an_unknown_bus_counts_its_load_and_not_its_supply_and_is_named():
     assert [(i.severity, i.name) for i in said] == [("warning", "well")]
     assert said[0].message == (
         "The app doesn't know the carrier “brine” of bus “well”. To be safe, it counts a load there as electric "
-        "unless the load's own carrier names another energy, and nothing there as electric supply. If the bus carries "
-        "electricity, set the carrier to AC. If not, set it to what the bus carries, for example H2, heat or gas."
+        "unless the load's own carrier names another energy, and nothing there as electric supply. A generator "
+        "there that isn't renewable counts against a renewable target where its power can reach an electric load. "
+        "If the bus carries electricity, set the carrier to AC. If not, set it to what the bus carries, for example H2, heat or gas."
     )
     n.add("Bus", "second", carrier="brine")
     n.add("Bus", "vat", carrier="must", unit="t")  # a product bus is known by its unit
@@ -280,7 +281,9 @@ def test_the_load_on_a_batterys_own_bus_counts_and_the_bus_is_known():
         ("brine", "heat", False),
     ],
 )
-def test_only_a_plan_that_reads_differently_is_out_of_date(bus, load, marked):
+def test_only_a_plan_that_reads_differently_is_out_of_date(
+    monkeypatch, bus, load, marked
+):
     n = _site(bus, load)
     assert reads_differently(n) is marked
     assert ("electric_by_bus" in solve_rules.touching(n, SolverConfig())) is marked
@@ -290,6 +293,8 @@ def test_only_a_plan_that_reads_differently_is_out_of_date(bus, load, marked):
         "mc_lole_h": 0.0,
         "sections": {"certification": {"payload": {"fleet_scope": alone}}},
     }
+    # Revision 10 would mark one without its network, as that may hold storage.
+    monkeypatch.setattr(E, "_proved", lambda rule, n: True)
     old = {"study": "eh_study", E.ENGINE_KEY: 4, "report": report}
     assert E.outdated(old, n) is marked
     # Without its network nobody can say that it has no battery (revision 7).

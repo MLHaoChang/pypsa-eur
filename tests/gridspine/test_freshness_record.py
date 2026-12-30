@@ -146,12 +146,43 @@ def test_each_dispatch_file_counts(out, tmp_path):
     assert fr.read_record(out)[0]["sources"]["from_dispatch"].keys() == {
         "dispatch.csv",
         "loads.csv",
+        fr.BALANCE_JSON,
     }
     (src / "loads.csv").write_text("other")
     assert _judge(out, cfg) == ("stale", ["from_dispatch"], None)
     (src / "loads.csv").unlink()
     freshness, changed, reason = _judge(out, cfg)
     assert (freshness, changed) == ("unknown", []) and "from_dispatch" in reason
+
+
+def test_the_balance_record_of_a_reused_run_counts(out, tmp_path):
+    src = tmp_path / "base"
+    src.mkdir()
+    for n in ("dispatch.csv", "loads.csv"):
+        (src / n).write_text(n)
+    cfg = _cfg(out, from_dispatch=src)
+    fr.write_record(out, cfg)
+    assert _judge(out, cfg) == ("current", [], None)  # none then, none now
+    (src / fr.BALANCE_JSON).write_text("a")
+    assert _judge(out, cfg) == ("stale", ["from_dispatch"], None)
+    fr.write_record(out, cfg)
+    assert _judge(out, cfg) == ("current", [], None)
+    (src / fr.BALANCE_JSON).write_text("b")
+    assert _judge(out, cfg) == ("stale", ["from_dispatch"], None)
+
+
+def test_a_record_from_before_the_balance_counted_reads_as_none_seen(out, tmp_path):
+    src = tmp_path / "base"
+    src.mkdir()
+    for n in ("dispatch.csv", "loads.csv"):
+        (src / n).write_text(n)
+    cfg = _cfg(out, from_dispatch=src)
+    old = fr.run_inputs(cfg)
+    del old["sources"]["from_dispatch"][fr.BALANCE_JSON]
+    fr.write_record(out, cfg, old)
+    assert _judge(out, cfg) == ("current", [], None)
+    (src / fr.BALANCE_JSON).write_text("a")
+    assert _judge(out, cfg) == ("stale", ["from_dispatch"], None)
 
 
 def test_a_stale_value_outranks_an_unreadable_source(out, tmp_path):

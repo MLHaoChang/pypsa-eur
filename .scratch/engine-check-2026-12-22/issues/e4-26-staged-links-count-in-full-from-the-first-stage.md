@@ -3,7 +3,7 @@
 
 # E4-26 · A link built in stages counts at its full size from the first stage
 
-Status: ready-for-agent
+Status: done (#3177); merged 2026-12-25, checked against master 2026-12-30
 
 Rank A. Found while building E8-15, confirmed by the engine review.
 

@@ -44,6 +44,29 @@ relieves it only through a stated automatic control. A record from before it is
 spared where the network has no battery that serves hours, or shows no grid
 connection with a size, unless several of its Links are one physical connection:
 those fail together from this revision on.
+
+Revision 8 (E4-56): a generator or Link counts as the units it stands for, not
+as one machine. The hours themselves change, so an older study is marked,
+whatever it says, when in its network and settings a plant that can fail has a
+unit size below its own. Its outage table also takes no plant at its average
+output any more: a study with more than eight plants with an hourly
+availability is marked too.
+
+Revision 9 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
+limited too, and Links inside the hub that carry too little take a "pass" away.
+The same studies are marked as for revisions 3 and 4.
+
+Revision 10 (E4-35): where a week stands for the year, storage enters it as the
+outages before left it (``run_up``), not full. An older study is spared only
+when its network has no storage, or none of its hours stand for others.
+
+Revision 11 (E4-39): outages that rarely come together count in the range. It can
+only take a "pass" away, as revision 3.
+
+Revision 12 (E4-32): the study draws until the whole range lies on one side of
+the goal. Older verdicts were taken after a fixed number of draws and with a
+narrower range, so every one of them is marked. Without a goal nothing was
+judged, and the study stays valid.
 """
 
 from __future__ import annotations
@@ -52,7 +75,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 7
+ENGINE_REVISION = 12
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -78,22 +101,23 @@ BATTERY_TEXT = (
 _MC_STAGES = ("mc_certify", "front")
 
 
-def outdated(record, n=None) -> bool:
+def outdated(record, n=None, ctx=None) -> bool:
     """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
-    not at hand, which proves nothing."""
+    not at hand, which proves nothing. ``ctx``: its project, whose settings can
+    name a unit size too."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    return ends_changed(record) or _calculation_corrected(record, n)
+    return ends_changed(record) or _calculation_corrected(record, n, ctx)
 
 
-def cause_text(record, n=None) -> str:
+def cause_text(record, n=None, ctx=None) -> str:
     """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed.
-    ``n`` as in ``outdated``."""
-    if ends_changed(record) and not _calculation_corrected(record, n):
+    ``n`` and ``ctx`` as in ``outdated``."""
+    if ends_changed(record) and not _calculation_corrected(record, n, ctx):
         return RANGE_TEXT
     report = record.get("report") if isinstance(record, dict) else None
     if (
@@ -112,24 +136,24 @@ def _made_with(record: dict) -> int:
     return made_with if isinstance(made_with, int) else 0
 
 
-def _calculation_corrected(record: dict, n) -> bool:
-    if _made_with(record) >= ENGINE_REVISION:
-        return False
+def _calculation_corrected(record: dict, n, ctx=None) -> bool:
     made = _made_with(record)
-    if made < 5 and n is not None and _loads_read_differently(n):
-        return True
-    # A single period's "pass" stands since revision 5, that of several since 6.
-    if _may_have_passed(record["report"]) and (
-        made < 5 or (made < 6 and _stage_count(record["report"]) != 1)
-    ):
-        return True
-    if made < 4 and _has_critical_feeders(record["report"]):
-        return True
-    if made < 5 and _firm_grid_may_bind(record["report"], n):
-        return True
-    if made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)):
-        return True
-    return made < 2 and not _unaffected(n)
+    if made >= ENGINE_REVISION:
+        return False
+    report = record["report"]
+    return (
+        (made < 2 and not _proved(_unaffected, n))
+        or (
+            made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n))
+        )
+        or (made < 5 and n is not None and _loads_read_differently(n))
+        or (made < 12 and _has_verdict(report))
+        or (made < 9 and _has_critical_feeders(report))
+        # After ``_has_verdict``: the report is readable from here on.
+        or (made < 5 and _firm_grid_may_bind(report, n))
+        or (made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)))
+        or (made < 10 and not _proved(_no_run_up, n))
+    )
 
 
 def battery_cause(record, n) -> str:
@@ -145,6 +169,44 @@ def _loads_read_differently(n) -> bool:
 
     try:
         return reads_differently(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+
+
+def _plants_split(n, ctx) -> bool:
+    """Whether a plant that can fail may stand for several units."""
+    from services.adequacy.island_config import project_island
+    from services.adequacy.occurrence import resolve_outage_params
+    from services.adequacy.unit_sizes import known_sizes
+
+    try:
+        cfg = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
+        island = project_island(getattr(ctx, "storage_dir", None))
+        for component, frame in (("Generator", "generators"), ("Link", "links")):
+            rows = getattr(n, frame)
+            params = resolve_outage_params(n, frame)
+            for name in rows.index[
+                (params["source"] != "missing") & (params["rate"] > 0.0)
+            ]:
+                known = known_sizes(n, component, name, cfg, island)
+                if known and (
+                    bool(rows.at[name, "p_nom_extendable"])
+                    or min(known) < float(rows.at[name, "p_nom"])
+                ):
+                    return True
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+    return False
+
+
+def _table_averaged(n) -> bool:
+    """Whether the outage table took some plants at their average output before revision 8."""
+    from services.adequacy.copt import K_EXACT, fleet_and_residual, split_fleet
+
+    try:
+        # How many plants there are does not depend on their unit sizes.
+        units = fleet_and_residual(n, keep_zero_capacity=True, island=None)[0]
+        return len(split_fleet(units).mixed) > K_EXACT
     except Exception:  # noqa: BLE001  unreadable: any doubt marks it
         return True
 
@@ -228,15 +290,28 @@ def _has_mc_figures(report) -> bool:
 
 
 def _may_have_passed(report) -> bool:
-    """Whether the certification says "pass"; a damaged one that cannot be read may have."""
+    """Whether the certification said "pass"; a damaged one that cannot be read may have."""
+    return _verdict_of(report) in ("pass", _UNREADABLE)
+
+
+def _has_verdict(report) -> bool:
+    """Whether the certification judged a goal; a damaged one that cannot be read may have."""
+    return _verdict_of(report) is not None
+
+
+_UNREADABLE = object()
+
+
+def _verdict_of(report):
+    """The certification's stored word, None without one, ``_UNREADABLE`` in a damaged report."""
     part = report
     for key in ("sections", "certification", "payload", "verdict"):
         if part is None:
-            return False
+            return None
         if not isinstance(part, dict):
-            return True
+            return _UNREADABLE
         part = part.get(key)
-    return part == "pass"
+    return part
 
 
 def _stage_count(report: dict) -> int | None:
@@ -250,7 +325,7 @@ def _stage_count(report: dict) -> int | None:
 
 def _has_critical_feeders(report) -> bool:
     """Whether the certification lists feeders of a must-stay-on bus; only
-    asked where its payload was readable (``_may_have_passed``)."""
+    asked where its payload was readable (``_has_verdict``)."""
     part = report
     for key in ("sections", "certification", "payload"):
         part = (part or {}).get(key)
@@ -317,21 +392,41 @@ def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
     return all(bool(np.all(have[c] >= need[c] - 1e-9)) for c in need)
 
 
-def _unaffected(n) -> bool:
+def _proved(claim, n) -> bool:
     if n is None:
         return False
     try:
-        return _hourly(n) and _whole_mw(n)
+        return claim(n)
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return False
 
 
-def _hourly(n) -> bool:
+def _unaffected(n) -> bool:
+    return _step_h(n) is None and _whole_mw(n)
+
+
+def _no_run_up(n) -> bool:
+    """No storage, or every period's hours are a year or only themselves."""
+    from types import SimpleNamespace
+
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.run_up import repeated
+
+    if not len(n.storage_units) and not len(n.stores):
+        return True
+    weights = n.snapshot_weightings["generators"].to_numpy(dtype=float)
+    hours = SimpleNamespace(
+        periods=period_blocks(n.snapshots), weights=weights, step_h=_step_h(n)
+    )
+    return not any(repeated(hours))
+
+
+def _step_h(n):
     from services.adequacy.activity import period_blocks
     from services.adequacy.mc import step_clock
 
     weights = n.snapshot_weightings["stores"].to_numpy(dtype=float)
-    return step_clock(n.snapshots, weights, period_blocks(n.snapshots))[0] is None
+    return step_clock(n.snapshots, weights, period_blocks(n.snapshots))[0]
 
 
 def _whole_mw(n) -> bool:

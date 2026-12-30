@@ -7,12 +7,14 @@ battery bridges. A repair time under one hour counts as entered in the reliabili
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
 
-from services.adequacy import mc, rbd
+from services.adequacy import joint_outages, mc, rare_outages, rbd
 from services.adequacy.occurrence import (
     MissingRepairTimeError,
     OutageRateError,
@@ -356,3 +358,93 @@ def test_a_link_still_at_0_mw_is_refused_only_where_the_study_draws_its_outages(
     ):
         [link] = scope(**kw).link_models
         assert link.model == "islanded", kw
+
+
+# ── what came with the run-up, the plants and the joint outages ───────────
+
+
+SHORT = {"q": 0.05, "mttr_hours": 0.25}
+#: Fails every 4.75 h as entered, so an hour after an hour in service with 1 / 4.75.
+DRAWN = 1.0 / (1.0 + 4.75)
+
+
+def _plant(**kw):
+    from services.adequacy.copt import CoptUnit
+
+    values = {**SHORT, "shares": (0.5, 0.3, 0.2), **kw}
+    return CoptUnit(name="plant", capacity_mw=10.0, basis="unavailability", **values)
+
+
+@pytest.mark.parametrize("step", [None, 2.0])
+def test_a_short_repair_is_out_as_often_before_the_counted_steps_as_in_them(step):
+    unit = SimpleNamespace(name="u", **SHORT)
+    steps, first = 12, 6
+    lengths = None if step is None else np.full(steps, step)
+    out = np.empty((steps, 200_000), dtype=bool)
+    stream = np.random.default_rng(np.random.SeedSequence(3))
+    mc._unit_chain(
+        stream,
+        unit,
+        steps,
+        out.shape[1],
+        (("ALL", 0, steps),),
+        out,
+        lengths,
+        run_up=((0, first),),
+    )
+    hours = step or 1.0
+    share = mc.transition_probs(**SHORT, step_h=hours).q
+    assert share == pytest.approx(hours / (hours + 4.75))
+    assert (~out).mean(axis=1) == pytest.approx(np.full(steps, share), abs=0.005)
+
+
+def test_a_rare_outage_line_counts_the_time_that_is_drawn():
+    chain = SimpleNamespace(name="u", **SHORT)
+    line = SimpleNamespace(levels=(), chain=chain)
+    inputs = SimpleNamespace(
+        periods=(("a", 0, 2), ("b", 2, 4)), step_h=np.array([1.0, 1.0, 1.0, 3.0])
+    )
+    assert rare_outages._out_of_time(line, inputs, 0) == pytest.approx(DRAWN)
+    # The largest one where the steps differ.
+    assert rare_outages._out_of_time(line, inputs, 1) == pytest.approx(3.0 / 7.75)
+    inputs.step_h = None
+    assert rare_outages._out_of_time(line, inputs, 1) == pytest.approx(DRAWN)
+
+
+def test_links_with_short_repairs_are_out_together_for_the_time_that_is_drawn():
+    links = [("a", 0.05, 0.25), ("b", 0.05, 0.25)]
+    both = rare_outages._together(links)
+    assert (both.q, both.mttr_hours) == (pytest.approx(DRAWN**2), 1.0)
+    # With repairs of a step or more it is the entered one.
+    long = rare_outages._together([("a", 0.05, 4.0), ("b", 0.02, 2.0)])
+    assert long.q == pytest.approx(0.05 * 0.02)
+    assert long.mttr_hours == pytest.approx(1.0 / (1.0 - 0.75 * 0.5))
+    # In steps of two hours: back within a step with 1 - 0.5 x 0.
+    wide = rare_outages._together([("a", 0.05, 4.0), ("b", 0.02, 2.0)], np.full(5, 2.0))
+    assert (wide.q, wide.mttr_hours) == (pytest.approx(0.001), pytest.approx(2.0))
+
+
+def test_outages_that_rarely_come_together_count_the_time_that_is_drawn():
+    unit = SimpleNamespace(name="u", **SHORT)
+    assert joint_outages._chain(unit, None).out(None) == pytest.approx(DRAWN)
+    mixed = joint_outages._chain(unit, np.array([1.0, 3.0]))
+    assert mixed.out(None) == pytest.approx(3.0 / 7.75)
+
+
+@pytest.mark.parametrize("hours", [float("nan"), 0.0, 0.25, 1.0])
+def test_a_figure_without_drawn_outages_keeps_a_plants_entered_share(hours):
+    from services.adequacy import copt, plant_chain
+
+    plant = _plant(mttr_hours=hours)
+    for levels in (copt.unit_levels(plant), plant_chain.states_at(plant, 0)):
+        out = sum((1.0 - part) * chance for part, chance in levels)
+        assert out == pytest.approx(SHORT["q"])
+
+
+def test_the_simulation_draws_a_plants_units_as_often_as_entered():
+    from services.adequacy import plant_chain
+
+    law = plant_chain.law_at(_plant(), 3, 0)
+    assert law.stationary @ np.arange(4) / 3 == pytest.approx(DRAWN)
+    with pytest.raises(MissingRepairTimeError):
+        plant_chain.law_at(_plant(mttr_hours=float("nan")), 3, 0)
