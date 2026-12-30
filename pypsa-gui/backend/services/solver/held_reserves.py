@@ -292,8 +292,8 @@ def time_unchecked(run_dir, scenarios: Iterable[str]) -> str | None:
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     mark = _of_run(run_dir)
-    how = mark.get("state") if isinstance(mark, Mapping) else None
-    if how == HELD or "ups_bridged" in scenarios:
+    held = isinstance(mark, Mapping) and mark.get("state") == HELD
+    if held or "ups_bridged" in scenarios:
         return None
     try:
         island = load_island_config(run_dir / SIDECAR_NAME) or {}
@@ -308,9 +308,8 @@ def time_unchecked(run_dir, scenarios: Iterable[str]) -> str | None:
     if asked.get("fuel_autonomy_h"):
         told += f", and whether its fuel lasts for {hours('fuel_autonomy_h')},"
     told += " is not checked"
-    if (
-        how == OFF
-    ):  # elsewhere the sizes, or a run again, are what helps, and the note beside this one says so
+    # Elsewhere the sizes, or a run again, are what helps, and the note beside this one says so.
+    if isinstance(mark, Mapping) and mark.get("state") == OFF:
         told += f". To have the time checked, switch on {SWITCH}, then run the optimisation and this check again"
     if asked.get("fuel_autonomy_h"):
         told += ". The app has no check for the fuel yet"
