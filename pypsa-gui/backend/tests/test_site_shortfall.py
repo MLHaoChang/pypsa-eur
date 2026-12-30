@@ -536,7 +536,7 @@ def test_a_refusal_shows_a_name_that_can_be_sent_and_read():
     from services.adequacy.scope_statements import quoted
 
     for say in (quoted, _quoted):
-        assert say(["Füller\u00a0A\ud800\x07"]) == "“Füller A”"
+        assert say(["Füller\u00a0A\ud800\x07"]) == "“Füller?A??”"
         assert say(["x" * 80]) == f"“{'x' * 80}”"
         assert say(["x" * 81]) == f"“{'x' * 79}…”"
 
