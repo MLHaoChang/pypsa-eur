@@ -36,10 +36,10 @@ def test_every_set_stands_with_its_cost_and_the_figure_of_the_search():
     assert (c["cost"], c["currency"], c["count"]) == ("Investment in upgrades", "EUR", "6 designs simulated")  # fmt: skip
     assert sets(c, "amount") == [0.0, 4.0, 10.0, 14.0, 20.0, 24.0]
     assert sets(c, "cost") == ["none", "€ 4", "€ 10", "€ 14", "€ 20", "€ 24"]
-    assert sets(c, "name")[0] == "As first dimensioned"
+    assert sets(c, "name")[0] == "As first sized"
     assert sets(c, "name")[2:5:2] == ["Generator", "2 × Generator"]
     assert points(c, "period") == [None] * 6
-    assert sets(c, "tag") == ["As first dimensioned", "", "This design", "", "", ""]
+    assert sets(c, "tag") == ["As first sized", "", "This design", "", "", ""]
     assert sets(c, "chosen") == [False, False, True, False, False, False]
     (goal,) = c["goals"]["rows"]
     assert goal["axis"] == "Expected shortfall of the critical load (h a year)"
@@ -325,7 +325,7 @@ def test_two_designs_are_enough_for_a_curve():
 
 def test_the_site_without_upgrades_keeps_its_name_when_it_is_the_choice():
     c = curve(X.made(*[X.MISS] * 6, outcome=C.UNREACHABLE, chosen=0))
-    assert (sets(c, "tag")[0], sets(c, "chosen")[0]) == ("As first dimensioned", True)
+    assert (sets(c, "tag")[0], sets(c, "chosen")[0]) == ("As first sized", True)
 
 
 def test_the_closest_design_is_called_so():

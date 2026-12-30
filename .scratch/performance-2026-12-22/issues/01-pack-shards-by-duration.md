@@ -1,6 +1,6 @@
 # Pack the GUI backend CI shards by measured time
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3065), checked 2026-12-30; left: Tests are now split by measured time, but the required check over 10 runs that the slowest group is within 15 percent is not recorded.
 Type: task
 
 `tests/_shard.py` gives each of the 8 shards about the same number of tests. Test times differ widely, so the slowest shard takes far longer than the average: a median of 78 min against 50 over 62 runs. That shard decides when the "GUI backend" check finishes.

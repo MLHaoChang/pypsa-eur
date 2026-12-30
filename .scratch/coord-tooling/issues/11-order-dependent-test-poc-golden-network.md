@@ -3,7 +3,7 @@
 
 # Order-dependent test: `test_poc_is_none_when_no_grid_import_link`
 
-Status: ready-for-agent
+Status: done (#3461); merged 2026-12-28, checked against master 2026-12-30
 Review: GK B
 Size: S
 Source: a random-order run on #3084; fails the same way on master 05ac647b

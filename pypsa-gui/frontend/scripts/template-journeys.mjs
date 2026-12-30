@@ -100,7 +100,7 @@ const verdictOf = page => page.getByTestId('hub-results-verdict').or(page.getByT
 async function runStudy(ctx, label) {
   await L.step(ctx, `${label}: run the study from section 9`, async () => {
     await L.goSection(ctx, 'Readiness and run')
-    await ctx.page.getByRole('button', { name: /^(Run study|Run again)/ }).first().click()
+    await ctx.page.getByTestId('hub-run-start').click()
   })
   const started = Date.now()
   await L.step(ctx, `${label}: wait for the verdict`, async () => {

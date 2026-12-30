@@ -183,6 +183,9 @@ CHANGES_NO_FIGURE = {
         "SolverConfig": "the settings, whose values are pinned",
         "_canonical_load_carrier_key": "passes on the one of services.solver.assumptions",
     },
+    "services.solver.unsolved_hours": {
+        "has_unsolved_hours": "refuses the study's hub cost, which a design doesn't read"
+    },
     "services.study_chain": {"record": "names the run of a sizing setting"},
 }
 TEMPLATES = (
@@ -590,7 +593,8 @@ def test_the_rules_hold_the_whole_campus_study():
 @pytest.mark.parametrize("name", [
     "gridspine.static.campus_compliance", "gridspine.schema.campus", "services.integrated_design.grid_checks",
     "services.integrated_design.search", "services.campus_electrical_service", "services.adequacy.board_faults",
-    "services.adequacy.island_survival", "services.solver.island", "services.campus_island_verdict",
+    "services.adequacy.island_survival", "services.solver.island", "services.solver.island_fuel",
+    "services.campus_island_verdict",
     "services.adequacy.island_config", "services.site_facts", "services.solver.periodized_costs",
     "services.asset_schema.derive",
 ])  # fmt: skip

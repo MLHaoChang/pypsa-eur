@@ -13,6 +13,7 @@ import { PageBody, PageSection, RowGrid, StatCard, Btn } from '../components/Pag
 import { componentOfKey, usePlacementFindings } from '../site3d/placementFindingsStore'
 import type { FindingKind, NativeFinding, NativeFindingKind, PlacementFinding } from '../site3d/placementCheck'
 import { RunFromReadiness } from '../components/RunFromReadiness'
+import { IntegratedRunCard } from './hubDesign/IntegratedCards'
 import { FlowStateDot } from '../components/FlowStateDot'
 import { FLOW_SECTIONS, type FlowSectionId } from '../api/flow'
 import { useProjectFlow } from '../hooks/useProjectFlow'
@@ -376,6 +377,8 @@ export default function IssuesPanel() {
           {/* Out-of-scope flow items: collapsed, last, in no count (W4a). */}
           <NotInScopeGroup />
         </PageSection>
+
+        <IntegratedRunCard />
 
         {assumedTotal > 0 && (
           <PageSection

@@ -3,7 +3,7 @@
 
 # 21 Small import and adequacy gaps
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3185), checked 2026-12-30; left: Still left: the PSS/E pack's outage file cannot be imported back, the grid machine is capped at 100 MW, and unused imported study files are not named.
 Size: S each
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555

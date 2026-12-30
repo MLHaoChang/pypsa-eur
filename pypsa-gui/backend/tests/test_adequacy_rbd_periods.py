@@ -265,7 +265,9 @@ def test_an_import_without_a_schedule_for_the_period_keeps_its_capacity(monkeypa
 
     n = staged()
     eff = n.links.at["grid_import", "efficiency"]
-    monkeypatch.setattr(energization, "energized_mw_by_period", lambda n, link: None)
+    monkeypatch.setattr(
+        energization, "energized_mw_by_period", lambda n, link, **_highest: None
+    )
     got = _import_mw(rbd.template_rbd(n, period=2027))
     assert got == pytest.approx(33.0 * eff)
 
@@ -353,6 +355,17 @@ def test_a_period_with_load_and_no_diagram_refuses_the_whole_figure():
     assert list(exc.value.causes) == [2030, 2035]
     fig = M._availability(_unsupplied(staged(), 2030), 0.98)
     assert fig["value"] is None and "in 2030, nothing supplies" in fig["reason"]
+
+
+def test_a_missed_goal_beside_a_gap_says_that_the_limit_was_counted():
+    from services.study_chain.record import LIMITS_KEY
+
+    n = _unsupplied(staged(), 2030)
+    assert LIMITS_KEY not in M._availability(n, 0.98)
+    n.links.loc["grid_import", "p_max_pu"] = 0.5
+    fig = M._availability(n, 0.98)
+    assert fig["value"] is None and fig["meets_target"] is False
+    assert fig[LIMITS_KEY] is True
 
 
 def test_the_all_periods_diagram_is_a_catalogue_never_a_figure():

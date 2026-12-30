@@ -1109,7 +1109,8 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
     """``[(need key, check, detail, direction)]`` for the re-checked state.
     With a case that does not converge: the overloads of the other cases, and
     the load flow last.
-    The cables in ``not_judged`` are left out, as are its groups (no need of theirs is a transformer's)."""
+    The cables in ``not_judged`` are left out, as are its groups (no need of theirs is a transformer's).
+    For ``cable_rule`` the last entry is 1 where the cable's current breaks the rule, 0 where only its fault level does."""
     out = []
     camp = study.campus
     buses = _group_buses(camp)
@@ -1143,7 +1144,8 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
             worst = max((k for k in checks if not k.startswith("_")), key=checks.get)
             if checks[worst] > 1 + 1e-9:
                 out.append((need.key, "cable_rule", f"the chosen cable no longer passes: {t['cable']}, {n} x {lid}, uses "
-                                                    f"{100 * checks[worst]:.1f} % of its {_CABLE_LIMIT[worst]}", 0))
+                                                    f"{100 * checks[worst]:.1f} % of its {_CABLE_LIMIT[worst]}",
+                            int(max(checks["ampacity"], checks["voltage drop"]) > 1 + 1e-9)))
     q = study.q[study.q["converged"].astype(bool)]
     excess = q["q_final_mvar"].abs() - req.q_limit_mvar
     if (excess > Q_TOL).any():

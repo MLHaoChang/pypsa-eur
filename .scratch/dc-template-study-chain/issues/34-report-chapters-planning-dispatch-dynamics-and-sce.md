@@ -3,7 +3,7 @@
 
 # 34 Report chapters: planning, dispatch, dynamics and scenarios
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#2927), checked 2026-12-30; left: The report still has no chapters for the mix comparison, outage dispatch modes, carbon-free matching, dynamics verdicts or the three-futures comparison.
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: GK B + GK A

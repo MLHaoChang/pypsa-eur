@@ -669,6 +669,14 @@ def _leaves_out_the_schedule(fork: dict, fig: dict) -> bool:
     )
 
 
+def _leaves_out_the_limits(fork: dict, fig: dict) -> bool:
+    """The same for a fork with a limited connection or feeder (E4-07)."""
+    from services.study_chain.record import LIMITS_KEY
+
+    limited = ((fork.get("state") or {}).get("network") or {}).get("limited")
+    return bool(limited) and fig.get("value") is not None and not fig.get(LIMITS_KEY)
+
+
 def mix_figures(forks: list[dict]) -> list[dict]:
     """Each mix fork's cost (``bundle_figures``' rule and reasons) and the
     planned design's availability, CO2 and CFE from the same planning table.
@@ -694,6 +702,8 @@ def mix_figures(forks: list[dict]) -> list[dict]:
                 got[key] = {"value": None, "reason": M.ALL_PERIODS_FIGURE}
             elif key == "availability" and _leaves_out_the_schedule(f, fig):
                 got[key] = {"value": None, "reason": M.SCHEDULE_FIGURE}
+            elif key == "availability" and _leaves_out_the_limits(f, fig):
+                got[key] = {"value": None, "reason": M.LIMITS_FIGURE}
             else:
                 v = _finite(fig.get("value"))
                 got[key] = {

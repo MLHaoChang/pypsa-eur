@@ -3,7 +3,7 @@
 
 # SC-05 — optional integrated Blender generation and reviewed return
 
-Status: ready-for-agent; audit 2026-11-25: slices a and b merged (#1557, #1561, #1619); left: slice c, the review UI (no review UI for the Blender return on master)
+Status: ready-for-agent; audit 2026-11-25: slices a and b merged (#1557, #1561, #1619); left: slice c, the review UI (no review UI for the Blender return on master); partly done (#1557, #1561, #1619), checked 2026-12-30; left: The Blender worker and the server side of the return are built, but there is no screen to review and apply what comes back.
 Type: task
 Dependencies: SC-04; SC-00 worker/protocol/resource evidence
 Baseline: master 9988f9899a3bf8e80f51272529f18ea70599b90c

@@ -1,6 +1,6 @@
 # Voice budgets, observability and long-job resume
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#1058), checked 2026-12-30; left: Spending limits for voice sessions exist, but response-time measurements and the live cost and reconnect checks are not done.
 Type: task
 Blocked by: 01, 02, 03, 09, 11
 
