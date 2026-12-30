@@ -88,6 +88,8 @@ def _import_link(m, alone: bool) -> dict | None:
         why = (
             "can only send power away from the site"
             if m.reason == SENDS_AWAY
+            else f"brings nothing: {m.reason}"
+            if m.reason
             else "has no capacity in any hour"
         )
         return _statement(
