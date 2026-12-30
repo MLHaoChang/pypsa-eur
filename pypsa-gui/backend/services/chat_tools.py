@@ -3100,6 +3100,8 @@ def _ic_headlines(report: dict) -> dict:
 def _ic_summary(status: dict | None, report: dict | None) -> dict:
     from services.finance.investment_case_runner import changed_words
     from services.finance.irr_note import stored_notes
+    from services.finance.money_text import stored_block
+    from services.finance.without_owner import without_owner_words
 
     st = status or {}
     rep_state = st.get("report") or {}
@@ -3128,6 +3130,12 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         out["refusal"] = {"code": _cut(refusal.get("code"), 120),
                           "detail": _cut(refusal.get("detail"), 300)}
     out["headlines"] = _ic_headlines(report)
+    from services.finance.campus_cost import cost_marks
+
+    if marks := cost_marks(p):          # beside the figures: the cut flags list can lose them
+        out["campus_cost"] = marks
+    if left_out := without_owner_words(p.get("flags")):
+        out["purchases_left_out"] = _cut(left_out, 900)
     if p.get("lcoe_not_established"):
         out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
     if notes := stored_notes(p):
@@ -3157,6 +3165,9 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
             outage_source=_cut(be.get("outage_source"), 120),
             needs_outage_duration=bool(be.get("needs_outage_duration")),
             text=_cut(be.get("text"), 300))
+    if money := stored_block(p):                   # MONEY-YEAR-2, -3: in the page's words
+        out["money"] = {k: _cut(money[k], 700) for k in ("lead", "warning") if money[k]} \
+            or {"lead": _cut(money["title"], 120)}
     gate = _section(report, "gates").get("payload") or {}
     consistent = gate.get("wacc_vs_discount_rate_consistent",
                           (report.get("gates") or {}).get("wacc_vs_discount_rate_consistent"))
@@ -3431,7 +3442,7 @@ def solve_ppa_price(target_irr: float, target_year: int,
         # campus study's unmet needs (campus-IC 05).
         "flags": [_cut(f, 160) for f in [*(out.get("solve_ppa_flags") or []),
                                          *(f for f in case.flags if f.startswith(
-                                             ("campus_study_", "campus_needs_unresolved",
+                                             ("campus_study_", "campus_needs_unresolved", "campus_cost_preliminary",
                                               "growth_placeholder:")))]],
         "basis": ("post-tax equity IRR on the incremental cash against the counterfactual "
                   "supply cost, over operating years 1..target_year (SAM ppa_soln_mode=0)"),
@@ -5678,7 +5689,9 @@ def activate_project(project_id: str) -> dict:
     return _route(_h, project_id)
 
 
-def save_project(name: str, force: bool = False, expect: str | None = None) -> dict:
+def save_project(
+    name: str, force: bool = False, expect: str | None = None, replace_results: bool = False,
+) -> dict:
     """
     DESTRUCTIVE — overwrites projects/<name>/. The v6 F1 backend guard inside
     `with ctx.mutation_lock:` (projects.py:976-992) catches cross-project
@@ -5686,7 +5699,7 @@ def save_project(name: str, force: bool = False, expect: str | None = None) -> d
     asserting same-name autosave / first-save semantics).
     """
     from routers.projects import save_project as _h
-    return _route(_h, name, force=force, expect=expect)
+    return _route(_h, name, force=force, expect=expect, replace_results=replace_results)
 
 
 def save_project_as(name: str) -> dict:

@@ -81,7 +81,8 @@ describe('useJobTerminalInvalidation wiring', () => {
     // `['resultsBundle', name, source]` — without this fourth key, expanding
     // a re-solved row within `staleTime` served the PREVIOUS solve's numbers.
     expect(spy).toHaveBeenCalledWith({ queryKey: nk('alpha', 'resultsBundle') })
-    expect(spy).toHaveBeenCalledTimes(4)
+    expect(spy).toHaveBeenCalledWith({ queryKey: nk('alpha', 'study-chain') })
+    expect(spy).toHaveBeenCalledTimes(5)
     // 'beta' stayed queued the whole time — must not be touched.
     expect(spy).not.toHaveBeenCalledWith({ queryKey: nk('beta', 'results') })
   })
@@ -119,7 +120,7 @@ describe('useJobTerminalInvalidation wiring', () => {
 
     setJobs([job('1', 'alpha', 'completed')])
     rerender()
-    expect(spy).toHaveBeenCalledTimes(4)
+    expect(spy).toHaveBeenCalledTimes(5)
 
     spy.mockClear()
     // A later poll response with a fresh array reference but the SAME status

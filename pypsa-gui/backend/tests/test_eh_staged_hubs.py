@@ -330,7 +330,8 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     # Cell wear in the sizing: 6 485 704 before it.
     # 7 990 327 before E5-24 and END-VALUE-1: the first investment of 77 899 331 is paid in 2029 money, a 1.02nd less
     # (1 527 438), and the end value at the real rate in last-year prices adds 4 394 073. E5-23 leaves it: no new battery.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(13_911_838.0, rel=0.01)
+    # HiGHS 1.16.1 splits wind and solar another way at the same cost: 19 926 more.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(13_931_764.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -345,8 +346,8 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    # 11 667 705 before them; the same two changes as above.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(17_589_216.0, rel=0.01)
+    # 11 667 705 before them; the same changes as above.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(17_730_443.0, rel=0.01)
 
 
 @pytest.mark.live_solve

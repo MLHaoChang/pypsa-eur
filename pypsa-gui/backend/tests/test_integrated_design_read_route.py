@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from routers import integrated_design as route
-from services.integrated_design import inputs, words
+from services.integrated_design import input_values, inputs, words
 from services.integrated_design import store as S
 from tests import test_integrated_design_routes as stored
 from tests import test_study_chain_routes as chain
@@ -46,12 +46,16 @@ def test_a_project_without_a_design_says_so(client, api_project):
     assert (got["state"], got["answer"]) == (S.NONE, None)
 
 
-def test_a_stored_design_reads_unknown_until_a_run_gives_its_inputs(client, designed):
-    """``inputs.now`` cannot name the inputs with their values yet, so nothing reads "current"."""
+def test_a_stored_design_is_current_while_its_inputs_can_be_read(
+    client, designed, monkeypatch
+):
     got = _get(client, designed[0])
-    assert (got["state"], got["text"]) == (S.UNKNOWN, words.STATE_WORDS[S.UNKNOWN])
+    assert (got["state"], got["text"]) == (S.CURRENT, words.STATE_WORDS[S.CURRENT])
     assert got["answer"]["headline"] == "€ 10 of upgrades reach the goal"
     assert got["stored_at"]
+    monkeypatch.setattr(input_values, "of", lambda n: 1 / 0)
+    got = _get(client, designed[0])
+    assert (got["state"], got["text"]) == (S.UNKNOWN, words.STATE_WORDS[S.UNKNOWN])
 
 
 def test_a_change_of_the_network_reads_out_of_date(client, designed, ctx_of):

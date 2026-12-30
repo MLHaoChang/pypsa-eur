@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { networkApi } from '../api/network'
+import { NOT_SAVED_FOR_RESULTS } from './StoredResultsDialog'
 import { simulationApi } from '../api/simulation'
 import { useSimulationStore } from '../store/simulationStore'
 import { solveProgressLabel } from '../utils/solveProgress'
@@ -61,7 +62,8 @@ export default function StatusBar() {
   const dirtyUnknown = undoErrored
   // `unsaved` covers solver results too; `depth` stays the count below, which
   // is a question about EDITS and still correctly reads 0 after a solve.
-  const dirty = !dirtyUnknown && !!undoInfo?.unsaved
+  const heldForResults = useUIStore(s => s.saveHeldForResults)
+  const dirty = heldForResults || (!dirtyUnknown && !!undoInfo?.unsaved)
   const dirtyCount = undoInfo?.depth ?? 0
 
   // Stale-results detection. A topology edit on a solved network makes the
@@ -157,7 +159,8 @@ export default function StatusBar() {
   // ago is irrelevant once the user has made new edits).
   // Depth 0 and unsaved: a write the undo stack does not count (a solve, a
   // re-derived cost) is unsaved, so no count: "0 unsaved changes" read as clean.
-  const savedLine = dirty
+  const savedLine = heldForResults ? 'Not saved'
+    : dirty
     ? (dirtyCount === 0 ? 'Unsaved changes'
       : dirtyCount === 1 ? '1 unsaved change' : `${dirtyCount} unsaved changes`)
     : relative ? `Saved ${relative}`
@@ -190,8 +193,9 @@ export default function StatusBar() {
         <span
           aria-hidden
           className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-          style={{ background: dirtyUnknown ? 'var(--color-muted)' : dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
-          title={dirtyUnknown
+          style={{ background: dirtyUnknown && !heldForResults ? 'var(--color-muted)' : dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
+          title={heldForResults ? NOT_SAVED_FOR_RESULTS
+            : dirtyUnknown
             ? 'Unknown save state — could not reach the backend to check for unsaved edits'
             : dirty ? (dirtyCount === 0 ? UNSAVED_UNCOUNTED
               : `${dirtyCount} unsaved edit${dirtyCount === 1 ? '' : 's'}`) : 'Project is up-to-date'}

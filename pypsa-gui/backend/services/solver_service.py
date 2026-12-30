@@ -303,8 +303,8 @@ class SolverConfig:
     reserve_spinning_response_min: float | None = None
     reserve_spinning_duration_min: float | None = None
     # ── Generator-contingency SCUC (DC study chain 22) ────────────────────
-    # Off by default. When on, each listed contingency (empty = the largest
-    # committable unit, the largest responding battery, the grid import) must
+    # Off by default. When on, each listed contingency (empty = every
+    # committable unit, every responding battery, the grid import) must
     # be covered by the others' response within `scuc_response_min` minutes
     # (`services/solver/scuc.py`).
     scuc: bool = False
@@ -949,6 +949,9 @@ def run_simulation(
             # A raise before the restore is released by the outer `finally`.
             from services.workflow_tools import hold_solve_inputs
             release_inputs = hold_solve_inputs(network, lock)
+            # What the project's own run reads at this same moment (`study_chain.run_record`).
+            if (on_inputs := getattr(state_update, "on_inputs", None)) is not None:
+                on_inputs()
             typed = typed_topology(network)
             # Study harness #42: a resident network misses the Link port frames
             # another network's multi-port Link added to PyPSA's shared table.
@@ -1832,7 +1835,9 @@ def run_simulation(
                     "ens_target_applied": bool(_ens_targets),
                     "ens_cap_permyriad": getattr(config, "ens_cap_permyriad", None),
                     "reserve_margin_applied": bool(_margin_targets),
-                    "reserve_margin": getattr(config, "reserve_margin", None),
+                    "reserve_margin": (
+                        max(_rm.values()) if isinstance(_rm := getattr(config, "reserve_margin", None), dict)
+                        else _rm),
                     # Only when on: an off solve's settings stay byte-identical (01a R1).
                     **({"min_renewable_fraction": _rf_target}
                        if (_rf_target := _rf_target_of(config)) is not None else {}),
@@ -1930,10 +1935,12 @@ def run_simulation(
                         pass
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
-                from services.solver import pf_parts
+                from services.solver import pf_parts, pf_reactive
                 from services.solver.pf_seed import run_pf as _run_pf
                 _writes.note()
-                pf_parts.solve(network, lambda m: _run_pf(m, phase))
+                kept_limits = pf_reactive.nothing_kept()
+                pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))
+                pf_reactive.say(kept_limits, phase)
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
             phase(

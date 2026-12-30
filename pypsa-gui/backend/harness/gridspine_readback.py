@@ -60,6 +60,7 @@ from pathlib import PurePosixPath
 from fastapi import HTTPException
 
 from harness.campus_file_readback import _held, _sha, _Unreadable
+from services import out_of_date
 
 logger = logging.getLogger(__name__)
 
@@ -456,6 +457,10 @@ def _zip_not_done(want, tree) -> bool:
             }
     except (zipfile.BadZipFile, OSError):
         return True
+    # The service adds one note to the zip of a run that is out of date.
+    note = f"{name}/{out_of_date.NOTE_FILE}"
+    if got.get(note) == _sha(out_of_date.note(out_of_date.STUDY).encode()):
+        del got[note]
     return not expected or got != expected
 
 
