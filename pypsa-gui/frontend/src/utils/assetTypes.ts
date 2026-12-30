@@ -75,7 +75,8 @@ export const labelOf = (t: Pick<AssetTypeSpec, 'label'>, carrier: string): strin
   typeof t.label === 'function' ? t.label(carrier) : t.label
 
 const GENSET_CARRIERS = /^(gas|diesel|oil|biogas|biomass)$/i
-const gensetLabel = (c: string) => (GENSET_CARRIERS.test(c) ? `Engine gensets (${c})` : `${c || 'unknown carrier'} — generic plant block`)
+const gensetLabel = (c: string) => (GENSET_CARRIERS.test(c) ? `Engine gensets (${c})`
+  : /^grid$/i.test(c) ? 'Grid connection' : `${c || 'unknown carrier'} — generic plant block`)
 /** Bus carriers drawn as a pipe manifold rather than a switchyard (utils/busCarriers.ts families). */
 const NON_ELECTRICAL_BUS_RE = new RegExp(`${H2_BUS_RE.source}|${HEAT_BUS_RE.source}|${GAS_BUS_RE.source}`, 'i')
 /** Solar PV, not solar thermal: 'solar', 'solar-hsat', 'PV', 'pv utility' … but not 'urban central solar thermal'. */

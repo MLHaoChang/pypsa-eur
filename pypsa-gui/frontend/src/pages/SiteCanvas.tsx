@@ -95,7 +95,7 @@ import WalkControls from '../site3d/WalkControls'
 import { useThumbnailStore } from '../site3d/thumbnailStore'
 import { usePlacementFindings } from '../site3d/placementFindingsStore'
 import SiteLayoutFindings from '../components/SiteLayoutFindings'
-import SiteEmptyNotice from '../components/SiteEmptyNotice'
+import SiteEmptyNotice, { useSiteFill } from '../components/SiteEmptyNotice'
 import SiteEmptyState from '../components/SiteEmptyState'
 import CanvasEmptyState from '../components/CanvasEmptyState'
 import CanvasLensChip from '../components/CanvasLensChip'
@@ -723,6 +723,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
 
   const selectedBus = selectedComponent?.type === 'Bus' ? selectedComponent.name : null
   const site = useMemo(() => chooseSite(sitesDoc, activeSiteId, selectedBus), [sitesDoc, activeSiteId, selectedBus])
+  const filling = useSiteFill(s => s.adding)
   // Export for Blender (SC-04): reads the same scene query the Site 3D panel reads.
   const sceneExport = useSceneExport(site?.id ?? null)
 
@@ -1330,8 +1331,8 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
         <CanvasLensChip />
         {legend.length > 0 && <SiteLegend entries={legend} results={resultsStore} shown={marks.shown} />}
         {/* The placement check's findings, in words, each a deep link (S2). */}
-        {site.buses.length === 0
-          ? <SiteEmptyNotice site={site} buses={qBuses.data ?? []} />
+        {site.buses.length === 0 || filling === site.id
+          ? <SiteEmptyNotice site={site} query={qBuses} />
           : <SiteLayoutFindings findings={findings} unresolved={layout.unresolved} native={sceneFindings} />}
         {/* Results readout under the legend, only while results show (spec §6.4:
             not hover-only). In this column it never covers the control strip;
