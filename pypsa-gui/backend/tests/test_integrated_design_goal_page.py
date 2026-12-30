@@ -21,6 +21,7 @@ from services import network_lengths
 from services.integrated_design import contracts as C
 from services.integrated_design import goal as G
 from services.integrated_design import goal_page as P
+from services.integrated_design import run
 from services.integrated_design import words as W
 from tests import test_integrated_design_words as X
 from tests import test_site_facts as F
@@ -633,6 +634,21 @@ def test_the_contract_grows_as_the_demand_of_the_solve_does(client, hydrogen, ct
     assert client.put(CONFIG_URL, json=grows).status_code == 200
     v = client.get(_url(hydrogen)).json()
     assert next(g for g in v["groups"] if g["id"] == "product/offtake")["reference"] == "Contract: 17,520 t a year in 2030 and 35,040 in 2035."  # fmt: skip
+
+
+def test_a_run_works_for_the_goal_the_page_shows(client, hydrogen, ctx_of):
+    ctx = ctx_of(hydrogen)
+    ctx.network = n = F._hub()
+    n.set_investment_periods([2030, 2035])
+    n.loads_t.p_set["offtake"] = 2.0
+    grows = {"multi_investment_periods": True, "investment_periods": [2030, 2035], "load_scalers": {"2035": 2.0}}  # fmt: skip
+    assert client.put(CONFIG_URL, json=grows).status_code == 200
+    v = client.get(_url(hydrogen)).json()
+    goal = run.goal_of(n, ctx.solver_state["solver_config"], ctx.storage_dir)
+    (product,) = goal.products
+    assert product.contract_by_period == pytest.approx({"2030": 17_520, "2035": 35_040})
+    told = next(g for g in v["groups"] if g["id"] == "product/offtake")["reference"]
+    assert told == f"Contract: {W.contract(product)}."
 
 
 def test_no_page_while_a_solve_runs_and_the_right_contract_after_it(client, hydrogen, ctx_of, monkeypatch):  # fmt: skip

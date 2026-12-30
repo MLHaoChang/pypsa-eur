@@ -24,6 +24,10 @@ them skipped. On a PR that is not a batch, "GUI backend (affected tests only)" s
 for them: enough to join a batch, never enough to merge (batch_check.py asks for the
 full run). Whether a check that did run failed is for the caller to report.
 
+The gridspine suite runs in "Gridspine shard i/N" jobs, and "Gridspine" sums them
+up. Once any of them ran, "Gridspine" and every i/N must have run too. A head from
+before the shards, or with nothing for the suite to test, has none of them.
+
     python3 scripts/coord/ci_required.py < runs.tsv
 
 The label ``lands-in-batch`` makes the Test workflow skip itself, and putting it on
@@ -45,6 +49,7 @@ AFTER_CHANGES = ("GUI backend", "GUI frontend")
 AFFECTED_ONLY = "GUI backend (affected tests only)"  # test.yaml's name
 BACKEND_QA = "GUI backend pilot gate and QA drivers"
 SHARD = re.compile(r"GUI backend shard (\d+)/(\d+)")
+GRIDSPINE_SHARD = re.compile(r"Gridspine shard (\d+)/(\d+)")
 # How test.yaml's name starts, now and on heads from before CI-FULL-1.
 RAW_BACKEND = ("needs.changes.outputs.full ", "needs.changes.outputs.gui_backend ")
 
@@ -71,6 +76,15 @@ def suite_missing(ran):
     return backend_missing(ran) if "GUI backend" in ran else ["GUI backend"]
 
 
+def gridspine_missing(ran):
+    """The gridspine checks that the shards among the names in ``ran`` ask for."""
+    totals = {int(m[2]) for n in ran if (m := GRIDSPINE_SHARD.fullmatch(n))}
+    if not totals:
+        return []
+    shards = [f"Gridspine shard {i}/{n}" for n in totals for i in range(1, n + 1)]
+    return [n for n in ["Gridspine", *sorted(shards)] if n not in ran]
+
+
 def missing(runs):
     """``runs``: iterable of (status, conclusion, name). Return the missing names."""
     runs = [(r[0], r[1], check_name(r[2])) for r in runs]
@@ -87,7 +101,8 @@ def missing(runs):
     skipped = sum(r[1] == "skipped" for r in changes)
     if skipped == len(changes):  # the label's doing: label_skip says "untested"
         return [n for n in AFTER_CHANGES if n not in by_name]
-    out = suite_missing({r[2] for r in runs if r[1] != "skipped"})
+    ran = {r[2] for r in runs if r[1] != "skipped"}
+    out = [*suite_missing(ran), *gridspine_missing(ran)]
     frontend = sum(r[2] == "GUI frontend" for r in runs)
     return out if frontend > skipped else [*out, "GUI frontend"]
 
@@ -128,7 +143,8 @@ def label_skip(runs):
             continue
         later = [r for r in runs if r[3] > start]
         ran = {r[2] for r in later if r[1] != "skipped"}
-        if not suite_missing(ran) and any(r[2] == "GUI frontend" for r in later):
+        complete = not suite_missing(ran) and not gridspine_missing(ran)
+        if complete and any(r[2] == "GUI frontend" for r in later):
             names = {r[2] for r in later}
             drop |= {r[3] for r in cancelled if r[3] < start and repeated(r[2], names)}
     cut = {r[3] for r in cancelled} - drop
