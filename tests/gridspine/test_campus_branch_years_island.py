@@ -49,6 +49,16 @@ def feeder_run(tmp_path, stated, dp_up=(2.0, 2.0, 40.0), **kw):
     return run
 
 
+def fails_at_hour_2(run):
+    """``run`` with 45 MW imported in hour 2, more than the units that run there can take over."""
+    hourly = pd.read_csv(run / D.HOURLY_CSV)
+    hourly.loc[
+        (hourly["hour"] == 2) & (hourly["unit_id"] == "DC_LOAD"), "p_mw"
+    ] = -60.0
+    hourly.to_csv(run / D.HOURLY_CSV, index=False)
+    return run
+
+
 def test_build_years_that_change_nothing_stop_no_island_check(tmp_path):
     """The draft of every project over several periods states them."""
     tables = {}
@@ -56,7 +66,7 @@ def test_build_years_that_change_nothing_stop_no_island_check(tmp_path):
         s = campus_spec()
         if stated:
             s["campus"]["transformers"]["TR2"]["build_year"] = t(0, "project")
-        run = write_run(tmp_path / name, s)
+        run = fails_at_hour_2(write_run(tmp_path / name, s))
         summary = D.island_frequency_campus(run)
         assert "not_judged" not in summary
         cuts = D.cuts_campus(run)
@@ -87,10 +97,10 @@ def test_an_idle_battery_behind_a_later_feeder_supports_no_island(tmp_path):
 
 
 def test_without_the_build_year_no_event_of_the_period_passes(tmp_path):
-    plain = feeder_run(tmp_path / "plain", stated=False)
+    plain = fails_at_hour_2(feeder_run(tmp_path / "plain", stated=False))
     (plain / D.BRANCH_YEARS_JSON).unlink()
     before = D.island_frequency_campus(plain)
-    run = feeder_run(tmp_path, stated=False)
+    run = fails_at_hour_2(feeder_run(tmp_path, stated=False))
     summary = D.island_frequency_campus(run)
     for name, column in (
         (D.FREQ_EVENTS_CSV, "ok"),
@@ -191,6 +201,8 @@ def test_a_band_for_the_reactive_power_does_not_pass_on_an_unbuilt_feeder(
     spec["campus"]["units"]["BESS1"]["s_mva"] = t(40.0)
     spec["campus"]["units"]["PV1"]["s_mva"] = t(22.0)
     (run / D.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    manifest = {"network_path": str(tmp_path / "gone.nc"), "network_sha256": ""}
+    (run / D.CAMPUS_MANIFEST).write_text(json.dumps(manifest))
     codes = tmp_path / "codes"
     codes.mkdir()
     (codes / "vc_test.yaml").write_text(yaml.safe_dump(_profile(**BAND)))
