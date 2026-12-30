@@ -41,7 +41,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | PR 0 after 48; PR 1 after PR 0 and 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | PR 0: #3541, builder session_01G7qCunoftmTtM1dH9Vtz54; PR 1: PR 0 and 49 |
 | after #3365 | **46, the start check names everything missing** | order written, small; session_01G7qCujS1pzRwQcdFrePppF | #3365, #3419, #3469 (#3291, #3351 on master) |
 | beside | 40, only a test of the commercial terms; its two PRs are withdrawn | small | the storage group live |
-| next for staged sites | **39, staged plans in the run** | rewritten for #3351, three PRs; the new split needs GK A2's OK; none may be built into the sizing loop | #3295, E4-49, E4-38, E4-51 |
+| next for staged sites | **39, staged plans in the run** | three PRs, GK A2's GO (30 December); PR 1 can start, GK A2 reviews from 4 January, 17:00Z; none may be built into the sizing loop | PR 1: a builder. PR 2 on: #3295, E4-49, E4-38, E4-51 |
 | after 37 | **42, the search for every site** (E4-47; assistant and Guided) | plan written | 01, 37, 02 (G1, G3); full use with 06, 08 |
 | after 16 part 1 | 41, delivery goals in the run (hybrid plant, products) | four slices; the first builder's plan goes to GK A2 | 16 part 1 |
 | 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | SECOND-ENGINE-1 confirmed by the owner, 24 December; plan has all three GOs | 37, 30 point 8 |

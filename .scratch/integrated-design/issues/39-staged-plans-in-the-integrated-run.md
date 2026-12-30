@@ -3,10 +3,10 @@
 
 # 39 Staged plans in the integrated run
 
-Status: rewritten for #3351 on 28 December; the conditions have GK A2's GO, the new PR split goes to GK A2 again; part of E6-18
+Status: PR 1 ready for an agent; conditions and PR split have GK A2's GO (30 December, on 876962521f), its four points are in the text; part of E6-18
 Size: L, three PRs
 Review: GK A2, GK app (stored record); GK GridSpine for PR 3
-Blocked by: #3351 on master; #3295; E4-49, E4-38, E4-51. #3164 is on master. Before 15, which adds the choice of the purchase year
+Blocked by: PR 1: nothing (#3351 is on master). PR 2 on: #3295, E4-49, E4-38, E4-51. GK A2 reviews from 4 January, 17:00Z. Before 15, which adds the choice of the purchase year
 
 **One run (planning lead, 28 December).** "The integrated run" here is the run users start: #3351, `services/integrated_design/engine.py`. This issue was first written for the sizing in rounds (`/chain-feedback`, `adequacy/sizing_loop_runner.py`), which plans with free sizes and gets no page of its own. Nothing here is built into that loop any more; the table "What stops it" is replaced below.
 
@@ -47,11 +47,18 @@ Blocked by: #3351 on master; #3295; E4-49, E4-38, E4-51. #3164 is on master. Bef
 
 | PR | Content | Size |
 |---|---|---|
-| 1 | dispatch, costs by period and the baseline that serves the load (condition 10); units bought in the first period only | M |
+| 1 | dispatch, costs by period and the baseline that serves the load (condition 10); units **that the search adds** are bought in the first period only; fields of the record for PR 1 and PR 2 | M |
 | 2 | reliability per period, record and words | M |
 | 3 | grid checks per period | M |
 
 The refusal in `engine.refuse` goes only with PR 3, so nobody gets half an answer.
+
+**GK A2, 30 December:**
+
+1. "First period only" holds for what the search adds, never for the baseline. The baseline is the project's own solve (condition 2), which buys in each period: 3.33, 0.04 and 16.69 MW on the staged data centre.
+2. The result says that the added units are all bought in the first period and that buying some later can cost less (issue 15). No "cheapest" beside it.
+3. PR 1 and PR 2 end in code that no user can reach. Each has a test that a staged project is still refused by name through the route, and tests that call the new code directly on a staged template.
+4. One new record version: PR 1 settles the fields of PR 1 and PR 2, those of PR 2 empty, so that old records need one reader.
 
 ## Values that must come out
 
