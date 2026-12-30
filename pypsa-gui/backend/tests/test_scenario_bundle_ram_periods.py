@@ -19,6 +19,7 @@ from services.reports import chapters as C
 from services.study_chain import availability as AV
 from services.study_chain import bundle as B
 from services.study_chain import bundle_chain as BC
+from services.study_chain import ram_stage as RS
 from services.study_chain import record as R
 from tests.test_adequacy_rbd_periods import (
     PERIODS,
@@ -69,7 +70,7 @@ def test_a_period_that_refuses_the_floor_skips_the_stage_by_name(made, monkeypat
     assert rec["status"] == R.SKIPPED and not rec["constraints_out"]
     assert rec["reason"] == (
         "No firm floor is held: in 2030, every unit in the diagram would have "
-        "to be assumed out to meet the target."
+        "to be assumed out to meet the goal."
     )
     assert [p["period"] for p in rec["by_period"]["periods"]] == list(PERIODS)
     # Planning repeats the reason and holds no floor.
@@ -103,14 +104,14 @@ def test_periods_without_a_diagram_skip_the_stage_by_name(made, monkeypatch):
 
 
 def test_the_skip_reasons_list_the_years_in_words():
-    assert BC._no_floor_in(
+    assert RS._no_floor_in(
         {
             2030: f"{X.FLEET_ALL_OUT} (no outage data for g1)",
             2035: X.FLEET_ALL_OUT,
         }
     ) == (
         "No firm floor is held: in 2030 (no outage data for g1) and 2035, every "
-        "unit in the diagram would have to be assumed out to meet the target."
+        "unit in the diagram would have to be assumed out to meet the goal."
     )
 
 

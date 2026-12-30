@@ -146,7 +146,9 @@ def test_the_chain_says_what_the_site_has_and_what_the_app_cannot_mark(site):
     assert out["data_centre_load"] is has[site["id"]]
     where = {s["stage"]: s["marking"]["where"] for s in out["stages"]}
     assert set(where) == set(R.STAGES)
-    assert [s for s in R.STAGES if where[s] == "here"] == ["inputs"]
+    drawn = site["id"] not in {"eh_h2_hub_staged", "eh_ipp_hybrid", OWN}
+    here = ["inputs", "ram"] if drawn else ["inputs"]
+    assert [s for s in R.STAGES if where[s] == "here"] == here
     err, _, told = _call(site, "get_study_chain", {})
     assert err is None, err
     # The model gets a long answer cut to its beginning: both facts are in it, each stage it cannot mark by name.
@@ -154,18 +156,23 @@ def test_the_chain_says_what_the_site_has_and_what_the_app_cannot_mark(site):
     assert f'"data_centre_load": {json.dumps(has[site["id"]])}' in told.replace(
         "\\", ""
     )
-    assert all(R.STAGE_LABELS[s] in told for s in R.STAGES[1:])
+    assert all(R.STAGE_LABELS[s] in told for s in R.STAGES if s not in here)
     # A thread that is already past the first step hears it from its own stage's gate.
     err, _, gate = _call(site, "study_chain_gate", {"stage": "inputs"})
     assert err is None and '"passed": false' in gate and '"optimisation"' in gate
     for stage in R.STAGES[1:]:
         err, _, gate = _call(site, "study_chain_gate", {"stage": stage})
         assert err is None and '"passed": false' in gate
+        if stage in here:
+            assert '"reliability_study"' in gate and "can't be finished" not in gate
+            continue
         assert (
             R.STAGE_LABELS[stage] in gate
             and "can't be finished on this project" in gate
         )
-        assert "a limit of the app, not of your inputs" in gate
+        # marking the bus that the diagram needs is the user's to do
+        limit = "a limit of the app, not of your inputs" in gate
+        assert limit is (stage != "ram") and (limit or "Critical bus" in gate)
 
 
 @pytest.mark.parametrize("site", SITES, indirect=True)
