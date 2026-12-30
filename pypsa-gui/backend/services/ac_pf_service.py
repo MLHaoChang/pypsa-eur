@@ -582,6 +582,22 @@ def _slack_by_period(stages) -> str:
     return ", ".join(f"{bus} ({period})" for period, bus in used.items())
 
 
+def _name_lines_without_size(n, stages, phase) -> None:
+    """Say which built lines the flow took at their entered impedance, in the words of the solve report."""
+    from services.solver import built_rings
+    from services.solver.margin_flow import quoted
+    held = [str(name) for name, row in n.lines.iterrows()
+            if row["s_nom_extendable"] and row["s_nom_opt"] > 0 and row["active"]
+            and built_rings.keeps_its_ohms(n, ("Line", name))
+            and any(row["build_year"] <= one.period < row["build_year"] + row["lifetime"] for one in stages.periods)]
+    if not held:
+        return
+    one = len(held) == 1
+    phase(f"Stage 2: Line {quoted(held)} {'has' if one else 'have'} no size today, so "
+          f"{'it keeps its' if one else 'they keep their'} entered impedance at every size. Enter the size that "
+          "the impedance belongs to, or choose a line type, and the flow counts the impedance of the built size.")
+
+
 def _stage_notes(n, stages, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[dict]:
     """Per investment period: why it was not calculated, and per part of the grid the slack bus and generator, with
     the most MW it added to the optimisation's dispatch and the most Mvar it gave, in the hours that solved."""
@@ -875,6 +891,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
                     network, flow, drawn, sized_by_solve=True, converged=_convergence_rows, phase=phase,
                     slack=_stage_slack(network, config, controls_before_solve, phase))
                 oks, seeded_by, slack_of = stages.ok, stages.seeded_by, stages.slack_of
+                _name_lines_without_size(network, stages, phase)
                 parts = [(one.hours, {**part, "period": one.period}) for one in stages.periods for part in one.parts]
             else:
                 if known:

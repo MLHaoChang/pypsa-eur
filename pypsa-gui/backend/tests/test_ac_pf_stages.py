@@ -429,6 +429,16 @@ def test_after_a_solve_a_branch_has_its_built_size(entered):
     )
 
 
+def test_after_a_solve_a_built_line_without_a_size_is_named():
+    """Nothing says to which size its impedance belongs, so the built size does not change it."""
+    n = two_lines()
+    columns = ["s_nom", "s_nom_extendable", "s_nom_min", "s_nom_max", "capital_cost"]
+    n.lines.loc["new", columns] = [0.0, True, 50.0, 100.0, 1.0]
+    status, log, _ = solved(n)
+    assert status == ("ok", "lopf+ac_pf_ok"), log
+    assert "“new” has no size today, so it keeps its entered impedance" in log
+
+
 def test_a_flow_alone_refuses_a_transformer_of_size_zero_by_name():
     n = two_lines()
     n.add("Bus", "c", v_nom=11.0, carrier="AC")
