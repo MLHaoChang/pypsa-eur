@@ -204,6 +204,7 @@ from gridspine.producers.campus import (  # noqa: F401  (the GUI reads not_built
     rated_mva, unit_id_by_pypsa_name, units_by_pypsa_name, unstated_connections, unstated_reason,
 )
 from gridspine.producers.pypsa_nodal import load_solved_network
+from gridspine.producers.service_years import YEARS_RULE
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
@@ -457,6 +458,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
         "period_years_source": {str(p): src for p, src in span_source.items()},
         **({UNSTATED: unstated} if unstated else {}),
         LOAD_DEMANDS_KEY: True,
+        "years_rule": YEARS_RULE,
     }
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)

@@ -238,6 +238,54 @@ def test_a_reused_dispatch_says_when_its_project_was_edited(user_and_db, study, 
     assert said(second) == ("unknown", [PROJECT_NOTES["unknown"]])
 
 
+def _staged_nc(path, periods, build_year, life):
+    """The template over three hours of each period, solved with every unit there and saved with the years entered."""
+    n = build_ieee39()
+    n.set_snapshots(n.snapshots[16:19])
+    n.generators["committable"], n.generators["p_min_pu"] = False, 0.0
+    if periods:
+        n.set_investment_periods(periods)
+    assert n.optimize(solver_name="highs", multi_investment_periods=bool(periods)) == ("ok", "optimal")
+    n.generators["build_year"], n.generators["lifetime"] = build_year, life
+    n.export_to_netcdf(path)
+
+
+@pytest.mark.parametrize("periods, build_year, life, moved", [
+    ([2030, 2040], 0, 25.0, True),
+    ([2030, 2040], 2030, 25.0, False),
+    ([2030], 0, 25.0, True),
+    ([], 0, 25.0, False),
+])
+def test_a_run_that_read_other_years_than_the_solve_is_stale(
+    user_and_db, solved, monkeypatch, periods, build_year, life, moved
+):
+    """A run from before the rule names none, and neither does one that reuses its dispatch."""
+    from gridspine.drivers import year_study
+
+    db, user = user_and_db
+    _staged_nc(_nc(solved), periods, build_year, life)
+
+    def fresh(row):
+        st = gs.get_stage_status(row)
+        return st["freshness"], st["stale_inputs"], st["resumable"]
+
+    current = ("current", [], True)
+    now = _study_of(db, user, "Now", {"from_project": "Solved 39"})
+    assert fresh(now) == current
+    monkeypatch.setattr(year_study, "YEARS_RULE", None)
+    first = _study_of(db, user, "First", {"from_project": "Solved 39"})
+    monkeypatch.undo()
+    second = _study_of(db, user, "Second", {"from_dispatch": str(gs.run_dir(first))})
+    if not moved:
+        assert fresh(first) == fresh(second) == current
+        return
+    assert fresh(first) == ("stale", ["rules"], False)
+    assert fresh(second) == ("stale", ["from_dispatch"], False)
+    gs.run_pipeline(db, first, queued=False)
+    gs.run_pipeline(db, second, queued=False)
+    assert fresh(first) == fresh(second) == current
+
+
 def test_the_queued_run_of_a_reuse_knows_the_project_behind_it(user_and_db, study, solved):
     """`run_study_dir` is what the queue calls; `run_pipeline(queued=False)` is not."""
     from gridspine.drivers.year_study import PROJECT_NOTES
