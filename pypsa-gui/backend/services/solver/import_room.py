@@ -51,8 +51,8 @@ class Part:
     rating: float
     q: pd.Series
     limit: pd.Series
-    #: The names of the series elements between the grid connection and the site.
-    through: tuple[str, ...] = ()
+    #: The series elements between the grid connection and the site: name, and the MVA of the step it is part of.
+    through: tuple[tuple[str, float], ...] = ()
 
 
 def limit_mw(rating: float, q: pd.Series) -> pd.Series:
@@ -84,10 +84,11 @@ def parts_of(n, campus: dict) -> tuple[tuple[Part, ...], tuple[str, ...]]:
         if not feeding:
             continue
         rating, draw, through = _series(edges, pcc, feeding, busy)
-        imports = tuple(_import(n, e, {name_of.get(x) for x in buses}) for e in feeding)
+        found = [_import(n, e, {name_of.get(x) for x in buses}) for e in feeding]
+        imports = tuple(f for x in found for f in x)
         if rating is None:
             untold.append("a rating on the way from the grid is missing")
-        elif None in imports:
+        elif not all(found):
             untold.append("the connection is no element of the project")
         else:
             mine = [u for u in units if str(u["bus"]) in buses and u.get("pypsa_name")]
@@ -133,7 +134,9 @@ def _islands(edges, pcc) -> list[set]:
     return out
 
 
-def _series(edges, pcc, feeding, busy) -> tuple[float | None, float, tuple[str, ...]]:
+def _series(
+    edges, pcc, feeding, busy
+) -> tuple[float | None, float, tuple[tuple[str, float], ...]]:
     """The MVA that the ``feeding`` elements and those in series with them carry together, the Mvar they draw, and
     their names."""
     total, draw, through = 0.0, 0.0, []
@@ -146,7 +149,7 @@ def _series(edges, pcc, feeding, busy) -> tuple[float | None, float, tuple[str, 
                 return None, 0.0, ()
             least = min(least, sum(e[2] for e in step))
             draw += sum(e[3] for e in step)
-            through += [e[5] for e in step]
+            through += [(e[5], sum(x[2] for x in step)) for e in step]
             onward = {b for e in edges for a, b in (e[:2], e[1::-1]) if a == bus} - seen
             if bus in busy or len(onward) != 1:
                 break
@@ -158,16 +161,19 @@ def _series(edges, pcc, feeding, busy) -> tuple[float | None, float, tuple[str, 
     return total, draw, tuple(through)
 
 
-def _import(n, edge, buses) -> Flow | None:
-    """The component of the project whose flow is what the element ``edge`` brings into ``buses``."""
+def _import(n, edge, buses) -> list[Flow]:
+    """The components of the project whose flows are what the element ``edge`` brings into ``buses``: every Link of a
+    connection that the project draws as several."""
     element = edge[4]
+    found = []
     for name in element.get("pypsa_names") or [element.get("pypsa_name")]:
         for component in ("Link", "Line", "Transformer"):
             frame = getattr(n, _LISTS[component])
             if name in frame.index:
                 side = 1 if frame.at[name, "bus1"] in buses else 0
-                return Flow(component, str(name), 1.0, side)
-    return None
+                found.append(Flow(component, str(name), 1.0, side))
+                break
+    return found
 
 
 def _source(n, unit) -> Flow | None:
@@ -212,11 +218,17 @@ def _open(n, imports) -> pd.Series:
     return out
 
 
-def lowered(part: Part, hour: int, loading_pct: float, carried_mw: float) -> Part:
+def lowered(
+    part: Part,
+    hour: int,
+    loading_pct: float,
+    carried_mw: float,
+    rating: float | None = None,
+) -> Part:
     """``part`` with its limit set again from the load flow: at ``hour`` (a position), with ``carried_mw`` on the
     import after a loss, its element stood at ``loading_pct`` of its rating. So that much Mvar was on it, and the
     difference to the estimate holds in every hour."""
-    after = loading_pct / 100.0 * part.rating
+    after = loading_pct / 100.0 * (rating or part.rating)
     real = math.sqrt(max(after**2 - carried_mw**2, 0.0))
     more = max(real - float(part.q.iloc[hour]), 0.0)
     q = part.q + more
@@ -231,13 +243,14 @@ def after_loss(n, parts) -> tuple[float, float] | None:
     in the solved ``n``; None where no loss takes one above it. Contracted: what the import links can carry."""
     worst = None
     for part in parts:
-        if not part.sources or any(f.component != "Link" for f in part.imports):
+        into = [f for f in part.imports if f.side]
+        if not part.sources or not into or any(f.component != "Link" for f in into):
             continue
         contracted = sum(
             float(n.links.at[f.name, "p_nom_opt"] or n.links.at[f.name, "p_nom"])
             * n.get_switchable_as_dense("Link", "p_max_pu")[f.name]
             * n.get_switchable_as_dense("Link", "efficiency")[f.name]
-            for f in part.imports
+            for f in into
         )
         drawn = carried(n, part).max(axis=1)
         over = drawn - contracted

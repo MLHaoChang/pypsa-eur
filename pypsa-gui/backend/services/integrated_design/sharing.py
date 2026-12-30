@@ -70,6 +70,10 @@ def _engines(n, names: list[str], data: Mapping, room: tuple, committed: bool) -
     g = n.generators.loc[names[0]]
     if any(float(g.get(a, 0.0) or 0.0) for a in _TIES):
         return
+    if math.isfinite(float(g.get("e_sum_max", math.inf))) or math.isfinite(
+        float(g.get("e_sum_min", -math.inf))
+    ):
+        return  # each unit has its own energy to use up
     p = n.generators_t.p.reindex(columns=names, fill_value=0.0)
     total = p.sum(axis=1)
     p_nom = float(n.generators.at[names[0], "p_nom_opt"] or g["p_nom"])

@@ -789,6 +789,7 @@ def test_the_chosen_set_keeps_the_room_its_engines_share_and_no_check_fails(proj
     normal, got = checks(project, folder, kept=kept)
     assert normal.room and normal.without_room is None
     assert [c.id for c in got.checks if c.status == C.FAIL] == []
+    assert [c.id for c in got.checks if c.status == C.OPEN]  # still not decided
     assert kept["normal"] is normal
 
 

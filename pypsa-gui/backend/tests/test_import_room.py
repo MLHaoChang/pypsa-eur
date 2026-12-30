@@ -290,3 +290,26 @@ def test_the_result_says_what_the_room_costs_or_why_it_is_not_kept():
     assert told(after_loss=(44.0, 40.0)) == ["import_after_loss"]
     assert told() == []
     assert told(untold=("a rating is missing",)) == ["import_room_not_asked"]
+
+
+def test_an_import_drawn_as_an_import_and_an_export_link_is_counted_as_one():
+    n = site()
+    n.add("Link", "grid_export", bus0="dc", bus1="grid", p_nom=40.0)
+    spec = campus()
+    element = next(iter(spec["campus"]["transformers"].values()))
+    element["pypsa_names"] = ["grid_export", "grid_import"]
+    (part,), untold = R.parts_of(n, spec)
+    assert [(f.name, f.side) for f in part.imports] == [
+        ("grid_export", 0),
+        ("grid_import", 1),
+    ]
+    assert untold == ()
+
+
+def test_engines_with_their_own_energy_to_use_are_not_shared():
+    n = site()
+    n.generators.loc[["e1", "e2"], "e_sum_max"] = 1000.0
+    n.optimize(solver_name="highs")
+    before = n.generators_t.p.copy()
+    sharing.share(n, {})
+    pd.testing.assert_frame_equal(n.generators_t.p, before)

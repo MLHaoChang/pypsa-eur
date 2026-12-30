@@ -530,12 +530,13 @@ def _over_after_loss(planning: Mapping, campus: Mapping, normal) -> tuple | None
         on = _name(campus, r.get("worst_loading_branch"))
         hour = int(r["worst_loading_hour"])
         for k, part in enumerate(normal.room):
-            if on not in {*part.through, *(f.name for f in part.imports)}:
+            ratings = dict(part.through)
+            if on not in ratings and on not in {f.name for f in part.imports}:
                 continue
             after = import_room.carried(normal.solved, part)
             if lost in after:
                 new = import_room.lowered(
-                    part, hour, pct, float(after[lost].iloc[hour])
+                    part, hour, pct, float(after[lost].iloc[hour]), ratings.get(on)
                 )
                 if (new.limit < parts[k].limit - import_room.TOUCH_MW).any():
                     parts[k], lowered = new, True

@@ -55,7 +55,6 @@ class Normal:
     room: tuple = ()
     #: Why this dispatch does not keep that room, None where it does or none was asked for.
     without_room: str | None = None
-    #: What keeping it costs a year over the same dispatch without it.
     #: What the room adds to the running cost; None where it holds the dispatch back and no solve says by how much.
     room_eur: float | None = 0.0
     #: (MW imported, MW contracted) where the loss of one unit takes the import above its contract.
@@ -75,7 +74,7 @@ def dispatch(n, cfg, folder, *, island: Mapping | None = None, room: tuple = (),
     if found.solved is not None:
         units = (island or {}).get("units")
         committed: tuple = ()
-        if island and not found.without_rule:
+        if island and cfg.island_constraints and not found.without_rule:
             from services.solver.island import uc_gensets
 
             committed = tuple(uc_gensets(found.solved, island)[0])
