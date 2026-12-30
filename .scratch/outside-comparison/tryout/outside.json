@@ -1,0 +1,29 @@
+{
+ "cost_year": 333090.87793462677,
+ "sizes": {
+  "pv": 2.5351676698194323,
+  "diesel": 0.0,
+  "battery": 0.6211006018916595
+ },
+ "diesel_mw": [
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0
+ ],
+ "fuel_year": 0.0,
+ "capex": 3270335.3396388646,
+ "npv": -3270335.3396388646,
+ "flow": {
+  "hour": 3,
+  "v_load_pu": 0.9913197663549476,
+  "loss_kw": 2.9436726533078494,
+  "slack_kw": 2.9436203812798505
+ },
+ "versions": {
+  "glpk": "5.0",
+  "opendss": "DSS C-API Library version 0.14.5 revision 87d85c2622c8281b92255335bc7c09b11191b21d based on OpenDSS SVN 3723 [FPC 3.2.2] (64-bit build) MVMULT INCREMENTAL_Y CONTEXT_API PM 20240329033721; License Status: Open \nDSS-Python version: 0.15.7\nOpenDSSDirect.py version: 0.9.4"
+ }
+}
