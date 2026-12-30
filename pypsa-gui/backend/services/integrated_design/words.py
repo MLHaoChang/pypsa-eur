@@ -833,16 +833,21 @@ def _beside(t: _Told) -> list[dict]:
         )
     if up.count < up.of and t.goals:
         rest = (
-            "The others cost more"
+            (" " if _dearer_now(t.r) else " The others cost more")
             if up.outcome in (C.PROVEN, C.NOT_NEEDED)
-            else "More would take too long"
-        )
+            else " More would take too long"
+        ).rstrip()
         out.append(
             _line(
-                f"Simulated: {up.count:,} of {up.of:,} sets of units, the cheapest first. {rest}"
+                f"Simulated: {up.count:,} of {up.of:,} sets of units, the cheapest first.{rest}"
             )
         )
     return out
+
+
+def _dearer_now(r) -> bool:
+    """Whether the result says that another design did cost less before the chosen one was optimised again."""
+    return any(x.id == "import_room_rank" for x in r.left_out)
 
 
 def _cheaper(t: _Told) -> list[dict]:
@@ -962,7 +967,11 @@ def _missing(t: _Told) -> list[dict]:
         out.append(_line("The goal is not reached"))
     elif t.state == C.NOT_DECIDED:
         out.append(_line("It is not decided whether the goal is reached"))
-    elif t.fits is True and t.up.outcome not in (C.PROVEN, C.NOT_NEEDED):
+    elif (
+        t.fits is True
+        and t.up.outcome not in (C.PROVEN, C.NOT_NEEDED)
+        and not _dearer_now(t.r)  # its own sentence begins with these words
+    ):
         out.append(
             _line(
                 "It is not shown that this design is the cheapest that reaches the goal"

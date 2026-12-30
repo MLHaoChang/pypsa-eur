@@ -124,6 +124,10 @@ which one it means by carrying an explicit flag beside the value; a bare `0.0`
 asserts a real zero.
 _Avoid_: missing, empty, N/A, no data, zero
 
+**Room on the grid import**:
+What the integrated design leaves unused on the connection, so that it can take over the output of any one generating
+unit or battery behind it: import plus that unit's output stays within what the transformer carries.
+
 **Site**:
 A user-drawn boundary on the map around one or more member Buses, drawn in
 3D by the site view (`frontend/src/pages/SiteCanvas.tsx`). Sites and the

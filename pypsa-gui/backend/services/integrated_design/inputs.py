@@ -135,6 +135,8 @@ DESIGN_MODULES = (
     "services.adequacy.island_config",
     "services.adequacy.island_survival",
     "services.solver.island",
+    "services.solver.import_room",
+    "services.integrated_design.sharing",
     "services.solver.island_fuel",
     "services.campus_island_verdict",
     "services.site_facts",

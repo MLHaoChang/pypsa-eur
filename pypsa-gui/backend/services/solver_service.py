@@ -97,6 +97,7 @@ from services.validation_service import has_errors, validate_for_run
 from services.solver import capex_budget as _capex_budget
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import held_reserves as _held_reserves
+from services.solver import import_room as _import_room
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import partial_dispatch as _partial_dispatch
@@ -798,6 +799,7 @@ def build_lp_chain(network, config, log_queue):
     # Opt-in; refused, with the reason, on a path that is not the plain
     # LOPF as it will actually run (see `_wrap_with_island`).
     extra_fn = _wrap_with_island(network, extra_fn, config, log_queue=log_queue)
+    extra_fn = _import_room.wrap_lp(network, extra_fn)
     # Split power/energy storage (AS-02): the E/P-hour range, C-rate cap and
     # power tie of each Store tagged by `split_storage`. No-op when none is.
     extra_fn = _wrap_with_split_storage(network, extra_fn, log_queue=log_queue)
