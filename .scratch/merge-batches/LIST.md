@@ -63,8 +63,9 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 80 | #3585 | 39f6717b | #3368 #3378 #3576 #3572 | closed: #3572 moves a pinned digest of the export |
 | 80 | #3586 | 7b4d625e | #3368 #3378 #3576 | closed: green, but blocked by premerge over a test name |
 | 81 | #3588 | 3d2eafd7 | #3445 #3449 #3489 #3567 | closed: built on #3586 |
-| 80 | #3589 | ed917703 | #3368 #3378 #3576 | on master 30abbcc6; full test runs since 21:02Z 30 Dec |
-| 81 | #3590 | 15335680 | #3445 #3449 #3489 #3567 | on batch 80; full test runs since 21:02Z 30 Dec |
+| 80 | #3589 | ed917703 | #3368 #3378 #3576 | landed 23:13Z 30 Dec as 919ebc2c |
+| 81 | #3590 | 15335680 | #3445 #3449 #3489 #3567 | landed 23:18Z 30 Dec as bea8550d |
+| 82 | #3592 | c589bb8f | #3591 #3561 #3571 #3374 #3572 | on master bea8550d; full test runs since 23:19Z 30 Dec |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
