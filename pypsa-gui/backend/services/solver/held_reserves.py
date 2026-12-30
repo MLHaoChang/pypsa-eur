@@ -216,7 +216,8 @@ def flow_solved(n) -> None:
 def state(n) -> str | None:
     """How the dispatch in ``n`` stands to them, for a study that puts it beside others; None: nobody knows."""
     mark = (getattr(n, "meta", None) or {}).get(META_KEY)
-    return mark.get("state") if isinstance(mark, Mapping) else None
+    how = mark.get("state") if isinstance(mark, Mapping) else None
+    return how if isinstance(how, str) else None  # a project file can hold anything
 
 
 def said_of_costs(plans: Iterable[tuple[str, str | None]]) -> str | None:

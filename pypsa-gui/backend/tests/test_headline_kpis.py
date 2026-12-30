@@ -1399,6 +1399,10 @@ def test_the_cost_says_when_the_search_for_its_plan_ran_out_of_time(windy, clien
         ),
         ("held", None),
         ("off", None),
+        # a project file that something else has written
+        (["not_held"], None),
+        ({"not_held": 1}, None),
+        (3, None),
     ],
 )
 def test_the_cost_says_that_the_plan_is_without_the_reserves(
