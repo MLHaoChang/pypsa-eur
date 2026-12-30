@@ -650,6 +650,7 @@ NOT_CARRIED_NOT_READ = frozenset(
         "judgment_source.json",
         "market_prices.json",
         "island_differences.json",
+        "island_reserves_kept.json",
         "solve_check.json",
     }
 )

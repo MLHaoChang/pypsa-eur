@@ -242,7 +242,7 @@ def opened_run(network, meta: dict, has_results: bool) -> dict:
     from services.solver import earlier_results, partial_dispatch, solve_rules
 
     out = {"status": "idle", "condition": None, "objective": None, "solve_time": None, "last_failure": None}
-    if getattr(network, "_plan_with_gaps", False):
+    if earlier_results.had_gaps(network):
         out.update(status="failed", condition=RESULTS_FOR_SOME_HOURS)
         out["last_failure"] = classify_failure("failed", RESULTS_FOR_SOME_HOURS)
     elif has_results:
