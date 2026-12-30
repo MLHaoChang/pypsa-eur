@@ -557,11 +557,11 @@ def test_every_revision_has_its_rule(monkeypatch):
         10: ({"mc_lole_h": 1.0}, week),
         12: (passed("ALL"), _net()),
         13: ({"mc_lole_h": 1.0}, shut),
-        18: ({"mc_lole_h": 1.0}, camp),
+        14: ({"mc_lole_h": 1.0}, camp),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
-    # and 11 mark no study alone any more. 14 to 17 belong to changes that are not here yet.
-    gone = {3, 4, 6, 11, 14, 15, 16, 17}
+    # and 11 mark no study alone any more.
+    gone = {3, 4, 6, 11}
     assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - gone
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)

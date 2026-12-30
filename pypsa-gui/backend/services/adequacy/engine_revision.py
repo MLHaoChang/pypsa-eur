@@ -74,7 +74,7 @@ only some loads give no more than those need. An older study is marked when that
 is so for some supply or load of its network
 (``link_supply.reach_matters``), or when that network is not at hand.
 
-Revision 18 (E4-52): a load that no branch joins to the hub or to the grid, or
+Revision 14 (E4-52): a load that no branch joins to the hub or to the grid, or
 one on a part of the site with an import of its own, used to drop out of the
 certification. An older study is marked when its network has one
 (``archetypes.unconnected_refusal``) or is not at hand.
@@ -86,7 +86,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 18
+ENGINE_REVISION = 14
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -165,7 +165,7 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         or (made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)))
         or (made < 10 and not _proved(_no_run_up, n))
         or (made < 13 and not _proved(_reach_does_not_matter, n))
-        or (made < 18 and not _proved(_every_load_is_connected, n))
+        or (made < 14 and not _proved(_every_load_is_connected, n))
     )
 
 
