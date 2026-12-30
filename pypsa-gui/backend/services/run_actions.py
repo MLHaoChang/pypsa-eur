@@ -2271,7 +2271,8 @@ def mg_frequency(project, task, revision) -> dict:
             return {"state": "not_judged", "reason": said}
         left["not_judged"] = ". ".join(filter(None, [left.get("not_judged"), said]))
     if fuel_said and fuel["verdict"] == "fail":
-        left["fuel_short"] = fuel_said  # a known failure that no hour names, not something left unjudged
+        # A known failure that no hour names, not something left unjudged.
+        left["fuel_short"] = fuel_said
     elif fuel_said:
         left["not_judged"] = ". ".join(
             filter(None, [left.get("not_judged"), fuel_said])
