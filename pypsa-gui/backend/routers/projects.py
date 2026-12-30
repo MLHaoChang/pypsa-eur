@@ -5930,6 +5930,7 @@ def put_sites(
         sites = _stamp_sites(dest, sites, n)
         try:
             site_service.write_sites(dest, sites)
+            scene_store.fill_empty_sites(dest, sites)
         except site_service.SitesTooLarge as exc:
             raise HTTPException(413, str(exc)) from exc
         # The document is on disk; a problem listing or removing orphan context

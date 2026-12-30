@@ -95,6 +95,7 @@ import WalkControls from '../site3d/WalkControls'
 import { useThumbnailStore } from '../site3d/thumbnailStore'
 import { usePlacementFindings } from '../site3d/placementFindingsStore'
 import SiteLayoutFindings from '../components/SiteLayoutFindings'
+import SiteEmptyNotice from '../components/SiteEmptyNotice'
 import SiteEmptyState from '../components/SiteEmptyState'
 import CanvasEmptyState from '../components/CanvasEmptyState'
 import CanvasLensChip from '../components/CanvasLensChip'
@@ -1329,7 +1330,9 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
         <CanvasLensChip />
         {legend.length > 0 && <SiteLegend entries={legend} results={resultsStore} shown={marks.shown} />}
         {/* The placement check's findings, in words, each a deep link (S2). */}
-        <SiteLayoutFindings findings={findings} unresolved={layout.unresolved} native={sceneFindings} />
+        {site.buses.length === 0
+          ? <SiteEmptyNotice site={site} buses={qBuses.data ?? []} />
+          : <SiteLayoutFindings findings={findings} unresolved={layout.unresolved} native={sceneFindings} />}
         {/* Results readout under the legend, only while results show (spec §6.4:
             not hover-only). In this column it never covers the control strip;
             collapsed by default in a narrow pane so it does not cover the scene. */}

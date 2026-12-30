@@ -95,7 +95,7 @@ const NEVER_RE = /(?!)/
 // each class's fallback (a rule with no carrier) is the last type matching it.
 const RAW_TYPES: Omit<AssetTypeSpec, 'color' | 'colourToken'>[] = [
   // ── Generators ────────────────────────────────────────────────────────────
-  { id: 'pvRoof', label: 'Rooftop PV', icon: 'sun', match: [{ cls: 'Generator', carrier: /rooftop/i }] },
+  { id: 'pvRoof', label: 'Rooftop PV', icon: 'sun', match: [{ cls: 'Generator', carrier: /rooftop/i }, { cls: 'Generator', carrier: SOLAR_PV_RE, name: /roof/i }] },
   { id: 'pv', label: 'PV field', icon: 'sun', match: [{ cls: 'Generator', carrier: SOLAR_PV_RE }] },
   { id: 'wind', label: 'Wind turbines', icon: 'renewable', match: [{ cls: 'Generator', carrier: /wind/i }] },
   { id: 'gasTurbine', label: 'Gas turbine plant', icon: 'thermal', match: [{ cls: 'Generator', carrier: /^(ccgt|ocgt)$/i }] },
