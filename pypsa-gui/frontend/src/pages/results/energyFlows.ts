@@ -60,7 +60,7 @@ export function fmtMwh(v: number | null | undefined): string {
 /** Source → Via → Destination as a Sankey: every row passes through its via
  *  node ("Direct" or a storage), so "Solar via Battery" and "Grid via Battery"
  *  are two links into the Battery node. Nodes are ordered by throughput. */
-export function sankeyData(rows: EnergyFlowRow[]): FlowSankey {
+export function sankeyData(rows: EnergyFlowRow[], supply: string[] = []): FlowSankey {
   const live = rows.filter(r => r.mwh > 0)
   const total = (col: FlowColumn) => {
     const m = new Map<string, number>()
@@ -73,7 +73,12 @@ export function sankeyData(rows: EnergyFlowRow[]): FlowSankey {
     at.set(`${column}:${name}`, nodes.length)
     nodes.push({ name, column, color })
   }
-  total('source').forEach((s, i) => add('source', s, sourceColor(s, i)))
+  // A carrier with no colour of its own takes one by its place, so the diagram counts
+  // in the Supply chart's list (which also holds a source that gave no energy).
+  total('source').forEach((s, i) => {
+    const place = supply.indexOf(s)
+    add('source', s, sourceColor(s, place >= 0 ? place : supply.length + i))
+  })
   total('via').forEach(v => add('via', v, VIA_COLOR))
   total('destination').forEach(d => add('destination', d, destinationColor(d)))
 

@@ -59,7 +59,7 @@ function FlowLinkShape(props: {
   return (
     <path
       d={`M${sourceX},${sourceY} C${sourceControlX},${sourceY} ${targetControlX},${targetY} ${targetX},${targetY}`}
-      fill="none" stroke={payload.color} strokeWidth={Math.max(1, linkWidth)} strokeOpacity={0.4} />
+      className="ef-link" fill="none" stroke={payload.color} strokeWidth={Math.max(1, linkWidth)} strokeOpacity={0.4} />
   )
 }
 
@@ -105,8 +105,11 @@ export function FlowSankeyChart({ data, width }: {
 }) {
   const perColumn = (c: FlowNode['column']) => data.nodes.filter(n => n.column === c).length
   const height = Math.max(240, 30 * Math.max(perColumn('source'), perColumn('via'), perColumn('destination')))
+  // Recharts names a link by its two nodes and its value, so two sources with equal energy
+  // would leave a stale link behind on new data: draw the diagram afresh when the links change.
+  const drawn = data.links.map(l => `${l.source}>${l.target}:${l.value}:${l.color}`).join()
   const chart = (w?: number) => (
-    <Sankey width={w} height={height} data={data} nodePadding={16} nodeWidth={10}
+    <Sankey key={drawn} width={w} height={height} data={data} nodePadding={16} nodeWidth={10}
             margin={{ left: 160, right: 130, top: 16, bottom: 8 }}
             node={FlowNodeShape as never} link={FlowLinkShape as never}>
       <Tooltip content={<FlowTip />} />
@@ -265,7 +268,7 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
   }
 
   const win = data.window!
-  const graph = sankeyData(data.rows)
+  const graph = sankeyData(data.rows, Object.keys(data.series?.supply ?? {}))
   const total = flowTotal(data.rows)
   // With "all periods" chosen above, this tab still draws ONE period (its own
   // picker, the first by default): its charts' source line names that period
