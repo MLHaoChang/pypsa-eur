@@ -95,6 +95,7 @@ from services.solver.periodized_costs import (  # noqa: F401
 from services.validation_service import has_errors, validate_for_run
 from services.solver import capex_budget as _capex_budget
 from services.solver import fixed_sizes as _fixed_sizes
+from services.solver import held_reserves as _held_reserves
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import partial_dispatch as _partial_dispatch
@@ -1642,11 +1643,14 @@ def run_simulation(
                                 _rescale_results_for_objective(network, log_queue=log_queue)
                                 return got
 
-                            status, condition = _built_rings.size(
-                                network, network.snapshots, _solve_once, phase,
-                                rounding=_built_rings.rounding(network, config, merged_solver_options))
-                            # Here, where an island's gensets are still marked as switched on and off.
-                            status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
+                            def _solve_plan() -> tuple[str, str]:
+                                got = _built_rings.size(
+                                    network, network.snapshots, _solve_once, phase,
+                                    rounding=_built_rings.rounding(network, config, merged_solver_options))
+                                # Here, where an island's gensets are still marked as switched on and off.
+                                return _ramp_limits.broken_is_a_failure(network, *got, phase)
+
+                            status, condition = _held_reserves.solve(network, config, _solve_plan, phase)
                         if status in ("ok", "optimal"):
                             _inactive_parts.zero_inactive_results(network)  # before anything below reads them
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)

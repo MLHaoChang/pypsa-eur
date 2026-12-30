@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): An optimisation in which every size is fixed now keeps the project's reserves for running without the grid, where these sizes can. Where they can't, it runs without them as before, and the log, the island report and the verdict of the island check say so. Stored results of such an optimisation read as out of date.

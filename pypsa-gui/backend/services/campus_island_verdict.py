@@ -358,6 +358,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
     still to apply: a failing event is one a cut can fix only while its hour
     has one of those and no infeasible cut names the event."""
     from services.campus_electrical_service import require_engine
+    from services.solver.held_reserves import said_of_run
 
     require_engine()
     gaps: list = []
@@ -636,7 +637,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
         results=results,
         no_result=[f"{words} {_at(hours)}" for words, hours in no_result.items()],
         beside=[
-            f"{words} {_at(hours)}: {why}" for (words, why), hours in beside.items()
+            *([told.rstrip(".")] if (told := said_of_run(run)) else []),
+            *(f"{words} {_at(hours)}: {why}" for (words, why), hours in beside.items()),
         ],
         beyond_running=not no_cut.keys() <= {EVENT_WORDS[e] for e in FLOW_EVENTS},
     )

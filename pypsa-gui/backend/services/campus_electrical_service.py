@@ -3393,11 +3393,13 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings:
         SIDECAR_NAME,
         load_island_config,
     )
+    from services.solver import held_reserves
     from services.solver.island import RESERVE_META, IslandRefusal, campus_f_hz, island_hourly
 
     paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV, run_dir / ISLAND_RESERVE_JSON)
     kept, differ = run_dir / SIDECAR_NAME, run_dir / campus_island_sync.DIFFERENCES_FILE
     differ.unlink(missing_ok=True)
+    (run_dir / held_reserves.RUN_FILE).unlink(missing_ok=True)
     if settings is None:
         for path in (*paths, kept):
             path.unlink(missing_ok=True)
@@ -3419,6 +3421,7 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings:
         paths[2].unlink(missing_ok=True)
     else:
         paths[2].write_text(json.dumps(held))
+    (run_dir / held_reserves.RUN_FILE).write_text(json.dumps(n.meta.get(held_reserves.META_KEY)))
     if differences:
         differ.write_text(json.dumps(differences, indent=2))
     return differences
