@@ -1072,7 +1072,8 @@ export function ReadinessSummary({ r }: { r: EhReadiness }) {
       <span data-testid="eh-readiness-solves">
         <span className="text-muted">Estimated solves </span>
         {r.estimated_solves} / {r.budget_solves}
-        <span className="text-muted"> · Class-B Links {r.class_b.k}</span>
+        <span className="text-muted"> · Class-B Links {r.class_b.k}
+          {r.class_b.unsized ? `, up to ${r.class_b.k + r.class_b.unsized} once the plan is sized` : ''}</span>
       </span>
       {skipped.length > 0 && (
         <ul className="text-warn" data-testid="eh-readiness-skipped">
@@ -2443,6 +2444,9 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                 </table>
               </div>
               <CostReasons rows={redTable.options} testId="eh-redundancy-cost-reason" />
+              {redTable.reserves_note && (
+                <p className="text-[10px] text-warn" data-testid="eh-redundancy-reserves">{redTable.reserves_note}</p>
+              )}
             </div>
           )}
 
@@ -2510,6 +2514,9 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                 </table>
               </div>
               <CostReasons rows={levTable.options} testId="eh-levers-cost-reason" />
+              {levTable.reserves_note && (
+                <p className="text-[10px] text-warn" data-testid="eh-levers-reserves">{levTable.reserves_note}</p>
+              )}
               {leverBaseLine(levTable, eur) && (
                 <p className="text-[10px] text-muted" data-testid="eh-levers-base">
                   {leverBaseLine(levTable, eur)}

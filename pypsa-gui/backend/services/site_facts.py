@@ -485,7 +485,7 @@ def goals_left_out(marker: dict | None, n, cfg=None, known=None) -> tuple[tuple[
         out.append(
             (
                 C.CRITICAL_LOAD,
-                "no load in the network is known to be critical. Mark its bus as a critical bus",
+                "no load in the network is known to be critical. Select the bus of a critical load on the map and tick “Critical bus” in its properties",
             )
         )
     if C.EXPORT in stated and C.EXPORT not in has:

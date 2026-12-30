@@ -326,6 +326,8 @@ def _stage_ens_solve(st: _Study) -> None:
         "ok", {"binding": tgt.get("binding"), "system": system,
                "metrics": metrics}, None)
     st.cost_at_target = cost.get("total_system_cost_eur")
+    from services.solver.held_reserves import state
+    st.base_reserves = state(network)
     st.battery_wear = cost.get("battery_wear_eur")
     st.period_basis = cost.get("period_basis")
     st.valued_to_year = cost.get("valued_to_year")
@@ -1152,6 +1154,7 @@ def _stage_frontier(st: _Study) -> None:
         "knee_note": knee_note,
         "knee_index_basis": "ok_points",
         "warning": result.get("warning"),
+        "reserves_note": result.get("reserves_note"),
         "aborted": bool(result.get("aborted")),
         "restore_skipped_on_private_copy": True,
         "voll_eur_per_mwh": float(st.cfg.voll or 0.0),
@@ -1354,28 +1357,30 @@ def _stage_fmea_top(st: _Study) -> None:
     closed = _closed_import_links(fcopy, st.pack)
     if closed:
         fcopy.remove("Link", closed)
+    left_out = sw.class_b_left_out(fcopy)
+    named = {"left_out": left_out} if left_out else {}
     try:
         contingencies, refused = sw.class_b_scan(fcopy)
     except sw.SweepBudgetError as exc:
-        return _not_established(str(exc))
+        return _not_established(str(exc), named=named)
     k = len(contingencies)
     # LG-13c (GK A (63) C1): a Link with a refused outage basis is named, never
     # read as "no outage data"; the key and the note only when there is one.
-    named = {"basis_refused": refused} if refused else {}
-    from services.adequacy.occurrence import refused_list_text
-
-    refused_note = f"; {refused_list_text(refused)}" if refused else ""
+    if refused:
+        named["basis_refused"] = refused
+    not_swept = sw.not_swept_text(refused, left_out)
+    not_swept_note = f". {not_swept}" if not_swept else ""
     if k == 0:
-        if refused:
+        if not_swept:
             return _not_established(
-                f"no Class-B Link evaluated{refused_note}", named=named)
+                f"{sw.NO_LINK_RANKED} {not_swept}", named=named)
         return _not_established(
             "no Class-B-eligible Links (no Link carries occurrence data)")
     cost = fmea_solve_cost(k)          # frozen base + K; restore skipped
     if cost > st.remaining():
         return _not_established(
             f"not run: the sweep needs {cost} solves and budget_solves leaves "
-            f"{st.remaining()} — a partial ranking would mislead")
+            f"{st.remaining()} — a partial ranking would mislead", named=named)
     cfg = st.cfg
     commercial = getattr(cfg, "commercial", None)
     if closed and isinstance(commercial, dict) and commercial.get("poc_link") in closed:
@@ -1393,7 +1398,7 @@ def _stage_fmea_top(st: _Study) -> None:
         # A failed frozen base solve is a real LP solve; charge it.
         charged = 1 if "base operational solve failed" in str(exc) else 0
         st.solves += charged
-        note = f"{FMEA_TOP_LINK_PRIMARY_NOTE}; sweep failed: {exc}{refused_note}"
+        note = f"{FMEA_TOP_LINK_PRIMARY_NOTE}; sweep failed: {exc}{not_swept_note}"
         st.mark("fmea_top", "failed", note=note, solves_charged=charged)
         # The zero-solve class-A screening does not depend on the sweep
         # (merge review N2): keep it.
@@ -1410,7 +1415,7 @@ def _stage_fmea_top(st: _Study) -> None:
                 note="aborted mid-sweep — partial ranking withheld")
         st.sections["fmea_top"] = (
             "not_established",
-            {"rows": [], "top_n": top_n,
+            {"rows": [], "top_n": top_n, **named,
              "class_a": _class_a_block(st, [], top_n)},
             f"{FMEA_TOP_LINK_PRIMARY_NOTE}; aborted mid-sweep — partial "
             "ranking withheld")
@@ -1447,10 +1452,10 @@ def _stage_fmea_top(st: _Study) -> None:
         "class_a": _class_a_block(st, class_b_rows, top_n),
         **named,
     }
-    note = "; ".join(notes) + refused_note
     status = "ok" if ranked else "not_established"
     if not ranked:
-        note += "; no contingency re-solve came back optimal"
+        notes.append("no contingency re-solve came back optimal")
+    note = "; ".join(notes) + not_swept_note
     st.mark("fmea_top", "run", solves_charged=charged,
             note=f"{len(ranked)} ranked of {k}")
     st.sections["fmea_top"] = (status, payload, note)
@@ -1558,6 +1563,8 @@ def _stage_redundancy(st: _Study) -> None:
         st.mark("redundancy", "run", solves_charged=n_attempted,
                 note=sec_note or f"{n_attempted} solves")
         st.sections["redundancy"] = (sec_status, table, sec_note)
+        if table.get("reserves_note"):
+            st.pack_notes.append(f"Redundancy: {table['reserves_note']}")
         st.solves += n_attempted
     except Exception as exc:
         logger.exception("redundancy compare failed")
@@ -1628,7 +1635,9 @@ def _stage_levers(st: _Study) -> None:
         # the same basis as each option's cost_at_target_eur (objective less
         # shed cost), so the reader can reconcile the rows with the base.
         merged = {**merged, "budget_exhausted": budget_exhausted,
-                  "base_cost_eur": st.cost_at_target}
+                  "base_cost_eur": st.cost_at_target,
+                  "reserves_note": lev.reserves_note(
+                      merged["options"], [("Base design", st.base_reserves)])}
         if skipped_kinds:
             merged = {**merged, "skipped_kinds": list(skipped_kinds)}
         if st.store is not None:
@@ -1644,6 +1653,8 @@ def _stage_levers(st: _Study) -> None:
                 note = f"{note}; soft-skipped " + ", ".join(skipped_kinds)
             st.mark("levers", "run", solves_charged=attempted, note=note)
         st.sections["levers"] = (sec_status, merged, sec_note)
+        if merged["reserves_note"]:
+            st.pack_notes.append(f"Levers: {merged['reserves_note']}")
         st.solves += attempted
     except Exception as exc:
         logger.exception("lever compare failed")
@@ -1911,7 +1922,7 @@ def _run_eh_study(
         undo=lambda: None, pack_h=arch.pack_hash(pack),
         ens_cap=pack.availability.ens_cap_permyriad,
         achieved_ens_permyriad=None, achieved_shed_hours=None,
-        cost_at_target=None, battery_wear=None, period_basis=None, valued_to_year=None, adequacy_report=None,
+        cost_at_target=None, base_reserves=None, battery_wear=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
         fixed_plan=None, on_solves=on_solves,
     )

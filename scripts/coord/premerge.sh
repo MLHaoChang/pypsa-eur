@@ -366,7 +366,7 @@ if git fetch -q --prune "$remote" "+refs/heads/claude/batch-*:refs/remotes/$remo
   batches="refs/remotes/$remote/claude/batch-*" batches_read=1
 fi
 verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
-  carry_why=$(python3 -I "$script_dir/carries.py" "$1" "$head" "$master" "$base_branch" "$batches")
+  carry_why=$(python3 -I "$script_dir/carries.py" "$1" "$head" "$master" "$base_branch" "$batches" "$gh_repo")
 }
 
 # The wait for a merged batch depends on the head, not on any OK. A batch PR (its
@@ -374,7 +374,7 @@ verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
 # session can push such a name, so there a batch merge carries no OK.
 branch=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .head.ref 2>/dev/null) || branch=
 if ((only_verdicts)) || [[ $branch != claude/batch-* ]]; then # a batch's member always waits
-  if ((batches_read)) && waits=$(python3 -I "$script_dir/carries.py" --waits "$head" "$master" "$base_branch" "$batches"); then
+  if ((batches_read)) && waits=$(python3 -I "$script_dir/carries.py" --waits "$head" "$master" "$base_branch" "$batches" "$gh_repo"); then
     while IFS= read -r line; do
       [[ -n $line ]] || continue
       echo "$line: blocks"

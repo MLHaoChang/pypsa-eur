@@ -100,7 +100,7 @@ def _requirements(island) -> dict:
             if is_assumed(source):
                 assumed.append(len(rows))
             rows.append([f"{name}.{field}", lim["values"][field], source])
-    for field in ("scenarios", "linearised_uc", "ride_through_storage"):
+    for field in ("scenarios", "linearised_uc", "ride_through_storage", "fuel_pipeline_holds"):
         rows.append([field, req[field], "definition"])
     return _table("requirements", "Island requirements", _INPUTS_MODEL,
                   ("field", "value", "source"), rows, assumed)
@@ -126,7 +126,8 @@ NOT_CHECKED_WORDS = "Not checked"
 def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
     """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
     status says it all. ``limits``: False for the baseline, which has none. ``services.solver.island`` owns the rules and the words."""
-    from services.solver.island import INFEASIBLE, NOT_CHECKED, capital, fuel_shortfall, refusal_words
+    from services.solver.island import (
+        INFEASIBLE, NOT_CHECKED, PIPELINE_WORDS, capital, fuel_shortfall, refusal_words)
 
     status, reason = v.get("status"), v.get("reason")
     if status == NOT_CHECKED:
@@ -141,6 +142,8 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
         # Only an unchecked variant has a reason beside its shortfall.
         reason = f"{short}. The rest was not checked: {reason}" if reason else short
         status = "Fuel too small" if status == "ok" else status
+    elif status == "ok" and ((v.get("facts") or {}).get("fuel") or {}).get("status") == "pipeline":
+        reason = reason or PIPELINE_WORDS
     if reason:
         reason = capital(reason)
         reason += "" if reason.endswith(".") else "."
@@ -634,20 +637,19 @@ def _differences(run_dir) -> list:
                    ("unit", "field", "island_settings", "campus_file"), cells)]
 
 
-#: The tables that say whether the hours of the plan hold without the grid.
-_ON_THE_DISPATCH = ("static_summary", "freq_summary", "freq_events", "freq_losses", "freq_bridge")
+def _reserves_said(tables, run_dir) -> None:
+    """Notes where the hours judged are run without the reserves, or nobody knows (``held_reserves``): in full on the
+    critical hours, or the first summary where a run has no such table, and in short on the summaries below."""
+    from services.solver.held_reserves import said_in_short, said_of_run
 
-
-def _reserves_said(tables, run_dir) -> list:
-    """``tables`` with a note where the hours they judge are run without the reserves, or nobody knows
-    (``held_reserves``)."""
-    from services.solver.held_reserves import said_of_run
-
-    if note := said_of_run(run_dir):
-        for table in tables:
-            if table["id"] in _ON_THE_DISPATCH:
-                table["note"] = " ".join(filter(None, [note, table.get("note")]))
-    return tables
+    told = said_of_run(run_dir)
+    judged = [t for t in tables if t["id"] in ("static_summary", "freq_summary")]
+    if told is None or not judged:
+        return
+    # The page hides a table without a row.
+    first, *below = [t for t in tables if t["id"] == "island_hours" and t["rows"]] + judged
+    for table, note in [(first, told), *((t, said_in_short(told, first["title"])) for t in below)]:
+        table["note"] = " ".join(filter(None, [note, table.get("note")]))
 
 
 def _cell(value):
@@ -694,6 +696,7 @@ def island_report(project) -> dict:
         tables.append(hours)
     if not closed:
         tables += _differences(run_dir)
-        tables += _reserves_said(_static_tables(run_dir, missing) + _freq_tables(run_dir, missing), run_dir)
+        tables += _static_tables(run_dir, missing) + _freq_tables(run_dir, missing)
+        _reserves_said(tables, run_dir)
     return _finite(json.loads(json.dumps({"caveat": CAVEAT, "tables": tables, "missing": missing},
                                          default=ce._jsonable)))

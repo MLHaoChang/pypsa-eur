@@ -298,7 +298,7 @@ export const VIEW_WORDS: Record<string, string> = {
   grid_code: 'Grid code & connection', electrical_design: 'Electrical design',
   island: 'Island & ride-through', grid_forming: 'Grid-forming', prices: 'Prices',
   economics: 'Economics', emissions: 'Emissions', curtailment: 'Curtailment',
-  lostload: 'Lost load', adequacy: 'Adequacy', storage: 'Storage cycling', fmea: 'FMEA',
+  lostload: 'Lost load', adequacy: 'Adequacy', integrated_design: 'Integrated design', storage: 'Storage cycling', fmea: 'FMEA',
   grid_risk: 'Grid risk to production', products: 'Products', bill: 'Bill', contracts_revenue: 'Contracts & revenue', investment: 'Investment case', asset: 'Asset Detail',
   profiles_pending: 'Profile studio', profile_preview: 'Profile studio',
 }

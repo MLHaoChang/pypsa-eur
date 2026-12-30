@@ -3,7 +3,7 @@
 
 # 22 (DC 12 follow-up) The GFM-settings apply writes the island sidecar outside the campus lock
 
-Status: needs-triage
+Status: needs-triage; partly done (#3167), checked 2026-12-30; left: Both applies now take the same lock, but no test runs the two against each other.
 Model: claude-opus-5-5
 Review: GK B
 Blocked by: none

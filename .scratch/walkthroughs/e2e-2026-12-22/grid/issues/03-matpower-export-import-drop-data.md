@@ -1,6 +1,6 @@
 # MATPOWER export leaves out every transformer; import ignores status, taps and shunts
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3162, #3316), checked 2026-12-30; left: Importing a MATPOWER case still ignores the generators' output values in the file.
 Severity: major
 Review: GK B
 Area: grid (e2e walkthrough 2026-12-22)

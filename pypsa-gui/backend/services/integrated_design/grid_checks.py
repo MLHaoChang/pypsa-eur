@@ -478,8 +478,8 @@ def _with_rule(alone: C.Check, cfg, normal: normal_operation.Normal) -> C.Check:
     if normal.without_rule is None:
         return alone
     told = (
-        f"The project's rule for running without the grid is not kept: {normal.without_rule}. The hours judged here are "
-        "without it"
+        f"{normal.without_rule}. So the project's rule for running without the grid is not kept, and the hours judged "
+        "here are without its reserve"
     )
     worst = C.FAIL if normal.impossible or alone.status == C.FAIL else C.OPEN
     return dataclasses.replace(alone, status=worst, detail=f"{told}. {alone.detail}")

@@ -134,6 +134,7 @@ DESIGN_MODULES = (
     "services.solver.island",
     "services.solver.import_room",
     "services.integrated_design.sharing",
+    "services.solver.island_fuel",
     "services.campus_island_verdict",
     "services.site_facts",
     # The yearly cost of a unit.
@@ -192,6 +193,7 @@ RULE_HELPERS = {
     "services.process_products": ("is_product_bus", "_cell"),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
+    "services.solver.held_reserves": ("time_unchecked",),
     "services.solver.process_uc": ("_fallback_truthy", "flag_column"),
     "services.solver.split_storage": ("_tagged",),
     "services.vintage_service": ("get_all_bounds",),

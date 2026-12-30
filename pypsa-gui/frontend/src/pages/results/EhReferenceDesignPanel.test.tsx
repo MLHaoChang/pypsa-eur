@@ -488,12 +488,21 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.queryByTestId('eh-pack-stages-assumed')).toBeNull()
   })
 
+  it('says how many links the study may sweep once the plan is sized', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(
+      { ...READINESS, class_b: { ...READINESS.class_b, k: 1, unsized: 20 } } as never)
+    getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
+    await openPanel()
+    expect((await screen.findByTestId('eh-readiness-solves')).textContent)
+      .toMatch(/Class-B Links 1, up to 21 once the plan is sized$/)
+  })
+
   it('shows readiness for the stored site type before Run', async () => {
     getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
     await openPanel()
     const box = await screen.findByTestId('eh-readiness')
     expect(box.textContent).toMatch(/import/)
-    expect(screen.getByTestId('eh-readiness-solves').textContent).toMatch(/14 \/ 30/)
+    expect(screen.getByTestId('eh-readiness-solves').textContent).toMatch(/14 \/ 30.*Class-B Links 5$/)
     expect(screen.getByTestId('eh-readiness-boundary').textContent).toMatch(/eh_role/)
     expect(screen.getByTestId('eh-readiness-skipped').textContent)
       .toMatch(/fmea_top — skipped \(budget\): needs 21 solves/)
@@ -1088,6 +1097,17 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       cost_at_target_eur: 2e6, built_p_nom_mw: 40,
     }],
   }
+
+  it('shows beside the selected option and the levers that only some plans keep the reserves', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({ ...RED, reserves_note: 'Note one.' } as never)
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({ ...LEV, reserves_note: 'Note two.' } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-reserves')).textContent).toBe('Note one.')
+    expect(screen.getByTestId('eh-levers-reserves').textContent).toBe('Note two.')
+  })
 
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({

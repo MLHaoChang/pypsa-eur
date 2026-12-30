@@ -67,7 +67,7 @@ ROW_WORDS = {
 #: Where in the app a cause can be put right.
 PLACES = {
     "assets": "Assets & sizing",
-    "goal": "Reliability goal",
+    "goal": "Goal of the integrated design",
     "solver": "Solver settings",
 }
 
@@ -101,7 +101,7 @@ WHOLE_RANGE = "The goal counts as reached when the whole likely range is within 
 SOURCE_UNKNOWN = "Other inputs can be assumed too; their source is not recorded."
 
 _BASELINES = {
-    C.FIRST_DIMENSIONED: "as first dimensioned",
+    C.FIRST_DIMENSIONED: "as first sized",
     C.AS_IS: "as it is today",
     C.BARE_SITE: "as the bare site",
 }
@@ -981,7 +981,7 @@ def _missing(t: _Told) -> list[dict]:
         what = "was not made" if x.status == C.NOT_RUN else "is not decided"
         out.append(
             _line(
-                f"A grid check {what}{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 150))}"
+                f"A grid check {what}{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 250))}"
             )
         )
     if r.time.scaled_to_year and not r.time.same_all_year:
@@ -1029,6 +1029,8 @@ def _missing(t: _Told) -> list[dict]:
     # A reason that the records do not give in the same words is never dropped, even where another line says it too.
     given = {x.text for x in (*r.left_out, *held)}
     given |= {y for x in r.compliance.checks for y in (x.label, x.detail)}
+    # The lines above name each check, or say why there is no answer.
+    given |= {C.CHECKS_FAIL, C.CHECKS_OPEN}
     if not t.load_flow:
         # The mark says so, and the first line says more.
         given |= {NO_LOAD_FLOW, "no load flow of the outage states"}
@@ -1130,7 +1132,7 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
     for x in r.baseline.dimensioned:
         add(
             "others",
-            f"{_clean(x.asset, 60)}: first dimensioning",
+            f"{_clean(x.asset, 60)}: first sizing",
             f"{_plain(x.amount)} {x.unit}",
             x.source,
         )
@@ -1256,9 +1258,18 @@ def _state(design: S.Design) -> str:
     return design.state if design.state in STATE_WORDS else S.UNREADABLE
 
 
-def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
+#: Its units are the project's own now, so the result is of the project before that, and nothing else has run since.
+TAKEN = (
+    "The units of this design are in the project now. This result was calculated before that. Studies made "
+    "earlier do not have them. Run them again."
+)
+
+
+def view(
+    design: S.Design, most_inputs: int = MOST_ROWS, taken_at: str | None = None
+) -> dict:
     """What the page, the report and the assistant show of a stored design (module docstring).
-    The report lists more of the assumed inputs."""
+    The report lists more of the assumed inputs. ``taken_at``: since when the project holds exactly this design."""
     state = _state(design)
     shown = design.result if state in (S.CURRENT, S.OUT_OF_DATE, S.UNKNOWN) else None
     changed: Iterable[Mapping] = (
@@ -1272,10 +1283,13 @@ def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
     )
     return {
         "state": state,
-        "text": APP_CHANGED
+        "text": TAKEN
+        if taken_at
+        else APP_CHANGED
         if state == S.OUT_OF_DATE and set(design.because) == {f"pin:{I.RULES}"}
         else STATE_WORDS[state],
         "stored_at": _time(design.stored_at) if shown else None,
+        "taken_at": _time(taken_at),
         "because": _because(design.because) if shown else [],
         "changed": _rows(changed if shown else ()),
         "answer": _answer(shown, most_inputs) if shown else None,

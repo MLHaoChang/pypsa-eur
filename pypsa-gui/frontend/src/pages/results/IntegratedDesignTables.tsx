@@ -20,6 +20,9 @@ export function More({ of: { rows, more }, what }: { of: Rows<unknown>; what: st
   return <p className="mt-1 text-[12px] leading-snug text-muted">Showing the first {rows.length} of {(rows.length + more).toLocaleString('en-US')} {what}.</p>
 }
 
+/** Counted first: a check can rest on many. */
+const assumedCount = ({ rows, more }: Rows<string>) => `${rows.length + more} assumed value${rows.length + more === 1 ? '' : 's'}`
+
 /** The same for a short list inside a row. */
 function Left({ of: { more } }: { of: Rows<unknown> }) {
   return more > 0 ? <span className={`${small} text-left`}>and {more.toLocaleString('en-US')} more</span> : null
@@ -133,7 +136,7 @@ function Check({ of: r, current, expert }: { of: CheckRow; current: boolean; exp
         {r.remedy && <span className={small}>What would make it pass: {r.remedy}</span>}
         {r.assumed.rows.length > 0 && (
           <details className="mt-0.5 text-[11px] text-muted">
-            <summary className={`cursor-pointer ${current ? 'text-link' : ''}`}>Assumed values</summary>
+            <summary className={`cursor-pointer ${current ? 'text-link' : ''}`}>{assumedCount(r.assumed)}</summary>
             <ul className="mt-0.5 list-disc pl-4">{r.assumed.rows.map((x, i) => <li key={i}>{x}</li>)}</ul>
             <More of={r.assumed} what="assumed values" />
           </details>

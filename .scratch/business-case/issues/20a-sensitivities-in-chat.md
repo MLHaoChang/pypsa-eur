@@ -3,7 +3,7 @@
 
 # 20a The investment case's sensitivities in chat
 
-Status: needs-triage
+Status: needs-triage; partly done (#3008, #3033), checked 2026-12-30; left: Chat can run one sensitivity step, but cannot read the results or start and stop the full run.
 Model: claude-opus-5-5
 Review: GK B + UX
 Blocked by: none
