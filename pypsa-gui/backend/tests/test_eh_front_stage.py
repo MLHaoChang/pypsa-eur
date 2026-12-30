@@ -541,6 +541,10 @@ def test_a_study_without_front_is_masters():
     for o in levers["options"]:
         assert {k: o.pop(k) for k in e811} == dict.fromkeys(e811)
         assert o["applied"].pop("sized_links", []) == []
+    # Which plans keep the reserves for running without the grid (FIXED-RESERVES-1): no rule here, so a solved row
+    # says "off" and nothing stands beside the costs. Pinned here by value.
+    kept = [o.pop("island_reserves") for o in levers["options"]]
+    assert kept == [None, "off", "off"] and levers.pop("reserves_note") is None
     # The sizing payload's horizon (template-e2e 20, #2138): pinned here by value.
     assert report.sections["sizing"].payload["horizon"] == "8,760 h"
     # The certification's step note (E4-03; the solve weights each step 1095 h): pinned here by value.
