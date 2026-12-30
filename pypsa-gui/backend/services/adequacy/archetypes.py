@@ -4,7 +4,6 @@ Energy Hub archetype packs — apply / undo network overlays + SolverConfig patc
 Design: docs/superpowers/specs/2026-09-14-eh-reference-design.md §3, §6
 Plan: Phase 1 (no SCR; import overlays + DSR preflight only).
 """
-
 from __future__ import annotations
 
 import hashlib
@@ -14,12 +13,9 @@ from typing import Any
 from collections.abc import Callable
 
 from models.energy_hub import ArchetypePack, ImportOverlaySpec
-
 try:
     from gridspine.drivers.process_chain import truthy as _truthy
-except (
-    ImportError
-):  # a build without gridspine: the one pinned fallback, not a new copy
+except ImportError:  # a build without gridspine: the one pinned fallback, not a new copy
     from services.solver.process_uc import _fallback_truthy as _truthy
 
 
@@ -43,8 +39,7 @@ def pack_hash(pack: ArchetypePack) -> str:
 
 
 def select_import_links_with_rule(
-    n, overlay: ImportOverlaySpec
-) -> tuple[list[str], str]:
+        n, overlay: ImportOverlaySpec) -> tuple[list[str], str]:
     """Spec §6 selection, returning which rule matched.
 
     Rule names: ``"eh_role"`` (1), ``"eh_poc"`` (2), ``"carrier"`` (3), or
@@ -57,7 +52,8 @@ def select_import_links_with_rule(
     # 1) eh_role == grid_import
     if "eh_role" in links.columns:
         role_hits = [
-            str(i) for i in links.index if str(links.at[i, "eh_role"]) == "grid_import"
+            str(i) for i in links.index
+            if str(links.at[i, "eh_role"]) == "grid_import"
         ]
         if role_hits:
             return role_hits, "eh_role"
@@ -77,7 +73,10 @@ def select_import_links_with_rule(
     # 3) carrier ∈ import_carriers
     carriers = {str(c) for c in (overlay.import_carriers or [])}
     if carriers and "carrier" in links.columns:
-        hits = [str(i) for i in links.index if str(links.at[i, "carrier"]) in carriers]
+        hits = [
+            str(i) for i in links.index
+            if str(links.at[i, "carrier"]) in carriers
+        ]
         if hits:
             return hits, "carrier"
 
@@ -99,11 +98,8 @@ def dsr_double_count_warnings(n, *, dsr_buses: list[str]) -> list[str]:
     """Mirror validation_service._check_dsr_coherence double-count messages."""
     out: list[str] = []
     su_buses: set[str] = set()
-    if (
-        n.storage_units is not None
-        and not n.storage_units.empty
-        and "bus" in n.storage_units.columns
-    ):
+    if n.storage_units is not None and not n.storage_units.empty \
+            and "bus" in n.storage_units.columns:
         su_buses = set(n.storage_units["bus"].astype(str))
     link_buses: set[str] = set()
     if n.links is not None and not n.links.empty:
@@ -137,12 +133,10 @@ def solver_config_patch(pack: ArchetypePack) -> dict[str, Any]:
 
 
 def solver_config_patch_with_preflight(
-    pack: ArchetypePack,
-    *,
-    network,
-    dsr_buses: list[str] | None = None,
-    dsr_price_eur_per_mwh: float = 100.0,
-    dsr_share_of_load: float = 0.1,
+        pack: ArchetypePack, *, network,
+        dsr_buses: list[str] | None = None,
+        dsr_price_eur_per_mwh: float = 100.0,
+        dsr_share_of_load: float = 0.1,
 ) -> tuple[dict[str, Any], list[str]]:
     """Patch + warnings. Enables DSR only when dsr_opt_in and buses provided.
 
@@ -206,8 +200,8 @@ def metered_import_links(network, pack: ArchetypePack) -> tuple[list[str], list[
         _copy, info = hub_boundary_copy(network, pack)
     except HubBoundaryError as exc:
         raise ArchetypePackError(
-            f"energy import cap needs the hub side of the import boundary: {exc}"
-        ) from exc
+            "energy import cap needs the hub side of the import boundary: "
+            f"{exc}") from exc
     hub = set(info.get("hub_buses") or [])
     links = network.links
     metered: list[str] = []
@@ -220,31 +214,25 @@ def metered_import_links(network, pack: ArchetypePack) -> tuple[list[str], list[
             raise ArchetypePackError(
                 f"energy import cap: import Link {lid!r} is bidirectional "
                 f"(p_min_pu {lo:g} < 0); capping only its import direction is "
-                "not supported in v1"
-            )
+                "not supported in v1")
         if b1 in hub and b0 not in hub:
             metered.append(lid)
         elif b0 in hub and b1 not in hub:
             notes.append(
                 f"energy import cap: Link {lid!r} runs hub → grid (one-way), "
-                "so it can only export — left out of the cap"
-            )
+                "so it can only export — left out of the cap")
         else:
             notes.append(
                 f"energy import cap: Link {lid!r} does not cross the hub "
-                "boundary — left out of the cap"
-            )
+                "boundary — left out of the cap")
     if not metered:
         raise ArchetypePackError(
             "energy import cap: no selected import Link runs grid → hub "
-            "(bus0 beyond the hub, bus1 inside it)"
-        )
+            "(bus0 beyond the hub, bus1 inside it)")
     return sorted(metered), notes
 
 
-def import_energy_patch(
-    network, pack: ArchetypePack
-) -> tuple[dict[str, Any], list[str]]:
+def import_energy_patch(network, pack: ArchetypePack) -> tuple[dict[str, Any], list[str]]:
     """The pack-only energy-cap cfg fields (spec §6 P17 amendment)."""
     energy = pack.import_overlay.import_energy_mwh_per_year
     wants_lever = bool(getattr(pack.levers, "import_energy", False))
@@ -254,22 +242,16 @@ def import_energy_patch(
         raise ArchetypePackError(
             "import_energy_mwh_per_year / the import_energy lever apply only "
             f"to weak_flexible; {pack.archetype} "
-            + (
-                "imports freely"
-                if pack.archetype == "strong_grid"
-                else "imports nothing"
-            )
-        )
+            + ("imports freely" if pack.archetype == "strong_grid"
+               else "imports nothing"))
     if network is None:
         raise ArchetypePackError("energy import cap needs the network to orient")
     links, notes = metered_import_links(network, pack)
     patch: dict[str, Any] = {"import_energy_links": links}
     if energy is not None:
         patch["import_energy_cap_mwh_per_year"] = float(energy)
-        notes = [
-            f"energy import cap {float(energy):,.0f} MWh/yr on "
-            f"{', '.join(links)} (η·p0 at the hub)"
-        ] + notes
+        notes = [f"energy import cap {float(energy):,.0f} MWh/yr on "
+                 f"{', '.join(links)} (η·p0 at the hub)"] + notes
     return patch, notes
 
 
@@ -326,13 +308,11 @@ def _require_mw(n, selected: list[str]) -> None:
         if unit not in ("", "MWh"):
             raise ArchetypePackError(
                 f"the grid connection is measured in {unit}, not MW; the "
-                "weak-grid study's import cap cannot be applied to it"
-            )
+                "weak-grid study's import cap cannot be applied to it")
 
 
-def _connection_writes(
-    n, pack: ArchetypePack, selected: list[str], *, keep_connection: bool
-) -> list[dict[str, Any]]:
+def _connection_writes(n, pack: ArchetypePack, selected: list[str],
+                       *, keep_connection: bool) -> list[dict[str, Any]]:
     """Every write the pack overlay makes to a user value, before it is made:
     ``{link, attr, before, after}`` (a ``t_`` attr is a time series written
     whole; its ``before`` is None). The one source for both
@@ -341,10 +321,9 @@ def _connection_writes(
     writes: list[dict[str, Any]] = []
 
     def put(link, attr, before, after):
-        if before != after:  # a series' None always differs
-            writes.append(
-                {"link": link, "attr": attr, "before": before, "after": after}
-            )
+        if before != after:                 # a series' None always differs
+            writes.append({"link": link, "attr": attr,
+                           "before": before, "after": after})
 
     if pack.archetype == "off_grid":
         # Class-B discipline: zero flow via p_max_pu/p_min_pu, keep p_nom > 0
@@ -356,11 +335,8 @@ def _connection_writes(
                     put(name, attr, cur, 0.0)
             for attr in ("p_max_pu", "p_min_pu"):
                 ts = getattr(getattr(n, "links_t", None), attr, None)
-                if (
-                    ts is not None
-                    and name in getattr(ts, "columns", [])
-                    and not (ts[name] == 0.0).all()
-                ):
+                if ts is not None and name in getattr(ts, "columns", []) \
+                        and not (ts[name] == 0.0).all():
                     put(name, f"t_{attr}", None, 0.0)
     elif pack.archetype == "weak_flexible":
         # Keep or accept, a weak-grid study reads the connection in MW.
@@ -370,8 +346,7 @@ def _connection_writes(
         total = pack.import_overlay.import_p_nom_mw
         if total is None:
             raise ArchetypePackError(
-                "the weak-grid study needs a grid connection cap in MW"
-            )
+                "the weak-grid study needs a grid connection cap in MW")
         each = float(total) / float(len(selected))
         for name in selected:
             put(name, "p_nom", float(n.links.at[name, "p_nom"]), each)
@@ -382,38 +357,25 @@ def _connection_writes(
     return writes
 
 
-_KIND_OF = {
-    "p_nom": "connection_limit",
-    "p_nom_max": "expansion_limit",
-    "p_max_pu": "connection_closed",
-    "p_min_pu": "connection_closed",
-    "t_p_max_pu": "connection_closed",
-    "t_p_min_pu": "connection_closed",
-}
+_KIND_OF = {"p_nom": "connection_limit", "p_nom_max": "expansion_limit",
+            "p_max_pu": "connection_closed", "p_min_pu": "connection_closed",
+            "t_p_max_pu": "connection_closed", "t_p_min_pu": "connection_closed"}
 
 
-def _expansion_text(cap: str, limit: str, before: float, after: float, k: int) -> str:
+def _expansion_text(cap: str, limit: str, before: float, after: float,
+                    k: int) -> str:
     if after == float("inf"):
         # Some Links keep no bound, so the connection as a whole stays
         # unlimited; say what the study does bound.
-        return (
-            f"The study {limit} how far some of your {k} grid connections "
-            "can be expanded; the connection as a whole stays unlimited."
-        )
-    return (
-        f"The study {cap} how far your grid connection can be expanded "
-        f"at {_mw(after)} (your project: {_mw(before)})."
-    )
+        return (f"The study {limit} how far some of your {k} grid connections "
+                "can be expanded; the connection as a whole stays unlimited.")
+    return (f"The study {cap} how far your grid connection can be expanded "
+            f"at {_mw(after)} (your project: {_mw(before)}).")
 
 
-def _rows(
-    n,
-    pack: ArchetypePack,
-    selected: list[str],
-    writes: list[dict[str, Any]],
-    *,
-    off_grid_chosen: bool,
-) -> list[dict[str, Any]]:
+def _rows(n, pack: ArchetypePack, selected: list[str],
+          writes: list[dict[str, Any]], *,
+          off_grid_chosen: bool) -> list[dict[str, Any]]:
     by_kind: dict[str, list[dict[str, Any]]] = {}
     for w in writes:
         by_kind.setdefault(_KIND_OF[w["attr"]], []).append(w)
@@ -429,11 +391,8 @@ def _rows(
         new = {w["link"]: w["after"] for w in ws}
         ends = [limit(new.get(s, _link_float(n, s, attr))) for s in selected]
         cap = pack.import_overlay.import_p_nom_mw
-        if (
-            pack.archetype == "weak_flexible"
-            and cap is not None
-            and all(e == float(cap) / k for e in ends)
-        ):
+        if pack.archetype == "weak_flexible" and cap is not None and all(
+                e == float(cap) / k for e in ends):
             # Every Link ends at the pack's share: the summed limit is the
             # pack's cap itself (no float drift from summing cap/k k times).
             return float(cap)
@@ -443,79 +402,44 @@ def _rows(
         before = sum(float(n.links.at[s, "p_nom"]) for s in selected)
         after = total_after("p_nom", by_kind["connection_limit"])
         if before != after:
-
             def say(v: str) -> str:
-                return (
-                    f"The study {v} your grid connection limit to "
-                    f"{_mw(after)}{many} (your project: {_mw(before)})."
-                )
-
+                return (f"The study {v} your grid connection limit to "
+                        f"{_mw(after)}{many} (your project: {_mw(before)}).")
             text = (say("would set"), say("set"))
         else:
-
             def say(v: str) -> str:
-                return (
-                    f"The study {v} your {_mw(after)} grid connection "
-                    f"limit evenly{many} ({_mw(after / k)} each)."
-                )
-
+                return (f"The study {v} your {_mw(after)} grid connection "
+                        f"limit evenly{many} ({_mw(after / k)} each).")
             text = (say("would share"), say("shared"))
-        rows.append(
-            {
-                "kind": "connection_limit",
-                "before_mw": before,
-                "after_mw": after,
-                "needs_accept": True,
-                "text": text[0],
-                "done": text[1],
-                "writes": by_kind["connection_limit"],
-            }
-        )
+        rows.append({"kind": "connection_limit", "before_mw": before,
+                     "after_mw": after, "needs_accept": True, "text": text[0],
+                     "done": text[1], "writes": by_kind["connection_limit"]})
     if "expansion_limit" in by_kind:
         ws = by_kind["expansion_limit"]
         # Summed over every import Link, as the limit is; unlimited when one is.
         before = sum(limit(_link_float(n, s, "p_nom_max")) for s in selected)
         after = total_after("p_nom_max", ws)
-        rows.append(
-            {
-                "kind": "expansion_limit",
-                "before_mw": before,
-                "after_mw": after,
-                "needs_accept": True,
-                "text": _expansion_text("would cap", "would limit", before, after, k),
-                "done": _expansion_text("capped", "limited", before, after, k),
-                "writes": ws,
-            }
-        )
+        rows.append({
+            "kind": "expansion_limit", "before_mw": before, "after_mw": after,
+            "needs_accept": True,
+            "text": _expansion_text("would cap", "would limit", before, after, k),
+            "done": _expansion_text("capped", "limited", before, after, k),
+            "writes": ws})
     if "connection_closed" in by_kind:
         before = sum(float(n.links.at[s, "p_nom"]) for s in selected)
-        rows.append(
-            {
-                "kind": "connection_closed",
-                "before_mw": before,
-                "after_mw": 0.0,
-                "needs_accept": not off_grid_chosen,
-                "text": (
-                    f"The off-grid study would close your {_mw(before)} grid "
-                    "connection: no power is imported."
-                ),
-                "done": (
-                    f"The off-grid study closed your {_mw(before)} grid "
-                    "connection: no power is imported."
-                ),
-                "writes": by_kind["connection_closed"],
-            }
-        )
+        rows.append({
+            "kind": "connection_closed", "before_mw": before, "after_mw": 0.0,
+            "needs_accept": not off_grid_chosen,
+            "text": (f"The off-grid study would close your {_mw(before)} grid "
+                     "connection: no power is imported."),
+            "done": (f"The off-grid study closed your {_mw(before)} grid "
+                     "connection: no power is imported."),
+            "writes": by_kind["connection_closed"]})
     return rows
 
 
-def planned_changes(
-    n,
-    pack: ArchetypePack,
-    *,
-    keep_connection: bool = False,
-    off_grid_chosen: bool = False,
-) -> list[dict[str, Any]]:
+def planned_changes(n, pack: ArchetypePack, *, keep_connection: bool = False,
+                    off_grid_chosen: bool = False) -> list[dict[str, Any]]:
     """What the study pack would change in the user's network, listed before
     Run (template-e2e 10, owner decision TE2E-10-ASK-1). Reads only.
 
@@ -537,9 +461,8 @@ def apply_archetype_pack(n, pack: ArchetypePack) -> Callable[[], None]:
     return apply_archetype_pack_detailed(n, pack).undo
 
 
-def apply_archetype_pack_detailed(
-    n, pack: ArchetypePack, *, keep_connection: bool = False
-) -> ApplyResult:
+def apply_archetype_pack_detailed(n, pack: ArchetypePack, *,
+                                  keep_connection: bool = False) -> ApplyResult:
     """Apply import overlay (spec §6). Returns undo + metadata.
 
     ``keep_connection`` (template-e2e 10): a weak_flexible pack leaves the
@@ -561,7 +484,8 @@ def apply_archetype_pack_detailed(
     saved: dict[str, dict[str, object]] = {
         name: _save_link_power(n, name) for name in selected
     }
-    writes = _connection_writes(n, pack, selected, keep_connection=keep_connection)
+    writes = _connection_writes(n, pack, selected,
+                                keep_connection=keep_connection)
     rows = _rows(n, pack, selected, writes, off_grid_chosen=True)
     for w in writes:
         name, attr = w["link"], w["attr"]
@@ -576,22 +500,17 @@ def apply_archetype_pack_detailed(
         if keep_connection:
             limit = sum(float(n.links.at[s, "p_nom"]) for s in selected)
             warnings.append(
-                f"The study kept your grid connection limit of {_mw(limit)}."
-            )
+                f"The study kept your grid connection limit of {_mw(limit)}.")
         else:
             each = float(overlay.import_p_nom_mw) / float(len(selected))
-            floors = [
-                f
-                for f in (_link_float(n, s, "p_nom_min") for s in selected)
-                if f is not None and f == f
-            ]
+            floors = [f for f in (_link_float(n, s, "p_nom_min") for s in selected)
+                      if f is not None and f == f]
             if floors and max(floors) > each + 1e-9:
                 warnings.append(
                     f"Your grid connection has a minimum size of "
                     f"{_mw(max(floors))}, above the study's cap of {_mw(each)}"
                     f"{' per connection' if len(selected) > 1 else ''}; the "
-                    "study may find no solution."
-                )
+                    "study may find no solution.")
 
     def undo() -> None:
         for name, vals in saved.items():
@@ -608,7 +527,6 @@ def apply_archetype_pack_detailed(
 
 
 # ── P11: hub boundary for MC certification ──────────────────────────────────
-
 
 class HubBoundaryError(ValueError):
     """The hub side of the import boundary cannot be established."""
@@ -631,15 +549,13 @@ def _branch_edges(n, *, exclude_links: set[str]) -> list[tuple[str, str]]:
             edges.append((b0, b1))
     links = getattr(n, "links", None)
     if links is not None and not links.empty:
-        bus_cols = [c for c in links.columns if c.startswith("bus") and c[3:].isdigit()]
+        bus_cols = [c for c in links.columns
+                    if c.startswith("bus") and c[3:].isdigit()]
         for name in links.index:
             if str(name) in exclude_links:
                 continue
-            ends = [
-                str(links.at[name, c])
-                for c in bus_cols
-                if str(links.at[name, c]).strip() not in ("", "nan", "None")
-            ]
+            ends = [str(links.at[name, c]) for c in bus_cols
+                    if str(links.at[name, c]).strip() not in ("", "nan", "None")]
             for other in ends[1:]:
                 edges.append((ends[0], other))
     return edges
@@ -726,7 +642,7 @@ def _import_capacity_to_hub(n, link: str, far: set[str]) -> float:
 
     # A two-state unit has ONE capacity: time-varying pu is averaged over the
     # horizon (neither its peak nor its trough stands for the whole study).
-    if str(row.get("bus0")) in far:  # grid → hub: forward flow
+    if str(row.get("bus0")) in far:          # grid → hub: forward flow
         eff = float(row.get("efficiency", 1.0) or 1.0)
         forward = p_nom * _pu("p_max_pu", 1.0)
         # A connection energized in steps is firm only at its horizon minimum
@@ -781,13 +697,9 @@ def hub_boundary_copy(n, pack: ArchetypePack):
         model.solver_model = None
     mc = n.copy()
     info: dict[str, Any] = {
-        "rule": rule,
-        "import_links": list(links),
-        "hub_buses": [],
-        "removed_buses": [],
-        "removed_generators": [],
-        "import_units": [],
-        "excluded_import_links": [],
+        "rule": rule, "import_links": list(links), "hub_buses": [],
+        "removed_buses": [], "removed_generators": [],
+        "import_units": [], "excluded_import_links": [],
     }
     if rule == "none":
         info["hub_buses"] = sorted(str(b) for b in mc.buses.index)
@@ -797,8 +709,7 @@ def hub_boundary_copy(n, pack: ArchetypePack):
             "import Links were selected only by carrier (spec §6 rule 3), which "
             "also matches internal hub Links — the hub side cannot be "
             "established; tag the grid-side Link eh_role=grid_import or the "
-            "grid-side bus eh_poc to check the goal on the hub side"
-        )
+            "grid-side bus eh_poc to check the goal on the hub side")
 
     buses = [str(b) for b in mc.buses.index]
     comps = _components(buses, _branch_edges(mc, exclude_links=set(links)))
@@ -806,33 +717,28 @@ def hub_boundary_copy(n, pack: ArchetypePack):
     # Every selected import Link must SEPARATE its endpoints: if a parallel
     # Line/Link still connects both sides, removing the far side is
     # impossible and the copper-plate MC would count the grid as local.
-    bus_cols = [c for c in mc.links.columns if c.startswith("bus") and c[3:].isdigit()]
+    bus_cols = [c for c in mc.links.columns
+                if c.startswith("bus") and c[3:].isdigit()]
     for link in links:
-        ends = {
-            str(mc.links.at[link, c])
-            for c in bus_cols
-            if str(mc.links.at[link, c]).strip() not in ("", "nan", "None")
-        }
+        ends = {str(mc.links.at[link, c]) for c in bus_cols
+                if str(mc.links.at[link, c]).strip() not in ("", "nan", "None")}
         if len({comp_of.get(b) for b in ends}) <= 1:
             raise HubBoundaryError(
                 f"import Link {link!r} does not separate the hub from the "
                 "grid — another Line/Link still connects both sides; tag "
                 "every grid-side connection eh_role=grid_import (or tag the "
-                "grid-side bus eh_poc) so the grid can be excluded"
-            )
+                "grid-side bus eh_poc) so the grid can be excluded")
     crit = set()
     if "eh_critical" in mc.buses.columns:
-        crit = {
-            str(b) for b in mc.buses.index if _truthy(mc.buses.at[b, "eh_critical"])
-        }
+        crit = {str(b) for b in mc.buses.index
+                if _truthy(mc.buses.at[b, "eh_critical"])}
     if rule == "eh_poc":
         poc = _poc_buses(mc)
         hub_comps = [c for c in comps if not (c & poc)]
         if not hub_comps:
             raise HubBoundaryError(
                 "hub side ambiguous: every connected component holds an eh_poc "
-                "bus — tag eh_poc on the grid-side bus only"
-            )
+                "bus — tag eh_poc on the grid-side bus only")
         hub = set().union(*hub_comps)
     else:  # eh_role
         crit_comps = [c for c in comps if c & crit]
@@ -841,19 +747,16 @@ def hub_boundary_copy(n, pack: ArchetypePack):
         elif len(crit_comps) > 1:
             raise HubBoundaryError(
                 "hub side ambiguous: eh_critical buses lie on both sides of the "
-                "import Links — tag eh_poc on the grid-side bus"
-            )
+                "import Links — tag eh_poc on the grid-side bus")
         else:
-            loads = sorted(
-                ((_component_load(mc, c), i) for i, c in enumerate(comps)), reverse=True
-            )
+            loads = sorted(((_component_load(mc, c), i)
+                            for i, c in enumerate(comps)), reverse=True)
             if loads and loads[0][0] <= 0:
                 _refuse_loads_off(mc, set(buses))
             if len(loads) > 1 and abs(loads[0][0] - loads[1][0]) <= 1e-9:
                 raise HubBoundaryError(
                     "hub side ambiguous: no eh_critical bus and two components "
-                    "carry the same load — tag eh_poc on the grid-side bus"
-                )
+                    "carry the same load — tag eh_poc on the grid-side bus")
             hub = comps[loads[0][1]]
 
     far = set(buses) - hub
@@ -864,14 +767,12 @@ def hub_boundary_copy(n, pack: ArchetypePack):
         raise HubBoundaryError(
             "hub side inverted: eh_critical bus(es) "
             f"{sorted(crit & far)} lie beyond the import boundary — eh_poc "
-            "must tag the GRID-side bus"
-        )
+            "must tag the GRID-side bus")
     if _component_load(mc, hub) <= 0:
         _refuse_loads_off(mc, hub)
         raise HubBoundaryError(
             "hub side has no load — the boundary tags probably point the "
-            "wrong way (eh_poc must tag the GRID-side bus)"
-        )
+            "wrong way (eh_poc must tag the GRID-side bus)")
     info["hub_buses"] = sorted(hub)
     info["removed_buses"] = sorted(far)
 
@@ -886,29 +787,19 @@ def hub_boundary_copy(n, pack: ArchetypePack):
             # two-state unit available all year would certify on imports
             # the plan was not allowed to use.
             info["excluded_import_links"].append(
-                {
-                    "link": link,
-                    "reason": (
-                        f"energy budget of {float(energy_budget):,.0f} MWh/yr — an "
-                        "energy-limited import is not firm capacity in the MC"
-                    ),
-                }
-            )
+                {"link": link, "reason": (
+                    f"energy budget of {float(energy_budget):,.0f} MWh/yr — an "
+                    "energy-limited import is not firm capacity in the MC")})
             continue
         if src not in ("asset", RANGE_SOURCE):
             info["excluded_import_links"].append(
-                {
-                    "link": link,
-                    "reason": "no outage data on the Link — import "
-                    "is a planning limit, not firm capacity (decision 6)",
-                }
-            )
+                {"link": link, "reason": "no outage data on the Link — import "
+                 "is a planning limit, not firm capacity (decision 6)"})
             continue
         cap = _import_capacity_to_hub(mc, link, far)
         if cap <= 0:
             info["excluded_import_links"].append(
-                {"link": link, "reason": "closed by the pack (0 MW into the hub)"}
-            )
+                {"link": link, "reason": "closed by the pack (0 MW into the hub)"})
             continue
         b0, b1 = str(mc.links.at[link, "bus0"]), str(mc.links.at[link, "bus1"])
         hub_bus = b1 if b0 in far else b0
@@ -918,29 +809,17 @@ def hub_boundary_copy(n, pack: ArchetypePack):
 
         firm = firm_energized_mw(mc, link)
         by_period = energized_mw_by_period(mc, link)
-        units.append(
-            {
-                "link": link,
-                "bus": hub_bus,
-                "capacity_mw": cap,
-                "rate": float(params.at[link, "rate"]),
-                "basis": str(params.at[link, "basis"]),
-                "mttr_hours": float(params.at[link, "mttr_hours"]),
-                **(
-                    {
-                        "capacity_note": (
-                            f"energized in steps: credited at the horizon minimum ({firm:g} MW) as one "
-                            "two-state unit; energized by period: "
-                            + ", ".join(
-                                f"{p} {v:g} MW" for p, v in (by_period or {}).items()
-                            )
-                        )
-                    }
-                    if firm is not None
-                    else {}
-                ),
-            }
-        )
+        units.append({
+            "link": link, "bus": hub_bus, "capacity_mw": cap,
+            "rate": float(params.at[link, "rate"]),
+            "basis": str(params.at[link, "basis"]),
+            "mttr_hours": float(params.at[link, "mttr_hours"]),
+            **({"capacity_note": (
+                f"energized in steps: credited at the horizon minimum ({firm:g} MW) as one "
+                "two-state unit; energized by period: "
+                + ", ".join(f"{p} {v:g} MW" for p, v in (by_period or {}).items()))}
+               if firm is not None else {}),
+        })
 
     def _drop(component: str, attr: str, mask_fn) -> list[str]:
         df = getattr(mc, attr, None)
@@ -962,7 +841,8 @@ def hub_boundary_copy(n, pack: ArchetypePack):
     _drop("Load", "loads", _on_far)
     _drop("StorageUnit", "storage_units", _on_far)
     _drop("Store", "stores", _on_far)
-    _drop("Link", "links", lambda df, i: str(i) in set(links) or _branch_far(df, i))
+    _drop("Link", "links",
+          lambda df, i: str(i) in set(links) or _branch_far(df, i))
     _drop("Line", "lines", _branch_far)
     _drop("Transformer", "transformers", _branch_far)
     if far:
@@ -970,22 +850,15 @@ def hub_boundary_copy(n, pack: ArchetypePack):
 
     for u in units:
         name = f"{IMPORT_UNIT_PREFIX}{u['link']}"
-        mc.add(
-            "Generator",
-            name,
-            bus=u["bus"],
-            p_nom=u["capacity_mw"],
-            p_nom_extendable=False,
-            marginal_cost=0.0,
-            carrier=IMPORT_UNIT_CARRIER,
-        )
-        for col, key in (
-            ("outage_rate_value", "rate"),
-            ("outage_rate_basis", "basis"),
-            ("mttr_hours", "mttr_hours"),
-        ):
+        mc.add("Generator", name, bus=u["bus"], p_nom=u["capacity_mw"],
+               p_nom_extendable=False, marginal_cost=0.0,
+               carrier=IMPORT_UNIT_CARRIER)
+        for col, key in (("outage_rate_value", "rate"),
+                         ("outage_rate_basis", "basis"),
+                         ("mttr_hours", "mttr_hours")):
             if col not in mc.generators.columns:
-                mc.generators[col] = float("nan") if col != "outage_rate_basis" else ""
+                mc.generators[col] = (float("nan") if col != "outage_rate_basis"
+                                      else "")
             mc.generators.at[name, col] = u[key]
         info["import_units"].append({**u, "unit": name})
     return mc, info
