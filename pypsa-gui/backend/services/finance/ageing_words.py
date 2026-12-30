@@ -10,6 +10,10 @@ import re
 
 SENTENCE = "Not established: the effect of solar and wind ageing is not known, because {reason}."
 
+_TIME_LIMIT = (
+    "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert)"
+)
+
 #: reason -> (because, next step; "" where there is none to give)
 REASONS: dict[str, tuple[str, str]] = {
     "no_solve_left_in_run_budget": (
@@ -19,11 +23,41 @@ REASONS: dict[str, tuple[str, str]] = {
     "aged_solve_failed_infeasible": (
         "with less output from solar and wind, this design can't serve the load "
         "or keep its yearly targets{targets}",
-        "Add capacity or lower a target, then run again.",
+        "Add capacity or relax a target, then run again.",
     ),
     "aged_solve_failed": (
         "the optimisation with aged output ended without an answer",
+        "Run the investment case again; if it ends the same way, use the NPV without "
+        "ageing as a guide.",
+    ),
+    "aged_solve_stopped_time_limit": (
+        "the optimisation with aged output reached its time limit",
+        f"{_TIME_LIMIT}, then run again.",
+    ),
+    "aged_solve_stopped": (
+        "the optimisation with aged output stopped before it found the cheapest run",
         "",
+    ),
+    "plan_solve_stopped_time_limit": (
+        "the optimisation of this design reached its time limit",
+        f"{_TIME_LIMIT}, then run the optimisation and the investment case again.",
+    ),
+    "plan_solve_stopped": (
+        "the optimisation of this design stopped before it found the cheapest run",
+        "",
+    ),
+    "today_solve_stopped_time_limit": (
+        "the optimisation of the site as it stands today reached its time limit",
+        f"{_TIME_LIMIT}, then run again.",
+    ),
+    "today_solve_stopped": (
+        "the optimisation of the site as it stands today stopped before it found "
+        "the cheapest run",
+        "",
+    ),
+    "island_settings_unreadable": (
+        "the project's settings for running without the grid could not be read",
+        "Check those settings, then run again.",
     ),
     "island_rule_dropped": (
         "the optimisation with aged output left out the reserves for running without the grid",
@@ -47,20 +81,30 @@ TARGETS: dict[str, str] = {
 _CODE = re.compile(r"(?:[A-Za-z_]+:)*ageing_not_established:(.*?)(?=; |, |$)")
 
 
+#: The most yearly targets a sentence names.
+_MOST = 5
+
+
+def _named(targets: str) -> str:
+    """`targets` (comma-apart) by name in brackets, at most `_MOST` of them."""
+    names = [f"“{TARGETS.get(t, t)}”" for t in targets.split(",") if t]
+    if len(names) > _MOST:
+        names[_MOST:] = [f"and {len(names) - _MOST} more"]
+        return f" ({', '.join(names[:_MOST])} {names[_MOST]})"
+    return f" ({', '.join(names)})" if names else ""
+
+
 def ageing_words(reason: str) -> str:
     """The sentence for `reason`, the part after `ageing_not_established:`."""
     code, _, rest = reason.partition(":")
     targets = ""
+    if code.endswith("_solve_stopped") and rest.startswith("time_limit"):
+        code += "_time_limit"
     if code == "aged_solve_failed":
         condition, _, named = rest.partition(":")
         if condition.startswith("infeasible"):
             code = "aged_solve_failed_infeasible"
-            names = [
-                f"“{TARGETS.get(t, t)}”"
-                for t in named.removeprefix("targets=").split(",")
-                if t
-            ]
-            targets = f" ({', '.join(names)})" if names else ""
+            targets = _named(named.removeprefix("targets="))
     because, step = REASONS.get(code, REASONS["other"])
     said = SENTENCE.format(reason=because.format(targets=targets))
     return f"{said} {step}" if step else said

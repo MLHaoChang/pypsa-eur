@@ -337,7 +337,7 @@ def _hourly_year(**vf_over):
 # every class escalating 2 %, PV degrading 0.5 %/yr. The LP's optimum is
 # degenerate in dispatch (money can move between lines that degrade
 # differently), hence 1e-5.
-EQUITY_IRR_POST_TAX = 0.37075032      # ageing by a second solve (E5-21); 0.36893450 by share before
+EQUITY_IRR_POST_TAX = 0.37073629      # E5-21, loss points 50% and 100%; 0.37075032 at 50% alone
 
 
 @pytest.mark.live_solve
@@ -364,7 +364,7 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     assert _net(t) == pytest.approx(_owner_net(ledger, "_"), abs=0.005)
     lines = _lines(t)
     assert lines["export_price:export_price:pv"].degrades_with is None
-    assert lines["ageing:pv:export_price:export_price:pv"].degrades_with == "pv"
+    assert lines["ageing:1:export_price:export_price:pv"].year_weight
     assert set(t.energy_mwh) == {"pv"}                     # generators only, never storage
     assert _lines(cf)["connection:fee"] == lines["connection:fee"]       # identical: they cancel
     assert t.energy_mwh["pv"] == pytest.approx(float((w * n.generators_t.p["pv"]).sum()))
@@ -394,9 +394,9 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     assert irr == pytest.approx(EQUITY_IRR_POST_TAX, abs=1e-5)
     # LCOE (review B1): the PV + BESS's own costs are the BESS's vom only (the
     # commodity is no longer an "asset cost"; ageing now takes less off the taxable income than
-    # the share rule did, so the tax in it is higher): 142.67 $/MWh (141.87 with ageing by share, 143.23 before E5-24),
+    # the share rule did, so the tax in it is higher): 142.65 $/MWh (142.67 at one loss point, 141.87 by share),
     # was 609.46 with the key mismatch.
-    assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(142.67, abs=0.01)
+    assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(142.65, abs=0.01)
 
     # C6 / C10 inputs and the hash.
     assets = {a.name: a for a in case.assets}
@@ -610,8 +610,8 @@ def test_multi_period_templates_and_a_staged_build(reset_backend):
     for t in case.templates:
         for ln in t.lines:
             # An ageing pair keeps its line's money year (E5-21).
-            assert ln.money_year == (None if ln.key.startswith(("contract:", "ageing:pv:contract:",
-                                                                "ageing_base:pv:contract:")) else 2030), ln.key
+            assert ln.money_year == (None if ln.key.startswith(("contract:", "ageing:1:contract:", "ageing:2:contract:",
+                                                                "ageing_base:1:contract:", "ageing_base:2:contract:")) else 2030), ln.key
     from services.finance.cashflow import build_operating
     from services.finance.timeline import build_timeline
 
@@ -915,7 +915,7 @@ def test_b8_contracts_and_export_age_through_the_second_solve(reset_backend):
     dev = _case(n, cfg, _fin(annualise=True, cod_by_asset={"pv": COD}), owner="developer")
     btm = _lines(dev.templates[0])["contract:btm:ppa_energy"]
     assert btm.degrades_with is None and btm.amount > 0
-    assert _lines(dev.templates[0])["ageing:pv:contract:btm:ppa_energy"].degrades_with == "pv"
+    assert _lines(dev.templates[0])["ageing:1:contract:btm:ppa_energy"].year_weight
 
     # The site owns the PV and the BESS; export revenue stays the site's (no
     # split): degraded by the PV's generation share (all of it).

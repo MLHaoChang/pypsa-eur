@@ -7,11 +7,39 @@
     ],
     "aged_solve_failed_infeasible": [
       "with less output from solar and wind, this design can't serve the load or keep its yearly targets{targets}",
-      "Add capacity or lower a target, then run again."
+      "Add capacity or relax a target, then run again."
     ],
     "aged_solve_failed": [
       "the optimisation with aged output ended without an answer",
+      "Run the investment case again; if it ends the same way, use the NPV without ageing as a guide."
+    ],
+    "aged_solve_stopped_time_limit": [
+      "the optimisation with aged output reached its time limit",
+      "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert), then run again."
+    ],
+    "aged_solve_stopped": [
+      "the optimisation with aged output stopped before it found the cheapest run",
       ""
+    ],
+    "plan_solve_stopped_time_limit": [
+      "the optimisation of this design reached its time limit",
+      "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert), then run the optimisation and the investment case again."
+    ],
+    "plan_solve_stopped": [
+      "the optimisation of this design stopped before it found the cheapest run",
+      ""
+    ],
+    "today_solve_stopped_time_limit": [
+      "the optimisation of the site as it stands today reached its time limit",
+      "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert), then run again."
+    ],
+    "today_solve_stopped": [
+      "the optimisation of the site as it stands today stopped before it found the cheapest run",
+      ""
+    ],
+    "island_settings_unreadable": [
+      "the project's settings for running without the grid could not be read",
+      "Check those settings, then run again."
     ],
     "island_rule_dropped": [
       "the optimisation with aged output left out the reserves for running without the grid",

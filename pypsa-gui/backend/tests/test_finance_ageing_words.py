@@ -23,10 +23,27 @@ def test_each_reason_has_its_sentence_and_next_step():
         _LEAD
         + "with less output from solar and wind, this design can't serve the load "
         "or keep its yearly targets (“Minimum renewable fraction”, “ENS target”). "
-        "Add capacity or lower a target, then run again."
+        "Add capacity or relax a target, then run again."
     )
     assert W.ageing_words("aged_solve_failed:time_limit") == (
-        _LEAD + "the optimisation with aged output ended without an answer."
+        _LEAD + "the optimisation with aged output ended without an answer. "
+        "Run the investment case again; if it ends the same way, use the NPV "
+        "without ageing as a guide."
+    )
+    assert W.ageing_words("aged_solve_stopped:time_limit") == (
+        _LEAD + "the optimisation with aged output reached its time limit. "
+        "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings "
+        "(Expert), then run again."
+    )
+    assert W.ageing_words("today_solve_stopped:iteration_limit") == (
+        _LEAD + "the optimisation of the site as it stands today stopped before "
+        "it found the cheapest run."
+    )
+    assert (
+        W.ageing_words("aged_solve_failed:infeasible:targets=a,b,c,d,e,f,g").count(
+            "“a”, “b”, “c”, “d”, “e” and 2 more"
+        )
+        == 1
     )
     assert W.ageing_words("island_rule_dropped:no_critical_load") == (
         _LEAD + "the optimisation with aged output left out the reserves "

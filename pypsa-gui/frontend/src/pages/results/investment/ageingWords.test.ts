@@ -7,7 +7,7 @@ import { ageingNote } from './ageingWords'
 const LEAD = 'Not established: the effect of solar and wind ageing is not known, because '
 const CODE = 'ageing_not_established:aged_solve_failed:infeasible:targets=min_renewable_fraction'
 const SAID = `${LEAD}with less output from solar and wind, this design can't serve the load or keep its yearly targets `
-  + '(“Minimum renewable fraction”). Add capacity or lower a target, then run again.'
+  + '(“Minimum renewable fraction”). Add capacity or relax a target, then run again.'
 type Report = Parameters<typeof headlines>[0]
 
 const report = (payload: object, status = 'ok', note: string | null = null) =>
@@ -29,6 +29,16 @@ describe('ageing not known', () => {
     for (const h of without) {
       expect(h.asks).toBe('Leaves out the ageing of solar and wind, because its effect is not known. It is not the NPV.')
     }
+  })
+
+  it('names the time limit as its page does, and at most five targets', () => {
+    expect(ageingNote('ageing_not_established:aged_solve_stopped:time_limit')).toBe(
+      `${LEAD}the optimisation with aged output reached its time limit. `
+      + 'Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert), then run again.')
+    expect(ageingNote('ageing_not_established:plan_solve_stopped:iteration_limit'))
+      .toBe(`${LEAD}the optimisation of this design stopped before it found the cheapest run.`)
+    expect(ageingNote('ageing_not_established:aged_solve_failed:infeasible:targets=a,b,c,d,e,f,g'))
+      .toContain('(“a”, “b”, “c”, “d”, “e” and 2 more)')
   })
 
   it('says the same in the notes and on the business case', () => {

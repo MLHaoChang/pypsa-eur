@@ -136,14 +136,14 @@ export function ledgerKeyWords(key: string, full = false): string {
     const w = parts.filter(p => ID.test(p) || p === last).map(p => (ID.test(p) ? idWords(p) : p))
     return w.filter((x, i) => x !== w[i - 1]).join(' · ')
   }
-  // A change from ageing, `ageing:<unit>:<key>` (`ageing_base:` is the line it is netted against).
+  // A change from ageing, a pair per loss point: `ageing_base:<point>:<key>` is the whole change
+  // there, `ageing:<point>:<key>` takes back the part not reached yet in a year.
   if ((parts[0] === 'ageing' || parts[0] === 'ageing_base') && parts.length > 2) {
-    const unit = ID.test(parts[1]) ? idWords(parts[1]) : parts[1]
     const rest = parts.slice(2)
     const item = ledgerKeyWords(rest.join(':'), full)
     const of = rest[0] === 'asset' && ASSET_COST[rest[1]] ? `${ASSET_COST[rest[1]]} of ${item}`
       : rest[0] === 'bill' ? `${item} bill` : item
-    return `Ageing of ${unit}, effect on: ${of}${parts[0] === 'ageing_base' ? ', amount before ageing' : ''}`
+    return `Ageing of solar and wind (step ${parts[1]}), effect on: ${of}${parts[0] === 'ageing' ? ', less the part not reached yet' : ''}`
   }
   return parts[0] === 'bill_degradation' ? `Degradation, ${name}` : name
 }

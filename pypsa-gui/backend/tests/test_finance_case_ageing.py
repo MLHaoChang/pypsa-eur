@@ -28,7 +28,7 @@ FUEL = 100.0
 RATE = 0.02
 YEARS = 10
 COD = date(2030, 1, 1)
-#: The loss at the point: half of what is lost in year 10.
+#: The loss at the first point: half of what is lost in year 10.
 HALF = 0.5 * (1.0 - (1.0 - RATE) ** (YEARS - 1))
 
 
@@ -216,6 +216,69 @@ def test_off_grid_spare_solar_is_lost_for_free(reset_backend):
     assert _year_cost(case, YEARS) == pytest.approx(_expected(0.5, YEARS), rel=1e-4)
 
 
+# ── loss points ──
+
+
+def _spare_then_short(year):
+    """1.12 MW of solar against 1 MW in hours 1 and 2: the first 10.7 % lost is
+    spare, so the point at half of year 10's loss costs nothing and the one at
+    all of it does."""
+    loss = lambda k: 1.0 - (1.0 - RATE) ** (k - 1)  # noqa: E731
+    full = loss(YEARS)
+    at_full = 2.0 * (1.0 - 1.12 * (1.0 - full)) * FUEL * (8760.0 / 4.0)
+    # Straight from nothing at half the loss to `at_full` at all of it.
+    share = max(loss(year) - full / 2.0, 0.0) / (full / 2.0)
+    return at_full * share * 1.02 ** (year - 1)
+
+
+@pytest.mark.parametrize("year", [2, 7, YEARS])
+def test_cost_is_read_along_both_straight_pieces(reset_backend, year):
+    case = _run(*_site(solar_mw=1.12, shape=(1.0, 1.0, 0.0, 0.0)))
+    assert _spare_then_short(YEARS) > 1000.0
+    assert _year_cost(case, year) == pytest.approx(
+        _spare_then_short(year), rel=1e-4, abs=1.0
+    )
+    assert "ageing_between_solves:50+100" in case.flags
+
+
+def test_more_loss_points_need_no_more_than_the_list(reset_backend, monkeypatch):
+    monkeypatch.setattr(A, "LOSS_POINTS", (0.25, 0.5, 0.75, 1.0))
+    stats: dict = {}
+    case = _run(*_site(), stats=stats)
+    assert stats["ageing_solves"] == 4
+    assert "ageing_between_solves:25+50+75+100" in case.flags
+    assert _year_cost(case, YEARS) == pytest.approx(_expected(2.5, YEARS), rel=1e-4)
+
+
+def test_the_lines_do_not_grow_with_the_number_of_units(reset_backend):
+    """100 units that age hold the line count of one (SECURITY 1)."""
+
+    def built(units):
+        n, com = _site(solar_mw=1.0 / units)
+        rates = {"pv": RATE, "diesel": 0.0}
+        for i in range(1, units):
+            name = f"pv{i}"
+            n.add(
+                "Generator",
+                name,
+                bus="b",
+                carrier="solar",
+                p_nom=1.0 / units,
+                p_max_pu=[1.0, 1.0, 0.5, 0.0],
+                overnight_cost=1000.0,
+                discount_rate=0.07,
+            )
+            com["value_flows"]["asset_owners"].append(
+                {"asset_id": name, "component": "Generator", "owner": "site"}
+            )
+            rates[name] = RATE
+        return _run(n, com, rates=rates)
+
+    one, many = built(1), built(100)
+    assert len(_ages(many)) == len(_ages(one)) > 0
+    assert _year_cost(many, YEARS) == pytest.approx(_expected(2.5, YEARS), rel=1e-4)
+
+
 # ── a. 0 %: as before ────────────────────────────────────────────────────────
 
 
@@ -315,8 +378,13 @@ def test_the_yearly_charge_equals_a_separate_solve(reset_backend, site):
     n, com = site()
     n.generators_t.p_max_pu["pv"] *= 1.0 - HALF
     aged, _ = _solve(n, com)
-    # The line goes straight through the half-loss point: twice its cost in year 10.
-    want = 2.0 * (float(aged.objective) - cost) * (8760.0 / 4.0) * 1.02 ** (YEARS - 1)
+    year = (8760.0 / 4.0) * 1.02 ** (YEARS - 1)
+    assert (float(aged.objective) - cost) * year > 100.0
+    # Year 10 is the second loss point itself: all it has lost.
+    n, com = site()
+    n.generators_t.p_max_pu["pv"] *= 1.0 - 2.0 * HALF
+    aged, _ = _solve(n, com)
+    want = (float(aged.objective) - cost) * year
     assert want > 1000.0
     assert _year_cost(case, YEARS) == pytest.approx(want, rel=1e-4)
 
@@ -440,12 +508,10 @@ def test_a_unit_of_the_second_stage_has_lost_nothing_in_its_first_year():
         cod=COD,
         asset_cod={"pv2": date(2034, 1, 1)},
     )
-    first, second = A.half_losses(case, ["pv", "pv2"], [2030, 2035])
+    first, second = A.period_losses(case, ["pv", "pv2"], [2030, 2035])
     # The first period ends in 2034: pv's fifth year, pv2's first.
-    assert first == pytest.approx({"pv": 0.5 * (1 - 0.98**4), "pv2": 0.0})
-    assert second == pytest.approx(
-        {"pv": 0.5 * (1 - 0.98**9), "pv2": 0.5 * (1 - 0.98**5)}
-    )
+    assert first == pytest.approx({"pv": 1 - 0.98**4, "pv2": 0.0})
+    assert second == pytest.approx({"pv": 1 - 0.98**9, "pv2": 1 - 0.98**5})
 
 
 # ── not established ──────────────────────────────────────────────────────────
@@ -480,7 +546,7 @@ def test_more_unserved_load_is_named_in_mwh(reset_backend):
         if f.startswith("ageing_unserved_mwh:")
     ]
     # Hours 3 and 4: 50 MW of solar and 50 MW of diesel against 100 MW; the solar ages.
-    assert got == [pytest.approx(2 * 50.0 * HALF, abs=0.05)]
+    assert got == [pytest.approx(4 * 50.0 * HALF, abs=0.05)]  # at all the loss
     # Four hours, not a year: the flag says what the figure is counted over.
     assert any(
         f.startswith("ageing_unserved_mwh:") and f.endswith(":periods")
@@ -516,10 +582,10 @@ def test_a_battery_keeps_the_plans_life_and_the_case_says_so(reset_backend):
     assert "ageing_battery_life_from_plan" in _run(n, com).flags
 
 
-@pytest.mark.parametrize("budget, solved", [(0, 0), (1, 1), (None, 1)])
+@pytest.mark.parametrize("budget, solved", [(1, 0), (2, 2), (None, 2)])
 def test_the_aged_solve_is_counted_budgeted_and_cached(reset_backend, budget, solved):
-    """Off grid with new solar there is one side to solve: budget 1 is enough,
-    0 is not, and a second case takes the solve from the cache."""
+    """Off grid with new solar there is one side to solve, once per loss point:
+    budget 2 is enough, 1 is not, and a second case takes both from the cache."""
     stats: dict = {}
     case = _run(*_site(), budget=budget, stats=stats)
     assert stats["ageing_solves"] == solved
@@ -550,3 +616,137 @@ def test_each_period_and_unit_gives_its_own_energy():
         {"pv": 25.0, "wind": 1.0},
         {"pv": 10.0, "wind": 7.0},
     ]
+
+
+# ── h. solves that stopped early, raised or cannot be set up ────────────────
+
+
+def _not_established(case) -> list[str]:
+    said = "ageing_not_established:"
+    return [f.removeprefix(said) for f in case.flags if f.startswith(said)]
+
+
+def _add(monkeypatch, *, prepare=None, conf=None, **kw):
+    """`add_ageing` on the off-grid site, after `prepare(n, base)` of its solved plan."""
+    import routers.results as R
+    from services.results.finance_case import add_ageing, build_finance_case
+
+    n, cfg = _solve(*_site())
+    fin = _fin(
+        annualise=True,
+        analysis_years=YEARS,
+        cod_by_asset={"pv": COD, "diesel": COD},
+        degradation_by_asset={"pv": RATE, "diesel": 0.0},
+    )
+    case = build_finance_case(
+        n, cfg, fin, result_df=R._result_df, baseline=None, ageing=False
+    )
+    if prepare is not None:
+        prepare(n)
+    stats: dict = kw.pop("stats", {})
+    out = add_ageing(
+        case,
+        n,
+        dataclasses.replace(cfg, **(conf or {})),
+        fin,
+        stats=stats,
+        **kw,
+    )
+    return out, stats
+
+
+def test_an_aged_solve_stopped_at_its_limit_is_not_used(reset_backend, monkeypatch):
+    case, stats = _add(monkeypatch, solve=lambda *a, **k: ("ok", "time_limit"))
+    assert _not_established(case) == ["aged_solve_stopped:time_limit"]
+    assert stats["ageing_solves"] == 1
+
+
+def test_a_plan_stopped_at_its_limit_says_nothing_about_ageing(
+    reset_backend, monkeypatch
+):
+    from services.solver import stopped_solves
+
+    def stop(n):
+        n.meta[stopped_solves.META_KEY] = "time_limit"
+
+    case, stats = _add(monkeypatch, prepare=stop)
+    assert _not_established(case) == ["plan_solve_stopped:time_limit"]
+    assert stats["ageing_solves"] == 0
+
+
+def test_a_comparison_solve_stopped_at_its_limit_says_nothing_about_ageing(
+    reset_backend, monkeypatch
+):
+    from services.solver import stopped_solves
+
+    real = B.solve_baseline
+
+    def stopped(*a, **k):
+        base = real(*a, **k)
+        base.network.meta[stopped_solves.META_KEY] = "time_limit"
+        return base
+
+    monkeypatch.setattr(B, "solve_baseline", stopped)
+    n, com = _site()
+    _with_new(n, com, "wind", p_nom=1.0)
+    case = _run(n, com, stats={})
+    assert _not_established(case) == ["today_solve_stopped:time_limit"]
+
+
+def test_a_solve_keeps_on_its_network_that_it_stopped_early(monkeypatch):
+    from services.solver import stopped_solves
+
+    n, com = _site()
+    n.meta[stopped_solves.META_KEY] = "time_limit"  # an earlier solve's
+    n, _ = _solve(n, com)
+    assert stopped_solves.stopped(n) is None
+    monkeypatch.setattr(stopped_solves, "seen", lambda: "time_limit")
+    n, _ = _solve(*_site())
+    assert stopped_solves.stopped(n) == "time_limit"
+
+
+def test_a_stop_with_a_plan_in_hand_is_noted():
+    """What linopy reports "ok" at a limit: kept by `stopped_solves`, and noted."""
+    import linopy
+    from linopy.constants import Result, Solution, Status
+
+    from services.solver import stopped_solves
+
+    m = linopy.Model()
+    x = m.add_variables(lower=0, name="x")
+    m.add_constraints(x >= 1, name="c")
+    m.add_objective(x)
+    primal = pd.Series([1.0]).to_numpy()
+    held = Solution(primal=primal, dual=pd.Series([1.0]).to_numpy(), objective=1.0)
+    stopped_solves.begin()
+    m.assign_result(Result(Status.from_termination_condition("time_limit"), held))
+    assert stopped_solves.seen() == "time_limit"
+    stopped_solves.begin()
+    assert stopped_solves.seen() is None
+
+
+def test_a_solve_that_raises_is_not_counted_as_none(reset_backend, monkeypatch):
+    """It may have optimised first: the reservation stays charged."""
+
+    def solve(*a, **k):
+        raise RuntimeError("after the solver")
+
+    stats: dict = {}
+    with pytest.raises(RuntimeError):
+        _add(monkeypatch, solve=solve, stats=stats)
+    assert "ageing_solves" not in stats
+
+
+@pytest.mark.parametrize("error", ["refusal", "value"])
+def test_unreadable_island_settings_leave_ageing_unknown(
+    reset_backend, monkeypatch, error
+):
+    from services.solver import island as rows
+
+    def read():
+        raise (rows.IslandRefusal("bad") if error == "refusal" else ValueError("bad"))
+
+    monkeypatch.setattr(rows, "load_project_island", read)
+    case, stats = _add(monkeypatch, conf={"island_constraints": True})
+    assert _not_established(case) == ["island_settings_unreadable"]
+    assert stats["ageing_solves"] == 0

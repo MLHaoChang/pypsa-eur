@@ -101,6 +101,7 @@ from services.solver import partial_dispatch as _partial_dispatch
 from services.solver import assumptions as _assumptions
 from services.solver import built_rings as _built_rings
 from services.solver import run_deadline as _run_deadline
+from services.solver import stopped_solves
 from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -926,6 +927,7 @@ def run_simulation(
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
     # One time limit for all solves of this run. Not as a decorator: `run_simulation` stays its own code object.
     _one_time_limit = _run_deadline.begin()
+    stopped_solves.begin()
     typed = None
     # Keeps the results before this run until it has a plan. From the first solution written until then, no recorded
     # solve describes the dispatch (coherence 01).
@@ -1948,6 +1950,12 @@ def run_simulation(
                 pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))
                 pf_reactive.say(kept_limits, phase)
                 status, condition = "ok", "ok"
+            if config.mode != "pf" and status == "ok":
+                # A plan from a stop at a limit says so, wherever it is read later.
+                if (stop := stopped_solves.seen()) is not None:
+                    network.meta[stopped_solves.META_KEY] = stop
+                else:
+                    network.meta.pop(stopped_solves.META_KEY, None)
             solve_secs = time.time() - t_solve
             phase(
                 f"Solve complete (status={status}, condition={condition}, {solve_secs:.2f} s)"

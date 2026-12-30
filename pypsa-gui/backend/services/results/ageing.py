@@ -6,13 +6,16 @@ ageing units' output lowered and every size fixed, and the difference of the
 two cases' lines is what ageing does to each line, party by party. A unit is a
 generator with a stated rate above 0 (`FinanceInputs.degradation_by_asset`).
 
-The point solved: for each investment period, HALF the loss a unit has reached
-in the last case year that period stands for, from the unit's own first year
-(`cod_year_of`, `degradation_factor`); the cash flow draws the straight line
-through it. Each line's difference Δ is written as a pair per unit u,
-X_u = −Δ·w_u / Σ(w·h): +X_u ageing with u and −X_u not, so operating year k
-nets Δ·w_u·(1 − f_u(k)) / Σ(w·h). w is the energy the unit could give in the
-period on that side, h the loss at the point. Only a loss of availability is
+The points solved (`LOSS_POINTS`): for each investment period, shares of the
+loss a unit has reached in the last case year that period stands for, from the
+unit's own first year (`cod_year_of`, `degradation_factor`). Each line gets one
+pair per point from the whole difference Δ_i at that point:
+`ageing_base:<point>:<key>` = +Δ_i and `ageing:<point>:<key>` = −Δ_i, the second
+counted by its `year_weight`. The pair nets 0 in the template and leaves, in an
+operating year, the share of Δ_i that the straight pieces through 0 and the
+points give at the energy Σ_u w_u·(1 − f_u(k)) the units have lost by then. w is the energy a unit could give in the period on that side.
+Between two points the true cost can bend away from the straight piece.
+Only a loss of availability is
 modelled: a unit that burns fuel and states a rate loses capacity, not
 efficiency. A battery's life stays that of the plan's own solve.
 """
@@ -36,6 +39,9 @@ from services.finance.case import (
 )
 from services.finance.cashflow import degradation_factor
 
+#: The shares of each period's last-year loss that are solved, rising to 1. More
+#: points read the cost closer, one solve a side each.
+LOSS_POINTS = (0.5, 1.0)
 #: Money differences below this (case money per year) are solver noise.
 _TOL = 1e-4
 #: The solver-config fields that set a yearly target an aged site may miss.
@@ -77,26 +83,32 @@ def ageing_units(n, fin) -> list[str]:
     )
 
 
-def half_losses(
+def unit_losses(case: FinanceCase, unit: str, years: np.ndarray) -> np.ndarray:
+    """What `unit` has lost of its output in each calendar year of `years`, from
+    its own first year (`cod_year_of`, `degradation_factor`)."""
+    k = np.maximum(years - cod_year_of(case, unit, case.cod.year) + 1, 0)
+    spec = case.inputs.degradation_by_asset[unit]
+    return np.where(k > 0, 1.0 - degradation_factor(spec, k), 0.0)
+
+
+def period_losses(
     case: FinanceCase, units: list[str], years: list[int]
 ) -> list[dict[str, float]]:
     """Per investment period (`years`: their first years, in order), each unit's
-    loss at the point: half of what it has lost in the last case year the period
-    stands for."""
-    fin = case.inputs
-    cod = case.cod.year
-    last = [y - 1 for y in years[1:]] + [cod + fin.analysis_years - 1]
-    out = []
-    for end in last:
-        point = {}
-        for u in units:
-            k = end - cod_year_of(case, u, cod) + 1
-            f = degradation_factor(fin.degradation_by_asset[u], np.array([max(k, 0)]))[
-                0
-            ]
-            point[u] = 0.5 * (1.0 - float(f)) if k > 1 else 0.0
-        out.append(point)
-    return out
+    loss in the last case year the period stands for."""
+    last = [y - 1 for y in years[1:]] + [case.cod.year + case.inputs.analysis_years - 1]
+    return [
+        {u: float(unit_losses(case, u, np.array([end]))[0]) for u in units}
+        for end in last
+    ]
+
+
+def loss_points(losses: list[dict[str, float]]) -> list[list[dict[str, float]]]:
+    """Per `LOSS_POINTS` share, the losses per period that solve is run at."""
+    return [
+        [{u: share * v for u, v in period.items()} for period in losses]
+        for share in LOSS_POINTS
+    ]
 
 
 def _periods(n) -> list:
@@ -198,10 +210,16 @@ def solve_aged(
 
     aged = aged_network(n, points)
     from services.solver import island as rows
+    from services.solver import stopped_solves
 
-    settings = (
-        _island_settings(storage) if getattr(cfg, "island_constraints", False) else None
-    )
+    try:
+        settings = (
+            _island_settings(storage)
+            if getattr(cfg, "island_constraints", False)
+            else None
+        )
+    except (rows.IslandRefusal, ValueError) as exc:
+        raise AgeingRefused("island_settings_unreadable") from exc
     # A reloaded project has lost the solve's note that it skipped the rule; the
     # extendable flags say the same, so a dispatch-only plan is not ruled here.
     ruled = (
@@ -236,6 +254,8 @@ def solve_aged(
             + (f":targets={targets}" if targets else ""),
             solves=1,
         )
+    if stop := stopped_solves.stopped(aged, condition):
+        raise AgeingRefused(f"aged_solve_stopped:{stop}", solves=1)
     skipped = (getattr(aged, "_island_facts", None) or {}).get("skipped")
     if ruled and skipped:
         raise AgeingRefused(f"island_rule_dropped:{skipped}", solves=1)
@@ -302,87 +322,118 @@ def _difference(
     )
 
 
-def _pairs(diff: TemplateLine, share: dict[str, float]) -> list[TemplateLine]:
-    """`diff` (the effect at the point) as each unit's pair; `share[u]` is
-    w_u / Σ(w·h)."""
-    out = []
-    for u, s in share.items():
-        x = diff.scaled(-s)
-        common = dict(source=DEGRADATION_SOURCE, source_id=u)
-        out += [
-            dataclasses.replace(
-                x, key=f"ageing:{u}:{diff.key}", degrades_with=u, **common
-            ),
-            dataclasses.replace(
-                x.scaled(-1.0),
-                key=f"ageing_base:{u}:{diff.key}",
-                degrades_with=None,
-                **common,
-            ),
-        ]
-    return out
+def _weights_at(xs: np.ndarray, x: np.ndarray, j: int) -> np.ndarray:
+    """What the point `j` of `xs` counts for at each of `x`, read on the straight
+    pieces between the points (the last one carried on beyond it)."""
+    value = np.zeros(len(xs))
+    value[j] = 1.0
+    seg = np.clip(np.searchsorted(xs, x, side="right") - 1, 0, len(xs) - 2)
+    t = (x - xs[seg]) / (xs[seg + 1] - xs[seg])
+    return (1.0 - t) * value[seg] + t * value[seg + 1]
 
 
 def _aged_lines(
-    t0, t1, units: list[str], point: dict[str, float], weights: dict[str, float]
+    t0,
+    ref,
+    others: list,
+    units: list[str],
+    points: list[dict[str, float]],
+    weights: dict[str, float],
+    lost: dict[str, np.ndarray],
+    case_years: np.ndarray,
 ) -> list[TemplateLine]:
+    """`t0`'s lines, plus for each loss point the change from `ref` to the
+    template solved at it, counted in each year for as much as that year's lost
+    energy sits at the point. The number of lines does not grow with the units."""
     plain = [
         dataclasses.replace(ln, degrades_with=None) if ln.degrades_with in units else ln
         for ln in t0.lines
     ]
-    total = sum(weights.get(u, 0.0) * h for u, h in point.items())
-    if total <= 0.0:
+    # Lost energy, summed over the units: at each point, and in each case year.
+    xs, at = [0.0], []
+    for j, point in enumerate(points):
+        total = sum(weights.get(u, 0.0) * h for u, h in point.items())
+        if total > xs[-1]:
+            xs.append(total)
+            at.append(j)
+    if not at:
         return plain
-    share = {
-        u: weights[u] / total
-        for u, h in point.items()
-        if h > 0.0 and weights.get(u, 0.0) > 0.0
-    }
-    before = {ln.key: ln for ln in t0.lines}
-    after = {ln.key: ln for ln in t1.lines}
-    for key in dict.fromkeys([*before, *after]):
+    x = sum(weights.get(u, 0.0) * lost[u] for u in units)
+    before = {ln.key: ln for ln in ref.lines}
+    after = [{ln.key: ln for ln in others[j].lines} for j in at]
+    for key in dict.fromkeys([*before, *(k for lines in after for k in lines)]):
         # A penalty price on unserved load is not money (finance): its MWh is flagged instead.
         if key == "counterfactual:shed_at_voll":
             continue
-        diff = _difference(before.get(key), after.get(key))
-        if diff is not None:
-            plain += _pairs(diff, share)
+        for node, (j, lines) in enumerate(zip(at, after), start=1):
+            diff = _difference(before.get(key), lines.get(key))
+            if diff is None:
+                continue
+            share = _weights_at(np.array(xs), x, node)
+            common = dict(
+                source=DEGRADATION_SOURCE, source_id=str(j + 1), degrades_with=None
+            )
+            # A pair that nets 0 for anything that adds up a template's amounts;
+            # year by year it leaves `share` of the difference.
+            plain += [
+                dataclasses.replace(
+                    diff.scaled(-1.0),
+                    key=f"ageing:{j + 1}:{diff.key}",
+                    year_weight=tuple(
+                        (int(y), 1.0 - float(v)) for y, v in zip(case_years, share)
+                    ),
+                    **common,
+                ),
+                dataclasses.replace(
+                    diff, key=f"ageing_base:{j + 1}:{diff.key}", **common
+                ),
+            ]
     return plain
 
 
 def with_ageing(
     case: FinanceCase,
-    aged: FinanceCase,
+    aged: list[FinanceCase],
     units: list[str],
-    points: list[dict[str, float]],
+    points: list[list[dict[str, float]]],
     weights: list[dict[str, float]],
     cf_weights: list[dict[str, float]],
     years: list[int],
 ) -> FinanceCase:
-    """`case` with every unit's ageing effect, from the `aged` case's lines."""
+    """`case` with every unit's ageing effect, from the lines of the `aged`
+    cases (one per loss point, in `points`' order)."""
+    case_years = np.arange(case.cod.year, case.cod.year + case.inputs.analysis_years)
+    lost = {u: unit_losses(case, u, case_years) for u in units}
 
     def sides(templates, others, w):
         # A period can be more than one template (a listed CO2 price year splits it).
-        if len(templates) != len(others):
+        if any(len(templates) != len(o) for o in others):
             raise AgeingRefused("aged_case_periods_differ")
-        if not templates:
-            return templates
         out = []
-        for t0, t1 in zip(templates, others):
-            if t0.first_year != t1.first_year:
+        for index, t0 in enumerate(templates):
+            solved = [o[index] for o in others]
+            if any(t0.first_year != t.first_year for t in solved):
                 raise AgeingRefused("aged_case_periods_differ")
             i = max(bisect.bisect_right(years, t0.first_year) - 1, 0)
-            out.append(
-                dataclasses.replace(
-                    t0, lines=tuple(_aged_lines(t0, t1, units, points[i], w[i]))
-                )
+            lines = _aged_lines(
+                t0,
+                t0,
+                solved,
+                units,
+                [p[i] for p in points],
+                w[i],
+                lost,
+                case_years,
             )
+            out.append(dataclasses.replace(t0, lines=tuple(lines)))
         return tuple(out)
 
     return dataclasses.replace(
         case,
-        templates=sides(case.templates, aged.templates, weights),
-        counterfactual=sides(case.counterfactual, aged.counterfactual, cf_weights),
+        templates=sides(case.templates, [a.templates for a in aged], weights),
+        counterfactual=sides(
+            case.counterfactual, [a.counterfactual for a in aged], cf_weights
+        ),
     )
 
 

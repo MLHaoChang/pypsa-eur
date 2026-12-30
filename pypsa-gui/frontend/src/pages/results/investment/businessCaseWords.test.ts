@@ -61,11 +61,11 @@ describe('locked rows and model outputs in display names (walk 06, UX 2)', () =>
     expect(ledgerKeyWords('asset:fom:Generator:pv_plant')).toBe('PV plant')
     expect(ledgerKeyWords('contract:ppa:ppa_energy')).toBe('PPA energy')
     expect(ledgerKeyWords('bill_degradation:pv_plant')).toBe('Degradation, PV plant')
-    expect(ledgerKeyWords('ageing:pv_plant:asset:opex:Generator:pv_plant'))
-      .toBe('Ageing of PV plant, effect on: operating cost of PV plant')
-    expect(ledgerKeyWords('ageing:pv_plant:bill:energy')).toBe('Ageing of PV plant, effect on: Energy bill')
-    expect(ledgerKeyWords('ageing_base:pv_plant:bill:energy'))
-      .toBe('Ageing of PV plant, effect on: Energy bill, amount before ageing')
+    expect(ledgerKeyWords('ageing_base:1:asset:opex:Generator:pv_plant'))
+      .toBe('Ageing of solar and wind (step 1), effect on: operating cost of PV plant')
+    expect(ledgerKeyWords('ageing_base:2:bill:energy')).toBe('Ageing of solar and wind (step 2), effect on: Energy bill')
+    expect(ledgerKeyWords('ageing:2:bill:energy'))
+      .toBe('Ageing of solar and wind (step 2), effect on: Energy bill, less the part not reached yet')
     // A name a person typed is kept.
     expect(ledgerKeyWords('contract:ppa:Wind PPA 2030')).toBe('Wind PPA 2030')
     // Two rows that would read alike read in full, never as twins.

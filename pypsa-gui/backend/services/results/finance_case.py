@@ -3057,13 +3057,14 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
                solve=None, solve_budget: int | None = None,
                stats: dict | None = None) -> FinanceCase:
     """E5-21: `case` (built from the solved `n`, `baseline` as given) with the
-    effect of each unit's ageing: each side solved once more, aged
-    (`services.results.ageing`). Where that cannot be established the case says
+    effect of each unit's ageing: each side solved once more per loss point,
+    aged (`services.results.ageing`). Where that cannot be established the case says
     so with the reason, never 0. `solve_budget` caps the new LPs (None: no cap).
     `stats["ageing_solves"]` gets the LPs run."""
     from services.adequacy.eh_report import _live_result_df
     from services.results import ageing as A
     from services.results import baseline as B
+    from services.solver import stopped_solves
 
     units = A.ageing_units(n, fin)
     if not units:
@@ -3071,44 +3072,63 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
     solves, flags = 0, []
     try:
         years = [_period_year_and_hours(n, p)[0] for p in _periods(n)]
-        points = A.half_losses(case, units, years)
-        if not any(h > 0.0 for point in points for h in point.values()):
+        losses = A.period_losses(case, units, years)
+        if not any(h > 0.0 for period in losses for h in period.values()):
             return case
+        # A stop at a limit is not the cheapest run: its cost says nothing about ageing.
+        for side_name, solved in (("plan", n), ("today", baseline and baseline.network)):
+            if solved is not None and (stop := stopped_solves.stopped(solved)):
+                raise A.AgeingRefused(f"{side_name}_solve_stopped:{stop}")
+        points = A.loss_points(losses)
         storage = B.project_storage()
         weights = A.available(n, units)
         cf_weights = A.available(baseline.network, units) if baseline is not None else weights
         # The comparison site's own units age too (today's solar).
         # Over 1 kWh: a unit the comparison site leaves out may keep a solver's residue there.
         stands = baseline is not None and any(
-            h > 0.0 and w.get(u, 0.0) > 1e-3 for p, w in zip(points, cf_weights) for u, h in p.items())
-        # A budget with no room for each side's solve runs none: one side says nothing.
-        room = solve_budget is None or solve_budget >= 1 + stands
-        aged = A.solve_aged(n, cfg, points, storage, solve=solve, allow_solve=room)
-        solves += aged.solves
-        aged_baseline = baseline
+            h > 0.0 and w.get(u, 0.0) > 1e-3
+            for p, w in zip(losses, cf_weights) for u, h in p.items())
+        # A budget with no room for every solve runs none: part of the answer says nothing.
+        room = solve_budget is None or solve_budget >= len(points) * (1 + stands)
+
+        def side(network, conf):
+            nonlocal solves
+            got = []
+            for point in points:
+                got.append(A.solve_aged(network, conf, point, storage, solve=solve,
+                                        allow_solve=room))
+                solves += got[-1].solves
+            return got
+
+        aged = side(n, cfg)
+        aged_baselines = [baseline] * len(points)
         if stands:
             conf = B.without_contracts(cfg, baseline.plan)
             if "baseline_island_rows_relaxed" in baseline.plan.flags:
                 conf = copy.copy(conf)
                 conf.island_constraints = False
-            other = A.solve_aged(baseline.network, conf, points, storage, solve=solve,
-                                 allow_solve=room)
-            solves += other.solves
-            aged_baseline = dataclasses.replace(baseline, network=other.network,
-                                                lost_load=other.lost_load)
-        after = _build_finance_case(aged.network, cfg, fin, result_df=_live_result_df,
-                                    lost_load=aged.lost_load, owner=owner,
-                                    extra_assets=extra_assets, baseline=aged_baseline,
-                                    degradation=None)
+            aged_baselines = [
+                dataclasses.replace(baseline, network=a.network, lost_load=a.lost_load)
+                for a in side(baseline.network, conf)]
+        after = [_build_finance_case(a.network, cfg, fin, result_df=_live_result_df,
+                                     lost_load=a.lost_load, owner=owner,
+                                     extra_assets=extra_assets, baseline=other,
+                                     degradation=None)
+                 for a, other in zip(aged, aged_baselines)]
         out = A.with_ageing(case, after, units, points, weights, cf_weights, years)
         # Bought energy the aged solve reached is aged now.
         aged_contracts = {f"bought_energy_not_aged:{ln.contract_id}" for t in out.templates
                           for ln in t.lines if ln.key.startswith("ageing:")}
         out = dataclasses.replace(out, flags=tuple(f for f in out.flags if f not in aged_contracts))
+        if any(ln.key.startswith("ageing:")
+               for t in out.templates + out.counterfactual for ln in t.lines):
+            flags.append("ageing_between_solves:"
+                         + "+".join(f"{share * 100:g}" for share in A.LOSS_POINTS))
         # The figure sums the snapshots by their weights: one year's worth, or not.
         hours = [_period_year_and_hours(n, p)[1] for p in _periods(n)]
         over = "" if len(hours) == 1 and 8759.0 <= hours[0] <= 8785.0 else ":periods"
-        more = A.unserved_mwh(aged.network, aged.lost_load) - A.unserved_mwh(n, lost_load)
+        # The last point is the full loss: the most that goes unserved.
+        more = A.unserved_mwh(aged[-1].network, aged[-1].lost_load) - A.unserved_mwh(n, lost_load)
         if more > 0.5:
             flags.append(f"ageing_unserved_mwh:{_num(round(more, 1))}{over}")
         if any(not _switched_off(n, comp, name)
@@ -3117,7 +3137,7 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
             flags.append("ageing_battery_life_from_plan")
         if stands:
             flags.append("ageing_on_both_sides")
-            more = (A.unserved_mwh(aged_baseline.network, aged_baseline.lost_load)
+            more = (A.unserved_mwh(aged_baselines[-1].network, aged_baselines[-1].lost_load)
                     - A.unserved_mwh(baseline.network, baseline.lost_load))
             if more > 0.5:
                 flags.append(f"ageing_unserved_today_mwh:{_num(round(more, 1))}{over}")
@@ -3126,9 +3146,9 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         out = A.not_established(case, units, exc.reason)
     except FinanceRefused as exc:
         out = A.not_established(case, units, f"aged_case_refused:{exc.code}")
-    finally:
-        if stats is not None:
-            stats["ageing_solves"] = solves
+    # Not in a `finally`: a solve that raised ran and was not counted, so the count stays unset.
+    if stats is not None:
+        stats["ageing_solves"] = solves
     return dataclasses.replace(out, flags=tuple(dict.fromkeys(out.flags + tuple(flags))))
 
 
@@ -3544,6 +3564,9 @@ def _canon(o):
         # A line that grows at a rate (E5-08) keeps its hash.
         if isinstance(o, TemplateLine) and o.amount_by_year == ():
             del out["amount_by_year"]
+        # A line that counts in full every year (E5-21) keeps its hash.
+        if isinstance(o, TemplateLine) and o.year_weight == ():
+            del out["year_weight"]
         # E5-02 likewise: a line that buys no product, a hand case's templates, an analytic basis.
         if isinstance(o, TemplateLine) and not o.product:
             del out["product"]

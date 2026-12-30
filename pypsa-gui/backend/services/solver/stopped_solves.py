@@ -16,6 +16,7 @@ import functools
 import logging
 import math
 import re
+import threading
 
 import linopy
 import numpy as np
@@ -62,6 +63,27 @@ def holds(model: linopy.Model, primal) -> bool:
     return not ((above & (sense != ">")) | (below & (sense != "<"))).any()
 
 
+#: The key of `network.meta` that says the plan kept there is a solve's stop at a limit (its condition).
+META_KEY = "stopped_early"
+#: The last kept stop of this thread since `begin`.
+_kept = threading.local()
+
+
+def begin() -> None:
+    _kept.condition = None
+
+
+def seen() -> str | None:
+    """The condition of a solve of this thread since `begin` that kept a plan not proven the cheapest, else None."""
+    return getattr(_kept, "condition", None)
+
+
+def stopped(n, condition: str = "optimal") -> str | None:
+    """Why the solved `n`, or a solve of it that ended with `condition`, is not proven the cheapest; else None."""
+    kept = (getattr(n, "meta", None) or {}).get(META_KEY)
+    return kept or (None if condition in ("optimal", "ok") else condition)
+
+
 def _valid(model: linopy.Model, result) -> bool:
     solution = result.solution
     if solution is None or not len(solution.primal):
@@ -88,6 +110,8 @@ def install() -> None:
             logger.warning("The solver stopped (%s) without a valid plan.", condition)
             result.status.status = SolverStatus.warning
             result.solution = Solution()
+        if result.status.is_ok and condition != "optimal":
+            _kept.condition = condition
         return plain(self, result, *args, **kwargs)
 
     setattr(assign_result, RULE, True)
