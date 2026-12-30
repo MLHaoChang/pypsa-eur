@@ -39,8 +39,8 @@ __all__ = [
     "RareOutage",
     "draw_chances",
     "expected_pocket_outages",
-    "expected_state_outages",
     "joint_chance",
+    "expected_state_outages",
     "joint_line",
     "left_out",
     "quoted",
@@ -68,6 +68,10 @@ DECIDE_DRAWN = 30.0
 #: Extra simulations for one result: each costs as much as the one it corrects, on every plan a loop tries.
 MAX_EXTRA_RUNS = 8
 
+#: The ``kind`` of the line for loads that no open branch joins (``connected.SeparatedLoads``): no outage, so no
+#: number of draws settles it.
+APART = "separated parts"
+
 #: Feeders of one pocket whose joint outage is worked out exactly; its table has 2^n entries. ``_feeder_cuts`` looks at
 #: as many combinations; with more Links it lists each of them alone.
 MAX_JOINT_FEEDERS = 10
@@ -87,13 +91,20 @@ class RareOutage:
     chance: tuple
     hours: tuple
     mwh: tuple
-    draws_needed: int
+    draws_needed: int | None
     place: tuple = ()
+    #: Per period, the chance that the thing is out at all, also in steps where it could give nothing: what
+    #: ``_with_certain`` brings about in every draw. Empty: the same as ``chance``.
+    touched: tuple = ()
     counted: tuple = ()
     chain: object = dataclasses.field(default=None, compare=False, repr=False)
     levels: tuple = ()  # of a plant: per period, how many of its units at once (0: not rare)
     #: the draws with such an outage that ``draws_needed`` is worked out for
     least: float = MIN_DRAWN
+    #: What the chain takes out (``_chains``), for the steps in which that could give something.
+    members: tuple = ()
+    #: For ``APART``: the time steps without the connection, in words.
+    when: str = ""
 
 
 def touch_probability(q: float, mttr_hours: float, steps: int, step_h=None) -> float:
@@ -116,6 +127,35 @@ def _share_out(chain, step_h=None) -> float:
     )
 
 
+def serving_chance(q: float, mttr_hours: float, serves, step_h=None) -> float:
+    """The chance that a unit is out in at least one of the steps ``serves`` marks, whenever that outage began, from
+    the chain that is drawn. Between two marked steps the memory of being up fades by (1 - p_fail - p_repair) per step
+    towards the share of time that step's chain is up; above 1 - q where a repair is shorter than a step."""
+    from services.adequacy.mc import transition_probs
+
+    at = np.flatnonzero(serves)
+    if float(q) <= 0.0 or not at.size:
+        return 0.0
+    if step_h is None:
+        t = transition_probs(q, mttr_hours)
+        by_step, which = [t], np.zeros(len(serves), dtype=int)
+    else:
+        lengths, which = np.unique(np.asarray(step_h, dtype=float), return_inverse=True)
+        by_step = [transition_probs(q, mttr_hours, step_h=float(d)) for d in lengths]
+    if len({t.q for t in by_step}) == 1:
+        q = by_step[0].q
+        keeps = np.array([1.0 - t.p_fail - t.p_repair for t in by_step])[which]
+        memory = np.multiply.reduceat(keeps[: at[-1]], at[:-1]) if at.size > 1 else 1.0
+        return float(1.0 - (1.0 - q) * np.prod(1.0 - q + q * memory))
+    never, up = 1.0, 1.0 - by_step[which[0]].q
+    marked = np.asarray(serves, dtype=bool).tolist()
+    for h, k in enumerate(which[: at[-1] + 1].tolist()):
+        if marked[h]:
+            never, up = never * up, 1.0
+        up = up * (1.0 - by_step[k].p_fail) + (1.0 - up) * by_step[k].p_repair
+    return float(1.0 - never)
+
+
 def _stores(inputs, areas) -> list:
     return [
         *inputs.storage,
@@ -132,16 +172,28 @@ def _stores_alike(stores) -> bool:
             None if x is None else np.asarray(x).tobytes()
             for x in (s.capacity_series, s.energy_series)
         )
-        return s.p_nom_mw, s.e_nom_mwh, s.eff_store, s.eff_dispatch, series
+        on = tuple(
+            None if when is None else np.asarray(when, dtype=bool).tobytes()
+            for when in (getattr(s, "connected", None), getattr(s, "chargeable", None))
+        ) + tuple((group, most.tobytes()) for group, most in getattr(s, "limits", ()))
+        return s.p_nom_mw, s.e_nom_mwh, s.eff_store, s.eff_dispatch, series, on
 
     return len({shape(s) for s in stores}) <= 1
 
 
-def _serves(unit, start: int, end: int) -> bool:
-    cs = getattr(unit, "capacity_series", None)
-    if cs is not None:
-        return bool(np.any(np.asarray(cs)[start:end] > 0.0))
-    return float(unit.capacity_mw) > 0.0
+def _serving(unit, start: int, end: int, behind=()) -> np.ndarray:
+    """The steps in which the unit could give something, to a load or, being one of ``behind`` (``aside.Aside``), to a
+    store: an outage outside them changes nothing (E4-38)."""
+    out = np.full(end - start, getattr(unit, "capacity_mw", 1.0) > 0.0)
+    for series in (
+        getattr(unit, "capacity_series", None),
+        getattr(unit, "profile", None),
+    ):
+        if series is not None:
+            out &= np.asarray(series)[start:end] > 0.0
+    if any(unit.name in a.units for a in behind):
+        out |= np.asarray(unit.aside)[start:end] > 0.0
+    return out
 
 
 def _feeder_cuts(p, inputs):
@@ -296,18 +348,34 @@ def _marked(chains, i: int, levels) -> tuple:
     )
 
 
-def _touched(inputs, chain, k: int, repeats: int, level: int = 0) -> float:
-    """The chance that a draw holds an outage of ``chain`` in period ``k`` or in ``repeats`` repeats before it; of a
-    plant, one of ``level`` or more of its units at once."""
+def _served_steps(inputs, members, start: int, end: int) -> np.ndarray:
+    """The steps in which one of ``members`` could give something; all of them without ``members``."""
+    if not members:
+        return np.ones(end - start, dtype=bool)
+    behind = getattr(inputs, "aside", ())
+    return np.logical_or.reduce([_serving(u, start, end, behind) for u in members])
+
+
+def _touched(inputs, chain, k: int, repeats: int, level: int = 0, members=()) -> float:
+    """The chance that a draw holds an outage of ``chain`` in period ``k`` or in ``repeats`` repeats before it, in a
+    step in which one of ``members`` could give something (in any step without ``members``); of a plant, one of
+    ``level`` or more of its units at once."""
     from services.adequacy.plant_chain import reach_probability
 
     _label, start, end = inputs.periods[k]
     repeats = repeats if repeated(inputs)[k] else 0
-    if level:
-        return reach_probability(chain, level, start, end, inputs.step_h, repeats)[0]
     times = 1 + repeats
+    serves = _served_steps(inputs, members, start, end)
+    if level:
+        return reach_probability(
+            chain, level, start, end, inputs.step_h, repeats, np.tile(serves, times)
+        )[0]
     step_h = None if inputs.step_h is None else np.tile(inputs.step_h[start:end], times)
-    return touch_probability(chain.q, chain.mttr_hours, (end - start) * times, step_h)
+    if serves.all():
+        return touch_probability(
+            chain.q, chain.mttr_hours, (end - start) * times, step_h
+        )
+    return serving_chance(chain.q, chain.mttr_hours, np.tile(serves, times), step_h)
 
 
 def _out_of_time(line: RareOutage, inputs, k: int) -> float:
@@ -323,15 +391,20 @@ def _out_of_time(line: RareOutage, inputs, k: int) -> float:
 
 def _in_run_up(line: RareOutage, inputs, plan) -> RareOutage:
     """``line`` with the chances of a simulation whose run-up is ``plan``."""
-    if plan is None:
-        return dataclasses.replace(line, chance=line.counted)
+    repeats = 0 if plan is None else plan.repeats
     chance = tuple(
-        _touched(inputs, line.chain, k, plan.repeats, level) if p > 0.0 else 0.0
+        _touched(inputs, line.chain, k, repeats, level, line.members)
+        if p > 0.0
+        else 0.0
         for k, (p, level) in enumerate(
             zip(line.counted, line.levels or itertools.repeat(0))
         )
     )
-    return dataclasses.replace(line, chance=chance)
+    touched = tuple(
+        _touched(inputs, line.chain, k, repeats, level)
+        for k, level in zip(range(len(chance)), line.levels or itertools.repeat(0))
+    )
+    return dataclasses.replace(line, chance=chance, touched=touched)
 
 
 def _draws(n: int, rare, inputs, plan) -> int:
@@ -388,14 +461,19 @@ def draw_chances(inputs, most: int, *, areas=(), least=DECIDE_DRAWN):
         plant, out = bool(getattr(chain, "shares", ())), []
         for k, (_label, start, end) in enumerate(inputs.periods):
             level = 0
-            if members and not any(_serves(u, start, end) for u in members):
+            serves = _served_steps(inputs, members, start, end)
+            if not serves.any():
                 out.append(0.0)
                 continue
             if plant:
-                first = _first_rare(chain, most, start, end, inputs.step_h, least)[0]
+                first = _first_rare(
+                    chain, most, start, end, inputs.step_h, least, serves
+                )[0]
                 level = first - 1 if first else units_built(chain, start)
             out.append(
-                _touched(inputs, chain, k, 0, level) if level or not plant else 0.0
+                _touched(inputs, chain, k, 0, level, members)
+                if level or not plant
+                else 0.0
             )
         yield out
 
@@ -407,9 +485,10 @@ def _all_certain(inputs, areas, rare) -> tuple:
 
 
 def _first_rare(
-    u, n: int, start: int, end: int, step_h, least=MIN_DRAWN
+    u, n: int, start: int, end: int, step_h, least=MIN_DRAWN, serves=None
 ) -> tuple[int, float]:
-    """``(j, chance)`` of a plant: the fewest units down at once that ``n`` draws hold fewer than ``least`` times.
+    """``(j, chance)`` of a plant: the fewest units down at once, in a step that ``serves`` marks, that ``n`` draws
+    hold fewer than ``least`` times.
     More than j at once are part of it; fewer are drawn often enough."""
     from services.adequacy.plant_chain import reach_probability, units_built
 
@@ -417,7 +496,7 @@ def _first_rare(
     found = (0, 0.0)
     while low <= high:
         j = (low + high) // 2
-        chance = reach_probability(u, j, start, end, step_h)[0]
+        chance = reach_probability(u, j, start, end, step_h, 0, serves)[0]
         if n * chance < least:
             found, high = (j, chance), j - 1
         else:
@@ -444,12 +523,13 @@ def rare_outages(
         plant = bool(getattr(chain, "shares", ()))
         for k, (_label, start, end) in enumerate(inputs.periods):
             level = 0
-            if members and not any(_serves(u, start, end) for u in members):
-                p = 0.0
-            elif plant:
-                level, p = _first_rare(chain, n, start, end, inputs.step_h, least)
+            if plant:
+                serves = _served_steps(inputs, members, start, end)
+                level, p = _first_rare(
+                    chain, n, start, end, inputs.step_h, least, serves
+                )
             else:
-                p = _touched(inputs, chain, k, 0)
+                p = _touched(inputs, chain, k, 0, 0, members)
             rare = 0.0 < n * p < least
             counted.append(p if rare else 0.0)
             levels.append(level if rare else 0)
@@ -469,19 +549,21 @@ def rare_outages(
                     (),
                     needed,
                     place,
-                    tuple(counted),
-                    chain,
-                    tuple(levels) if plant else (),
-                    least,
+                    counted=tuple(counted),
+                    chain=chain,
+                    levels=tuple(levels) if plant else (),
+                    least=least,
+                    members=tuple(members),
                 )
             )
+    plan = None
     if out and store:
         # E4-35: with stores an outage before the counted hours can cost some of
         # them, so a line is weighed by the chance of one in the run-up or in
         # them, whose length is that of a simulation that holds such outages.
         # Whether it is drawn often enough goes by the counted hours alone.
         plan = plan_of(*_all_certain(inputs, areas, out))
-        out = [_in_run_up(line, inputs, plan) for line in out]
+    out = [_in_run_up(line, inputs, plan) for line in out]
 
     def bound(line):
         """At most every hour of a draw with an outage, without a store only the outage's own."""
@@ -498,7 +580,54 @@ def rare_outages(
             ),
         )
 
-    return [bound(line) for line in out]
+    return [bound(line) for line in out] + _apart(inputs, areas)
+
+
+def _short_at_most(inputs, apart: bool) -> np.ndarray:
+    """The most MW that can be short per hour: demand less the wind and PV,
+    and where loads lie apart all of it, since the wind may serve another part."""
+    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    return (
+        load if not apart or inputs.demand is None else np.maximum(load, inputs.demand)
+    )
+
+
+def _apart(inputs, areas) -> list[RareOutage]:
+    """Hours in which some supply has more than the loads it reaches can use (``surplus``, E4-38). The simulation
+    gives the rest to the other loads, so its shortfall is the least there can be: each of these hours may be short as
+    well, and with a store every hour of the period, since energy it lent to the wrong part is missing later."""
+    from services.adequacy.connected import time_steps
+
+    weights = np.asarray(inputs.weights, dtype=float)
+    load = _short_at_most(inputs, True)
+    store = bool(_stores(inputs, areas))
+    out = []
+    for side in (inputs, *(a.grid for a in areas if a.grid is not None)):
+        hidden = getattr(side, "hidden", None)
+        if hidden is None:
+            continue
+        # What a grid gives too much is missing in the hub, up to its demand.
+        most = np.minimum(hidden.mw, load) if side is inputs and not store else load
+        some, hours, mwh = [], [], []
+        for _label, start, end in inputs.periods:
+            on = hidden.hours[start:end]
+            w = weights[start:end] * (float(on.any()) if store else on)
+            some.append(float(on.any()))
+            hours.append(float(w.sum()))
+            mwh.append(float((w * most[start:end]).sum()))
+        out.append(
+            RareOutage(
+                hidden.phrase,
+                APART,
+                tuple(some),
+                tuple(hours),
+                tuple(mwh),
+                None,
+                (),
+                when=time_steps(hidden.hours),
+            )
+        )
+    return out
 
 
 def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
@@ -509,7 +638,7 @@ def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
     if not any(p.units or p.stores for p in inputs.pockets):
         return out
     for line in rare_outages(inputs, n_samples, areas=areas):
-        if line.place[0] == "pockets":
+        if line.place and line.place[0] == "pockets":
             _, k, (names, _q, _mttr) = line.place
             has = tuple(x > 0.0 for x in line.counted)
             out.setdefault(inputs.pockets[k].name, []).append((frozenset(names), has))
@@ -522,10 +651,15 @@ def _stage_line(r: RareOutage, k: int, row: dict, res: dict) -> dict:
     return {
         "name": r.name.removeprefix("link:"),
         "kind": r.kind,
-        "expected_draws": r.chance[k] * int(res["n_samples"]),
-        "draws_needed": math.ceil(r.least / r.chance[k]),
+        "expected_draws": None
+        if r.kind == APART
+        else r.chance[k] * int(res["n_samples"]),
+        "draws_needed": None
+        if r.kind == APART or not r.chance[k]
+        else math.ceil(r.least / r.chance[k]),
         "upper_h_per_year": r.hours[k] / years,
         "upper_h": r.hours[k],
+        **({"when": r.when} if r.when else {}),
     }
 
 
@@ -535,7 +669,7 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
     if not rare:
         return res
     weights = np.asarray(inputs.weights, dtype=float)
-    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    load = _short_at_most(inputs, any(r.kind == APART for r in rare))
     blocks = [(lab, slice(s, e)) for lab, s, e in inputs.periods]
     out = dict(res)
     by_period = dict(res.get("by_period") or {})
@@ -580,11 +714,14 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
         {
             "name": r.name.removeprefix("link:"),
             "kind": r.kind,
-            "expected_draws": min(p for p in r.counted or r.chance if p > 0.0)
+            "expected_draws": None
+            if r.kind == APART
+            else min(p for p in r.counted or r.chance if p > 0.0)
             * int(res["n_samples"]),
             "draws_needed": r.draws_needed,
             "upper_h_per_year": sum(r.hours) / years,
             "upper_h": sum(r.hours),
+            **({"when": r.when} if r.when else {}),
         }
         for r in rare
     ]
@@ -599,10 +736,18 @@ def _upper_ends(res: dict, inputs) -> tuple:
     )
 
 
-def _at_most(line: RareOutage, ends: tuple) -> RareOutage:
-    """``line``, or the chance x ``ends`` where that is lower: per period, what a run may hold when it has an outage."""
+def _at_most(line: RareOutage, ends: tuple, draws: int) -> RareOutage:
+    """``line``, or the chance x ``ends`` where that is lower: per period, what a run may hold when it has an outage.
+    A run whose outages mostly fall where the unit gives nothing says too little about the rest: ``line`` stays."""
+    touched = line.touched or line.chance
+    told = [
+        p > 0.0 and draws * c / p >= DECIDE_DRAWN for c, p in zip(line.chance, touched)
+    ]
     hours, mwh = (
-        tuple(min(x, p * end) for x, p, end in zip(old, line.chance, new))
+        tuple(
+            min(x, p * end) if ok or x == 0.0 else x
+            for x, p, end, ok in zip(old, touched, new, told)
+        )
         for old, new in zip((line.hours, line.mwh), ends)
     )
     return dataclasses.replace(line, hours=hours, mwh=mwh)
@@ -768,11 +913,29 @@ def _with_lines(
     return raise_upper_end(res, rare, inputs)
 
 
-def sharpened(
-    res: dict, rare, inputs, run, *, areas=(), passes=None, stop_event=None, draws=None
+def sharpened(res: dict, rare, inputs, run, **kw) -> list[RareOutage]:
+    """``_sharpened`` for the outages among ``rare``; no run lowers the line of separated parts."""
+    apart = [line for line in rare if line.kind == APART]
+    outages = [line for line in rare if line.kind != APART]
+    if not outages:
+        return apart
+    return _sharpened(res, outages, inputs, run, beside=apart, **kw) + apart
+
+
+def _sharpened(
+    res: dict,
+    rare,
+    inputs,
+    run,
+    *,
+    areas=(),
+    passes=None,
+    stop_event=None,
+    draws=None,
+    beside=(),
 ) -> list[RareOutage]:
     """``rare`` with lower lines where a run says so (``with_rare_outages``). ``draws`` per run, those of ``res`` if
-    None."""
+    None. ``beside``: lines that ``passes`` counts as well and no run lowers."""
     from services.adequacy.mc import BatchStopped, rule_applies
 
     n = int(draws or res["n_samples"])
@@ -780,7 +943,9 @@ def sharpened(
     def settled(lines):
         if stop_event is not None and stop_event.is_set():
             return True
-        return passes is not None and passes(raise_upper_end(res, lines, inputs))
+        return passes is not None and passes(
+            raise_upper_end(res, [*lines, *beside], inputs)
+        )
 
     def simulated(hub, sides, lines):
         """The run and ``lines`` with its chances: its run-up is longer where such an outage settles slowly."""
@@ -806,7 +971,7 @@ def sharpened(
         runs_left -= 1
         run_of_all, rare = together
         ends = _upper_ends(run_of_all, inputs)
-        rare = [_at_most(line, ends) for line in rare]
+        rare = [_at_most(line, ends, int(run_of_all["n_samples"])) for line in rare]
     rare.sort(key=lambda line: -sum(line.hours))
     for i in range(min(len(rare), runs_left)):
         if settled(rare):
@@ -819,7 +984,7 @@ def sharpened(
             break
         run_of_it, [line] = alone
         ends = _upper_ends(raise_upper_end(run_of_it, rare[i + 1 :], inputs), inputs)
-        rare[i] = _at_most(line, ends)
+        rare[i] = _at_most(line, ends, int(run_of_it["n_samples"]))
     return rare
 
 
@@ -996,7 +1161,8 @@ def left_out(inputs, n_samples: int, *, areas=(), states=None) -> bool:
         for name, draws in expected_pocket_outages(inputs, n_samples).items()
         for x in (by_state[name].values() if name in by_state else [draws])
     ]
-    return bool(rare_outages(inputs, n_samples, areas=areas)) or any(
+    rare = rare_outages(inputs, n_samples, areas=areas)
+    return any(r.kind != APART for r in rare) or any(
         0.0 < x < MIN_DRAWN for x in pockets
     )
 
@@ -1007,6 +1173,18 @@ def quoted(names, most: int = 5) -> str:
     if len(said) > most:
         return f"{', '.join(said[:most])} and {len(said) - most} more"
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
+
+
+def _apart_text(lines: list[dict]) -> str:
+    gone = " or ".join(
+        f"{x['name']} in {x.get('when') or 'some time steps'}" for x in lines
+    )
+    return (
+        f"No open connection {gone}. The simulation adds up all supply "
+        "as if there were one, so a surplus in one part may hide a shortfall in another. The upper end of the range "
+        f"therefore counts what that may hide: up to {sum(x['upper_h_per_year'] for x in lines):,.4g} h/yr. More draws "
+        "can't settle it: join the parts, or study each one on its own."
+    )
 
 
 def outages_of(names) -> str:
@@ -1020,6 +1198,22 @@ def outages_of(names) -> str:
 def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     """Why a pass is withheld, in the user's words: which outages the runs hardly hold, what they may add, and what
     settles it (UX (68))."""
+    apart = [x for x in lines if x.get("kind") == APART]
+    if apart:
+        rest = [x for x in lines if x.get("kind") != APART]
+        said = [
+            _apart_text(apart),
+            *(
+                [
+                    rare_text(rest, n_samples, max_draws).replace(
+                        "settle it", "settle that part"
+                    )
+                ]
+                if rest
+                else []
+            ),
+        ]
+        return " ".join(said)
     from services.adequacy.joint_outages import EVERYTHING
 
     single = [x for x in lines if x["name"] != SEVERAL]

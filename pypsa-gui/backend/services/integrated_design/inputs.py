@@ -79,6 +79,10 @@ RULE_MODULES = (
             "critical_feeders",
             "critical_load",
             "link_supply",
+            "connected",
+            "supply_reach",
+            "surplus",
+            "aside",
             "lole_verdict",
             "occurrence",
             "rare_outages",
@@ -551,6 +555,12 @@ def take(ctx, project_dir, into) -> Taken:
         return Taken(ctx.network.copy(), own, code, net, found, pins)
     finally:
         ctx.mutation_lock.release()
+
+
+def was_busy(found: Now) -> bool:
+    """Whether a change or another read kept ``now`` from reading the project, which is open."""
+    own = (OUTAGE_INPUTS, SOLVED_SIZES, SETTINGS, SOLVE_RULES)
+    return found.network.note == study_chain.BUSY or all(found.pins[x] is None for x in own)  # fmt: skip
 
 
 def now(project_dir, ctx=None) -> Now:

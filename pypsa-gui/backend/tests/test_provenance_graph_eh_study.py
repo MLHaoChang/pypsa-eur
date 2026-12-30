@@ -1053,6 +1053,18 @@ def test_what_the_study_leaves_out_is_no_input_of_it(assumed):
     assert _row_steps(after) == _row_steps(before)
 
 
+def test_what_the_study_read_from_the_connections_is_no_input_of_it(assumed):
+    """E4-38: a supply without an open connection is worked out from the network, so the study stays comparable."""
+    from services.adequacy.run_assumptions import supply_reach_rows
+
+    before = explain_study_figure("expected_shortfall")
+    rows = assumed.solver_state["eh_study"]["assumptions"]
+    rows += supply_reach_rows([("left_out", "Supply “wind” is not counted.")])
+    after = explain_study_figure("expected_shortfall")
+    assert after["outcome"]["state"] == "fresh"
+    assert _row_steps(after) == _row_steps(before)
+
+
 def test_real_run_assumptions_rows_read_fresh_when_unchanged(assumed):
     out = explain_study_figure("expected_shortfall")
     assert out["outcome"]["state"] == "fresh"

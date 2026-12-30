@@ -6,6 +6,7 @@ battery bridges. A repair time under one hour counts as entered in the reliabili
 
 from __future__ import annotations
 
+import itertools
 import math
 from types import SimpleNamespace
 
@@ -448,3 +449,30 @@ def test_the_simulation_draws_a_plants_units_as_often_as_entered():
     assert law.stationary @ np.arange(4) / 3 == pytest.approx(DRAWN)
     with pytest.raises(MissingRepairTimeError):
         plant_chain.law_at(_plant(mttr_hours=float("nan")), 3, 0)
+
+
+@pytest.mark.parametrize("lengths", [None, [1.0, 3.0, 1.0, 0.5, 3.0, 1.0]])
+@pytest.mark.parametrize("hours", [0.25, 2.0, 40.0])
+def test_an_outage_in_the_steps_that_count_has_the_chance_that_is_drawn(hours, lengths):
+    """E4-38 counts an outage only where the unit reaches a load: every path of the chain, summed."""
+    q, serves = 0.05, np.array([False, True, False, False, True, True])
+    step = [
+        mc.transition_probs(q, hours, step_h=d) for d in lengths or [1.0] * len(serves)
+    ]
+    never = 0.0
+    for path in itertools.product([True, False], repeat=len(serves)):
+        if not all(up for up, counts in zip(path, serves) if counts):
+            continue
+        chance = 1.0 - step[0].q if path[0] else step[0].q
+        for t, was, now in zip(step, path, path[1:]):
+            down = t.p_fail if was else 1.0 - t.p_repair
+            chance *= 1.0 - down if now else down
+        never += chance
+    step_h = None if lengths is None else np.array(lengths)
+    found = rare_outages.serving_chance(q, hours, serves, step_h)
+    assert found == pytest.approx(1.0 - never, rel=1e-9)
+    # In every step: the chance that a draw holds an outage at all.
+    always = rare_outages.serving_chance(q, hours, serves | True, step_h)
+    assert always == pytest.approx(
+        rare_outages.touch_probability(q, hours, len(serves), step_h), rel=1e-9
+    )

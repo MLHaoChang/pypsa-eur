@@ -140,5 +140,6 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(
     # The demo's figure, pinned (measured 2026-12-04 with DC chain 45's battery
     # degradation; 4,588,396 before it, measured 2026-10-19; 3,034,836 until the
     # sizing paid for cell wear, 2026-12-22; 4,013,874 before the island rows were on,
-    # MG-REPAIR-1): re-derive it if the plan or the solver changes, never loosen the tolerance.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(2_255_804.0, rel=0.01)
+    # MG-REPAIR-1; 2,255,804 before END-VALUE-1): re-derive it if the plan or the solver
+    # changes, never loosen the tolerance.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(2_400_866.0, rel=0.01)

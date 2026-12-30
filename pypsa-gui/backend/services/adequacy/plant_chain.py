@@ -165,28 +165,33 @@ def units_built(u, step: int) -> int:
     return len(built_shares(u.shares, built)) or (1 if built > 0.0 else 0)
 
 
-def reach_chances(laws, level: int, m: int) -> np.ndarray:
+def reach_chances(laws, level: int, m: int, serves=None) -> np.ndarray:
     """``(len(laws) + 1, m + 1)``: at each step, given how many units are down then, the chance that ``level`` or more
-    of the ``m`` are down at once by the end. ``laws``: the plant's law for each change of step."""
+    of the ``m`` are down at once by the end, in a step that ``serves`` marks (None: in any). ``laws``: the plant's
+    law for each change of step."""
     g = np.ones((len(laws) + 1, m + 1))
     g[-1, :level] = 0.0
+    if serves is not None and not serves[-1]:
+        g[-1] = 0.0
     for t in range(len(laws) - 1, -1, -1):
-        g[t, :level] = laws[t].transitions[:level] @ g[t + 1]
+        counts = level if serves is None or serves[t] else m + 1
+        g[t, :counts] = laws[t].transitions[:counts] @ g[t + 1]
     return g
 
 
 def reach_probability(
-    u, level: int, start: int, end: int, step_h=None, repeats: int = 0
+    u, level: int, start: int, end: int, step_h=None, repeats: int = 0, serves=None
 ) -> tuple[float, float]:
     """``(chance that ``level`` or more units of the plant ``u`` are down at once in the steps from ``start`` to
-    ``end`` or in ``repeats`` repeats before them, share of the time they are)``."""
+    ``end`` or in ``repeats`` repeats before them, share of the time they are)``. ``serves``: only the steps it
+    marks count for the chance, one entry per step, the repeats first."""
     m = units_built(u, start)
     if level > m:
         return 0.0, 0.0
     laws = laws_between(u, m, start, end, step_h)
     laws = [*laws, law_at(u, m, end - 1, step_h)] * repeats + laws
     first = law_at(u, m, start, step_h)
-    g = reach_chances(laws, level, m)
+    g = reach_chances(laws, level, m, serves)
     return float(first.stationary @ g[0]), max(
         float(x.stationary[level:].sum())
         for x in {id(y): y for y in (first, *laws)}.values()

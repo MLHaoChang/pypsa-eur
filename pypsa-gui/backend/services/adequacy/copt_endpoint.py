@@ -15,6 +15,7 @@ from services.adequacy.run_assumptions import (
     loads_off_rows,
     maintenance_row,
     voll_is_set,
+    supply_reach_rows,
     voll_missing_row,
 )
 from services.adequacy.worksheet import mark_legacy_delta_eue
@@ -134,6 +135,7 @@ def build_copt_payload(
         exact = exact_import_metrics(zonal)
         metrics = exact_headline(metrics, exact)
         statements = with_rounding(statements, exact)
+    said = {text for _kind, text in inputs.reach}  # the assumptions name them
     rows, _ranking = _rank_import_links_once(
         analysis["rows"], {"import_units": _supply_link_of(inputs)})
     split = analysis["split"]
@@ -178,7 +180,8 @@ def build_copt_payload(
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
-        "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir),
+        "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir)
+        + supply_reach_rows(inputs.reach),
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,
@@ -235,7 +238,7 @@ def build_copt_payload(
             "left_out_feeders": left_out,
             "import_model": scope.import_model(),
             "statements": statements,
-            "notes": [*inputs.fleet_notes, *([note] if note else [])],
+            "notes": [*(x for x in inputs.fleet_notes if x not in said), *([note] if note else [])],
         },
         "fidelity_note": analysis["fidelity_note"],
         # Phase 12d: which units the engines masked in which period, by

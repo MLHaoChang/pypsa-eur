@@ -42,7 +42,9 @@ const args = process.argv.slice(2)
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback }
 const mode = opt('mode', 'short')
 assert(['short', 'full'].includes(mode), '--mode must be short or full')
-const SHORT_BUDGET_S = 300
+// A study draws until its goal is decided (E4-32), up to 256,000 draws: the longest template takes 211 s on a fast CI
+// runner and over 300 s on a slow one. Accuracy goes before speed here (ACCURACY-FIRST-1).
+const SHORT_BUDGET_S = 900
 // A wait on a UI condition (an element appears, enables, opens). It returns the moment the condition holds, so a
 // generous bound costs nothing on a fast run and stops a loaded CI runner failing a step on timing.
 const UI_WAIT_MS = 30000
