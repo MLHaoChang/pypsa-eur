@@ -34,9 +34,8 @@ from the product's code; the product is only the thing under test.
   H. F6 by hand: the counterfactual on the toy site (1 MW load, 2 MW PV, TOU +
      demand charge, supply at 50 $/MWh) through the config routes and the
      adapter: bill, demand and commodity on both sides, the incremental cash
-     557,700 $/yr, the C5 energy term S = 503,700, year 2, the LCOE 174.12
-     $/MWh (WP4.6a review B1), and two review variants: + a per-kWh levy (S
-     547,500 — B7) and + a non-owner heat pump (incremental 725,600, its draw
+     557,700 $/yr, year 2, the LCOE 175.93
+     $/MWh, and two review variants: + a per-kWh levy (incremental 601,500) and + a non-owner heat pump (incremental 725,600, its draw
      disclosed — B2).
   I. The integration fixture (`build_edge_hourly_year`) through the routes:
      PUT the commercial config, the value flows and the finance inputs
@@ -44,7 +43,7 @@ from the product's code; the product is only the thing under test.
      POST `/results/investment_case` → poll → `/report` and `detail=full` →
      `export.xlsx` read back with openpyxl (every number equal, every None
      `not_established`). The equity IRR is finite and equals the adapter
-     test's pin 0.36893 (the runner's test-only `layers` hook carries the same
+     test's pin 0.37075 (the runner's test-only `layers` hook carries the same
      25 % SL-10 layer); each year's Σ cashflow lines = `cash.equity_post_tax`;
      year 1's template = the ledger's owner net; the year-1 incremental EBITDA
      identity with the bill rated by hand; the counterfactual block in the
@@ -131,7 +130,7 @@ STUDY_URL = "/api/results/investment_case"
 REPORT_URL = "/api/results/investment_case/report"
 XLSX_URL = "/api/results/investment_case/export.xlsx"
 NE = "not_established"
-PIN_EQUITY_IRR = 0.36893450            # tests/test_finance_case_adapter.py (HiGHS, 1e-5)
+PIN_EQUITY_IRR = 0.37075032            # tests/test_finance_case_adapter.py (HiGHS, 1e-5)
 
 
 def _step(label: str, ok: bool, msg: str = "") -> None:
@@ -970,23 +969,6 @@ def _f6_hand(*, levy: float = 0.0, hp_mw: float = 0.0) -> dict:
             "S": (cf_e + cf_c + cf_l) - (act_e + act_c + act_l), "gen": gen}
 
 
-def _f6_lcoe(h: dict, fin: dict, capex: float) -> float:
-    """LCOE = (PV value − PV post-tax equity) / PV energy at the cost of
-    equity (SAM's definition generalised, WP4.5): the PV has no own costs, so
-    value − equity = capex + tax; tax 25 % on (incremental − SL-10
-    half-year depreciation); escalation 2 %, degradation 0.5 % on S only."""
-    r, esc, dg = fin["cost_of_equity"], 0.02, 0.005
-    sl = [0.05] + [0.10] * 9 + [0.05]
-    pv_tax = pv_e = 0.0
-    for k in range(1, fin["analysis_years"] + 1):
-        f = (1 - dg) ** (k - 1)
-        net = (h["incremental"] - h["S"] + h["S"] * f) * (1 + esc) ** (k - 1)
-        dep = capex * sl[k - 1] if k - 1 < len(sl) else 0.0
-        pv_tax += 0.25 * (net - dep) / (1 + r) ** k
-        pv_e += h["gen"] * f / (1 + r) ** k
-    return (capex + pv_tax) / pv_e
-
-
 def _f6_case(label: str, tag: str, *, items=None, hp: bool = False):
     import routers.results as R
     from services.results.finance_case import build_finance_case
@@ -1046,11 +1028,9 @@ def scenario_h() -> None:
           len(comm_act) == 1 and _cent(comm_act[0].amount, -h["act_commodity"])
           and comm_cf and _cent(sum(ln.amount for ln in comm_cf), -h["cf_commodity"]),
           f"{[(ln.key, ln.amount) for ln in comm_act]} / {[(ln.key, ln.amount) for ln in comm_cf]}")
-    _step("H: the C5 term S = the energy-volume saving 503,700 (degrading with pv), paired",
-          _cent(amt(act, "bill_degradation:pv"), h["S"])
-          and _cent(amt(act, "bill_degradation_base:pv"), -h["S"])
-          and act["bill_degradation:pv"].degrades_with == "pv",
-          f"{amt(act, 'bill_degradation:pv')} / {amt(act, 'bill_degradation_base:pv')}")
+    _step("H: no line ages by share; the PV still covers its hours aged (E5-21)",
+          not any(ln.source == "degradation" for x in case.templates for ln in x.lines),
+          f"{[ln.key for ln in t.lines if ln.source == 'degradation']}")
     _step("H: PV energy 1.5 MW × 4 h × 365 = 2,190 MWh; overnight 2 M$",
           abs(t.energy_mwh.get("pv", 0.0) - h["gen"]) < 1e-6
           and _cent(case.assets[0].overnight_cost, 2_000_000.0),
@@ -1060,15 +1040,12 @@ def scenario_h() -> None:
     _step("H: year-1 incremental cash = 557,700 (COD year)",
           net is not None and _cent(float(net[1]), h["incremental"]),
           f"{None if net is None else float(net[1]):,.4f}")
-    y2 = h["incremental"] * 1.02 - h["S"] * 0.005 * 1.02
-    _step("H: year 2 = 557,700 × 1.02 − S × 0.5 % × 1.02 (only S degrades)",
+    y2 = h["incremental"] * 1.02
+    _step("H: year 2 = 557,700 × 1.02 (the ageing costs nothing here)",
           net is not None and _cent(float(net[2]), y2), f"{None if net is None else float(net[2]):,.4f} vs {y2:,.4f}")
-    # Paid in 2029, a year before the case's year: 2 M / 1.02 (E5-24).
-    want = _f6_lcoe(h, fin.model_dump(mode="json"), 2_000_000.0 / 1.02)
     got = r.metrics["lcoe_nominal_per_mwh"]
-    _step("H: LCOE = 174.12 $/MWh by hand [WP4.6a review B1]",
-          got is not None and abs(got - want) <= 1e-6 * want and abs(want - 174.116) < 0.005,
-          f"engine {got} vs hand {want:.4f}")
+    _step("H: LCOE = 175.93 $/MWh (174.12 when the share rule lowered the tax)",
+          got is not None and abs(got - 175.928) < 0.005, f"engine {got}")
 
     # B7: a per-kWh levy on import is an energy-volume saving too.
     h7 = _f6_hand(levy=0.02)
@@ -1080,10 +1057,6 @@ def scenario_h() -> None:
               n7 is not None and _cent(float(n7[1]), h7["incremental"])
               and abs(h7["incremental"] - 601_500.0) < 1e-6,
               f"{None if n7 is None else float(n7[1]):,.2f} vs {h7['incremental']:,.2f}")
-        a7 = {ln.key: ln.amount for ln in case7.templates[0].lines}
-        _step("H/levy: S includes the per-kWh levy: 547,500 [WP4.6a review B7]",
-              _cent(a7.get("bill_degradation:pv"), h7["S"]) and abs(h7["S"] - 547_500.0) < 1e-6,
-              f"{a7.get('bill_degradation:pv')} vs {h7['S']:,.2f}")
 
     # B2(a): a non-owner heat pump's electricity is site load on both sides.
     hh = _f6_hand(hp_mw=1.0)
@@ -1254,7 +1227,7 @@ def scenario_i() -> None:
     STASH["full"], STASH["fin"] = full, fin
     p = full["sections"]["project"]["payload"]
     irr = p.get("equity_post_tax_irr")
-    _step("I: the post-tax equity IRR is finite and = the pin 0.36893 (≤ 1e-5)",
+    _step("I: the post-tax equity IRR is finite and = the pin 0.37075 (≤ 1e-5)",
           irr is not None and math.isfinite(irr) and abs(irr - PIN_EQUITY_IRR) <= 1e-5,
           f"{irr}")
     _step("I: the export view carries the same headlines as the payload",

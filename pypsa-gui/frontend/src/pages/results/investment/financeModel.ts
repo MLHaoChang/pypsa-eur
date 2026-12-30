@@ -1057,6 +1057,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   // E5-21: the effect of ageing comes from solving each side again with aged output.
   ageing_not_established: v => `The effect of solar and wind ageing is not established: ${ageingReasonWords(v)}. No figure that needs it is shown.`,
   ageing_on_both_sides: () => BOTH_SIDES_AGE,
+  ageing_battery_life_from_plan: () => 'Battery life is that of the plan’s own solve; the aged solves do not change it.',
   ageing_unserved_mwh: v => `With aged output, ${v} MWh more load goes unserved. Its penalty price is not counted as money.`,
   ageing_unserved_today_mwh: v => `On the site as it stands today, aged output leaves ${v} MWh more load unserved. Its penalty price is not counted as money.`,
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,

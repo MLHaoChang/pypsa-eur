@@ -308,3 +308,21 @@ def test_the_up_step_of_the_sensitivity_ages_a_unit_whose_stated_rate_is_0():
     up, _ = degradation_step(stated, 0.001)
     assert A.ageing_units(n, SimpleNamespace(**stated)) == ["solar"]
     assert A.ageing_units(n, SimpleNamespace(**up)) == ["solar", "wind"]
+
+
+def test_a_new_rate_solves_the_aged_side_again(reset_backend):
+    """The same plan with another rate is another aged solve: the cache holds both."""
+    _run(*_site(), rate=RATE)
+    again = _run(*_site(), rate=2 * RATE)
+    A.clear_cache()
+    assert _lines(again) == _lines(_run(*_site(), rate=2 * RATE))
+
+
+def test_a_battery_keeps_the_plans_life_and_the_case_says_so(reset_backend):
+    n, com = _site()
+    assert "ageing_battery_life_from_plan" not in _run(n, com).flags
+    n, com = _site()
+    n.add("StorageUnit", "bat", bus="b", p_nom=0.5, max_hours=2, build_year=2030)
+    com["value_flows"]["asset_owners"].append(
+        {"asset_id": "bat", "component": "StorageUnit", "owner": "site"})
+    assert "ageing_battery_life_from_plan" in _run(n, com).flags

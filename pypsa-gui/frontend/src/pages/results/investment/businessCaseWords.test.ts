@@ -61,6 +61,8 @@ describe('locked rows and model outputs in display names (walk 06, UX 2)', () =>
     expect(ledgerKeyWords('asset:fom:Generator:pv_plant')).toBe('PV plant')
     expect(ledgerKeyWords('contract:ppa:ppa_energy')).toBe('PPA energy')
     expect(ledgerKeyWords('bill_degradation:pv_plant')).toBe('Degradation, PV plant')
+    expect(ledgerKeyWords('ageing:pv_plant:asset:opex:Generator:pv_plant')).toBe('Ageing of PV plant, PV plant')
+    expect(ledgerKeyWords('ageing_base:pv_plant:bill:energy')).toContain('before ageing')
     // A name a person typed is kept.
     expect(ledgerKeyWords('contract:ppa:Wind PPA 2030')).toBe('Wind PPA 2030')
     // Two rows that would read alike read in full, never as twins.

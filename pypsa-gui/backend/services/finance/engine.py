@@ -53,6 +53,7 @@ from services.finance.added_energy import (
 )
 from services.finance.money_year import first_investment_factor
 from services.finance.case import (
+    base_line,
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
 from services.finance.cashflow import Operating, build_operating
@@ -673,7 +674,7 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
             return out
     keys = {ln.key for ln in lines}
     keys |= {ln.key for t in case.templates for ln in t.lines
-             if ln.source == DEGRADATION_SOURCE and ln.key.split(f":{ln.source_id}:", 1)[-1] in keys}
+             if ln.source == DEGRADATION_SOURCE and base_line(ln).key in keys}
     # The reported price is the earliest template's (its money year stated).
     first_t = min(case.templates, key=lambda t: t.first_year)
     ref = [ln for ln in first_t.lines if ln.key in keys and ln.price is not None]

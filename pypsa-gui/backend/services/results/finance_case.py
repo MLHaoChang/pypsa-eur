@@ -667,8 +667,7 @@ def _is_commodity(acc: _Acc) -> bool:
 
 def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int, inputs, vf,
                     owner: str, owned: set[tuple[str, str]], owner_gens: set[str],
-                    contracts: dict, fin, gen: dict[str, float | None],
-                    site_gens: list[str], gen_links: list[str], flags: list[str],
+                    contracts: dict, flags: list[str],
                     other_output: Collection[tuple[str, str]] = (),
                     products: Collection[str] = (),
                     premium_years: dict | None = None,
@@ -694,7 +693,7 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
             # whole difference escalates in one class (gatekeeper, #461; disclosed).
             flags.append(f"difference_line_single_class:{key}")
         if a.source == "contract":
-            linked, asset, _on_owner = _contract_link(c, owner_gens)
+            linked, asset, _ = _contract_link(c, owner_gens)
             amount = a.amount
             pct = getattr(c, "indexation_pct_per_year", None) if c is not None else None
             stream_p2 = key.rsplit(":", 1)[-1]
@@ -3108,6 +3107,8 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         more = A.unserved_mwh(aged.network, aged.lost_load) - A.unserved_mwh(n, lost_load)
         if more > 0.5:
             flags.append(f"ageing_unserved_mwh:{_num(round(more, 1))}")
+        if not (n.storage_units.empty and n.stores.empty):
+            flags.append("ageing_battery_life_from_plan")
         if stands:
             flags.append("ageing_on_both_sides")
             more = (A.unserved_mwh(aged_baseline.network, aged_baseline.lost_load)
@@ -3233,8 +3234,6 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     base_year = info[_key(periods[0])][0]
     extras, conversions = extras_to_case_money(tuple(extra_assets), fin, base_year)
     extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
-    site_gens = [g for g in _lp.site_generators(n, parsed) if not _switched_off(n, "Generator", g)]
-    gen_links = _lp.site_generating_links(n, parsed)
     gens: dict[str, dict[str, float | None]] = {}
     electricity: dict[str, dict[str, float | None]] = {}
     for p in periods:
@@ -3279,8 +3278,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             acc[k] = _owner_lines(led, inp, owner, k, said, contracts=contracts, owned_names=owned_names)
             lines[k] = _template_lines(acc[k], k=k, year=info[k][0], base_year=base_year,
                                        inputs=inp, vf=vf, owner=owner, owned=owned,
-                                       owner_gens=owner_gens, contracts=contracts, fin=fin,
-                                       gen=gens[k], site_gens=site_gens, gen_links=gen_links,
+                                       owner_gens=owner_gens, contracts=contracts,
                                        other_output=other_output, products=products, flags=said,
                                        premium_years=premium_years, exported=exported, starts=starts)
         return acc, lines

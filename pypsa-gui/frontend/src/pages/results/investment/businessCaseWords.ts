@@ -131,6 +131,12 @@ export function ledgerKeyWords(key: string, full = false): string {
     const w = parts.filter(p => ID.test(p) || p === last).map(p => (ID.test(p) ? idWords(p) : p))
     return w.filter((x, i) => x !== w[i - 1]).join(' · ')
   }
+  // A change from ageing, `ageing:<unit>:<key>` (`ageing_base:` is the line it is netted against).
+  if ((parts[0] === 'ageing' || parts[0] === 'ageing_base') && parts.length > 2) {
+    const unit = ID.test(parts[1]) ? idWords(parts[1]) : parts[1]
+    const of = ledgerKeyWords(parts.slice(2).join(':'), full)
+    return `Ageing of ${unit}, ${of}${parts[0] === 'ageing_base' ? ', before ageing' : ''}`
+  }
   return parts[0] === 'bill_degradation' ? `Degradation, ${name}` : name
 }
 

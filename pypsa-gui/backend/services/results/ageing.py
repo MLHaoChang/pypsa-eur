@@ -177,7 +177,10 @@ def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True)
     aged = aged_network(n, points)
     ruled = getattr(cfg, "island_constraints", False) \
         and not (getattr(n, "_island_facts", None) or {}).get("skipped")
-    key = B._key(aged, cfg, B.BaselinePlan(removed=(), kept=(), flags=()), B._island_sidecar(storage))
+    # The points too: the digest reads the solved frames, which a copy of `n`
+    # carries over unchanged, so another rate would hit the old solve.
+    key = B._key(aged, cfg, B.BaselinePlan(removed=(), kept=(), flags=()), B._island_sidecar(storage),
+                 supplies=[sorted(p.items()) for p in points])
     with _CACHE_LOCK:
         hit = _CACHE.get(key)
     if hit is not None:

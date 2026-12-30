@@ -909,7 +909,7 @@ def _half_size(n) -> dict | None:
 
 def _owned(case) -> list[TemplateLine]:
     """The lines of year 1, without the panels' ageing pair (it adds up to 0)."""
-    lines = [ln for ln in case.templates[0].lines if "bill_degradation" not in ln.key]
+    lines = [ln for ln in case.templates[0].lines if ln.source != "degradation"]
     assert all(ln.amount is not None for ln in lines)
     return lines
 

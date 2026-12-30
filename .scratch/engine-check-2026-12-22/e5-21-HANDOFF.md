@@ -3,7 +3,7 @@
 ## State
 
 Paused by the coordinator (USAGE-PRIO-1, owner) until 4 January 2027, 17:00 UTC: no finance review and no building before then.
-There is no product code and no PR. This branch, `claude/ageing-replacement-fuel`, holds the measurement and the plan.
+(Written before the build; the product code is on claude/ageing-both-sides.) There is no product code and no PR. This branch, `claude/ageing-replacement-fuel`, holds the measurement and the plan.
 
 Read `issues/e5-21-ageing-solar-costs-nothing-off-grid.md`, section "Measured again (2026-12-29, master) and plan".
 It has the table for the nine templates, the three faults of `_c5_pair` (`pypsa-gui/backend/services/results/finance_case.py`), methods A, B and C, four questions for finance, and the tests.

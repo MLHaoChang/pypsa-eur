@@ -393,8 +393,8 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     assert irr is not None and np.isfinite(irr)
     assert irr == pytest.approx(EQUITY_IRR_POST_TAX, abs=1e-5)
     # LCOE (review B1): the PV + BESS's own costs are the BESS's vom only (the
-    # commodity is no longer an "asset cost"; aged, the battery runs more, and its extra vom is
-    # a cost): 142.67 $/MWh (141.87 with ageing by share, 143.23 before E5-24),
+    # commodity is no longer an "asset cost"; ageing now takes less off the taxable income than
+    # the share rule did, so the tax in it is higher): 142.67 $/MWh (141.87 with ageing by share, 143.23 before E5-24),
     # was 609.46 with the key mismatch.
     assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(142.67, abs=0.01)
 
