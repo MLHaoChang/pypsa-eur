@@ -3107,7 +3107,9 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         more = A.unserved_mwh(aged.network, aged.lost_load) - A.unserved_mwh(n, lost_load)
         if more > 0.5:
             flags.append(f"ageing_unserved_mwh:{_num(round(more, 1))}")
-        if not (n.storage_units.empty and n.stores.empty):
+        if any(not _switched_off(n, comp, name)
+               for comp, df in (("StorageUnit", n.storage_units), ("Store", n.stores))
+               for name in df.index):
             flags.append("ageing_battery_life_from_plan")
         if stands:
             flags.append("ageing_on_both_sides")
