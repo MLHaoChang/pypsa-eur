@@ -29,9 +29,10 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
 - a member's commit that is also on the first-parent history of open PRs belongs to
   one of them, and that one is merged by the batch or has landed. It is one that holds
   no other's head, and of several such the lowest number. A head that an earlier merge
-  already brought makes no merge of its own, so the lower PR is merged first. Not seen:
-  commits a PR has rewritten since, a PR that was closed, and which of two PRs is the
-  lower one when neither holds the other's head;
+  already brought makes no merge of its own, so the lower PR is merged first. Once the
+  lower PR is closed, its commits count as the upper PR's own. Not seen: commits a PR
+  has rewritten since, and which of two PRs is the lower one when neither holds the
+  other's head;
 - every gate file that lands was changed by a member, exactly as on that member's reviewed
   head: two members, or a member and master, cannot combine into an unreviewed version;
 - the batch PR's own latest run of the Test workflow ran every shard, the QA job and
