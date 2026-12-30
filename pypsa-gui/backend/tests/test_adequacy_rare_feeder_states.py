@@ -59,7 +59,7 @@ def test_the_chance_of_a_combination_equals_every_sequence_counted(out):
     assert got == pytest.approx(_brute(out, load), rel=1e-12)
 
 
-def test_all_out_equals_thejoint_chance_with_steps_of_unequal_length():
+def test_all_out_equals_the_joint_chance_with_steps_of_unequal_length():
     load, steps = (
         np.array([0.0, 1.0, 1.0, 0.0, 1.0, 1.0]),
         [1.0, 3.0, 3.0, 1.0, 2.0, 2.0],
