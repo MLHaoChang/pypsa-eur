@@ -173,3 +173,28 @@ def test_a_project_in_use_is_read_again_only_once_it_is_free(
 def test_a_project_that_is_not_open_is_not_waited_for(designed, monkeypatch):
     monkeypatch.setattr(route.time, "sleep", lambda s: pytest.fail("it waited"))
     assert _read_as_the_page_does(designed[1], None).state == store.UNKNOWN
+
+
+def test_a_project_that_nobody_uses_is_read_once(designed, ctx_of, monkeypatch):
+    monkeypatch.setattr(route.time, "sleep", lambda s: pytest.fail("it waited"))
+    name, d, _ = designed
+    assert _read_as_the_page_does(d, ctx_of(name)).state == store.CURRENT
+
+
+def test_when_a_project_was_busy(designed, ctx_of):
+    """Its network said so, or none of its own values could be read. One that cannot be read alone is no such case."""
+    name, d, _ = designed
+    free = inputs.now(d, ctx_of(name))
+    own = (
+        inputs.OUTAGE_INPUTS,
+        inputs.SOLVED_SIZES,
+        inputs.SETTINGS,
+        inputs.SOLVE_RULES,
+    )
+    busy = study_chain.NetworkProbe(None, study_chain.BUSY)
+    assert not inputs.was_busy(free)
+    assert inputs.was_busy(dataclasses.replace(free, network=busy))
+    pins = {**free.pins, **dict.fromkeys(own)}
+    assert inputs.was_busy(dataclasses.replace(free, pins=pins))
+    pins = {**free.pins, inputs.SETTINGS: None}
+    assert not inputs.was_busy(dataclasses.replace(free, pins=pins))
