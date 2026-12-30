@@ -73,13 +73,9 @@ MAX_LOOP_DRAWS = 256_000
 #: Draws of a run that has a rare outage in every draw (``PlanDraws._sharpen``).
 RARE_RUN_DRAWS = 2_000
 
-#: Draws times hours simulated at once: what 250 draws of a year take. A shorter time series takes more draws at
-#: once, which is much faster, in the same memory.
-BATCH_CELLS = 250 * int(HOURS_PER_YEAR)
-
-#: The most of them at once. 250 draws at a time are quicker than fewer, but with a long horizon or run-up they would
-#: take gigabytes.
-MOST_CELLS = 10 * BATCH_CELLS
+#: Draws times steps simulated at once, a draw's run-up included: 2,500 draws of a year. A step costs about the same for
+#: 250 draws as for 2,500, so small batches are slow; these take a few hundred MB.
+BATCH_CELLS = 2_500 * int(HOURS_PER_YEAR)
 
 #: The loops' own random numbers: the study or run that confirms a plan must not repeat the draws that picked it.
 #: Batches spawn ``0, 1, ...`` from a seed, so a key this large is no batch of another run with the same seed.
@@ -602,7 +598,7 @@ def _batch(inputs, areas=(), *, stop_event=None) -> int:
     if plan := plan_of(inputs, areas, stop_event=stop_event):
         again = zip(inputs.periods, repeated(inputs))
         steps += plan.repeats * sum(end - start for (_lab, start, end), x in again if x)
-    return max(BATCH_CELLS // steps, min(MOST_CELLS // steps, 250), 1)
+    return max(BATCH_CELLS // steps, 1)
 
 
 def study_seed(seed: int) -> np.random.SeedSequence:
@@ -830,7 +826,7 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
             sides,
             draws=draws,
             max_draws=draws,
-            batch=min(batch, 250),
+            batch=batch,
             seed=seeded(seed),
             stop_event=stop_event,
         )
