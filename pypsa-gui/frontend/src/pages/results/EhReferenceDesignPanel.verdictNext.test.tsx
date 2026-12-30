@@ -28,7 +28,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
 
 const FAIL_NEXT = 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.'
 // W3b-R: the draws and the target are the reliability goal's, linked by the line.
-const INCONCLUSIVE_NEXT = 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.'
+const INCONCLUSIVE_NEXT = 'Next: raise the MC draws in the reliability goal or tighten the plan; not decided is not a failure.'
 const NO_TARGET_NEXT = 'Next: set an allowed shortfall in the reliability goal to get a verdict.'
 const GOAL_LINK = 'Change in Scenarios & optimisation ›'
 

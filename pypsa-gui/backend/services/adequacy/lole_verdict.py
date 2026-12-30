@@ -475,7 +475,7 @@ def not_confident_copy(
         event_clause = f"the draws hold too few outages of {names} to rule them out"
     settle = settle_text(goal)
     return (
-        f"Not confident: no plan was confirmed to meet {target_h:g} h. The "
+        f"Reliability goal not decided: no plan was confirmed to meet {target_h:g} h. The "
         f"nearest, at {lever}, estimates {float(mc['lole_hours']):.3g} h, at "
         f"or below the goal, but the top of its 95% range is "
         f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "

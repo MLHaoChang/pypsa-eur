@@ -121,8 +121,10 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   const text = sentence(review, report)
   const undecided = verdictWord('inconclusive')
   const oneUnit = review.summary?.one_unit ?? ''
-  return oneUnit && !text.includes(oneUnit) && text.startsWith(undecided)
-    ? `${undecided}${oneUnit}${text.slice(undecided.length)}` : text
+  // A study saved before the marks were renamed still opens with "Not decided".
+  const opening = [undecided, 'Not decided'].find((w) => text.startsWith(w))
+  return oneUnit && !text.includes(oneUnit) && opening
+    ? `${opening}${oneUnit}${text.slice(opening.length)}` : text
 }
 
 function sentence(review: OkReview, report: EhReferenceDesignReport | null): string {

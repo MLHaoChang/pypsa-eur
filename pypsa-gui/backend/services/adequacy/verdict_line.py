@@ -39,8 +39,10 @@ def verdict_line(summary: dict | None) -> str | None:
     if not isinstance(summary, dict):
         return None
     line, undecided, units = _lead(summary), _word("inconclusive"), _units(summary)
-    if units and units not in line and line.startswith(undecided):
-        return f"{undecided}{units}{line[len(undecided) :]}"
+    # A study saved before the marks were renamed still opens with "Not decided".
+    for opening in (undecided, "Not decided"):
+        if units and units not in line and line.startswith(opening):
+            return f"{opening}{units}{line[len(opening) :]}"
     return line
 
 

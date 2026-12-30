@@ -308,7 +308,7 @@ export const CERTIFICATION_NEXT = {
   fail: 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.',
   // The draws and the target are the reliability goal's (W3b-R); the line
   // links there ("Change in Scenarios & optimisation ›").
-  inconclusive: 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.',
+  inconclusive: 'Next: raise the MC draws in the reliability goal or tighten the plan; not decided is not a failure.',
   noTarget: 'Next: set an allowed shortfall in the reliability goal to get a verdict.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
@@ -1817,8 +1817,7 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                     title="MC LOLE reliability check: the goal is reached only when the 95% CI upper bound is within the target"
                   >
                     {verdictWord(cert.verdict)}
-                    {' '}({cert.verdict}
-                    {cert.target != null ? ` vs ${cert.target} h/yr` : ''})
+                    {cert.target != null ? ` (goal ${cert.target} h/yr)` : ''}
                   </span>
                 )}
                 {report.pipeline?.solves_consumed != null && (

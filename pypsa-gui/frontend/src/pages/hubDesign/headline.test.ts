@@ -263,6 +263,9 @@ describe('headline (§5.5)', () => {
     const no_failure_data = 'Reliability goal not decided. The goal is reached if “grid” never fails.'
     expect(headline(review({ ...undecided, no_failure_data, no_failure_data_holds: true }), report()))
       .toBe(`${start}. The goal is reached if “grid” never fails.`)
+    const saved = 'Not decided. The goal is reached if “grid” never fails.'
+    expect(headline(review({ ...undecided, no_failure_data: saved, no_failure_data_holds: true }), report()))
+      .toBe(`Not decided${one_unit}. The goal is reached if “grid” never fails.`)
   })
 
   it('pass: one decimal, under the goal', () => {

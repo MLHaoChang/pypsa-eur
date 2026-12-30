@@ -840,7 +840,7 @@ describe('adequacy loops 04: a not-confident finish', () => {
   const NOT_CONFIDENT: CouplingLoopPayload = {
     ...UNREACHABLE,
     status: 'not_confident',
-    verdict: 'Not confident: no plan was confirmed to meet 2 h.',
+    verdict: 'Reliability goal not decided: no plan was confirmed to meet 2 h.',
   }
 
   it('says "Reliability goal not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
@@ -852,11 +852,11 @@ describe('adequacy loops 04: a not-confident finish', () => {
     expect(screen.queryByTestId('loop-not-confident-key')).toBeNull()
   })
 
-  it('says "Not confident" in words with a key, never met, and shows no final plan', async () => {
+  it('says "Reliability goal not decided" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(NOT_CONFIDENT)
     await openPanel()
     const chip = await screen.findByTestId('loop-status')
-    expect(chip.textContent).toBe('Not confident')
+    expect(chip.textContent).toBe('Reliability goal not decided')
     expect(chip.className).toMatch(/text-warn/)
     expect((await screen.findByTestId('loop-not-confident-key')).textContent)
       .toMatch(/at or below the LOLE goal, but not by enough to call it a pass\./)
@@ -869,7 +869,7 @@ describe('adequacy loops 04: a not-confident finish', () => {
       { ...NOT_CONFIDENT, status: 'met', confident: true, no_failure_data: { names: ['Solar 1'], text: '' } })
     await openPanel()
     const chip = await screen.findByTestId('loop-status')
-    expect(chip.textContent).toBe('Target met, failure data missing')
+    expect(chip.textContent).toBe('Reliability goal not decided, failure data missing')
     expect(chip.className).toMatch(/text-warn/)
     expect(screen.queryByTestId('loop-confident')).toBeNull()
   })

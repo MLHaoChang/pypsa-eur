@@ -18,7 +18,7 @@ describe('activityWords', () => {
     expect(activityModeWord('odd_mode')).toBe('Odd mode')
   })
   it('names the source outcome only when it adds to the plain status', () => {
-    expect(nativeOutcomeWord('met', 'completed')).toBe('Target met')
+    expect(nativeOutcomeWord('met', 'completed')).toBe('Reliability goal reached')
     expect(nativeOutcomeWord('revoked', 'unavailable')).toBe('Withdrawn')
     expect(nativeOutcomeWord('completed', 'completed')).toBeNull()
     expect(nativeOutcomeWord('failed', 'failed')).toBeNull()
