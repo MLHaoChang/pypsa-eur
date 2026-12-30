@@ -952,6 +952,13 @@ export interface IslandNote {
   reason?: string
 }
 
+/** A value that the project states as infinite, so that the campus page leaves it out. */
+export interface InfiniteValue {
+  what: 'reactive_demand' | 'demand' | 'size' | 'hours' | 'length' | 'resistance' | 'reactance' | 'susceptance'
+    | 'efficiency' | 'lowest_limit' | 'voltage' | 'fault_level'
+  name: string
+}
+
 export interface CampusState {
   campus_yaml: string | null
   /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
@@ -964,6 +971,8 @@ export interface CampusState {
   site_values?: SiteValues
   /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
   site_missing?: SiteMissing
+  /** The values of the project that are infinite and so left out here. */
+  site_infinite?: InfiniteValue[]
   skipped: string[]
   island_notes?: IslandNote[]
   /** Why the run does not describe the island settings of now; null when it does. */
