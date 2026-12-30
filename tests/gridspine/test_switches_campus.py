@@ -250,6 +250,9 @@ GATE = "calls the gate, itself or through build_campus"
 BUILT = "takes a net or a built campus; the gate refuses to build one with switches"
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
+OWN_DRAFT = (
+    "reads only the campus it has drafted itself, and a draft writes no switches"
+)
 KNOWS = "knows switches and takes them into account"
 LIBRARY = "names the kinds of the equipment library"
 TEXT = "names a line of a text file, never a cable or an overhead line"
@@ -283,6 +286,7 @@ HOW = {
     "gridspine/static/campus_flow.py": BUILT,
     "gridspine/static/campus_hours.py": RESULT,
     "gridspine/static/campus_invest.py": GATE,
+    "gridspine/static/campus_joint.py": GATE,
     "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
     "gridspine/static/campus_ratings.py": BUILT,
@@ -308,6 +312,8 @@ HOW = {
     "pypsa-gui/backend/harness/edit_card_campus.py": LIBRARY,
     "pypsa-gui/backend/services/campus_electrical_service.py": GATE,
     "pypsa-gui/backend/services/equipment_schedule.py": GATE,
+    "pypsa-gui/backend/services/integrated_design/engine.py": RESULT,
+    "pypsa-gui/backend/services/integrated_design/grid_checks.py": OWN_DRAFT,
     "pypsa-gui/backend/services/results_workbook/views_grid.py": RESULT,
     "pypsa-gui/backend/services/run_gates.py": RESULT,
     "pypsa-gui/backend/services/study_chain/feedback_template.py": GRID,
@@ -385,6 +391,7 @@ RAW = {
     # the name of a result table; and a draft made now, which writes no switches
     "pypsa-gui/backend/services/campus_electrical_service.py": {
         "_links_reason",  # rows of a result table
+        "_loses_power",  # the lines and transformers of the project's PyPSA network
         "_read_site_values",
         "_run_results",
         "start_milp_job",  # "cables" is the name of an argument: the usable current

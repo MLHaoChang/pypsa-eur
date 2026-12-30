@@ -16,6 +16,7 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from PIL import Image
 
+from services.integrated_design import input_values
 from services.integrated_design import words as W
 from services.integrated_design import store as S
 from services.llm_fake import FakeProvider
@@ -525,9 +526,9 @@ def test_a_report_of_a_project_with_a_design_has_the_chapter_and_its_picture(
 
 
 def test_a_stored_design_that_is_not_known_to_be_current_is_not_established(
-    client, designed
+    client, designed, monkeypatch
 ):
-    """Until a run gives its inputs, nothing reads "current"."""
+    monkeypatch.setattr(input_values, "of", lambda n: 1 / 0)
     r = client.post(f"/api/projects/{designed[0]}/reports", json={"mode": "evidence_only"})  # fmt: skip
     assert r.status_code == 200, r.text
     sec = next(s for s in r.json()["document"]["sections"] if s["section_id"] == D.ID)

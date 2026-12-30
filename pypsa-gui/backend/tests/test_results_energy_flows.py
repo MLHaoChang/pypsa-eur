@@ -13,12 +13,14 @@ import io
 import logging
 import pathlib
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pypsa
 import pytest
 
+from services.results import energy_flows as flows_module
 from services.results.energy_flows import (
     CSV_HEADER, GRID_IMPORT, REL_TOL, csv_text, energy_flows,
 )
@@ -498,3 +500,70 @@ def test_a_carrier_named_like_the_process_node_is_refused():
     n.add("Carrier", "Process nh3")
     p = energy_flows(_solve(n))
     assert p["status"] == "not_established" and "Process nh3" in p["reason"]
+
+
+def _both_ways(efficiency: float) -> pypsa.Network:
+    """An empty battery that charges 10 MW and discharges 4 MW of it in the first hour, the rest in the second."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(2))
+    n.snapshot_weightings.loc[:, :] = 1.0
+    n.add("Bus", "site")
+    n.add("Carrier", ["solar", "gas"])
+    out = 10.0 * efficiency**2
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=20)
+    n.add("Generator", "gt", bus="site", carrier="gas", p_nom=20)
+    n.add("StorageUnit", "bat", bus="site", p_nom=10, max_hours=10, efficiency_store=efficiency,
+          efficiency_dispatch=efficiency)
+    n.add("Load", "demand", bus="site")
+    n.generators_t.p = pd.DataFrame({"pv": [15.0, 0.0], "gt": [5.0, 0.0]}, index=n.snapshots)
+    n.storage_units_t.p_store = pd.DataFrame({"bat": [10.0, 0.0]}, index=n.snapshots)
+    n.storage_units_t.p_dispatch = pd.DataFrame({"bat": [4.0, out - 4.0]}, index=n.snapshots)
+    n.storage_units_t.p = n.storage_units_t.p_dispatch - n.storage_units_t.p_store
+    stock = 10.0 * efficiency - 4.0 / efficiency
+    n.storage_units_t.state_of_charge = pd.DataFrame({"bat": [stock, 0.0]}, index=n.snapshots)
+    n.loads_t.p = pd.DataFrame({"demand": [14.0, out - 4.0]}, index=n.snapshots)
+    n.loads_t.p_set = n.loads_t.p.copy()
+    return n
+
+
+@pytest.mark.parametrize("efficiency", [1.0, 0.9])
+def test_a_battery_that_runs_both_ways_in_one_hour_is_tracked(efficiency):
+    p = energy_flows(_both_ways(efficiency))
+    _assert_conserves(p)
+    got = _by(p["rows"], "source")
+    # what it gives back is what it took: 15 parts of solar to 5 of gas, nothing without an origin
+    assert set(got) == {("solar",), ("gas",)}
+    assert got[("solar",)] == pytest.approx(15.0) and got[("gas",)] == pytest.approx(5.0)
+    lost = _by(p["rows"], "destination").get(("Losses",), 0.0)
+    assert lost == pytest.approx(10.0 * (1 - efficiency**2))
+    # the 4 MW that pass through in the first hour are not stored: only the second hour comes from the battery
+    via = _by(p["rows"], "via", "destination")
+    assert via[("bat", "demand")] == pytest.approx(10.0 * efficiency**2 - 4.0)
+
+
+def test_a_battery_that_gives_more_than_it_has_is_still_refused():
+    n = _both_ways(1.0)
+    n.storage_units_t.state_of_charge.loc[:, "bat"] = [2.0, 0.0]
+    p = energy_flows(n)
+    assert p["status"] == "not_established"
+    assert any("state of charge not reproduced for bat" in f for f in p["flags"])
+
+
+@pytest.mark.parametrize(
+    ("charge", "taken", "given"),
+    # the stock covers 10 x 0.9 ** 2 = 8.1 of the 8 x 2 / 0.8 = 20 MWh the discharge needs, the charging up to 11.9
+    [(5.0, 5.0, 9.0 * 0.8 / 2), (10.0, 11.9 / 0.9 / 2, 11.9 * 0.8 / 2), (0.0, 0.0, 0.0)],
+)
+def test_what_passes_through_counts_hours_losses_and_the_stock(charge, taken, given):
+    st = SimpleNamespace(eta_s=0.9, eta_d=0.8, sl=0.1, cyclic=False, soc0=0.0, soc=np.array([10.0, 0.0]),
+                         x=np.array([6.0, charge]), d=np.array([0.0, 8.0]))
+    got = flows_module._pass_through(st, np.array([2.0, 2.0]))
+    assert got[0] == pytest.approx([0.0, taken]) and got[1] == pytest.approx([0.0, given])
+
+
+@pytest.mark.parametrize("zero", ["eta_s", "eta_d"])
+def test_nothing_passes_through_a_storage_that_loses_all(zero):
+    st = SimpleNamespace(**{"eta_s": 0.9, "eta_d": 0.9, zero: 0.0}, sl=0.0, cyclic=False, soc0=0.0,
+                         soc=np.zeros(2), x=np.ones(2), d=np.ones(2))
+    taken, given = flows_module._pass_through(st, np.ones(2))
+    assert not taken.any() and not given.any()

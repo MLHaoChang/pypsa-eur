@@ -78,6 +78,7 @@ CHANGED_PINS = {
     I.SETTINGS: "the solver settings",
     I.GRID_CODE: "the grid code",
     I.RULES: "the app’s own calculation",
+    I.SOLVE_RULES: "the app’s own calculation",
 }
 CHANGED = {
     "network": "the network",
@@ -114,6 +115,7 @@ _SUBJECTS = {
 _INDICES = {
     "lole": "Expected shortfall{of}",
     "eens": "Energy not supplied{of}",
+    "eens_share": "Energy not supplied{of}",
     "outage_frequency": "Interruptions{of}{length}",
     "outage_hours": "Hours without supply{of}{length}",
     "hours_below_contract": "{what} below its contract",
@@ -122,7 +124,7 @@ _INDICES = {
     "co2": "CO₂ emissions",
 }
 #: Digits after the point; one for every other index.
-_DIGITS = {"outage_frequency": 2, "co2": 0}
+_DIGITS = {"outage_frequency": 2, "eens_share": 3, "co2": 0}
 _UNITS = {
     "h/yr": "h a year",
     "1/yr": "a year",
@@ -284,7 +286,10 @@ class _Of:
             if t.product in products and "{what}" in _INDICES[t.index]
             else _lower(self.name)
         )
-        if share:
+        if t.share_of == C.OF_DEMAND:
+            self.unit = "%"
+            self.short = self.long = "% of the demand"
+        elif share:
             export = "export" if t.subject == C.EXPORT else "amount"
             of = (
                 "the contract"
@@ -300,10 +305,14 @@ class _Of:
         if isinstance(t, C.Index):
             return
         self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale, 12)}"
+        if t.index == "eens_share":
+            # A limit can be a ten-thousandth of a percent: a figure has a digit more than it.
+            typed = _decimals(_plain(t.limit * self.scale, 12))
+            self.digits = max(self.digits, typed + 1)
         #: The target inside the sentence of the goal.
         self.sentence = (
             f"{self.limit} {self.long}{whose}"
-            if share
+            if share and t.share_of != C.OF_DEMAND
             else f"{self.inside} of {self.limit} {self.long}"
         )
 
@@ -999,7 +1008,8 @@ def _missing(t: _Told) -> list[dict]:
         them = "it" if len(names) == 1 else "them"
         out.append(
             _line(
-                f"No failure data for {_quoted(names)}. The run takes {them} as never failing, so {t.worse}",
+                f"No failure data for {_quoted(names)}. The run takes {them} as never failing, so {t.worse}. "
+                f"Enter {'its' if len(names) == 1 else 'their'} failure rate and repair time",
                 "assets",
             )
         )

@@ -97,6 +97,7 @@ from services.solver import capex_budget as _capex_budget
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
+from services.solver import partial_dispatch as _partial_dispatch
 from services.solver import assumptions as _assumptions
 from services.solver import built_rings as _built_rings
 from services.solver import run_deadline as _run_deadline
@@ -224,6 +225,9 @@ class SolverConfig:
     # On flat (single-period) networks this dict is ignored — log a warning
     # at solve time so the user notices the silent no-op.
     co2_price_per_period: dict = field(default_factory=dict)
+    # Pay the CO2 price for removed CO2 too: a generator on a carrier with
+    # negative co2_emissions, or with an hourly figure below 0, earns it (owner decision CO2-REMOVAL-1).
+    co2_price_pays_removal: bool = False
     # CO2 limit goal (DC template review 02): t CO2 per YEAR, written per
     # investment period as PyPSA's primary_energy CO2 cap for the solve only
     # (`services/solver/co2_cap.py`). None = off; 0 = no emissions at all.
@@ -299,8 +303,8 @@ class SolverConfig:
     reserve_spinning_response_min: float | None = None
     reserve_spinning_duration_min: float | None = None
     # ── Generator-contingency SCUC (DC study chain 22) ────────────────────
-    # Off by default. When on, each listed contingency (empty = the largest
-    # committable unit, the largest responding battery, the grid import) must
+    # Off by default. When on, each listed contingency (empty = every
+    # committable unit, every responding battery, the grid import) must
     # be covered by the others' response within `scuc_response_min` minutes
     # (`services/solver/scuc.py`).
     scuc: bool = False
@@ -923,26 +927,31 @@ def run_simulation(
     # One time limit for all solves of this run. Not as a decorator: `run_simulation` stays its own code object.
     _one_time_limit = _run_deadline.begin()
     typed = None
+    # From the first solution written until success, no recorded solve describes the dispatch (coherence 01).
+    _writes = _partial_dispatch.Watch(network)
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
         # ValueError (e.g. user-code disabled gate) or SyntaxError gets
         # surfaced as a graceful `[PHASE] Failed` instead of crashing the
         # worker before any sentinel is emitted on log_queue (which would
         # hang the SSE consumer waiting for `None`).
-        extra_fn = build_lp_chain(network, config, log_queue)
-
         tmp_log.touch()
         tail_thread = threading.Thread(
             target=_tail_log_file, args=(tmp_log, log_queue, tail_stop), daemon=True
         )
         tail_thread.start()
-        with lock:
+        with lock, _writes:
+            # Under the lock: it clears records of the last run, and an aborted solve may still be winding down.
+            extra_fn = build_lp_chain(network, config, log_queue)
             # SP-1: held before the first lasting normalisation, so a reader
             # outside the lock hashes the inputs the solve started from until
             # `refresh()` below publishes the normalised ones: never a mix.
             # A raise before the restore is released by the outer `finally`.
             from services.workflow_tools import hold_solve_inputs
             release_inputs = hold_solve_inputs(network, lock)
+            # What the project's own run reads at this same moment (`study_chain.run_record`).
+            if (on_inputs := getattr(state_update, "on_inputs", None)) is not None:
+                on_inputs()
             typed = typed_topology(network)
             # Study harness #42: a resident network misses the Link port frames
             # another network's multi-port Link added to PyPSA's shared table.
@@ -1190,8 +1199,8 @@ def run_simulation(
                 # Capacity › sizing off (F1): pin every extendable size to the
                 # chosen source BEFORE the commercial binding, so the
                 # connection agreement pins the connection (a fixed design). The bounds are always restored, last of all, by
-                # `_real_restore`; `*_nom_opt` is never stashed (a failed
-                # solve writes none, so the previous sizes stay).
+                # `_real_restore`; `_writes` keeps every static result
+                # column when the solve wrote nothing.
                 _unfreeze = lambda: None   # noqa: E731
                 _fixed = getattr(config, "fixed_sizes", "off")
                 if _fixed != "off":
@@ -1209,7 +1218,7 @@ def run_simulation(
                             _frozen["v"] = False
                             _undo_freeze()
 
-                    restore_modelling = _unfreeze
+                    restore_modelling = _writes.undo = _unfreeze
                     phase(f"Sizing off: dispatching on fixed sizes from "
                           f"{'the capacity run' if _fixed == 'capacity_run' else 'the nameplate'}.")
                 _emit_state(sizing=_fixed_sizes.run_label(network, config))
@@ -1284,6 +1293,7 @@ def run_simulation(
                     _restore_done["v"] = True
 
                 restore_modelling = _guarded_restore
+                _writes.undo = _guarded_restore
                 # Clear any stale loss DataFrames from a previous solve. PyPSA
                 # only writes `lines_t.loss` / `transformers_t.loss` when the LP
                 # is built with transmission_losses=True; toggling the kwarg
@@ -1568,15 +1578,16 @@ def run_simulation(
                         _roll_logger = logging.getLogger("pypsa.optimization.abstract")
                         _roll_logger.addHandler(_roll_catcher)
                         try:
-                            network.optimize.optimize_with_rolling_horizon(
-                                horizon=H,
-                                overlap=O,
-                                solver_name=config.solver_name,
-                                transmission_losses=bool(config.transmission_losses),
-                                extra_functionality=extra_fn,
-                                **proc_uc_kwargs,
-                                **merged_solver_options,
-                            )
+                            with _operational.keep_initial_state(network):
+                                network.optimize.optimize_with_rolling_horizon(
+                                    horizon=H,
+                                    overlap=O,
+                                    solver_name=config.solver_name,
+                                    transmission_losses=bool(config.transmission_losses),
+                                    extra_functionality=extra_fn,
+                                    **proc_uc_kwargs,
+                                    **merged_solver_options,
+                                )
                         finally:
                             _roll_logger.removeHandler(_roll_catcher)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
@@ -1763,7 +1774,10 @@ def run_simulation(
                     # DC-07 S2: the curtailed energy, apart from unserved energy.
                     _dc_curtailment.commit(network, captured)
                     # Template-e2e 18: the basis this solve was priced on, stamped only now it succeeded.
+                    # So is its CO2 price, which the cost of a kept dispatch is read with (E1-05).
+                    from services.co2_override import record_price
                     _assumptions.commit_solve_basis(network, captured)
+                    record_price(network, config)
                     # Published only after a successful solve, like the commit
                     # (WP1.5a review #6); None after a plain successful solve.
                     _emit_state(last_commercial_terms=(
@@ -1821,7 +1835,9 @@ def run_simulation(
                     "ens_target_applied": bool(_ens_targets),
                     "ens_cap_permyriad": getattr(config, "ens_cap_permyriad", None),
                     "reserve_margin_applied": bool(_margin_targets),
-                    "reserve_margin": getattr(config, "reserve_margin", None),
+                    "reserve_margin": (
+                        max(_rm.values()) if isinstance(_rm := getattr(config, "reserve_margin", None), dict)
+                        else _rm),
                     # Only when on: an off solve's settings stay byte-identical (01a R1).
                     **({"min_renewable_fraction": _rf_target}
                        if (_rf_target := _rf_target_of(config)) is not None else {}),
@@ -1919,9 +1935,12 @@ def run_simulation(
                         pass
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
-                from services.solver import pf_parts
+                from services.solver import pf_parts, pf_reactive
                 from services.solver.pf_seed import run_pf as _run_pf
-                pf_parts.solve(network, lambda m: _run_pf(m, phase))
+                _writes.note()
+                kept_limits = pf_reactive.nothing_kept()
+                pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))
+                pf_reactive.say(kept_limits, phase)
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
             phase(
@@ -2076,6 +2095,7 @@ def run_simulation(
                     from services.run_grid_pf import flow_error
                     condition = f"{condition}; ac_pf_failed: {flow_error(exc)}"
             if status in ("ok", "optimal"):
+                _writes.complete()
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.
                 try:
@@ -2240,7 +2260,7 @@ def run_simulation(
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()
-        # tail_thread may be None if compile/wrap raised before we spawned it.
+        # tail_thread may be None if the log file could not be made.
         if tail_thread is not None:
             tail_thread.join(timeout=2)
         _drop_solve_log()
