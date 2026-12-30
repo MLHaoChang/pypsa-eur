@@ -473,7 +473,8 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
 
 def _npv_without_ageing(case: FinanceCase, pack, layers, m: dict) -> None:
     """E5-21: where the effect of ageing is not established, the NPVs of the same
-    case without it, each under its own name (finance: never shown as the NPV)."""
+    case without it, each under its own name (finance: never shown as the NPV),
+    with the project's without any end value beside them (END-VALUE-1)."""
     def aged(ln: TemplateLine) -> bool:
         return ln.key.startswith("ageing_not_established:")
 
@@ -484,6 +485,12 @@ def _npv_without_ageing(case: FinanceCase, pack, layers, m: dict) -> None:
         for t in case.templates))
     other = run_case(plain, pack, layers=layers, _solve=False).metrics
     m.update({f"{k}_without_ageing": v for k, v in other.items() if k.endswith("_npv")})
+    if plain.inputs.terminal_value.method != "none":
+        bare = dataclasses.replace(plain, inputs=plain.inputs.model_copy(
+            update={"terminal_value": TerminalValueRule()}))
+        without = run_case(bare, pack, layers=layers, _solve=False).metrics
+        for key in ("project_pre_tax_npv", "project_post_tax_npv"):
+            m[f"{key}_without_end_value_without_ageing"] = without[key]
 
 
 def _basis_flags(case: FinanceCase) -> list[str]:

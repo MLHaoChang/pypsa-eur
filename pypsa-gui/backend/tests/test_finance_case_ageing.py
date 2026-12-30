@@ -617,6 +617,27 @@ def test_each_period_and_unit_gives_its_own_energy():
     ]
 
 
+def test_the_npv_without_ageing_stands_with_its_figure_without_end_value(monkeypatch):
+    from models.finance import TerminalValueRule
+
+    case, _ = _add(monkeypatch, solve_budget=0)
+    rule = TerminalValueRule(method="fixed", value=1_000_000.0)
+    case = dataclasses.replace(
+        case, inputs=case.inputs.model_copy(update={"terminal_value": rule})
+    )
+    bare = dataclasses.replace(
+        case,
+        inputs=case.inputs.model_copy(update={"terminal_value": TerminalValueRule()}),
+    )
+    m = run_case(case).metrics
+    got = m["project_pre_tax_npv_without_end_value_without_ageing"]
+    want = run_case(_without_ageing(bare)).metrics["project_pre_tax_npv"]
+    assert got == pytest.approx(want)
+    assert got != pytest.approx(m["project_pre_tax_npv_without_ageing"])
+    # No tax is stated here, so after tax neither figure is established.
+    assert m["project_post_tax_npv_without_end_value_without_ageing"] is None
+
+
 # ── h. solves that stopped early, raised or cannot be set up ────────────────
 
 

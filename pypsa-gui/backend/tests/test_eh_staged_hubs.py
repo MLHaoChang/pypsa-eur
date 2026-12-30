@@ -290,7 +290,7 @@ def test_the_h2_hub_plans_electrolysis_for_the_growing_offtake(reset_backend, mo
     # END-VALUE-1, 2026-12-23 (the end value at the real rate): 307 936 before it.
     # E5-21: 307 936 before the aged solves replaced the share-of-saving charge; 418 838
     # read at half the loss alone.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(6_495_455.0, rel=0.01)
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(6_547_732.0, rel=0.001)
 
 
 def _h2_case(n, cfg, state):

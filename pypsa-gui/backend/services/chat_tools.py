@@ -3091,6 +3091,8 @@ def _ic_headlines(report: dict) -> dict:
         "project_post_tax_npv_at_wacc": pick("project_post_tax_npv", "npv_at_wacc", nd=2),
         **({"project_post_tax_npv_without_end_value": pick("project_post_tax_npv_without_end_value", nd=2)}
            if "project_post_tax_npv_without_end_value" in p else {}),
+        # E5-21: the NPVs without ageing, where its effect is not established.
+        **{k: pick(k, nd=2) for k in p if k.endswith("_without_ageing")},
         "lifecycle_npv": pick("lifecycle_npv", nd=2),
         "payback_years": pick("payback_years", nd=2),
         "lcoe_nominal_per_mwh": pick("lcoe_nominal_per_mwh",

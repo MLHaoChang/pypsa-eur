@@ -19,13 +19,15 @@ describe('ageing not known', () => {
   it('says the sentence on the NPV and IRR rows, with the code in the title', () => {
     const rows = headlines(report({ project_post_tax_npv: null, project_post_tax_irr: null,
       project_post_tax_npv_without_ageing: 5, project_pre_tax_npv_without_ageing: 6,
-      equity_post_tax_npv_without_ageing: 7 }, 'not_established', note))
+      equity_post_tax_npv_without_ageing: 7, project_post_tax_npv_without_end_value_without_ageing: -8,
+      project_pre_tax_npv_without_end_value_without_ageing: -9 }, 'not_established', note))
     for (const id of ['npv_at_wacc', 'project_irr_post_tax']) {
       expect(rows.find(h => h.id === id)).toMatchObject({ note: SAID, noteCode: note })
     }
     const without = rows.filter(h => h.id.endsWith('_without_ageing'))
     expect(without.map(h => h.label)).toEqual(['Project NPV before tax, without ageing',
-      'Project NPV after tax, without ageing', 'Equity NPV after tax, without ageing'])
+      'Project NPV before tax, without end value and without ageing', 'Project NPV after tax, without ageing',
+      'Project NPV after tax, without end value and without ageing', 'Equity NPV after tax, without ageing'])
     for (const h of without) {
       expect(h.asks).toBe('Leaves out the ageing of solar and wind, because its effect is not known. It is not the NPV.')
     }

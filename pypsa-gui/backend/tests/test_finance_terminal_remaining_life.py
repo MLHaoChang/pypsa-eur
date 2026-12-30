@@ -533,6 +533,10 @@ def test_the_assistant_and_the_stored_returns_carry_the_figure_without_end_value
 
     heads = _ic_headlines(_shown())
     assert (heads["project_post_tax_npv_at_wacc"], heads["project_post_tax_npv_without_end_value"]) == (30.0, -7.0)
+    # E5-21: where ageing is not established, the figures without it reach the assistant too.
+    unknown = _shown()
+    unknown["sections"]["project"]["payload"]["project_pre_tax_npv_without_end_value_without_ageing"] = -9.0
+    assert _ic_headlines(unknown)["project_pre_tax_npv_without_end_value_without_ageing"] == -9.0
     fact = {"state": ic.ESTABLISHED, "basis": "site_today", "reasons": []}
     monkeypatch.setattr(ic, "_current_report", lambda ctx, on: (fact, _shown()))
     returns = ic.read_returns(None, None)["returns"]
