@@ -16,6 +16,10 @@ from services.solver.unsolved_hours import has_unsolved_hours
 RULE = "earlier_results_stay_whole"
 VERSION = 1
 
+#: The mark on a network whose stored results had gaps. Not a plain value: PyPSA writes every plain attribute into a file
+#: (a netCDF file refuses a True), and sets what a file holds.
+GAPS = ("results for some hours",)
+
 
 def touches(n, cfg) -> bool:
     """Whether the project is solved in parts. A plan from before this rule may be such a mix, and nothing stored with
@@ -53,5 +57,12 @@ def drop_a_plan_with_gaps(network) -> bool:
     network._objective = network._objective_constant = None
     for key in ("vintage_results", partial_dispatch.KEY):
         network.meta.pop(key, None)
-    network._plan_with_gaps = True
+    network._plan_with_gaps = GAPS
     return True
+
+
+def had_gaps(network) -> bool:
+    """Whether `drop_a_plan_with_gaps` emptied the results of this network, or of the one it is a copy of, and no solve
+    since has a plan."""
+    mark = getattr(network, "_plan_with_gaps", None)
+    return isinstance(mark, tuple) and mark == GAPS

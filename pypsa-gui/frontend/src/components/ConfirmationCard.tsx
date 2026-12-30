@@ -165,7 +165,7 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>, openProje
   force_reset_simulation: () => 'Force-reset the calculation state (stops anything running)',
   run_frontier_study: () => 'Run the cost-versus-reliability check',
   run_mc_study: (a) => typeof a.draws === 'number'
-    ? `Run the reliability simulation (${a.draws} runs)` : 'Run the reliability simulation',
+    ? `Run the reliability simulation (${a.draws} draws)` : 'Run the reliability simulation',
   run_coupling_loop: (a) => typeof a.target_lole_h === 'number'
     ? `Size the design to meet ${a.target_lole_h} h/yr of shortfall (repeated calculations)`
     : 'Size the design to meet the shortfall goal (repeated calculations)',

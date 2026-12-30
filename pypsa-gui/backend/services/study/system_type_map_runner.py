@@ -80,7 +80,8 @@ def start(
     if resident is not None:
         R._refuse_busy(resident)
     SAR._refuse_unsaved(resident)
-    network, cfg, fingerprint = SAR._saved_base(base_row)
+    saved, fingerprint = SAR._saved_base(base_row)
+    network, cfg = saved.network, saved.solver_state["solver_config"]
     R.refuse_unlocated(network, base_dir)
     try:
         archs = SA.select(network, architecture_ids)
@@ -145,7 +146,7 @@ def start(
         "network_revision": None,
         "base_project_id": str(base_row.id),
         "base_fingerprint": fingerprint,
-        "solve_rules": solve_rules.touching(network, cfg),
+        "solve_rules": solve_rules.touching_in(saved),
     }
     dirty_state.capture(record, ctx)
     run_ctx = contextvars.copy_context()
