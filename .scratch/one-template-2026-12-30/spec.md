@@ -52,3 +52,15 @@ Not read: `smoke/`, period support inside the Monte Carlo and ranking engines, r
 - Pictures: the realistic ones (TEMPLATE-PICTURES-2).
 - Time: plan and build after the usage reset of 4 January, right after the five faults that can show a false pass (TEMPLATE-MERGE-2).
 - Design (DESIGN-NEXT-1): one start page (projects with picture and state, one way to start), red only for actions, plain words instead of program words, a calmer Expert view. The start page comes with this package; the other three with "clear way through".
+
+## All templates, and a template is a starting point (TEMPLATE-MERGE-3)
+
+The data centre is only the example. Binding for the plan:
+
+1. **One calculation path for every template**, including the concentrator, wind and solar with battery, and your own site, which have no twin. A template is data (equipment, load, prices, goal, defaults), not its own code. The builders, stages, finance, island settings and run settings above become shared code that reads this data. A branch on a template id in a calculation needs a written reason.
+2. **Every study works for every template**, with one stage or several. Where a study makes no sense for a site, the app says why.
+3. **Everything a template sets can be changed**: load and profile, years and stages, grid connection, equipment and sizes, prices, failure data, goal and limits. No read-only template value (today: the staged data centre's IT load).
+4. **It can be extended**: add equipment or a load the template does not have (for example hydrogen at a data centre), and switch studies on or off. Added items count in sizing, reliability, load flow, cost and compliance like the template's own.
+5. **Defaults are marked** as template values until the user changes them (SOURCE-FLAG-1), and one value can be set back to its default.
+
+Acceptance: a test over all templates runs the same chain with 1 stage and with several, changes one value of each group in point 3, adds one item from outside the template, and checks that every later step uses it.
