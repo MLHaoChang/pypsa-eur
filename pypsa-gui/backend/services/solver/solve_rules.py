@@ -24,12 +24,14 @@ from services.solver import (
     always_on,
     candidate_start,
     committable_ramp,
+    earlier_results,
     module_units,
     operating_reserve,
     ramp_limits,
     scuc,
     stopped_solves,
     whole_numbers,
+    window_state,
 )
 from services.solver.cfe_constraint import converters_reach
 
@@ -266,6 +268,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    window_state.RULE: (window_state.VERSION, window_state.touches),
     ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
     always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
@@ -275,6 +278,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    # A failed run in parts left a mix of its own results and earlier ones (E1-62).
+    earlier_results.RULE: (earlier_results.VERSION, earlier_results.touches),
     # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
     "unit_loss_cover": (1, scuc.cover_grew),
     # Issue 34: the reserve, the cover and the renewable target read electric buses by a fixed list of names.
