@@ -1505,7 +1505,6 @@ def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None, says=Non
             exc = CannotHold(f"{refuse or name}: short by {short:.4g}{missing}"
                                 + (" Nothing this solve can size adds to it" if missing else " with nothing this solve can size"))
             exc.row, exc.short, exc.missing = refuse or name, short, missing   # a fixed check that failed, not a bad input
-            exc.rows = (refuse or name,)
             raise exc
         return False
     expr = _total(terms)
@@ -1537,10 +1536,8 @@ def _cut_row(m, lhs: _Lin, cut, coord, facts):
     name = _cut_name(cut)
     if not terms:
         if cut["required"] - const > 1e-6:
-            exc = CannotHold(f"{name}: short by {cut['required'] - const:.4g} with nothing "
+            raise CannotHold(f"{name}: short by {cut['required'] - const:.4g} with nothing "
                              "this solve can size")
-            exc.rows = (name,)
-            raise exc
         return
     expr = _total(terms)
     m.add_constraints(expr >= cut["required"] - const, name=name)

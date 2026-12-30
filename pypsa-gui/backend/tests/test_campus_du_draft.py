@@ -544,7 +544,7 @@ def test_the_run_keeps_whether_the_plan_holds_the_reserves(du_project, tmp_path)
     from services.solver import held_reserves as H
 
     n = _solved_template()
-    n.meta[H.META_KEY] = {"state": H.NOT_HELD, "why": "x", "rows": ["island_energy"]}
+    n.meta[H.META_KEY] = {"state": H.NOT_HELD, "why": "x"}
     spec = _with_island(du_project, n)
     nc = project_registry.project_dir(du_project) / "network.nc"
     settings = ce._island_settings(du_project)

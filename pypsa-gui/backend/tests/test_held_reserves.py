@@ -11,6 +11,7 @@ Fixed at 20 MW it can, in every hour; at 15 MW it can't. At 2 MW it can't carry 
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 from tests.test_island_rows import _BESS, _genset, _island, _net, _run
@@ -79,8 +80,10 @@ def test_a_row_that_no_size_can_close_is_named(solved):
     status, _, tries, _ = solved(n)
     mark = n.meta[H.META_KEY]
     assert status in ("ok", "optimal") and tries == [True, False]
-    assert mark["state"] == H.NOT_HELD and len(mark["rows"]) == 1
+    assert mark["state"] == H.NOT_HELD
     assert "short by" in mark["why"] and "can size" not in mark["why"]
+    # The solve stops at the first one it finds.
+    assert mark["why"].endswith(H.FIRST_FOUND)
 
 
 def test_a_site_that_cannot_run_either_way_blames_no_reserve(solved):
@@ -124,7 +127,7 @@ def test_a_second_solve_that_helps_nothing_leaves_the_record_of_the_first():
         n._island_facts = {"skipped": "x"}
         return "ok", "optimal"
 
-    assert not H._serves_more_without(n, attempt, shed=0.0)
+    assert H._serves_more_without(n, attempt, shed=0.0) is None
     assert (n.meta[rows.RESERVE_META], n._island_facts) == ({"seconds": 5.0}, {"n_plus_k": 1})  # fmt: skip
 
 
@@ -167,12 +170,26 @@ def test_a_solve_whose_caller_holds_them_is_marked_held(solved):
     assert n.meta[H.META_KEY]["state"] == H.HELD
 
 
-def test_every_kind_of_solve_with_the_rule_off_drops_the_old_mark():
+def test_every_kind_of_solve_with_the_rule_off_drops_the_old_mark(solved):
     """Also one in windows, which never asks whether the sizes are fixed."""
     n = site()
-    n.meta[H.META_KEY] = {"state": H.NOT_HELD, "why": "x", "rows": []}
-    rows._wrap_with_island(n, None, SolverConfig(solve_strategy="rolling"))
+    n.meta[H.META_KEY] = {"state": H.NOT_HELD, "why": "x"}
+    cfg = SolverConfig(solve_strategy="rolling", rolling_horizon=12, rolling_overlap=0)
+    status, condition, _, _ = solved(n, cfg)
+    assert status in ("ok", "optimal"), condition
     assert n.meta[H.META_KEY]["state"] == H.OFF
+
+
+@pytest.mark.parametrize("cfg", [ON, SolverConfig()])
+def test_a_solve_without_a_plan_leaves_the_mark_with_the_dispatch_that_is_still_there(solved, cfg):  # fmt: skip
+    n = site(15.0)
+    solved(n)
+    before, kept = copy.deepcopy(n.meta[H.META_KEY]), stored(n).copy()
+    n.generators.at["grid", "p_nom"] = 5.0
+    status, condition, _, _ = solved(n, cfg)
+    assert "infeasible" in condition and status not in ("ok", "optimal")
+    assert stored(n).equals(kept)
+    assert n.meta[H.META_KEY] == before
 
 
 def test_a_campus_run_keeps_a_copy(tmp_path):
@@ -264,11 +281,36 @@ def test_both_words_of_a_solver_for_no_plan_lead_to_the_solve_without(monkeypatc
     assert not ends and n.meta[H.META_KEY]["why"] == H.NO_PLAN
 
 
-def test_applied_cuts_are_named_where_no_plan_keeps_everything(monkeypatch):
+@pytest.mark.parametrize("applied", [[], ["Island-cut-inertia-2030-5"]])
+def test_applied_cuts_are_named_where_no_plan_keeps_everything(monkeypatch, applied):
+    """Not one that is in the file and has no row in this solve."""
     n, ends = site(), [("warning", "infeasible"), ("ok", "optimal")]
     monkeypatch.setattr(rows, "load_project_island", lambda: {**_island(), "cuts": [{}]})  # fmt: skip
-    H.solve(n, ON, lambda: ends.pop(0), lambda _: None)
-    assert H.said(n.meta).endswith("among them, and can be the cause.")
+
+    def attempt():
+        n._island_facts = {"cuts": {"applied": applied}}
+        return ends.pop(0)
+
+    H.solve(n, ON, attempt, lambda _: None)
+    assert H.said(n.meta).endswith("among them, and can be the cause.") is bool(applied)
+
+
+def test_the_second_solve_that_is_kept_says_how_it_ended(monkeypatch):
+    n, ends = site(), [("ok", "optimal"), ("ok", "time_limit")]
+    shed = iter([9.0, 1.0])
+    monkeypatch.setattr(rows, "load_project_island", _island)
+    monkeypatch.setattr(H, "_shed", lambda n: next(shed))
+    assert H.solve(n, ON, lambda: ends.pop(0), lambda _: None) == ("ok", "time_limit")
+    assert n.meta[H.META_KEY]["why"] == H.LESS_SHED
+
+
+def test_a_plan_in_hand_at_the_time_limit_is_kept_and_starts_no_second_solve(monkeypatch):  # fmt: skip
+    n, runs, said = site(), [], []
+    monkeypatch.setattr(rows, "load_project_island", _island)
+    monkeypatch.setattr(H, "_shed", lambda n: 9.0)
+    ended = H.solve(n, ON, lambda: runs.append(1) or ("ok", "time_limit"), said.append)
+    assert ended == ("ok", "time_limit") and runs == [1]
+    assert n.meta[H.META_KEY]["state"] == H.HELD and any(H.SWITCH in s for s in said)
 
 
 def test_a_time_limit_starts_no_second_solve_and_says_where_to_switch_them_off(
@@ -291,3 +333,46 @@ def test_only_a_plan_this_can_change_reads_out_of_date(monkeypatch):
     assert H.reaches(
         free, SolverConfig(island_constraints=True, fixed_sizes="nameplate")
     )
+
+
+def test_a_saved_project_is_asked_about_its_own_island(tmp_path):
+    """Whichever project is open: this one has the file, the open one hasn't, and the other way round."""
+    from services.adequacy.island_config import SIDECAR_NAME
+    from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
+
+    def of(name, island):
+        ctx = PyPSAService.build_context()
+        ctx.storage_dir, ctx.network = str(tmp_path / name), site()
+        ctx.solver_state["solver_config"] = ON
+        (tmp_path / name).mkdir()
+        if island:
+            (tmp_path / name / SIDECAR_NAME).write_text(json.dumps(_island()))
+        return ctx
+
+    own, bare = of("own", True), of("bare", False)
+    rule = "fixed_sizes_hold_reserves"
+    with PyPSAService.solving_context(bare):
+        assert rule in solve_rules.touching_in(own)
+        assert rule in solve_rules.touching_with_a_margin(own)
+        assert rule in solve_rules.outdated_in(own)
+        assert _solve_outdated(tmp_path / "own", own.network, ON)
+    with PyPSAService.solving_context(own):
+        assert rule not in solve_rules.touching_in(bare)
+        assert rule not in solve_rules.touching_with_a_margin(bare)
+        assert rule not in solve_rules.outdated_in(bare)
+        assert not _solve_outdated(tmp_path / "bare", bare.network, ON)
+
+
+def _solve_outdated(folder, n, cfg):
+    from routers import compare
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(compare, "_project_solver_config", lambda _: cfg)
+        from services.solver import solve_rules
+
+        only = {
+            "fixed_sizes_hold_reserves": solve_rules.RULES["fixed_sizes_hold_reserves"]
+        }
+        patch.setattr(solve_rules, "RULES", only)
+        return compare._solve_outdated(folder, n)

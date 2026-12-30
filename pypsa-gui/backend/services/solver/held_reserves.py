@@ -18,10 +18,9 @@ from typing import Any
 
 from services.solver import island as rows
 
-#: ``{"state": one of STATES, "why": words or None, "rows": the rows known not to fit}``. Dispatches from before this
-#: have none: nobody knows then.
+#: ``{"state": one of the three, "why": words or None}``. Dispatches from before this have none: nobody knows then.
 META_KEY = "island_reserves"
-HELD, NOT_HELD, OFF = STATES = ("held", "not_held", "off")
+HELD, NOT_HELD, OFF = "held", "not_held", "off"
 
 #: A campus run's copy of it, from the network the run was made of.
 RUN_FILE = "island_reserves_kept.json"
@@ -37,6 +36,8 @@ SHED_MWH = 1e-3
 
 NO_PLAN = "no way to run serves every load and keeps them"
 CUTS_TOO = ". The frequency cuts that were applied are among them, and can be the cause"
+#: Behind a limit named by a refusal, which stops at the first.
+FIRST_FOUND = ". Other limits can fail too"
 LESS_SHED = "with them, more load is not served"
 
 
@@ -71,22 +72,19 @@ def solve(
             if ended[1] in INFEASIBLE:
                 raise _NotKept
     except rows.CannotHold as exc:
-        return _without(n, attempt, say, rows.refused_row(str(exc)), exc.rows)
+        return _without(n, attempt, say, rows.refused_row(str(exc)) + FIRST_FOUND)
     except _NotKept:
-        return _without(
-            n, attempt, say, NO_PLAN + (CUTS_TOO if settings.get("cuts") else "")
-        )
+        return _without(n, attempt, say, NO_PLAN + (CUTS_TOO if _cuts_applied(n) else ""))  # fmt: skip
+    if "limit" in str(ended[1]):
+        say(f"This solve kept the reserves for running without the grid, which takes longer. {SWITCH} switches them off.")  # fmt: skip
     if not _ok(ended):
-        if "limit" in str(ended[1]):
-            say(f"This solve kept the reserves for running without the grid, which takes longer. {SWITCH} switches them off.")  # fmt: skip
         return ended
-    shed = _shed(n)
-    if shed > SHED_MWH and _serves_more_without(n, attempt, shed):
-        _mark(n, NOT_HELD, LESS_SHED)
-        say(f"{NOT_HELD_TEXT} Why: {LESS_SHED}.")
-    else:
-        _mark(n, HELD)
-        say("Every size is fixed. The dispatch keeps the reserves for running without the grid.")  # fmt: skip
+    # A plan in hand when the time was up gets no second solve either.
+    shed = _shed(n) if ended[1] == "optimal" else 0.0
+    if shed > SHED_MWH and (better := _serves_more_without(n, attempt, shed)):
+        return _not_held(n, better, say, LESS_SHED)
+    _mark(n, HELD)
+    say("Every size is fixed. The dispatch keeps the reserves for running without the grid.")  # fmt: skip
     return ended
 
 
@@ -116,31 +114,42 @@ def _holding(n, settings: Mapping) -> Iterator[None]:
                 delattr(n, name)
 
 
-def _without(n, attempt, say, why: str, broken=()) -> tuple[str, str]:
+def _without(n, attempt, say, why: str) -> tuple[str, str]:
     """As before there were held reserves. The reserves are named only where this solve ends well: else they weren't the
     cause."""
     ended = attempt()
-    if _ok(ended):
-        _mark(n, NOT_HELD, why, broken)
-        say(f"{NOT_HELD_TEXT} Why: {why.rstrip('. ')}.")
+    return _not_held(n, ended, say, why) if _ok(ended) else ended
+
+
+def _not_held(n, ended, say, why: str) -> tuple[str, str]:
+    _mark(n, NOT_HELD, why)
+    say(said(n.meta))
     return ended
 
 
-def _serves_more_without(n, attempt, shed: float) -> bool:
-    """Solves again without the rows, and keeps that only where it serves more load."""
+def _cuts_applied(n) -> bool:
+    facts = getattr(n, "_island_facts", None) or {}
+    return bool((facts.get("cuts") or {}).get("applied"))
+
+
+def _serves_more_without(n, attempt, shed: float) -> tuple[str, str] | None:
+    """Solves again without the rows and gives how that ended, where it serves more load. Else the first result stays,
+    and None."""
     from services.solver.built_rings import _results_stay
 
-    kept = {k: n.meta[k] for k in (rows.RESERVE_META,) if k in n.meta}
+    reserve = n.meta.get(rows.RESERVE_META)
     facts = getattr(n, "_island_facts", None)
     try:
         with _results_stay(n):
-            if not _ok(attempt()) or _shed(n) > shed - SHED_MWH:
+            ended = attempt()
+            if not _ok(ended) or _shed(n) > shed - SHED_MWH:
                 raise _NotKept
     except _NotKept:
-        n.meta.update(kept)
+        if reserve is not None:
+            n.meta[rows.RESERVE_META] = reserve
         n._island_facts = facts
-        return False
-    return True
+        return None
+    return ended
 
 
 def _ok(ended: tuple[str, str]) -> bool:
@@ -149,15 +158,15 @@ def _ok(ended: tuple[str, str]) -> bool:
 
 def _shed(n) -> float:
     """The load not served, in MWh as the solve weighs its hours."""
-    from services.solver.assumptions import INVOLUNTARY_SLACK_CARRIER
+    from services.adequacy.slack import involuntary_slack_mask
 
-    names = n.generators.index[n.generators.carrier == INVOLUNTARY_SLACK_CARRIER]
+    names = n.generators.index[involuntary_slack_mask(n.generators)]
     p = n.generators_t.p.reindex(columns=names, fill_value=0.0)
     return float(p.sum(axis=1).mul(n.snapshot_weightings["generators"]).sum())
 
 
-def _mark(n, state: str, why: str | None = None, broken=()) -> None:
-    n.meta[META_KEY] = {"state": state, "why": why, "rows": list(broken)}
+def _mark(n, state: str, why: str | None = None) -> None:
+    n.meta[META_KEY] = {"state": state, "why": why}
 
 
 def switched_off(n) -> None:

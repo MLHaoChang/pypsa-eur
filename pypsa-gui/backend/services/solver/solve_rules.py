@@ -334,7 +334,15 @@ def cost_touching(n, cfg) -> dict[str, int]:
 def cost_touching_in(ctx) -> dict[str, int]:
     """`cost_touching` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}
-    return cost_touching(ctx.network, state.get("solver_config"))
+    with _asking_about(ctx):
+        return cost_touching(ctx.network, state.get("solver_config"))
+
+
+def _asking_about(ctx):
+    """A rule that reads a file of the project reads this project's, whichever is open."""
+    from services.pypsa_service import PyPSAService
+
+    return PyPSAService.solving_context(ctx)
 
 
 def _reached(rules, n, cfg) -> dict[str, int]:
@@ -380,7 +388,8 @@ def outdated(n, cfg) -> tuple[str, ...]:
 def touching_in(ctx) -> dict[str, int]:
     """`touching` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}
-    return touching(ctx.network, state.get("solver_config"))
+    with _asking_about(ctx):
+        return touching(ctx.network, state.get("solver_config"))
 
 
 def touching_with_a_margin(ctx) -> dict[str, int]:
@@ -400,10 +409,12 @@ def touching_with_a_margin(ctx) -> dict[str, int]:
     own = {
         "floor_margin_per_period": (1, lambda n, _cfg: n is not None and has_stages(n))
     }
-    return {**touching(ctx.network, cfg), **_reached(own, ctx.network, cfg)}
+    with _asking_about(ctx):
+        return {**touching(ctx.network, cfg), **_reached(own, ctx.network, cfg)}
 
 
 def outdated_in(ctx) -> tuple[str, ...]:
     """`outdated` for a project context and its own solver settings."""
     state = getattr(ctx, "solver_state", None) or {}
-    return outdated(ctx.network, state.get("solver_config"))
+    with _asking_about(ctx):
+        return outdated(ctx.network, state.get("solver_config"))
