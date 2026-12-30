@@ -1367,21 +1367,21 @@ class SolveQueue:
             if not job.storage_dir:
                 error = "grid study job has no authorized storage directory"
                 return
-            log_queue.put(f"grid study study starting for {job.project_id!r}")
+            log_queue.put(f"grid study starting for {job.project_id!r}")
             gridspine_service.run_study_dir(
                 pathlib.Path(job.storage_dir) / gridspine_service.GRIDSPINE_SUBDIR,
                 progress=progress,
                 stop_event=stop_event,
             )
             status = "completed"
-            log_queue.put("grid study study completed")
+            log_queue.put("grid study completed")
         except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
             if type(exc).__name__ == "StudyAborted":
                 status = "aborted"
-                log_queue.put("grid study study aborted")
+                log_queue.put("grid study aborted")
             else:
                 error = saved_solve.sentence(exc)
-                log_queue.put(f"grid study study failed: {error}")
+                log_queue.put(f"grid study failed: {error}")
                 logger.exception("solve_queue: gridspine job %s failed", job.id)
         finally:
             log_queue.put(None)          # close the SSE stream, as a solve does

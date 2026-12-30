@@ -4,6 +4,7 @@ The older names must not come back into text a person can read. They stay
 where they name something on disk or on the wire that existing data depends
 on; each of those places is listed in `TECHNICAL`.
 """
+
 from __future__ import annotations
 
 import re
@@ -43,7 +44,10 @@ TECHNICAL = [
     ("pypsa-gui/backend/app_paths.py", "stale empty `PyPSA GUI` folder"),
     ("pypsa-gui/backend/services/postgres_store_lock.py", "'pypsa-studio-server:'"),
     ("pypsa-gui/backend/services/reports/figures.py", '"pypsa-studio-report"'),
-    ("pypsa-gui/backend/services/site_scene/export.py", '"pypsa-studio.site-scene-export"'),
+    (
+        "pypsa-gui/backend/services/site_scene/export.py",
+        '"pypsa-studio.site-scene-export"',
+    ),
     ("pypsa-gui/backend/services/undo_service.py", "undo stack for the PyPSA GUI"),
     ("pypsa-gui/pypsa-gui.spec", "PyInstaller spec for the PyPSA GUI"),
     ("pypsa-gui/pypsa-gui.spec", "PyPSAStudio.icns"),
@@ -60,7 +64,8 @@ def _shipped_files() -> list[str]:
     except (OSError, subprocess.CalledProcessError):
         pytest.skip("not a git checkout")
     return [
-        f for f in out.split("\0")
+        f
+        for f in out.split("\0")
         if f.startswith(SHIPPED) and not NOT_SHIPPED.search(f) and f not in DEVELOPER
     ]
 
@@ -73,7 +78,9 @@ def test_no_shipped_text_uses_an_old_name() -> None:
         except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
             continue
         for number, line in enumerate(text.splitlines(), 1):
-            if not OLD_NAME.search(FOLDER_PATH.sub("", line)) or (COMMENT.match(line) and not name.endswith(".md")):
+            if not OLD_NAME.search(FOLDER_PATH.sub("", line)) or (
+                COMMENT.match(line) and not name.endswith(".md")
+            ):
                 continue
             if any(name == path and part in line for path, part in TECHNICAL):
                 continue
@@ -84,11 +91,21 @@ def test_no_shipped_text_uses_an_old_name() -> None:
 def test_every_technical_exception_is_still_needed() -> None:
     for path, part in TECHNICAL:
         text = (REPO / path).read_text(encoding="utf-8")
-        assert any(part in line and OLD_NAME.search(line) for line in text.splitlines()), (path, part)
+        assert any(
+            part in line and OLD_NAME.search(line) for line in text.splitlines()
+        ), (path, part)
 
 
 def test_the_pattern_catches_every_spelling_and_spares_the_folder() -> None:
-    for old in ("PyPSA Studio", "PyPSA%20Studio", "pypsa_studio", "pypsa-studio", "PyPSAStudio", "PyPSA GUI", "PyPSA-GUI"):
+    for old in (
+        "PyPSA Studio",
+        "PyPSA%20Studio",
+        "pypsa_studio",
+        "pypsa-studio",
+        "PyPSAStudio",
+        "PyPSA GUI",
+        "PyPSA-GUI",
+    ):
         assert OLD_NAME.search(old), old
     for kept in ("pypsa-gui/backend", "PyPSA network", "PyPSA-Eur"):
         assert not OLD_NAME.search(kept), kept
