@@ -154,18 +154,15 @@ def clear_cache() -> None:
         _CACHE.clear()
 
 
-def _hold_island_rule(aged, storage) -> None:
-    """Hold the aged solve to the project's island rule. Every size is fixed
-    there, so the solve would read itself as dispatch-only and add no rows."""
+def _island_settings(storage) -> dict | None:
+    """The project's island sidecar, read as its solve reads it."""
     from services.pypsa_service import PyPSAService
     from services.solver import island as rows
 
     ctx = PyPSAService.build_context()
     ctx.storage_dir = storage
     with PyPSAService.solving_context(ctx):
-        settings = rows.load_project_island()
-    if settings is not None:
-        setattr(aged, rows.HELD_ATTR, settings)
+        return rows.load_project_island()
 
 
 def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True) -> Aged:
@@ -175,8 +172,14 @@ def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True)
     from services.results import baseline as B
 
     aged = aged_network(n, points)
+    from services.solver import island as rows
+
+    settings = _island_settings(storage) if getattr(cfg, "island_constraints", False) else None
+    # A reloaded project has lost the solve's note that it skipped the rule; the
+    # extendable flags say the same, so a dispatch-only plan is not ruled here.
     ruled = getattr(cfg, "island_constraints", False) \
-        and not (getattr(n, "_island_facts", None) or {}).get("skipped")
+        and not (getattr(n, "_island_facts", None) or {}).get("skipped") \
+        and not (settings is not None and rows.dispatch_only(n, settings))
     # The points too: the digest reads the solved frames, which a copy of `n`
     # carries over unchanged, so another rate would hit the old solve.
     key = B._key(aged, cfg, B.BaselinePlan(removed=(), kept=(), flags=()), B._island_sidecar(storage),
@@ -187,8 +190,10 @@ def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True)
         return dataclasses.replace(hit, solves=0)
     if not allow_solve:
         raise AgeingRefused("no_solve_left_in_run_budget")
-    if ruled:
-        _hold_island_rule(aged, storage)
+    # Every size is fixed there, so the solve would read itself as dispatch-only
+    # and add no rows: hold it to the settings.
+    if ruled and settings is not None:
+        setattr(aged, rows.HELD_ATTR, settings)
     sink, status, condition = B.solve_isolated(aged, copy.copy(cfg), storage, solve)
     if status not in ("ok", "optimal"):
         targets = _targets(n, cfg)

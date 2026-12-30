@@ -233,6 +233,26 @@ def test_the_aged_solve_keeps_the_island_rule_or_says_so(reset_backend, tmp_path
     assert seen == [(True, tmp_path)]
 
 
+def test_a_reloaded_dispatch_only_plan_is_not_held_to_the_rule(reset_backend, tmp_path,
+                                                             monkeypatch):
+    """Reloaded, the solve's note that it skipped the rule is gone."""
+    from services.solver import island as rows
+
+    n, cfg = _solve(*_site())                       # nothing extendable
+    monkeypatch.setattr(rows, "load_project_island", lambda: {})
+    monkeypatch.setattr(rows, "_sizable", lambda network, island: [])
+    held = []
+
+    def solve(conf, network, *a, **k):
+        held.append(getattr(network, rows.HELD_ATTR, None))
+        network._island_facts = {"skipped": "dispatch-only"}
+        return "ok", "optimal"
+
+    A.solve_aged(n, dataclasses.replace(cfg, island_constraints=True), [{"pv": HALF}], tmp_path,
+                 solve=solve)
+    assert held == [None]
+
+
 # ── g. two parties, and a contract's end ─────────────────────────────────────
 
 
