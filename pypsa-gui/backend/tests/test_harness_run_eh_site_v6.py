@@ -1139,9 +1139,9 @@ def test_v8_differs_from_v7_only_by_the_case_solves_and_the_budget_they_need():
     )
     assert (v7.pop("version"), v8.pop("version")) == (7, 8)
     a, b = v7["envelope"], v8["envelope"]
-    assert b["budget"].pop("solves") - a["budget"].pop("solves") == 2
+    assert b["budget"].pop("solves") - a["budget"].pop("solves") == 8
     (old,), (new,) = (
         [r for r in e["runs"] if r["tool"] == "run_investment_case"] for e in (a, b)
     )
-    assert (old.pop("baseline_solves"), new.pop("baseline_solves")) == (2, 4)
+    assert (old.pop("baseline_solves"), new.pop("baseline_solves")) == (2, 10)
     assert v7 == v8

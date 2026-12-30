@@ -1900,12 +1900,11 @@ def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
 def test_pilot_granted_the_aged_solves_reads_the_return(
     goal_host, session, site, fake_report, monkeypatch
 ):
-    """E5-21: with the grant eh_site@8 adds (the baseline's solves and one aged solve of
-    each side) the case states the ageing and the return is read."""
+    """E5-21: with the grant eh_site@8 adds (the baseline's solves and the aged solves) the case states the ageing and the return is read."""
     profile = copy.deepcopy(run_profiles.PROFILES[REF])
     (entry,) = [r for r in profile["envelope"]["runs"] if r["tool"] == run_ic.TOOL]
     entry["baseline_solves"] = run_envelope.CASE_BASELINE_SOLVES
-    profile["envelope"]["budget"]["solves"] += 2
+    profile["envelope"]["budget"]["solves"] += 8
     monkeypatch.setitem(run_profiles.PROFILES, REF, profile)
     path, record, audit, _ = _pilot(goal_host, session, site, monkeypatch)
     run = record["run"]
@@ -1913,9 +1912,9 @@ def test_pilot_granted_the_aged_solves_reads_the_return(
     (used,) = [
         a for a in audit if a.get("event") == "used" and a.get("tool") == run_ic.TOOL
     ]
-    assert used["reserved"] == 4
+    assert used["reserved"] == run_envelope.CASE_BASELINE_SOLVES
     case = next(s for s in record["steps"] if s["tool"] == run_ic.TOOL)
-    assert used["solves"] == case["result"]["solves"] <= 4
+    assert used["solves"] == case["result"]["solves"] <= used["reserved"]
     rows = {r["id"]: r for r in run["handoff"]["kpis"]}
     assert rows["ic_pre_tax_irr"]["status"] == "read", rows
 

@@ -86,12 +86,12 @@ def _case_chapter(record, root):
     return sections, gaps
 
 
-def test_a_run_solves_then_waits_on_the_case_which_spends_the_aged_solve(
+def test_a_run_solves_then_waits_on_the_case_which_spends_the_aged_solves(
     granted, rated, site, monkeypatch
 ):
     """I2 on the real runner: the queued solve, then the case step waits and
     settles completed from the case's own record; the report carries the
-    chapter; the case is counted the one solve with aged solar and wind (E5-21)."""
+    chapter; the case is counted its two solves with aged solar and wind (E5-21)."""
     from harness import run_report
     from services import run_envelope, run_profiles
     from services.reports.evidence import SECTION_TITLES
@@ -126,7 +126,7 @@ def test_a_run_solves_then_waits_on_the_case_which_spends_the_aged_solve(
         "final_status": "completed",
         "study": run_ic.STUDY,
         "started_at": own["started_at"],
-        "solves": 1,
+        "solves": 2,
     }
     # The profile's gate read the case: the IRR rule passes on its figure, the
     # DSCR is not evaluated on the shipped no-debt case.
@@ -151,15 +151,15 @@ def test_a_run_solves_then_waits_on_the_case_which_spends_the_aged_solve(
         g.startswith(run_report.CHAPTER_GAP + SECTION_TITLES["sizing"]) for g in gaps
     ), gaps
     assert not any(SECTION_TITLES["investment_case"] in g for g in gaps), gaps
-    # The queued solve, and the case's aged one out of its reservation.
+    # The queued solve, and the case's two aged ones out of its reservation.
     envelope = envelope_of(path)
-    assert run_envelope.solves_used(envelope) == 2
+    assert run_envelope.solves_used(envelope) == 3
     used = [(a["tool"]) for a in envelope["audit"] if a["event"] == "used"]
     assert used.count("solve_queue_enqueue") == 1 and used.count(run_ic.TOOL) == 1
     assert [
         (a["reserved"], a["solves"]) for a in envelope["audit"] if "reserved" in a
-    ] == [(4, 1)]
-    assert run["budget"]["used"]["solves"] == 2
+    ] == [(10, 2)]
+    assert run["budget"]["used"]["solves"] == 3
 
 
 def _ctx():

@@ -921,15 +921,18 @@ the preset turns off (grid, control, reliability), with its reason, read from
   never solves it: the stage allowlists do not offer `solve_ppa_price`, and
   `run_envelope.PPA_TOOLS` refuses it as defence in depth.
 - **The aged solves (`eh_ipp_hybrid@4`, E5-21).** The investment case solves each
-  side once more with aged solar and wind, so @4 grants `run_investment_case`
-  `baseline_solves: 4` and its budget is (1 + 2 rounds) × 5 + 2 forks = 17. On
-  @1 to @3, which grant none, the case states the ageing as not established.
+  side again with aged solar and wind, so @4 grants `run_investment_case`
+  `baseline_solves: 10`. Its budget is the hard cap of 20 solves; the worst case
+  ((1 + 2 rounds) x 11 + 2 forks = 35) is above it, and a case that finds too few
+  left states the ageing as not established. @1 to @3 grant none of them.
 - **The aged solves of a site or concentrator run (E5-21).** `eh_site@8` and
-  `eh_concentrator_staged@3` grant `baseline_solves: 4`: the baseline's two and
-  one aged solve of each side. The case is admitted when the baseline's two fit
-  and reserves what is left of the four. Earlier versions grant 2 and stay as
-  they were; with no room for every side's solve, none runs and the case states
-  the ageing as not established.
+  `eh_concentrator_staged@3` grant `baseline_solves: 10`: the baseline's two and,
+  for each side, two loss points and, where the aged side misses a yearly target,
+  the refused solve and one at full output without the targets. The case is
+  admitted when the baseline's two fit and reserves what is left of the ten. The
+  concentrator's budget is the hard cap of 20 (its worst case is 33). Earlier
+  versions grant 2: their case solves the baseline only and states the ageing as
+  not established, unless the aged solves are cached.
 - **Record KPIs.** A profile KPI with `record` (not `section`) is read by
   `run_handoff.read_kpis` from the run's record only (`run_ppa.read`), never
   from retained results. A malformed record is not evaluated and a broken

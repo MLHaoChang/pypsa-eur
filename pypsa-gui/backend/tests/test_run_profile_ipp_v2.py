@@ -29,12 +29,12 @@ def test_v4_differs_from_v3_only_by_the_case_solves_and_the_budget_they_need():
     )
     assert (three.pop("version"), four.pop("version")) == (3, 4)
     case = {"tool": "run_investment_case"}
-    assert four["envelope"]["runs"][1] == {**case, "baseline_solves": 4}
+    assert four["envelope"]["runs"][1] == {**case, "baseline_solves": 10}
     four["envelope"]["runs"][1] = case
     assert (
         three["envelope"]["budget"].pop("solves"),
         four["envelope"]["budget"].pop("solves"),
-    ) == (5, 17)
+    ) == (5, 20)
     assert three == four
 
 

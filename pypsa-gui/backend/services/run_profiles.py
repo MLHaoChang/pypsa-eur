@@ -1258,7 +1258,11 @@ def _eh_concentrator_staged_v3() -> dict:
     case = run_envelope.CASE_BASELINE_SOLVES
     envelope = profile["envelope"]
     next(r for r in envelope["runs"] if r["tool"] == "run_investment_case")["baseline_solves"] = case
-    envelope["budget"]["solves"] = CONC_SOLVES + case + L2_ROUNDS * (CONC_V2_SOLVES_PER_ROUND + case)
+    # The worst case is 1 + 10 + 2 x (1 + 10) = 33: held to the hard cap. A case
+    # that finds too few solves left says its ageing is not established.
+    envelope["budget"]["solves"] = min(
+        run_envelope.CAPS["solves"],
+        CONC_SOLVES + case + L2_ROUNDS * (CONC_V2_SOLVES_PER_ROUND + case))
     return profile
 
 
@@ -1380,7 +1384,9 @@ EH_IPP_HYBRID_V3 = _eh_ipp_hybrid_v3()
 
 # E5-21: eh_ipp_hybrid@4. The investment case solves once more with aged solar and wind, so the
 # run grants it those solves (@1 to @3 grant none: on them the ageing reads "not established").
-# The budget is the solve and two L2 rounds, each with its case, and the forks: 3 × 5 + 2 = 17.
+# The worst case is the solve and two L2 rounds, each with its case, and the forks:
+# 3 x 11 + 2 = 35, held to the hard cap; a case that finds too few solves left says its
+# ageing is not established.
 # @1 to @3 stay byte-equal for the runs started on them (L8).
 
 
@@ -1392,8 +1398,10 @@ def _eh_ipp_hybrid_v4() -> dict:
     envelope = profile["envelope"]
     next(r for r in envelope["runs"] if r["tool"] == "run_investment_case")[
         "baseline_solves"] = run_envelope.CASE_BASELINE_SOLVES
-    envelope["budget"]["solves"] = (
-        (1 + envelope["budget"]["rounds"]) * (1 + run_envelope.CASE_BASELINE_SOLVES) + IPP_SHIPPED_FORKS)
+    envelope["budget"]["solves"] = min(
+        run_envelope.CAPS["solves"],
+        (1 + envelope["budget"]["rounds"]) * (1 + run_envelope.CASE_BASELINE_SOLVES)
+        + IPP_SHIPPED_FORKS)
     return profile
 
 

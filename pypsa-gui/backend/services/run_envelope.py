@@ -66,12 +66,14 @@ CASE_TOOLS = frozenset({"run_investment_case"})
 # Study harness 36 (GK B (60) Q2 (a), A1-A5): a grant whose case entry names
 # `baseline_solves` admits a case that re-solves its baseline, reserving that
 # many solves at admission, atomically with the check: the baseline's bound
-# (`results.baseline.solve_baseline` tries at most twice) and one aged solve of
-# each side (E5-21). With fewer left than the baseline needs it is refused
+# (`results.baseline.solve_baseline` tries at most twice) and the aged solves of
+# each side at their worst (E5-21: two loss points, and where the aged side
+# misses a yearly target, the refused solve and one at full output without the
+# targets: 2 x (2 + 2)). With fewer left than the baseline needs it is refused
 # `ic_budget` and no LP runs; an aged solve with no room left says so in the
 # case. Without the key, (53) B2's refusal stands.
 BASELINE_SOLVES_BOUND = 2
-CASE_BASELINE_SOLVES = BASELINE_SOLVES_BOUND + 2
+CASE_BASELINE_SOLVES = BASELINE_SOLVES_BOUND + 8
 #: A grant stored before E5-21 names the baseline's bound alone, and keeps it.
 CASE_GRANT_SOLVES = (BASELINE_SOLVES_BOUND, CASE_BASELINE_SOLVES)
 IC_BUDGET_KIND = "ic_budget"
@@ -1713,6 +1715,20 @@ def case_baseline_reserved(task_id) -> bool:
     return case_solves_reserved(task_id) >= BASELINE_SOLVES_BOUND
 
 
+def case_grants_ageing(task_id) -> bool:
+    """Whether the run's grant names the aged solves on top of the baseline's."""
+    from services import assistant_tasks
+    if not task_id:
+        return False
+    try:
+        with assistant_tasks._LOCK:
+            path, _ = assistant_tasks._read(task_id)
+            envelope = _load(path)
+    except (HTTPException, OSError, ValueError):
+        return False
+    return _case_baseline_solves(envelope or {}) == CASE_BASELINE_SOLVES
+
+
 def case_solves_reserved(task_id) -> int:
     """The solves the run's latest admitted case reserved (0 when none)."""
     from services import assistant_tasks
@@ -1755,7 +1771,9 @@ def _refusal(session, envelope, task, tool, args, tier, external, edit_card, ctx
         granted = _case_baseline_solves(envelope)
         if baseline and granted is None:
             return "baseline_solve"
-        if granted is not None and (baseline or _case_ages(ctx)):
+        # A grant of the baseline's bound alone grants the ageing nothing.
+        if granted is not None and (baseline or (granted == CASE_BASELINE_SOLVES
+                                                 and _case_ages(ctx))):
             note["case_solves"] = granted  # reserved where it is recorded (A2)
             note["case_needs"] = BASELINE_SOLVES_BOUND if baseline else 0
     if tool in PPA_TOOLS:

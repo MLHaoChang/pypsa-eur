@@ -3001,9 +3001,13 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
 
     in_run = assistant_tasks.RUN_CONTEXT.get() is not None
     reserved = None  # not in a run: the solves are not capped
+    ageing_cap = None
     if in_run:
         from services import harness_locks, run_envelope
         reserved = run_envelope.case_solves_reserved(harness_locks.in_run())
+        # E5-21: a run on an earlier profile version solves nothing for the ageing.
+        if not run_envelope.case_grants_ageing(harness_locks.in_run()):
+            ageing_cap = 0
         in_run = not run_envelope.case_baseline_reserved(harness_locks.in_run())
 
     def build():
@@ -3066,7 +3070,8 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
             try:
                 case = add_ageing(case, aged_copy, cfg, fin, baseline=base, lost_load=lost_load,
                                   owner=owner, extra_assets=extras, stats=ran,
-                                  solve_budget=None if reserved is None else max(reserved - used, 0))
+                                  solve_budget=None if reserved is None else
+                                  max(reserved - used, 0) if ageing_cap is None else ageing_cap)
             finally:
                 if "ageing_solves" in ran:
                     stats["baseline_solves"] = used + ran["ageing_solves"]

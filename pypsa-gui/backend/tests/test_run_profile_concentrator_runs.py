@@ -271,16 +271,19 @@ def test_a_v2_run_solves_its_case_against_the_site_today(
 
 
 def test_v3_differs_from_v2_only_by_the_case_solves_and_the_budget_they_need():
-    """E5-21: each of the run's three cases is granted the two aged solves too."""
+    """E5-21: each of the run's three cases is granted the aged solves too, the budget
+    held to the envelope's limit."""
+    from services import run_envelope
+
     v2, v3 = (
         copy.deepcopy(run_profiles.PROFILES[r])
         for r in (REF_V2, "eh_concentrator_staged@3")
     )
     assert (v2.pop("version"), v3.pop("version")) == (2, 3)
     a, b = v2["envelope"], v3["envelope"]
-    assert (a["budget"].pop("solves"), b["budget"].pop("solves")) == (9, 15)
+    assert (a["budget"].pop("solves"), b["budget"].pop("solves")) == (9, run_envelope.CAPS["solves"])
     (old,), (new,) = (
         [r for r in e["runs"] if r["tool"] == "run_investment_case"] for e in (a, b)
     )
-    assert (old.pop("baseline_solves"), new.pop("baseline_solves")) == (2, 4)
+    assert (old.pop("baseline_solves"), new.pop("baseline_solves")) == (2, 10)
     assert v2 == v3
