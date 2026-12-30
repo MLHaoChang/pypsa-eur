@@ -318,8 +318,14 @@ def test_another_projects_record_is_judged_by_its_own_solve(after_study):
     from types import SimpleNamespace
 
     from services import study_state
+    from services.adequacy import study_rules
 
-    record = {"status": "done", "network_revision": 5, "solve_source": "live"}
+    record = {
+        "status": "done",
+        "network_revision": 5,
+        "solve_source": "live",
+        **study_rules.mark(),
+    }
     other = SimpleNamespace(
         solver_state={}, network_revision=5, network=after_study.network
     )

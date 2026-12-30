@@ -12,6 +12,7 @@ from openpyxl import load_workbook
 
 from models.energy_hub import ReferenceDesignReport, SectionState, empty_section_map
 from services import dirty_state, study_solve
+from services.adequacy import study_rules
 from services.adequacy.eh_report import EH_REPORT_STORE_KEY, store_eh_report
 from tests.test_fmea_modes_single_source import _mode
 
@@ -90,6 +91,7 @@ def after_study(template, install_network, tmp_projects_dir, monkeypatch):
         "finished_at": 100.0,
         "started_at": 90.0,
         "network_revision": dirty_state.revision(),
+        **study_rules.mark(),
     }
     # After the record, as a study does: the solve is kept under that run's id (batch 1222).
     study_solve.keep(ctx.solver_state, _solved(template), _cfg())

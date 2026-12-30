@@ -504,7 +504,7 @@ def test_a_fail_stays_a_fail_there():
     assert sec.payload["verdict"] == "fail"
 
 
-@pytest.mark.parametrize("p_min, hours", [(0.0, 52.30), (-1.0, 47.11)])
+@pytest.mark.parametrize("p_min, hours", [(0.0, 52.43), (-1.0, 47.11)])
 def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours):
     # The one change of the template in which the rule shows: with its gensets
     # the hub's 5 MW beside the IT bus are never the problem.
@@ -516,6 +516,9 @@ def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours
     # control does not relieve it (BATTERY-RELIEF-2). Same hours, draw by draw.
     # E4-32: the goal is missed at the first look, here of 2,000 draws; the engine
     # before it gives these hours for the same draws. With 32,000: 64.2 and 59.2 h.
+    # E4-12: the public supply is out for half an hour once in 7 years, drawn as one
+    # hour each. These draws cover 38 years and hold 6 such hours (5.6 expected), 0.16 h
+    # a year. With each outage's chance halved they held one. Without them: 52.27 h.
     from project_templates import eh_templates as T
     from tests.test_energy_hub_critical_feeder import _dc_pack
 
