@@ -1063,8 +1063,8 @@ def test_a_solve_without_rows_or_a_project_folder_has_no_note(tmp_path):
 def test_a_record_this_app_does_not_write_is_not_read(meta):
     """`n.meta` can come with an uploaded file."""
     n = pypsa.Network()
-    n.meta = {co.META_KEY: meta}
-    assert co.of_solve(n) is None
+    n.meta = {co.META_KEY: meta, co.HOURS_KEY: meta}
+    assert co.of_solve(n) is None and co.of_hours(n) is None
 
 
 def test_the_job_says_while_its_first_round_runs_without_the_old_cuts(
@@ -1082,6 +1082,22 @@ def test_the_job_says_while_its_first_round_runs_without_the_old_cuts(
     assert cic.start_apply_job(old_cuts, user_id=None)["without_cuts"] is True
     _wait_done(old_cuts)
     assert seen[:2] == [True, False]
+
+
+@pytest.mark.parametrize("fixed", ["off", "nameplate", "capacity_run"])
+@pytest.mark.parametrize("rows", [True, False])
+def test_every_solve_takes_away_what_an_earlier_one_kept_in_its_hours(
+    tmp_path, fixed, rows
+):
+    """Beside a new design it would speak of hours that are gone."""
+    n = pypsa.Network()
+    n.meta = {co.HOURS_KEY: {"version": co.VERSION, **OLD}}
+    used = {"given": 1, "not_applied": 0, "found_for": None, "held": False}
+    setattr(n, isl.CUTS_USED_ATTR, used if fixed == "off" else None)
+    config = SimpleNamespace(island_constraints=rows, fixed_sizes=fixed)
+    co.record(n, config, SimpleNamespace(storage_dir=tmp_path))
+    assert co.HOURS_KEY not in n.meta
+    assert (co.META_KEY in n.meta) == (rows and fixed == "off")
 
 
 def test_a_re_run_of_fixed_sizes_keeps_the_record_of_the_run_that_chose_them(tmp_path):
