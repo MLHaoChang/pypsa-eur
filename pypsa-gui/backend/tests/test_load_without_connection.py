@@ -28,7 +28,7 @@ HALL = (
     "Load “hall” on bus “hall” is on a part of the site that no connection joins to the rest. Connect the parts, "
     "or study them as two projects."
 )
-LAST = " The study can only certify one connected site."
+LAST = " The study can only check the reliability of one connected site."
 
 
 MARK = " If a load named here is a customer of the grid, tick “Grid point of connection (PoC)” on the grid's bus."

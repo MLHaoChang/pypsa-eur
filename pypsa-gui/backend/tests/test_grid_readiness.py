@@ -1793,7 +1793,7 @@ def test_a_damaged_period_of_an_imported_study_is_unknown_for_every_reader(tmp_p
         assert out["summary"]["verdict"] is None and out["summary"]["certified"] is False, case
         assert out["summary"]["mc_lole_h_per_year"] is None and "worst_stage" not in out["summary"], case
         assert [f["title"] for f in out["findings"] if f["id"].startswith("certification")] == [STAGES_UNREADABLE], case
-        assert verdict_line(out["summary"]) == "The study could not certify reliability", case
+        assert verdict_line(out["summary"]) == "Reliability goal not decided", case
         count += 1
     assert count > 100
 

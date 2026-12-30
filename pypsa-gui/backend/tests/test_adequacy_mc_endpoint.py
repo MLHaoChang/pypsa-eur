@@ -914,7 +914,7 @@ def test_a_pass_of_the_check_that_rests_on_a_battery_without_data_is_held(
     missing = result["no_failure_data"]
     assert missing["names"] == ["batt"] and missing["holds"] is True
     assert missing["text"].startswith(
-        "Not decided. The goal is reached if “batt” never fails"
+        "Reliability goal not decided. The goal is reached if “batt” never fails"
     )
 
 
@@ -1153,7 +1153,10 @@ def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_re
 
 @pytest.mark.parametrize(
     "target, said",
-    [(8.76, "Not decided: the run was stopped before every case"), (None, None)],
+    [
+        (8.76, "Reliability goal not decided: the run was stopped before every case"),
+        (None, None),
+    ],
 )
 def test_a_stop_between_the_two_cases_keeps_the_one_that_was_ready(
     client, install_network, monkeypatch, target, said
@@ -1198,5 +1201,5 @@ def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_net
     body = _poll(client)
     assert (body["status"], body["result"], body["error"]) == ("done", None, None)
     assert body["not_decided"].startswith(
-        "Not decided: this site has more than one battery, and at least one (“bess”)"
+        "Reliability goal not decided: this site has more than one battery, and at least one (“bess”)"
     )
