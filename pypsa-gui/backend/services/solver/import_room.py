@@ -1,0 +1,341 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+Room on the grid import for the loss of one source behind it.
+
+When a source behind the import trips, the grid takes its output over at once, so in every hour and for every source:
+import + output of that source <= what the import carries. What it carries is the smallest of the transformers and
+cables in series from the grid connection, parallel ones summed, as the site's campus description rates them; in MW at
+the reactive power the site draws then: sqrt(S² - Q²). Q is the loads' at their power factors in the campus
+description, plus what the series elements draw at their rating; the units' own reactive power is left out, as the lost
+unit takes it with it. It is an estimate fixed before the solve: the load flow of the grid checks has the last word.
+
+The design engine asks for these rows: it puts ``Part``s on the network under ``ATTR`` (``held``); a solve without them
+is as before. ``build_lp_chain`` wraps its rows.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+ATTR = "_import_room"
+#: MW by which a row counts as reached.
+TOUCH_MW = 1e-3
+_LISTS = {"Generator": "generators", "StorageUnit": "storage_units", "Link": "links", "Line": "lines", "Transformer": "transformers", "Load": "loads"}  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Flow:
+    """One component of the network, and how much of it counts. For an import, ``side`` is the port on the site's side."""
+
+    component: str
+    name: str
+    share: float = 1.0
+    side: int = 1
+
+
+@dataclass(frozen=True)
+class Part:
+    """A part of the site behind the grid connection, not joined to another part. ``rating``: MVA of what feeds it.
+    ``q``: the Mvar it draws by hour. ``limit``: the MW it can import by hour, NaN while the connection is open."""
+
+    imports: tuple[Flow, ...]
+    sources: tuple[Flow, ...]
+    rating: float
+    q: pd.Series
+    limit: pd.Series
+    #: The names of the series elements between the grid connection and the site.
+    through: tuple[str, ...] = ()
+
+
+def limit_mw(rating: float, q: pd.Series) -> pd.Series:
+    return np.sqrt((rating**2 - q**2).clip(lower=0.0))
+
+
+def parts_of(n, campus: dict) -> tuple[tuple[Part, ...], tuple[str, ...]]:
+    """The parts of the site ``campus`` (the campus description drafted from ``n``), and why any has no row."""
+    c = campus["campus"]
+    pcc = str(c["pcc"]["bus"])
+    edges = []  # (bus, bus, MVA or None, Mvar drawn at the rating, the element)
+    for section, a, b in (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus")):  # fmt: skip
+        for key, element in (c.get(section) or {}).items():
+            ends = str(element[a]), str(element[b])
+            rating, draw = _rating(section, element, c, ends[0])
+            edges.append((*ends, rating, draw, element, str(element.get("pypsa_name") or key)))
+    units = list((c.get("units") or {}).values())
+    busy = {str(u["bus"]) for u in units}
+    name_of = {str(k): (v or {}).get("pypsa_name") for k, v in (c.get("buses") or {}).items()}  # fmt: skip
+    parts, untold = [], []
+    for buses in _islands(edges, pcc):
+        feeding = [e for e in edges if pcc in e[:2] and (e[0] if e[1] == pcc else e[1]) in buses]  # fmt: skip
+        if not feeding:
+            continue
+        rating, draw, through = _series(edges, pcc, feeding, busy)
+        imports = tuple(_import(n, e, {name_of.get(x) for x in buses}) for e in feeding)
+        if rating is None:
+            untold.append("a rating on the way from the grid is missing")
+        elif None in imports:
+            untold.append("the connection is no element of the project")
+        else:
+            mine = [u for u in units if str(u["bus"]) in buses and u.get("pypsa_name")]
+            q = _demand_mvar(n, mine) + draw
+            sources = tuple(x for u in mine if (x := _source(n, u)) is not None)
+            limit = limit_mw(rating, q).where(~_open(n, imports))
+            parts.append(Part(imports, sources, rating, q, limit, through))
+    return tuple(parts), tuple(untold)
+
+
+def _value(tagged):
+    return tagged["value"] if isinstance(tagged, dict) else tagged
+
+
+def _rating(section, element, c, bus) -> tuple[float | None, float]:
+    """MVA of one series element, and the Mvar it draws when it carries that."""
+    try:
+        if section == "transformers":
+            sn = float(_value(element["sn_mva"]))
+            vk, vkr = float(_value(element["vk_percent"])), float(_value(element["vkr_percent"]))  # fmt: skip
+            return sn, sn * math.sqrt(max(vk**2 - vkr**2, 0.0)) / 100.0
+        kv = float(c["pcc"]["vn_kv"] if bus == str(c["pcc"]["bus"]) else c["buses"][bus]["vn_kv"])  # fmt: skip
+        runs = float(_value(element.get("parallel") or 1))
+        ka = float(_value(element["max_i_ka"]))
+        x = float(_value(element["x_ohm_per_km"])) * float(_value(element["length_km"]))
+        return math.sqrt(3) * kv * ka * runs, 3.0 * ka**2 * x * runs
+    except (KeyError, TypeError, ValueError):
+        return None, 0.0
+
+
+def _islands(edges, pcc) -> list[set]:
+    """The sets of buses that stay joined with the grid connection taken out."""
+    found, out = set(), []
+    for start in [x for e in edges for x in e[:2]]:
+        if start == pcc or start in found:
+            continue
+        island, front = set(), {start}
+        while front:
+            island |= front
+            front = {b for e in edges for a, b in (e[:2], e[1::-1]) if a in front} - island - {pcc}  # fmt: skip
+        found |= island
+        out.append(island)
+    return out
+
+
+def _series(edges, pcc, feeding, busy) -> tuple[float | None, float, tuple[str, ...]]:
+    """The MVA that the ``feeding`` elements and those in series with them carry together, the Mvar they draw, and
+    their names."""
+    total, draw, through = 0.0, 0.0, []
+    first = sorted({e[0] if e[1] == pcc else e[1] for e in feeding})
+    for bus in first:
+        step = [e for e in feeding if bus in e[:2]]
+        seen, least = {pcc, bus}, math.inf
+        while True:
+            if any(e[2] is None for e in step):
+                return None, 0.0, ()
+            least = min(least, sum(e[2] for e in step))
+            draw += sum(e[3] for e in step)
+            through += [e[5] for e in step]
+            onward = {b for e in edges for a, b in (e[:2], e[1::-1]) if a == bus} - seen
+            if bus in busy or len(onward) != 1:
+                break
+            (there,) = onward
+            step = [e for e in edges if {bus, there} == set(e[:2])]
+            bus = there
+            seen.add(bus)
+        total += least
+    return total, draw, tuple(through)
+
+
+def _import(n, edge, buses) -> Flow | None:
+    """The component of the project whose flow is what the element ``edge`` brings into ``buses``."""
+    element = edge[4]
+    for name in element.get("pypsa_names") or [element.get("pypsa_name")]:
+        for component in ("Link", "Line", "Transformer"):
+            frame = getattr(n, _LISTS[component])
+            if name in frame.index:
+                side = 1 if frame.at[name, "bus1"] in buses else 0
+                return Flow(component, str(name), 1.0, side)
+    return None
+
+
+def _source(n, unit) -> Flow | None:
+    if unit.get("kind") == "load":
+        return None
+    name, share = unit["pypsa_name"], float(unit.get("pypsa_share", 1.0))
+    for component in ("Generator", "StorageUnit", "Link"):
+        if name in getattr(n, _LISTS[component]).index:
+            return Flow(component, str(name), share)
+    return None
+
+
+def _demand_mvar(n, units) -> pd.Series:
+    """The Mvar the ``units``' loads draw, by the rules of the campus study."""
+    from gridspine.ingest.load_pf import load_mvar
+
+    loads = {u["pypsa_name"]: u for u in units if u.get("kind") == "load"}
+    typed = pd.DataFrame(
+        [(float(_value(u.get("pf")) or 1.0), False, "load") for u in loads.values()],
+        index=list(loads),
+        columns=["pf", "typed", "kind"],
+    )
+    mvar = load_mvar(n, campus=typed)[0]
+    total = pd.Series(0.0, index=n.snapshots)
+    for name, u in loads.items():
+        if name in mvar.columns:
+            total += mvar[name] * float(u.get("pypsa_share", 1.0))
+        elif name in n.links.index:  # a drawing Link: at what it is drafted with
+            pf = min(abs(float(_value(u.get("pf")) or 1.0)), 1.0)
+            total += float(_value(u.get("p_mw")) or 0.0) * math.tan(math.acos(pf))
+    return total
+
+
+def _open(n, imports) -> pd.Series:
+    """The hours in which no element of the connection can carry anything."""
+    out = pd.Series(True, index=n.snapshots)
+    for f in imports:
+        if f.component != "Link":
+            return pd.Series(not getattr(n, _LISTS[f.component]).at[f.name, "active"], index=n.snapshots)  # fmt: skip
+        row = n.links.loc[f.name]
+        hi = n.get_switchable_as_dense("Link", "p_max_pu")[f.name]
+        lo = n.get_switchable_as_dense("Link", "p_min_pu")[f.name]
+        out &= (np.maximum(hi.abs(), lo.abs()) * float(row["p_nom"]) <= TOUCH_MW) | (not row["active"])  # fmt: skip
+    return out
+
+
+def lowered(part: Part, hour: int, loading_pct: float, carried_mw: float) -> Part:
+    """``part`` with its limit set again from the load flow: at ``hour`` (a position), with ``carried_mw`` on the
+    import after a loss, its element stood at ``loading_pct`` of its rating. So that much Mvar was on it, and the
+    difference to the estimate holds in every hour."""
+    after = loading_pct / 100.0 * part.rating
+    real = math.sqrt(max(after**2 - carried_mw**2, 0.0))
+    more = max(real - float(part.q.iloc[hour]), 0.0)
+    q = part.q + more
+    limit = limit_mw(part.rating, q).where(part.limit.notna())
+    if more <= 0.0:  # the MW alone were over, by the losses
+        limit = limit - (after - min(after, part.rating))
+    return dataclasses.replace(part, q=q, limit=limit)
+
+
+def after_loss(n, parts) -> tuple[float, float] | None:
+    """(MW imported, MW contracted) of the part that the loss of one source takes furthest above its contracted import
+    in the solved ``n``; None where no loss takes one above it. Contracted: what the import links can carry."""
+    worst = None
+    for part in parts:
+        if not part.sources or any(f.component != "Link" for f in part.imports):
+            continue
+        contracted = sum(
+            float(n.links.at[f.name, "p_nom_opt"] or n.links.at[f.name, "p_nom"])
+            * n.get_switchable_as_dense("Link", "p_max_pu")[f.name]
+            * n.get_switchable_as_dense("Link", "efficiency")[f.name]
+            for f in part.imports
+        )
+        drawn = carried(n, part).max(axis=1)
+        over = drawn - contracted
+        t = over.idxmax()
+        if over[t] > TOUCH_MW and (worst is None or over[t] > worst[0] - worst[1]):
+            worst = (float(drawn[t]), float(contracted[t]))
+    return worst
+
+
+@contextlib.contextmanager
+def held(n, parts):
+    """``n`` carries ``parts`` for one solve."""
+    setattr(n, ATTR, tuple(parts))
+    try:
+        yield n
+    finally:
+        delattr(n, ATTR)
+
+
+def wrap_lp(network, extra_fn):
+    if not getattr(network, ATTR, None):
+        return extra_fn
+
+    def wrapped(n, snapshots):
+        if extra_fn is not None:
+            extra_fn(n, snapshots)
+        add_rows(n, snapshots, getattr(network, ATTR))
+
+    return wrapped
+
+
+def add_rows(n, snapshots, parts) -> None:
+    """import + output of one source <= limit, for every source of every part, in every hour with a limit."""
+    m = n.model
+    for k, part in enumerate(parts):
+        limit = part.limit.loc[snapshots].dropna()
+        if limit.empty or not part.sources:
+            continue
+        sns = limit.index
+        imported = sum((_into(n, m, f, sns) for f in part.imports), start=0)
+        for i, f in enumerate(part.sources):
+            out = _out(n, m, f, sns)
+            if out is not None:
+                lhs = imported + out
+                m.add_constraints(lhs <= _along(lhs.coords["snapshot"], limit), name=f"ImportRoom-{k}-{i}")  # fmt: skip
+
+
+def _along(snapshot, values):
+    """``values``, in the hours of ``snapshot``, as a term of the model."""
+    return snapshot.copy(data=values.to_numpy(dtype=float))
+
+
+def _var(m, key, name, sns):
+    return m.variables[key].sel(snapshot=sns, name=name)
+
+
+def _into(n, m, f: Flow, sns):
+    if f.component != "Link":
+        s = _var(m, f"{f.component}-s", f.name, sns)
+        return s if f.side else -1.0 * s
+    p = _var(m, "Link-p", f.name, sns)
+    if not f.side:
+        return -1.0 * p
+    return p * _efficiency(n, f.name, p, sns)
+
+
+def _efficiency(n, name, p, sns):
+    values = n.get_switchable_as_dense("Link", "efficiency")[name].loc[sns]
+    return _along(p.labels.coords["snapshot"], values)
+
+
+def _out(n, m, f: Flow, sns):
+    """What one source puts into the site, as an expression; None where the solve has nothing of it."""
+    key = {"Generator": "Generator-p", "StorageUnit": "StorageUnit-p_dispatch", "Link": "Link-p"}[f.component]  # fmt: skip
+    if key not in m.variables or f.name not in m.variables[key].indexes["name"]:
+        return None
+    p = _var(m, key, f.name, sns)
+    if f.component == "StorageUnit":
+        return (p - _var(m, "StorageUnit-p_store", f.name, sns)) * f.share
+    if f.component == "Link":
+        return p * (_efficiency(n, f.name, p, sns) * f.share)
+    return p * f.share
+
+
+def carried(n, part: Part) -> pd.DataFrame:
+    """In the solved ``n``: import + output of each source of ``part``, one column per source, by name."""
+    imported = sum(
+        (-getattr(n, f"{_LISTS[f.component]}_t")[f"p{f.side}"][f.name] for f in part.imports),
+        start=pd.Series(0.0, index=n.snapshots),
+    )
+    out = {}
+    for f in part.sources:
+        t = getattr(n, f"{_LISTS[f.component]}_t")
+        frame = t["p1"] if f.component == "Link" else t["p"]
+        if f.name in frame:
+            out[f.name] = imported + (-1.0 if f.component == "Link" else 1.0) * frame[f.name] * f.share  # fmt: skip
+    return pd.DataFrame(out, index=n.snapshots)
+
+
+def reached(n, parts) -> bool:
+    """Whether some row of ``parts`` holds the solved ``n`` back: without one, the same solve without them is the same."""
+    for part in parts:
+        over = carried(n, part).sub(part.limit, axis=0)
+        if bool((over >= -TOUCH_MW).to_numpy().any()):
+            return True
+    return False

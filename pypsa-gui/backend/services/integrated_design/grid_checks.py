@@ -95,31 +95,79 @@ def available() -> bool:
     return ce.CAMPUS_AVAILABLE
 
 
-def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | None, pin: str, design, *, stop) -> tuple[C.Compliance, tuple[C.LeftOut, ...]]:  # fmt: skip
+def _copied(folder: pathlib.Path, own: pathlib.Path):
+    """The project's folder copied to ``own``, without its electrical study: the project to draft one in, and what of
+    the project's campus file is to be put into the draft."""
+    from services import campus_electrical_service as ce
+
+    shutil.copytree(folder, own, dirs_exist_ok=True)
+    typed = Typed.of(folder)
+    shutil.rmtree(own / ce.SUBDIR, ignore_errors=True)
+    project = types.SimpleNamespace(
+        name="design", storage_path=str(own), id=0, org_id=0, project_kind=None
+    )
+    if typed.f_hz is not None:
+        # A draft keeps the frequency of the file it replaces, and nothing else of it.
+        (ce.campus_dir(project) / ce.CAMPUS_FILE).write_text(
+            yaml.safe_dump({"campus": {"f_hz": typed.f_hz}}), encoding="utf-8"
+        )
+    return project, typed
+
+
+def _export(n, own: pathlib.Path) -> None:
+    from services import campus_electrical_service as ce
+    from services.solver.partial_dispatch import FINGERPRINTS
+
+    # A solve records the project it ran in, and the study holds the files beside the network against that. This
+    # folder has the design without the project's settings, so the record says nothing about it.
+    for key in FINGERPRINTS:
+        n.meta.pop(key, None)
+    with ce._netcdf_lock():
+        n.export_to_netcdf(own / ce.NETWORK_FILE)
+
+
+def netcdf_lock():
+    """The lock under which a network is written or read."""
+    from services import campus_electrical_service as ce
+
+    return ce._netcdf_lock()
+
+
+def room_of(n, folder: pathlib.Path) -> tuple[tuple, tuple[str, ...]]:
+    """The parts of the site of ``n`` behind its grid import (``import_room.parts_of``), from the campus description
+    that the grid checks draft of it, and why any part has no row. ``n`` is not changed."""
+    from gridspine.schema.contracts import ContractError
+    from gridspine.producers.campus import draft_campus
+    from services.solver import import_room
+
+    try:
+        spec = draft_campus(n.copy()).spec
+        Typed.of(folder).into(spec["campus"])
+        return import_room.parts_of(n, spec)
+    except (ContractError, Unreadable, ValueError, LookupError, TypeError) as exc:
+        logger.info("integrated design: no room is kept on the grid import: %s", exc)
+        return (), ("the site has no electrical description to take its ratings from",)
+
+
+def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | None, pin: str, design, *, stop, normal: normal_operation.Normal | None = None, kept: dict | None = None) -> tuple[C.Compliance, tuple[C.LeftOut, ...]]:  # fmt: skip
     """``n``: the network of the design, all sizes fixed; it is changed. ``cfg``: the project's settings.
     ``island``: those for running without the grid, for this set. ``code``: the grid code, its id and content, None for
     a site without a grid; ``pin``: its digest. The checks, and what they do not cover. Raises
-    ``campus_electrical_service.CampusRunAborted`` or ``search.Stopped`` when ``stop`` is set."""
+    ``campus_electrical_service.CampusRunAborted`` or ``search.Stopped`` when ``stop`` is set.
+
+    ``normal``: the dispatch of this design where there is one already. Where it keeps room on the grid import and the
+    load flow still finds a transformer or cable of the import above its rating after the loss of one unit, the design
+    is dispatched once more with the reactive power of that load flow, and checked again. ``kept`` gets the dispatch
+    that the checks are of, under ``"normal"``."""
     from services import campus_electrical_service as ce
 
     from services.solver.island import CUTS_FILE, other_frequency
-    from services.solver.partial_dispatch import FINGERPRINTS
 
     strategy = C.Pinned("the settings of the campus study", C.fingerprint(SETTINGS))
     grid_code = C.Pinned(code["id"], pin) if code else None
     with tempfile.TemporaryDirectory(prefix="grid-checks-") as tmp:
         own = pathlib.Path(tmp)
-        shutil.copytree(folder, own, dirs_exist_ok=True)
-        typed = Typed.of(folder)
-        shutil.rmtree(own / ce.SUBDIR, ignore_errors=True)
-        project = types.SimpleNamespace(
-            name="design", storage_path=str(own), id=0, org_id=0, project_kind=None
-        )
-        if typed.f_hz is not None:
-            # A draft keeps the frequency of the file it replaces, and nothing else of it.
-            (ce.campus_dir(project) / ce.CAMPUS_FILE).write_text(
-                yaml.safe_dump({"campus": {"f_hz": typed.f_hz}}), encoding="utf-8"
-            )
+        project, typed = _copied(folder, own)
         rules = None
         if island is not None:
             from services.adequacy.island_config import SIDECAR_NAME, load_island_config
@@ -131,16 +179,14 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         # Found for the site as it was, not for this design: its own study says whether it needs any.
         cuts = (own / CUTS_FILE).is_file()
         (own / CUTS_FILE).unlink(missing_ok=True)
-        normal = normal_operation.dispatch(n, cfg, own, island=rules, stop=stop)
+        if normal is None:
+            normal = normal_operation.dispatch(n.copy(), cfg, own, island=rules, stop=stop)
+        if kept is not None:
+            kept["normal"] = normal
         if normal.solved is None:
             why = f"The grid checks need a dispatch of this design, and there is none: {normal.reason}"
             return C.Compliance(design, C.OPEN, (), grid_code, strategy, reason=why), ()
-        # A solve records the project it ran in, and the study holds the files beside the network against that. This
-        # folder has the design without the project's settings, so the record says nothing about it.
-        for key in FINGERPRINTS:
-            normal.solved.meta.pop(key, None)
-        with ce._netcdf_lock():
-            normal.solved.export_to_netcdf(own / ce.NETWORK_FILE)
+        _export(normal.solved, own)
         settings = dict(SETTINGS)
         if code:
             settings["profile"] = code["id"]
@@ -181,7 +227,19 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         planning = dict(study.get("planning") or {})
         if planning.get("error"):
             planning["error"] = _no_path(planning["error"], own)
-        checks.append(_n_1(planning, campus, alone))
+        over = _over_after_loss(planning, campus, normal) if kept is not None else None
+        if over:
+            again = normal_operation.dispatch(n.copy(), cfg, own, island=rules, room=over, stop=stop)  # fmt: skip
+            if again.solved is not None and again.without_room is None and again.without_rule == normal.without_rule:  # fmt: skip
+                # One round: without ``kept`` the dispatch is not corrected again.
+                made = run(n, cfg, island, folder, code, pin, design, stop=stop, normal=again)  # fmt: skip
+                kept["normal"] = again
+                return made
+        checked = _n_1(planning, campus, alone)
+        if checked.status == C.FAIL and normal.without_room:
+            why = f"{checked.detail}. No room is kept on the grid import for it: {normal.without_room}"
+            checked = dataclasses.replace(checked, detail=why)
+        checks.append(checked)
     free = [LABELS[x] for x in ASKED_BY if _no_limit(x, code)]
     screens = _screens(study)
     told = [OWN_FILE]
@@ -454,6 +512,33 @@ def _of_one_loss(r: Mapping, campus: Mapping) -> tuple[list[tuple[str, str]], li
     if (deg := _number(r["worst_angle_deg"])) is not None:
         failed.append((at("worst_angle_hour"), f"the voltage angle of {deg:.0f}° is above its limit"))  # fmt: skip
     return failed, open_, pct
+
+
+def _over_after_loss(planning: Mapping, campus: Mapping, normal) -> tuple | None:
+    """The parts of ``normal.room``, lowered where the load flow finds the import above its rating after the loss of one
+    unit; None where it finds that nowhere."""
+    from services.solver import import_room
+
+    if not normal.room or normal.without_room:
+        return None
+    parts, lowered = list(normal.room), False
+    units = campus.get("units") or {}
+    for r in planning.get("rows") or []:
+        pct = _number(r.get("worst_loading_pct"))
+        lost = (units.get(r["contingency_id"]) or {}).get("pypsa_name")
+        if pct is None or pct <= 100 or lost is None:
+            continue
+        on = _name(campus, r.get("worst_loading_branch"))
+        hour = int(r["worst_loading_hour"])
+        for k, part in enumerate(normal.room):
+            if on not in {*part.through, *(f.name for f in part.imports)}:
+                continue
+            after = import_room.carried(normal.solved, part)
+            if lost in after:
+                new = import_room.lowered(part, hour, pct, float(after[lost].iloc[hour]))
+                if (new.limit < parts[k].limit - import_room.TOUCH_MW).any():
+                    parts[k], lowered = new, True
+    return tuple(parts) if lowered else None
 
 
 def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.Check:

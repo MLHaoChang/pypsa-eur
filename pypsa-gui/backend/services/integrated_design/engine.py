@@ -19,10 +19,13 @@ import dataclasses
 import json
 import math
 import pathlib
+import tempfile
 import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+
+import pypsa
 
 from services.adequacy import one_unit
 from services.adequacy.board_faults import LayoutError
@@ -158,6 +161,10 @@ class Judge:
         self._fixed: dict[C.UnitSet, dict] = {}
         self._solved: normal_operation.Normal | None = None
         self.wear_unread = False
+        #: Why a part of the site has no room kept on the grid import.
+        self.untold: set[str] = set()
+        self._kept: dict = {}
+        self._folder = tempfile.TemporaryDirectory(prefix="design-dispatch-")
 
     def look(self, units: C.UnitSet, looks: int) -> C.Evaluated:
         return self._row(units, self.site.fleet.look(units, looks))
@@ -188,13 +195,42 @@ class Judge:
 
     def _dispatch(self, units: C.UnitSet) -> normal_operation.Normal:
         s = self.site
+        built, room = self._built(units), ()
+        if s.facts.grid != C.GRID_ABSENT:
+            room, untold = grid_checks.room_of(built, s.folder)
+            self.untold.update(untold)
         return normal_operation.dispatch(
-            self._built(units),
+            built,
             s.config,
             s.folder,
             island=self._without_grid(units),
+            room=room,
             stop=s.stop,
         )
+
+    def figures(self, units: C.UnitSet) -> normal_operation.Normal:
+        """``dispatched`` without the network."""
+        return self._kept[units][0] if units.counts else self.baseline
+
+    def dispatched(self, units: C.UnitSet) -> normal_operation.Normal:
+        """The dispatch whose figures the set carries, with its network."""
+        if not units.counts:
+            return self.baseline
+        normal, path = self._kept[units]
+        if path is None:
+            return normal
+        with grid_checks.netcdf_lock():
+            return dataclasses.replace(normal, solved=pypsa.Network(path))
+
+    def _keep(self, units: C.UnitSet, normal: normal_operation.Normal) -> None:
+        """The dispatch of a set waits on disk until the search has chosen: in memory there are only its figures."""
+        path = None
+        if normal.solved is not None:
+            path = pathlib.Path(self._folder.name) / f"{len(self._kept)}.nc"
+            with grid_checks.netcdf_lock():
+                normal.solved.export_to_netcdf(path)
+            normal = dataclasses.replace(normal, solved=None)
+        self._kept[units] = normal, path
 
     def _without_grid(self, units: C.UnitSet) -> dict | None:
         """The project's rule for running without the grid, for this set."""
@@ -223,6 +259,8 @@ class Judge:
             return self._fixed[units]
         s = self.site
         normal = self.baseline if not units.counts else self._dispatch(units)
+        if units.counts:
+            self._keep(units, normal)
         limits = ()
         if (island := self._without_grid(units)) is not None:
             limits = (normal_operation.holds_island(normal, island, s.folder),)
@@ -470,7 +508,9 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
 
     run.begin(C.COMPLIANCE)
     began = time.monotonic()
-    compliance, not_covered = _compliance(site, judge, up, taken, run)
+    compliance, not_covered, corrected = _compliance(site, judge, up, taken, run)
+    if corrected is not None:
+        up = _repriced(up, judge.dispatched(up.row.units), corrected)
     seconds[C.COMPLIANCE] = time.monotonic() - began
     result = C.Result(
         site_version=site.version,
@@ -491,6 +531,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
             *_reserve_only_after(judge.baseline),
             *([_WEAR_UNREAD] if judge.wear_unread else []),
             *not_covered,
+            *_room_told(corrected or judge.figures(up.row.units), judge.untold),
         ),
         not_modelled=_not_modelled(site),
         time=_time_basis(site, judge),
@@ -791,6 +832,21 @@ def _limit(site: _Site, judge: Judge) -> C.SearchLimit | None:
     )
 
 
+NO_ROOM = "No room is kept on the grid import for the loss of one unit ({why})"
+ROOM_NOT_KEPT = "Room on the grid import for the loss of one unit is not kept: {why}"
+ROOM_COSTS = (
+    "Keeping room on the grid import for the loss of one unit adds EUR {eur:,.0f} to the yearly running cost. It rests on "
+    "an estimate that leaves the reactive power of the units out"
+)
+ROOM_COST_UNKNOWN = "What keeping room on the grid import adds to the yearly running cost is not known"
+ABOVE_CONTRACT = (
+    "After the loss of one unit the site draws up to {mw:.1f} MW from the grid for a short time, above its contracted "
+    "import of {contracted:.1f} MW. The transformer's rating holds, the contract does not"
+)
+#: The share of the running cost by which two solves of the same thing can differ.
+_SAME_COST = 1e-4
+
+
 def _no_difference(baseline: normal_operation.Normal) -> tuple[C.LeftOut, ...]:
     if baseline.running_eur is not None:
         return ()
@@ -872,19 +928,57 @@ def _baseline(site: _Site, first: C.Evaluated, needed: str | None) -> C.Baseline
     )
 
 
-def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -> tuple[C.Compliance, tuple[C.LeftOut, ...]]:  # fmt: skip
+def _room_told(normal: normal_operation.Normal, untold: set[str]) -> list[C.LeftOut]:
+    """What the result says about the room on the grid import of its chosen set."""
+    out = [C.LeftOut("import_room_not_asked", NO_ROOM.format(why=why), C.WORSE) for why in sorted(untold)]  # fmt: skip
+    if normal.without_room:
+        out.append(C.LeftOut("import_room", ROOM_NOT_KEPT.format(why=normal.without_room), C.WORSE))  # fmt: skip
+    elif normal.room_eur is None:
+        out.append(C.LeftOut("import_room_cost", ROOM_COST_UNKNOWN, C.EITHER))
+    elif normal.room_eur > _SAME_COST * abs(normal.running_eur or 0.0):
+        out.append(C.LeftOut("import_room_cost", ROOM_COSTS.format(eur=normal.room_eur), C.EITHER))  # fmt: skip
+    if normal.after_loss:
+        mw, contracted = normal.after_loss
+        out.append(C.LeftOut("import_after_loss", ABOVE_CONTRACT.format(mw=mw, contracted=contracted), C.EITHER))  # fmt: skip
+    return out
+
+
+def _repriced(up: C.Upgrade, was: normal_operation.Normal, now: normal_operation.Normal) -> C.Upgrade:  # fmt: skip
+    """``up`` with the running cost of its chosen set taken from ``now``, the dispatch its grid checks are of."""
+    row = up.row
+    if row.annual_cost_eur is None or None in (was.running_eur, now.running_eur):
+        return up
+    running = now.running_eur - was.running_eur
+    wear = 0.0
+    if None not in (was.wear_eur, now.wear_eur):
+        wear = now.wear_eur - was.wear_eur
+    parts = dict(row.annual_parts)
+    parts[C.OPERATION] += running - wear
+    parts[C.CELL_WEAR] += wear
+    new = dataclasses.replace(row, annual_parts=parts, annual_cost_eur=math.fsum(parts.values()))  # fmt: skip
+    simulated = tuple(new if i == up.chosen else x for i, x in enumerate(up.simulated))
+    confirmed = up.confirmed
+    if confirmed is not None:
+        confirmed = dataclasses.replace(confirmed, annual_parts=parts, annual_cost_eur=new.annual_cost_eur)  # fmt: skip
+    return dataclasses.replace(up, simulated=simulated, confirmed=confirmed)
+
+
+def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -> tuple[C.Compliance, tuple[C.LeftOut, ...], normal_operation.Normal | None]:  # fmt: skip
     from services import campus_electrical_service as ce
 
     design, units = up.row.design, up.row.units
     if "electrical_model" in {a.part for a in site.facts.absent}:
         why = "this build of the app has no campus study"
-        return C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT), ()
+        return C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT), (), None
     island = site.settings_without_grid
     if island is not None:
         island = normal_operation.island_of(island, site.offered.members, units)
     code = None if site.facts.grid == C.GRID_ABSENT else taken.grid_code
+    normal = judge.dispatched(units)
+    # The site without upgrades is what every cost is a difference to: its dispatch is not corrected.
+    kept: dict | None = {} if units.counts else None
     try:
-        return grid_checks.run(
+        compliance, not_covered = grid_checks.run(
             judge._built(units),
             site.config,
             island,
@@ -893,9 +987,13 @@ def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -
             taken.pins[inputs.GRID_CODE],
             design,
             stop=run.stop,
+            normal=normal,
+            kept=kept,
         )
     except ce.CampusRunAborted as exc:
         raise S.Stopped from exc
+    now = (kept or {}).get("normal")
+    return compliance, not_covered, None if now is normal else now
 
 
 def _reasons(compliance: C.Compliance) -> tuple[str, ...]:

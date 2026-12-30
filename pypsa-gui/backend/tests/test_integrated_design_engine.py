@@ -117,7 +117,7 @@ def design(folder, n, *targets, cfg=None, run=None):
 ASKED = []
 
 
-def checked(n, cfg, island, folder, code, pin, of, *, stop):
+def checked(n, cfg, island, folder, code, pin, of, *, stop, **_):
     ASKED.append(types.SimpleNamespace(network=n, code=code, island=island))
     rule = C.Pinned("a test", "x")
     passed = C.Check("one", "One", C.PASS, "", "a test", ASSUMED, assumed=())
@@ -225,7 +225,7 @@ def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
     (tmp_path / SIDECAR_NAME).write_text(json.dumps({"units": units, "requirements": needs}))  # fmt: skip
     asked, dispatch = {}, normal_operation.dispatch
 
-    def seen(n, *a, island=None, stop=None):
+    def seen(n, *a, island=None, stop=None, **_):
         there = {x for x in n.generators.index if "spare" in x}
         asked[len(there)] = island and set(island["units"]) == there | {"plant"}
         why = None if there or not on else "WHY"
@@ -1037,3 +1037,16 @@ def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp
     assert (limit.state, limit.reason) == (C.NOT_JUDGED, "campus.yaml is not valid YAML")  # fmt: skip
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
     assert (got.impossible, got.without_rule) == (False, "campus.yaml is not valid YAML")  # fmt: skip
+
+
+def test_the_cost_shown_is_that_of_the_dispatch_the_checks_are_of(tmp_path, monkeypatch, plain):
+    def dearer(*a, normal=None, kept=None, **k):
+        if kept is not None:
+            kept["normal"] = dataclasses.replace(normal, running_eur=normal.running_eur + 1_000.0)  # fmt: skip
+        return checked(*a, **k)
+
+    monkeypatch.setattr(grid_checks, "run", dearer)
+    was, got = plain[0].result, design(tmp_path, site()).result
+    was, got = was.upgrade.row, got.upgrade.row
+    assert got.annual_parts[C.OPERATION] == pytest.approx(was.annual_parts[C.OPERATION] + 1_000.0)  # fmt: skip
+    assert got.annual_cost_eur == pytest.approx(was.annual_cost_eur + 1_000.0)

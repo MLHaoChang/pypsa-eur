@@ -765,3 +765,40 @@ def test_a_model_that_cannot_be_drafted_says_why(project, monkeypatch):
     got, _ = run(project, FOUR, None)
     assert (got.status, got.checks) == (C.OPEN, ())
     assert "the run/x.nc: the network has no bus voltage" in got.reason
+
+
+def checks(project, folder, **kept):
+    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
+
+    offered, cfg, raw, _ = project
+    held = normal_operation.island_of(load_island_config(folder / SIDECAR_NAME), offered.members, FOUR)
+    n = built(offered, FOUR)
+    normal = normal_operation.dispatch(n.copy(), cfg, folder, island=held, room=G.room_of(n, folder)[0])
+    own = normal_operation.island_of(raw, offered.members, FOUR)
+    got, _ = G.run(n, cfg, own, folder, I.grid_code(folder), "pin", DESIGN, stop=threading.Event(), normal=normal, **kept)  # fmt: skip
+    return normal, got
+
+
+def test_the_chosen_set_keeps_the_room_its_engines_share_and_no_check_fails(project):
+    folder = project[3]
+    kept = {}
+    normal, got = checks(project, folder, kept=kept)
+    assert normal.room and normal.without_room is None
+    assert [c.id for c in got.checks if c.status == C.FAIL] == []
+    assert kept["normal"] is normal
+
+
+def test_a_limit_the_load_flow_finds_too_high_is_corrected_once(project, monkeypatch):
+    folder = project[3]
+    real = G.room_of
+
+    def too_high(n, at):
+        parts, untold = real(n, at)
+        return tuple(dataclasses.replace(p, limit=p.limit + 20.0) for p in parts), untold
+
+    monkeypatch.setattr(G, "room_of", too_high)
+    kept = {}
+    normal, got = checks(project, folder, kept=kept)
+    assert kept["normal"] is not normal
+    assert kept["normal"].room[0].limit.max() < normal.room[0].limit.max()
+    assert [c.id for c in got.checks if c.status == C.FAIL] == []

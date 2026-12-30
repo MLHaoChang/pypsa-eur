@@ -1,0 +1,277 @@
+"""
+Room on the grid import for the loss of one unit (``services.solver.import_room``), the order in which it and the
+reserves are given up (``normal_operation.dispatch``), and how equal units share the work (``sharing``).
+
+A site of one load on one bus behind one transformer of 35 MVA and a Link of 40 MW, with two equal engines of 10 MW.
+"""
+
+from __future__ import annotations
+
+import math
+
+import pandas as pd
+import pypsa
+import pytest
+
+from services.integrated_design import contracts as C
+from services.integrated_design import engine, normal_operation
+from services.integrated_design import grid_checks as G
+from services.integrated_design import sharing
+from services.solver import import_room as R
+from services.solver_service import SolverConfig
+
+HOURS = pd.date_range("2030-01-01", periods=3, freq="h")
+
+
+def site(load=38.0, **engine):
+    n = pypsa.Network()
+    n.set_snapshots(HOURS)
+    n.add("Bus", ["grid", "mv"], carrier="AC", v_nom=[110.0, 20.0])
+    n.add("Generator", "grid", bus="grid", p_nom=100.0, marginal_cost=10.0)
+    n.add("Link", "grid_import", bus0="grid", bus1="mv", p_nom=40.0)
+    for name in ("e1", "e2"):
+        n.add("Generator", name, bus="mv", p_nom=10.0, marginal_cost=50.0, **engine)
+    n.add("Load", "l", bus="mv", p_set=load)
+    return n
+
+
+def campus(sn=35.0, vk=0.0, pf=1.0, **more):
+    transformer = {"hv_bus": "PCC", "lv_bus": "MV", "sn_mva": {"value": sn}, "vk_percent": {"value": vk},
+                   "vkr_percent": {"value": 0.0}, "pypsa_name": "grid_import"}  # fmt: skip
+    units = {
+        "L": {"kind": "load", "bus": "MV", "pypsa_name": "l", "pf": {"value": pf}},
+        "E1": {"kind": "genset", "bus": "MV", "pypsa_name": "e1"},
+        "E2": {"kind": "genset", "bus": "MV", "pypsa_name": "e2"},
+    }
+    spec = {"pcc": {"bus": "PCC", "vn_kv": 110.0}, "buses": {"MV": {"vn_kv": 20.0, "pypsa_name": "mv"}},
+            "transformers": {"T": transformer}, "units": units}  # fmt: skip
+    return {"campus": {**spec, **more}}
+
+
+def parts(n, **given):
+    return R.parts_of(n, campus(**given))[0]
+
+
+def test_the_limit_is_what_the_rating_leaves_beside_the_reactive_power():
+    n = site()
+    (part,), untold = R.parts_of(n, campus(sn=50.0, vk=10.0, pf=0.95))
+    q = 38.0 * math.tan(math.acos(0.95)) + 50.0 * 0.10
+    assert untold == ()
+    assert part.limit.iloc[0] == pytest.approx(math.sqrt(50.0**2 - q**2))
+    assert {f.name for f in part.sources} == {"e1", "e2"}
+
+
+def test_without_a_rating_no_room_is_asked_for():
+    spec = campus()
+    del spec["campus"]["transformers"]["T"]["sn_mva"]
+    got, untold = R.parts_of(site(), spec)
+    assert got == () and "rating" in untold[0]
+
+
+def dispatch(n, tmp_path, **given):
+    return normal_operation.dispatch(n, SolverConfig(), tmp_path, **given)
+
+
+def test_each_engine_can_be_lost_and_the_import_still_carries_the_rest(tmp_path):
+    n = site()
+    room = parts(n)
+    plain, held = dispatch(n, tmp_path), dispatch(n, tmp_path, room=room)
+    assert plain.solved.links_t.p0["grid_import"].iloc[0] == pytest.approx(38.0)
+    assert (R.carried(held.solved, room[0]) <= 35.0 + R.TOUCH_MW).to_numpy().all()
+    assert held.without_room is None
+    assert held.room_eur == pytest.approx(held.running_eur - plain.running_eur)
+    assert held.room_eur > 0
+
+
+def test_room_that_no_way_to_run_keeps_is_said_and_the_site_still_runs(tmp_path):
+    n = site(load=50.0)
+    held = dispatch(n, tmp_path, room=parts(n))
+    assert held.state == C.SERVED
+    assert held.without_room == normal_operation.ROOM_NEVER
+
+
+def test_a_solve_without_an_answer_shows_nothing(tmp_path, monkeypatch):
+    asked = []
+
+    def stuck(n, cfg, folder, rule, stop):
+        asked.append(bool(getattr(n, R.ATTR, ())))
+        if asked[-1]:
+            return normal_operation.Normal(C.NOT_SOLVED, ended="time_limit")
+        return normal_operation.Normal(C.SERVED, running_eur=1.0, solved=n)
+
+    monkeypatch.setattr(normal_operation, "_dispatch", stuck)
+    n = site()
+    got = dispatch(n, tmp_path, room=parts(n))
+    assert asked == [True, False]
+    assert got.without_room == normal_operation.ROOM_UNDECIDED
+
+
+def test_a_load_flow_over_the_rating_lowers_the_limit_for_every_hour(tmp_path):
+    n = site()
+    held = dispatch(n, tmp_path, room=parts(n))
+    row = {"contingency_id": "E1", "worst_loading_pct": 104.0, "worst_loading_branch": "PCC-MV-1", "worst_loading_hour": 0}  # fmt: skip
+    (lowered,) = G._over_after_loss({"rows": [row]}, campus()["campus"], held)
+    carried = float(R.carried(held.solved, held.room[0])["e1"].iloc[0])
+    q = math.sqrt((1.04 * 35.0) ** 2 - carried**2)
+    assert lowered.limit.tolist() == pytest.approx([math.sqrt(35.0**2 - q**2)] * 3)
+    assert G._over_after_loss({"rows": [{**row, "worst_loading_pct": 99.0}]}, campus()["campus"], held) is None  # fmt: skip
+
+
+def solved(n, e1, e2, imported):
+    n.generators_t.p = pd.DataFrame({"e1": e1, "e2": e2}, index=HOURS)
+    n.links_t.p1 = pd.DataFrame({"grid_import": [-imported] * 3}, index=HOURS)
+    return n
+
+
+def outputs(n):
+    return n.generators_t.p[["e1", "e2"]].iloc[0].tolist()
+
+
+def test_equal_engines_share_over_as_many_as_the_room_asks_for():
+    n = solved(site(), 9.0, 0.0, 29.0)
+    sharing.share(n, {}, parts(n))
+    assert outputs(n) == [4.5, 4.5]
+
+
+def test_without_room_to_keep_no_engine_is_started():
+    n = solved(site(), 9.0, 0.0, 29.0)
+    sharing.share(n, {})
+    assert outputs(n) == [9.0, 0.0]
+
+
+def test_engines_are_not_shared_below_their_minimum_load():
+    n = solved(site(), 4.0, 0.0, 32.0)
+    sharing.share(n, {"e1": {"p_min_pu": {"value": 0.3}}, "e2": {"p_min_pu": {"value": 0.3}}}, parts(n))  # fmt: skip
+    assert outputs(n) == [4.0, 0.0]
+
+
+@pytest.mark.parametrize("engine", [{"start_up_cost": 100.0}, {"ramp_limit_up": 0.1}])
+def test_engines_whose_hours_are_tied_are_shared_only_where_the_ties_hold(engine):
+    n = solved(site(**engine), [0.0, 9.0, 9.0], [0.0, 0.0, 0.0], 29.0)
+    sharing.share(n, {}, parts(n))
+    assert n.generators_t.p["e1"].tolist() == [0.0, 9.0, 9.0]
+
+
+@pytest.mark.parametrize("units", [{"e1": {"H_s": 1.5}}, None])
+def test_unequal_engines_keep_their_own_work(units):
+    n = solved(site(), 9.0, 0.0, 29.0)
+    if units is None:
+        n.generators.loc["e2", "marginal_cost"] = 51.0
+    sharing.share(n, units, parts(n))
+    assert outputs(n) == [9.0, 0.0]
+
+
+def test_equal_grid_forming_batteries_run_at_the_same_share():
+    n = site()
+    for name in ("b1", "b2"):
+        n.add("StorageUnit", name, bus="mv", p_nom=1.0, max_hours=2.0, cyclic_state_of_charge=True)  # fmt: skip
+    for attr, b1, b2 in (("p", -1.0, 1.0), ("p_store", 1.0, 0.0), ("p_dispatch", 0.0, 1.0), ("state_of_charge", 2.0, 0.0)):  # fmt: skip
+        n.storage_units_t[attr] = pd.DataFrame({"b1": b1, "b2": b2}, index=HOURS)
+    units = {x: {"control": "gfm_droop"} for x in ("b1", "b2")}
+    sharing.share(n, units)
+    t = n.storage_units_t
+    assert [t[a].iloc[0].tolist() for a in ("p", "p_store", "p_dispatch", "state_of_charge")] == [[0.0, 0.0], [0.5, 0.5], [0.5, 0.5], [1.0, 1.0]]  # fmt: skip
+
+
+def test_no_engine_that_ran_is_switched_off():
+    n = solved(site(), 2.0, 2.0, 34.0)
+    sharing.share(n, {})
+    assert outputs(n) == [2.0, 2.0]
+
+
+@pytest.mark.parametrize("committed,shares", [(("e1", "e2"), [4.5, 4.5]), ((), [9.0, 0.0])])
+def test_a_committed_engine_takes_the_minimum_of_its_electrical_data(committed, shares):
+    n = solved(site(p_min_pu=0.6), 9.0, 0.0, 29.0)
+    units = {x: {"p_min_pu": {"value": 0.3}} for x in ("e1", "e2")}
+    sharing.share(n, units, parts(n), committed)
+    assert outputs(n) == shares
+
+
+def two_feeders():
+    n = site()
+    n.add("Bus", "mv2", carrier="AC", v_nom=20.0)
+    n.add("Link", "grid_import_2", bus0="grid", bus1="mv2", p_nom=40.0)
+    n.add("Load", "l2", bus="mv2", p_set=10.0)
+    n.add("Generator", "e3", bus="mv2", p_nom=10.0, marginal_cost=50.0)
+    spec = campus()["campus"]
+    spec["buses"]["MV2"] = {"vn_kv": 20.0, "pypsa_name": "mv2"}
+    spec["transformers"]["T2"] = {**spec["transformers"]["T"], "lv_bus": "MV2", "pypsa_name": "grid_import_2"}
+    spec["units"]["E3"] = {"kind": "genset", "bus": "MV2", "pypsa_name": "e3"}
+    spec["units"]["L2"] = {"kind": "load", "bus": "MV2", "pypsa_name": "l2", "pf": {"value": 1.0}}
+    return n, spec
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_two_connections_are_two_rows_unless_their_buses_are_tied(tied):
+    n, spec = two_feeders()
+    if tied:
+        spec["cables"] = {"C": {"from_bus": "MV", "to_bus": "MV2"}}
+    got, untold = R.parts_of(n, {"campus": spec})
+    assert untold == ()
+    assert sorted(len(p.imports) for p in got) == ([2] if tied else [1, 1])
+    assert sorted(float(p.rating) for p in got) == ([70.0] if tied else [35.0, 35.0])
+
+
+def test_the_attribute_goes_also_when_the_solve_raises():
+    n = site()
+    with pytest.raises(RuntimeError):
+        with R.held(n, parts(n)):
+            raise RuntimeError
+    assert not hasattr(n, R.ATTR)
+
+
+def test_a_stop_during_the_solve_that_prices_the_room_ends_the_run(tmp_path, monkeypatch):
+    asked, real = [], normal_operation._dispatch
+
+    def stopped(*a, **k):
+        asked.append(1)
+        if len(asked) > 1:
+            raise InterruptedError
+        return real(*a, **k)
+
+    monkeypatch.setattr(normal_operation, "_dispatch", stopped)
+    n = site()
+    with pytest.raises(InterruptedError):
+        dispatch(n, tmp_path, room=parts(n))
+    assert len(asked) == 2
+
+
+@pytest.mark.parametrize("contracted,told", [(30.0, True), (40.0, False)])
+def test_an_import_above_its_contract_after_a_loss_is_said(tmp_path, contracted, told):
+    n = site(load=33.0)
+    n.links.loc["grid_import", "p_nom"] = contracted
+    held = dispatch(n, tmp_path, room=parts(n))
+    assert (held.after_loss is not None) == told
+    if told:
+        mw, limit = held.after_loss
+        assert limit == contracted and contracted < mw <= 35.0 + R.TOUCH_MW
+
+
+def test_after_an_undecided_solve_with_reserves_the_room_is_not_tried_again(tmp_path, monkeypatch):
+    asked = []
+
+    def stuck(n, cfg, folder, rule, stop):
+        asked.append((bool(rule), bool(getattr(n, R.ATTR, ()))))
+        if rule:
+            return normal_operation.Normal(C.NOT_SOLVED, ended="time_limit")
+        return normal_operation.Normal(C.SERVED, running_eur=1.0, solved=n)
+
+    monkeypatch.setattr(normal_operation, "_dispatch", stuck)
+    monkeypatch.setattr("services.solver.island.campus_f_hz", lambda folder: 50.0)
+    n = site()
+    cfg = SolverConfig(island_constraints=True)
+    got = normal_operation.dispatch(n, cfg, tmp_path, island={"units": {}, "requirements": {}}, room=parts(n))  # fmt: skip
+    assert asked == [(True, True), (False, False)]
+    assert got.without_room == normal_operation.ROOM_UNDECIDED
+
+
+def test_the_result_says_what_the_room_costs_or_why_it_is_not_kept():
+    def told(untold=(), **given):
+        normal = normal_operation.Normal(C.SERVED, running_eur=1_000_000.0, **given)
+        return [x.id for x in engine._room_told(normal, set(untold))]
+
+    assert told(room_eur=50_000.0) == ["import_room_cost"]
+    assert told(without_room=normal_operation.ROOM_NEVER) == ["import_room"]
+    assert told(after_loss=(44.0, 40.0)) == ["import_after_loss"]
+    assert told() == []
+    assert told(untold=("a rating is missing",)) == ["import_room_not_asked"]
