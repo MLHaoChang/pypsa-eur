@@ -32,6 +32,9 @@ from services.site_scene.contract import SceneError
 ANCHOR_FILE = "site_anchor.json"
 SCHEMA_VERSION = 1
 SOURCES = ("manual", "geocode")
+# Written only by `services.example_site` for a new template project; a PUT or
+# the assistant cannot send it.
+EXAMPLE = "example"
 ANCHOR_MOVED_M = 1000.0
 
 
@@ -84,6 +87,9 @@ def read_anchor(project_dir: pathlib.Path) -> dict[str, Any]:
         doc = None
     if not isinstance(doc, dict) or doc.get("version") != SCHEMA_VERSION or not isinstance(doc.get("revision"), int):
         raise SceneError("integrity_error", "Site coordinates: the saved file is not readable, so it was left as it is")
+    stored = doc.get("anchor")
+    if isinstance(stored, dict) and stored.get("source") not in (*SOURCES, EXAMPLE):
+        stored["confirmed"] = False  # an unknown source is never the user's word
     return doc
 
 
@@ -105,6 +111,8 @@ def write_anchor(project_dir: pathlib.Path, body: Any, expected_revision: Any) -
                              "Site coordinates changed since you opened them: reload them and try again",
                              {"current_revision": current["revision"]})
         doc = {"version": SCHEMA_VERSION, "revision": current["revision"] + 1, "anchor": anchor}
+        if "example" in current:  # what the example placed, until it has been moved
+            doc["example"] = current["example"]
         atomic_write_text(project_dir / ANCHOR_FILE, json.dumps(doc, sort_keys=True))
     return doc
 

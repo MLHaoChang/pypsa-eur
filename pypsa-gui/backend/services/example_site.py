@@ -1,0 +1,205 @@
+"""SITE-EXAMPLE-1: the example site a new template project starts with.
+
+One table: place, plot size and the bus places in metres from the plot's centre.
+``apply`` writes it into a project that was just made from a template: the bus
+coordinates, the site anchor (source ``example``, which only this module
+writes) and one site. The anchor file also keeps a top-level ``example`` record
+of what was written, so that ``move`` can take the untouched parts along when
+the user sets their own location. Nothing here derives a time zone or an
+ambient temperature, and no component value changes.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import pathlib
+import shutil
+
+from services.atomic_io import atomic_write_text
+
+logger = logging.getLogger(__name__)
+
+M_PER_DEG = 111_320.0
+
+# Each plot was chosen on satellite imagery: open ground, no roof, road or plant.
+_FRANKFURT = ("Frankfurt-Griesheim", 50.0935, 8.585)
+_BRUNSBUETTEL = ("Brunsbüttel", 53.89755, 9.1738)
+_TILOS = ("Tilos", 36.418, 27.375)
+_CALAMA = ("Calama", -22.33224, -68.87517)
+_BRANDENBURG = ("Brandenburg", 52.6305, 13.7665)
+
+# (place, plot (width, depth) in metres, {bus: (metres east, metres north)})
+_DATACENTRE = (_FRANKFURT, (200, 200), {"grid": (-40, 35), "dc_mv": (0, 0), "it_bus": (55, -45)})
+_HYDROGEN = (_BRUNSBUETTEL, (320, 220), {"grid": (-45, 45), "hub": (0, 0), "h2": (30, 0)})
+_MICROGRID = (_TILOS, (300, 300), {"mainland": (-75, 65), "island": (0, 0), "hospital": (90, -80)})
+
+SITES: dict[str, tuple] = {
+    "eh_datacenter": _DATACENTRE,
+    "eh_datacenter_staged": _DATACENTRE,
+    "eh_h2_hub": _HYDROGEN,
+    "eh_h2_hub_staged": _HYDROGEN,
+    "eh_ammonia_staged": (_BRUNSBUETTEL, (320, 220), {
+        "grid": (-55, 55), "hub": (-30, 20), "h2": (25, 5), "nh3": (25, -30)}),
+    "eh_microgrid": _MICROGRID,
+    "eh_microgrid_staged": _MICROGRID,
+    "eh_concentrator_staged": (_CALAMA, (400, 300), {
+        "grid": (-70, 65), "site": (-30, 30), "ore_rom": (-55, -35), "ore_fine": (-10, -20),
+        "slurry": (25, -10), "concentrate": (25, -25)}),
+    "eh_ipp_hybrid": (_BRANDENBURG, (440, 140), {"grid": (-90, 15), "poi": (0, 0)}),
+}
+
+# Templates that start without a site, and why. Every catalogue entry is in one
+# of the two (tests/test_example_site.py).
+NO_SITE: dict[str, str] = {
+    "eh_site": "the user's own site: the location is asked for",
+    "3bus": "a textbook network, not a site",
+    "ieee14": "a textbook network, not a site",
+    "ieee39": "a textbook network, not a site",
+    "belgium": "a country's grid with its own coordinates, not a site",
+}
+
+
+def _offset(lng: float, lat: float, east: float, north: float) -> list[float]:
+    return [round(lng + east / (M_PER_DEG * math.cos(math.radians(lat))), 7),
+            round(lat + north / M_PER_DEG, 7)]
+
+
+def _metres(lng: float, lat: float, origin: list[float]) -> tuple[float, float]:
+    return ((lng - origin[0]) * M_PER_DEG * math.cos(math.radians(origin[1])),
+            (lat - origin[1]) * M_PER_DEG)
+
+
+def record(template_id: str) -> dict | None:
+    """What a new project of this template is given, or None."""
+    if template_id not in SITES:
+        return None
+    (place, lat, lng), (width, depth), buses = SITES[template_id]
+    w, h = width / 2, depth / 2
+    return {
+        "template": template_id,
+        "place": place,
+        "centre": [lng, lat],
+        "buses": {b: _offset(lng, lat, e, n) for b, (e, n) in buses.items()},
+        "site": {
+            "id": "example-site",
+            "name": "Site 1",
+            "buses": list(buses),
+            "boundary": [_offset(lng, lat, e, n) for e, n in ((-w, -h), (w, -h), (w, h), (-w, h))],
+            "origin": {"lng": lng, "lat": lat},
+            "placements": {},
+        },
+    }
+
+
+def apply(project_dir: pathlib.Path, template_id: str) -> bool:
+    """Write the example into a just-made project. A failure leaves the project
+    as the template made it."""
+    rec = record(template_id)
+    if rec is None:
+        return False
+    import pypsa
+
+    from services import site_service
+    from services.pypsa_service import PyPSAService
+    from services.site_scene import anchor
+
+    nc = project_dir / "network.nc"
+    tmp = project_dir / "network.nc.example"
+    written = (project_dir / anchor.ANCHOR_FILE, project_dir / "sites.json")
+    try:
+        with PyPSAService.get_netcdf_io_lock():
+            n = pypsa.Network(str(nc))
+            names = [b for b in rec["buses"] if b in n.buses.index]
+            if len(names) != len(n.buses):
+                raise ValueError(f"the example site does not name every bus of {template_id}")
+            for b in names:
+                n.buses.loc[b, ["x", "y"]] = rec["buses"][b]
+            n.export_to_netcdf(str(tmp))
+        site_service.write_sites(project_dir, {"version": site_service.SCHEMA_VERSION, "sites": [rec["site"]]})
+        lng, lat = rec["centre"]
+        atomic_write_text(written[0], json.dumps({
+            "version": anchor.SCHEMA_VERSION, "revision": 1,
+            "anchor": {"lat": lat, "lng": lng, "source": anchor.EXAMPLE, "confirmed": True},
+            "example": rec,
+        }, sort_keys=True))
+        os.replace(tmp, nc)
+    except Exception:  # noqa: BLE001 - a project without an example site is still a project
+        logger.exception("writing the example site of %s failed", template_id)
+        for path in (tmp, *written):
+            path.unlink(missing_ok=True)
+        return False
+    return True
+
+
+def move(project_name: str, project_dir: pathlib.Path, lat: float, lng: float, step) -> dict | None:
+    """After the user confirmed (lat, lng): move what is still exactly where the
+    example put it, by the same metres. None when the project has no record;
+    ``{"state": "not_loaded"}`` (record kept) when it is not the open one.
+
+    ``step`` is the caller's undo step. The network lock is taken before the
+    scene lock, as `put_sites` does."""
+    from services import dirty_state, site_service
+    from services.pypsa_service import PyPSAService
+    from services.site_scene import anchor
+    from services.site_scene.store import enabled_site_ids, project_lock
+
+    rec = anchor.read_anchor(project_dir).get("example")
+    if not rec:
+        return None
+    old = rec["centre"]
+
+    def target(p: list[float]) -> list[float]:
+        return _offset(lng, lat, *_metres(p[0], p[1], old))
+
+    def same(a, b) -> bool:
+        return math.isclose(a[0], b[0], abs_tol=1e-9) and math.isclose(a[1], b[1], abs_tol=1e-9)
+
+    out: dict = {"state": "done", "moved": [], "stayed": [], "site": "none"}
+    with PyPSAService.get_lock():
+        ctx = PyPSAService.get_active_context()
+        if ctx.loaded_project != project_name or ctx.network is None:
+            return {"state": "not_loaded"}
+        buses = ctx.network.buses
+        todo = {}
+        for name, was in rec["buses"].items():
+            if name not in buses.index:
+                continue
+            here = [float(buses.x[name]), float(buses.y[name])]
+            to = target(was)
+            if same(here, was) and not same(was, to):
+                todo[name] = to
+            elif not same(here, to):
+                out["stayed"].append(name)
+        if todo:
+            step.take()
+            for name, to in todo.items():
+                ctx.network.buses.loc[name, ["x", "y"]] = to
+            dirty_state.bump_inputs(ctx)
+            dirty_state.bump_revision(ctx)
+            dirty_state.mark_dirty(ctx)
+            out["moved"] = list(todo)
+
+        with project_lock(project_dir):
+            made = rec["site"]
+            doc = site_service.read_sites(project_dir)
+            site = next((s for s in doc["sites"] if s.get("id") == made["id"]), None)
+            if site is not None:
+                out["site_name"] = site.get("name", made["name"])
+                boundary = [target(v) for v in made["boundary"]]
+                if made["id"] in enabled_site_ids(project_dir) or site.get("boundary") != made["boundary"]:
+                    out["site"] = "moved" if site.get("boundary") == boundary else "stays"
+                else:
+                    site["boundary"] = boundary
+                    o = target([made["origin"]["lng"], made["origin"]["lat"]])
+                    site["origin"] = {"lng": o[0], "lat": o[1]}
+                    site.pop("context_fetched_at", None)
+                    site_service.write_sites(project_dir, doc)
+                    # Fetched map context belongs to the old place.
+                    shutil.rmtree(project_dir / "sites" / made["id"], ignore_errors=True)
+                    out["site"] = "moved"
+            current = anchor.read_anchor(project_dir)
+            current.pop("example", None)
+            atomic_write_text(project_dir / anchor.ANCHOR_FILE, json.dumps(current, sort_keys=True))
+    return out

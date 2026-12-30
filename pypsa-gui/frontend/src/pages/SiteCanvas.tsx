@@ -95,6 +95,7 @@ import WalkControls from '../site3d/WalkControls'
 import { useThumbnailStore } from '../site3d/thumbnailStore'
 import { usePlacementFindings } from '../site3d/placementFindingsStore'
 import SiteLayoutFindings from '../components/SiteLayoutFindings'
+import ExampleSiteNotice from '../components/ExampleSiteNotice'
 import SiteEmptyNotice, { useSiteFill } from '../components/SiteEmptyNotice'
 import SiteEmptyState from '../components/SiteEmptyState'
 import CanvasEmptyState from '../components/CanvasEmptyState'
@@ -1323,6 +1324,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
           onResetPlacement={() => { if (selectedPlacedKey) removePlacement(currentProject, site.id, selectedPlacedKey) }}
         />
 
+        <ExampleSiteNotice fromSite3D className="max-w-72 rounded bg-bg/95 px-2 py-1" />
         <SiteScenePanel site={site} contextBuildings={context?.buildings ?? null} current={solved} freshSince={freshSince} />
         {selectedComponent && showFootprintEditor && <AssetFootprintEditor key={`footprint:${selectedComponent.type}:${selectedComponent.name}`} componentClass={selectedComponent.type} name={selectedComponent.name} />}
         <p className="max-w-72 rounded bg-bg/95 px-2 py-1 text-[10px] text-muted">Library dimensions are estimates unless a user-entered envelope is provided. Fit checks do not certify clearances or compliance.</p>
