@@ -728,6 +728,7 @@ def test_mc_result_carries_the_goal_verdict_and_its_draw_budget(
     assert goal["target_lole_h"] == pytest.approx(8760.0)
     assert goal["target_source"] == "stored"
     assert goal["verdict"] == "pass"
+    assert goal["holds"] == "if the fuel lasts through every outage"  # E4-43
     assert body["result"]["draws"] == {
         "first_batch": DRAWS,
         "max": MAX_LOOP_DRAWS,
@@ -941,6 +942,8 @@ def test_the_check_names_the_unit_whose_range_decides(client, install_network):
 def test_the_check_reaches_the_goal_only_at_the_bad_ends_too(client, install_network):
     result = _check(client, install_network, _ranged("g1"))
     assert result["goal"]["verdict"] == "pass"
+    said = result["assumed_ranges"]["text"]
+    assert "in the bad case, if the fuel lasts through every outage. " in said  # E4-43
     assert result["assumed_ranges"]["cause"] is None
     assert [u["name"] for u in result["assumed_ranges"]["units"]] == ["g1"]
 

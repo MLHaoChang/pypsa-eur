@@ -75,6 +75,8 @@ def test_reached_at_the_bad_ends_names_the_assumption():
     assert [u["name"] for u in said["units"]] == ["local0"]
     assert said["units"][0]["good"]["source"] == "p. 1"
     assert said["cause"] is None and said["deciding"] == []
+    # E4-43
+    assert "in the bad case, if the fuel lasts through every outage. " in said["text"]
 
 
 def test_a_pair_that_decides_only_together_is_named_together():
