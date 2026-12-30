@@ -1707,5 +1707,7 @@ def test_plans_with_a_plant_of_modules_read_out_of_date():
     n = _plant(3)
     solve_rules.record(n, cover)
     assert solve_rules.outdated(n, cover) == ()
-    n.meta[solve_rules.META_KEY]["module_response"] = 1  # before the exact cover (issue 37)
+    n.meta[solve_rules.META_KEY]["module_response"] = (
+        1  # before the exact cover (issue 37)
+    )
     assert solve_rules.outdated(n, cover) == ("module_response",)
