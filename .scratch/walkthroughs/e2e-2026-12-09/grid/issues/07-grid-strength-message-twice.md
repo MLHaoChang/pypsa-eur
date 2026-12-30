@@ -1,6 +1,6 @@
 # Guided step 3 shows the grid-strength message twice, in a banner and in the Site list
 
-Status: needs-triage
+Status: needs-triage; partly done (#2565), checked 2026-12-30; left: The unsized case is fixed, but for other causes the same grid-strength message still appears twice.
 Severity: polish
 Area: grid (e2e walkthrough 2026-12-09)
 

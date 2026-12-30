@@ -274,7 +274,7 @@ def test_a_rare_outage_and_a_second_result_both_hold_a_pass_back():
         high = None if verdict == "miss" else hours + 4.5
         goal = {"verdict": verdict, "confident": verdict == "pass", "range_h": [hours, high],
                 "settle_draws": None, "settle_reason": None, **({"held_by": list(held)} if held else {})}  # fmt: skip
-        return {"lole_hours": hours, "goal": goal}
+        return {"lole_hours": hours, "n_samples": 500, "goal": goal}
 
     held = one(0.0, "not_confident", ["grid"])
     for other in (one(0.2, "pass"), one(2.0, "miss")):
@@ -407,7 +407,7 @@ def _two(*rows):
     hours = 10.0 * sum(h for h, _w in rows)
     goal = {"verdict": word, "confident": word == "pass", "range_h": [hours - 1, None if word == "miss" else hours + 1],
             "settle_draws": None, "settle_reason": None, "stages": stages, "worst_stage": stages[0]}  # fmt: skip
-    return {"lole_hours": hours, "goal": goal}
+    return {"lole_hours": hours, "n_samples": 500, "goal": goal}
 
 
 def test_two_results_give_the_figures_of_the_one_with_more_hours():

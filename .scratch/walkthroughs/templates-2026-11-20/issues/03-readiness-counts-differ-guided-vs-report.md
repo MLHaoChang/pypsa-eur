@@ -3,7 +3,7 @@
 
 # 03 — Grid readiness counts differ between the Guided step and the report
 
-Status: needs-triage
+Status: done (#2565); merged 2026-12-11, checked against master 2026-12-30
 Impact: medium
 Templates: DC, microgrid
 Found by: template walk, 2026-11-20 (master 1f6905e3)

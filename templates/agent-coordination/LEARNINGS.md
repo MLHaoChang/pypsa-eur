@@ -507,3 +507,57 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Every push to a batch member queued a full test that the batch's test repeats, and the coordinator cancelled those runs by hand.**
   - Fix: the label `lands-in-batch` skips the main test workflow at its first job (batch branches `claude/batch-*`, master, scheduled and manual runs never skip); putting it on ends the run a push just started, taking it off starts one. A skipped check reads as green, so `premerge.sh` blocks with "own tests skipped, needs the batch's full test" and `ciwait.sh` prints UNTESTED; a skipped run never stands in for one that ran, a failure stays a failure, and a cancelled run that was later run again and passed counts no more.
   - Lives in: reference repo `.github/workflows/test.yaml`, `scripts/coord/premerge.sh`, `ciwait.sh`.
+
+## 22 Dec 2026: one full test run per batch (BATCH-TEST-1, CI-FULL-1, GATE-FILES-1)
+
+- **Every push ran the full suite, and most runs were cancelled by the next push.**
+  - Fix: a push runs the tests its files affect. Approved PRs are merged onto one batch branch, and the full suite runs once there.
+  - Lives in: `batches_only` in `premerge.sh`, `batch_check.py`, coordinator "Merging".
+- **The members of a batch were checked by hand, under one waiver for the whole batch.** Nothing would have caught a head that moved or an OK that was withdrawn.
+  - Fix: a script reads each member's verdicts on the exact SHA in the batch, and a waiver names one member.
+  - Lives in: `batch_check.py`.
+- **The list of files that decide what may merge stood in two scripts, and they differed.**
+  - Fix: one list, used by both. It covers the agent settings, the hooks and the template copies as well.
+  - Lives in: `gate_files.py`.
+- **A PR that changed only tests needed no review, although its tests decide what later PRs pass** (TEST-REVIEW-1).
+  - Fix: a test file or `pixi.lock` needs the gatekeeper's OK, also on its own.
+  - Lives in: `gate_files.py`.
+- **The rule named the folders that need a review, so a file anywhere else needed none.**
+  - Fix: every file needs the gatekeeper and a second pass, and the exceptions are named: tests in the test folders, and notes by file type.
+  - Lives in: `gate_files.py`.
+- **The merge check ran from a checkout that test runs share.**
+  - Fix: it takes its scripts from the base branch into a folder of their own, and the tests run in their own repository and home folder, without the caller's environment.
+  - Lives in: `premerge.sh`.
+
+## 29 Dec 2026: history and wake-ups were most of the cost (COMPACT-ALL-1, QUIET-NEWS-1, SONNET-NEXT-1)
+
+- **Rereading history was about 45 % of the cost and writing it into the cache 36 %, against 19 % for answers (about 8 hours, 28 to 29 December).**
+  - Fix: every model in use compacts at 200k, and the context guard asks for the notes file from 130k. A builder on the stronger model ends after its open PRs, and the next package opens fresh on the cheaper one.
+  - Lives in: `.claude/settings.json`, `.claude/hooks/context-guard.sh`, steward "Compaction" and "Finishing a package", coordinator "Opening a session".
+- **The coordinator sent 98 messages, 77 of them saying no answer was needed, and each woke a session.**
+  - Fix: a message only when the receiver has to act now; the rest is a dated line in one news file that a session reads when it next has work.
+  - Lives in: steward "Messages", coordinator "Wakes", `session-brief.md`.
+
+## 29 Dec 2026: Security was asked after the fact (SECURITY-ASK-1)
+
+- **The merge check asked for a security review only on gate files, so whether other code needed one was a judgement someone had to remember, and several changes landed before it was made.**
+  - Fix: a change at a trust boundary (by path, or by the words on added and removed lines; unreadable counts) blocks without a SECURITY verdict; "no review needed" is a verdict only Security writes. Replay the rule on your own past verdicts before turning it on, and measure how many PRs it names. It finds places, not data flow. Set your own paths and words in `boundary.py`.
+  - Lives in: `boundary.py`, `gate_files.py`, `gates.py`, steward "Report green", `session-brief.md`.
+
+## 29 Dec 2026: batches waited for each other (two side by side)
+
+- **A batch had to hold the current base branch, so each one waited about 1.5 hours for the full run of the one before.**
+  - Fix: a batch built on the head of an earlier batch passes once that one has landed, if a merge base has the base branch's tree and every first-parent commit of the base branch the batch does not hold merges into it as its own tree. The last condition covers a run that started before a commit and its revert. Git errors block. A shallow clone fetches its history first and blocks if some is still missing: the merge script's own shallow fetch makes every clone shallow, so that alone may not block, and reading around the cut was not enough, because with two merge bases git joins them from an older commit when the cut hides a newer one. Decide it from git alone: no lookup of which PR landed is needed.
+  - Lives in: `batch_check.py`; the base branch's own run is checked by hand before the second landing.
+
+## 29 Dec 2026: a wait for a batch that will never land
+
+- **A pull request waited for a closed batch.** It had merged another open change's old head, which the closed batch held too, so the merge check asked for a landing that could not happen.
+  - Fix: no wait when the batch's own pull request is closed without a merge and the head holds none of the batch's own commits. No OK carries over a closed batch's merge. When GitHub can't be asked, the wait stays.
+  - Lives in: `carries.py`; the coordinator skill, "Merging".
+
+## 30 Dec 2026: a batch and the pull requests its members stand on
+
+- **A member can hold another open pull request's commits.** The merge check read each member's reviews from the member's own pull request, and did not ask which other open pull requests the batch brought along.
+  - Fix: a batch member that holds another open pull request's commits needs that one in the batch too, or landed first. When GitHub can't list the open pull requests, the batch blocks.
+  - Lives in: `batch_check.py`, whose docstring says which pull request a shared commit belongs to; the coordinator skill, "Merging".

@@ -527,6 +527,12 @@ def test_a_study_without_front_is_masters():
     assert (
         report.sections["levers"].payload["base_cost_eur"] == report.cost_at_target_eur
     )
+    # Why a cost or a cost per MWh is missing (study cost, #3060): nothing is here.
+    assert report.sections["cost"].payload["reason"] is None
+    options = report.sections["levers"].payload["options"]
+    assert options and all(o["cost_reason"] is None for o in options)
+    assert report.tea.lcoe_note is None
+    why = {"lcoe_note"}
     # The lever rows' fields for a connection the solve sizes (E8-11): empty for this row,
     # pinned here by value.
     levers = report.sections["levers"].payload
@@ -535,6 +541,10 @@ def test_a_study_without_front_is_masters():
     for o in levers["options"]:
         assert {k: o.pop(k) for k in e811} == dict.fromkeys(e811)
         assert o["applied"].pop("sized_links", []) == []
+    # Which plans keep the reserves for running without the grid (FIXED-RESERVES-1): no rule here, so a solved row
+    # says "off" and nothing stands beside the costs. Pinned here by value.
+    kept = [o.pop("island_reserves") for o in levers["options"]]
+    assert kept == [None, "off", "off"] and levers.pop("reserves_note") is None
     # The sizing payload's horizon (template-e2e 20, #2138): pinned here by value.
     assert report.sections["sizing"].payload["horizon"] == "8,760 h"
     # The certification's step note (E4-03; the solve weights each step 1095 h): pinned here by value.
@@ -678,10 +688,16 @@ def test_a_study_without_front_is_masters():
                 exclude={
                     "valued_to_year": True,
                     "battery_wear_eur": True,
-                    "tea": new,
+                    "tea": new | why,
                     "sections": {
-                        "tea": {"payload": new},
-                        "levers": {"payload": {"base_cost_eur"}},
+                        "cost": {"payload": {"reason"}},
+                        "tea": {"payload": new | why},
+                        "levers": {
+                            "payload": {
+                                "base_cost_eur": True,
+                                "options": {"__all__": {"cost_reason"}},
+                            }
+                        },
                         "sizing": {"payload": {"horizon"}},
                         "certification": {"payload": {"clock"}},
                     },

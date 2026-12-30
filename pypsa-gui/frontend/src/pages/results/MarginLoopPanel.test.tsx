@@ -402,6 +402,16 @@ describe('MarginLoopPanel iteration table', () => {
     const all = table.textContent ?? ''
     expect(all).not.toMatch(/NaN|undefined|null/)
     expect(all).not.toContain('—%')
+    expect(screen.queryByTestId('margin-loop-cost-reason')).toBeNull()
+  })
+
+  it('says once why the iterates have no cost', async () => {
+    const why = "the plan was solved one period at a time, so the solve's cost covers only the last period"
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({
+      ...RUNNING_3, iterations: RUNNING_3.iterations!.map(r => ({ ...r, cost_eur: null, cost_reason: why })),
+    })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-cost-reason')).textContent).toBe(`Cost not established: ${why}.`)
   })
 
   it('renders each iterate\'s MARGIN as a percentage, never as a per-myriad', async () => {

@@ -64,6 +64,13 @@ describe('headline (§5.5)', () => {
       'Not decided: the shortfall estimate (1.6–4.2 h/yr) straddles the 3 h/yr goal. Run the study again: it now draws outages until the goal is decided.')
   })
 
+  it('converts the finding\'s horizon interval by its own years when no report is loaded', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 3.1, target_lole_h: 3 }, [{
+      id: 'certification_inconclusive', severity: 'medium', title: 't', recommendation: 'r', actions: [],
+      evidence: { lole_ci_per_horizon: [62.25, 108.2], horizon_years: 18 } }])
+    expect(headline(rv, report())).toContain('(3.5–6.0 h/yr)')
+  })
+
   // template-e2e 21: a goal under the resolution floor is not a straddle; the
   // sentence names the floor and the fewest runs that resolve the goal.
   it('inconclusive below the resolution floor: names the floor and the minimum runs', () => {
@@ -305,6 +312,16 @@ describe('headline (§5.5)', () => {
   it('reads the report when the review summary lacks the shortfall (mc_lole_h)', () => {
     expect(headline(review({ verdict: 'pass', target_lole_h: 3 }), report({ mc_lole_h: 1.04 })))
       .toBe('Certified: about 1.0 h/yr of shortfall, under the 3 h/yr goal.')
+  })
+})
+
+describe('headline: the goal depends on how full the storage starts', () => {
+  it('gives the reason and never offers more runs', () => {
+    const undecided_by_start = 'with empty storage at the start the goal is missed, with full storage it is met, and the repair time of “big” is too long to tell which is right'
+    const s = { verdict: 'inconclusive', mc_lole_h_per_year: 4, target_lole_h: 3, undecided_by_start }
+    expect(headline(review(s), report())).toBe(`Not decided: ${undecided_by_start}.`)
+    const worst_stage = { period: '2035', years: 10, lole_h_per_year: 4, lole_ci_h_per_year: [1, 5] as [number, number], verdict: 'inconclusive' }
+    expect(headline(review({ ...s, worst_stage }), report())).toBe(`Not decided in the 2035 period: ${undecided_by_start}.`)
   })
 })
 

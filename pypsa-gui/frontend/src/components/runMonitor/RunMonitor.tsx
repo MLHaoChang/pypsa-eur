@@ -210,7 +210,8 @@ function ModelStop({ problem, busy, onResume }: { problem: string; busy: boolean
   // A model that can't be used either would only stop the run again: no button for it.
   const ready = next?.run_ready === true
   const how = problem.endsWith('It has no key') ? 'Add its key in Settings or choose another model'
-    : next && !ready ? 'Choose another model' : 'Choose a model'
+    : problem.startsWith('The app has no price for ') ? 'Set its price in Settings, Assistant model, or choose another model'
+      : next && !ready ? 'Choose another model' : 'Choose a model'
   return <>
     <p className="text-muted" data-testid="run-model-problem">
       {`${problem}. No other model was asked. ${how} in the chat\u2019s model menu, then resume the run.`}</p>

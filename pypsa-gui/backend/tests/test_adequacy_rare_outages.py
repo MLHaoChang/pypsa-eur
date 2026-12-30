@@ -698,6 +698,12 @@ def test_stores_built_in_different_years_are_not_alike():
     )
     assert R._stores_alike([early, early]) is True
     assert R._stores_alike([early, late]) is False
+    # Nor are two that differ in their energy per period alone.
+    small, large = (
+        dataclasses.replace(early, energy_series=np.array(mwh, dtype=float))
+        for mwh in ([10, 20], [20, 20])
+    )
+    assert R._stores_alike([small, large]) is False
 
 
 def test_a_pockets_expected_joint_outages_follow_the_period_with_the_fewest():
@@ -799,4 +805,11 @@ def test_a_stop_reaches_the_runs_a_loop_makes(monkeypatch):
     monkeypatch.setattr(mc, "mc_adequacy", pressed)
     out = against_goal(res, inputs, 1e-9, seed=2, stop_event=stop, skip_miss=False)
     assert seen == [stop]
-    assert out["lole_ci"] == _raw(res, inputs)["lole_ci"]
+    # The stopped run is thrown away, so the line of the outage stays.
+    [line, joint] = out["rare_outages"]
+    assert line["upper_h"] == pytest.approx(_raw(res, inputs)["lole_ci"][1])
+    # What outages that come together may add isn't worked out any more: none of 200 years is short, so up to
+    # 1 - 0.00625 ** (1 / 200) of them may be, each all the time.
+    end = (1.0 - 0.00625 ** (1 / 200)) * 8760.0
+    assert out["lole_ci"] == pytest.approx([0.0, end])
+    assert joint["roughly"] == ["the whole site"]

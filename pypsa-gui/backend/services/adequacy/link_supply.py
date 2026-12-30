@@ -557,6 +557,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=N
                 basis=str(occ["basis"] or "FOR"),
                 mttr_hours=mttr,
                 source=src,
+                mttr_source=str(occ["mttr_source"]),
                 capacity_series=None if constant else delivered.copy(),
                 # Its size over the periods is the only thing that changes.
                 builds_up=series is not None

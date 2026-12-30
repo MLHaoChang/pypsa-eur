@@ -90,10 +90,10 @@ def stored_notes(payload) -> dict[str, str]:
     kept = payload.get("irr_notes") if isinstance(payload, dict) else None
     if not isinstance(kept, dict):
         return {}
-    return {s: text[:MAX_NOTE] for s in NAMES if _is_writable(text := kept.get(s))}
+    return {s: text[:MAX_NOTE] for s in NAMES if is_writable(text := kept.get(s))}
 
 
-def _is_writable(text) -> bool:
+def is_writable(text) -> bool:
     if not isinstance(text, str) or not text.strip():
         return False
     try:

@@ -37,6 +37,7 @@ from services.adequacy.range_text import (
     sizing_note,
     without_data,
 )
+from services.adequacy.solve_basis import reason_text
 from services.network_lengths import active_project_dir
 from services.pypsa_service import PyPSAService
 
@@ -157,9 +158,9 @@ def ram_floor_copy(status: str, ram) -> str:
     applied = (ram or {}).get("applied") if isinstance(ram, dict) else None
     if status != "met" or not applied:
         return ""
-    return RAM_FLOOR_HELD_COPY_V2.format(
-        margin=f"{float(applied['reserve_margin']):.3g}",
-    )
+    from services.adequacy.coupling import margin_words
+
+    return RAM_FLOOR_HELD_COPY_V2.format(margin=margin_words(applied))
 
 
 def start_coupling_loop(
@@ -472,6 +473,7 @@ def start_coupling_loop(
                 if rep["cost"].get("total_system_cost_eur") is None
                 else float(rep["cost"]["total_system_cost_eur"])
             ),
+            cost_reason=reason_text(rep["cost"].get("total_system_cost_reason")),
             ens_mwh=float(sysblk["achieved_ens_mwh"]),
             cap_mwh=float(sysblk["cap_mwh"]),
             binding=rep["target"]["binding"],

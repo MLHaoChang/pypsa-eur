@@ -45,6 +45,7 @@ import logging
 from fastapi import HTTPException
 
 from services import campus_electrical_service as ce, campus_island_sync
+from services.adequacy.lole_verdict import finite
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +111,11 @@ def _state(project) -> dict:
     except (OSError, ValueError):
         return {"state": "stale", "recommendation": None,
                 "reason": "The last recommendation could not be read; recommend GFM settings again"}
-    if isinstance(rec, dict) and (limit := hours_limit(rec)):
-        rec = {**rec, "hours_limit": limit}
+    if isinstance(rec, dict):
+        if rec.get("status") == "unchanged" and not rec.get("cases"):
+            rec = {**rec, "status": NOTHING_CHECKED, "achievable": None}      # written before E8-20
+        said = {"hours_limit": hours_limit(rec), "left_out": left_out(rec)}
+        rec = {**rec, **{key: words for key, words in said.items() if words}}
     if isinstance(rec, dict) and isinstance(rec.get("ledger"), list):
         rec = {**rec, "ledger": [*rec["ledger"], *_limit_lines(run)]}
     again = "recommend them again"
@@ -123,6 +127,41 @@ def _state(project) -> dict:
                 "reason": "The campus file, the island settings, the network or the library changed since the campus run "
                           f"these settings come from; run the campus study, then {again}"}
     return {"state": "ready", "reason": "", "recommendation": rec}
+
+
+#: The status of a search that had no event to run (E8-20).
+NOTHING_CHECKED = "nothing_checked"
+
+
+#: What fails outside the search, by its ``failing_left_out`` event.
+_LEFT_OUT_WORDS = {"E4": "The start from a dead bus (E4) fails", "E6": "Planned islanding (E6) fails",
+                   "bridge": "A UPS or battery does not last until the gensets have taken over",
+                   "island": "The running units cannot form an island"}
+LEFT_OUT_UNKNOWN = ("This result is from an earlier version and does not say whether events outside the search fail. "
+                    "Recommend again to see them.")
+
+
+def left_out(rec: dict) -> str:
+    """The failing and the not judged events that the search does not cover,
+    and what to do, as sentences; that they are not known, for a recommendation written before
+    E8-20; "" when none fails."""
+    from services.campus_island_verdict import NEXT_STEP
+
+    found = rec.get("failing_left_out")
+    if not isinstance(found, list):
+        return LEFT_OUT_UNKNOWN
+    if not found:
+        return ""
+    said = []
+    for r in found:
+        (period, hour), n, of = r["first"], r["hours"], r["of"]
+        why = "" if r["event"] == "island" else f" ({r['why']})"
+        what = _LEFT_OUT_WORDS[r["event"]]
+        if not r.get("judged", True):
+            what = f"{what.removesuffix(' fails')} is not judged"
+        said.append(f"{what} in {n} of {of} hour{'' if of == 1 else 's'}, "
+                    f"first at hour {hour} of {period}{why}.")
+    return " ".join([*said, f"This search does not cover {'it' if len(said) == 1 else 'them'}.", NEXT_STEP])
 
 
 def hours_limit(rec: dict) -> str:
@@ -155,8 +194,8 @@ _LIMIT_WORDS = {"rocof_hz_per_s": ("RoCoF", "Hz/s"), "f_min_hz": ("f min", "Hz")
 
 
 def _number(v):
-    """``v`` when it is a real number (not a bool), else None."""
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    """``v`` when it is a finite number (not a bool), else None."""
+    return v if finite(v) is not None else None
 
 
 def _limit_lines(run: Path) -> list[str]:
@@ -248,6 +287,8 @@ _REFUSE = {
     "unchanged": "the current settings already pass with margin: nothing to apply",
     "incomplete": "the recommendation is incomplete (the search hit its simulation cap); recommend "
                   "again",
+    NOTHING_CHECKED: "nothing was checked: this run has no event these settings can change, so there is "
+                     "nothing to apply",
 }
 
 
@@ -351,7 +392,8 @@ def _project_busy(project) -> str | None:
         return "the frequency cuts are being applied to this project"
     key = project_registry.registry_key(project)
     for job in sq.solve_queue.list_jobs():
-        if job.get("project_key") == key and job.get("status") in ("queued", "running"):
+        if (job.get("project_key") == key and job.get("status") in ("queued", "running")
+                and not sq.has_own_lane(job.get("kind"))):
             return f"the project has a {job.get('kind')} job {job.get('status')}"
     return None
 

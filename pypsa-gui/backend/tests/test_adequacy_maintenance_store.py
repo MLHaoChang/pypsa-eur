@@ -327,7 +327,10 @@ def test_the_groups_kinds_and_words_are_unchanged(tmp_path):
 def dc_network():
     from project_templates import eh_templates as T
 
-    return T.BUILDERS["eh_datacenter"]()
+    n = T.BUILDERS["eh_datacenter"]()
+    # The servers alone, as pinned; the template marks its cooling too (``test_critical_load``).
+    n.loads["eh_critical"] = False
+    return n
 
 
 @pytest.fixture(scope="module")
@@ -1545,6 +1548,8 @@ NOTE_CALLERS = {
     ("services/study_chain/bundle_chain.py", "maintenance_note"),
     ("services/study_chain/bundle_chain.py", "mw_note_field"),
     ("services/results_workbook/views_adequacy.py", "maintenance_note"),
+    # The integrated design: the note keeps every figure undecided.
+    ("services/integrated_design/engine.py", "maintenance_note"),
 }
 
 

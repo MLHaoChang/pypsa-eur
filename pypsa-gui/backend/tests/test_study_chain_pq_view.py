@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from types import SimpleNamespace
 
 import pandas as pd
@@ -626,3 +628,35 @@ def test_no_check_says_whether_there_is_a_data_centre_load(
         (tmp_path / "eh_template.json").write_text(text)
     with pytest.raises(exc, match=words):
         P.checked(tmp_path, n, None)
+
+
+def test_a_neighbouring_read_that_holds_the_lock_is_waited_out(
+    client, api_project, monkeypatch
+):
+    """The page sends ``GET .../dc-load`` with this one, and that read holds
+    the mutation lock for a moment: it is no write, so the check waits it out."""
+    url = _url(api_project)
+    ctx = SimpleNamespace(
+        network="net",
+        write_epoch=SimpleNamespace(value=0),
+        mutation_lock=threading.RLock(),
+    )
+    monkeypatch.setattr(study_chain, "_resident", lambda *a: ctx)
+    monkeypatch.setattr(
+        "services.profile_gen.apply.commercial_timezone", lambda ctx: "Europe/Berlin"
+    )
+    monkeypatch.setattr(P, "build", lambda *a: {"state": "read"})
+    held = threading.Event()
+
+    def neighbour():
+        with ctx.mutation_lock:
+            held.set()
+            time.sleep(0.15)
+
+    t = threading.Thread(target=neighbour)
+    t.start()
+    held.wait()
+    r = client.get(url)
+    t.join()
+    assert r.status_code == 200, r.json()
+    assert r.json() == {"state": "read"}

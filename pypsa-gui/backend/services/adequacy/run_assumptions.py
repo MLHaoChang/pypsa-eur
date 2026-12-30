@@ -10,7 +10,8 @@ arithmetic, and these rows describe exactly those fallbacks:
 * ``mc_draws`` / ``site_archetype`` — ``reliability_goal.effective_goal``,
   any source but ``stored``;
 * per-carrier outage rate and repair time — ``occurrence.resolve_outage_params``
-  (``carrier_default``, or an asset rate whose repair time is the carrier's);
+  (``carrier_default``, or an asset rate whose repair time is the carrier's;
+  a library rate beside the asset's own repair time names the rate alone);
 * link efficiency — a value ``eh_stages.link_attr_series`` falls back on
   (``LINK_EFFICIENCY_DEFAULT``, lossless), and a conversion Link (its two
   buses carry different carriers) at exactly 1.0: PyPSA fills a blank
@@ -168,9 +169,11 @@ def _range_row(component: str, name: str, found) -> dict:
 def _outage_rows(n) -> list[dict]:
     from services.adequacy.occurrence import (
         CARRIER_DEFAULTS,
+        STORAGES,
         _is_set,
         resolve_outage_params,
     )
+    from services.adequacy.rare_outages import quoted
 
     from services.solver.storage_inventory import SPLIT, list_storages
 
@@ -186,6 +189,7 @@ def _outage_rows(n) -> list[dict]:
         carriers = df["carrier"].astype(str).str.strip().str.lower()
         groups: dict[tuple[str, str], list[str]] = {}
         no_basis: list[str] = []
+        unused_basis: set[str] = set()
         for name in df.index:
             src = params.at[name, "source"]
             # "Outages already in availability" zeroes the rate the run uses,
@@ -195,7 +199,15 @@ def _outage_rows(n) -> list[dict]:
             if src == RANGE_SOURCE:
                 out.append(_range_row(component, str(name), params.at[name, "range"]))
             elif src == "carrier_default":
-                groups.setdefault(("rate", carriers[name]), []).append(str(name))
+                # The rate alone where the repair time is the asset's own.
+                own = params.at[name, "mttr_source"] == "asset"
+                groups.setdefault(
+                    ("rate_only" if own else "rate", carriers[name]), []
+                ).append(str(name))
+                if "outage_rate_basis" in df.columns and _is_set(
+                    df.at[name, "outage_rate_basis"]
+                ):
+                    unused_basis.add(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.
             elif (
@@ -218,13 +230,28 @@ def _outage_rows(n) -> list[dict]:
                 f"the typical value for {what.lower()} units, {_plain_source(d.source)}"
             )
             entity = ", ".join(names)
-            if kind == "rate":
+            if kind != "mttr":
+                own = kind == "rate_only"
+                repair = "" if own else f", repair {_number(d.mttr_hours)} h"
+                if own:
+                    reason += (
+                        ". The studies do not use the repair time of a storage"
+                        if attr in STORAGES
+                        else ". The repair time is the asset's own"
+                    )
+                if ignored := [x for x in names if x in unused_basis]:
+                    one = len(ignored) == 1
+                    reason += (
+                        f". The rate basis entered on {quoted(ignored)} is not used, because "
+                        f"{'it has' if one else 'they have'} no outage rate of "
+                        f"{'its' if one else 'their'} own. To use it, enter a rate too"
+                    )
                 out.append(
                     _row(
-                        f"outage_rate:{component}:{carrier}",
+                        f"outage_rate:{component}:{carrier}{':own_repair_time' if own else ''}",
                         f"Outage rate of {what.lower()} {noun} ({', '.join(names)})",
                         d.rate,
-                        f"{_number(d.rate * 100)} % {_basis(d.basis)}, repair {_number(d.mttr_hours)} h",
+                        f"{_number(d.rate * 100)} % {_basis(d.basis)}{repair}",
                         "carrier_default",
                         reason,
                         ASSET_SECTION,

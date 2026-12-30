@@ -1,10 +1,7 @@
 // Results › Integrated design: the cheapest upgrades that reach the reliability goal, the answer first.
 // Every sentence comes from the backend (`api/integratedDesign.ts`); nothing here decides whether a goal
-// is reached, compares a figure with a limit or knows the type of the site. The tab is not listed among the
-// result tabs until a design can be run.
+// is reached, compares a figure with a limit or knows the type of the site.
 import { Fragment, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { integratedDesignApi, integratedDesignKey } from '../../api/integratedDesign'
 import type {
   AddedColumn, AssumedInputs, DesignAnswer, DesignLine, GoalRow, IntegratedDesign, MarkId, PlaceId, Rows,
 } from '../../api/integratedDesign'
@@ -12,11 +9,13 @@ import type { FlowSectionId } from '../../api/flow'
 import { AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { PageBody } from '../../components/PageKit'
 import ResultState, { StatePill, failedReadState } from '../../components/ResultState'
-import { useNetworkRevisionInvalidation } from '../../hooks/useNetworkRevisionInvalidation'
-import { openReliabilityGoalFrom, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
+import { useDesignRun, useIntegratedDesign } from '../../hooks/useIntegratedDesign'
+import { openDesignGoal, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
+import { IntegratedRunSteps, RUN_READ_FAILED, RunEnded } from '../hubDesign/IntegratedRun'
 import { IntegratedDesignCurve } from './IntegratedDesignCurve'
 import { IntegratedDesignTables, More, figuresTitle } from './IntegratedDesignTables'
+import { DESIGN_TAKEN, TakeDesign } from './IntegratedDesignTake'
 import { runWhen } from './runWhen'
 
 export const INTEGRATED_DESIGN_TITLE = 'Integrated design'
@@ -24,19 +23,7 @@ export const DESIGN_READ_FAILED = 'The integrated design could not be read. Try 
 /** What the design does, for a project that has none yet. */
 export const DESIGN_ABOUT = 'It works out how reliable the site is without upgrades, finds the cheapest upgrades that reach the goal, and checks the grid with them.'
 
-const FOLLOWS_EDITS = ['integrated_design']
-
-export function useIntegratedDesign() {
-  const project = useUIStore(s => s.currentProject)
-  // Every edit moves the project's counter, also one that does not refresh the results (undo, chat, properties).
-  useNetworkRevisionInvalidation(true, FOLLOWS_EDITS)
-  return useQuery({
-    queryKey: integratedDesignKey(project), queryFn: () => integratedDesignApi.get(project as string),
-    enabled: project != null, retry: false,
-    // An edit made while the page was closed: read again each time it opens.
-    staleTime: 0,
-  })
-}
+export const DESIGN_EARLIER = 'The figures below are from the earlier run.'
 
 const link = 'text-[11px] text-link underline underline-offset-2 whitespace-nowrap'
 const head = 'text-[12px] font-semibold text-text'
@@ -58,7 +45,7 @@ export function openSection(id: FlowSectionId, back = INTEGRATED_DESIGN_TITLE): 
 }
 const OPEN: Record<PlaceId, () => void> = {
   assets: () => openSection('assets'),
-  goal: () => openReliabilityGoalFrom(INTEGRATED_DESIGN_TITLE),
+  goal: () => openDesignGoal('', INTEGRATED_DESIGN_TITLE),
   solver: () => openSection('scenarios'),
 }
 
@@ -244,6 +231,15 @@ function Answer({ answer: a, current }: { answer: DesignAnswer; current: boolean
 /** Out of date, or not known to be current: what changed since the run, above the figures of that run. */
 function Changed({ of }: { of: IntegratedDesign }) {
   const { rows, more } = of.changed
+  if (of.taken_at) {
+    const when = runWhen(of.taken_at)
+    return (
+      <div id={DESIGN_TAKEN} tabIndex={-1} role="status" data-testid="design-taken" className="focus:outline-none flex flex-col gap-1 rounded-card border border-border-2 bg-bg-2 px-4 py-2.5 text-[12px] text-text">
+        <p>{of.text}</p>
+        {when && <p className="text-muted">Put into the project: {when}</p>}
+      </div>
+    )
+  }
   return (
     <div role="status" data-testid="design-changed" className="flex flex-col gap-1 rounded-card border border-border-2 bg-bg-2 px-4 py-2.5 text-[12px] text-text">
       {of.state === 'out_of_date' && <StatePill state="stale" />}
@@ -254,11 +250,12 @@ function Changed({ of }: { of: IntegratedDesign }) {
   )
 }
 
-export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
+/** `take`: the button that puts the design into the project. */
+export function IntegratedDesignView({ design, take }: { design: IntegratedDesign; take?: ReactNode }) {
   const { answer, state, text } = design
   if (!answer) {
     return state === 'none'
-      ? <ResultState state="not_run" reason={`${text} ${DESIGN_ABOUT}`} />
+      ? <ResultState state="not_run" reason={`${text} ${DESIGN_ABOUT}`} action={{ label: 'Go to Readiness and run', onClick: () => openSection('readiness') }} />
       : <ResultState state="read_failed" reason={text} />
   }
   const when = runWhen(design.stored_at)
@@ -271,6 +268,7 @@ export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
       </p>
       {state !== 'current' && <Changed of={design} />}
       <Answer answer={answer} current={state === 'current'} />
+      {take}
       <IntegratedDesignTables tables={answer.tables} current={state === 'current'}>
         {answer.curve && <IntegratedDesignCurve curve={answer.curve} current={state === 'current'} />}
       </IntegratedDesignTables>
@@ -281,12 +279,21 @@ export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
 
 export default function IntegratedDesignTab() {
   const { data, isLoading, isError, error } = useIntegratedDesign()
+  const project = useUIStore(s => s.currentProject)
+  const { data: run, on, isError: runUnknown, refetch: readRun } = useDesignRun(project)
   return (
     <PageBody>
+      {runUnknown && <p role="alert" className="text-[12px] text-warn">{RUN_READ_FAILED} <button type="button" className={link} onClick={() => void readRun()}>Read it again</button></p>}
+      {run && on && project && <IntegratedRunSteps key={run.job_id} project={project} run={run} />}
+      {run && !on && <RunEnded run={run} />}
+      {on && data?.answer && !isError && <p className="text-[12px] text-text">{DESIGN_EARLIER}</p>}
       {isLoading && <p className="text-[12px] text-muted">Reading the integrated design…</p>}
       {/* After a failed read an answer read earlier may no longer fit the project, so it is not shown either. */}
       {isError && <ResultState state={failedReadState(error)} reason={DESIGN_READ_FAILED} />}
-      {data && !isError && <IntegratedDesignView design={data} />}
+      {/* The steps say already that a first run goes on. */}
+      {data && !isError && !(on && data.state === 'none') && (
+        <IntegratedDesignView design={data} take={project && !on && <TakeDesign key={project} project={project} design={data} />} />
+      )}
     </PageBody>
   )
 }
@@ -296,10 +303,10 @@ export function IntegratedDesignLine({ open }: { open: () => void }) {
   const { data, isError } = useIntegratedDesign()
   if (isError || !data?.answer) return null
   const marks = data.answer.marks.map(m => m.text).join(' · ')
-  const age = data.state === 'out_of_date' ? ' (out of date)' : data.state === 'unknown' ? ' (not known to be current)' : ''
+  const age = data.taken_at ? 'Out of date, its units are in the project' : data.state === 'out_of_date' ? 'Out of date' : data.state === 'unknown' ? 'Not known to be current' : null
   return (
     <button type="button" data-testid="design-summary-line" className="self-start text-left text-[12px] text-link underline underline-offset-2" onClick={open}>
-      {INTEGRATED_DESIGN_TITLE}{age}: {marks} ›
+      {INTEGRATED_DESIGN_TITLE}: {age && `${age} · `}{marks} ›
     </button>
   )
 }

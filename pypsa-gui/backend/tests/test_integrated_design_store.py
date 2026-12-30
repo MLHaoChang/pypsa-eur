@@ -377,7 +377,10 @@ def _design_with(proj, **changed):
 def test_a_design_that_does_not_fit_its_schema_is_unreadable(proj):
     raw = json.loads(json.dumps(RESULT.to_dict()))
     for changed, words in (
-        (dict(schema_version=2), "schema version"),
+        (dict(schema_version=2), "schema version 2"),
+        (dict(schema_version="x" * 500), "no schema version it knows"),
+        (dict(schema_version=True), "no schema version it knows"),
+        (dict(schema_version=10**6), "no schema version it knows"),
         (dict(records=[]), "not objects"),
         (dict(attempts={"baseline": {"status": "x"}}), "attempt"),
         (dict(result={**raw, "schema_version": 99, "x": 1}), "another version"),

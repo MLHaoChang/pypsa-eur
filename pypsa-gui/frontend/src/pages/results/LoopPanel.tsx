@@ -21,6 +21,7 @@ import { signFirstEuro } from '../../utils/format'
 import { figureHint, figureName } from '../../utils/figureWords'
 import { REFERENCE_CONDITION_WORDS } from './OperationalGap'
 import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
+import { CostReasons } from './CostReasons'
 import { StepClockNote } from './StepClockNote'
 import { LoopNotStarted, notStartedReason, refusedStart, type NotStarted } from './LoopNotStarted'
 
@@ -677,6 +678,7 @@ export function LoopPanel() {
                   ))}
                 </tbody>
               </table>
+              <CostReasons rows={rows} testId="loop-cost-reason" />
             </div>
           )}
         </div>

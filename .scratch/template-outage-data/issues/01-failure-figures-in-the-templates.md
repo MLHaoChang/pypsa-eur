@@ -3,7 +3,7 @@
 
 # 01 Failure figures in the nine shipped templates, with their sources
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3101), checked 2026-12-30; left: Only the data-centre transformer and hospital feeder have sourced failure figures; the grid connection (which decides the data-centre results), engines, batteries and others still have none.
 Type: template data
 Owner decision: OUTAGE-DATA-1 (22 December 2026)
 

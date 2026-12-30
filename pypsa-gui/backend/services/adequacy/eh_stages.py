@@ -130,11 +130,16 @@ class ImportLinkModel:
     # The Link whose unit samples this one too: both are one cable or
     # transformer (``physical_connection``).
     drawn_with: str | None = None
+    #: Where the repair time comes from (``resolve_outage_params``).
+    mttr_source: str = ""
 
     def as_payload(self) -> dict:
+        """``mttr_source`` only where the repair time is the asset's own beside the library's rate."""
         out = dataclasses.asdict(self)
         if self.drawn_with is None:
             del out["drawn_with"]
+        if not (self.source == "carrier_default" and self.mttr_source == "asset"):
+            del out["mttr_source"]
         return out
 
 
@@ -687,14 +692,14 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             import_units.append(CoptUnit(
                 name=f"link:{lk}", capacity_mw=0.0, q=float(occ["rate"]),
                 basis=str(occ["basis"] or "FOR"), mttr_hours=mttr0,
-                source=src))
+                source=src, mttr_source=str(occ["mttr_source"])))
             link_grid[str(lk)] = {"comp": comp[g], "delivered": delivered,
                                   "sending": sending}
             models.append(ImportLinkModel(
                 name=str(lk), model="sampled_unit", cap_mw_max=0.0,
                 q=float(occ["rate"]), mttr_hours=mttr0,
                 basis=str(occ["basis"] or "FOR"), source=src,
-                reason=only_away))
+                mttr_source=str(occ["mttr_source"]), reason=only_away))
             continue
         if cap_max <= 0.0:
             models.append(ImportLinkModel(name=str(lk), model="islanded",
@@ -726,13 +731,14 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 unit = CoptUnit(
                     name=f"link:{lk}", capacity_mw=cap_max, q=float(occ["rate"]),
                     basis=str(occ["basis"] or "FOR"), mttr_hours=mttr,
-                    source=src,
+                    source=src, mttr_source=str(occ["mttr_source"]),
                     capacity_series=None if constant else delivered.copy())
                 import_units.append(unit)
                 models.append(ImportLinkModel(
                     name=str(lk), model="sampled_unit", cap_mw_max=cap_max,
                     q=float(occ["rate"]), mttr_hours=mttr,
-                    basis=str(occ["basis"] or "FOR"), source=src))
+                    basis=str(occ["basis"] or "FOR"), source=src,
+                    mttr_source=str(occ["mttr_source"])))
                 continue
             reason = "outage rate resolved but no finite MTTR — cannot build a chain"
         elif src == "missing":

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { ControlStrategyRow, ControlStrategyState } from '../api/campusElectrical'
+import type { ControlStrategyRow, ControlStrategyState, LossVerdict } from '../api/campusElectrical'
 import { useUIStore } from '../store/uiStore'
 import CampusControlStrategySection, { PREVIEW_STALE } from './CampusControlStrategySection'
 import { CAMPUS_KEY } from './CampusElectricalPanel'
@@ -42,7 +42,7 @@ const READY: ControlStrategyState = {
   poc: { bus: 'PCC', escr_eff_before: 2.1, escr_eff_after: 3.6, gfm_units: ['BESS1'], note: '' },
   escr_eff: { B1: 3.41, B2: 5.0 }, reachable: true, ledger: ['bands on the worst-case ESCR (generic)'], missing: [],
   k_gfm_assumed: [],
-  cut_off: [],
+  cut_off: [], loss: null, applied: null,
 }
 const NOT_READY: Record<string, ControlStrategyState> = {
   not_run: { ...READY, state: 'not_run', rows: [], poc: null, reason: 'Run the campus study first: …' },
@@ -142,16 +142,70 @@ describe('CampusControlStrategySection ready', () => {
     expect(container.textContent).not.toMatch(/ESCR|GFM|GFL/)
   })
 
-  it.each(['guided', 'expert'] as const)('%s: a bus that an outage cuts off is named under the screening line', async uiMode => {
+  const CUT = [{ bus: 'HUB', outages: ['GRID-HUB-1'] }]
+  const lossOf = (verdict: LossVerdict['verdict'], cause: LossVerdict['cause'], reason: string): ControlStrategyState['loss'] =>
+    ({ verdict, cause, reason, outages: ['GRID-HUB-1'], current: { verdict, cause, reason } })
+
+  it.each(['guided', 'expert'] as const)('%s: a bus that an outage cuts off is named with the verdict on it', async uiMode => {
     useUIStore.setState({ uiMode })
-    api.controlStrategy.mockResolvedValue({ ...READY, cut_off: [{ bus: 'HUB', outages: ['GRID-HUB-1'] }] })
+    api.controlStrategy.mockResolvedValue({ ...READY, cut_off: CUT, loss: lossOf('passes', 'passes', 'The screening passes.') })
     renderSection()
     const line = await screen.findByTestId('cs-cut-off')
-    expect(line.textContent)
-      .toBe('The outage of GRID-HUB-1 cuts bus HUB off from the grid. These settings are not checked for island operation.')
+    expect(line.textContent).toBe('The outage of GRID-HUB-1 cuts bus HUB off from the grid. The screening passes.')
     expect(line.className).toContain('text-muted')
     expect(line.closest('details')).toBeNull()
     expect(line.previousElementSibling).toBe(screen.getByTestId(uiMode === 'guided' ? 'cs-screening' : 'cs-screening-expert'))
+    expect(screen.queryByTestId('cs-island')).toBeNull()
+    expect(screen.queryByTestId('cs-applied')).toBeNull()
+  })
+
+  it.each([
+    ['fails', 'fails', true], ['not_judged', 'gaps', true], ['not_judged', 'settings', false],
+  ] as const)('%s (%s): the link to the island results is there: %s', async (verdict, cause, linked) => {
+    api.controlStrategy.mockResolvedValue({ ...READY, cut_off: CUT, loss: lossOf(verdict, cause, 'Why.') })
+    renderSection()
+    const line = await screen.findByTestId('cs-cut-off')
+    expect(screen.getByTestId('cs-loss').className).toBe(verdict === 'fails' ? 'text-warn' : '')
+    const link = screen.queryByTestId('cs-island')
+    expect(!!link).toBe(linked)
+    if (!link) return
+    await userEvent.click(link)
+    expect(useUIStore.getState().activeSlidePanel).toBe('results')
+    expect(useUIStore.getState().resultsTabRequest).toBe('island')
+  })
+
+  it.each(['guided', 'expert'] as const)('%s: a known fail of the settings in use stands on the page, before the proposed ones', async uiMode => {
+    useUIStore.setState({ uiMode })
+    const loss = lossOf('not_judged', 'settings', 'Not judged for the proposed settings.')!
+    const current: LossVerdict = { verdict: 'fails', cause: 'fails', reason: 'It fails.' }
+    api.controlStrategy.mockResolvedValue({ ...READY, cut_off: CUT, loss: { ...loss, current } })
+    renderSection()
+    expect((await screen.findByTestId('cs-cut-off')).textContent).toBe(
+      'The outage of GRID-HUB-1 cuts bus HUB off from the grid. With the settings in use now, the island screening fails for this loss. ' +
+      'Open the island results Not judged for the proposed settings.')
+    expect(screen.getByTestId('cs-in-use-fails').className).toBe('text-warn')
+    expect(screen.getByTestId('cs-loss').className).toBe('')
+    expect(screen.getAllByTestId('cs-island')).toHaveLength(1)
+  })
+
+  it.each(['guided', 'expert'] as const)('%s: after an apply whose study fails, the values from before stand there', async uiMode => {
+    useUIStore.setState({ uiMode })
+    api.controlStrategy.mockResolvedValue({
+      ...READY, cut_off: CUT, loss: lossOf('fails', 'fails', 'It fails.'),
+      applied: {
+        at: 1798130768, before: { verdict: 'passes', cause: 'passes' },
+        rows: [{ component_class: 'Settings', name: 'BESS1', field: 'control', label: 'Control mode', old: 'gfl_qu', new: 'gfm_droop', unit: '', role: 'typed' },
+          { component_class: 'Settings', name: 'PV1', field: 'qu_points', label: 'Q(V) points', old: null, new: [[0.9, 0.33], [1.1, -0.33]] as never, unit: '', role: 'typed' }],
+      },
+    })
+    renderSection()
+    const box = await screen.findByTestId('cs-applied')
+    expect(box.textContent).toMatch(/fails with the settings applied on 24 December\. Before, it passed\. The values before were:/)
+    expect([...box.querySelectorAll('th')].map(h => h.textContent)).toEqual(['Asset', 'Field', 'Before', 'In use now', 'Unit'])
+    expect(box.textContent).toContain('(0.9, 0.33) (1.1, -0.33)')
+    expect(screen.getByTestId('cs-go-back').textContent).toBe('To go back, enter them in the Controls block of the unit, then run the '
+      + (uiMode === 'guided' ? 'grid checks' : 'campus study') + ' again.')
+    if (uiMode === 'guided') expect(box.textContent).not.toMatch(/gfl_qu|gfm_droop/)
   })
 
   it('no such line when no outage cuts a bus off', async () => {

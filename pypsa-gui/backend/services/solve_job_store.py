@@ -552,6 +552,19 @@ def reconcile_on_boot() -> tuple[int, int]:
     except Exception:  # noqa: BLE001 — never fail the boot over a feedback log
         logger.exception("solve-queue boot reconciliation: feedback runs not settled")
     try:
+        # The steps of an integrated design whose job died with the process say so.
+        from services.integrated_design import run as design
+        from services.solve_queue import KIND_INTEGRATED_DESIGN
+        for row in running:
+            if row.get("kind") != KIND_INTEGRATED_DESIGN or not row.get("storage_dir"):
+                continue
+            try:
+                design.settle(row["storage_dir"], row.get("project_key"))
+            except Exception:  # noqa: BLE001 — one unreadable project keeps no other from its end
+                logger.exception("solve-queue boot reconciliation: a design was not settled")
+    except Exception:  # noqa: BLE001 — never fail the boot over a design
+        logger.exception("solve-queue boot reconciliation: designs not settled")
+    try:
         # HH-10 (study harness 05, C6g): captures no live job names.
         from services import solve_capture
         live = {str((row.get("capture") or {}).get("id")) for row in load_by_status(("queued", "running"))
