@@ -142,22 +142,17 @@ def test_a_typed_rate_alone_on_a_machine_with_two_cases_names_the_repair_time_us
     assert key not in _keys(run_assumptions(n, {}, None))
 
 
-def test_the_repair_time_used_names_the_good_case_where_there_is_no_bad_one(
-    monkeypatch,
-):
-    from services.adequacy import assumed_ranges as A
-
+def test_the_repair_time_used_names_the_good_case_where_there_is_no_bad_one():
+    """The two cases are entered on the transformer itself; then the bad one is taken away."""
     n = T.BUILDERS["eh_datacenter"]()
-    kind = n.links.at["site_transformer", "outage_range"]
-    good = A.CLASSES[kind].range.good
     n.links.loc["site_transformer", "outage_rate_value"] = 0.005
     key = "mttr:Link:range:site_transformer"
     both = _row(run_assumptions(n, {}, None), key)["reason"]
     assert "the hours of the bad case are used" in both
-    only_good = A.MachineClass("Transformer", A.Range(good, None), "p. 1")
-    monkeypatch.setattr(A, "CLASSES", {**A.CLASSES, kind: only_good})
+    bad = ["failures_per_year_bad", "repair_hours_bad"]
+    n.links.loc["site_transformer", bad] = np.nan
     row = _row(run_assumptions(n, {}, None), key)
-    assert row["value"] == good.hours_to_repair
+    assert row["value"] == n.links.at["site_transformer", "repair_hours_good"]
     assert "no bad case, so the hours of the good case are used" in row["reason"]
 
 

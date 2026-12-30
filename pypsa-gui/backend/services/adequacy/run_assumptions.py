@@ -186,7 +186,7 @@ def _range_repair_row(component: str, name: str, hours: float, ends) -> dict:
         hours,
         f"{_number(hours)} h",
         RANGE_SOURCE,
-        "an outage rate but no repair time was entered, and its kind of machine has no bad case, "
+        "an outage rate but no repair time was entered, and it has no bad case, "
         "so the hours of the good case are used"
         if ends.bad is None
         else "an outage rate but no repair time was entered, so the hours of the bad case are used",
