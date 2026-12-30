@@ -3,7 +3,7 @@
 
 # 80 expert-top-bar-run-study-enabled-when-unlocated
 
-Status: needs-triage
+Status: needs-triage; not confirmed (checked 2026-12-30): The code suggests Expert's Run study button is now disabled without a site location, but no test shows it and nothing records a fix.
 Review: UX
 Blocked by: none
 Size: S

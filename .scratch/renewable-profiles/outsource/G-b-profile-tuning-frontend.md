@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent once G-a has merged (split from brief G on 2026-10-23 by owner decision; written against `origin/master` `bcd81b268`, plan-reviewed by the gatekeeper)
+Status: ready-for-agent once G-a has merged (split from brief G on 2026-10-23 by owner decision; written against `origin/master` `bcd81b268`, plan-reviewed by the gatekeeper); partly done (#1370, #1382), checked 2026-12-30; left: The profile Tune dialog and compare view never show the warnings the server sends back (such as an assumed time basis), neither in the compare nor after Apply.
 
 # Outsourced task G-b: tune a wind or solar profile, and compare it with what the generator has now (the GUI)
 

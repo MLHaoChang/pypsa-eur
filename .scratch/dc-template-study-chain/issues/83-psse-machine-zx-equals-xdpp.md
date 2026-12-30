@@ -3,7 +3,7 @@
 
 # 83 PSS/E: a machine's ZX equals the X''d of its .dyr record
 
-Status: needs-triage
+Status: done (#3128); merged 2026-12-25, checked against master 2026-12-30
 Review: GK A
 Blocked by: 47 PR 2 (#3062)
 Blocks: 47 PR 3

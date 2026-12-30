@@ -11,6 +11,7 @@ import { networkApi } from '../../api/network'
 import { formatApiDetail } from '../../api/client'
 import type { ProjectInfo } from '../../api/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { useDesignGoalStore } from '../../store/designGoalStore'
 import { useUIStore } from '../../store/uiStore'
 import { appLog } from '../../store/simulationStore'
 import { deleteProjectStoppingItsRun, invalidateNetworkQueries } from '../../utils/projectActions'
@@ -120,6 +121,7 @@ export function InlineRename({ project, onDone }: { project: ProjectInfo; onDone
     onSuccess: (_r, to) => {
       const s = useUIStore.getState()
       if (s.currentProject === project.name) s.renameProject(project.name, to)
+      else useDesignGoalStore.getState().rename(project.name, to)
       qc.invalidateQueries({ queryKey: ['projects'] })
       qc.invalidateQueries({ queryKey: ['changelog'] })
       toast.success(`Renamed to “${to}”`)
@@ -180,6 +182,7 @@ export function DeleteProjectDialog({ project, onClose }: { project: ProjectInfo
         invalidateNetworkQueries(qc, gone)
         appLog('WARN', `Active project '${gone}' was deleted — network reset`)
       }
+      useDesignGoalStore.getState().drop(deleted)
       for (const n of deleted) qc.removeQueries({ queryKey: ['compare-state', n] })
       if (failed.length > 0) toast.error(`Could not delete: ${failed.join(', ')} (file lock?)`)
       if (deleted.length > 0) {

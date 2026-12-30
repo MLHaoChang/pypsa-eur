@@ -1298,7 +1298,7 @@
     "id": "export/",
     "title": "Export to the grid",
     "part": "reliability",
-    "reference": "A share is counted against what the plant as first sized would export without failures, on the same weather.",
+    "reference": "A share is counted against what the site as it is today would export without failures, on the same weather.",
     "rows": [
      {
       "id": "share_delivered/export//any",
@@ -1958,7 +1958,7 @@
     "id": "export/",
     "title": "Export to the grid",
     "part": "reliability",
-    "reference": "A share is counted against what the plant as first sized would export without failures, on the same weather.",
+    "reference": "A share is counted against what the site as it is today would export without failures, on the same weather.",
     "rows": [
      {
       "id": "share_delivered/export//any",
@@ -2274,7 +2274,7 @@
     "id": "export/",
     "title": "Export to the grid",
     "part": "reliability",
-    "reference": "A share is counted against what the plant as first sized would export without failures, on the same weather.",
+    "reference": "A share is counted against what the site as it is today would export without failures, on the same weather.",
     "rows": [
      {
       "id": "share_delivered/export//any",
@@ -2734,7 +2734,7 @@
     "id": "export/",
     "title": "Export to the grid",
     "part": "reliability",
-    "reference": "A share is counted against what the plant as first sized would export without failures, on the same weather.",
+    "reference": "A share is counted against what the site as it is today would export without failures, on the same weather.",
     "rows": [
      {
       "id": "share_delivered/export//any",
@@ -3030,7 +3030,7 @@
     "id": "export/",
     "title": "Export to the grid",
     "part": "reliability",
-    "reference": "A share is counted against what the plant as first sized would export without failures, on the same weather.",
+    "reference": "A share is counted against what the site as it is today would export without failures, on the same weather.",
     "rows": [
      {
       "id": "share_delivered/export//any",
@@ -3518,7 +3518,7 @@
     "id": "export/",
     "title": "Export to the grid",
     "part": "reliability",
-    "reference": "A share is counted against what the plant as first sized would export without failures, on the same weather.",
+    "reference": "A share is counted against what the site as it is today would export without failures, on the same weather.",
     "rows": [
      {
       "id": "share_delivered/export//any",

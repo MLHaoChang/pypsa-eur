@@ -25,7 +25,13 @@ that a design cannot be started there (`services/not_via_chat.d/claude-integrate
 - One tool that reads where the run is, and one that starts or stops it after the user approved it on a card: a run
   can take half an hour, and a stopped one keeps nothing.
 
+## Use this design
+
+`GET /api/projects/{name}/integrated-design/take` lists what the design changes in the project, and
+`POST /api/network/integrated-design/take` puts exactly that list in. A tool shows the list on the approval card and
+sends its `seen` back; it is one undo step of its own, so the chat's step before a write must not come on top.
+
 ## Done when
 
-- The tools cover all five routes, so the declarations in `smoke/assistant_route_parity_declarations.d/` and the entries
+- The tools cover all seven routes, so the declarations in `smoke/assistant_route_parity_declarations.d/` and the entries
   in `not_via_chat.d/` can go.
