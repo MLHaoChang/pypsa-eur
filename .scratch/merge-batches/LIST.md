@@ -46,8 +46,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 69 | #3542 | cca373f0 | #3290 #3493 #3466 #3538 #3494 #3539 | **live** 03:57Z 30 Dec, master ac4f72b3 |
 | 70 | #3550 | 55dee5f2 | #3365 #3384 #3397 #3495 #3399 #3092 #3534 #3543 #3544 #3548 | **live 06:20Z 30 Dec, master 6d3dc7ef** |
 | 71 | #3554 | bb21403f | #3277 #3299 #3230 #3450 #3545 #3549 | closed 07:57Z 30 Dec without a merge: a study took too long; built again with #3450's new head |
-| 72 | #3557 | d37774a7 | #3551 #3555 #3553 #3419 #3469 #3535 #3549 | on master 6d3dc7ef; full test runs since 06:50Z 30 Dec |
-| 73 | #3558 | 8b1794a0 | #3516 #3528 #3443 #3532 #3546 | on batch 72; full test runs since 07:28Z 30 Dec |
+| 72 | #3557 | d37774a7 | #3551 #3555 #3553 #3419 #3469 #3535 #3549 | **live 08:58Z 30 Dec, master 97395856** |
+| 73 | #3558 | 8b1794a0 | #3516 #3528 #3443 #3532 #3546 | **live 09:04Z 30 Dec, master 87926ac9** |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
