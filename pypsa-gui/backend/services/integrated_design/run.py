@@ -51,6 +51,11 @@ BUSY, UNSAVED, REFUSED, NOT_RUNNING = (
 _locks: dict[str, threading.Lock] = {}
 #: Where the job of each project is, as its run told last.
 _progress: dict[str, job.Progress] = {}
+#: The projects that are being checked before a start, and how many may be at once in the whole process.
+_checking: set[str] = set()
+_lock_checks = threading.Lock()
+MOST_CHECKS = 2
+CHECK_BUSY = "The app is checking projects at the moment. Ask again in a few seconds."
 
 
 SETTINGS_DAMAGED = "The project's saved settings cannot be read. Restore the project from a copy, then start the run."
@@ -107,7 +112,21 @@ def missing(folder, name: str) -> tuple[Any, list[engine.Reason]]:
 
 def can_run(name: str, *, project_dir, project_key: str) -> dict:
     """Whether a run of the project ``name``, as it is saved, would start, and everything that stops it or leaves its
-    answer open. ``saved``: whether the open project is as it was saved, None when that is not known now."""
+    answer open. ``saved``: whether the open project is as it was saved, None when that is not known now.
+    ``StartError`` with ``BUSY`` where the project, or as many others as there may be, is being checked: nobody waits
+    here, since each check holds a thread of the server."""
+    with _lock_checks:
+        if project_key in _checking or len(_checking) >= MOST_CHECKS:
+            raise StartError(BUSY, CHECK_BUSY)
+        _checking.add(project_key)
+    try:
+        return _checked(name, project_dir, project_key)
+    finally:
+        with _lock_checks:
+            _checking.discard(project_key)
+
+
+def _checked(name: str, project_dir, project_key: str) -> dict:
     from services.integrated_design.words import MOST_ROWS
 
     ctx, reasons = missing(project_dir, name)
@@ -127,10 +146,15 @@ def can_run(name: str, *, project_dir, project_key: str) -> dict:
 
 
 def _shown(x: engine.Reason) -> dict:
-    from services.integrated_design.words import PLACES
+    from services.integrated_design.words import MOST_TEXT, PLACES, _clean
 
     where = None if x.place is None else {"id": x.place, "name": PLACES[x.place]}
-    return {"input": x.input, "why": x.why, "where": where, "blocks": x.blocks}
+    return {
+        "input": _clean(x.input),
+        "why": _clean(x.why, MOST_TEXT),
+        "where": where,
+        "blocks": x.blocks,
+    }
 
 
 def _plain(config: Any) -> dict:
@@ -180,7 +204,7 @@ def start(row, *, project_dir, project_key: str, user_id=None) -> dict:
         )
     with _starting(project_key):
         ctx, reasons = missing(project_dir, row.name)
-        if stops := [x.why for x in reasons if x.blocks]:
+        if stops := [_shown(x)["why"] for x in reasons if x.blocks]:
             from services.integrated_design.words import MOST_ROWS
 
             more = len(stops) - MOST_ROWS

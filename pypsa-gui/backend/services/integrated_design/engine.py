@@ -20,7 +20,6 @@ import json
 import logging
 import math
 import pathlib
-import re
 import threading
 import time
 import traceback
@@ -608,7 +607,7 @@ class _Inputs:
 def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[job.Refused], None] = _raise, stopped=lambda: False) -> _Inputs:  # fmt: skip
     """The entered values that a run needs, without a solve or a draw. Everything that is missing or wrong goes to
     ``refused``, which raises it (a run) or notes it (``missing``); then the rest is read without it."""
-    from services import flow_service, site_facts
+    from services import flow_service, site_facts, year_basis
     from services.adequacy import ram_inputs
     from services.adequacy.island_config import (
         ContractError,
@@ -631,7 +630,7 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
         refused(exc)
     try:
         # A solve puts the prices on the network, so whether they are there is not asked before it.
-        _hours(n, None, folder)
+        _of_hours(lambda: year_basis.steps(n, None))
     except job.Refused as exc:
         refused(exc)
     island = None
@@ -738,17 +737,20 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
 def _bad_rates(exc: Exception, offered: offers.Offered) -> list[str]:
     """What an ``OutageRateError`` says, a sentence for each element, without the terms of the reliability study. Its
     texts on links of one connection are in the user's words already. A unit on offer has the name of its row."""
+    from services.integrated_design.words import _clean
+
     label = {c.id: c.label for c in offered.candidates}
     row = {x: label[cid] for cid, names in offered.members.items() for x in names}
     text = str(exc)
     if pairs := getattr(exc, "refused", ()):
-        return [f"The outage rate of “{x}” is entered as {basis}, which is no rate of forced outages. Enter it as FOR or EFORd, or clear it." for x, basis in dict.fromkeys((row.get(x, x), basis) for x, basis in pairs)]  # fmt: skip
+        return [f"The outage rate of “{x}” is entered as {basis}, which is no rate of forced outages. Enter it as FOR or EFORd, or clear it." for x, basis in dict.fromkeys((_clean(row.get(x, x)), _clean(basis)) for x, basis in pairs)]  # fmt: skip
     if not text.startswith(("outage rate outside", "common-mode data refused")):
         return [text]
-    rates = re.findall(r"(.+?) \(rate ([^()]*)\)(?:, )?", text.partition(": ")[2])
     return [
         f"The outage rate of “{x}” is {q}. It must be at least 0 and below 1. Correct it or clear it."
-        for x, q in dict.fromkeys((row.get(x, x), q) for x, q in rates)
+        for x, q in dict.fromkeys(
+            (_clean(row.get(x, x)), q) for x, q in getattr(exc, "bad", ())
+        )
     ] or [
         "An outage rate or a repair time of a grid connection cannot be used. An outage rate must be at least 0 and "
         "below 1. Correct it or clear it."
@@ -1186,10 +1188,16 @@ def _hours(n, commercial, folder: pathlib.Path) -> C.TimeBasis:
 
     # Whether there are any is what counts. Windows that cannot be read count as some.
     windows = int(ram_inputs.maintenance_note(folder) is not None)
-    try:
-        return year_basis.read(
+    return _of_hours(
+        lambda: year_basis.read(
             n, commercial=commercial, maintenance_windows=windows
         ).time_basis()
+    )
+
+
+def _of_hours(read: Callable):
+    try:
+        return read()
     except ValueError as exc:
         raise job.Refused(
             f"The app cannot tell which hours the model covers: {exc}",

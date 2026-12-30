@@ -211,9 +211,12 @@ def get_integrated_design_run(proj: AuthorizedProject = ProjectAccessDep) -> dic
 
 @router.get("/{name}/integrated-design/run/check")
 def check_integrated_design_run(proj: AuthorizedProject = ProjectAccessDep) -> dict:
-    return run.can_run(
-        proj.name, project_dir=proj.directory, project_key=proj.registry_key
-    )
+    try:
+        return run.can_run(
+            proj.name, project_dir=proj.directory, project_key=proj.registry_key
+        )
+    except run.StartError as exc:
+        raise _refused(exc.kind, str(exc)) from exc
 
 
 @router.post("/{name}/integrated-design/run", status_code=202)

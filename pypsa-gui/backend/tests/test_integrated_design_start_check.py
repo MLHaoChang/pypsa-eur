@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import threading
+import time
 import uuid
 
 import pytest
 
-from services import solve_queue
+from services import solve_queue, year_basis
 from services.adequacy.island_config import SIDECAR_NAME
+from services.adequacy.occurrence import OutageRateError
 from services.integrated_design import contracts as C
 from services.integrated_design import (
     engine,
@@ -400,6 +403,90 @@ def test_a_refused_start_names_no_more_than_the_list(
     del many[words.MOST_ROWS :]
     told = client.post(url("id-long", "")).json()["detail"]["message"]
     assert told.endswith("49.")
+
+
+def test_a_name_of_any_length_costs_no_time_and_is_cut(tmp_path):
+    long = "x" * 50_000 + "\n" + "y" * 50_000
+    n = site(outage_rate_value=1.5)
+    n.links["outage_rate_value"] = 1.5
+    n.links = n.links.rename(index={"tie": long})
+    began = time.process_time()
+    whys = [engine._bad_rates(x, engine.offers.Offered((), n, {}, ())) for x in (
+        OutageRateError("outage rate outside [0, 1) on x", bad=[f"{long} (rate 1.5)"]),
+        OutageRateError("outage rate outside [0, 1) on x", bad=["a (rate b) (rate 1.5)"]),
+    )]  # fmt: skip
+    assert time.process_time() - began < 1
+    assert len(whys[0][0]) < 250 and "is 1.5." in whys[0][0]
+    assert whys[1][0].startswith("The outage rate of “a (rate b)” is 1.5.")
+    (first, *_) = blocking(check(tmp_path, n))
+    assert "is 1.5." in first and len(first) < 250
+
+
+def test_the_check_looks_at_no_series_one_by_one(tmp_path, monkeypatch):
+    def never(*_a):
+        raise AssertionError("looked at")
+
+    monkeypatch.setattr(year_basis, "_inputs", never)
+    assert check(tmp_path, site()) == []
+
+
+def test_a_text_of_the_answer_has_an_end(client, api_project, paused, monkeypatch):
+    long = [engine.Reason("n" * 900, "w" * 9000, None)]
+    monkeypatch.setattr(run.engine, "missing", lambda *_: long)
+    name = api_project("id-text")
+    (x,) = client.get(url(name)).json()["reasons"]
+    assert (len(x["input"]), len(x["why"])) == (words.MOST_NAME, words.MOST_TEXT)
+    told = client.post(url(name, "")).json()["detail"]["message"]
+    assert told == x["why"]
+
+
+def test_a_check_on_top_is_answered_at_once(client, api_project, monkeypatch):
+    name = api_project("id-top")
+    going, go_on = threading.Event(), threading.Event()
+
+    def slow(*_a):
+        going.set()
+        assert go_on.wait(60)
+        return []
+
+    monkeypatch.setattr(run.engine, "missing", slow)
+    got = []
+    first = threading.Thread(target=lambda: got.append(client.get(url(name))))
+    first.start()
+    try:
+        assert going.wait(60)
+        r = client.get(url(name))
+        assert (r.status_code, r.json()["detail"]) == (
+            409,
+            {"error_kind": run.BUSY, "message": run.CHECK_BUSY},
+        )
+        # Another project has its turn, and a third one waits.
+        with pytest.raises(run.StartError):
+            monkeypatch.setattr(run, "MOST_CHECKS", 1)
+            run.can_run("other", project_dir=".", project_key="other")
+    finally:
+        go_on.set()
+        first.join()
+    assert got[0].status_code == 200 and run._checking == set()
+    monkeypatch.setattr(run.engine, "missing", lambda *_: [])
+    assert client.get(url(name)).status_code == 200
+
+
+def test_two_projects_are_checked_at_once_and_no_third(monkeypatch):
+    assert run.MOST_CHECKS == 2
+    inner = []
+
+    def nested(name, project_dir, project_key):
+        inner.append(name)
+        for other in ("b", "c")[len(inner) - 1 :][:1]:
+            run.can_run(other, project_dir=project_dir, project_key=other)
+        return {}
+
+    monkeypatch.setattr(run, "_checked", nested)
+    with pytest.raises(run.StartError) as exc:
+        run.can_run("a", project_dir=".", project_key="a")
+    assert exc.value.kind == run.BUSY and inner == ["a", "b"]
+    assert run._checking == set()
 
 
 def test_an_error_nobody_foresaw_is_no_ready(

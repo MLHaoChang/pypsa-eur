@@ -18,9 +18,15 @@ const AT_FIRST = 5
 
 const note = 'text-[11.5px] leading-snug text-muted'
 
+/** The app checks only a few projects at once and turns the others away for a moment. */
+const CHECK_AGAIN_MS = 3000
+const isBusy = (error: unknown) =>
+  (error as { response?: { data?: { detail?: { error_kind?: string } } } } | null)?.response?.data?.detail?.error_kind === 'integrated_design_busy'
+
 /** Read again after each edit of the project, as the stored result (`useIntegratedDesign`). */
 export const useDesignCheck = (project: string, on: boolean) => useQuery({
   queryKey: designCheckKey(project), queryFn: () => integratedDesignApi.check(project), enabled: on, staleTime: 0, retry: false,
+  refetchInterval: q => (on && isBusy(q.state.error) ? CHECK_AGAIN_MS : false),
 })
 
 function Reasons({ of, openPlace }: { of: DesignCheck['reasons']; openPlace: (id: PlaceId) => void }) {
@@ -43,13 +49,14 @@ function Reasons({ of, openPlace }: { of: DesignCheck['reasons']; openPlace: (id
 export function IntegratedCheck({ project, openPlace }: { project: string; openPlace: (id: PlaceId) => void }) {
   const qc = useQueryClient()
   const readOnly = useUIStore(s => s.readOnly)
-  const { data, isError, refetch } = useDesignCheck(project, true)
+  const { data, error, refetch } = useDesignCheck(project, true)
   const save = useMutation({
     mutationFn: () => saveProjectQuietly(project),
     onSettled: () => qc.invalidateQueries({ queryKey: designCheckKey(project) }),
   })
-  if (isError) return <p className="flex flex-wrap items-center gap-2 text-[12px] text-warn">{CHECK_FAILED} <Btn onClick={() => void refetch()}>Check again</Btn></p>
-  if (!data) return <p className={note}>{CHECK_READING}</p>
+  if (error && !isBusy(error)) return <p className="flex flex-wrap items-center gap-2 text-[12px] text-warn">{CHECK_FAILED} <Btn onClick={() => void refetch()}>Check again</Btn></p>
+  // One that was turned away is on its way too: what it found before is of an earlier state.
+  if (!data || error) return <p className={note}>{CHECK_READING}</p>
   const stops = data.reasons.filter(x => x.blocks)
   const open = data.reasons.filter(x => !x.blocks)
   return (

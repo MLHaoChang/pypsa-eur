@@ -1070,7 +1070,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
             f"{' …' if len(unusable) > 10 else ''}. An outage rate is a "
             "probability-like unavailability; fix the value (or clear it so "
             "the per-carrier default applies) before running an adequacy "
-            "engine on this network.")
+            "engine on this network.", bad=unusable)
     demand = pd.Series(0.0, index=snapshots)
     if loads is not None and not loads.empty and "bus" in loads.columns:
         from services.adequacy.demand import demand_frame_for, loads_in_service

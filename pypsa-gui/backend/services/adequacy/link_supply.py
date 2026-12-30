@@ -570,7 +570,8 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=N
             f"outage rate outside [0, 1) on firm Link(s): {', '.join(bad)}. "
             "An outage rate is a probability-like unavailability; fix the "
             "value (or clear it) before running an adequacy engine on this "
-            "network."
+            "network.",
+            bad=bad,
         )
     return split_plants(units, n, "Link", rated, cfg, island), notes, cands
 

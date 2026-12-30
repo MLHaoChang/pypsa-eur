@@ -12,7 +12,7 @@ vi.mock('../../utils/projectActions', () => ({ saveProjectQuietly: saved }))
 
 import { ASK_EVERY_MS } from '../../hooks/useIntegratedDesign'
 import { IntegratedRun, RUN_IN_ITS_WAY, RUN_ITS_GOAL, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_ONE_AT_A_TIME, RUN_ONLY_IF, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_UNDER_WAY, RUN_WAITS } from './IntegratedRun'
-import { CHECK_FAILED, CHECK_NOTHING, CHECK_NOT_SAVED, CHECK_OF_SAVED, CHECK_OPEN } from './IntegratedCheck'
+import { CHECK_FAILED, CHECK_NOTHING, CHECK_NOT_SAVED, CHECK_OF_SAVED, CHECK_OPEN, CHECK_READING } from './IntegratedCheck'
 
 const URL = '/projects/My%20site/integrated-design'
 const IDLE: DesignRun = { state: 'idle', job_id: null, steps: ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' })) as DesignRun['steps'], sets_done: null, sets: null, reason: null, ended_in: null, ended_at: null, started_at: null }
@@ -350,6 +350,22 @@ describe('what the run needs', () => {
     await screen.findByText(CHECK_NOTHING)
     expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull()
   })
+
+  it('asks again by itself while the app is busy with other checks', async () => {
+    const get = http.get.getMockImplementation()!
+    let busy = true
+    http.get.mockImplementation(async (url: string) => {
+      if (url.endsWith('/check') && busy) throw refused(409, 'Ask again.', 'integrated_design_busy')
+      return get(url)
+    })
+    show()
+    await screen.findByText(CHECK_READING)
+    await waitFor(() => expect(calls(`${URL}/run/check`)).toBe(1))
+    expect(screen.queryByText(CHECK_FAILED)).toBeNull()
+    busy = false
+    await screen.findByText(CHECK_NOTHING, undefined, { timeout: 6000 })
+    expect(calls(`${URL}/run/check`)).toBe(2)
+  }, 10_000)
 
   it('is of the saved project: it says so, saves, and checks again', async () => {
     check = { ...check, saved: false }
