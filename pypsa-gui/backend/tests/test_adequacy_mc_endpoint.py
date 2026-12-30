@@ -1200,7 +1200,7 @@ def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_net
     body = study([125.0, 125.0, 150.0] + [80.0] * 165)
     assert (body["status"], body["result"], body["error"]) == ("done", None, None)
     assert body["not_decided"].startswith(
-        "Not decided: only some batteries of this site react to a failure by themselves (“bess”)."
+        "Reliability goal not decided: only some batteries of this site react to a failure by themselves (“bess”)."
     )
     body = study(80.0)
     assert body["status"] == "done" and body.get("not_decided") is None

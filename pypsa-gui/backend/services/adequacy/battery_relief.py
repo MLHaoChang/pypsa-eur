@@ -76,7 +76,7 @@ class BatteryOrderUnknown(ValueError):
         one = len(names) == 1
         #: For a note that has little room.
         self.short = (
-            f"Not decided: only some batteries of this site react to a failure by themselves ({quoted(names)}). If the "
+            f"Reliability goal not decided: only some batteries of this site react to a failure by themselves ({quoted(names)}). If the "
             "others cover the planned use first, they run empty too early, and some demand stays uncovered even when "
             "nothing fails. The app can't tell which battery would then be left for a failure, so it gives no hours "
             "without supply. To get a result, clear “Automatic overload control” on "

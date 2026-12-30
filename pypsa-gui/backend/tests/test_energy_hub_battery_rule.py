@@ -419,7 +419,7 @@ def test_where_a_battery_without_a_control_runs_empty_too_early_a_reason_and_no_
         return
     assert section.status == "not_established"
     assert section.note.startswith(
-        "Not decided: only some batteries of this site react to a failure by themselves (“bess”)."
+        "Reliability goal not decided: only some batteries of this site react to a failure by themselves (“bess”)."
     )
     assert "mc_lole_h" not in (cert or {}) and "verdict" not in (cert or {})
 
