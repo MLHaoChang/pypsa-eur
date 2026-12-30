@@ -69,7 +69,8 @@ downward power (GFM p_s + p_nom ≥ ΔP⁻), SoC room
 units; none, and the exporting hours are reported by
 ``not_islandable_hours`` instead), the GFM MVA at 0⁺ (GFM plus spinning
 gensets), RoCoF 2M ≥ f0·ΔP/RoCoF_max on both steps, and the quasi-steady
-state ΣK·Δf_qss ≥ ΔP⁺, ΔP⁻_j. ``ups_bridged`` adds the pickup row
+state Σ_GFM c + Σ_droop gensets min(1, B/(R·f0))·p_nom, less the k largest,
+≥ ΔP⁺, ΔP⁻_j (c and B below). ``ups_bridged`` adds the pickup row
 Σ ls·p_nom − k·max(ls·U) ≥ max block, RoCoF on the largest block from the
 gensets' inertia at N+k, and ΣK on that block. M sums H·s_nom over spinning
 gensets, H_v·s_nom over VSMs and τ_f·p_nom/(2R) over droop GFMs; ΣK sums
@@ -84,14 +85,24 @@ more than the islanding step (E1): E2, the largest load step; E3, a unit
 trip; E5, the PV lost (gridspine ``frequency.campus_frequency_study``). A
 plan sized for E1 alone then fails the check whenever one of them is larger
 (the staged microgrid: a charging battery's trip with the other one already
-at its charge limit). ``seamless`` therefore adds, on (b↑)/(b↓)'s own
-headroom (``_event_rows``):
+at its charge limit). ``seamless`` therefore adds, on what each unit has
+given once the event has settled (``_event_rows``):
 
-    up ≥ max(pickup_blocks), else the hour's largest draw      Island-e2-up(-<s>)
+    c_u ≤ u's share of (b↑)/(b↓)                 Island-settled-<side>-<u>
+    c_u ≤ K_u·B, K_u = P_n/(R·f0)                Island-droop-<side>-<u>
+    B up = min(qss_band, f0 − f_min), down = min(qss_band, f_max − f0)
+
+    Σc ≥ max(pickup_blocks), else the hour's largest draw      Island-e2-up(-<s>)
          (a load, or a GFM battery charging)
-    up without u ≥ p_u, for each source u                       Island-n1-up-<u>
-    down without s ≥ −p_s, for each GFM storage s               Island-n1-down-<s>
-    up ≥ Σ p_pv                                                 Island-e5-up
+    Σc without u ≥ p_u, for each source u                       Island-n1-up-<u>
+    Σc down without s ≥ −p_s, for each GFM storage s            Island-n1-down-<s>
+    Σc ≥ Σ p_pv                                                 Island-e5-up
+
+The check settles the same way (gridspine ``_settled_hz``). c enters only
+rows that a larger one loosens, so it can stand at the smaller of the two;
+its value is no result. An isochronous genset has its share alone. A steady
+limit with two values (settings and campus file) is not judged, so it is no
+part of B (``steady_limits_with_two_values``).
 
 A trip that leaves no grid-forming unit gets no row (no dispatch survives
 it; facts ``n1_no_former``); a PV unit's own trip is implied by E5's row, and
