@@ -479,6 +479,24 @@ def test_running_without_the_grid_is_judged_in_every_hour(monkeypatch, tmp_path)
     assert (got.status, got.detail) == (C.PASS, "Pass")
 
 
+def test_a_failure_no_hour_names_is_a_fail_without_the_grid(monkeypatch, tmp_path):
+    from services import campus_island_verdict as V
+
+    found = V.Judgement(
+        set(),
+        [],
+        [],
+        [],
+        [],
+        3,
+        [],
+        short=["the fuel for the 24 h asked is not enough"],
+    )
+    monkeypatch.setattr(V, "judge", lambda _: found)
+    got = G._island(tmp_path, CAMPUS)
+    assert got.status == C.FAIL and "fuel" in got.detail
+
+
 @pytest.mark.parametrize("alone", [True, False])
 def test_the_moment_the_grid_is_lost_is_named_as_not_covered(alone):
     """It never reads as judged where the project has no settings for running without the grid."""
@@ -687,7 +705,9 @@ def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypat
         )
     got, _ = run(project, FOUR, I.grid_code(project[3]))
     (alone,) = [x for x in got.checks if x.id == G.ISLAND]
-    assert alone.status == (C.FAIL if skip_rule else C.PASS), alone.detail
+    # its gensets have no fuel bus, so the hours of fuel the project asks are not judged: never a pass
+    assert alone.status == (C.FAIL if skip_rule else C.OPEN), alone.detail
+    assert skip_rule or "only the fuel is open" in alone.detail, alone.detail
 
 
 @pytest.mark.parametrize("on,normal,was,status,says", [

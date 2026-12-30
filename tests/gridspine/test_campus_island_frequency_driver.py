@@ -55,7 +55,10 @@ def write_run(run, s, dp_up=(2.0, 2.0, 40.0), selected=((0, "max_island_dp_up"),
         run / "campus_pcc.csv", index=False)
     if island_tables:
         pd.DataFrame({"period": 2030, "hour": list(HOURS), "scenario": "seamless", "dp_up_mw": list(dp_up),
-                      "dp_down_mw": -1.0, "inertia_mws": 1.0, "k_mw_per_hz": 1.0, "critical_load_mw": 1.0}).to_csv(
+                      "dp_down_mw": -1.0, "inertia_mws": 1.0, "k_mw_per_hz": 1.0, "critical_load_mw": 1.0,
+                      # the gensets carry the load alone, so the time asked needs no battery
+                      "outage_lacks_mw": 0.0, "outage_bridge_mwh": 0.0, "outage_step_h": 1.0,
+                      "outage_wraps": 0.0}).to_csv(
             run / ISLAND_HOURLY_CSV, index=False)
         unit = [{"period": 2030, "hour": h, "unit_id": u, "soc_start_mwh": soc, "online": on,
                  "headroom_up_mw": hr, "headroom_down_mw": hr, "p_ups_it_mw": it}

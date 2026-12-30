@@ -1247,12 +1247,15 @@ def _summary(**over):
     from gridspine.static.every_hour import HOURS_RULE
     from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
 
-    base = {k: [] for k in ce.FREQUENCY_LISTS}
+    from gridspine.static.outage_check import RULE as OUTAGE_RULE
+
+    base = {k: [] for k in (*ce.FREQUENCY_LISTS, ce.OUTAGE_LIST)}
     return {
         **base,
         "running_rule": RUNNING_RULE,
         "event_rule": EVENT_RULE,
         "hours_rule": HOURS_RULE,
+        "outage_rule": OUTAGE_RULE,
         "hours_judged": 24,
         "hours_total": 24,
         "reserve_short": [],
@@ -1758,6 +1761,43 @@ def test_frequency_leaves_open_how_long_the_site_runs_without_the_grid(
     assert out["hours"] == [(2030, 5)]
     assert out["not_judged"].startswith("The plan reserves too little: a battery")
     assert f". {OPEN_TIME}" in out["not_judged"]
+
+
+def test_an_hour_the_site_does_not_last_counts_as_a_failing_hour(hub, monkeypatch):
+    task = _campus_step(
+        hub,
+        monkeypatch,
+        _summary(
+            failing_hours=[[2030, 5]],
+            outage_failing_hours=[[2030, 7], [2030, 5]],
+            outage={"failing": []},
+        ),
+        held="not_held",
+    )
+    out = run_actions.mg_frequency(hub, task, 7)
+    assert out["hours"] == [(2030, 5), (2030, 7)]
+    assert OPEN_TIME not in out.get("not_judged", ""), (
+        "the run checks the time asked itself"
+    )
+
+
+@pytest.mark.parametrize(
+    ("verdict", "words"),
+    [
+        ("fail", "The fuel for the time asked is not enough: the tank"),
+        ("not judged", "The fuel for the time asked is not judged: the tank"),
+    ],
+)
+def test_fuel_that_fails_or_is_not_judged_is_no_pass(hub, monkeypatch, verdict, words):
+    fuel = {"verdict": verdict, "why": "the tank is small", "hours": 24.0}
+    task = _campus_step(hub, monkeypatch, _summary(fuel=fuel))
+    out = run_actions.mg_frequency(hub, task, 7)
+    assert out["state"] == "not_judged" and words in out["reason"]
+    task = _campus_step(
+        hub, monkeypatch, _summary(fuel=fuel, failing_hours=[[2030, 5]])
+    )
+    out = run_actions.mg_frequency(hub, task, 7)
+    assert out["hours"] == [(2030, 5)] and words in out["not_judged"]
 
 
 @pytest.mark.parametrize(

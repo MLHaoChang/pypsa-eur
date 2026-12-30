@@ -270,6 +270,39 @@ def _fixed_sizes_hold_reserves(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _ride_through_row_takes_more(n, cfg) -> bool:
+    """Issue 50: the ride-through row now leaves each battery its lowest level, and holds the island's losses also for
+    a site that only opens the tie with warning ("planned" without "seamless")."""
+    if (
+        not getattr(cfg, "island_constraints", False)
+        or getattr(cfg, "mode", "lopf") != "lopf"
+    ):
+        return False
+    from services.solver import island as rows
+
+    try:
+        settings = rows._settings_of(n)
+    except rows.IslandRefusal:
+        return False  # a solve would refuse the settings, so none holds the row
+    req = (settings or {}).get("requirements")
+    if not req:
+        return False
+    levels = (
+        n.storage_units["e_min_pu"]
+        if "e_min_pu" in n.storage_units.columns
+        else pd.Series(dtype=float)
+    )
+    store = [s for s in req["ride_through_storage"] if s in n.storage_units.index]
+    if (pd.to_numeric(levels.reindex(store), errors="coerce") > 0).any():
+        return True
+    scenarios = set(req["scenarios"])
+    return (
+        "planned" in scenarios
+        and "seamless" not in scenarios
+        and req["values"].get("island_loss_mw") != 0
+    )
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -321,6 +354,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
     "smoothing_per_period": (1, _smoothing_per_period),
     "fixed_sizes_hold_reserves": (1, _fixed_sizes_hold_reserves),
+    "ride_through_row_takes_more": (1, _ride_through_row_takes_more),
 }
 
 

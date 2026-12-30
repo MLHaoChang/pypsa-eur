@@ -1383,7 +1383,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         coord = _snapshot_coord(m, sns_p)
         d = m.add_variables(lower=0.0, coords=[coord], name=f"Island-deficit{tag}")
         lhs = d.to_linexpr()
-        rhs = l_c + _loss_mw(n, sns_p, req) + k * u_max
+        rhs = l_c + _ride_loss_mw(n, sns_p, req) + k * u_max
         for g in g_p:
             comp = genset_comp(g)
             avail = _dense(n, comp, "p_max_pu", sns_p, [g])[g]
@@ -1426,8 +1426,11 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
             facts["truncated"] = True
         e_lhs = _Lin(sns_p).var(-dt * _window_sum(d, steps, cyclic_all))
         for s in rt_p:
-            _add_soc_before(e_lhs, n, sns, sns_p, s,
-                            float(n.storage_units.at[s, "efficiency_dispatch"]))
+            eta = float(n.storage_units.at[s, "efficiency_dispatch"])
+            _add_soc_before(e_lhs, n, sns, sns_p, s, eta)
+            # the lowest level stays in the battery (issue 50), also where the size is the solve's
+            if floor := _e_min_pu(n, s):
+                _add_nominal(e_lhs, n, "StorageUnit", s, -eta * floor * float(n.storage_units.at[s, "max_hours"]))
         in_row = [s for s in gfm_p if s in rt_p]
         e_rhs = bridge if in_row else _Lin(sns_p)
         _row(m, e_lhs, e_rhs, f"Island-energy{tag}", coord)
@@ -1876,6 +1879,13 @@ def _loss_mw(n, sns_p, req) -> float:
     """The power the island's losses take, MW: the solve itself has none.
     Only a site that opens the tie without warning holds it."""
     return _site_loss_mw(n, sns_p, req["values"]) if "seamless" in req["scenarios"] else 0.0
+
+
+def _ride_loss_mw(n, sns_p, req) -> float:
+    """The losses the ride-through row and the outage check hold, MW: they are there however the live tie opens,
+    with warning or without. The dead-bus start is E4's."""
+    live = {"seamless", "planned"} & set(req["scenarios"])
+    return _site_loss_mw(n, sns_p, req["values"]) if live else 0.0
 
 
 def _site_loss_mw(n, sns_p, vals) -> float:
@@ -2752,6 +2762,8 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             states.add("fail")
             lasts.append(IF.lasts_h(on_site, step_h, float(hours), cases, energy))
             continue                                   # a row on it would only make the solve infeasible
+        if m is None:
+            continue                                   # the check of a solved plan adds no row (``fuel_check``)
         _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}],
                    buses=[b for b in buses if b not in doubtful], gens_of=gens_of, out_mw=out_mw,
                    eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held}, capped=not free, needs=needs)
@@ -2967,6 +2979,9 @@ UNIT_COLUMN_SPLIT = {
     "p_ups_it_mw": "additive",
     "energy_out_mwh": "additive",
     "energy_in_mwh": "additive",
+    "outage_mwh": "additive",
+    "outage_mw": "additive",
+    "outage_bridge_share": "additive",
 }
 
 
@@ -3010,6 +3025,115 @@ def _ride_through_row(n, sns, sns_p, req, l_c, gen, out_mw, storage, in_row) -> 
                             else np.zeros(len(lacks))])
     window = np.array([ahead[i:i + round(steps)].sum() for i in range(len(lacks))]) * dt
     return {"shortfall_mw": lacks, "shortfall_mwh": window, "ride_through_mwh": held}
+
+
+def _outage_hours(n, sns_p, req, l_c, gen, out_mw, storage) -> dict:
+    """What the outage check reads of one period (``gridspine.static.outage_check``): per hour, the critical load
+    and the island's losses beyond the gensets with ``out_mw`` of them out, never more than load and losses
+    themselves; the snapshot's length; and whether a window wraps, as the row's does (every ride-through battery
+    cyclic)."""
+    try:
+        dt = _step_hours(sns_p)
+    except IslandRefusal:
+        dt = math.nan
+    load = l_c.to_numpy(dtype=float) + _ride_loss_mw(n, sns_p, req)
+    left = sum((g["avail"] * g["nom"] for g in gen.values()), pd.Series(0.0, index=sns_p)).to_numpy(dtype=float)
+    wraps = all(bool(n.storage_units.at[s, "cyclic_state_of_charge"]) for s in storage)
+    n_p = len(sns_p)
+    return {"outage_lacks_mw": np.clip(load - (left - out_mw), 0.0, load), "outage_step_h": np.full(n_p, dt),
+            "outage_wraps": np.full(n_p, 1.0 if wraps else 0.0)}
+
+
+def _start_shares(n, units, gfm, in_row, f0) -> dict:
+    """``{battery: share}`` of the start bridge B(t) among the grid-forming ride-through batteries, by the droop
+    gain the ``Island-gfm-bridge`` rows split it by, on the solved sizes: the row asks the ride-through
+    batteries for the whole of it."""
+    k = {s: _solved_nom(n, "StorageUnit", s) / (units[s]["values"]["droop_pct"] / 100.0 * f0) for s in in_row}
+    total = sum(k.values())
+    return {s: (v / total if total > 0.0 else 1.0 / len(k)) for s, v in k.items()}
+
+
+#: What would let the fuel be judged, where no genset has a fuel bus.
+FUEL_WAYS_OUT = ("give the gensets a fuel bus with a tank, or with a pipeline and the tick that it holds, or take "
+                 "the fuel hours out of the backup requirements")
+
+
+def fuel_check(n, island) -> dict:
+    """What a solved plan says of the fuel for ``fuel_autonomy_h``, for the check after the plan:
+    ``{"verdict": "pass" | "fail" | "not judged" | "does not apply" | "not asked", "why": words or None}``. The need and the tanks
+    are the study's (``_fuel``, without rows); beside them the stored dispatch may not have run a tank down
+    below the need in any hour, since an outage starts in any of them."""
+    units, req = island["units"], island["requirements"]
+    vals = req["values"]
+    if vals.get("fuel_autonomy_h") is None:
+        return {"verdict": "not asked", "why": None}
+    critical = [u for u, s in units.items() if s["kind"] == "load" and s["critical"] and u in n.loads.index]
+    gensets = [u for u, s in units.items()
+               if s["kind"] == "genset" and (u in n.generators.index or u in n.links.index)]
+    rating = {}
+    for g in gensets:
+        frame = n.generators if g in n.generators.index else n.links
+        unit_mw = units[g]["values"].get("unit_mw")
+        if unit_mw is None:
+            eff = float(n.links.at[g, "efficiency"]) if frame is n.links else 1.0
+            unit_mw = _solved_nom(n, "Generator" if frame is n.generators else "Link", g) * eff
+        rating[g] = float(unit_mw)
+    said: dict[str, list[str]] = {"fail": [], "not judged": []}
+    none_runs = []
+    for period, sns_p in _periods(n.snapshots):
+        try:
+            fuel = _fuel(n, None, sns_p, units, gensets, vals, critical, unit_rating=rating,
+                         k=int(vals["genset_redundancy_n"]), pipeline_holds=bool(req.get("fuel_pipeline_holds")))
+        except IslandRefusal as exc:
+            said["not judged"].append(str(exc))
+            continue
+        facts = {"fuel": fuel}
+        short = fuel_shortfall(facts) or fuel_enlarged(facts)
+        if short:
+            said["fail"].append(short)
+            continue
+        if fuel.get("reason") == NO_GENSETS:
+            none_runs.append(NO_GENSETS)    # no genset, so no fuel to check: the time asked is the whole answer
+            continue
+        if fuel.get("status") in ("not checked", "not requested"):
+            said["not judged"].append(f"{fuel.get('reason')}; {FUEL_WAYS_OUT}")
+            continue
+        run_down = _tanks_run_down(n, sns_p, fuel)
+        if run_down:
+            said["fail"].append(run_down)
+        elif why := fuel_not_held(facts):
+            said["not judged"].append(why)
+    for verdict, words in said.items():
+        if words:
+            return {"verdict": verdict, "why": ". ".join(map(capital, dict.fromkeys(words)))}
+    if len(none_runs) == len(_periods(n.snapshots)):
+        return {"verdict": "does not apply", "why": "No genset is in service, so there is no fuel to check"}
+    return {"verdict": "pass", "why": None}
+
+
+def _tanks_run_down(n, sns_p, fuel) -> str | None:
+    """Each fuel bus whose tanks the stored dispatch leaves with less than the need in some hour, in words.
+    Only where every tank's level is the model's (``_levels_modelled``): another one is counted as full."""
+    from services.adequacy.activity import active_mask
+
+    out = []
+    modelled = _levels_modelled(n)
+    period = _periods(sns_p)[0][0]
+    there = active_mask(n, "Store", "ALL" if period is None else period)
+    for bus, b in (fuel.get("buses") or {}).items():
+        stores = [s for s in n.stores.index[n.stores.bus == bus] if bool(there.get(s, True))]
+        if b.get("status") not in ("pass", "row") or not stores or any(s not in modelled for s in stores) \
+                or any(s not in n.stores_t.e.columns for s in stores):
+            continue
+        level = sum(n.stores_t.e[s].reindex(sns_p)
+                    - _dense(n, "Store", "e_min_pu", sns_p, [s])[s] * _solved_nom(n, "Store", s, attr="e_nom")
+                    for s in stores)
+        low = float(level.min())
+        if not low >= b["need_mwh"] * (1 - IF.TOL) - 1e-9:
+            need, have = _mwh(b["need_mwh"], low)
+            out.append(f"the fuel bus {_named([bus])} needs {need} MWh, and the plan runs its tanks down to "
+                       f"{have} MWh it can use")
+    return ". ".join([out[0], *map(capital, out[1:])]) if out else None
 
 
 def island_hourly(n, island, unit_ids=None):
@@ -3150,6 +3274,22 @@ def island_hourly(n, island, unit_ids=None):
                  - k * max((unit_mw[g] / (spec(g)["droop_pct"] / 100.0 * f0)
                             for g in droop_g), default=0.0))
 
+        outage = _outage_hours(n, sns_p, req, l_c, gen, k * max(unit_mw.values(), default=0.0),
+                               [s for s in req["ride_through_storage"] if on("StorageUnit", s)])
+        in_row = [s for s in gfm_p if s in req["ride_through_storage"]]
+        # B(t), as ``_instant_rows`` gives it to the energy row: only "seamless" holds one.
+        start_mwh = (dp_up.clip(lower=0.0) * joins / 3600.0).to_numpy(dtype=float) if in_row else np.zeros(len(sns_p))
+        start_share = _start_shares(n, units, gfm_p, in_row, f0)
+
+        def outage_cells(s):
+            if s not in req["ride_through_storage"]:
+                return dict.fromkeys(("outage_mwh", "outage_mw", "outage_bridge_share"), nan)
+            nom = _solved_nom(n, "StorageUnit", s)
+            soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
+            rating = nom * n.get_switchable_as_dense("StorageUnit", "p_max_pu", sns_p)[s].to_numpy(dtype=float)
+            return {"outage_mwh": _battery_room(n, s, nom, soc, soc)["energy_out_mwh"],
+                    "outage_mw": rating, "outage_bridge_share": np.full(len(sns_p), start_share.get(s, 0.0))}
+
         ride = _ride_through_row(n, sns, sns_p, req, l_c, gen, k * max(unit_mw.values(), default=0.0),
                                  [s for s in gfm_p if s in req["ride_through_storage"]],
                                  [s for s in req["ride_through_storage"] if on("StorageUnit", s)])
@@ -3159,7 +3299,8 @@ def island_hourly(n, island, unit_ids=None):
                 "period": key, "hour": hours, "scenario": sc,
                 "dp_up_mw": dp_up.to_numpy(dtype=float), "dp_down_mw": dp_down.to_numpy(dtype=float),
                 "inertia_mws": np.broadcast_to(np.asarray(m, dtype=float), len(sns_p)).copy(),
-                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float), **ride}))
+                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float), **ride,
+                **outage, "outage_bridge_mwh": start_mwh if sc == "seamless" else np.zeros(len(sns_p))}))
 
         nan = np.full(len(sns_p), np.nan)
         for g in g_p:
@@ -3174,7 +3315,7 @@ def island_hourly(n, island, unit_ids=None):
                 "soc_start_mwh": nan, "online": d["u"].to_numpy(dtype=float),
                 "headroom_up_mw": up.to_numpy(dtype=float),
                 "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan,
-                "energy_out_mwh": nan, "energy_in_mwh": nan})
+                "energy_out_mwh": nan, "energy_in_mwh": nan, **outage_cells(g)})
         for s in [x for x in bess if on("StorageUnit", x)] + ups_p:
             soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
             if s in ups_p:
@@ -3189,7 +3330,7 @@ def island_hourly(n, island, unit_ids=None):
                        "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan,
                        **_battery_room(n, s, nom, soc, _series(n.storage_units_t.state_of_charge, s, sns, math.nan)
                                         .loc[sns_p].to_numpy(dtype=float))}
-            unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row})
+            unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row, **outage_cells(s)})
     unit_df = (pd.concat(unit_rows, ignore_index=True) if unit_rows
                else pd.DataFrame(columns=list(ISLAND_UNIT_HOURLY_COLUMNS)))
     return (validate_island_unit_hourly(unit_df),

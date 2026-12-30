@@ -349,6 +349,8 @@ FREQ_UPS_CSV = "campus_freq_ups.csv"
 FREQ_WHOLE_GENSET_CSV = "campus_freq_whole_genset.csv"
 FREQ_SUMMARY_JSON = "campus_freq_summary.json"
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
+ISLAND_OUTAGE_CSV = "campus_island_outage.csv"   # does the site last the time asked (``static.outage_check``)
+ISLAND_FUEL_JSON = "campus_island_fuel.json"     # what the plan says of the fuel; written beside the island tables
 GFM_SETTINGS_JSON = "campus_gfm_settings.json"
 #: How many processes the island checks ran on, by stage (``_record_workers``).
 #: Kept out of ``CAMPUS_MANIFEST``, which is hashed as an input elsewhere:
@@ -372,7 +374,8 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_rule", "hours_total",
                      "hours_judged", "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
-                     "tie_open_hours", "e1_bridge_note", "governor_notes", "running_rule", "event_rule", "energy_assumed",
+                     "tie_open_hours", "outage_failing_hours", "outage", "fuel", "outage_rule",
+                     "e1_bridge_note", "governor_notes", "running_rule", "event_rule", "energy_assumed",
                      "plan_reserve", "reserve_short", "after_the_battery",
                      "not_viable_hours", "keep_running")
 #: One more, only in a run where a requirement has two values (``island_frequency_campus``' ``differences``).
@@ -847,6 +850,39 @@ def _hours_to_judge(plan, hourly, island_unit_hourly) -> tuple:
     return sorted(plan - set(no_row)), no_row
 
 
+def _outage_summary(outage, sustained_h) -> dict:
+    """What the frequency summary says of the outage check: the time asked and how many hours it
+    could only be tried for a shorter one (the plan's window stops at the period's end)."""
+    from gridspine.static.outage_check import FAIL, PASS, by_hour
+
+    short = {(int(p), int(h)) for p, h, v, w in zip(outage["period"], outage["hour"], outage["verdict"],
+                                                    outage["window_h"])
+             if v == PASS and w < sustained_h - 1e-9}
+    worst = by_hour(outage)
+    failing = [worst[k] for k in sorted(worst) if worst[k]["verdict"] == FAIL]
+    return {
+        "sustained_h": sustained_h,
+        "scenarios": sorted(set(outage["scenario"])),
+        "shorter_hours": len(short),
+        "failing": [[int(r["period"]), int(r["hour"]), r["scenario"], float(r["mw_short"]),
+                     float(r["mwh_short"]), str(r["cause"] or "")] for r in failing],
+    }
+
+
+def _fuel_said(run_dir, asked_h) -> dict:
+    """The fuel verdict written beside the island tables; without one, where hours of fuel are asked,
+    it is not judged."""
+    if asked_h is None:
+        return {"verdict": "not asked", "why": None}
+    try:
+        said = json.loads((run_dir / ISLAND_FUEL_JSON).read_text())
+    except (OSError, ValueError):
+        said = None
+    if not isinstance(said, dict) or said.get("verdict") not in ("pass", "fail", "not judged", "does not apply"):
+        said = {"verdict": "not judged", "why": "the run holds no fuel check; run the campus study again"}
+    return {"verdict": said["verdict"], "why": said.get("why"), "hours": float(asked_h)}
+
+
 def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None, differences=None) -> dict:
     """The island frequency check of a ranked run (plan I6, see the module
     docstring). Needs the campus island requirements and the island tables
@@ -864,6 +900,8 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
     from gridspine.static import frequency as F
     from gridspine.static import parallel
     from gridspine.static.governor import frequency_notes
+    from gridspine.static.outage_check import outage_check
+    from gridspine.static.outage_check import RULE as OUTAGE_RULE
 
     run_dir = Path(run_dir)
     campus = load_run_campus(run_dir)
@@ -909,7 +947,12 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
 
     reserve = _plan_reserve(run_dir, sorted({p for p, _ in plan}))
-    fails, not_judged = F.hour_verdicts(study, plan, scenarios, tie_open)
+    requirements = campus.island["requirements"]["values"]
+    outage = outage_check(hourly_island, unit, sustained_h=float(requirements["sustained_h"]), tie_open=tie_open)
+    outage = outage.loc[pd.Series([(int(p), int(h)) in plan for p, h in zip(outage["period"], outage["hour"])],
+                                  index=outage.index, dtype=bool)]
+    _write_text_atomic(run_dir / ISLAND_OUTAGE_CSV, outage.to_csv(index=False))
+    fails, not_judged = F.hour_verdicts(study, plan, scenarios, tie_open, outage=outage)
     not_judged = {**not_judged, **no_row}
     open_hours = [h for h in hours if h in tie_open]
     failing = set().union(*fails.values())       # an hour that fails is judged, also where some events have no result
@@ -926,6 +969,11 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
         "failing_hours": [list(h) for h in sorted(fails["events"])],
         "bridge_failing_hours": [list(h) for h in sorted(fails["energy"])],
         "planned_infeasible_hours": [list(h) for h in sorted(fails["planned"])],
+        # the hours that cannot be carried for the time asked: no event, so no cut answers them
+        "outage_failing_hours": [list(h) for h in sorted(fails["outage"])],
+        "outage": _outage_summary(outage, float(requirements["sustained_h"])),
+        "fuel": _fuel_said(run_dir, requirements.get("fuel_autonomy_h")),
+        "outage_rule": OUTAGE_RULE,
         # E1 and the GFM bridge are not judged at these hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,

@@ -62,6 +62,7 @@ _FREQ_TITLES = {
     "planned": "Planned islanding",
     "ups": "UPS ride-through",
     "whole_genset": "Loss of a whole genset at once",
+    "outage": "How long the site lasts an outage",
 }
 
 
@@ -75,7 +76,7 @@ TABLE_IDS = (
     "static_flow_branch", "static_sc", "static_relays", "static_relays_imax",
     "static_unbalanced", "static_earth", "static_earth_relays",
     "freq_summary", "freq_events", "freq_losses",
-    "freq_bridge", "freq_planned", "freq_ups", "freq_whole_genset",
+    "freq_bridge", "freq_planned", "freq_ups", "freq_whole_genset", "freq_outage",
 )
 
 
@@ -363,10 +364,32 @@ KEEP_NOTE = "Only this check was run again with these units."
 
 
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
+def _outage_text(said) -> str:
+    """The summary's note of the time asked: the time, the scenarios it was checked for and, where the period
+    ends before it, in how many hours only the time left was tried. The hours that fail have their own line."""
+    if said["sustained_h"] is None:
+        return "no time was asked"
+    text = f"{said['sustained_h']:g} h asked, checked for {', '.join(said['scenarios']) or 'no scenario'}"
+    if n := said["shorter_hours"]:
+        text += (f"; in {n} hour{'' if n == 1 else 's'} the period ends before the time asked is over, "
+                 "so only the time left was tried")
+    return text
+
+
+def _fuel_text(said) -> str:
+    words = {"pass": "enough", "fail": "not enough", "not judged": "not judged", "not asked": "not asked",
+             "does not apply": "does not apply"}
+    head = words[said["verdict"]]
+    if said.get("hours"):
+        head = f"{head} for {said['hours']:g} h"
+    return f"{head}: {said['why']}" if said.get("why") else head
+
+
 _SUMMARY_TEXT = {
     "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "hours_rule": _hours_rule_text,
                   "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text,
-                  "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text, "after_the_battery": _entries},
+                  "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text, "after_the_battery": _entries,
+                  "outage": _outage_text, "fuel": _fuel_text},
     "static": {"running_rule": _static_rule_text},
 }
 
@@ -380,6 +403,8 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         # a run from before the rule was recorded names none, which says that it used an earlier one
         if key in ("label", "ledger", "models", "governor_notes", "hours_note", "fault_rule") or (
                 key not in summary and key not in ("running_rule", "event_rule", "hours_rule")):
+            continue
+        if key == "outage_rule":
             continue
         value = summary.get(key)
         try:
@@ -568,7 +593,32 @@ def _freq_tables(run_dir, missing) -> list:
         if line := _basis_line(notes.get(BASIS_COLUMN), display_note):
             table[BASIS_COLUMN] = line
         tables.append(table)
+    tables += _outage_table(run_dir, summary, model, missing, cs)
     return tables
+
+
+def _outage_table(run_dir, summary, model, missing, cs) -> list:
+    """How long the site lasts, in each hour of the plan (``gridspine.static.outage_check``): the hours that
+    fail first, then those not judged. A run from before the check has no table; its rule mark says so."""
+    if not summary.get("outage_rule"):
+        return []
+    from gridspine.static.outage_check import COLUMNS, FAIL, NOT_JUDGED, PASS
+
+    path = run_dir / cs.ISLAND_OUTAGE_CSV
+    if not path.is_file():
+        missing.append(cs.ISLAND_OUTAGE_CSV)
+        return []
+    df = _read(path, COLUMNS, missing)
+    if df is None:
+        return []
+    order = df["verdict"].map({FAIL: 0, NOT_JUDGED: 1, PASS: 2}).fillna(3)
+    df = df.loc[order.sort_values(kind="stable").index]
+    failing, open_ = int((df["verdict"] == FAIL).sum()), int((df["verdict"] == NOT_JUDGED).sum())
+    title = (f"{_FREQ_TITLES['outage']}: {failing} rows fail, {open_} not judged"
+             + (f"; the first {FREQ_ROWS_SHOWN} shown, {cs.ISLAND_OUTAGE_CSV} holds all"
+                if len(df) > FREQ_ROWS_SHOWN else ""))
+    rows = df.head(FREQ_ROWS_SHOWN).astype(object).where(lambda d: d.notna(), None)
+    return [_table("freq_outage", title, model, COLUMNS, rows.values.tolist(), group="frequency")]
 
 
 #: The column that says whether a row fails, where it is not ``ok``.

@@ -396,7 +396,9 @@ def _island(study: pathlib.Path, campus: Mapping) -> C.Check:
     from services import campus_island_verdict
 
     found = campus_island_verdict.judge(study)
-    status = C.FAIL if found.fails else C.PASS if found.passes else C.OPEN
+    status = (
+        C.FAIL if found.fails or found.short else C.PASS if found.passes else C.OPEN
+    )
     text = found.verdict
     return C.Check(
         ISLAND,

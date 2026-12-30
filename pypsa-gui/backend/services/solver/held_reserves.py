@@ -284,6 +284,11 @@ def time_unchecked(run_dir, scenarios: Iterable[str]) -> str | None:
     reserves in the plan hold that time, and in the campus check only what follows a restart from the UPS (E4)."""
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
+    try:
+        if "outage" in json.loads((run_dir / "campus_freq_summary.json").read_text()):
+            return None  # the run checks it itself (``gridspine.static.outage_check``)
+    except (OSError, ValueError, TypeError):
+        pass
     mark = _of_run(run_dir)
     held = isinstance(mark, Mapping) and mark.get("state") == HELD
     if held or "ups_bridged" in scenarios:

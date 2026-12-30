@@ -172,4 +172,5 @@ def test_no_merge_drops_a_rule():
         "hourly_removal_unpaid",
         "smoothing_per_period",
         "fixed_sizes_hold_reserves",
+        "ride_through_row_takes_more",
     ]
