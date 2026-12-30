@@ -1,3 +1,5 @@
+> REPLACED on 30 Dec by `functions.tsv` (reviewed list, decided by the owner). Do not build from this draft.
+
 # Every function and its place in the new design
 
 Rule (NOTHING-LEFT-OUT-1, END-TO-END-1): no function of today's app disappears without the owner's yes. Before a page is replaced, its builder lists the functions of the old page and ticks each one off here. A function without a place stops the PR.
