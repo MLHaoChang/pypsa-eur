@@ -849,7 +849,7 @@ def _unconnected_refusal(n) -> str | None:
         out.append(f"{f'Load {named(parts)} is' if len(parts) == 1 else f'Loads {named(parts)} are'} on a part of the "
                    "site that no connection joins to the rest. Connect the parts, or study them as two projects." + (
                        " If a load named here is a customer of the grid, tick “Grid point of connection (PoC)” on the "
-                       "grid's bus." if unsure else "") + " The study can only certify one connected site.")
+                       "grid's bus." if unsure else "") + " The study can only check the reliability of one connected site.")
     return " ".join(out) or None
 
 
@@ -908,7 +908,7 @@ def hub_boundary_copy(n, pack: ArchetypePack):
             "import Links were selected only by carrier (spec §6 rule 3), which "
             "also matches internal hub Links — the hub side cannot be "
             "established; tag the grid-side Link eh_role=grid_import or the "
-            "grid-side bus eh_poc to certify")
+            "grid-side bus eh_poc to check the goal on the hub side")
 
     if refusal := unconnected_refusal(mc):
         raise HubBoundaryError(refusal)

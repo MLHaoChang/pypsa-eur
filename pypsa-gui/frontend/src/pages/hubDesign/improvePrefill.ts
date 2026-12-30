@@ -58,7 +58,7 @@ export const SHOWN_FIELDS = {
 /** Plain words for the fields neither place shows (the card names them). */
 export const UNSHOWN_WORDS: Record<string, string> = {
   dtc_config: 'the islanding stress settings',
-  'pack_overrides.mc_certify_required': 'whether certification is required',
+  'pack_overrides.mc_certify_required': 'whether the reliability check is required',
   'pack_overrides.frontier_default': 'whether the frontier runs by default',
   'pack_overrides.dtc_stress_default': 'whether the islanding stress runs by default',
   'pack_overrides.dtc_planning_default': 'whether islanding sizing runs by default',
@@ -90,7 +90,7 @@ export function planFromRerun(args: Rec, archetype: EhArchetype): ImprovePlan {
   // target); `none` beside no target cannot be shown.
   if (po.certification_metric !== undefined
     && !(po.certification_metric === 'mc_lole' && typeof po.target_lole_h === 'number')) {
-    unshown.push('the certification method')
+    unshown.push('the reliability check method')
   }
   const weak = archetype === 'weak_flexible'
   if (!weak && po.import_p_nom_mw !== undefined) unshown.push('an import limit')
