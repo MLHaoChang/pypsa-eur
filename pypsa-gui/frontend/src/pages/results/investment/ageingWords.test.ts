@@ -34,11 +34,19 @@ describe('ageing not known', () => {
   it('names the time limit as its page does, and at most five targets', () => {
     expect(ageingNote('ageing_not_established:aged_solve_stopped:time_limit')).toBe(
       `${LEAD}the optimisation with aged output reached its time limit. `
-      + 'Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert), then run again.')
+      + 'Raise the time limit in Solver settings (Expert), on the Solver tab or under “Unit Commitment (MIP)” on the Dispatch tab, '
+      + 'then run again.')
     expect(ageingNote('ageing_not_established:plan_solve_stopped:iteration_limit'))
       .toBe(`${LEAD}the optimisation of this design stopped before it found the cheapest run.`)
     expect(ageingNote('ageing_not_established:aged_solve_failed:infeasible:targets=a,b,c,d,e,f,g'))
       .toContain('(“a”, “b”, “c”, “d”, “e” and 2 more)')
+  })
+
+  it('says it on the debt ratios too, whose own reason only names the missing cash flow', () => {
+    const rows = headlines({ ...report({ flags: [CODE] }, 'not_established'), min_dscr: null, sections: {
+      project: { status: 'not_established', note: null, payload: { flags: [CODE] } },
+      debt: { status: 'not_established', note: 'cfads_not_established', payload: {} } } } as never)
+    expect(rows.find(h => h.id === 'min_dscr')).toMatchObject({ note: SAID, noteCode: 'cfads_not_established' })
   })
 
   it('says the same in the notes and on the business case', () => {
@@ -73,6 +81,15 @@ describe('a yearly target left out', () => {
     ])
   })
   it('names a target alone where its value was not read', () => {
+    expect(projectFlagWords(['ageing_missed_target:plan:co2_limit_t_per_yr:1200:1000',
+      'ageing_missed_target:plan:import_energy_cap_mwh_per_year:50.04:50',
+      'ageing_missed_target:plan:gas cap (period 2030):9:8',
+      'ageing_missed_target:plan:min_cfe_share:0.4999999:0.5'])).toEqual([
+      `With aged output, “CO₂ limit” is missed: 1,200 t CO₂ a year reached, the limit is 1,000 t. ${left}`,
+      `With aged output, “Yearly import cap” is missed: 50.04 MWh a year imported, the cap is 50 MWh. ${left}`,
+      `With aged output, “gas cap (period 2030)” is missed: 9 t CO₂ reached, the limit is 8 t CO₂. ${left}`,
+      `With aged output, “Carbon-free energy target” is missed: 49.99999% reached, 50% asked. ${left}`,
+    ])
     expect(projectFlagWords(['ageing_missed_target:plan:my cap'])).toEqual([
       `With aged output, not every yearly target can be met, “my cap” among those left out. ${left}`])
   })

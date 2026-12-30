@@ -6,7 +6,7 @@
 // without edits PUTs exactly what was read. An empty input is `null` / absent —
 // "not stated" (plan C12) — never 0. The server judges every combination; its
 // 422 is mapped to the field it names (the WP3.7 pattern).
-import { ageingNote, ageingMissedWords, ageingWords } from './ageingWords'
+import { AGEING_KEY, ageingNote, ageingMissedWords, ageingWords } from './ageingWords'
 import { listWords } from './businessCaseModel'
 import { KPI_REASON } from './businessCaseReport'
 import type {
@@ -309,7 +309,12 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
     const noPpaSolve = value === null && h.id === 'ppa_price' && 'solve_ppa_status' in payload && payload.solve_ppa_status == null
     // E5-21: an NPV or IRR ageing leaves unknown says why in words; the code goes to the title.
     const raw_note = note
-    if (note !== null) note = ageingNote(note)
+    // The debt ratios only know their cash flow is missing; where ageing is why, they say so too.
+    const projectFlags = payloadOf(report, 'project').flags
+    const ageing = Array.isArray(projectFlags)
+      ? projectFlags.find((x): x is string => typeof x === 'string' && x.startsWith(AGEING_KEY)) : undefined
+    if (h.section === 'debt' && ageing && note?.includes('cfads_not_established')) note = ageingWords(ageing.slice(AGEING_KEY.length))
+    else if (note !== null) note = ageingNote(note)
     out.push({ id: h.id, label: h.label, kind: h.kind, value, note,
       ...(noteCode ? { noteCode } : note !== raw_note ? { noteCode: raw_note! } : {}),
       ...(h.asks ? { asks: h.asksAdded && dividesAdded(payload) ? h.asksAdded : h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })

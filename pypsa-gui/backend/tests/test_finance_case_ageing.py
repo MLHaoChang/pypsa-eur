@@ -829,7 +829,7 @@ def test_a_missed_target_never_lowers_the_running_costs(reset_backend, how):
         assert float(reached) == pytest.approx(hourly * 2190, rel=1e-4)
         assert float(asked) == pytest.approx(limit * 2190, rel=1e-4)
     else:
-        assert target == "co2"
+        assert target == "co2 (a year)"
         assert float(reached) == pytest.approx(hourly, rel=1e-4)
         assert float(asked) == pytest.approx(limit)
 

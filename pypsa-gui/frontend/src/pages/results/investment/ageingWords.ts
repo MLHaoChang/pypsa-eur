@@ -58,12 +58,19 @@ export function ageingMissedWords(v: string): string {
   const where = side === 'today' ? 'On the site as it stands today, with aged output' : 'With aged output'
   const without = 'The effect of ageing is worked out without the yearly targets.'
   if (!read) return `${where}, not every yearly target can be met, ${name} among those left out. ${without}`
-  const said = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 1 })
   const share = target === 'min_renewable_fraction' || target === 'min_cfe_share'
-  const values = target === 'ens_cap_permyriad'
-    ? `${said(reached)} MWh a year go unserved; the limit allows ${said(asked)} MWh`
-    : share ? `${said(reached * 100)}% reached, ${said(asked * 100)}% asked`
-      : `${said(reached)} reached, ${said(asked)} asked`
+  // Enough digits to tell the value reached from the value asked.
+  const shown = (n: number, digits: number) =>
+    (share ? n * 100 : n).toLocaleString('en-US', { maximumFractionDigits: digits })
+  let digits = 1
+  while (digits < 6 && reached !== asked && shown(reached, digits) === shown(asked, digits)) digits++
+  const [r, a] = [shown(reached, digits), shown(asked, digits)]
+  const values = target === 'ens_cap_permyriad' ? `${r} MWh a year go unserved; the limit allows ${a} MWh`
+    : share ? `${r}% reached, ${a}% asked`
+      : target === 'co2_limit_t_per_yr' ? `${r} t CO₂ a year reached, the limit is ${a} t`
+        : target === 'import_energy_cap_mwh_per_year' ? `${r} MWh a year imported, the cap is ${a} MWh`
+          // A CO2 cap stored in the network; the time it covers is part of its name.
+          : `${r} t CO₂ reached, the limit is ${a} t CO₂`
   return `${where}, ${name} is missed: ${values}. ${without}`
 }
 

@@ -32,8 +32,8 @@ def test_each_reason_has_its_sentence_and_next_step():
     )
     assert W.ageing_words("aged_solve_stopped:time_limit") == (
         _LEAD + "the optimisation with aged output reached its time limit. "
-        "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings "
-        "(Expert), then run again."
+        "Raise the time limit in Solver settings (Expert), on the Solver tab or "
+        "under “Unit Commitment (MIP)” on the Dispatch tab, then run again."
     )
     assert W.ageing_words("today_solve_stopped:iteration_limit") == (
         _LEAD + "the optimisation of the site as it stands today stopped before "

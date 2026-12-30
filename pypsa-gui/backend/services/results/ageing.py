@@ -313,6 +313,16 @@ def _co2_cap_reached(n, row) -> float | None:
     return float(t.sum())
 
 
+def _covers(n, row) -> str:
+    """The time the stored cap `row` counts over."""
+    if not isinstance(n.snapshots, pd.MultiIndex):
+        return "a year"
+    period = row.get("investment_period")
+    if period is not None and not pd.isna(period):
+        return f"period {int(period)}"
+    return "all modelled periods"
+
+
 def _unserved(n, cfg, lost_load) -> tuple[float, float] | None:
     """`(MWh a year unserved, MWh a year the limit allows)` of the worst period."""
     from services.adequacy.solve_basis import _shed
@@ -366,7 +376,7 @@ def missed_targets(n, cfg, got: Aged) -> list[str]:
         if reached is None:
             unread.append(name)
         elif reached - asked > 1e-6 * max(1.0, abs(asked)):
-            out.append(f"{name}:{_value(reached)}:{_value(asked)}")
+            out.append(f"{name} ({_covers(n, row)}):{_value(reached)}:{_value(asked)}")
     # Nothing read as missed: name what was left out all the same.
     return out + unread or _targets(n, cfg).split(",")
 

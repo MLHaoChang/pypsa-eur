@@ -11,7 +11,8 @@ import re
 SENTENCE = "Not established: the effect of solar and wind ageing is not known, because {reason}."
 
 _TIME_LIMIT = (
-    "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert)"
+    "Raise the time limit in Solver settings (Expert), on the Solver tab or under "
+    "“Unit Commitment (MIP)” on the Dispatch tab"
 )
 
 #: reason -> (because, next step; "" where there is none to give)

@@ -15,7 +15,7 @@
     ],
     "aged_solve_stopped_time_limit": [
       "the optimisation with aged output reached its time limit",
-      "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert), then run again."
+      "Raise the time limit in Solver settings (Expert), on the Solver tab or under “Unit Commitment (MIP)” on the Dispatch tab, then run again."
     ],
     "aged_solve_stopped": [
       "the optimisation with aged output stopped before it found the cheapest run",
@@ -23,7 +23,7 @@
     ],
     "plan_solve_stopped_time_limit": [
       "the optimisation of this design reached its time limit",
-      "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert), then run the optimisation and the investment case again."
+      "Raise the time limit in Solver settings (Expert), on the Solver tab or under “Unit Commitment (MIP)” on the Dispatch tab, then run the optimisation and the investment case again."
     ],
     "plan_solve_stopped": [
       "the optimisation of this design stopped before it found the cheapest run",
@@ -31,7 +31,7 @@
     ],
     "today_solve_stopped_time_limit": [
       "the optimisation of the site as it stands today reached its time limit",
-      "Raise “Time limit” under “Unit Commitment (MIP)” in Solver settings (Expert), then run again."
+      "Raise the time limit in Solver settings (Expert), on the Solver tab or under “Unit Commitment (MIP)” on the Dispatch tab, then run again."
     ],
     "today_solve_stopped": [
       "the optimisation of the site as it stands today stopped before it found the cheapest run",
