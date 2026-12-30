@@ -654,10 +654,10 @@ def test_the_report_lists_what_the_run_assumed():
     payload = ev.sections[C.TEMPLATE_LEDGER].payload
     table = C.template_ledger_table(payload, "/x")
     labels = [r[0] for r in table.rows]
-    assert any("Simulation runs" in label for label in labels)
+    assert any("Draws at the first look" in label for label in labels)
     assert any("battery" in label.lower() for label in labels)
-    run = [r for r in table.rows if "Simulation runs" in r[0]][0]
-    assert run[1] == "500 runs" and "assumed by the run" in run[3].lower()
+    run = [r for r in table.rows if "Draws at the first look" in r[0]][0]
+    assert run[1] == "500 draws" and "assumed by the run" in run[3].lower()
     # Without a run, the payload is as before (the evidence hash unchanged).
     plain = collect_evidence(
         study_report=None, eh_report=None, worksheet=None, template_ledger=meta
