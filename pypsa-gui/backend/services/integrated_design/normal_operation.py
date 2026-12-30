@@ -62,7 +62,7 @@ def dispatch(n, cfg, folder, *, island: Mapping | None = None, stop=None) -> Nor
 
     held = n.copy()
     try:
-        setattr(held, rows.HELD_ATTR, {**island, "f_hz": rows.campus_f_hz(folder)})
+        setattr(held, rows.HELD_ATTR, rows.with_campus(island, folder))
     except rows.IslandRefusal as exc:
         found = Normal(C.NOT_SOLVED, ended=f"{_REFUSED}{exc}")
     else:
@@ -185,16 +185,16 @@ NO_RESERVE = "Its running cost leaves this reserve out"
 
 def holds_island(normal: Normal, island: Mapping, folder) -> C.LimitCheck:
     """Whether the set can run without the grid as the project asks. ``folder``: the project's, whose campus file says at
-    which frequency."""
+    which frequency, and which limits it holds differently."""
     from services.adequacy.island_survival import FAILS, SURVIVES, survival
-    from services.solver.island import IslandRefusal, campus_f_hz, other_frequency
+    from services.solver.island import IslandRefusal, other_frequency, with_campus
 
     if normal.solved is None:
         return C.LimitCheck(
             ISLAND, C.NOT_JUDGED, "The set has no dispatch to check it on."
         )
     try:
-        island = {**island, "f_hz": campus_f_hz(folder)}
+        island = with_campus(island, folder)
     except IslandRefusal as exc:
         return C.LimitCheck(ISLAND, C.NOT_JUDGED, str(exc))
     kept = f". {NO_RESERVE}" if normal.without_rule else ""

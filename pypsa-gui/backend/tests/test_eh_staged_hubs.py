@@ -400,7 +400,9 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
     # E5-24: 40,168,839 before it. The first stage of 15,809,873 is paid in 2026 money, a 1.02nd less (309,998), and
     # 143,062 less of it is left after 18 years, worth 42,328 at 7 %. MG-REPAIR-1: 40,456,899 before it.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(40_366_466.0, rel=0.01)
+    # HiGHS 1.16.1: 40,366,466 before it. The settled frequency (issue 49): 40,135,024 before it. Both plans cost the same
+    # with the same sizes; the dispatch differs, and with it the wear and the replacements of the batteries.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(40_172_926.0, rel=0.01)
 
 
 

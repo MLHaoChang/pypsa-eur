@@ -1393,7 +1393,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         facts["settled_rule"] = SETTLED_RULE
     if "seamless" in scenarios and (two := island.get("two_values")):
         facts["two_values"] = list(two)
-        emit("the island settings and the campus file state different values for "
+        emit("the island settings and the campus file state different values, or only one of them states a value, for "
              + ", ".join(STEADY_LIMITS[name] for name in two)
              + " in the steady island: the frequency check judges neither, so the plan does not keep to it")
 

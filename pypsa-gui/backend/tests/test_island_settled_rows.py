@@ -392,6 +392,41 @@ def test_a_limit_the_campus_file_holds_differently_is_an_input_of_the_solve(tmp_
     assert inputs() == same
 
 
+#: Who may ask for the site's frequency alone: what records an input, or reads the frequency itself, not a limit.
+F_HZ_ALONE = {
+    ("services/adequacy/front_runner.py", "study_basis"),
+    ("services/results/baseline.py", "_island_sidecar"),
+    ("services/campus_electrical_service.py", "_read_stated_f_hz"),
+    ("services/campus_electrical_service.py", "_write_campus"),
+    ("services/campus_electrical_service.py", "_write_island_tables"),
+    ("services/campus_island_cuts.py", "get_cuts"),
+    ("services/run_gates.py", "_dc_gridcode_frequency"),
+}
+
+
+def test_every_solve_and_check_gets_the_limits_with_the_frequency():
+    """Settings with the frequency alone would hold a plan to a limit that has two values: ``with_campus`` gives both."""
+    import ast
+    import pathlib
+
+    root = pathlib.Path(isl.__file__).parents[2]
+    found = set()
+    for path in sorted((root / "services").rglob("*.py")):
+        if path == pathlib.Path(isl.__file__):
+            continue
+        for fn in ast.parse(path.read_text()).body:
+            if any(
+                isinstance(x, ast.Call)
+                and "campus_f_hz"
+                in (getattr(x.func, "id", ""), getattr(x.func, "attr", ""))
+                for x in ast.walk(fn)
+            ):
+                found.add(
+                    (path.relative_to(root).as_posix(), getattr(fn, "name", None))
+                )
+    assert found == F_HZ_ALONE
+
+
 def test_a_plan_from_before_is_out_of_date_where_the_limits_reach_it(monkeypatch):
     from services.solver.solve_rules import RULES
     from services.solver_service import SolverConfig

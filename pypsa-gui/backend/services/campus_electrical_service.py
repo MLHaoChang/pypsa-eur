@@ -2713,18 +2713,20 @@ def check_campus_text(text: str) -> dict:
 
 def _write_campus(project, text: str) -> None:
     """Keep a validated campus file; one that changes the campus's nominal
-    frequency drops the island study, which read the old f0."""
-    from services.solver.island import IslandRefusal, campus_f_hz
+    frequency, or which steady limits it holds differently from the island
+    settings, drops the island study, which read the old ones."""
+    from services.solver.island import IslandRefusal, campus_f_hz, two_values_in
 
-    def f_hz():
+    def read():
+        folder = project_registry.project_dir(project)
         try:
-            return campus_f_hz(project_registry.project_dir(project))
+            return campus_f_hz(folder), two_values_in(folder)
         except IslandRefusal:
             return None                       # unreadable: counts as changed
 
-    before = f_hz()
+    before = read()
     (campus_dir(project) / CAMPUS_FILE).write_text(text)
-    after = f_hz()
+    after = read()
     if after is None or after != before:
         _, study_path = _island_paths(project)
         study_path.unlink(missing_ok=True)

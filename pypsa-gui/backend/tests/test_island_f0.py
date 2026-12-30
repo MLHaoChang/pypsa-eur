@@ -248,6 +248,25 @@ def test_a_campus_save_that_changes_f_hz_drops_the_island_study(hub):
     assert study.is_file()                                   # f0 unchanged: the study stays
 
 
+def test_a_campus_save_that_changes_a_limit_the_study_reads_drops_the_island_study(hub):
+    """The study leaves out a steady limit that the campus file holds differently."""
+    from services.adequacy.island_config import SIDECAR_NAME
+    from tests.test_campus_island_service import _config
+
+    settings = _config()
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
+    (project_registry.project_dir(hub) / SIDECAR_NAME).write_text(json.dumps(settings))
+    spec["campus"]["island"] = json.loads(json.dumps(settings["requirements"]))
+    ce.save_campus(hub, yaml.safe_dump(spec))
+    study = ce._island_paths(hub)[1]
+    study.write_text("{}")
+    ce.save_campus(hub, yaml.safe_dump(spec))
+    assert study.is_file()
+    spec["campus"]["island"]["frequency_limits"]["steady_island"]["f_min_hz"]["value"] -= 0.1
+    ce.save_campus(hub, yaml.safe_dump(spec))
+    assert not study.is_file()
+
+
 # ── no 50 Hz value outside the stated default ───────────────────────────────
 
 #: A 50 Hz literal (50, 50.0), 100π or 2π·50.
