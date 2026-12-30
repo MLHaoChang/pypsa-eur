@@ -119,19 +119,26 @@ def test_only_the_exact_rule_says_that_there_is_no_plan(runs, said):
 
 
 def test_the_solves_share_the_time_limit(runs, monkeypatch):
-    _cost(_site(178, "ramp", split=False), "cover", time_limit=60.0)
-    first, same_modules, exact = (r[0] for r in runs[:3])
-    assert first == pytest.approx(30.0, abs=1.0)
+    now = [0.0]
+    recorded = solvers._run_highs_with_keyboard_interrupt
+
+    def run(h):
+        recorded(h)
+        now[0] += 2.0  # each ends early, whatever this machine needs
+
+    def times(**kw):
+        runs.clear()
+        _cost(_site(178, "ramp", split=False), "cover", **kw)
+        return [r[0] for r in runs[:3]]
+
+    monkeypatch.setattr(solvers, "_run_highs_with_keyboard_interrupt", run)
+    monkeypatch.setattr(cover_start, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(run_deadline, "_now", lambda: now[0])
     # A solve that ends early leaves its time to the next ones.
-    assert 25.0 < same_modules < 30.0 and 50.0 < exact < 60.0
-    runs.clear()
+    assert times(time_limit=60.0) == pytest.approx([30.0, 29.0, 56.0])
     with run_deadline.one_run(100.0):
-        _cost(_site(178, "ramp", split=False), "cover")
-    assert 40.0 < runs[0][0] <= 50.0 and 40.0 < runs[1][0] < 50.0
-    assert 80.0 < runs[2][0] < 100.0
-    runs.clear()
-    _cost(_site(178, "ramp", split=False), "cover")
-    assert [r[0] for r in runs[:3]] == [np.inf] * 3
+        assert times() == pytest.approx([50.0, 49.0, 96.0])
+    assert times() == [np.inf] * 3
 
 
 @pytest.mark.parametrize("over_run", [np.inf, 40.0])
@@ -175,26 +182,36 @@ def _two_weeks() -> pypsa.Network:
     return n
 
 
-def test_the_time_the_solves_really_take_stays_within_the_limit(monkeypatch):
-    took = []
+def test_the_exact_solve_really_takes_the_time_that_the_others_leave(monkeypatch):
+    """HiGHS keeps to its own clock here. The clock that shares the time is the test's, so that a busy machine changes
+    neither how many solves there are nor what each may take."""
+    now, given, took, ended = [0.0], [], [], []
     plain = solvers._run_highs_with_keyboard_interrupt
+    over = [1.0, 0.5, 0.0]  # HiGHS looks at its clock now and then only
 
     def run(h):
+        given.append(h.getOptionValue("time_limit")[1])
+        if len(given) == 1:  # up to its first plan, however long that takes here
+            h.setOptionValue("time_limit", np.inf)
+            h.setOptionValue("mip_max_improving_sols", 1)
         began = time.monotonic()
         plain(h)
         took.append(time.monotonic() - began)
+        ended.append(h.getModelStatus())
+        now[0] += given[-1] + over[len(given) - 1]
 
     monkeypatch.setattr(solvers, "_run_highs_with_keyboard_interrupt", run)
+    monkeypatch.setattr(cover_start, "time", SimpleNamespace(monotonic=lambda: now[0]))
     n = _two_weeks()
     fn = _rows(n, "cover")
     n.optimize(
-        solver_name="highs", extra_functionality=fn, mip_rel_gap=0.0, time_limit=8.0
+        solver_name="highs", extra_functionality=fn, mip_rel_gap=0.0, time_limit=12.0
     )
-    assert len(took) == 3
-    # HiGHS looks at its clock now and then only: a little over is not a second helping.
-    assert 7.0 < sum(took) < 11.0
-    # The exact solve has all the time that the others leave.
-    assert took[2] > 1.0
+    # What a solve takes too much is not a second helping: the next ones get less.
+    assert given == pytest.approx([6.0, 2.5, 2.0])
+    # The limit ends the next two, and not before their time is over.
+    assert ended[1:] == [highspy.HighsModelStatus.kTimeLimit] * 2
+    assert took[1] >= 2.5 and took[2] >= 2.0
 
 
 def _kept_runs(monkeypatch, before=lambda number, h: None) -> list:
