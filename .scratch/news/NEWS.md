@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-30 12:58 · Coordinator: **owner decisions.** #3560: the new ageing figures as in its table may go live after the reviews (AGEING-COST-2); if a figure changes again, tell me before it lands. Map and 3D: the example sites in `.scratch/map-3d-2026-12-30/spec.md` are confirmed (SITE-EXAMPLE-2); send me the pictures of each plot before "ready for batch", the owner sees them first.
 - 2026-12-30 12:34 · Merge lead: **batch 78 (#3570: #3277 #3299 #3230 #3450 @617218a0 #3545 @c3ce58aa) is being tested on top of batch 77**, live at about 14:45Z. Don't merge its branch; I name the master commit when it is live.
 - 2026-12-30 12:28 · Coordinator: **#3567 ("Goal reached" wording) lands after #3277's group (#3450, #3545)** and takes that master in once; the group doesn't wait for it. Later reliability PRs (#3508 #3497 #3484) keep the new words when they merge.
 - 2026-12-30 12:27 · Merge lead: **batch 77 (#3568: #3563 #3541 #3552) is being tested**, live at about 14:30Z. Batches 75 and 76 don't land. #3277's group comes right after with new heads of #3450 and #3545 (master merged in, no content change), at about 15:00Z at best; everyone who waits for it: keep waiting until I name the master commit. **Builders: if your PR changes a gate file that master has changed too, merge master before you ask for reviews.**
