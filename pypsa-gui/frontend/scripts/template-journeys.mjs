@@ -42,7 +42,9 @@ const args = process.argv.slice(2)
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback }
 const mode = opt('mode', 'short')
 assert(['short', 'full'].includes(mode), '--mode must be short or full')
-const SHORT_BUDGET_S = 300
+// A study draws until its goal is decided (E4-32), up to 256,000 draws: the longest template takes 211 s on a fast CI
+// runner and over 300 s on a slow one. Accuracy goes before speed here (ACCURACY-FIRST-1).
+const SHORT_BUDGET_S = 900
 // A wait on a UI condition (an element appears, enables, opens). It returns the moment the condition holds, so a
 // generous bound costs nothing on a fast run and stops a loaded CI runner failing a step on timing.
 const UI_WAIT_MS = 30000
@@ -557,7 +559,7 @@ async function journey(t) {
       // The microgrids' solar and wind have no failure data: the verdict names them instead of deciding (#3264).
       // The data centres' figure rests on a range (how often several gensets fail together), so its sentence gives "h a year";
       // what the study assumes about a unit's size stands right after the verdict (#3377).
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|Shortfall: \d+(\.\d+)? h a year|No reliability goal is set|No reliability verdict for this site type|^Not decided(, if .+ \(assumed\))?\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
+      assert.match(verdict, /\d+(\.\d+)? h\/yr|Shortfall: \d+(\.\d+)? h a year|No reliability goal set|No reliability verdict for this site type|^Reliability goal not decided(, if .+ \(assumed\))?\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)

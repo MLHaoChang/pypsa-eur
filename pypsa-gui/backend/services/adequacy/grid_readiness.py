@@ -2831,7 +2831,7 @@ def _lole_row(inp: _Inputs) -> dict:
         return unknown(STUDY_UNREADABLE)
     if payload is None or mean is None or years is None or years <= 0:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
-                       else "The reliability study did not certify a Monte-Carlo LOLE")
+                       else "The reliability study has no Monte-Carlo LOLE")
     if inp.study_corrected:
         from services.adequacy.engine_revision import cause_text
         from services.adequacy.front_words import corrected_text
@@ -2881,7 +2881,7 @@ def _lole_row(inp: _Inputs) -> dict:
             why += f"; {', '.join(chained)} feeds a must-stay-on bus through a bus with no supply, which has no bound"
         if payload.get("verdict") in ("inconclusive", "fail") and verdict == "pass":
             verdict = "warn"
-            why += f"; the reliability study did not certify a pass ({payload.get('verdict')})"
+            why += f"; the reliability study did not show the goal reached ({payload.get('verdict')})"
         if held:
             # DC COH 03 (GK A 51): both measures in plain words, one sentence
             # each: the expected shortfall against the goal first, then each
@@ -3818,8 +3818,13 @@ def connection_ramp(project) -> float | None:
     except (OSError, ValueError, KeyError) as exc:
         logger.warning("connection_ramp: project inputs unreadable: %s", exc, exc_info=True)
         raise RampUnreadable(RAMP_UNREADABLE.format("the project's network cannot be read")) from exc
-    prof, error = _load_profile(profile, (codes,))
-    inp = _Inputs(d, n, prof, error, None, None)
+    return ramp_in(d, n, *_load_profile(profile, (codes,)))
+
+
+def ramp_in(project_dir, n, profile=None, profile_error=None) -> float | None:
+    """``connection_ramp`` for a caller that holds the project's folder and network. ``profile`` and ``profile_error``:
+    the grid code's, for ``_Inputs``; the limit itself is the study basis's."""
+    inp = _Inputs(project_dir, n, profile, profile_error, None, None)
     if grid_case(inp) == "islanded":
         return None
     row = _ramp_row(inp)

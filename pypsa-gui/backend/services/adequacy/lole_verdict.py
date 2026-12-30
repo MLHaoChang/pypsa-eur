@@ -73,6 +73,10 @@ __all__ = [
 ]
 
 
+#: Why no number of draws settles a plan whose loads lie apart (E4-38).
+APART_REASON = "some supply can't reach every load"
+
+
 #: ``settle_reason`` where the two results of BATTERY-RELIEF-2 (B5) disagree.
 ONE_OF_TWO = "the goal is met by only one of the two results, with and without the batteries' help"
 
@@ -227,11 +231,19 @@ def lole_verdict(
         # Below the goal on either arm once these are seen; all of them when
         # the simulation's own range is above it too.
         held = deciding_outages(rare_outages, min(hi, arm) - target)
-        need = max(int(r["draws_needed"]) for r in held)
+        apart = any(r["draws_needed"] is None for r in held)
+        need = max(int(r["draws_needed"] or 0) for r in held)
         if min(hi, arm) - rare_h <= target:
             # The simulation alone would pass: these lines hold it back.
-            out["held_by"] = [r["name"] for r in held]
-        if need > max_draws:
+            out["held_by"] = [r["name"] for r in held if r["draws_needed"] is not None]
+            if apart:
+                out["held_by_also"] = ["apart"]
+                out["held_apart"] = [
+                    r["name"] for r in held if r["draws_needed"] is None
+                ]
+        if apart:
+            out["settle_draws"], out["settle_reason"] = None, APART_REASON
+        elif need > max_draws:
             out["settle_draws"], out["settle_reason"] = (
                 None,
                 (f"beyond the limit of {int(max_draws)} draws"),
@@ -591,12 +603,14 @@ def not_confident_copy(
             f"the draws hold too few outages {outages_of(goal['held_by'])} "
             "to rule them out"
         )
+    if goal.get("held_apart"):
+        event_clause = _apart_text(goal)
     settle = settle_text(goal)
     if goal.get("limit_draws"):
         said = _undecided_text(mc, goal, target_h, lever, years)
     else:
         said = (
-            f"Not decided: no plan was confirmed to meet {target_h:g} h. The "
+            f"Reliability goal not decided: no plan was confirmed to meet {target_h:g} h. The "
             f"nearest, at {lever}, estimates {float(mc['lole_hours']):.3g} h, at "
             f"or below the goal, but the top of its 95% range is "
             f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "
@@ -617,7 +631,7 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     from services.adequacy.rare_outages import quoted
 
     head = (
-        f"Not decided: after {int(mc['n_samples']):,} draws, the most the loop "
+        f"Reliability goal not decided: after {int(mc['n_samples']):,} draws, the most the loop "
         f"makes for one plan, it can't be said whether the plan at {lever} meets "
         f"the goal of at most {target_h:g} h of shortfall{_span(years)}. Its estimate is {float(mc['lole_hours']):.3g} h, "
         f"{range_text(goal, 1.0)}. "
@@ -637,6 +651,14 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     )
 
 
+def _apart_text(goal: dict) -> str:
+    """Of the parts of a site that no open connection joins (E4-38)."""
+    return (
+        f"no open connection {' or '.join(goal['held_apart'])}, so a surplus in one part may hide a shortfall in "
+        "another"
+    )
+
+
 def _draws_wanted(goal: dict) -> str:
     """How many draws would decide a plan; no count above the most that the app makes."""
     if int(goal["settle_draws"]) <= int(goal.get("limit_draws") or goal["settle_draws"]):  # fmt: skip
@@ -651,6 +673,10 @@ def _held_by_also(goal: dict) -> str:
     from services.adequacy.rare_outages import quoted
 
     said = ""
+    if goal.get("held_apart"):
+        said += (
+            f"N{_apart_text(goal)[1:]}. Join the parts, or study each one on its own. "
+        )
     if goal.get("held_by"):
         said += (
             f"Outages of {quoted(goal['held_by'])} are too rare to draw often enough. "
@@ -668,9 +694,9 @@ def _held_by_also(goal: dict) -> str:
 
 
 def in_period(why: str, period) -> str:
-    """``why`` of the period the verdict is about. "Not decided" stays in front: the page and the workbook put what a
+    """``why`` of the period the verdict is about. "Reliability goal not decided" stays in front: the page and the workbook put what a
     verdict assumes right after it."""
-    head = "Not decided: "
+    head = "Reliability goal not decided: "
     if why.startswith(head):
         return f"{head}in the {period} period, {why[len(head) :]}"
     return f"In the {period} period: {why}"
@@ -690,24 +716,24 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
             undecided_text(figures, target_h / years, 1.0), worst["period"]
         )
     if goal.get("settle_reason") == STAGE_MISSING:
-        return f"Not decided: {STAGE_MISSING}, so the goal could not be checked in each one. {FAULT_NEXT}"
+        return f"Reliability goal not decided: {STAGE_MISSING}, so the goal could not be checked in each one. {FAULT_NEXT}"
     if goal.get("undecided_by_start"):
-        return f"Not decided: {goal['settle_reason']}."
+        return f"Reliability goal not decided: {goal['settle_reason']}."
     if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING):
-        return f"Not decided: {goal['settle_reason']}. Run the study again to the end."
+        return f"Reliability goal not decided: {goal['settle_reason']}. Run the study again to the end."
     where = range_text(
         {"range_h": [None if x is None else x / years for x in goal["range_h"]]}, 1.0
     )
     if goal.get("settle_reason") == ONE_OF_TWO:
         return (
-            f"Not decided: {ONE_OF_TWO}. The shortfall is {where}/yr, and the goal is {target_h / years:.3g} h/yr. "
+            f"Reliability goal not decided: {ONE_OF_TWO}. The shortfall is {where}/yr, and the goal is {target_h / years:.3g} h/yr. "
             "State which connection limits the site, or plan a little more supply."
         )  # fmt: skip
     drawn = f"{int(res['n_samples']):,} simulated draws"
     head = (
-        f"Not decided: stopped after {drawn}. "
+        f"Reliability goal not decided: stopped after {drawn}. "
         if goal.get("stopped")
-        else f"Not decided: after {drawn}, the most there are, it is not clear whether the goal is met. "
+        else f"Reliability goal not decided: after {drawn}, the most there are, it is not clear whether the goal is met. "
     ) + (
         f"The estimate is {float(res['lole_hours']) / years:.3g} h/yr without supply, {where}/yr, "
         f"and the goal is {target_h / years:.3g} h/yr. "
