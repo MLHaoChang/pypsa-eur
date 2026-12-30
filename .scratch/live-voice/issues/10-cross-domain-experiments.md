@@ -3,7 +3,7 @@
 
 # Typed cross-domain experimentation and resumable task advancement
 
-Status: ready-for-agent; commercial/settings: unsupported from chat (PR1, GK B option C, 2026-12-19), adapter open pending an owner decision (options A/B below); reliability/studies: unsupported from chat (PR2, GK B option A, 2026-12-19), adapter open (option B below needs an owner decision); left: commercial and reliability adapters, GridSpine (PR3) adapter
+Status: ready-for-agent; commercial/settings: unsupported from chat (PR1, GK B option C, 2026-12-19), adapter open pending an owner decision (options A/B below); reliability/studies: unsupported from chat (PR2, GK B option A, 2026-12-19), adapter open (option B below needs an owner decision); left: commercial and reliability adapters, GridSpine (PR3) adapter; partly done (#2986, #2997, #3008, #3033), checked 2026-12-30; left: Chat experiments now cover network and one commercial sensitivity step, reliability stays refused by owner choice, but the GridSpine kind is still not supported.
 Model: Opus
 Previous status: ready-for-agent
 Progress: Network experiment persistence, prepare, compare, two-case admission shipped; commercial, reliability, GridSpine execution adapters and resume absent

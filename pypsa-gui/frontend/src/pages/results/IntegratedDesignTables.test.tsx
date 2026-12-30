@@ -35,14 +35,14 @@ describe('IntegratedDesignTables', () => {
 
   it('puts a figure under its own column, with the goal beside it', () => {
     show(tables('reached'))
-    expect(heads('design-before-after')).toEqual(['Figure', 'As first dimensioned', 'With upgrades', 'Goal'])
+    expect(heads('design-before-after')).toEqual(['Figure', 'As first sized', 'With upgrades', 'Goal'])
     expect(cells(rowsOf('design-before-after')[0])).toEqual(
       ['Expected shortfall of the critical load', '9.0 h a year8.0 to 10.0', '1.0 h a year0.5 to 2.0', 'at most 3 h a yearreached'])
   })
 
   it('has a column for the period only when the design has periods', () => {
     const t = tables('two_goals_staged')
-    show({ ...t, before: 'As first dimensioned' })
+    show({ ...t, before: 'As first sized' })
     expect(heads('design-before-after')[1]).toBe('Period')
     const width = (r: Element) => [...r.children].reduce((n, c) => n + (c as HTMLTableCellElement).colSpan, 0)
     expect(new Set(rowsOf('design-before-after').map(width))).toEqual(new Set([5]))
@@ -77,6 +77,11 @@ describe('IntegratedDesignTables', () => {
     const lists = [...screen.getByTestId('design-checks').querySelectorAll('details')]
     expect(lists.map(x => [...x.querySelectorAll('li')].map(l => l.textContent))).toEqual(
       [['grid fault level'], ['cable length', 'transformer impedance']])
+    expect(lists.map(x => x.querySelector('summary')!.textContent)).toEqual(['1 assumed value', '2 assumed values'])
+    cleanup()
+    const t = tables('grid_checks')
+    show({ ...t, checks: { ...t.checks, rows: t.checks.rows.map(r => ({ ...r, assumed: { ...r.assumed, more: 4 } })) } })
+    expect(screen.getByTestId('design-checks').querySelector('summary')!.textContent).toBe('5 assumed values')
   })
 
   it('says how many rows the backend left out', () => {
@@ -87,7 +92,7 @@ describe('IntegratedDesignTables', () => {
 
   it('shows a site without upgrades once', () => {
     show(tables('no_upgrade'))
-    expect(heads('design-before-after')).toEqual(['Figure', 'As first dimensioned', 'Goal'])
+    expect(heads('design-before-after')).toEqual(['Figure', 'As first sized', 'Goal'])
     expect(new Set(rowsOf('design-before-after').map(r => r.children.length))).toEqual(new Set([3]))
     expect(screen.getByText('Figures and cost')).toBeTruthy()
   })

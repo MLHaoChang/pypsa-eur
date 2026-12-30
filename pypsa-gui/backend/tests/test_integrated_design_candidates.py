@@ -214,6 +214,20 @@ def by_id(n, template=None):
     return got, {c.id: c for c in got.candidates}
 
 
+@pytest.mark.parametrize("inflation", [0.0, 0.03])
+def test_the_second_transformer_costs_the_project_what_the_design_said(inflation):
+    """Its row in the project gives the same yearly cost, at a rate that is not the library's."""
+    from services.solver.periodized_costs import periodized_capital_costs
+
+    cfg = SolverConfig(discount_rate=0.10, inflation_rate=inflation, annuity_rate_basis="real")  # fmt: skip
+    got = offer(T.BUILDERS[DC](), cfg)
+    (c,) = [x for x in got.candidates if x.id == TR2]
+    row = got.network.links.loc[TR2]
+    assert row.discount_rate == 0.10
+    yearly = periodized_capital_costs(got.network, cfg)["links"][TR2]["fixed_cost"]
+    assert yearly * row.p_nom == pytest.approx(c.annual_cost_eur)
+
+
 def test_every_unit_is_annualised_at_the_rate_of_the_project():
     """By hand: capex × annuity over the life of the transformer, plus its upkeep."""
     from gridspine.templates.campus_assets import load_asset_library, value

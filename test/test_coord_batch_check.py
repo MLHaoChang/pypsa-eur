@@ -75,6 +75,7 @@ class Hub:
         (self.bin / "gh").write_text(FAKE_GH)
         (self.bin / "gh").chmod(0o755)
         self.api = {}
+        self.listing = True  # GitHub answers for the list of open PRs
         self.remote.mkdir()
         git(self.remote, "init", "-q", "-b", "master")
         git(self.remote, "config", "user.email", "t@example.com")
@@ -183,8 +184,15 @@ class Hub:
         self.api[f"actions/runs?head_sha={head}"]["workflow_runs"].clear()
         self.test_run(head, 100, jobs, **run)
 
+    def open_list(self):
+        prs = [v for k, v in self.api.items() if re.fullmatch(r"pulls/\d+", k)]
+        return [pr for pr in prs if pr["state"] == "open"]
+
     def premerge(self, number=BATCH, **env):
-        (self.bin / "api.json").write_text(json.dumps(self.api))
+        api = dict(self.api)
+        if self.listing:
+            api.setdefault("pulls?state=open", self.open_list())
+        (self.bin / "api.json").write_text(json.dumps(api))
         git(self.clone, "pull", "-q")
         return subprocess.run(
             ["bash", "scripts/coord/premerge.sh", str(number)],
@@ -1504,6 +1512,22 @@ def test_history_that_cannot_be_fetched_blocks_if_it_matters(either_hub, remote_
         assert SIDE in res.stdout
 
 
+def test_a_cut_on_master_s_side_alone_blocks(either_hub):
+    """The batch's head does not hold the cut commit, so only master's walk does."""
+    hub = either_hub
+    a, _ = side_by_side(hub)
+    land(hub, a)
+    git(hub.remote, "checkout", "-q", "-b", "aside", "master")
+    hub.commit({})
+    lost = hub.commit({})
+    git(hub.remote, "checkout", "-q", "master")
+    git(hub.remote, "merge", "-q", "--no-ff", "-m", "aside", "aside")
+    git(hub.clone, "fetch", "-q", "origin")
+    for repo in (hub.remote, hub.clone):
+        (repo / ".git/shallow").write_text(f"{lost}\n")
+    hub.blocked(NOT_HELD + "(a) the clone lacks history")
+
+
 def test_premerge_s_own_shallow_fetch_does_not_block(hub):
     old = git(hub.remote, "rev-parse", "HEAD")
     script = hub.remote / "scripts/coord/premerge.sh"
@@ -1634,3 +1658,319 @@ def test_the_second_batch_needs_its_own_full_run(either_hub, run):
     hub.replace_run(b, **run)
     res = hub.premerge()
     assert res.returncode == 1 and SIDE in res.stdout, res.stdout + res.stderr
+
+
+def stacked(hub, number, files, on, **extra):
+    """A member PR whose branch starts at ``on``."""
+    git(hub.remote, "checkout", "-q", "-B", f"claude/pr-{number}", on)
+    sha = hub.commit(files)
+    git(hub.remote, "checkout", "-q", "master")
+    return approved(hub, number, sha, **extra)
+
+
+def approved(hub, number, sha, **extra):
+    notes = [f"{who} OK @{sha}: checked" for who in ("GK", "SECOND PASS", "SECURITY")]
+    return hub.pull(number, f"claude/pr-{number}", sha, comments=notes, **extra)
+
+
+def passes(hub):
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+def needs(upper, lower):
+    return f"#{upper} holds commits of open #{lower} up to "
+
+
+def test_a_member_needs_the_open_pr_it_was_built_on(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, one))
+    hub.blocked(needs(2, 1))
+
+
+def test_a_pr_that_others_are_built_on_can_be_merged_alone(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    stacked(hub, 2, {"gridspine/g.py": "g\n"}, one)
+    hub.batch(one)
+    passes(hub)
+
+
+def test_only_the_lower_pr_is_needed_not_another_one_built_on_it(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    two = stacked(hub, 2, {"gridspine/g.py": "g\n"}, one)
+    stacked(hub, 3, {"gridspine/h.py": "h\n"}, one)
+    hub.batch(two)
+    res = hub.premerge()
+    assert needs(2, 1) in res.stdout, res.stdout + res.stderr
+    assert "open #3" not in res.stdout
+
+
+@pytest.mark.parametrize("together", [True, False])
+def test_a_lower_pr_that_moved_on_is_still_needed(hub, together):
+    """The order in the batch does not matter: every member is reviewed in full."""
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    two = stacked(hub, 2, {"gridspine/g.py": "g\n"}, one)
+    moved = stacked(hub, 1, {"gridspine/h.py": "h\n"}, one)
+    hub.batch(two, *([moved] if together else []))
+    passes(hub) if together else hub.blocked(needs(2, 1))
+
+
+def test_the_lower_pr_may_have_the_higher_number(hub):
+    two = hub.member(2, {"gridspine/f.py": "f\n"})
+    hub.batch(stacked(hub, 1, {"gridspine/g.py": "g\n"}, two))
+    hub.blocked(needs(1, 2))
+
+
+@pytest.mark.parametrize("members", [(1,), (2,), (1, 2)])
+def test_two_prs_that_merged_each_other_go_together(hub, members):
+    starts = {n: hub.member(n, {f"gridspine/f{n}.py": "f\n"}) for n in (1, 2)}
+    heads = {}
+    for n, other in ((1, 2), (2, 1)):
+        git(hub.remote, "checkout", "-q", f"claude/pr-{n}")
+        git(hub.remote, "merge", "-q", "--no-ff", "--no-edit", starts[other])
+        heads[n] = approved(hub, n, git(hub.remote, "rev-parse", "HEAD"))
+        git(hub.remote, "checkout", "-q", "master")
+    hub.batch(*(heads[n] for n in members))
+    if len(members) == 2:
+        passes(hub)
+    else:
+        hub.blocked(needs(members[0], 3 - members[0]))
+
+
+def test_a_lower_pr_in_the_batch_below_that_has_not_landed_counts(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    two = stacked(hub, 2, {"gridspine/g.py": "g\n"}, one)
+    hub.batch(one, branch="claude/batch-w")
+    hub.batch(two, start="claude/batch-w")
+    passes(hub)
+
+
+def test_a_lower_pr_that_has_landed_is_not_needed(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    two = stacked(hub, 2, {"gridspine/g.py": "g\n"}, one)
+    git(hub.remote, "merge", "-q", "--no-ff", "--no-edit", one)
+    hub.api["pulls/1"]["state"] = "closed"
+    hub.batch(two)
+    passes(hub)
+
+
+def test_a_draft_is_needed_too(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    hub.api["pulls/1"]["draft"] = True
+    hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, one))
+    hub.blocked(needs(2, 1))
+
+
+def test_the_second_page_of_open_prs_is_read(hub):
+    base = git(hub.remote, "rev-parse", "master")
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    two = stacked(hub, 2, {"gridspine/g.py": "g\n"}, one)
+    hub.batch(two)
+    fillers = []
+    for n in range(1000, 1100):
+        hub.pull(n, f"claude/pr-{n}", base)
+        fillers.append(hub.api.pop(f"pulls/{n}"))
+    hub.api["pulls?state=open"] = fillers + hub.open_list()
+    hub.blocked(needs(2, 1))
+
+
+@pytest.mark.parametrize(
+    "answer,why",
+    [
+        (None, "GitHub gave no list of the open PRs"),
+        ({"message": "no"}, "GitHub gave no list of the open PRs"),
+        ([], "lacks a member of this batch"),
+    ],
+)
+def test_without_the_open_prs_nothing_passes(hub, answer, why):
+    hub.batch(hub.member(1, {"gridspine/f.py": "f\n"}))
+    hub.listing = False
+    if answer is not None:
+        hub.api["pulls?state=open"] = answer
+    hub.blocked(why)
+
+
+def test_an_open_pr_whose_head_cannot_be_fetched_blocks(hub):
+    hub.batch(hub.member(1, {"gridspine/f.py": "f\n"}))
+    lost = {**hub.api["pulls/1"], "number": 9}
+    lost["head"] = {**lost["head"], "sha": "0" * 39 + "1"}
+    hub.api["pulls?state=open"] = [*hub.open_list(), lost]
+    hub.blocked("#9's head")
+
+
+def test_an_open_pr_with_a_history_of_its_own_blocks_nothing(hub):
+    hub.batch(hub.member(1, {"gridspine/f.py": "f\n"}))
+    tree = git(hub.remote, "rev-parse", "master^{tree}")
+    alone = git(hub.remote, "commit-tree", tree, "-m", "no parent")
+    hub.pull(9, "claude/pr-9", alone)
+    passes(hub)
+
+
+def test_an_open_pr_whose_history_stays_cut_blocks(hub):
+    far = hub.member(9, {"gridspine/f.py": "f\n"})
+    hub.batch(hub.member(1, {"gridspine/g.py": "g\n"}))
+    cut(hub, far)
+    gone = {**hub.api["pulls/9"], "number": 99}
+    # One ref that is not there fails the whole fetch, so nothing is unshallowed.
+    hub.api["pulls?state=open"] = [*hub.open_list(), gone]
+    hub.blocked("#9's history does not reach master")
+
+
+def test_two_open_prs_with_one_head_do_not_cancel_each_other(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    approved(hub, 5, one)
+    hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, one))
+    hub.blocked(needs(2, 1))
+
+
+def test_an_open_pr_s_history_is_fetched_before_it_is_read(hub):
+    far = hub.member(9, {"gridspine/f.py": "f\n"})
+    hub.batch(hub.member(1, {"gridspine/g.py": "g\n"}))
+    cut(hub, far)
+    passes(hub)
+    assert complete(hub)
+
+
+def holds(sha, member=2, other=1):
+    return f"HOLDS #{member} #{other} @{sha}: read by the reviewers"
+
+
+def carried(hub, path="gridspine/f.py"):
+    """#2 is built on two commits of open #1; the first and the second."""
+    first = hub.member(1, {path: "f\n"})
+    second = stacked(hub, 1, {"gridspine/h.py": "h\n"}, first)
+    hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, second))
+    return first, second
+
+
+def say(hub, *lines):
+    hub.api[f"pulls/{BATCH}"]["body"] = "\n".join(["Members.", *lines])
+
+
+def oks(sha, *who):
+    return [f"{w} OK @{sha}: checked" for w in who or ("GK", "SECOND PASS")]
+
+
+def test_a_holds_line_passes_on_reviews_at_its_sha(hub):
+    _, second = carried(hub)
+    hub.blocked(f"#2 holds commits of open #1 up to {second}, ")
+    hub.comments(1, *oks(second))
+    say(hub, holds(second))
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (
+        f"up to {second}: accepted, reviewed there (GK, SECOND PASS): read"
+        in res.stdout
+    )
+
+
+@pytest.mark.parametrize(
+    "notes,why",
+    [
+        (lambda a, b: oks(b, "GK"), "no SECOND PASS OK"),
+        (lambda a, b: oks(b, "SECOND PASS"), "no GK OK"),
+        (lambda a, b: oks(a), "no GK, SECOND PASS OK"),
+        (lambda a, b: oks(b[:12]), "no GK, SECOND PASS OK"),
+        (lambda a, b: [*oks(b), f"GK NOT OK @{b}: no"], "GK NOT OK on #1"),
+        (
+            lambda a, b: [*oks(b), f"UX NOT OK @{a}: no", f"UX OK @{a}: yes"],
+            "UX NOT OK on #1",
+        ),
+        (lambda a, b: [*oks(b), "GK: NOT OK, see above"], "GK NOT OK on #1"),
+    ],
+)
+def test_a_holds_line_needs_complete_reviews_at_its_sha(hub, notes, why):
+    first, second = carried(hub)
+    hub.comments(1, *notes(first, second))
+    say(hub, holds(second))
+    hub.blocked(f"HOLDS refused: {why}")
+
+
+def test_an_ok_from_another_login_does_not_count(hub):
+    _, second = carried(hub)
+    hub.comments(1, *oks(second), login="someone")
+    say(hub, holds(second))
+    hub.blocked("HOLDS refused: no GK, SECOND PASS OK")
+
+
+def test_security_is_needed_where_a_boundary_asks(hub):
+    _, second = carried(hub, "requirements.txt")
+    hub.comments(1, *oks(second))
+    say(hub, holds(second))
+    hub.blocked("HOLDS refused: no SECURITY OK")
+    hub.comments(1, *oks(second, "GK", "SECOND PASS", "SECURITY"))
+    passes(hub)
+
+
+def test_comments_that_cannot_be_read_refuse_the_line(hub):
+    _, second = carried(hub)
+    del hub.api["issues/1/comments"]
+    say(hub, holds(second))
+    hub.blocked("HOLDS refused: #1's reviews could not be read")
+
+
+def test_a_holds_line_does_not_cover_a_newer_commit(hub):
+    first, second = carried(hub)
+    hub.comments(1, *oks(first))
+    say(hub, holds(first))
+    hub.blocked(f"@{first} is not the newest commit of #1 that is held")
+
+
+def test_a_holds_line_may_not_name_a_later_commit_of_the_lower_pr(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, one))
+    later = stacked(hub, 1, {"gridspine/h.py": "h\n"}, one)
+    hub.comments(1, *oks(one), *oks(later))
+    say(hub, holds(later))
+    hub.blocked(f"@{later} is not the newest commit of #1 that is held")
+
+
+def test_an_ok_on_a_later_commit_says_nothing_about_the_one_held(hub):
+    bad = hub.member(1, {"gridspine/f.py": "f\n"})
+    hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, bad))
+    fixed = stacked(hub, 1, {"gridspine/f.py": "fixed\n"}, bad)
+    hub.comments(1, f"GK NOT OK @{bad}: wrong", *oks(fixed))
+    say(hub, holds(fixed))
+    hub.blocked(needs(2, 1))
+
+
+def test_a_sha_off_the_lower_prs_chain_covers_nothing(hub):
+    _, second = carried(hub)
+    mine = hub.api["pulls/2"]["head"]["sha"]
+    hub.comments(1, *oks(second), *oks(mine))
+    say(hub, holds(mine))
+    hub.blocked(f"@{mine} is not the newest commit of #1")
+
+
+@pytest.mark.parametrize(
+    "line,why",
+    [
+        (lambda sha: holds(sha[:12]), "is not a HOLDS"),
+        (lambda sha: f"HOLDS #2 @{sha}: x", "is not a HOLDS"),
+        (lambda sha: holds(sha, member=7), "HOLDS #7 #1 is not needed"),
+        (lambda sha: holds(sha, other=7), "HOLDS #2 #7 is not needed"),
+        (lambda sha: f"```\n{holds(sha)}\n```", "up to"),
+        (lambda sha: f"````\n```\n{holds(sha)}\n````", "up to"),
+        (lambda sha: f"<!--\n{holds(sha)}\n-->", "up to"),
+        (lambda sha: f"  {holds(sha)}", "up to"),
+    ],
+)
+def test_a_line_that_is_wrong_or_not_read_covers_nothing(hub, line, why):
+    _, second = carried(hub)
+    hub.comments(1, *oks(second))
+    say(hub, line(second))
+    hub.blocked(why)
+
+
+def test_the_environment_waives_no_held_commit(hub):
+    _, second = carried(hub)
+    hub.comments(1, *oks(second))
+    hub.blocked("does not name a member", PREMERGE_WAIVE=holds(second))
+
+
+def test_a_holds_line_replaces_no_review_of_the_member(hub):
+    _, second = carried(hub)
+    hub.comments(1, *oks(second))
+    hub.comments(2)
+    say(hub, holds(second))
+    hub.blocked("#2 is not fully reviewed")

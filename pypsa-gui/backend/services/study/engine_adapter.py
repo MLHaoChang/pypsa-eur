@@ -574,7 +574,8 @@ def engine_ready(n) -> bool:
     from services.asset_schema.derive import has_parts
     from services.commercial.lp_bindings import META_LINKS
 
-    if not (getattr(n, "meta", None) or {}).get(META_LINKS):
+    record = (getattr(n, "meta", None) or {}).get(META_LINKS)
+    if not isinstance(record, dict) or not record:
         return False
     su = n.storage_units
     return all(has_parts("StorageUnit", su.loc[name]) for name in su.index)

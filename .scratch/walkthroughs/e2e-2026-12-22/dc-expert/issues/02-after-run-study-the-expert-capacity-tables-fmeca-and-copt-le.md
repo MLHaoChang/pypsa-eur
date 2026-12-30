@@ -1,6 +1,6 @@
 # After Run study the Expert capacity tables, FMECA and COPT leave out what the study built
 
-Status: FMECA, COPT and Monte Carlo fixed (PR 1); the capacity tables are open (PR 2, see `pr1-handoff.md`)
+Status: FMECA, COPT and Monte Carlo fixed (PR 1); the capacity tables are open (PR 2, see `pr1-handoff.md`); partly done (#3085), checked 2026-12-30; left: After Run study, the Expert capacity tables still show nothing built although the headline figures include new equipment (risk tables are fixed).
 Severity: major
 Area: data-centre template, Expert mode (e2e-2026-12-22)
 Evidence: walk (seen in the app and checked against the API)

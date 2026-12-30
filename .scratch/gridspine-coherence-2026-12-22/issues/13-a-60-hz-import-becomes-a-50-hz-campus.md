@@ -3,7 +3,7 @@
 
 # 13 A 60 Hz import becomes a 50 Hz campus
 
-Status: ready-for-agent
+Status: done (#3074); merged 2026-12-25, checked against master 2026-12-30
 Size: S
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555
