@@ -10,8 +10,8 @@ Run once, not by the tests::
 
 PV (per kW installed) is the file's PVGIS column; wind output (per kW) is the
 notebook's power curve on its PVGIS wind speed times 1.059. The load is a
-stand-in with the measured year's peak, lowest hour and energy (three totals)
-and none of its hourly values. ``--measured-load`` keeps the file's own load, for a local run that is
+made-up one with the measured year's peak, lowest hour and energy (three totals)
+and none of its hourly values: its shape is this script's own formula. ``--measured-load`` keeps the file's own load, for a local run that is
 not stored.
 """
 
@@ -33,7 +33,7 @@ def wind_pu(speed: float) -> float:
     return max(0.0, -math.log(math.exp(-alpha) + math.exp(-alpha * raw)) / alpha)
 
 
-def stand_in_load() -> list[float]:
+def made_up_load() -> list[float]:
     """A winter-peaking year with a morning and an evening peak, with the three totals above."""
     shape = []
     for h in range(8760):
@@ -62,7 +62,7 @@ def main(source: str, out: str, measured: bool) -> None:
     with open(source, encoding="utf-8") as fh:
         rows = list(csv.reader(fh))[2:]
     assert len(rows) == 8760
-    load = [float(r[1]) for r in rows] if measured else stand_in_load()
+    load = [float(r[1]) for r in rows] if measured else made_up_load()
     with open(out, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
         gz.write(b"load_mw,pv_pu,wind_pu\n")
         for r, kw in zip(rows, load):

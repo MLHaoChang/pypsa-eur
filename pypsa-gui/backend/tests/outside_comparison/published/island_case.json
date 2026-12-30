@@ -1,5 +1,5 @@
 {
-  "source": "Sizes, costs, losses and power curve: Microgrids.py, commit 289da9f, MIT, examples/Microgrid_Wind-Solar.ipynb, a demonstration notebook with real load and round-number costs, not a published design study. PV and wind series: PVGIS (c) European Union, CC BY 4.0, 2016, as shipped with that notebook. Load: a stand-in our script generates; the notebook's measured load is not stored (its licence was not found). Electrical data: pandapower's standard type library (BSD-3). Layout and lengths: ours, made for this comparison.",
+  "source": "Sizes, costs, losses and power curve: Microgrids.py, commit 289da9f, MIT, examples/Microgrid_Wind-Solar.ipynb, a demonstration notebook with real load and round-number costs, not a published design study. PV and wind series: PVGIS (c) European Union, CC BY 4.0, 2016, as shipped with that notebook. Load: made up, by our script from its own formula, with the measured year's peak, lowest hour and energy; the notebook's measured load is not stored (its licence was not found). Electrical data: pandapower's standard type library (BSD-3). Layout and lengths: ours, made for this comparison.",
   "discount_rate": 0.05,
   "diesel_usd_per_mwh": 260.0,
   "diesel_usd_per_mwh_note": "0.240 l/kWh at 1 $/l, plus O&M 0.02 $/kW per running hour, charged per MWh of output (an LP has no running hours)",
