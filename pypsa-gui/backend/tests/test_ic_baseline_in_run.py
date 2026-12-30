@@ -401,7 +401,8 @@ def test_a_record_that_does_not_say_keeps_the_whole_reservation(
 def test_the_settle_is_clamped_to_the_reservation_and_idempotent(envelope):
     assert (
         run_envelope.settle_case_solves(
-            "task.json", "solve.2", run_envelope.CASE_BASELINE_SOLVES + 3)
+            "task.json", "solve.2", run_envelope.CASE_BASELINE_SOLVES + 3
+        )
         == run_envelope.CASE_BASELINE_SOLVES
     )
     assert envelope["counted"] == []  # nothing changed

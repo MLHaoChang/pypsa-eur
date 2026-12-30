@@ -281,7 +281,10 @@ def test_v3_differs_from_v2_only_by_the_case_solves_and_the_budget_they_need():
     )
     assert (v2.pop("version"), v3.pop("version")) == (2, 3)
     a, b = v2["envelope"], v3["envelope"]
-    assert (a["budget"].pop("solves"), b["budget"].pop("solves")) == (9, run_envelope.CAPS["solves"])
+    assert (a["budget"].pop("solves"), b["budget"].pop("solves")) == (
+        9,
+        run_envelope.CAPS["solves"],
+    )
     (old,), (new,) = (
         [r for r in e["runs"] if r["tool"] == "run_investment_case"] for e in (a, b)
     )
