@@ -54,6 +54,7 @@ import CarrierPanel from './properties/CarrierPanel'
 import ShuntPanel from './properties/ShuntPanel'
 import AssetFootprintEditor from '../components/AssetFootprintEditor'
 import { useConnectionLimit } from '../pages/hubDesign/useHubData'
+import { fmtPrice } from '../utils/format'
 
 import {
   TOOLTIP_VIEWPORT_MARGIN,
@@ -281,7 +282,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
     return (
       <CardShell
         title={gen.name} badge={gen.carrier}
-        meta={`${gen.p_nom?.toFixed(0) ?? '—'} ${fieldUnit(schema, 'p_nom', 'MW')}${gen.marginal_cost > 0 ? ` · Marginal cost ${gen.marginal_cost} €/MWh` : ''}${gen.p_nom_extendable ? ' · extendable' : ''}`}
+        meta={`${gen.p_nom?.toFixed(0) ?? '—'} ${fieldUnit(schema, 'p_nom', 'MW')}${gen.marginal_cost > 0 ? ` · Marginal cost ${fmtPrice(gen.marginal_cost)}` : ''}${gen.p_nom_extendable ? ' · extendable' : ''}`}
         onEdit={startEdit}
         onDelete={() => delMut.mutate()}
         delPending={delMut.isPending}

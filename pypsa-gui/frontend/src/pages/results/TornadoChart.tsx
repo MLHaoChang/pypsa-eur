@@ -11,7 +11,7 @@
 import { useRef, useState, type ReactNode, type SVGProps } from 'react'
 import toast from 'react-hot-toast'
 import { useElementWidth } from '../../hooks/useElementWidth'
-import { money, SYMBOL } from '../../utils/money'
+import { money, signedChange, signedMoney, SYMBOL } from '../../utils/money'
 import { downloadCSV, ChartActions, ChartFrame, ChartZero, CHART_TICK } from './shared'
 
 export interface TornadoBar {
@@ -26,19 +26,7 @@ export interface TornadoBar {
   swing: number | null
 }
 
-const MINUS = '\u2212'
 const NBSP = '\u00a0'
-
-/** Money with its sign written out: "€ 1.2 m", "−€ 350 k". */
-export function signedMoney(v: number, currency: string): string {
-  return `${v < 0 ? MINUS : ''}${money(v, currency)}`
-}
-
-/** A change against the base case, always signed: "+€ 810 k", "−€ 600 k". */
-export function deltaMoney(v: number, base: number, currency: string): string {
-  const d = v - base
-  return `${d < 0 ? MINUS : '+'}${money(d, currency)}`
-}
 
 /** The value axis: every known result and the base case, padded; `[lo, hi]`. */
 export function tornadoDomain(rows: readonly TornadoBar[], base: number | null): [number, number] | null {
@@ -67,7 +55,7 @@ export function tickText(v: number, step: number, span: number): string {
   const digits = Math.min(3, Math.max(0, Math.ceil(-Math.log10(step / scale) - 1e-9)))
   if (v === 0) return '0'
   const body = (Math.abs(v) / scale).toFixed(digits)
-  return `${v < 0 && Number(body) !== 0 ? MINUS : ''}${body}${suffix}`
+  return `${v < 0 && Number(body) !== 0 ? '-' : ''}${body}${suffix}`
 }
 
 interface End { which: 'Low' | 'High'; input: number; npv: number | null }
@@ -146,7 +134,7 @@ export default function TornadoChart({
 }: TornadoChartProps) {
   const fmt: TornadoFormat = format ?? {
     value: v => signedMoney(v, currency),
-    delta: (v, b) => deltaMoney(v, b, currency),
+    delta: (v, b) => signedChange(v - b, currency),
     swing: v => money(v, currency),
     tick: tickText,
     axis: `${measure}, ${SYMBOL[currency] ?? currency}`,

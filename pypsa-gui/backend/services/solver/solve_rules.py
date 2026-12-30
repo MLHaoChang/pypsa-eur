@@ -250,6 +250,19 @@ def _hourly_removal_unpaid(n, cfg) -> bool:
     return hourly_removal_was_paid(n, cfg)
 
 
+def _smoothing_per_period(n, cfg) -> bool:
+    """E6-25: a floor, flicker limit or backup reserve was met by every battery of the plan together, and each held it in
+    every hour of the plan; now by those in service in each period, each in its own hours. The two differ where a battery
+    is out of service in some period, or where the flicker limit asked for dynamic reactive power in a period in which
+    it no longer counts."""
+    from services.solver import envelope_floors as ef
+    from services.solver.sizing_cuts import pst_leaves_out_a_period
+
+    return bool(len(n.investment_periods)) and (
+        ef.left_out_somewhere(n, ef._floors(cfg)) or pst_leaves_out_a_period(n)
+    )
+
+
 def _fixed_sizes_hold_reserves(n, cfg) -> bool:
     """FIXED-RESERVES-1: with every size fixed, the reserves for running without the grid were left out."""
     from services.solver.held_reserves import reaches
@@ -316,6 +329,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_rings": (1, _margin_rings),
     "margin_battery_control": (1, _margin_battery_control),
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
+    "smoothing_per_period": (1, _smoothing_per_period),
     "fixed_sizes_hold_reserves": (1, _fixed_sizes_hold_reserves),
     "settled_frequency": (1, _settled_frequency),
 }

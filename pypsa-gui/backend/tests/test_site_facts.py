@@ -1240,3 +1240,16 @@ def test_a_data_centre_load_is_known_there_known_absent_or_not_known(
     marker, loads, has
 ):
     assert S.has_data_centre(marker, _own(*loads)) is has
+
+
+def test_the_periods_of_the_swinging_load():
+    n = _net(loads=("it_load", "offices"), periods=(2030, 2035))
+    n.loads_t.p_set["offices"] = 5.0
+    n.loads_t.p_set["it_load"] = 0.0
+    assert S.swing_periods(n) is None  # it takes none in any period
+    n.loads_t.p_set.loc[(2035, n.snapshots[0][1]), "it_load"] = 20.0
+    assert S.swing_periods(n) == [2035]
+    n.loads.at["it_load", "active"] = False
+    assert S.swing_periods(n) is None
+    assert S.swing_periods(_net(loads=("offices",), periods=(2030, 2035))) is None
+    assert S.swing_periods(_net(loads=("it_load",))) is None
