@@ -21,8 +21,9 @@ Not caught, old or new: the report failure leaving the run `running` instead of 
 ## Left to do, largest first
 
 1. Four test workers. `-n auto` counts 2 physical cores on the 4-vCPU runner. Branch
-   claude/test-time-four-workers (2fe35b3e) sets `-n 4`; trial run 52663640873. Workflow file:
-   GK merge rules, Security and second pass 19 must be OK.
+   claude/test-time-four-workers (2fe35b3e) sets `-n 4`; trial run 52663640873 passed all 8 shards:
+   job times 39 to 77 min, longest 77 (recent full runs: longest 93, 86, 79). A smaller gain than
+   hoped until 2 is done. Workflow file: GK merge rules, Security and second pass 19 must be OK.
 2. Split tests/test_built_rings.py (about 2680 s in one file, which would cap a shard with four
    workers). tests/test_line_losses.py imports `_random` from it.
 3. Refresh shard_times.json (tools/refresh_shard_times.py): shard totals ran 5886 to 10677
