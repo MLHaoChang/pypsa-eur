@@ -1,6 +1,6 @@
 # An island is asked for grid data and told to run a study it ran
 
-Status: done (#3203); merged 2026-12-24, checked against master 2026-12-30
+Status: needs-triage; partly done (#3203), checked 2026-12-30; left: On an off-grid site the Expert campus electrical page still asks for the missing grid fault level.
 Severity: minor
 Area: microgrid (e2e walkthrough 2026-12-22)
 

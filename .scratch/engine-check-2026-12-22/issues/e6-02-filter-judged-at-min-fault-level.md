@@ -3,7 +3,7 @@
 
 # E6-02 — The harmonic filter is judged only at the minimum fault level
 
-Status: done (#3358); merged 2026-12-25, checked against master 2026-12-30
+Status: ready-for-human; partly done (#3358), checked 2026-12-30; left: The study does not read the lowest and highest grid fault levels entered on the project's grid connection; it uses only the one bus figure or an assumed one, so the lowest level stays assumed until typed into the campus file.
 Rank: A
 Area: E6
 

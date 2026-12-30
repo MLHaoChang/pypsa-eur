@@ -5,20 +5,23 @@
 
 Checked against master `73d9cac8f` on 2026-12-30. It covers the calculation folders, the other folders, the walkthroughs and the few briefs and notes outside `issues/` that carry an open task.
 
-- Open Status lines checked: **672**
-- Closed now as done: **114**
-- Still open: **558** (A: **109**, B: **154**, C: **295**), of which 97 partly done and 10 not confirmed
-- Of the open ones, 10 are marked as repeating or overlapping a finding in another file
+- Open Status lines checked: **673**
+- Closed now as done: **74**
+- Still open: **599** (A: **114**, B: **173**, C: **312**), of which 138 partly done and 10 not confirmed
+- Of the open ones, 12 are marked as repeating or overlapping a finding in another file
 
 A = a wrong result or a false pass that the app does not say. B = wrong or optimistic where the app says so beside the figure, or too dear or incomplete. C = wording and convenience.
 Repeats were looked for only in part, so the counts are numbers of files, not of separate faults.
 Verdicts come from reading the code and pull requests; no tests were run.
+Every file first closed was read a second time, point by point; 41 went back to open as partly done. One of them, project-workflow E1, was already marked done before this check.
 The integrated design's full plan (more issues and `order.md`) is on the branch [claude/reliability-network-spec](https://github.com/MLHaoChang/pypsa-eur/tree/claude/reliability-network-spec/.scratch/integrated-design), not on master; this page covers only the files on master. Issue numbers repeat between folders and branches, so go by the full file name.
 7 open items are counted above but not listed below.
 
 ## A: wrong result, or a false pass
 
-### Most serious
+### Changes a calculated figure or a verdict
+
+#### Most serious
 
 - Reliability can read "goal met" when it is not: the Reliability tab leaves out the generating units on the grid side; the tab and both sizing loops also leave out the feeders of loads that must stay on (0.50 hours short a year shown, 44.45 by the energy hub study). Open PR #3470 covers the grid side. [e4-13-tab-monte-carlo-grid-never-fails](engine-check-2026-12-22/issues/e4-13-tab-monte-carlo-grid-never-fails.md) — open PR #3470
 - The unit-trip check only tries losing the largest source, so an hour can pass although losing a smaller one would fail. On one test campus, 63 of 119 hours passed and 11 of these fail when the battery is lost instead. [02-unit-trip-runs-every-source](offgrid-running-diesels/issues/02-unit-trip-runs-every-source.md)
@@ -30,7 +33,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Sampling can still report no shortfall when it takes two rare outages together; only single rare units are covered. (partly done) [e4-04-zero-shortfall-run-is-certified](engine-check-2026-12-22/issues/e4-04-zero-shortfall-run-is-certified.md) — open PR #3299
 - With several grid ties of different usable shares, the weak-grid study can allow more import than the site's real limit. [76-weak-pack-split-ignores-p-max-pu](template-e2e/issues/76-weak-pack-split-ignores-p-max-pu.md)
 
-### Engine check
+#### The others
 
 - A single unit whose size is not a whole number of MW is still rounded to 1 MW steps in the capacity table; finer steps apply only to plants of several units. (partly done) [e4-01-copt-one-megawatt-grid](engine-check-2026-12-22/issues/e4-01-copt-one-megawatt-grid.md) — open PR #3304
 - Switched-off or parallel feeder links are now read, but the size of lines and transformers feeding critical load is still not checked. (partly done) [e4-23-single-feeds-that-no-study-counts](engine-check-2026-12-22/issues/e4-23-single-feeds-that-no-study-counts.md) — open PR #3497
@@ -38,159 +41,49 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - The peak check and readiness facts still use the entered size of the grid connection, not the size the solve chose. [e8-15-peak-check-reads-the-entered-size-of-a-sized-link](engine-check-2026-12-22/issues/e8-15-peak-check-reads-the-entered-size-of-a-sized-link.md)
 - With a connection fee, comparing import caps leaves out part of a fixed link's own yearly cost (68.5 million where 65.5 is right), so caps are compared wrongly. [e8-14-import-cap-lever-with-a-connection-fee-drops-the-links-cost](engine-check-2026-12-22/issues/e8-14-import-cap-lever-with-a-connection-fee-drops-the-links-cost.md)
 - An import cap below an already built connection size still reads as saving about EUR 1 million a year that may not exist, with no note. [e8-16-import-cap-below-the-entered-size-is-credited-with-its-yearly-cost](engine-check-2026-12-22/issues/e8-16-import-cap-below-the-entered-size-is-credited-with-its-yearly-cost.md)
-
-### Grid study coherence
-
-- A result marked "not verified" is recorded but the results pages, exports and investment case do not show it, and runs made before the change are not marked. (partly done) [01-old-or-failed-solve-feeds-later-studies](gridspine-coherence-2026-12-22/issues/01-old-or-failed-solve-feeds-later-studies.md)
 - After the plan is solved again, a new campus study can still run with the old equipment ratings without saying so. [02-campus-keeps-old-ratings-after-a-re-solve](gridspine-coherence-2026-12-22/issues/02-campus-keeps-old-ratings-after-a-re-solve.md)
 - On a project without investment years, the failure table still counts switched-off equipment. (partly done) [04-critical-load-availability-ignores-periods](gridspine-coherence-2026-12-22/issues/04-critical-load-availability-ignores-periods.md) — open PR #3466
-- A reliability study still reads as current after the user solves the plan again and the sizes change. [08-reliability-study-survives-a-re-solve](gridspine-coherence-2026-12-22/issues/08-reliability-study-survives-a-re-solve.md)
 - Very short lines are still rounded badly in the PSS/E file, and the grid and converter source impedance is still a fixed 0.15. (partly done) [14-raw-source-impedance-and-short-lines](gridspine-coherence-2026-12-22/issues/14-raw-source-impedance-and-short-lines.md)
 - Later checks still use the campus as it was before reinforcement and do not say so. [17-later-checks-use-the-campus-before-reinforcement](gridspine-coherence-2026-12-22/issues/17-later-checks-use-the-campus-before-reinforcement.md)
-- The planning study still does not list how the plan's new, reinforced or switched-off lines differ from the built-in grid. [20-planning-study-ignores-expansion-results](gridspine-coherence-2026-12-22/issues/20-planning-study-ignores-expansion-results.md)
 - An island solve made before the first campus draft still assumes 50 Hz on a 60 Hz grid. [25-island-solve-before-the-first-draft-uses-50-hz](gridspine-coherence-2026-12-22/issues/25-island-solve-before-the-first-draft-uses-50-hz.md)
 - With an objective scale set, the stored constant cost part is shrunk, so a total cost can be wrong. [28-objective-scale-shrinks-the-stored-constant](gridspine-coherence-2026-12-22/issues/28-objective-scale-shrinks-the-stored-constant.md)
-- After the solver settings are changed, the old results are still shown without an out-of-date label. [31-solver-settings-edit-leaves-results-unlabelled](gridspine-coherence-2026-12-22/issues/31-solver-settings-edit-leaves-results-unlabelled.md)
 - The planned mix's availability ignores shared-cause groups and does not say so, so it can read too good. [39-planned-mix-availability-ignores-common-cause-groups](gridspine-coherence-2026-12-22/issues/39-planned-mix-availability-ignores-common-cause-groups.md)
 - The PowerFactory export still drops generator and earthing data and does not list what it left out. [07-powerfactory-export-loses-machine-and-earthing-data](gridspine-coherence-2026-12-22/issues/07-powerfactory-export-loses-machine-and-earthing-data.md)
-
-### Integrated design
-
-- For unequal transformers the equipment schedule still shows the smallest one as the rating. [03-schedule-shows-smallest-of-unequal-units](integrated-design/issues/03-schedule-shows-smallest-of-unequal-units.md)
-- The equipment schedule and the investment table still count switchgear bays differently. [34-switchgear-has-two-bay-counts](integrated-design/issues/34-switchgear-has-two-bay-counts.md) — open PR #3224
+- A STATCOM is still written to the PSS/E file with its full rating as the Q limits and a 1.0 pu voltage setpoint, so PSS/E moves its Q away from the study's figure for that hour. (partly done) [06-exported-hour-loses-the-reactive-dispatch](gridspine-coherence-2026-12-22/issues/06-exported-hour-loses-the-reactive-dispatch.md) — same finding as [09-raw-statcom-regulates-at-1pu](walkthroughs/e2e-2026-12-22/grid/issues/09-raw-statcom-regulates-at-1pu.md)
 - On a site that normally runs off the grid, inner transformers are still sized and passed from a load flow with the grid connected. The blocking PR #3112 has merged. No template shows it. [issue-open-connection-sizing](integrated-design/grid-checks-4/issue-open-connection-sizing.md)
-
-### Grid compliance
-
 - The PyPSA export ignores most switches and treats out-of-service equipment as in service. [01r-pypsa-switches-and-out-of-service](grid-compliance/issues/01r-pypsa-switches-and-out-of-service.md)
 - A torsional check can read clear although part of the required clearance window lies outside the frequencies scanned, with no note. [08d3-clearance-window-past-band-edge](grid-compliance/issues/08d3-clearance-window-past-band-edge.md)
 - The PSS/E file now holds capacitor banks and reactors, but the PyPSA export still drops them without saying so. (partly done) [01k-shunts-dropped-by-raw-and-pypsa-export](grid-compliance/issues/01k-shunts-dropped-by-raw-and-pypsa-export.md)
-
-### Templates end to end
-
 - On a staged site the connection limit used in readiness and the report ignores the energization schedule, so an import above the energized amount can read as within the limit. [73-import-limit-and-energization](template-e2e/issues/73-import-limit-and-energization.md)
-- After save and reload, a solve with unknown settings is shown as solved with no lost-load value and no target, which nobody knows. [94-unknown-solve-settings-lost-on-reload](template-e2e/issues/94-unknown-solve-settings-lost-on-reload.md)
-
-### Data-centre study chain
-
 - Equipment with no failure data is still counted as never failing; several reports now say so, but the quick screen and the reserve margin only count it, and no per-engine test exists. (partly done) [65-outage-params-carrier-without-default](dc-template-study-chain/issues/65-outage-params-carrier-without-default.md)
 - Several shaft-oscillation checks remain (follow-up points 2 to 5 and 10 to 12), including a mode outside the bands being judged against a power limit. (partly done) [77-torsional-bands-follow-ups](dc-template-study-chain/issues/77-torsional-bands-follow-ups.md)
 - One generator reactance value is still used both for short-circuit and dynamic studies, which need different ones, and it does not say which it is. [84-genset-xdpp-saturated-or-unsaturated](dc-template-study-chain/issues/84-genset-xdpp-saturated-or-unsaturated.md)
-- After a failure rate or repair time is edited, the reliability and planning steps made by the scenario copies still read as up to date. [84-ram-step-stays-fresh-after-a-failure-rate-edit](dc-template-study-chain/issues/84-ram-step-stays-fresh-after-a-failure-rate-edit.md)
-- The load card can still show one hour's curves under another hour's time and event. [86-load-card-pairs-windows-by-index](dc-template-study-chain/issues/86-load-card-pairs-windows-by-index.md)
-- Export packs with old load curves or an old study record are still listed and downloaded with no out-of-date warning. [87-emt-pack-playback-out-of-date-at-download](dc-template-study-chain/issues/87-emt-pack-playback-out-of-date-at-download.md)
 - After an approximate on/off plan the sizing loop neither checks it with whole units nor says the check was skipped. [68-sizing-loop-binary-check-after-linearised-plan](dc-template-study-chain/issues/68-sizing-loop-binary-check-after-linearised-plan.md)
 - In an hour where a generator produces less than its governor's minimum, the exported model still keeps that minimum, so a simulation can start from a wrong state. [74-governor-vmin-above-dispatch-at-a-zero-dispatch-hour](dc-template-study-chain/issues/74-governor-vmin-above-dispatch-at-a-zero-dispatch-hour.md)
-
-### a-line-with-losses-carries-its-rating
-
-- Several screens can still show an older study result as current after the solve rules have changed. [01-screens-that-miss-the-solve-rules](a-line-with-losses-carries-its-rating/issues/01-screens-that-miss-the-solve-rules.md)
-
-### adequacy-loops
-
 - The reserve margin now respects what ordinary lines can carry, but the firm-power rule and the outage studies still ignore it, and sizing behind a grid import is still refused. (partly done) [07-the-margin-ignores-how-much-an-ordinary-branch-carries](adequacy-loops/issues/07-the-margin-ignores-how-much-an-ordinary-branch-carries.md) — open PR #3368
 - Electrolyser utilisation in early years is divided by the final size, so it reads too low. [12-electrolyser-utilisation-divides-by-the-final-size](adequacy-loops/issues/12-electrolyser-utilisation-divides-by-the-final-size.md)
-
-### assistant-assurance
-
 - Stored energy of a store can be totalled with the wrong time weighting, so two places in the app can disagree. [60-store-asset-route-weighting-basis](assistant-assurance/issues/60-store-asset-route-weighting-basis.md)
-
-### campus-save-base
-
 - Saving a campus design does not check it is based on the latest version, so it can overwrite newer changes. [01-campus-save-checks-its-base](campus-save-base/issues/01-campus-save-checks-its-base.md)
-
-### claude-co2-hourly-efficiency
-
 - Island sizing uses one fixed efficiency even when efficiency changes by hour. [01-island-sizing-reads-one-efficiency](claude-co2-hourly-efficiency/issues/01-island-sizing-reads-one-efficiency.md)
-
-### claude-growth-constant-loads
-
 - Several pages still use the demand as typed, without growth, so two pages can show different peaks for one project. [01-readers-of-the-typed-demand](claude-growth-constant-loads/issues/01-readers-of-the-typed-demand.md)
-
-### claude-island-study-not-checked
-
 - A critical load that is switched off still counts in the island limits, so the study sizes for a load the site does not have. [02-switched-off-critical-load-counts-in-the-island-rows](claude-island-study-not-checked/issues/02-switched-off-critical-load-counts-in-the-island-rows.md)
-
-### claude-lcoe-contract-settlement
-
 - The yearly fuel price growth you set applies only to bought-in hydrogen-type fuel, not to the fuel that generators burn. [03-fuel-price-growth](claude-lcoe-contract-settlement/issues/03-fuel-price-growth.md)
 - The "real" cost per MWh is stated in first-year money, not in the base-year money it should be in. [04-real-lcoe-money-year](claude-lcoe-contract-settlement/issues/04-real-lcoe-money-year.md)
-
-### claude-real-rate-1
-
 - The value left in equipment at the end of the study is still worked out with the rate that includes inflation. [02-terminal-value-rate](claude-real-rate-1/issues/02-terminal-value-rate.md)
 - The staged ammonia example adds a CO2 cost in 2020 money to the purchase price, so the price is too low. [03-ammonia-co2-money-year](claude-real-rate-1/issues/03-ammonia-co2-money-year.md)
-
-### copies-carry-grid-study
-
-- An imported project's grid study never reads out of date after the loads change. [01-imported-bundle-never-reads-out-of-date](copies-carry-grid-study/issues/01-imported-bundle-never-reads-out-of-date.md)
-
-### dc-template-review-2026-11-24
-
 - The water bill for cooling towers is missing from operating cost, cost per MWh and project value, so water cooling looks cheaper than it is. [13b-cooling-plant-base-water-cost](dc-template-review-2026-11-24/issues/13b-cooling-plant-base-water-cost.md)
 - An uploaded answer shows on the card but the model that runs still uses the old value, and nothing says so. [16-data-request-answer-reaches-ledger-not-network](dc-template-review-2026-11-24/issues/16-data-request-answer-reaches-ledger-not-network.md)
-
-### engine-check
-
 - A fixed-size transformer with a standard type is limited to the type's rating in the solve but the load-flow table can show it as half loaded against the typed size. [fixed-typed-transformer-limit](engine-check/issues/fixed-typed-transformer-limit.md)
-- An island check made before the transformer fix can still show as current and say the site survives when it may not. Rare: it needs a user-added sized transformer with a type. [older-island-check-typed-transformer](engine-check/issues/older-island-check-typed-transformer.md)
-
-### genset-efficiency
-
+- A sized transformer with typed impedance is still held at its type rating in the baseline run and the integrated-design candidate run, a fixed-size one is still solved at the type rating, and an island check run before the fix can still read as current. (partly done) [e1-64-typed-transformer-impedance](engine-check/issues/e1-64-typed-transformer-impedance.md)
 - Some fuel burners without an efficiency are not named, and a CO2 limit can read as kept on a total that is too low with no warning on the headline. [01-follow-up-of-e5-34](genset-efficiency/issues/01-follow-up-of-e5-34.md)
-
-### genset-proof-spare
-
-
-### guided-results
-
 - The Bill tab adds up what it has and calls it Total even when the engine says the bill is incomplete. [23-bill-total-shown-for-an-incomplete-bill](guided-results/issues/23-bill-total-shown-for-an-incomplete-bill.md)
-- A contract that cannot be settled disappears, and the tab can say no contracts are set. [24-unsettled-contracts-vanish](guided-results/issues/24-unsettled-contracts-vanish.md)
-
-### island-flow-limits
-
-
-### library-gap-implementation
-
 - A tariff can be applied to a site that is outside its eligibility range without any warning. [08a-tariff-eligibility-preflight](library-gap-implementation/issues/08a-tariff-eligibility-preflight.md)
-
-### offgrid-running-diesels
-
-
-### project-io
-
-- The planning-to-dynamics screen does not mark an out-of-date run, and the assistant still judges it by file dates. [17-run-freshness-follow-ups](project-io/issues/17-run-freshness-follow-ups.md)
-
-### psse-import
-
 - An imported line with no rating shows as 'configured' with zero overload hours, so it can be taken as safe. [08-assumed-rating-reads-configured-in-the-load-flow-table](psse-import/issues/08-assumed-rating-reads-configured-in-the-load-flow-table.md)
-
-### rare-outages
-
 - A reliability run can still report no shortfall when it takes two rare outages happening together. (partly done) [01-upper-end](rare-outages/issues/01-upper-end.md) — open PR #3299 — same finding as [e4-04-zero-shortfall-run-is-certified](engine-check-2026-12-22/issues/e4-04-zero-shortfall-run-is-certified.md)
-
-### switched-off-loads
-
 - Many result, cost, solve and check screens still count loads that are switched off; only a few of the listed readers were changed. (partly done) [01-other-readers](switched-off-loads/issues/01-other-readers.md)
-
-### turned-grid-link
-
 - Without a marked critical bus the hub study still treats the side with the most load as the site and does not say so. [01-hub-study-picks-the-side-with-most-load](turned-grid-link/issues/01-hub-study-picks-the-side-with-most-load.md)
-
-### Walkthrough control-strategy-2026-11-17
-
-- An island study can be saved and shown as current although the project was edited while it ran. [13-island-study-written-after-concurrent-edit](walkthroughs/control-strategy-2026-11-17/issues/13-island-study-written-after-concurrent-edit.md)
-
-### Walkthrough e2e-2026-12-09
-
-- Expert still shows a reliability "unserved of allowed" figure on a hub that has no verdict, without saying so. [06-expert-reliability-card-on-no-verdict-hub](walkthroughs/e2e-2026-12-09/h2/issues/06-expert-reliability-card-on-no-verdict-hub.md)
 - Hydrogen cost counts running cost in reverse-flow hours with the wrong sign compared with the optimiser. [22-lcoh-vom-on-abs-p0](walkthroughs/e2e-2026-12-09/reports/issues/22-lcoh-vom-on-abs-p0.md)
-
-### Walkthrough e2e-2026-12-22
-
 - After Run study, the Expert capacity tables still show nothing built although the headline figures include new equipment (risk tables are fixed). (partly done) [02-after-run-study-the-expert-capacity-tables-fmeca-and-copt-le](walkthroughs/e2e-2026-12-22/dc-expert/issues/02-after-run-study-the-expert-capacity-tables-fmeca-and-copt-le.md)
-- The equipment schedule still lists calculated sizes, not what the study bought, so it disagrees with the Investment table (owner decided EQUIP-SCHED-1). [07-equipment-schedule-disagrees-with-the-investment-table-of-th](walkthroughs/e2e-2026-12-22/dc-expert/issues/07-equipment-schedule-disagrees-with-the-investment-table-of-th.md)
-- A risk run made before a new solve is still shown as belonging to that solve, so two unlike results are compared without warning. [34-two-solves-of-the-users-own-have-one-name](walkthroughs/e2e-2026-12-22/dc-expert/issues/34-two-solves-of-the-users-own-have-one-name.md)
 - The PSS/E export states each generator's maximum output as its machine rating and its present output as zero. [07-raw-pt-is-mbase](walkthroughs/e2e-2026-12-22/grid/issues/07-raw-pt-is-mbase.md)
 - The PSS/E export makes the STATCOM hold voltage at 1.0, unlike the study. [09-raw-statcom-regulates-at-1pu](walkthroughs/e2e-2026-12-22/grid/issues/09-raw-statcom-regulates-at-1pu.md)
 - Very short connections are written to PSS/E with zero reactance. [10-raw-short-ties-zero-reactance](walkthroughs/e2e-2026-12-22/grid/issues/10-raw-short-ties-zero-reactance.md) — same short-line fault as in [14-raw-source-impedance-and-short-lines](gridspine-coherence-2026-12-22/issues/14-raw-source-impedance-and-short-lines.md)
@@ -199,9 +92,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - The PowerFactory export drops some equipment, such as earthing transformers and switches, without saying so. [13-dgs-drops-without-note](walkthroughs/e2e-2026-12-22/grid/issues/13-dgs-drops-without-note.md) — the earthing part overlaps [07-powerfactory-export-loses-machine-and-earthing-data](gridspine-coherence-2026-12-22/issues/07-powerfactory-export-loses-machine-and-earthing-data.md)
 - The PowerFactory import silently ignores several settings, including out-of-service couplers and nodes and open switches. [15-dgs-import-silent-drops](walkthroughs/e2e-2026-12-22/grid/issues/15-dgs-import-silent-drops.md)
 - Embedded generation attached to loads in a PSS/E v35 file is dropped on import. [16-psse-v35-load-dg-dropped](walkthroughs/e2e-2026-12-22/grid/issues/16-psse-v35-load-dg-dropped.md)
-- Result files from an older run can still be shown as the latest ones. [18-old-run-artifacts-shown-as-latest](walkthroughs/e2e-2026-12-22/grid/issues/18-old-run-artifacts-shown-as-latest.md)
 - Edits to unit templates are not used when units are ranked or in the dynamic data. [19-template-edits-skip-ranking-and-dyr](walkthroughs/e2e-2026-12-22/grid/issues/19-template-edits-skip-ranking-and-dyr.md)
-- The grid-check count does not show as out of date after the grid code is changed. [22-grid-checks-count-ignores-grid-code-change](walkthroughs/e2e-2026-12-22/grid/issues/22-grid-checks-count-ignores-grid-code-change.md)
 - Cable ratings are still picked from the solved hours only, without saying so, and the assistant's description omits unsolved hours. (partly done) [23-ratings-sized-from-solved-cases-only](walkthroughs/e2e-2026-12-22/grid/issues/23-ratings-sized-from-solved-cases-only.md)
 - Comparing projects works out money figures with the open project's discount rate and settings, not each project's own. [02-compare-uses-the-open-projects-discount-rate](walkthroughs/e2e-2026-12-22/ipp-finance/issues/02-compare-uses-the-open-projects-discount-rate.md) — same finding as part (a) of [02-compare-prices-with-the-open-projects-rate-and-shows-stale-as-fresh](walkthroughs/e2e-2026-12-22/shared/issues/02-compare-prices-with-the-open-projects-rate-and-shows-stale-as-fresh.md)
 - A replaced equipment cost line is valued at the end as if it were one year younger than it is. [06-refreshed-capex-line-terminal-value-one-year-too-long](walkthroughs/e2e-2026-12-22/ipp-finance/issues/06-refreshed-capex-line-terminal-value-one-year-too-long.md)
@@ -214,19 +105,43 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - A capped power contract loses revenue to panel ageing even when output stays above the cap. [13-capped-ppa-degraded-although-output-stays-above-the-cap](walkthroughs/e2e-2026-12-22/ipp-finance/issues/13-capped-ppa-degraded-although-output-stays-above-the-cap.md)
 - Some capacity expansion figures ignore the chosen period, and downloaded column names say euro whatever the currency. [14-capacity-expansion-period-and-csv-labels](walkthroughs/e2e-2026-12-22/ipp-finance/issues/14-capacity-expansion-period-and-csv-labels.md)
 - When several plans cost the same, the business case follows whichever the solver picks, and its figures can differ without saying so. [21-business-case-follows-one-of-several-equal-plans](walkthroughs/e2e-2026-12-22/ipp-finance/issues/21-business-case-follows-one-of-several-equal-plans.md)
-- A study that checked nothing now reads Not checked, but the agreed condition to mark the island study out of date after edits is not built (see issue 06 in this folder). (partly done) [03-island-study-checked-nothing-reads-pass](walkthroughs/e2e-2026-12-22/microgrid/issues/03-island-study-checked-nothing-reads-pass.md)
-- After the load or other inputs change, the old cost of islanding still shows as current. [06-island-cost-study-has-no-freshness](walkthroughs/e2e-2026-12-22/microgrid/issues/06-island-cost-study-has-no-freshness.md)
 - Some totals still add tonnes of product to megawatt-hours of electricity. [20-tonnes-in-the-remaining-sums](walkthroughs/e2e-2026-12-22/microgrid/issues/20-tonnes-in-the-remaining-sums.md)
 - The curtailment cost also counts plants before they are built, after they retire, and fixed-size plants the optimisation does not charge. [21-curtailment-cost-of-a-plant-that-does-not-stand](walkthroughs/e2e-2026-12-22/microgrid/issues/21-curtailment-cost-of-a-plant-that-does-not-stand.md)
 - A typed declining-balance depreciation rate above the legal maximum is still accepted without any message. [23-typed-declining-rate-above-the-law](walkthroughs/e2e-2026-12-22/microgrid/issues/23-typed-declining-rate-above-the-law.md)
 - A purchase made in a later stage still takes the whole case's start month, and the page does not say so. [24-later-stage-uses-the-start-month](walkthroughs/e2e-2026-12-22/microgrid/issues/24-later-stage-uses-the-start-month.md)
 - Compare still counts curtailment only for plants with an hourly availability profile, so a plant without one is left out. [25-compare-curtailment-needs-a-profile](walkthroughs/e2e-2026-12-22/microgrid/issues/25-compare-curtailment-needs-a-profile.md)
 - Compare still prices other projects with the open project's discount rate and can show figures from edited inputs as a fresh run. [02-compare-prices-with-the-open-projects-rate-and-shows-stale-as-fresh](walkthroughs/e2e-2026-12-22/shared/issues/02-compare-prices-with-the-open-projects-rate-and-shows-stale-as-fresh.md)
+- The results workbook's Lost load sheet still adds tonnes of unmade product to MWh without saying so. (partly done) [13-concentrator-workbook-adds-tonnes](walkthroughs/e2e-2026-12-22/microgrid/issues/13-concentrator-workbook-adds-tonnes.md)
 
-### Walkthrough templates-2026-11-21
+### Only shows something old or misleading
 
+- A result marked "not verified" is recorded but the results pages, exports and investment case do not show it, and runs made before the change are not marked. (partly done) [01-old-or-failed-solve-feeds-later-studies](gridspine-coherence-2026-12-22/issues/01-old-or-failed-solve-feeds-later-studies.md)
+- A reliability study still reads as current after the user solves the plan again and the sizes change. [08-reliability-study-survives-a-re-solve](gridspine-coherence-2026-12-22/issues/08-reliability-study-survives-a-re-solve.md)
+- The planning study still does not list how the plan's new, reinforced or switched-off lines differ from the built-in grid. [20-planning-study-ignores-expansion-results](gridspine-coherence-2026-12-22/issues/20-planning-study-ignores-expansion-results.md)
+- After the solver settings are changed, the old results are still shown without an out-of-date label. [31-solver-settings-edit-leaves-results-unlabelled](gridspine-coherence-2026-12-22/issues/31-solver-settings-edit-leaves-results-unlabelled.md)
+- For unequal transformers the equipment schedule still shows the smallest one as the rating. [03-schedule-shows-smallest-of-unequal-units](integrated-design/issues/03-schedule-shows-smallest-of-unequal-units.md)
+- The equipment schedule and the investment table still count switchgear bays differently. [34-switchgear-has-two-bay-counts](integrated-design/issues/34-switchgear-has-two-bay-counts.md) — open PR #3224
+- After save and reload, a solve with unknown settings is shown as solved with no lost-load value and no target, which nobody knows. [94-unknown-solve-settings-lost-on-reload](template-e2e/issues/94-unknown-solve-settings-lost-on-reload.md)
+- After a failure rate or repair time is edited, the reliability and planning steps made by the scenario copies still read as up to date. [84-ram-step-stays-fresh-after-a-failure-rate-edit](dc-template-study-chain/issues/84-ram-step-stays-fresh-after-a-failure-rate-edit.md)
+- The load card can still show one hour's curves under another hour's time and event. [86-load-card-pairs-windows-by-index](dc-template-study-chain/issues/86-load-card-pairs-windows-by-index.md)
+- Export packs with old load curves or an old study record are still listed and downloaded with no out-of-date warning. [87-emt-pack-playback-out-of-date-at-download](dc-template-study-chain/issues/87-emt-pack-playback-out-of-date-at-download.md)
+- Several screens can still show an older study result as current after the solve rules have changed. [01-screens-that-miss-the-solve-rules](a-line-with-losses-carries-its-rating/issues/01-screens-that-miss-the-solve-rules.md)
+- An imported project's grid study never reads out of date after the loads change. [01-imported-bundle-never-reads-out-of-date](copies-carry-grid-study/issues/01-imported-bundle-never-reads-out-of-date.md)
+- An island check made before the transformer fix can still show as current and say the site survives when it may not. Rare: it needs a user-added sized transformer with a type. [older-island-check-typed-transformer](engine-check/issues/older-island-check-typed-transformer.md)
+- A contract that cannot be settled disappears, and the tab can say no contracts are set. [24-unsettled-contracts-vanish](guided-results/issues/24-unsettled-contracts-vanish.md)
+- The planning-to-dynamics screen does not mark an out-of-date run, and the assistant still judges it by file dates. [17-run-freshness-follow-ups](project-io/issues/17-run-freshness-follow-ups.md)
+- An island study can be saved and shown as current although the project was edited while it ran. [13-island-study-written-after-concurrent-edit](walkthroughs/control-strategy-2026-11-17/issues/13-island-study-written-after-concurrent-edit.md)
+- Expert still shows a reliability "unserved of allowed" figure on a hub that has no verdict, without saying so. [06-expert-reliability-card-on-no-verdict-hub](walkthroughs/e2e-2026-12-09/h2/issues/06-expert-reliability-card-on-no-verdict-hub.md)
+- The equipment schedule still lists calculated sizes, not what the study bought, so it disagrees with the Investment table (owner decided EQUIP-SCHED-1). [07-equipment-schedule-disagrees-with-the-investment-table-of-th](walkthroughs/e2e-2026-12-22/dc-expert/issues/07-equipment-schedule-disagrees-with-the-investment-table-of-th.md)
+- A risk run made before a new solve is still shown as belonging to that solve, so two unlike results are compared without warning. [34-two-solves-of-the-users-own-have-one-name](walkthroughs/e2e-2026-12-22/dc-expert/issues/34-two-solves-of-the-users-own-have-one-name.md)
+- Result files from an older run can still be shown as the latest ones. [18-old-run-artifacts-shown-as-latest](walkthroughs/e2e-2026-12-22/grid/issues/18-old-run-artifacts-shown-as-latest.md)
+- The grid-check count does not show as out of date after the grid code is changed. [22-grid-checks-count-ignores-grid-code-change](walkthroughs/e2e-2026-12-22/grid/issues/22-grid-checks-count-ignores-grid-code-change.md)
+- A study that checked nothing now reads Not checked, but the agreed condition to mark the island study out of date after edits is not built (see issue 06 in this folder). (partly done) [03-island-study-checked-nothing-reads-pass](walkthroughs/e2e-2026-12-22/microgrid/issues/03-island-study-checked-nothing-reads-pass.md)
+- After the load or other inputs change, the old cost of islanding still shows as current. [06-island-cost-study-has-no-freshness](walkthroughs/e2e-2026-12-22/microgrid/issues/06-island-cost-study-has-no-freshness.md)
 - After a re-run, the Capacity expansion build tables can still show the previous run's capacities because a finished solve does not reload the asset data. [01-results-tables-lag-one-solve-after-edit](walkthroughs/templates-2026-11-21/issues/01-results-tables-lag-one-solve-after-edit.md)
 - Asset costs still shows a yearly capital cost of 0 for assets priced by overnight cost, although the run charges them. [06-asset-costs-table-shows-zero-annualised-capex](walkthroughs/templates-2026-11-21/issues/06-asset-costs-table-shows-zero-annualised-capex.md)
+- A Guided study report saved before the fix, with a user-typed capital cost escalation, keeps the old figures and is not marked out of date. (partly done) [01-first-stage-capex-not-escalated](finance-engine/01-first-stage-capex-not-escalated.md)
+- An old saved hub report for a multi-period study solved with multi-investment-periods switched off still shows the too-high ammonia cost without saying it is out of date. (partly done) [04-hydrogen-cost-charges-unbuilt-years](finance-engine/04-hydrogen-cost-charges-unbuilt-years.md)
 
 ## B: too dear or incomplete
 
@@ -242,6 +157,9 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - A design with a single unit still does not say in the result that it has no spare. [e6-15-a-single-transformer-escapes-n-1](engine-check-2026-12-22/issues/e6-15-a-single-transformer-escapes-n-1.md)
 - The sizing loop still does not try the next size down, which you asked for (LOOP-SIZE-DOWN-1). [e8-05-rounding-up-can-miss-a-cheaper-transformer](engine-check-2026-12-22/issues/e8-05-rounding-up-can-miss-a-cheaper-transformer.md)
 - Hours held at a connection agreement's cap are still not flagged or counted as at the import limit. [e8-17-load-shape-flags-leave-out-the-cap-of-a-connection-agreement](engine-check-2026-12-22/issues/e8-17-load-shape-flags-leave-out-the-cap-of-a-connection-agreement.md)
+- The plan sets aside an assumed 1 % of the largest load for site losses instead of taking the losses the study finds and solving again by itself; the user must type the figure in and solve again. (partly done) [e3-10-island-plan-leaves-no-room-for-losses](engine-check-2026-12-22/issues/e3-10-island-plan-leaves-no-room-for-losses.md)
+- The follow-up is not built: the app never asks 'Signed for this project?' for a contract on plant already standing, so a fee signed for the project still cancels out (the case only says it is not counted). (partly done) [e5-26-contract-fee-cancels-in-comparison](engine-check-2026-12-22/issues/e5-26-contract-fee-cancels-in-comparison.md)
+- The study does not read the lowest and highest grid fault levels entered on the project's grid connection; it uses only the one bus figure or an assumed one, so the lowest level stays assumed until typed into the campus file. (partly done) [e6-02-filter-judged-at-min-fault-level](engine-check-2026-12-22/issues/e6-02-filter-judged-at-min-fault-level.md)
 
 ### Grid study coherence
 
@@ -312,6 +230,9 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Seven linked-day and firm-power settings still have no control in the app. [81-linked-days-and-firm-power-have-no-control](dc-template-study-chain/issues/81-linked-days-and-firm-power-have-no-control.md)
 - Saving and reopening a project can still mark results out of date although nothing changed. [85-input-fingerprint-changes-when-a-save-drops-a-default-series](dc-template-study-chain/issues/85-input-fingerprint-changes-when-a-save-drops-a-default-series.md)
 - Each export pack still stores its own copy of the load curves, so large runs take much disk and time. [88-emt-pack-one-copy-of-the-load-windows-per-run](dc-template-study-chain/issues/88-emt-pack-one-copy-of-the-load-windows-per-run.md)
+- Expert shows a study stage as Done even when its freshness is unknown, where Guided adds 'Not yet checked'. (partly done) [01c-expert-lists-no-study-chain-status](dc-template-study-chain/issues/01c-expert-lists-no-study-chain-status.md)
+- No screen or chat tool starts or watches the feedback loop, so its round count, elapsed time and cost-drop flag are not visible, and outside cuts cannot be passed to a run. (partly done) [32-chain-feedback-driver](dc-template-study-chain/issues/32-chain-feedback-driver.md)
+- Before/after results are reported only for the data centre example, not every moved template, and the UK, US and Canadian price sets still price the gas genset as a gas turbine. (partly done) [60-gas-genset-priced-from-its-own-engine-rows](dc-template-study-chain/issues/60-gas-genset-priced-from-its-own-engine-rows.md)
 
 ### assistant-assurance
 
@@ -337,6 +258,8 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 ### claude-real-rate-1
 
 - Equipment sizing still leaves out contingency and the share of the money paid before construction ends. [08-contingency-and-timing-in-sizing](claude-real-rate-1/issues/08-contingency-and-timing-in-sizing.md)
+- The second change the issue asks for is missing: an older template project (7 %, inflation 0) is not corrected when opened, with the one-time message and the way to set it back. (partly done) [01-one-real-rate](claude-real-rate-1/issues/01-one-real-rate.md)
+- The app never names a piece of equipment whose addition lowers the profit after tax, and does not show per battery the wear by the curve beside the wear charged (only a warning flag). (partly done) [05-battery-cell-life-in-sizing](claude-real-rate-1/issues/05-battery-cell-life-in-sizing.md)
 
 ### clean-energy-share
 
@@ -349,6 +272,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 ### dc-template-review-2026-11-24
 
 - The exports have not been checked in PSS/E, PowerFactory or PSCAD; this needs a person with licences. [11-external-tool-validation-record](dc-template-review-2026-11-24/issues/11-external-tool-validation-record.md)
+- The timeline chart does not mark the time-to-power date or draw served, shed and curtailed load after a run (both are text lines only). (partly done) [06-demand-vs-energization-timeline](dc-template-review-2026-11-24/issues/06-demand-vs-energization-timeline.md)
 
 ### dgs-seed
 
@@ -386,6 +310,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 
 - The FMEA worksheet on screen does not show which entries had their basis refused; the readiness checklist and report do. [13e-fmea-worksheet-refused-basis-ui](library-gap-implementation/issues/13e-fmea-worksheet-refused-basis-ui.md)
 - An organisation administrator has no way to switch web research on or off. [21a-org-admin-switch-for-web-research](library-gap-implementation/issues/21a-org-admin-switch-for-web-research.md)
+- An organisation admin has no way to switch web research on or suspend it; only a database edit can. (partly done) [21-research-web-fetch-allowlist-audit-and-switch](library-gap-implementation/issues/21-research-web-fetch-allowlist-audit-and-switch.md)
 
 ### live-copilot
 
@@ -410,6 +335,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Result charts still rebuild their labels on every redraw and the idle redraws were not addressed. [10-idle-chart-re-renders](performance-2026-12-22/issues/10-idle-chart-re-renders.md)
 - An idle open project still asks the server for updates far more often than the agreed single check. [11-merge-the-polls](performance-2026-12-22/issues/11-merge-the-polls.md)
 - Opening a project after a restart still loads it in a way that holds up every other request. [12-load-projects-off-the-event-loop](performance-2026-12-22/issues/12-load-projects-off-the-event-loop.md)
+- The list of files needing merge-rules review and Security on the exact version leaves out helper files the browser journeys depend on, so a change weakening a journey check is treated as ordinary code. (partly done) [14-full-suite-on-batches-only](performance-2026-12-22/issues/14-full-suite-on-batches-only.md)
 
 ### project-io
 
@@ -484,6 +410,10 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - A paused tab can still show the other project's values under its own name. [15-a-paused-tab-shows-the-other-projects-values](walkthroughs/e2e-2026-12-22/shared/issues/15-a-paused-tab-shows-the-other-projects-values.md)
 - A second tab on the same project still keeps showing old network values. [16-second-tab-never-refreshes](walkthroughs/e2e-2026-12-22/shared/issues/16-second-tab-never-refreshes.md)
 - The status bar, results header, Compare and the assistant still do not all mark results out of date after a value edit (the results tabs do). [17-out-of-date-missing-in-some-places](walkthroughs/e2e-2026-12-22/shared/issues/17-out-of-date-missing-in-some-places.md)
+- The Summary page of the downloaded investment workbook does not say the case is out of date; only the About page does, although both were asked for. (partly done) [15-workbook-of-a-stale-case-does-not-say-so](walkthroughs/e2e-2026-12-22/ipp-finance/issues/15-workbook-of-a-stale-case-does-not-say-so.md)
+- When a unit setting differs between the island settings and the campus file, the integrated design's off-grid verdict does not name it beside the verdict, and the two 'apply recommended settings' approval cards do not say the last campus run becomes out of date. (partly done) [05-plan](walkthroughs/e2e-2026-12-22/microgrid/issues/05-plan.md)
+- On staged plans with a curtailment cost, the cost figure still charges for plant that is not built yet. (partly done) [11-curtailment-counts-unbuilt-plant](walkthroughs/e2e-2026-12-22/microgrid/issues/11-curtailment-counts-unbuilt-plant.md)
+- The report for a multi-period project still has no price figures. (partly done) [12-staged-report-loses-chapters](walkthroughs/e2e-2026-12-22/microgrid/issues/12-staged-report-loses-chapters.md)
 
 ### Walkthrough templates-2026-11-20
 
@@ -494,6 +424,19 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - It is not proven that a saved discount rate reaches every asset's cost in the next run; the panel now says which rate sizing uses, but a two-run test is needed. (not confirmed) [02-economics-discount-rate-no-effect](walkthroughs/templates-2026-11-21/issues/02-economics-discount-rate-no-effect.md)
 - A site with no load is still flagged for having nothing that must stay on, and no single connection size is shown across screens. [03-guided-connection-three-sizes-and-load-flag-on-ipp](walkthroughs/templates-2026-11-21/issues/03-guided-connection-three-sizes-and-load-flag-on-ipp.md)
 - The cause of your own project going read-only after a long solve was never found and no fix is recorded. (not confirmed) [05-own-project-read-only-after-solve](walkthroughs/templates-2026-11-21/issues/05-own-project-read-only-after-solve.md)
+
+### campus-cuts-verdict
+
+- The island report still counts a UPS as failed when the rule says 'not judged, still on battery when the simulation ended', and never says which UPS runs empty in which event. (partly done) [01-ups-empty-in-summary-and-report](campus-cuts-verdict/issues/01-ups-empty-in-summary-and-report.md)
+
+### dc-template-coherence-2026-12-10
+
+- In Guided, the one Run does not run the business case; the user must go to Expert and start it. (partly done) [11b-business-case-in-guided](dc-template-coherence-2026-12-10/issues/11b-business-case-in-guided.md)
+- The refusal offers naming the three futures by load growth or fuel price, but no screen or chat tool lets the user do that before creating them, so the one-week data centre template still needs a full year. (partly done) [20-three-futures-refused-on-a-partial-month](dc-template-coherence-2026-12-10/issues/20-three-futures-refused-on-a-partial-month.md)
+
+### live-voice
+
+- A server restarted within 90 seconds of a crash still leaves the dead server's speech session holding its reservation. (partly done) [25-startup-handlers-never-run](live-voice/issues/25-startup-handlers-never-run.md)
 
 ## C: wording and convenience
 
@@ -510,6 +453,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Drafting a campus for an unsolved plan with all units at 0 MW still writes an unusable file without saying so. (partly done) [26-a-campus-without-units-stops-with-a-key-error](gridspine-coherence-2026-12-22/issues/26-a-campus-without-units-stops-with-a-key-error.md)
 - The page does not name the shared-cause groups that the simulation leaves out. [40-groups-outside-the-monte-carlo-fleet-are-not-named](gridspine-coherence-2026-12-22/issues/40-groups-outside-the-monte-carlo-fleet-are-not-named.md)
 - On a staged plan the simulation does not say in which periods a shared-cause group has no effect. [41-monte-carlo-on-a-staged-plan-does-not-say-where-a-group-is-cut](gridspine-coherence-2026-12-22/issues/41-monte-carlo-on-a-staged-plan-does-not-say-where-a-group-is-cut.md)
+- The fix is in, but the asked check that every shipped template without a schedule gives the same result as before is pinned for only the data-centre template. (partly done) [27-template-rbd-ignores-energization-on-single-period](gridspine-coherence-2026-12-22/issues/27-template-rbd-ignores-energization-on-single-period.md)
 
 ### Integrated design
 
@@ -560,6 +504,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Two refusal messages still show raw internal error text to the user. [70-ram-step-refusals-carry-exception-text](dc-template-study-chain/issues/70-ram-step-refusals-carry-exception-text.md)
 - A reliability result with no rows can still put an empty 'None' note on the planning step. [71-planning-note-none-for-a-ram-record-with-no-rows](dc-template-study-chain/issues/71-planning-note-none-for-a-ram-record-with-no-rows.md)
 - Comparison errors still send the user to the data-centre load page even when the problem is elsewhere. [76-compare-routes-planning-refusals-to-dc-load](dc-template-study-chain/issues/76-compare-routes-planning-refusals-to-dc-load.md)
+- The app now explains the refusal with the least emissions reachable, but the cause (which constraint binds) is not named anywhere. (partly done) [64-datacenter-co2-goal-infeasible](dc-template-study-chain/issues/64-datacenter-co2-goal-infeasible.md)
 
 ### accounts-onboarding
 
@@ -569,6 +514,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 
 - The app still does not show what the single hour that decides the reserve margin costs. [10-what-the-hour-that-decides-the-margin-costs](adequacy-loops/issues/10-what-the-hour-that-decides-the-margin-costs.md)
 - The number of peak hours used by the reserve margin has no field on screen. [11-the-number-of-peak-hours-has-no-field](adequacy-loops/issues/11-the-number-of-peak-hours-has-no-field.md)
+- The random-network test with unequal availabilities (adding a unit never lowers the figure, shutting a branch never raises it) is not there any more. (partly done) [08-a-weak-unit-behind-an-import-lowers-the-credit](adequacy-loops/issues/08-a-weak-unit-behind-an-import-lowers-the-credit.md)
 
 ### anthropic-sdk-major
 
@@ -584,6 +530,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - The broader storage economics feature has not been built. [58-broader-storage-economics](assistant-assurance/issues/58-broader-storage-economics.md)
 - Assurance calibration and release gates are not done. [59-assurance-calibration-and-release-gates](assistant-assurance/issues/59-assurance-calibration-and-release-gates.md)
 - A failed step on non-network data is still described as stopping after changing the network. [changed-before-error-phrase-wrong-for-non-network-stores](assistant-assurance/issues/changed-before-error-phrase-wrong-for-non-network-stores.md)
+- The extra 'also check' point is not done: the sizing loop still passes on a solver cost without checking that it is a real number. (partly done) [47-frontier-cost-not-established-copy](assistant-assurance/issues/47-frontier-cost-not-established-copy.md)
 
 ### business-case
 
@@ -642,6 +589,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - The Expert list of assumptions behind the control screen still reads as chains of brackets. [26-assumed-ledger-bracket-chain](dc-template-review-2026-11-24/issues/26-assumed-ledger-bracket-chain.md)
 - The equipment schedule has no way to show each deployment unit separately. [27-equipment-schedule-show-each-unit](dc-template-review-2026-11-24/issues/27-equipment-schedule-show-each-unit.md)
 - After a campus layout edit the page says to run again, when the campus file must be drafted again. [28-campus-stale-line-names-its-cause](dc-template-review-2026-11-24/issues/28-campus-stale-line-names-its-cause.md)
+- The Guided and Expert screenshots of a non-data-centre legend were not found. (partly done) [24-shared-load-labelled-data-hall](dc-template-review-2026-11-24/issues/24-shared-load-labelled-data-hall.md)
 
 ### edit-keeps-the-assets-place
 
@@ -686,6 +634,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Chat cannot be asked for the cost per tonne of ammonia. [20-chat-reads-ammonia-cost](guided-results/issues/20-chat-reads-ammonia-cost.md)
 - Two product sections can both be headed ore, and process units show as internal ids like Haber bosch. [21-products-section-and-unit-names](guided-results/issues/21-products-section-and-unit-names.md)
 - The note is unclear whether it reports a bug or asks for a feature; the headline strip has no ammonia card and only ammonia gets a cost per tonne. (not confirmed) [22-ammonia-card-on-headline-strip-and-eur-per-t](guided-results/issues/22-ammonia-card-on-headline-strip-and-eur-per-t.md)
+- The requested end-to-end test (solve at a non-default discount rate and show the figure differs from the default-settings figure) is not written as described. (partly done) [19-lcoh-route-run-cfg-test](guided-results/issues/19-lcoh-route-run-cfg-test.md)
 
 ### harness
 
@@ -713,6 +662,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 ### live-copilot
 
 - The plausibility screen reads only the live network, not the saved run shown in Results, and this is not documented. [20c-plausibility-reads-the-results-run](live-copilot/issues/20c-plausibility-reads-the-results-run.md)
+- A few of the reasons a check can give for 'could not check this' have no test of their own. (partly done) [K-results-plausibility](live-copilot/outsource/K-results-plausibility.md)
 
 ### live-voice
 
@@ -762,6 +712,8 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Opening a sensitivity case shows no banner or way back to the base. [S5-sensitivity-case-banner](project-workflow/issues/S5-sensitivity-case-banner.md)
 - Most audit findings are fixed; adding lines and transformers is still not offered in the network section, and network items stay listed under Assets. (partly done) [UX-flow-expert-audit](project-workflow/issues/UX-flow-expert-audit.md)
 - None of the five wording fixes has been made. [P-ui-wording-pack-2](project-workflow/outsource/P-ui-wording-pack-2.md)
+- The decision-study report has neither the template-assumptions appendix nor the 'no template ledger' line the parent issue asks for. (partly done) [L-report-template-ledger](project-workflow/outsource/L-report-template-ledger.md)
+- The decision-study report has no "no template ledger" line. (partly done) [E1-report-template-ledger](project-workflow/issues/E1-report-template-ledger.md) — same finding as [L-report-template-ledger](project-workflow/outsource/L-report-template-ledger.md)
 
 ### provenance-graph
 
@@ -772,6 +724,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - The assistant's new profile behaviour is in place, but its planned scripted journeys (OJ-47 to OJ-54) are missing. (partly done) [08-chat-default-first-and-calibration](renewable-profiles/issues/08-chat-default-first-and-calibration.md)
 - A generator with no weather profile does not prompt an offer to generate default ones. [10-guided-offer](renewable-profiles/issues/10-guided-offer.md)
 - Screenshots and release notes exist, but the glossary terms and a record of the live trial are missing. (partly done) [11-qa-and-evidence](renewable-profiles/issues/11-qa-and-evidence.md)
+- The profile Tune dialog and compare view never show the warnings the server sends back (such as an assumed time basis), neither in the compare nor after Apply. (partly done) [G-b-profile-tuning-frontend](renewable-profiles/outsource/G-b-profile-tuning-frontend.md)
 
 ### retro-frag-1
 
@@ -916,6 +869,8 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - The canvas switch is still labelled 'Grp' and 'Each'. [06-canvas-layer-toggle-labels-cryptic](walkthroughs/e2e-2026-12-09/ux-general/issues/06-canvas-layer-toggle-labels-cryptic.md)
 - The projects home page still has no light/dark switch. [07-projects-home-no-theme-or-mode-control](walkthroughs/e2e-2026-12-09/ux-general/issues/07-projects-home-no-theme-or-mode-control.md)
 - The guided tour card is still drawn on top of the Ctrl+K search window. [09-tour-card-covers-command-palette](walkthroughs/e2e-2026-12-09/ux-general/issues/09-tour-card-covers-command-palette.md)
+- Right after a Guided run Expert and Results agree, but after the project is reopened later (the held solve is not saved) the Expert canvas can again ask you to run a simulation while Results still shows the study. (partly done) [13-expert-results-state-after-guided-run](walkthroughs/e2e-2026-12-09/h2/issues/13-expert-results-state-after-guided-run.md)
+- The screens now show the range per year, but the requested test that the range contains the estimate is missing, and the assistant's study report still quotes the range in whole-study hours without saying the unit. (partly done) [03-reliability-ci-in-horizon-hours-beside-per-year-headline](walkthroughs/e2e-2026-12-09/process/issues/03-reliability-ci-in-horizon-hours-beside-per-year-headline.md)
 
 ### Walkthrough e2e-2026-12-22
 
@@ -941,6 +896,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - The access view still says Expert edits need no card although a card appears. [19-access-view-says-no-card-for-expert-edits](walkthroughs/e2e-2026-12-22/shared/issues/19-access-view-says-no-card-for-expert-edits.md)
 - The duplicate warning is fixed; raw Python errors in Guided chat, silent renaming in the new-project dialog and the pre-ticked reports crowding the message box remain. (partly done) [20-small-wording-and-layout](walkthroughs/e2e-2026-12-22/shared/issues/20-small-wording-and-layout.md)
 - Two report reads can still answer from the open project under another project's name. [22-two-report-reads-answer-from-the-open-project](walkthroughs/e2e-2026-12-22/shared/issues/22-two-report-reads-answer-from-the-open-project.md)
+- On an off-grid site the Expert campus electrical page still asks for the missing grid fault level. (partly done) [18-grid-wording-on-an-island](walkthroughs/e2e-2026-12-22/microgrid/issues/18-grid-wording-on-an-island.md)
 
 ### Walkthrough investment-business-case-2026-11-17
 
@@ -953,9 +909,22 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - The connection step's button still reads 'Next: Goal', which is not a step name in the stepper, and skips sections 4 to 7. [01-next-goal-names-a-missing-step-and-skips-four](walkthroughs/templates-2026-11-20/issues/01-next-goal-names-a-missing-step-and-skips-four.md)
 - Report disclosures still use engine words and can show a hydrogen note in a project without hydrogen. [02-report-disclosures-raw-engine-words](walkthroughs/templates-2026-11-20/issues/02-report-disclosures-raw-engine-words.md)
 - The microgrid architecture comparison still only says it needs local mode. [05-microgrid-compare-architectures-needs-local-mode](walkthroughs/templates-2026-11-20/issues/05-microgrid-compare-architectures-needs-local-mode.md)
+- The LCOE card and the headline name no needed input, and the Guided LCOE figure has no link. (partly done) [07-lcoe-card-says-solve-after-a-solve](walkthroughs/templates-2026-11-20/issues/07-lcoe-card-says-solve-after-a-solve.md)
 
 ### Walkthrough templates-2026-11-21
 
 - The grid study still offers data-centre design choices on sites with no load. [04-grid-study-offers-data-center-intents-on-ipp](walkthroughs/templates-2026-11-21/issues/04-grid-study-offers-data-center-intents-on-ipp.md)
 - A negative total system cost still does not say what it contains or how it differs from the developer's Net. [07-negative-system-cost-basis-unexplained](walkthroughs/templates-2026-11-21/issues/07-negative-system-cost-basis-unexplained.md)
 - 'Checked figures are off' still names no setting or place to turn them on. [08-checked-figures-off-dead-end](walkthroughs/templates-2026-11-21/issues/08-checked-figures-off-dead-end.md)
+
+### claude-lcoe-contract-settlement
+
+- Where the cost per MWh is 'not established', data centres and microgrids are not pointed to 'Cost per MWh served' as the finance review asked. (partly done) [02-divide-by-the-added-energy](claude-lcoe-contract-settlement/issues/02-divide-by-the-added-energy.md)
+
+### claude-real-rate-1
+
+- The note that sizing works before tax appears only on the investment case screen, not beside the after-tax figures in the Hub design plant card, the written report or the spreadsheet. (partly done) [06-one-rate-before-and-after-tax](claude-real-rate-1/issues/06-one-rate-before-and-after-tax.md)
+
+### island-dead-bus-start
+
+- The requested test of a two-year campus whose first year is far below the list is missing. (partly done) [01-dead-bus-start-picks-up-the-last-years-load](island-dead-bus-start/issues/01-dead-bus-start-picks-up-the-last-years-load.md)

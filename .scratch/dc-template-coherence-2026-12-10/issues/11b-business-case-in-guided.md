@@ -3,7 +3,7 @@
 
 # Business case from Guided: a revenue model in §7
 
-Status: done (#2769); merged 2026-12-15, checked against master 2026-12-30
+Status: in-review; partly done (#2769), checked 2026-12-30; left: In Guided, the one Run does not run the business case; the user must go to Expert and start it.
 Blocked by: 04
 Type: enhancement
 Model: Sonnet. Review: GK B + UX.

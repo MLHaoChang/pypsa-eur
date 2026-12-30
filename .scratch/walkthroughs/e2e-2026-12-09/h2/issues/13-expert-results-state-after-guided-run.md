@@ -1,6 +1,6 @@
 # H2 hub walk 13: expert results state after guided run
 
-Status: done (#3260); merged 2026-12-24, checked against master 2026-12-30
+Status: needs-triage; partly done (#3260), checked 2026-12-30; left: Right after a Guided run Expert and Results agree, but after the project is reopened later (the held solve is not saved) the Expert canvas can again ask you to run a simulation while Results still shows the study.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file (known: template-e2e 16))
 

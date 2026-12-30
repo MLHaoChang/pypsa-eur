@@ -1,6 +1,6 @@
 # Concentrator workbook adds tonnes to GWh
 
-Status: done (#3137); merged 2026-12-23, checked against master 2026-12-30
+Status: ready-for-agent; partly done (#3137), checked 2026-12-30; left: The results workbook's Lost load sheet still adds tonnes of unmade product to MWh without saying so.
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 

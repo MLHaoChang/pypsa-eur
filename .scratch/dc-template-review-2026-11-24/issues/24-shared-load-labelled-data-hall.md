@@ -3,7 +3,7 @@
 
 # 24 The shared Load type is labelled "Data hall" on non-DC sites
 
-Status: done (#3260); merged 2026-12-24, checked against master 2026-12-30
+Status: needs-triage; partly done (#3260), checked 2026-12-30; left: The Guided and Expert screenshots of a non-data-centre legend were not found.
 Review: UX
 Size: S
 Source: UX (48) follow-up from the review of #2681 (Site 3D legend)

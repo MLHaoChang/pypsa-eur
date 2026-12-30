@@ -1,6 +1,6 @@
 # The investment workbook of an out-of-date case carries no mark
 
-Status: done (#3153); merged 2026-12-29, checked against master 2026-12-30
+Status: needs-triage; partly done (#3153), checked 2026-12-30; left: The Summary page of the downloaded investment workbook does not say the case is out of date; only the About page does, although both were asked for.
 Severity: minor
 Area: IPP and investment (e2e walkthrough 2026-12-22)
 

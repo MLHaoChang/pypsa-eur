@@ -3,7 +3,7 @@
 
 # 01 — First-stage capex is paid unescalated; later stages are escalated
 
-Status: done (#3166); merged 2026-12-28, checked against master 2026-12-30
+Status: ready-for-agent; partly done (#3166), checked 2026-12-30; left: A Guided study report saved before the fix, with a user-typed capital cost escalation, keeps the old figures and is not marked out of date.
 Found by: IB-C (WALK-IMPROVE-1 b), while hand-checking the data-centre template's case. Triage: GK B2 with GK B.
 
 ## What

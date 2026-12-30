@@ -1,6 +1,6 @@
 # 05: The sizing gives battery cells 25 years, the finance step 7 to 12
 
-Status: done (#3213); merged 2026-12-25, checked against master 2026-12-30
+Status: needs-info; partly done (#3213), checked 2026-12-30; left: The app never names a piece of equipment whose addition lowers the profit after tax, and does not show per battery the wear by the curve beside the wear charged (only a warning flag).
 
 Found while explaining the table of REAL-RATE-1 (issue 01). Not caused by it: on master since battery wear was switched on in the finance step (DC45-DEGR-ON-1). A lower real rate makes batteries cheaper in the sizing, so it shows more.
 

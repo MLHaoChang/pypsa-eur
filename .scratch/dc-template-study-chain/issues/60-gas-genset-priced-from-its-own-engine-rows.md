@@ -3,7 +3,7 @@
 
 # 60 Gas genset priced from gas-engine rows, not the OCGT's
 
-Status: done (#3357); merged 2026-12-28, checked against master 2026-12-30
+Status: needs-triage; partly done (#3357), checked 2026-12-30; left: Before/after results are reported only for the data centre example, not every moved template, and the UK, US and Canadian price sets still price the gas genset as a gas turbine.
 Review: GK A
 Blocked by: 42
 Size: S

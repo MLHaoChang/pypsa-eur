@@ -3,7 +3,7 @@
 
 # 08 — Adding a less available unit behind a grid import lowers the firm capacity
 
-Status: done (#3280); merged 2026-12-25, checked against master 2026-12-30
+Status: ready-for-human; partly done (#3280), checked 2026-12-30; left: The random-network test with unequal availabilities (adding a unit never lowers the figure, shutting a branch never raises it) is not there any more.
 Rank: B
 Blocked by: 06 (E1-31)
 Gated: GK A; the plan goes to the gatekeeper first

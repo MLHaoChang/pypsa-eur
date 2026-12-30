@@ -3,7 +3,7 @@
 
 # LG-21: Research web_fetch has no host allowlist, audit row or runtime kill switch
 
-Status: done (#3016, #3032); merged 2026-12-22, checked against master 2026-12-30
+Status: ready-for-agent; partly done (#3016, #3032), checked 2026-12-30; left: An organisation admin has no way to switch web research on or suspend it; only a database edit can.
 Type: implementation
 Priority: P2
 Group: Shared

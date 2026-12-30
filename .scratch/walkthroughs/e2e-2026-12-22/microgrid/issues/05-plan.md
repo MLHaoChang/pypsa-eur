@@ -1,6 +1,6 @@
 # Issue 05: plan for the island settings and the campus file
 
-Status: done (#3167); merged 2026-12-24, checked against master 2026-12-30
+Status: ready-for-agent; partly done (#3167), checked 2026-12-30; left: When a unit setting differs between the island settings and the campus file, the integrated design's off-grid verdict does not name it beside the verdict, and the two 'apply recommended settings' approval cards do not say the last campus run becomes out of date.
 Review: GK GridSpine (12), 2026-12-22: go with the conditions below, no second plan round
 
 An edit of the island settings reaches the campus file, so the last grid run reads out of date and a rerun uses
