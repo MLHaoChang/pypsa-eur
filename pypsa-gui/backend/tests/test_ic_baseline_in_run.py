@@ -569,10 +569,13 @@ def test_v2_refuses_a_case_whose_baseline_the_solves_left_cannot_cover():
         "budget": {"solves": budget},
         "audit": [dict(PLAN_ROW, call_id=f"s{i}") for i in range(budget - 1)],
     }
+
     def admit():
         # The note of a case that keeps existing assets and has ageing solar or wind.
-        note = {"case_solves": run_envelope.CASE_BASELINE_SOLVES,
-                "case_needs": run_envelope.BASELINE_SOLVES_BOUND}
+        note = {
+            "case_solves": run_envelope.CASE_BASELINE_SOLVES,
+            "case_needs": run_envelope.BASELINE_SOLVES_BOUND,
+        }
         return run_envelope.case_budget_refusal(env, note), note
 
     assert admit()[0] == run_envelope.IC_BUDGET_KIND
@@ -656,7 +659,9 @@ def test_a_retried_step_settles_its_later_admission(envelope, settled):
 
 
 @pytest.mark.parametrize("outcome, used", [("miss", 1), ("hit", 0)])
-def test_the_aged_solves_are_counted_with_the_baseline_lps(build_for, monkeypatch, outcome, used):
+def test_the_aged_solves_are_counted_with_the_baseline_lps(
+    build_for, monkeypatch, outcome, used
+):
     """E5-21: the record counts the two aged solves on top of the baseline's."""
     from services.results import finance_case
 
@@ -670,4 +675,3 @@ def test_the_aged_solves_are_counted_with_the_baseline_lps(build_for, monkeypatc
 
     monkeypatch.setattr(finance_case, "add_ageing", add_ageing)
     assert _kept(build) == used + 2
-

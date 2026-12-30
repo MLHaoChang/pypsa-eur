@@ -266,7 +266,9 @@ def test_a_grant_without_it_keeps_the_baseline_refusal(monkeypatch):
 
 
 def test_a_case_with_no_baseline_reserves_nothing(monkeypatch):
-    monkeypatch.setattr(run_envelope, "_case_ages", lambda ctx: False)  # no unit ages either
+    monkeypatch.setattr(
+        run_envelope, "_case_ages", lambda ctx: False
+    )  # no unit ages either
     reason, note = _case_refusal(
         monkeypatch, runs=[{"tool": run_ic.TOOL, "baseline_solves": 2}], kept=False
     )
@@ -290,7 +292,9 @@ def _envelope(used):
 )
 def test_the_baseline_runs_only_when_its_solves_fit(used, refused):
     """A2: exactly 2 left runs it; 1 left is `ic_budget` (no LP runs)."""
-    got = run_envelope.case_budget_refusal(_envelope(used), {"case_solves": 2, "case_needs": 2})
+    got = run_envelope.case_budget_refusal(
+        _envelope(used), {"case_solves": 2, "case_needs": 2}
+    )
     assert got == (run_envelope.IC_BUDGET_KIND if refused else None)
 
 
@@ -576,7 +580,9 @@ def test_a_case_with_no_baseline_to_solve_is_admitted_reserving_nothing(
 ):
     """A2: the case solves no LP of its own: admitted with no reservation,
     and the solves left are not checked for it."""
-    monkeypatch.setattr(run_envelope, "_case_ages", lambda ctx: False)  # no unit ages either
+    monkeypatch.setattr(
+        run_envelope, "_case_ages", lambda ctx: False
+    )  # no unit ages either
     go, admit = case_run
     task, path = go(CASE_BLOCK["budget"]["solves"])
     monkeypatch.setattr(run_envelope, "_case_solves_baseline", lambda *a: False)

@@ -156,7 +156,9 @@ def test_a_run_solves_then_waits_on_the_case_which_spends_the_aged_solve(
     assert run_envelope.solves_used(envelope) == 2
     used = [(a["tool"]) for a in envelope["audit"] if a["event"] == "used"]
     assert used.count("solve_queue_enqueue") == 1 and used.count(run_ic.TOOL) == 1
-    assert [(a["reserved"], a["solves"]) for a in envelope["audit"] if "reserved" in a] == [(4, 1)]
+    assert [
+        (a["reserved"], a["solves"]) for a in envelope["audit"] if "reserved" in a
+    ] == [(4, 1)]
     assert run["budget"]["used"]["solves"] == 2
 
 

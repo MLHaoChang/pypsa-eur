@@ -100,7 +100,9 @@ def test_a_70_30_bill_split_by_hand(reset_backend):
     # COD (the tariff class), over 15 years, discounted at the WACC (7 %); index
     # 0 (financial close) is empty. The PV's ageing takes nothing here (E5-21):
     # 2 MW against a 1.5 MW midday load, so what it loses was curtailed anyway.
-    assert not any(ln.key.startswith("ageing") for t_ in case.templates for ln in t_.lines)
+    assert not any(
+        ln.key.startswith("ageing") for t_ in case.templates for ln in t_.lines
+    )
     cash = [0.0] + [tenant_saving * 1.02 ** (k - 1) for k in range(1, 16)]
     assert len(r.op_incremental["net"]) == 16
     hand = sum(c / 1.07**k for k, c in enumerate(cash))
@@ -109,7 +111,9 @@ def test_a_70_30_bill_split_by_hand(reset_backend):
     # The two parties' incremental cash adds up to the site's, every year.
     owner = r.op_incremental["net"]
     for k in range(1, 16):
-        assert owner[k] + cash[k] == pytest.approx(INCREMENTAL * 1.02 ** (k - 1), abs=0.01)
+        assert owner[k] + cash[k] == pytest.approx(
+            INCREMENTAL * 1.02 ** (k - 1), abs=0.01
+        )
 
 
 @pytest.mark.live_solve

@@ -28,14 +28,24 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from services.finance.case import DEGRADATION_SOURCE, FinanceCase, TemplateLine, cod_year_of
+from services.finance.case import (
+    DEGRADATION_SOURCE,
+    FinanceCase,
+    TemplateLine,
+    cod_year_of,
+)
 from services.finance.cashflow import degradation_factor
 
 #: Money differences below this (case money per year) are solver noise.
 _TOL = 1e-4
 #: The solver-config fields that set a yearly target an aged site may miss.
-_TARGETS = ("min_renewable_fraction", "min_cfe_share", "co2_limit_t_per_yr",
-            "import_energy_cap_mwh_per_year", "ens_cap_permyriad")
+_TARGETS = (
+    "min_renewable_fraction",
+    "min_cfe_share",
+    "co2_limit_t_per_yr",
+    "import_energy_cap_mwh_per_year",
+    "ens_cap_permyriad",
+)
 
 
 class AgeingRefused(Exception):
@@ -56,15 +66,20 @@ class Aged:
 
 def ageing_units(n, fin) -> list[str]:
     """The generators of `n` with a stated rate above 0."""
+
     def ages(spec) -> bool:
         return any(float(v) > 0.0 for v in (spec if isinstance(spec, list) else [spec]))
 
-    return sorted(g for g, spec in (getattr(fin, "degradation_by_asset", None) or {}).items()
-                  if g in n.generators.index and spec is not None and ages(spec))
+    return sorted(
+        g
+        for g, spec in (getattr(fin, "degradation_by_asset", None) or {}).items()
+        if g in n.generators.index and spec is not None and ages(spec)
+    )
 
 
-def half_losses(case: FinanceCase, units: list[str], years: list[int]
-                ) -> list[dict[str, float]]:
+def half_losses(
+    case: FinanceCase, units: list[str], years: list[int]
+) -> list[dict[str, float]]:
     """Per investment period (`years`: their first years, in order), each unit's
     loss at the point: half of what it has lost in the last case year the period
     stands for."""
@@ -76,7 +91,9 @@ def half_losses(case: FinanceCase, units: list[str], years: list[int]
         point = {}
         for u in units:
             k = end - cod_year_of(case, u, cod) + 1
-            f = degradation_factor(fin.degradation_by_asset[u], np.array([max(k, 0)]))[0]
+            f = degradation_factor(fin.degradation_by_asset[u], np.array([max(k, 0)]))[
+                0
+            ]
             point[u] = 0.5 * (1.0 - float(f)) if k > 1 else 0.0
         out.append(point)
     return out
@@ -97,8 +114,10 @@ def available(n, units: list[str]) -> list[dict[str, float]]:
     pu = n.get_switchable_as_dense("Generator", "p_max_pu")[units]
     size = n.generators.p_nom_opt.reindex(units).fillna(0.0)
     weight = n.snapshot_weightings.generators
-    return [{u: float((pu.loc[m, u] * weight[m]).sum() * size[u]) for u in units}
-            for m in _periods(n)]
+    return [
+        {u: float((pu.loc[m, u] * weight[m]).sum() * size[u]) for u in units}
+        for m in _periods(n)
+    ]
 
 
 def aged_network(n, points: list[dict[str, float]]):
@@ -110,9 +129,13 @@ def aged_network(n, points: list[dict[str, float]]):
     for comp, (frame, col) in _FRAMES.items():
         df = getattr(n, frame)
         if f"{col}_extendable" in df.columns:
-            fixed += [(comp, name, float(df.at[name, f"{col}_opt"]))
-                      for name in df.index[df[f"{col}_extendable"].astype(bool)]]
-    aged = baseline_network(n, BaselinePlan(removed=(), kept=(), flags=(), fixed=tuple(fixed)))
+            fixed += [
+                (comp, name, float(df.at[name, f"{col}_opt"]))
+                for name in df.index[df[f"{col}_extendable"].astype(bool)]
+            ]
+    aged = baseline_network(
+        n, BaselinePlan(removed=(), kept=(), flags=(), fixed=tuple(fixed))
+    )
     units = sorted({u for point in points for u in point})
     for attr in ("p_max_pu", "p_min_pu", "p_set"):
         dense = aged.get_switchable_as_dense("Generator", attr)
@@ -165,7 +188,9 @@ def _island_settings(storage) -> dict | None:
         return rows.load_project_island()
 
 
-def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True) -> Aged:
+def solve_aged(
+    n, cfg, points, storage, *, solve=None, allow_solve: bool = True
+) -> Aged:
     """The solved `n` solved again with the units aged by `points`, under the
     same rules (`cfg`, the project's `storage` folder). `AgeingRefused` when it
     does not solve, drops the island rule, or no solve is allowed."""
@@ -174,16 +199,25 @@ def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True)
     aged = aged_network(n, points)
     from services.solver import island as rows
 
-    settings = _island_settings(storage) if getattr(cfg, "island_constraints", False) else None
+    settings = (
+        _island_settings(storage) if getattr(cfg, "island_constraints", False) else None
+    )
     # A reloaded project has lost the solve's note that it skipped the rule; the
     # extendable flags say the same, so a dispatch-only plan is not ruled here.
-    ruled = getattr(cfg, "island_constraints", False) \
-        and not (getattr(n, "_island_facts", None) or {}).get("skipped") \
+    ruled = (
+        getattr(cfg, "island_constraints", False)
+        and not (getattr(n, "_island_facts", None) or {}).get("skipped")
         and not (settings is not None and rows.dispatch_only(n, settings))
+    )
     # The points too: the digest reads the solved frames, which a copy of `n`
     # carries over unchanged, so another rate would hit the old solve.
-    key = B._key(aged, cfg, B.BaselinePlan(removed=(), kept=(), flags=()), B._island_sidecar(storage),
-                 supplies=[sorted(p.items()) for p in points])
+    key = B._key(
+        aged,
+        cfg,
+        B.BaselinePlan(removed=(), kept=(), flags=()),
+        B._island_sidecar(storage),
+        supplies=[sorted(p.items()) for p in points],
+    )
     with _CACHE_LOCK:
         hit = _CACHE.get(key)
     if hit is not None:
@@ -197,8 +231,11 @@ def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True)
     sink, status, condition = B.solve_isolated(aged, copy.copy(cfg), storage, solve)
     if status not in ("ok", "optimal"):
         targets = _targets(n, cfg)
-        raise AgeingRefused(f"aged_solve_failed:{condition or status}"
-                            + (f":targets={targets}" if targets else ""), solves=1)
+        raise AgeingRefused(
+            f"aged_solve_failed:{condition or status}"
+            + (f":targets={targets}" if targets else ""),
+            solves=1,
+        )
     skipped = (getattr(aged, "_island_facts", None) or {}).get("skipped")
     if ruled and skipped:
         raise AgeingRefused(f"island_rule_dropped:{skipped}", solves=1)
@@ -218,18 +255,25 @@ def unserved_mwh(n, lost_load) -> float:
     frame = _shed(n, lost_load)
     if frame is None:
         return 0.0
-    return float(frame.sum(axis=1).to_numpy() @ n.snapshot_weightings.objective.to_numpy())
+    return float(
+        frame.sum(axis=1).to_numpy() @ n.snapshot_weightings.objective.to_numpy()
+    )
 
 
 # ── the lines ────────────────────────────────────────────────────────────────
 
+
 def _money(ln: TemplateLine) -> dict:
-    return dict(amount=ln.amount, legs=None if ln.price_qty_mwh is None else
-                ln.price * ln.price_qty_mwh, years=dict(ln.amount_by_year))
+    return dict(
+        amount=ln.amount,
+        legs=None if ln.price_qty_mwh is None else ln.price * ln.price_qty_mwh,
+        years=dict(ln.amount_by_year),
+    )
 
 
-def _difference(before: TemplateLine | None, after: TemplateLine | None
-                ) -> TemplateLine | None:
+def _difference(
+    before: TemplateLine | None, after: TemplateLine | None
+) -> TemplateLine | None:
     """The line `after − before` (a missing line is 0), or None when there is
     none. Keeps every field that steers the money over the years."""
     ref = after if after is not None else before
@@ -240,16 +284,22 @@ def _difference(before: TemplateLine | None, after: TemplateLine | None
     a = _money(after) if after is not None else dict(amount=0.0, legs=None, years={})
     b = _money(before) if before is not None else dict(amount=0.0, legs=None, years={})
     amount = a["amount"] - b["amount"]
-    years = tuple((y, a["years"].get(y, 0.0) - b["years"].get(y, 0.0))
-                  for y in sorted({*a["years"], *b["years"]}))
+    years = tuple(
+        (y, a["years"].get(y, 0.0) - b["years"].get(y, 0.0))
+        for y in sorted({*a["years"], *b["years"]})
+    )
     qty = None
     if ref.price_qty_mwh is not None and ref.price:
         qty = ((a["legs"] or 0.0) - (b["legs"] or 0.0)) / ref.price
-    if abs(amount) <= _TOL and all(abs(v) <= _TOL for _y, v in years) \
-            and (qty is None or abs(qty * ref.price) <= _TOL):
+    if (
+        abs(amount) <= _TOL
+        and all(abs(v) <= _TOL for _y, v in years)
+        and (qty is None or abs(qty * ref.price) <= _TOL)
+    ):
         return None
-    return dataclasses.replace(ref, amount=amount, amount_by_year=years, price_qty_mwh=qty,
-                               battery=())
+    return dataclasses.replace(
+        ref, amount=amount, amount_by_year=years, price_qty_mwh=qty, battery=()
+    )
 
 
 def _pairs(diff: TemplateLine, share: dict[str, float]) -> list[TemplateLine]:
@@ -259,20 +309,35 @@ def _pairs(diff: TemplateLine, share: dict[str, float]) -> list[TemplateLine]:
     for u, s in share.items():
         x = diff.scaled(-s)
         common = dict(source=DEGRADATION_SOURCE, source_id=u)
-        out += [dataclasses.replace(x, key=f"ageing:{u}:{diff.key}", degrades_with=u, **common),
-                dataclasses.replace(x.scaled(-1.0), key=f"ageing_base:{u}:{diff.key}",
-                                    degrades_with=None, **common)]
+        out += [
+            dataclasses.replace(
+                x, key=f"ageing:{u}:{diff.key}", degrades_with=u, **common
+            ),
+            dataclasses.replace(
+                x.scaled(-1.0),
+                key=f"ageing_base:{u}:{diff.key}",
+                degrades_with=None,
+                **common,
+            ),
+        ]
     return out
 
 
-def _aged_lines(t0, t1, units: list[str], point: dict[str, float],
-                weights: dict[str, float]) -> list[TemplateLine]:
-    plain = [dataclasses.replace(ln, degrades_with=None) if ln.degrades_with in units else ln
-             for ln in t0.lines]
+def _aged_lines(
+    t0, t1, units: list[str], point: dict[str, float], weights: dict[str, float]
+) -> list[TemplateLine]:
+    plain = [
+        dataclasses.replace(ln, degrades_with=None) if ln.degrades_with in units else ln
+        for ln in t0.lines
+    ]
     total = sum(weights.get(u, 0.0) * h for u, h in point.items())
     if total <= 0.0:
         return plain
-    share = {u: weights[u] / total for u, h in point.items() if h > 0.0 and weights.get(u, 0.0) > 0.0}
+    share = {
+        u: weights[u] / total
+        for u, h in point.items()
+        if h > 0.0 and weights.get(u, 0.0) > 0.0
+    }
     before = {ln.key: ln for ln in t0.lines}
     after = {ln.key: ln for ln in t1.lines}
     for key in dict.fromkeys([*before, *after]):
@@ -285,10 +350,17 @@ def _aged_lines(t0, t1, units: list[str], point: dict[str, float],
     return plain
 
 
-def with_ageing(case: FinanceCase, aged: FinanceCase, units: list[str],
-                points: list[dict[str, float]], weights: list[dict[str, float]],
-                cf_weights: list[dict[str, float]], years: list[int]) -> FinanceCase:
+def with_ageing(
+    case: FinanceCase,
+    aged: FinanceCase,
+    units: list[str],
+    points: list[dict[str, float]],
+    weights: list[dict[str, float]],
+    cf_weights: list[dict[str, float]],
+    years: list[int],
+) -> FinanceCase:
     """`case` with every unit's ageing effect, from the `aged` case's lines."""
+
     def sides(templates, others, w):
         # A period can be more than one template (a listed CO2 price year splits it).
         if len(templates) != len(others):
@@ -300,26 +372,44 @@ def with_ageing(case: FinanceCase, aged: FinanceCase, units: list[str],
             if t0.first_year != t1.first_year:
                 raise AgeingRefused("aged_case_periods_differ")
             i = max(bisect.bisect_right(years, t0.first_year) - 1, 0)
-            out.append(dataclasses.replace(
-                t0, lines=tuple(_aged_lines(t0, t1, units, points[i], w[i]))))
+            out.append(
+                dataclasses.replace(
+                    t0, lines=tuple(_aged_lines(t0, t1, units, points[i], w[i]))
+                )
+            )
         return tuple(out)
 
     return dataclasses.replace(
-        case, templates=sides(case.templates, aged.templates, weights),
-        counterfactual=sides(case.counterfactual, aged.counterfactual, cf_weights))
+        case,
+        templates=sides(case.templates, aged.templates, weights),
+        counterfactual=sides(case.counterfactual, aged.counterfactual, cf_weights),
+    )
 
 
 def not_established(case: FinanceCase, units: list[str], reason: str) -> FinanceCase:
     """`case` with the effect of ageing stated as unknown (never 0): a line with
     no amount in every template, so no figure that would need it is shown."""
+
     def mark(t):
-        line = TemplateLine(key=f"ageing_not_established:{reason}", stream="other", amount=None,
-                            esc_class="opex", source=DEGRADATION_SOURCE, source_id=reason,
-                            money_year=t.money_year)
-        kept = tuple(dataclasses.replace(ln, degrades_with=None) if ln.degrades_with in units else ln
-                     for ln in t.lines)
+        line = TemplateLine(
+            key=f"ageing_not_established:{reason}",
+            stream="other",
+            amount=None,
+            esc_class="opex",
+            source=DEGRADATION_SOURCE,
+            source_id=reason,
+            money_year=t.money_year,
+        )
+        kept = tuple(
+            dataclasses.replace(ln, degrades_with=None)
+            if ln.degrades_with in units
+            else ln
+            for ln in t.lines
+        )
         return dataclasses.replace(t, lines=kept + (line,))
 
     return dataclasses.replace(
-        case, templates=tuple(mark(t) for t in case.templates),
-        flags=tuple(dict.fromkeys(case.flags + (f"ageing_not_established:{reason}",))))
+        case,
+        templates=tuple(mark(t) for t in case.templates),
+        flags=tuple(dict.fromkeys(case.flags + (f"ageing_not_established:{reason}",))),
+    )
