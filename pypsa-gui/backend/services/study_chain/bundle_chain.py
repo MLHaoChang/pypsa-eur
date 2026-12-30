@@ -410,6 +410,7 @@ def _run_planning(r: StageRun) -> None:
         r.fork_dir,
         "planning",
         table=table,
+        network=r.ctx.network,
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "Lifecycle cost"}],
@@ -486,6 +487,7 @@ def run_fork(
                 status=R.SKIPPED,
                 reason=NO_RUNNER,
                 network_fingerprint=fp if stage in R.READS_NETWORK else None,
+                network=ctx.network,
             )
             continue
         study_chain.mark_attempt(fork_dir, stage, R.RUNNING)
@@ -554,6 +556,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             has_flat_schedule(ctx.network),
             limited=has_limited_branch(ctx.network),
             start_costs=counts_starts(ctx.network),
+            still=ctx.network,
             solve_rules={
                 **solve_rules.touching_in(ctx),
                 **solve_rules.cost_touching_in(ctx),

@@ -61,7 +61,7 @@ def study_chain_gate(stage: str = "") -> dict:
     basis = {x["id"]: x["basis"] for x in rules}
     mark = (
         None
-        if row["status"] == R.DONE
+        if row["status"] in marking.NEEDS_NO_MARK
         else marking.of(
             proj.directory,
             stage,

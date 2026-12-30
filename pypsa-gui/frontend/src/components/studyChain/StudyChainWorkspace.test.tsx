@@ -129,12 +129,32 @@ describe('StudyChainWorkspace', () => {
     expect(screen.queryByTestId('stage-inputs-run')).toBeNull()
   }, 10000)
 
+  it('asks again while the project was too busy to say whether a stage applies', async () => {
+    const busy = chain({ inputs: 'done' })
+    busy.stages[1] = { ...busy.stages[1], applies: 'unread' }
+    mount(busy)
+    await screen.findByTestId('study-chain-workspace')
+    vi.mocked(studyStagesApi.get).mockResolvedValue(chain({ inputs: 'done', load: 'not_applicable' }))
+    await waitFor(() => expect(screen.getByTestId('stage-load').getAttribute('data-status')).toBe('not_applicable'), { timeout: 6000 })
+    const asked = vi.mocked(studyStagesApi.get).mock.calls.length
+    await new Promise(r => setTimeout(r, 3500))
+    expect(studyStagesApi.get).toHaveBeenCalledTimes(asked)
+  }, 12000)
+
   it('does not poll a chain with no running stage', async () => {
     mount(chain({ inputs: 'done' }))
     await screen.findByTestId('study-chain-workspace')
     await new Promise(r => setTimeout(r, 3500))
     expect(studyStagesApi.get).toHaveBeenCalledTimes(1)
   }, 10000)
+
+  it('has no Settings row on a load step that does not apply', async () => {
+    mount(chain({ load: 'not_applicable' }))
+    await screen.findByTestId('study-chain-workspace')
+    expect(screen.getByTestId('stage-load')).toBeTruthy()
+    expect(screen.queryByTestId('stage-load-settings')).toBeNull()
+    expect(screen.queryByTestId('stage-load-pq')).toBeNull()
+  })
 
   it('has a Settings row only where a stage has an input home, one link per destination', async () => {
     mount(chain({ inputs: 'out_of_date' }, { inputs: ['ledger:x'] }))

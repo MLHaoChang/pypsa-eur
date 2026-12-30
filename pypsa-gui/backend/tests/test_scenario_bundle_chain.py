@@ -381,6 +381,23 @@ def test_opening_a_fork_after_its_run_reads_fresh(client, made):
     assert (planning["status"], planning["freshness"]) == ("done", "fresh")
 
 
+def test_closed_forks_of_a_site_without_the_load_keep_their_cost(made, monkeypatch):
+    from services import site_facts
+
+    def has(project_dir, network):
+        return None if network is None else False
+
+    monkeypatch.setattr(site_facts, "project_has_data_centre", has)
+    before = _comparison(made)
+    _run(made)
+    for d, name in zip(made.dirs, made.names):
+        rows = {s["stage"]: s for s in BC.comparison_state(d, name)["stages"]}
+        assert rows["load"]["status"] == "not_applicable"
+        assert (rows["planning"]["status"], rows["planning"]["freshness"]) == ("done", "fresh")  # fmt: skip
+    assert _comparison(made) != before
+    assert "was not compared" not in json.dumps(_comparison(made), default=str)
+
+
 def test_changing_one_override_marks_only_that_fork_out_of_date(made):
     _run(made)
     project_meta.update_key(

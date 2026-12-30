@@ -172,7 +172,7 @@ export const RUN_AGAIN = 'Run the optimisation again'
 /** The rows shown, and the ones behind "N more steps": the untracked ones, while a single step is tracked. */
 export function foldStages(rows: StageRow[]): { shown: StageRow[], folded: StageRow[] } {
   const tracked = rows.filter(r => !untracked(r))
-  return tracked.length === 1 ? { shown: tracked, folded: rows.filter(untracked) } : { shown: rows, folded: [] }
+  return tracked.filter(r => r.status !== 'not_applicable').length === 1 ? { shown: tracked, folded: rows.filter(untracked) } : { shown: rows, folded: [] }
 }
 
 export const UNTRACKED_SENTENCE =
@@ -197,10 +197,13 @@ export function MoreSteps({ count, children }: { count: number, children: ReactN
   )
 }
 
-/** The first stage still to do: the one the stepper points at as "Next". Skipped counts as settled, and
+/** `record.settled` on the server: the stage holds up no stage after it. */
+const settled = (r: StageRow) => r.status === 'done' || r.status === 'skipped' || r.status === 'not_applicable'
+
+/** The first stage still to do: the one the stepper points at as "Next". Skipped and "Does not apply" count as settled, and
  *  a stage the app cannot finish yet is not the user's next step. */
 export function nextStage(rows: StageRow[]): string | null {
-  return rows.find(r => r.status !== 'done' && r.status !== 'skipped' && !untracked(r))?.stage ?? null
+  return rows.find(r => !settled(r) && !untracked(r))?.stage ?? null
 }
 
 /** How many assumptions each stage still stands on. A `check:*` row is the PQ check's, which reads
@@ -227,6 +230,7 @@ export function StagePill({ row }: { row: StageRow }) {
     return <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${short ? 'bg-warn/12 text-warn' : 'bg-success/12 text-success'}`}>{row.state ?? 'Done'}</span>
   }
   if (row.status === 'skipped') return <span className="text-[11px] text-muted">Skipped</span>
+  if (row.status === 'not_applicable') return <span className="text-[11px] text-muted whitespace-nowrap">{row.state}</span>
   if (row.status === 'failed' && row.state) {
     return <span className="rounded-full bg-warn/12 px-2 py-0.5 text-[11px] font-semibold text-warn whitespace-nowrap">{row.state}</span>
   }
@@ -245,7 +249,7 @@ export function stageNote(row: StageRow, label: (s: string) => string, mode: Mod
     return [failedWords(row.attempt.reason)]
   }
   if (row.status === 'unreadable') return [UNREADABLE_SENTENCE]
-  if (row.status === 'done' && row.covers) return row.covers.split('\n')
+  if ((row.status === 'done' || row.status === 'not_applicable' || row.status === 'not_run') && row.covers) return row.covers.split('\n')
   if (row.status === 'not_run' && row.marking?.line) return [row.marking.lines?.[mode] ?? row.marking.line]
   return null
 }
@@ -263,8 +267,8 @@ export function useStageChain() {
     queryFn: () => studyStagesApi.get(project as string),
     enabled: !!project,
     // A running stage ends on the server (done, failed or stopped); nothing else tells this page, so poll
-    // while one runs and stop when none does.
-    refetchInterval: q => (q.state.data?.stages.some(r => r.status === 'running') ? RUNNING_REFETCH_MS : false),
+    // while one runs and stop when none does. The same while the project was too busy to say whether a stage applies.
+    refetchInterval: q => (q.state.data?.stages.some(r => r.status === 'running' || r.applies === 'unread') ? RUNNING_REFETCH_MS : false),
   })
   const assumptions = useQuery({
     queryKey: studyAssumptionsKey(project),
