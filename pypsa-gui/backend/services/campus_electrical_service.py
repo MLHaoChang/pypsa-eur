@@ -3690,7 +3690,13 @@ def _site_missing_or_none(project, campus_path: Path) -> dict:
 def _read_site_infinite(nc_key: tuple, campus_key: tuple) -> tuple[dict, ...]:
     with _netcdf_lock():
         n = cs.load_solved_network(nc_key[0])
-    return tuple(infinite_values(n, load_yaml(Path(campus_key[0]).read_bytes())))
+    try:
+        return tuple(infinite_values(n, load_yaml(Path(campus_key[0]).read_bytes())))
+    except (OSError, MemoryError):
+        raise  # not what the file holds: the next call tries again
+    except Exception:                                          # noqa: BLE001 - logged; kept for this version of the file
+        logger.warning("infinite values not compared with the campus file", exc_info=True)
+        return ()
 
 
 def _site_infinite_or_none(project, campus_path: Path) -> list[dict]:
