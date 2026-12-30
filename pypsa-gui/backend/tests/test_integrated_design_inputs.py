@@ -134,6 +134,7 @@ CHANGES_NO_FIGURE = {
     "services.gridspine_service": {
         "CAPACITY_EXPANSION": "the kind of a project",
         "kind_of": "the kind of a project",
+        "years_read_otherwise": "says whether a stored run is out of date",
     },
     "services.integrated_design": {
         "inputs": "makes the pins themselves",

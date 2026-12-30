@@ -12,6 +12,7 @@ import pypsa
 from gridspine.handoff import raw_writer as RAW
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers import inactive_parts
+from gridspine.producers.service_years import activity_mask
 from gridspine.producers.unsolved_hours import has_unsolved_hours
 from gridspine.schema.contracts import ContractError
 from gridspine.static import lodf as LODF
@@ -617,7 +618,7 @@ def _solved(n: pypsa.Network, component: str, attr: str) -> pd.DataFrame:
     """`_saved`, and 0 where the element is not in service. PyPSA writes only the
     elements a solve had, so one switched off since an earlier solve still
     carries that solve's values."""
-    return _saved(n, component, attr).where(n.c[component].get_activity_mask(), 0.0)
+    return _saved(n, component, attr).where(activity_mask(n, component), 0.0)
 
 
 def to_dispatch_table(n: pypsa.Network) -> pd.DataFrame:
@@ -632,7 +633,7 @@ def to_dispatch_table(n: pypsa.Network) -> pd.DataFrame:
     from gridspine.schema.dispatch import validate_dispatch
 
     rows = []
-    in_service = n.c["Generator"].get_activity_mask()
+    in_service = activity_mask(n, "Generator")
     p = n.generators_t.p.where(in_service, 0.0)
     committable = n.generators["committable"]
     status_t = getattr(n.generators_t, "status", pd.DataFrame())
@@ -747,7 +748,7 @@ def _unmapped_elements(n: pypsa.Network, net) -> list:
     on_grid = _ac_grid(n, net)
     found = []
     for component, (kind, size_attr, unit) in _UNMAPPED.items():
-        static, in_service = n.c[component].static, n.c[component].get_activity_mask()
+        static, in_service = n.c[component].static, activity_mask(n, component)
         if component == "Link":
             ports = [m[1] for c in static.columns if (m := re.fullmatch(r"bus(\d+)", c))]
             terminals = [(f"bus{i}", f"p{i}", -1.0) for i in ports]
@@ -810,7 +811,7 @@ def _left_behind(n: pypsa.Network, elements: list) -> int:
     out of service."""
     count = sum(any((mw.abs() > UNMAPPED_TOL_MW).any() for mw in e["left"].values()) for e in elements)
     for component in ("Generator", "Load"):
-        left = _saved(n, component, "p").mask(n.c[component].get_activity_mask(), 0.0)
+        left = _saved(n, component, "p").mask(activity_mask(n, component), 0.0)
         count += int((left.abs() > UNMAPPED_TOL_MW).any().sum())
     return count
 
