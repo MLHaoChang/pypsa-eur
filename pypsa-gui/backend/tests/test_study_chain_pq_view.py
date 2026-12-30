@@ -601,7 +601,7 @@ def test_a_build_without_gridspine_is_a_named_refusal_never_a_500(monkeypatch):
 
     monkeypatch.setitem(__import__("sys").modules, "gridspine.static", None)
     emissions = [{"unit": "ups_rectifiers"}]
-    with pytest.raises(pq_check.PqCheckError, match="gridspine"):
+    with pytest.raises(pq_check.PqCheckError, match="grid study engine"):
         P.network_emissions(emissions, _dc_network(it="5: 3"))
 
 

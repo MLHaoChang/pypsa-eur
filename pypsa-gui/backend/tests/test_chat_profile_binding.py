@@ -921,7 +921,7 @@ def test_default_prompt_bytes_unchanged():
         # the tool clause sits at the end, so no reordering was needed.
         # Hash captured from the pre-split literal the same way as the others.
         "_BASE_IDENTITY": (
-            "aa4112c6f2a69e05304e044f4ed4c413545bd32ca9f76acd784282a1c10b12d2"
+            "a4d7aec41f92f0bd2c9454ddae4e54bfa977ff0ebbd356a0d31311a6559941d9"
         ),
     }
     for name, expected_hash in expected_sha256.items():
@@ -955,7 +955,7 @@ def test_tools_off_prompt_does_not_tell_the_model_to_use_tools():
         f"not have: {off[:300]!r}"
     )
     # The identity itself survives — only the tool clause is dropped.
-    assert "pypsa-gui assistant" in off
+    assert "GridSpine assistant" in off
     assert "energy-system optimisation model" in off
     # And the tools-on prompt is unchanged in this respect.
     assert "provided tools" in on
