@@ -64,6 +64,17 @@ def test_three_things_missing_are_three_reasons(tmp_path):
     ]
 
 
+def test_a_goal_for_the_critical_load_adds_nothing_that_the_rest_explains(tmp_path):
+    n = site()
+    n.loads["p_set"] = 0.0
+    found = check(tmp_path, n, hours(3.0, C.CRITICAL_LOAD))
+    assert [x.input for x in found if x.blocks] == ["Electrical load"]
+    n = site()
+    n.links["eh_role"] = ""
+    found = check(tmp_path, n, hours(3.0, C.CRITICAL_LOAD))
+    assert [x.input for x in found if x.blocks] == ["Grid connection"]
+
+
 def test_every_feeder_that_cannot_be_drawn_is_named(tmp_path):
     n = with_critical(4.0)
     n.links["outage_rate_value"] = n.links["outage_rate_value"].where(n.links.index != "cable")  # fmt: skip
@@ -93,8 +104,9 @@ def test_what_stops_every_solve_is_named_element_by_element(tmp_path):
     n.loads.loc["plant", "bus"] = "gone"
     n.add("Generator", "lost", bus="nowhere", p_nom=1.0, carrier="e")
     found = check(tmp_path, n)
-    at = {x.place for x in found if x.input == "Check before a calculation"}
-    assert at == {"loads", "assets"}
+    found = [x for x in found if x.input == "Check before a calculation"]
+    assert {x.place for x in found if "“plant”" in x.why or "'plant'" in x.why} == {"loads"}  # fmt: skip
+    assert {x.place for x in found if "“lost”" in x.why or "'lost'" in x.why} == {"assets"}  # fmt: skip
 
 
 def test_what_no_version_can_do_is_the_only_reason(tmp_path):
@@ -294,6 +306,19 @@ def test_the_goal_of_the_project_is_checked_beside_the_rest(
     client.post(f"/api/projects/{name}", params={"force": True})
     found = [x["input"] for x in client.get(url(name)).json()["reasons"] if x["blocks"]]
     assert found == ["Goal", "Price year", "Grid connection"]
+
+
+def test_a_goal_that_cannot_be_used_is_a_reason_of_its_own(
+    client, api_project, paused, monkeypatch
+):
+    def unusable(*_a, **_k):
+        raise run.G.GoalError("no such limit")
+
+    name = api_project("id-unusable")
+    monkeypatch.setattr(run.G, "read", unusable)
+    first = client.get(url(name)).json()["reasons"][0]
+    assert first["input"] == "Goal" and "no such limit" in first["why"]
+    assert first["where"]["id"] == "goal"
 
 
 def test_an_error_nobody_foresaw_is_no_ready(
