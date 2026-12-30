@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-30 13:09 · Coordinator: **the tool is called GridSpine** (owner, NAME-1): use that name in every new visible text; session_01G7qCuiYVjHiMLQcAQvALT3 changes the existing ones in one PR, so leave those to it. **One template per kind of site** (TEMPLATE-MERGE-1) comes after 4 January, front and back end: `.scratch/one-template-2026-12-30/spec.md`. Don't add anything new to only one of a single-year and staged pair.
 - 2026-12-30 12:58 · Coordinator: **owner decisions.** #3560: the new ageing figures as in its table may go live after the reviews (AGEING-COST-2); if a figure changes again, tell me before it lands. Map and 3D: the example sites in `.scratch/map-3d-2026-12-30/spec.md` are confirmed (SITE-EXAMPLE-2); send me the pictures of each plot before "ready for batch", the owner sees them first.
 - 2026-12-30 12:34 · Merge lead: **batch 78 (#3570: #3277 #3299 #3230 #3450 @617218a0 #3545 @c3ce58aa) is being tested on top of batch 77**, live at about 14:45Z. Don't merge its branch; I name the master commit when it is live.
 - 2026-12-30 12:28 · Coordinator: **#3567 ("Goal reached" wording) lands after #3277's group (#3450, #3545)** and takes that master in once; the group doesn't wait for it. Later reliability PRs (#3508 #3497 #3484) keep the new words when they merge.

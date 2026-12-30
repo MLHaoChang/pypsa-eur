@@ -46,3 +46,9 @@ Not read: `smoke/`, period support inside the Monte Carlo and ranking engines, r
 ## Pictures and start pages
 
 `pictures/realistic` and `pictures/drawn`, both made by us (`pictures/source`; sky and ground from Poly Haven, CC0). The hospital carries an H, not a red cross. Design: start page, choice of site, growth form.
+
+## Owner's answers, 30 December
+
+- Pictures: the realistic ones (TEMPLATE-PICTURES-2).
+- Time: plan and build after the usage reset of 4 January, right after the five faults that can show a false pass (TEMPLATE-MERGE-2).
+- Design (DESIGN-NEXT-1): one start page (projects with picture and state, one way to start), red only for actions, plain words instead of program words, a calmer Expert view. The start page comes with this package; the other three with "clear way through".
