@@ -34,6 +34,7 @@ def campus_spec(scenarios=("seamless",), island=True):
         req = requirements()
         lim = limits()
         lim["transition"]["rocof_hz_per_s"] = t(100.0)              # the nadir decides, not RoCoF
+        req["sustained_h"] = t(1.0)  # these studies have three hours; the plan refuses a time longer than the period
         req.update(scenarios=list(scenarios), genset_redundancy_n=t(0), pickup_blocks=t([2.0, 2.0]),
                    frequency_limits=lim)
         s["campus"]["island"] = req

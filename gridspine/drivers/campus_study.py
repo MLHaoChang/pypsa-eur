@@ -374,7 +374,7 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_rule", "hours_total",
                      "hours_judged", "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
-                     "tie_open_hours", "outage_failing_hours", "outage", "fuel", "outage_rule",
+                     "outage_failing_hours", "outage", "fuel", "outage_rule", "tie_open_hours",
                      "e1_bridge_note", "governor_notes", "running_rule", "event_rule", "energy_assumed",
                      "plan_reserve", "reserve_short", "after_the_battery",
                      "not_viable_hours", "keep_running")
