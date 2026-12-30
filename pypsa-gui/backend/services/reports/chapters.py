@@ -23,6 +23,7 @@ from typing import Any
 from services import figure_words as FW
 from services.finance import money_text as MT
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
+from services.finance.campus_cost import cost_marks
 from services.finance.irr_note import note_of, stored_notes
 from services.finance.without_owner import without_owner_words
 from services.reports import formatting as F
@@ -147,6 +148,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "island_breakeven_eur_per_year": _num(be.get("eur_per_year")),
         "island_breakeven_text": be.get("text"),
         "completeness": dict(report.get("completeness") or {}),
+        # only when there are any: the evidence of every other report keeps its hash
+        **({"campus_cost_marks": marks} if (marks := cost_marks(p)) else {}),
         "stale": stale,
     }
 
@@ -202,6 +205,7 @@ def investment_disclosures(payload: dict) -> list[str]:
     if payload.get("stale"):
         out.append("Investment case — out of date: its inputs or the app's calculation changed since "
                    "the case ran. Its figures are the last run's. Run the investment case again.")
+    out += [f"Investment case: {m}" for m in payload.get("campus_cost_marks") or []]
     if payload.get("without_owner"):
         out.append(f"Investment case: {payload['without_owner']}")
     if payload.get("compared_with"):
@@ -919,6 +923,9 @@ def _because_words(code: str, label: dict[str, str]) -> str:
     if code == "connection_schedule":
         return ("an app update corrected the availability, which left out the connection schedule. "
                 "Run the RAM stage again")
+    if code == "branch_limits":
+        return ("an app update corrected how the reliability diagram counts a limited connection or feeder. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1261,7 +1268,7 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
-    from services.study_chain.record import SCHEDULE_KEY, lists_periods
+    from services.study_chain.record import LIMITS_KEY, SCHEDULE_KEY, lists_periods
 
     if not isinstance(src, dict):
         return []
@@ -1283,6 +1290,9 @@ def ram_record_lines(src: dict | None) -> list[str]:
     elif src.get("scheduled") and not counted:
         out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
                    "Run the RAM stage again.")
+    elif src.get("limited") and not rec.get(LIMITS_KEY):
+        out.append("Out of date: an app update corrected how the reliability diagram counts a limited connection or "
+                   "feeder. Run the RAM stage again.")
     elif listed and per.get("not_derated"):
         names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
         out.append(f"No derate, because in service only in periods without critical load: {names}.")

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent — GK triage 2026-10-23: G1 (a), G2 include, G3 follow-up, G4 accept
+Status: done (#699); merged 2026-10-26, checked against master 2026-12-30
 
 # Outsourced task H: Hydrogen stops counting as renewable in the results carrier KPIs
 

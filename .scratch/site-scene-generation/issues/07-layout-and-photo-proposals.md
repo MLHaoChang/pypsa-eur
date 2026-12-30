@@ -3,7 +3,7 @@
 
 # SC-06 — layouts and photo-based campus reconstruction
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#1405), checked 2026-12-30; left: Layout import is built; reconstruction from photos is not.
 Type: research/prototype then bounded task
 Dependencies: SC-00 N and SC-01 native proposal lifecycle for layout; independently accepted SC-00 P for photo; no Blender prerequisite
 Baseline: master 9988f9899a3bf8e80f51272529f18ea70599b90c

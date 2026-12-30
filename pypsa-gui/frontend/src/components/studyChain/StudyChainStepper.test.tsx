@@ -240,6 +240,7 @@ describe('StudyChainStepper', () => {
     expect(becauseWords('upstream:load:out_of_date', l)).toBe('load is not up to date')
     expect(becauseWords('all_periods', l)).toBe('its availability was not worked out for each investment period')
     expect(becauseWords('connection_schedule', l)).toBe('an app update corrected the availability, which left out the connection schedule. Run the RAM stage again')
+    expect(becauseWords('branch_limits', l)).toBe('an app update corrected how the reliability diagram counts a limited connection or feeder. Run the RAM stage again')
   })
 
   it('a Done stage whose tab holds no result shows the neutral no-result line and no link, in both modes', async () => {

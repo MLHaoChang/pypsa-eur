@@ -3,7 +3,7 @@
 
 # 10 The scheduled full test run has failed twice in a row
 
-Status: needs-triage
+Status: needs-triage; not confirmed (checked 2026-12-30): Whether the scheduled full test run has since passed cannot be checked from here.
 Review: GK B
 Blocked by: none
 Size: S-M

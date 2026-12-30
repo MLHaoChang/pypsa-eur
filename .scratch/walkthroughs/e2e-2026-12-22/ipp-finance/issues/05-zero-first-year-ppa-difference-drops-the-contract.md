@@ -1,6 +1,6 @@
 # A financial PPA whose first-year difference is exactly 0 is dropped in every year
 
-Status: needs-triage
+Status: done (#3143); merged 2026-12-28, checked against master 2026-12-30
 Severity: major
 Area: IPP and investment (e2e walkthrough 2026-12-22)
 

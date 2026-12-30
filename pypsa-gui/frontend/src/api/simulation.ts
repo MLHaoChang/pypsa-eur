@@ -1300,7 +1300,8 @@ export interface EhReadiness {
   dtc: { derivable: boolean; reason: string | null }
   scr: { status: string; note: string | null; min_scr: number | null }
   storage_units: number
-  class_b: { k: number; closed_import_links: string[]; error: string | null }
+  /** `unsized`: links not swept in this plan that may be once the study sizes it; absent for none. */
+  class_b: { k: number; closed_import_links: string[]; error: string | null; unsized?: number }
   mc_boundary: { ok: boolean; error: string | null; hub_buses?: string[] }
   budget_solves: number
   estimated_solves: number
@@ -1771,6 +1772,15 @@ export interface AcPfNotes {
   // Snapshots in which the optimisation's record is incomplete; the flow carries the whole load there.
   no_balance: number
   above_rating: Array<{ generator: string; hours: number; worst_mw: number; limit_mw: number }>
+  /** The reactive limits of the machines that hold a voltage (E2-21); missing or null on a flow from before. */
+  reactive?: {
+    // Still beyond a limit: the bus that balances the grid, and the `unsettled` snapshots, solved without the limits.
+    beyond: Array<{ bus: string; generators: string[]; hours: number; worst_mvar: number; limit_mvar: number; side: 'max' | 'min'; balances: boolean }>
+    // Held at a limit, so the voltage moved; `worst_pu` is farthest from the set point.
+    at_limit: Array<{ bus: string; generators: string[]; hours: number; limit_mvar: number; side: 'max' | 'min'; worst_pu: number; set_pu: number }>
+    unsettled: number
+    not_stated: string[]
+  } | null
   // Largest change against the optimisation, per generator that balances the flow.
   balancing: Array<{ generator: string; max_mw: number }>
   // `max_mw` is null when no snapshot has a solution.

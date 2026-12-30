@@ -13,12 +13,12 @@ import { useUIStore } from '../../store/uiStore'
 const get = vi.hoisted(() => vi.fn())
 vi.mock('../../api/client', () => ({ default: { get } }))
 const nav = vi.hoisted(() => ({
-  withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()), openReliabilityGoalFrom: vi.fn(),
+  withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()), openDesignGoal: vi.fn(),
   openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(),
 }))
 vi.mock('../../layout/flowNavigation', () => nav)
 
-import IntegratedDesignTab, { DESIGN_READ_FAILED, IntegratedDesignLine, IntegratedDesignView, markTone } from './IntegratedDesignTab'
+import IntegratedDesignTab, { DESIGN_EARLIER, DESIGN_READ_FAILED, IntegratedDesignLine, IntegratedDesignView, markTone } from './IntegratedDesignTab'
 
 const all = examples as unknown as Record<string, IntegratedDesign>
 const show = (name: string) => render(<IntegratedDesignView design={all[name]} />)
@@ -197,7 +197,7 @@ describe('IntegratedDesignView', () => {
   it('opens the place a line names, and Back returns to this result', () => {
     const design = structuredClone(all.reached)
     design.answer!.missing.rows = [{ text: 'Fix it.', places: [
-      { id: 'assets', name: 'Assets & sizing' }, { id: 'solver', name: 'Solver settings' }, { id: 'goal', name: 'Reliability goal' }] }]
+      { id: 'assets', name: 'Assets & sizing' }, { id: 'solver', name: 'Solver settings' }, { id: 'goal', name: 'Goal of the integrated design' }] }]
     render(<IntegratedDesignView design={design} />)
     const press = (name: string) => fireEvent.click(within(screen.getByTestId('design-missing')).getByRole('button', { name }))
     press('Assets & sizing ›')
@@ -206,9 +206,9 @@ describe('IntegratedDesignView', () => {
     useUIStore.setState({ uiMode: 'expert' })
     press('Solver settings ›')
     expect(nav.openSectionInExpert).toHaveBeenLastCalledWith('scenarios')
-    press('Reliability goal ›')
+    press('Goal of the integrated design ›')
     fireEvent.click(screen.getByRole('button', { name: 'Change the goal ›' }))
-    expect(nav.openReliabilityGoalFrom.mock.calls).toEqual([['Integrated design'], ['Integrated design']])
+    expect(nav.openDesignGoal.mock.calls).toEqual([['', 'Integrated design'], ['', 'Integrated design']])
   })
 
   it('names no type of site', () => {
@@ -217,6 +217,40 @@ describe('IntegratedDesignView', () => {
 })
 
 describe('IntegratedDesignTab', () => {
+  it('says when it is not known whether a run goes on', async () => {
+    get.mockImplementation(async (url: string) => { if (url.endsWith('/run')) throw new Error('offline'); return { data: all.reached } })
+    withClient(<IntegratedDesignTab />)
+    expect((await screen.findByRole('alert')).textContent).toContain('It is not known whether a design is running.')
+  })
+
+  it.each(['reached', 'none'])('shows the steps of a run that goes on, above the earlier result: %s', async name => {
+    const steps = ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' }))
+    get.mockImplementation(async (url: string) => ({
+      data: url.endsWith('/run') ? { state: 'queued', steps, sets_done: null, sets: null, reason: null } : all[name],
+    }))
+    const { container } = withClient(<IntegratedDesignTab />)
+    await screen.findByTestId('integrated-run-steps')
+    if (name === 'reached') {
+      await screen.findByText(DESIGN_EARLIER)
+      expect(screen.getByTestId('design-answer')).toBeTruthy()
+    } else {
+      expect(screen.queryByText(DESIGN_EARLIER)).toBeNull()
+      expect(container.querySelector('[data-state="not_run"]')).toBeNull()
+    }
+  })
+
+  it('without a run the result is not called an earlier one, and is read once', async () => {
+    const steps = ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' }))
+    get.mockImplementation(async (url: string) => ({
+      data: url.endsWith('/run') ? { state: 'stopped', steps, sets_done: null, sets: null, reason: 'It was stopped.' } : all.reached,
+    }))
+    withClient(<IntegratedDesignTab />)
+    await screen.findByTestId('design-answer')
+    await screen.findByTestId('integrated-run-ended')
+    expect(screen.queryByText(DESIGN_EARLIER)).toBeNull()
+    expect(get.mock.calls.filter(c => c[0] === '/projects/My%20site/integrated-design')).toHaveLength(1)
+  })
+
   it('reads the design of the open project', async () => {
     get.mockResolvedValue({ data: all.reached })
     withClient(<IntegratedDesignTab />)
@@ -274,13 +308,13 @@ describe('IntegratedDesignTab', () => {
 })
 
 describe('IntegratedDesignLine', () => {
-  it.each([['reached', ''], ['out_of_date', ' (out of date)'], ['unknown', ' (not known to be current)']])(
+  it.each([['reached', ''], ['out_of_date', 'Out of date · '], ['unknown', 'Not known to be current · ']])(
     'is one line of marks with a link: %s', async (name, age) => {
       get.mockResolvedValue({ data: all[name] })
       const open = vi.fn()
       withClient(<IntegratedDesignLine open={open} />)
       const line = await screen.findByTestId('design-summary-line')
-      expect(line.textContent).toBe(`Integrated design${age}: ${all[name].answer!.marks.map(m => m.text).join(' · ')} ›`)
+      expect(line.textContent).toBe(`Integrated design: ${age}${all[name].answer!.marks.map(m => m.text).join(' · ')} ›`)
       fireEvent.click(line)
       expect(open).toHaveBeenCalledOnce()
     })
