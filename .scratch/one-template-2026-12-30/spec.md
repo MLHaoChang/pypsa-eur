@@ -64,3 +64,22 @@ The data centre is only the example. Binding for the plan:
 5. **Defaults are marked** as template values until the user changes them (SOURCE-FLAG-1), and one value can be set back to its default.
 
 Acceptance: a test over all templates runs the same chain with 1 stage and with several, changes one value of each group in point 3, adds one item from outside the template, and checks that every later step uses it.
+
+## Realistic calculation, any years, any growth (GROWTH-PATH-1)
+
+1. **Back end: realism before simplicity**, for every template. Simplify only where data is missing or the chain would pass 24 hours (ACCURACY-FIRST-1, RUNTIME-24H-1), and say so in the result.
+2. **Front end: Guided and Expert for every template**, on the same calculation and the same data. Guided asks the few questions that matter; Expert opens all of them. Switching never changes a value.
+3. **Years:** any number of expansion years, freely chosen, up to 2060 (for example 2027, 2030, 2035, 2040, 2045, 2050). Today: at most 3 (`eh_templates.py:977`, `eh_site.py:164`), 2025 to 2060. The cap goes; a run that would take over 24 hours is announced before it starts.
+4. **Load between two expansion years**, chosen per interval and per load:
+   - stays the same, then jumps;
+   - grows evenly to the next year's value;
+   - grows by a percentage a year;
+   - own value for each year (typed or uploaded).
+5. **Growth inside a stage must count.** Today a stage's load is flat at its first year's value (`services/solver/load_growth.py`: the factor belongs to the period's start; templates never interpolate, `eh_templates.py:965-974`). With growth, the last year before the next expansion is the hardest one. So:
+   - equipment and grid connection of a stage are sized for the highest load before the next stage;
+   - the reliability goal, load flow and grid compliance are checked in that hardest year of each stage, and the result names the year;
+   - energy, fuel, CO2 and cost follow the load of every year, not the first year times the number of years.
+   Falling loads work too: the hardest year is then the first. Ageing of batteries and solar and the growth of the load meet in the same year, so the check uses both values of that year.
+6. Any single year between the expansion years can be run on its own on the design as built by then.
+
+Acceptance: a load growing evenly from 250 to 450 MW between 2030 and 2035 is served in 2034; a design sized only for 2030's load is shown as missing the goal. "Stays the same" gives today's figures exactly.
