@@ -164,13 +164,15 @@ def test_the_results_workbook_says_it_on_its_first_sheet(note):
 
 
 @pytest.mark.parametrize("note", [SAID, None])
-def test_the_investment_case_workbook_says_it(note):
-    from services.finance.export_xlsx import build_workbook
+def test_the_investment_case_workbook_says_it(note, monkeypatch):
+    from routers import results
     from tests.test_finance_export_xlsx import _report
 
-    assert _about(build_workbook(_report(), project="p", cuts_note=note)).get(
-        "Frequency cuts"
-    ) == co.with_meaning(note)
+    monkeypatch.setattr("services.finance.report.load_ic_report", lambda _: _report())
+    monkeypatch.setattr(results, "get_investment_case", lambda: {"report": None})
+    monkeypatch.setattr(co, "note", lambda ctx: note)
+    blob = results.get_investment_case_export().body
+    assert _about(blob).get("Frequency cuts") == co.with_meaning(note)
 
 
 def test_the_report_discloses_it(solved):  # noqa: F811
