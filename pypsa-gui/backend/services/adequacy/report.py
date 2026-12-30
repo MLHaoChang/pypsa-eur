@@ -456,7 +456,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
             "peak_snapshots": [snapshot_label(x) for x in (per.get("peak_snapshots") or [])],
             "max_achievable_mw": float(per.get("max_achievable_mw", 0.0) or 0.0),
             "net_window": net_by_period.get(str(P)),
-            "deciding": deciding.get(str(P)) or _peak_decides(per, firm),
+            # No margin is asked for in this period (E4-61): no hour decides.
+            "deciding": None if peak > 0 >= required else deciding.get(str(P)) or _peak_decides(per, firm),
             "price_eur_per_mw": _margin_price(n, str(P), peak),
             "price_covers": "horizon" if len(n.investment_periods) else "year",
         })

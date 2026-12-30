@@ -52,6 +52,14 @@ export function fmtCurrency(eur: number | null | undefined, digits = 2): string 
   return signFirstEuro(eur, `${body}${unit}`)
 }
 
+/** A price written outside a tile, "€ 413.20/MWh": the tiles' notation (PRICE-TILE-1) at the
+ *  place's own decimals. With no `digits`, the value as entered. */
+export function fmtPrice(eur: number, digits?: number, unit = 'MWh'): string {
+  const body = Math.abs(eur).toLocaleString('en-US',
+    { minimumFractionDigits: digits ?? 0, maximumFractionDigits: digits ?? 6 })
+  return `${signFirstEuro(eur, body, { space: true })}/${unit}`
+}
+
 /** Tonnes of CO₂ as the CO₂ limit and its figures read them (DC review 02): never
  *  scaled, grouped, whole tonnes (one decimal under 10): "50,000", "7.5". */
 export function fmtCo2Tonnes(t: number): string {

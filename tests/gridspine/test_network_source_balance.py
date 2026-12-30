@@ -249,8 +249,10 @@ def test_the_balance_tolerance_holds_on_both_sides(grid, plain):
 
 @pytest.mark.parametrize("mw, refused", [(0.099, False), (0.101, True), (-0.101, True)])
 def test_the_element_tolerance_holds_on_both_sides(mw, refused, grid, solve):
+    # Empty and unable to charge: an idle battery may otherwise charge at no cost, and then the plan doesn't balance
+    # once its output is written over.
     n = load_solved_network(
-        solve(lambda n: n.add("StorageUnit", "BESS", bus=BUS, p_nom=5))
+        solve(lambda n: n.add("StorageUnit", "BESS", bus=BUS, p_nom=5, p_min_pu=0.0))
     )
     n.storage_units_t.p["BESS"] = [0.0, mw, 0.0]
     if refused:

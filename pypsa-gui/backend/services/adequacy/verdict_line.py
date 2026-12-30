@@ -10,8 +10,9 @@ is read by this module's test and by `headline.test.ts`, so the two cannot drift
 
 from __future__ import annotations
 
-import math
 from typing import Any
+
+from services.adequacy.lole_verdict import finite
 
 # `frontend/src/pages/hubDesign/verdictWords.ts`
 _WORD = {"pass": "Certified", "inconclusive": "Not decided"}
@@ -22,11 +23,7 @@ def _word(verdict: str) -> str:
 
 
 def _num(v: Any) -> float | None:
-    return (
-        float(v)
-        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-        else None
-    )
+    return finite(v)
 
 
 def _g(v: float) -> str:

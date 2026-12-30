@@ -3,7 +3,7 @@
 
 # 19 Report variants: top N by NPV, greatest IRR, one per participant (K9 / C4)
 
-Status: option 1 (top N by NPV, greatest IRR) merged (#2148) with the chat slice (`generate_report` takes `variant`/`n`/`study_id`, `list_report_variants` reads the route); per-participant variant done in 19b (#2873); left: the two unchecked acceptance boxes (Reports offers the variants; the real-app .docx check on the IPP hybrid template)
+Status: option 1 (top N by NPV, greatest IRR) merged (#2148) with the chat slice (`generate_report` takes `variant`/`n`/`study_id`, `list_report_variants` reads the route); per-participant variant done in 19b (#2873); left: the two unchecked acceptance boxes (Reports offers the variants; the real-app .docx check on the IPP hybrid template); partly done (#2148, #2873), checked 2026-12-30; left: The report variants are offered, but the real-app Word check on the hybrid template is not recorded.
 Owner: BC19-NPV-1.
 Blocked by: none (BC19-NPV-1); the per-participant variant moved to 19b
 Design: `.scratch/project-workflow/commercial-finance.md` §7 row K9; design.md:317.

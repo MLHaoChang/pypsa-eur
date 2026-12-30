@@ -3,7 +3,7 @@
 
 # E4-02 — The Monte Carlo counts rounding as shortfall when capacity exactly meets the load
 
-Status: ready-for-agent
+Status: done (#3111); merged 2026-12-23, checked against master 2026-12-30
 Rank: A
 Area: E4, Monte Carlo
 

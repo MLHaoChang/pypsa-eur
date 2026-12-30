@@ -3,7 +3,9 @@ the same tables in the same order at any worker count, a worker's error
 raised with its traceback, and a stop that leaves no worker behind."""
 import json
 import multiprocessing
+import os
 import time
+from concurrent.futures.process import BrokenProcessPool
 
 import pandas as pd
 import pytest
@@ -90,6 +92,19 @@ def test_the_first_failure_in_input_order_is_raised_as_serially():
         with pytest.raises(ValueError, match="item 2"):
             P.ordered_map(_fail_from_two, range(8), _context, (0,), n_workers=n)
     assert multiprocessing.active_children() == []
+
+
+def _dies_at_hour_two(context, item):
+    if item[1] == 2:
+        time.sleep(1.0)  # the hours before it are done by then
+        os._exit(1)
+    return item
+
+
+def test_a_worker_that_dies_names_the_first_hour_without_a_result():
+    hours = [(2030, h) for h in range(3)]
+    with pytest.raises(BrokenProcessPool, match="process died.*period 2030 hour 2 is the first without a result"):
+        P.ordered_map(_dies_at_hour_two, hours, _context, (0,), n_workers=2)
 
 
 def test_the_study_and_the_cuts_are_the_same_tables_at_any_worker_count():

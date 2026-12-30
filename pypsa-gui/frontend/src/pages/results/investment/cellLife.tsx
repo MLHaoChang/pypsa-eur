@@ -1,6 +1,6 @@
 import type { BatteryWear, OutOfRange } from '../../../api/results'
 import type { ShortLivedCells } from '../../../api/types'
-import { fmtPower } from '../../../utils/format'
+import { fmtPower, fmtPrice } from '../../../utils/format'
 import { money } from '../../../utils/money'
 
 const LISTED = 5
@@ -97,7 +97,7 @@ export function wearWords(name: string, wear: BatteryWear[] | undefined, notChar
     out.warnings.push('The battery runs in shallow cycles. The wear cost is then too high, and the battery may be sized too small.')
   }
   if (w.own_cost > 0) {
-    out.warnings.push(`${built ? 'The battery also' : 'It'} has a running cost of ${w.own_cost} €/MWh. If that stands for wear, wear is counted twice: set it to 0 ${built ? '' : 'in Issues '}and solve again.`)
+    out.warnings.push(`${built ? 'The battery also' : 'It'} has a running cost of ${fmtPrice(w.own_cost)}. If that stands for wear, wear is counted twice: set it to 0 ${built ? '' : 'in Issues '}and solve again.`)
   }
   if (w.before_mw != null) {
     out.details.push(`Before this solve the size was ${fmtPower(w.before_mw, 1)}. This is the first solve that counts wear; other changes since then also play a part.`)

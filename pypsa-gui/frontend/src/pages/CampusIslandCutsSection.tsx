@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Square, Trash2 } from 'lucide-react'
 import { campusApi, errorText, type AppliedCut, type IslandCuts, type ProposedCut, type RefreshedRating } from '../api/campusElectrical'
+import { errorKind } from '../api/memory'
 import type { ShownPart } from '../api/displayedResults'
 import { islandScenarioLabel } from '../plainNames'
 import { Btn, Tag } from '../components/PageKit'
@@ -105,11 +106,19 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
   const isRunning = state === 'running'
   const applicable = (data?.proposed ?? []).some(c => c.applicable)
 
+  const clearAll = act && (
+    <Btn onClick={() => { if (window.confirm('Take every cut back, and the trials with them?')) clear.mutate() }}
+         disabled={isRunning || clear.isPending}>
+      <Trash2 size={12} /> Clear all cuts
+    </Btn>
+  )
+
   return (
     <div className="mt-4" data-testid="cuts-section">
       {/* The Control tab's section title already says "Frequency cuts". */}
       {act && <h3 className="text-[13px] font-semibold mb-1">Frequency cuts</h3>}
       {cuts.isError && <p className="text-[12px] text-danger">{errorText(cuts.error)}</p>}
+      {cuts.isError && errorKind(cuts.error) === 'island_cuts_unreadable' && clearAll}
       {shown?.state === 'unreadable' && (
         <div data-testid="cuts-unreadable"><ResultState state="read_failed" reason="The cuts could not be read. Try again in a moment." /></div>
       )}
@@ -198,10 +207,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
             </tbody>
           </table>
           <More of={data.applied.length} what="The solve uses all of them." />
-          {act && <Btn onClick={() => { if (window.confirm('Take every cut back, and the trials with them?')) clear.mutate() }}
-               disabled={isRunning || clear.isPending}>
-            <Trash2 size={12} /> Clear all cuts
-          </Btn>}
+          {clearAll}
         </div>
       )}
     </div>

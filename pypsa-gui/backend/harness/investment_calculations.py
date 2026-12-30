@@ -17,6 +17,7 @@ from harness import answer_numbers
 from harness import profile_common as common
 from services import figure_words as FW
 from services.finance.irr_note import note_of, stored_notes
+from services.finance.money_text import stored_block
 
 PROFILE = "investment-case/1"
 LCOE_PROFILE = "investment-lcoe/1"
@@ -165,9 +166,9 @@ def source(ctx, entity, state, profile=PROFILE):
         "basis_statement": str(payload.get("basis_statement") or ""),
         "price_basis": str(payload.get("price_basis") or ""),
     }
-    warning = (payload.get("money_conversion") or {}).get("warning")
+    warning = (stored_block(payload) or {}).get("warning")
     if warning:                                  # absent: the source, and its digest, as before
-        raw["currency_warning"] = str(warning)
+        raw["currency_warning"] = warning
     if profile in LCOE_PROFILES:
         inputs = payload.get("lcoe_inputs")  # absent from reports stored before S8b
 

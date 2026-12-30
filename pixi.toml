@@ -107,7 +107,7 @@ graphviz = ">=12.2.1"
 gurobi = ">=12.0.3"
 # The LP solver. Pinned for the same reason as pypsa: a solver change moves
 # optimisation results, and this workstream is about windows and shutdown.
-highspy = "==1.14.0"
+highspy = "==1.16.1"
 # The OTHER solver in the workspace. Missed on the first pass, which claimed
 # "a solver change would be the risk and both are pinned" while scip had in
 # fact moved 10.0.2 -> 10.0.3 on all four platforms. CLAUDE.md documents SCIP
@@ -158,6 +158,8 @@ pypsa = "==1.1.2"
 pyscipopt = "==6.2.0"   # see the `scip` pin above
 pytables = ">=3.10.2"
 python = ">=3.12"   # PEP 701 f-strings (gridspine/drivers/year_study.py); 3.11 cannot import the backend
+# Runs each CI shard of the gridspine suite across the runner's cores.
+pytest-xdist = ">=3.6"
 pytz = ">=2025.2"
 pyxlsb = ">=1.0.10"
 rasterio = ">=1.4.3"
