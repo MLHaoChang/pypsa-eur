@@ -219,7 +219,8 @@ function storedSidebarMode(): SidebarMode {
 }
 
 function storedProjectName(): string {
-  try { return localStorage.getItem(PROJECT_NAME_KEY) || 'Unnamed Network' } catch { return 'Unnamed Network' }
+  // An open project is shown by its own name, whatever an older session left in the name key.
+  try { return storedCurrentProject() || localStorage.getItem(PROJECT_NAME_KEY) || 'Unnamed Network' } catch { return 'Unnamed Network' }
 }
 
 function storedCurrentProject(): string | null {
@@ -1327,6 +1328,10 @@ export const useUIStore = create<UIStore>((set, get) => ({
   }),
   setCurrentProject: (name, preferredId) => {
     navigationChanged()
+    // The header, tab title and export file names follow the open project. A closed
+    // project's name never stays; a caller with a name of its own sets it after this.
+    const shown = name ?? (get().currentProject ? 'Untitled' : null)
+    if (shown) get().setProjectName(shown)
     try {
       if (name) {
         localStorage.setItem(CURRENT_PROJECT_KEY, name)

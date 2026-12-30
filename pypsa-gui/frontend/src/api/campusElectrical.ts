@@ -1225,6 +1225,8 @@ export interface IslandState {
   study_at?: string | null
   /** Why the island study does not run on this project (it is staged); null when it does. */
   study_refusal?: { error_kind: string; message: string; years: number[] } | null
+  /** That the stored settings hold nothing the app can read; `config` is then null. */
+  config_unreadable?: string | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }
