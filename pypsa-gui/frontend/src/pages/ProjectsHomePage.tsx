@@ -437,11 +437,11 @@ export default function ProjectsHomePage() {
               aria-hidden="true"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[linear-gradient(140deg,var(--brand-accent),var(--brand-accent-deeper)_70%)] text-sm font-black text-[var(--brand-on-accent)] shadow-[0_8px_28px_color-mix(in_srgb,var(--brand-accent)_35%,transparent)]"
             >
-              P
+              G
             </span>
             <div className="min-w-0 leading-tight">
               <div className="text-[15px] font-bold tracking-[-0.01em]">
-                <span className="text-[var(--brand-accent)]">PyPSA</span> Studio
+                <span className="text-[var(--brand-accent)]">Grid</span>Spine
               </div>
               <div className="truncate text-xs text-[var(--brand-ink-dim)]">
                 {user?.email ?? 'Local session'}

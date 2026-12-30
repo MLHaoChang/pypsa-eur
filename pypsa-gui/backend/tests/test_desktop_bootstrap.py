@@ -434,7 +434,7 @@ def test_the_splash_says_why_a_start_was_refused(monkeypatch):
     monkeypatch.setattr(gui.launcher, "apply_environment",
                         lambda env: (_ for _ in ()).throw(RuntimeError("boom")))
     for refusal, module, expected in (
-        ("Another PyPSA Studio server is already using X.", app_workers, "already using X"),
+        ("Another GridSpine server is already using X.", app_workers, "already using X"),
         (None, app_workers, "could not start"),
         ("unused", None, "could not start"),
     ):
