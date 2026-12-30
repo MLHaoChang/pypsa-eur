@@ -662,7 +662,7 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.getByTestId('eh-report-solves').textContent).toMatch(/1 \/ 30/)
   })
 
-  it('shows MC LOLE per year with its CI and the certification verdict', async () => {
+  it('shows MC LOLE per year with its CI and the reliability verdict', async () => {
     const certReport = {
       ...REPORT,
       mc_lole_h: 12.5,
@@ -689,7 +689,7 @@ describe('EhReferenceDesignPanel', () => {
     expect(lole.textContent).toMatch(/10\.00.15\.00/)
     const verdict = screen.getByTestId('eh-certification-verdict')
     expect(verdict.getAttribute('data-verdict')).toBe('fail')
-    expect(verdict.textContent).toMatch(/not certified/i)
+    expect(verdict.textContent).toMatch(/reliability goal not reached/i)
     expect(verdict.textContent).toMatch(/3 h\/yr/)
     expect(screen.getByTestId('eh-section-certification').getAttribute('data-status'))
       .toBe('ok')

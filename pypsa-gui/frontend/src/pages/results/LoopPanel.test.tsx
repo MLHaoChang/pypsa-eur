@@ -797,10 +797,10 @@ describe('LoopPanel run controls', () => {
     expect(screen.getByTestId('loop-final-lole').textContent).toMatch(/^[\d.]+ \([\d.]+–[\d.]+\) h/)
   })
 
-  it('says "Not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
+  it('says "Reliability goal not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, status: 'not_confident', final: null, draws_limit: 256_000 })
     await openPanel()
-    expect(await screen.findByText('Not decided')).toBeTruthy()
+    expect(await screen.findByText('Reliability goal not decided')).toBeTruthy()
     expect(screen.queryByTestId('loop-not-confident-key')).toBeNull()
   })
 
@@ -899,23 +899,23 @@ describe('adequacy loops 04: a not-confident finish', () => {
   const NOT_CONFIDENT: CouplingLoopPayload = {
     ...UNREACHABLE,
     status: 'not_confident',
-    verdict: 'Not decided: no plan was confirmed to meet 2 h.',
+    verdict: 'Reliability goal not decided: no plan was confirmed to meet 2 h.',
   }
 
-  it('says "Not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
-    const reason = 'Not decided: a reason.'
+  it('says "Reliability goal not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
+    const reason = 'Reliability goal not decided: a reason.'
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...NOT_CONFIDENT, verdict: reason, not_decided: reason })
     await openPanel()
-    expect((await screen.findByTestId('loop-status')).textContent).toBe('Not decided')
+    expect((await screen.findByTestId('loop-status')).textContent).toBe('Reliability goal not decided')
     expect((await screen.findByTestId('loop-verdict')).textContent).toBe(reason)
     expect(screen.queryByTestId('loop-not-confident-key')).toBeNull()
   })
 
-  it('says "Not decided" in words with a key, never met, and shows no final plan', async () => {
+  it('says "Reliability goal not decided" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(NOT_CONFIDENT)
     await openPanel()
     const chip = await screen.findByTestId('loop-status')
-    expect(chip.textContent).toBe('Not decided')
+    expect(chip.textContent).toBe('Reliability goal not decided')
     expect(chip.className).toMatch(/text-warn/)
     expect((await screen.findByTestId('loop-not-confident-key')).textContent)
       .toMatch(/at or below the LOLE goal, but not by enough to call it a pass\./)
@@ -928,7 +928,7 @@ describe('adequacy loops 04: a not-confident finish', () => {
       { ...NOT_CONFIDENT, status: 'met', confident: true, no_failure_data: { names: ['Solar 1'], text: '' } })
     await openPanel()
     const chip = await screen.findByTestId('loop-status')
-    expect(chip.textContent).toBe('Target met, failure data missing')
+    expect(chip.textContent).toBe('Reliability goal not decided, failure data missing')
     expect(chip.className).toMatch(/text-warn/)
     expect(screen.queryByTestId('loop-confident')).toBeNull()
   })

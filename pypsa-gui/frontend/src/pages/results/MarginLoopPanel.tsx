@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { verdictWord } from '../hubDesign/verdictWords'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Gauge, ShieldCheck, Square } from 'lucide-react'
 import { MAX_LOOP_SOLVES, resultsApi } from '../../api/simulation'
@@ -334,7 +335,7 @@ export function MarginLoopPanel() {
                 checked={restore === 'final'}
                 onChange={e => setRestore(e.target.checked ? 'final' : 'base')}
               />
-              Leave me holding the certified plan (restore at m*)
+              Leave me holding the loop's plan (restore at m*)
             </label>
             <div
               className="flex flex-col gap-0.5 text-[10px]"
@@ -374,7 +375,7 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {payload.not_decided ? 'Not decided' : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
+                  {payload.not_decided ? verdictWord('inconclusive') : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -386,7 +387,7 @@ export function MarginLoopPanel() {
                   <span
                     className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
                     data-testid="margin-loop-lever-star"
-                    title="The certified planning reserve margin — a fraction of peak demand, shown as a percentage."
+                    title="The planning reserve margin the loop found — a fraction of peak demand, shown as a percentage."
                   >
                     m* {leverPct(payload.lever_star, leverUnit)}
                   </span>

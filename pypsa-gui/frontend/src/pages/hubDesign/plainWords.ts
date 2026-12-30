@@ -56,7 +56,7 @@ export function plainWords(text: string): string {
   for (const [re, plain] of RULES) out = out.replace(re, plain)
   // A pass held back by a feeder bound names the bus and the feeder by id
   // (GK A F6'): shown as the project names them.
-  if (out.startsWith('Certification not decided: ')) out = plainIds(out)
+  if (out.startsWith('Reliability goal not decided: ')) out = plainIds(out)
   return out
 }
 
