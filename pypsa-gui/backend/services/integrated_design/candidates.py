@@ -516,7 +516,8 @@ def _second_transformers(
             * value(pick["opex_frac"])
             / mw,
             "lifetime": value(pick["lifetime_a"]),
-            "discount_rate": value(library["discount_rate"]),
+            # As it is entered: what reads the row takes the inflation out itself.
+            "discount_rate": rates_in_force(cfg).nominal,
             "capital_cost": 0.0,
         }
         if q is None:

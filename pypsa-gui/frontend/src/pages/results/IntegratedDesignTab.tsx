@@ -1,7 +1,6 @@
 // Results › Integrated design: the cheapest upgrades that reach the reliability goal, the answer first.
 // Every sentence comes from the backend (`api/integratedDesign.ts`); nothing here decides whether a goal
-// is reached, compares a figure with a limit or knows the type of the site. The tab is not listed among the
-// result tabs until a design can be run.
+// is reached, compares a figure with a limit or knows the type of the site.
 import { Fragment, useState, type ReactNode } from 'react'
 import type {
   AddedColumn, AssumedInputs, DesignAnswer, DesignLine, GoalRow, IntegratedDesign, MarkId, PlaceId, Rows,
@@ -11,7 +10,7 @@ import { AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { PageBody } from '../../components/PageKit'
 import ResultState, { StatePill, failedReadState } from '../../components/ResultState'
 import { useDesignRun, useIntegratedDesign } from '../../hooks/useIntegratedDesign'
-import { openReliabilityGoalFrom, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
+import { openDesignGoal, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
 import { IntegratedRunSteps, RUN_READ_FAILED, RunEnded } from '../hubDesign/IntegratedRun'
 import { IntegratedDesignCurve } from './IntegratedDesignCurve'
@@ -46,7 +45,7 @@ export function openSection(id: FlowSectionId, back = INTEGRATED_DESIGN_TITLE): 
 }
 const OPEN: Record<PlaceId, () => void> = {
   assets: () => openSection('assets'),
-  goal: () => openReliabilityGoalFrom(INTEGRATED_DESIGN_TITLE),
+  goal: () => openDesignGoal('', INTEGRATED_DESIGN_TITLE),
   solver: () => openSection('scenarios'),
 }
 
@@ -256,7 +255,7 @@ export function IntegratedDesignView({ design, take }: { design: IntegratedDesig
   const { answer, state, text } = design
   if (!answer) {
     return state === 'none'
-      ? <ResultState state="not_run" reason={`${text} ${DESIGN_ABOUT}`} />
+      ? <ResultState state="not_run" reason={`${text} ${DESIGN_ABOUT}`} action={{ label: 'Go to Readiness and run', onClick: () => openSection('readiness') }} />
       : <ResultState state="read_failed" reason={text} />
   }
   const when = runWhen(design.stored_at)
@@ -304,10 +303,10 @@ export function IntegratedDesignLine({ open }: { open: () => void }) {
   const { data, isError } = useIntegratedDesign()
   if (isError || !data?.answer) return null
   const marks = data.answer.marks.map(m => m.text).join(' · ')
-  const age = data.taken_at ? ' (out of date, its units are in the project)' : data.state === 'out_of_date' ? ' (out of date)' : data.state === 'unknown' ? ' (not known to be current)' : ''
+  const age = data.taken_at ? 'Out of date, its units are in the project' : data.state === 'out_of_date' ? 'Out of date' : data.state === 'unknown' ? 'Not known to be current' : null
   return (
     <button type="button" data-testid="design-summary-line" className="self-start text-left text-[12px] text-link underline underline-offset-2" onClick={open}>
-      {INTEGRATED_DESIGN_TITLE}{age}: {marks} ›
+      {INTEGRATED_DESIGN_TITLE}: {age && `${age} · `}{marks} ›
     </button>
   )
 }

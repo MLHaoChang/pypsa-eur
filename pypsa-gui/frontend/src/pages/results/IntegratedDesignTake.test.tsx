@@ -214,10 +214,10 @@ describe('TakeDesign', () => {
   })
 
   it('a design that cannot go in says why, and there is nothing to agree to', async () => {
-    list = { ready: false, reason: 'The project has 2 units called Solar. Give each its own name first.' }
+    list = { ready: false, reason: 'The project has 2 units called “Solar”. Give each its own name first.' }
     show()
     const d = await ask()
-    await d.findByText('The project has 2 units called Solar. Give each its own name first.')
+    await d.findByText('The project has 2 units called “Solar”. Give each its own name first.')
     expect(d.queryByRole('button', { name: USE_DESIGN })).toBeNull()
     expect(d.getByRole('button', { name: 'Close' })).toBeTruthy()
   })
@@ -259,6 +259,6 @@ describe('TakeDesign', () => {
   it('Summary says that the design is in the project', async () => {
     design = { ...old, taken_at: '2026-12-24T10:00:00+00:00' }
     render(<QueryClientProvider client={new QueryClient()}><IntegratedDesignLine open={vi.fn()} /></QueryClientProvider>)
-    expect((await screen.findByTestId('design-summary-line')).textContent).toContain('(out of date, its units are in the project)')
+    expect((await screen.findByTestId('design-summary-line')).textContent).toContain('Out of date, its units are in the project · ')
   })
 })

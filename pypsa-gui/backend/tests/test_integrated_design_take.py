@@ -580,7 +580,7 @@ def test_a_place_in_the_3d_view_is_told(client, opened):
     doc = {**site_service.empty_document(), "asset_footprints": {"Generator:genset_new": size, "Generator:genset_1": size}}  # fmt: skip
     site_service.write_sites(pathlib.Path(ctx.storage_dir), doc)
     told = listed(client, name)
-    assert f"{take.UNDO} Only the place of genset_new in the 3D view does not come back." in told["notes"]  # fmt: skip
+    assert f"{take.UNDO} Only the place of “genset_new” in the 3D view does not come back." in told["notes"]  # fmt: skip
     assert use(client, name, told["seen"]).status_code == 200
     left = site_service.read_sites(pathlib.Path(ctx.storage_dir))["asset_footprints"]
     assert [*left] == ["Generator:genset_1"]
@@ -641,7 +641,7 @@ def test_the_second_transformer_keeps_nothing_of_the_first_but_its_kind(client, 
     assert dates == {
         "site_transformer": "2015-01-01"
     }  # no other unit says when, so the list does
-    assert any("site_transformer (2) has no start date yet" in x for x in told["notes"])  # fmt: skip
+    assert any("“site_transformer (2)” has no start date yet" in x for x in told["notes"])  # fmt: skip
     got = take.swapped({"asset_ids": ["t"], "x_by_asset": {"t": 1}}, {"t": ("t2",)}, frozenset(), "s", frozenset({"t"}))  # fmt: skip
     assert got == {"asset_ids": ["t"], "x_by_asset": {"t": 1, "t2": 1}}
 
@@ -675,7 +675,7 @@ def test_two_units_of_one_name_are_refused(client, opened):
     n = ctx.network
     n.add("Link", "genset_new", bus0=n.buses.index[0], bus1=n.buses.index[1], p_nom=1.0)  # fmt: skip
     told = listed(client, name)
-    assert not told["ready"] and "2 units called genset_new" in told["reason"]
+    assert not told["ready"] and "2 units called “genset_new”" in told["reason"]
 
 
 def test_a_price_that_is_taken_out_is_told(client, opened):
@@ -792,7 +792,7 @@ def test_new_units_that_start_on_different_days_leave_it_to_the_user(client, ope
     fin = {**cfg.finance, "cod_by_asset": {**cfg.finance["cod_by_asset"], "bess_new": "2031-01-01"}}  # fmt: skip
     ctx.solver_state["solver_config"] = dataclasses.replace(cfg, finance=fin)
     told = listed(client, name)
-    assert any("site_transformer (2) has no start date yet" in x for x in told["notes"])  # fmt: skip
+    assert any("“site_transformer (2)” has no start date yet" in x for x in told["notes"])  # fmt: skip
 
 
 def test_a_unit_without_a_price_is_never_free(client, opened):
@@ -864,7 +864,11 @@ def test_one_that_stands_there_never_leaves(client, opened):
     """The search counts an open unit at its smallest size. Taking away what the site has is not for a click to do."""
     name, *_ = opened("eh_datacenter", {"genset_new": 1}, genset_new=(5.0, 0.0))
     told = listed(client, name)
-    assert not told["ready"] and "Set its smallest size to 5" in told["reason"]
+    assert (
+        not told["ready"]
+        and "has 5 MW today" in told["reason"]
+        and "Set its smallest size to 5 MW, and" in told["reason"]
+    )
 
 
 def test_undo_brings_the_investment_back_to_the_euro(client, opened):
@@ -889,7 +893,13 @@ def test_a_design_the_app_could_not_solve_is_refused(client, opened):
     a, b = n.buses.index[:2]
     n.add("Line", "cable", bus0=a, bus1=b, x=0.1, r=0.01, s_nom_extendable=True, capital_cost=1.0)  # fmt: skip
     told = listed(client, name)
-    assert not told["ready"] and "could not be solved" in told["reason"], told
+    assert (
+        not told["ready"]
+        and "could not be solved" in told["reason"]
+        and told["reason"].endswith(
+            "Correct that, and run the integrated design again."
+        )
+    ), told
 
 
 def test_one_that_has_to_grow_is_refused(client, opened):
@@ -982,7 +992,7 @@ def test_a_contract_on_new_units_alone_goes_with_them(client, opened, first):
     r = client.post("/api/network/undo")
     assert r.status_code == 200, r.text
     assert r.json()["notes"] == [
-        "“k2” was about units of the design alone and left the settings with them."
+        "Undo also removed “k2” from the settings, because it was only about units of the design."
     ]
     left = project(name).solver_state["solver_config"].commercial["contracts"]
     assert [(x["id"], x["asset_ids"]) for x in left] == [(x["id"], x["asset_ids"]) for x in own]  # fmt: skip
@@ -1165,6 +1175,33 @@ def test_a_file_with_odd_contents_never_ends_in_an_error(client, opened, which, 
     if which == "settings":
         assert not told["ready"]
         assert "The settings for running without the grid" in told["reason"]
+        assert "The check says" not in told["reason"] and SIDECAR_NAME not in told["reason"]  # fmt: skip
+
+
+def test_settings_that_do_not_hold_name_the_place_and_no_key(client, opened):
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    (pathlib.Path(ctx.storage_dir) / SIDECAR_NAME).write_text('{"units": 4}')
+    assert listed(client, name)["reason"] == (
+        "The settings for running without the grid are not valid. Fix them in the Island block of Grid study (Expert), "
+        "then use this design."
+    )
+
+
+@pytest.mark.parametrize("site", [3, None, [], {"placements": 3}, {"asset_footprints": 3}])  # fmt: skip
+@pytest.mark.parametrize("where", ["sites", "scene"])
+def test_a_3d_file_of_an_odd_shape_never_ends_in_an_error(client, opened, monkeypatch, where, site):  # fmt: skip
+    from services import site_service
+    from services.site_scene import store as scenes
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    if where == "sites":
+        (pathlib.Path(ctx.storage_dir) / site_service.SITES_FILE).write_text(json.dumps({"sites": [site]}))  # fmt: skip
+    else:
+        monkeypatch.setattr(scenes, "enabled_site_ids", lambda folder: ["s"])
+        monkeypatch.setattr(scenes, "read_scene", lambda folder, one: {"site": site} if isinstance(site, dict) else site)  # fmt: skip
+    assert listed(client, name)["ready"]
 
 
 def test_an_undo_that_fails_in_any_way_keeps_its_step(client, opened, monkeypatch):

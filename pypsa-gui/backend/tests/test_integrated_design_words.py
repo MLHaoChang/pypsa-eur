@@ -112,7 +112,7 @@ def test_a_reached_goal_stands_beside_not_validated():
     ]
     assert a["headline"] == "€ 10 of upgrades reach the goal"
     assert a["text"] == (
-        "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, "
+        "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, "
         "range 0.5 to 2.0. The goal is at most 3."
     )
     assert a["goal"] == (
@@ -236,7 +236,7 @@ def test_a_missed_goal_shows_the_closest_design_and_never_proposes_it():
     a = answer(made(*[MISS] * 5, (8.0, 7.0, 9.0), outcome=C.UNREACHABLE, chosen=5))
     assert a["text"].startswith("The closest design brings expected shortfall")
     assert "for € 24: Generator + 2 × Generator." in a["text"]
-    assert a["text"].endswith("As first dimensioned it is 9.0.")
+    assert a["text"].endswith("As first sized it is 9.0.")
     assert "The goal is not reached." in texts(a["missing"])
 
 
@@ -1075,6 +1075,17 @@ def test_a_failed_check_is_in_every_headline():
 def test_grid_checks_that_are_open_as_a_whole_give_the_reason():
     r = M.result(compliance=M.compliance(M.design(M.G), C.OPEN, checks=(), reason="no fault level"))  # fmt: skip
     assert "The grid checks are not decided: no fault level." in texts(answer(r)["missing"])  # fmt: skip
+
+
+@pytest.mark.parametrize(("status", "sums_up"), [(C.FAIL, C.CHECKS_FAIL), (C.OPEN, C.CHECKS_OPEN)])  # fmt: skip
+def test_a_check_that_is_named_is_not_summed_up_as_well(status, sums_up):
+    x = C.Check("v", "Voltage", status, "why", "campus study", M.CALC, assumed=())
+    checks = M.compliance(M.design(M.G), status, checks=(x,), reason="open")  # fmt: skip
+    r = M.result(compliance=checks)
+    verdict = dataclasses.replace(r.verdict, reasons=(*r.verdict.reasons, sums_up, "Something else"))  # fmt: skip
+    said = texts(answer(dataclasses.replace(r, verdict=verdict))["missing"])
+    assert len([y for y in said if "grid check" in y.lower()]) == 1
+    assert "Something else." in said
 
 
 def test_a_site_whose_baseline_failed_says_why():
