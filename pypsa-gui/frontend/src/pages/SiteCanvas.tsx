@@ -86,7 +86,7 @@ import { useSitesStore } from '../site3d/sitesStore'
 import { writeActiveSite } from '../site3d/activeSite'
 import { boundaryToLocal } from '../site3d/boundary'
 import { busOffsets, siteBounds } from '../site3d/siteModel'
-import { fitReport, type FitObject } from '../site3d/fit'
+import { awayUnits, fitReport, type FitObject } from '../site3d/fit'
 import { placementFindings, findingKeys, nativeFindings, nativeFindingKeys } from '../site3d/placementCheck'
 import { sceneObstacles, withSceneRoofs } from '../site3d/associations'
 import { libraryGaps, libraryGapLine } from '../site3d/libraryGaps'
@@ -334,6 +334,11 @@ function PlotDetail({ origin, halfSizeM, terrain, baseHeight, onMiss }: {
       <Ground extent={patch.extent} texture={texture} textureKind="imagery" geometry={geometry} onMiss={onMiss} />
     </group>
   )
+}
+
+/** The layout's `away` input: the example's far wind and solar, and where its plot ends to the north. */
+function awayOf(site: Site) {
+  return { units: awayUnits(site), plotNorth: siteBounds(site).y1 }
 }
 
 function Ground({ extent, texture, textureKind, geometry, onMiss }: {
@@ -858,7 +863,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
     // SC-01b: a native Site (no model equipment) is framed by its own boundary.
     ? emptyLayoutFor(site)
     : site && memberInputs.length > 0
-    ? buildSiteLayout({ buses: memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, placements: placementsIn, footprints: sitesDoc.asset_footprints, busCarrier, sizing, buildings: sceneBuildings })
+    ? buildSiteLayout({ buses: memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, placements: placementsIn, footprints: sitesDoc.asset_footprints, busCarrier, sizing, buildings: sceneBuildings, away: awayOf(site) })
     : null),
   // eslint-disable-next-line react-hooks/exhaustive-deps -- theme: re-resolve the colour tokens
   [site, placementsIn, sitesDoc.asset_footprints, memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, busCarrier, sizing, sceneBuildings, theme])
@@ -1360,7 +1365,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
           onArrangeAll={() => {
             // Everything by the rules, as if nothing had ever been moved: the
             // layout rebuilt with no placements, written as the new placements.
-            const fresh = buildSiteLayout({ buses: memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, footprints: sitesDoc.asset_footprints, busCarrier, sizing })
+            const fresh = buildSiteLayout({ buses: memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, footprints: sitesDoc.asset_footprints, busCarrier, sizing, away: site ? awayOf(site) : undefined })
             const placed = fresh.objects.filter(o => !o.elevation).map(o => ({ key: objectKey(o), origin: o.origin, heading: o.heading }))
             rearrangeAll(currentProject, site.id, placed)
             notePlacementChange(placed.map(p => p.key))

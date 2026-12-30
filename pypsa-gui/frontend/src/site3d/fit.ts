@@ -43,12 +43,15 @@ export function footprintCorners(o: Pick<FitObject, 'origin' | 'footprint' | 'he
   }))
 }
 
+/** The units an example site counts as away from its plot; none once the user changes the boundary. */
+export function awayUnits(site: Pick<Site, 'away' | 'boundary'>): string[] {
+  return site.away && JSON.stringify(site.away.boundary) === JSON.stringify(site.boundary) ? site.away.units : []
+}
+
 export function fitReport(objects: FitObject[], site: Site): FitReport {
   const poly = boundaryToLocal(site.boundary, site.origin)
   const plotM2 = polygonAreaM2(site.boundary)
-  const marked = new Set(
-    site.away && JSON.stringify(site.away.boundary) === JSON.stringify(site.boundary) ? site.away.units : [],
-  )
+  const marked = new Set(awayUnits(site))
   const here = objects.filter(o => !marked.has(o.key))
   const landM2 = here.reduce((a, o) => a + o.areaM2, 0)
   const awayM2 = objects.reduce((a, o) => a + o.areaM2, 0) - landM2

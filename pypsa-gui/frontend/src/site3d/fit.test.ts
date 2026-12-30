@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fitReport, footprintCorners, type FitObject } from './fit'
+import { awayUnits, fitReport, footprintCorners, type FitObject } from './fit'
 import { fromLocal } from './geo'
 import type { LngLatTuple, Site } from './types'
 
@@ -52,5 +52,14 @@ describe('footprintCorners', () => {
     const xs = c.map(p => Math.round(p.x)), ys = c.map(p => Math.round(p.y))
     expect(Math.max(...xs)).toBe(1)
     expect(Math.min(...ys)).toBe(-5)
+  })
+})
+
+describe('awayUnits', () => {
+  it('holds only while the boundary is the one the example came with', () => {
+    const boundary: [number, number][] = [[0, 0], [1, 0], [1, 1]]
+    const away = { units: ['Generator:wind'], boundary }
+    expect(awayUnits({ boundary, away })).toEqual(['Generator:wind'])
+    expect(awayUnits({ boundary: [...boundary, [0, 1]], away })).toEqual([])
   })
 })
