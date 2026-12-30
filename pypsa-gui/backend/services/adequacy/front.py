@@ -1346,7 +1346,9 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         "whole front is ranked on the dispatch model's ENS instead."
     )
     undecided = [
-        e for p in ok if (e := p.get("mc_error") or "").startswith("Reliability goal not decided: ")
+        e
+        for p in ok
+        if (e := p.get("mc_error") or "").startswith("Reliability goal not decided: ")
     ]
     if undecided:
         result["reliability_basis_note"] += " " + undecided[0]

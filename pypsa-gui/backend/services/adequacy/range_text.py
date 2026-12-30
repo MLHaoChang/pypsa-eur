@@ -109,7 +109,9 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
             f"it is not reached. {settle}"
         )
     if said["cause"] == "several" and not names:
-        return f"Reliability goal not decided. It depends on {together(plants)}. {_SPARE}"
+        return (
+            f"Reliability goal not decided. It depends on {together(plants)}. {_SPARE}"
+        )
     if said["cause"] == "several":
         return (
             f"Reliability goal not decided. It depends on the assumed failure data of {quoted(names)} together. Enter the failure rates "
@@ -129,7 +131,9 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
             parts.append(f"For {quoted(entered)} you entered no bad case. Enter one.")
         return " ".join(["Reliability goal not decided.", *parts])
     if said["cause"] == "not_looked" and not names:
-        return f"Reliability goal not decided. It depends on {together(plants)}. {_SPARE}"
+        return (
+            f"Reliability goal not decided. It depends on {together(plants)}. {_SPARE}"
+        )
     if said["cause"] == "not_looked":
         return (
             "Reliability goal not decided. The app could not tell which machine decides. Enter the failure rates and repair times you "

@@ -246,11 +246,16 @@ def test_supply_without_failure_data_holds_the_verdict_back_in_words():
         "never fail, but they have no failure data. Enter their failure rates and repair times, or choose assumed "
         "failure data for them."
     )
-    held = {"names": ["s"], "text": "Reliability goal not decided. No data.", "holds": True}
+    held = {
+        "names": ["s"],
+        "text": "Reliability goal not decided. No data.",
+        "holds": True,
+    }
     review = review_report(_report(no_failure_data=held))
     found = {f["id"]: f for f in review["findings"]}
     assert (
-        found["certification_inconclusive"]["recommendation"] == "Reliability goal not decided. No data."
+        found["certification_inconclusive"]["recommendation"]
+        == "Reliability goal not decided. No data."
     )
     assert found["certification_inconclusive"]["actions"] == []
     assert "certification_no_failure_data" not in found

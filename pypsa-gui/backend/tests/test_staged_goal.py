@@ -556,7 +556,9 @@ def test_the_pages_say_the_same_words_as_the_report():
     util = (src / "utils/stageGoal.ts").read_text(encoding="utf-8")
     listed = (src / "components/StageGoalList.tsx").read_text(encoding="utf-8")
     assert f'export const STAGES_UNREADABLE = "{LV.STAGES_UNREADABLE}"' in util
-    words = dict(re.findall(r"(\w+): '(goal reached|goal not reached|not decided)'", listed))
+    words = dict(
+        re.findall(r"(\w+): '(goal reached|goal not reached|not decided)'", listed)
+    )
     assert {k: words.get(k) for k in evidence._GOAL_WORDS} == evidence._GOAL_WORDS
     assert set(
         re.findall(r"'(\w+)'", util.split("const VERDICTS = ")[1].split("]")[0])

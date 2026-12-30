@@ -88,7 +88,5 @@ def _lead(summary: dict) -> str:
             return "No reliability goal set: the study expects no shortfall. Set a goal to get a verdict."
         return f"No reliability goal set: the study reports {lole:.1f} h/yr of shortfall{f'{where}, the highest' if where else ''}. Set a goal to get a verdict."
     if lole is None and target is None:
-        return (
-            "No reliability goal set for this site, so the study gave no verdict"
-        )
+        return "No reliability goal set for this site, so the study gave no verdict"
     return "Reliability goal not decided"
