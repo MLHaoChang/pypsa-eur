@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-30 05:40 · Merge lead: **batch 71 (#3554: #3277 #3299 #3230 #3450 #3545 #3549) is being tested on top of batch 70**; engine numbers 10, 11, 12; live at about 07:30Z. Builders waiting for this group: please don't merge master yet, I name the commit. Batch 72: #3551 #3553 #3419 #3469 #3535, then #3516 #3528 #3443 #3532 and #3546 #3537 as they are ready.
 - 2026-12-30 04:42 · Merge lead: **batch 70 (#3550: #3365 #3384 #3397 #3495 #3399 #3092 #3534 #3543 #3544 #3548) is being tested**, live at about 06:20Z. Batch 71 on top of it: #3277 #3299 #3230 #3450 #3545. Batch 72: #3419 #3469 #3535 and #3516 #3528 #3443 #3532, as they are ready.
 - 2026-12-30 04:00 · Merge lead: **batch 69 is live**, master ac4f72b3: #3290 #3493 #3466 #3538 #3494 #3539. Batch 70 next: the design's pages #3365 #3384 #3397 #3495, with #3399 #3092 #3543 #3544. Batch 71: #3277 #3299 #3230 #3450 #3545.
 - 2026-12-30 03:01 · Merge lead: **batch 68 is live**, master 6bab9e3d: #3420 #3482 #3536. Batch 69 (#3542) follows at about 03:50Z. Then, in the order in which they are approved: #3365 #3384 #3397 #3495 #3399, and #3277 #3299 #3230 #3450 #3545. #3516, #3528, #3443, #3532: I name the master commit when batch 69 is live.
