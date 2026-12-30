@@ -151,16 +151,17 @@ def test_multi_period_activity_follows_the_snapshot_periods():
 
 
 def test_call_sites_use_run_pf():
-    """Both app pf calls go through the seeding helper."""
+    """Both app pf calls go through the seeding helper, inside the step that keeps the reactive limits."""
     import inspect
 
     from services import ac_pf_service, solver_service
 
     acpf = inspect.getsource(ac_pf_service)
-    call = "pf_parts.solve(network, lambda m: "
-    assert f"{call}run_pf(" in acpf and "network.pf(" not in acpf
+    call = "pf_parts.solve(network, lambda m: run_pf("
+    assert call in acpf and "kept=kept_limits" in acpf and "network.pf(" not in acpf
     solver = inspect.getsource(solver_service.run_simulation)
-    assert f"{call}_run_pf(m, phase))" in solver and "network.pf(" not in solver
+    call = "pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))"
+    assert call in solver and "network.pf(" not in solver
     assert pf_seed.run_pf is run_pf
 
 

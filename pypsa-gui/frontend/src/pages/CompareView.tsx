@@ -17,7 +17,7 @@ import type {
 import { canonicaliseCarrier, carrierDisplayName, type ComponentClass } from './results/carrierAliases'
 import { useCarrierFilter, CarrierFilter, bindCarrierFilter } from './results/CarrierFilter'
 import { COST_UNAVAILABLE, UnavailableBlock, UnavailableCell } from './results/shared'
-import { signFirstEuro } from '../utils/format'
+import { signFirstEuro, fmtPrice } from '../utils/format'
 import { STAGES_UNREADABLE } from '../utils/stageGoal'
 import { withheldCell } from './results/sectionWords'
 import { figureBasis, figureName } from '../utils/figureWords'
@@ -1154,7 +1154,7 @@ function PerCarrierPricesTable({
   if (carriers.length === 0) {
     return <p className="text-[11px] text-muted">No per-carrier price data — backend payload empty.</p>
   }
-  const fmt = (v: number) => `${v.toFixed(2)} €/MWh`
+  const fmt = (v: number) => fmtPrice(v, 2)
   const dash = <span className="text-muted" title="Carrier not present in this scenario">—</span>
   const unavailable = <UnavailableCell />
   return (
@@ -1298,7 +1298,7 @@ function DurationCurveChart({
   // Annotation strip — show A's and B's absolute extremes as small badges.
   const fmt = (v: number | undefined) =>
     typeof v === 'number' && Number.isFinite(v)
-      ? `${v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(1)} €/MWh`
+      ? fmtPrice(v, v >= 1000 ? 0 : 1)
       : '—'
   // Side-aware formatter: an unavailable side's max/min is a `0.0` DEFAULT,
   // not a measurement (see the `availableA`/`availableB` prop comment
@@ -1322,7 +1322,7 @@ function DurationCurveChart({
             <Tooltip
               contentStyle={{ fontSize: 11 }}
               labelFormatter={(v: number) => `${v.toFixed(1)} %`}
-              formatter={(v: number) => `${(v ?? 0).toFixed(2)} €/MWh`}
+              formatter={(v: number) => fmtPrice(v ?? 0, 2)}
             />
             {/* Legend at the top — the default bottom position collides with
                 the X-axis label, hiding both behind each other. */}
@@ -1379,7 +1379,7 @@ function PricesTable({
   availableA?: boolean
   availableB?: boolean
 }) {
-  const fmt = (v: number) => `${v.toFixed(2)} €/MWh`
+  const fmt = (v: number) => fmtPrice(v, 2)
   return (
     <table className="w-full text-xs">
       <thead>
@@ -1746,7 +1746,7 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
   const lcoeB = lcoeMap(ecB)
 
   const fmtMEur = (v: number) => `${v.toFixed(2)} M€`
-  const fmtEurMwh = (v: number) => `${v.toFixed(2)} €/MWh`
+  const fmtEurMwh = (v: number) => fmtPrice(v, 2)
 
   // Per-asset LCOH rows for the new table (gap 4) — electrolysers / heat
   // pumps / P2X Links with non-trivial dispatch. Concatenated A+B with side
@@ -2349,7 +2349,7 @@ export function LostLoadTab({ a, b }: { a: string; b: string }) {
             <div className="text-[10px] text-muted">{sa.project}</div>
             <div className="text-sm font-mono text-text">
               {availableA
-                ? `${(llA?.voll_eur_per_mwh ?? 0).toFixed(0)} €/MWh`
+                ? fmtPrice(llA?.voll_eur_per_mwh ?? 0, 0)
                 : <UnavailableCell />}
             </div>
           </div>
@@ -2357,7 +2357,7 @@ export function LostLoadTab({ a, b }: { a: string; b: string }) {
             <div className="text-[10px] text-muted">{sb.project}</div>
             <div className="text-sm font-mono text-text">
               {availableB
-                ? `${(llB?.voll_eur_per_mwh ?? 0).toFixed(0)} €/MWh`
+                ? fmtPrice(llB?.voll_eur_per_mwh ?? 0, 0)
                 : <UnavailableCell />}
             </div>
           </div>

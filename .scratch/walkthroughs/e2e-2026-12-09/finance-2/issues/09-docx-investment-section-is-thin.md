@@ -1,6 +1,6 @@
 # The .docx investment section leaves out what the screen leads with
 
-Status: needs-triage
+Status: needs-triage; partly done (#2512), checked 2026-12-30; left: The raw cost line is now labelled, but the Word report still lacks the power-contract price, storage cost, equity NPV, sensitivities and summary figures.
 Severity: minor
 Area: finance-2 (e2e walkthrough 2026-12-09)
 

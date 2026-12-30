@@ -32,6 +32,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from services import project_registry, project_write_gate
+from services.request_text import sendable
 from services.solver import cut_origin
 from services.solver.island import (
     CUTS_FILE,
@@ -63,9 +64,13 @@ def _cuts_path(project):
 
 
 def _state(project) -> dict:
-    data = read_cuts_file(_cuts_path(project).parent)
+    try:
+        data = read_cuts_file(_cuts_path(project).parent)
+    except IslandRefusal as exc:
+        raise HTTPException(422, {"error_kind": "island_cuts_unreadable", "message": str(exc)}) from None
+    trials = data.get("trials")
     found = {cut_origin.FOUND_FOR: data[cut_origin.FOUND_FOR]} if data.get(cut_origin.FOUND_FOR) else {}
-    return {"cuts": list(data.get("cuts") or []), "trials": list(data.get("trials") or []), **found}
+    return {"cuts": data.get("cuts") or [], "trials": sendable(trials) if isinstance(trials, list) else [], **found}
 
 
 def _origin(project) -> dict | None:

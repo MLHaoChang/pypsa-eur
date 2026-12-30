@@ -21,6 +21,7 @@ named. The case is refused, and gives no figure, when a conversion is due and ca
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass
 
 from services.asset_schema import provenance
@@ -67,18 +68,19 @@ class CaseMoney:
 
 
 def _stamp_money(entry: dict | None) -> _Money:
+    """The stamp can come from a file: a year or a currency that cannot be one is not recorded."""
     if not entry or _hand_typed(entry):
         return _UNKNOWN
-    year = entry.get("currency_year")
-    if not isinstance(year, int) or isinstance(year, bool):
-        year = None
-    currency = entry.get("currency")
-    pack = str(entry.get("source") or "").partition("#")[0]
+    currency, source = entry.get("currency"), entry.get("source")
+    pack = source.partition("#")[0] if isinstance(source, str) else ""
     if (
-        not currency and pack.startswith(_PACK_SOURCE) and "+" not in pack
+        currency in (None, "") and pack.startswith(_PACK_SOURCE) and "+" not in pack
     ):  # "+uk": a regional pack
         currency = "EUR"
-    return _Money(year, str(currency).upper() if currency else None)
+    currency = money_text.short(currency, money_text.MAX_CURRENCY)
+    return _Money(
+        money_text.year(entry.get("currency_year")), currency and currency.upper()
+    )
 
 
 def _part_field(comp: str, part: str) -> str:
@@ -130,7 +132,16 @@ def _rate(fin) -> float | None:
 
 
 def _convert(v: float, m: _Money, fin) -> float | None:
-    return in_money_of(v, m.year, fin.currency_year, _rate(fin))
+    try:
+        new = in_money_of(v, m.year, fin.currency_year, _rate(fin))
+    except OverflowError:
+        new = math.inf
+    if new is not None and not math.isfinite(new):
+        raise FinanceRefused(
+            "money_year_rate_too_high",
+            money_text.refuse_rate_too_high(m.year, fin.currency_year, _rate(fin)),
+        )
+    return new
 
 
 def _entry(asset: str, item: str, amount: float, m: _Money, fin, why: str | None,
@@ -168,7 +179,7 @@ def _refuse(due: list[tuple[str, int]], fin, base_year: int) -> None:
         )
 
 
-def _price(n, comp: str, name: str, field: str) -> tuple[float, str] | None:
+def _stated_price(n, comp: str, name: str, field: str) -> tuple[float, str] | None:
     """What the asset's cost field shows: the unit price and what it is per ("per kW"); None when the
     asset has no such field (its cost is then an amount the page cannot name per unit)."""
     v = number(getattr(n, CLASS_ATTR[comp]).loc[name].get(field))
@@ -200,7 +211,7 @@ def _converted_asset(n, a: AssetFinance, fin, due: list) -> tuple[AssetFinance, 
                 new = _convert(cost, m, fin)
                 p = dataclasses.replace(p, overnight_cost=new)
             records += _entry(a.name, p.name, cost, m, fin, why, new,
-                              price=_price(n, a.component, a.name, field))  # fmt: skip
+                              price=_stated_price(n, a.component, a.name, field))  # fmt: skip
         parts.append(p)
     if tuple(parts) == a.parts:
         return a, records
@@ -304,7 +315,7 @@ def to_case_money(
         if up.why == _DUE:
             due.append((name, up.money.year))
         records += _upkeep_records(
-            name, key, up, templates, fin, _price(n, comp, name, "fom_cost")
+            name, key, up, templates, fin, _stated_price(n, comp, name, "fom_cost")
         )
     _refuse(due, fin, base_year)
     return CaseMoney(tuple(out), tuple(_upkeep_lines(t, plan) for t in templates),

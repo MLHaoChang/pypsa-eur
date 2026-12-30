@@ -628,6 +628,10 @@ def get_objective_decomposition():
     """
     run = _results_run()
     n = PyPSAService.get_network() if run is None else run.network
+    if run is None and "X-Results-State" in (withheld := _not_solved()).headers:
+        # The cost of a run every other reader withholds as out of date (its last run ended without a
+        # plan, E8-43). With nothing to withhold this route still answers.
+        return withheld
     # The breakdown of the SAME run (one `_results_run` per response); nothing solved → no breakdown.
     # A raising cost breakdown still yields a partial payload rather than a 500.
     try:
@@ -905,7 +909,8 @@ def _load_table(value) -> dict | None:
     if (table := stored_flow.load_table(value)) is None:
         return None
     rows = [{**r, "load": stored_flow.names([r["load"]])[0]} for r in table["rows"]]
-    return {**table, "rows": rows, "links": stored_flow.names(table["links"])}
+    cut = {k: stored_flow.names(table[k]) for k in ("links", "shared_names")}
+    return {**table, "rows": rows, **cut}
 
 
 @results_router.get("/ac_pf/status")
@@ -2590,6 +2595,8 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
         parts["study_method"] = summary.study_method
     tags = [[n, p, i] for n, p, i in (summary.assets if summary is not None else ())
             if (p, i) != (None, None)]
+    if summary is not None and summary.preliminary is not None:
+        parts["preliminary"] = summary.preliminary
     if tags:
         parts["cost_tags"] = tags
     if lineage:
@@ -2712,9 +2719,11 @@ def _ic_campus_summary(resp: dict, tags: list, unresolved: list):
     method = method if method in _IC_STUDY_METHODS else None
     needs = dict.fromkeys((u["need"][:_IC_NEED_CUT], u["reason"][:_IC_REASON_CUT])
                           for u in unresolved)
-    if method is None and not needs and all((p, i) == (None, None) for _n, p, i in tags):
+    preliminary = resp.get("preliminary")
+    preliminary = preliminary if isinstance(preliminary, bool) else None
+    if method is None and not needs and preliminary is None and all((p, i) == (None, None) for _n, p, i in tags):
         return None
-    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs))
+    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs), preliminary=preliminary)
 
 
 def _ic_asset_label(a, i: int) -> str:
@@ -2769,10 +2778,11 @@ def _ic_price_year(assets: list, fin) -> int | None:
 
 def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
     """R-1 steps 5 … 7 on the producer's `{"assets", "source_hash", "stale",
-    "study_method", "unresolved"}`. A run without a purchase or a hash (no
+    "study_method", "unresolved", "preliminary"}`. A run without a purchase or a hash (no
     investment run) is no study. Unmet needs (campus-IC 05, owner 2026-10-13)
     flag an applying study `campus_needs_unresolved` and are listed in the
-    report; the case is still built. A stale study is not flagged for them (its
+    report; the case is still built. A cost no joint optimisation confirms is
+    flagged `campus_cost_preliminary` (MILP-FRESH-2). A stale study is not flagged for them (its
     list is not the study the case would use)."""
     from services.finance.case import ExtraOwnerAsset
 
@@ -2799,7 +2809,8 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
         return CampusSource.refused("campus_assets_invalid", tags)
     stale = bool(resp.get("stale"))
     flags = ("campus_study_stale",) if stale else \
-        (("campus_needs_unresolved",) if unresolved else ())
+        ((("campus_needs_unresolved",) if unresolved else ())
+         + (("campus_cost_preliminary",) if assets and resp.get("preliminary") is not False else ()))
     bare = [{k: v for k, v in a.items() if k != "meta"} for a in assets]
     summary = _ic_campus_summary(resp, tags, unresolved)
     price_year = _ic_price_year(assets, fin)
@@ -4638,13 +4649,15 @@ def get_eh_levers():
     """
     from services.adequacy.eh_report import record_report
 
+    from services.request_text import sendable
+
     table = _state.get("eh_lever_comparison")
     if table:
-        return table
+        return sendable(table)  # what an imported project stored can hold anything
     kept = record_report(_state.get("eh_study"))
     for key in ("sections", "levers", "payload"):      # a stored record: any step may be damaged
         kept = kept.get(key) if isinstance(kept, dict) else None
-    return {**kept, "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
+    return {**sendable(kept), "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
 
 
 

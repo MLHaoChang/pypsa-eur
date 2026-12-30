@@ -234,6 +234,7 @@ def _hub_with_binding_cuts(user_and_db):
     hours = pd.date_range("2030-07-01", periods=6, freq="h")
     n, sidecar = _network(), _sidecar()
     n.set_snapshots(hours)
+    n.optimize(solver_name="highs")  # results for some of the hours only are dropped at a load
     sidecar["requirements"]["sustained_h"]["value"] = 3.0
     row = _hub(user_and_db, n, sidecar)
     _solve(row)
@@ -757,6 +758,14 @@ def test_a_refresh_does_not_outdate_the_cuts_even_when_it_adds_a_unit(
 
 # ── a solve from before the record ──────────────────────────────────────────
 
+ONE_CUT = {
+    "period": 2030,
+    "hour": 0,
+    "scenario": "seamless",
+    "kind": "inertia",
+    "required": 9.0,
+}
+
 
 @pytest.mark.parametrize(
     "on, solved, cuts, state",
@@ -771,7 +780,7 @@ def test_a_solve_from_before_the_record(tmp_path, on, solved, cuts, state):
     n = pypsa.Network()
     n.meta = {"assistant_solve_input_fingerprint": "x"} if solved else {}
     if cuts:
-        (tmp_path / cic.CUTS_FILE).write_text(json.dumps({"cuts": [{"hour": 0}]}))
+        (tmp_path / cic.CUTS_FILE).write_text(json.dumps({"cuts": [ONE_CUT]}))
     rec = co.of_solve(
         n, config=SimpleNamespace(island_constraints=on), project_dir=tmp_path
     )
@@ -790,7 +799,7 @@ def test_a_solve_that_used_no_cuts_never_reads_as_one_from_before_the_record(
     tmp_path, on, used
 ):
     """The rows were off, or nothing could be sized; switching them on later changes nothing about that solve."""
-    (tmp_path / cic.CUTS_FILE).write_text(json.dumps({"cuts": [{"hour": 0}]}))
+    (tmp_path / cic.CUTS_FILE).write_text(json.dumps({"cuts": [ONE_CUT]}))
     n = pypsa.Network()
     n.meta = {"assistant_solve_input_fingerprint": "x"}
     setattr(n, isl.CUTS_USED_ATTR, used)
@@ -841,7 +850,10 @@ def test_files_that_cannot_be_compared_make_the_origin_unknown_and_stop_no_solve
     meta = ctx.network.meta
     assert meta["assistant_solve_input_fingerprint"]
     assert meta["assistant_solve_exact_input_fingerprint"]
-    said = co.EARLIER_SITE if broken in ("a list", "a table") else co.UNKNOWN
+    # a damaged island file is another file than the one the cuts were found for
+    said = (
+        co.EARLIER_SITE if broken in ("a list", "a table", "island") else co.UNKNOWN
+    )
     assert (meta[co.META_KEY]["applied"], meta[co.META_KEY]["state"]) == (1, said)
 
 

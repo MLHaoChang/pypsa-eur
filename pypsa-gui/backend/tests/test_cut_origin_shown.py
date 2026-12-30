@@ -65,7 +65,7 @@ def test_studies_are_named_beside_it_while_the_cuts_are_in_force(
     (tmp_path / isl.CUTS_FILE).write_text(
         '{"cuts": [%s]}'
         % (
-            '{"period": 2030, "hour": 0, "kind": "inertia", "required": 9.0}'
+            '{"period": 2030, "hour": 0, "scenario": "", "kind": "inertia", "required": 9.0}'
             if cuts
             else ""
         )
@@ -103,7 +103,7 @@ def test_a_damaged_cuts_file_is_refused_by_name_and_breaks_no_page(
     assert client.post("/api/projects/Tool Baseline").status_code == 200
     folder = pathlib.Path(solved.storage_dir)
     (folder / isl.CUTS_FILE).write_bytes(DAMAGED[damage])
-    with pytest.raises(isl.IslandRefusal, match=isl.CUTS_FILE):
+    with pytest.raises(isl.IslandRefusal, match="cannot be read.*Clear all cuts"):
         isl.read_cuts_file(folder)
     study = pypsa.Network()
     study.meta = {co.META_KEY: OLD}

@@ -193,6 +193,22 @@ def _open_project(tool_name: str) -> str | None:
     return PyPSAService.get_active_context().loaded_project
 
 
+def _results_dropped(tool_name: str, args: dict[str, Any]) -> list[str]:
+    """The kinds of stored results a `save_project` call may remove, for its card."""
+    if tool_name != "save_project" or not (args.get("replace_results") or args.get("force")):
+        return []
+    from fastapi import HTTPException
+
+    from routers.projects import results_a_save_drops
+    from services.chat_tools import _acting
+
+    try:
+        with _acting() as (db, user):
+            return results_a_save_drops(str(args.get("name", "")), db=db, user=user)
+    except HTTPException:  # nobody signed in: the save itself refuses
+        return []
+
+
 def _confirm_destructive_tool(
     session: ChatSession,
     *,
@@ -347,12 +363,17 @@ def _confirm_destructive_tool(
     open_project = _open_project(tool_name)
     if tool_name == "save_project":
         card["open_project"] = open_project
+    results_dropped = _results_dropped(tool_name, args)
+    if results_dropped:
+        card["results_dropped"] = results_dropped
     yield "tool_pending_confirmation", card
     decision = session.wait_for_decision(pc.token)
     if decision == 'approve' and confirmation_revision() != revision:
         decision = 'revoked'
     if decision == 'approve' and _open_project(tool_name) != open_project:
         decision = 'revoked'  # the card's sentence about the chat may no longer hold
+    if decision == 'approve' and _results_dropped(tool_name, args) != results_dropped:
+        decision = 'revoked'  # nor the one about the stored results
     if decision == 'approve' and restriction_snapshot is not None:
         from harness import restrictions
         try:

@@ -39,6 +39,7 @@ from models.schemas import (
     ResultsSummary,
 )
 from services.pypsa_service import PyPSAService
+from services.solver.earlier_results import drop_a_plan_with_gaps
 from services.serialization import safe_float as _safe_float
 
 
@@ -100,6 +101,7 @@ def get_compare_state(
     try:
         with PyPSAService.get_netcdf_io_lock():
             temp_n.import_from_netcdf(str(nc_path))
+            drop_a_plan_with_gaps(temp_n)
     except Exception as exc:  # noqa: BLE001 — surface PyPSA-side errors
         # Strip the absolute path prefix from the error message so the 500
         # body doesn't leak server FS layout to the client. Localhost-only
@@ -383,11 +385,13 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
     period = report.get("period_basis")
     old_cost = old_shortfall_cost(report)
     cost = None if old_cost else _safe_float(report.get("cost_at_target_eur"), None)
-    cost_section = (report.get("sections") or {}).get("cost") or {}
+    why = report
+    for key in ("sections", "cost", "payload", "reason"):
+        why = why.get(key) if isinstance(why, dict) else None
     return CompareStudy(
         state="current" if edited is False else "out_of_date",
         cost_at_target_eur=cost,
-        cost_reason=reason_text((cost_section.get("payload") or {}).get("reason")) if cost is None else None,
+        cost_reason=reason_text(why) if cost is None else None,
         cost_out_of_date=old_cost,
         period_basis=period if isinstance(period, str) else None,
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
@@ -434,6 +438,7 @@ def get_results_summary(
     try:
         with PyPSAService.get_netcdf_io_lock():
             temp_n.import_from_netcdf(str(nc_path))
+            drop_a_plan_with_gaps(temp_n)
     except Exception as exc:  # noqa: BLE001
         msg = str(exc).replace(str(PROJECTS_DIR.resolve()), "<projects>")
         raise HTTPException(500, f"Failed to load project '{name}': {msg}")
@@ -692,6 +697,7 @@ def _load_project_network(directory: pathlib.Path):
     n = _pypsa.Network()
     with PyPSAService.get_netcdf_io_lock():
         n.import_from_netcdf(str(nc_path))
+        drop_a_plan_with_gaps(n)
     return n
 
 
@@ -721,6 +727,7 @@ def _network_from_bytes(data: bytes):
         copy_path.write_bytes(data)
         n = _pypsa.Network()
         n.import_from_netcdf(str(copy_path))
+        drop_a_plan_with_gaps(n)
     return n
 
 

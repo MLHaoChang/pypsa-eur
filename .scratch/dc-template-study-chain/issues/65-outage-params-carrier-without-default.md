@@ -3,7 +3,7 @@
 
 # 65 A unit with no FOR on a carrier with no default is credited at full capacity
 
-Status: needs-triage
+Status: needs-triage; partly done (#3264), checked 2026-12-30; left: Equipment with no failure data is still counted as never failing; several reports now say so, but the quick screen and the reserve margin only count it, and no per-engine test exists.
 Review: GK A
 Size: S
 Source: follow-up from issue 03 (fuel-cell candidate), GK A review of PR #2407

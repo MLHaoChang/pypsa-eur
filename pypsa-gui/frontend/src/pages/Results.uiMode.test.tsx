@@ -52,6 +52,8 @@ vi.mock('../api/network', () => ({
   },
 }))
 
+vi.mock('../components/FrequencyCutsNote', () => stub('cuts-note-stub'))
+vi.mock('./results/IntegratedDesignTab', () => stub('design-stub'))
 vi.mock('../hooks/useOpenProjectKind', () => ({ useOpenProjectKind: () => kindState.kind }))
 
 import Results from './Results'
@@ -60,7 +62,7 @@ import Results from './Results'
 // order, and Asset detail stands apart on the right of the group row.
 // In the strip's order: Summary, then each card's tabs (W10 R1), then Asset Detail.
 const ALL_IDS = ['summary', 'capex', 'overview', 'dispatch', 'flows', 'loadshape', 'storage', 'emissions', 'lostload',
-  'curtailment', 'prices', 'economics', 'loadflow', 'grid_code', 'electrical_design', 'island', 'grid_forming', 'adequacy', 'fmea', 'bill', 'contracts_revenue', 'investment', 'reports', 'exports', 'equipment_schedule', 'specialist_packet', 'asset']
+  'curtailment', 'prices', 'economics', 'loadflow', 'grid_code', 'electrical_design', 'island', 'grid_forming', 'integrated_design', 'adequacy', 'fmea', 'bill', 'contracts_revenue', 'investment', 'reports', 'exports', 'equipment_schedule', 'specialist_packet', 'asset']
 
 async function renderResults() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -109,13 +111,13 @@ describe('Results in Guided mode', () => {
   it('shows exactly the summary, adequacy, FMEA, energy-flow and load-shape tabs (M3: Summary in Guided too)', async () => {
     await renderResults()
     expect(groupIds()).toEqual(['summary', 'capacity', 'reliability', 'commercial', 'handoff'])
-    expect(tabIds()).toEqual(['summary', 'flows', 'loadshape', 'adequacy', 'fmea', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet'])
+    expect(tabIds()).toEqual(['summary', 'flows', 'loadshape', 'integrated_design', 'adequacy', 'fmea', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet'])
   })
 
   it('shows exactly those tabs on a multi-period run too', async () => {
     snapState.periods = [2030, 2040]
     await renderResults()
-    expect(tabIds()).toEqual(['summary', 'flows', 'loadshape', 'adequacy', 'fmea', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet'])
+    expect(tabIds()).toEqual(['summary', 'flows', 'loadshape', 'integrated_design', 'adequacy', 'fmea', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet'])
   })
 
   it('a stored hidden tab renders adequacy and is not rewritten', async () => {
@@ -131,6 +133,17 @@ describe('Results in Guided mode', () => {
     localStorage.setItem('results:active-tab', 'fmea')
     await renderResults()
     expect(screen.getByTestId('fmea-stub')).toBeTruthy()
+  })
+
+  it('says the frequency cuts of the last solve above its figures, not above the integrated design', async () => {
+    localStorage.setItem('results:active-tab', 'flows')
+    const { unmount } = await renderResults()
+    expect(screen.getByTestId('cuts-note-stub')).toBeTruthy()
+    unmount()
+    localStorage.setItem('results:active-tab', 'integrated_design')
+    await renderResults()
+    expect(screen.getByTestId('results-cardtab-integrated_design').className).toContain('border-accent')
+    expect(screen.queryByTestId('cuts-note-stub')).toBeNull()
   })
 
   it('switching back to Expert restores the stored tab', async () => {
@@ -160,7 +173,7 @@ describe('Results in Expert mode', () => {
     expect(tabIds()).toEqual(ALL_IDS.filter(id => id !== 'overview'))
   })
 
-  it('multi-period: all twenty-six tabs, in order', async () => {
+  it('multi-period: all twenty-seven tabs, in order', async () => {
     snapState.periods = [2030, 2040]
     await renderResults()
     fireEvent.click(screen.getByTestId('results-group-capacity'))

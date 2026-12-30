@@ -48,6 +48,7 @@ from services.adequacy.study_report import (
 from services.adequacy.eh_report import CONNECTION_TOL_MW
 from services.adequacy.grid_connection import stored_notes as battery_notes
 from services.adequacy.eh_review import _stored_text
+from services.adequacy.solve_basis import reason_text
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, finite, read_stages
 from services.finance.irr_note import stored_notes
 from services.flow_service import OFF_GRID_WORDS
@@ -648,7 +649,7 @@ def _t_frontier(payload: dict) -> EvidenceTable:
         rows.append([
             F.fmt_number(pt.get("target_permyriad"), digits=2),
             status,
-            (f"Not established: {pt['cost_reason']}" if pt.get("cost_reason")
+            (f"Not established: {why}" if (why := reason_text(pt.get("cost_reason")))
              else F.fmt_number(point.get("total_system_cost_eur"), unit="€")),
             F.fmt_number(point.get("achieved_ens_mwh")),
             F.fmt_number(point.get("achieved_shed_hours"), digits=1),
@@ -775,13 +776,13 @@ def _slack_rows(payload: dict) -> list[list[str]]:
     over = (f"over the horizon ({horizon})" if horizon else "over the horizon") + ", undiscounted"
     rows = []
     for s in payload.get("product_slacks") or []:
-        energy, note = s.get("energy"), s.get("energy_note")
+        energy, note = s.get("energy"), reason_text(s.get("energy_note"))
         if not note and (energy is None or abs(energy) < 1e-9):
             continue
         rows.append([f"{words.get(s.get('process_role'), s.get('process_role'))}, "
                      f"{s.get('carrier') or s.get('name')} (not counted)",
                      f"{F.fmt_number(s.get('p_nom'), unit=s.get('unit'), digits=1)} · "
-                     + (str(note) if note else
+                     + (note if note else
                         f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}")])
     for line in payload.get("grid_supply_counted") or []:
         rows.append(["Grid supply counted", str(line)])
@@ -1053,9 +1054,9 @@ def _t_pipeline(pipeline: dict) -> EvidenceTable:
 def _t_generic(section_id: str, payload: dict) -> EvidenceTable:
     rows = [(str(k), _cell(v)) for k, v in payload.items()]
     # The options cell is cut short, so why an option has no cost gets a row.
-    reasons = [o["cost_reason"] for v in payload.values() if isinstance(v, list)
-               for o in v if isinstance(o, dict) and o.get("cost_reason")]
-    rows += [("Cost not established", why) for why in dict.fromkeys(reasons)]
+    reasons = [why for v in payload.values() if isinstance(v, list)
+               for o in v if isinstance(o, dict) and (why := reason_text(o.get("cost_reason")))]
+    rows += [("Cost not established", why) for why in list(dict.fromkeys(reasons))[:20]]
     return _kv(section_id, rows, SECTION_TITLES.get(section_id, section_id),
                f"/sections/{section_id}/payload")
 
@@ -1074,7 +1075,7 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
         cost = sections.get("cost")
         out["headline"] = _t_headline(
             headline, ok("certification"),
-            cost.note if cost is not None and cost.status == "not_established" else None)
+            _stored_text(cost.note, 500) if cost is not None and cost.status == "not_established" else None)
         out["completeness"] = _t_completeness(sections)
     if has_study:
         out["adequacy_sections"] = _t_adequacy_sections(sections)

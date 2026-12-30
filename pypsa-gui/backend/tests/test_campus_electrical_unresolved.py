@@ -27,7 +27,7 @@ from tests.test_campus_electrical_milp_job import (  # noqa: F401  (fixtures)
 from tests.test_campus_electrical_service import (  # noqa: F401  (fixtures)
     INVEST_COLUMNS, fake_investment, hash_by_the_contract, inv_row, purchase_rows, user_and_db)
 
-KEYS = ["assets", "source_hash", "stale", "study_method", "unresolved"]
+KEYS = ["assets", "source_hash", "stale", "study_method", "unresolved", "preliminary"]
 TAP = "campus_voltage: 0.88 pu at MV; a reactive escalation did not reduce the excursion. Needs a tap change"
 
 
@@ -73,7 +73,7 @@ def test_a_run_with_no_unresolved_need_gives_an_empty_list(hub):
 
 def test_no_investment_run_gives_an_empty_list(hub):
     assert ce.owner_assets_response(hub) == {"assets": [], "source_hash": None, "stale": False,
-                                             "study_method": None, "unresolved": []}
+                                             "study_method": None, "unresolved": [], "preliminary": None}
     ce.run(hub, {**SETTINGS, "invest": False})
     assert ce.owner_assets_response(hub)["unresolved"] == []
 

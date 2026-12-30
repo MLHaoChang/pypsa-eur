@@ -535,9 +535,9 @@ def test_an_asset_without_an_upkeep_figure_shows_no_unit_price(ipp, monkeypatch)
     from services.results import case_money as C
 
     wind = (ipp[0], "Generator", "wind_farm", "fom_cost")
-    assert C._price(*wind) is not None
+    assert C._stated_price(*wind) is not None
     monkeypatch.setattr(C, "number", lambda _v: None)
-    assert C._price(*wind) is None
+    assert C._stated_price(*wind) is None
 
 
 @pytest.mark.parametrize(
@@ -550,7 +550,7 @@ def test_only_a_price_in_eur_per_something_is_shown(ipp, monkeypatch, unit, want
     row = {"overnight_cost": {"unit": unit, "scale": 0.001}}
     monkeypatch.setattr(C, "cost_units", lambda *_: row)
     monkeypatch.setattr(C, "number", lambda _v: 2000.0)
-    assert C._price(ipp[0], "Generator", "wind_farm", "overnight_cost") == want
+    assert C._stated_price(ipp[0], "Generator", "wind_farm", "overnight_cost") == want
 
 
 def test_an_asset_without_parts_keeps_its_cost(ipp):

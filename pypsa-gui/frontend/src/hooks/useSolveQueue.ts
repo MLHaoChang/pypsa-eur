@@ -125,7 +125,8 @@ export function useDismissJob() {
   })
 }
 
-/** The active (queued or running) job for a project, if any — drives tab badges. */
+/** The active (queued or running) job for a project, if any — drives tab badges. An integrated design runs beside the
+ *  others (`solve_queue.has_own_lane`), so it is no reason to show the project's own run as busy. */
 export function activeJobForProject(list: QueueList | undefined, name: string): SolveJob | undefined {
-  return list?.jobs.find(j => j.project_id === name && isActive(j))
+  return list?.jobs.find(j => j.project_id === name && isActive(j) && j.kind !== 'integrated_design')
 }

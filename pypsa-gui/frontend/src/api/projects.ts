@@ -295,13 +295,16 @@ export const projectsApi = {
   // (Save-As, clone, first save). Without it, the backend stays bound to the
   // prior project and every subsequent save of the new name 409s until reload.
   // Save-a-Copy leaves it false so the original stays the active binding.
-  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false, background = false) =>
+  // `replaceResults=true` is the user's yes to the 409 `stored_results_replaced`:
+  // the save may remove the result tables stored under `name`.
+  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false, background = false, replaceResults = false) =>
     client.post<SaveResult>(`/projects/${encodeURIComponent(name)}`, null, {
       params: {
         ...(force ? { force: true } : {}),
         ...(clearUndo ? {} : { clear_undo: false }),
         ...(expect ? { expect } : {}),
         ...(rebind ? { rebind: true } : {}),
+        ...(replaceResults ? { replace_results: true } : {}),
       },
       ...(background ? { background: true } : {}),
     }).then(r => {
@@ -316,7 +319,7 @@ export const projectsApi = {
       if (r.data.grid_study_warning) toast(r.data.grid_study_warning, { icon: '⚠️', duration: 12_000 })
       return r.data
     }),
-  load: (name: string) => client.get<ImportSummary & AccessFields>(`/projects/${encodeURIComponent(name)}`).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
+  load: (name: string) => client.get<ImportSummary & AccessFields>(`/projects/${encodeURIComponent(name)}`).then(r => { useUIStore.getState().setProjectAccess(r.data); useUIStore.setState({ saveHeldForResults: false }); return r.data }),
   // B8 instant in-memory switch: make `name` the active backend context. No
   // destructive round-trip when the project is already resident (pure pointer
   // swap server-side); a cold project is built + hydrated + registered. 409 if
@@ -329,7 +332,7 @@ export const projectsApi = {
   activate: (name: string) =>
     client.post<{ activated: string; evicted?: string[] } & AccessFields>(
       `/projects/${encodeURIComponent(name)}/activate`,
-    ).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
+    ).then(r => { useUIStore.getState().setProjectAccess(r.data); useUIStore.setState({ saveHeldForResults: false }); return r.data }),
   // `cascade=true` deletes child scenarios recursively. Default `false` makes
   // the backend refuse (409) when the project has descendants — UI surfaces
   // a "X has N scenarios attached" prompt before retrying with cascade=true.

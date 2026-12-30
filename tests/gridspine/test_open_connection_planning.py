@@ -9,7 +9,6 @@ on the island load flow. Only ``pcc.tie_normally_open`` decides; a closed connec
 import json
 
 import pandas as pd
-import pytest
 import yaml
 
 from gridspine.drivers.campus_study import (
@@ -24,16 +23,17 @@ from gridspine.drivers.campus_study import (
 )
 from gridspine.ingest.contingency_list import read_contingency_list
 from gridspine.static import planning_criteria
+from gridspine.static.planning_hours import LEAD_COLUMNS
 from tests.gridspine.test_campus_planning_strength import (  # noqa: F401 - the fixture
     _GHOST_CON,
     sized,
 )
 
 NO_SOLUTION = (
-    "The load flow with the connection closed found no solution in period {}; the site does not run "
+    "The load flow with the connection closed found no solution in period {} hours 0-5; the site does not run "
     "that way."
 )
-LEAD = ["period", "hour_kind", "contingency_id", "kind", "hour", "verdict"]
+LEAD = ["period", "contingency_id", "kind"]
 
 
 def set_open(run, value=True):
@@ -71,8 +71,16 @@ def test_no_case_of_an_open_connection_is_judged(sized, monkeypatch):  # noqa: F
     monkeypatch.setattr(planning_criteria, "screen_planning", never)
     s, t = planning_campus(sized), table_of(sized)
     # the same cases, listed without a result: no fail, no pass and no figure
-    pd.testing.assert_frame_equal(t[LEAD[:-1]], closed[LEAD[:-1]])
-    assert set(t["verdict"]) == {"not_judged"} and list(t.columns) == [*LEAD, "note"]
+    pd.testing.assert_frame_equal(t[LEAD], closed[LEAD])
+    assert set(t["verdict"]) == {"not_judged"}
+    assert list(t.columns) == [*LEAD_COLUMNS, "note"]
+    assert set(t["hours_judged"]) == {0} and list(t["hours_due"]) == list(
+        closed["hours_due"]
+    )
+    assert (
+        t[["failing_hours", "hour"]].isna().all(axis=None)
+        and s["hours_judged"] == 0 < s["hours_total"]
+    )
     assert set(t["note"]) == {f"Not judged: {OPEN_TIE_PLANNING}"}
     assert (s["verdict"], s["cases"], s["failures"], s["not_judged"]) == (
         "incomplete",
@@ -117,35 +125,26 @@ def test_an_imported_list_is_not_judged_and_keeps_what_it_left_out(sized):  # no
 
 def test_a_load_flow_without_a_solution_is_no_fail_of_an_open_connection(sized):  # noqa: F811
     unsolved(sized, 2030)
-    assert planning_campus(sized)["not_converged"] == ["period 2030"]
+    assert planning_campus(sized)["not_converged"] == ["period 2030 hours 0-5"]
     set_open(sized)
     s = planning_campus(sized)
     assert (
         s["verdict"] == "incomplete" and s["not_converged"] == [] and s["failures"] == 0
     )
-    assert s["notes"] == [NO_SOLUTION.format(2030)] and set(
-        table_of(sized)["period"]
-    ) == {2040}
+    # its outages are listed too: none is judged at any hour, solved or not
+    assert s["notes"] == [NO_SOLUTION.format(2030)]
+    assert set(table_of(sized)["period"]) == {2030, 2040}
 
 
-@pytest.mark.parametrize("why", ["no solution", "empty list"])
-def test_with_no_case_at_all_the_reason_is_still_there(sized, why):  # noqa: F811
+def test_with_no_case_at_all_the_reason_is_still_there(sized):  # noqa: F811
     set_open(sized)
-    if why == "no solution":
-        unsolved(sized, 2030), unsolved(sized, 2040)
-        s = planning_campus(sized)
-        assert (
-            s["notes"] == [NO_SOLUTION.format(p) for p in (2030, 2040)]
-            and s["unscreened"] == []
-        )
-    else:
-        s = planning_campus(
-            sized,
-            contingencies=pd.DataFrame(
-                columns=["contingency_id", "kind", "element_ids", "order"]
-            ),
-        )
-        assert s["unscreened"] and s["not_converged"] == []
+    s = planning_campus(
+        sized,
+        contingencies=pd.DataFrame(
+            columns=["contingency_id", "kind", "element_ids", "order"]
+        ),
+    )
+    assert s["unscreened"] and s["not_converged"] == []
     assert (s["verdict"], s["cases"], s["not_judged"]) == ("not_evaluated", 0, 0)
     assert s["not_judged_reason"] == OPEN_TIE_PLANNING
 

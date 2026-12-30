@@ -559,16 +559,13 @@ def _money_conversion_block(case) -> dict[str, Any]:
                        "year_from_investment": c.note == "year_from_investment"} for c in converted],
         "kept": [kept(c) for c in case.money_conversions if c.converted is None],
     }
-    return {**block, "title": money_text.title(block), "lead": money_text.lead(block),
-            # The page's, when a template's untouched escalation is the rate.
-            "lead_default_rate": money_text.lead(block, default_rate=True),
-            "warning": money_text.other_currency(block)}
+    return money_text.with_sentences(block)
 
 
 def _campus_study_block(summary) -> dict[str, Any]:
     """The campus study's summary (campus-IC 02/05): its method and its unmet
     needs, as the route passed them (already cut; data, never interpreted)."""
-    return {"study_method": summary.study_method,
+    return {"study_method": summary.study_method, "preliminary": summary.preliminary,
             "unresolved": [{"need": n, "reason": r} for n, r in summary.unresolved]}
 
 
