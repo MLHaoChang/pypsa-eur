@@ -26,6 +26,11 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
   hold merges into its head as the head's own tree, so a run started while master
   stood there tested the same content. A shallow clone fetches its history first
   (premerge.sh's own fetch cuts it) and blocks if it still lacks some;
+- a member's commit that is also on the first-parent history of open PRs belongs to
+  one of them, and that one is merged by the batch or has landed. A head that an\n  earlier merge already brought makes no merge of its own, so the lower PR goes first. It is one that holds no
+  other's head, and of several such the lowest number. Not seen: commits a PR has
+  rewritten since, a PR that was closed, and which of two PRs is the lower one when
+  neither holds the other's head;
 - every gate file that lands was changed by a member, exactly as on that member's reviewed
   head: two members, or a member and master, cannot combine into an unreviewed version;
 - the batch PR's own latest run of the Test workflow ran every shard, the QA job and
@@ -46,6 +51,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from functools import cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -217,6 +223,67 @@ def read_history(head, master):
     return members, problems
 
 
+def open_prs():
+    """Every open PR that is not a batch, drafts too."""
+    return [p for p in gh_pages("pulls?state=open") if not is_batch(p)]
+
+
+def left_out(members, master):
+    """Problems with open PRs that members hold commits of and the batch lacks."""
+    try:
+        heads = {p["number"]: p["head"]["sha"] for p in open_prs()}
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        return ["GitHub gave no list of the open PRs"]
+    numbers = {pr["number"] for pr in members}
+    if numbers - set(heads):
+        return ["GitHub's list of the open PRs lacks a member of this batch"]
+    # A clone that lacks history can give another answer, so fetch all of it first.
+    cut = Path(git("rev-parse", "--git-path", "shallow").stdout.strip())
+    deepen = ["--unshallow"] if cut.exists() else []
+    refs = [f"refs/pull/{n}/head" for n in heads]
+    git("fetch", "-q", *deepen, "--no-tags", REMOTE, *refs, check=False)
+    chains = {}
+    for n, sha in heads.items():
+        walk = git("rev-list", "--first-parent", sha, f"^{master}", check=False)
+        chain = walk.stdout.split()
+        if walk.returncode:
+            return [f"#{n}'s head {sha} cannot be fetched"]
+        # The walk stops at master. A last commit without a parent never got there.
+        if (
+            chain
+            and len(git("rev-list", "--parents", "-n1", chain[-1]).stdout.split()) < 2
+        ):
+            return [f"#{n}'s history does not reach {BASE}"]
+        chains[n] = set(chain)
+
+    @cache
+    def holds(upper, lower):
+        check = git("merge-base", "--is-ancestor", lower, upper, check=False)
+        return check.returncode == 0
+
+    problems = []
+    for m in sorted(numbers):
+        needed = set()
+        for commit in git("rev-list", heads[m], f"^{master}").stdout.split():
+            on = [n for n, chain in chains.items() if commit in chain]
+            # Not one that holds another's head: it was built on that one.
+            lowest = [
+                n
+                for n in on
+                if not any(
+                    heads[o] != heads[n] and holds(heads[n], heads[o]) for o in on
+                )
+            ]
+            if lowest and min(lowest) not in numbers:
+                needed.add(min(lowest))
+        problems += [
+            f"#{m} holds commits of open #{o}, which is not in this batch: "
+            f"add #{o}, merged before #{m} if #{m} holds its head, or land it first"
+            for o in sorted(needed)
+        ]
+    return problems
+
+
 def unreviewed_gate_files(members, head, master):
     """Gate files that would land in another version than the member's reviewed one."""
     landed = git("merge-tree", "--write-tree", master, head, check=False)
@@ -358,6 +425,7 @@ def check(number):
             f"  {head} does not hold {BASE} {master}, but its content is the same "
             "and was tested"
         )
+    problems += left_out(members, master)
     problems += unreviewed_gate_files(members, head, master)
     numbers = {pr["number"] for pr in members}
     waivers, wrong = read_waivers(os.environ.get("PREMERGE_WAIVE", ""), numbers)

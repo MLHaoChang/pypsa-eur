@@ -143,6 +143,7 @@ Approved PRs are tested together (owner decision BATCH-TEST-1). Reviews stay per
 
 Verdicts stay on the member PRs; the batch PR needs no OK of its own. Premerge on the batch PR runs `scripts/coord/batch_check.py`, which replaces the check by hand:
 - Every commit since master is a clean merge (its tree equals `git merge-tree` of its parents) of master or of the current head of one open PR against master.
+- A member that holds commits of another open PR needs that one in the batch too, or landed first. The script's docstring says which PR a shared commit belongs to and what it does not see.
 - Each member's verdicts are read from its own PR, on the exact SHA in the batch, or carried to it (steward step 5): GK and SECOND PASS for every file, except that a test file or `pixi.lock` needs no SECOND PASS (owner decision TEST-REVIEW-1) and a note none; UX for screens; and GK and SECURITY on the exact head for a gate file (owner decision GATE-FILES-1). `scripts/coord/gate_files.py` says what is a note and what a gate file: `docs/agents/`, the skills and any script are no notes.
 - The batch PR's own latest Test run ran every shard, the QA job and both browser journeys, and all passed. A member labelled `lands-in-batch` ran no tests of its own; this run is its test.
 - The batch holds current master, or the next rule passes it. Otherwise merge master into the batch and let the full run finish again.

@@ -555,3 +555,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **A pull request waited for a closed batch.** It had merged another open change's old head, which the closed batch held too, so the merge check asked for a landing that could not happen.
   - Fix: no wait when the batch's own pull request is closed without a merge and the head holds none of the batch's own commits. No OK carries over a closed batch's merge. When GitHub can't be asked, the wait stays.
   - Lives in: `carries.py`; the coordinator skill, "Merging".
+
+## 30 Dec 2026: a batch and the pull requests its members stand on
+
+- **A member can hold another open pull request's commits.** The merge check read each member's reviews from the member's own pull request, and did not ask which other open pull requests the batch brought along.
+  - Fix: a batch member that holds another open pull request's commits needs that one in the batch too, or landed first. When GitHub can't list the open pull requests, the batch blocks.
+  - Lives in: `batch_check.py`, whose docstring says which pull request a shared commit belongs to; the coordinator skill, "Merging".
