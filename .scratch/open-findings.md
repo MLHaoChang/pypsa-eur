@@ -6,8 +6,8 @@
 Checked against master `73d9cac8f` on 2026-12-30. So far this covers the six calculation folders; the other folders and the walkthroughs follow.
 
 - Open Status lines checked: **181**
-- Closed now as done: **30**
-- Still open: **151** (A: **39**, B: **67**, C: **45**), of which 28 partly done and 2 not confirmed
+- Closed now as done: **21**
+- Still open: **160** (A: **40**, B: **73**, C: **47**), of which 37 partly done and 2 not confirmed
 
 A = a wrong result or a false pass that the app does not say. B = wrong or optimistic where the app says so beside the figure, or too dear or incomplete. C = wording and convenience.
 Verdicts come from reading the code and pull requests; no tests were run.
@@ -45,6 +45,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - The planned mix's availability ignores shared-cause groups and does not say so, so it can read too good. [39-planned-mix-availability-ignores-common-cause-groups](gridspine-coherence-2026-12-22/issues/39-planned-mix-availability-ignores-common-cause-groups.md)
 - The link outage sweep still silently skips links whose size was chosen by the solver. [15-link-outage-sweep-skips-solver-sized-links](gridspine-coherence-2026-12-22/issues/15-link-outage-sweep-skips-solver-sized-links.md) — open PR #3092
 - The PowerFactory export still drops generator and earthing data and does not list what it left out. [07-powerfactory-export-loses-machine-and-earthing-data](gridspine-coherence-2026-12-22/issues/07-powerfactory-export-loses-machine-and-earthing-data.md)
+- A STATCOM is still written to the PSS/E file with its full rating as the Q limits and a 1.0 pu voltage setpoint, so PSS/E moves its Q away from the study's figure for that hour. (partly done) [06-exported-hour-loses-the-reactive-dispatch](gridspine-coherence-2026-12-22/issues/06-exported-hour-loses-the-reactive-dispatch.md) — same finding as [09-raw-statcom-regulates-at-1pu](walkthroughs/e2e-2026-12-22/grid/issues/09-raw-statcom-regulates-at-1pu.md)
 
 ### Integrated design
 
@@ -90,6 +91,9 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - A design with a single unit still does not say in the result that it has no spare. [e6-15-a-single-transformer-escapes-n-1](engine-check-2026-12-22/issues/e6-15-a-single-transformer-escapes-n-1.md)
 - The sizing loop still does not try the next size down, which you asked for (LOOP-SIZE-DOWN-1). [e8-05-rounding-up-can-miss-a-cheaper-transformer](engine-check-2026-12-22/issues/e8-05-rounding-up-can-miss-a-cheaper-transformer.md)
 - Hours held at a connection agreement's cap are still not flagged or counted as at the import limit. [e8-17-load-shape-flags-leave-out-the-cap-of-a-connection-agreement](engine-check-2026-12-22/issues/e8-17-load-shape-flags-leave-out-the-cap-of-a-connection-agreement.md)
+- The plan sets aside an assumed 1 % of the largest load for site losses instead of taking the losses the study finds and solving again by itself; the user must type the figure in and solve again. (partly done) [e3-10-island-plan-leaves-no-room-for-losses](engine-check-2026-12-22/issues/e3-10-island-plan-leaves-no-room-for-losses.md)
+- The follow-up is not built: the app never asks 'Signed for this project?' for a contract on plant already standing, so a fee signed for the project still cancels out (the case only says it is not counted). (partly done) [e5-26-contract-fee-cancels-in-comparison](engine-check-2026-12-22/issues/e5-26-contract-fee-cancels-in-comparison.md)
+- The study does not read the lowest and highest grid fault levels entered on the project's grid connection; it uses only the one bus figure or an assumed one, so the lowest level stays assumed until typed into the campus file. (partly done) [e6-02-filter-judged-at-min-fault-level](engine-check-2026-12-22/issues/e6-02-filter-judged-at-min-fault-level.md)
 
 ### Grid study coherence
 
@@ -159,6 +163,9 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Seven linked-day and firm-power settings still have no control in the app. [81-linked-days-and-firm-power-have-no-control](dc-template-study-chain/issues/81-linked-days-and-firm-power-have-no-control.md)
 - Saving and reopening a project can still mark results out of date although nothing changed. [85-input-fingerprint-changes-when-a-save-drops-a-default-series](dc-template-study-chain/issues/85-input-fingerprint-changes-when-a-save-drops-a-default-series.md)
 - Each export pack still stores its own copy of the load curves, so large runs take much disk and time. [88-emt-pack-one-copy-of-the-load-windows-per-run](dc-template-study-chain/issues/88-emt-pack-one-copy-of-the-load-windows-per-run.md)
+- Expert shows a study stage as Done even when its freshness is unknown, where Guided adds 'Not yet checked'. (partly done) [01c-expert-lists-no-study-chain-status](dc-template-study-chain/issues/01c-expert-lists-no-study-chain-status.md)
+- No screen or chat tool starts or watches the feedback loop, so its round count, elapsed time and cost-drop flag are not visible, and outside cuts cannot be passed to a run. (partly done) [32-chain-feedback-driver](dc-template-study-chain/issues/32-chain-feedback-driver.md)
+- Before/after results are reported only for the data centre example, not every moved template, and the UK, US and Canadian price sets still price the gas genset as a gas turbine. (partly done) [60-gas-genset-priced-from-its-own-engine-rows](dc-template-study-chain/issues/60-gas-genset-priced-from-its-own-engine-rows.md)
 
 ## C: wording and convenience
 
@@ -175,6 +182,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Drafting a campus for an unsolved plan with all units at 0 MW still writes an unusable file without saying so. (partly done) [26-a-campus-without-units-stops-with-a-key-error](gridspine-coherence-2026-12-22/issues/26-a-campus-without-units-stops-with-a-key-error.md)
 - The page does not name the shared-cause groups that the simulation leaves out. [40-groups-outside-the-monte-carlo-fleet-are-not-named](gridspine-coherence-2026-12-22/issues/40-groups-outside-the-monte-carlo-fleet-are-not-named.md)
 - On a staged plan the simulation does not say in which periods a shared-cause group has no effect. [41-monte-carlo-on-a-staged-plan-does-not-say-where-a-group-is-cut](gridspine-coherence-2026-12-22/issues/41-monte-carlo-on-a-staged-plan-does-not-say-where-a-group-is-cut.md)
+- The fix is in, but the asked check that every shipped template without a schedule gives the same result as before is pinned for only the data-centre template. (partly done) [27-template-rbd-ignores-energization-on-single-period](gridspine-coherence-2026-12-22/issues/27-template-rbd-ignores-energization-on-single-period.md)
 
 ### Integrated design
 
@@ -224,3 +232,4 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - Two refusal messages still show raw internal error text to the user. [70-ram-step-refusals-carry-exception-text](dc-template-study-chain/issues/70-ram-step-refusals-carry-exception-text.md)
 - A reliability result with no rows can still put an empty 'None' note on the planning step. [71-planning-note-none-for-a-ram-record-with-no-rows](dc-template-study-chain/issues/71-planning-note-none-for-a-ram-record-with-no-rows.md)
 - Comparison errors still send the user to the data-centre load page even when the problem is elsewhere. [76-compare-routes-planning-refusals-to-dc-load](dc-template-study-chain/issues/76-compare-routes-planning-refusals-to-dc-load.md)
+- The app now explains the refusal with the least emissions reachable, but the cause (which constraint binds) is not named anywhere. (partly done) [64-datacenter-co2-goal-infeasible](dc-template-study-chain/issues/64-datacenter-co2-goal-infeasible.md)

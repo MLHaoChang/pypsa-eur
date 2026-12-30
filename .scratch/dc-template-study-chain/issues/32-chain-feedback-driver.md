@@ -3,7 +3,7 @@
 
 # 32 Chain feedback driver
 
-Status: done (#3030, #3059); merged 2026-12-24, checked against master 2026-12-30
+Status: ready-for-agent; partly done (#3030, #3059), checked 2026-12-30; left: No screen or chat tool starts or watches the feedback loop, so its round count, elapsed time and cost-drop flag are not visible, and outside cuts cannot be passed to a run.
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A + GK B

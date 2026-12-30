@@ -3,7 +3,7 @@
 
 # 01c Expert lists no study-chain status
 
-Status: done (#2838); merged 2026-12-18, checked against master 2026-12-30
+Status: needs-triage; partly done (#2838), checked 2026-12-30; left: Expert shows a study stage as Done even when its freshness is unknown, where Guided adds 'Not yet checked'.
 Review: UX
 Blocked by: 01
 Size: S
