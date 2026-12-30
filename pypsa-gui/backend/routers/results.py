@@ -2977,7 +2977,10 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
     GK B (60) A2: `run_envelope.case_baseline_reserved`). Each call writes
     the baseline LPs it ran (0 on a cache hit or with no baseline; absent
     while unknown) into the runner's per-call `BUILD_STATS`, which the runner
-    keeps on the case's record (study-harness issue 52).
+    keeps on the case's record (study-harness issue 52). Where a solar or wind
+    unit ages (E5-21), each side is solved once more, aged, outside the lock and
+    on a copy; those LPs are added to the same count, and on a run's step they
+    come out of the same grant.
 
     A sensitivity step (business-case 20, `services.ic_sensitivity`)
     builds on an off-to-the-side copy: it passes the copy's ``result_df``
