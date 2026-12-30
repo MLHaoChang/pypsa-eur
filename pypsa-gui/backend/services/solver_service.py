@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import logging
 import logging.handlers
 import math
@@ -1643,14 +1644,21 @@ def run_simulation(
                                 _rescale_results_for_objective(network, log_queue=log_queue)
                                 return got
 
-                            def _solve_plan() -> tuple[str, str]:
-                                got = _built_rings.size(
-                                    network, network.snapshots, _solve_once, phase,
-                                    rounding=_built_rings.rounding(network, config, merged_solver_options))
-                                # Here, where an island's gensets are still marked as switched on and off.
-                                return _ramp_limits.broken_is_a_failure(network, *got, phase)
+                            _sized = functools.partial(
+                                _built_rings.size, network, network.snapshots, _solve_once, phase,
+                                rounding=_built_rings.rounding(network, config, merged_solver_options))
 
-                            status, condition = _held_reserves.solve(network, config, _solve_plan, phase)
+                            def _solve_plan() -> tuple[str, str]:
+                                # Here, where an island's gensets are still marked as switched on and off.
+                                return _ramp_limits.broken_is_a_failure(network, *_sized(), phase)
+
+                            if getattr(config, "island_constraints", False):
+                                status, condition = _held_reserves.solve(network, config, _solve_plan, phase)
+                            else:
+                                # Not through ``_solve_plan``: each step more makes the traceback of a failed solve
+                                # longer, and the assistant gets a log over its limit only in part.
+                                status, condition = _sized()
+                                status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                         if status in ("ok", "optimal"):
                             _inactive_parts.zero_inactive_results(network)  # before anything below reads them
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)

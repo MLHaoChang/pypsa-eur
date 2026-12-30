@@ -183,6 +183,16 @@ def test_limits_for_another_frequency_name_the_settings(solved):
     assert told.endswith(f"Enter limits for 60 Hz{H.WHERE}.") and "sizes" not in told
 
 
+def test_a_project_without_the_rule_keeps_the_log_of_a_failed_solve_short(solved):
+    """The assistant gets a log over its limit only in part, and a traceback is a good part of such a log."""
+    n = site()
+    n.add("Bus", "alone")
+    n.add("Load", "cut off", bus="alone", p_set=5.0)
+    said = solved(n, SolverConfig())[-1]
+    assert "TRACEBACK" in said and "run_simulation" in said
+    assert "held_reserves" not in said and "_solve_plan" not in said
+
+
 def test_a_wrong_setting_stays_a_refusal(solved):
     n = site()
     status, condition, tries, _ = solved(n, island=_island(sustained_h=100.0))
