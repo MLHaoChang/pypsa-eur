@@ -813,7 +813,12 @@ def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
     own = [u for u in fleet.inputs.units if u.name.removeprefix("link:") not in new]
     if text := one_unit.assumed_text(one_unit.assumed_rows(own)):
         out.append(C.LeftOut("unit_sizes", f"The result holds{text.removeprefix(',')}", C.EITHER))  # fmt: skip
-    notes = [x for x in fleet.inputs.fleet_notes if x != scope.loop_note]
+    # The adequacy study writes this note for its own page.
+    plain = {
+        f"import Link {m.name}: no capacity in any hour; not counted": f"“{m.name}” has no capacity in any hour, so the grid behind it is not counted"
+        for m in scope.link_models
+    }
+    notes = [plain.get(x, x) for x in fleet.inputs.fleet_notes if x != scope.loop_note]
     out += [C.LeftOut(f"note:{k}", x, C.EITHER) for k, x in enumerate(notes)]
     return tuple(out)
 
