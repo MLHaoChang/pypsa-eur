@@ -135,8 +135,19 @@ OUT_OF_DATE = "out_of_date"
 FAILED = "failed"
 SKIPPED = "skipped"
 UNREADABLE = "unreadable"
+#: The site has nothing for the stage to study. Worked out on every read, never stored as a record.
+NOT_APPLICABLE = "not_applicable"
 #: Every status a reader sees.
-STATUSES = (NOT_RUN, RUNNING, DONE, OUT_OF_DATE, FAILED, SKIPPED, UNREADABLE)
+STATUSES = (
+    NOT_RUN,
+    RUNNING,
+    DONE,
+    OUT_OF_DATE,
+    FAILED,
+    SKIPPED,
+    UNREADABLE,
+    NOT_APPLICABLE,
+)
 #: A record's own status: written only on success.
 RECORD_STATUSES = (DONE, SKIPPED)
 #: On a failed attempt whose run went well but could not settle its stage: what the user runs next, in order.
@@ -614,7 +625,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             "upstream": _fp_map(
                 _or_empty(inputs.get("upstream")),
                 "inputs.upstream",
-                group.upstream[stage],
+                _upstream(stage, group, MAY_NOT_APPLY),
             ),
             **({"basis": judged} if judged else {}),
             **({"solve_rules": rules} if rules else {}),
@@ -710,6 +721,7 @@ def build_record(
     all_rows: bool = False,
     study: Mapping | None = None,
     verdict: Mapping | None = None,
+    absent: Iterable[str] = (),
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
@@ -719,8 +731,10 @@ def build_record(
     step of the integrated design also pins the ``files`` it read and its other
     inputs (``pins``). ``all_rows``: the stage read the whole ``ledger``, so every
     row is pinned and a row added later marks it out of date too. ``study``
-    (``STUDY_PINS``) and ``verdict`` come from the project's own reliability study."""
+    (``STUDY_PINS``) and ``verdict`` come from the project's own reliability study.
+    An upstream stage in ``absent`` does not apply to the site and is pinned as that, whatever is stored of it."""
     _in_group(stage, group)
+    absent = set(absent)
     _need(
         group.pins_inputs or not (files or pins),
         "only a step of the integrated design pins files and other inputs",
@@ -745,9 +759,11 @@ def build_record(
                 },
                 "network": network_fingerprint,
                 "upstream": {
-                    up: record_fingerprint(records[up], group)
-                    for up in group.upstream[stage]
-                    if up in records
+                    up: NOT_APPLICABLE
+                    if up in absent
+                    else record_fingerprint(records[up], group)
+                    for up in _upstream(stage, group, absent)
+                    if up in absent or up in records
                 },
                 "basis": {c: B.criterion_fingerprint(judged[c]) for c in criteria},
                 "solve_rules": solve_rules,
@@ -783,6 +799,17 @@ def build_attempt(
     )
 
 
+#: The stages that a site can lack, and what ``evaluate`` is told of one (``applies``) where it is not known to apply:
+#: the site lacks it, the app can't tell, or the network cannot be read now.
+MAY_NOT_APPLY = ("load",)
+ABSENT, UNDECIDED, UNREAD = "absent", "undecided", "unread"
+
+
+def settled(status: str) -> bool:
+    """Whether a stage with this ``status`` holds up no stage after it."""
+    return status in RECORD_STATUSES or status == NOT_APPLICABLE
+
+
 def _row(
     stage,
     status,
@@ -807,6 +834,20 @@ def _row(
     }
 
 
+def unread(row: Mapping[str, Any]) -> bool:
+    """Whether a stage is open only because the app can't check now that the site needs it."""
+    return row["status"] == NOT_RUN and row.get("applies") == UNREAD
+
+
+def _upstream(stage: str, group: StageGroup, absent: Iterable[str]) -> list[str]:
+    """What ``stage`` follows: its upstream stages, and past one that the site does not need, those of that one."""
+    ups = list(group.upstream[stage])
+    for up in ups:
+        if up in absent:
+            ups += [u for u in group.upstream[up] if u not in ups]
+    return ups
+
+
 def evaluate(
     records: Mapping[str, Any],
     ledger: Iterable[Any] | None,
@@ -826,6 +867,7 @@ def evaluate(
     pins: Mapping[str, str | None] | None = None,
     study: Callable[[Mapping], tuple[list[str], bool]] | None = None,
     lost: Mapping[str, str] | None = None,
+    applies: Mapping[str, str] | None = None,
 ) -> list[dict]:
     """Every stage, in order, with its effective status and freshness.
 
@@ -842,6 +884,11 @@ def evaluate(
     ``study(pinned)`` compares what the project's own reliability study read (``STUDY_PINS``): the codes of what
     changed, and whether something could not be compared. ``lost`` names, by stage, why the table that a record
     cites cannot stand behind it: the stage is then ``unreadable``.
+
+    ``applies`` holds ``ABSENT``, ``UNDECIDED`` or ``UNREAD`` for a stage that is not known to apply; its row says so.
+    An absent one is ``not_applicable`` whatever is stored of it. A stage recorded while it was absent pins that in
+    place of a record, and follows what comes before it instead (``_upstream``); while that is unread, it reads
+    ``unknown``. A record that does not pin it so was made before the app could tell, and reads as it did then.
 
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
@@ -885,6 +932,7 @@ def evaluate(
     fresh_of: dict[str, str | None] = {}
     has_floor = False
     out: list[dict] = []
+    applies = applies or {}
     for stage in group.stages:
         raw, raw_attempt = records.get(stage), attempts.get(stage)
         rec, attempt, problem = None, None, None
@@ -1004,12 +1052,19 @@ def evaluate(
             )
         ):
             because.append("solve_rules")
-        for up in group.upstream[stage]:
+        held = rec["inputs"]["upstream"]
+        past = [
+            up
+            for up, pinned in held.items()
+            if pinned == NOT_APPLICABLE and applies.get(up) in (ABSENT, UNREAD)
+        ]
+        unknown = unknown or any(applies[up] == UNREAD for up in past)
+        for up in _upstream(stage, group, past):
+            if up in past:
+                continue
             if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")
-            elif rec["inputs"]["upstream"].get(up) != record_fingerprint(
-                records[up], group
-            ):
+            elif held.get(up) != record_fingerprint(records[up], group):
                 because.append(f"upstream:{up}:changed")
             elif fresh_of[up] == UNKNOWN:
                 unknown = True
@@ -1021,4 +1076,11 @@ def evaluate(
         out.append(
             _row(stage, status, freshness, because, rec, None, labels=group.labels)
         )
+    for i, row in enumerate(out):
+        if row["stage"] in applies:
+            if applies[row["stage"]] == ABSENT:
+                out[i] = row = _row(
+                    row["stage"], NOT_APPLICABLE, None, [], None, None, labels=group.labels
+                )  # fmt: skip
+            row["applies"] = applies[row["stage"]]
     return out

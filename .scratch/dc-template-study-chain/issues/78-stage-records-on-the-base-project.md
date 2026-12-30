@@ -45,6 +45,7 @@ The app now says which stages it cannot mark as done and why (`services/study_ch
 - A stage is done only through a finished, stored result that matches its inputs now. The same holds for every template and for an own network.
 - Reliability pins the unit sizes it studied, with the rounding of an existing fingerprint, and is out of date when they differ from the plan. Planning pins the firm floor it was built with, not the reliability record: only a higher floor makes it out of date, beside its own inputs (project data, prices, time base).
 - A missing, stopped or out-of-date reliability result asks planning for nothing. Planning then says that no floor from reliability was used, and the chain does not read as finished.
+- A firm floor that counts any machine at its good case, for want of a bad one, is not established: planning may not use it (gatekeeper of reliability, 28 Dec 2026). The reliability record names such a machine.
 - "Does not apply" is worked out on every read, with its reason, and never stored. "Can't tell" keeps the stage open.
 
 ### 1. Inputs

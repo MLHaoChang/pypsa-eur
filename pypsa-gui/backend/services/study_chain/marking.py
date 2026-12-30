@@ -59,6 +59,18 @@ def writers(stage: str) -> list[str]:
     )
 
 
+UNREAD_NOW = "Can't be checked now"
+#: A stage that reads so has nothing left to be marked.
+NEEDS_NO_MARK = (R.DONE, R.NOT_APPLICABLE)
+#: What is said of a stage that the site may not need, by the row's ``applies``.
+APPLIES = {
+    R.ABSENT: "The project has no data-centre load.",
+    R.UNDECIDED: "The app can't tell whether this project has a data-centre load, so this step stays open. If it has "
+    "none, there is nothing to do here.",
+    R.UNREAD: "The app can't check now whether this project has a data-centre load.",
+}
+
+
 def shown(project_dir, rows: list[dict], diagram: bool | None = None) -> list[dict]:
     """The rows of ``chain_state`` as the page, the open items and the report show them, each with its ``marking``
     (None once done), what it ``covers``, the ``state`` to read in place of its status, or None, and its
@@ -66,7 +78,9 @@ def shown(project_dir, rows: list[dict], diagram: bool | None = None) -> list[di
     out = []
     for row in rows:
         mark = (
-            None if row["status"] == R.DONE else of(project_dir, row["stage"], diagram)
+            None
+            if row["status"] in NEEDS_NO_MARK
+            else of(project_dir, row["stage"], diagram)
         )
         out.append({**row, **words(row, mark)})
     return out
@@ -84,8 +98,12 @@ def words(row: dict, mark: dict | None) -> dict:
 
 def state(row: dict, mark: dict | None) -> str | None:
     """The words to read in place of the row's status, where the status alone would mislead; else None."""
+    if row["status"] == R.NOT_APPLICABLE:
+        return "Does not apply"
     if row["status"] == R.NOT_RUN and mark["where"] != HERE:
         return UNTRACKED  # the study itself may have run, on its own page
+    if R.unread(row):
+        return UNREAD_NOW
     if row["status"] == R.DONE and covers(row) == NO_ROWS:
         return "Done, nothing to check"
     if row["status"] == R.DONE:
@@ -146,6 +164,8 @@ def covers(row: dict) -> str | None:
     parts the study's own answer from what it gives planning. ``row`` is the stage's row of ``chain_state``."""
     if said := _study_says(row):
         return said
+    if row.get("status") in (R.NOT_APPLICABLE, R.NOT_RUN) and row.get("applies"):
+        return APPLIES[row["applies"]]
     record = row.get("record") or {}
     if row.get("status") == R.DONE and record.get("verdict"):
         note = record["verdict"].get("note")

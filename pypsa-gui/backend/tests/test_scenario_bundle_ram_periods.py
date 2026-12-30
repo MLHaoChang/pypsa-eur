@@ -134,7 +134,7 @@ def test_a_refused_flat_network_lists_no_periods(made, monkeypatch):
 
 
 def _probe(made):
-    ctx = SimpleNamespace(network=staged())
+    ctx = _still(staged())
     return ctx, study_chain.NetworkProbe("fp", None, frozenset({"fp"}), True)
 
 
@@ -157,6 +157,15 @@ def test_a_stored_record_of_all_periods_at_once_hands_on_no_rows(made, monkeypat
     assert state["network"]["staged"] is True and state["network"]["compared"]
 
 
+def _still(n):
+    """A project whose network holds still."""
+    return SimpleNamespace(
+        network=n,
+        write_epoch=SimpleNamespace(value=0),
+        mutation_lock=threading.RLock(),
+    )
+
+
 def test_the_live_and_the_saved_network_say_they_are_staged(monkeypatch):
     from services.provenance_graph import runs
 
@@ -166,7 +175,7 @@ def test_the_live_and_the_saved_network_say_they_are_staged(monkeypatch):
     monkeypatch.setattr(
         runs, "input_digest_set", lambda ctx, exact: ("fp", frozenset())
     )
-    ctx = SimpleNamespace(network=staged())
+    ctx = _still(staged())
     assert study_chain.context_probe(ctx).staged is True
     for settled, fp in ((False, "fp"), (True, None)):
         monkeypatch.setattr(
@@ -316,7 +325,7 @@ def test_the_live_and_the_saved_network_say_they_have_a_schedule(
 ):
     from services.provenance_graph import runs
 
-    ctx = SimpleNamespace(network=network())
+    ctx = _still(network())
     for settled, fp in ((True, "fp"), (False, "fp"), (True, None)):
         monkeypatch.setattr(
             runs,
@@ -583,7 +592,7 @@ def test_the_live_and_the_saved_network_say_they_have_a_limit(
 ):
     from services.provenance_graph import runs
 
-    ctx = SimpleNamespace(network=network())
+    ctx = _still(network())
     monkeypatch.setattr(
         runs, "settled_digest_set", lambda ctx, quiet: (True, ("fp", frozenset()))
     )
