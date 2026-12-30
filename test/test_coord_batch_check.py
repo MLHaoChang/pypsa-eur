@@ -1679,7 +1679,7 @@ def passes(hub):
 
 
 def needs(upper, lower):
-    return f"#{upper} holds commits of open #{lower}, which is not in this batch"
+    return f"#{upper} holds commits of open #{lower} up to "
 
 
 def test_a_member_needs_the_open_pr_it_was_built_on(hub):
@@ -1798,11 +1798,21 @@ def test_an_open_pr_whose_head_cannot_be_fetched_blocks(hub):
     hub.blocked("#9's head")
 
 
-def test_an_open_pr_whose_history_does_not_reach_master_blocks(hub):
+def test_an_open_pr_with_a_history_of_its_own_blocks_nothing(hub):
     hub.batch(hub.member(1, {"gridspine/f.py": "f\n"}))
     tree = git(hub.remote, "rev-parse", "master^{tree}")
     alone = git(hub.remote, "commit-tree", tree, "-m", "no parent")
     hub.pull(9, "claude/pr-9", alone)
+    passes(hub)
+
+
+def test_an_open_pr_whose_history_stays_cut_blocks(hub):
+    far = hub.member(9, {"gridspine/f.py": "f\n"})
+    hub.batch(hub.member(1, {"gridspine/g.py": "g\n"}))
+    cut(hub, far)
+    gone = {**hub.api["pulls/9"], "number": 99}
+    # One ref that is not there fails the whole fetch, so nothing is unshallowed.
+    hub.api["pulls?state=open"] = [*hub.open_list(), gone]
     hub.blocked("#9's history does not reach master")
 
 
@@ -1819,3 +1829,55 @@ def test_an_open_pr_s_history_is_fetched_before_it_is_read(hub):
     cut(hub, far)
     passes(hub)
     assert complete(hub)
+
+
+def holds(sha, member=2, other=1):
+    return f"#{member} HOLDS #{other} @{sha}: read by the reviewers"
+
+
+def carried(hub):
+    """#2 is built on two commits of open #1; the first and the second."""
+    first = hub.member(1, {"gridspine/f.py": "f\n"})
+    second = stacked(hub, 1, {"gridspine/h.py": "h\n"}, first)
+    hub.batch(stacked(hub, 2, {"gridspine/g.py": "g\n"}, second))
+    return first, second
+
+
+def test_a_named_waiver_covers_the_commits_up_to_its_sha(hub):
+    _, second = carried(hub)
+    hub.blocked(f"#2 holds commits of open #1 up to {second}, ")
+    res = hub.premerge(PREMERGE_WAIVE=holds(second))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"waived: {holds(second)}" in res.stdout
+
+
+def test_a_waiver_does_not_cover_a_newer_commit(hub):
+    first, second = carried(hub)
+    hub.blocked(f"up to {second}", PREMERGE_WAIVE=holds(first))
+
+
+@pytest.mark.parametrize(
+    "entry,why",
+    [
+        (lambda sha: holds(sha, member=7), "does not name a member"),
+        (lambda sha: holds(sha, other=7), "holds commits of open #1"),
+        (lambda sha: holds(sha[:12]), "does not name a member"),
+        (lambda sha: holds("0" * 40), "holds commits of open #1"),
+    ],
+)
+def test_a_wrong_waiver_covers_nothing(hub, entry, why):
+    _, second = carried(hub)
+    hub.blocked(why, PREMERGE_WAIVE=entry(second))
+
+
+def test_a_waiver_that_nothing_needs_blocks(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    two = stacked(hub, 2, {"gridspine/g.py": "g\n"}, one)
+    hub.batch(one, two)
+    hub.blocked("is not needed", PREMERGE_WAIVE=holds(one))
+
+
+def test_a_holds_waiver_replaces_no_review(hub):
+    _, second = carried(hub)
+    hub.comments(2)
+    hub.blocked("#2 is not fully reviewed", PREMERGE_WAIVE=holds(second))
