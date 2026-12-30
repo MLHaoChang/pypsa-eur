@@ -228,6 +228,8 @@ class PlanDraws:
         self.settled = False
         self._short_seen = 0
         self._sharp = False
+        #: ``starts`` holds what the runs with more failed starts show; the same for every stage
+        self.starts_ran = False
         self._at = (0, 0.0, 0.0, None)
         self._hours = None  # every draw's hours short per period, at the last look
         self._started = self._told = time.monotonic()
@@ -433,7 +435,8 @@ class PlanDraws:
         self._sharp = True
         if self._progress is not None:
             self._progress({"rare_runs": True})
-        if self.starts:
+        if self.starts and not self.starts_ran:
+            self.starts_ran = True
             before = self._run(self.inputs, self.areas, RARE_RUN_DRAWS)
             self._lower_starts(self._starts_line(before, self._run))
         if not self.rare:
@@ -625,8 +628,10 @@ class StageDraws:
         for stage in self.stages:
             # A line that one stage lowered is lower for the next too.
             stage.rare, stage.starts = self.plan.rare, self.plan.starts
+            stage.starts_ran = self.plan.starts_ran
             stage(hours)
             self.plan.rare, self.plan.starts = stage.rare, stage.starts
+            self.plan.starts_ran = stage.starts_ran
         words = [s.verdict for s in self.stages]
         self.verdict = (
             "miss" if "miss" in words else "pass" if set(words) == {"pass"} else None

@@ -52,6 +52,8 @@ MAX_CELLS = 2e7
 SUM_CELLS = 1 / 8
 #: What ``figures`` names where nothing could be followed.
 EVERYTHING = "the whole site"
+#: ... because generators have to start (E4-40), which no chance per hour says.
+STARTS = "failed starts"
 #: MW a comparison may be off by rounding, as ``mc.SHORTFALL_TOL``.
 TOL = 1e-6
 
@@ -529,13 +531,13 @@ def figures(
     period, what these allow where that is lower, which is too low with a chance
     of at most ``error``. ``roughly``: a set that takes the names
     of what counts on the unfavourable side; ``EVERYTHING`` where it is all, as in
-    what is left once ``stop_event`` is set."""
+    what is left once ``stop_event`` is set, ``STARTS`` where failed starts are why."""
     states = inputs.planned_states or ((1.0, inputs.planned_out),)
     weights = np.asarray(inputs.weights, dtype=float)
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
     out = []
-    # Generators that have to start fail when they are called (E4-40), which no
-    # chance per hour says: only what so few short years allow is left.
+    # Generators that have to start fail when they are called: only what so few
+    # short years allow is left.
     called = getattr(inputs, "starts", None) is not None
     for k, (_label, start, end) in enumerate(inputs.periods):
         span, w = slice(start, end), weights[start:end]
@@ -544,7 +546,7 @@ def figures(
         if called:
             exact, worst = whole, whole
             if roughly is not None:
-                roughly.add(EVERYTHING)
+                roughly.add(STARTS)
         for share, planned in () if called else states:
             try:
                 period = _Period(inputs, areas, span, planned, stop_event)
