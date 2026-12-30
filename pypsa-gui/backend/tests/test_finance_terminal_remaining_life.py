@@ -487,3 +487,63 @@ def test_the_page_and_the_server_say_the_same_words():
     page = Path(__file__).resolve().parents[2] / "frontend/src/pages/results/investment/endValueReasons.json"
     assert json.loads(page.read_text()) == END_VALUE_WORDS
     assert end_value_words(["terminal_value_missing"]) is None
+
+def test_the_end_value_counts_the_price_rise_from_the_cases_own_money_year():
+    """A case in 2025 money with its first year in 2030: 24 + 5 years of price rise, not 24."""
+    case = dataclasses.replace(_priced(), base_year=2025)
+    (t,) = run_case(case, layers=NO_TAX).op.terminal_terms
+    assert t.base == pytest.approx(1.02 ** (2049 - 2025))
+
+
+# ── END-VALUE-1: the second figure where it is shown ─────────────────────────
+
+SHOWN = {"currency": "EUR", "project_pre_tax_npv": 40.0, "project_post_tax_npv": 30.0,
+         "project_post_tax_irr": 0.09, "project_post_tax_npv_without_end_value": -7.0,
+         "project_pre_tax_npv_without_end_value": -3.0, "terminal_value": {"method": RLA}}
+
+
+def _shown():
+    return {"npv_at_wacc": 30.0, "sections": {"project": {"status": "ok", "payload": dict(SHOWN)}}}
+
+
+def test_the_report_chapter_and_its_summary_show_each_figure_under_its_own_name():
+    from services import figure_words as FW
+    from services.reports import chapters as C
+    from services.reports import formatting as F
+    from services.reports.evidence import EvidenceSection, summary_figures_table
+
+    payload = C.investment_payload(_shown(), stale=False)
+    rows = dict(map(tuple, C.investment_table(payload, "x").rows))
+    assert rows[FW.name("project_npv_no_end_value")] == F.fmt_number(-7.0, unit="EUR")
+    assert rows[FW.name("project_npv_pre_tax_no_end_value")] == F.fmt_number(-3.0, unit="EUR")
+    section = EvidenceSection(section_id=C.INVESTMENT, title="Investment", kind="investment", status="ok",
+                              payload=payload)
+    top = [tuple(r) for r in summary_figures_table({C.INVESTMENT: section}).rows]
+    assert top[:2] == [(FW.name("project_npv"), F.fmt_number(30.0, unit="EUR")),
+                       (FW.name("project_npv_no_end_value"), F.fmt_number(-7.0, unit="EUR"))]
+
+
+def test_the_assistant_and_the_stored_returns_carry_the_figure_without_end_value(monkeypatch):
+    from services import ic_counterfactual as ic
+    from services.chat_tools import _ic_headlines
+
+    heads = _ic_headlines(_shown())
+    assert (heads["project_post_tax_npv_at_wacc"], heads["project_post_tax_npv_without_end_value"]) == (30.0, -7.0)
+    fact = {"state": ic.ESTABLISHED, "basis": "site_today", "reasons": []}
+    monkeypatch.setattr(ic, "_current_report", lambda ctx, on: (fact, _shown()))
+    returns = ic.read_returns(None, None)["returns"]
+    assert (returns["npv_at_wacc"], returns["npv_without_end_value"]) == (30.0, -7.0)
+
+
+@pytest.mark.parametrize("payload, want", [
+    (SHOWN, -7.0),
+    ({"project_post_tax_npv": 30.0, "terminal_value": {"method": "none"}}, 30.0),  # counts none: the NPV itself
+    ({"project_post_tax_npv": 30.0, "terminal_value": {"method": RLA}}, None),     # an older case: not known
+])
+def test_the_workbook_shows_the_npv_without_end_value(payload, want):
+    from types import SimpleNamespace
+
+    from services.results_workbook.overview import CASE_ROWS
+
+    read = {row[0]: row[3] for row in CASE_ROWS}["npv_project_post_tax_no_end_value"]
+    assert read(SimpleNamespace(sections={"project": SimpleNamespace(payload=payload)})) == want

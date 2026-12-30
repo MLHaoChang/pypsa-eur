@@ -216,6 +216,12 @@ def test_the_terminal_value_takes_the_last_renewal(rule, lead):
     assert t.value == pytest.approx(_esc(2059) * crf * apf, rel=1e-12)
 
 
+def test_the_terminal_value_takes_the_last_renewals_own_price():
+    """A renewal that costs something else than the first purchase leaves its own cost behind."""
+    e = _trf((_renewal(2043, service_to=2055), _renewal(2055, amount=3_000.0, service_to=2060)))
+    assert _term(_run(_case(e))).base == pytest.approx(3_000.0 * (1 + R_CAPEX) ** (2059 - 2030))
+
+
 def test_a_part_of_a_renewed_lineage_without_a_renewal_is_not_established():
     """b: renewals are per part; a part with none gets `terminal_part_unknown`."""
     from services.asset_schema.access import UpfrontPart
