@@ -3,9 +3,9 @@
 
 # Order of the packages
 
-29 December 2026, 02:10Z, master 751a493a, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
+30 December 2026, 02:10Z, master 73d9cac8, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
 
-**The one thing most work waits for is P0's PR 2, #3351** (the run itself, issue 01; draft). #3059, #3119 and the records are on master; it stands on #3298.
+**The run itself, #3351, is on master** since 29 December, 22:48Z. What waited for it can start, in the order below. The most awaited now: the Run page #3365, so that a user can start it.
 
 **Building packages go to sessions without this background** (owner's coordinator, 24 December): every order names files, conditions, values that must come out, and what is not in it.
 
@@ -14,10 +14,10 @@
 | Step | PR | State | Who |
 |---|---|---|---|
 | Goal page and site facts | #3313, #3345 | on master, in no menu | pages (5) |
-| Baseline, search, grid checks, one result | **#3351** | ready for merging apart from one point that GK A2 and the second pass share @405e0caa: loads that a source has to carry together (and a link that only sells counted as a supply). GK GridSpine, GK app, UX, finance and Security: OK | P0 (6) |
-| Run page | #3365, on #3351 | OKs there, needs master merged in | pages (5) |
-| Use this design (not needed for the first run) | #3384, #3397, on #3365 | OKs there | pages (5) |
-| All pages in the menu | no PR yet | after #3365 | pages (5) |
+| Baseline, search, grid checks, one result | #3351 | on master | P0 (6) |
+| Run page | **#3365** | open, its base is on master | pages (5) |
+| Use this design (not needed for the first run) | #3384, #3397, on #3365 | open; go live after 48 (#3541) | pages (5) |
+| All pages in the menu | #3495 | open; after #3365 | pages (5) |
 
 The first answer will read "not decided" and "Not validated". For "reached": 37 (board in two sections), #3295 (sourced data), 34 (rare outages), E4-40. For "Validated": 07 (load flow of the outage states).
 
@@ -27,24 +27,23 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 
 | Order | Package | State | Waits for |
 |---|---|---|---|
-| 1 | **01, P0's PR 2:** the run on the data centre | #3351, draft | #3298 |
-| 1, right after #3351 is live | **43, AC power flow for each stage** (STAGED-AC-1, owner) | order written, two PRs | #3351 live; its other PRs are on master |
-| 1, with the Run page | **45, take the design into the project** | built: #3384, #3397 (pages (5)) | #3351, #3365 |
-| 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan has all three GOs | code: 01's PR 2 |
-| beside | 16 part 1, lost product | #3294, #3310 on master; #3312, #3320, #3422, #3500 open; concentrator: plan for a fresh builder (link in 16) | concentrator: #3500, GK A2; hybrid plant: #3120 |
+| done | 01, P0's PR 2: the run on the data centre | #3351 on master | - |
+| 1 | **43, AC power flow for each stage** (STAGED-AC-1, owner) | order written, two PRs; can start | - |
+| 1, with the Run page | **45, take the design into the project** | built: #3384, #3397 (pages (5)) | #3365, #3541 |
+| 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan has all three GOs; can start | - |
+| beside | 16 part 1, lost product | #3294, #3310, #3312, #3320, #3422, #3500 on master; concentrator: plan for a fresh builder (link in 16) | concentrator: GK A2's agreement to its rule; hybrid plant: nothing (#3120 on master) |
 | beside | 34, rare outages as groups | ready | #3136, the grid connection's PR |
 | beside | 04, number of outages | builder session_01G7qCumu8HVeYLgwxhyGRNU, stacked on #3277; waits for a machine | code: #3277 (E4-35; follows #3270, #3190) |
-| beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
+| beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open, can start | - |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
-| right after #3351 | **48, a solve with fixed sizes keeps the off-grid reserves** (FIXED-RESERVES-1) | order written, GO from GK GridSpine, a PR of its own | #3351; P0 (6) builds |
-| after #3351 and the MG-REPAIR-1 PR | **49, the plan without the grid keeps the frequency after a loss** | order written, GO from GK GridSpine; microgrid session (7) builds | #3351; comes before PR 1 of 47 |
-| after #3351, right after 37 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done | #3351; P0 (6) builds |
-| after #3351 and #3365 | **46, the start check names everything missing** | order written, small; session_01G7qCujS1pzRwQcdFrePppF | #3351, #3365 |
-| after #3351 | 40, only a test of the commercial terms; its two PRs are withdrawn | small | #3351 |
-| after #3351 | **39, staged plans in the run** | rewritten for #3351, three PRs; none may be built into the sizing loop | #3351, #3295, E4-49, E4-38, E4-51 |
-| after 39 PR 1 | 40 PR 2, contracts and prices | plan written | 40 PR 1 |
+| 1 | **48, a solve with fixed sizes keeps the off-grid reserves** (FIXED-RESERVES-1) | #3541 open, P0 (6) | review by GK GridSpine |
+| after the MG-REPAIR-1 PR (#3493, open) | **49, the plan without the grid keeps the frequency after a loss** | order written, GO from GK GridSpine; microgrid session (7) builds | #3493; comes before PR 1 of 47 |
+| PR 0 after 48; PR 1 after PR 0 and 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | #3541, 49; P0 (6) builds |
+| after #3365 | **46, the start check names everything missing** | order written, small; session_01G7qCujS1pzRwQcdFrePppF | #3365, #3419, #3469 (#3291, #3351 on master) |
+| beside | 40, only a test of the commercial terms; its two PRs are withdrawn | small, can start | - |
+| next for staged sites | **39, staged plans in the run** | rewritten for #3351, three PRs; the new split needs GK A2's OK; none may be built into the sizing loop | #3295, E4-49, E4-38, E4-51 |
 | after 37 | **42, the search for every site** (E4-47; assistant and Guided) | plan written | 01, 37, 02 (G1, G3); full use with 06, 08 |
-| after 16 part 1 | 41, delivery goals in the run (hybrid plant, products) | GO, target now #3351 | #3351, 16 part 1 |
+| after 16 part 1 | 41, delivery goals in the run (hybrid plant, products) | four slices; the first builder's plan goes to GK A2 | 16 part 1 |
 | 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | SECOND-ENGINE-1 confirmed by the owner, 24 December; plan has all three GOs | 37, 30 point 8 |
 | after 38 PR 1 | 44, sea cable as second supply, off at first (SEA-CABLE-1, owner) | order written, small | 37, 38 PR 1 |
 | after G3 | study-chain 78: the studies mark their stages done | session_01G7qCujKhJyNruVNoRFeUQT | G3; before 10, which builds on it |
@@ -60,7 +59,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | 5 | 09, grid checks on the chosen design | | 01, the joint choice of electrical assets |
 | 6 | 10 chain everywhere, 11 long run, 14 report | | 10: 01, G3. 11: 01, #3059. 14: 08, 09 |
 | 7 | 15 staged, 16 part 2, then 18 to 21 | | 05, 06; 03; 10 |
-| last | review of the parameters per node (PARAM-REVIEW-1, owner): `.scratch/parameter-review/spec.md` on the coordinator's branch | draft | #3351, goal page and Run page live |
+| last | review of the parameters per node (PARAM-REVIEW-1, owner): `.scratch/parameter-review/spec.md` on the coordinator's branch | draft | Run page live |
 
 **What moved back for the board:** 17 part 2 and with it the first full run on the microgrid. Its result would read "not decided" without the board.
 
