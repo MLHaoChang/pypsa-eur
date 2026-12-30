@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import project_templates.eh_templates as T
+from services.adequacy.assumed_ranges import CLASSES
 from services.adequacy.unit_sizes import UnitSizeError
 from services.adequacy import bop
 from services.integrated_design import contracts as C
@@ -129,15 +130,31 @@ def test_the_shipped_library_row_is_the_default():
     assert (c.failures_per_year, c.repair_h) == (0.0062, 336.0)
 
 
-def test_a_rate_without_a_repair_time_is_no_outage_data():
+def typed_rate_alone(outage_range):
     n = T.BUILDERS[DC]()
     n.generators.loc["genset_new", "mttr_hours"] = math.nan
     n.generators.loc["genset_new", "outage_rate_value"] = 0.03
     n.generators["carrier"] = n.generators.carrier.where(
         n.generators.index != "genset_new", "a carrier without a default"
     )
+    n.generators.loc["genset_new", "outage_range"] = outage_range
     got = {c.id: c for c in offer(n, SolverConfig(), island(DC)).candidates}
-    assert got["genset_new"].unavailability is None
+    return got["genset_new"]
+
+
+def test_a_rate_without_a_repair_time_is_no_outage_data():
+    assert typed_rate_alone("").unavailability is None
+
+
+def test_a_rate_without_a_repair_time_names_the_assumed_hours_as_assumed():
+    """The rate is the project's; the hours are those of a gas engine's bad case."""
+    c = typed_rate_alone("gas_engine")
+    assert c.unavailability == 0.03
+    assert c.repair_h == CLASSES["gas_engine"].range.bad.hours_to_repair
+    assert c.sources["unavailability"] == C.Source("user", "outage data of the project")
+    assert c.sources["repair_h"] == C.Source(
+        C.ASSUMED, "bad case of the assumed failure data"
+    )
 
 
 def test_a_unit_without_a_price_is_offered_without_one_and_never_free():
