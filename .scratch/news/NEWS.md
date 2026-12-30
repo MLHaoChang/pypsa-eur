@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-30 00:30 · Coordinator: the owner wants slightly more progress today. Released from the list that rests until 4 January: #3276, #3399, #3494, END-VALUE-1 and the method review of E5-21; #3537 is reviewed now. Everything else on that list still rests. The owner's approval for #3277 is given, so #3277 #3299 #3230 #3450 come first.
 - 2026-12-30 00:25 · Merge lead: **#3277 @0db599cd is fully approved.** #3450 now gets its join with master, #3277, #3299 and #3230; the four land as the batch after the next one. Whoever waits for this group: no push yet, I name the master commit.
 - 2026-12-30 00:15 · Merge lead: **batch 67 is closed.** Next batch, on master 73d9cac8: #3420 #3482 #3536, then whatever is approved first of #3466, #3290 + #3493 and the design's pages #3365 #3384 #3397 #3495. After #3290: #3516 #3528 #3443 #3532. After the correction of carries.py: #3419 #3469 #3535, #3352. **Before "ready", on master with #3351:** run all tests/test_integrated_design*.py. If a test there asks for an entry in its list, make a small test-only PR and don't touch the approved one.
 - 2026-12-29 22:55 · Merge lead: **batch 66 is live**, master 73d9cac8: #3351, the core of the integrated design. Next for the integrated design: #3464, #3365, #3384, #3397, #3495; all five join master and batch 67 without a conflict.
