@@ -126,9 +126,9 @@ it('says when the number typed on the load counts, and what it counts before or 
 
 it('says that a number in the campus file is not used because a load and a link share the name', () => {
   show([row('e', 'assumed', 0.95), row('e', 'assumed', 0.95, { component: 'Link' })], {}, { shared_names: ['e'] })
-  expect(text()).toContain('This run did not use the campus file\'s power factor for “e”, because a load and a link have that name. Rename one of the two in the project, then run again.')
+  expect(text()).toContain('This run did not use the campus file\'s power factor for “e”, because a load and a link have that name. Rename one of the two in the project, give its unit in the campus file (Grid study) the same new name, then run again.')
   expect(text()).toContain('because the project gives none')
   cleanup()
   show([row('e', 'assumed', 0.95)], {}, { shared_names: ['e', 'f'] })
-  expect(text()).toContain('power factors for “e” and “f”, because a load and a link have each of these names.')
+  expect(text()).toContain('power factors for “e” and “f”, because a load and a link have each of these names. For each name, rename one of the two in the project, give its unit in the campus file (Grid study) the same new name, then run again.')
 })

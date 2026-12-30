@@ -380,6 +380,17 @@ def test_the_sizing_says_it_too(folder):  # noqa: F811
     assert load_reactive.behind(n, "trafo")[2] is None
 
 
+def test_the_sizing_says_what_to_rename():
+    assert load_reactive._shared_line(["e"]).endswith(
+        "because a load and a link have that name. Rename one of the two in the project, "
+        "and give its unit in the campus file the same new name"
+    )
+    assert load_reactive._shared_line(["e", "f"]).endswith(
+        "because a load and a link have each of these names. For each name, rename one of the two in the project, "
+        "and give its unit in the campus file the same new name"
+    )
+
+
 def test_a_table_from_before_the_shared_names_can_still_be_read(ctx):  # noqa: F811
     table = _flow(_net(q_set=20.0))[0]["ac_pf_load_mvar"]
     del table["shared_names"]

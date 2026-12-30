@@ -411,4 +411,14 @@ def test_the_draft_says_that_two_elements_have_one_name():
     ]
     assert len(ids) == 2
     (line,) = [x for x in draft.skipped if "cannot tell them apart" in x]
-    assert line.startswith(f"units {' and '.join(ids)} are both {load} in the project")
+    assert line == (
+        f"units {ids[0]} and {ids[1]} are both called “{load}” in the project, so the study cannot tell them "
+        "apart. Rename one of them there and draft again"
+    )
+    n.add("StorageUnit", load, bus=n.loads.at[load, "bus"], p_nom=5.0, max_hours=2.0)
+    (line,) = [x for x in draft_campus(n).skipped if "cannot tell them apart" in x]
+    assert line.endswith(
+        f" are all called “{load}” in the project, so the study cannot tell them apart. "
+        "Give each its own name there and draft again"
+    )
+    assert line.count(",") == 2 and line.count(" and ") == 2

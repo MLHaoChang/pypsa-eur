@@ -62,7 +62,7 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
       ? 'The campus file could not be read, so this run did not use the power factors in it. Correct the file in Grid study, then run again.'
       : `${run.error[0].toUpperCase()}${run.error.slice(1)}.`),
     shared.length > 0
-      && `This run did not use the campus file's power factor${shared.length > 1 ? 's' : ''} for ${quoted(shared)}, because a load and a link have ${shared.length > 1 ? 'each of these names' : 'that name'}. Rename one of the two in the project, then run again.`,
+      && `This run did not use the campus file's power factor${shared.length > 1 ? 's' : ''} for ${quoted(shared)}, because a load and a link have ${shared.length > 1 ? 'each of these names. For each name, rename' : 'that name. Rename'} one of the two in the project, give its unit in the campus file (Grid study) the same new name, then run again.`,
     links.length > 0
       && `This run counted ${quoted(links)} at power factor 1, so the real voltage can be lower and the line loading higher. Run again: the app then assumes ${defaults?.other}.`,
     apart.length === 1

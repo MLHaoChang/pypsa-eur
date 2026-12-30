@@ -75,7 +75,8 @@ def _shared_line(names: list[str]) -> str:
     return (
         f"the campus file's power factor{'' if one else 's'} for {_named([f'“{x}”' for x in names])} "
         f"{'is' if one else 'are'} not used, because a load and a link have "
-        f"{'that name' if one else 'each of these names'}. Rename one of the two"
+        f"{'that name. Rename' if one else 'each of these names. For each name, rename'} one of the two in the project, "
+        "and give its unit in the campus file the same new name"
     )
 
 

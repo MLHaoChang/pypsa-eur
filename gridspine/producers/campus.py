@@ -1396,8 +1396,11 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     for uid, u in spec["units"].items():
         if PYPSA_SHARE not in u:
             alike.setdefault(u["pypsa_name"], []).append(uid)
-    skipped += [f"units {' and '.join(uids)} are both {name} in the project: the study cannot tell them apart, so rename "
-                "one of the two elements there and draft again" for name, uids in alike.items() if len(uids) > 1]
+    for name, (*uids, last) in alike.items():
+        if uids:
+            all_, do = ("both", "Rename one of them") if len(uids) == 1 else ("all", "Give each its own name")
+            skipped.append(f"units {', '.join(uids)} and {last} are {all_} called “{name}” in the project, so the study "
+                           f"cannot tell them apart. {do} there and draft again")
 
     p_conn = _open_tie_rating(n, pcc)
     if p_conn:
