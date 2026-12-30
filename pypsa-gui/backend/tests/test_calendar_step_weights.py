@@ -1,0 +1,202 @@
+"""A weekly or monthly step weighs its real hours, and an hourly series is
+averaged over it (it weighed one hour, and took the value of its first hour)."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+
+from services.solver import solve_rules
+from services.snapshot_index import snapshot_axis
+from services.user_timeseries import (
+    _ensure_snapshots_cover_user_ts,
+    _reapply_user_ts_to_network,
+)
+from tests.conftest import build_network
+
+COLS = ("objective", "generators", "stores")
+
+
+def _plant(load=10.0):
+    n = pypsa.Network()
+    n.add("Carrier", "gas", co2_emissions=0.2)
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=1000.0, marginal_cost=50.0)
+    n.add("Load", "d", bus="b", p_set=load)
+    return n
+
+
+def _set(client, start, end, freq, **extra):
+    r = client.post("/api/network/snapshots",
+                    json={"start": start, "end": end, "freq": freq, **extra})
+    assert r.status_code == 200, r.text
+
+
+def _weights(n, hours):
+    for col in COLS:
+        assert list(n.snapshot_weightings[col]) == [float(h) for h in hours], col
+
+
+@pytest.mark.parametrize("start,end,freq,hours", [
+    # a leap year: February weighs 696
+    ("2028-01-01T00:00", "2028-12-31T23:00", "MS",
+     [744, 696, 744, 720, 744, 720, 744, 744, 720, 744, 720, 744]),
+    # the window ends inside March
+    ("2025-01-01T00:00", "2025-03-15T23:00", "MS", [744, 672, 360]),
+    ("2025-01-01", "2025-03-15", "MS", [744, 672, 360]),
+    # it starts inside January
+    ("2025-01-15T00:00", "2025-02-28T23:00", "MS", [408, 672]),
+    ("2025-01-10T00:00", "2025-01-20T23:00", "MS", [264]),
+    # 1 January 2025 is a Wednesday: 4 days, 51 whole weeks, 4 days
+    ("2025-01-01T00:00", "2025-12-31T23:00", "W", [96] + [168] * 51 + [96]),
+])
+def test_a_calendar_step_weighs_the_hours_it_covers(client, install_network, start, end, freq, hours):
+    n = _plant()
+    install_network(n)
+    _set(client, start, end, freq)
+    _weights(n, hours)
+
+
+def test_solved_monthly_year_has_the_hand_figures(client, install_network):
+    n = _plant()
+    install_network(n)
+    _set(client, "2025-01-01T00:00", "2025-12-31T23:00", "MS")
+    n.optimize(solver_name="highs")
+    energy = float((n.generators_t.p["g"] * n.snapshot_weightings.generators).sum())
+    assert energy == pytest.approx(10 * 8760)
+    assert n.objective == pytest.approx(10 * 8760 * 50)
+    assert n.nyears == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("freq,steps", [("MS", 12), ("W", 53)])
+def test_an_hourly_load_keeps_its_energy(client, install_network, freq, steps):
+    hours = pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h")
+    load = pd.Series(np.arange(len(hours)) % 97 + 1.0, index=hours)
+    n = _plant()
+    n.set_snapshots(hours)
+    n.loads_t.p_set = load.to_frame("d")
+    install_network(n)
+    _set(client, "2025-01-01T00:00", "2025-12-31T23:00", freq)
+    assert len(n.snapshots) == steps
+    energy = float((n.loads_t.p_set["d"] * n.snapshot_weightings.generators).sum())
+    assert energy == pytest.approx(load.sum())
+    # and back to hourly: the uploaded values, untouched
+    _set(client, "2025-01-01T00:00", "2025-12-31T23:00", "h")
+    assert n.loads_t.p_set["d"].tolist() == load.tolist()
+
+
+def test_a_step_cut_by_the_window_averages_only_its_hours(client, install_network):
+    hours = pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h")
+    n = _plant()
+    n.set_snapshots(hours)
+    n.loads_t.p_set = pd.DataFrame({"d": np.where(hours.day <= 15, 10.0, 90.0)}, index=hours)
+    install_network(n)
+    _set(client, "2025-01-01T00:00", "2025-03-15T23:00", "MS")
+    assert n.loads_t.p_set["d"].iloc[-1] == pytest.approx(10.0)
+
+
+def test_a_reload_keeps_the_monthly_axis(client, install_network):
+    hours = pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h")
+    n = _plant()
+    n.set_snapshots(hours)
+    n.loads_t.p_set = pd.DataFrame({"d": 7.0}, index=hours)
+    install_network(n)
+    _set(client, "2025-01-01T00:00", "2025-12-31T23:00", "MS")
+    assert _ensure_snapshots_cover_user_ts(n) is False  # what a project load asks
+    _reapply_user_ts_to_network(n)
+    assert len(n.snapshots) == 12
+    assert n.loads_t.p_set["d"].tolist() == [7.0] * 12
+
+
+def test_multi_period_weighs_each_periods_own_months(client, install_network):
+    n = _plant()
+    install_network(n)
+    r = client.post("/api/network/snapshots/multi_period", json={
+        "periods": [2025, 2028], "per_period": [
+            {"start": f"{y}-01-01T00:00", "end": f"{y}-02-{d}T23:00", "freq": "MS"}
+            for y, d in ((2025, 28), (2028, 29))]})
+    assert r.status_code == 200, r.text
+    _weights(n, [744, 672, 744, 696])
+
+
+def test_multi_period_one_range_replicated(client, install_network):
+    hours = pd.date_range("2025-01-01", "2025-02-28 23:00", freq="h")
+    n = _plant()
+    n.set_snapshots(hours)
+    n.loads_t.p_set = pd.DataFrame({"d": np.where(hours.hour == 0, 100.0, 4.0)}, index=hours)
+    install_network(n)
+    r = client.post("/api/network/snapshots/multi_period", json={
+        "periods": [2025, 2030], "start": "2025-01-01T00:00",
+        "end": "2025-02-28T23:00", "freq": "MS"})
+    assert r.status_code == 200, r.text
+    _weights(n, [744, 672] * 2)
+    assert n.loads_t.p_set["d"].tolist() == pytest.approx([8.0] * 4)  # (100 + 23 × 4) / 24
+
+
+def test_storage_on_weekly_steps_moves_power_times_hours(client, install_network):
+    n = _plant()
+    n.add("StorageUnit", "s", bus="b", p_nom=10.0, max_hours=168.0,
+          cyclic_state_of_charge=True)
+    install_network(n)
+    # two whole weeks, Sunday to Saturday; gas is cheap in the first only
+    _set(client, "2025-01-05T00:00", "2025-01-18T23:00", "W")
+    n.generators_t.marginal_cost = pd.DataFrame({"g": [10.0, 100.0]}, index=n.snapshots)
+    n.optimize(solver_name="highs")
+    assert n.storage_units_t.state_of_charge["s"].iloc[0] == pytest.approx(1680.0)
+    assert n.objective == pytest.approx(20 * 168 * 10)
+
+
+@pytest.mark.parametrize("freq,start,end", [
+    ("MS", "2025-01-01T00:00", "2025-12-31T23:00"),
+    ("W-SUN", "2025-01-01T00:00", "2025-12-31T23:00"),
+    ("MS", "2025-01-15T00:00", "2025-12-31T23:00"),
+])
+def test_the_page_reads_the_calendar_axis_as_default(client, install_network, freq, start, end):
+    install_network(_plant())
+    _set(client, start, end, freq)
+    info = client.get("/api/network/snapshots").json()
+    assert (info["freq"], info["calendar_weights_default"]) == (freq, True)
+    _set(client, start, end, freq, weightings=2.0)
+    assert client.get("/api/network/snapshots").json()["calendar_weights_default"] is False
+
+
+def test_a_hourly_axis_is_as_before(client, install_network):
+    install_network(build_network())
+    _set(client, "2030-01-01T00:00", "2030-01-01T23:00", "h")
+    assert client.get("/api/network/snapshots").json()["calendar_weights_default"] is None
+    idx, hours = snapshot_axis("2030-01-01T00:00", "2030-01-01T23:00", "3h")
+    assert idx.equals(pd.date_range("2030-01-01T00:00", "2030-01-01T23:00", freq="3h"))
+    assert hours.tolist() == [3.0] * 8
+
+
+def test_an_uploaded_monthly_range_weighs_its_months(install_network):
+    from services import user_timeseries as uts
+
+    months = pd.date_range("2028-01-01", periods=12, freq="MS")
+    n = _plant()
+    install_network(n)
+    uts._user_ts[("loads", "p_set", "d")] = pd.Series(3.0, index=months)
+    assert _ensure_snapshots_cover_user_ts(n) is True
+    assert n.snapshot_weightings.objective.sum() == 8784
+    # and an hourly range elsewhere over it: one hour a step again
+    hours = pd.date_range("2030-01-01", periods=48, freq="h")
+    uts._user_ts[("loads", "p_set", "d")] = pd.Series(3.0, index=hours)
+    assert _ensure_snapshots_cover_user_ts(n) is True
+    assert set(n.snapshot_weightings.stores) == {1.0}
+
+
+@pytest.mark.parametrize("freq", ["MS", "W"])
+def test_a_result_solved_at_one_hour_a_step_is_out_of_date(freq):
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=12, freq=freq))
+    assert "calendar_step_weights" in solve_rules.outdated(n, None)
+    n.snapshot_weightings.loc[:, :] = 168.0
+    assert "calendar_step_weights" not in solve_rules.outdated(n, None)
+
+
+@pytest.mark.parametrize("freq", ["h", "D"])
+def test_a_finer_axis_is_not_marked(freq):
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=12, freq=freq))
+    assert "calendar_step_weights" not in solve_rules.outdated(n, None)

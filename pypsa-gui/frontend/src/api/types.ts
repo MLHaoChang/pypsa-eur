@@ -200,6 +200,9 @@ export interface SnapshotInfo {
   // Min start / max end datetime across all flat uploaded time-series
   // (_user_ts). null when nothing flat has been uploaded. The Model Horizon
   // page uses this to default the snapshot range to the uploaded data.
+  /** On a weekly or monthly axis, whether each step still weighs its real
+   *  hours; null/absent on a fixed step, where the frequency says it. */
+  calendar_weights_default?: boolean | null
   ts_start?: string | null
   ts_end?: string | null
   // True when a flat uploaded profile spans all 12 months of one year at

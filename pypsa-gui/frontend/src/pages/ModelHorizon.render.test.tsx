@@ -733,3 +733,12 @@ it('gives Economics and Window an actionable way out at zero investment years, n
   expect(within(windowBody).queryByText('Snapshot constructor (MultiIndex)')).toBeNull()
   expect(within(windowBody).getByRole('button', { name: /Go to Investment years/ })).not.toBeNull()
 })
+
+it('takes the backend word for a monthly axis, whose steps differ in length', async () => {
+  const rows = [{ objective: 744 }, { objective: 672 }]
+  vi.mocked(networkApi.getSnapshots).mockResolvedValue(
+    flatSnapshots({ freq: 'MS', weightings: rows, calendar_weights_default: true }))
+  renderPage()
+  expect((await screen.findAllByText(/default weights/i)).length).toBeGreaterThan(0)
+  expect(screen.queryByText(/custom weights/i)).toBeNull()
+})

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from pandas.tseries.frequencies import to_offset
 
 
 def _infer_snapshot_freq(n) -> str | None:
@@ -56,6 +57,9 @@ def _infer_snapshot_freq(n) -> str | None:
         inferred = None
     if inferred:
         return inferred
+    calendar = _partial_first_alias(idx)
+    if calendar:
+        return calendar
     deltas = idx.to_series().diff().dropna()
     if deltas.empty:
         return None
@@ -92,7 +96,6 @@ def hours_per_step(freq) -> float | None:
     if freq is None:
         return None
     try:
-        from pandas.tseries.frequencies import to_offset
         from pandas.tseries.offsets import Tick
 
         off = to_offset(freq)
@@ -108,6 +111,105 @@ def hours_per_step(freq) -> float | None:
         return None
     hours = off.nanos / 3_600_000_000_000
     return hours if hours > 0 else None
+
+
+def _partial_first_alias(idx: pd.DatetimeIndex) -> str | None:
+    """The calendar frequency of an axis whose first step starts inside a week
+    or month (`snapshot_axis`): every later label is on the anchor, the first
+    gap is shorter. `infer_freq` cannot name it, and the modal delta would call
+    a monthly axis "744h"."""
+    if len(idx) < 3:
+        return None
+    tail = idx[1:]
+    months = tail.year * 12 + tail.month
+    if (tail.is_month_start.all() and len(set(tail.time)) == 1
+            and (months[1:] - months[:-1] == 1).all()
+            and idx[1] - idx[0] < pd.Timedelta(days=31)):
+        return "MS"
+    week = pd.Timedelta(days=7)
+    if idx[1] - idx[0] < week and ((tail[1:] - tail[:-1]) == week).all():
+        return f"W-{tail[0].day_name()[:3].upper()}"
+    return None
+
+
+def snapshot_axis(start, end, freq) -> tuple[pd.DatetimeIndex, np.ndarray]:
+    """The model time axis from `start` to `end` at `freq`, and the hours each
+    step weighs.
+
+    A fixed step (`hours_per_step`) weighs its length on `pd.date_range`'s
+    labels. A calendar step (W, MS, …) has no fixed length, so each one weighs
+    the real hours up to the next label, the last one its own length. The
+    window is what is weighed: `end` names its last hour (a date alone, its
+    last day), a `start` that is not on the calendar anchor opens a partial
+    first step, and a last step is cut at the window's end.
+    """
+    labels = pd.date_range(start, end, freq=freq)
+    fixed = hours_per_step(freq)
+    if fixed is not None:
+        return labels, np.full(len(labels), fixed)
+    first, last = pd.Timestamp(start), pd.Timestamp(end)
+    stop = last + (pd.Timedelta(days=1) if len(str(end).strip()) <= 10
+                   else pd.Timedelta(hours=1))
+    if first >= stop:
+        return labels[:0], np.zeros(0)
+    if len(labels) == 0 or labels[0] != first:
+        labels = pd.DatetimeIndex([first]).append(labels)
+    ends = labels[1:].append(pd.DatetimeIndex([min(labels[-1] + to_offset(freq), stop)]))
+    return labels, np.asarray((ends - labels) / pd.Timedelta(hours=1), dtype=float)
+
+
+#: From this step length on, an axis is read as calendar-coarse: a finer series
+#: is averaged over each step, not sampled at its first hour. Just under a week,
+#: and well above the daily axis, whose figures stay as they are.
+COARSE_STEP = pd.Timedelta(days=6)
+
+
+def is_coarse_axis(idx: pd.DatetimeIndex, hours) -> bool:
+    """Whether these steps (one period's) are a week or longer each. An axis of
+    one or two steps has no typical spacing to read, so its weights say."""
+    if len(idx) > 2:
+        return (idx[1:] - idx[:-1]).to_series().median() >= COARSE_STEP
+    if len(idx) == 2 and idx[1] - idx[0] >= COARSE_STEP:
+        return True
+    return len(idx) > 0 and float(max(hours)) * 3600 >= COARSE_STEP.total_seconds()
+
+
+def calendar_weights_default(n, freq: str | None) -> bool | None:
+    """Whether a calendar axis (W, MS) still weighs each step's real hours in
+    the objective; None for any other axis, whose default the page knows from
+    the frequency alone."""
+    if freq is None or hours_per_step(freq) is not None:
+        return None
+    sns, weights = n.snapshots, n.snapshot_weightings["objective"]
+    if isinstance(sns, pd.MultiIndex):
+        periods = sns.get_level_values(0)
+        blocks = [(sns.get_level_values(1)[periods == p], weights[periods == p])
+                  for p in periods.unique()]
+    else:
+        blocks = [(sns, weights)]
+    for idx, w in blocks:
+        hour = pd.Timedelta(hours=1)
+        gaps = np.asarray((idx[1:] - idx[:-1]) / hour, dtype=float)
+        own = (idx[-1] + to_offset(freq) - idx[-1]) / hour
+        if not (np.allclose(w.to_numpy()[:-1], gaps) and 0 < w.iloc[-1] <= own):
+            return False
+    return True
+
+
+def index_step_hours(idx: pd.DatetimeIndex) -> np.ndarray:
+    """The hours of each step of an axis taken from data (an uploaded series),
+    where no window is named: up to the next label, the last one by the
+    calendar step the labels show, else the typical spacing."""
+    if len(idx) < 2:
+        return np.ones(len(idx))
+    alias = _partial_first_alias(idx)
+    if alias is None and len(idx) > 2:
+        alias = pd.infer_freq(idx)
+    if alias is None and idx.is_month_start.all():
+        alias = "MS"
+    step = to_offset(alias) if alias else (idx[1:] - idx[:-1]).to_series().median()
+    ends = idx[1:].append(pd.DatetimeIndex([idx[-1] + step]))
+    return np.asarray((ends - idx) / pd.Timedelta(hours=1), dtype=float)
 
 
 def is_sub_hourly(freq) -> bool:

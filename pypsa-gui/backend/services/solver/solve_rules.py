@@ -270,6 +270,24 @@ def _fixed_sizes_hold_reserves(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _calendar_step_weights(n, cfg) -> bool:
+    """A weekly or monthly axis with a step that weighs one hour: it was solved with energy, fuel and emissions
+    168 or 730 times too small. A step weighs its real hours now, so such an axis is from before."""
+    from services.snapshot_index import is_coarse_axis
+
+    sns = n.snapshots
+    weights = n.snapshot_weightings["objective"]
+    if isinstance(sns, pd.MultiIndex):
+        periods = sns.get_level_values(0)
+        blocks = [(sns.get_level_values(1)[periods == p], weights[periods == p]) for p in periods.unique()]
+    else:
+        blocks = [(sns, weights)]
+    return any(
+        isinstance(idx, pd.DatetimeIndex) and is_coarse_axis(idx, w) and bool((w == 1.0).any())
+        for idx, w in blocks
+    )
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -308,6 +326,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     # Issue 33: the response of a plant of modules counted the whole plant for each module that runs.
     "module_response": (1, scuc.module_response),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
+    "calendar_step_weights": (1, _calendar_step_weights),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "electric_rings_split_by_reactance": (1, _electric_rings_split_by_reactance),

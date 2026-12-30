@@ -31,7 +31,11 @@ import numpy as _np
 import pandas as pd
 from fastapi import HTTPException
 from services.pypsa_service import PyPSAService
-from services.snapshot_index import _build_period_multiindex
+from services.snapshot_index import (
+    _build_period_multiindex,
+    index_step_hours,
+    is_coarse_axis,
+)
 
 
 # ── User-uploaded time series store ───────────────────────────────────────────
@@ -893,7 +897,9 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
             sorted(set(n.snapshots.get_level_values(1)))
         )
         no_overlap = len(per_period_idx.intersection(new_idx)) == 0
-        if len(new_idx) <= per_period_now and not no_overlap:
+        # A weekly or monthly axis keeps its steps: a finer series is averaged
+        # onto them (`_step_means`), not a reason to replace them.
+        if not no_overlap and (len(new_idx) <= per_period_now or _has_coarse_steps(n)):
             return False
         # Grow / realign the per-period operational range to the uploaded
         # series' extent, keeping the same periods. _t tables are MultiIndex →
@@ -905,7 +911,9 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
         # → silently dropped by _reapply). See _rebase_flat_user_ts.
         _rebase_flat_user_ts(new_idx)
         mi = _build_period_multiindex(periods, [new_idx] * len(periods))
+        coarse = _has_coarse_steps(n)
         n.set_snapshots(mi)
+        _weigh_adopted_axis(n, [new_idx] * len(periods), coarse)
         return True
 
     # Flat → flat.
@@ -915,7 +923,8 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # network's current snapshots; adopt the uploaded range so the data the
     # user gave actually drives the optimisation (see docstring).
     realign = len(cur.intersection(new_idx)) == 0
-    if not grew and not realign:
+    # As above: on a weekly or monthly axis only a range elsewhere replaces it.
+    if not realign and (not grew or _has_coarse_steps(n)):
         return False
     # Preserve network-side _t tables (e.g. from a freshly imported netcdf)
     # into _user_ts before set_snapshots reindexes them — otherwise rows that
@@ -927,8 +936,41 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # the non-uploaded columns stranded in the old year — which would reindex
     # to all-NaN and be silently dropped by _reapply. See _rebase_flat_user_ts.
     _rebase_flat_user_ts(new_idx)
+    coarse = _has_coarse_steps(n)
     n.set_snapshots(new_idx)
+    _weigh_adopted_axis(n, [new_idx], coarse)
     return True
+
+
+def _has_coarse_steps(n) -> bool:
+    """Whether the axis being replaced is one of weeks or months."""
+    sns = n.snapshots
+    if isinstance(sns, pd.MultiIndex):
+        first = sns.get_level_values(0) == sns.get_level_values(0)[0]
+        idx, weights = sns.get_level_values(1)[first], n.snapshot_weightings["objective"][first]
+    else:
+        idx, weights = sns, n.snapshot_weightings["objective"]
+    try:
+        return is_coarse_axis(pd.DatetimeIndex(idx), weights.to_numpy(dtype=float))
+    except (TypeError, ValueError):
+        return False
+
+
+def _weigh_adopted_axis(n, blocks, was_coarse: bool) -> None:
+    """Weigh an axis taken from an uploaded series by its own steps, where it or
+    the axis it replaces has steps of a week or longer: `set_snapshots` keeps a
+    surviving row's weight and gives a new one 1.0, so a monthly upload weighed
+    one hour a month, and an hourly upload over a monthly axis kept 744 on the
+    first of each."""
+    coarse = is_coarse_axis(blocks[0], index_step_hours(blocks[0]))
+    if not (was_coarse or coarse):
+        return
+    if coarse:
+        hours = _np.concatenate([index_step_hours(blk) for blk in blocks])
+    else:  # a finer axis: its typical step, so a gap in the data weighs nothing
+        hours = float(_np.median(index_step_hours(blocks[0])))
+    for col in n.snapshot_weightings.columns:
+        n.snapshot_weightings[col] = hours
 
 
 def _hold_positions(src_index, target) -> "_np.ndarray":
@@ -969,6 +1011,76 @@ def _hold_positions(src_index, target) -> "_np.ndarray":
     within = _np.zeros(len(tgt), dtype=bool)
     within[ok] = (tgt[ok] - src[held[ok]]) < src_step
     return _np.where(pos >= 0, pos, _np.where(ok & within, held, -1))
+
+
+#: Inputs that are a value AT a step, not a mean over it: never averaged.
+_POINT_IN_TIME_ATTRS = frozenset({"state_of_charge_set", "e_set"})
+
+
+def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> "_np.ndarray | None":
+    """`series` averaged over each step of a week or longer, so mean power × the
+    step's hours is the series' own energy. None where this does not apply (the
+    axis is finer, or the series is no finer than the axis): the caller then
+    aligns it label by label.
+
+    A step runs up to the next label; the last one for the hours it weighs. A
+    step the series has no value in stays NaN.
+    """
+    try:
+        src = pd.DatetimeIndex(series.index)
+        if len(src) < 2 or len(axis) == 0 or not axis.is_monotonic_increasing \
+                or not is_coarse_axis(axis, hours):
+            return None
+        src_step = (src.sort_values()[1:] - src.sort_values()[:-1]).to_series().median()
+        axis_step = ((axis[1:] - axis[:-1]).to_series().median() if len(axis) > 1
+                     else pd.Timedelta(hours=float(hours[-1])))
+        if not src_step < axis_step:
+            return None
+        last_hours = float(hours[-1])
+        # A weight that is no duration (an old project's 1.0) says nothing about
+        # where the last step ends.
+        last_step = (pd.Timedelta(hours=last_hours)
+                     if pd.Timedelta(hours=last_hours) > src_step else axis_step)
+        stop = axis[-1] + last_step
+        step_of = axis.searchsorted(src, side="right") - 1
+        inside = (step_of >= 0) & (src < stop)
+    except (TypeError, ValueError):  # not a time axis, or tz-aware vs naive
+        return None
+    out = _np.full(len(axis), _np.nan, dtype=float)
+    means = pd.Series(series.to_numpy(dtype=float)[inside]).groupby(step_of[inside]).mean()
+    out[means.index.to_numpy()] = means.to_numpy()
+    return out
+
+
+def _average_onto(n, attr: str, series: pd.Series) -> "pd.Series | None":
+    """`_step_means` of a stored series onto the network's snapshots, period by
+    period; None where it does not apply (`_reapply_user_ts_to_network` then
+    aligns label by label)."""
+    if attr in _POINT_IN_TIME_ATTRS or series.dtype.kind not in "fiu":
+        return None
+    sns = n.snapshots
+    weights = n.snapshot_weightings["objective"].to_numpy(dtype=float)
+    series_is_multi = isinstance(series.index, pd.MultiIndex)
+    if not isinstance(sns, pd.MultiIndex):
+        if series_is_multi:
+            return None
+        means = _step_means(series, pd.DatetimeIndex(sns), weights)
+        return None if means is None else pd.Series(means, index=sns)
+    periods = sns.get_level_values(0)
+    steps = sns.get_level_values(1)
+    out = _np.full(len(sns), _np.nan, dtype=float)
+    for period in periods.unique():
+        rows = _np.flatnonzero(periods == period)
+        own = series
+        if series_is_multi:
+            if period not in series.index.get_level_values(0):
+                continue
+            own = series.xs(period, level=0)
+        means = _step_means(own, pd.DatetimeIndex(steps[rows]), weights[rows])
+        if means is None:
+            return None
+        out[rows] = means
+    return pd.Series(out, index=sns)
 
 
 def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
@@ -1098,7 +1210,10 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
             _log.debug("_reapply: skipping %s/%s/%s — component not in network", comp, attr, col)
             continue
         series_is_multi = isinstance(series.index, pd.MultiIndex)
-        if series_is_multi and is_multi:
+        averaged = _average_onto(n, attr, series)
+        if averaged is not None:
+            aligned = averaged
+        elif series_is_multi and is_multi:
             # Case 1 — both MultiIndex: direct tuple reindex.
             aligned = series.reindex(n.snapshots)
         elif series_is_multi and not is_multi:

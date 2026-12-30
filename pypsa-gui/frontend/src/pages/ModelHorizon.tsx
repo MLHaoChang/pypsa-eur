@@ -716,6 +716,8 @@ export default function ModelHorizon() {
   // "Default" = the backend's default for this axis: the step length in hours
   // (15-min → 0.25, 3-hourly → 3, daily → 24), not a hard-coded 1 (WP1.0).
   const weightsAreDefault = useMemo(() => {
+    // Weekly and monthly steps differ in length, so the backend says it.
+    if (snap?.calendar_weights_default != null) return snap.calendar_weights_default
     const rows = (snap?.weightings ?? []) as WeightingRow[]
     const expected = stepHoursForFreq(snap?.freq) ?? 1
     return rows.every(r => {
@@ -723,7 +725,7 @@ export default function ModelHorizon() {
       const n = typeof raw === 'number' ? raw : Number(raw)
       return !Number.isFinite(n) || Math.abs(n - expected) < 1e-9
     })
-  }, [snap?.weightings, snap?.freq])
+  }, [snap?.weightings, snap?.freq, snap?.calendar_weights_default])
 
   // Feeds BOTH the StatCard strip above and the summary/rail below — same
   // `isMultiPeriod` / `periods` / `snap?.count` / `snap?.freq` / `rangeStr`
