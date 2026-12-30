@@ -7,10 +7,11 @@ Checked against master `73d9cac8f` on 2026-12-30. It covers the calculation fold
 
 - Open Status lines checked: **672**
 - Closed now as done: **114**
-- Still open: **558** (A: **110**, B: **153**, C: **295**), of which 97 partly done and 10 not confirmed
-- Of the open ones, 7 are marked as repeating a finding in another file
+- Still open: **558** (A: **109**, B: **154**, C: **295**), of which 97 partly done and 10 not confirmed
+- Of the open ones, 10 are marked as repeating or overlapping a finding in another file
 
 A = a wrong result or a false pass that the app does not say. B = wrong or optimistic where the app says so beside the figure, or too dear or incomplete. C = wording and convenience.
+Repeats were looked for only in part, so the counts are numbers of files, not of separate faults.
 Verdicts come from reading the code and pull requests; no tests were run.
 The integrated design's full plan (more issues and `order.md`) is on the branch [claude/reliability-network-spec](https://github.com/MLHaoChang/pypsa-eur/tree/claude/reliability-network-spec/.scratch/integrated-design), not on master; this page covers only the files on master. Issue numbers repeat between folders and branches, so go by the full file name.
 7 open items are counted above but not listed below.
@@ -20,11 +21,18 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 ### Most serious
 
 - Reliability can read "goal met" when it is not: the Reliability tab leaves out the generating units on the grid side; the tab and both sizing loops also leave out the feeders of loads that must stay on (0.50 hours short a year shown, 44.45 by the energy hub study). Open PR #3470 covers the grid side. [e4-13-tab-monte-carlo-grid-never-fails](engine-check-2026-12-22/issues/e4-13-tab-monte-carlo-grid-never-fails.md) — open PR #3470
+- The unit-trip check only tries losing the largest source, so an hour can pass although losing a smaller one would fail. On one test campus, 63 of 119 hours passed and 11 of these fail when the battery is lost instead. [02-unit-trip-runs-every-source](offgrid-running-diesels/issues/02-unit-trip-runs-every-source.md)
+- For an hour where the grid power-flow finds no working point, some frequency checks still run on estimated import or are left out without failing the hour. [02-frequency-events-not-judged-without-an-operating-point](island-flow-limits/issues/02-frequency-events-not-judged-without-an-operating-point.md) — open PR #3296
+- A simulation recording with a gap in the middle is still judged complete. [24-recording-with-a-gap-judged-complete](walkthroughs/e2e-2026-12-22/grid/issues/24-recording-with-a-gap-judged-complete.md)
+- The link outage sweep still silently skips links whose size was chosen by the solver. [15-link-outage-sweep-skips-solver-sized-links](gridspine-coherence-2026-12-22/issues/15-link-outage-sweep-skips-solver-sized-links.md) — open PR #3092
+- The backup proof tests only one outage window, so a plan that fails in another year can pass. [01-the-proof-tries-one-window-only](genset-proof-spare/issues/01-the-proof-tries-one-window-only.md)
+- Cable loading can still read "pass" when some or all cables have no result. [02-cable-loading-passes-without-a-result](integrated-design/issues/02-cable-loading-passes-without-a-result.md)
+- Sampling can still report no shortfall when it takes two rare outages together; only single rare units are covered. (partly done) [e4-04-zero-shortfall-run-is-certified](engine-check-2026-12-22/issues/e4-04-zero-shortfall-run-is-certified.md) — open PR #3299
+- With several grid ties of different usable shares, the weak-grid study can allow more import than the site's real limit. [76-weak-pack-split-ignores-p-max-pu](template-e2e/issues/76-weak-pack-split-ignores-p-max-pu.md)
 
 ### Engine check
 
 - A single unit whose size is not a whole number of MW is still rounded to 1 MW steps in the capacity table; finer steps apply only to plants of several units. (partly done) [e4-01-copt-one-megawatt-grid](engine-check-2026-12-22/issues/e4-01-copt-one-megawatt-grid.md) — open PR #3304
-- Sampling can still report no shortfall when it takes two rare outages together; only single rare units are covered. (partly done) [e4-04-zero-shortfall-run-is-certified](engine-check-2026-12-22/issues/e4-04-zero-shortfall-run-is-certified.md) — open PR #3299
 - Switched-off or parallel feeder links are now read, but the size of lines and transformers feeding critical load is still not checked. (partly done) [e4-23-single-feeds-that-no-study-counts](engine-check-2026-12-22/issues/e4-23-single-feeds-that-no-study-counts.md) — open PR #3497
 - A grid connection that is closed or limited still counts at full size in the critical-load availability. [e8-13-reliability-diagram-ignores-p-max-pu-of-a-link](engine-check-2026-12-22/issues/e8-13-reliability-diagram-ignores-p-max-pu-of-a-link.md) — open PR #3466
 - The peak check and readiness facts still use the entered size of the grid connection, not the size the solve chose. [e8-15-peak-check-reads-the-entered-size-of-a-sized-link](engine-check-2026-12-22/issues/e8-15-peak-check-reads-the-entered-size-of-a-sized-link.md)
@@ -44,15 +52,13 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - With an objective scale set, the stored constant cost part is shrunk, so a total cost can be wrong. [28-objective-scale-shrinks-the-stored-constant](gridspine-coherence-2026-12-22/issues/28-objective-scale-shrinks-the-stored-constant.md)
 - After the solver settings are changed, the old results are still shown without an out-of-date label. [31-solver-settings-edit-leaves-results-unlabelled](gridspine-coherence-2026-12-22/issues/31-solver-settings-edit-leaves-results-unlabelled.md)
 - The planned mix's availability ignores shared-cause groups and does not say so, so it can read too good. [39-planned-mix-availability-ignores-common-cause-groups](gridspine-coherence-2026-12-22/issues/39-planned-mix-availability-ignores-common-cause-groups.md)
-- The link outage sweep still silently skips links whose size was chosen by the solver. [15-link-outage-sweep-skips-solver-sized-links](gridspine-coherence-2026-12-22/issues/15-link-outage-sweep-skips-solver-sized-links.md) — open PR #3092
 - The PowerFactory export still drops generator and earthing data and does not list what it left out. [07-powerfactory-export-loses-machine-and-earthing-data](gridspine-coherence-2026-12-22/issues/07-powerfactory-export-loses-machine-and-earthing-data.md)
 
 ### Integrated design
 
-- Cable loading can still read "pass" when some or all cables have no result. [02-cable-loading-passes-without-a-result](integrated-design/issues/02-cable-loading-passes-without-a-result.md)
 - For unequal transformers the equipment schedule still shows the smallest one as the rating. [03-schedule-shows-smallest-of-unequal-units](integrated-design/issues/03-schedule-shows-smallest-of-unequal-units.md)
 - The equipment schedule and the investment table still count switchgear bays differently. [34-switchgear-has-two-bay-counts](integrated-design/issues/34-switchgear-has-two-bay-counts.md) — open PR #3224
-- On a site that normally runs off the grid, inner transformers are still sized and passed from a load flow with the grid connected. The blocking PR #3112 has merged. [issue-open-connection-sizing](integrated-design/grid-checks-4/issue-open-connection-sizing.md)
+- On a site that normally runs off the grid, inner transformers are still sized and passed from a load flow with the grid connected. The blocking PR #3112 has merged. No template shows it. [issue-open-connection-sizing](integrated-design/grid-checks-4/issue-open-connection-sizing.md)
 
 ### Grid compliance
 
@@ -63,13 +69,11 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 ### Templates end to end
 
 - On a staged site the connection limit used in readiness and the report ignores the energization schedule, so an import above the energized amount can read as within the limit. [73-import-limit-and-energization](template-e2e/issues/73-import-limit-and-energization.md)
-- With several grid ties of different usable shares, the weak-grid study can allow more import than the site's real limit. [76-weak-pack-split-ignores-p-max-pu](template-e2e/issues/76-weak-pack-split-ignores-p-max-pu.md)
 - After save and reload, a solve with unknown settings is shown as solved with no lost-load value and no target, which nobody knows. [94-unknown-solve-settings-lost-on-reload](template-e2e/issues/94-unknown-solve-settings-lost-on-reload.md)
 
 ### Data-centre study chain
 
 - Equipment with no failure data is still counted as never failing; several reports now say so, but the quick screen and the reserve margin only count it, and no per-engine test exists. (partly done) [65-outage-params-carrier-without-default](dc-template-study-chain/issues/65-outage-params-carrier-without-default.md)
-- A project that must survive the loss of a line is still sized without that requirement (only a note says so). [69-sclopf-projects-sized-as-plain-lopf](dc-template-study-chain/issues/69-sclopf-projects-sized-as-plain-lopf.md)
 - Several shaft-oscillation checks remain (follow-up points 2 to 5 and 10 to 12), including a mode outside the bands being judged against a power limit. (partly done) [77-torsional-bands-follow-ups](dc-template-study-chain/issues/77-torsional-bands-follow-ups.md)
 - One generator reactance value is still used both for short-circuit and dynamic studies, which need different ones, and it does not say which it is. [84-genset-xdpp-saturated-or-unsaturated](dc-template-study-chain/issues/84-genset-xdpp-saturated-or-unsaturated.md)
 - After a failure rate or repair time is edited, the reliability and planning steps made by the scenario copies still read as up to date. [84-ram-step-stays-fresh-after-a-failure-rate-edit](dc-template-study-chain/issues/84-ram-step-stays-fresh-after-a-failure-rate-edit.md)
@@ -129,7 +133,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 ### engine-check
 
 - A fixed-size transformer with a standard type is limited to the type's rating in the solve but the load-flow table can show it as half loaded against the typed size. [fixed-typed-transformer-limit](engine-check/issues/fixed-typed-transformer-limit.md)
-- An island check made before the transformer fix can still show as current and say the site survives when it may not. [older-island-check-typed-transformer](engine-check/issues/older-island-check-typed-transformer.md)
+- An island check made before the transformer fix can still show as current and say the site survives when it may not. Rare: it needs a user-added sized transformer with a type. [older-island-check-typed-transformer](engine-check/issues/older-island-check-typed-transformer.md)
 
 ### genset-efficiency
 
@@ -137,7 +141,6 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 
 ### genset-proof-spare
 
-- The backup proof tests only one outage window, so a plan that fails in another year can pass. [01-the-proof-tries-one-window-only](genset-proof-spare/issues/01-the-proof-tries-one-window-only.md)
 
 ### guided-results
 
@@ -146,7 +149,6 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 
 ### island-flow-limits
 
-- For an hour where the grid power-flow finds no working point, some frequency checks still run on estimated import or are left out without failing the hour. [02-frequency-events-not-judged-without-an-operating-point](island-flow-limits/issues/02-frequency-events-not-judged-without-an-operating-point.md) — open PR #3296
 
 ### library-gap-implementation
 
@@ -154,7 +156,6 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 
 ### offgrid-running-diesels
 
-- The unit-trip check only tries losing the largest source, so an hour can pass although losing a smaller one would fail. [02-unit-trip-runs-every-source](offgrid-running-diesels/issues/02-unit-trip-runs-every-source.md)
 
 ### project-io
 
@@ -192,18 +193,17 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 - A risk run made before a new solve is still shown as belonging to that solve, so two unlike results are compared without warning. [34-two-solves-of-the-users-own-have-one-name](walkthroughs/e2e-2026-12-22/dc-expert/issues/34-two-solves-of-the-users-own-have-one-name.md)
 - The PSS/E export states each generator's maximum output as its machine rating and its present output as zero. [07-raw-pt-is-mbase](walkthroughs/e2e-2026-12-22/grid/issues/07-raw-pt-is-mbase.md)
 - The PSS/E export makes the STATCOM hold voltage at 1.0, unlike the study. [09-raw-statcom-regulates-at-1pu](walkthroughs/e2e-2026-12-22/grid/issues/09-raw-statcom-regulates-at-1pu.md)
-- Very short connections are written to PSS/E with zero reactance. [10-raw-short-ties-zero-reactance](walkthroughs/e2e-2026-12-22/grid/issues/10-raw-short-ties-zero-reactance.md)
+- Very short connections are written to PSS/E with zero reactance. [10-raw-short-ties-zero-reactance](walkthroughs/e2e-2026-12-22/grid/issues/10-raw-short-ties-zero-reactance.md) — same short-line fault as in [14-raw-source-impedance-and-short-lines](gridspine-coherence-2026-12-22/issues/14-raw-source-impedance-and-short-lines.md)
 - The short-circuit sequence file gives the grid impedance without the standard's voltage factor, so fault currents read elsewhere differ. [11-seq-grid-impedance-without-c](walkthroughs/e2e-2026-12-22/grid/issues/11-seq-grid-impedance-without-c.md)
 - The newer-format (v35) PSS/E file leaves out the harmonic filter. [12-v35-raw-lacks-harmonic-filter](walkthroughs/e2e-2026-12-22/grid/issues/12-v35-raw-lacks-harmonic-filter.md)
-- The PowerFactory export drops some equipment, such as earthing transformers and switches, without saying so. [13-dgs-drops-without-note](walkthroughs/e2e-2026-12-22/grid/issues/13-dgs-drops-without-note.md)
+- The PowerFactory export drops some equipment, such as earthing transformers and switches, without saying so. [13-dgs-drops-without-note](walkthroughs/e2e-2026-12-22/grid/issues/13-dgs-drops-without-note.md) — the earthing part overlaps [07-powerfactory-export-loses-machine-and-earthing-data](gridspine-coherence-2026-12-22/issues/07-powerfactory-export-loses-machine-and-earthing-data.md)
 - The PowerFactory import silently ignores several settings, including out-of-service couplers and nodes and open switches. [15-dgs-import-silent-drops](walkthroughs/e2e-2026-12-22/grid/issues/15-dgs-import-silent-drops.md)
 - Embedded generation attached to loads in a PSS/E v35 file is dropped on import. [16-psse-v35-load-dg-dropped](walkthroughs/e2e-2026-12-22/grid/issues/16-psse-v35-load-dg-dropped.md)
 - Result files from an older run can still be shown as the latest ones. [18-old-run-artifacts-shown-as-latest](walkthroughs/e2e-2026-12-22/grid/issues/18-old-run-artifacts-shown-as-latest.md)
 - Edits to unit templates are not used when units are ranked or in the dynamic data. [19-template-edits-skip-ranking-and-dyr](walkthroughs/e2e-2026-12-22/grid/issues/19-template-edits-skip-ranking-and-dyr.md)
 - The grid-check count does not show as out of date after the grid code is changed. [22-grid-checks-count-ignores-grid-code-change](walkthroughs/e2e-2026-12-22/grid/issues/22-grid-checks-count-ignores-grid-code-change.md)
 - Cable ratings are still picked from the solved hours only, without saying so, and the assistant's description omits unsolved hours. (partly done) [23-ratings-sized-from-solved-cases-only](walkthroughs/e2e-2026-12-22/grid/issues/23-ratings-sized-from-solved-cases-only.md)
-- A simulation recording with a gap in the middle is still judged complete. [24-recording-with-a-gap-judged-complete](walkthroughs/e2e-2026-12-22/grid/issues/24-recording-with-a-gap-judged-complete.md)
-- Comparing projects works out money figures with the open project's discount rate and settings, not each project's own. [02-compare-uses-the-open-projects-discount-rate](walkthroughs/e2e-2026-12-22/ipp-finance/issues/02-compare-uses-the-open-projects-discount-rate.md)
+- Comparing projects works out money figures with the open project's discount rate and settings, not each project's own. [02-compare-uses-the-open-projects-discount-rate](walkthroughs/e2e-2026-12-22/ipp-finance/issues/02-compare-uses-the-open-projects-discount-rate.md) — same finding as part (a) of [02-compare-prices-with-the-open-projects-rate-and-shows-stale-as-fresh](walkthroughs/e2e-2026-12-22/shared/issues/02-compare-prices-with-the-open-projects-rate-and-shows-stale-as-fresh.md)
 - A replaced equipment cost line is valued at the end as if it were one year younger than it is. [06-refreshed-capex-line-terminal-value-one-year-too-long](walkthroughs/e2e-2026-12-22/ipp-finance/issues/06-refreshed-capex-line-terminal-value-one-year-too-long.md)
 - The what-if on higher or lower purchase costs leaves the fixed replacement costs unchanged. [07-capex-sensitivity-leaves-fixed-replacements-unscaled](walkthroughs/e2e-2026-12-22/ipp-finance/issues/07-capex-sensitivity-leaves-fixed-replacements-unscaled.md)
 - A solar or other non-battery plant keeps ageing after it has been replaced, so later output is too low. [08-output-fade-not-reset-on-replacement](walkthroughs/e2e-2026-12-22/ipp-finance/issues/08-output-fade-not-reset-on-replacement.md)
@@ -282,6 +282,7 @@ The integrated design's full plan (more issues and `order.md`) is on the branch 
 
 ### Data-centre study chain
 
+- A project that must survive the loss of a line is still sized without that requirement (only a note says so). [69-sclopf-projects-sized-as-plain-lopf](dc-template-study-chain/issues/69-sclopf-projects-sized-as-plain-lopf.md)
 - A copy or bundle of a project does not carry the sub-second load profile, so it has to be generated again. [06c-carry-dc-hires-artefacts-in-project-bundles](dc-template-study-chain/issues/06c-carry-dc-hires-artefacts-in-project-bundles.md)
 - The study steps keep no record of the generated sub-second load, so they cannot show it as done or out of date. [06d-sub-second-load-in-the-stage-record](dc-template-study-chain/issues/06d-sub-second-load-in-the-stage-record.md) — open PR #3489
 - The planning step that should use the smoothed grid-connection load still does not read it. [07b-stage-3-reads-the-smoothed-poc-series](dc-template-study-chain/issues/07b-stage-3-reads-the-smoothed-poc-series.md)
