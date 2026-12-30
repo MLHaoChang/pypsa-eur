@@ -164,6 +164,7 @@ def waiting(number, head, branch, base):
             f"refs/remotes/origin/{base}",
             base,
             "refs/remotes/origin/claude/batch-*",
+            repo=REPO,
         )
     except (RuntimeError, OSError):
         return unread
@@ -191,6 +192,7 @@ def carried(states, markers, files, number, head, branch, base):
                 f"refs/remotes/origin/{base}",
                 base,
                 None if own_batch else "refs/remotes/origin/claude/batch-*",
+                repo=REPO,
             )
         except (RuntimeError, OSError):
             continue
