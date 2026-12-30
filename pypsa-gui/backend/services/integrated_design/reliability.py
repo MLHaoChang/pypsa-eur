@@ -16,7 +16,9 @@ one to the bad end of the other, and nothing is decided on a battery that may or
 **The range** of a mean of draws is the gamma interval for weighted sums (Fay and Feuer, Statistics in Medicine 16,
 1997), which holds with few events too. Under ten draws with a shortfall, one more event counts as the whole horizon.
 
-Every modelled period starts with full stores. No load flow, one investment period.
+**The storage** starts as the hours before leave it, where the modelled hours are repeated over the year
+(``services.adequacy.run_up``). What that start can still change is in the range. A full year starts with full stores.
+No load flow, one investment period.
 """
 
 from __future__ import annotations
@@ -25,12 +27,13 @@ import dataclasses
 import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.stats import chi2
 
 from services.adequacy import critical_feeders as cf
-from services.adequacy import mc
+from services.adequacy import mc, run_up
 from services.adequacy.link_supply import assemble_fleet, fleet_side, loop_scope
 from services.integrated_design import contracts as C
 from services.integrated_design import search as S
@@ -133,6 +136,17 @@ class Yearly:
     draws: C.Draws
     #: The same two figures of the critical load, when every other load is switched off before it.
     critical: tuple[Figure, Figure] | None = None
+    #: The run-up where nobody can tell how full the storage starts: the ranges cover empty and full storage.
+    start_unknown: run_up.Plan | None = None
+
+
+def _unknown(plan: run_up.Plan | None) -> bool:
+    return plan is not None and (plan.shortened or not plan.refills)
+
+
+def _first_unknown(plans) -> run_up.Plan | None:
+    """The one to name: a level that does not settle before a run-up that was cut."""
+    return min(filter(_unknown, plans), key=lambda p: p.refills, default=None)
 
 
 class Fleet:
@@ -172,8 +186,11 @@ class Fleet:
         self.most = (math.fsum(inputs.weights), demand_mwh * self.years)
         self._unit = {u.name: i for i, u in enumerate(inputs.units)}
         self._stores = frozenset(s.name for s in inputs.storage)
-        self._batch = max(1, min(a_look, CELLS // inputs.residual.size))
+        # The same for every set, or they would not have the same draws: room for the longest run-up of any of them.
+        room = run_up.draws_at_once(inputs, None, run_up.most_repeats(inputs))
+        self._batch = max(1, min(a_look, CELLS // inputs.residual.size, room))
         self._found: dict[tuple, tuple[Sums, Sums]] = {}
+        self._last: tuple = (None, None)
 
     def look(self, units: C.UnitSet, looks: int) -> Yearly:
         """The figures of a set after ``looks`` looks: the draws of the earlier ones and as many new ones."""
@@ -193,16 +210,41 @@ class Fleet:
             for name in names[units.counts.get(cid, 0) :]
         )
 
+        plans = []
+
         def figures(critical: bool, all_mwh: float) -> tuple[Figure, Figure]:
             held = self._summed(out | self._stores, parts, draws, critical)
             helped = self._summed(out, parts, draws, critical)
+            mosts = self.most[0], all_mwh
+            best = [
+                self._a_year(x, most, chance)
+                for x, most in zip(helped, mosts, strict=True)
+            ]
+            plan = self._plan(out, critical)
+            plans.append(plan)
+            if _unknown(plan):
+                # Nobody can tell how full the stores start: the range covers empty and full ones.
+                full = self._summed(out, parts, draws, critical, full=True)
+                ends = [
+                    self._a_year(x, most, chance)
+                    for x, most in zip(full, mosts, strict=True)
+                ]
+                best = [
+                    Range(x.value, min(x.low, y.low), max(x.high, y.high))
+                    for x, y in zip(best, ends, strict=True)
+                ]
+            elif plan is not None:
+                more = [
+                    math.fsum(x[k] for x in plan.left.values()) / self.years
+                    for k in (0, 1)
+                ]
+                best = [
+                    Range(x.value, x.low, max(x.high, min(x.high + y, m / self.years)))
+                    for x, y, m in zip(best, more, mosts, strict=True)
+                ]
             return tuple(
-                Figure(
-                    self._a_year(a, most, chance), self._a_year(b, most, chance), a != b
-                )
-                for a, b, most in zip(
-                    held, helped, (self.most[0], all_mwh), strict=True
-                )
+                Figure(self._a_year(a, most, chance), x, a != b)
+                for a, b, x, most in zip(held, helped, best, mosts, strict=True)
             )
 
         return Yearly(
@@ -211,34 +253,45 @@ class Fleet:
             None
             if self.others is None
             else figures(True, self.critical_mwh * self.years),
+            _first_unknown(plans),
         )
+
+    def start_unknown(self) -> run_up.Plan | None:
+        """``Yearly.start_unknown`` with every offered unit there."""
+        loads = (False,) if self.others is None else (False, True)
+        return _first_unknown([self._plan(frozenset(), x) for x in loads])
 
     def _a_year(self, sums: Sums, most: float, chance: float) -> Range:
         got = range_of(sums, most, chance)
         return Range(*(x / self.years for x in dataclasses.astuple(got)))
 
     def _summed(
-        self, out: frozenset[str], parts, draws: int, critical: bool
+        self, out: frozenset[str], parts, draws: int, critical: bool, full: bool = False
     ) -> tuple[Sums, Sums]:
-        found = [self._part(out, part, draws, critical) for part in parts]
+        found = [self._part(out, part, draws, critical, full) for part in parts]
         hours, energy = found[0]
         for h, e in found[1:]:
             hours, energy = hours + h, energy + e
         return hours, energy
 
     def _part(
-        self, out: frozenset[str], part, draws: int, critical: bool = False
+        self,
+        out: frozenset[str],
+        part,
+        draws: int,
+        critical: bool = False,
+        full: bool = False,
     ) -> tuple[Sums, Sums]:
         """The draws of one look, or of the confirmation, kept: two sets that differ by a battery only have the same
-        figures without batteries."""
-        key = out, part, critical
+        figures without batteries. ``full``: the storage starts full."""
+        key = out, part, critical, full
         if key not in self._found:
             hours = energy = Sums(0, 0.0, 0.0, 0.0, 0)
             for k in range(math.ceil(draws / self._batch)):
                 if self.stopped():
                     raise S.Stopped
                 size = min(self._batch, draws - k * self._batch)
-                h, e = self._draw(out, (*part, k), size, critical)
+                h, e = self._draw(out, (*part, k), size, critical, full)
                 hours, energy = hours + sums_of(h), energy + sums_of(e)
             self._found[key] = hours, energy
         return self._found[key]
@@ -249,25 +302,53 @@ class Fleet:
         stream: tuple[int, int, int],
         size: int,
         critical: bool,
+        full: bool = False,
     ) -> tuple:
         """Hours and MWh short of each draw. ``critical``: with the critical load alone, on the same outages."""
-        inputs, (seed, *key) = self.inputs, stream
-        parks = [inputs.vre_profiles[x] for x in out if x in inputs.vre_profiles]
-        return mc.simulate(
-            dataclasses.replace(
+        seed, *key = stream
+        try:
+            return mc.simulate(
+                self._site(out, critical),
+                draws=size,
+                # Made anew for every call: the sampler spawns from it, so a kept one would give other draws.
+                seed=np.random.SeedSequence(seed, spawn_key=key),
+                initial_soc_frac=1.0 if full else None,
+                **self._of(out),
+            )
+        except mc.BatchStopped as exc:
+            raise S.Stopped from exc
+
+    def _of(self, out: frozenset[str]) -> dict:
+        """What the simulation leaves out for ``out``, how the batteries help, and the stop."""
+        return {
+            "exclude": frozenset(self._unit[x] for x in out if x in self._unit),
+            "exclude_storage": out & self._stores,
+            "battery_help": self._help,
+            "stop_event": SimpleNamespace(is_set=self.stopped),
+        }
+
+    def _plan(self, out: frozenset[str], critical: bool) -> run_up.Plan | None:
+        """The run-up that ``_draw`` has for ``out``."""
+        try:
+            return mc.run_up_plan(self._site(out, critical), **self._of(out))
+        except mc.BatchStopped as exc:
+            raise S.Stopped from exc
+
+    def _site(self, out: frozenset[str], critical: bool) -> mc.MCInputs:
+        """The inputs without the parks and feeders in ``out``. The last ones are kept, with the run-up worked out on
+        them."""
+        if self._last[0] != (out, critical):
+            inputs = self.inputs
+            parks = [inputs.vre_profiles[x] for x in out if x in inputs.vre_profiles]
+            made = dataclasses.replace(
                 inputs,
                 # What a park gives is taken off the load beforehand, so one that is not there gives it back.
                 residual=np.sum([inputs.residual, *parks], axis=0)
                 - (self.others[""] if critical else 0.0),
                 pockets=tuple(self._without(p, out, critical) for p in inputs.pockets),
-            ),
-            draws=size,
-            # Made anew for every call: the sampler spawns from it, so a kept one would give other draws.
-            seed=np.random.SeedSequence(seed, spawn_key=key),
-            exclude=frozenset(self._unit[x] for x in out if x in self._unit),
-            exclude_storage=out & self._stores,
-            battery_help=self._help,
-        )
+            )
+            self._last = (out, critical), made
+        return self._last[1]
 
     def _without(
         self, p: mc.PocketSpec, out: frozenset[str], critical: bool

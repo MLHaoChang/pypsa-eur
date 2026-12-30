@@ -199,9 +199,11 @@ def section_1_weak_flexible() -> None:
     ci = payload.get("lole_ci") or [None, None]
     tgt = payload.get("target_lole_h_per_horizon")
     _step("the verdict agrees with the LOLE CI vs the target",
-          tgt is not None and None not in ci and (
-              (payload["verdict"] == "pass") == (float(ci[1]) <= float(tgt))
-              and (payload["verdict"] == "fail") == (float(ci[0]) > float(tgt))),
+          # E4-32: a goal missed for certain ends the draws, so its range has no upper end.
+          tgt is not None and ci[0] is not None and (
+              (payload["verdict"] == "pass") == (ci[1] is not None and float(ci[1]) <= float(tgt))
+              and (payload["verdict"] == "fail") == (float(ci[0]) > float(tgt))
+              and (ci[1] is not None or payload["verdict"] == "fail")),
           f"ci={ci} target={tgt} verdict={payload.get('verdict')}")
     _step("certified follows the verdict",
           rep.get("certified") is (payload.get("verdict") == "pass"),
