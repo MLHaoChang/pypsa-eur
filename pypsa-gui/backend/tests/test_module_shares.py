@@ -113,6 +113,7 @@ def _cost(n, what: str, **kw) -> float:
         ("stop", "cover", 6),
         ("both", "cover", 7),
         ("both", "reserve", 2),
+        ("both", "reserve", 49),  # 2 % too cheap without the modules' own reserve
     ],
 )
 def test_a_plant_costs_what_its_modules_cost_as_units(case, what, seed):
