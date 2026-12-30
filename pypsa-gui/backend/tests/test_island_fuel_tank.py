@@ -507,6 +507,15 @@ def test_the_page_converts_diesel_with_the_same_figure():
     assert I.TANK_FIELD in words
 
 
+def test_the_assumed_heat_rate_is_the_load_specs():
+    """It stands in ``fuel_source`` itself, whose code an integrated design pins."""
+    from models.flex_archetypes import GensetSpec
+
+    field = GensetSpec.model_fields["heat_rate_mwh_fuel_per_mwh_el"]
+    assert FS.DEFAULT_HEAT_RATE == field.default
+    assert FS.default_efficiency() == 1.0 / field.default
+
+
 @pytest.mark.parametrize("template", ["eh_microgrid", "eh_microgrid_staged"])
 def test_a_microgrids_tank_covers_its_hardest_three_days(template):
     """By hand from the network: demand less the sun and wind that stand today, every 72 h window of a week that

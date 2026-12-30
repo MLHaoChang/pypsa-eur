@@ -19,6 +19,10 @@ PIPELINE, TANK = "pipeline", "tank"
 #: field that takes m³ converts with the same figure (``islandWords.ts``; parity test).
 DIESEL_MWH_PER_M3 = 10.0
 
+#: MWh of fuel for a MWh of electricity where no efficiency is entered: the load spec's default (a diesel figure,
+#: lower heating value; parity test). It stands here because an integrated design pins this module's code.
+DEFAULT_HEAT_RATE = 2.8
+
 
 def source_of(carrier) -> str | None:
     """``PIPELINE``, ``TANK``, or None where the carrier does not tell. Biogas does not: it is often made on
@@ -31,10 +35,8 @@ def source_of(carrier) -> str | None:
 
 
 def default_efficiency() -> float:
-    """The load spec's default heat rate as an efficiency (a diesel figure, lower heating value)."""
-    from models.flex_archetypes import GensetSpec
-
-    return 1.0 / GensetSpec.model_fields["heat_rate_mwh_fuel_per_mwh_el"].default
+    """``DEFAULT_HEAT_RATE`` as an efficiency."""
+    return 1.0 / DEFAULT_HEAT_RATE
 
 
 def efficiency_of(n, generator) -> tuple[float, bool]:
