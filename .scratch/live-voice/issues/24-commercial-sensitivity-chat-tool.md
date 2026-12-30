@@ -3,7 +3,7 @@
 
 # Commercial experiment cases through a carded IC sensitivity chat tool
 
-Status: ready-for-agent; plan GO by GK B (109) 2026-12-19 under C1–C9 below; starts after PR2 (coordinator v98 order)
+Status: done (#3008, #3033); merged 2026-12-22, checked against master 2026-12-30
 Model: Opus
 Type: task
 Blocked by: 10 (PR1 #2986, the refusal this slice narrows; PR2, the reliability adapter: both edit experiments.py prepare and experiment_execution.py advance, so LV24 starts after PR2 merges)

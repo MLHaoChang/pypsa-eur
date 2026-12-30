@@ -736,8 +736,8 @@ def test_the_rows_and_the_result_carry_exactly_the_spec_keys():
                         "confident", "eps_star", "solves_used"}
     row = res["iterations"][0]
     assert set(row) == {"eps_permyriad", "solve_status", "condition",
-                        "cost_eur", "ens_mwh", "cap_mwh", "binding",
-                        "plateau", "mc"}
+                        "cost_eur", "cost_reason", "ens_mwh", "cap_mwh",
+                        "binding", "plateau", "mc"}
     assert set(row["mc"]) == {"engine", "fidelity", "lole_hours", "lole_ci",
                               "eue_mwh", "eue_ci", "n_samples", "event_h",
                               "by_period", "goal"}
@@ -1011,6 +1011,31 @@ def test_the_search_stops_undecided_at_a_plan_the_app_cannot_judge():
     assert out["status"] == "not_confident" and out["not_decided"] == str(BatteryOrderUnknown(["bess"]))
     assert out["solves_used"] == 2 and out["final"] is None and out["nearest"] is None
     assert out["iterations"][-1]["mc"] is None
+
+
+def test_a_plan_that_only_a_full_start_carries_is_no_nearest_plan():
+    """5 h from empty stores and 0.5 h from full ones against 1 h, at every size: the result says why it is open. A
+    plan whose estimate reaches the goal is the nearest one, even where it costs more."""
+    why = "the simulation is too short"
+
+    def judged(fake):
+        def evaluate():
+            h, m = fake.evaluate()
+            return h, {**m, "from_full": {"lole_hours": 0.5, "why": why}}
+
+        return run_coupling_loop(fake.solve_at, evaluate, target_lole_h=1.0,
+                                 eps0=100.0, max_solves=4)  # fmt: skip
+
+    out = judged(Fake([], tail={"hash": "p", "lole": 5.0}))
+    assert out["status"] == "not_confident" and out["nearest"] is out["final"] is None
+    assert out["not_decided"] == (
+        "With empty storage at the start the goal is missed, with full storage it is "
+        "met, and the simulation is too short to tell which is right."
+    )
+    near = {"hash": "b", "lole": 0.9, "ci": (0.5, 1.4), "event_h": 0.5}
+    out = judged(Fake([{"hash": "a", "lole": 5.0}, near], tail={"hash": "c", "lole": 5.0}))  # fmt: skip
+    assert out["status"] == "not_confident" and out["not_decided"] is None
+    assert out["nearest"]["mc"]["lole_hours"] == 0.9
 
 
 def test_a_met_plan_stays_met_when_a_looser_one_cannot_be_judged():

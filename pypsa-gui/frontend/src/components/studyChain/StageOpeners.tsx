@@ -3,7 +3,8 @@
 import { openPowerQuality, openStageInputs, showResultsTab, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
 import type { StageRow } from '../../api/studyChain'
-import { CONTROL_CHAPTER, STAGE_VIEW, resultElsewhereWords, type Mode } from './stageChain'
+import { useProjectRun } from '../../hooks/useProjectRun'
+import { CONTROL_CHAPTER, RUN_AGAIN, STAGE_VIEW, needsOptimisation, resultElsewhereWords, type Mode } from './stageChain'
 
 interface Props {
   row: StageRow
@@ -23,13 +24,21 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds, p
   const settings = part !== 'results'
   const results = part !== 'settings'
   const view = STAGE_VIEW[mode][row.stage]
+  const again = needsOptimisation(row)
+  const busy = useProjectRun() != null
   return (
     <>
+      {results && again && (
+        <button type="button" data-testid={`stage-${row.stage}-run-again`} disabled={busy}
+          onClick={() => useUIStore.getState().requestDispatchSolve()}
+          className="text-link underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+          {row.stage === next && part === 'all' ? `Next: ${RUN_AGAIN}` : RUN_AGAIN} ›</button>
+      )}
       {settings && STAGE_INPUT_HOME[row.stage] && (
         <button type="button" data-testid={`stage-${row.stage}-inputs`}
           onClick={() => openStageInputs(row.stage, backLabel)}
           className="text-link underline underline-offset-2">
-          {row.stage === next && part === 'all' ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
+          {row.stage === next && part === 'all' && !again ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
       )}
       {settings && row.stage === 'load' && (
         <button type="button" data-testid="stage-load-pq" onClick={() => openPowerQuality(backLabel)}

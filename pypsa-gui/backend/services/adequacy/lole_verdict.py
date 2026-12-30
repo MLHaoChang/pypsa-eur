@@ -47,6 +47,8 @@ from __future__ import annotations
 import math
 from statistics import NormalDist
 
+from services.adequacy.metrics import HOURS_PER_YEAR
+
 __all__ = [
     "LOOP_JUDGES_THE_AVERAGE",
     "STAGES_UNREADABLE",
@@ -55,6 +57,8 @@ __all__ = [
     "event_hours",
     "finite",
     "goal_fields",
+    "STUDY_UNREADABLE",
+    "readable_report",
     "lole_verdict",
     "look_width",
     "looks",
@@ -135,6 +139,36 @@ def deciding_outages(lines, excess_h) -> list[dict]:
     return out
 
 
+#: ... and where a stop kept the run from full stores from being ready (``run_up.over_both_starts``).
+START_MISSING = (
+    "the simulation was stopped before its second run, with full storage at "
+    "the start; run the study again"
+)
+
+
+def undecided_by_start(lole, from_full: dict | None, target) -> str | None:
+    """Why the goal is not decided where it depends on how full the stores start
+    (``run_up.over_both_starts``): only one of the two runs meets it, or the
+    second was stopped. None where they agree or there is one run."""
+    if not from_full:
+        return None
+    if from_full["lole_hours"] is None:
+        return START_MISSING
+    met = lole <= target
+    if met == (float(from_full["lole_hours"]) <= target):
+        return None
+    return only_one_start(met, from_full["why"])
+
+
+def only_one_start(met: bool, why: str) -> str:
+    """That one of the two starts reaches the goal, the empty one if ``met``, and ``why`` nobody can tell which is right."""
+    empty, full = ("met", "missed") if met else ("missed", "met")
+    return (
+        f"with empty storage at the start the goal is {empty}, with full storage it "
+        f"is {full}, and {why} to tell which is right"
+    )
+
+
 def lole_verdict(
     lole_h,
     lole_ci,
@@ -143,6 +177,8 @@ def lole_verdict(
     n_samples,
     max_draws,
     rare_outages=None,
+    *,
+    from_full=None,
 ) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
     estimate against one goal (module docstring). All hours per horizon.
@@ -150,9 +186,23 @@ def lole_verdict(
     ``rare_outages``: the lines of ``rare_outages.raise_upper_end``, already in
     ``lole_ci``. One more draw as heavy as the heaviest seen says nothing about
     an outage that was not drawn, so their hours count on that arm too. A line's
-    ``at_least_h`` (``rare_outages.joint_line``): what that arm is not below."""
+    ``at_least_h`` (``rare_outages.joint_line``): what that arm is not below.
+
+    ``from_full``: the result from full stores where the run-up was cut
+    (``run_up.over_both_starts``): the goal is reached or missed only when both agree (``undecided_by_start``)."""
     lole = float(lole_h)
     target = float(target_h)
+    if why := undecided_by_start(lole, from_full, target):
+        return {
+            "confident": False,
+            "event_h": event_h,
+            "settle_draws": None,
+            "settle_reason": why,
+            "undecided_by_start": True,
+            "verdict": "not_confident",
+        }
+    if from_full:
+        lole = max(lole, float(from_full["lole_hours"]))
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan
     confident = math.isfinite(hi) and hi <= target
     out = {
@@ -282,7 +332,7 @@ def _span(years: float) -> str:
     if round(years, 2) > 1.0:
         return f" over the {years:.3g} years"
     if round(years, 2) < 1.0:
-        return f" over the {years * 8760.0:,.0f} hours modelled"
+        return f" over the {years * HOURS_PER_YEAR:,.0f} hours modelled"
     return ""
 
 
@@ -414,6 +464,46 @@ def undecided_stages(judged: dict, undecided: str) -> dict:
 STAGES_UNREADABLE = (
     "The study's periods cannot be read. Run the reliability study again."
 )
+
+
+STUDY_UNREADABLE = (
+    "The stored reliability study cannot be read. Run the reliability study again."
+)
+
+
+def readable_report(report) -> bool:
+    """Whether the parts of a STORED study report are where its readers look for them, and its result
+    is one that a study can have. A study record travels with an exported project, so it can hold anything."""
+
+    def none_or_object(x) -> bool:
+        return x is None or isinstance(x, dict)
+
+    if not isinstance(report, dict):
+        return False
+    if not all(
+        none_or_object(report.get(key))
+        for key in ("sections", "pipeline", "completeness")
+    ):
+        return False
+    result = (report.get("sections") or {}).get("certification")
+    if not (none_or_object(result) and none_or_object((result or {}).get("payload"))):
+        return False
+
+    def none_or_number(x) -> bool:
+        return x is None or finite(x) is not None
+
+    cert = (result or {}).get("payload") or {}
+    ci, word = cert.get("lole_ci") or (), cert.get("verdict")
+    return (
+        (word is None or word in ("pass", "inconclusive", "fail"))
+        and isinstance(ci, (list, tuple))
+        and len(ci) in (0, 2)
+        and all(map(none_or_number, ci))
+        and all(
+            none_or_number(cert.get(key))
+            for key in ("lole_h_per_year", "target_lole_h", "horizon_years")
+        )
+    )
 
 
 def finite(v) -> float | None:
@@ -616,9 +706,10 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
     """Why a study could not decide a plan (E4-32), per year as its goal is set; of a staged plan, in the period that
     the verdict is about (E4-11)."""
     goal = res["goal"]
+    res = {**res, **(goal.get("of") or {})}
     if goal.get("worst_stage"):
         worst = goal["worst_stage"]
-        own = {k: v for k, v in goal.items() if k not in ("stages", "worst_stage")}
+        own = {k: v for k, v in goal.items() if k not in ("stages", "worst_stage", "of")}  # fmt: skip
         own["range_h"] = worst["lole_ci_h_per_year"]
         figures = {**res, "lole_hours": worst["lole_h_per_year"], "goal": own}
         return in_period(
@@ -626,6 +717,8 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
         )
     if goal.get("settle_reason") == STAGE_MISSING:
         return f"Not decided: {STAGE_MISSING}, so the goal could not be checked in each one. {FAULT_NEXT}"
+    if goal.get("undecided_by_start"):
+        return f"Not decided: {goal['settle_reason']}."
     if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING):
         return f"Not decided: {goal['settle_reason']}. Run the study again to the end."
     where = range_text(

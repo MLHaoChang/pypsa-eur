@@ -28,7 +28,7 @@ import pandas as pd
 
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
-from services.solver import inactive_parts
+from services.solver import inactive_parts, minimum_times
 from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
 from services.solver.typed_topology import bus_controls
 
@@ -276,7 +276,8 @@ def _check_bus_carriers(n) -> list[Issue]:
         out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
             f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses, 20)}. To be safe, "
             "it counts a load there as electric unless the load's own carrier names another energy, and nothing there "
-            f"as electric supply. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
+            "as electric supply. A generator there that isn't renewable counts against a renewable target where its "
+            f"power can reach an electric load. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
             f"If not, set it to what {'the bus carries' if one else 'they carry'}, for example H2, heat or gas."))
     return out
 
@@ -632,12 +633,22 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
     cfg = solver_config
 
     # CO2 price > 0 but no carrier has co2_emissions > 0 → no fossil to charge.
+    from services.co2_override import prices_anything, unpaid_removal
     if getattr(cfg, "co2_price", 0.0) > 0.0:
         co2 = n.carriers.get("co2_emissions", pd.Series(dtype=float)) if not n.carriers.empty else pd.Series(dtype=float)
-        if co2.empty or not (co2.fillna(0.0) > 0).any():
+        if (co2.empty or not (co2.fillna(0.0) > 0).any()) and not prices_anything(n, cfg):
             out.append(_warn("co2_price_no_fossil", "", "",
                 f"co2_price={cfg.co2_price} €/tCO2 set, but no carrier has co2_emissions > 0. "
                 "Surcharge applies to nothing."))
+
+    # A price, and a plant that removes CO2 but is not paid for it (CO2-REMOVAL-1).
+    if names := unpaid_removal(n, cfg):
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        one = len(names) == 1
+        out.append(_warn("co2_removal_not_paid", "", "",
+            f"{', '.join(f'“{g}”' for g in names[:5])}{more} {'removes' if one else 'remove'} CO₂ and {'earns' if one else 'earn'} "
+            "nothing for it: the CO₂ price is charged on emissions only. If somebody pays for the removal, turn on "
+            "“Pay for removed CO₂ at this price” under Solver settings, Economic assumptions."))
 
     # VOLL > 0 but no loads → slack generators are pointless overhead.
     if getattr(cfg, "voll", 0.0) > 0.0:
@@ -1984,7 +1995,11 @@ def _check_nonfinite_inputs(n) -> list[Issue]:
 # 12f's names, kept: the three solver checkpoints and both loop guards import
 # them, and through the alias they now cover the whole input set.
 _nonfinite_bound_hits = _nonfinite_input_hits
-_check_nonfinite_bounds = _check_nonfinite_inputs
+
+
+def _check_nonfinite_bounds(n) -> list[Issue]:
+    """What stops a solve that is under way: the refusals alone, without the parts that are switched off."""
+    return [i for i in _notes_for_parts_that_are_off(n, _check_nonfinite_inputs(n)) if i.severity == "error"]
 
 
 def _zero_cost_generators(n) -> list[str]:
@@ -2089,6 +2104,8 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += _check_unweighted_start_costs(n)
     out += _check_safety_tier_off_critical_bus(n)
     out += _check_lost_production_value(n)
+    out += [_err("gen_uc_param_invalid", comp, unit, sentence)
+            for comp in ("Generator", "Link") for unit, sentence in minimum_times.too_long(n.c[comp])]
 
     # Generators
     out += _check_extendable_bounds(n.generators, "Generator", "p_nom", True)
@@ -2578,6 +2595,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
     implementation of the derating chain here would be a second standard: the
     one this blocks on and the one the LP enforces.
     """
+    from services.solver.adequacy import _margin_in
     from services.solver_service import _prm_margin, reserve_margin_facts
 
     margin = _prm_margin(solver_config)
@@ -2710,7 +2728,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P)))),
+                " ".join(filter(None, (unreachable_text(n, _margin_in(solver_config, P), where, per), not_counted_text(facts["stash"], P, unreached=True)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])
@@ -2980,6 +2998,9 @@ def _check_outage_params(n) -> list[Issue]:
     so the UI can group them.
     """
     from services.adequacy.occurrence import (
+        NOT_A_REPAIR_TIME,
+        STORAGES,
+        is_entered,
         resolve_outage_params,
         validate_outage_params,
     )
@@ -2991,19 +3012,57 @@ def _check_outage_params(n) -> list[Issue]:
     ):
         df = getattr(n, component, None)
         issues += _check_assumed_ranges(df, cls)
-        if df is None or df.empty or "outage_rate_value" not in df.columns:
+        if df is None or df.empty or not (
+                {"outage_rate_value", "mttr_hours"} & set(df.columns)):
             # Only networks where someone actually entered outage data get
             # validated — carrier defaults alone are library values and
             # already plausible by construction.
             continue
         try:
             all_params = resolve_outage_params(n, component)
-            params = all_params[all_params["source"] == "asset"]
-            for msg in validate_outage_params(params):
+            own_time = component not in STORAGES and "mttr_hours" in df.columns
+            params = all_params[(all_params["source"] == "asset")
+                                | (own_time & (all_params["mttr_source"] == "asset"))]
+            messages = validate_outage_params(params)
+            if own_time:
+                messages += [
+                    f"“{name}”: the repair time is not used, because {NOT_A_REPAIR_TIME}; the library's "
+                    f"{all_params.at[name, 'mttr_hours']:g} h is used instead."
+                    for name in df.index[all_params["mttr_source"] == "carrier_default"]
+                    if is_entered(df.at[name, "mttr_hours"])]
+            for msg in messages:
                 issues.append(_warn("outage_params_implausible", cls, "", msg))
         except Exception:
             continue
     return issues
+
+
+#: Faults that stop the run although the part is switched off: PyPSA checks every part's buses before it builds the
+#: model.
+STOPS_WHEN_OFF = frozenset({"bus_ref_missing", "bus_ref_unknown"})
+#: The same with transmission losses, whose approximation reads the largest size of every branch.
+STOPS_LOSSES_WHEN_OFF = frozenset(
+    {"line_s_nom_invalid", "line_s_nom_bounds", "transformer_s_nom_invalid", "transformer_s_nom_bounds"})
+
+
+def _notes_for_parts_that_are_off(n, issues: list[Issue], losses: bool = False) -> list[Issue]:
+    """A switched-off part takes no part in the run, so its refusals do not stop it and become notes (E1-48)."""
+    stops = STOPS_WHEN_OFF | (STOPS_LOSSES_WHEN_OFF if losses else frozenset())
+    off = {}
+
+    def is_off(cls: str, name: str) -> bool:
+        if cls not in off:
+            c = n.c[cls] if cls in n.all_components else None
+            off[cls] = frozenset() if c is None or "active" not in c.static.columns else frozenset(
+                c.static.index[~c.static["active"].astype(bool)].astype(str))
+        return name in off[cls]
+
+    return [
+        Issue("warning", i.code, i.component_class, i.name,
+              f"It is switched off, so this does not stop the run. Correct it before you switch it on: {i.message}")
+        if i.severity == "error" and i.code not in stops and is_off(i.component_class, i.name) else i
+        for i in issues
+    ]
 
 
 def validate_for_run(n, solver_config) -> list[Issue]:
@@ -3066,10 +3125,14 @@ def validate_for_run(n, solver_config) -> list[Issue]:
 
     issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
                for sev, code, name, msg in _scuc.issues(n, solver_config)]
+    from services.solver import operating_reserve as _reserve
+
+    issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
+               for sev, code, name, msg in _reserve.issues(n, solver_config)]
 
     mode = solver_config.mode
     if mode == "pf":
-        issues += _check_pf(n)
+        issues = _notes_for_parts_that_are_off(n, issues + _check_pf(n))
     elif mode == "lopf":
         issues += _check_lopf(n, solver_config)
         # When Stage 2 auto-chains, the AC PF inherits the LP's dispatch and
@@ -3097,6 +3160,8 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
         issues += _check_capex_budget(n, solver_config)
+        issues = _notes_for_parts_that_are_off(n, issues, bool(solver_config.transmission_losses))
+        # The next ones look only at parts in service, or say what is wrong with a setting.
         issues += _check_sizes_in_rings(n, solver_config)
         issues += _check_line_losses(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own

@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Square, Trash2 } from 'lucide-react'
 import { campusApi, errorText, type AppliedCut, type IslandCuts, type ProposedCut, type RefreshedRating } from '../api/campusElectrical'
+import { errorKind } from '../api/memory'
 import type { ShownPart } from '../api/displayedResults'
 import { islandScenarioLabel } from '../plainNames'
 import { Btn, Tag } from '../components/PageKit'
@@ -105,18 +106,27 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
   const isRunning = state === 'running'
   const applicable = (data?.proposed ?? []).some(c => c.applicable)
 
+  const clearAll = act && (
+    <Btn onClick={() => { if (window.confirm('Take every cut back, and the trials with them?')) clear.mutate() }}
+         disabled={isRunning || clear.isPending}>
+      <Trash2 size={12} /> Clear all cuts
+    </Btn>
+  )
+
   return (
     <div className="mt-4" data-testid="cuts-section">
       {/* The Control tab's section title already says "Frequency cuts". */}
       {act && <h3 className="text-[13px] font-semibold mb-1">Frequency cuts</h3>}
       {cuts.isError && <p className="text-[12px] text-danger">{errorText(cuts.error)}</p>}
+      {cuts.isError && errorKind(cuts.error) === 'island_cuts_unreadable' && clearAll}
       {shown?.state === 'unreadable' && (
         <div data-testid="cuts-unreadable"><ResultState state="read_failed" reason="The cuts could not be read. Try again in a moment." /></div>
       )}
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
-      {data && read && (
+      {data?.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-closed">{data.not_calculated}</p>}
+      {data && read && !data.not_calculated && (
         <>
           <ProposedTable rows={data.proposed} />
           <p className="text-[11px] text-muted italic mt-1" data-testid="cuts-estimate-note">
@@ -128,7 +138,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       )}
       {data && act && (
         <>
-          {!read && <p className="text-[12px] text-muted" data-testid="cuts-where">
+          {!read && !data.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-where">
             {data.proposed.length} cut{data.proposed.length === 1 ? '' : 's'} proposed by the last campus run.
             Review them in Results › Control › Island & ride-through.
           </p>}
@@ -197,10 +207,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
             </tbody>
           </table>
           <More of={data.applied.length} what="The solve uses all of them." />
-          {act && <Btn onClick={() => { if (window.confirm('Take every cut back, and the trials with them?')) clear.mutate() }}
-               disabled={isRunning || clear.isPending}>
-            <Trash2 size={12} /> Clear all cuts
-          </Btn>}
+          {clearAll}
         </div>
       )}
     </div>

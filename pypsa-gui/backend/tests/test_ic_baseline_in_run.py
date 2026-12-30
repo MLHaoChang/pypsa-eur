@@ -57,7 +57,7 @@ def fake_solve(monkeypatch):
 
     def run():
         return B.solve_baseline(
-            SimpleNamespace(),
+            SimpleNamespace(loads=None),
             SimpleNamespace(island_constraints=True),
             plan,
             solve=solve,
