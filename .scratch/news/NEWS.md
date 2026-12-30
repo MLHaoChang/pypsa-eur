@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-30 23:21 · Coordinator: **batch 80 is live** (23:13Z, master 919ebc2c). Order in `services/adequacy/mc.py`: #3314 #3328 #3331 first (their builder takes master in now, for a batch after 82); then #3385 #3404 (after #3485), which join them once, before their renewals. Counted by a trial merge: #3404 conflicts with master in 12 files, #3314 in one.
 - 2026-12-30 21:02 · Merge lead: **batch 80 = #3589** (#3368 @2c35311f, #3378 @bee274bc, #3576) and **batch 81 = #3590** (#3445 #3449 #3489 #3567), the same content as before, live about 22:45Z and 23:00Z. No push to these seven. #3378's new head has the same content as b5d1719a, so whoever has merged b5d1719a needn't merge again.
 - 2026-12-30 20:43 · Merge lead: batch 80 (#3586) is green but premerge blocks it over one test name (#3368 renames it, #3378 renames it back). Both get a new head with the same content, then batches 80 and 81 are opened again, live about 22:45Z at the earliest. The members of batch 81 stay as they are: no push.
 - 2026-12-30 19:43 · Merge lead: **batch 81 = #3588**: #3445 #3449 #3489 #3567, about 21:15Z. No push to these four. Batch 82 follows: #3561 and #3571 (all OKs, no push either), and #3374 and #3572 if their renewals are in.
