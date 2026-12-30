@@ -32,7 +32,7 @@ _BRANDENBURG = ("Brandenburg", 52.6305, 13.7665)
 
 # (place, plot (width, depth) in metres, {bus: (metres east, metres north)})
 _DATACENTRE = (_FRANKFURT, (200, 200), {"grid": (-40, 35), "dc_mv": (0, 0), "it_bus": (55, -45)})
-_HYDROGEN = (_BRUNSBUETTEL, (320, 220), {"grid": (-45, 45), "hub": (0, 0), "h2": (30, 0)})
+_HYDROGEN = (_BRUNSBUETTEL, (320, 520), {"grid": (-90, -90), "hub": (-40, -175), "h2": (30, -235)})
 _MICROGRID = (_TILOS, (300, 300), {"mainland": (-75, 65), "island": (0, 0), "hospital": (90, -80)})
 
 SITES: dict[str, tuple] = {
@@ -40,13 +40,13 @@ SITES: dict[str, tuple] = {
     "eh_datacenter_staged": _DATACENTRE,
     "eh_h2_hub": _HYDROGEN,
     "eh_h2_hub_staged": _HYDROGEN,
-    "eh_ammonia_staged": (_BRUNSBUETTEL, (320, 220), {
+    "eh_ammonia_staged": (_BRUNSBUETTEL, (420, 280), {
         "grid": (-55, 55), "hub": (-30, 20), "h2": (25, 5), "nh3": (25, -30)}),
     "eh_microgrid": _MICROGRID,
     "eh_microgrid_staged": _MICROGRID,
-    "eh_concentrator_staged": (_CALAMA, (400, 300), {
+    "eh_concentrator_staged": (_CALAMA, (580, 340), {
         "grid": (-70, 65), "site": (-30, 30), "ore_rom": (-55, -35), "ore_fine": (-10, -20),
-        "slurry": (25, -10), "concentrate": (25, -25)}),
+        "slurry": (10, 5), "concentrate": (0, -10)}),
     "eh_ipp_hybrid": (_BRANDENBURG, (440, 140), {"grid": (-90, 15), "poi": (0, 0)}),
 }
 
